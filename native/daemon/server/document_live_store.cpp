@@ -1,10 +1,13 @@
 #include "document_live_store.h"
 
 #include "asset_references.h"
+#include "folder_lock.h"
 #include "save_json.h"
 #include "save_sql.h"
 #include "trigger_store.h"
 
+#include "common/patch_engine.h"
+#include "extras/extras_core.h"
 #include "nodetool/daemon/transport.h"
 #include "nodetool/daemon/wire/paths.h"
 #include "script/script_core.h"
@@ -14,7 +17,7 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -29,6 +32,9 @@ namespace nodetool::daemon::server::documentlive {
 namespace {
 
 namespace fs = std::filesystem;
+namespace patch_engine = nodetool::document_cores::patch;
+using nodetool::document_cores::extras::ExtraDocumentCore;
+using nodetool::document_cores::extras::ExtraDocumentKind;
 using savejson::Ordered;
 using savesql::Cell;
 using savesql::Row;
@@ -231,19 +237,44 @@ LoadedDoc loadOwnedScoped(sqlite3* db, const std::string& userId, std::string_vi
     return out;
 }
 
+// Resolves the project/workspace folder for a loaded document (checking game workspace_id fallback).
+std::optional<store::ProjectFolder> resolveDocumentFolder(sqlite3* db, const std::string& userId, const LoadedDoc& loaded) {
+    if (auto folder = store::folderOf(db, userId, loaded.projectId)) {
+        return folder;
+    }
+    if (loaded.kind == "game") {
+        const std::string wsId = savesql::textOf(loaded.row, "workspace_id");
+        if (!wsId.empty()) {
+            Statement ws(db, "SELECT path FROM nodetool_workspaces WHERE id = ? AND user_id = ? LIMIT 1");
+            if (ws.text(wsId).text(userId).row()) {
+                std::error_code ec;
+                const fs::path p = fs::canonical(wire::pathFromUtf8(savesql::textOf(ws.all(), "path")), ec);
+                if (!ec && fs::is_directory(p, ec)) {
+                    return store::ProjectFolder{loaded.projectId, p};
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 // Reads a file's raw bytes if it exists inside an authorized project folder.
-std::optional<std::string> readProjectFileBytes(sqlite3* db, const std::string& userId,
-                                                const std::string& projectId, const std::string& relPath) {
+std::optional<std::string> readFileInFolder(const fs::path& folder, const std::string& relPath) {
     if (relPath.empty()) return std::nullopt;
-    const auto folder = store::folderOf(db, userId, projectId);
-    if (!folder) return std::nullopt;
-    const fs::path full = folder->folder / wire::pathFromUtf8(relPath);
-    if (!store::insideFolder(folder->folder, full)) return std::nullopt;
+    const fs::path full = folder / wire::pathFromUtf8(relPath);
+    if (!store::insideFolder(folder, full)) return std::nullopt;
     std::ifstream in(full, std::ios::binary);
     if (!in) return std::nullopt;
     std::ostringstream ss;
     ss << in.rdbuf();
     return ss.str();
+}
+
+std::optional<std::string> readProjectFileBytes(sqlite3* db, const std::string& userId,
+                                                const LoadedDoc& loaded, const std::string& relPath) {
+    const auto folder = resolveDocumentFolder(db, userId, loaded);
+    if (!folder) return std::nullopt;
+    return readFileInFolder(folder->folder, relPath);
 }
 
 std::string fileRelPathForAuthoritative(std::string_view canonicalKind, const Row& row) {
@@ -327,7 +358,7 @@ Ordered documentPayloadOf(sqlite3* db, const std::string& userId, const LoadedDo
     }
     if (loaded.kind == "game") {
         const std::string rel = fileRelPathForAuthoritative(loaded.kind, loaded.row);
-        if (const auto bytes = readProjectFileBytes(db, userId, loaded.projectId, rel)) {
+        if (const auto bytes = readProjectFileBytes(db, userId, loaded, rel)) {
             Ordered parsed = Ordered::parse(*bytes, nullptr, false);
             if (!parsed.is_discarded()) return parsed;
         }
@@ -338,7 +369,7 @@ Ordered documentPayloadOf(sqlite3* db, const std::string& userId, const LoadedDo
         Ordered doc = Ordered::object();
         doc["name"] = savesql::textOf(loaded.row, "name");
         doc["content_type"] = savesql::optionalText(loaded.row, "content_type").value_or("text/plain");
-        doc["content"] = readProjectFileBytes(db, userId, loaded.projectId, rel).value_or(std::string());
+        doc["content"] = readProjectFileBytes(db, userId, loaded, rel).value_or(std::string());
         return doc;
     }
     if (loaded.kind == "model3d") {
@@ -348,6 +379,29 @@ Ordered documentPayloadOf(sqlite3* db, const std::string& userId, const LoadedDo
         doc["workspace_path"] = savesql::textOf(loaded.row, "workspace_path");
         doc["content_hash"] = savesql::textOf(loaded.row, "content_hash");
         doc["size"] = savesql::integerOf(loaded.row, "size");
+        const std::string rel = fileRelPathForAuthoritative(loaded.kind, loaded.row);
+        bool hydratedScene = false;
+        if (const auto bytes = readProjectFileBytes(db, userId, loaded, rel); bytes && !bytes->empty() && bytes->front() == '{') {
+            Ordered parsed = Ordered::parse(*bytes, nullptr, false);
+            if (!parsed.is_discarded() && parsed.is_object() && parsed.contains("objects") && parsed["objects"].is_array()) {
+                if (parsed.contains("version")) doc["version"] = parsed["version"];
+                doc["objects"] = std::move(parsed["objects"]);
+                if (parsed.contains("selectedTarget")) doc["selectedTarget"] = std::move(parsed["selectedTarget"]);
+                hydratedScene = true;
+            }
+        }
+        if (!hydratedScene) {
+            if (const auto metaText = savesql::optionalText(loaded.row, "metadata"); metaText && !metaText->empty()) {
+                Ordered meta = Ordered::parse(*metaText, nullptr, false);
+                if (!meta.is_discarded() && meta.is_object() && meta.contains("model3d_scene") &&
+                    meta["model3d_scene"].is_object()) {
+                    const Ordered& scene = meta["model3d_scene"];
+                    if (scene.contains("version")) doc["version"] = scene["version"];
+                    if (scene.contains("objects") && scene["objects"].is_array()) doc["objects"] = scene["objects"];
+                    if (scene.contains("selectedTarget")) doc["selectedTarget"] = scene["selectedTarget"];
+                }
+            }
+        }
         return doc;
     }
     const std::string bodyText = savesql::textOf(loaded.row, "document");
@@ -749,172 +803,42 @@ std::string composeStoryboardDeltaJson(std::string_view firstJson, std::string_v
     return savejson::stringify(out, 0);
 }
 
-// ---- RFC 6902 JSON Patch Evaluator (native C++ undo/redo for Stage-A kinds) --
+// ---- Patch Engine Adapters (RFC 6902 JSON Patch + Unified Text Diff) -------
 
-std::vector<std::string> splitJsonPointer(std::string_view pointer) {
-    if (pointer.empty()) return {};
-    if (pointer.front() != '/') {
-        throw store::refuse(ErrorCode::Validation, "invalid JSON Pointer: " + std::string(pointer));
+Ordered applyJsonPatchPayload(const Ordered& doc, std::string_view patchText) {
+    const auto res = patch_engine::applyStoredJsonPatchPayload(doc, patchText);
+    if (!res.ok) {
+        Json data = {{"code", res.errorCode}};
+        if (res.failedIndex) data["failedIndex"] = *res.failedIndex;
+        const ErrorCode code = res.errorCode == "test_failed" ? ErrorCode::Conflict : ErrorCode::Validation;
+        throw store::refuse(code, res.errorMessage.empty() ? ("JSON patch failed: " + res.errorCode) : res.errorMessage,
+                            std::move(data));
     }
-    std::vector<std::string> tokens;
-    std::size_t pos = 1;
-    while (pos <= pointer.size()) {
-        const std::size_t slash = pointer.find('/', pos);
-        const std::string_view raw = (slash == std::string_view::npos) ? pointer.substr(pos) : pointer.substr(pos, slash - pos);
-        std::string unescaped;
-        unescaped.reserve(raw.size());
-        for (std::size_t i = 0; i < raw.size(); ++i) {
-            if (raw[i] == '~' && i + 1 < raw.size()) {
-                if (raw[i + 1] == '1') {
-                    unescaped.push_back('/');
-                    ++i;
-                    continue;
-                }
-                if (raw[i + 1] == '0') {
-                    unescaped.push_back('~');
-                    ++i;
-                    continue;
-                }
-            }
-            unescaped.push_back(raw[i]);
-        }
-        tokens.push_back(std::move(unescaped));
-        if (slash == std::string_view::npos) break;
-        pos = slash + 1;
-    }
-    return tokens;
+    return res.document;
 }
 
-std::optional<std::size_t> parseArrayIndex(std::string_view token) noexcept {
-    if (token.empty()) return std::nullopt;
-    if (token.size() > 1 && token[0] == '0') return std::nullopt;
-    std::size_t idx = 0;
-    const auto [end, ec] = std::from_chars(token.data(), token.data() + token.size(), idx);
-    if (ec != std::errc() || end != token.data() + token.size()) return std::nullopt;
-    return idx;
-}
-
-Ordered* resolveParent(Ordered& root, const std::vector<std::string>& tokens) {
-    Ordered* cur = &root;
-    for (std::size_t i = 0; i + 1 < tokens.size(); ++i) {
-        const std::string& tok = tokens[i];
-        if (cur->is_object()) {
-            auto it = cur->find(tok);
-            if (it == cur->end()) return nullptr;
-            cur = &*it;
-        } else if (cur->is_array()) {
-            const auto idx = parseArrayIndex(tok);
-            if (!idx || *idx >= cur->size()) return nullptr;
-            cur = &(*cur)[*idx];
-        } else {
-            return nullptr;
+std::string applyTextPatchPayload(std::string_view currentText, std::string_view payload) {
+    // Backward compatibility with legacy {"content": "..."} replacement envelope.
+    const std::size_t firstNonWs = payload.find_first_not_of(" \t\r\n");
+    if (firstNonWs != std::string_view::npos && payload[firstNonWs] == '{') {
+        const Json parsed = Json::parse(payload, nullptr, false);
+        if (parsed.is_object() && !parsed.contains("format") && parsed.contains("content") && parsed["content"].is_string()) {
+            return parsed["content"].get<std::string>();
         }
     }
-    return cur;
+    const auto res = patch_engine::applyStoredTextPatchPayload(currentText, payload);
+    if (!res.ok) {
+        const ErrorCode code = (res.errorCode == "diff_context_mismatch" || res.errorCode == "diff_delete_mismatch" ||
+                                res.errorCode == "diff_hunk_out_of_range")
+                                   ? ErrorCode::Conflict
+                                   : ErrorCode::Validation;
+        throw store::refuse(code, res.errorMessage.empty() ? ("Text patch failed: " + res.errorCode) : res.errorMessage,
+                            {{"code", res.errorCode}});
+    }
+    return res.text;
 }
 
-Ordered applyJsonPatchOps(const Ordered& doc, std::string_view patchText) {
-    const Ordered ops = Ordered::parse(patchText, nullptr, false);
-    if (!ops.is_array()) {
-        throw store::refuse(ErrorCode::Validation, "JSON patch payload must be an array of RFC 6902 operations");
-    }
-    Ordered out = doc;
-    for (const auto& opObj : ops) {
-        if (!opObj.is_object() || !opObj.contains("op") || !opObj["op"].is_string() ||
-            !opObj.contains("path") || !opObj["path"].is_string()) {
-            throw store::refuse(ErrorCode::Validation, "invalid RFC 6902 patch operation");
-        }
-        const std::string& op = opObj["op"].get_ref<const std::string&>();
-        const std::string& path = opObj["path"].get_ref<const std::string&>();
-        const auto tokens = splitJsonPointer(path);
-
-        if (op == "add" || op == "replace") {
-            if (!opObj.contains("value")) {
-                throw store::refuse(ErrorCode::Validation, "RFC 6902 " + op + " requires value");
-            }
-            const Ordered& val = opObj["value"];
-            if (tokens.empty()) {
-                out = val;
-                continue;
-            }
-            Ordered* parent = resolveParent(out, tokens);
-            if (parent == nullptr) {
-                throw store::refuse(ErrorCode::Validation, "RFC 6902 target parent not found: " + path);
-            }
-            const std::string& leaf = tokens.back();
-            if (parent->is_object()) {
-                if (op == "replace" && !parent->contains(leaf)) {
-                    throw store::refuse(ErrorCode::Validation, "RFC 6902 replace target missing: " + path);
-                }
-                (*parent)[leaf] = val;
-            } else if (parent->is_array()) {
-                if (op == "add" && leaf == "-") {
-                    parent->push_back(val);
-                } else {
-                    const auto idx = parseArrayIndex(leaf);
-                    if (!idx) throw store::refuse(ErrorCode::Validation, "invalid array index in " + path);
-                    if (op == "add") {
-                        if (*idx > parent->size()) throw store::refuse(ErrorCode::Validation, "array index out of range: " + path);
-                        parent->insert(parent->begin() + static_cast<std::ptrdiff_t>(*idx), val);
-                    } else {
-                        if (*idx >= parent->size()) throw store::refuse(ErrorCode::Validation, "array index out of range: " + path);
-                        (*parent)[*idx] = val;
-                    }
-                }
-            } else {
-                throw store::refuse(ErrorCode::Validation, "RFC 6902 target parent is not container: " + path);
-            }
-        } else if (op == "remove") {
-            if (tokens.empty()) {
-                throw store::refuse(ErrorCode::Validation, "RFC 6902 cannot remove root document");
-            }
-            Ordered* parent = resolveParent(out, tokens);
-            if (parent == nullptr) {
-                throw store::refuse(ErrorCode::Validation, "RFC 6902 remove parent not found: " + path);
-            }
-            const std::string& leaf = tokens.back();
-            if (parent->is_object()) {
-                if (parent->erase(leaf) == 0) {
-                    throw store::refuse(ErrorCode::Validation, "RFC 6902 remove target missing: " + path);
-                }
-            } else if (parent->is_array()) {
-                const auto idx = parseArrayIndex(leaf);
-                if (!idx || *idx >= parent->size()) {
-                    throw store::refuse(ErrorCode::Validation, "RFC 6902 remove index out of range: " + path);
-                }
-                parent->erase(parent->begin() + static_cast<std::ptrdiff_t>(*idx));
-            } else {
-                throw store::refuse(ErrorCode::Validation, "RFC 6902 remove parent is not container: " + path);
-            }
-        } else if (op == "test") {
-            if (!opObj.contains("value")) {
-                throw store::refuse(ErrorCode::Validation, "RFC 6902 test requires value");
-            }
-            Ordered* target = &out;
-            for (const auto& tok : tokens) {
-                if (target->is_object()) {
-                    auto it = target->find(tok);
-                    if (it == target->end()) throw store::refuse(ErrorCode::Conflict, "RFC 6902 test target missing: " + path);
-                    target = &*it;
-                } else if (target->is_array()) {
-                    const auto idx = parseArrayIndex(tok);
-                    if (!idx || *idx >= target->size()) throw store::refuse(ErrorCode::Conflict, "RFC 6902 test index missing: " + path);
-                    target = &(*target)[*idx];
-                } else {
-                    throw store::refuse(ErrorCode::Conflict, "RFC 6902 test failed: " + path);
-                }
-            }
-            if (savejson::stringify(*target, 0) != savejson::stringify(opObj["value"], 0)) {
-                throw store::refuse(ErrorCode::Conflict, "RFC 6902 test mismatch at " + path);
-            }
-        } else {
-            throw store::refuse(ErrorCode::Validation, "unsupported RFC 6902 op: " + op);
-        }
-    }
-    return out;
-}
-
-// ---- Undo Blob Store (.nodetool/undo-blobs/<sha256>) -----------------------
+// ---- Undo Blob Store (.nodetool/undo-blobs/<sha256>) & Reference-Counted GC
 
 fs::path undoBlobDir(const fs::path& baseDir) { return baseDir / ".nodetool" / "undo-blobs"; }
 
@@ -970,6 +894,68 @@ std::optional<std::string> extractSnapshotBlobHash(std::string_view payload) {
         }
     }
     return std::nullopt;
+}
+
+void collectNtLayerHashes(std::string_view text, std::unordered_set<std::string>& out) {
+    constexpr std::string_view kPrefix = "ntlayer:";
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        const std::size_t found = text.find(kPrefix, pos);
+        if (found == std::string_view::npos) break;
+        const std::size_t hashStart = found + kPrefix.size();
+        if (hashStart + 64U <= text.size()) {
+            const std::string_view candidate = text.substr(hashStart, 64U);
+            if (isLowerHex64(candidate)) {
+                out.emplace(candidate);
+                pos = hashStart + 64U;
+                continue;
+            }
+        }
+        pos = hashStart;
+    }
+}
+
+bool tableExistsLocal(sqlite3* db, const char* table) {
+    Statement q(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
+    return q.text(table).row();
+}
+
+std::unordered_set<std::string> collectLiveUndoBlobHashes(sqlite3* db) {
+    std::unordered_set<std::string> live;
+    if (tableExistsLocal(db, "document_undo_entries")) {
+        Statement q(db, "SELECT payload_format, forward_payload, inverse_payload FROM document_undo_entries");
+        while (q.row()) {
+            const Row r = q.all();
+            const std::string fmt = savesql::textOf(r, "payload_format");
+            const std::string fwd = savesql::textOf(r, "forward_payload");
+            const std::string inv = savesql::textOf(r, "inverse_payload");
+            collectNtLayerHashes(fwd, live);
+            collectNtLayerHashes(inv, live);
+            if (fmt == "snapshot_ref") {
+                if (auto h = extractSnapshotBlobHash(fwd)) live.insert(std::move(*h));
+                if (auto h = extractSnapshotBlobHash(inv)) live.insert(std::move(*h));
+            }
+        }
+    }
+    for (const char* table : {"image_documents", "image_document_versions"}) {
+        if (!tableExistsLocal(db, table)) continue;
+        Statement q(db, std::string("SELECT document FROM ") + table + " WHERE document IS NOT NULL");
+        while (q.row()) {
+            collectNtLayerHashes(savesql::textOf(q.all(), "document"), live);
+        }
+    }
+    return live;
+}
+
+bool dirHasCandidateUndoBlobs(const fs::path& dir) noexcept {
+    std::error_code ec;
+    if (!fs::is_directory(fs::symlink_status(dir, ec))) return false;
+    for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        const auto st = fs::symlink_status(it->path(), ec);
+        if (ec || !fs::is_regular_file(st)) continue;
+        if (isLowerHex64(wire::pathUtf8(it->path().filename()))) return true;
+    }
+    return false;
 }
 
 // ---- Staged File Publication via filebatch::PreparedBatch ------------------
@@ -1185,7 +1171,7 @@ void appendRevisionDelta(sqlite3* db, std::string_view canonicalKind, const std:
     }
 }
 
-void pruneUndoEntries(sqlite3* db, std::string_view canonicalKind, const std::string& docId) {
+bool pruneUndoEntries(sqlite3* db, std::string_view canonicalKind, const std::string& docId) {
     const std::int64_t limit = undoLimitFor(canonicalKind);
     struct UndoMeta {
         std::string id;
@@ -1218,9 +1204,53 @@ void pruneUndoEntries(sqlite3* db, std::string_view canonicalKind, const std::st
             throw store::refuse(ErrorCode::Internal, std::string("failed pruning undo entry: ") + sqlite3_errmsg(db));
         }
     }
+    return dropCount > 0;
 }
 
-void pushUndoEntry(sqlite3* db, std::string_view canonicalKind, const std::string& docId,
+Ordered buildExtraReplaceOp(ExtraDocumentKind kind, const Ordered& afterDoc) {
+    Ordered op = Ordered::object();
+    switch (kind) {
+        case ExtraDocumentKind::ImageDocument:
+            op["op"] = "replaceSketch";
+            op["document"] = afterDoc;
+            break;
+        case ExtraDocumentKind::Application:
+            op["op"] = "replaceApplication";
+            op["document"] = afterDoc;
+            break;
+        case ExtraDocumentKind::JsScript:
+            op["op"] = "replaceJsScript";
+            op["document"] = afterDoc;
+            break;
+        case ExtraDocumentKind::Game:
+            op["op"] = "set_document";
+            op["document"] = afterDoc;
+            break;
+        case ExtraDocumentKind::Model3d:
+            op["op"] = "replace_scene";
+            op["scene"] = afterDoc;
+            break;
+        case ExtraDocumentKind::TextDocument:
+            op["op"] = "replaceText";
+            if (afterDoc.contains("content") && afterDoc["content"].is_string()) {
+                op["text"] = afterDoc["content"];
+            } else if (afterDoc.contains("text") && afterDoc["text"].is_string()) {
+                op["text"] = afterDoc["text"];
+            } else {
+                op["text"] = "";
+            }
+            break;
+    }
+    return op;
+}
+
+std::string emptyExtraDeltaJson(ExtraDocumentKind kind) {
+    Ordered d = Ordered::object();
+    d["kind"] = std::string(nodetool::document_cores::extras::extraDocumentKindName(kind));
+    return savejson::stringify(d, 0);
+}
+
+bool pushUndoEntry(sqlite3* db, std::string_view canonicalKind, const std::string& docId,
                    const std::string& ownerUserId, const std::string& actorUserId,
                    const std::string& actorInstance, const std::string& mutationId,
                    std::int64_t baseRev, std::int64_t resultRev, const std::string& label,
@@ -1228,13 +1258,17 @@ void pushUndoEntry(sqlite3* db, std::string_view canonicalKind, const std::strin
                    const std::string& forwardPayload, const std::string& inversePayload,
                    const std::string& nowIso,
                    const Ordered* beforeDoc = nullptr,
-                   const Ordered* afterDoc = nullptr) {
+                   const Ordered* afterDoc = nullptr,
+                   const std::string* beforeText = nullptr,
+                   const std::string* afterText = nullptr) {
+    bool prunedRows = false;
     // 1. Clear redo branch.
     {
         Statement clearRedo(db, "DELETE FROM document_undo_entries WHERE kind = ? AND document_id = ? AND state = 'undone'");
         if (!clearRedo.text(std::string(canonicalKind)).text(docId).done()) {
             throw store::refuse(ErrorCode::Internal, std::string("failed clearing redo branch: ") + sqlite3_errmsg(db));
         }
+        if (sqlite3_changes(db) > 0) prunedRows = true;
     }
 
     // 2. Check 500 ms coalescing for matching (actor_user_id, actor_instance, group_id).
@@ -1277,19 +1311,51 @@ void pushUndoEntry(sqlite3* db, std::string_view canonicalKind, const std::strin
                                 timeline_core::computeDelta(*afterDoc, undone.document, false), 0);
                         }
                     }
-                } else if (payloadFormat == "patch") {
-                    const Ordered prevF = Ordered::parse(savesql::textOf(prev, "forward_payload"), nullptr, false);
-                    const Ordered nextF = Ordered::parse(forwardPayload, nullptr, false);
-                    const Ordered prevI = Ordered::parse(savesql::textOf(prev, "inverse_payload"), nullptr, false);
-                    const Ordered nextI = Ordered::parse(inversePayload, nullptr, false);
-                    if (prevF.is_array() && nextF.is_array() && prevI.is_array() && nextI.is_array()) {
-                        Ordered cf = prevF;
-                        for (const auto& op : nextF) cf.push_back(op);
-                        Ordered ci = nextI;
-                        for (const auto& op : prevI) ci.push_back(op);
-                        composedForward = savejson::stringify(cf, 0);
-                        composedInverse = savejson::stringify(ci, 0);
+                } else if (payloadFormat == "delta" && beforeDoc != nullptr && afterDoc != nullptr) {
+                    if (const auto extraKind = nodetool::document_cores::extras::parseExtraDocumentKind(canonicalKind)) {
+                        ExtraDocumentCore prevCore(*extraKind);
+                        if (prevCore.init(savejson::stringify(*beforeDoc, 0)).ok) {
+                            const auto undone = prevCore.applyDelta(savesql::textOf(prev, "inverse_payload"));
+                            if (undone.ok) {
+                                const Ordered replaceOp = buildExtraReplaceOp(*extraKind, *afterDoc);
+                                const auto net = prevCore.applyOp(savejson::stringify(replaceOp, 0), "", 0);
+                                if (net.ok) {
+                                    if (net.changed) {
+                                        composedForward = savejson::stringify(net.delta, 0);
+                                        composedInverse = savejson::stringify(net.inverseDelta, 0);
+                                    } else {
+                                        composedForward = emptyExtraDeltaJson(*extraKind);
+                                        composedInverse = composedForward;
+                                    }
+                                }
+                            }
+                        }
                     }
+                } else if (payloadFormat == "patch") {
+                    if (canonicalKind == "text-document" && beforeText != nullptr && afterText != nullptr) {
+                        try {
+                            const std::string origText = applyTextPatchPayload(*beforeText, savesql::textOf(prev, "inverse_payload"));
+                            composedForward = patch_engine::computeUnifiedDiff(origText, *afterText);
+                            composedInverse = patch_engine::computeUnifiedDiff(*afterText, origText);
+                        } catch (...) { // NOLINT(bugprone-empty-catch): fall back to uncomposed replacement
+                        }
+                    } else {
+                        const Ordered prevF = Ordered::parse(savesql::textOf(prev, "forward_payload"), nullptr, false);
+                        const Ordered nextF = Ordered::parse(forwardPayload, nullptr, false);
+                        const Ordered prevI = Ordered::parse(savesql::textOf(prev, "inverse_payload"), nullptr, false);
+                        const Ordered nextI = Ordered::parse(inversePayload, nullptr, false);
+                        if (prevF.is_array() && nextF.is_array() && prevI.is_array() && nextI.is_array()) {
+                            Ordered cf = prevF;
+                            for (const auto& op : nextF) cf.push_back(op);
+                            Ordered ci = nextI;
+                            for (const auto& op : prevI) ci.push_back(op);
+                            composedForward = savejson::stringify(cf, 0);
+                            composedInverse = savejson::stringify(ci, 0);
+                        }
+                    }
+                } else if (payloadFormat == "snapshot_ref") {
+                    // Intermediate snapshot blob replaced by newer forward snapshot may now be unreferenced.
+                    prunedRows = true;
                 }
                 const std::int64_t payloadBytes = static_cast<std::int64_t>(composedForward.size() + composedInverse.size());
                 Statement upd(db, "UPDATE document_undo_entries SET result_revision = ?, mutation_id = ?, "
@@ -1354,7 +1420,8 @@ void pushUndoEntry(sqlite3* db, std::string_view canonicalKind, const std::strin
         }
     }
 
-    pruneUndoEntries(db, canonicalKind, docId);
+    if (pruneUndoEntries(db, canonicalKind, docId)) prunedRows = true;
+    return prunedRows;
 }
 
 std::optional<RowWriteOutcome> checkIdempotentMutation(sqlite3* db, std::string_view canonicalKind,
@@ -1656,6 +1723,146 @@ void persistTimelineRow(sqlite3* db, const Row& priorRow, const std::string& use
     syncDocumentAssetRefs(db, "timeline", docId, innerJson, nextUpdatedAt);
 }
 
+void mapExtraCoreFailure(const nodetool::document_cores::extras::ExtraOpOutcome& res) {
+    Json data = {{"code", res.errorCode}};
+    if (res.failedIndex) {
+        data["failedIndex"] = *res.failedIndex;
+    }
+    throw store::refuse(ErrorCode::Validation,
+                        res.errorMessage.empty() ? ("extra document op failed: " + res.errorCode) : res.errorMessage,
+                        std::move(data));
+}
+
+void persistImageDocumentRow(sqlite3* db, const Row& priorRow, const std::string& userId, const std::string& docId,
+                             const Ordered& nextDoc, std::int64_t nextRev, const std::string& nextUpdatedAt) {
+    const std::string serialized = savejson::stringify(nextDoc, 0);
+    // Validate sketch constraints (no inline base64 data: URLs, strict ntlayer:<64-hex> blobRefs).
+    ExtraDocumentCore validator(ExtraDocumentKind::ImageDocument);
+    const auto initRes = validator.init(serialized);
+    if (!initRes.ok) {
+        mapExtraCoreFailure(initRes);
+    }
+
+    const Ordered& root = (nextDoc.contains("sketch") && nextDoc["sketch"].is_object()) ? nextDoc["sketch"] : nextDoc;
+    std::int64_t width = savesql::integerOf(priorRow, "width");
+    std::int64_t height = savesql::integerOf(priorRow, "height");
+    std::string bgColor = savesql::optionalText(priorRow, "background_color").value_or("#ffffff");
+    if (width <= 0) width = 1024;
+    if (height <= 0) height = 1024;
+    if (bgColor.empty()) bgColor = "#ffffff";
+    if (const auto cIt = root.find("canvas"); cIt != root.end() && cIt->is_object()) {
+        const Ordered& canvas = *cIt;
+        if (const auto wIt = canvas.find("width"); wIt != canvas.end() && wIt->is_number()) {
+            const double v = wIt->get<double>();
+            if (std::isfinite(v) && v > 0.0) width = static_cast<std::int64_t>(std::llround(v));
+        }
+        if (const auto hIt = canvas.find("height"); hIt != canvas.end() && hIt->is_number()) {
+            const double v = hIt->get<double>();
+            if (std::isfinite(v) && v > 0.0) height = static_cast<std::int64_t>(std::llround(v));
+        }
+        if (const auto bIt = canvas.find("backgroundColor");
+            bIt != canvas.end() && bIt->is_string() && !bIt->get_ref<const std::string&>().empty()) {
+            bgColor = bIt->get<std::string>();
+        }
+    }
+
+    Statement upd(db, "UPDATE image_documents SET width = ?, height = ?, background_color = ?, document = ?, "
+                      "revision = ?, updated_at = ?, file_hash = NULL, file_error = NULL WHERE id = ? AND user_id = ?");
+    if (!upd.integer(width)
+             .integer(height)
+             .text(bgColor)
+             .text(serialized)
+             .integer(nextRev)
+             .text(nextUpdatedAt)
+             .text(docId)
+             .text(userId)
+             .done()) {
+        throw store::refuse(ErrorCode::Internal, std::string("failed updating image_document row: ") + sqlite3_errmsg(db));
+    }
+    syncDocumentAssetRefs(db, "image_document", docId, serialized, nextUpdatedAt);
+}
+
+void persistModel3dMetadataScene(sqlite3* db, const Row& priorRow, const std::string& userId, const std::string& docId,
+                                 const Ordered& sceneDoc, std::int64_t nextRev, const std::string& nextUpdatedAt) {
+    Ordered meta = Ordered::object();
+    if (const auto priorMeta = savesql::optionalText(priorRow, "metadata"); priorMeta && !priorMeta->empty()) {
+        Ordered parsed = Ordered::parse(*priorMeta, nullptr, false);
+        if (!parsed.is_discarded() && parsed.is_object()) meta = std::move(parsed);
+    }
+    meta["model3d_scene"] = sceneDoc;
+    Statement upd(db, "UPDATE nodetool_assets SET metadata = ?, revision = ?, updated_at = ? WHERE id = ? AND user_id = ?");
+    if (!upd.text(savejson::stringify(meta, 0)).integer(nextRev).text(nextUpdatedAt).text(docId).text(userId).done()) {
+        throw store::refuse(ErrorCode::Internal, std::string("failed updating model3d metadata scene: ") + sqlite3_errmsg(db));
+    }
+}
+
+void publishAuthoritativeFile(sqlite3* db, const fs::path& database, const FolderRoots& roots,
+                              const std::string& userId, const LoadedDoc& loaded, const std::string& mutationId,
+                              std::string_view bytesToWrite, bool preservePriorBlob, bool storeNewBlob,
+                              std::optional<filebatch::PreparedBatch>& preparedFiles,
+                              filebatch::StagedRegistry stagedRegistry,
+                              std::shared_ptr<filebatch::Hooks> hooks) {
+    const std::string relPath = fileRelPathForAuthoritative(loaded.kind, loaded.row);
+    const auto folder = resolveDocumentFolder(db, userId, loaded);
+    if (relPath.empty() || !folder) return;
+    const fs::path target = folder->folder / wire::pathFromUtf8(relPath);
+    if (!store::insideFolder(folder->folder, target)) {
+        throw store::refuse(ErrorCode::Validation, "target file path escapes project folder");
+    }
+    TempStagedFile staged = stageBytesInFolder(folder->folder, bytesToWrite);
+    filebatch::FileOp fop;
+    fop.kind = filebatch::FileOp::Kind::Publish;
+    fop.path = target;
+    fop.staged = wire::pathUtf8(staged.path);
+
+    auto prepared = filebatch::PreparedBatch::prepare(
+        db, database, std::string(kLiveFileMutationKind), loaded.id, mutationId, {fop}, roots,
+        userId, std::move(stagedRegistry), std::move(hooks));
+    if (auto* err = std::get_if<wire::WireError>(&prepared)) {
+        throw Refusal(std::move(*err));
+    }
+    preparedFiles.emplace(std::get<filebatch::PreparedBatch>(std::move(prepared)));
+
+    // Strictly under FolderLock (held by PreparedBatch) and strictly before apply() overwrites target:
+    // preserve prior bytes into .nodetool/undo-blobs/<sha256> and optionally store new snapshot blob.
+    if (preservePriorBlob) {
+        if (const auto prior = readFileInFolder(folder->folder, relPath)) {
+            (void)storeUndoBlob(folder->folder, *prior);
+        }
+    }
+    if (storeNewBlob) {
+        (void)storeUndoBlob(folder->folder, bytesToWrite);
+    }
+
+    if (auto applyErr = preparedFiles->apply()) {
+        preparedFiles.reset();
+        throw Refusal(std::move(*applyErr));
+    }
+}
+
+void updateAuthoritativeRow(sqlite3* db, const LoadedDoc& loaded, const std::string& userId,
+                            std::string_view bytesWritten, std::int64_t nextRev, const std::string& nextUpdatedAt) {
+    if (loaded.kind == "game") {
+        Statement upd(db, "UPDATE games SET revision = ?, draft_updated_at = ?, updated_at = ? WHERE id = ? AND user_id = ?");
+        if (!upd.integer(nextRev).text(nextUpdatedAt).text(nextUpdatedAt).text(loaded.id).text(userId).done()) {
+            throw store::refuse(ErrorCode::Internal, std::string("failed updating game row: ") + sqlite3_errmsg(db));
+        }
+    } else {
+        const std::string contentHash = wire::sha256Hex(bytesWritten);
+        Statement upd(db, "UPDATE nodetool_assets SET revision = ?, content_hash = ?, size = ?, updated_at = ? "
+                          "WHERE id = ? AND user_id = ?");
+        if (!upd.integer(nextRev)
+                 .text(contentHash)
+                 .integer(static_cast<std::int64_t>(bytesWritten.size()))
+                 .text(nextUpdatedAt)
+                 .text(loaded.id)
+                 .text(userId)
+                 .done()) {
+            throw store::refuse(ErrorCode::Internal, std::string("failed updating asset document row: ") + sqlite3_errmsg(db));
+        }
+    }
+}
+
 void persistColumnDocumentRow(sqlite3* db, const LoadedDoc& loaded, const std::string& userId,
                               const std::string& nextDocJson, std::int64_t nextRev,
                               const std::string& nextUpdatedAt, const std::string& actorInstance) {
@@ -1691,14 +1898,19 @@ void persistColumnDocumentRow(sqlite3* db, const LoadedDoc& loaded, const std::s
         persistTimelineRow(db, loaded.row, userId, loaded.id, parsed, nextRev, nextUpdatedAt, actorInstance);
         return;
     }
+    if (loaded.kind == "image_document") {
+        const Ordered parsed = Ordered::parse(nextDocJson, nullptr, false);
+        if (!parsed.is_object()) {
+            throw store::refuse(ErrorCode::Validation, "image_document document must be a JSON object");
+        }
+        persistImageDocumentRow(db, loaded.row, userId, loaded.id, parsed, nextRev, nextUpdatedAt);
+        return;
+    }
     std::string sql = "UPDATE " + loaded.table + " SET document = ?, revision = ?, updated_at = ?, file_hash = NULL, file_error = NULL";
-    const bool hasWriterCol = loaded.kind == "timeline";
-    if (hasWriterCol) sql += ", last_writer_instance = ?";
     sql += " WHERE id = ? AND user_id = ?";
 
     Statement upd(db, sql);
     upd.text(nextDocJson).integer(nextRev).text(nextUpdatedAt);
-    if (hasWriterCol) upd.text(actorInstance);
     upd.text(loaded.id).text(userId);
     if (!upd.done()) {
         throw store::refuse(ErrorCode::Internal, std::string("failed updating ") + loaded.kind + " row: " + sqlite3_errmsg(db));
@@ -2013,7 +2225,97 @@ bool canRebaseTimelineIndependent(sqlite3* db, const LoadedDoc& loaded, std::int
     return nodetool::document_cores::timeline::canRebaseIndependent(incomingOpName, interveningRepOps);
 }
 
-RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const WriteRequest& request, bool isBatch) {
+std::string loadExtraCoreInitJson(sqlite3* db, const std::string& userId, const LoadedDoc& loaded,
+                                  bool& model3dFileIsJsonOut) {
+    model3dFileIsJsonOut = false;
+    if (loaded.kind == "image_document" || loaded.kind == "application" || loaded.kind == "jsscript") {
+        return savesql::textOf(loaded.row, "document");
+    }
+    if (loaded.kind == "game") {
+        const std::string rel = fileRelPathForAuthoritative(loaded.kind, loaded.row);
+        if (const auto bytes = readProjectFileBytes(db, userId, loaded, rel); bytes && !bytes->empty()) {
+            return *bytes;
+        }
+        return {};
+    }
+    if (loaded.kind == "text-document") {
+        return savejson::stringify(documentPayloadOf(db, userId, loaded), 0);
+    }
+    if (loaded.kind == "model3d") {
+        const std::string rel = fileRelPathForAuthoritative(loaded.kind, loaded.row);
+        const auto bytes = readProjectFileBytes(db, userId, loaded, rel);
+        if (!bytes || bytes->empty()) {
+            model3dFileIsJsonOut = true;
+            return {};
+        }
+        if (bytes->front() == '{') {
+            const Ordered parsed = Ordered::parse(*bytes, nullptr, false);
+            if (!parsed.is_discarded() && parsed.is_object()) {
+                model3dFileIsJsonOut = true;
+                return *bytes;
+            }
+        }
+        if (const auto metaText = savesql::optionalText(loaded.row, "metadata"); metaText && !metaText->empty()) {
+            const Ordered meta = Ordered::parse(*metaText, nullptr, false);
+            if (!meta.is_discarded() && meta.is_object() && meta.contains("model3d_scene") &&
+                meta["model3d_scene"].is_object()) {
+                return savejson::stringify(meta["model3d_scene"], 0);
+            }
+        }
+        return {};
+    }
+    return {};
+}
+
+void persistExtraCoreDocument(sqlite3* db, const fs::path& database, const FolderRoots& roots,
+                              const std::string& userId, const LoadedDoc& loaded, const std::string& mutationId,
+                              const std::string& actorInstance, ExtraDocumentKind extraKind, const Ordered& nextDoc,
+                              bool model3dFileIsJson, std::int64_t nextRev, const std::string& nextUpdatedAt,
+                              std::optional<filebatch::PreparedBatch>& preparedFiles,
+                              filebatch::StagedRegistry stagedRegistry,
+                              std::shared_ptr<filebatch::Hooks> hooks) {
+    switch (extraKind) {
+        case ExtraDocumentKind::ImageDocument:
+            persistImageDocumentRow(db, loaded.row, userId, loaded.id, nextDoc, nextRev, nextUpdatedAt);
+            return;
+        case ExtraDocumentKind::Application:
+        case ExtraDocumentKind::JsScript:
+            persistColumnDocumentRow(db, loaded, userId, savejson::stringify(nextDoc, 0), nextRev, nextUpdatedAt, actorInstance);
+            return;
+        case ExtraDocumentKind::Game: {
+            const std::string bytes = savejson::stringify(nextDoc, 0);
+            publishAuthoritativeFile(db, database, roots, userId, loaded, mutationId, bytes, true, false,
+                                     preparedFiles, std::move(stagedRegistry), std::move(hooks));
+            updateAuthoritativeRow(db, loaded, userId, bytes, nextRev, nextUpdatedAt);
+            return;
+        }
+        case ExtraDocumentKind::TextDocument: {
+            const std::string text = (nextDoc.contains("content") && nextDoc["content"].is_string())
+                                         ? nextDoc["content"].get<std::string>()
+                                         : nextDoc.value("text", std::string{});
+            publishAuthoritativeFile(db, database, roots, userId, loaded, mutationId, text, false, false,
+                                     preparedFiles, std::move(stagedRegistry), std::move(hooks));
+            updateAuthoritativeRow(db, loaded, userId, text, nextRev, nextUpdatedAt);
+            return;
+        }
+        case ExtraDocumentKind::Model3d: {
+            if (model3dFileIsJson) {
+                const std::string bytes = savejson::stringify(nextDoc, 0);
+                publishAuthoritativeFile(db, database, roots, userId, loaded, mutationId, bytes, true, false,
+                                         preparedFiles, std::move(stagedRegistry), std::move(hooks));
+                updateAuthoritativeRow(db, loaded, userId, bytes, nextRev, nextUpdatedAt);
+            } else {
+                persistModel3dMetadataScene(db, loaded.row, userId, loaded.id, nextDoc, nextRev, nextUpdatedAt);
+            }
+            return;
+        }
+    }
+}
+
+RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, const FolderRoots& roots,
+                                     const WriteRequest& request, bool isBatch,
+                                     filebatch::StagedRegistry stagedRegistry,
+                                     std::shared_ptr<filebatch::Hooks> hooks) {
     const Ordered body = request.input.empty() ? Ordered::object() : Ordered::parse(request.input, nullptr, false);
     if (!body.is_object()) {
         throw store::refuse(ErrorCode::Validation, request.method + " input must be a JSON object");
@@ -2085,164 +2387,237 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const WriteRequest& request, b
     const std::string requestHash = computeRequestHash(hashFields);
     const store::Scope scope = store::Scope::of(bodyJson);
 
-    savesql::Transaction tx(db);
-    if (!tx.open()) throw store::refuse(ErrorCode::Busy, "the database is busy");
-
-    const LoadedDoc loaded = loadOwnedScoped(db, request.userId, kind, reqId, scope);
-    if (auto replayed = checkIdempotentMutation(db, kind, loaded.id, mutationId, requestHash)) {
-        return std::move(*replayed);
-    }
-
-    if (!isBatch && !requiresMutationId.empty()) {
-        Statement dep(db, "SELECT 1 FROM document_mutations WHERE kind = ? AND document_id = ? AND mutation_id = ? LIMIT 1");
-        if (!dep.text(loaded.kind).text(loaded.id).text(requiresMutationId).row()) {
-            store::requireOk(db, dep, "requiresMutationId check");
-            throw store::refuse(ErrorCode::Conflict,
-                                "Required mutation \"" + requiresMutationId + "\" has not been committed",
-                                {{"code", "dependency_failed"},
-                                 {"conflictCode", "dependency_failed"},
-                                 {"currentRevision", loaded.revision},
-                                 {"currentUpdatedAt", loaded.updatedAt},
-                                 {"requiresMutationId", requiresMutationId}});
+    std::optional<filebatch::PreparedBatch> preparedFiles;
+    bool committed = false;
+    auto rollbackFilesSafely = [&]() noexcept {
+        if (committed || !preparedFiles) return;
+        try {
+            preparedFiles->rollbackApplied();
+        } catch (...) { // NOLINT(bugprone-empty-catch): best-effort cleanup in error path
         }
-    }
+        preparedFiles.reset();
+    };
 
-    std::optional<std::int64_t> rebasedFrom;
-    if (loaded.revision != expectedRevision) {
-        if (!isBatch && allowIndependent && kind == "timeline" &&
-            canRebaseTimelineIndependent(db, loaded, expectedRevision, body.at("op"))) {
-            rebasedFrom = expectedRevision;
+    try {
+        savesql::Transaction tx(db);
+        if (!tx.open()) throw store::refuse(ErrorCode::Busy, "the database is busy");
+
+        const LoadedDoc loaded = loadOwnedScoped(db, request.userId, kind, reqId, scope);
+        if (auto replayed = checkIdempotentMutation(db, kind, loaded.id, mutationId, requestHash)) {
+            return std::move(*replayed);
+        }
+
+        if (!isBatch && !requiresMutationId.empty()) {
+            Statement dep(db, "SELECT 1 FROM document_mutations WHERE kind = ? AND document_id = ? AND mutation_id = ? LIMIT 1");
+            if (!dep.text(loaded.kind).text(loaded.id).text(requiresMutationId).row()) {
+                store::requireOk(db, dep, "requiresMutationId check");
+                throw store::refuse(ErrorCode::Conflict,
+                                    "Required mutation \"" + requiresMutationId + "\" has not been committed",
+                                    {{"code", "dependency_failed"},
+                                     {"conflictCode", "dependency_failed"},
+                                     {"currentRevision", loaded.revision},
+                                     {"currentUpdatedAt", loaded.updatedAt},
+                                     {"requiresMutationId", requiresMutationId}});
+            }
+        }
+
+        std::optional<std::int64_t> rebasedFrom;
+        if (loaded.revision != expectedRevision) {
+            if (!isBatch && allowIndependent && kind == "timeline" &&
+                canRebaseTimelineIndependent(db, loaded, expectedRevision, body.at("op"))) {
+                rebasedFrom = expectedRevision;
+            } else {
+                throw store::refuse(ErrorCode::Conflict,
+                                    "Expected revision " + std::to_string(expectedRevision) + ", current revision is " +
+                                        std::to_string(loaded.revision),
+                                    {{"code", "revision_conflict"},
+                                     {"conflictCode", "revision_conflict"},
+                                     {"currentRevision", loaded.revision},
+                                     {"currentUpdatedAt", loaded.updatedAt}});
+            }
+        }
+
+        const std::int64_t nextRev = loaded.revision + 1;
+        const std::string nextUpdatedAt = store::nextIsoAfter(loaded.updatedAt);
+        std::string forwardDelta;
+        std::string inverseDelta;
+        std::optional<Json> idMap;
+        Ordered beforeDocStorage;
+        Ordered afterDocStorage;
+        const Ordered* beforeDocForCoalesce = nullptr;
+        const Ordered* afterDocForCoalesce = nullptr;
+
+        if (kind == "workflow") {
+            const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
+            workflow_core core;
+            const auto initRes = core.init(savejson::stringify(currentDoc, 0));
+            if (!initRes.ok) {
+                throw store::refuse(ErrorCode::Corrupt, "failed initializing workflow core: " + initRes.errorMessage);
+            }
+            const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed, contractsJson)
+                                     : core.applyOp(opOrOpsJson, idSeed, 0, contractsJson);
+            if (!res.ok) {
+                mapWorkflowCoreFailure(res);
+            }
+            forwardDelta = savejson::stringify(res.delta, 0);
+            inverseDelta = savejson::stringify(res.inverseDelta, 0);
+            if (res.idMap.is_object() && !res.idMap.empty()) {
+                idMap = Json::parse(savejson::stringify(res.idMap, 0));
+            }
+            persistWorkflowRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt, actorInstance);
+        } else if (kind == "script") {
+            const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
+            const Ordered env = buildCoreEnvelope(loaded, currentDoc);
+            script_core core;
+            const auto initRes = core.init(savejson::stringify(env, 0));
+            if (!initRes.ok) {
+                throw store::refuse(ErrorCode::Corrupt, "failed initializing script core: " + initRes.errorMessage);
+            }
+            const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed)
+                                     : core.applyOp(opOrOpsJson, idSeed, 0);
+            if (!res.ok) {
+                mapScriptCoreFailure(res);
+            }
+            forwardDelta = savejson::stringify(res.delta, 0);
+            inverseDelta = savejson::stringify(res.inverseDelta, 0);
+            if (res.idMap.is_object() && !res.idMap.empty()) {
+                idMap = Json::parse(savejson::stringify(res.idMap, 0));
+            }
+            persistScriptRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt);
+        } else if (kind == "storyboard") {
+            const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
+            const Ordered env = buildCoreEnvelope(loaded, currentDoc);
+            storyboard_core core;
+            const auto initRes = core.init(savejson::stringify(env, 0));
+            if (!initRes.ok) {
+                throw store::refuse(ErrorCode::Corrupt, "failed initializing storyboard core: " + initRes.errorMessage);
+            }
+            const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed)
+                                     : core.applyOp(opOrOpsJson, idSeed, 0);
+            if (!res.ok) {
+                mapStoryboardCoreFailure(res);
+            }
+            forwardDelta = savejson::stringify(res.delta, 0);
+            inverseDelta = savejson::stringify(res.inverseDelta, 0);
+            if (res.idMap.is_object() && !res.idMap.empty()) {
+                idMap = Json::parse(savejson::stringify(res.idMap, 0));
+            }
+            persistStoryboardRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt);
+        } else if (kind == "timeline") {
+            beforeDocStorage = documentPayloadOf(db, request.userId, loaded);
+            timeline_core core;
+            const auto initRes = core.init(savejson::stringify(beforeDocStorage, 0));
+            if (!initRes.ok) {
+                throw store::refuse(ErrorCode::Corrupt, "failed initializing timeline core: " + initRes.errorMessage);
+            }
+            const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed)
+                                     : core.applyOp(opOrOpsJson, idSeed, 0);
+            if (!res.ok) {
+                mapTimelineCoreFailure(res);
+            }
+            forwardDelta = savejson::stringify(res.delta, 0);
+            inverseDelta = savejson::stringify(res.inverseDelta, 0);
+            if (res.idMap.is_object() && !res.idMap.empty()) {
+                idMap = Json::parse(savejson::stringify(res.idMap, 0));
+            }
+            afterDocStorage = res.document;
+            beforeDocForCoalesce = &beforeDocStorage;
+            afterDocForCoalesce = &afterDocStorage;
+            persistTimelineRow(db, loaded.row, request.userId, loaded.id, afterDocStorage, nextRev, nextUpdatedAt, actorInstance);
+        } else if (const auto extraKind = nodetool::document_cores::extras::parseExtraDocumentKind(kind)) {
+            bool model3dFileIsJson = false;
+            const std::string initJson = loadExtraCoreInitJson(db, request.userId, loaded, model3dFileIsJson);
+            ExtraDocumentCore core(*extraKind);
+            const auto initRes = core.init(initJson);
+            if (!initRes.ok) {
+                mapExtraCoreFailure(initRes);
+            }
+            beforeDocStorage = core.document();
+            const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed)
+                                     : core.applyOp(opOrOpsJson, idSeed, 0);
+            if (!res.ok) {
+                mapExtraCoreFailure(res);
+            }
+            if (res.changed) {
+                forwardDelta = savejson::stringify(res.delta, 0);
+                inverseDelta = savejson::stringify(res.inverseDelta, 0);
+            } else {
+                forwardDelta = emptyExtraDeltaJson(*extraKind);
+                inverseDelta = forwardDelta;
+            }
+            if (res.idMap.is_object() && !res.idMap.empty()) {
+                idMap = Json::parse(savejson::stringify(res.idMap, 0));
+            }
+            afterDocStorage = res.document;
+            beforeDocForCoalesce = &beforeDocStorage;
+            afterDocForCoalesce = &afterDocStorage;
+            persistExtraCoreDocument(db, database, roots, request.userId, loaded, mutationId, actorInstance,
+                                     *extraKind, afterDocStorage, model3dFileIsJson, nextRev, nextUpdatedAt,
+                                     preparedFiles, std::move(stagedRegistry), hooks);
         } else {
-            throw store::refuse(ErrorCode::Conflict,
-                                "Expected revision " + std::to_string(expectedRevision) + ", current revision is " +
-                                    std::to_string(loaded.revision),
-                                {{"code", "revision_conflict"},
-                                 {"conflictCode", "revision_conflict"},
-                                 {"currentRevision", loaded.revision},
-                                 {"currentUpdatedAt", loaded.updatedAt}});
+            throw store::refuse(ErrorCode::Unsupported, "unknown live document kind: " + std::string(kind));
         }
+
+        const bool deltaOmitted = forwardDelta.size() > kMaxInlineDeltaBytes;
+        const bool prunedUndo = pushUndoEntry(
+            db, kind, loaded.id, request.userId, request.userId, actorInstance, mutationId,
+            loaded.revision, nextRev, label, groupId, "delta", forwardDelta, inverseDelta, nextUpdatedAt,
+            beforeDocForCoalesce, afterDocForCoalesce);
+        appendRevisionDelta(db, kind, loaded.id, request.userId, loaded.revision, nextRev, "apply",
+                            mutationId, actorInstance, forwardDelta, deltaOmitted, forwardDelta.size(), nextUpdatedAt);
+
+        const Json history = queryHistorySummary(db, kind, loaded.id);
+        auto built = buildMutationReply(loaded, nextRev, nextUpdatedAt, mutationId, actorInstance,
+                                        request.userId, forwardDelta, history, idMap, rebasedFrom);
+        recordLiveMutation(db, kind, loaded.id, mutationId, nextRev, nextUpdatedAt, loaded.schemaVersion,
+                           requestHash, built.replayOutcome, nextUpdatedAt);
+
+        if (preparedFiles) {
+            Statement insFileMut(db, "INSERT OR IGNORE INTO document_mutations "
+                                     "(id, kind, document_id, mutation_id, result_updated_at, schema_version, "
+                                     "stripped_json, left_file_json, created_at) VALUES (?, ?, ?, ?, ?, 0, '{}', NULL, ?)");
+            (void)insFileMut.text(transport::randomHex32())
+                .text(std::string(kLiveFileMutationKind))
+                .text(loaded.id)
+                .text(mutationId)
+                .text(nextUpdatedAt)
+                .text(nextUpdatedAt)
+                .done();
+            preparedFiles->beforeCommit();
+        }
+
+        std::string payload = built.clientOutcome.dump();
+        if (payload.size() > request.maxReplyBytes) {
+            throw store::refuse(ErrorCode::TooLarge, "mutation reply exceeds payload limit", {{"limit", request.maxReplyBytes}});
+        }
+        if (!tx.commit()) {
+            rollbackFilesSafely();
+            throw store::refuse(ErrorCode::Internal, "documents live write commit failed: " + tx.commitError().message);
+        }
+        committed = true;
+        if (preparedFiles) {
+            try {
+                (void)preparedFiles->afterDurableCommit(db, true);
+            } catch (...) { // NOLINT(bugprone-empty-catch): commit is durable; cleanup is best-effort
+            }
+            preparedFiles.reset();
+        }
+        if (prunedUndo) {
+            (void)sweepUnreferencedUndoBlobs(db, database, request.userId, loaded.projectId, false);
+        }
+
+        RowWriteOutcome out;
+        out.result = "{}";
+        out.payload = std::move(payload);
+        out.events.push_back(std::move(built.event));
+        if (isColumnBackedJsonKind(kind) && !savesql::textOf(loaded.row, "file_path").empty()) {
+            out.dirtyJsonDoc = {loaded.kind, loaded.id};
+        }
+        return out;
+    } catch (...) {
+        rollbackFilesSafely();
+        throw;
     }
-
-    if (kind != "workflow" && kind != "script" && kind != "storyboard" && kind != "timeline") {
-        throw store::refuse(ErrorCode::Unsupported,
-                            "No native C++ document core registered yet for kind \"" + std::string(kind) +
-                                "\"; use documents.commitPatch");
-    }
-
-    const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
-    const std::int64_t nextRev = loaded.revision + 1;
-    const std::string nextUpdatedAt = store::nextIsoAfter(loaded.updatedAt);
-    std::string forwardDelta;
-    std::string inverseDelta;
-    std::optional<Json> idMap;
-    Ordered nextTimelineDoc;
-    const Ordered* beforeDocForCoalesce = nullptr;
-    const Ordered* afterDocForCoalesce = nullptr;
-
-    if (kind == "workflow") {
-        workflow_core core;
-        const auto initRes = core.init(savejson::stringify(currentDoc, 0));
-        if (!initRes.ok) {
-            throw store::refuse(ErrorCode::Corrupt, "failed initializing workflow core: " + initRes.errorMessage);
-        }
-        const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed, contractsJson)
-                                 : core.applyOp(opOrOpsJson, idSeed, 0, contractsJson);
-        if (!res.ok) {
-            mapWorkflowCoreFailure(res);
-        }
-        forwardDelta = savejson::stringify(res.delta, 0);
-        inverseDelta = savejson::stringify(res.inverseDelta, 0);
-        if (res.idMap.is_object() && !res.idMap.empty()) {
-            idMap = Json::parse(savejson::stringify(res.idMap, 0));
-        }
-        persistWorkflowRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt, actorInstance);
-    } else if (kind == "script") {
-        const Ordered env = buildCoreEnvelope(loaded, currentDoc);
-        script_core core;
-        const auto initRes = core.init(savejson::stringify(env, 0));
-        if (!initRes.ok) {
-            throw store::refuse(ErrorCode::Corrupt, "failed initializing script core: " + initRes.errorMessage);
-        }
-        const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed)
-                                 : core.applyOp(opOrOpsJson, idSeed, 0);
-        if (!res.ok) {
-            mapScriptCoreFailure(res);
-        }
-        forwardDelta = savejson::stringify(res.delta, 0);
-        inverseDelta = savejson::stringify(res.inverseDelta, 0);
-        if (res.idMap.is_object() && !res.idMap.empty()) {
-            idMap = Json::parse(savejson::stringify(res.idMap, 0));
-        }
-        persistScriptRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt);
-    } else if (kind == "storyboard") {
-        const Ordered env = buildCoreEnvelope(loaded, currentDoc);
-        storyboard_core core;
-        const auto initRes = core.init(savejson::stringify(env, 0));
-        if (!initRes.ok) {
-            throw store::refuse(ErrorCode::Corrupt, "failed initializing storyboard core: " + initRes.errorMessage);
-        }
-        const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed)
-                                 : core.applyOp(opOrOpsJson, idSeed, 0);
-        if (!res.ok) {
-            mapStoryboardCoreFailure(res);
-        }
-        forwardDelta = savejson::stringify(res.delta, 0);
-        inverseDelta = savejson::stringify(res.inverseDelta, 0);
-        if (res.idMap.is_object() && !res.idMap.empty()) {
-            idMap = Json::parse(savejson::stringify(res.idMap, 0));
-        }
-        persistStoryboardRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt);
-    } else {
-        timeline_core core;
-        const auto initRes = core.init(savejson::stringify(currentDoc, 0));
-        if (!initRes.ok) {
-            throw store::refuse(ErrorCode::Corrupt, "failed initializing timeline core: " + initRes.errorMessage);
-        }
-        const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed)
-                                 : core.applyOp(opOrOpsJson, idSeed, 0);
-        if (!res.ok) {
-            mapTimelineCoreFailure(res);
-        }
-        forwardDelta = savejson::stringify(res.delta, 0);
-        inverseDelta = savejson::stringify(res.inverseDelta, 0);
-        if (res.idMap.is_object() && !res.idMap.empty()) {
-            idMap = Json::parse(savejson::stringify(res.idMap, 0));
-        }
-        nextTimelineDoc = res.document;
-        beforeDocForCoalesce = &currentDoc;
-        afterDocForCoalesce = &nextTimelineDoc;
-        persistTimelineRow(db, loaded.row, request.userId, loaded.id, nextTimelineDoc, nextRev, nextUpdatedAt, actorInstance);
-    }
-
-    const bool deltaOmitted = forwardDelta.size() > kMaxInlineDeltaBytes;
-    pushUndoEntry(db, kind, loaded.id, request.userId, request.userId, actorInstance, mutationId,
-                  loaded.revision, nextRev, label, groupId, "delta", forwardDelta, inverseDelta, nextUpdatedAt,
-                  beforeDocForCoalesce, afterDocForCoalesce);
-    appendRevisionDelta(db, kind, loaded.id, request.userId, loaded.revision, nextRev, "apply",
-                        mutationId, actorInstance, forwardDelta, deltaOmitted, forwardDelta.size(), nextUpdatedAt);
-
-    const Json history = queryHistorySummary(db, kind, loaded.id);
-    auto built = buildMutationReply(loaded, nextRev, nextUpdatedAt, mutationId, actorInstance,
-                                    request.userId, forwardDelta, history, idMap, rebasedFrom);
-    recordLiveMutation(db, kind, loaded.id, mutationId, nextRev, nextUpdatedAt, loaded.schemaVersion,
-                       requestHash, built.replayOutcome, nextUpdatedAt);
-
-    std::string payload = built.clientOutcome.dump();
-    if (payload.size() > request.maxReplyBytes) {
-        throw store::refuse(ErrorCode::TooLarge, "mutation reply exceeds payload limit", {{"limit", request.maxReplyBytes}});
-    }
-    if (!tx.commit()) {
-        throw store::refuse(ErrorCode::Internal, "documents live write commit failed: " + tx.commitError().message);
-    }
-
-    RowWriteOutcome out;
-    out.result = "{}";
-    out.payload = std::move(payload);
-    out.events.push_back(std::move(built.event));
-    if (isColumnBackedJsonKind(kind) && !savesql::textOf(loaded.row, "file_path").empty()) {
-        out.dirtyJsonDoc = {loaded.kind, loaded.id};
-    }
-    return out;
 }
 
 RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const FolderRoots& roots,
@@ -2334,62 +2709,75 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
 
         const std::int64_t nextRev = loaded.revision + 1;
         const std::string nextUpdatedAt = store::nextIsoAfter(loaded.updatedAt);
+        std::string beforeTextStorage;
+        std::string afterTextStorage;
+        const std::string* beforeTextForCoalesce = nullptr;
+        const std::string* afterTextForCoalesce = nullptr;
 
         if (isFileAuthoritativeKind(kind)) {
             const std::string relPath = fileRelPathForAuthoritative(kind, loaded.row);
-            const auto folder = store::folderOf(db, request.userId, loaded.projectId);
-            const std::string bytesToWrite = !request.binaryPayload.empty()
-                                                 ? request.binaryPayload
-                                                 : nextDocJson.value_or(std::string());
-            if (!relPath.empty() && folder) {
-                const fs::path target = folder->folder / wire::pathFromUtf8(relPath);
-                if (!store::insideFolder(folder->folder, target)) {
-                    throw store::refuse(ErrorCode::Validation, "target file path escapes project folder");
+            const auto folder = resolveDocumentFolder(db, request.userId, loaded);
+            std::string bytesToWrite;
+
+            if (!request.binaryPayload.empty()) {
+                if (kind == "text-document") {
+                    beforeTextStorage = readProjectFileBytes(db, request.userId, loaded, relPath).value_or(std::string());
+                    afterTextStorage = request.binaryPayload;
+                    beforeTextForCoalesce = &beforeTextStorage;
+                    afterTextForCoalesce = &afterTextStorage;
                 }
-                if (payloadFormat == "snapshot_ref") {
-                    if (const auto prior = readProjectFileBytes(db, request.userId, loaded.projectId, relPath)) {
-                        (void)storeUndoBlob(folder->folder, *prior);
+                bytesToWrite = request.binaryPayload;
+            } else if (nextDocJson) {
+                if (kind == "text-document") {
+                    beforeTextStorage = readProjectFileBytes(db, request.userId, loaded, relPath).value_or(std::string());
+                    const Ordered parsed = Ordered::parse(*nextDocJson, nullptr, false);
+                    if (!parsed.is_discarded() && parsed.is_object()) {
+                        if (parsed.contains("content") && parsed["content"].is_string()) {
+                            bytesToWrite = parsed["content"].get<std::string>();
+                        } else if (parsed.contains("text") && parsed["text"].is_string()) {
+                            bytesToWrite = parsed["text"].get<std::string>();
+                        } else {
+                            bytesToWrite = *nextDocJson;
+                        }
+                    } else {
+                        bytesToWrite = *nextDocJson;
                     }
-                    (void)storeUndoBlob(folder->folder, bytesToWrite);
+                    afterTextStorage = bytesToWrite;
+                    beforeTextForCoalesce = &beforeTextStorage;
+                    afterTextForCoalesce = &afterTextStorage;
+                } else {
+                    bytesToWrite = *nextDocJson;
                 }
-                TempStagedFile staged = stageBytesInFolder(folder->folder, bytesToWrite);
-                filebatch::FileOp fop;
-                fop.kind = filebatch::FileOp::Kind::Publish;
-                fop.path = target;
-                fop.staged = wire::pathUtf8(staged.path);
-
-                auto prepared = filebatch::PreparedBatch::prepare(
-                    db, database, std::string(kLiveFileMutationKind), loaded.id, mutationId, {fop}, roots,
-                    request.userId, std::move(stagedRegistry), hooks);
-                if (auto* err = std::get_if<wire::WireError>(&prepared)) {
-                    throw Refusal(std::move(*err));
-                }
-                preparedFiles.emplace(std::get<filebatch::PreparedBatch>(std::move(prepared)));
-                if (auto applyErr = preparedFiles->apply()) {
-                    preparedFiles.reset();
-                    throw Refusal(std::move(*applyErr));
-                }
-            }
-
-            if (kind == "game") {
-                Statement upd(db, "UPDATE games SET revision = ?, draft_updated_at = ?, updated_at = ? WHERE id = ? AND user_id = ?");
-                if (!upd.integer(nextRev).text(nextUpdatedAt).text(nextUpdatedAt).text(loaded.id).text(request.userId).done()) {
-                    throw store::refuse(ErrorCode::Internal, std::string("failed updating game row: ") + sqlite3_errmsg(db));
+            } else if (payloadFormat == "patch") {
+                if (kind == "text-document") {
+                    beforeTextStorage = readProjectFileBytes(db, request.userId, loaded, relPath).value_or(std::string());
+                    bytesToWrite = applyTextPatchPayload(beforeTextStorage, forwardPayload);
+                    afterTextStorage = bytesToWrite;
+                    beforeTextForCoalesce = &beforeTextStorage;
+                    afterTextForCoalesce = &afterTextStorage;
+                } else {
+                    const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
+                    const Ordered patched = applyJsonPatchPayload(currentDoc, forwardPayload);
+                    bytesToWrite = savejson::stringify(patched, 0);
                 }
             } else {
-                const std::string contentHash = wire::sha256Hex(bytesToWrite);
-                Statement upd(db, "UPDATE nodetool_assets SET revision = ?, content_hash = ?, size = ?, updated_at = ? "
-                                  "WHERE id = ? AND user_id = ?");
-                if (!upd.integer(nextRev)
-                         .text(contentHash)
-                         .integer(static_cast<std::int64_t>(bytesToWrite.size()))
-                         .text(nextUpdatedAt)
-                         .text(loaded.id)
-                         .text(request.userId)
-                         .done()) {
-                    throw store::refuse(ErrorCode::Internal, std::string("failed updating asset document row: ") + sqlite3_errmsg(db));
+                const auto blobHash = extractSnapshotBlobHash(forwardPayload);
+                const fs::path blobBase = folder ? folder->folder : database.parent_path();
+                if (!blobHash) {
+                    throw store::refuse(ErrorCode::Validation, "commitPatch requires fileBytes, nextDocumentJson, or valid snapshot_ref hash");
                 }
+                const auto blobBytes = loadUndoBlob(blobBase, *blobHash);
+                if (!blobBytes) {
+                    throw store::refuse(ErrorCode::NotFound, "snapshot blob " + *blobHash + " not found");
+                }
+                bytesToWrite = *blobBytes;
             }
+
+            const bool preservePriorBlob = (kind == "model3d" || kind == "game" || payloadFormat == "snapshot_ref");
+            const bool storeNewBlob = (payloadFormat == "snapshot_ref");
+            publishAuthoritativeFile(db, database, roots, request.userId, loaded, mutationId, bytesToWrite,
+                                     preservePriorBlob, storeNewBlob, preparedFiles, std::move(stagedRegistry), hooks);
+            updateAuthoritativeRow(db, loaded, request.userId, bytesToWrite, nextRev, nextUpdatedAt);
         } else {
             std::string serializedNext;
             if (nextDocJson) {
@@ -2400,7 +2788,7 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
                 serializedNext = savejson::stringify(parsed, 0);
             } else if (payloadFormat == "patch") {
                 const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
-                const Ordered patched = applyJsonPatchOps(currentDoc, forwardPayload);
+                const Ordered patched = applyJsonPatchPayload(currentDoc, forwardPayload);
                 serializedNext = savejson::stringify(patched, 0);
             } else {
                 throw store::refuse(ErrorCode::Validation, "commitPatch requires nextDocumentJson for snapshot_ref");
@@ -2409,6 +2797,14 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
                 const auto blobFolder = store::folderOf(db, request.userId, loaded.projectId);
                 const fs::path blobBase = blobFolder ? blobFolder->folder : database.parent_path();
                 const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
+                std::optional<savefiles::FolderLock> blobLock;
+                if (blobFolder) {
+                    blobLock.emplace(database, request.userId, blobFolder->projectId,
+                                     std::chrono::steady_clock::now() + std::chrono::seconds(5));
+                    if (!blobLock->held()) {
+                        throw store::refuse(ErrorCode::Busy, "the project folder lock was not taken for undo blob write");
+                    }
+                }
                 (void)storeUndoBlob(blobBase, savejson::stringify(currentDoc, 0));
                 (void)storeUndoBlob(blobBase, serializedNext);
             }
@@ -2417,8 +2813,10 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
 
         const std::size_t deltaBytes = rawDeltaJson ? rawDeltaJson->size() : 0U;
         const bool deltaOmitted = rawDeltaJson.has_value() && deltaBytes > kMaxInlineDeltaBytes;
-        pushUndoEntry(db, kind, loaded.id, request.userId, request.userId, actorInstance, mutationId,
-                      loaded.revision, nextRev, label, groupId, payloadFormat, forwardPayload, inversePayload, nextUpdatedAt);
+        const bool prunedUndo = pushUndoEntry(
+            db, kind, loaded.id, request.userId, request.userId, actorInstance, mutationId,
+            loaded.revision, nextRev, label, groupId, payloadFormat, forwardPayload, inversePayload, nextUpdatedAt,
+            nullptr, nullptr, beforeTextForCoalesce, afterTextForCoalesce);
         appendRevisionDelta(db, kind, loaded.id, request.userId, loaded.revision, nextRev, "apply",
                             mutationId, actorInstance, rawDeltaJson, deltaOmitted, deltaBytes, nextUpdatedAt);
 
@@ -2456,6 +2854,10 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
                 (void)preparedFiles->afterDurableCommit(db, true);
             } catch (...) { // NOLINT(bugprone-empty-catch): commit is durable; cleanup is best-effort
             }
+            preparedFiles.reset();
+        }
+        if (prunedUndo) {
+            (void)sweepUnreferencedUndoBlobs(db, database, request.userId, loaded.projectId, false);
         }
 
         RowWriteOutcome out;
@@ -2636,118 +3038,70 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
             }
             persistTimelineRow(db, loaded.row, request.userId, loaded.id, deltaRes.document, nextRev, nextUpdatedAt, actorInstance);
             emittedDelta = applyPayload;
+        } else if (payloadFormat == "delta" && nodetool::document_cores::extras::parseExtraDocumentKind(kind).has_value()) {
+            const ExtraDocumentKind extraKind = *nodetool::document_cores::extras::parseExtraDocumentKind(kind);
+            bool model3dFileIsJson = false;
+            const std::string initJson = loadExtraCoreInitJson(db, request.userId, loaded, model3dFileIsJson);
+            ExtraDocumentCore core(extraKind);
+            const auto initRes = core.init(initJson);
+            if (!initRes.ok) {
+                mapExtraCoreFailure(initRes);
+            }
+            const auto deltaRes = core.applyDelta(applyPayload);
+            if (!deltaRes.ok) {
+                throw store::refuse(ErrorCode::Validation,
+                                    "failed applying " + std::string(kind) + " " + direction + " delta: " + deltaRes.errorMessage,
+                                    {{"code", deltaRes.errorCode}});
+            }
+            persistExtraCoreDocument(db, database, roots, request.userId, loaded, mutationId, actorInstance,
+                                     extraKind, deltaRes.document, model3dFileIsJson, nextRev, nextUpdatedAt,
+                                     preparedFiles, std::move(stagedRegistry), hooks);
+            emittedDelta = applyPayload;
         } else if (payloadFormat == "patch") {
             if (isFileAuthoritativeKind(kind)) {
-                std::string bytesToWrite = applyPayload;
-                const Json parsed = Json::parse(applyPayload, nullptr, false);
-                if (parsed.is_object() && parsed.contains("content") && parsed["content"].is_string()) {
-                    bytesToWrite = parsed["content"].get<std::string>();
-                } else if (parsed.is_array() && kind == "game") {
+                const std::string relPath = fileRelPathForAuthoritative(kind, loaded.row);
+                std::string bytesToWrite;
+                if (kind == "text-document") {
+                    const std::string currentText = readProjectFileBytes(db, request.userId, loaded, relPath).value_or(std::string());
+                    bytesToWrite = applyTextPatchPayload(currentText, applyPayload);
+                } else {
                     const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
-                    const Ordered patched = applyJsonPatchOps(currentDoc, applyPayload);
+                    const Ordered patched = applyJsonPatchPayload(currentDoc, applyPayload);
                     bytesToWrite = savejson::stringify(patched, 0);
                 }
-                const std::string relPath = fileRelPathForAuthoritative(kind, loaded.row);
-                const auto folder = store::folderOf(db, request.userId, loaded.projectId);
-                if (!relPath.empty() && folder) {
-                    const fs::path target = folder->folder / wire::pathFromUtf8(relPath);
-                    if (!store::insideFolder(folder->folder, target)) {
-                        throw store::refuse(ErrorCode::Validation, "target file path escapes project folder");
-                    }
-                    TempStagedFile staged = stageBytesInFolder(folder->folder, bytesToWrite);
-                    filebatch::FileOp fop;
-                    fop.kind = filebatch::FileOp::Kind::Publish;
-                    fop.path = target;
-                    fop.staged = wire::pathUtf8(staged.path);
-                    auto prepared = filebatch::PreparedBatch::prepare(
-                        db, database, std::string(kLiveFileMutationKind), loaded.id, mutationId, {fop}, roots,
-                        request.userId, std::move(stagedRegistry), hooks);
-                    if (auto* err = std::get_if<wire::WireError>(&prepared)) throw Refusal(std::move(*err));
-                    preparedFiles.emplace(std::get<filebatch::PreparedBatch>(std::move(prepared)));
-                    if (auto applyErr = preparedFiles->apply()) {
-                        preparedFiles.reset();
-                        throw Refusal(std::move(*applyErr));
-                    }
-                }
-                if (kind == "game") {
-                    Statement upd(db, "UPDATE games SET revision = ?, draft_updated_at = ?, updated_at = ? WHERE id = ? AND user_id = ?");
-                    if (!upd.integer(nextRev).text(nextUpdatedAt).text(nextUpdatedAt).text(loaded.id).text(request.userId).done()) {
-                        throw store::refuse(ErrorCode::Internal, std::string("failed updating game row: ") + sqlite3_errmsg(db));
-                    }
-                } else {
-                    const std::string contentHash = wire::sha256Hex(bytesToWrite);
-                    Statement upd(db, "UPDATE nodetool_assets SET revision = ?, content_hash = ?, size = ?, updated_at = ? "
-                                      "WHERE id = ? AND user_id = ?");
-                    if (!upd.integer(nextRev)
-                             .text(contentHash)
-                             .integer(static_cast<std::int64_t>(bytesToWrite.size()))
-                             .text(nextUpdatedAt)
-                             .text(loaded.id)
-                             .text(request.userId)
-                             .done()) {
-                        throw store::refuse(ErrorCode::Internal, std::string("failed updating asset row: ") + sqlite3_errmsg(db));
-                    }
-                }
+                const bool preservePriorBlob = (kind == "model3d" || kind == "game");
+                publishAuthoritativeFile(db, database, roots, request.userId, loaded, mutationId, bytesToWrite,
+                                         preservePriorBlob, false, preparedFiles, std::move(stagedRegistry), hooks);
+                updateAuthoritativeRow(db, loaded, request.userId, bytesToWrite, nextRev, nextUpdatedAt);
                 emittedDelta = Json{{"kind", loaded.kind}, {"payloadFormat", "patch"}, {"patch", applyPayload}}.dump();
             } else {
                 const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
-                const Ordered nextDoc = applyJsonPatchOps(currentDoc, applyPayload);
+                const Ordered nextDoc = applyJsonPatchPayload(currentDoc, applyPayload);
                 const std::string serialized = savejson::stringify(nextDoc, 0);
                 persistColumnDocumentRow(db, loaded, request.userId, serialized, nextRev, nextUpdatedAt, actorInstance);
-                emittedDelta = Json{{"kind", loaded.kind}, {"payloadFormat", "patch"}, {"ops", Json::parse(applyPayload)}}.dump();
+                const Json parsedPatch = Json::parse(applyPayload, nullptr, false);
+                if (parsedPatch.is_array()) {
+                    emittedDelta = Json{{"kind", loaded.kind}, {"payloadFormat", "patch"}, {"ops", parsedPatch}}.dump();
+                } else {
+                    emittedDelta = Json{{"kind", loaded.kind}, {"payloadFormat", "patch"}, {"patch", applyPayload}}.dump();
+                }
             }
         } else if (payloadFormat == "snapshot_ref") {
             const auto blobHash = extractSnapshotBlobHash(applyPayload);
             if (!blobHash) {
                 throw store::refuse(ErrorCode::Validation, "snapshot_ref payload must carry a 64-hex sha256 blob hash");
             }
-            const auto folder = store::folderOf(db, request.userId, loaded.projectId);
+            const auto folder = resolveDocumentFolder(db, request.userId, loaded);
             const fs::path blobBase = folder ? folder->folder : database.parent_path();
             const auto blobBytes = loadUndoBlob(blobBase, *blobHash);
             if (!blobBytes) {
                 throw store::refuse(ErrorCode::NotFound, "undo snapshot blob " + *blobHash + " not found");
             }
             if (isFileAuthoritativeKind(kind)) {
-                const std::string relPath = fileRelPathForAuthoritative(kind, loaded.row);
-                if (!relPath.empty() && folder) {
-                    const fs::path target = folder->folder / wire::pathFromUtf8(relPath);
-                    if (!store::insideFolder(folder->folder, target)) {
-                        throw store::refuse(ErrorCode::Validation, "target file path escapes project folder");
-                    }
-                    TempStagedFile staged = stageBytesInFolder(folder->folder, *blobBytes);
-                    filebatch::FileOp fop;
-                    fop.kind = filebatch::FileOp::Kind::Publish;
-                    fop.path = target;
-                    fop.staged = wire::pathUtf8(staged.path);
-                    auto prepared = filebatch::PreparedBatch::prepare(
-                        db, database, std::string(kLiveFileMutationKind), loaded.id, mutationId, {fop}, roots,
-                        request.userId, std::move(stagedRegistry), hooks);
-                    if (auto* err = std::get_if<wire::WireError>(&prepared)) throw Refusal(std::move(*err));
-                    preparedFiles.emplace(std::get<filebatch::PreparedBatch>(std::move(prepared)));
-                    if (auto applyErr = preparedFiles->apply()) {
-                        preparedFiles.reset();
-                        throw Refusal(std::move(*applyErr));
-                    }
-                }
-                if (kind == "game") {
-                    Statement upd(db, "UPDATE games SET revision = ?, draft_updated_at = ?, updated_at = ? WHERE id = ? AND user_id = ?");
-                    if (!upd.integer(nextRev).text(nextUpdatedAt).text(nextUpdatedAt).text(loaded.id).text(request.userId).done()) {
-                        throw store::refuse(ErrorCode::Internal, std::string("failed updating game row: ") + sqlite3_errmsg(db));
-                    }
-                } else {
-                    const std::string contentHash = wire::sha256Hex(*blobBytes);
-                    Statement upd(db, "UPDATE nodetool_assets SET revision = ?, content_hash = ?, size = ?, updated_at = ? "
-                                      "WHERE id = ? AND user_id = ?");
-                    if (!upd.integer(nextRev)
-                             .text(contentHash)
-                             .integer(static_cast<std::int64_t>(blobBytes->size()))
-                             .text(nextUpdatedAt)
-                             .text(loaded.id)
-                             .text(request.userId)
-                             .done()) {
-                        throw store::refuse(ErrorCode::Internal, std::string("failed updating asset row: ") + sqlite3_errmsg(db));
-                    }
-                }
+                publishAuthoritativeFile(db, database, roots, request.userId, loaded, mutationId, *blobBytes,
+                                         /*preservePriorBlob=*/true, /*storeNewBlob=*/false,
+                                         preparedFiles, std::move(stagedRegistry), hooks);
+                updateAuthoritativeRow(db, loaded, request.userId, *blobBytes, nextRev, nextUpdatedAt);
             } else {
                 const Ordered restored = Ordered::parse(*blobBytes, nullptr, false);
                 if (restored.is_discarded() || !restored.is_object()) {
@@ -2807,6 +3161,7 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
                 (void)preparedFiles->afterDurableCommit(db, true);
             } catch (...) { // NOLINT(bugprone-empty-catch): commit is durable; cleanup is best-effort
             }
+            preparedFiles.reset();
         }
 
         RowWriteOutcome out;
@@ -2975,7 +3330,7 @@ RowWriteOutcome handleCheckpoint(sqlite3* db, const fs::path& database, const De
                     store::requireOk(db, maxQ, "text_document_versions max lookup");
                 }
                 const std::string relPath = fileRelPathForAuthoritative(kind, loaded.row);
-                const std::string content = readProjectFileBytes(db, request.userId, loaded.projectId, relPath).value_or(std::string());
+                const std::string content = readProjectFileBytes(db, request.userId, loaded, relPath).value_or(std::string());
                 const std::string contentHash = wire::sha256Hex(content);
                 const std::string verId = transport::randomHex32();
                 Statement ins(db, "INSERT INTO text_document_versions "
@@ -3128,8 +3483,12 @@ RowWriteOutcome runWrite(sqlite3* db, const fs::path& database, const Descriptor
                          filebatch::StagedRegistry stagedRegistry,
                          std::shared_ptr<filebatch::Hooks> hooks) {
     try {
-        if (request.method == "documents.applyOp") return handleApplyOpOrBatch(db, request, false);
-        if (request.method == "documents.applyBatch") return handleApplyOpOrBatch(db, request, true);
+        if (request.method == "documents.applyOp") {
+            return handleApplyOpOrBatch(db, database, roots, request, false, std::move(stagedRegistry), std::move(hooks));
+        }
+        if (request.method == "documents.applyBatch") {
+            return handleApplyOpOrBatch(db, database, roots, request, true, std::move(stagedRegistry), std::move(hooks));
+        }
         if (request.method == "documents.commitPatch") {
             return handleCommitPatch(db, database, roots, request, std::move(stagedRegistry), std::move(hooks));
         }
@@ -3317,6 +3676,71 @@ void appendLegacyRevisionDelta(sqlite3* db, std::string_view canonicalKind, cons
                                const std::string& createdAt) {
     appendRevisionDelta(db, canonicalKind, documentId, userId, baseRevision, newRevision, "legacy_save",
                         mutationId, actorInstance, std::nullopt, true, 0, createdAt);
+}
+
+std::size_t sweepUnreferencedUndoBlobsForProjects(sqlite3* db, const fs::path& database,
+                                                  const std::string& userId,
+                                                  const std::set<std::string>& projectIds,
+                                                  const std::set<std::string>& alreadyLockedProjects) {
+    if (projectIds.empty()) return 0;
+
+    struct TargetDir {
+        std::string lockProjectId;
+        fs::path dir;
+    };
+    std::vector<TargetDir> targets;
+    std::unordered_set<std::string> seenDirs;
+
+    for (const std::string& projId : projectIds) {
+        const auto folder = store::folderOf(db, userId, projId);
+        const fs::path dir = undoBlobDir(folder ? folder->folder : database.parent_path());
+        const std::string key = wire::pathUtf8(dir.lexically_normal());
+        if (!seenDirs.insert(key).second) continue;
+        if (!dirHasCandidateUndoBlobs(dir)) continue;
+        targets.push_back({folder ? folder->projectId : std::string(), dir});
+    }
+    if (targets.empty()) return 0;
+
+    std::size_t sweptTotal = 0;
+    for (const TargetDir& target : targets) {
+        std::optional<savefiles::FolderLock> lock;
+        if (!target.lockProjectId.empty() && !alreadyLockedProjects.contains(target.lockProjectId)) {
+            lock.emplace(database, userId, target.lockProjectId,
+                         std::chrono::steady_clock::now() + std::chrono::seconds(5));
+            if (!lock->held()) continue;
+        }
+        if (!dirHasCandidateUndoBlobs(target.dir)) continue;
+
+        const std::unordered_set<std::string> liveHashes = collectLiveUndoBlobHashes(db);
+        std::error_code ec;
+        for (auto it = fs::directory_iterator(target.dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+            std::error_code stEc;
+            const auto st = fs::symlink_status(it->path(), stEc);
+            if (stEc || !fs::is_regular_file(st)) continue;
+            const std::string name = wire::pathUtf8(it->path().filename());
+            if (!isLowerHex64(name)) continue;
+            if (liveHashes.contains(name)) continue;
+            std::error_code rmEc;
+            if (fs::remove(it->path(), rmEc) && !rmEc) {
+                ++sweptTotal;
+            }
+        }
+    }
+    return sweptTotal;
+}
+
+std::size_t sweepUnreferencedUndoBlobs(sqlite3* db, const fs::path& database,
+                                       const std::string& userId, const std::string& projectId,
+                                       bool folderLockAlreadyHeld) {
+    std::set<std::string> alreadyLocked;
+    if (folderLockAlreadyHeld) {
+        if (const auto folder = store::folderOf(db, userId, projectId)) {
+            alreadyLocked.insert(folder->projectId);
+        } else {
+            alreadyLocked.insert(projectId);
+        }
+    }
+    return sweepUnreferencedUndoBlobsForProjects(db, database, userId, {projectId}, alreadyLocked);
 }
 
 } // namespace nodetool::daemon::server::documentlive

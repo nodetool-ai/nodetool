@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -99,5 +100,20 @@ void appendLegacyRevisionDelta(sqlite3* db, std::string_view canonicalKind, cons
                                const std::string& userId, std::int64_t baseRevision, std::int64_t newRevision,
                                const std::string& mutationId, const std::string& actorInstance,
                                const std::string& createdAt);
+
+// Sweeps unreferenced `.nodetool/undo-blobs/<sha256>` files for one project under FolderLock
+// (or directly when `folderLockAlreadyHeld` is true), preserving any blob still referenced by
+// any remaining `document_undo_entries` row or any active `image_documents` /
+// `image_document_versions` `ntlayer:<sha256>` ref. Returns the number of swept files.
+std::size_t sweepUnreferencedUndoBlobs(sqlite3* db, const std::filesystem::path& database,
+                                       const std::string& userId, const std::string& projectId,
+                                       bool folderLockAlreadyHeld = false);
+
+// Sweeps unreferenced `.nodetool/undo-blobs/<sha256>` files across multiple projects,
+// acquiring FolderLock for each project not listed in `alreadyLockedProjects`.
+std::size_t sweepUnreferencedUndoBlobsForProjects(sqlite3* db, const std::filesystem::path& database,
+                                                  const std::string& userId,
+                                                  const std::set<std::string>& projectIds,
+                                                  const std::set<std::string>& alreadyLockedProjects = {});
 
 } // namespace nodetool::daemon::server::documentlive

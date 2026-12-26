@@ -1588,6 +1588,627 @@ void timelineLiveEndToEnd() {
     finish(f);
 }
 
+// 10. Phase 5 Wave 2A: native "text-document" live RPCs (sync PreparedBatch read-your-writes,
+//     ExtraDocumentCore applyOp/applyBatch + failedIndex rollback, unified-diff commitPatch +
+//     native C++ unified-diff undo/redo, getDeltasSince contiguity, text_document_versions checkpoint).
+void textDocumentLiveEndToEnd() {
+    const Fixture f = makeFixture("doclive-textdoc", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string assetId = hex32();
+    const std::string now = "2026-12-26T12:00:00.000Z";
+    const fs::path docPath = f.folder("1") / "Notes" / "live.md";
+    fs::create_directories(docPath.parent_path());
+    const std::string initialText = "alpha\nbeta\ngamma\n";
+    { std::ofstream(docPath, std::ios::binary) << initialText; }
+    execSql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, size, workspace_path, content_hash, revision, created_at, updated_at) VALUES ('" +
+                assetId + "', '1', '" + projId + "', 'live.md', 'text/markdown', " +
+                std::to_string(initialText.size()) + ", 'Notes/live.md', '" + wire::sha256Hex(initialText) +
+                "', 0, '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+    const std::string tabA = hex32();
+
+    // 1. applyOp (replaceLines) -> synchronous PreparedBatch read-your-writes on disk!
+    const Json op1 = decodeReply(okValue(client->call("documents.applyOp",
+                                                      {{"kind", "text-document"},
+                                                       {"id", assetId},
+                                                       {"op", {{"op", "replaceLines"}, {"startLine", 1}, {"endLine", 2}, {"lines", {"BETA"}}}},
+                                                       {"expectedRevision", 0},
+                                                       {"mutationId", hex32()},
+                                                       {"label", "Uppercase beta"},
+                                                       {"editingInstance", tabA}}).wait(),
+                                         "text-document replaceLines"));
+    require(op1.at("revision") == 1, "text-document rev 1");
+    require(readFile(docPath) == "alpha\nBETA\ngamma\n", "text-document sync PreparedBatch read-your-writes");
+
+    // 2. applyBatch failure rolls back atomically with failedIndex=1 and leaves disk unchanged!
+    {
+        Raw rawCheck = Raw::open(f.database);
+        const auto badId = rawCheck.request("documents.applyBatch",
+                                            {{"kind", "text-document"},
+                                             {"id", assetId},
+                                             {"ops",
+                                              {{{"op", "insertText"}, {"offset", 0}, {"text", "# "}},
+                                               {{"op", "replaceRange"}, {"startOffset", 9999}, {"endOffset", 10000}, {"insertText", "bad"}}}},
+                                             {"expectedRevision", 1},
+                                             {"mutationId", hex32()}});
+        const wire::Response badResp = rawCheck.response(badId);
+        require(!badResp.ok() && badResp.error.has_value() && badResp.error->data.contains("failedIndex") &&
+                    badResp.error->data.at("failedIndex") == 1,
+                "text-document failed batch reports failedIndex=1");
+    }
+    require(readFile(docPath) == "alpha\nBETA\ngamma\n", "text-document failed batch left disk unchanged");
+
+    // 3. commitPatch with raw POSIX unified diff (no fileBytes, computed via patch_engine.h) + native C++ undo/redo!
+    const std::string fwdDiff = "@@ -1,3 +1,3 @@\n alpha\n BETA\n-gamma\n+GAMMA\n";
+    const std::string invDiff = "@@ -1,3 +1,3 @@\n alpha\n BETA\n-GAMMA\n+gamma\n";
+    const Json cpPatch = decodeReply(okValue(client->call("documents.commitPatch",
+                                                          {{"kind", "text-document"},
+                                                           {"id", assetId},
+                                                           {"expectedRevision", 1},
+                                                           {"mutationId", hex32()},
+                                                           {"payloadFormat", "patch"},
+                                                           {"forwardPayload", fwdDiff},
+                                                           {"inversePayload", invDiff},
+                                                           {"label", "Uppercase gamma"}}).wait(),
+                                             "text-document unified diff commitPatch"));
+    require(cpPatch.at("revision") == 2, "text-document patch rev 2");
+    require(readFile(docPath) == "alpha\nBETA\nGAMMA\n", "text-document unified diff applied synchronously to disk");
+
+    // Undo unified diff -> restores gamma!
+    const Json undo1 = decodeReply(okValue(client->call("documents.undo",
+                                                        {{"kind", "text-document"}, {"id", assetId}, {"expectedRevision", 2}, {"mutationId", hex32()}}).wait(),
+                                           "text-document undo unified diff"));
+    require(undo1.at("revision") == 3 && readFile(docPath) == "alpha\nBETA\ngamma\n",
+            "text-document native C++ unified-diff undo restored gamma");
+
+    // Undo delta -> restores beta!
+    const Json undo2 = decodeReply(okValue(client->call("documents.undo",
+                                                        {{"kind", "text-document"}, {"id", assetId}, {"expectedRevision", 3}, {"mutationId", hex32()}}).wait(),
+                                           "text-document undo delta"));
+    require(undo2.at("revision") == 4 && readFile(docPath) == initialText,
+            "text-document native C++ delta undo restored initial text");
+
+    // Redo x2 -> restores BETA and GAMMA!
+    (void)okValue(client->call("documents.redo",
+                               {{"kind", "text-document"}, {"id", assetId}, {"expectedRevision", 4}, {"mutationId", hex32()}}).wait(),
+                  "text-document redo delta");
+    require(readFile(docPath) == "alpha\nBETA\ngamma\n", "text-document redo delta restored BETA");
+    (void)okValue(client->call("documents.redo",
+                               {{"kind", "text-document"}, {"id", assetId}, {"expectedRevision", 5}, {"mutationId", hex32()}}).wait(),
+                  "text-document redo unified diff");
+    require(readFile(docPath) == "alpha\nBETA\nGAMMA\n", "text-document redo unified diff restored GAMMA");
+
+    // 4. Checkpoint writes text_document_versions row with latest content!
+    const Json cp = decodeReply(okValue(client->call("documents.checkpoint",
+                                                     {{"kind", "text-document"},
+                                                      {"id", assetId},
+                                                      {"expectedRevision", 6},
+                                                      {"name", "Draft 1"},
+                                                      {"saveType", "checkpoint"}}).wait(),
+                                        "text-document checkpoint"));
+    require(cp.at("revision") == 6 && cp.contains("versionId"), "text-document checkpoint returned versionId");
+    require(querySqlText(f.database, "SELECT content FROM text_document_versions WHERE id = '" +
+                                         cp.at("versionId").get<std::string>() + "'") == "alpha\nBETA\nGAMMA\n",
+            "text_document_versions captured latest disk content");
+
+    close(client);
+    finish(f);
+}
+
+// 11. Phase 5 Wave 2A: native "model3d" live RPCs (sync .glb write, pre-overwrite .nodetool/undo-blobs/<sha256>
+//     preservation, undo/redo byte swap, blob GC on redo-branch prune and on asset delete, ExtraDocumentCore applyOp).
+void model3dLiveEndToEnd() {
+    const Fixture f = makeFixture("doclive-model3d", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string glbId = hex32();
+    const std::string now = "2026-12-26T12:10:00.000Z";
+    const fs::path glbPath = f.folder("1") / "Models" / "hero.glb";
+    const fs::path blobDir = f.folder("1") / ".nodetool" / "undo-blobs";
+    fs::create_directories(glbPath.parent_path());
+
+    const std::string v0 = "glTF_BINARY_V0";
+    const std::string v1 = "glTF_BINARY_V1_SCALED";
+    const std::string v2 = "glTF_BINARY_V2_BRANCH_A";
+    const std::string v3 = "glTF_BINARY_V3_BRANCH_B";
+    const std::string h0 = wire::sha256Hex(v0);
+    const std::string h1 = wire::sha256Hex(v1);
+    const std::string h2 = wire::sha256Hex(v2);
+    const std::string h3 = wire::sha256Hex(v3);
+    { std::ofstream(glbPath, std::ios::binary) << v0; }
+    execSql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, size, workspace_path, content_hash, revision, created_at, updated_at) VALUES ('" +
+                glbId + "', '1', '" + projId + "', 'hero.glb', 'model/gltf-binary', " + std::to_string(v0.size()) +
+                ", 'Models/hero.glb', '" + h0 + "', 0, '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+
+    // Commit v0 -> v1 -> v2 via snapshot_ref: preserves prior .glb bytes into .nodetool/undo-blobs/<sha256>!
+    (void)okValue(client->call("documents.commitPatch",
+                               {{"kind", "model3d"},
+                                {"id", glbId},
+                                {"expectedRevision", 0},
+                                {"mutationId", hex32()},
+                                {"payloadFormat", "snapshot_ref"},
+                                {"forwardPayload", h1},
+                                {"inversePayload", h0}},
+                               bytes(v1)).wait(),
+                  "model3d v0->v1");
+    require(readFile(glbPath) == v1, "model3d v1 written synchronously");
+    require(fs::exists(blobDir / h0) && readFile(blobDir / h0) == v0, "prior v0 .glb preserved in undo-blobs");
+    require(fs::exists(blobDir / h1) && readFile(blobDir / h1) == v1, "v1 .glb stored in undo-blobs");
+
+    (void)okValue(client->call("documents.commitPatch",
+                               {{"kind", "model3d"},
+                                {"id", glbId},
+                                {"expectedRevision", 1},
+                                {"mutationId", hex32()},
+                                {"payloadFormat", "snapshot_ref"},
+                                {"forwardPayload", h2},
+                                {"inversePayload", h1}},
+                               bytes(v2)).wait(),
+                  "model3d v1->v2");
+    require(readFile(glbPath) == v2 && fs::exists(blobDir / h2), "model3d v2 written and blob stored");
+
+    // Undo v2 -> v1, redo v1 -> v2, then undo back to v1!
+    (void)okValue(client->call("documents.undo",
+                               {{"kind", "model3d"}, {"id", glbId}, {"expectedRevision", 2}, {"mutationId", hex32()}}).wait(),
+                  "model3d undo v2->v1");
+    require(readFile(glbPath) == v1, "model3d undo swapped back to v1");
+    (void)okValue(client->call("documents.redo",
+                               {{"kind", "model3d"}, {"id", glbId}, {"expectedRevision", 3}, {"mutationId", hex32()}}).wait(),
+                  "model3d redo v1->v2");
+    require(readFile(glbPath) == v2, "model3d redo swapped back to v2");
+    (void)okValue(client->call("documents.undo",
+                               {{"kind", "model3d"}, {"id", glbId}, {"expectedRevision", 4}, {"mutationId", hex32()}}).wait(),
+                  "model3d undo v2->v1 again");
+    require(readFile(glbPath) == v1, "model3d back at v1 before branch divergence");
+
+    // Commit v1 -> v3: clears the 'undone' v2 branch -> GC sweeps h2 while preserving h0, h1, h3!
+    (void)okValue(client->call("documents.commitPatch",
+                               {{"kind", "model3d"},
+                                {"id", glbId},
+                                {"expectedRevision", 5},
+                                {"mutationId", hex32()},
+                                {"payloadFormat", "snapshot_ref"},
+                                {"forwardPayload", h3},
+                                {"inversePayload", h1}},
+                               bytes(v3)).wait(),
+                  "model3d v1->v3");
+    require(readFile(glbPath) == v3, "model3d v3 written synchronously");
+    require(!fs::exists(blobDir / h2), "unreferenced pruned v2 blob swept by GC under FolderLock");
+    require(fs::exists(blobDir / h0) && fs::exists(blobDir / h1) && fs::exists(blobDir / h3),
+            "still-referenced h0, h1, h3 blobs preserved by GC");
+
+    // ExtraDocumentCore applyOp + undo/redo on model3d scene metadata leaves binary .glb intact!
+    const std::string mutObj = hex32();
+    const Json addObjRes = decodeReply(okValue(client->call("documents.applyOp",
+                                                            {{"kind", "model3d"},
+                                                             {"id", glbId},
+                                                             {"op", {{"op", "add_object"}, {"kind", "box"}, {"name", "Crate"}, {"position", {1, 2, 3}}}},
+                                                             {"expectedRevision", 6},
+                                                             {"mutationId", mutObj},
+                                                             {"idSeed", mutObj}}).wait(),
+                                               "model3d applyOp add_object"));
+    require(addObjRes.at("revision") == 7 && addObjRes.at("idMap").contains("object"), "model3d add_object minted id");
+    require(readFile(glbPath) == v3, "model3d metadata applyOp preserved binary .glb bytes");
+    const Json m3dSnap = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "model3d"}, {"id", glbId}}).wait(), "model3d snap"));
+    require(m3dSnap.at("document").at("objects").size() == 1 && m3dSnap.at("document").at("objects")[0].at("name") == "Crate",
+            "model3d snapshot hydrated objects");
+    const Json m3dCp = decodeReply(okValue(client->call("documents.checkpoint", {{"kind", "model3d"}, {"id", glbId}}).wait(), "model3d checkpoint"));
+    require(!m3dCp.contains("versionId"), "model3d has no draft version table");
+
+    // Deleting the model3d asset removes self-owned undo entries AND sweeps all now-unreferenced undo blobs!
+    (void)okValue(client->call("assets.delete", {{"id", glbId}}).wait(), "delete model3d asset");
+    require(!fs::exists(blobDir / h0) && !fs::exists(blobDir / h1) && !fs::exists(blobDir / h3),
+            "deleting model3d asset swept all unreferenced undo blobs under FolderLock");
+
+    close(client);
+    finish(f);
+}
+
+// 12. Phase 5 Wave 2A: native "game" live RPCs (sync <source_root>/draft.json write,
+//     games.revision increment, pre-overwrite undo-blob preservation, applyOp/applyBatch/undo/redo).
+void gameLiveEndToEnd() {
+    const Fixture f = makeFixture("doclive-game", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string gameId = hex32();
+    const std::string now = "2026-12-26T12:20:00.000Z";
+    const fs::path draftPath = f.folder("1") / "Games" / "Quest" / "draft.json";
+    const fs::path blobDir = f.folder("1") / ".nodetool" / "undo-blobs";
+    fs::create_directories(draftPath.parent_path());
+    const std::string initialDraft = R"({"schemaVersion":1,"entrySceneId":"main","scenes":[{"id":"main","name":"main","entities":[]}],"assets":{}})";
+    { std::ofstream(draftPath, std::ios::binary) << initialDraft; }
+    execSql(f.database,
+            "INSERT INTO games (id, user_id, project_id, workspace_id, name, source_root, current_revision, "
+            "draft_updated_at, draft_base_revision, draft_version_id, revision, created_at, updated_at) VALUES ('" +
+                gameId + "', '1', '" + projId + "', '', 'Quest', 'Games/Quest', 'rev0', '" + now +
+                "', 'rev0', 'v0', 0, '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+    const std::string mut1 = hex32();
+
+    // 1. applyOp add_entity -> writes <source_root>/draft.json synchronously + increments games.revision!
+    const Json op1 = decodeReply(okValue(client->call("documents.applyOp",
+                                                      {{"kind", "game"},
+                                                       {"id", gameId},
+                                                       {"op",
+                                                        {{"op", "add_entity"},
+                                                         {"scene_id", "main"},
+                                                         {"entity", {{"name", "Hero"}, {"x", 10}, {"y", 20}}}}},
+                                                       {"expectedRevision", 0},
+                                                       {"mutationId", mut1},
+                                                       {"idSeed", mut1},
+                                                       {"label", "Spawn Hero"}}).wait(),
+                                         "game add_entity"));
+    require(op1.at("revision") == 1 && op1.at("idMap").contains("entity"), "game add_entity rev 1 + minted entity id");
+    const std::string heroId = op1.at("idMap").at("entity").get<std::string>();
+    require(querySqlText(f.database, "SELECT revision FROM games WHERE id = '" + gameId + "'") == "1",
+            "games.revision incremented to 1");
+    const Json diskAfterOp1 = Json::parse(readFile(draftPath));
+    require(diskAfterOp1.at("scenes")[0].at("entities").size() == 1 &&
+                diskAfterOp1.at("scenes")[0].at("entities")[0].at("id") == heroId,
+            "game draft.json written synchronously with Hero entity");
+    require(fs::exists(blobDir / wire::sha256Hex(initialDraft)),
+            "prior game draft.json bytes preserved in .nodetool/undo-blobs/<sha256>");
+
+    // 2. applyBatch failure rolls back atomically with failedIndex=1!
+    {
+        Raw rawCheck = Raw::open(f.database);
+        const auto badId = rawCheck.request("documents.applyBatch",
+                                            {{"kind", "game"},
+                                             {"id", gameId},
+                                             {"ops",
+                                              {{{"op", "add_scene"}, {"scene_id", "boss"}},
+                                               {{"op", "remove_entity"}, {"entity_id", "nonexistent"}}}},
+                                             {"expectedRevision", 1},
+                                             {"mutationId", hex32()}});
+        const wire::Response badResp = rawCheck.response(badId);
+        require(!badResp.ok() && badResp.error.has_value() && badResp.error->data.contains("failedIndex") &&
+                    badResp.error->data.at("failedIndex") == 1,
+                "game failed batch reports failedIndex=1");
+    }
+    require(Json::parse(readFile(draftPath)).at("scenes").size() == 1, "game failed batch left draft.json unchanged");
+
+    // 3. Undo & Redo update <source_root>/draft.json synchronously and increment games.revision!
+    const Json undoRes = decodeReply(okValue(client->call("documents.undo",
+                                                          {{"kind", "game"}, {"id", gameId}, {"expectedRevision", 1}, {"mutationId", hex32()}}).wait(),
+                                             "game undo"));
+    require(undoRes.at("revision") == 2, "game undo rev 2");
+    require(querySqlText(f.database, "SELECT revision FROM games WHERE id = '" + gameId + "'") == "2",
+            "games.revision incremented to 2 on undo");
+    require(Json::parse(readFile(draftPath)).at("scenes")[0].at("entities").empty(),
+            "game undo removed Hero from draft.json synchronously");
+
+    const Json redoRes = decodeReply(okValue(client->call("documents.redo",
+                                                          {{"kind", "game"}, {"id", gameId}, {"expectedRevision", 2}, {"mutationId", hex32()}}).wait(),
+                                             "game redo"));
+    require(redoRes.at("revision") == 3, "game redo rev 3");
+    require(querySqlText(f.database, "SELECT revision FROM games WHERE id = '" + gameId + "'") == "3",
+            "games.revision incremented to 3 on redo");
+    require(Json::parse(readFile(draftPath)).at("scenes")[0].at("entities").size() == 1,
+            "game redo restored Hero to draft.json synchronously");
+
+    // 4. Checkpoint omits versionId (no draft version table).
+    const Json cp = decodeReply(okValue(client->call("documents.checkpoint", {{"kind", "game"}, {"id", gameId}}).wait(), "game checkpoint"));
+    require(cp.at("revision") == 3 && !cp.contains("versionId"), "game checkpoint omits versionId");
+
+    close(client);
+    finish(f);
+}
+
+// 13. Phase 5 Wave 2A: native "image_document" ("sketch" alias) live RPCs (ntlayer:<sha256> layer ops,
+//     inline base64 rejection, checkpoint expectedRevision race guard + atomic .sketch.ora publish +
+//     image_document_versions, undo-blob GC preserving active ntlayer:<sha256> & clearUndoReferences GC).
+void sketchLiveEndToEnd() {
+    const Fixture f = makeFixture("doclive-sketch", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string sketchId = hex32();
+    const std::string refAssetId = hex32();
+    const std::string now = "2026-12-26T12:30:00.000Z";
+    const fs::path oraPath = f.folder("1") / "Sketches" / "Art.sketch.ora";
+    const fs::path blobDir = f.folder("1") / ".nodetool" / "undo-blobs";
+    fs::create_directories(oraPath.parent_path());
+    fs::create_directories(blobDir);
+    const std::string initialOra = "ORA_ZIP_V0";
+    { std::ofstream(oraPath, std::ios::binary) << initialOra; }
+
+    // Seed two content-addressed layer blobs in .nodetool/undo-blobs/<sha256>.
+    const std::string activeLayerBytes = "PNG_LAYER_ACTIVE";
+    const std::string orphanLayerBytes = "PNG_LAYER_ORPHAN";
+    const std::string activeHash = wire::sha256Hex(activeLayerBytes);
+    const std::string orphanHash = wire::sha256Hex(orphanLayerBytes);
+    { std::ofstream(blobDir / activeHash, std::ios::binary) << activeLayerBytes; }
+    { std::ofstream(blobDir / orphanHash, std::ios::binary) << orphanLayerBytes; }
+
+    execSql(f.database,
+            "INSERT INTO image_documents (id, user_id, project_id, name, width, height, background_color, document, "
+            "revision, file_path, file_hash, created_at, updated_at) VALUES ('" +
+                sketchId + "', '1', '" + projId + "', 'Art', 1024, 1024, '#ffffff', "
+                "'{\"sketch\":{\"version\":3,\"canvas\":{\"width\":1024,\"height\":1024,\"backgroundColor\":\"#ffffff\"},\"layers\":[],\"activeLayerId\":\"\",\"maskLayerId\":null},\"layerBindings\":[]}', "
+                "0, 'Sketches/Art.sketch.ora', '" + wire::sha256Hex(initialOra) + "', '" + now + "', '" + now + "');");
+    execSql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, size, revision, created_at, updated_at) VALUES ('" +
+                refAssetId + "', '1', '" + projId + "', 'ref.png', 'image/png', 16, 0, '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+
+    // 1. Inline base64 data URL rejected on applyOp AND commitPatch!
+    const auto base64Op = client->call("documents.applyOp",
+                                       {{"kind", "sketch"},
+                                        {"id", sketchId},
+                                        {"op",
+                                         {{"op", "addLayer"},
+                                          {"layer",
+                                           {{"name", "Bad"},
+                                            {"type", "raster"},
+                                            {"blobRef", "data:image/png;base64,iVBORw0KGgo="}}}}},
+                                        {"expectedRevision", 0},
+                                        {"mutationId", hex32()}}).wait();
+    require(!base64Op, "inline base64 rejected on sketch applyOp");
+
+    const auto base64Patch = client->call("documents.commitPatch",
+                                          {{"kind", "image_document"},
+                                           {"id", sketchId},
+                                           {"expectedRevision", 0},
+                                           {"mutationId", hex32()},
+                                           {"payloadFormat", "patch"},
+                                           {"nextDocumentJson", R"({"sketch":{"version":3,"canvas":{"width":1024,"height":1024,"backgroundColor":"#ffffff"},"layers":[{"id":"l1","name":"Bad","type":"raster","dataUrl":"data:image/png;base64,AAAA"}],"activeLayerId":"l1","maskLayerId":null},"layerBindings":[]})"},
+                                           {"forwardPayload", "[]"},
+                                           {"inversePayload", "[]"}}).wait();
+    require(!base64Patch, "inline base64 rejected on sketch commitPatch");
+
+    // 2. Valid ntlayer:<sha256> layer ops via "sketch" alias -> rev 1, file_hash = NULL!
+    const std::string mutLayer1 = hex32();
+    const Json op1 = decodeReply(okValue(client->call("documents.applyOp",
+                                                      {{"kind", "sketch"},
+                                                       {"id", sketchId},
+                                                       {"op",
+                                                        {{"op", "addLayer"},
+                                                         {"layer",
+                                                          {{"name", "Background"},
+                                                           {"type", "raster"},
+                                                           {"blobRef", "ntlayer:" + activeHash}}}}},
+                                                       {"expectedRevision", 0},
+                                                       {"mutationId", mutLayer1},
+                                                       {"idSeed", mutLayer1},
+                                                       {"label", "Add active layer"}}).wait(),
+                                         "sketch addLayer active"));
+    require(op1.at("kind") == "image_document" && op1.at("revision") == 1 && op1.at("idMap").contains("layer"),
+            "sketch alias normalized to image_document and minted layer id");
+    require(querySqlText(f.database, "SELECT file_hash FROM image_documents WHERE id = '" + sketchId + "'").empty(),
+            "sketch live commit sets file_hash = NULL (never packs .sketch.ora inside daemon)");
+    require(readFile(oraPath) == initialOra, "daemon never mutates .sketch.ora on live op");
+
+    // 3. Add a temporary layer referencing orphanHash AND refAssetId, then undo it and branch so GC sweeps orphanHash!
+    const std::string mutLayer2 = hex32();
+    (void)okValue(client->call("documents.applyBatch",
+                               {{"kind", "image_document"},
+                                {"id", sketchId},
+                                {"ops",
+                                 {{{"op", "addLayer"},
+                                   {"layer",
+                                    {{"id", "temp-layer"},
+                                     {"name", "Orphan"},
+                                     {"type", "raster"},
+                                     {"blobRef", "ntlayer:" + orphanHash},
+                                     {"sourceAssetId", refAssetId}}}}}},
+                                {"expectedRevision", 1},
+                                {"mutationId", mutLayer2},
+                                {"label", "Add temp layer"}}).wait(),
+                  "sketch add temp layer");
+    // Undo temp layer -> moves ref to 'undone' stack (still blocks default assets.delete with undo_history_only!).
+    (void)okValue(client->call("documents.undo",
+                               {{"kind", "image_document"}, {"id", sketchId}, {"expectedRevision", 2}, {"mutationId", hex32()}}).wait(),
+                  "sketch undo temp layer");
+    require(fs::exists(blobDir / orphanHash), "orphanHash still preserved while referenced by undone entry");
+
+    // assets.delete with clearUndoReferences: true prunes the undone entry AND sweeps orphanHash while preserving activeHash!
+    (void)okValue(client->call("assets.delete", {{"id", refAssetId}, {"clearUndoReferences", true}}).wait(),
+                  "assets.delete clearUndoReferences sweeps unreferenced sketch blob");
+    require(!fs::exists(blobDir / orphanHash), "clearUndoReferences pruned undo entry and swept orphanHash");
+    require(fs::exists(blobDir / activeHash), "active image_documents ntlayer:<sha256> blob preserved by GC");
+
+    // 4. setCanvas updates SQL width/height/background_color columns (rev 3 -> 4)!
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "sketch"},
+                                {"id", sketchId},
+                                {"op", {{"op", "setCanvas"}, {"width", 2048}, {"height", 1536}, {"backgroundColor", "#101010"}}},
+                                {"expectedRevision", 3},
+                                {"mutationId", hex32()}}).wait(),
+                  "sketch setCanvas");
+    require(querySqlText(f.database, "SELECT width FROM image_documents WHERE id = '" + sketchId + "'") == "2048" &&
+                querySqlText(f.database, "SELECT height FROM image_documents WHERE id = '" + sketchId + "'") == "1536" &&
+                querySqlText(f.database, "SELECT background_color FROM image_documents WHERE id = '" + sketchId + "'") == "#101010",
+            "sketch setCanvas synced SQL width/height/background_color");
+
+    // 5. checkpoint({ expectedRevision, materializedFileBytes }) race guard:
+    //    (a) Stale expectedRevision=3 -> Conflict (409 revision_conflict), .sketch.ora untouched!
+    const std::string packedOra = "ORA_ZIP_V4_HOST_PACKED";
+    const auto staleCp = client->call("documents.checkpoint",
+                                      {{"kind", "sketch"},
+                                       {"id", sketchId},
+                                       {"expectedRevision", 3},
+                                       {"materializedFileHash", wire::sha256Hex(packedOra)},
+                                       {"name", "Stale"}},
+                                      bytes(packedOra)).wait();
+    require(!staleCp && staleCp.error().code == Errc::Conflict,
+            "sketch checkpoint refused stale expectedRevision with Conflict");
+    require(readFile(oraPath) == initialOra, "stale sketch checkpoint left .sketch.ora untouched");
+
+    //    (b) Matching expectedRevision=4 -> atomic .sketch.ora publish + file_hash update + image_document_versions row!
+    const Json goodCp = decodeReply(okValue(client->call("documents.checkpoint",
+                                                         {{"kind", "sketch"},
+                                                          {"id", sketchId},
+                                                          {"expectedRevision", 4},
+                                                          {"materializedFileHash", wire::sha256Hex(packedOra)},
+                                                          {"name", "Milestone 4"},
+                                                          {"saveType", "checkpoint"}},
+                                                         bytes(packedOra)).wait(),
+                                            "sketch matching checkpoint"));
+    require(goodCp.at("revision") == 4 && goodCp.at("fileHash") == wire::sha256Hex(packedOra) && goodCp.contains("versionId"),
+            "sketch checkpoint published .sketch.ora and inserted image_document_versions");
+    require(readFile(oraPath) == packedOra, "sketch checkpoint atomically published materializedFileBytes");
+    require(querySqlText(f.database, "SELECT file_hash FROM image_documents WHERE id = '" + sketchId + "'") ==
+                wire::sha256Hex(packedOra),
+            "sketch checkpoint updated image_documents.file_hash");
+    require(querySqlText(f.database, "SELECT COUNT(*) FROM image_document_versions WHERE id = '" +
+                                         goodCp.at("versionId").get<std::string>() + "' AND width = 2048 AND height = 1536") == "1",
+            "image_document_versions row captured synced width/height");
+
+    close(client);
+    finish(f);
+}
+
+// 14. Phase 5 Wave 2A: native "application" live RPCs (ExtraDocumentCore applyOp/applyBatch/undo/redo,
+//     500 ms debounced JSON sync, checkpoint strictly writing ZERO rows to application_versions!).
+void applicationLiveEndToEnd() {
+    const Fixture f = makeFixture("doclive-application", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string appId = hex32();
+    const std::string wfId = hex32();
+    const std::string now = "2026-12-26T12:40:00.000Z";
+    const fs::path appDiskPath = f.folder("1") / "Apps" / "Studio.app.json";
+    fs::create_directories(appDiskPath.parent_path());
+    { std::ofstream(appDiskPath, std::ios::binary) << R"({"format":"nodetool.app","version":1,"id":")" << appId << R"(","document":{}})" << "\n"; }
+    execSql(f.database,
+            "INSERT INTO applications (id, user_id, project_id, name, description, document, revision, file_path, file_hash, created_at, updated_at) VALUES ('" +
+                appId + "', '1', '" + projId + "', 'Studio', '', "
+                "'{\"schemaVersion\":4,\"ui\":{\"root\":{\"props\":{}},\"content\":[],\"zones\":{}},\"operations\":[],\"resources\":[],\"variables\":[]}', "
+                "0, 'Apps/Studio.app.json', '" + wire::sha256Hex(readFile(appDiskPath)) + "', '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+    const std::string mut1 = hex32();
+
+    // 1. applyOp addOperation -> rev 1, file_hash = NULL, minted operation id!
+    const Json op1 = decodeReply(okValue(client->call("documents.applyOp",
+                                                      {{"kind", "application"},
+                                                       {"id", appId},
+                                                       {"op",
+                                                        {{"op", "addOperation"},
+                                                         {"operation", {{"name", "Generate"}, {"workflowId", wfId}}}}},
+                                                       {"expectedRevision", 0},
+                                                       {"mutationId", mut1},
+                                                       {"idSeed", mut1},
+                                                       {"label", "Add Generate op"}}).wait(),
+                                         "application addOperation"));
+    require(op1.at("revision") == 1 && op1.at("idMap").contains("operation"), "application addOperation minted id");
+    require(querySqlText(f.database, "SELECT file_hash FROM applications WHERE id = '" + appId + "'").empty(),
+            "application live commit sets file_hash = NULL");
+
+    // 2. Undo & Redo!
+    const Json undoRes = decodeReply(okValue(client->call("documents.undo",
+                                                          {{"kind", "application"}, {"id", appId}, {"expectedRevision", 1}, {"mutationId", hex32()}}).wait(),
+                                             "application undo"));
+    require(undoRes.at("revision") == 2, "application undo rev 2");
+    const Json snapUndo = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "application"}, {"id", appId}}).wait(), "app snap undo"));
+    require(snapUndo.at("document").at("operations").empty(), "application undo removed operation");
+
+    const Json redoRes = decodeReply(okValue(client->call("documents.redo",
+                                                          {{"kind", "application"}, {"id", appId}, {"expectedRevision", 2}, {"mutationId", hex32()}}).wait(),
+                                             "application redo"));
+    require(redoRes.at("revision") == 3, "application redo rev 3");
+    const Json snapRedo = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "application"}, {"id", appId}}).wait(), "app snap redo"));
+    require(snapRedo.at("document").at("operations").size() == 1 &&
+                snapRedo.at("document").at("operations")[0].at("name") == "Generate",
+            "application redo restored operation");
+
+    // 3. Checkpoint flushes JSON file synchronously and writes ZERO rows to application_versions!
+    const Json cp = decodeReply(okValue(client->call("documents.checkpoint",
+                                                     {{"kind", "application"}, {"id", appId}, {"expectedRevision", 3}, {"name", "Draft"}}).wait(),
+                                        "application checkpoint"));
+    require(cp.at("revision") == 3 && cp.contains("fileHash") && !cp.contains("versionId"),
+            "application checkpoint flushed file and omitted versionId");
+    require(readFile(appDiskPath).find("Generate") != std::string::npos,
+            "application checkpoint wrote latest JSON to Apps/Studio.app.json");
+    require(querySqlText(f.database, "SELECT COUNT(*) FROM application_versions WHERE application_id = '" + appId + "'") == "0",
+            "application checkpoint strictly wrote ZERO rows to application_versions");
+
+    close(client);
+    finish(f);
+}
+
+// 15. Phase 5 Wave 2A: native "jsscript" live RPCs (ExtraDocumentCore applyOp/undo/redo,
+//     500 ms groupId coalescing, js_script_versions checkpoint + JSON file flush).
+void jsscriptLiveEndToEnd() {
+    const Fixture f = makeFixture("doclive-jsscript", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string jsId = hex32();
+    const std::string now = "2026-12-26T12:50:00.000Z";
+    const fs::path jsDiskPath = f.folder("1") / "JsScripts" / "Helper.jsscript.json";
+    fs::create_directories(jsDiskPath.parent_path());
+    { std::ofstream(jsDiskPath, std::ios::binary) << R"({"format":"nodetool.jsscript","version":1,"id":")" << jsId << R"(","document":{"code":""}})" << "\n"; }
+    execSql(f.database,
+            "INSERT INTO js_scripts (id, user_id, project_id, name, document, revision, file_path, file_hash, created_at, updated_at) VALUES ('" +
+                jsId + "', '1', '" + projId + "', 'Helper', "
+                "'{\"schemaVersion\":1,\"description\":\"\",\"code\":\"const x = 1;\",\"inputs\":[],\"outputs\":[],\"secrets\":[],\"timeoutSeconds\":30,\"tests\":[]}', "
+                "0, 'JsScripts/Helper.jsscript.json', '" + wire::sha256Hex(readFile(jsDiskPath)) + "', '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+    const std::string tabA = hex32();
+
+    // 1. Two rapid code edits with same groupId within 500 ms coalesce into 1 undo entry!
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "jsscript"},
+                                {"id", jsId},
+                                {"op", {{"op", "patchCodeRange"}, {"startOffset", 10}, {"endOffset", 11}, {"insertText", "4"}}},
+                                {"expectedRevision", 0},
+                                {"mutationId", hex32()},
+                                {"groupId", "code:" + jsId},
+                                {"label", "Type code"},
+                                {"editingInstance", tabA}}).wait(),
+                  "jsscript coalesce 1");
+    const Json op2 = decodeReply(okValue(client->call("documents.applyOp",
+                                                      {{"kind", "jsscript"},
+                                                       {"id", jsId},
+                                                       {"op", {{"op", "patchCodeRange"}, {"startOffset", 11}, {"endOffset", 11}, {"insertText", "2"}}},
+                                                       {"expectedRevision", 1},
+                                                       {"mutationId", hex32()},
+                                                       {"groupId", "code:" + jsId},
+                                                       {"label", "Type code"},
+                                                       {"editingInstance", tabA}}).wait(),
+                                         "jsscript coalesce 2"));
+    require(op2.at("revision") == 2 && op2.at("history").at("undoDepth") == 1,
+            "jsscript 500 ms groupId coalesced 2 code edits into 1 undo entry");
+    require(querySqlText(f.database, "SELECT file_hash FROM js_scripts WHERE id = '" + jsId + "'").empty(),
+            "jsscript live commit sets file_hash = NULL");
+
+    // 2. Single undo reverts the ENTIRE coalesced typing burst back to "const x = 1;"; redo restores "const x = 42;"!
+    (void)okValue(client->call("documents.undo",
+                               {{"kind", "jsscript"}, {"id", jsId}, {"expectedRevision", 2}, {"mutationId", hex32()}}).wait(),
+                  "jsscript undo coalesced");
+    const Json snapUndo = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "jsscript"}, {"id", jsId}}).wait(), "js snap undo"));
+    require(snapUndo.at("document").at("code") == "const x = 1;",
+            "jsscript coalesced undo reverted both keystrokes in one step");
+
+    (void)okValue(client->call("documents.redo",
+                               {{"kind", "jsscript"}, {"id", jsId}, {"expectedRevision", 3}, {"mutationId", hex32()}}).wait(),
+                  "jsscript redo coalesced");
+    const Json snapRedo = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "jsscript"}, {"id", jsId}}).wait(), "js snap redo"));
+    require(snapRedo.at("document").at("code") == "const x = 42;",
+            "jsscript coalesced redo restored final code");
+
+    // 3. Checkpoint flushes JSON file AND inserts into js_script_versions!
+    const Json cp = decodeReply(okValue(client->call("documents.checkpoint",
+                                                     {{"kind", "jsscript"},
+                                                      {"id", jsId},
+                                                      {"expectedRevision", 4},
+                                                      {"name", "v42"},
+                                                      {"saveType", "checkpoint"}}).wait(),
+                                        "jsscript checkpoint"));
+    require(cp.at("revision") == 4 && cp.contains("fileHash") && cp.contains("versionId"),
+            "jsscript checkpoint flushed file and returned versionId");
+    require(readFile(jsDiskPath).find("const x = 42;") != std::string::npos,
+            "jsscript checkpoint wrote latest JSON to JsScripts/Helper.jsscript.json");
+    require(querySqlText(f.database, "SELECT COUNT(*) FROM js_script_versions WHERE id = '" +
+                                         cp.at("versionId").get<std::string>() + "' AND js_script_id = '" + jsId + "'") == "1",
+            "js_script_versions captured checkpoint row");
+
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -1599,7 +2220,13 @@ int main(int argc, char** argv) try {
                                  {"drain-flush-and-startup-recovery", drainFlushAndStartupCrashRecovery},
                                  {"script-live-e2e", scriptLiveEndToEnd},
                                  {"storyboard-live-e2e", storyboardLiveEndToEnd},
-                                 {"timeline-live-e2e", timelineLiveEndToEnd}});
+                                 {"timeline-live-e2e", timelineLiveEndToEnd},
+                                 {"text-document-live-e2e", textDocumentLiveEndToEnd},
+                                 {"model3d-live-e2e", model3dLiveEndToEnd},
+                                 {"game-live-e2e", gameLiveEndToEnd},
+                                 {"sketch-live-e2e", sketchLiveEndToEnd},
+                                 {"application-live-e2e", applicationLiveEndToEnd},
+                                 {"jsscript-live-e2e", jsscriptLiveEndToEnd}});
 } catch (...) {
     return EXIT_FAILURE;
 }

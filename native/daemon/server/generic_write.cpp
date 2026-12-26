@@ -776,7 +776,7 @@ Json runPatch(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op
 }
 
 Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op, std::string_view where,
-               assetmanage::AssetReferenceCheck::Ids& deletedAssets) {
+               assetmanage::AssetReferenceCheck::Ids& deletedAssets, std::set<std::string>& undoGcProjects) {
     const std::string id = textMember(op, "id");
     const auto whereIt = op.find("where");
     const bool hasId = !id.empty();
@@ -862,7 +862,15 @@ Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& o
     }
 
     if (desc.kind == "asset") deletedAssets.insert(targetIds.begin(), targetIds.end());
+    const bool hasProjectCol = desc.findColumn("project_id") != nullptr;
     for (const std::string& rowId : targetIds) {
+        std::string rowProjectId;
+        if (hasProjectCol) {
+            Statement pq(ctx.db, "SELECT project_id FROM " + desc.table + " WHERE id = ? LIMIT 1");
+            if (pq.text(rowId).row()) {
+                rowProjectId = savesql::textOf(pq.all(), "project_id");
+            }
+        }
         for (const ChildCascade& child : desc.children) {
             if (child.filterColumn && child.filterValue) {
                 Statement delChild(ctx.db, "DELETE FROM " + child.table + " WHERE " + child.column + " = ? AND " +
@@ -871,6 +879,9 @@ Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& o
             } else {
                 Statement delChild(ctx.db, "DELETE FROM " + child.table + " WHERE " + child.column + " = ?");
                 if (!delChild.text(rowId).done()) refuseSqlWrite(ctx.db, desc, "child cascade delete");
+            }
+            if (child.table == "document_undo_entries" && sqlite3_changes(ctx.db) > 0) {
+                undoGcProjects.insert(store::answeredProject(ctx.userId, rowProjectId));
             }
         }
         Statement del(ctx.db, "DELETE FROM " + desc.table + " WHERE id = ?");
@@ -1142,6 +1153,7 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
         const ExecCtx ctx{db, registry, request.userId, writerId, mutationId, &legacyPatches};
         Json results = Json::array();
         assetmanage::AssetReferenceCheck::Ids deletedAssets;
+        std::set<std::string> undoGcProjects;
         for (std::size_t i = 0; i < ops.size(); ++i) {
             const Ordered& op = ops[i];
             const std::string where = "ops[" + std::to_string(i) + "]";
@@ -1164,7 +1176,7 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
                     results.push_back(runPatch(ctx, desc, op, where, false));
                 } else if (hasDelete) {
                     const TableDescriptor& desc = resolveDescriptor(registry, textMember(op, "delete"), RowOperation::Delete, where);
-                    results.push_back(runDelete(ctx, desc, op, where, deletedAssets));
+                    results.push_back(runDelete(ctx, desc, op, where, deletedAssets, undoGcProjects));
                 } else if (hasReplaceRefs) {
                     results.push_back(runReplaceRefs(ctx, op, where));
                 } else {
@@ -1302,11 +1314,15 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
         // 7. Clean up durable journal & backups AFTER SQLite commit is durable.
         try {
             const bool cleanupDurable = !preparedFiles || preparedFiles->afterDurableCommit(db, mutationId.empty());
+            preparedFiles.reset();
 
             // For file-bearing batches, prune only after post-commit journal cleanup is durable (N12).
             if (shouldPrune && !fileOps.empty() && cleanupDurable) {
                 pruneDocumentMutations(db, database, request.userId);
                 prunedThisCommit = true;
+            }
+            if (!undoGcProjects.empty()) {
+                (void)documentlive::sweepUnreferencedUndoBlobsForProjects(db, database, request.userId, undoGcProjects);
             }
         } catch (...) { // NOLINT(bugprone-empty-catch): commit is already durable; journal cleanup & prune are best-effort
         }
