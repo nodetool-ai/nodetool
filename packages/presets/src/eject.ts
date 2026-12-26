@@ -1,6 +1,7 @@
 import type { Edge, RenderInputs } from "@nodetool-ai/protocol";
 import { createCatalog } from "./catalog.js";
 import { compilePresets } from "./compile.js";
+import { resolvePresetModelId } from "./params.js";
 import type { Preset, PresetMode } from "./schema.js";
 
 /** Graph-compatible settings a render records, which become node properties. */
@@ -35,10 +36,22 @@ const GENERATORS = {
   video_edit: "nodetool.video.VideoToVideo"
 } as const;
 
+function toGeneratorParams(params: PresetNodeData): PresetNodeData {
+  if (!Object.hasOwn(params, "duration_seconds")) {
+    return params;
+  }
+  const { duration_seconds, ...rest } = params;
+  if (duration_seconds === undefined || rest.duration !== undefined) {
+    return rest;
+  }
+  return { ...rest, duration: duration_seconds };
+}
+
 /** Eject one preset into an editable graph using the shared server compiler. */
 export function presetToWorkflow(preset: Preset, options: EjectOptions): PresetWorkflowGraph {
   const compiled = compilePresets([preset.id], {
-    catalog: createCatalog([preset]), modelId: options.model.id,
+    catalog: createCatalog([preset]),
+    modelId: resolvePresetModelId(options.model.provider, options.model.id, options.mode),
     mode: options.mode, prompt: "{{ prompt }}"
   });
   if (preset.workflow) {
@@ -52,7 +65,7 @@ export function presetToWorkflow(preset: Preset, options: EjectOptions): PresetW
     { id: "prompt", type: "nodetool.input.StringInput", data: { name: "prompt", value: "" }, position: { x: 80, y: 80 } },
     { id: "template", type: "nodetool.text.Template", data: { string: compiled.prompt }, position: { x: 380, y: 80 } },
     { id: "generate", type: GENERATORS[options.mode], data: {
-      ...compiled.params,
+      ...toGeneratorParams(compiled.params),
       model: { ...options.model, type: imageMode ? "image_model" : "video_model", provider: options.model.provider, id: options.model.id, name: options.model.name ?? options.model.id }
     }, position: { x: 680, y: 80 } },
     { id: "output", type: "nodetool.output.Output", data: { name: "result" }, position: { x: 980, y: 80 } }
@@ -62,10 +75,16 @@ export function presetToWorkflow(preset: Preset, options: EjectOptions): PresetW
     { id: "template-generate", source: "template", sourceHandle: "output", target: "generate", targetHandle: "prompt" },
     { id: "generate-output", source: "generate", sourceHandle: "output", target: "output", targetHandle: "value" }
   ];
-  if (preset.inputs.includes("image") || options.mode === "image_to_video" || options.mode === "image_edit" || options.mode === "reference_to_video") {
+  const imageTargetHandle =
+    options.mode === "reference_to_video"
+      ? "reference_images"
+      : options.mode === "image_to_video" || options.mode === "image_edit"
+        ? "image"
+        : null;
+  if (preset.inputs.includes("image") || imageTargetHandle !== null) {
     nodes.push({ id: "image", type: "nodetool.input.ImageInput", data: { name: "image" }, position: { x: 80, y: 320 } });
-    if (options.mode !== "video" && options.mode !== "image") {
-      edges.push({ id: "image-generate", source: "image", sourceHandle: "output", target: "generate", targetHandle: options.mode === "reference_to_video" ? "reference_images" : "image" });
+    if (imageTargetHandle !== null) {
+      edges.push({ id: "image-generate", source: "image", sourceHandle: "output", target: "generate", targetHandle: imageTargetHandle });
     }
   }
   if (preset.inputs.includes("video") || options.mode === "video_edit") {
@@ -105,7 +124,7 @@ export function renderedWorkflow(
   const template = graph.nodes.find((node) => node.id === "template");
   if (template) template.data.string = "{{ prompt }}";
   const generator = graph.nodes.find((node) => node.id === "generate");
-  if (generator) generator.data = { ...generator.data, ...params };
+  if (generator) generator.data = { ...generator.data, ...toGeneratorParams(params) };
   graph.nodes = graph.nodes.filter(
     (node) => node.id !== "image" && node.id !== "video"
   );
