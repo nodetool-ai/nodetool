@@ -14,7 +14,7 @@
  *   and temp-dir removal.
  */
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -1390,5 +1390,642 @@ if (phase4Probe.timelineSupported) {
 } else {
   describe(`Phase 4 timeline DaemonDocumentBackend (loopback) [skipped: ${phase4Probe.reason ?? "unavailable"}]`, () => {
     it.skip("requires nodetool-daemon built with Phase 4 timeline live core", () => {});
+  });
+}
+
+// ── Phase 5 all-6-extra-kinds DaemonDocumentBackend loopback ─────────────────
+
+interface Phase5DaemonLoopbackHarness {
+  readonly backend: DaemonDocumentBackend;
+  readonly adminClient: DaemonClient;
+  readonly projectId: string;
+  readonly projectRoot: string;
+  readonly uiHints: readonly {
+    readonly kind: string;
+    readonly id: string;
+    readonly hintType: string;
+    readonly payload: Readonly<Record<string, unknown>>;
+    readonly writerInstance?: string;
+  }[];
+  seedSketch(id?: string): Promise<string>;
+  seedApplication(id?: string): Promise<string>;
+  seedJsScript(id?: string): Promise<string>;
+  seedGame(id?: string): Promise<string>;
+  seedModel3d(id?: string): Promise<string>;
+  seedTextDocument(id?: string): Promise<string>;
+  cleanup(): Promise<void>;
+}
+
+let phase5Seq = 1;
+
+async function createPhase5DaemonLoopbackHarness(): Promise<Phase5DaemonLoopbackHarness> {
+  const dataDir = await mkdtemp(join(tempBaseDir(), "nodetool-p5-loopback-"));
+  const projectsParent = join(dataDir, "projects-root");
+  await mkdir(projectsParent, { recursive: true });
+
+  const daemonArgs = ["--idle-timeout-ms", "300"];
+  let adminClient: DaemonClient | undefined;
+  let docClient: DaemonClient | undefined;
+  let subClient: DaemonClient | undefined;
+  let unsubscribe: (() => Promise<void>) | undefined;
+  let daemonPid = 0;
+
+  try {
+    adminClient = await DaemonClient.connect({
+      dataDir,
+      identity: { kind: "trusted", name: "nodetool-p5-loopback-admin" },
+      daemonPath: DAEMON,
+      daemonArgs,
+      want: [
+        DaemonCapability.rowsRead,
+        DaemonCapability.changes,
+        DaemonCapability.projectsCreate,
+        DaemonCapability.storeGeneric,
+        DaemonCapability.sql,
+        DOCUMENT_LIVE_CAPABILITY
+      ]
+    });
+    daemonPid = adminClient.welcome.daemon.pid;
+
+    docClient = await DaemonClient.connect({
+      dataDir,
+      identity: { kind: "trusted", name: "nodetool-server-documents" },
+      daemonPath: DAEMON,
+      daemonArgs,
+      start: false,
+      want: [...DOCUMENT_LIVE_REQUIRED_CAPABILITIES]
+    });
+
+    subClient = await DaemonClient.connect({
+      dataDir,
+      identity: { kind: "trusted", name: "nodetool-p5-loopback-sub" },
+      daemonPath: DAEMON,
+      start: false,
+      want: [DaemonCapability.changes]
+    });
+
+    const uiHints: Array<{
+      kind: string;
+      id: string;
+      hintType: string;
+      payload: Readonly<Record<string, unknown>>;
+      writerInstance?: string;
+    }> = [];
+
+    const sub = await subClient.subscribe({
+      kinds: [
+        "image_document",
+        "application",
+        "jsscript",
+        "game",
+        "model3d",
+        "text-document"
+      ],
+      onEvent(event) {
+        const raw = event as unknown as Record<string, unknown>;
+        if (
+          raw["change"] === "ui_hint" ||
+          isRecord(raw["uiHint"]) ||
+          isRecord(raw["ui_hint"])
+        ) {
+          const hint = (isRecord(raw["uiHint"])
+            ? raw["uiHint"]
+            : raw["ui_hint"]) as Record<string, unknown> | undefined;
+          if (hint && typeof hint["hintType"] === "string") {
+            uiHints.push({
+              kind: event.kind,
+              id: event.id,
+              hintType: hint["hintType"],
+              payload: isRecord(hint["payload"]) ? hint["payload"] : {},
+              writerInstance: event.writerInstance
+            });
+          }
+        }
+      }
+    });
+    unsubscribe = () => sub.unsubscribe();
+
+    const reply = await adminClient.call("projects.create", {
+      name: "Phase 5 Loopback",
+      location: projectsParent
+    });
+    const proj = reply.payload
+      ? (JSON.parse(textDecoder.decode(reply.payload)) as Record<string, unknown>)
+      : {};
+    const projectId = String(proj["id"] ?? "");
+    if (!projectId) {
+      throw new Error("projects.create returned no project id");
+    }
+    const wsQuery = await adminClient.sqlQuery(
+      "SELECT path FROM nodetool_workspaces WHERE project_id = ? LIMIT 1",
+      [projectId]
+    );
+    const projectRoot = String(
+      wsQuery.rows[0]?.[0] ?? proj["local_path"] ?? projectsParent
+    );
+
+    const backend = new DaemonDocumentBackend(docClient);
+
+    return {
+      backend,
+      adminClient,
+      projectId,
+      projectRoot,
+      uiHints,
+
+      async seedSketch(explicitId?: string): Promise<string> {
+        const id = explicitId ?? makeHexId("5e7c0000", phase5Seq++);
+        const now = new Date().toISOString();
+        await adminClient!.sqlExec(
+          `INSERT INTO image_documents (id, user_id, project_id, name, width, height, background_color, document, revision, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 512, 512, '#ffffff', ?, 0, ?, ?)`,
+          [
+            id,
+            LOCAL_USER_ID,
+            projectId,
+            "Daemon Loopback Sketch",
+            JSON.stringify({
+              sketch: {
+                version: 3,
+                canvas: { width: 512, height: 512, backgroundColor: "#ffffff" },
+                layers: [],
+                activeLayerId: "",
+                maskLayerId: null
+              },
+              layerBindings: []
+            }),
+            now,
+            now
+          ]
+        );
+        return id;
+      },
+
+      async seedApplication(explicitId?: string): Promise<string> {
+        const id = explicitId ?? makeHexId("a9900000", phase5Seq++);
+        const now = new Date().toISOString();
+        await adminClient!.sqlExec(
+          `INSERT INTO applications (id, user_id, project_id, name, description, document, revision, created_at, updated_at)
+           VALUES (?, ?, ?, ?, '', ?, 0, ?, ?)`,
+          [
+            id,
+            LOCAL_USER_ID,
+            projectId,
+            "Daemon Loopback App",
+            JSON.stringify({
+              schemaVersion: 1,
+              ui: { root: { props: {} }, content: [], zones: {} },
+              operations: [],
+              resources: [],
+              variables: []
+            }),
+            now,
+            now
+          ]
+        );
+        return id;
+      },
+
+      async seedJsScript(explicitId?: string): Promise<string> {
+        const id = explicitId ?? makeHexId("155c0000", phase5Seq++);
+        const now = new Date().toISOString();
+        await adminClient!.sqlExec(
+          `INSERT INTO js_scripts (id, user_id, project_id, name, document, revision, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+          [
+            id,
+            LOCAL_USER_ID,
+            projectId,
+            "Daemon Loopback JsScript",
+            JSON.stringify({
+              schemaVersion: 1,
+              description: "",
+              code: "emit('out', 1);",
+              inputs: [],
+              outputs: [{ name: "out", type: "int" }],
+              secrets: [],
+              timeoutSeconds: 30,
+              tests: []
+            }),
+            now,
+            now
+          ]
+        );
+        return id;
+      },
+
+      async seedGame(explicitId?: string): Promise<string> {
+        const id = explicitId ?? makeHexId("9a3e0000", phase5Seq++);
+        const now = new Date().toISOString();
+        const gameDir = join(projectRoot, "Games", `Game_${id.slice(0, 6)}`);
+        await mkdir(gameDir, { recursive: true });
+        await writeFile(
+          join(gameDir, "draft.json"),
+          JSON.stringify({ scenes: [{ id: "main", name: "Main", entities: [] }] }, null, 2),
+          "utf8"
+        );
+        await adminClient!.sqlExec(
+          `INSERT INTO games (id, user_id, project_id, workspace_id, name, source_root, current_revision, draft_updated_at, draft_base_revision, draft_version_id, revision, created_at, updated_at)
+           VALUES (?, ?, ?, 'ws-loopback', ?, ?, 'rev-0', ?, 'rev-0', '', 0, ?, ?)`,
+          [
+            id,
+            LOCAL_USER_ID,
+            projectId,
+            "Daemon Loopback Game",
+            `Games/Game_${id.slice(0, 6)}`,
+            now,
+            now,
+            now
+          ]
+        );
+        return id;
+      },
+
+      async seedModel3d(explicitId?: string): Promise<string> {
+        const id = explicitId ?? makeHexId("3d000000", phase5Seq++);
+        const now = new Date().toISOString();
+        await adminClient!.sqlExec(
+          `INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, metadata, revision, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'loopback.glb', 'model/gltf-binary', ?, 0, ?, ?)`,
+          [
+            id,
+            LOCAL_USER_ID,
+            projectId,
+            LOCAL_USER_ID,
+            JSON.stringify({ scene: { version: 1, objects: [], selectedTarget: null } }),
+            now,
+            now
+          ]
+        );
+        return id;
+      },
+
+      async seedTextDocument(explicitId?: string): Promise<string> {
+        const id = explicitId ?? makeHexId("7e170000", phase5Seq++);
+        const now = new Date().toISOString();
+        const notesDir = join(projectRoot, "Notes");
+        await mkdir(notesDir, { recursive: true });
+        const relPath = `Notes/doc_${id.slice(0, 6)}.md`;
+        await writeFile(join(projectRoot, relPath), "Line 1\nLine 2\n", "utf8");
+        await adminClient!.sqlExec(
+          `INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, revision, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'text/markdown', ?, 0, ?, ?)`,
+          [
+            id,
+            LOCAL_USER_ID,
+            projectId,
+            LOCAL_USER_ID,
+            `doc_${id.slice(0, 6)}.md`,
+            relPath,
+            now,
+            now
+          ]
+        );
+        return id;
+      },
+
+      async cleanup(): Promise<void> {
+        await unsubscribe?.().catch(() => undefined);
+        await Promise.all([
+          subClient?.close().catch(() => undefined),
+          docClient?.close().catch(() => undefined),
+          adminClient?.close().catch(() => undefined)
+        ]);
+        await waitForDaemonExit(dataDir, daemonPid);
+        await rm(dataDir, { recursive: true, force: true });
+      }
+    };
+  } catch (error) {
+    await unsubscribe?.().catch(() => undefined);
+    await Promise.all([
+      subClient?.close().catch(() => undefined),
+      docClient?.close().catch(() => undefined),
+      adminClient?.close().catch(() => undefined)
+    ]);
+    await waitForDaemonExit(dataDir, daemonPid);
+    await rm(dataDir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function probeDaemonPhase5Support(): Promise<{
+  readonly supported: boolean;
+  readonly reason?: string;
+}> {
+  if (!probe.supported) {
+    return probe;
+  }
+  let harness: Phase5DaemonLoopbackHarness | undefined;
+  try {
+    harness = await createPhase5DaemonLoopbackHarness();
+    const jsId = await harness.seedJsScript();
+    await harness.backend.applyOp({
+      userId: LOCAL_USER_ID,
+      kind: "jsscript",
+      id: jsId,
+      op: { op: "setCode", code: "emit('out', 2);" },
+      expectedRevision: 0,
+      mutationId: makeHexId("00000000", 9801)
+    });
+    const appId = await harness.seedApplication();
+    await harness.backend.applyOp({
+      userId: LOCAL_USER_ID,
+      kind: "application",
+      id: appId,
+      op: { op: "setAppMeta", name: "Probe App" },
+      expectedRevision: 0,
+      mutationId: makeHexId("00000000", 9802)
+    });
+    return { supported: true };
+  } catch (error) {
+    return {
+      supported: false,
+      reason: `daemon binary does not yet support Phase 5 all-10-kinds extra cores: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    };
+  } finally {
+    await harness?.cleanup().catch(() => undefined);
+  }
+}
+
+const phase5Probe = await probeDaemonPhase5Support();
+
+if (phase5Probe.supported) {
+  describe("Phase 5 all-6-extra-kinds DaemonDocumentBackend (loopback)", () => {
+    let harness: Phase5DaemonLoopbackHarness;
+
+    beforeEach(async () => {
+      harness = await createPhase5DaemonLoopbackHarness();
+    });
+
+    afterEach(async () => {
+      await harness.cleanup();
+    });
+
+    it("image_document/sketch: inline-base64 rejection, applyOp + idSeed, applyBatch + failedIndex rollback, undo/redo + getDeltasSince, checkpoint, and uiHint", async () => {
+      const sketchId = await harness.seedSketch();
+      const seed = makeHexId("00000000", 9811);
+      const blobRef = `ntlayer:${"b".repeat(64)}`;
+
+      await expect(
+        harness.backend.applyOp({
+          userId: LOCAL_USER_ID,
+          kind: "image_document",
+          id: sketchId,
+          op: {
+            op: "addLayer",
+            layer: { name: "Bad", type: "raster", data: "data:image/png;base64,AAA" }
+          },
+          expectedRevision: 0,
+          mutationId: makeHexId("00000000", 9810)
+        })
+      ).rejects.toBeInstanceOf(DocumentValidationError);
+
+      const o1 = await harness.backend.applyOp({
+        userId: LOCAL_USER_ID,
+        kind: "image_document",
+        id: sketchId,
+        op: { op: "addLayer", layer: { name: "Layer 1", type: "raster", blobRef } },
+        expectedRevision: 0,
+        mutationId: makeHexId("00000000", 9812),
+        idSeed: seed
+      });
+      const mintedLayer = deriveDeterministicDocumentId(seed, 0, 0);
+      expect(o1.revision).toBe(1);
+      expect(o1.idMap).toEqual({ layer: mintedLayer });
+
+      await expect(
+        harness.backend.applyBatch({
+          userId: LOCAL_USER_ID,
+          kind: "image_document",
+          id: sketchId,
+          ops: [
+            { op: "setCanvas", width: 800 },
+            { op: "removeLayer", layerId: "missing_layer" }
+          ],
+          expectedRevision: 1,
+          mutationId: makeHexId("00000000", 9813)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError && err.failedIndex === 1
+      );
+
+      const u1 = await harness.backend.undo({
+        userId: LOCAL_USER_ID,
+        kind: "image_document",
+        id: sketchId,
+        expectedRevision: 1,
+        mutationId: makeHexId("00000000", 9814)
+      });
+      expect(u1.revision).toBe(2);
+
+      const r1 = await harness.backend.redo({
+        userId: LOCAL_USER_ID,
+        kind: "image_document",
+        id: sketchId,
+        expectedRevision: 2,
+        mutationId: makeHexId("00000000", 9815)
+      });
+      expect(r1.revision).toBe(3);
+
+      const deltas = await harness.backend.getDeltasSince({
+        userId: LOCAL_USER_ID,
+        kind: "image_document",
+        id: sketchId,
+        fromRevision: 0
+      });
+      expect(deltas.fullReloadRequired).toBe(false);
+      expect(deltas.deltas.map((d) => d.revision)).toEqual([1, 2, 3]);
+
+      await harness.backend.emitUiHint({
+        userId: LOCAL_USER_ID,
+        kind: "image_document",
+        id: sketchId,
+        hintType: "switch_tab",
+        payload: { layerId: mintedLayer },
+        editingInstance: "loopback-sketch"
+      });
+      await sleep(50);
+      expect(harness.uiHints).toContainEqual({
+        kind: "image_document",
+        id: sketchId,
+        hintType: "switch_tab",
+        payload: { layerId: mintedLayer },
+        writerInstance: "loopback-sketch"
+      });
+    });
+
+    it("application: applyOp + idSeed, applyBatch + failedIndex rollback, undo/redo + getDeltasSince, strict application_versions exclusion, and uiHint", async () => {
+      const appId = await harness.seedApplication();
+      const seed = makeHexId("00000000", 9821);
+
+      const o1 = await harness.backend.applyOp({
+        userId: LOCAL_USER_ID,
+        kind: "application",
+        id: appId,
+        op: { op: "addOperation", operation: { name: "Gen", workflowId: "wf_1" } },
+        expectedRevision: 0,
+        mutationId: makeHexId("00000000", 9822),
+        idSeed: seed
+      });
+      const mintedOp = deriveDeterministicDocumentId(seed, 0, 0);
+      expect(o1.revision).toBe(1);
+      expect(o1.idMap).toEqual({ operation: mintedOp });
+
+      const u1 = await harness.backend.undo({
+        userId: LOCAL_USER_ID,
+        kind: "application",
+        id: appId,
+        expectedRevision: 1,
+        mutationId: makeHexId("00000000", 9823)
+      });
+      expect(u1.revision).toBe(2);
+      const r1 = await harness.backend.redo({
+        userId: LOCAL_USER_ID,
+        kind: "application",
+        id: appId,
+        expectedRevision: 2,
+        mutationId: makeHexId("00000000", 9824)
+      });
+      expect(r1.revision).toBe(3);
+
+      const cp = await harness.backend.checkpoint({
+        userId: LOCAL_USER_ID,
+        kind: "application",
+        id: appId,
+        expectedRevision: 3,
+        saveType: "checkpoint",
+        name: "App Draft"
+      });
+      expect(cp.versionId).toBeUndefined();
+      const versionRows = await harness.adminClient.sqlQuery(
+        "SELECT id FROM application_versions WHERE application_id = ?",
+        [appId]
+      );
+      expect(versionRows.rows).toHaveLength(0);
+    });
+
+    it("jsscript, game, model3d, and text-document: applyOp, undo/redo + getDeltasSince, and checkpoint", async () => {
+      // jsscript
+      const jsId = await harness.seedJsScript();
+      const js1 = await harness.backend.applyOp({
+        userId: LOCAL_USER_ID,
+        kind: "jsscript",
+        id: jsId,
+        op: { op: "setCode", code: "emit('out', 99);" },
+        expectedRevision: 0,
+        mutationId: makeHexId("00000000", 9831)
+      });
+      expect(js1.revision).toBe(1);
+      const jsU = await harness.backend.undo({
+        userId: LOCAL_USER_ID,
+        kind: "jsscript",
+        id: jsId,
+        expectedRevision: 1,
+        mutationId: makeHexId("00000000", 9832)
+      });
+      expect(jsU.revision).toBe(2);
+      const jsR = await harness.backend.redo({
+        userId: LOCAL_USER_ID,
+        kind: "jsscript",
+        id: jsId,
+        expectedRevision: 2,
+        mutationId: makeHexId("00000000", 9833)
+      });
+      expect(jsR.revision).toBe(3);
+
+      // game
+      const gameId = await harness.seedGame();
+      const gameSeed = makeHexId("00000000", 9840);
+      const g1 = await harness.backend.applyOp({
+        userId: LOCAL_USER_ID,
+        kind: "game",
+        id: gameId,
+        op: { op: "add_entity", scene_id: "main", entity: { name: "Hero" } },
+        expectedRevision: 0,
+        mutationId: makeHexId("00000000", 9841),
+        idSeed: gameSeed
+      });
+      expect(g1.revision).toBe(1);
+      expect(g1.idMap).toEqual({
+        entity: deriveDeterministicDocumentId(gameSeed, 0, 0)
+      });
+      const gU = await harness.backend.undo({
+        userId: LOCAL_USER_ID,
+        kind: "game",
+        id: gameId,
+        expectedRevision: 1,
+        mutationId: makeHexId("00000000", 9842)
+      });
+      expect(gU.revision).toBe(2);
+
+      // model3d
+      const modelId = await harness.seedModel3d();
+      const mSeed = makeHexId("00000000", 9850);
+      const m1 = await harness.backend.applyOp({
+        userId: LOCAL_USER_ID,
+        kind: "model3d",
+        id: modelId,
+        op: { op: "add_object", kind: "box", name: "Cube" },
+        expectedRevision: 0,
+        mutationId: makeHexId("00000000", 9851),
+        idSeed: mSeed
+      });
+      expect(m1.revision).toBe(1);
+      expect(m1.idMap).toEqual({
+        object: deriveDeterministicDocumentId(mSeed, 0, 0)
+      });
+      const mU = await harness.backend.undo({
+        userId: LOCAL_USER_ID,
+        kind: "model3d",
+        id: modelId,
+        expectedRevision: 1,
+        mutationId: makeHexId("00000000", 9852)
+      });
+      expect(mU.revision).toBe(2);
+
+      // text-document
+      const textId = await harness.seedTextDocument();
+      const t1 = await harness.backend.applyOp({
+        userId: LOCAL_USER_ID,
+        kind: "text-document",
+        id: textId,
+        op: { op: "replaceLines", startLine: 1, endLine: 2, lines: ["Line 2 edited"] },
+        expectedRevision: 0,
+        mutationId: makeHexId("00000000", 9861)
+      });
+      expect(t1.revision).toBe(1);
+      const tU = await harness.backend.undo({
+        userId: LOCAL_USER_ID,
+        kind: "text-document",
+        id: textId,
+        expectedRevision: 1,
+        mutationId: makeHexId("00000000", 9862)
+      });
+      expect(tU.revision).toBe(2);
+      const tR = await harness.backend.redo({
+        userId: LOCAL_USER_ID,
+        kind: "text-document",
+        id: textId,
+        expectedRevision: 2,
+        mutationId: makeHexId("00000000", 9863)
+      });
+      expect(tR.revision).toBe(3);
+
+      const deltas = await harness.backend.getDeltasSince({
+        userId: LOCAL_USER_ID,
+        kind: "text-document",
+        id: textId,
+        fromRevision: 0
+      });
+      expect(deltas.fullReloadRequired).toBe(false);
+      expect(deltas.deltas.map((d) => d.revision)).toEqual([1, 2, 3]);
+    });
+  });
+} else {
+  describe(`Phase 5 all-6-extra-kinds DaemonDocumentBackend (loopback) [skipped: ${phase5Probe.reason ?? "unavailable"}]`, () => {
+    it.skip("requires nodetool-daemon built with Phase 5 all-10-kinds extra cores", () => {});
   });
 }

@@ -12,15 +12,24 @@
  * `applyOp` / `undo` / `redo`, `publishSave` ref updates, `lockAccessEpochs`, and
  * `host.workflowSaved` trigger sync tests.
  */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import {
+  Application,
   Asset,
   DocumentCollaborator,
   DocumentRefs,
+  ImageDocument,
+  ImageDocumentVersion,
+  JsScript,
+  JsScriptVersion,
   Project,
   Script,
   Storyboard,
+  TextDocumentVersion,
   TimelineSequence,
   TimelineSequenceVersion,
   Workflow,
@@ -29,10 +38,14 @@ import {
   closeDb,
   documentRevisionDeltas,
   documentUndoEntries,
+  games,
   getPortableDb,
   initTestDb,
+  listApplicationVersions,
   lockAccessEpochs
 } from "@nodetool-ai/models";
+import { createWorkspace, type Workspace } from "@nodetool-ai/runtime";
+import { FileStorageAdapter } from "@nodetool-ai/storage";
 import {
   DaemonDocumentBackend,
   DocumentConflictError,
@@ -2045,6 +2058,870 @@ describe.each([
         allowCrossUserUndo: true
       });
       expect(crossUndo.revision).toBe(baseRev + 11);
+    });
+  }
+);
+
+// ── 5. Phase 5 All-6-Extra-Kinds conformance across SQLite N-API, SQLite WASM, and PGlite Postgres ──
+
+describe.each([
+  {
+    label: "SQLite + native N-API",
+    dialect: "sqlite" as const,
+    forceWasm: false,
+    expectedBackend: "napi" as const
+  },
+  {
+    label: "SQLite + WASM fallback",
+    dialect: "sqlite" as const,
+    forceWasm: true,
+    expectedBackend: "wasm" as const
+  },
+  {
+    label: "PGlite PostgreSQL + native N-API",
+    dialect: "postgres" as const,
+    forceWasm: false,
+    expectedBackend: undefined
+  }
+])(
+  "Phase 5 all-6-extra-kinds DocumentBackend conformance ($label)",
+  ({ dialect, forceWasm, expectedBackend }) => {
+    let nowMs = 0;
+    let bus: ResourceChangeBus;
+    let backend: WorkspaceDocumentBackend;
+    let workspace: Workspace;
+    let tempDir: string;
+    let uiHints: Array<{
+      resourceType: string;
+      id: string;
+      hintType: string;
+      payload: Readonly<Record<string, unknown>>;
+      writerInstance?: string;
+    }>;
+
+    beforeEach(async () => {
+      if (dialect === "sqlite") {
+        await initTestDb();
+      } else {
+        await initPgliteDb();
+      }
+      await Project.create<Project>({
+        id: PROJECT_ID,
+        user_id: OWNER_ID,
+        name: "Phase 5 Conformance Project"
+      });
+      clearDocumentBackendResolver();
+      resetServerDocumentBackendDefaults();
+
+      tempDir = await mkdtemp(join(tmpdir(), `nt-p5-conf-${dialect}-`));
+      const adapter = new FileStorageAdapter(tempDir);
+      workspace = createWorkspace(adapter, { localDir: tempDir });
+
+      const evaluator = createNativeDocumentCoreEvaluator({ forceWasm });
+      for (const k of [
+        "workflow",
+        "timeline",
+        "script",
+        "storyboard",
+        "image_document",
+        "application",
+        "jsscript",
+        "game",
+        "model3d",
+        "text-document"
+      ] as const) {
+        expect(evaluator.supportsKind(k)).toBe(true);
+      }
+      const activeBackend = await evaluator.getBackendKind();
+      if (expectedBackend !== undefined) {
+        expect(activeBackend).toBe(expectedBackend);
+      }
+
+      nowMs = Date.parse("2026-12-26T22:00:00.000Z");
+      bus = new ResourceChangeBus(`p5-conformance-${dialect}`);
+      uiHints = [];
+      bus.subscribe((signal) => {
+        if ("event" in signal && signal.event === "ui_hint" && signal.ui_hint) {
+          const change = signal as ResourceChange;
+          uiHints.push({
+            resourceType: change.resource_type,
+            id: String(change.resource["id"] ?? ""),
+            hintType: change.ui_hint.hintType,
+            payload: change.ui_hint.payload,
+            writerInstance: change.writer_instance
+          });
+        }
+      });
+
+      backend = createServerWorkspaceDocumentBackend({
+        evaluator,
+        bus,
+        now: () => nowMs,
+        resolveWorkspace: () => workspace,
+        workflowSaved: async () => undefined
+      });
+    });
+
+    afterEach(async () => {
+      clearDocumentBackendResolver();
+      resetServerDocumentBackendDefaults();
+      await closeDb();
+      await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+    });
+
+    it("image_document/sketch: applyOp, idSeed, inline-base64 rejection, applyBatch + failedIndex rollback, undo/redo + getDeltasSince contiguity, image_document_versions checkpoint, and emitUiHint", async () => {
+      const sketch = await ImageDocument.create<ImageDocument>({
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: "Conformance Sketch",
+        width: 512,
+        height: 512,
+        background_color: "#ffffff",
+        document: JSON.stringify({
+          sketch: {
+            version: 3,
+            canvas: { width: 512, height: 512, backgroundColor: "#ffffff" },
+            layers: [],
+            activeLayerId: "",
+            maskLayerId: null
+          },
+          layerBindings: []
+        }),
+        revision: 0
+      });
+
+      const baseRev = sketch.revision;
+      const blobRef = `ntlayer:${"a".repeat(64)}`;
+
+      // Inline base64 MUST be rejected natively by C++20 sketch core!
+      await expect(
+        backend.applyOp({
+          userId: OWNER_ID,
+          kind: "sketch" as "image_document",
+          id: sketch.id,
+          op: {
+            op: "addLayer",
+            layer: {
+              name: "BadInline",
+              type: "raster",
+              data: "data:image/png;base64,iVBORw0KGgo="
+            }
+          },
+          expectedRevision: baseRev,
+          mutationId: hexId(8101)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError &&
+          (err.details as { code?: string } | undefined)?.code ===
+            "inline_base64_rejected"
+      );
+
+      // Valid applyOp via "sketch" alias with deterministic idSeed
+      const seed = hexId(8102);
+      const o1 = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "sketch" as "image_document",
+        id: sketch.id,
+        op: {
+          op: "addLayer",
+          layer: { name: "Base", type: "raster", blobRef }
+        },
+        expectedRevision: baseRev,
+        mutationId: hexId(8103),
+        idSeed: seed,
+        label: "Add base layer"
+      });
+      const mintedLayerId = deriveDeterministicDocumentId(seed, 0, 0);
+      expect(o1.revision).toBe(baseRev + 1);
+      expect(o1.idMap).toEqual({ layer: mintedLayerId });
+
+      // Atomic applyBatch + failedIndex rollback
+      await expect(
+        backend.applyBatch({
+          userId: OWNER_ID,
+          kind: "image_document",
+          id: sketch.id,
+          ops: [
+            { op: "setCanvas", width: 1024, height: 768 },
+            { op: "removeLayer", layerId: "missing_layer" }
+          ],
+          expectedRevision: baseRev + 1,
+          mutationId: hexId(8104)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError && err.failedIndex === 1
+      );
+
+      const o2 = await backend.applyBatch({
+        userId: OWNER_ID,
+        kind: "image_document",
+        id: sketch.id,
+        ops: [
+          { op: "setLayerOpacity", layerId: mintedLayerId, opacity: 0.5 },
+          { op: "setCanvas", width: 1024, height: 768 }
+        ],
+        expectedRevision: baseRev + 1,
+        mutationId: hexId(8105)
+      });
+      expect(o2.revision).toBe(baseRev + 2);
+
+      // Undo -> Redo + getDeltasSince contiguity
+      const u1 = await backend.undo({
+        userId: OWNER_ID,
+        kind: "image_document",
+        id: sketch.id,
+        expectedRevision: baseRev + 2,
+        mutationId: hexId(8106)
+      });
+      expect(u1.revision).toBe(baseRev + 3);
+      const r1 = await backend.redo({
+        userId: OWNER_ID,
+        kind: "image_document",
+        id: sketch.id,
+        expectedRevision: baseRev + 3,
+        mutationId: hexId(8107)
+      });
+      expect(r1.revision).toBe(baseRev + 4);
+
+      const deltas = await backend.getDeltasSince({
+        userId: OWNER_ID,
+        kind: "image_document",
+        id: sketch.id,
+        fromRevision: baseRev
+      });
+      expect(deltas.fullReloadRequired).toBe(false);
+      expect(deltas.deltas.map((d) => d.revision)).toEqual([
+        baseRev + 1,
+        baseRev + 2,
+        baseRev + 3,
+        baseRev + 4
+      ]);
+
+      // checkpoint creates row in image_document_versions
+      const cp = await backend.checkpoint({
+        userId: OWNER_ID,
+        kind: "image_document",
+        id: sketch.id,
+        expectedRevision: baseRev + 4,
+        saveType: "checkpoint",
+        name: "Sketch v1"
+      });
+      expect(cp.versionId).toMatch(/^[0-9a-f]{32}$/);
+      const versions = await ImageDocumentVersion.listForDocument(sketch.id);
+      expect(versions).toHaveLength(1);
+      expect(versions[0]?.id).toBe(cp.versionId);
+
+      // emitUiHint
+      await backend.emitUiHint({
+        userId: OWNER_ID,
+        kind: "image_document",
+        id: sketch.id,
+        hintType: "switch_tab",
+        payload: { layerId: mintedLayerId },
+        editingInstance: "conf-sketch"
+      });
+      expect(uiHints).toContainEqual({
+        resourceType: "imagedocument",
+        id: sketch.id,
+        hintType: "switch_tab",
+        payload: { layerId: mintedLayerId },
+        writerInstance: "conf-sketch"
+      });
+    });
+
+    it("application: applyOp, idSeed, applyBatch + failedIndex rollback, undo/redo + getDeltasSince contiguity, strict application_versions exclusion, and emitUiHint", async () => {
+      const app = await Application.create<Application>({
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: "Conformance App",
+        description: "",
+        document: JSON.stringify({
+          schemaVersion: 1,
+          ui: { root: { props: {} }, content: [], zones: {} },
+          operations: [],
+          resources: [],
+          variables: []
+        }),
+        revision: 0
+      });
+
+      const seed = hexId(8201);
+      const o1 = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "application",
+        id: app.id,
+        op: {
+          op: "addOperation",
+          operation: { name: "Generate", workflowId: "wf_1" }
+        },
+        expectedRevision: 0,
+        mutationId: hexId(8202),
+        idSeed: seed
+      });
+      const mintedOpId = deriveDeterministicDocumentId(seed, 0, 0);
+      expect(o1.revision).toBe(1);
+      expect(o1.idMap).toEqual({ operation: mintedOpId });
+
+      await expect(
+        backend.applyBatch({
+          userId: OWNER_ID,
+          kind: "application",
+          id: app.id,
+          ops: [
+            { op: "setAppMeta", name: "Rolled Back" },
+            { op: "removeOperation", operationId: "missing_op" }
+          ],
+          expectedRevision: 1,
+          mutationId: hexId(8203)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError && err.failedIndex === 1
+      );
+
+      const o2 = await backend.applyBatch({
+        userId: OWNER_ID,
+        kind: "application",
+        id: app.id,
+        ops: [
+          {
+            op: "upsertUiNode",
+            node: { type: "Button", props: { id: "btn1", label: "Run" } }
+          },
+          { op: "setAppMeta", name: "App v2" }
+        ],
+        expectedRevision: 1,
+        mutationId: hexId(8204)
+      });
+      expect(o2.revision).toBe(2);
+
+      const u1 = await backend.undo({
+        userId: OWNER_ID,
+        kind: "application",
+        id: app.id,
+        expectedRevision: 2,
+        mutationId: hexId(8205)
+      });
+      expect(u1.revision).toBe(3);
+      const r1 = await backend.redo({
+        userId: OWNER_ID,
+        kind: "application",
+        id: app.id,
+        expectedRevision: 3,
+        mutationId: hexId(8206)
+      });
+      expect(r1.revision).toBe(4);
+
+      const deltas = await backend.getDeltasSince({
+        userId: OWNER_ID,
+        kind: "application",
+        id: app.id,
+        fromRevision: 0
+      });
+      expect(deltas.fullReloadRequired).toBe(false);
+      expect(deltas.deltas.map((d) => d.revision)).toEqual([1, 2, 3, 4]);
+
+      // Strict application_versions exclusion across all saveTypes!
+      for (const saveType of ["autosave", "manual", "checkpoint"] as const) {
+        const cp = await backend.checkpoint({
+          userId: OWNER_ID,
+          kind: "application",
+          id: app.id,
+          expectedRevision: 4,
+          saveType,
+          name: `Draft ${saveType}`
+        });
+        expect(cp.versionId).toBeUndefined();
+      }
+      expect(await listApplicationVersions(app.id)).toHaveLength(0);
+
+      await backend.emitUiHint({
+        userId: OWNER_ID,
+        kind: "application",
+        id: app.id,
+        hintType: "switch_tab",
+        payload: { nodeId: "btn1" },
+        editingInstance: "conf-app"
+      });
+      expect(uiHints).toContainEqual({
+        resourceType: "application",
+        id: app.id,
+        hintType: "switch_tab",
+        payload: { nodeId: "btn1" },
+        writerInstance: "conf-app"
+      });
+    });
+
+    it("jsscript: applyOp, 500 ms groupId coalescing, applyBatch + failedIndex rollback, undo/redo + getDeltasSince contiguity, js_script_versions checkpoint, and emitUiHint", async () => {
+      const js = await JsScript.create<JsScript>({
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: "Conformance JsScript",
+        document: JSON.stringify({
+          schemaVersion: 1,
+          description: "",
+          code: "emit('out', 0);",
+          inputs: [],
+          outputs: [{ name: "out", type: "int" }],
+          secrets: [],
+          timeoutSeconds: 30,
+          tests: []
+        }),
+        revision: 0
+      });
+
+      // 500 ms groupId coalescing on code typing
+      await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "jsscript",
+        id: js.id,
+        op: { op: "setCode", code: "const x = 1;\nemit('out', x);" },
+        expectedRevision: 0,
+        mutationId: hexId(8301),
+        groupId: "code",
+        editingInstance: "tab-js-1"
+      });
+      nowMs += 200;
+      const coalesced = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "jsscript",
+        id: js.id,
+        op: { op: "setCode", code: "const x = 42;\nemit('out', x);" },
+        expectedRevision: 1,
+        mutationId: hexId(8302),
+        groupId: "code",
+        editingInstance: "tab-js-1"
+      });
+      expect(coalesced.revision).toBe(2);
+      expect(coalesced.history.undoDepth).toBe(1);
+
+      await expect(
+        backend.applyBatch({
+          userId: OWNER_ID,
+          kind: "jsscript",
+          id: js.id,
+          ops: [
+            { op: "setDescription", description: "Rolled Back" },
+            { op: "removeInputPort", name: "nonexistent" }
+          ],
+          expectedRevision: 2,
+          mutationId: hexId(8303)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError && err.failedIndex === 1
+      );
+
+      // Undo reverts entire coalesced typing burst; redo restores final composed code!
+      const u1 = await backend.undo({
+        userId: OWNER_ID,
+        kind: "jsscript",
+        id: js.id,
+        expectedRevision: 2,
+        mutationId: hexId(8304)
+      });
+      expect(u1.revision).toBe(3);
+      const snapUndo = await backend.getSnapshot<{ code: string }>({
+        userId: OWNER_ID,
+        kind: "jsscript",
+        id: js.id
+      });
+      expect(snapUndo.document.code).toBe("emit('out', 0);");
+
+      const r1 = await backend.redo({
+        userId: OWNER_ID,
+        kind: "jsscript",
+        id: js.id,
+        expectedRevision: 3,
+        mutationId: hexId(8305)
+      });
+      expect(r1.revision).toBe(4);
+      const snapRedo = await backend.getSnapshot<{ code: string }>({
+        userId: OWNER_ID,
+        kind: "jsscript",
+        id: js.id
+      });
+      expect(snapRedo.document.code).toBe("const x = 42;\nemit('out', x);");
+
+      const deltas = await backend.getDeltasSince({
+        userId: OWNER_ID,
+        kind: "jsscript",
+        id: js.id,
+        fromRevision: 0
+      });
+      expect(deltas.fullReloadRequired).toBe(false);
+      expect(deltas.deltas.map((d) => d.revision)).toEqual([1, 2, 3, 4]);
+
+      const cp = await backend.checkpoint({
+        userId: OWNER_ID,
+        kind: "jsscript",
+        id: js.id,
+        expectedRevision: 4,
+        saveType: "checkpoint",
+        name: "JsScript v1"
+      });
+      expect(cp.versionId).toMatch(/^[0-9a-f]{32}$/);
+      const versions = await JsScriptVersion.listForScript(js.id);
+      expect(versions).toHaveLength(1);
+      expect(versions[0]?.id).toBe(cp.versionId);
+
+      await backend.emitUiHint({
+        userId: OWNER_ID,
+        kind: "jsscript",
+        id: js.id,
+        hintType: "switch_tab",
+        payload: { tab: "code" },
+        editingInstance: "conf-js"
+      });
+      expect(uiHints).toContainEqual({
+        resourceType: "jsscript",
+        id: js.id,
+        hintType: "switch_tab",
+        payload: { tab: "code" },
+        writerInstance: "conf-js"
+      });
+    });
+
+    it("game: applyOp, idSeed, applyBatch + failedIndex rollback, synchronous draft.json disk write, undo/redo + getDeltasSince contiguity, checkpoint (no version table), and emitUiHint", async () => {
+      const gameId = hexId(8400);
+      const nowIso = new Date(nowMs).toISOString();
+      await workspace.write(
+        "Games/Conf/draft.json",
+        JSON.stringify({ scenes: [{ id: "main", name: "Main", entities: [] }] }, null, 2),
+        "application/json"
+      );
+      await getPortableDb().insert(games).values({
+        id: gameId,
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        workspace_id: "ws-conf-game",
+        name: "Conf Game",
+        source_root: "Games/Conf",
+        current_revision: "rev-0",
+        draft_updated_at: nowIso,
+        draft_base_revision: "rev-0",
+        draft_version_id: "",
+        revision: 0,
+        created_at: nowIso,
+        updated_at: nowIso
+      });
+
+      const seed = hexId(8401);
+      const o1 = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "game",
+        id: gameId,
+        op: {
+          op: "add_entity",
+          scene_id: "main",
+          entity: { name: "Hero", transform2d: { x: 10, y: 20 } }
+        },
+        expectedRevision: 0,
+        mutationId: hexId(8402),
+        idSeed: seed
+      });
+      const mintedEntityId = deriveDeterministicDocumentId(seed, 0, 0);
+      expect(o1.revision).toBe(1);
+      expect(o1.idMap).toEqual({ entity: mintedEntityId });
+
+      await expect(
+        backend.applyBatch({
+          userId: OWNER_ID,
+          kind: "game",
+          id: gameId,
+          ops: [
+            { op: "set_game", pixels_per_unit: 64 },
+            { op: "remove_entity", entity_id: "missing_ent" }
+          ],
+          expectedRevision: 1,
+          mutationId: hexId(8403)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError && err.failedIndex === 1
+      );
+
+      const u1 = await backend.undo({
+        userId: OWNER_ID,
+        kind: "game",
+        id: gameId,
+        expectedRevision: 1,
+        mutationId: hexId(8404)
+      });
+      expect(u1.revision).toBe(2);
+      const diskAfterUndo = JSON.parse(
+        (await workspace.readText("Games/Conf/draft.json"))!
+      );
+      expect(diskAfterUndo.scenes[0].entities).toHaveLength(0);
+
+      const r1 = await backend.redo({
+        userId: OWNER_ID,
+        kind: "game",
+        id: gameId,
+        expectedRevision: 2,
+        mutationId: hexId(8405)
+      });
+      expect(r1.revision).toBe(3);
+
+      const deltas = await backend.getDeltasSince({
+        userId: OWNER_ID,
+        kind: "game",
+        id: gameId,
+        fromRevision: 0
+      });
+      expect(deltas.fullReloadRequired).toBe(false);
+      expect(deltas.deltas.map((d) => d.revision)).toEqual([1, 2, 3]);
+
+      const cp = await backend.checkpoint({
+        userId: OWNER_ID,
+        kind: "game",
+        id: gameId,
+        expectedRevision: 3
+      });
+      expect(cp.versionId).toBeUndefined();
+
+      await backend.emitUiHint({
+        userId: OWNER_ID,
+        kind: "game",
+        id: gameId,
+        hintType: "switch_tab",
+        payload: { entityId: mintedEntityId },
+        editingInstance: "conf-game"
+      });
+      expect(uiHints).toContainEqual({
+        resourceType: "game",
+        id: gameId,
+        hintType: "switch_tab",
+        payload: { entityId: mintedEntityId },
+        writerInstance: "conf-game"
+      });
+    });
+
+    it("model3d: applyOp, idSeed, applyBatch + failedIndex rollback, undo/redo + getDeltasSince contiguity, checkpoint (no version table), and emitUiHint", async () => {
+      const assetId = hexId(8500);
+      await Asset.create({
+        id: assetId,
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: "scene.glb",
+        content_type: "model/gltf-binary",
+        workspace_path: "Models/scene.glb",
+        revision: 0
+      });
+
+      const seed = hexId(8501);
+      const o1 = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "model3d",
+        id: assetId,
+        op: {
+          op: "add_object",
+          kind: "box",
+          name: "Crate",
+          position: [1, 2, 3]
+        },
+        expectedRevision: 0,
+        mutationId: hexId(8502),
+        idSeed: seed
+      });
+      const mintedObjId = deriveDeterministicDocumentId(seed, 0, 0);
+      expect(o1.revision).toBe(1);
+      expect(o1.idMap).toEqual({ object: mintedObjId });
+
+      await expect(
+        backend.applyBatch({
+          userId: OWNER_ID,
+          kind: "model3d",
+          id: assetId,
+          ops: [
+            { op: "set_material_color", target: mintedObjId, color: "#ff0000" },
+            { op: "delete_object", target: "missing_object" }
+          ],
+          expectedRevision: 1,
+          mutationId: hexId(8503)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError && err.failedIndex === 1
+      );
+
+      const u1 = await backend.undo({
+        userId: OWNER_ID,
+        kind: "model3d",
+        id: assetId,
+        expectedRevision: 1,
+        mutationId: hexId(8504)
+      });
+      expect(u1.revision).toBe(2);
+      const r1 = await backend.redo({
+        userId: OWNER_ID,
+        kind: "model3d",
+        id: assetId,
+        expectedRevision: 2,
+        mutationId: hexId(8505)
+      });
+      expect(r1.revision).toBe(3);
+
+      const snap = await backend.getSnapshot<{
+        scene: { objects: Array<{ id: string; name: string }> };
+      }>({
+        userId: OWNER_ID,
+        kind: "model3d",
+        id: assetId
+      });
+      expect(snap.document.scene.objects).toHaveLength(1);
+      expect(snap.document.scene.objects[0]?.id).toBe(mintedObjId);
+
+      const deltas = await backend.getDeltasSince({
+        userId: OWNER_ID,
+        kind: "model3d",
+        id: assetId,
+        fromRevision: 0
+      });
+      expect(deltas.fullReloadRequired).toBe(false);
+      expect(deltas.deltas.map((d) => d.revision)).toEqual([1, 2, 3]);
+
+      const cp = await backend.checkpoint({
+        userId: OWNER_ID,
+        kind: "model3d",
+        id: assetId,
+        expectedRevision: 3
+      });
+      expect(cp.versionId).toBeUndefined();
+
+      await backend.emitUiHint({
+        userId: OWNER_ID,
+        kind: "model3d",
+        id: assetId,
+        hintType: "switch_tab",
+        payload: { target: mintedObjId },
+        editingInstance: "conf-model3d"
+      });
+      expect(uiHints).toContainEqual({
+        resourceType: "model3d",
+        id: assetId,
+        hintType: "switch_tab",
+        payload: { target: mintedObjId },
+        writerInstance: "conf-model3d"
+      });
+    });
+
+    it("text-document: applyOp, 500 ms groupId coalescing, applyBatch + failedIndex rollback, unified-diff undo/redo + getDeltasSince contiguity, text_document_versions checkpoint, and emitUiHint", async () => {
+      const docId = hexId(8600);
+      await workspace.write("Notes/conf.md", "Alpha\nBeta\n", "text/markdown");
+      await Asset.create({
+        id: docId,
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: "conf.md",
+        content_type: "text/markdown",
+        workspace_path: "Notes/conf.md",
+        revision: 0
+      });
+
+      // Coalesced typing burst within 500 ms
+      await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "text-document",
+        id: docId,
+        op: { op: "insertText", offset: 5, text: "!" },
+        expectedRevision: 0,
+        mutationId: hexId(8601),
+        groupId: "typing",
+        editingInstance: "tab-text-1"
+      });
+      nowMs += 150;
+      const coalesced = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "text-document",
+        id: docId,
+        op: { op: "insertText", offset: 6, text: "!" },
+        expectedRevision: 1,
+        mutationId: hexId(8602),
+        groupId: "typing",
+        editingInstance: "tab-text-1"
+      });
+      expect(coalesced.revision).toBe(2);
+      expect(coalesced.history.undoDepth).toBe(1);
+      expect(await workspace.readText("Notes/conf.md")).toBe("Alpha!!\nBeta\n");
+
+      await expect(
+        backend.applyBatch({
+          userId: OWNER_ID,
+          kind: "text-document",
+          id: docId,
+          ops: [
+            { op: "insertText", offset: 0, text: "# " },
+            { op: "deleteRange", startOffset: 0, endOffset: 9999 }
+          ],
+          expectedRevision: 2,
+          mutationId: hexId(8603)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError && err.failedIndex === 1
+      );
+
+      // Undo -> Redo + getDeltasSince contiguity
+      const u1 = await backend.undo({
+        userId: OWNER_ID,
+        kind: "text-document",
+        id: docId,
+        expectedRevision: 2,
+        mutationId: hexId(8604)
+      });
+      expect(u1.revision).toBe(3);
+      expect(await workspace.readText("Notes/conf.md")).toBe("Alpha\nBeta\n");
+
+      const r1 = await backend.redo({
+        userId: OWNER_ID,
+        kind: "text-document",
+        id: docId,
+        expectedRevision: 3,
+        mutationId: hexId(8605)
+      });
+      expect(r1.revision).toBe(4);
+      expect(await workspace.readText("Notes/conf.md")).toBe("Alpha!!\nBeta\n");
+
+      const deltas = await backend.getDeltasSince({
+        userId: OWNER_ID,
+        kind: "text-document",
+        id: docId,
+        fromRevision: 0
+      });
+      expect(deltas.fullReloadRequired).toBe(false);
+      expect(deltas.deltas.map((d) => d.revision)).toEqual([1, 2, 3, 4]);
+
+      const cp = await backend.checkpoint({
+        userId: OWNER_ID,
+        kind: "text-document",
+        id: docId,
+        expectedRevision: 4,
+        saveType: "checkpoint",
+        name: "Doc v1"
+      });
+      expect(cp.versionId).toMatch(/^[0-9a-f]{32}$/);
+      const versions = await TextDocumentVersion.listForAsset(docId);
+      expect(versions).toHaveLength(1);
+      expect(versions[0]?.id).toBe(cp.versionId);
+
+      await backend.emitUiHint({
+        userId: OWNER_ID,
+        kind: "text-document",
+        id: docId,
+        hintType: "switch_tab",
+        payload: { line: 1 },
+        editingInstance: "conf-text"
+      });
+      expect(uiHints).toContainEqual({
+        resourceType: "text-document",
+        id: docId,
+        hintType: "switch_tab",
+        payload: { line: 1 },
+        writerInstance: "conf-text"
+      });
     });
   }
 );

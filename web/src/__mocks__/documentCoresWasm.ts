@@ -1,8 +1,9 @@
 /**
  * Jest loader for `@nodetool-ai/document-cores-wasm` that runs the REAL
- * compiled C++20 `workflow.wasm`, `script.wasm`, `storyboard.wasm`, and
- * `timeline.wasm` binaries inside Jest's CommonJS environment (without needing
- * `--experimental-vm-modules`), mirroring `yogaLayoutSync.cjs`.
+ * compiled C++20 `workflow.wasm`, `script.wasm`, `storyboard.wasm`,
+ * `timeline.wasm`, and `extras.wasm` binaries inside Jest's CommonJS
+ * environment (without needing `--experimental-vm-modules`), mirroring
+ * `yogaLayoutSync.cjs`.
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -11,6 +12,9 @@ import { pathToFileURL } from "node:url";
 import type {
   DocumentCoreCallResult,
   DocumentCoreModule,
+  ExtraCoreModule,
+  ExtraDocumentHandle,
+  ExtraDocumentKindInput,
   LoadWasmCoreOptions,
   ScriptCoreModule,
   ScriptDocumentHandle,
@@ -36,6 +40,9 @@ export type {
   DocumentCoreBackendKind,
   DocumentCoreCallResult,
   DocumentCoreModule,
+  ExtraCoreModule,
+  ExtraDocumentHandle,
+  ExtraDocumentKindInput,
   LoadWasmCoreOptions,
   NtDocStatus,
   ScriptCoreModule,
@@ -198,6 +205,74 @@ interface EmscriptenTimelineInstance extends EmscriptenMemoryRuntime {
   _nt_tl_last_output_len(handlePtr: number): number;
 }
 
+interface EmscriptenExtraInstance extends EmscriptenMemoryRuntime {
+  _nt_extra_create(kindPtr: number, kindLen: number): number;
+  _nt_extra_dispose(handlePtr: number): void;
+  _nt_extra_destroy(handlePtr: number): void;
+  _nt_extra_is_disposed(handlePtr: number): number;
+  _nt_extra_init(handlePtr: number, jsonPtr: number, jsonLen: number): number;
+  _nt_extra_apply_op(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint
+  ): number;
+  _nt_extra_apply_batch(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number
+  ): number;
+  _nt_extra_apply_delta(
+    handlePtr: number,
+    deltaPtr: number,
+    deltaLen: number
+  ): number;
+  _nt_extra_get_snapshot(handlePtr: number, indent: number): number;
+  _nt_extra_apply_json_patch(
+    handlePtr: number,
+    docPtr: number,
+    docLen: number,
+    patchPtr: number,
+    patchLen: number
+  ): number;
+  _nt_extra_compute_json_patch(
+    handlePtr: number,
+    beforePtr: number,
+    beforeLen: number,
+    afterPtr: number,
+    afterLen: number
+  ): number;
+  _nt_extra_apply_unified_diff(
+    handlePtr: number,
+    beforePtr: number,
+    beforeLen: number,
+    diffPtr: number,
+    diffLen: number
+  ): number;
+  _nt_extra_compute_unified_diff(
+    handlePtr: number,
+    beforePtr: number,
+    beforeLen: number,
+    afterPtr: number,
+    afterLen: number,
+    contextLines: number
+  ): number;
+  _nt_extra_invert_unified_diff(
+    handlePtr: number,
+    diffPtr: number,
+    diffLen: number
+  ): number;
+  _nt_extra_last_output_ptr(handlePtr: number): number;
+  _nt_extra_last_output_len(handlePtr: number): number;
+}
+
+const INVALID_KIND_JSON =
+  '{"ok":false,"error":{"code":"invalid_kind","message":"Unsupported extra document kind"}}';
+
 const DISPOSED_JSON =
   '{"ok":false,"error":{"code":"handle_disposed","message":"Document handle has been disposed"}}';
 
@@ -261,6 +336,18 @@ function readTimelineOutput(
 ): string {
   const outPtr = instance._nt_tl_last_output_ptr(handlePtr);
   const outLen = instance._nt_tl_last_output_len(handlePtr);
+  if (outPtr === 0 || outLen === 0) {
+    return "";
+  }
+  return instance.UTF8ToString(outPtr, outLen);
+}
+
+function readExtraOutput(
+  instance: EmscriptenExtraInstance,
+  handlePtr: number
+): string {
+  const outPtr = instance._nt_extra_last_output_ptr(handlePtr);
+  const outLen = instance._nt_extra_last_output_len(handlePtr);
   if (outPtr === 0 || outLen === 0) {
     return "";
   }
@@ -671,9 +758,139 @@ let cachedScriptInstance: Promise<EmscriptenScriptInstance> | null = null;
 let cachedStoryboardInstance: Promise<EmscriptenStoryboardInstance> | null =
   null;
 let cachedTimelineInstance: Promise<EmscriptenTimelineInstance> | null = null;
+let cachedExtraInstance: Promise<EmscriptenExtraInstance> | null = null;
+
+function createExtraHandleInternal(
+  instance: EmscriptenExtraInstance,
+  kind: ExtraDocumentKindInput,
+  initialJson?: string
+): ExtraDocumentHandle {
+  let ptr = withUtf8Buffer(instance, kind, (kPtr, kLen) =>
+    instance._nt_extra_create(kPtr, kLen)
+  );
+  if (ptr === 0) {
+    throw new Error(
+      `Unsupported extra document kind or WASM allocation failed: ${kind}`
+    );
+  }
+  if (initialJson !== undefined && initialJson.length > 0) {
+    const status = withUtf8Buffer(instance, initialJson, (jsonPtr, jsonLen) =>
+      instance._nt_extra_init(ptr, jsonPtr, jsonLen)
+    );
+    if (status !== NT_DOC_STATUS.OK) {
+      const errJson = readExtraOutput(instance, ptr);
+      instance._nt_extra_destroy(ptr);
+      throw new Error(errJson);
+    }
+  }
+
+  return {
+    applyOp(
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0
+    ): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_extra_apply_op(
+            ptr,
+            opPtr,
+            opLen,
+            seedPtr,
+            seedLen,
+            BigInt(batchOpIndex)
+          );
+          return { status, json: readExtraOutput(instance, ptr) };
+        })
+      );
+    },
+
+    applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_extra_apply_batch(
+            ptr,
+            opsPtr,
+            opsLen,
+            seedPtr,
+            seedLen
+          );
+          return { status, json: readExtraOutput(instance, ptr) };
+        })
+      );
+    },
+
+    applyDelta(deltaJson: string): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_extra_apply_delta(ptr, dPtr, dLen);
+        return { status, json: readExtraOutput(instance, ptr) };
+      });
+    },
+
+    getSnapshot(indent = 0): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const status = instance._nt_extra_get_snapshot(ptr, indent);
+      return { status, json: readExtraOutput(instance, ptr) };
+    },
+
+    isDisposed(): boolean {
+      return ptr === 0 || instance._nt_extra_is_disposed(ptr) !== 0;
+    },
+
+    dispose(): void {
+      if (ptr === 0) {
+        return;
+      }
+      const current = ptr;
+      ptr = 0;
+      instance._nt_extra_destroy(current);
+    }
+  };
+}
+
+function runStatelessExtra(
+  instance: EmscriptenExtraInstance,
+  kind: ExtraDocumentKindInput,
+  initialJson: string,
+  fn: (ptr: number) => DocumentCoreCallResult
+): DocumentCoreCallResult {
+  const ptr = withUtf8Buffer(instance, kind, (kPtr, kLen) =>
+    instance._nt_extra_create(kPtr, kLen)
+  );
+  if (ptr === 0) {
+    return {
+      status: NT_DOC_STATUS.ERR_INVALID_ARGUMENT,
+      json: INVALID_KIND_JSON
+    };
+  }
+  try {
+    if (initialJson.length > 0) {
+      const initStatus = withUtf8Buffer(instance, initialJson, (jPtr, jLen) =>
+        instance._nt_extra_init(ptr, jPtr, jLen)
+      );
+      if (initStatus !== NT_DOC_STATUS.OK) {
+        return { status: initStatus, json: readExtraOutput(instance, ptr) };
+      }
+    }
+    return fn(ptr);
+  } finally {
+    instance._nt_extra_destroy(ptr);
+  }
+}
 
 function instantiateWasmModule<T>(
-  baseName: "workflow" | "script" | "storyboard" | "timeline",
+  baseName: "workflow" | "script" | "storyboard" | "timeline" | "extras",
   options?: LoadWasmCoreOptions
 ): Promise<T> {
   const wasmDir = resolve(__dirname, "../../../packages/document-cores-wasm/wasm");
@@ -1194,6 +1411,262 @@ export async function areTimelineOpsIndependent(
 ): Promise<DocumentCoreCallResult> {
   const mod = await loadTimelineWasmCore(options);
   return mod.areTimelineOpsIndependent(opA, opB);
+}
+
+export async function loadExtraWasmCore(
+  options?: LoadWasmCoreOptions
+): Promise<ExtraCoreModule> {
+  const instance = options?.wasmBinary
+    ? await instantiateWasmModule<EmscriptenExtraInstance>("extras", options)
+    : await (cachedExtraInstance ??=
+        instantiateWasmModule<EmscriptenExtraInstance>("extras"));
+
+  return {
+    backend: "wasm",
+    abiVersion: 8,
+    createExtraHandle(
+      kind: ExtraDocumentKindInput,
+      initialJson?: string
+    ): ExtraDocumentHandle {
+      return createExtraHandleInternal(instance, kind, initialJson);
+    },
+    evaluateExtraOp(
+      kind: ExtraDocumentKindInput,
+      initialJson: string,
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0
+    ): DocumentCoreCallResult {
+      return runStatelessExtra(instance, kind, initialJson, (ptr) =>
+        withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+          withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+            const status = instance._nt_extra_apply_op(
+              ptr,
+              opPtr,
+              opLen,
+              seedPtr,
+              seedLen,
+              BigInt(batchOpIndex)
+            );
+            return { status, json: readExtraOutput(instance, ptr) };
+          })
+        )
+      );
+    },
+    evaluateExtraBatch(
+      kind: ExtraDocumentKindInput,
+      initialJson: string,
+      opsJson: string,
+      idSeed: string
+    ): DocumentCoreCallResult {
+      return runStatelessExtra(instance, kind, initialJson, (ptr) =>
+        withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+          withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+            const status = instance._nt_extra_apply_batch(
+              ptr,
+              opsPtr,
+              opsLen,
+              seedPtr,
+              seedLen
+            );
+            return { status, json: readExtraOutput(instance, ptr) };
+          })
+        )
+      );
+    },
+    applyExtraDelta(
+      kind: ExtraDocumentKindInput,
+      initialJson: string,
+      deltaJson: string
+    ): DocumentCoreCallResult {
+      return runStatelessExtra(instance, kind, initialJson, (ptr) =>
+        withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+          const status = instance._nt_extra_apply_delta(ptr, dPtr, dLen);
+          return { status, json: readExtraOutput(instance, ptr) };
+        })
+      );
+    },
+    applyJsonPatch(docJson: string, patchJson: string): DocumentCoreCallResult {
+      return runStatelessExtra(instance, "application", "", (ptr) =>
+        withUtf8Buffer(instance, docJson, (dPtr, dLen) =>
+          withUtf8Buffer(instance, patchJson, (pPtr, pLen) => {
+            const status = instance._nt_extra_apply_json_patch(
+              ptr,
+              dPtr,
+              dLen,
+              pPtr,
+              pLen
+            );
+            return { status, json: readExtraOutput(instance, ptr) };
+          })
+        )
+      );
+    },
+    computeJsonPatch(
+      beforeJson: string,
+      afterJson: string
+    ): DocumentCoreCallResult {
+      return runStatelessExtra(instance, "application", "", (ptr) =>
+        withUtf8Buffer(instance, beforeJson, (bPtr, bLen) =>
+          withUtf8Buffer(instance, afterJson, (aPtr, aLen) => {
+            const status = instance._nt_extra_compute_json_patch(
+              ptr,
+              bPtr,
+              bLen,
+              aPtr,
+              aLen
+            );
+            return { status, json: readExtraOutput(instance, ptr) };
+          })
+        )
+      );
+    },
+    applyUnifiedDiff(
+      beforeText: string,
+      diffText: string
+    ): DocumentCoreCallResult {
+      return runStatelessExtra(instance, "text-document", "", (ptr) =>
+        withUtf8Buffer(instance, beforeText, (bPtr, bLen) =>
+          withUtf8Buffer(instance, diffText, (dPtr, dLen) => {
+            const status = instance._nt_extra_apply_unified_diff(
+              ptr,
+              bPtr,
+              bLen,
+              dPtr,
+              dLen
+            );
+            return { status, json: readExtraOutput(instance, ptr) };
+          })
+        )
+      );
+    },
+    computeUnifiedDiff(
+      beforeText: string,
+      afterText: string,
+      contextLines = 3
+    ): DocumentCoreCallResult {
+      return runStatelessExtra(instance, "text-document", "", (ptr) =>
+        withUtf8Buffer(instance, beforeText, (bPtr, bLen) =>
+          withUtf8Buffer(instance, afterText, (aPtr, aLen) => {
+            const status = instance._nt_extra_compute_unified_diff(
+              ptr,
+              bPtr,
+              bLen,
+              aPtr,
+              aLen,
+              contextLines
+            );
+            return { status, json: readExtraOutput(instance, ptr) };
+          })
+        )
+      );
+    },
+    invertUnifiedDiff(diffText: string): DocumentCoreCallResult {
+      return runStatelessExtra(instance, "text-document", "", (ptr) =>
+        withUtf8Buffer(instance, diffText, (dPtr, dLen) => {
+          const status = instance._nt_extra_invert_unified_diff(
+            ptr,
+            dPtr,
+            dLen
+          );
+          return { status, json: readExtraOutput(instance, ptr) };
+        })
+      );
+    }
+  };
+}
+
+export async function loadExtraCore(
+  options?: LoadWasmCoreOptions
+): Promise<ExtraCoreModule> {
+  return loadExtraWasmCore(options);
+}
+
+export async function createExtraHandle(
+  kind: ExtraDocumentKindInput,
+  initialJson?: string,
+  options?: LoadWasmCoreOptions
+): Promise<ExtraDocumentHandle> {
+  const mod = await loadExtraWasmCore(options);
+  return mod.createExtraHandle(kind, initialJson);
+}
+
+export async function evaluateExtraOp(
+  kind: ExtraDocumentKindInput,
+  initialJson: string,
+  opJson: string,
+  idSeed: string,
+  batchOpIndex = 0,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraWasmCore(options);
+  return mod.evaluateExtraOp(kind, initialJson, opJson, idSeed, batchOpIndex);
+}
+
+export async function evaluateExtraBatch(
+  kind: ExtraDocumentKindInput,
+  initialJson: string,
+  opsJson: string,
+  idSeed: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraWasmCore(options);
+  return mod.evaluateExtraBatch(kind, initialJson, opsJson, idSeed);
+}
+
+export async function applyExtraDelta(
+  kind: ExtraDocumentKindInput,
+  initialJson: string,
+  deltaJson: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraWasmCore(options);
+  return mod.applyExtraDelta(kind, initialJson, deltaJson);
+}
+
+export async function applyJsonPatch(
+  docJson: string,
+  patchJson: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraWasmCore(options);
+  return mod.applyJsonPatch(docJson, patchJson);
+}
+
+export async function computeJsonPatch(
+  beforeJson: string,
+  afterJson: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraWasmCore(options);
+  return mod.computeJsonPatch(beforeJson, afterJson);
+}
+
+export async function applyUnifiedDiff(
+  beforeText: string,
+  diffText: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraWasmCore(options);
+  return mod.applyUnifiedDiff(beforeText, diffText);
+}
+
+export async function computeUnifiedDiff(
+  beforeText: string,
+  afterText: string,
+  contextLines = 3,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraWasmCore(options);
+  return mod.computeUnifiedDiff(beforeText, afterText, contextLines);
+}
+
+export async function invertUnifiedDiff(
+  diffText: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraWasmCore(options);
+  return mod.invertUnifiedDiff(diffText);
 }
 
 export async function loadSmokeWasmCore(): Promise<DocumentCoreModule> {

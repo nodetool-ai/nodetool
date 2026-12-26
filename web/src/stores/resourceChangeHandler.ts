@@ -31,6 +31,7 @@ import { dispatchWorkflowLiveResourceChange } from "./workflowLiveSession";
 import { dispatchScriptLiveResourceChange } from "./script/scriptLiveSession";
 import { dispatchStoryboardLiveResourceChange } from "./storyboard/storyboardLiveSession";
 import { dispatchTimelineLiveResourceChange } from "./timeline/timelineLiveSession";
+import { dispatchExtraLiveResourceChange } from "./extraDocumentLiveSession";
 
 /**
  * Returns true when an open editor owns the workflow. The reloader then
@@ -363,6 +364,26 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
       resource_type === "timeline"
     ) {
       dispatchTimelineLiveResourceChange(update);
+    } else if (
+      resource_type === "imagedocument" ||
+      resource_type === "image_document" ||
+      resource_type === "sketch"
+    ) {
+      dispatchExtraLiveResourceChange("image_document", update);
+    } else if (resource_type === "application") {
+      dispatchExtraLiveResourceChange("application", update);
+    } else if (resource_type === "jsscript") {
+      dispatchExtraLiveResourceChange("jsscript", update);
+    } else if (resource_type === "game") {
+      dispatchExtraLiveResourceChange("game", update);
+    } else if (resource_type === "model3d") {
+      dispatchExtraLiveResourceChange("model3d", update);
+    } else if (resource_type === "text-document") {
+      dispatchExtraLiveResourceChange("text-document", update);
+    } else if (resource_type === "asset") {
+      if (!dispatchExtraLiveResourceChange("text-document", update)) {
+        dispatchExtraLiveResourceChange("model3d", update);
+      }
     }
     return;
   }
@@ -461,7 +482,15 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
             ? dispatchStoryboardLiveResourceChange(update)
             : resource_type === "timelinesequence"
               ? dispatchTimelineLiveResourceChange(update)
-              : false;
+              : resource_type === "imagedocument"
+                ? dispatchExtraLiveResourceChange("image_document", update)
+                : resource_type === "application"
+                  ? dispatchExtraLiveResourceChange("application", update)
+                  : resource_type === "jsscript"
+                    ? dispatchExtraLiveResourceChange("jsscript", update)
+                    : resource_type === "game"
+                      ? dispatchExtraLiveResourceChange("game", update)
+                      : false;
       if (handledByLiveSession) {
         return;
       }
@@ -486,13 +515,29 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
     invalidateQueryKey(["entities"]);
     invalidateProjectViews(projectId);
     invalidateDocumentIndex();
-    // A Markdown document is an asset; its open editor merges the write.
-    handleDocumentResourceChange("asset", {
-      event,
-      id: resource.id,
-      updatedAt: isString(resource.updated_at) ? resource.updated_at : null,
-      ops: update.ops
-    });
+    const handledAssetLive =
+      event === "updated" &&
+      (dispatchExtraLiveResourceChange("text-document", update) ||
+        dispatchExtraLiveResourceChange("model3d", update));
+    if (!handledAssetLive) {
+      // A Markdown document is an asset; its open editor merges the write.
+      handleDocumentResourceChange("asset", {
+        event,
+        id: resource.id,
+        updatedAt: isString(resource.updated_at) ? resource.updated_at : null,
+        ops: update.ops
+      });
+    }
+  }
+
+  if (resource_type === "model3d" && event === "updated") {
+    dispatchExtraLiveResourceChange("model3d", update);
+    return;
+  }
+
+  if (resource_type === "text-document" && event === "updated") {
+    dispatchExtraLiveResourceChange("text-document", update);
+    return;
   }
 
   if (resource_type === "workflow") {

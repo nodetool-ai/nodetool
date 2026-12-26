@@ -32,6 +32,7 @@ import {
   SHIPPED_DAEMON_VERSION,
   type ConnectOptions
 } from "@nodetool-ai/daemon-client";
+import { sketchOraPathForRow } from "@nodetool-ai/daemon-store";
 import {
   DaemonDocumentBackend,
   DocumentBackendError,
@@ -61,6 +62,7 @@ import {
   type WorkspaceDocumentPersistenceAdapter,
   type WorkspaceDocumentSecurityHooks
 } from "@nodetool-ai/document-services/backend";
+import { workspaceFromRow } from "@nodetool-ai/execution/service";
 import {
   checkSaveAttach as refsCheckSaveAttach,
   currentContent,
@@ -88,6 +90,7 @@ import {
   TimelineSequenceVersion,
   Workflow,
   WorkflowVersion,
+  Workspace as WorkspaceRow,
   answeredProjectId,
   applications,
   assets,
@@ -135,6 +138,10 @@ import {
   type LiveDocumentKind,
   type RefDocumentKind
 } from "@nodetool-ai/protocol";
+import {
+  getProjectFolderResolver,
+  type Workspace
+} from "@nodetool-ai/runtime";
 import { ApiErrorCode, apiError } from "../error-codes.js";
 import { throwApiError } from "../trpc/error-formatter.js";
 import {
@@ -142,7 +149,18 @@ import {
   type NativeDocumentCoreEvaluator,
   type NativeDocumentCoreEvaluatorOptions
 } from "./document-core-evaluator.js";
+import {
+  createStageAPatchReducers,
+  extractTextContent
+} from "./document-patch-reducers.js";
 import { documentSaveHost } from "./document-save-host.js";
+import {
+  externalizeSketchLayerBlobs,
+  gcUnreferencedUndoBlobs,
+  resolveUndoBlobStoreForProject,
+  type GcUnreferencedUndoBlobsResult,
+  type UndoBlobStore
+} from "./document-undo-blobs.js";
 import {
   LOCAL_DAEMON_OWNER_ID,
   daemonKindToResourceType
@@ -160,6 +178,104 @@ const MAX_DELTA_LOG_ENTRIES = 64;
 const MAX_MUTATION_RECORDS = 128;
 
 const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder("utf-8");
+
+function joinGameDraftPath(sourceRoot: string): string {
+  const cleaned = sourceRoot.replace(/^\/+|\/+$/g, "");
+  return cleaned.length === 0 || cleaned === "." ? "draft.json" : `${cleaned}/draft.json`;
+}
+
+function extractImageDocumentRowUpdate(
+  nextDocument: unknown,
+  nextDocumentJson: string
+): {
+  documentJson: string;
+  name?: string;
+  width?: number;
+  height?: number;
+  background_color?: string;
+} {
+  const parsed = isRecord(nextDocument)
+    ? nextDocument
+    : parseJsonSafe(nextDocumentJson, {});
+  if (!isRecord(parsed)) {
+    return { documentJson: nextDocumentJson };
+  }
+  const out: {
+    documentJson: string;
+    name?: string;
+    width?: number;
+    height?: number;
+    background_color?: string;
+  } = { documentJson: nextDocumentJson };
+  if (typeof parsed["name"] === "string" && parsed["name"].length > 0) {
+    out.name = parsed["name"];
+  }
+  const sketch = isRecord(parsed["sketch"]) ? parsed["sketch"] : parsed;
+  const canvas = isRecord(sketch["canvas"]) ? sketch["canvas"] : null;
+  if (canvas) {
+    if (
+      typeof canvas["width"] === "number" &&
+      Number.isFinite(canvas["width"]) &&
+      canvas["width"] > 0
+    ) {
+      out.width = Math.round(canvas["width"]);
+    }
+    if (
+      typeof canvas["height"] === "number" &&
+      Number.isFinite(canvas["height"]) &&
+      canvas["height"] > 0
+    ) {
+      out.height = Math.round(canvas["height"]);
+    }
+    if (typeof canvas["backgroundColor"] === "string") {
+      out.background_color = canvas["backgroundColor"];
+    }
+  }
+  return out;
+}
+
+function extractApplicationRowUpdate(
+  nextDocument: unknown,
+  nextDocumentJson: string
+): {
+  documentJson: string;
+  name?: string;
+  description?: string;
+} {
+  const parsed = isRecord(nextDocument)
+    ? nextDocument
+    : parseJsonSafe(nextDocumentJson, {});
+  if (!isRecord(parsed)) {
+    return { documentJson: nextDocumentJson };
+  }
+  return {
+    documentJson: nextDocumentJson,
+    ...(typeof parsed["name"] === "string" && { name: parsed["name"] }),
+    ...(typeof parsed["description"] === "string" && {
+      description: parsed["description"]
+    })
+  };
+}
+
+function extractJsScriptRowUpdate(
+  nextDocument: unknown,
+  nextDocumentJson: string
+): {
+  documentJson: string;
+  name?: string;
+} {
+  const parsed = isRecord(nextDocument)
+    ? nextDocument
+    : parseJsonSafe(nextDocumentJson, {});
+  if (!isRecord(parsed)) {
+    return { documentJson: nextDocumentJson };
+  }
+  return {
+    documentJson: nextDocumentJson,
+    ...(typeof parsed["name"] === "string" && { name: parsed["name"] })
+  };
+}
 
 function utf8ByteLength(value: string): number {
   return utf8Encoder.encode(value).byteLength;
@@ -543,6 +659,13 @@ function mapUndoRow(row: typeof documentUndoEntries.$inferSelect): StoredUndoEnt
 
 // ── Drizzle SQLite / PostgreSQL Persistence Adapter ─────────────────────────
 
+export interface ResolveLiveDocumentWorkspaceArgs {
+  readonly kind: LiveDocumentKind;
+  readonly userId: string;
+  readonly projectId: string;
+  readonly workspaceId?: string;
+}
+
 export interface DrizzleDocumentPersistenceOptions {
   /** Clock override (for deterministic 500 ms `groupId` coalescing tests). */
   readonly now?: () => number;
@@ -554,6 +677,22 @@ export interface DrizzleDocumentPersistenceOptions {
   readonly mutationRecordLimit?: number;
   /** Optional host filesystem folder-lock primitives for synchronous `checkpoint` file flush. */
   readonly folderLockOps?: FolderLockOps;
+  /**
+   * Optional workspace resolver for file-authoritative kinds (`game`, `model3d`,
+   * `text-document`) and materialized `.sketch.ora` writes. Defaults to
+   * `WorkspaceRow.find` (for `game`) and `getProjectFolderResolver()`.
+   */
+  readonly resolveWorkspace?: (
+    args: ResolveLiveDocumentWorkspaceArgs
+  ) => Promise<Workspace | null> | Workspace | null;
+  /**
+   * Optional content-addressed undo-blob store resolver for `sketch`, `model3d`,
+   * `game`, and GC. Defaults to `resolveUndoBlobStoreForProject`.
+   */
+  readonly resolveUndoBlobStore?: (
+    userId: string,
+    projectId: string
+  ) => Promise<UndoBlobStore | null> | UndoBlobStore | null;
 }
 
 interface CommittedRowBroadcastMeta {
@@ -561,6 +700,11 @@ interface CommittedRowBroadcastMeta {
   readonly projectId: string;
   readonly updatedAt: string;
   readonly schemaVersion: number;
+}
+
+interface ActiveLiveOwnerContext {
+  userId?: string;
+  projectId?: string;
 }
 
 /**
@@ -577,10 +721,13 @@ export class DrizzleDocumentPersistence
   private readonly deltaLogLimit: number;
   private readonly mutationRecordLimit: number;
   private readonly folderLockOps?: FolderLockOps;
+  private readonly resolveWorkspaceOpt?: DrizzleDocumentPersistenceOptions["resolveWorkspace"];
+  private readonly resolveUndoBlobStoreOpt?: DrizzleDocumentPersistenceOptions["resolveUndoBlobStore"];
   private readonly recentRowMeta = new Map<string, CommittedRowBroadcastMeta>();
   private readonly txPostCommit = new AsyncLocalStorage<
     Array<() => Promise<void>>
   >();
+  private readonly activeOwner = new AsyncLocalStorage<ActiveLiveOwnerContext>();
 
   constructor(options: DrizzleDocumentPersistenceOptions = {}) {
     this.now = options.now ?? (() => Date.now());
@@ -589,6 +736,102 @@ export class DrizzleDocumentPersistence
     this.mutationRecordLimit =
       options.mutationRecordLimit ?? MAX_MUTATION_RECORDS;
     this.folderLockOps = options.folderLockOps;
+    this.resolveWorkspaceOpt = options.resolveWorkspace;
+    this.resolveUndoBlobStoreOpt = options.resolveUndoBlobStore;
+  }
+
+  /** Resolve the project/game `Workspace` for file-authoritative persistence. */
+  async resolveWorkspaceFor(
+    args: ResolveLiveDocumentWorkspaceArgs
+  ): Promise<Workspace | null> {
+    if (this.resolveWorkspaceOpt) {
+      return this.resolveWorkspaceOpt(args);
+    }
+    if (args.kind === "game" && args.workspaceId) {
+      const wsRow = await WorkspaceRow.find(args.userId, args.workspaceId);
+      if (wsRow) {
+        return workspaceFromRow(wsRow);
+      }
+    }
+    const folderResolver = getProjectFolderResolver();
+    if (folderResolver) {
+      const resolved = await folderResolver(args.projectId, args.userId);
+      if (resolved.ok) {
+        return resolved.workspace;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Resolve the content-addressed `UndoBlobStore` for `(userId, projectId)`.
+   * Falls back to the active transaction's owner context when omitted by a
+   * reducer callback.
+   */
+  async resolveUndoBlobStoreFor(
+    userId?: string,
+    projectId?: string
+  ): Promise<UndoBlobStore | null> {
+    const active = this.activeOwner.getStore();
+    const resolvedUserId = userId ?? active?.userId;
+    const resolvedProjectId = projectId ?? active?.projectId;
+    if (!resolvedUserId || !resolvedProjectId) {
+      return null;
+    }
+    if (this.resolveUndoBlobStoreOpt) {
+      return this.resolveUndoBlobStoreOpt(resolvedUserId, resolvedProjectId);
+    }
+    return resolveUndoBlobStoreForProject(resolvedUserId, resolvedProjectId);
+  }
+
+  /** Run reference-counted undo-blob garbage collection for `(userId, projectId)`. */
+  async runUndoBlobGc(
+    userId: string,
+    projectId: string
+  ): Promise<GcUnreferencedUndoBlobsResult> {
+    const store = await this.resolveUndoBlobStoreFor(userId, projectId);
+    if (!store) {
+      return { scanned: 0, kept: 0, deleted: [] };
+    }
+    return gcUnreferencedUndoBlobs(userId, projectId, { store });
+  }
+
+  /**
+   * Cascade-delete live undo/delta/mutation rows for a deleted document and
+   * sweep any unreferenced undo blobs in `(userId, projectId)` (D1 §2, D5 §2).
+   */
+  async deleteDocumentLiveState(
+    kind: LiveDocumentKind,
+    documentId: string,
+    userId: string,
+    projectId: string
+  ): Promise<GcUnreferencedUndoBlobsResult> {
+    const db = getPortableDb();
+    await db
+      .delete(documentUndoEntries)
+      .where(
+        and(
+          eq(documentUndoEntries.kind, kind),
+          eq(documentUndoEntries.document_id, documentId)
+        )
+      );
+    await db
+      .delete(documentRevisionDeltas)
+      .where(
+        and(
+          eq(documentRevisionDeltas.kind, kind),
+          eq(documentRevisionDeltas.document_id, documentId)
+        )
+      );
+    await db
+      .delete(documentMutations)
+      .where(
+        and(
+          eq(documentMutations.kind, kind),
+          eq(documentMutations.document_id, documentId)
+        )
+      );
+    return this.runUndoBlobGc(userId, projectId);
   }
 
   /** Retrieve metadata captured on the latest commit for `ResourceChangeBus` fanout. */
@@ -604,8 +847,9 @@ export class DrizzleDocumentPersistence
 
   async withTransaction<T>(run: () => Promise<T>): Promise<T> {
     const postCommit: Array<() => Promise<void>> = [];
-    const { result } = await this.txPostCommit.run(postCommit, () =>
-      withHeldEffects(run)
+    const ownerCtx: ActiveLiveOwnerContext = {};
+    const { result } = await this.activeOwner.run(ownerCtx, () =>
+      this.txPostCommit.run(postCommit, () => withHeldEffects(run))
     );
     for (const task of postCommit) {
       await task();
@@ -723,11 +967,13 @@ export class DrizzleDocumentPersistence
           .where(eq(imageDocuments.id, id))
           .limit(1);
         if (!row) return null;
+        const projectId = answeredProjectId(row.user_id, row.project_id);
+        this.recordActiveOwner(row.user_id, projectId);
         return {
           id: row.id,
           kind,
           userId: row.user_id,
-          projectId: answeredProjectId(row.user_id, row.project_id),
+          projectId,
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: 1,
@@ -742,11 +988,13 @@ export class DrizzleDocumentPersistence
           .where(eq(applications.id, id))
           .limit(1);
         if (!row) return null;
+        const projectId = answeredProjectId(row.user_id, row.project_id);
+        this.recordActiveOwner(row.user_id, projectId);
         return {
           id: row.id,
           kind,
           userId: row.user_id,
-          projectId: answeredProjectId(row.user_id, row.project_id),
+          projectId,
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: 1,
@@ -761,11 +1009,13 @@ export class DrizzleDocumentPersistence
           .where(eq(jsScripts.id, id))
           .limit(1);
         if (!row) return null;
+        const projectId = answeredProjectId(row.user_id, row.project_id);
+        this.recordActiveOwner(row.user_id, projectId);
         return {
           id: row.id,
           kind,
           userId: row.user_id,
-          projectId: answeredProjectId(row.user_id, row.project_id),
+          projectId,
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: 1,
@@ -780,23 +1030,32 @@ export class DrizzleDocumentPersistence
           .where(eq(games.id, id))
           .limit(1);
         if (!row) return null;
+        const projectId = answeredProjectId(row.user_id, row.project_id);
+        this.recordActiveOwner(row.user_id, projectId);
+        let draftDoc: unknown = { scenes: [] };
+        const workspace = await this.resolveWorkspaceFor({
+          kind: "game",
+          userId: row.user_id,
+          projectId,
+          workspaceId: row.workspace_id
+        });
+        if (workspace) {
+          const draftText = await workspace.readText(
+            joinGameDraftPath(row.source_root)
+          );
+          if (draftText !== null) {
+            draftDoc = parseJsonSafe(draftText, { scenes: [] });
+          }
+        }
         return {
           id: row.id,
           kind,
           userId: row.user_id,
-          projectId: answeredProjectId(row.user_id, row.project_id),
+          projectId,
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: 1,
-          document: {
-            id: row.id,
-            name: row.name,
-            source_root: row.source_root,
-            current_revision: row.current_revision,
-            draft_updated_at: row.draft_updated_at,
-            draft_base_revision: row.draft_base_revision,
-            draft_version_id: row.draft_version_id
-          },
+          document: draftDoc,
           rawRow: row
         };
       }
@@ -808,22 +1067,47 @@ export class DrizzleDocumentPersistence
           .where(eq(assets.id, id))
           .limit(1);
         if (!row) return null;
+        const projectId = answeredProjectId(row.user_id, row.project_id);
+        this.recordActiveOwner(row.user_id, projectId);
+        const doc: Record<string, unknown> = {
+          id: row.id,
+          user_id: row.user_id,
+          project_id: projectId,
+          name: row.name,
+          content_type: row.content_type,
+          metadata: row.metadata ?? null,
+          workspace_path: row.workspace_path,
+          content_hash: row.content_hash
+        };
+        if (kind === "text-document") {
+          let text = "";
+          if (row.workspace_path) {
+            const workspace = await this.resolveWorkspaceFor({
+              kind: "text-document",
+              userId: row.user_id,
+              projectId
+            });
+            if (workspace) {
+              const content = await workspace.readText(row.workspace_path);
+              if (content !== null) {
+                text = content;
+              }
+            }
+          }
+          doc["text"] = text;
+          doc["content"] = text;
+        } else if (isRecord(row.metadata) && isRecord(row.metadata["scene"])) {
+          doc["scene"] = row.metadata["scene"];
+        }
         return {
           id: row.id,
           kind,
           userId: row.user_id,
-          projectId: answeredProjectId(row.user_id, row.project_id),
+          projectId,
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: 1,
-          document: {
-            id: row.id,
-            name: row.name,
-            content_type: row.content_type,
-            metadata: row.metadata ?? null,
-            workspace_path: row.workspace_path,
-            content_hash: row.content_hash
-          },
+          document: doc,
           rawRow: new Asset(row as Record<string, unknown>)
         };
       }
@@ -1044,9 +1328,10 @@ export class DrizzleDocumentPersistence
     await this.updateDocumentRow(args, nextRevision, updatedAt);
 
     // 2. Update `document_undo_entries` (stack + 500 ms groupId coalescing + retention/byte pruning).
+    let shouldGcUndoBlobs = false;
     if (args.transitionType === "apply" && args.undoEntry) {
       // Clear undone redo branch on new forward apply.
-      await db
+      const clearedUndone = await db
         .delete(documentUndoEntries)
         .where(
           and(
@@ -1054,7 +1339,11 @@ export class DrizzleDocumentPersistence
             eq(documentUndoEntries.document_id, args.id),
             eq(documentUndoEntries.state, "undone")
           )
-        );
+        )
+        .returning({ id: documentUndoEntries.id });
+      if (clearedUndone.length > 0) {
+        shouldGcUndoBlobs = true;
+      }
 
       const topApplied = await this.getTopUndoEntry(args.kind, args.id);
       const canCoalesce =
@@ -1121,7 +1410,10 @@ export class DrizzleDocumentPersistence
         });
       }
 
-      await this.pruneUndoEntries(args.kind, args.id);
+      const prunedCount = await this.pruneUndoEntries(args.kind, args.id);
+      if (prunedCount > 0) {
+        shouldGcUndoBlobs = true;
+      }
     } else if (
       (args.transitionType === "undo" || args.transitionType === "redo") &&
       args.flipUndoEntrySeq !== undefined
@@ -1205,6 +1497,18 @@ export class DrizzleDocumentPersistence
       schemaVersion: updatedRow.schemaVersion
     });
 
+    if (shouldGcUndoBlobs) {
+      const gcTask = async (): Promise<void> => {
+        await this.runUndoBlobGc(updatedRow.userId, updatedRow.projectId);
+      };
+      const postCommit = this.txPostCommit.getStore();
+      if (postCommit) {
+        postCommit.push(gcTask);
+      } else {
+        await gcTask();
+      }
+    }
+
     return {
       revision: nextRevision,
       updatedAt,
@@ -1231,6 +1535,7 @@ export class DrizzleDocumentPersistence
       );
     }
 
+    const expectedRevAtStart = row.revision;
     const fallbackHash =
       args.materializedFileHash ??
       (args.materializedFileBytes
@@ -1259,10 +1564,63 @@ export class DrizzleDocumentPersistence
     };
 
     const flushFile = async (): Promise<void> => {
+      if (args.materializedFileBytes !== undefined) {
+        // Re-verify revision before writing materialized bytes or clearing `file_hash = NULL` (`CARBON-WASM-DOC-R2-1`).
+        const latest = await this.loadRow(args.kind, args.id);
+        if (!latest || latest.revision !== expectedRevAtStart) {
+          throw new DocumentConflictError(
+            "revision_conflict",
+            `Stale materialized checkpoint at revision ${expectedRevAtStart} (current revision ${latest?.revision ?? -1})`,
+            {
+              currentRevision: latest?.revision ?? expectedRevAtStart,
+              currentUpdatedAt: latest?.updatedAt ?? row.updatedAt
+            }
+          );
+        }
+        const workspace = await this.resolveWorkspaceFor({
+          kind: args.kind,
+          userId: row.userId,
+          projectId: row.projectId
+        });
+        let writtenFilePath: string | undefined;
+        if (workspace) {
+          if (args.kind === "image_document") {
+            const img = row.rawRow as ImageDocument | undefined;
+            writtenFilePath = sketchOraPathForRow({
+              id: row.id,
+              name: img?.name ?? row.id,
+              filePath: img?.file_path ?? null
+            });
+            await workspace.write(
+              writtenFilePath,
+              args.materializedFileBytes,
+              "image/openraster"
+            );
+          } else if (args.kind === "text-document" || args.kind === "model3d") {
+            const asset = row.rawRow as Asset | undefined;
+            if (asset?.workspace_path) {
+              await workspace.write(
+                asset.workspace_path,
+                args.materializedFileBytes,
+                asset.content_type
+              );
+            }
+          }
+        }
+        await this.updateDocumentFileHash(
+          args.kind,
+          args.id,
+          fallbackHash,
+          expectedRevAtStart,
+          writtenFilePath
+        );
+        outcome.fileHash = fallbackHash;
+        return;
+      }
+
       const refKind = toRefDocumentKind(args.kind);
       if (
         refKind !== null &&
-        args.materializedFileBytes === undefined &&
         args.materializedFileHash === undefined
       ) {
         await syncCommittedDocumentFile(
@@ -1277,7 +1635,12 @@ export class DrizzleDocumentPersistence
           return;
         }
       }
-      await this.updateDocumentFileHash(args.kind, args.id, fallbackHash);
+      await this.updateDocumentFileHash(
+        args.kind,
+        args.id,
+        fallbackHash,
+        expectedRevAtStart
+      );
       outcome.fileHash = fallbackHash;
     };
 
@@ -1513,10 +1876,44 @@ export class DrizzleDocumentPersistence
         return;
       }
       case "image_document": {
+        let nextDoc: unknown = args.nextDocument;
+        let nextJson = args.nextDocumentJson;
+        const [existingRow] = await db
+          .select({
+            user_id: imageDocuments.user_id,
+            project_id: imageDocuments.project_id
+          })
+          .from(imageDocuments)
+          .where(eq(imageDocuments.id, args.id))
+          .limit(1);
+        if (existingRow) {
+          const projectId = answeredProjectId(
+            existingRow.user_id,
+            existingRow.project_id
+          );
+          const store = await this.resolveUndoBlobStoreFor(
+            existingRow.user_id,
+            projectId
+          );
+          if (store && isRecord(nextDoc)) {
+            const ext = await externalizeSketchLayerBlobs(nextDoc, store);
+            if (ext.externalizedCount > 0) {
+              nextDoc = ext.document;
+              nextJson = JSON.stringify(ext.document);
+            }
+          }
+        }
+        const update = extractImageDocumentRowUpdate(nextDoc, nextJson);
         await db
           .update(imageDocuments)
           .set({
-            document: args.nextDocumentJson,
+            document: update.documentJson,
+            ...(update.name !== undefined && { name: update.name }),
+            ...(update.width !== undefined && { width: update.width }),
+            ...(update.height !== undefined && { height: update.height }),
+            ...(update.background_color !== undefined && {
+              background_color: update.background_color
+            }),
             revision: nextRevision,
             updated_at: updatedAt,
             file_hash: null
@@ -1525,10 +1922,18 @@ export class DrizzleDocumentPersistence
         return;
       }
       case "application": {
+        const update = extractApplicationRowUpdate(
+          args.nextDocument,
+          args.nextDocumentJson
+        );
         await db
           .update(applications)
           .set({
-            document: args.nextDocumentJson,
+            document: update.documentJson,
+            ...(update.name !== undefined && { name: update.name }),
+            ...(update.description !== undefined && {
+              description: update.description
+            }),
             revision: nextRevision,
             updated_at: updatedAt,
             file_hash: null
@@ -1537,10 +1942,15 @@ export class DrizzleDocumentPersistence
         return;
       }
       case "jsscript": {
+        const update = extractJsScriptRowUpdate(
+          args.nextDocument,
+          args.nextDocumentJson
+        );
         await db
           .update(jsScripts)
           .set({
-            document: args.nextDocumentJson,
+            document: update.documentJson,
+            ...(update.name !== undefined && { name: update.name }),
             revision: nextRevision,
             updated_at: updatedAt,
             file_hash: null
@@ -1549,6 +1959,32 @@ export class DrizzleDocumentPersistence
         return;
       }
       case "game": {
+        const [existingRow] = await db
+          .select()
+          .from(games)
+          .where(eq(games.id, args.id))
+          .limit(1);
+        if (existingRow) {
+          const projectId = answeredProjectId(
+            existingRow.user_id,
+            existingRow.project_id
+          );
+          const workspace = await this.resolveWorkspaceFor({
+            kind: "game",
+            userId: existingRow.user_id,
+            projectId,
+            workspaceId: existingRow.workspace_id
+          });
+          if (workspace) {
+            const bytes =
+              args.fileBytes ?? utf8Encoder.encode(args.nextDocumentJson);
+            await workspace.write(
+              joinGameDraftPath(existingRow.source_root),
+              bytes,
+              "application/json"
+            );
+          }
+        }
         await db
           .update(games)
           .set({
@@ -1559,17 +1995,98 @@ export class DrizzleDocumentPersistence
           .where(eq(games.id, args.id));
         return;
       }
-      case "model3d":
-      case "text-document": {
-        const nextHash = args.fileBytes
-          ? sha256HexBytes(args.fileBytes)
-          : undefined;
+      case "model3d": {
+        const [existingRow] = await db
+          .select()
+          .from(assets)
+          .where(eq(assets.id, args.id))
+          .limit(1);
+        let nextHash = args.fileBytes ? sha256HexBytes(args.fileBytes) : undefined;
+        let nextMetadata = existingRow?.metadata ?? null;
+        if (isRecord(args.nextDocument) && isRecord(args.nextDocument["scene"])) {
+          const baseMeta = isRecord(nextMetadata) ? { ...nextMetadata } : {};
+          baseMeta["scene"] = args.nextDocument["scene"];
+          nextMetadata = baseMeta;
+        }
+        if (existingRow) {
+          const projectId = answeredProjectId(
+            existingRow.user_id,
+            existingRow.project_id
+          );
+          const [workspace, undoBlobStore] = await Promise.all([
+            this.resolveWorkspaceFor({
+              kind: "model3d",
+              userId: existingRow.user_id,
+              projectId
+            }),
+            this.resolveUndoBlobStoreFor(existingRow.user_id, projectId)
+          ]);
+          if (workspace && existingRow.workspace_path) {
+            // Preserve prior `.glb` bytes in the undo-blob store BEFORE overwriting live bytes (D5 §2).
+            if (args.transitionType === "apply" && undoBlobStore && args.fileBytes) {
+              const priorBytes = await workspace.read(existingRow.workspace_path);
+              if (priorBytes && priorBytes.byteLength > 0) {
+                await undoBlobStore.writeUndoBlob(priorBytes);
+              }
+              await undoBlobStore.writeUndoBlob(args.fileBytes);
+            }
+            if (args.fileBytes) {
+              await workspace.write(
+                existingRow.workspace_path,
+                args.fileBytes,
+                existingRow.content_type || "model/gltf-binary"
+              );
+              nextHash = sha256HexBytes(args.fileBytes);
+            }
+          }
+        }
         await db
           .update(assets)
           .set({
             revision: nextRevision,
             updated_at: updatedAt,
-            ...(nextHash !== undefined && { content_hash: nextHash })
+            ...(nextHash !== undefined && { content_hash: nextHash }),
+            ...(nextMetadata !== existingRow?.metadata && {
+              metadata: nextMetadata
+            })
+          })
+          .where(eq(assets.id, args.id));
+        return;
+      }
+      case "text-document": {
+        const [existingRow] = await db
+          .select()
+          .from(assets)
+          .where(eq(assets.id, args.id))
+          .limit(1);
+        const bytes =
+          args.fileBytes ??
+          utf8Encoder.encode(extractTextContent(args.nextDocument));
+        const nextHash = sha256HexBytes(bytes);
+        if (existingRow && existingRow.workspace_path) {
+          const projectId = answeredProjectId(
+            existingRow.user_id,
+            existingRow.project_id
+          );
+          const workspace = await this.resolveWorkspaceFor({
+            kind: "text-document",
+            userId: existingRow.user_id,
+            projectId
+          });
+          if (workspace) {
+            await workspace.write(
+              existingRow.workspace_path,
+              bytes,
+              existingRow.content_type || "text/plain"
+            );
+          }
+        }
+        await db
+          .update(assets)
+          .set({
+            revision: nextRevision,
+            updated_at: updatedAt,
+            content_hash: nextHash
           })
           .where(eq(assets.id, args.id));
       }
@@ -1652,10 +2169,20 @@ export class DrizzleDocumentPersistence
     }
   }
 
+  private recordActiveOwner(userId: string, projectId: string): void {
+    const store = this.activeOwner.getStore();
+    if (store) {
+      store.userId = userId;
+      store.projectId = projectId;
+    }
+  }
+
   private async updateDocumentFileHash(
     kind: LiveDocumentKind,
     id: string,
-    fileHash: string
+    fileHash: string,
+    expectedRevision?: number,
+    filePath?: string
   ): Promise<void> {
     const db = getPortableDb();
     switch (kind) {
@@ -1663,50 +2190,97 @@ export class DrizzleDocumentPersistence
         await db
           .update(workflows)
           .set({ file_hash: fileHash })
-          .where(eq(workflows.id, id));
+          .where(
+            expectedRevision !== undefined
+              ? and(eq(workflows.id, id), eq(workflows.revision, expectedRevision))
+              : eq(workflows.id, id)
+          );
         return;
       case "timeline":
         await db
           .update(timelineSequences)
           .set({ file_hash: fileHash })
-          .where(eq(timelineSequences.id, id));
+          .where(
+            expectedRevision !== undefined
+              ? and(
+                  eq(timelineSequences.id, id),
+                  eq(timelineSequences.revision, expectedRevision)
+                )
+              : eq(timelineSequences.id, id)
+          );
         return;
       case "script":
         await db
           .update(scripts)
           .set({ file_hash: fileHash })
-          .where(eq(scripts.id, id));
+          .where(
+            expectedRevision !== undefined
+              ? and(eq(scripts.id, id), eq(scripts.revision, expectedRevision))
+              : eq(scripts.id, id)
+          );
         return;
       case "storyboard":
         await db
           .update(storyboards)
           .set({ file_hash: fileHash })
-          .where(eq(storyboards.id, id));
+          .where(
+            expectedRevision !== undefined
+              ? and(
+                  eq(storyboards.id, id),
+                  eq(storyboards.revision, expectedRevision)
+                )
+              : eq(storyboards.id, id)
+          );
         return;
       case "image_document":
         await db
           .update(imageDocuments)
-          .set({ file_hash: fileHash })
-          .where(eq(imageDocuments.id, id));
+          .set({
+            file_hash: fileHash,
+            ...(filePath !== undefined && { file_path: filePath })
+          })
+          .where(
+            expectedRevision !== undefined
+              ? and(
+                  eq(imageDocuments.id, id),
+                  eq(imageDocuments.revision, expectedRevision)
+                )
+              : eq(imageDocuments.id, id)
+          );
         return;
       case "application":
         await db
           .update(applications)
           .set({ file_hash: fileHash })
-          .where(eq(applications.id, id));
+          .where(
+            expectedRevision !== undefined
+              ? and(
+                  eq(applications.id, id),
+                  eq(applications.revision, expectedRevision)
+                )
+              : eq(applications.id, id)
+          );
         return;
       case "jsscript":
         await db
           .update(jsScripts)
           .set({ file_hash: fileHash })
-          .where(eq(jsScripts.id, id));
+          .where(
+            expectedRevision !== undefined
+              ? and(eq(jsScripts.id, id), eq(jsScripts.revision, expectedRevision))
+              : eq(jsScripts.id, id)
+          );
         return;
       case "model3d":
       case "text-document":
         await db
           .update(assets)
           .set({ content_hash: fileHash })
-          .where(eq(assets.id, id));
+          .where(
+            expectedRevision !== undefined
+              ? and(eq(assets.id, id), eq(assets.revision, expectedRevision))
+              : eq(assets.id, id)
+          );
         return;
       case "game":
         return;
@@ -1761,8 +2335,8 @@ export class DrizzleDocumentPersistence
       }
       case "text-document": {
         const content = args.materializedFileBytes
-          ? new TextDecoder("utf-8").decode(args.materializedFileBytes)
-          : JSON.stringify(row.document);
+          ? utf8Decoder.decode(args.materializedFileBytes)
+          : extractTextContent(row.document);
         const created = await TextDocumentVersion.snapshot({
           assetId: row.id,
           userId: row.userId,
@@ -1780,7 +2354,7 @@ export class DrizzleDocumentPersistence
   private async pruneUndoEntries(
     kind: LiveDocumentKind,
     documentId: string
-  ): Promise<void> {
+  ): Promise<number> {
     const db = getPortableDb();
     const maxEntries =
       kind === "image_document"
@@ -1822,6 +2396,7 @@ export class DrizzleDocumentPersistence
         .delete(documentUndoEntries)
         .where(inArray(documentUndoEntries.id, toDelete));
     }
+    return toDelete.length;
   }
 
   private async pruneRevisionDeltas(
@@ -2122,10 +2697,17 @@ export function createServerWorkspaceDocumentBackend(
     return result;
   };
 
+  const reducers =
+    options.reducers ??
+    createStageAPatchReducers({
+      resolveUndoBlobStore: ({ userId, projectId }) =>
+        persistence.resolveUndoBlobStoreFor(userId, projectId)
+    });
+
   return new WorkspaceDocumentBackend({
     persistence,
     evaluator,
-    reducers: options.reducers,
+    reducers,
     hooks,
     host: saveHost,
     saveLegacy
