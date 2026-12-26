@@ -27,6 +27,7 @@ import { registerTimelinePreviewCommand } from "./timeline-preview.js";
 import { registerTimelineReferenceCommand } from "./timeline-reference.js";
 import { registerTimelineScoreCommand } from "./timeline-score.js";
 import { registerTimelineVersionsCommands } from "./timeline-versions.js";
+import { closeLocalDbSafely } from "./local-db-cleanup.js";
 
 export { renderTimelineValidation };
 
@@ -83,6 +84,7 @@ export function registerTimelineCommands(program: Command): void {
       "Exit non-zero when there are warnings (not just errors)"
     )
     .action(async (ref: string, opts: TimelineValidateCliOptions) => {
+      let exitCode: number;
       try {
         const { runTimelineValidate } =
           await import("../timeline-debug/index.js");
@@ -99,10 +101,13 @@ export function registerTimelineCommands(program: Command): void {
         const failed =
           !validation.ok ||
           (opts.warningsAsErrors === true && validation.warnings.length > 0);
-        process.exit(failed ? 1 : 0);
+        exitCode = failed ? 1 : 0;
       } catch (e) {
-        process.exit(printCommandError(e, opts.json));
+        exitCode = printCommandError(e, opts.json);
+      } finally {
+        await closeLocalDbSafely();
       }
+      process.exit(exitCode);
     });
 
   timeline
@@ -120,6 +125,7 @@ export function registerTimelineCommands(program: Command): void {
     )
     .option("--json", "Print the full TimelineDebugReport as JSON to stdout")
     .action(async (ref: string, opts: TimelineDebugCliOptions) => {
+      let exitCode: number;
       try {
         const { parseInteractionScript, runTimelineDebug } =
           await import("../timeline-debug/index.js");
@@ -152,10 +158,13 @@ export function registerTimelineCommands(program: Command): void {
             file: "timeline.json"
           });
         }
-        process.exit(report.verdict.ok ? 0 : 1);
+        exitCode = report.verdict.ok ? 0 : 1;
       } catch (e) {
-        process.exit(printCommandError(e, opts.json));
+        exitCode = printCommandError(e, opts.json);
+      } finally {
+        await closeLocalDbSafely();
       }
+      process.exit(exitCode);
     });
 
   registerTimelineRenderCommand(timeline, sequenceLoader);
