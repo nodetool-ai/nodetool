@@ -320,11 +320,11 @@ function validateDynamicSlots(
   const issues: NodePropertyValidationIssue[] = [];
 
   for (const [name, slot] of Object.entries(slots)) {
-    if (connected.has(name) || !isObjectLike(slot)) continue;
+    if (connected.has(name) || (!isObjectLike(slot) && !isString(slot))) continue;
     const value = Object.hasOwn(values, name) ? values[name] : undefined;
     const typeStr = slotTypeToString(slot);
 
-    if (slot.required && isEmptyValue(value)) {
+    if (isObjectLike(slot) && slot.required && isEmptyValue(value)) {
       issues.push({
         nodeId: options.nodeId,
         nodeType: options.nodeType,

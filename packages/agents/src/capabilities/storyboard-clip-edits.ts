@@ -43,8 +43,7 @@ import type { Storyboard, StoryboardDocument } from "@nodetool-ai/models";
 import type { ShotRenderOutcome } from "@nodetool-ai/storyboard";
 import type { CapabilityExport, CapabilityRun } from "./types.js";
 import { editStoryboardClipRangeSpec } from "./storyboards.specs.js";
-
-type ToolError = { error: string };
+import { type ToolError, isToolError } from "./tool-error.js";
 
 /** What the storyboard module lends this capability. */
 export interface ClipRangeHost {
@@ -76,11 +75,6 @@ export interface ClipRangeHost {
     outcomes: readonly ShotRenderOutcome[]
   ) => Promise<string[]>;
 }
-
-const isError = (value: unknown): value is ToolError =>
-  !!value &&
-  typeof value === "object" &&
-  typeof (value as ToolError).error === "string";
 
 const text = (value: unknown): string =>
   typeof value === "string" ? value.trim() : "";
@@ -342,7 +336,7 @@ async function optionalModelMinSeconds(
   if (!provider || !model) return null;
   try {
     const resolved = await videoEditModel(context, provider, model);
-    return isError(resolved) ? null : minClipSeconds(resolved.durations);
+    return isToolError(resolved) ? null : minClipSeconds(resolved.durations);
   } catch {
     return null;
   }
@@ -355,7 +349,7 @@ export const editClipRangeCapability = (
   impl: async (run, params) => {
     const context = run.context;
     const board = await host.loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const shot = host.findShot(doc.shots, String(params["target"] ?? ""));
@@ -413,7 +407,7 @@ export const editClipRangeCapability = (
             detail: aborted.current.detail
           };
         }
-        if (isError(saved)) return saved;
+        if (isToolError(saved)) return saved;
         return { applied: true, shot: saved };
       } catch (error) {
         if (aborted.current !== null && error === aborted.current) {
@@ -429,7 +423,7 @@ export const editClipRangeCapability = (
 
     const freshOwnerOrError = async (): Promise<Shot | ToolError> => {
       const current = await host.loadBoard(run, row.id);
-      if (isError(current)) return current;
+      if (isToolError(current)) return current;
       const found = current.doc.shots.find((s) => s.id === owner.id);
       if (!found) return { error: "The shot no longer exists." };
       return found;
@@ -437,7 +431,7 @@ export const editClipRangeCapability = (
 
     const freshBoardShots = async (): Promise<Shot[]> => {
       const current = await host.loadBoard(run, row.id);
-      return isError(current) ? [] : current.doc.shots;
+      return isToolError(current) ? [] : current.doc.shots;
     };
 
     type SelectClipAbort =
@@ -623,7 +617,7 @@ export const editClipRangeCapability = (
           };
         });
 
-        if (isError(saved)) return saved;
+        if (isToolError(saved)) return saved;
         if (saved.applied) {
           if (updatedClip) {
             const followers = (await freshBoardShots()).filter(
@@ -744,7 +738,7 @@ export const editClipRangeCapability = (
           ...(frameAssetId && { frame_asset_id: frameAssetId })
         };
         const saved = await writeEdits((edits) => [...edits, edit]);
-        if (isError(saved)) return saved;
+        if (isToolError(saved)) return saved;
         const minSeconds = await optionalModelMinSeconds(
           context,
           text(params["provider"]) || text(doc.videoModel?.["provider"]),
@@ -776,7 +770,7 @@ export const editClipRangeCapability = (
         }
         if (!clipEditIsCurrent(owner, edit)) return { error: STALE };
         const saved = await selectClip("keep", editId, clipSeconds);
-        if (isError(saved)) return saved;
+        if (isToolError(saved)) return saved;
         const warning = overlapWarning(saved.clip_edits ?? [], editId);
         return {
           ok: true,
@@ -789,7 +783,7 @@ export const editClipRangeCapability = (
 
       if (action === "discard") {
         const saved = await selectClip("discard", editId, clipSeconds);
-        if (isError(saved)) return saved;
+        if (isToolError(saved)) return saved;
         return { ok: true, shot_id: owner.id, edit_id: editId };
       }
 
@@ -893,7 +887,7 @@ export const editClipRangeCapability = (
         const noted = await writeRun(activeRun.request_id, () => ({
           run: recorded
         }));
-        if (isError(noted)) {
+        if (isToolError(noted)) {
           return {
             ...noted,
             attached: false,
@@ -924,7 +918,7 @@ export const editClipRangeCapability = (
         const landed = await writeRun(activeRun.request_id, () =>
           landedClipEditRun(recorded, resultId)
         );
-        if (isError(landed)) {
+        if (isToolError(landed)) {
           return {
             ...landed,
             attached: false,
@@ -942,7 +936,7 @@ export const editClipRangeCapability = (
           );
         }
         const current = await freshOwnerOrError();
-        if (isError(current)) {
+        if (isToolError(current)) {
           return {
             ok: false,
             attached: false,
@@ -1051,7 +1045,7 @@ export const editClipRangeCapability = (
             }
           };
         });
-        if (isError(saved)) return saved;
+        if (isToolError(saved)) return saved;
         if (!saved.applied) {
           if (!saved.detail) {
             return { error: "The edit was discarded while stopping." };
@@ -1146,7 +1140,7 @@ export const editClipRangeCapability = (
             }
           };
         });
-        if (isError(claimedFit)) return claimedFit;
+        if (isToolError(claimedFit)) return claimedFit;
         if (!claimedFit.applied) return { error: claimedFit.detail };
         const fitEdit = claimedFit.shot.clip_edits?.find(
           (candidate) => candidate.id === editId
@@ -1192,7 +1186,7 @@ export const editClipRangeCapability = (
           (edit.model?.provider ?? text(doc.videoModel?.["provider"])),
         text(params["model"]) || (edit.model?.id ?? text(doc.videoModel?.["id"]))
       );
-      if (isError(model)) return model;
+      if (isToolError(model)) return model;
 
       const { randomUUID } = await import("node:crypto");
       const requestId = randomUUID();
@@ -1338,7 +1332,7 @@ export const editClipRangeCapability = (
           }
         };
       });
-      if (isError(marked)) return marked;
+      if (isToolError(marked)) return marked;
       if (!marked.applied) return { error: marked.detail };
       const claimed = marked.shot.clip_edits?.find(
         (candidate) => candidate.id === editId
@@ -1362,7 +1356,7 @@ export const editClipRangeCapability = (
         }
         const sent = { ...owned.run, source_asset_id: sourceAssetId };
         const noted = await writeRun(requestId, () => ({ run: sent }));
-        if (isError(noted)) return fail(requestId, noted.error);
+        if (isToolError(noted)) return fail(requestId, noted.error);
         if (!noted.applied) return preSubmitAborted(noted.shot);
         const { trimVideoWindow } = await import(
           "@nodetool-ai/runtime/trim-video-window"
@@ -1394,7 +1388,7 @@ export const editClipRangeCapability = (
           };
         }
         const preflight = await freshOwnerOrError();
-        if (isError(preflight)) return fail(requestId, preflight.error);
+        if (isToolError(preflight)) return fail(requestId, preflight.error);
         const preflightEdit = (preflight.clip_edits ?? []).find(
           (candidate) => candidate.id === editId
         );
@@ -1418,7 +1412,7 @@ export const editClipRangeCapability = (
           "video/mp4",
           requestId
         );
-        if (isError(rendered)) return fail(requestId, rendered.error);
+        if (isToolError(rendered)) return fail(requestId, rendered.error);
         return await fitAndLand(
           sent,
           rendered.assetId,

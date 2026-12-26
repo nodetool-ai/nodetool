@@ -136,13 +136,18 @@ export class FileUserManager {
       const token = this.generateToken();
       const userId = this.generateUserId(username);
       const createdAt = new Date().toISOString();
-      data.users[username] = {
-        id: userId,
-        username,
-        role,
-        tokenHash: this.hashToken(token),
-        createdAt
-      };
+      Object.defineProperty(data.users, username, {
+        value: {
+          id: userId,
+          username,
+          role,
+          tokenHash: this.hashToken(token),
+          createdAt
+        },
+        writable: true,
+        enumerable: true,
+        configurable: true
+      });
       await this.save(data);
       return { username, userId, role, token, createdAt };
     });
@@ -170,11 +175,16 @@ export class FileUserManager {
       }
       const token = this.generateToken();
       const createdAt = new Date().toISOString();
-      data.users[username] = {
-        ...existing,
-        tokenHash: this.hashToken(token),
-        createdAt
-      };
+      Object.defineProperty(data.users, username, {
+        value: {
+          ...existing,
+          tokenHash: this.hashToken(token),
+          createdAt
+        },
+        writable: true,
+        enumerable: true,
+        configurable: true
+      });
       await this.save(data);
       return {
         username,

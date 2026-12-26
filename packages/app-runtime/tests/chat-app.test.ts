@@ -145,6 +145,36 @@ describe("the agent's view", () => {
     expect(chatAppSnapshot(document, layout, createInstanceState()).missing_required).toEqual(["title (Title) on step review"]);
   });
 
+  it("treats id, temp_id, and color refs as populated and flags unset refs as missing", () => {
+    const document = doc(
+      [stepper, gated("a", "start")],
+      {
+        variables: [
+          { id: "step", name: "step", scope: "instance", persist: false },
+          { id: "board", name: "board", scope: "instance", persist: false },
+          { id: "photo", name: "photo", scope: "instance", persist: false },
+          { id: "accent", name: "accent", scope: "instance", persist: false },
+          { id: "unsetPhoto", name: "unsetPhoto", scope: "instance", persist: false }
+        ],
+        recipe: {
+          inputs: [
+            { id: "board", label: "Board", kind: "storyboard", required: true },
+            { id: "photo", label: "Photo", kind: "image", required: true },
+            { id: "accent", label: "Accent", kind: "color", required: true },
+            { id: "unsetPhoto", label: "Unset Photo", kind: "image", required: true }
+          ]
+        } as unknown as ApplicationDocument["recipe"]
+      }
+    );
+    const state = createInstanceState();
+    state.variables.board = { type: "storyboard", id: "sb-1" };
+    state.variables.photo = { type: "image", temp_id: "tmp-1" };
+    state.variables.accent = { type: "color", value: "#ff0000" };
+    state.variables.unsetPhoto = { type: "image", uri: "   ", asset_id: null, data: null };
+    const snapshot = chatAppSnapshot(document, chatAppLayout(document)!, state);
+    expect(snapshot.missing_required).toEqual(["unsetPhoto (Unset Photo)"]);
+  });
+
   it("reports the step, values and operation status", () => {
     const document = doc([stepper, gated("a", "start")]);
     const state = createInstanceState();

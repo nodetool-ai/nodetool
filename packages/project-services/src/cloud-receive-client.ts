@@ -355,7 +355,8 @@ function stagedPath(dir: string, ...parts: string[]): string {
 
 /** The path on this computer of a file in a local project folder. */
 function localPath(workspace: Workspace, path: string): string {
-  return join(workspace.localDir ?? "", workspace.key(path));
+  if (!workspace.localDir) throw new Error("A receive needs a project folder on this computer");
+  return join(workspace.localDir, workspace.key(path));
 }
 
 async function fileExists(path: string): Promise<boolean> {
@@ -364,6 +365,30 @@ async function fileExists(path: string): Promise<boolean> {
   } catch {
     // Nothing is there.
     return false;
+  }
+}
+
+type ExistingEntry =
+  | { kind: "absent" }
+  | { kind: "occupied" }
+  | { kind: "file"; hash: string };
+
+/**
+ * What the local folder holds at `path`: absent, a file with its SHA-256, or
+ * a directory occupying the name. Hashing a directory throws `EISDIR`, so a
+ * colliding directory is treated as occupied and the received file goes beside it.
+ */
+async function existingAt(workspace: Workspace, path: string): Promise<ExistingEntry> {
+  const found = await workspace.stat(path);
+  if (!found) return { kind: "absent" };
+  if (found.isDirectory) return { kind: "occupied" };
+  try {
+    return { kind: "file", hash: await contentHashOfFile(localPath(workspace, path)) };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return { kind: "absent" };
+    if (code === "EISDIR") return { kind: "occupied" };
+    throw error;
   }
 }
 
@@ -377,8 +402,10 @@ async function localWorkspaceHash(
   base: { base_hash: string; size: number; mtime_ms: number } | undefined
 ): Promise<string | null> {
   const found = await workspace.stat(path);
-  if (!found) return null;
-  if (base && Number(base.size) === found.size && Number(base.mtime_ms) === found.modifiedAt) return base.base_hash;
+  if (!found || found.isDirectory) return null;
+  if (base && Number(base.size) === found.size && Number(base.mtime_ms) === Math.floor(found.modifiedAt)) {
+    return base.base_hash;
+  }
   return contentHashOfFile(localPath(workspace, path));
 }
 
@@ -914,10 +941,10 @@ async function keepBeside(
   now: Date
 ): Promise<string> {
   const recorded = plan.keptPlacements?.[key];
-  if (recorded && (await workspace.exists(recorded.path))) {
-    if ((await contentHashOfFile(localPath(workspace, recorded.path))) === hash) return recorded.path;
-  } else if (recorded) {
-    if (await workspace.absorbNew(staged, recorded.path)) return recorded.path;
+  if (recorded) {
+    const found = await existingAt(workspace, recorded.path);
+    if (found.kind === "file" && found.hash === hash) return recorded.path;
+    if (found.kind === "absent" && (await workspace.absorbNew(staged, recorded.path))) return recorded.path;
   }
   // No path is recorded, or another app took the recorded one.
   const target = await keptPath(workspace, path, now);
@@ -969,13 +996,13 @@ async function place(row: CloudReceiveRow, link: CloudLinkRow, plan: ReceivePlan
     const staged = stagedPath(dir, placement.hash);
     let target = placement.path;
     await restoreDisplaced(workspace, dir, placement.id, placement.path, planned.replaceIfHash, now, plan);
-    const existing = (await workspace.exists(target)) ? await contentHashOfFile(localPath(workspace, target)) : null;
+    const existing = await existingAt(workspace, target);
     let placed = false;
-    if (existing === placement.hash) {
+    if (existing.kind === "file" && existing.hash === placement.hash) {
       placed = true;
-    } else if (existing === null) {
+    } else if (existing.kind === "absent") {
       placed = await workspace.absorbNew(staged, target);
-    } else if (existing === planned.replaceIfHash) {
+    } else if (existing.kind === "file" && planned.replaceIfHash !== null && existing.hash === planned.replaceIfHash) {
       await pausePoint("receive.place.replacing");
       placed = await replaceUnchanged(workspace, dir, placement.id, target, staged, planned.replaceIfHash);
     }
@@ -1060,13 +1087,13 @@ async function placeWorkspaceFile(
 ): Promise<void> {
   const staged = stagedPath(dir, planned.hash);
   await restoreDisplaced(workspace, dir, placementId, planned.path, planned.replaceIfHash, now, plan);
-  const existing = (await workspace.exists(planned.path)) ? await contentHashOfFile(localPath(workspace, planned.path)) : null;
+  const existing = await existingAt(workspace, planned.path);
   let placed = false;
-  if (existing === planned.hash) {
+  if (existing.kind === "file" && existing.hash === planned.hash) {
     placed = true;
-  } else if (existing === null) {
+  } else if (existing.kind === "absent") {
     placed = await workspace.absorbNew(staged, planned.path);
-  } else if (planned.replaceIfHash !== null && existing === planned.replaceIfHash) {
+  } else if (existing.kind === "file" && planned.replaceIfHash !== null && existing.hash === planned.replaceIfHash) {
     placed = await replaceUnchanged(workspace, dir, placementId, planned.path, staged, planned.replaceIfHash);
   }
   if (placed) {
@@ -1076,7 +1103,7 @@ async function placeWorkspaceFile(
       path: planned.path,
       hash: planned.hash,
       size: fileStat.size,
-      mtimeMs: fileStat.modifiedAt
+      mtimeMs: Math.floor(fileStat.modifiedAt)
     });
     const received = (plan.result.workspaceReceived ??= []);
     if (!received.includes(planned.path)) received.push(planned.path);

@@ -29,7 +29,7 @@ interface FalPricingApiResponse {
   prices?: Array<{
     endpoint_id: string;
     unit_price: number;
-    unit: string;
+    unit?: string | null;
     currency: string;
   }>;
 }
@@ -51,20 +51,36 @@ async function fetchBatchOnce(
   for (const id of batch) url.searchParams.append("endpoint_id", id);
 
   for (let attempt = 0; attempt < MAX_RETRIES_429; attempt++) {
-    const res = await fetch(url.toString(), {
-      headers: { Authorization: `Key ${apiKey}` }
-    });
+    let res: Response;
+    try {
+      res = await fetch(url.toString(), {
+        headers: { Authorization: `Key ${apiKey}` }
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { kind: "fail", status: 0, body: message.slice(0, 200) };
+    }
 
     if (res.ok) {
-      const json = (await res.json()) as FalPricingApiResponse;
+      let json: FalPricingApiResponse;
+      try {
+        json = (await res.json()) as FalPricingApiResponse;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          kind: "fail",
+          status: res.status,
+          body: `invalid JSON: ${message}`.slice(0, 200)
+        };
+      }
       const out: Record<string, PricingEntry> = {};
       for (const row of json.prices ?? []) {
         out[row.endpoint_id] = {
           unit_price: row.unit_price,
           // FAL's API pads some unit strings with trailing whitespace
-          // ("1000 characters ") and leaves others empty; trim rather than
-          // ship either verbatim.
-          billing_unit: row.unit.trim(),
+          // ("1000 characters ") and leaves others empty or null; trim rather
+          // than ship either verbatim.
+          billing_unit: typeof row.unit === "string" ? row.unit.trim() : "",
           currency: row.currency
         };
       }
@@ -112,8 +128,10 @@ async function fetchBatchWithSplit(
   if (outcome.kind === "ok") return outcome.prices;
 
   if (outcome.kind === "fail") {
+    const reason =
+      outcome.status > 0 ? `HTTP ${outcome.status}` : "network error";
     console.warn(
-      `[fal-pricing-fetch] HTTP ${outcome.status} for batch of ${batch.length} ` +
+      `[fal-pricing-fetch] ${reason} for batch of ${batch.length} ` +
         `(giving up on this batch): ${outcome.body}`
     );
     return {};

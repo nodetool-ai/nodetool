@@ -25,10 +25,9 @@ jest.mock("../ProjectDocumentSelect", () => ({
 jest.mock("../../../serverState/useAsset", () => ({
   useAsset: () => ({ asset: mockAsset, uri: "https://example.com/notes.md" })
 }));
-jest.mock("../PropertyDropzone", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../PropertyDropzone", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 beforeEach(() => {
   useWorkspaceTabsStore.setState({

@@ -3,10 +3,9 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import type { Property } from "../../../stores/ApiTypes";
 import EnumProperty from "../EnumProperty";
 
-jest.mock("../../node/PropertyLabel", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../node/PropertyLabel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../inputs/Select", () => ({
   __esModule: true,
   default: ({

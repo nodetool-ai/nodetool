@@ -31,6 +31,7 @@ vi.mock("@nodetool-ai/runtime", () => ({
   PythonProvider: class {},
   createPythonBridge: vi.fn(),
   registerProvider: vi.fn(),
+  unregisterProvider: vi.fn(),
   syncCustomProviders: vi.fn(),
   RECOMMENDED_MODELS: [],
   listRegisteredProviderIds: vi.fn(() => ["codex", "anthropic"]),
@@ -91,5 +92,11 @@ describe("codex on the command line", () => {
 
   it("keeps the fixed default for other providers", async () => {
     await expect(resolveDefaultModel("anthropic")).resolves.toBe("claude-sonnet-4-6");
+  });
+
+  it("matches provider ids case-insensitively", async () => {
+    state.cliToken = "cli-token";
+    await expect(resolveDefaultModel("CODEX")).resolves.toBe("gpt-6-astra");
+    await expect(resolveDefaultModel("ANTHROPIC")).resolves.toBe("claude-sonnet-4-6");
   });
 });

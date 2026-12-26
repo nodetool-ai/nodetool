@@ -327,7 +327,7 @@ export function getDbDir(overrides?: PathEnv): string {
 /** Default path for the vector store database. Override with VECTORSTORE_DB_PATH. */
 export function getDefaultVectorstoreDbPath(): string {
   return (
-    process.env["VECTORSTORE_DB_PATH"] ??
+    envValue("VECTORSTORE_DB_PATH") ??
     join(getNodetoolDataDir(), "vectorstore.db")
   );
 }
@@ -335,8 +335,8 @@ export function getDefaultVectorstoreDbPath(): string {
 /** Default path for local asset storage. Override with ASSET_FOLDER or STORAGE_PATH. */
 export function getDefaultAssetsPath(): string {
   return (
-    process.env["ASSET_FOLDER"] ??
-    process.env["STORAGE_PATH"] ??
+    envValue("ASSET_FOLDER") ??
+    envValue("STORAGE_PATH") ??
     join(getNodetoolDataDir(), "assets")
   );
 }
@@ -351,7 +351,7 @@ export function getDefaultAssetsPath(): string {
  */
 export function getDefaultTransformersJsCacheDir(): string {
   return (
-    process.env["TRANSFORMERS_JS_CACHE_DIR"] ??
+    envValue("TRANSFORMERS_JS_CACHE_DIR") ??
     join(getNodetoolDataDir(), "transformers-js-cache")
   );
 }

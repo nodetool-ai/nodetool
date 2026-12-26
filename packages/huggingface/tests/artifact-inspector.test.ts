@@ -5,7 +5,7 @@ import * as os from "node:os";
 import {
   inspectPaths,
   detectFromJson,
-  type ArtifactDetection
+  detectGguf
 } from "../src/artifact-inspector.js";
 
 // ---------------------------------------------------------------------------
@@ -172,6 +172,147 @@ describe("detectFromJson", () => {
     if (result !== null && result.confidence !== null) {
       expect(result.confidence).toBeGreaterThanOrEqual(0);
       expect(result.confidence).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// detectGguf — GGUF v2/v3 binary header parsing and bounds safety
+// ---------------------------------------------------------------------------
+
+function ggufString(value: string): Buffer {
+  const bytes = Buffer.from(value, "utf-8");
+  const len = Buffer.alloc(8);
+  len.writeBigUInt64LE(BigInt(bytes.length), 0);
+  return Buffer.concat([len, bytes]);
+}
+
+function u32(value: number): Buffer {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(value, 0);
+  return b;
+}
+
+function u64(value: bigint): Buffer {
+  const b = Buffer.alloc(8);
+  b.writeBigUInt64LE(value, 0);
+  return b;
+}
+
+function buildGgufFile(
+  version: number,
+  kvEntries: Buffer[]
+): Buffer {
+  return Buffer.concat([
+    Buffer.from("GGUF", "ascii"),
+    u32(version),
+    u64(0n), // tensor_count
+    u64(BigInt(kvEntries.length)),
+    ...kvEntries
+  ]);
+}
+
+describe("detectGguf", () => {
+  it("parses a GGUF v3 header with uint64 strings, scalars, and arrays", async () => {
+    const floatArray = Buffer.concat([
+      u32(6), // FLOAT32 element type
+      u64(3n),
+      Buffer.alloc(12)
+    ]);
+    const stringArray = Buffer.concat([
+      u32(8), // STRING element type
+      u64(2n),
+      ggufString("<s>"),
+      ggufString("hello")
+    ]);
+    const content = buildGgufFile(3, [
+      // uint32 scalar (type 4)
+      Buffer.concat([ggufString("general.file_type"), u32(4), u32(15)]),
+      // bool scalar (type 7)
+      Buffer.concat([ggufString("tokenizer.ggml.add_bos_token"), u32(7), Buffer.from([1])]),
+      // uint16 scalar (type 2 — previously misclassified as string)
+      Buffer.concat([ggufString("general.some_u16"), u32(2), Buffer.from([1, 0])]),
+      // array of float32 (type 9)
+      Buffer.concat([ggufString("tokenizer.ggml.scores"), u32(9), floatArray]),
+      // array of strings (type 9)
+      Buffer.concat([ggufString("tokenizer.ggml.tokens"), u32(9), stringArray]),
+      // uint64 scalar (type 10)
+      Buffer.concat([ggufString("llama.context_length"), u32(10), u64(8192n)]),
+      // string values (type 8)
+      Buffer.concat([ggufString("general.architecture"), u32(8), ggufString("llama")]),
+      Buffer.concat([ggufString("general.name"), u32(8), ggufString("Llama-3-8B-Q4_K_M")])
+    ]);
+    const filePath = path.join(tmpDir, "model-v3.gguf");
+    await fs.writeFile(filePath, content);
+
+    const result = detectGguf([filePath]);
+    expect(result).toEqual({
+      family: "llama-family",
+      component: "llm",
+      confidence: 0.75,
+      evidence: ["arch=llama", "quant=llama-3-8b-q4_k_m"]
+    });
+  });
+
+  it("parses a GGUF v2 header", async () => {
+    const content = buildGgufFile(2, [
+      Buffer.concat([ggufString("general.architecture"), u32(8), ggufString("phi3")])
+    ]);
+    const filePath = path.join(tmpDir, "model-v2.gguf");
+    await fs.writeFile(filePath, content);
+
+    const result = detectGguf([filePath]);
+    expect(result).toEqual({
+      family: "phi",
+      component: "llm",
+      confidence: 0.75,
+      evidence: ["arch=phi3"]
+    });
+  });
+
+  it("returns null without OOM on corrupt GGUF files with huge lengths or counts", async () => {
+    const cases: Array<[string, Buffer]> = [
+      [
+        "huge-kv-count.gguf",
+        Buffer.concat([
+          Buffer.from("GGUF", "ascii"),
+          u32(3),
+          u64(0n),
+          u64(0xffffffffffffffffn)
+        ])
+      ],
+      [
+        "huge-key-len.gguf",
+        Buffer.concat([
+          Buffer.from("GGUF", "ascii"),
+          u32(3),
+          u64(0n),
+          u64(1n),
+          u64(0x100000000n)
+        ])
+      ],
+      [
+        "huge-str-len.gguf",
+        buildGgufFile(3, [
+          Buffer.concat([ggufString("general.architecture"), u32(8), u64(0x100000000n)])
+        ])
+      ],
+      [
+        "huge-array-len.gguf",
+        buildGgufFile(3, [
+          Buffer.concat([ggufString("tokens"), u32(9), u32(8), u64(0xffffffffffffffffn)])
+        ])
+      ],
+      [
+        "truncated.gguf",
+        Buffer.from("GGUF\x03\x00\x00\x00", "binary")
+      ]
+    ];
+
+    for (const [name, data] of cases) {
+      const filePath = path.join(tmpDir, name);
+      await fs.writeFile(filePath, data);
+      expect(detectGguf([filePath])).toBeNull();
     }
   });
 });

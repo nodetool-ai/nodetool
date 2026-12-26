@@ -43,7 +43,9 @@ jest.mock("../../../trpc/client", () => ({
 }));
 jest.mock("../panels/assets/GameAssetThumbnail", () => ({ __esModule: true,
   default: ({ label, mediaKind }: { label: string; mediaKind: string }) => <span data-testid="thumbnail">{`${mediaKind}:${label}`}</span> }));
-jest.mock("../../support/ReportBugButton", () => ({ __esModule: true, default: () => null }));
+jest.mock("../../support/ReportBugButton", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 function setup() {
   const runServerEdit = jest.fn(async (edit: () => Promise<unknown>) => { await edit(); });

@@ -12,6 +12,7 @@ import {
   podDirectWsUrl,
   startPod,
   stopPod,
+  waitForPodEndpoint,
 } from "../providers/runpod-rest.js";
 
 // ---------------------------------------------------------------------------
@@ -331,5 +332,54 @@ describe("RunPod v2 pod actions, pagination, and direct ports", () => {
     ).toBe("ws://45.23.12.1:41021");
 
     expect(podDirectWsUrl({ id: "pod-1", runtime: null }, 7777)).toBeNull();
+  });
+
+  it("tolerates initial EXITED reads when allowInitialExited is set, then succeeds on RUNNING", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ id: "pod-1", status: "EXITED" }))
+      .mockResolvedValueOnce(jsonResponse({ id: "pod-1", status: "EXITED" }))
+      .mockResolvedValueOnce(jsonResponse({ id: "pod-1", status: "STARTING" }))
+      .mockResolvedValueOnce(
+        jsonResponse({ id: "pod-1", status: "RUNNING", cost: 0.44 })
+      );
+
+    const { pod, wsUrl } = await waitForPodEndpoint(API_KEY, "pod-1", {
+      internalPort: 7777,
+      exposure: "http",
+      intervalMs: 1,
+      allowInitialExited: true,
+    });
+
+    expect(pod.status).toBe("RUNNING");
+    expect(wsUrl).toBe("wss://pod-1-7777.proxy.runpod.net");
+    expect(mockFetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("aborts on EXITED after transitioning out of EXITED, and aborts immediately on ERROR/TERMINATED", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ id: "pod-1", status: "EXITED" }))
+      .mockResolvedValueOnce(jsonResponse({ id: "pod-1", status: "STARTING" }))
+      .mockResolvedValueOnce(jsonResponse({ id: "pod-1", status: "EXITED" }));
+
+    await expect(
+      waitForPodEndpoint(API_KEY, "pod-1", {
+        internalPort: 7777,
+        exposure: "http",
+        intervalMs: 1,
+        allowInitialExited: true,
+      })
+    ).rejects.toThrow(/terminal status EXITED/);
+
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ id: "pod-2", status: "ERROR" })
+    );
+    await expect(
+      waitForPodEndpoint(API_KEY, "pod-2", {
+        internalPort: 7777,
+        exposure: "http",
+        intervalMs: 1,
+        allowInitialExited: true,
+      })
+    ).rejects.toThrow(/terminal status ERROR/);
   });
 });

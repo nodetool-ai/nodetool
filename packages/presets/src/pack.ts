@@ -4,8 +4,12 @@ import { fragmentSchema, isPlainFragment, presetSchema } from "./schema.js";
 
 const text = z.string().max(4096);
 const httpsUrl = z.url().max(2048).refine(value => {
-  const url = new URL(value);
-  return url.protocol === "https:" && !url.username && !url.password;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }, "Pack previews must use https without credentials");
 
 /**

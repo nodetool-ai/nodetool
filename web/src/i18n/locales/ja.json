@@ -9471,8 +9471,8 @@
           "tooltip": "Standard Compute プラットフォームに移動して API キーを取得します"
         },
         "UBERLLM_API_KEY": {
-          "button": "UberLLM API キーを取得する",
-          "tooltip": "UberLLM プラットフォームに移動して API キーを取得します"
+          "button": "MartLLM API キーを取得する",
+          "tooltip": "MartLLM プラットフォームに移動して API キーを取得します"
         },
         "MORSE_API_KEY": {
           "button": "Morse API キーを取得する",
@@ -22232,7 +22232,6 @@
       "redrawsPriced": "変更された部分について{{images}}を描き(約 {{cost}})、残りは保持してレベルを作り直します。その後アシスタントがエディターで調整します。"
     },
     "app": {
-      "subline": "ページを説明し、デザインを確認してから、ビルドしてテスト実行します。",
       "redesign": "アプリをデザインし直す",
       "creatingApp": "アプリを作成中",
       "describeFirst": "先にアプリを説明してください",

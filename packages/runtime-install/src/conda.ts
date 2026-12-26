@@ -6,6 +6,7 @@
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 
+import { runExclusive } from "./exclusive.js";
 import { fileExists } from "./fs.js";
 import { reportStatus, type RuntimeInstallHost } from "./host.js";
 import { ensureMicromambaAvailable, runMicromambaCommand } from "./micromamba.js";
@@ -30,9 +31,12 @@ async function createEnvironment(
   destinationPrefix: string,
   packages: readonly string[]
 ): Promise<void> {
+  if (await condaEnvironmentExists(destinationPrefix)) {
+    return;
+  }
   reportStatus(host, "Creating conda environment with micromamba...");
   if (await fileExists(destinationPrefix)) {
-    host.log("info", `Removing existing environment at ${destinationPrefix}`);
+    host.log("info", `Removing partial environment directory at ${destinationPrefix}`);
     await fs.rm(destinationPrefix, { recursive: true, force: true });
   }
   await fs.mkdir(path.dirname(destinationPrefix), { recursive: true });
@@ -44,6 +48,28 @@ async function createEnvironment(
   );
 }
 
+async function ensureEnvironmentAt(host: RuntimeInstallHost, envPath: string): Promise<string> {
+  return runExclusive(`conda-env:${path.resolve(envPath)}`, async () => {
+    if (await condaEnvironmentExists(envPath)) {
+      if (host.condaEnvPath() !== envPath) {
+        host.setCondaEnvPath(envPath);
+      }
+      return envPath;
+    }
+
+    host.log("info", `Conda environment not found, creating at: ${envPath}`);
+    reportStatus(host, "Setting up conda environment...");
+    host.setCondaEnvPath(envPath);
+
+    const micromamba = await ensureMicromambaAvailable(host);
+    await createEnvironment(host, micromamba, envPath, BOOTSTRAP_CONDA_PACKAGES);
+
+    host.log("info", "Conda environment created successfully");
+    reportStatus(host, "Conda environment is ready");
+    return envPath;
+  });
+}
+
 /**
  * Return the conda environment, creating a minimal one when it is missing.
  * `installLocation` overrides the host's location; otherwise the host may
@@ -53,24 +79,32 @@ export async function ensureCondaEnvironment(
   host: RuntimeInstallHost,
   installLocation?: string
 ): Promise<string> {
-  let envPath = installLocation || host.condaEnvPath();
-  if (await condaEnvironmentExists(envPath)) {
-    return envPath;
+  if (installLocation) {
+    if (await condaEnvironmentExists(installLocation)) {
+      return installLocation;
+    }
+    return ensureEnvironmentAt(host, installLocation);
   }
-  if (!installLocation && host.chooseNewCondaEnvPath) {
-    envPath = await host.chooseNewCondaEnvPath();
+
+  const currentPath = host.condaEnvPath();
+  if (await condaEnvironmentExists(currentPath)) {
+    return currentPath;
   }
 
-  host.log("info", `Conda environment not found, creating at: ${envPath}`);
-  reportStatus(host, "Setting up conda environment...");
-  host.setCondaEnvPath(envPath);
-
-  const micromamba = await ensureMicromambaAvailable(host);
-  await createEnvironment(host, micromamba, envPath, BOOTSTRAP_CONDA_PACKAGES);
-
-  host.log("info", "Conda environment created successfully");
-  reportStatus(host, "Conda environment is ready");
-  return envPath;
+  return runExclusive(`conda-env-select:${path.resolve(host.dataDir)}`, async () => {
+    let envPath = host.condaEnvPath();
+    if (await condaEnvironmentExists(envPath)) {
+      return envPath;
+    }
+    if (host.chooseNewCondaEnvPath) {
+      envPath = await host.chooseNewCondaEnvPath();
+      if (await condaEnvironmentExists(envPath)) {
+        host.setCondaEnvPath(envPath);
+        return envPath;
+      }
+    }
+    return ensureEnvironmentAt(host, envPath);
+  });
 }
 
 /** Install conda package specs (such as `rust>=1.77`) into an existing environment. */

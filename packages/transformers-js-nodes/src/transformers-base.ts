@@ -17,6 +17,7 @@ import { trackModelLoad } from "./model-load-progress.js";
 import { recommendedDtypeFor, textGenerationTaskFor } from "./recommended-models.js";
 import type { MusicgenModel, MusicgenTokenizer } from "./music-shared.js";
 import type { JanusModel, JanusProcessor } from "./janus-shared.js";
+import { resampleLinear } from "./wav.js";
 
 const log = createLogger("transformers-js");
 
@@ -463,30 +464,6 @@ function mixToMono(
 }
 
 /**
- * Linear resample mono Float32 samples to a target rate. Good enough for
- * speech models — Whisper expects 16 kHz mono Float32 and the linear
- * interpolation artifact is negligible at that target.
- */
-function resampleLinear(
-  input: Float32Array,
-  fromRate: number,
-  toRate: number
-): Float32Array {
-  if (fromRate === toRate) return input;
-  const ratio = fromRate / toRate;
-  const outLength = Math.floor(input.length / ratio);
-  const out = new Float32Array(outLength);
-  for (let i = 0; i < outLength; i++) {
-    const src = i * ratio;
-    const i0 = Math.floor(src);
-    const i1 = Math.min(i0 + 1, input.length - 1);
-    const t = src - i0;
-    out[i] = input[i0] * (1 - t) + input[i1] * t;
-  }
-  return out;
-}
-
-/**
  * Decode arbitrary audio bytes (mp3 / m4a / flac / ogg / etc.) to mono float
  * samples at the requested rate, in process.
  */
@@ -538,9 +515,18 @@ export async function decodeAudioBytesToSamples(
   if (!bytes.length) {
     throw new Error("Audio input is empty");
   }
+  if (!Number.isFinite(samplingRate) || samplingRate <= 0) {
+    throw new Error(`Invalid target sample rate: ${samplingRate}`);
+  }
 
   const wav = parseWavBytes(bytes);
   if (!wav) return decodeToMonoSamples(bytes, samplingRate);
+  if (!Number.isFinite(wav.sampleRate) || wav.sampleRate <= 0) {
+    throw new Error(`Invalid WAV sample rate: ${wav.sampleRate}`);
+  }
+  if (!Number.isInteger(wav.numChannels) || wav.numChannels <= 0) {
+    throw new Error(`Invalid WAV channel count: ${wav.numChannels}`);
+  }
 
   const mono = mixToMono(wav.samples, wav.numChannels);
   return resampleLinear(mono, wav.sampleRate, samplingRate);

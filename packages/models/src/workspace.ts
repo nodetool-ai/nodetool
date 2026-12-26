@@ -279,14 +279,15 @@ export class Workspace extends DBModel {
    * locally-created workspace row might still point at.
    */
   isManaged(): boolean {
-    const projectSegment = /[\\/]projects[\\/][a-f0-9]{64}$/;
+    const dir = getManagedWorkspaceDir(this.user_id);
+    const key = managedWorkspaceKey(this.user_id);
     return (
-      this.path === getManagedWorkspaceDir(this.user_id) ||
-      this.path === managedWorkspaceKey(this.user_id) ||
-      (this.path.startsWith(`${getManagedWorkspaceDir(this.user_id)}/`) &&
-        projectSegment.test(this.path)) ||
-      (this.path.startsWith(`${managedWorkspaceKey(this.user_id)}/`) &&
-        projectSegment.test(this.path))
+      this.path === dir ||
+      this.path === key ||
+      (this.path.startsWith(dir) &&
+        /^[\\/]projects[\\/][a-f0-9]{64}$/.test(this.path.slice(dir.length))) ||
+      (this.path.startsWith(key) &&
+        /^\/projects\/[a-f0-9]{64}$/.test(this.path.slice(key.length)))
     );
   }
 

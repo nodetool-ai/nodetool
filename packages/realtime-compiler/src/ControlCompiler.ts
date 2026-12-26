@@ -171,6 +171,7 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
       if (++visits > 10000) { fail(node, "expression_limit", "Uniform expression exceeds compiler limits"); }
       active.add(expression); stack.push({ expression, finish: true });
       if (expression.kind === "operation") {
+        if (STATEFUL.has(expression.op)) { fail(node, "expression", `Stateful control operation '${expression.op}' is not allowed in expressions`); }
         if (ARITIES.get(expression.op) !== expression.inputs.length) { fail(node, "control_arity", expression.op); }
         for (let index = expression.inputs.length - 1; index >= 0; index--) {
           stack.push({ expression: expression.inputs[index], finish: false });

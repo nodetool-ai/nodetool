@@ -99,6 +99,39 @@ describe("AdminHTTPClient", () => {
     expect(result).toEqual({ deleted: true });
   });
 
+  it("deleteWorkflow handles HTTP 204 No Content without throwing", async () => {
+    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const result = await client.deleteWorkflow("w1");
+    expect(result).toEqual({});
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "http://localhost:8000/api/workflows/w1",
+      expect.objectContaining({ method: "DELETE" })
+    );
+  });
+
+  it("URL-encodes workflowId in updateWorkflow, deleteWorkflow, and runWorkflow", async () => {
+    const rawId = "wf/1?foo=bar#baz";
+    const encoded = encodeURIComponent(rawId);
+
+    fetchSpy.mockResolvedValueOnce(jsonResponse({ id: rawId }));
+    await client.updateWorkflow(rawId, { name: "test" });
+    expect(fetchSpy.mock.calls[0][0]).toBe(
+      `http://localhost:8000/api/workflows/${encoded}`
+    );
+
+    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await client.deleteWorkflow(rawId);
+    expect(fetchSpy.mock.calls[1][0]).toBe(
+      `http://localhost:8000/api/workflows/${encoded}`
+    );
+
+    fetchSpy.mockResolvedValueOnce(jsonResponse({ job_id: "j1" }));
+    await client.runWorkflow(rawId, { key: "value" });
+    expect(fetchSpy.mock.calls[2][0]).toBe(
+      `http://localhost:8000/api/workflows/${encoded}/run`
+    );
+  });
+
   it("runWorkflow sends POST with params", async () => {
     fetchSpy.mockResolvedValueOnce(jsonResponse({ job_id: "j1" }));
     await client.runWorkflow("w1", { key: "value" });
@@ -114,3 +147,4 @@ describe("AdminHTTPClient", () => {
     expect(JSON.parse(call[1].body)).toEqual({ params: {} });
   });
 });
+

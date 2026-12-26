@@ -70,4 +70,15 @@ describe("createChatContext", () => {
     expect(context.storage).toBeInstanceOf(FileStorageAdapter);
     expect(context.storage).toMatchObject({ rootDir: assetsDir });
   });
+
+  it("attaches the caller's AbortSignal to the ProcessingContext", async () => {
+    const controller = new AbortController();
+    const context = await createChatContext({
+      workspaceDir: null,
+      signal: controller.signal
+    });
+    expect(context.signal).toBe(controller.signal);
+    controller.abort();
+    expect(context.signal.aborted).toBe(true);
+  });
 });

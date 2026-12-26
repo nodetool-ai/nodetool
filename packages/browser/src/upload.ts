@@ -164,22 +164,25 @@ async function resolveInputSelector(
 async function uploadNative(
   page: CdpPage,
   selector: string,
-  input: BrowserUploadAssetRaw,
+  safeName: string,
   bytes: Buffer
 ): Promise<void> {
-  const safeName = sanitizeUploadFileName(input.file_name);
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nt-upload-"));
-  const resolvedDir = path.resolve(dir);
-  const filePath = path.resolve(resolvedDir, safeName);
-  if (!filePath.startsWith(resolvedDir + path.sep)) {
+  try {
+    const resolvedDir = path.resolve(dir);
+    const filePath = path.resolve(resolvedDir, safeName);
+    if (!filePath.startsWith(resolvedDir + path.sep)) {
+      throw new Error(`Invalid upload file_name: ${JSON.stringify(safeName)}`);
+    }
+    await fs.writeFile(filePath, bytes);
+    await page.setFileInputFiles(selector, [filePath]);
+    // Keep the file until TTL/eviction or process exit: Chrome reads it lazily
+    // when the page submits the form, well after this call returns.
+    trackUploadDir(dir);
+  } catch (err) {
     removeUploadDirBestEffort(dir);
-    throw new Error(`Invalid upload file_name: ${JSON.stringify(input.file_name)}`);
+    throw err;
   }
-  await fs.writeFile(filePath, bytes);
-  // Keep the file until TTL/eviction or process exit: Chrome reads it lazily
-  // when the page submits the form, well after this call returns.
-  trackUploadDir(dir);
-  await page.setFileInputFiles(selector, [filePath]);
 }
 
 /**
@@ -190,6 +193,7 @@ async function uploadNative(
 async function uploadDataTransfer(
   page: CdpPage,
   selector: string,
+  safeName: string,
   input: BrowserUploadAssetRaw
 ): Promise<void> {
   const ok = await page.evaluate(
@@ -209,7 +213,7 @@ async function uploadDataTransfer(
     },
     selector,
     input.file_b64,
-    input.file_name,
+    safeName,
     input.mime_type
   );
   if (!ok) {
@@ -225,14 +229,15 @@ export async function uploadAssetToInput(
   page: CdpPage,
   input: BrowserUploadAssetRaw
 ): Promise<BrowserUploadAssetOutput> {
+  const safeName = sanitizeUploadFileName(input.file_name);
   const bytes = Buffer.from(input.file_b64, "base64");
   const selector = await resolveInputSelector(page, input);
 
   try {
-    await uploadNative(page, selector, input, bytes);
+    await uploadNative(page, selector, safeName, bytes);
     return {
       uploaded: true,
-      file_name: input.file_name,
+      file_name: safeName,
       bytes: bytes.length,
       via: "native"
     };
@@ -241,10 +246,10 @@ export async function uploadAssetToInput(
     // to the in-page DataTransfer File injection.
   }
 
-  await uploadDataTransfer(page, selector, input);
+  await uploadDataTransfer(page, selector, safeName, input);
   return {
     uploaded: true,
-    file_name: input.file_name,
+    file_name: safeName,
     bytes: bytes.length,
     via: "data_transfer"
   };

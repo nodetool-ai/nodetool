@@ -187,6 +187,25 @@ describe("local secret store", () => {
     expect(existsSync(fixture.sharedPath)).toBe(false);
   });
 
+  it("does not create an empty shared store on create: false when an already-migrated legacy DB exists", async () => {
+    await seed(fixture.legacyPath, { FAL_API_KEY: "fal-secret" });
+    await writeFile(
+      `${fixture.legacyPath}.secrets-migrated.json`,
+      `${JSON.stringify({ migrated_users: ["1"] }, null, 2)}\n`
+    );
+
+    const operated = vi.fn(async () => "opened");
+    const result = await withLocalSecretStore({ env: fixture.env, userId: "1", create: false }, operated);
+    expect(result).toBeNull();
+    expect(operated).not.toHaveBeenCalled();
+    expect(existsSync(fixture.sharedPath)).toBe(false);
+
+    const stdout: string[] = [];
+    await createProgram({ env: fixture.env, stdout: text => stdout.push(text) }).parseAsync(["node", "nodetool", "secrets", "list"]);
+    expect(JSON.parse(stdout.join(""))).toEqual([]);
+    expect(existsSync(fixture.sharedPath)).toBe(false);
+  });
+
   it("fails fast with WriterLockBusyError on `secrets set` while writer.lock is held, leaves DB untouched, and releases lock on success (A1-4)", async () => {
     const dbDir = dirname(fixture.sharedPath);
     await mkdir(dbDir, { recursive: true });

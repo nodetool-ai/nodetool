@@ -1327,6 +1327,7 @@ export const PROVIDER_IDS = {
   KLING: "kling",
   BFL: "bfl",
   GIKY: "giky",
+  PIXELDOJO: "pixeldojo",
   AKI: "aki",
   MESHY: "meshy",
   RODIN: "rodin",

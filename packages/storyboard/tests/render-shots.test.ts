@@ -681,6 +681,8 @@ describe("renderShots", () => {
       { newId: ids() }
     );
     expect(stillOutcomes[0].clearedFollowerShotIds).toBeUndefined();
+    expect(stillOutcomes[0].status).toBe("rendered");
+    expect(state.document.shots[1].status).toBe("rendered");
     expect(state.document.shots[1].covered_by).toEqual({
       shot_id: "s1",
       start_seconds: 3,
@@ -790,6 +792,117 @@ describe("renderShots", () => {
     expect(outcomes2[0].clearedFollowerShotIds).toEqual(["s2", "s3"]);
     expect(state2.document.shots[1].covered_by).toBeNull();
     expect(state2.document.shots[2].covered_by).toBeNull();
+  });
+
+  it("keeps rendered status when rendering a still on a shot that already has a clip or coverage", async () => {
+    const doc = board([
+      shot({
+        id: "s1",
+        index: 0,
+        status: "rendered",
+        clip: {
+          type: "video",
+          asset_id: "clip-1",
+          uri: "asset://clip-1"
+        }
+      }),
+      shot({
+        id: "s2",
+        index: 1,
+        status: "rendered",
+        covered_by: { shot_id: "s1", start_seconds: 2, end_seconds: 4 }
+      })
+    ]);
+    const { host, state } = fakeHost(doc);
+    const outcomes = await renderShots(
+      host,
+      { id: "b1" },
+      planShotRenders(doc, NO_ENTITIES, "keyframe"),
+      { newId: ids() }
+    );
+    expect(outcomes.map((outcome) => outcome.status)).toEqual([
+      "rendered",
+      "rendered"
+    ]);
+    expect(state.document.shots.map((s) => s.status)).toEqual([
+      "rendered",
+      "rendered"
+    ]);
+    expect(state.document.shots[0].keyframe?.asset_id).toBe("asset-1");
+    expect(state.document.shots[1].keyframe?.asset_id).toBe("asset-2");
+  });
+
+  it("restores rendered status on a covered shot when a still render produces no persisted asset", async () => {
+    const doc = board([
+      shot({
+        id: "s1",
+        index: 0,
+        status: "rendered",
+        clip: {
+          type: "video",
+          asset_id: "clip-1",
+          uri: "asset://clip-1"
+        }
+      }),
+      shot({
+        id: "s2",
+        index: 1,
+        status: "rendered",
+        covered_by: { shot_id: "s1", start_seconds: 2, end_seconds: 4 }
+      })
+    ]);
+    const { host, state } = fakeHost(doc, {
+      runGeneration: async () => ({ output: BYTES, assets: [] })
+    });
+    const outcomes = await renderShots(
+      host,
+      { id: "b1" },
+      planShotRenders(doc, NO_ENTITIES, "keyframe", ["s2"]),
+      { newId: ids() }
+    );
+    expect(outcomes[0].ok).toBe(false);
+    expect(state.document.shots[1].status).toBe("rendered");
+  });
+
+  it("does not abort sibling renders in a concurrent batch when failure status persistence throws", async () => {
+    const doc = board([
+      shot({ id: "s1", index: 0 }),
+      shot({ id: "s2", index: 1 }),
+      shot({ id: "s3", index: 2 })
+    ]);
+    const inner = fakeHost(doc);
+    const host: StoryboardRenderHost = {
+      ...inner.host,
+      runGeneration: async (request) => {
+        if (request.destination.target_id === "s1") {
+          throw new Error("provider failure on s1");
+        }
+        return inner.host.runGeneration(request);
+      },
+      updateStoryboard: async (args) => {
+        if (
+          args.shotId === "s1" &&
+          args.document.shots.find((s) => s.id === "s1")?.status === "failed"
+        ) {
+          throw new Error("database write failed while recording error");
+        }
+        return inner.host.updateStoryboard(args);
+      }
+    };
+
+    const outcomes = await renderShots(
+      host,
+      { id: "b1" },
+      planShotRenders(doc, NO_ENTITIES, "keyframe"),
+      { concurrency: 3, newId: ids() }
+    );
+
+    expect(outcomes[0].ok).toBe(false);
+    expect(outcomes[0].error).toBe("text_to_image failed: provider failure on s1");
+    expect(outcomes[1].ok).toBe(true);
+    expect(outcomes[2].ok).toBe(true);
+    expect(inner.state.document.shots[1].status).toBe("keyframe_ready");
+    expect(inner.state.document.shots[2].status).toBe("keyframe_ready");
   });
 });
 

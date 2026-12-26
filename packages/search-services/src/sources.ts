@@ -195,11 +195,19 @@ export async function existingSourceIds(
   if (resourceType === "project_file") {
     // A folder file exists while its project does. The reconcile removes the
     // items of files deleted from a folder it can read.
+    const parsedIds = ids.map((id) => ({
+      id,
+      projectId: parseProjectFileResourceId(id, userId)?.projectId
+    }));
     const live = await liveProjectIds(
       userId,
-      ids.map((id) => parseProjectFileResourceId(id)?.projectId).filter((id): id is string => !!id)
+      parsedIds.map((entry) => entry.projectId).filter((id): id is string => !!id)
     );
-    return new Set(ids.filter((id) => live.has(parseProjectFileResourceId(id)?.projectId ?? "")));
+    return new Set(
+      parsedIds
+        .filter((entry) => entry.projectId !== undefined && live.has(entry.projectId))
+        .map((entry) => entry.id)
+    );
   }
   const table = resourceType === "asset" ? assets : DOCUMENT_TABLES[resourceType];
   const rows = await getPortableDb()

@@ -66,6 +66,23 @@ describe("parseEnvFile", () => {
     });
   });
 
+  it("preserves hashes in single-quoted values ending in a literal backslash", () => {
+    expect(parseEnvFile("A='C:\\dir#1\\' # comment\nB='foo # bar\\'")).toEqual({
+      A: "C:\\dir#1\\",
+      B: "foo # bar\\"
+    });
+  });
+
+  it("preserves hashes in double-quoted values ending in an escaped backslash", () => {
+    expect(
+      parseEnvFile('A="C:\\\\dir#1\\\\" # comment\nB="foo # bar\\\\"\nC="end\\\\" # trailing "quote"')
+    ).toEqual({
+      A: "C:\\\\dir#1\\\\",
+      B: "foo # bar\\\\",
+      C: "end\\\\"
+    });
+  });
+
   it("treats hashes after backslashes in unquoted values as comments", () => {
     expect(parseEnvFile("A=bar\\#comment")).toEqual({ A: "bar\\" });
   });

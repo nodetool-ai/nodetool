@@ -278,8 +278,6 @@ const MAY_BUILD_UNGATED: Record<string, string> = {
   "agents/src/capabilities/invoke.ts": "declares it",
   "agents/src/capabilities/index.ts": "re-export",
   "agents/src/index.ts": "re-export",
-  "agents/src/sandbox-toolbelt.ts":
-    "preserves the sandbox belt's existing ungated run, pinned by sandbox-tool-bridge.test.ts",
 
   "agents/src/capabilities/files.ts":
     "fileCapabilityRun backs CapabilityTool instances a host wraps in gateLegacyTools",
@@ -316,8 +314,9 @@ describe("UNGATED construction sites", () => {
     expect(unlisted).toEqual([]);
   });
 
-  it("author-graph builds its belt on the caller's gate, not UNGATED", () => {
+  it("author-graph and sandbox-toolbelt build their belts on the caller's gate, not UNGATED", () => {
     expect(referencing).not.toContain("agents/src/author-graph.ts");
+    expect(referencing).not.toContain("agents/src/sandbox-toolbelt.ts");
   });
 });
 

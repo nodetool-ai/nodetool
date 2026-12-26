@@ -80,6 +80,20 @@ const shiftTextureRefs = (value: unknown, offset: number): void => {
   }
 };
 
+interface SourceBuffer {
+  buffer: Json;
+  bytes: Uint8Array | null;
+}
+
+const isMeshoptFallback = (buffer: Json | undefined): boolean => {
+  if (!buffer) return false;
+  const extensions = isRecord(buffer["extensions"]) ? buffer["extensions"] : {};
+  return MESHOPT_EXTENSIONS.some((name) => isRecord(extensions[name]));
+};
+
+const isValidIndex = (value: unknown, length: number): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 && value < length;
+
 /** The bytes behind a source buffer, or null for a meshopt fallback buffer. */
 function sourceBufferBytes(source: Model3DFile, index: number, buffer: Json): Uint8Array | null {
   const uri = buffer["uri"];
@@ -94,12 +108,11 @@ function sourceBufferBytes(source: Model3DFile, index: number, buffer: Json): Ui
       ? base64Decode(match[2])
       : new TextEncoder().encode(decodeURIComponent(match[2]));
   }
+  if (isMeshoptFallback(buffer)) {
+    return null;
+  }
   if (index === 0 && source.format === "glb") {
     return source.bin ?? new Uint8Array(0);
-  }
-  const extensions = isRecord(buffer["extensions"]) ? buffer["extensions"] : {};
-  if (MESHOPT_EXTENSIONS.some((name) => isRecord(extensions[name]))) {
-    return null;
   }
   throw new Model3DMergeError(`Buffer ${index} of the model has no data.`);
 }
@@ -111,17 +124,26 @@ function sourceBufferBytes(source: Model3DFile, index: number, buffer: Json): Ui
  */
 function placeBuffers(
   target: Model3DFile,
-  source: Model3DFile,
+  sources: SourceBuffer[],
   base64: (bytes: Uint8Array) => string
 ): Array<{ buffer: number; offset: number }> {
+  if (sources.length === 0) {
+    return [];
+  }
   const buffers = targetList(target.json, "buffers") as Json[];
+  const existingFirst = isRecord(buffers[0]) ? buffers[0] : undefined;
   const intoBin =
     target.format === "glb" &&
-    (buffers.length === 0 || (target.bin !== null && typeof buffers[0]?.["uri"] !== "string"));
-  const sources = listOf(source.json, "buffers").map((raw, index) => {
-    const buffer = isRecord(raw) ? raw : {};
-    return { buffer, bytes: sourceBufferBytes(source, index, buffer) };
-  });
+    (buffers.length === 0 ||
+      (target.bin !== null &&
+        typeof existingFirst?.["uri"] !== "string" &&
+        !isMeshoptFallback(existingFirst)));
+
+  // In a GLB, buffer 0 is the binary chunk. Reserve it before pushing any
+  // meshopt fallback buffer so a later binary buffer cannot overwrite slot 0.
+  if (intoBin && buffers.length === 0 && sources.some((entry) => entry.bytes !== null)) {
+    buffers.push({ byteLength: 0 });
+  }
 
   return sources.map(({ buffer, bytes }) => {
     if (bytes === null) {
@@ -136,9 +158,6 @@ function placeBuffers(
       next.set(current);
       next.set(bytes, offset);
       target.bin = next;
-      if (buffers.length === 0) {
-        buffers.push({ byteLength: 0 });
-      }
       buffers[0]["byteLength"] = next.length;
       return { buffer: 0, offset };
     }
@@ -158,8 +177,8 @@ export function mergeGltf(
   const into = target.json;
   const from = structuredClone(source.json);
 
-  // Fail before touching the target: an image stored as a separate file
-  // cannot come along.
+  // Fail before touching the target: an image stored as a separate file, an
+  // external/empty buffer, or a bufferView naming a missing buffer cannot come along.
   listOf(from, "images").forEach((raw, index) => {
     const uri = isRecord(raw) ? raw["uri"] : undefined;
     if (typeof uri === "string" && !uri.startsWith("data:")) {
@@ -169,7 +188,37 @@ export function mergeGltf(
     }
   });
 
-  const placed = placeBuffers(target, source, base64);
+  const sourceBuffers: SourceBuffer[] = listOf(source.json, "buffers").map((raw, index) => {
+    const buffer = isRecord(raw) ? raw : {};
+    return { buffer, bytes: sourceBufferBytes(source, index, buffer) };
+  });
+
+  const rawBufferViews = listOf(from, "bufferViews");
+  for (const raw of rawBufferViews) {
+    if (!isRecord(raw)) {
+      throw new Model3DMergeError("A buffer view in the model is malformed.");
+    }
+    if (!isValidIndex(raw["buffer"], sourceBuffers.length)) {
+      throw new Model3DMergeError(
+        `A buffer view names buffer ${String(raw["buffer"])}, which the model does not have.`
+      );
+    }
+    const extensions = isRecord(raw["extensions"]) ? raw["extensions"] : {};
+    for (const name of MESHOPT_EXTENSIONS) {
+      const ext = extensions[name];
+      if (
+        isRecord(ext) &&
+        ext["buffer"] !== undefined &&
+        !isValidIndex(ext["buffer"], sourceBuffers.length)
+      ) {
+        throw new Model3DMergeError(
+          `A buffer view's ${name} extension names buffer ${String(ext["buffer"])}, which the model does not have.`
+        );
+      }
+    }
+  }
+
+  const placed = placeBuffers(target, sourceBuffers, base64);
   const base = (key: string): number => listOf(into, key).length;
   const offsets = {
     bufferView: base("bufferViews"),
@@ -187,12 +236,9 @@ export function mergeGltf(
       : 0
   };
 
-  const bufferViews = listOf(from, "bufferViews").map((raw) => {
+  const bufferViews = rawBufferViews.map((raw) => {
     const view = raw as Json;
     const at = placed[view["buffer"] as number];
-    if (!at) {
-      throw new Model3DMergeError(`A buffer view names buffer ${String(view["buffer"])}, which the model does not have.`);
-    }
     view["buffer"] = at.buffer;
     view["byteOffset"] = ((view["byteOffset"] as number | undefined) ?? 0) + at.offset;
     const extensions = isRecord(view["extensions"]) ? view["extensions"] : {};

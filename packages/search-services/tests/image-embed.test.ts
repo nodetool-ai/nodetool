@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { Asset, closeDb, getPortableDb, initTestDb, ModelObserver, searchItems } from "@nodetool-ai/models";
+import { Asset, closeDb, getPortableDb, initTestDb, ModelObserver, projects, searchItems } from "@nodetool-ai/models";
 import { SqliteVecProvider } from "@nodetool-ai/vectorstore";
 import {
   embeddingSpace,
@@ -8,6 +8,7 @@ import {
   libraryCollectionName,
   libraryCollections,
   libraryIndexStatus,
+  MAX_IMAGE_EMBED_ATTEMPTS,
   reconcileLibraryIndex,
   runImageEmbedPass,
   runIndexerPass,
@@ -217,5 +218,118 @@ describe.each(dialects)("image vectors on %s", (_name, init) => {
     expect(await runImageEmbedPass()).toEqual({ embedded: 0, failed: 0 });
     expect(calls).toEqual([]);
     expect((await searchLibrary({ userId: USER, query: "dog photos" })).index.mode).toBe("keyword");
+  });
+
+  it("includes loose default images when image search is scoped to personal:<userId>", async () => {
+    await init();
+    setLibraryEmbedder(fakeClip([]));
+    const personalId = `personal:${USER}`;
+    const now = new Date().toISOString();
+    await getPortableDb()
+      .insert(projects)
+      .values([
+        { id: personalId, user_id: USER, name: "Personal", created_at: now, updated_at: now },
+        { id: "proj-other", user_id: USER, name: "Other", created_at: now, updated_at: now }
+      ]);
+    const loose = await image(USER, "IMG_LOOSE.png", "a puppy in the yard");
+    pictures.set("IMG_PERSONAL.png", "a hound on the porch");
+    const personal = await Asset.create({
+      user_id: USER,
+      project_id: personalId,
+      name: "IMG_PERSONAL.png",
+      content_type: "image/png"
+    });
+    pictures.set("IMG_OTHER.png", "a puppy in another project");
+    const other = await Asset.create({
+      user_id: USER,
+      project_id: "proj-other",
+      name: "IMG_OTHER.png",
+      content_type: "image/png"
+    });
+    stopLibraryIndexWrites();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+    await runImageEmbedPass();
+
+    const scoped = await searchLibrary({ userId: USER, query: "dog photos", projectId: personalId });
+    expect(scoped.hits.map((hit) => hit.resourceId).sort()).toEqual([loose.id, personal.id].sort());
+    expect(scoped.hits.map((hit) => hit.resourceId)).not.toContain(other.id);
+  });
+
+  it("removes an image vector when the image moves into an excluded project", async () => {
+    await init();
+    setLibraryEmbedder(fakeClip([]));
+    const { puppy } = await seed();
+    await runImageEmbedPass();
+    const space = embeddingSpace("fake", "clip-v1");
+    const collection = await vectors.getCollection({ name: libraryCollectionName(USER, space, "image") });
+    const itemId = await itemIdOf(puppy);
+    expect(await collection.get({ ids: [imageVectorId(itemId)] })).toHaveLength(1);
+
+    const now = new Date().toISOString();
+    await getPortableDb()
+      .insert(projects)
+      .values({ id: "proj-secret", user_id: USER, name: "Secret", created_at: now, updated_at: now });
+    process.env.NODETOOL_SEARCH_EXCLUDED_PROJECTS = "proj-secret";
+
+    puppy.project_id = "proj-secret";
+    await puppy.save();
+    await reconcileLibraryIndex();
+    await runImageEmbedPass();
+
+    expect(await collection.get({ ids: [imageVectorId(itemId)] })).toHaveLength(0);
+    const hits = (await searchLibrary({ userId: USER, query: "dog photos" })).hits.map((h) => h.resourceId);
+    expect(hits).not.toContain(puppy.id);
+  });
+
+  it("resets image_embed_attempts and image_embed_error when the image source changes", async () => {
+    await init();
+    let shouldFail = true;
+    setLibraryEmbedder({
+      async embed(texts) {
+        return texts.map(conceptVector);
+      },
+      async embedImages(images) {
+        if (shouldFail) throw new Error("corrupt image");
+        return images.map((img) => conceptVector(decoder.decode(img.bytes)));
+      }
+    });
+    const broken = await image(USER, "IMG_BROKEN.png", "a puppy");
+    stopLibraryIndexWrites();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+
+    for (let attempt = 0; attempt < MAX_IMAGE_EMBED_ATTEMPTS; attempt += 1) {
+      expect(await runImageEmbedPass()).toEqual({ embedded: 0, failed: 1 });
+    }
+    // Exhausted retries: no further attempts on the same source version.
+    expect(await runImageEmbedPass()).toEqual({ embedded: 0, failed: 0 });
+    const [failedRow] = await getPortableDb()
+      .select({
+        attempts: searchItems.image_embed_attempts,
+        error: searchItems.image_embed_error
+      })
+      .from(searchItems)
+      .where(eq(searchItems.resource_id, broken.id));
+    expect(failedRow).toEqual({ attempts: MAX_IMAGE_EMBED_ATTEMPTS, error: "corrupt image" });
+
+    // Replacing the asset updates its source_version, clearing the retry budget and error.
+    shouldFail = false;
+    broken.content_hash = "fixed-file-hash";
+    await broken.save();
+    await reconcileLibraryIndex();
+
+    const [resetRow] = await getPortableDb()
+      .select({
+        attempts: searchItems.image_embed_attempts,
+        error: searchItems.image_embed_error
+      })
+      .from(searchItems)
+      .where(eq(searchItems.resource_id, broken.id));
+    expect(resetRow).toEqual({ attempts: 0, error: null });
+
+    expect(await runImageEmbedPass()).toEqual({ embedded: 1, failed: 0 });
+    const found = await searchLibrary({ userId: USER, query: "dog photos" });
+    expect(found.hits.map((hit) => hit.resourceId)).toEqual([broken.id]);
   });
 });

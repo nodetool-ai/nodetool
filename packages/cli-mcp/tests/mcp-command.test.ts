@@ -71,4 +71,27 @@ describe("nodetool mcp status --check", () => {
     probeMcpLaunch.mockRejectedValue(new Error("spawn nodetool ENOENT"));
     expect(await run(["status", "--check"])).toBe(1);
   });
+
+  it("exits 1 when a client config is unreadable", async () => {
+    readMcpClientEntry.mockImplementation(() => {
+      throw new SyntaxError("Unexpected token } in JSON");
+    });
+    expect(await run(["status", "--check"])).toBe(1);
+    expect(probeMcpLaunch).not.toHaveBeenCalled();
+  });
+
+  it("exits 1 when a native relay client config is unreadable", async () => {
+    readMcpClientEntry.mockImplementation(() => {
+      throw new Error("EACCES: permission denied");
+    });
+    expect(await run(["status", "--timeline", "--check"])).toBe(1);
+    expect(probeMcpLaunch).not.toHaveBeenCalled();
+  });
+
+  it("exits 0 on unreadable config without --check", async () => {
+    readMcpClientEntry.mockImplementation(() => {
+      throw new SyntaxError("Unexpected token } in JSON");
+    });
+    expect(await run(["status"])).toBeUndefined();
+  });
 });

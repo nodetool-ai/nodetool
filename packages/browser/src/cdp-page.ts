@@ -116,28 +116,69 @@ export class CdpPage {
    * return an unsubscribe function — there is no `.once()` like Playwright.
    * This helper subscribes, resolves on the first emission, and unsubscribes.
    */
-  private waitForLoadEvent(
+  private createLoadWaiter(
     waitUntil: WaitUntil,
     timeout: number,
     label: string
-  ): Promise<void> {
+  ): LoadWaiter {
     if (waitUntil === "networkidle") {
-      return waitForNetworkIdle(this.client, timeout);
+      return createNetworkIdleWaiter(this.client, timeout);
     }
     const eventName =
       waitUntil === "domcontentloaded" ? "domContentEventFired" : "loadEventFired";
-    return new Promise<void>((resolve, reject) => {
-      let off: (() => void) | null = null;
-      const t = setTimeout(() => {
-        off?.();
+    let settled = false;
+    let off: (() => void) | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let resolvePromise: (() => void) | null = null;
+
+    const cleanup = (): void => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (off !== null) {
+        const unsub = off;
+        off = null;
+        unsub();
+      }
+    };
+
+    const promise = new Promise<void>((resolve, reject) => {
+      resolvePromise = resolve;
+      try {
+        off = this.client.Page[eventName](() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve();
+        });
+      } catch (err) {
+        settled = true;
+        cleanup();
+        reject(err);
+        return;
+      }
+      if (settled) {
+        cleanup();
+        return;
+      }
+      timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
         reject(new Error(`Timed out after ${timeout}ms ${label}`));
       }, timeout);
-      off = this.client.Page[eventName](() => {
-        clearTimeout(t);
-        off?.();
-        resolve();
-      });
     });
+
+    return {
+      promise,
+      cancel: (): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolvePromise?.();
+      }
+    };
   }
 
   async goto(
@@ -147,9 +188,21 @@ export class CdpPage {
     const waitUntil: WaitUntil = opts.waitUntil ?? "load";
     const timeout = opts.timeout ?? 30000;
     this.lastNavStatus = null;
-    const loadPromise = this.waitForLoadEvent(waitUntil, timeout, `loading ${url}`);
-    await this.client.Page.navigate({ url });
-    await loadPromise;
+    const waiter = this.createLoadWaiter(waitUntil, timeout, `loading ${url}`);
+    // Mark waiter.promise handled while Page.navigate is in flight so a short
+    // timeout firing before navigate settles cannot emit unhandledRejection.
+    void waiter.promise.catch(() => undefined);
+    try {
+      const navResult = (await this.client.Page.navigate({ url })) as
+        | { errorText?: string }
+        | undefined;
+      if (navResult?.errorText) {
+        throw new Error(`Navigation to ${url} failed: ${navResult.errorText}`);
+      }
+      await waiter.promise;
+    } finally {
+      waiter.cancel();
+    }
     this.currentUrl = url;
     return { status: this.lastNavStatus };
   }
@@ -157,9 +210,14 @@ export class CdpPage {
   async reload(opts: { waitUntil?: WaitUntil; timeout?: number } = {}): Promise<void> {
     const waitUntil: WaitUntil = opts.waitUntil ?? "load";
     const timeout = opts.timeout ?? 30000;
-    const loadPromise = this.waitForLoadEvent(waitUntil, timeout, "reloading");
-    await this.client.Page.reload({});
-    await loadPromise;
+    const waiter = this.createLoadWaiter(waitUntil, timeout, "reloading");
+    void waiter.promise.catch(() => undefined);
+    try {
+      await this.client.Page.reload({});
+      await waiter.promise;
+    } finally {
+      waiter.cancel();
+    }
   }
 
   async goBack(opts: { timeout?: number; waitUntil?: WaitUntil } = {}): Promise<void> {
@@ -434,54 +492,101 @@ export class CdpPage {
   };
 }
 
-async function waitForNetworkIdle(client: CDPClient, timeout: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let inflight = 0;
-    let idleTimer: NodeJS.Timeout | null = null;
+interface LoadWaiter {
+  promise: Promise<void>;
+  cancel: () => void;
+}
 
-    const onLoad = () => {
-      if (inflight === 0) armIdle();
-    };
-    const onReq = () => {
-      inflight++;
-      if (idleTimer) {
-        clearTimeout(idleTimer);
-        idleTimer = null;
-      }
-    };
-    const onDone = () => {
-      inflight = Math.max(0, inflight - 1);
-      if (inflight === 0) armIdle();
-    };
+function createNetworkIdleWaiter(client: CDPClient, timeout: number): LoadWaiter {
+  let settled = false;
+  let inflight = 0;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let overall: ReturnType<typeof setTimeout> | null = null;
+  let offLoad: (() => void) | undefined;
+  let offReq: (() => void) | undefined;
+  let offFinished: (() => void) | undefined;
+  let offFailed: (() => void) | undefined;
+  let resolvePromise: (() => void) | null = null;
 
-    // Subscribe first so the unsubscribers exist before any timer can fire.
-    const offLoad = client.Page.loadEventFired(onLoad);
-    const offReq = client.Network.requestWillBeSent(onReq);
-    const offFinished = client.Network.loadingFinished(onDone);
-    const offFailed = client.Network.loadingFailed(onDone);
-
-    const cleanup = () => {
+  const cleanup = (): void => {
+    if (overall !== null) {
       clearTimeout(overall);
-      if (idleTimer) clearTimeout(idleTimer);
-      offLoad?.();
-      offReq?.();
-      offFinished?.();
-      offFailed?.();
-    };
-    const armIdle = () => {
-      if (idleTimer) clearTimeout(idleTimer);
+      overall = null;
+    }
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+    offLoad?.();
+    offLoad = undefined;
+    offReq?.();
+    offReq = undefined;
+    offFinished?.();
+    offFinished = undefined;
+    offFailed?.();
+    offFailed = undefined;
+  };
+
+  const promise = new Promise<void>((resolve, reject) => {
+    resolvePromise = resolve;
+
+    const armIdle = (): void => {
+      if (settled) return;
+      if (idleTimer !== null) clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
         cleanup();
         resolve();
       }, 500);
     };
-    const overall = setTimeout(() => {
+    const onLoad = (): void => {
+      if (inflight === 0) armIdle();
+    };
+    const onReq = (): void => {
+      inflight++;
+      if (idleTimer !== null) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+    };
+    const onDone = (): void => {
+      inflight = Math.max(0, inflight - 1);
+      if (inflight === 0) armIdle();
+    };
+
+    try {
+      // Subscribe first so the unsubscribers exist before any timer can fire.
+      offLoad = client.Page.loadEventFired(onLoad);
+      offReq = client.Network.requestWillBeSent(onReq);
+      offFinished = client.Network.loadingFinished(onDone);
+      offFailed = client.Network.loadingFailed(onDone);
+    } catch (err) {
+      settled = true;
+      cleanup();
+      reject(err);
+      return;
+    }
+
+    overall = setTimeout(() => {
+      if (settled) return;
+      settled = true;
       cleanup();
       reject(new Error(`Timed out after ${timeout}ms waiting for network idle`));
     }, timeout);
 
     armIdle();
   });
+
+  return {
+    promise,
+    cancel: (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolvePromise?.();
+    }
+  };
 }
 
 interface KeyDefinition {
@@ -539,14 +644,33 @@ export async function launchBrowser(opts: LaunchOptions = {}): Promise<{
     port = chrome.port;
   }
 
-  const CDPMod = (await import("chrome-remote-interface")).default;
-  const client: CDPClient = await CDPMod({ port });
-  await client.Emulation.setDeviceMetricsOverride({
-    width: viewport.width,
-    height: viewport.height,
-    deviceScaleFactor: 1,
-    mobile: false
-  });
+  let client: CDPClient | null = null;
+  try {
+    const CDPMod = (await import("chrome-remote-interface")).default;
+    client = await CDPMod({ port });
+    await client.Emulation.setDeviceMetricsOverride({
+      width: viewport.width,
+      height: viewport.height,
+      deviceScaleFactor: 1,
+      mobile: false
+    });
+  } catch (err) {
+    if (client) {
+      try {
+        await client.close();
+      } catch {
+        // Best-effort cleanup of partially initialized CDP client.
+      }
+    }
+    if (chrome) {
+      try {
+        await chrome.kill();
+      } catch {
+        // Best-effort cleanup of launched Chrome process.
+      }
+    }
+    throw err;
+  }
 
   return {
     client,

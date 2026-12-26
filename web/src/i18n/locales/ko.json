@@ -9471,8 +9471,8 @@
           "tooltip": "API 키를 받으려면 Standard Compute 플랫폼으로 이동하세요."
         },
         "UBERLLM_API_KEY": {
-          "button": "UberLLM API 키 받기",
-          "tooltip": "API 키를 받으려면 UberLLM 플랫폼으로 이동하세요."
+          "button": "MartLLM API 키 받기",
+          "tooltip": "API 키를 받으려면 MartLLM 플랫폼으로 이동하세요."
         },
         "MORSE_API_KEY": {
           "button": "Morse API 키 받기",
@@ -22232,7 +22232,6 @@
       "redrawsPriced": "변경된 부분에 대해 {{images}}를 그리고(약 {{cost}}) 나머지는 유지하며 레벨을 다시 만듭니다. 그다음 어시스턴트가 에디터에서 다듬습니다."
     },
     "app": {
-      "subline": "페이지를 설명하고 디자인을 검토한 다음 빌드하고 테스트 실행하세요.",
       "redesign": "앱 다시 디자인",
       "creatingApp": "앱을 만드는 중",
       "describeFirst": "먼저 앱을 설명하세요",

@@ -5,11 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
 import { encrypt } from "@nodetool-ai/security-core";
 import { parseEnvFile } from "@nodetool-ai/config";
-import { createProgram, runCli } from "../src/lean/program.js";
+import { loadInstalledCommandFeature } from "@nodetool-ai/pack-manager";
+import { createProgram, runChatCli, runCli } from "../src/lean/program.js";
 import { extractEnvFileFlag, loadCliEnvironment } from "../src/lean/envFiles.js";
 import { ENV_CATALOGUE, envTemplate } from "../src/lean/envCatalogue.js";
 import { localSecretStorePath } from "../src/lean/localSecrets.js";
 import type { EnvCheckReport } from "../src/lean/envCommands.js";
+
+vi.mock("@nodetool-ai/pack-manager", async importOriginal => ({
+  ...await importOriginal<typeof import("@nodetool-ai/pack-manager")>(),
+  loadInstalledCommandFeature: vi.fn()
+}));
 
 const masterKey = "0123456789abcdef0123456789abcdef";
 
@@ -215,5 +221,28 @@ describe("startup loading", () => {
     const report = JSON.parse(writes.join("")) as EnvCheckReport;
     expect(report.variables.find(entry => entry.name === "OPENAI_API_KEY")).toMatchObject({ status: "set", source: "file", file: join(home, ".env") });
     expect(writes.join("")).not.toContain("sk-from-home-file");
+  });
+
+  it("loads .env and --env-file for nodetool-chat before delegating to cli-chat", async () => {
+    await envFile(join(project, ".env"), "OPENAI_API_KEY=sk-from-project\n");
+    await envFile(join(root, "custom.env"), "ANTHROPIC_API_KEY=sk-from-flag\n");
+    const env = baseEnv();
+    const delegated = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run: delegated });
+    await runChatCli(["node", "nodetool-chat", "--env-file", join(root, "custom.env"), "--provider", "anthropic"], env, project);
+    expect(env.OPENAI_API_KEY).toBe("sk-from-project");
+    expect(env.ANTHROPIC_API_KEY).toBe("sk-from-flag");
+    expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-chat");
+    expect(delegated).toHaveBeenCalledWith(["chat", "--provider", "anthropic"]);
+  });
+
+  it("preserves --env-file after -- for nodetool-chat", async () => {
+    await envFile(join(project, ".env"), "OPENAI_API_KEY=sk-from-project\n");
+    const env = baseEnv();
+    const delegated = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run: delegated });
+    await runChatCli(["node", "nodetool-chat", "--", "--env-file", "literal"], env, project);
+    expect(env.OPENAI_API_KEY).toBe("sk-from-project");
+    expect(delegated).toHaveBeenCalledWith(["chat", "--", "--env-file", "literal"]);
   });
 });

@@ -9,7 +9,8 @@
  *
  * `installHost` registers the host from the app, so the user never runs
  * `nodetool extension install`. It writes to this machine's browser profiles,
- * so the cloud profile refuses it.
+ * so the cloud profile and any server that enforces sign-in refuse it, as
+ * they refuse `pairInfo`.
  */
 
 import { TRPCError } from "@trpc/server";
@@ -23,7 +24,10 @@ import {
   isNativeHostInstalled,
   notifyBridgeUpdate
 } from "@nodetool-ai/browser";
-import { buildExtensionPairInfo } from "../../lib/extension-bridge.js";
+import {
+  buildExtensionPairInfo,
+  isExtensionBridgeAvailable
+} from "../../lib/extension-bridge.js";
 import { resolveExtensionDist } from "../../lib/extension-dist.js";
 import { isCloudProfile } from "../../lib/cloud-profile.js";
 
@@ -107,7 +111,7 @@ export const extensionRouter = router({
       })
     )
     .query(() => {
-      if (isCloudProfile()) {
+      if (!isExtensionBridgeAvailable()) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message:
@@ -120,7 +124,7 @@ export const extensionRouter = router({
   installHost: protectedProcedure
     .output(z.object({ browsers: z.number().int() }))
     .mutation(() => {
-      if (isCloudProfile()) {
+      if (!isExtensionBridgeAvailable()) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message: "The browser extension connects only to a NodeTool app on your own computer"

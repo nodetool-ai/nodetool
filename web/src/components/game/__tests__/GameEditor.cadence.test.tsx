@@ -15,7 +15,9 @@ import GameEditor from "../GameEditor";
 import mockTheme from "../../../__mocks__/themeMock";
 
 // Chat transport is outside the HUD cadence measurement; the actual viewport and session remain mounted.
-jest.mock("../panels/agent/GameAgentPanel", () => ({ __esModule: true, default: () => null }));
+jest.mock("../panels/agent/GameAgentPanel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 jest.mock("../../../trpc/client", () => {
   const { createTRPCReact } = jest.requireActual<typeof import("@trpc/react-query")>("@trpc/react-query");

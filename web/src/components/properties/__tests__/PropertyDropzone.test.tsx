@@ -39,10 +39,9 @@ jest.mock("../../../utils/browser", () => ({
 
 // The viewer is a whole asset browser behind a router and a query client;
 // these tests are about the dropzone itself.
-jest.mock("../../assets/AssetViewer", () => ({
-  __esModule: true,
-  default: () => null,
-}));
+jest.mock("../../assets/AssetViewer", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 // Import after mocks are set up
 import PropertyDropzone from "../PropertyDropzone";

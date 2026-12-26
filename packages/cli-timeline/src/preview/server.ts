@@ -109,7 +109,11 @@ function cookieToken(req: IncomingMessage): string | undefined {
   for (const part of (req.headers.cookie ?? "").split(";")) {
     const [name, ...rest] = part.trim().split("=");
     if (name === COOKIE) {
-      return decodeURIComponent(rest.join("="));
+      try {
+        return decodeURIComponent(rest.join("="));
+      } catch {
+        return undefined;
+      }
     }
   }
   return undefined;
@@ -308,8 +312,15 @@ export function createPreviewHandler(
   };
 
   return async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://preview.invalid");
+    let pathname = req.url ?? "/";
     try {
+      let url: URL;
+      try {
+        url = new URL(req.url ?? "/", "http://preview.invalid");
+      } catch {
+        throw new HttpError(400, "Malformed request URL.");
+      }
+      pathname = url.pathname;
       if (req.method !== "GET" && req.method !== "HEAD") {
         throw new HttpError(405, "The preview server only answers GET.");
       }
@@ -333,7 +344,7 @@ export function createPreviewHandler(
         ? error.message
         : "The preview failed. The terminal running nodetool timeline preview shows the error.";
       if (!(error instanceof HttpError)) {
-        log(`Error on ${url.pathname}: ${error instanceof Error ? error.message : String(error)}`);
+        log(`Error on ${pathname}: ${error instanceof Error ? error.message : String(error)}`);
       }
       if (!res.headersSent) sendJson(res, status, { error: message });
       else res.end();
@@ -353,7 +364,16 @@ export async function startPreviewServer(
   options: PreviewServerOptions & { host: string; port: number }
 ): Promise<StartedPreviewServer> {
   const handler = createPreviewHandler(options);
-  const server = createServer((req, res) => { void handler(req, res); });
+  const server = createServer((req, res) => {
+    void handler(req, res).catch(() => {
+      if (!res.headersSent) {
+        res.writeHead(500);
+      }
+      if (!res.writableEnded) {
+        res.end();
+      }
+    });
+  });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(options.port, options.host, () => {

@@ -9471,8 +9471,8 @@
           "tooltip": "Ga naar het Standard Compute-platform om uw API-sleutel op te halen"
         },
         "UBERLLM_API_KEY": {
-          "button": "Verkrijg de UberLLM API-sleutel",
-          "tooltip": "Ga naar het UberLLM-platform om uw API-sleutel op te halen"
+          "button": "Verkrijg de MartLLM API-sleutel",
+          "tooltip": "Ga naar het MartLLM-platform om uw API-sleutel op te halen"
         },
         "MORSE_API_KEY": {
           "button": "Verkrijg de Morse API-sleutel",
@@ -22232,7 +22232,6 @@
       "redrawsPriced": "Tekent {{images}} voor wat is gewijzigd, ongeveer {{cost}}, behoudt de rest en bouwt het level opnieuw. Daarna stemt de assistent het af in de editor."
     },
     "app": {
-      "subline": "Beschrijf de pagina, bekijk het ontwerp en bouw en test hem daarna.",
       "redesign": "App opnieuw ontwerpen",
       "creatingApp": "Je app wordt gemaakt",
       "describeFirst": "Beschrijf eerst de app",

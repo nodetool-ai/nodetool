@@ -272,6 +272,11 @@ export function isValidMasterKey(
     decrypt(masterKey, userId, testEncryptedValue);
     return true;
   } catch {
-    return false;
+    try {
+      decryptFernet(masterKey, userId, testEncryptedValue);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }

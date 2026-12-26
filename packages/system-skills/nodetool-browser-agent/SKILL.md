@@ -26,7 +26,8 @@ live browser for a page `browser` can read.
 
 The `browser_*` tools drive one real Chrome page, action by action. They are
 offered only where the server runs on a machine its user owns (desktop app,
-local or self-hosted server). A cloud deployment has none of them.
+local or self-hosted server). A cloud deployment, and any server that people
+sign in to, has none of them.
 
 1. `browser_status` reports which browser is live: a headless Chrome the server
    launched (no sign-ins), or the user's own Chrome attached through the

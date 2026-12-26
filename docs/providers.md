@@ -51,7 +51,7 @@ One key reaches models from many companies.
 | [API Route](#api-route) | ✅ | | | | | | |
 | [Runcrate](#runcrate) | ✅ | | | | | | |
 | [Standard Compute](#standard-compute) | ✅ | | | | | | |
-| [UberLLM](#uberllm) | ✅ | ✅ | | | | | |
+| [MartLLM](#martllm) | ✅ | ✅ | | | | | |
 | [Morse](#morse) | ✅ | | | | | | |
 | [Atlara](#atlara) | ✅ | | | | | | |
 | [bf16.ai](#bf16ai) | ✅ | | | | | | |
@@ -106,6 +106,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [Kling AI](#kling-ai) | | ✅ | ✅ | | | | |
 | [Black Forest Labs](#black-forest-labs) | | ✅ | ✅ | | | | |
 | [Giky](#giky) | | | ✅ | | | | |
+| [PixelDojo](#pixeldojo) | | ✅ | ✅ | | | | |
 | [Comfy Cloud](#comfy-cloud) | | ⁵ | ⁵ | | | | |
 | [Cohere](#cohere) | | | | | | ✅ | |
 | [Voyage AI](#voyage-ai) | | | | | | ✅ | |
@@ -240,9 +241,9 @@ Runcrate serves open chat models (DeepSeek, Qwen, GLM, Kimi, gpt-oss and others)
 
 Standard Compute serves open and frontier chat models. Its default model, `StandardCompute`, sends each request to the cheapest enabled model that can handle it, with automatic fallback. Text only. Cloud only, keyed by `STANDARDCOMPUTE_API_KEY`. Get a key at [Standard Compute](https://standardcompute.com/dashboard/api-keys). See the [Standard Compute docs](https://docs.standardcompute.com).
 
-### UberLLM
+### MartLLM
 
-UberLLM serves chat models (Claude, GPT, Gemini, DeepSeek, Qwen, GLM, Kimi and others) and image models on one key. Cloud only, keyed by `UBERLLM_API_KEY`. Prices are per request from prepaid credit, listed per model at [uberllm.dev/models](https://uberllm.dev/models). Get a key at [UberLLM](https://uberllm.dev/signup). See the [UberLLM docs](https://uberllm.dev/docs).
+MartLLM (formerly UberLLM) serves chat models (Claude, Gemini, DeepSeek, Qwen, GLM, Kimi and others) and image models on one key. Cloud only, keyed by `UBERLLM_API_KEY`. Prices are per request from prepaid credit, listed per model at [martllm.com/models](https://martllm.com/models?ref=agent:nodetool). Get a key at [MartLLM](https://martllm.com/signup?ref=agent:nodetool&next=/dashboard/keys). See the [MartLLM docs](https://martllm.com/docs?ref=agent:nodetool).
 
 ### Morse
 
@@ -384,6 +385,11 @@ The `bfl` provider calls the Black Forest Labs API directly. Images cover FLUX 3
 ### Giky
 
 The `giky` provider calls [Giky API](https://gikyapi.com/docs/) with your own key and bills your prepaid Giky balance. It offers one model, Seedance 2.5, for image-to-video from a first frame and an optional last frame, at 4 to 30 seconds, 480p to 1080p, and the aspect ratios `adaptive`, 16:9, 9:16, 1:1, 4:3, 3:4 and 21:9. Giky prices it per second by resolution in its public [model catalog](https://gikyapi.com/api/catalog), so check the current rate there before a long clip. NodeTool uploads the frames to Giky's temporary storage, creates the task with an `Idempotency-Key`, and polls it every 5 seconds. A task in `needs_review` keeps being polled and is never resubmitted. If it is still under review when the wait ends, the run fails with that state so you can check it in the Giky dashboard. An insufficient balance (HTTP 402) or an idempotency conflict (HTTP 409) fails the run with that reason, and a rate limit (HTTP 429) is retried after `Retry-After`. NodeTool never falls back to another provider or model. A stopped run cancels a task that is still queued. A task already submitted upstream finishes and is billed. No chat. Cloud only, keyed by `GIKY_API_KEY`.
+
+### PixelDojo
+
+The `pixeldojo` provider calls the [PixelDojo API](https://pixeldojo.ai/api-platform) with your own key and bills your PixelDojo credits. Images are P-Image for text-to-image and P-Image Edit for edits from 1 to 5 source images. Video is P-Video for text-to-video and image-to-video with an optional last frame, at 1 to 20 seconds and 720p or 1080p. P-Video Edit restyles a clip of up to 15 seconds with up to 4 reference images. Grok Video Extend adds 2 to 10 seconds to the end of an MP4 or MOV clip that is at least 2 and under 15 seconds long. P-Video Upscale raises a clip of up to 50 MB to 720p, 1080p, 2K or 4K, for clips up to 80, 40, 20 and 10 seconds long. NodeTool checks these limits before it uploads anything, so a clip PixelDojo would refuse costs nothing. Inputs go to PixelDojo's 24-hour upload storage. Each job is submitted once and polled with backoff from 2 to 30 seconds, and a failed status check is retried instead of abandoning the job. PixelDojo has no cancel endpoint, so a stopped run stops waiting but the job still finishes and is billed. No chat. Cloud only, keyed by `PIXELDOJO_API_KEY` from [PixelDojo API keys](https://pixeldojo.ai/api-platform/api-keys).
+
 ### Comfy Cloud
 
 Comfy Cloud runs a ComfyUI workflow on cloud.comfy.org, with no local ComfyUI install or GPU. It is reached through the **Run ComfyUI Workflow (Comfy Cloud)** node rather than a model dropdown, because the graph you paste in names its own models. Cloud only, keyed by `COMFY_API_KEY` from [platform.comfy.org](https://platform.comfy.org). The same key also authenticates partner API nodes inside the graph. See [ComfyUI](comfyui.md).

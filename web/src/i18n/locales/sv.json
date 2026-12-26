@@ -9471,8 +9471,8 @@
           "tooltip": "Gå till Standard Compute-plattformen för att få din API-nyckel"
         },
         "UBERLLM_API_KEY": {
-          "button": "Hämta UberLLM API-nyckel",
-          "tooltip": "Gå till UberLLM-plattformen för att få din API-nyckel"
+          "button": "Hämta MartLLM API-nyckel",
+          "tooltip": "Gå till MartLLM-plattformen för att få din API-nyckel"
         },
         "MORSE_API_KEY": {
           "button": "Hämta Morse API-nyckel",
@@ -22232,7 +22232,6 @@
       "redrawsPriced": "Ritar {{images}} för det som ändrats, cirka {{cost}}, behåller resten och bygger om banan. Sedan finjusterar assistenten den i redigeraren."
     },
     "app": {
-      "subline": "Beskriv sidan, granska designen och bygg och testkör den sedan.",
       "redesign": "Gör om appens design",
       "creatingApp": "Skapar din app",
       "describeFirst": "Beskriv appen först",

@@ -9612,8 +9612,8 @@
           "tooltip": "Vaya a la plataforma Standard Compute para obtener su clave API"
         },
         "UBERLLM_API_KEY": {
-          "button": "Obtener la clave API de UberLLM",
-          "tooltip": "Vaya a la plataforma UberLLM para obtener su clave API"
+          "button": "Obtener la clave API de MartLLM",
+          "tooltip": "Vaya a la plataforma MartLLM para obtener su clave API"
         },
         "MORSE_API_KEY": {
           "button": "Obtener la clave API de Morse",
@@ -22562,7 +22562,6 @@
       "redrawsPriced": "Dibuja {{images}} para lo que cambió, unos {{cost}}, conserva el resto y vuelve a crear el nivel. Después el asistente lo ajusta en el editor."
     },
     "app": {
-      "subline": "Describe la página, revisa su diseño y luego créala y pruébala.",
       "redesign": "Rediseñar la app",
       "creatingApp": "Creando tu app",
       "describeFirst": "Describe primero la app",

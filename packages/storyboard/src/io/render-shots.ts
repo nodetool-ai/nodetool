@@ -167,7 +167,11 @@ const CAS_ATTEMPTS = 5;
 
 /** The status a shot rests on when no render is running. */
 const restingStatus = (shot: Shot): Shot["status"] =>
-  shot.clip ? "rendered" : shot.keyframe ? "keyframe_ready" : "planned";
+  shot.clip || shot.covered_by
+    ? "rendered"
+    : shot.keyframe
+      ? "keyframe_ready"
+      : "planned";
 
 /** Run `task` over `items`, at most `limit` in flight. */
 async function mapWithConcurrency<T, R>(
@@ -245,7 +249,7 @@ async function patchShot(
           covered_by: null
         };
         if (candidate.status === "rendered" && !candidate.clip) {
-          cleared.status = restingStatus(candidate);
+          cleared.status = restingStatus(cleared);
         }
         return cleared;
       }
@@ -520,12 +524,13 @@ export async function renderShots(
                 current.keyframe_versions ??
                 (current.keyframe ? [current.keyframe] : []);
               const { failure_reason: _cleared, ...rest } = current;
-              return {
+              const next: Shot = {
                 ...rest,
                 keyframe,
-                keyframe_versions: [...versions, keyframe],
-                status: "keyframe_ready"
+                keyframe_versions: [...versions, keyframe]
               };
+              next.status = restingStatus(next);
+              return next;
             }
             const clip: ClipVersion = storyboardRenderVersion(
               {
@@ -571,12 +576,16 @@ export async function renderShots(
       return outcome;
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
-      await writeShot(plan.shotId, (current) => ({
-        ...current,
-        status: "failed",
-        // Saved on the shot so the board can say why after the call returns.
-        failure_reason: reason
-      }));
+      try {
+        await writeShot(plan.shotId, (current) => ({
+          ...current,
+          status: "failed",
+          // Saved on the shot so the board can say why after the call returns.
+          failure_reason: reason
+        }));
+      } catch {
+        // Best-effort status persistence; do not abort sibling renders in the batch.
+      }
       return withClearedFollowers({
         ...base,
         error: `${capability} failed: ${reason}`

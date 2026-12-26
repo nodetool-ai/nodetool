@@ -145,7 +145,7 @@ export const applicationsRouter = router({
       // Version rows are keyed by the owner, who may not be the caller.
       const app = await loadOwned(ctx.userId, input.id, "viewer");
       const versions = await listApplicationVersions(
-        input.id,
+        app.id,
         undefined,
         app.user_id
       );
@@ -157,7 +157,7 @@ export const applicationsRouter = router({
     .output(applicationVersionResponse.nullable())
     .query(async ({ ctx, input }) => {
       const app = await loadOwned(ctx.userId, input.id, "viewer");
-      const version = await releasedApplicationVersion(input.id, app.user_id);
+      const version = await releasedApplicationVersion(app.id, app.user_id);
       return version ? applicationVersionResponse.parse(version) : null;
     }),
 
@@ -202,8 +202,8 @@ export const applicationsRouter = router({
     .input(idInput)
     .output(applicationBudget.nullable())
     .query(async ({ ctx, input }) => {
-      await loadOwned(ctx.userId, input.id);
-      const budget = await getApplicationBudget(input.id);
+      const app = await loadOwned(ctx.userId, input.id);
+      const budget = await getApplicationBudget(app.id);
       return budget ? applicationBudget.parse(budget) : null;
     }),
 
@@ -211,8 +211,8 @@ export const applicationsRouter = router({
     .input(setApplicationBudgetInput)
     .output(applicationBudget)
     .mutation(async ({ ctx, input }) => {
-      await loadOwned(ctx.userId, input.id);
-      const saved = await setApplicationBudget(input.id, {
+      const app = await loadOwned(ctx.userId, input.id);
+      const saved = await setApplicationBudget(app.id, {
         period: input.period,
         maxUsd: input.maxUsd,
         maxInvocations: input.maxInvocations
@@ -224,10 +224,10 @@ export const applicationsRouter = router({
     .input(idInput)
     .output(applicationUsageSchema)
     .query(async ({ ctx, input }) => {
-      await loadOwned(ctx.userId, input.id);
-      const budget = await getApplicationBudget(input.id);
+      const app = await loadOwned(ctx.userId, input.id);
+      const budget = await getApplicationBudget(app.id);
       return applicationUsageSchema.parse(
-        await applicationUsage(input.id, budget?.period ?? "total")
+        await applicationUsage(app.id, budget?.period ?? "total")
       );
     }),
 
@@ -235,8 +235,8 @@ export const applicationsRouter = router({
     .input(idInput)
     .output(z.array(invocationRecord))
     .query(async ({ ctx, input }) => {
-      await loadOwned(ctx.userId, input.id);
-      const records = await listInvocations(input.id, undefined, ctx.userId);
+      const app = await loadOwned(ctx.userId, input.id);
+      const records = await listInvocations(app.id, undefined, ctx.userId);
       return records.map((r) => invocationRecord.parse(r));
     }),
 
@@ -248,13 +248,13 @@ export const applicationsRouter = router({
     .input(beginInvocationInput)
     .output(invocationRecord)
     .mutation(async ({ ctx, input }) => {
-      await loadOwned(ctx.userId, input.id);
-      const release = await releasedApplicationVersion(input.id, ctx.userId);
+      const app = await loadOwned(ctx.userId, input.id);
+      const release = await releasedApplicationVersion(app.id, ctx.userId);
       // One transaction checks the budget and claims the run against it;
       // checking and then recording lets concurrent callers all read a total
       // that excludes each other and all be admitted.
       const decision = await reserveInvocation({
-        applicationId: input.id,
+        applicationId: app.id,
         version: release?.version ?? null,
         invocationId: input.invocationId,
         operationId: input.operationId,
@@ -275,9 +275,9 @@ export const applicationsRouter = router({
     .input(settleInvocationInput)
     .output(invocationRecord.nullable())
     .mutation(async ({ ctx, input }) => {
-      await loadOwned(ctx.userId, input.id);
+      const app = await loadOwned(ctx.userId, input.id);
       const settled = await settleInvocation(
-        input.id,
+        app.id,
         input.invocationId,
         input.actualUsd,
         input.status
@@ -289,21 +289,21 @@ export const applicationsRouter = router({
     .input(z.object({ id: z.string(), version: z.number() }))
     .output(applicationVersionResponse)
     .mutation(async ({ ctx, input }) => {
-      await loadOwned(ctx.userId, input.id);
+      const app = await loadOwned(ctx.userId, input.id);
       await requirePermission(ctx.userId, "publish_apps");
-      if (await ApplicationDeployment.findLive(input.id)) {
+      if (await ApplicationDeployment.findLive(app.id)) {
         const candidate = await applicationReleaseVersion(
-          input.id,
+          app.id,
           input.version,
           ctx.userId
         );
         if (candidate) {
-          const blocked = await publicReleasePreflight(input.id, candidate);
+          const blocked = await publicReleasePreflight(app.id, candidate);
           if (blocked) throwApiError(ApiErrorCode.INVALID_INPUT, blocked);
         }
       }
       const released = await releaseApplicationVersion(
-        input.id,
+        app.id,
         input.version,
         ctx.userId
       );

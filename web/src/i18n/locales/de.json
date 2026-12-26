@@ -9475,8 +9475,8 @@
           "tooltip": "Zur Standard Compute-API-Schlüsselseite"
         },
         "UBERLLM_API_KEY": {
-          "button": "UberLLM-API-Schlüssel abrufen",
-          "tooltip": "Zur UberLLM-API-Schlüsselseite"
+          "button": "MartLLM-API-Schlüssel abrufen",
+          "tooltip": "Zur MartLLM-API-Schlüsselseite"
         },
         "MORSE_API_KEY": {
           "button": "Morse-API-Schlüssel abrufen",
@@ -22232,7 +22232,6 @@
       "redrawsPriced": "Zeichnet {{images}} für das Geänderte, etwa {{cost}}, behält den Rest und baut das Level neu. Danach stimmt der Assistent es im Editor ab."
     },
     "app": {
-      "subline": "Beschreibe die Seite, prüfe ihren Entwurf, dann baue sie und lass sie testen.",
       "redesign": "App neu entwerfen",
       "creatingApp": "Deine App wird erstellt",
       "describeFirst": "Beschreibe zuerst die App",

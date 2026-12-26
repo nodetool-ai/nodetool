@@ -16,6 +16,29 @@ interface GenerateKieConfigsOptions {
   previous?: NodeConfig[];
 }
 
+function nodeSignature(node: NodeConfig): string {
+  return `${node.modelId}|${node.fields.map((f) => f.name).join(",")}`;
+}
+
+function allocateUniqueClassName(
+  baseName: string,
+  seenClassNames: Map<string, number>
+): string {
+  if (!seenClassNames.has(baseName)) {
+    seenClassNames.set(baseName, 1);
+    return baseName;
+  }
+
+  let suffix = (seenClassNames.get(baseName) ?? 1) + 1;
+  while (seenClassNames.has(`${baseName}${suffix}`)) {
+    suffix++;
+  }
+  const uniqueName = `${baseName}${suffix}`;
+  seenClassNames.set(baseName, suffix);
+  seenClassNames.set(uniqueName, 1);
+  return uniqueName;
+}
+
 export async function generateKieConfigs(
   options: GenerateKieConfigsOptions = {}
 ): Promise<NodeConfig[]> {
@@ -52,17 +75,13 @@ export async function generateKieConfigs(
       // Some models are documented twice (an English page and a page with a
       // Chinese title under the same /en/ URL space). Same model, same inputs —
       // keep the first and skip the copy.
-      const signature = `${node.modelId}|${node.fields.map((f) => f.name).join(",")}`;
+      const signature = nodeSignature(node);
       if (seenSignatures.has(signature)) {
         continue;
       }
       seenSignatures.add(signature);
 
-      const count = seenClassNames.get(node.className) ?? 0;
-      seenClassNames.set(node.className, count + 1);
-      if (count > 0) {
-        node.className = `${node.className}${count + 1}`;
-      }
+      node.className = allocateUniqueClassName(node.className, seenClassNames);
 
       nodes.push(node);
     } catch (error) {
@@ -70,7 +89,13 @@ export async function generateKieConfigs(
         `${entry.url}: ${error instanceof Error ? error.message : String(error)}`
       );
       for (const node of previous) {
-        if (node.title === entry.title && !seenClassNames.has(node.className)) {
+        const signature = nodeSignature(node);
+        if (
+          node.title === entry.title &&
+          !seenSignatures.has(signature) &&
+          !seenClassNames.has(node.className)
+        ) {
+          seenSignatures.add(signature);
           seenClassNames.set(node.className, 1);
           nodes.push(node);
           kept.push(node.className);

@@ -9,11 +9,12 @@
  * The server is plain `node:http`. `/asset/<id>` serves only assets that a
  * listed generation produced, from the local asset store.
  */
-import { createReadStream } from "node:fs";
+import { createReadStream, type ReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname } from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { Command } from "commander";
 import { isRecord, isString } from "@nodetool-ai/cli-common/predicates";
 
@@ -79,7 +80,13 @@ function sameToken(given: string, expected: string): boolean {
 function cookieToken(req: IncomingMessage): string | undefined {
   for (const part of (req.headers.cookie ?? "").split(";")) {
     const [name, ...rest] = part.trim().split("=");
-    if (name === COOKIE) return decodeURIComponent(rest.join("="));
+    if (name === COOKIE) {
+      try {
+        return decodeURIComponent(rest.join("="));
+      } catch {
+        return undefined;
+      }
+    }
   }
   return undefined;
 }
@@ -91,6 +98,22 @@ function send(res: ServerResponse, status: number, body: string, type: string): 
 
 const sendJson = (res: ServerResponse, status: number, value: unknown): void =>
   send(res, status, JSON.stringify(value), "application/json; charset=utf-8");
+
+async function pipeFileStream(stream: ReadStream, res: ServerResponse): Promise<void> {
+  try {
+    await pipeline(stream, res);
+  } catch (error) {
+    // Normal when a browser cancels a video seek or closes the connection mid-transfer.
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ERR_STREAM_PREMATURE_CLOSE"
+    ) {
+      return;
+    }
+    throw error;
+  }
+}
 
 /** Serve a file, honoring one `Range: bytes=a-b` so a video can seek. */
 async function sendFile(req: IncomingMessage, res: ServerResponse, file: string, contentType: string): Promise<void> {
@@ -109,11 +132,19 @@ async function sendFile(req: IncomingMessage, res: ServerResponse, file: string,
       return;
     }
     res.writeHead(206, { ...headers, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": String(end - start + 1) });
-    createReadStream(file, { start, end }).pipe(res);
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
+    await pipeFileStream(createReadStream(file, { start, end }), res);
     return;
   }
   res.writeHead(200, { ...headers, "Content-Length": String(size) });
-  createReadStream(file).pipe(res);
+  if (req.method === "HEAD") {
+    res.end();
+    return;
+  }
+  await pipeFileStream(createReadStream(file), res);
 }
 
 export interface GalleryServerOptions extends GalleryDeps {
@@ -135,8 +166,16 @@ export function createGalleryHandler(options: GalleryServerOptions): (req: Incom
   };
 
   return async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://gallery.invalid");
+    let pathname = req.url ?? "/";
     try {
+      let url: URL;
+      try {
+        url = new URL(req.url ?? "/", "http://gallery.invalid");
+      } catch {
+        sendJson(res, 400, { error: "Invalid request URL." });
+        return;
+      }
+      pathname = url.pathname;
       if (req.method !== "GET" && req.method !== "HEAD") {
         sendJson(res, 405, { error: "The gallery only answers GET." });
         return;
@@ -182,9 +221,9 @@ export function createGalleryHandler(options: GalleryServerOptions): (req: Incom
       }
       sendJson(res, 404, { error: `No route for ${url.pathname}.` });
     } catch (error) {
-      log(`Error on ${url.pathname}: ${error instanceof Error ? error.message : String(error)}`);
+      log(`Error on ${pathname}: ${error instanceof Error ? error.message : String(error)}`);
       if (!res.headersSent) sendJson(res, 500, { error: "The gallery failed. The terminal running nodetool generations preview shows the error." });
-      else res.end();
+      else if (!res.writableEnded && !res.destroyed) res.end();
     }
   };
 }
@@ -193,7 +232,13 @@ export async function startGalleryServer(
   options: GalleryServerOptions & { host: string; port: number }
 ): Promise<{ server: Server; url: string; port: number; close: () => Promise<void> }> {
   const handler = createGalleryHandler(options);
-  const server = createServer((req, res) => { void handler(req, res); });
+  const server = createServer((req, res) => {
+    void handler(req, res).catch((error) => {
+      options.onLog?.(`Error on ${req.url ?? "/"}: ${error instanceof Error ? error.message : String(error)}`);
+      if (!res.headersSent) sendJson(res, 500, { error: "The gallery failed. The terminal running nodetool generations preview shows the error." });
+      else if (!res.writableEnded && !res.destroyed) res.end();
+    });
+  });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(options.port, options.host, () => {

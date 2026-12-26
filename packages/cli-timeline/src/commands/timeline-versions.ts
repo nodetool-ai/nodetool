@@ -115,22 +115,70 @@ export function documentCounts(document: JsonValue | undefined) {
   };
 }
 
-async function defaultStore(): Promise<TimelineVersionStore> {
-  const { TimelineSequence, TimelineSequenceVersion } =
-    await import("@nodetool-ai/models");
-  const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
-  await setupLocalDb({ unlockSecrets: false });
+export interface TimelineVersionModels {
+  findSequenceById: (id: string) => Promise<TimelineSequenceRow | null>;
+  listForTimeline: (
+    timelineId: string,
+    opts?: { limit?: number; saveType?: string }
+  ) => Promise<TimelineVersionRow[]>;
+  findByVersion: (
+    timelineId: string,
+    version: number
+  ) => Promise<(TimelineVersionRow & { delete?: () => Promise<void> }) | null>;
+  snapshot: (
+    seq: TimelineSequenceRow,
+    opts: { saveType: "manual" | "restore"; name?: string | null }
+  ) => Promise<TimelineVersionRow>;
+  updateFieldsIfUnchanged: (
+    id: string,
+    updatedAt: string,
+    fields: {
+      document: string;
+      fps: number;
+      width: number;
+      height: number;
+      duration_ms: number;
+    }
+  ) => Promise<TimelineSequenceRow | null>;
+}
+
+/**
+ * Wrap the timeline sequence and version models into a `TimelineVersionStore`,
+ * resolving 12-character short timeline IDs to their canonical `row.id` before
+ * querying `timeline_sequence_versions` (which matches `timeline_id` verbatim).
+ */
+export function createTimelineVersionStore(
+  models: TimelineVersionModels
+): TimelineVersionStore {
+  const resolvedIds = new Map<string, string>();
+  const resolveTimelineId = async (id: string): Promise<string> => {
+    const cached = resolvedIds.get(id);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const row = await models.findSequenceById(id);
+    if (row) {
+      resolvedIds.set(id, row.id);
+      return row.id;
+    }
+    return id;
+  };
 
   return {
-    load: async (id) => await TimelineSequence.findById(id),
+    load: async (id) => {
+      const row = await models.findSequenceById(id);
+      if (row) {
+        resolvedIds.set(id, row.id);
+      }
+      return row;
+    },
     listVersions: async (timelineId, opts) =>
-      await TimelineSequenceVersion.listForTimeline(timelineId, opts),
+      await models.listForTimeline(await resolveTimelineId(timelineId), opts),
     findVersion: async (timelineId, version) =>
-      await TimelineSequenceVersion.findByVersion(timelineId, version),
-    snapshot: async (seq, opts) =>
-      await TimelineSequenceVersion.snapshot(seq, opts),
+      await models.findByVersion(await resolveTimelineId(timelineId), version),
+    snapshot: async (seq, opts) => await models.snapshot(seq, opts),
     restore: async (seq, version) =>
-      await TimelineSequence.updateFieldsIfUnchanged(seq.id, seq.updated_at, {
+      await models.updateFieldsIfUnchanged(seq.id, seq.updated_at, {
         document: version.document,
         fps: version.fps,
         width: version.width,
@@ -138,13 +186,33 @@ async function defaultStore(): Promise<TimelineVersionStore> {
         duration_ms: version.duration_ms
       }),
     deleteVersion: async (timelineId, version) => {
-      const row = await TimelineSequenceVersion.findByVersion(
-        timelineId,
+      const row = await models.findByVersion(
+        await resolveTimelineId(timelineId),
         version
       );
-      if (row) await row.delete();
+      if (row?.delete) {
+        await row.delete();
+      }
     }
   };
+}
+
+async function defaultStore(): Promise<TimelineVersionStore> {
+  const { TimelineSequence, TimelineSequenceVersion } =
+    await import("@nodetool-ai/models");
+  const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+  await setupLocalDb({ unlockSecrets: false });
+
+  return createTimelineVersionStore({
+    findSequenceById: (id) => TimelineSequence.findById(id),
+    listForTimeline: (timelineId, opts) =>
+      TimelineSequenceVersion.listForTimeline(timelineId, opts),
+    findByVersion: (timelineId, version) =>
+      TimelineSequenceVersion.findByVersion(timelineId, version),
+    snapshot: (seq, opts) => TimelineSequenceVersion.snapshot(seq, opts),
+    updateFieldsIfUnchanged: (id, updatedAt, fields) =>
+      TimelineSequence.updateFieldsIfUnchanged(id, updatedAt, fields)
+  });
 }
 
 interface TimelineValidateMeta {

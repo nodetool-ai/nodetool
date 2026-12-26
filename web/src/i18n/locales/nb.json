@@ -9471,8 +9471,8 @@
           "tooltip": "Gå til Standard Compute-plattformen for å få API-nøkkelen din"
         },
         "UBERLLM_API_KEY": {
-          "button": "Få UberLLM API-nøkkel",
-          "tooltip": "Gå til UberLLM-plattformen for å få API-nøkkelen din"
+          "button": "Få MartLLM API-nøkkel",
+          "tooltip": "Gå til MartLLM-plattformen for å få API-nøkkelen din"
         },
         "MORSE_API_KEY": {
           "button": "Få Morse API-nøkkel",
@@ -22232,7 +22232,6 @@
       "redrawsPriced": "Tegner {{images}} for det som er endret, omtrent {{cost}}, beholder resten og bygger brettet på nytt. Deretter finjusterer assistenten det i redigeringsprogrammet."
     },
     "app": {
-      "subline": "Beskriv siden, se gjennom designen, og bygg og testkjør den.",
       "redesign": "Lag ny design for appen",
       "creatingApp": "Lager appen din",
       "describeFirst": "Beskriv appen først",

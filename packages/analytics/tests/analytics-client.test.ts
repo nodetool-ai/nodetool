@@ -466,6 +466,244 @@ describe("failure isolation", () => {
       vi.useRealTimers();
     }
   });
+
+  it("does not clear the in-flight flush guard on early returns", async () => {
+    const time = Date.UTC(2026, 0, 1);
+    let resolveSend: ((accepted: boolean) => void) | null = null;
+    let sendCount = 0;
+    const client = makeClient({
+      store: createMemoryAnalyticsStore({ consent: GRANTED }),
+      now: () => new Date(time),
+      transport: {
+        send: async () => {
+          sendCount += 1;
+          if (sendCount === 1) return false;
+          return new Promise<boolean>((resolve) => {
+            resolveSend = resolve;
+          });
+        }
+      }
+    });
+    await client.ready;
+    client.track(RUN);
+
+    // First flush fails and activates backoff.
+    await client.flush();
+    expect(sendCount).toBe(1);
+
+    // Forced flush starts while backoff is still active and waits on transport.
+    const forcedFirst = client.flush({ force: true });
+    await vi.waitFor(() => expect(sendCount).toBe(2));
+
+    // A non-forced flush returns early due to backoff without clearing the guard.
+    await client.flush();
+
+    // Another forced flush coalesces onto the in-flight send instead of duplicating it.
+    const forcedSecond = client.flush({ force: true });
+    expect(sendCount).toBe(2);
+
+    resolveSend?.(true);
+    await Promise.all([forcedFirst, forcedSecond]);
+    expect(sendCount).toBe(2);
+    expect(client.pendingEvents()).toEqual([]);
+  });
+
+  it("waits for queue persistence to finish before flush resolves", async () => {
+    const base = createMemoryAnalyticsStore({ consent: GRANTED });
+    let resolveClearSave: (() => void) | null = null;
+    let clearSaveSettled = false;
+    const store: AnalyticsStore = {
+      ...base,
+      saveQueue: async (items) => {
+        if (items.length === 0) {
+          await new Promise<void>((resolve) => {
+            resolveClearSave = resolve;
+          });
+          await base.saveQueue(items);
+          clearSaveSettled = true;
+          return;
+        }
+        await base.saveQueue(items);
+      }
+    };
+    const client = makeClient({ store, transport: recordingTransport() });
+    await client.ready;
+    client.track(RUN);
+
+    let flushResolved = false;
+    const flushing = client.flush().then(() => {
+      flushResolved = true;
+    });
+    await vi.waitFor(() => expect(resolveClearSave).not.toBeNull());
+    await Promise.resolve();
+    expect(flushResolved).toBe(false);
+    expect(clearSaveSettled).toBe(false);
+
+    resolveClearSave?.();
+    await flushing;
+    expect(clearSaveSettled).toBe(true);
+    expect(base.snapshot().queue).toEqual([]);
+  });
+
+  it("clears collected data on revocation even when saveConsent rejects", async () => {
+    vi.useFakeTimers();
+    try {
+      const base = createMemoryAnalyticsStore({ consent: GRANTED });
+      const store: AnalyticsStore = {
+        ...base,
+        saveConsent: () => Promise.reject(new Error("quota exceeded"))
+      };
+      const transport = recordingTransport(false);
+      const client = makeClient({ store, transport, flushDelayMs: 1_000 });
+      await client.ready;
+      client.track(RUN);
+      expect(client.pendingEvents()).toHaveLength(1);
+      expect(client.recentEvents()).toHaveLength(1);
+      expect(base.snapshot().queue).toHaveLength(1);
+      expect(base.snapshot().identity).not.toBeNull();
+      expect(vi.getTimerCount()).toBe(1);
+
+      await client.setConsent("productAnalytics", "denied");
+
+      expect(client.isEnabled()).toBe(false);
+      expect(client.pendingEvents()).toEqual([]);
+      expect(client.recentEvents()).toEqual([]);
+      expect(base.snapshot().queue).toEqual([]);
+      expect(base.snapshot().identity).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Re-granting must not emit counters from before revocation.
+      await client.setConsent("productAnalytics", "granted");
+      await client.endSession();
+      expect(transport.batches).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("discards held events on refusal even when saveConsent rejects", async () => {
+    const base = createMemoryAnalyticsStore();
+    const store: AnalyticsStore = {
+      ...base,
+      saveConsent: () => Promise.reject(new Error("disk full"))
+    };
+    const transport = recordingTransport();
+    const client = makeClient({ store, transport, holdUntilAnswered: true });
+    await client.ready;
+    client.track(RUN);
+    await client.setConsent("productAnalytics", "denied");
+    await client.setConsent("productAnalytics", "granted");
+    await client.flush({ force: true });
+    expect(transport.batches).toEqual([]);
+  });
+
+  it("reschedules auto-flush automatically after backoff expires", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+      let online = false;
+      const sent: AnalyticsBatch[] = [];
+      const client = makeClient({
+        store: createMemoryAnalyticsStore({ consent: GRANTED }),
+        flushDelayMs: 1_000,
+        transport: {
+          send: async (batch) => {
+            if (!online) return false;
+            sent.push(batch);
+            return true;
+          }
+        }
+      });
+      await client.ready;
+      client.track(RUN);
+
+      // Initial auto-flush fails and backs off for 60s.
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(sent).toEqual([]);
+      expect(client.pendingEvents()).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(1);
+
+      // Comes online while waiting for backoff; retry fires at 60s without new track().
+      online = true;
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(sent).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(sent).toHaveLength(1);
+      expect(client.pendingEvents()).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reschedules when an auto-flush timer fires before backoff expires", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+      let online = false;
+      const sent: AnalyticsBatch[] = [];
+      const client = makeClient({
+        store: createMemoryAnalyticsStore({ consent: GRANTED }),
+        flushDelayMs: 10_000,
+        transport: {
+          send: async (batch) => {
+            if (!online) return false;
+            sent.push(batch);
+            return true;
+          }
+        }
+      });
+      await client.ready;
+      client.track(RUN);
+
+      // Manual flush fails immediately (t=0), setting backoff to t=60s while the 10s timer is armed.
+      await client.flush();
+      expect(sent).toEqual([]);
+
+      // The original 10s timer fires during backoff and must reschedule for the remaining 50s.
+      online = true;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(sent).toEqual([]);
+      expect(vi.getTimerCount()).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(50_000);
+      expect(sent).toHaveLength(1);
+      expect(client.pendingEvents()).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reschedules auto-flush after a partial drain exceeding the per-flush batch cap", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+      const transport = recordingTransport();
+      const client = makeClient({
+        store: createMemoryAnalyticsStore({ consent: GRANTED }),
+        transport,
+        flushDelayMs: 1_000
+      });
+      await client.ready;
+      for (let i = 0; i < 260; i++) client.track(RUN);
+
+      // First auto-flush sends 5 batches (250 events) and schedules another pass for the rest.
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(transport.batches.flatMap((b) => b.events)).toHaveLength(250);
+      expect(client.pendingEvents()).toHaveLength(10);
+      expect(vi.getTimerCount()).toBe(1);
+
+      // Second auto-flush drains the remaining 10 events.
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(transport.batches.flatMap((b) => b.events)).toHaveLength(260);
+      expect(client.pendingEvents()).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("local aggregation", () => {

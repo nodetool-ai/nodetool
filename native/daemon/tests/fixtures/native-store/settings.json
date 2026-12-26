@@ -927,8 +927,8 @@
                 {
                   "package_name": "nodetool",
                   "env_var": "UBERLLM_API_KEY",
-                  "group": "UberLLM",
-                  "description": "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup",
+                  "group": "MartLLM",
+                  "description": "MartLLM (formerly UberLLM) API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://martllm.com/signup?ref=agent:nodetool&next=/dashboard/keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -1586,6 +1586,15 @@
                   "env_var": "GIKY_API_KEY",
                   "group": "Giky",
                   "description": "Giky API key for Seedance 2.5 first/last-frame video, billed to your prepaid Giky balance. Get yours at https://gikyapi.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "PIXELDOJO_API_KEY",
+                  "group": "PixelDojo",
+                  "description": "PixelDojo API key for P-Image and P-Video image and video generation, billed to your PixelDojo credits. Get yours at https://pixeldojo.ai/api-platform/api-keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -2640,8 +2649,8 @@
                 {
                   "package_name": "nodetool",
                   "env_var": "UBERLLM_API_KEY",
-                  "group": "UberLLM",
-                  "description": "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup",
+                  "group": "MartLLM",
+                  "description": "MartLLM (formerly UberLLM) API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://martllm.com/signup?ref=agent:nodetool&next=/dashboard/keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -3299,6 +3308,15 @@
                   "env_var": "GIKY_API_KEY",
                   "group": "Giky",
                   "description": "Giky API key for Seedance 2.5 first/last-frame video, billed to your prepaid Giky balance. Get yours at https://gikyapi.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "PIXELDOJO_API_KEY",
+                  "group": "PixelDojo",
+                  "description": "PixelDojo API key for P-Image and P-Video image and video generation, billed to your PixelDojo credits. Get yours at https://pixeldojo.ai/api-platform/api-keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -4435,8 +4453,8 @@
                 {
                   "package_name": "nodetool",
                   "env_var": "UBERLLM_API_KEY",
-                  "group": "UberLLM",
-                  "description": "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup",
+                  "group": "MartLLM",
+                  "description": "MartLLM (formerly UberLLM) API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://martllm.com/signup?ref=agent:nodetool&next=/dashboard/keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -5094,6 +5112,15 @@
                   "env_var": "GIKY_API_KEY",
                   "group": "Giky",
                   "description": "Giky API key for Seedance 2.5 first/last-frame video, billed to your prepaid Giky balance. Get yours at https://gikyapi.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "PIXELDOJO_API_KEY",
+                  "group": "PixelDojo",
+                  "description": "PixelDojo API key for P-Image and P-Video image and video generation, billed to your PixelDojo credits. Get yours at https://pixeldojo.ai/api-platform/api-keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true

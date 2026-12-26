@@ -26,10 +26,9 @@ jest.mock("../../../trpc/client", () => ({
 
 // The link control owns its own suite and its own trpc query; this one counts
 // row renders.
-jest.mock("../StoryboardLinkControl", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../StoryboardLinkControl", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 jest.mock("../ScriptLineRow", () => {
   const actual = jest.requireActual("../ScriptLineRow");

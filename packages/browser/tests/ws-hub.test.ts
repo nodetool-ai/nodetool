@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExtensionCdpClient } from "../src/extension/client.js";
 import {
   createSocketChannel,
@@ -287,5 +287,109 @@ describe("ExtensionWsHub", () => {
 
     await Promise.all([clientA.close(), clientB.close(), clientC.close()]);
     hub.close();
+  });
+
+  it("does not deadlock when the probe client disconnects before a legacy extension replies attached", async () => {
+    const hub = new ExtensionWsHub();
+    registerExtensionHub(hub);
+    const extSocket = makeFakeSocket();
+    hub.attachExtension(extSocket);
+
+    const chA = createSocketChannel();
+    const chB = createSocketChannel();
+    const gotB: unknown[] = [];
+    chB.onMessage((frame) => gotB.push(frame));
+
+    chA.send({ kind: "attach", sessionId: "probe-a", urlMatch: "a.example" });
+    chB.send({ kind: "attach", sessionId: "waiter-b", urlMatch: "b.example" });
+
+    expect(extSocket.sent.filter((f) => f.kind === "attach")).toHaveLength(1);
+
+    // Probe client disconnects before the extension replies.
+    chA.close();
+    expect(extSocket.sent.filter((f) => f.kind === "detach")).toHaveLength(1);
+
+    // Legacy extension replies `attached` without `sessionId`.
+    hub.handleExtensionMessage(
+      extSocket,
+      JSON.stringify({ kind: "attached", tabId: 77 })
+    );
+
+    // Hub must release the dead owner rather than holding the tab forever.
+    const detaches = extSocket.sent.filter((f) => f.kind === "detach");
+    expect(detaches.at(-1)).toMatchObject({ kind: "detach", reason: "Client disconnected" });
+    expect(detaches.at(-1)?.sessionId).toBeUndefined();
+
+    // Once the extension acknowledges detach, queued client B attaches cleanly.
+    hub.handleExtensionMessage(extSocket, JSON.stringify({ kind: "detach" }));
+    const attaches = extSocket.sent.filter((f) => f.kind === "attach");
+    expect(attaches).toHaveLength(2);
+    expect(attaches[1].urlMatch).toBe("b.example");
+    expect(attaches[1].sessionId).toBeUndefined();
+
+    hub.handleExtensionMessage(
+      extSocket,
+      JSON.stringify({ kind: "attached", tabId: 78 })
+    );
+    expect(gotB).toContainEqual({ kind: "attached", tabId: 78 });
+
+    chB.close();
+    hub.close();
+  });
+
+  it("recovers from a legacy release timeout so subsequent clients can attach", () => {
+    vi.useFakeTimers();
+    try {
+      const hub = new ExtensionWsHub();
+      registerExtensionHub(hub);
+      const extSocket = makeFakeSocket();
+      hub.attachExtension(extSocket);
+
+      const chA = createSocketChannel();
+      const chB = createSocketChannel();
+      const gotB: unknown[] = [];
+      chB.onMessage((frame) => gotB.push(frame));
+
+      chA.send({ kind: "attach", urlMatch: "a.example" });
+      hub.handleExtensionMessage(
+        extSocket,
+        JSON.stringify({ kind: "attached", tabId: 10 })
+      );
+      chB.send({ kind: "attach", urlMatch: "b.example" });
+
+      // Client A detaches, but the extension never acknowledges release.
+      chA.send({ kind: "detach" });
+      vi.advanceTimersByTime(5_000);
+
+      expect(gotB).toContainEqual(
+        expect.objectContaining({
+          kind: "error",
+          message: expect.stringContaining("did not acknowledge tab release")
+        })
+      );
+
+      // A new client arriving after the timeout must not be deadlocked.
+      const chC = createSocketChannel();
+      const gotC: unknown[] = [];
+      chC.onMessage((frame) => gotC.push(frame));
+      chC.send({ kind: "attach", urlMatch: "c.example" });
+
+      const attaches = extSocket.sent.filter((f) => f.kind === "attach");
+      expect(attaches).toHaveLength(2);
+      expect(attaches[1].urlMatch).toBe("c.example");
+
+      hub.handleExtensionMessage(
+        extSocket,
+        JSON.stringify({ kind: "attached", tabId: 11 })
+      );
+      expect(gotC).toContainEqual({ kind: "attached", tabId: 11 });
+
+      chA.close();
+      chB.close();
+      chC.close();
+      hub.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

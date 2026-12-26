@@ -2,15 +2,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   GenerationAttempt,
   Job,
+  Message,
   Prediction,
+  Thread,
   Workflow,
+  createAppInstance,
   getRunTrace,
-  initTestDb
+  initTestDb,
+  registerRunTrace,
+  reserveAppRun,
+  writeRunTraceUpdate
 } from "@nodetool-ai/models";
-import { NodeRegistry } from "@nodetool-ai/node-sdk";
-import type { ProcessingMessage } from "@nodetool-ai/protocol";
+import { createEmptyDocument } from "@nodetool-ai/app-runtime";
+import { BaseNode, NodeRegistry, prop } from "@nodetool-ai/node-sdk";
+import type { ProcessingMessage, TraceRecord } from "@nodetool-ai/protocol";
 import { emptyJsScriptDocument } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
-import { ProcessingContext } from "@nodetool-ai/runtime";
+import {
+  ProcessingContext,
+  type JobBoundary,
+  type PythonJobLifecycle
+} from "@nodetool-ai/runtime";
 import {
   browserTracePolicy,
   rememberBrowserTracePolicy
@@ -18,6 +29,8 @@ import {
 import { attachRunCostLedger } from "../src/cost-ledger.js";
 import { createFalGenerationLifecycleHooks } from "../src/generation-lifecycle.js";
 import { DurableGenerationRecoveryWorker } from "../src/generation-recovery-worker.js";
+import { getRunLogs } from "../src/runs.js";
+import { ExecutionSession } from "../src/session.js";
 import { runApplicationDebug } from "../src/service/app-debug-service.js";
 import {
   InteractiveEscalationHandle,
@@ -25,9 +38,16 @@ import {
   TooManyDebugSessionsError,
   debugSessions
 } from "../src/service/debug-sessions.js";
-import { registerWorkflowRunTrace } from "../src/service/run-trace-lifecycle.js";
+import {
+  registerAppRunTrace,
+  registerChatRunTrace,
+  registerWorkflowRunTrace,
+  settleRegisteredRunTrace,
+  type RunTraceStore
+} from "../src/service/run-trace-lifecycle.js";
 import { runWorkflow } from "../src/service/workflow-run.js";
 import { memoryFolder } from "./_helpers/memory-folder.js";
+import { buildTestRegistry } from "./fixtures.js";
 
 describe("packages/execution bug-hunt regressions", () => {
   beforeEach(() => {
@@ -337,5 +357,386 @@ describe("packages/execution bug-hunt regressions", () => {
         resolve({ status: "cancelled" });
       }
     }
+  });
+
+  it("does not prematurely settle an inherited parent app, chat, or foreign workflow trace when ExecutionSession finishes", async () => {
+    const registry = buildTestRegistry();
+    const graph = {
+      nodes: [
+        { id: "v", type: "nodetool.input.Value", properties: {} },
+        { id: "double", type: "test.execution.Double", properties: {} }
+      ],
+      edges: [
+        {
+          source: "v",
+          sourceHandle: "output",
+          target: "double",
+          targetHandle: "value"
+        }
+      ]
+    };
+
+    // 1. Inherited app run trace stays running until the app owner settles it.
+    const instance = await createAppInstance({
+      userId: "owner",
+      sourceId: "app-trace-fixture",
+      snapshot: {
+        document: {
+          ...createEmptyDocument(),
+          operations: [
+            {
+              id: "op-1",
+              name: "Op 1",
+              workflowId: "wf-1",
+              inputs: {},
+              outputs: {},
+              policy: "parallel"
+            }
+          ]
+        },
+        workflow_graphs: { "wf-1": { nodes: [], edges: [] } },
+        script_documents: {}
+      }
+    });
+    const reserved = await reserveAppRun({
+      userId: "owner",
+      instanceId: instance.id,
+      operationId: "op-1",
+      invocationId: "inv-app-trace-1",
+      origin: "ui"
+    });
+    if (!reserved.allowed) {
+      throw new Error(reserved.reason);
+    }
+
+    const appContext = new ProcessingContext({
+      jobId: reserved.run.id,
+      userId: "owner",
+      secretResolver: () => "parent-secret"
+    });
+    await appContext.getSecret("PARENT_SECRET");
+    const appScope = await registerAppRunTrace(appContext, reserved.run);
+    expect(appScope).toBeDefined();
+
+    const childAppContext = appContext.copy({ jobId: "app-child-job-1" });
+    const appChildSession = await ExecutionSession.create({
+      graph,
+      registry,
+      jobId: "app-child-job-1",
+      context: childAppContext,
+      bridgeFactory: async () => null,
+      params: { v: 21 }
+    });
+    expect((await appChildSession.result).status).toBe("completed");
+    expect((await getRunTrace("owner", appScope!.runId))?.status).toBe("running");
+    expect(browserTracePolicy("owner", appScope!.traceId).secretValues.has("parent-secret")).toBe(true);
+
+    await settleRegisteredRunTrace(appContext, "completed", null, 0.12);
+    const settledApp = await getRunTrace("owner", appScope!.runId);
+    expect(settledApp?.status).toBe("completed");
+    expect(settledApp?.cost_usd).toBe(0.12);
+
+    // 2. Inherited chat run trace stays running after a child workflow completes.
+    const thread = await Thread.create<Thread>({ user_id: "owner" });
+    const message = await Message.create<Message>({
+      user_id: "owner",
+      thread_id: thread.id,
+      role: "assistant",
+      content: "Chat trace source"
+    });
+    const chatContext = new ProcessingContext({
+      jobId: message.id,
+      userId: "owner"
+    });
+    const chatScope = await registerChatRunTrace(chatContext, {
+      messageId: message.id,
+      threadId: thread.id
+    });
+    expect(chatScope).toBeDefined();
+
+    const chatChildSession = await ExecutionSession.create({
+      graph,
+      registry,
+      jobId: "chat-child-job-1",
+      context: chatContext.copy({ jobId: "chat-child-job-1" }),
+      bridgeFactory: async () => null,
+      params: { v: 5 }
+    });
+    expect((await chatChildSession.result).status).toBe("completed");
+    expect((await getRunTrace("owner", chatScope!.runId))?.status).toBe("running");
+
+    // 3. Owned workflow trace settles normally, while a nested session with a different jobId does not settle the parent workflow trace.
+    const wfJob = await Job.create<Job>({
+      id: "owned-wf-job",
+      user_id: "owner",
+      workflow_id: "",
+      status: "running",
+      graph: { nodes: [], edges: [] }
+    });
+    const wfContext = new ProcessingContext({
+      jobId: wfJob.id,
+      userId: "owner"
+    });
+    const wfScope = await registerWorkflowRunTrace(wfContext, {
+      jobId: wfJob.id,
+      workflowId: null,
+      inlineGraph: true
+    });
+    expect(wfScope).toBeDefined();
+
+    const nestedSession = await ExecutionSession.create({
+      graph,
+      registry,
+      jobId: "nested-child-job",
+      context: wfContext.copy({ jobId: "nested-child-job" }),
+      bridgeFactory: async () => null,
+      params: { v: 3 }
+    });
+    expect((await nestedSession.result).status).toBe("completed");
+    expect((await getRunTrace("owner", wfScope!.runId))?.status).toBe("running");
+
+    const ownedSession = await ExecutionSession.create({
+      graph,
+      registry,
+      jobId: wfJob.id,
+      context: wfContext,
+      bridgeFactory: async () => null,
+      params: { v: 7 }
+    });
+    expect((await ownedSession.result).status).toBe("completed");
+    expect((await getRunTrace("owner", wfScope!.runId))?.status).toBe("completed");
+  });
+
+  it("still calls lifecycle.jobEnd and resolves session.result when settleRegisteredRunTrace throws", async () => {
+    const registry = buildTestRegistry();
+    const graph = {
+      nodes: [
+        { id: "v", type: "nodetool.input.Value", properties: {} },
+        { id: "double", type: "test.execution.Double", properties: {} }
+      ],
+      edges: [
+        {
+          source: "v",
+          sourceHandle: "output",
+          target: "double",
+          targetHandle: "value"
+        }
+      ]
+    };
+
+    const throwingStore: RunTraceStore = {
+      registerRunTrace: async ({ run }) => ({
+        id: "trace-run-throwing",
+        kind: run.kind,
+        source_id: run.sourceId,
+        trace_id: "0123456789abcdef0123456789abcdef",
+        origin: run.origin ?? "agent",
+        status: "running",
+        started_at: new Date().toISOString(),
+        ended_at: null,
+        cost_usd: null,
+        error: null,
+        parent_run_id: null,
+        root_span_id: null,
+        canonical_root_id: "trace-run-throwing",
+        parents: [...run.parents],
+        truncated: false,
+        incomplete: false,
+        content_expired: false
+      }),
+      settleRunTrace: async () => {
+        throw new Error("trace store unavailable");
+      }
+    };
+
+    const context = new ProcessingContext({
+      jobId: "job-settle-throws",
+      userId: "owner"
+    });
+    await registerWorkflowRunTrace(context, {
+      jobId: "job-settle-throws",
+      workflowId: null,
+      inlineGraph: true,
+      store: throwingStore
+    });
+
+    const ends: JobBoundary[] = [];
+    const lifecycle: PythonJobLifecycle = {
+      supportsJobLifecycle: () => true,
+      jobStart: async () => undefined,
+      jobEnd: async (job) => {
+        ends.push(job);
+      }
+    };
+
+    const session = await ExecutionSession.create({
+      graph,
+      registry,
+      jobId: "job-settle-throws",
+      context,
+      bridgeFactory: async () => null,
+      jobLifecycleBridge: lifecycle,
+      params: { v: 21 }
+    });
+
+    const result = await session.result;
+    expect(result.status).toBe("completed");
+    expect(ends).toEqual([
+      {
+        jobId: "job-settle-throws",
+        workflowId: null,
+        userId: "owner",
+        reason: "completed"
+      }
+    ]);
+  });
+
+  it("applies withRunParams before unsetModelErrors in runWorkflow", async () => {
+    class ModelInput extends BaseNode {
+      static readonly nodeType = "nodetool.input.TestModelInput";
+      static readonly title = "Model Input";
+      static readonly description = "Selects a model via params";
+
+      @prop({ type: "str", default: "model" })
+      declare name: string;
+
+      @prop({ type: "image_model", default: {} })
+      declare value: Record<string, unknown>;
+
+      async process(): Promise<Record<string, unknown>> {
+        return { output: this.value };
+      }
+    }
+
+    const registry = new NodeRegistry();
+    registry.register(ModelInput);
+
+    const catalogs = {
+      listProviderIds: () => ["fake"],
+      listModelIds: (provider: string) =>
+        provider === "fake" ? ["fake-image-1"] : undefined
+    };
+
+    const graphWithUnsetDefault = {
+      nodes: [
+        {
+          id: "m1",
+          type: "nodetool.input.TestModelInput",
+          properties: { name: "model", value: {} }
+        }
+      ],
+      edges: []
+    };
+
+    // Without params, the unset default is still refused.
+    const refused = await runWorkflow({
+      workflowId: "",
+      userId: "owner",
+      graph: graphWithUnsetDefault,
+      catalogs,
+      resolveWorkspace: memoryFolder,
+      environment: { registry }
+    });
+    expect(refused).toMatchObject({ kind: "error", status: 400 });
+
+    // With a valid model passed via params, runWorkflow accepts and runs the graph.
+    const accepted = await runWorkflow({
+      workflowId: "",
+      userId: "owner",
+      graph: graphWithUnsetDefault,
+      params: {
+        model: { type: "image_model", provider: "fake", id: "fake-image-1" }
+      },
+      catalogs,
+      resolveWorkspace: memoryFolder,
+      environment: { registry }
+    });
+    expect(accepted).toMatchObject({
+      kind: "payload",
+      payload: { status: "completed" }
+    });
+
+    // Conversely, overriding a valid default with an unset model via params is refused.
+    const graphWithValidDefault = {
+      nodes: [
+        {
+          id: "m1",
+          type: "nodetool.input.TestModelInput",
+          properties: {
+            name: "model",
+            value: { type: "image_model", provider: "fake", id: "fake-image-1" }
+          }
+        }
+      ],
+      edges: []
+    };
+    const refusedOverride = await runWorkflow({
+      workflowId: "",
+      userId: "owner",
+      graph: graphWithValidDefault,
+      params: {
+        model: { type: "image_model", provider: "empty", id: "" }
+      },
+      catalogs,
+      resolveWorkspace: memoryFolder,
+      environment: { registry }
+    });
+    expect(refusedOverride).toMatchObject({ kind: "error", status: 400 });
+  });
+
+  it("paginates getRunLogs consistently across mixed-case event ids sharing the same time_ms", async () => {
+    const job = await Job.create<Job>({
+      user_id: "owner",
+      workflow_id: ""
+    });
+    const run = await registerRunTrace("owner", {
+      kind: "workflow",
+      sourceId: job.id,
+      origin: "ui",
+      parents: []
+    });
+    const eventIds = ["a", "B", "A", "b", "Z", "c"];
+    const record: TraceRecord = {
+      trace_id: run.trace_id,
+      span_id: "1111111111111111",
+      parent_span_id: null,
+      name: "workflow.run",
+      kind: "INTERNAL",
+      start_time_ms: 1,
+      end_time_ms: 100,
+      duration_ms: 99,
+      status: { code: "OK" },
+      attributes: {},
+      events: eventIds.map((eventId) => ({
+        id: eventId,
+        name: "log",
+        time_ms: 50,
+        attributes: { "log.level": "info", "log.source": "test" }
+      })),
+      resource: {}
+    };
+    await writeRunTraceUpdate(
+      "owner",
+      run.id,
+      { kind: "span_ended", record },
+      { isRoot: true }
+    );
+
+    const allInOne = await getRunLogs("owner", run.id, { limit: 100 });
+    expect(allInOne.logs).toHaveLength(eventIds.length);
+
+    const pagedIds: string[] = [];
+    let cursor: string | undefined;
+    for (let step = 0; step < 20; step++) {
+      const page = await getRunLogs("owner", run.id, { limit: 1, cursor });
+      for (const entry of page.logs) {
+        pagedIds.push(entry.id);
+      }
+      if (!page.next_cursor) break;
+      cursor = page.next_cursor;
+    }
+
+    expect(pagedIds).toEqual(allInOne.logs.map((entry) => entry.id));
+    expect(new Set(pagedIds).size).toBe(eventIds.length);
   });
 });

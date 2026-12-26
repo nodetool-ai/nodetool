@@ -10,8 +10,10 @@
  */
 
 import { parseArgs } from "node:util";
+import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { SchemaFetcher } from "./schema-fetcher.js";
 import { SchemaParser } from "./schema-parser.js";
 import { applyConfig } from "./node-generator.js";
@@ -20,15 +22,12 @@ import type { PackageMetadata } from "./metadata-parser.js";
 import { allConfigs } from "./configs/index.js";
 import type { ModuleConfig, NodeSpec } from "./types.js";
 
-const { values } = parseArgs({
-  options: {
-    module: { type: "string" },
-    all: { type: "boolean", default: false },
-    "no-cache": { type: "boolean", default: false },
-    "from-metadata": { type: "string" },
-    strict: { type: "boolean", default: false }
-  }
-});
+/** Resolve the path to replicate-manifest.json relative to this module. */
+export function resolveManifestPath(): string {
+  return fileURLToPath(
+    new URL("../../replicate-nodes/src/replicate-manifest.json", import.meta.url)
+  );
+}
 
 interface GenerationFailure {
   modelId: string;
@@ -46,9 +45,9 @@ function errorMessage(error: unknown): string {
 
 async function fetchSpecsFromConfig(
   config: ModuleConfig,
-  useCache: boolean
+  useCache: boolean,
+  fetcher: Pick<SchemaFetcher, "fetchSchema"> = new SchemaFetcher()
 ): Promise<GeneratedSpecs> {
-  const fetcher = new SchemaFetcher();
   const parser = new SchemaParser();
   const specs: NodeSpec[] = [];
   const failures: GenerationFailure[] = [];
@@ -90,7 +89,7 @@ function requireReplicateToken(strict: boolean): void {
   );
 }
 
-interface ManifestEntry {
+export interface ManifestEntry {
   endpointId: string;
   className: string;
   moduleName: string;
@@ -101,6 +100,58 @@ interface ManifestEntry {
   inputFields: NodeSpec["inputFields"];
   outputFields: NodeSpec["outputFields"];
   enums: NodeSpec["enums"];
+}
+
+export interface GenerateManifestOptions {
+  mergeExisting?: boolean;
+  fetcher?: Pick<SchemaFetcher, "fetchSchema">;
+}
+
+async function readExistingManifest(
+  outputPath: string
+): Promise<ManifestEntry[]> {
+  try {
+    const raw = await readFile(outputPath, "utf-8");
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      throw new Error(`Existing manifest at ${outputPath} is not a JSON array`);
+    }
+    return parsed as ManifestEntry[];
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error as NodeJS.ErrnoException).code === "ENOENT"
+    ) {
+      return [];
+    }
+    throw error;
+  }
+}
+
+export function mergeModuleManifest(
+  existing: ManifestEntry[],
+  updated: ManifestEntry[],
+  targetModules: Set<string>
+): ManifestEntry[] {
+  const firstIndex = existing.findIndex((entry) =>
+    targetModules.has(entry.moduleName)
+  );
+  const kept = existing.filter((entry) => !targetModules.has(entry.moduleName));
+  const keptClassNames = new Set(kept.map((entry) => entry.className));
+  const dedupedUpdated = updated.filter(
+    (entry) => !keptClassNames.has(entry.className)
+  );
+
+  if (firstIndex === -1) {
+    return [...kept, ...dedupedUpdated];
+  }
+
+  return [
+    ...kept.slice(0, firstIndex),
+    ...dedupedUpdated,
+    ...kept.slice(firstIndex)
+  ];
 }
 
 /**
@@ -177,19 +228,21 @@ async function generateManifestFromMetadata(
   console.log(`Wrote ${manifest.length} nodes to ${outputPath}`);
 }
 
-async function generateManifestFromConfigs(
+export async function generateManifestFromConfigs(
   moduleEntries: Array<[string, ModuleConfig]>,
   outputPath: string,
   useCache: boolean,
-  strict: boolean
+  strict: boolean,
+  options: GenerateManifestOptions = {}
 ): Promise<void> {
   const manifest: ManifestEntry[] = [];
   const failures: GenerationFailure[] = [];
+  const fetcher = options.fetcher ?? new SchemaFetcher();
 
   for (const [moduleDotName, config] of moduleEntries) {
     const moduleName = moduleDotName.replace(/\./g, "-");
     console.log(`\n=== ${moduleName} ===`);
-    const generated = await fetchSpecsFromConfig(config, useCache);
+    const generated = await fetchSpecsFromConfig(config, useCache, fetcher);
     failures.push(...generated.failures);
 
     for (const spec of generated.specs) {
@@ -212,21 +265,35 @@ async function generateManifestFromConfigs(
   }
 
   throwIfStrictFailures(strict, failures);
-  await writeFile(outputPath, JSON.stringify(manifest, null, 2));
-  console.log(`Wrote ${manifest.length} nodes to ${outputPath}`);
+
+  let finalManifest = manifest;
+  if (options.mergeExisting) {
+    const existing = await readExistingManifest(outputPath);
+    const targetModules = new Set(
+      moduleEntries.map(([moduleDotName]) => moduleDotName.replace(/\./g, "-"))
+    );
+    finalManifest = mergeModuleManifest(existing, manifest, targetModules);
+  }
+
+  await writeFile(outputPath, JSON.stringify(finalManifest, null, 2));
+  console.log(`Wrote ${finalManifest.length} nodes to ${outputPath}`);
 }
 
 async function main(): Promise<void> {
+  const { values } = parseArgs({
+    options: {
+      module: { type: "string" },
+      all: { type: "boolean", default: false },
+      "no-cache": { type: "boolean", default: false },
+      "from-metadata": { type: "string" },
+      strict: { type: "boolean", default: false }
+    }
+  });
+
   const useCache = !values["no-cache"];
   const strict = values.strict!;
   requireReplicateToken(strict);
-  const manifestPath = join(
-    process.cwd(),
-    "..",
-    "replicate-nodes",
-    "src",
-    "replicate-manifest.json"
-  );
+  const manifestPath = resolveManifestPath();
 
   if (values["from-metadata"]) {
     await generateManifestFromMetadata(values["from-metadata"], manifestPath);
@@ -245,17 +312,22 @@ async function main(): Promise<void> {
 
   if (values.module) {
     const dotName = values.module.replace(/-/g, ".");
-    const config = allConfigs[dotName] ?? allConfigs[values.module];
-    if (!config) {
+    const resolvedModuleKey = allConfigs[dotName]
+      ? dotName
+      : allConfigs[values.module]
+        ? values.module
+        : undefined;
+    if (!resolvedModuleKey) {
       console.error(`Unknown module: ${values.module}`);
       console.error(`Available: ${Object.keys(allConfigs).join(", ")}`);
       process.exit(1);
     }
     await generateManifestFromConfigs(
-      [[dotName, config]],
+      [[resolvedModuleKey, allConfigs[resolvedModuleKey]]],
       manifestPath,
       useCache,
-      strict
+      strict,
+      { mergeExisting: true }
     );
     return;
   }
@@ -266,7 +338,21 @@ async function main(): Promise<void> {
   process.exit(1);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+function isDirectExecution(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    const resolvedEntry = realpathSync(resolve(entry));
+    const resolvedSelf = realpathSync(fileURLToPath(import.meta.url));
+    return resolvedEntry === resolvedSelf;
+  } catch {
+    return pathToFileURL(resolve(entry)).href === import.meta.url;
+  }
+}
+
+if (isDirectExecution()) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}

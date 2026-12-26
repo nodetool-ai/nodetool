@@ -2,6 +2,7 @@
 // the health answers, set_mode, an unknown command, lookup_generations,
 // SIGTERM and the end of stdin.
 import { EventEmitter } from "node:events";
+import { createConnection } from "node:net";
 import { PassThrough } from "node:stream";
 
 import { pack, unpack } from "msgpackr";
@@ -13,6 +14,7 @@ import type { GenerationRecord } from "@nodetool-ai/runtime";
 import { startSidecar, type Sidecar } from "../src/composition.js";
 import { MIN_TOKEN_LENGTH, readConfig } from "../src/config.js";
 import { NEEDS_SERVER_MESSAGE } from "../src/commands.js";
+import { DaemonLink, type DaemonLinkClient } from "../src/daemon-link.js";
 import { hasToken } from "../src/host.js";
 import { main, STOP_DEADLINE_MS, type ProcessLike } from "../src/main.js";
 import { Redactor, REDACTED } from "../src/redact.js";
@@ -358,5 +360,165 @@ describe("the redactor", () => {
     stream.write(Buffer.from("sk-secret-value\n"));
     restore();
     expect(written).toEqual([`Authorization: Bearer ${REDACTED}\n`, `${REDACTED}\n`]);
+  });
+});
+
+function rawHttpExchange(port: number, payload: Buffer | string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const socket = createConnection({ host: "127.0.0.1", port }, () => {
+      socket.write(payload);
+    });
+    socket.on("data", (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+    socket.once("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    socket.once("close", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    socket.once("error", reject);
+  });
+}
+
+describe("host error and malformed request hardening", () => {
+  it("handles WebSocket protocol errors on /ws without crashing the sidecar", async () => {
+    const { sidecar } = await start();
+    await waitFor(async () => (await healthStatus(sidecar.port)) === 200);
+
+    // Upgrade via raw TCP and then send an unmasked client WebSocket frame (RFC 6455 violation),
+    // which causes ws to emit an 'error' event on the server-side WebSocket.
+    await new Promise<void>((resolve, reject) => {
+      const socket = createConnection({ host: "127.0.0.1", port: sidecar.port }, () => {
+        socket.write(
+          "GET /ws HTTP/1.1\r\n" +
+            `Host: 127.0.0.1:${sidecar.port}\r\n` +
+            `Authorization: Bearer ${TOKEN}\r\n` +
+            "Upgrade: websocket\r\n" +
+            "Connection: Upgrade\r\n" +
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+            "Sec-WebSocket-Version: 13\r\n\r\n"
+        );
+      });
+      let upgraded = false;
+      socket.on("data", (chunk) => {
+        if (!upgraded && chunk.toString("utf8").includes("101 Switching Protocols")) {
+          upgraded = true;
+          // Unmasked text frame (FIN=1, opcode=1, MASK=0, len=2, "hi") triggers WS_ERR_EXPECTED_MASK.
+          socket.write(Buffer.from([0x81, 0x02, 0x68, 0x69]));
+        }
+      });
+      socket.once("close", () => resolve());
+      socket.once("error", (err) => {
+        if (upgraded) resolve();
+        else reject(err);
+      });
+    });
+
+    // Sidecar remains healthy and accepts subsequent /ws connections.
+    expect(await healthStatus(sidecar.port)).toBe(200);
+    const client = await Client.open(sidecar.port, bearer);
+    client.sendText({ type: "ping" });
+    await client.next((value) => value.type === "pong");
+  });
+
+  it("answers 400 to malformed HTTP and WebSocket upgrade URLs without crashing", async () => {
+    const { sidecar } = await start();
+    await waitFor(async () => (await healthStatus(sidecar.port)) === 200);
+
+    const httpResponse = await rawHttpExchange(
+      sidecar.port,
+      `GET //[ HTTP/1.1\r\nHost: 127.0.0.1:${sidecar.port}\r\nConnection: close\r\n\r\n`
+    );
+    expect(httpResponse).toMatch(/^HTTP\/1\.1 400 /);
+
+    const upgradeResponse = await rawHttpExchange(
+      sidecar.port,
+      "GET //[ HTTP/1.1\r\n" +
+        `Host: 127.0.0.1:${sidecar.port}\r\n` +
+        `Authorization: Bearer ${TOKEN}\r\n` +
+        "Upgrade: websocket\r\n" +
+        "Connection: Upgrade\r\n" +
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+        "Sec-WebSocket-Version: 13\r\n\r\n"
+    );
+    expect(upgradeResponse).toMatch(/^HTTP\/1\.1 400 /);
+    expect(await healthStatus(sidecar.port)).toBe(200);
+  });
+});
+
+describe("DaemonLink stop guards", () => {
+  it("ignores in-flight connect failure after stop() instead of calling onGiveUp", async () => {
+    let rejectConnect!: (error: Error) => void;
+    let now = 0;
+    const giveUps: string[] = [];
+    const link = new DaemonLink({
+      connect: () =>
+        new Promise<DaemonLinkClient>((_resolve, reject) => {
+          rejectConnect = reject;
+        }),
+      onConnected: () => undefined,
+      onGiveUp: (reason) => giveUps.push(reason),
+      giveUpAfterMs: 100,
+      now: () => now
+    });
+
+    link.start();
+    now = 500;
+    await link.stop();
+    rejectConnect(new Error("connect failed after stop"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(giveUps).toEqual([]);
+    expect(link.healthy).toBe(false);
+  });
+
+  it("ignores in-flight probe resolution and failure after stop()", async () => {
+    let resolveProbe!: (value: { result: unknown }) => void;
+    let rejectProbe!: (error: Error) => void;
+    let now = 0;
+    const giveUps: string[] = [];
+
+    const makeClient = (mode: "resolve" | "reject"): DaemonLinkClient => ({
+      call: () =>
+        new Promise<{ result: unknown }>((resolve, reject) => {
+          if (mode === "resolve") resolveProbe = resolve;
+          else rejectProbe = reject;
+        }),
+      close: async () => undefined
+    });
+
+    // 1. In-flight probe resolves after stop(): healthy must stay false.
+    const link1 = new DaemonLink({
+      connect: async () => makeClient("resolve"),
+      onConnected: () => undefined,
+      onGiveUp: (reason) => giveUps.push(reason),
+      probeIntervalMs: 5,
+      giveUpAfterMs: 100,
+      now: () => now
+    });
+    link1.start();
+    await waitFor(() => resolveProbe !== undefined);
+    await link1.stop();
+    expect(link1.healthy).toBe(false);
+    resolveProbe({ result: { ok: true } });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(link1.healthy).toBe(false);
+
+    // 2. In-flight probe rejects after stop() past giveUpAfterMs: onGiveUp must not fire.
+    const link2 = new DaemonLink({
+      connect: async () => makeClient("reject"),
+      onConnected: () => undefined,
+      onGiveUp: (reason) => giveUps.push(reason),
+      probeIntervalMs: 5,
+      giveUpAfterMs: 100,
+      now: () => now
+    });
+    link2.start();
+    await waitFor(() => rejectProbe !== undefined);
+    now = 500;
+    await link2.stop();
+    rejectProbe(new Error("closed during stop"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(giveUps).toEqual([]);
+    expect(link2.healthy).toBe(false);
   });
 });

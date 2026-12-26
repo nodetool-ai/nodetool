@@ -418,13 +418,15 @@ export class TimelineSequence extends DBModel {
     id: string,
     projectId: string
   ): Promise<boolean> {
-    return changingAccess([{ kind: "timeline", id }], async () => {
+    const owned = await TimelineSequence.getForUser<TimelineSequence>(userId, id);
+    if (!owned) return false;
+    return changingAccess([{ kind: "timeline", id: owned.id }], async () => {
       const db = getPortableDb();
       const [before] = await db
         .select()
         .from(timelineSequences)
         .where(
-          and(eq(timelineSequences.id, id), eq(timelineSequences.user_id, userId))
+          and(eq(timelineSequences.id, owned.id), eq(timelineSequences.user_id, userId))
         )
         .limit(1);
       if (!before) return false;
@@ -446,7 +448,7 @@ export class TimelineSequence extends DBModel {
             moves && { file_path: null, file_hash: null, file_error: null })
         })
         .where(
-          and(eq(timelineSequences.id, id), eq(timelineSequences.user_id, userId))
+          and(eq(timelineSequences.id, owned.id), eq(timelineSequences.user_id, userId))
         )
         .returning();
       const row = rows[0];
@@ -571,9 +573,9 @@ export class TimelineSequence extends DBModel {
     id: string,
     options: { deletedWithProject?: string } = {}
   ): Promise<boolean> {
-    return changingAccess([{ kind: "timeline", id }], async () => {
-      const row = await TimelineSequence.getForUser<TimelineSequence>(userId, id);
-      if (!row) return false;
+    const row = await TimelineSequence.getForUser<TimelineSequence>(userId, id);
+    if (!row) return false;
+    return changingAccess([{ kind: "timeline", id: row.id }], async () => {
       // The row, its versions, grants and references go in one transaction,
       // with the copy kept for a restore (PRD D4). The row lock makes a save
       // that races the delete wait, then find no row.

@@ -75,6 +75,21 @@ describe("NodeGenerator.generate()", () => {
     expect(code).toContain("image, generation, flux");
   });
 
+  it("escapes backslashes and template interpolations in description", () => {
+    const spec = makeSpec({
+      docstring: "Use C:\\path\\to\\file with ${prompt} and \\u1234\\",
+      tags: ["tag\\1", "${env}"]
+    });
+    const code = gen.generate(spec, "text_to_image");
+    const match = code.match(/static readonly description = (`[\s\S]*?`);/);
+    expect(match).not.toBeNull();
+    // Evaluate the emitted template literal as JavaScript to verify syntax and value
+    const evaluated = new Function(`return ${match![1]};`)() as string;
+    expect(evaluated).toBe(
+      "Use C:\\path\\to\\file with ${prompt} and \\u1234\\\ntag\\1, ${env}"
+    );
+  });
+
   it("generates requiredSettings with FAL_API_KEY", () => {
     const spec = makeSpec();
     const code = gen.generate(spec, "text_to_image");
@@ -546,10 +561,36 @@ describe("NodeGenerator.applyConfig()", () => {
     expect(result.inputFields[0].enumRef).toBe("ImageSizePreset");
   });
 
-  it("does not mutate the original spec", () => {
-    const spec = makeSpec({ className: "Original" });
-    gen.applyConfig(spec, { className: "Renamed" });
+  it("does not mutate the original spec or its EnumDef entries", () => {
+    const enumDef: EnumDef = {
+      name: "ImageSize",
+      values: [
+        ["SQUARE_HD", "square_hd"],
+        ["LANDSCAPE_4_3", "landscape_4_3"]
+      ]
+    };
+    const spec = makeSpec({
+      className: "Original",
+      enums: [enumDef]
+    });
+    const result = gen.applyConfig(spec, {
+      className: "Renamed",
+      enumOverrides: { ImageSize: "ImageSizePreset" },
+      enumValueOverrides: {
+        ImageSize: { SQUARE_HD: "SQUARE_HIGH_DEF" }
+      }
+    });
     expect(spec.className).toBe("Original");
+    expect(spec.enums[0].name).toBe("ImageSize");
+    expect(spec.enums[0].values).toEqual([
+      ["SQUARE_HD", "square_hd"],
+      ["LANDSCAPE_4_3", "landscape_4_3"]
+    ]);
+    expect(result.enums[0].name).toBe("ImageSizePreset");
+    expect(result.enums[0].values).toEqual([
+      ["SQUARE_HIGH_DEF", "square_hd"],
+      ["LANDSCAPE_4_3", "landscape_4_3"]
+    ]);
   });
 });
 

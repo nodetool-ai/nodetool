@@ -16,6 +16,7 @@ import {
   GAP,
   ResponsiveImage,
   SelectField,
+  Text,
   TextArea,
   TextInput
 } from "../../ui_primitives";
@@ -195,9 +196,16 @@ export default function CreativeContextFields({
     onChange(parsed);
   };
   return (
+    // An optional fold beside the brief: it reads at body size, so it does
+    // not compete with the step's heading.
     <CollapsibleSection
-      title={t("pass3_12.video.creativeContext.title")}
+      title={
+        <Text size="normal" color="secondary" component="span">
+          {t("pass3_12.video.creativeContext.title")}
+        </Text>
+      }
       defaultOpen={false}
+      compact
       unmountOnExit
     >
       <FlexColumn gap={GAP.comfortable}>

@@ -13,37 +13,37 @@
  * view, so callers must view before relying on an index.
  */
 
-import type {
+import {
   BrowserViewInput,
-  BrowserViewOutput,
   BrowserNavigateInput,
-  BrowserNavigateOutput,
   BrowserRestartInput,
-  BrowserRestartOutput,
   BrowserClickInput,
-  BrowserClickOutput,
   BrowserInputTextInput,
-  BrowserInputTextOutput,
   BrowserMoveMouseInput,
-  BrowserMoveMouseOutput,
   BrowserPressKeyInput,
-  BrowserPressKeyOutput,
   BrowserSelectOptionInput,
-  BrowserSelectOptionOutput,
   BrowserScrollInput,
-  BrowserScrollOutput,
   BrowserConsoleExecInput,
-  BrowserConsoleExecOutput,
   BrowserConsoleViewInput,
-  BrowserConsoleViewOutput,
   BrowserCaptureMediaInput,
-  BrowserCaptureMediaRaw,
   BrowserUploadAssetRaw,
-  BrowserUploadAssetOutput,
-  BrowserStatusOutput,
-  BrowserTransport,
-  BrowserElement,
-  BrowserConsoleMessage
+  type BrowserViewOutput,
+  type BrowserNavigateOutput,
+  type BrowserRestartOutput,
+  type BrowserClickOutput,
+  type BrowserInputTextOutput,
+  type BrowserMoveMouseOutput,
+  type BrowserPressKeyOutput,
+  type BrowserSelectOptionOutput,
+  type BrowserScrollOutput,
+  type BrowserConsoleExecOutput,
+  type BrowserConsoleViewOutput,
+  type BrowserCaptureMediaRaw,
+  type BrowserUploadAssetOutput,
+  type BrowserStatusOutput,
+  type BrowserTransport,
+  type BrowserElement,
+  type BrowserConsoleMessage
 } from "./schemas.js";
 import { Buffer } from "node:buffer";
 import { createLogger } from "@nodetool-ai/config";
@@ -127,6 +127,8 @@ interface BrowserState {
 }
 
 let state: BrowserState | null = null;
+let pendingState: Promise<BrowserState> | null = null;
+let sessionGeneration = 0;
 let shutdownHooked = false;
 /** Transport a caller pinned with `browser_restart`, overriding the env. */
 let transportOverride: BrowserTransport | null = null;
@@ -174,6 +176,8 @@ function hookShutdown(): void {
   if (shutdownHooked || typeof process === "undefined") return;
   shutdownHooked = true;
   const onExit = (): void => {
+    sessionGeneration++;
+    pendingState = null;
     if (state) {
       // Best-effort, synchronous fire-and-forget — process is exiting.
       state.close().catch(() => undefined);
@@ -190,10 +194,9 @@ interface ExtensionAttachOptions {
   createUrl?: string;
 }
 
-async function ensureState(
+async function createBrowserState(
   attachOptions?: ExtensionAttachOptions
 ): Promise<BrowserState> {
-  if (state) return state;
   const transport = resolveTransport();
   const consoleMessages: BrowserConsoleMessage[] = [];
 
@@ -222,52 +225,105 @@ async function ensureState(
       );
       throw err;
     }
-    attachConsoleBuffer(handle.page, consoleMessages);
-    // SAFETY: the extension client types every CDP domain as a dynamic
-    // `DomainNamespace`, which declares none of the three `Network.*` members
-    // `CaptureCdpClient` names, though the live client answers all three.
-    const captureClient = handle.client as unknown as CaptureCdpClient;
-    state = {
-      page: handle.page,
-      close: handle.close,
-      consoleMessages,
-      transport,
-      captureClient,
-      responseTracker: attachResponseTracker(captureClient)
-    };
-    hookShutdown();
-    return state;
+    try {
+      attachConsoleBuffer(handle.page, consoleMessages);
+      // SAFETY: the extension client types every CDP domain as a dynamic
+      // `DomainNamespace`, which declares none of the three `Network.*` members
+      // `CaptureCdpClient` names, though the live client answers all three.
+      const captureClient = handle.client as unknown as CaptureCdpClient;
+      return {
+        page: handle.page,
+        close: handle.close,
+        consoleMessages,
+        transport,
+        captureClient,
+        responseTracker: attachResponseTracker(captureClient)
+      };
+    } catch (err) {
+      await handle.close().catch(() => undefined);
+      throw err;
+    }
   }
 
   const { launchBrowser, CdpPage: CdpPageCls } = await import("./cdp-page.js");
   const session = await launchBrowser({
     viewport: { width: 1280, height: 900 }
   });
-  const page = await CdpPageCls.create(session.client, {
-    width: 1280,
-    height: 900
-  });
+  try {
+    const page = await CdpPageCls.create(session.client, {
+      width: 1280,
+      height: 900
+    });
 
-  attachConsoleBuffer(page, consoleMessages);
+    attachConsoleBuffer(page, consoleMessages);
 
-  // SAFETY: as above — a dynamically typed CDP domain namespace that answers
-  // the three `Network.*` members at runtime.
-  const captureClient = session.client as unknown as CaptureCdpClient;
-  state = {
-    page,
-    close: session.close,
-    consoleMessages,
-    transport,
-    captureClient,
-    responseTracker: attachResponseTracker(captureClient)
-  };
-  hookShutdown();
-  return state;
+    // SAFETY: as above — a dynamically typed CDP domain namespace that answers
+    // the three `Network.*` members at runtime.
+    const captureClient = session.client as unknown as CaptureCdpClient;
+    return {
+      page,
+      close: session.close,
+      consoleMessages,
+      transport,
+      captureClient,
+      responseTracker: attachResponseTracker(captureClient)
+    };
+  } catch (err) {
+    await session.close().catch(() => undefined);
+    throw err;
+  }
+}
+
+async function ensureState(
+  attachOptions?: ExtensionAttachOptions
+): Promise<BrowserState> {
+  if (state) return state;
+  if (pendingState) return pendingState;
+
+  const generation = sessionGeneration;
+  const init = (async (): Promise<BrowserState> => {
+    const created = await createBrowserState(attachOptions);
+    if (generation !== sessionGeneration) {
+      await created.close().catch(() => undefined);
+      throw new Error("Browser session was closed during initialization");
+    }
+    state = created;
+    hookShutdown();
+    return created;
+  })();
+
+  pendingState = init;
+  try {
+    return await init;
+  } finally {
+    if (pendingState === init) {
+      pendingState = null;
+    }
+  }
+}
+
+async function teardownCurrentSession(): Promise<void> {
+  sessionGeneration++;
+  const inflight = pendingState;
+  pendingState = null;
+  const active = state;
+  state = null;
+  if (inflight) {
+    await inflight.catch(() => undefined);
+  }
+  if (active) {
+    try {
+      await active.close();
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export async function browserView(
   input: BrowserViewInput
 ): Promise<BrowserViewOutput> {
+  const parsed = BrowserViewInput.parse(input);
   const s = await ensureState();
   const { page } = s;
 
@@ -310,7 +366,7 @@ export async function browserView(
   const title = await page.title();
 
   const want =
-    input.include_screenshot === undefined ? true : input.include_screenshot;
+    parsed.include_screenshot === undefined ? true : parsed.include_screenshot;
   let screenshot: string | null = null;
   if (want) {
     const buf = await page.screenshot({ fullPage: false });
@@ -323,9 +379,10 @@ export async function browserView(
 export async function browserNavigate(
   input: BrowserNavigateInput
 ): Promise<BrowserNavigateOutput> {
+  const parsed = BrowserNavigateInput.parse(input);
   const s = await ensureState();
-  const waitUntil = input.wait_until ?? "load";
-  const res = await s.page.goto(input.url, { waitUntil });
+  const waitUntil = parsed.wait_until ?? "load";
+  const res = await s.page.goto(parsed.url, { waitUntil });
   return {
     url: s.page.url(),
     title: await s.page.title(),
@@ -336,6 +393,7 @@ export async function browserNavigate(
 export async function browserRestart(
   input: BrowserRestartInput
 ): Promise<BrowserRestartOutput> {
+  const parsed = BrowserRestartInput.parse(input);
   // Local transport: close() kills Chrome, ensureState() relaunches it.
   // Extension transport: close() detaches the debugger (Chrome stays alive),
   // ensureState() re-attaches to the active tab. Same detach+re-attach cycle,
@@ -343,23 +401,16 @@ export async function browserRestart(
   //
   // A restart is also the only point where the transport can change: the
   // session is a process singleton, so switching means tearing it down first.
-  if (input.transport) {
-    transportOverride = input.transport;
+  if (parsed.transport) {
+    transportOverride = parsed.transport;
   }
-  if (state) {
-    try {
-      await state.close();
-    } catch {
-      // ignore
-    }
-    state = null;
-  }
-  const attachOptions: ExtensionAttachOptions | undefined = input.url_match
-    ? { urlMatch: input.url_match, createUrl: input.url }
+  await teardownCurrentSession();
+  const attachOptions: ExtensionAttachOptions | undefined = parsed.url_match
+    ? { urlMatch: parsed.url_match, createUrl: parsed.url }
     : undefined;
   const s = await ensureState(attachOptions);
-  if (input.url && !input.url_match) {
-    await s.page.goto(input.url, { waitUntil: "load" });
+  if (parsed.url && !parsed.url_match) {
+    await s.page.goto(parsed.url, { waitUntil: "load" });
   }
   return { url: s.page.url(), transport: s.transport };
 }
@@ -429,11 +480,12 @@ export async function browserStatus(): Promise<BrowserStatusOutput> {
 export async function browserClick(
   input: BrowserClickInput
 ): Promise<BrowserClickOutput> {
+  const parsed = BrowserClickInput.parse(input);
   const s = await ensureState();
-  if (input.index !== undefined) {
-    await s.page.click(`[data-nt-idx="${input.index}"]`);
+  if (parsed.index !== undefined) {
+    await s.page.click(`[data-nt-idx="${parsed.index}"]`);
   } else {
-    await s.page.mouse.click(input.coordinate_x!, input.coordinate_y!);
+    await s.page.mouse.click(parsed.coordinate_x!, parsed.coordinate_y!);
   }
   return { clicked: true };
 }
@@ -441,17 +493,18 @@ export async function browserClick(
 export async function browserInput(
   input: BrowserInputTextInput
 ): Promise<BrowserInputTextOutput> {
+  const parsed = BrowserInputTextInput.parse(input);
   const s = await ensureState();
-  if (input.index !== undefined) {
-    const sel = `[data-nt-idx="${input.index}"]`;
-    await s.page.fill(sel, input.text);
-    if (input.press_enter) {
+  if (parsed.index !== undefined) {
+    const sel = `[data-nt-idx="${parsed.index}"]`;
+    await s.page.fill(sel, parsed.text);
+    if (parsed.press_enter) {
       await s.page.press(sel, "Enter");
     }
   } else {
-    await s.page.mouse.click(input.coordinate_x!, input.coordinate_y!);
-    await s.page.keyboard.type(input.text);
-    if (input.press_enter) {
+    await s.page.mouse.click(parsed.coordinate_x!, parsed.coordinate_y!);
+    await s.page.keyboard.type(parsed.text);
+    if (parsed.press_enter) {
       await s.page.keyboard.press("Enter");
     }
   }
@@ -461,36 +514,40 @@ export async function browserInput(
 export async function browserMoveMouse(
   input: BrowserMoveMouseInput
 ): Promise<BrowserMoveMouseOutput> {
+  const parsed = BrowserMoveMouseInput.parse(input);
   const s = await ensureState();
-  await s.page.mouse.move(input.coordinate_x, input.coordinate_y);
+  await s.page.mouse.move(parsed.coordinate_x, parsed.coordinate_y);
   return { moved: true };
 }
 
 export async function browserPressKey(
   input: BrowserPressKeyInput
 ): Promise<BrowserPressKeyOutput> {
+  const parsed = BrowserPressKeyInput.parse(input);
   const s = await ensureState();
-  await s.page.keyboard.press(input.key);
+  await s.page.keyboard.press(parsed.key);
   return { pressed: true };
 }
 
 export async function browserSelectOption(
   input: BrowserSelectOptionInput
 ): Promise<BrowserSelectOptionOutput> {
+  const parsed = BrowserSelectOptionInput.parse(input);
   const s = await ensureState();
-  const sel = `[data-nt-idx="${input.index}"]`;
-  const selected = await s.page.selectOption(sel, input.option);
+  const sel = `[data-nt-idx="${parsed.index}"]`;
+  const selected = await s.page.selectOption(sel, parsed.option);
   return { selected };
 }
 
 export async function browserScroll(
   input: BrowserScrollInput
 ): Promise<BrowserScrollOutput> {
+  const parsed = BrowserScrollInput.parse(input);
   const s = await ensureState();
   const args = {
-    top: input.to_top === true,
-    bottom: input.to_bottom === true,
-    pixels: input.pixels ?? null
+    top: parsed.to_top === true,
+    bottom: parsed.to_bottom === true,
+    pixels: parsed.pixels ?? null
   };
   const scrollY = await s.page.evaluate(
     (a: { top: boolean; bottom: boolean; pixels: number | null }) => {
@@ -517,16 +574,18 @@ export async function browserScroll(
 export async function browserConsoleExec(
   input: BrowserConsoleExecInput
 ): Promise<BrowserConsoleExecOutput> {
+  const parsed = BrowserConsoleExecInput.parse(input);
   const s = await ensureState();
-  const result = await s.page.evaluate(input.javascript);
+  const result = await s.page.evaluate(parsed.javascript);
   return { result_json: JSON.stringify(result ?? null) };
 }
 
 export async function browserConsoleView(
   input: BrowserConsoleViewInput
 ): Promise<BrowserConsoleViewOutput> {
+  const parsed = BrowserConsoleViewInput.parse(input);
   const s = await ensureState();
-  const max = input.max_lines ?? 100;
+  const max = parsed.max_lines ?? 100;
   const messages = s.consoleMessages.slice(-max);
   return { messages };
 }
@@ -548,10 +607,11 @@ export async function browserConsoleView(
 export async function browserCaptureMedia(
   input: BrowserCaptureMediaInput
 ): Promise<BrowserCaptureMediaRaw> {
+  const parsed = BrowserCaptureMediaInput.parse(input);
   const s = await ensureState();
 
   // Rung 1: a response body the page already fetched, addressed by URL.
-  const resourceUrl = input.resource_url;
+  const resourceUrl = parsed.resource_url;
   if (resourceUrl && s.responseTracker && s.captureClient) {
     const hit = s.responseTracker.lookup(resourceUrl);
     if (hit) {
@@ -578,7 +638,7 @@ export async function browserCaptureMedia(
   }
 
   // Rung 2: in-page fetch (handles index / url / resource_url uniformly).
-  return captureMediaInPage(s.page, input);
+  return captureMediaInPage(s.page, parsed);
 }
 
 /**
@@ -593,19 +653,13 @@ export async function browserCaptureMedia(
 export async function browserUploadAsset(
   input: BrowserUploadAssetRaw
 ): Promise<BrowserUploadAssetOutput> {
+  const parsed = BrowserUploadAssetRaw.parse(input);
   const s = await ensureState();
-  return uploadAssetToInput(s.page, input);
+  return uploadAssetToInput(s.page, parsed);
 }
 
 /** Close the shared session and forget the pinned transport. */
 export async function closeBrowserSession(): Promise<void> {
   transportOverride = null;
-  if (state) {
-    try {
-      await state.close();
-    } catch {
-      // ignore
-    }
-    state = null;
-  }
+  await teardownCurrentSession();
 }

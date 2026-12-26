@@ -231,6 +231,13 @@ export function isolatedBrowserService<Client>(runtime: {
     context.signal?.addEventListener('abort', onAbort, {once:true});
     try {
       context.signal?.throwIfAborted();
+      let blockedNavigationError: Error | null = null;
+      let mainFrameId: string | null = null;
+      const assertNotBlocked = (): void => {
+        if (blockedNavigationError) {
+          throw blockedNavigationError;
+        }
+      };
       if (isCdpInterceptClient(session.client)) {
         const cdp = session.client;
         cdp.on('Fetch.requestPaused', (params) => {
@@ -244,12 +251,26 @@ export function isolatedBrowserService<Client>(runtime: {
               ? rawRequest.url
               : '';
           if (!requestId) { return; }
+          const resourceType = typeof params.resourceType === 'string' ? params.resourceType : '';
+          const frameId = typeof params.frameId === 'string' ? params.frameId : '';
+          const isDocument = resourceType === '' || resourceType === 'Document';
+          if (isDocument && frameId && mainFrameId === null && requestUrl !== 'about:blank') {
+            mainFrameId = frameId;
+          }
+          const isMainFrameNavigation =
+            isDocument && (mainFrameId === null || !frameId || frameId === mainFrameId);
           void isSafePublicBrowserRequestUrl(requestUrl)
-            .then((safe) =>
-              safe
-                ? cdp.send('Fetch.continueRequest', { requestId })
-                : cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
-            )
+            .then((safe) => {
+              if (safe) {
+                return cdp.send('Fetch.continueRequest', { requestId });
+              }
+              if (isMainFrameNavigation) {
+                blockedNavigationError ??= new Error(
+                  `Refusing to navigate to unsafe URL (must be https to a public host): ${requestUrl}`
+                );
+              }
+              return cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+            })
             .catch(() => {
               /* Browser session may have closed before the reply completed. */
             });
@@ -259,10 +280,36 @@ export function isolatedBrowserService<Client>(runtime: {
       const page = await runtime.CdpPage.create(session.client, {width:1280,height:900});
       context.signal?.throwIfAborted();
       return {
-        goto: (url, options) => page.goto(url, options),
-        waitForSelector: (selector, options) => page.waitForSelector(selector, options),
-        screenshot: () => page.screenshot(),
-        screenshotOfElement: selector => page.screenshotOfElement(selector),
+        goto: async (url, options) => {
+          blockedNavigationError = null;
+          mainFrameId = null;
+          try {
+            const result = await page.goto(url, options);
+            assertNotBlocked();
+            return result;
+          } catch (error) {
+            assertNotBlocked();
+            throw error;
+          }
+        },
+        waitForSelector: async (selector, options) => {
+          assertNotBlocked();
+          const result = await page.waitForSelector(selector, options);
+          assertNotBlocked();
+          return result;
+        },
+        screenshot: async () => {
+          assertNotBlocked();
+          const bytes = await page.screenshot();
+          assertNotBlocked();
+          return bytes;
+        },
+        screenshotOfElement: async selector => {
+          assertNotBlocked();
+          const bytes = await page.screenshotOfElement(selector);
+          assertNotBlocked();
+          return bytes;
+        },
         close
       };
     } catch (error) {

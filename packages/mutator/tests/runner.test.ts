@@ -48,4 +48,35 @@ describe("ShellRunner", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 5000);
+
+  it("kills active detached child process groups on dispose", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mutator-runner-dispose-"));
+    const started = join(dir, "started");
+    const marker = join(dir, "survived");
+    const child = [
+      `require('node:fs').writeFileSync(${JSON.stringify(started)}, 'ok');`,
+      `setTimeout(() => require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'alive'), 600);`
+    ].join(" ");
+    const script = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(child)}], { stdio: 'inherit' }); setTimeout(() => {}, 5000)`;
+    const runner = new ShellRunner();
+    try {
+      const pending = runner.run(command(script), process.cwd(), 5);
+      const deadline = Date.now() + 3000;
+      while (!existsSync(started) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(existsSync(started)).toBe(true);
+      runner.dispose();
+      const result = await Promise.race([
+        pending,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500))
+      ]);
+      expect(result).not.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      runner.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 5000);
 });

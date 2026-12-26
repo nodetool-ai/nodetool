@@ -29,7 +29,7 @@ describe("automaticSpeechRecognition", () => {
     expect(samples.length).toBe(8);
   });
 
-  it("threads temperature into the pipeline options", async () => {
+  it("threads temperature with do_sample enabled into the pipeline options", async () => {
     asrPipelineFn.mockResolvedValue({ text: "ok" });
     await automaticSpeechRecognition({
       audio: new Uint8Array([1, 2, 3]),
@@ -37,15 +37,32 @@ describe("automaticSpeechRecognition", () => {
       temperature: 0.4
     });
     const opts = asrPipelineFn.mock.calls.at(-1)?.[1];
+    expect(opts.do_sample).toBe(true);
     expect(opts.temperature).toBe(0.4);
   });
 
-  it("returns word-level chunks when word_timestamps is set", async () => {
+  it("sets do_sample false without temperature when temperature is 0", async () => {
+    asrPipelineFn.mockResolvedValue({ text: "ok" });
+    await automaticSpeechRecognition({
+      audio: new Uint8Array([1, 2, 3]),
+      model: "onnx-community/whisper-base",
+      temperature: 0
+    });
+    const opts = asrPipelineFn.mock.calls.at(-1)?.[1];
+    expect(opts.do_sample).toBe(false);
+    expect(opts.temperature).toBeUndefined();
+  });
+
+  it("returns word-level chunks when word_timestamps is set and drops null timestamps", async () => {
     asrPipelineFn.mockResolvedValue({
-      text: "hi there",
+      text: "hi there cutoff",
       chunks: [
         { timestamp: [0, 0.5], text: "hi" },
-        { timestamp: [0.5, 1.0], text: "there" }
+        { timestamp: [0.5, 1.0], text: "there" },
+        { timestamp: [1.0, null], text: "cutoff" },
+        { timestamp: [null, null], text: "unaligned" },
+        { timestamp: [Number.NaN, 2.0], text: "nan" },
+        null
       ]
     });
 
@@ -55,8 +72,11 @@ describe("automaticSpeechRecognition", () => {
       word_timestamps: true
     });
 
-    expect(result.text).toBe("hi there");
-    expect(result.chunks).toHaveLength(2);
+    expect(result.text).toBe("hi there cutoff");
+    expect(result.chunks).toEqual([
+      { timestamp: [0, 0.5], text: "hi" },
+      { timestamp: [0.5, 1.0], text: "there" }
+    ]);
     const opts = asrPipelineFn.mock.calls.at(-1)?.[1];
     expect(opts.return_timestamps).toBe("word");
   });

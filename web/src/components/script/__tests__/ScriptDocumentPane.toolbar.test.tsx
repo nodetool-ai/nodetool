@@ -15,10 +15,9 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../StoryboardLinkControl", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const mockExportAudio = jest.fn(() => Promise.resolve());
 jest.mock("../../../hooks/script/useScriptAudioExport", () => ({

@@ -236,4 +236,58 @@ describe.skipIf(!blenderAvailable())("render_animation — sampled bake", () => 
     );
     expect(stats["camera"]).toBe("Shot01");
   }, 600_000);
+
+  it("uses the document-first glTF camera in auto mode when the model has one", async () => {
+    const { stats } = await renderSampled(
+      helper!,
+      createTriangleGlb({ cameraNames: ["Shot02", "Shot01"] }),
+      [0, 0],
+      [camera({ camera_mode: "auto" }), camera({ camera_mode: "auto", azimuth: 90 })]
+    );
+    expect(stats["camera"]).toBe("Shot02");
+    const locations = stats["frame_camera_locations"] as number[][];
+    expect(locations).toHaveLength(2);
+    expect(locations[0]).toEqual(locations[1]);
+  }, 600_000);
+
+  it("shifts the orbit camera location by target_offset in sampled mode", async () => {
+    const baseline = await renderSampled(
+      helper!,
+      createTriangleGlb(),
+      [0],
+      [camera({ camera_mode: "orbit", azimuth: 0, elevation: 0 })]
+    );
+    const shifted = await renderSampled(
+      helper!,
+      createTriangleGlb(),
+      [0],
+      [
+        camera({
+          camera_mode: "orbit",
+          azimuth: 0,
+          elevation: 0,
+          target_offset: [1.5, 2.0, -3.0]
+        })
+      ]
+    );
+    const baseLoc = (baseline.stats["frame_camera_locations"] as number[][])[0]!;
+    const shiftLoc = (shifted.stats["frame_camera_locations"] as number[][])[0]!;
+    // three.js (x, y, z) -> Blender (x, -z, y): (1.5, 2.0, -3.0) -> (1.5, 3.0, 2.0)
+    expect(shiftLoc[0]! - baseLoc[0]!).toBeCloseTo(1.5, 4);
+    expect(shiftLoc[1]! - baseLoc[1]!).toBeCloseTo(3.0, 4);
+    expect(shiftLoc[2]! - baseLoc[2]!).toBeCloseTo(2.0, 4);
+  }, 600_000);
+
+  it("rejects an unknown camera_mode with bad_job in sampled mode", async () => {
+    const err = await renderSampled(
+      helper!,
+      createTriangleGlb(),
+      [0],
+      [camera({ camera_mode: "bogus" as unknown as BakeCameraParams["camera_mode"] })]
+    ).then(
+      () => null,
+      (e: unknown) => e
+    );
+    expect(err).toMatchObject({ name: "BlenderJobError", code: "bad_job" });
+  }, 600_000);
 });

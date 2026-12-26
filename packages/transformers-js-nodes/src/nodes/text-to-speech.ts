@@ -1,6 +1,8 @@
 import { rewriteHfHubUrl } from "@nodetool-ai/config";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { NodeClass } from "@nodetool-ai/node-sdk";
+import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { safeFetch } from "@nodetool-ai/runtime/safe-url";
 import {
   DEVICE_VALUES,
   DTYPE_VALUES,
@@ -25,6 +27,88 @@ import {
 } from "../tts-shared.js";
 
 const TJS_TYPE = "tjs.text_to_speech";
+/** Upper bound for downloaded speaker embedding tensors (SpeechT5 uses 2 KiB). */
+const MAX_SPEAKER_EMBEDDINGS_BYTES = 1024 * 1024;
+
+async function fetchSpeakerEmbeddings(
+  url: string,
+  signal?: AbortSignal
+): Promise<Float32Array> {
+  const response = await safeFetch(url, signal ? { signal } : undefined);
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(
+      `Failed to fetch speaker embeddings (${response.status} ${response.statusText})`
+    );
+  }
+
+  const contentLengthHeader = response.headers?.get?.("content-length");
+  if (contentLengthHeader) {
+    const contentLength = Number(contentLengthHeader);
+    if (
+      Number.isFinite(contentLength) &&
+      contentLength > MAX_SPEAKER_EMBEDDINGS_BYTES
+    ) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error(
+        `Speaker embeddings exceed maximum size of ${MAX_SPEAKER_EMBEDDINGS_BYTES} bytes`
+      );
+    }
+  }
+
+  let bytes: Uint8Array;
+  if (response.body) {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        total += value.byteLength;
+        if (total > MAX_SPEAKER_EMBEDDINGS_BYTES) {
+          await reader.cancel().catch(() => undefined);
+          throw new Error(
+            `Speaker embeddings exceed maximum size of ${MAX_SPEAKER_EMBEDDINGS_BYTES} bytes`
+          );
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+  } else {
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > MAX_SPEAKER_EMBEDDINGS_BYTES) {
+      throw new Error(
+        `Speaker embeddings exceed maximum size of ${MAX_SPEAKER_EMBEDDINGS_BYTES} bytes`
+      );
+    }
+    bytes = new Uint8Array(buffer);
+  }
+
+  if (
+    bytes.byteLength === 0 ||
+    bytes.byteLength % Float32Array.BYTES_PER_ELEMENT !== 0
+  ) {
+    throw new Error(
+      `Invalid speaker embeddings byte length (${bytes.byteLength}); expected a non-empty multiple of 4 bytes`
+    );
+  }
+
+  return new Float32Array(
+    bytes.buffer,
+    bytes.byteOffset,
+    bytes.byteLength / Float32Array.BYTES_PER_ELEMENT
+  );
+}
 
 type TtsResult = {
   audio?: Float32Array | ArrayLike<number>;
@@ -106,7 +190,7 @@ export class TextToSpeechNode extends BaseNode {
   })
   declare device: string;
 
-  async process(): Promise<TextToSpeechNodeOutputs> {
+  async process(context?: ProcessingContext): Promise<TextToSpeechNodeOutputs> {
     const text = asString(this.text);
     if (!text) throw new Error("Text is required");
 
@@ -137,13 +221,19 @@ export class TextToSpeechNode extends BaseNode {
 
       const opts: Record<string, unknown> = {};
       if (isSpeechT5Repo(repoId)) {
-        const speakerEmbeddings = asString(this.speaker_embeddings);
+        const speakerEmbeddings = asString(this.speaker_embeddings).trim();
         // The default URL is on huggingface.co. With a mirror set, it is
-        // fetched from the mirror. A URL on any other host is kept.
+        // fetched from the mirror. A URL on any other host is kept, then
+        // fetched here via safeFetch so Transformers.js never opens an
+        // unscreened socket on a workflow-supplied URL.
         if (speakerEmbeddings) {
-          opts.speaker_embeddings = rewriteHfHubUrl(
+          const url = rewriteHfHubUrl(
             speakerEmbeddings,
             getTransformersJsHubEndpoint()
+          );
+          opts.speaker_embeddings = await fetchSpeakerEmbeddings(
+            url,
+            context?.signal
           );
         }
       }

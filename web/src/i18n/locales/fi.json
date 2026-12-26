@@ -9475,8 +9475,8 @@
           "tooltip": "Siirry Standard Computen API-avainsivulle"
         },
         "UBERLLM_API_KEY": {
-          "button": "Hanki UberLLM API-avain",
-          "tooltip": "Siirry UberLLM:n API-avainsivulle"
+          "button": "Hanki MartLLM API-avain",
+          "tooltip": "Siirry MartLLM:n API-avainsivulle"
         },
         "MORSE_API_KEY": {
           "button": "Hanki Morse API-avain",
@@ -22232,7 +22232,6 @@
       "redrawsPriced": "Piirtää {{images}} muuttuneista osista, noin {{cost}}, säilyttää loput ja rakentaa kentän uudelleen. Avustaja hioo sen sitten editorissa."
     },
     "app": {
-      "subline": "Kuvaile sivu, tarkista sen suunnitelma ja rakenna ja testaa se.",
       "redesign": "Suunnittele sovellus uudelleen",
       "creatingApp": "Sovellustasi luodaan",
       "describeFirst": "Kuvaile ensin sovellus",

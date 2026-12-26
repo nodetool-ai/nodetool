@@ -20,6 +20,7 @@
 import type {
   Edge,
   NodeDescriptor,
+  OutputCorrelation,
   OutputKind
 } from "@nodetool-ai/protocol";
 import {
@@ -142,6 +143,33 @@ export function iterationRootId(
   group: string | undefined
 ): string {
   return group ? `${nodeId}:${group}` : `${nodeId}:${handle}`;
+}
+
+/**
+ * Resolve the effective correlation declaration for a node's output handle.
+ * Class-level `output_correlation` wins over instance-level
+ * `dynamic_output_correlation`, which applies only to handles declared in
+ * `dynamic_outputs`.
+ */
+export function resolveOutputCorrelation(
+  node: NodeDescriptor,
+  handle: string
+): OutputCorrelation | undefined {
+  const outputCorr = node.output_correlation;
+  if (outputCorr && Object.hasOwn(outputCorr, handle)) {
+    return outputCorr[handle];
+  }
+  const dynamicOutputs = node.dynamic_outputs;
+  const dynamicCorr = node.dynamic_output_correlation;
+  if (
+    dynamicOutputs &&
+    Object.hasOwn(dynamicOutputs, handle) &&
+    dynamicCorr &&
+    Object.hasOwn(dynamicCorr, handle)
+  ) {
+    return dynamicCorr[handle];
+  }
+  return undefined;
 }
 
 const EMPTY_SET: ReadonlySet<string> = new Set<string>();
@@ -544,18 +572,8 @@ export function analyzeCorrelation(
         ? outputHandles
         : Object.keys(outputCorr);
 
-    // A dynamic output has no class-level entry: its handle exists only on
-    // this instance, so the instance may say how it emits (an App node whose
-    // inner workflow streams that output).
-    const dynamicCorr = node.dynamic_output_correlation ?? {};
-    const dynamicHandles = new Set(Object.keys(node.dynamic_outputs ?? {}));
-
     for (const handle of handlesToProcess) {
-      const corr =
-        (Object.hasOwn(outputCorr, handle) ? outputCorr[handle] : undefined) ??
-        (dynamicHandles.has(handle) && Object.hasOwn(dynamicCorr, handle)
-          ? dynamicCorr[handle]
-          : undefined);
+      const corr = resolveOutputCorrelation(node, handle);
 
       // Default behavior when no correlation metadata is provided: treat as
       // `single` with `__execution__` source. This keeps the analyzer usable
@@ -575,13 +593,12 @@ export function analyzeCorrelation(
       let contributorEdges: ReadonlySet<string> = EMPTY_SET;
 
       if (source === "__execution__") {
-        // Repeats propagate from any single-edge non-list input at the
-        // invocation scope that itself repeats.
+        // Repeats propagate from any input at the invocation scope that itself
+        // repeats — including root scope (`[]`), where a top-level chunk stream
+        // drives one invocation per envelope and therefore repeats on outputs.
         let repeatsAtExec = false;
         const roots = new Set<string>();
         for (const [, info] of inputs) {
-          // Stryker disable next-line ConditionalExpression: equivalent — an empty-scope input contributes no child roots and never repeats at a non-empty invocation scope
-          if (info.scope.length === 0) continue;
           // Only inputs whose scope can satisfy the invocation scope.
           // Stryker disable next-line ConditionalExpression: equivalent — in a valid graph every input scope is comparable with the invocation scope, so this only skips inputs after an already-reported incomparability error, where downstream facts are moot
           if (!comparable(info.scope, invocationScope)) continue;
@@ -970,10 +987,13 @@ function validateLoops(
       if (id === loopId || !toBack.has(id)) continue;
       const bodyNode = byId.get(id);
       if (!bodyNode) continue;
-      for (const [handle, corr] of Object.entries(
-        bodyNode.output_correlation ?? {}
-      )) {
-        if (corr.kind !== "aggregate") continue;
+      const handles = new Set([
+        ...Object.keys(bodyNode.output_correlation ?? {}),
+        ...Object.keys(bodyNode.dynamic_outputs ?? {})
+      ]);
+      for (const handle of handles) {
+        const corr = resolveOutputCorrelation(bodyNode, handle);
+        if (corr?.kind !== "aggregate") continue;
         issues.push({
           nodeId: id,
           nodeType: bodyNode.type,

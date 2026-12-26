@@ -159,14 +159,12 @@ jest.mock("../../settings/ConnectedAccountsSettings", () => ({
   __esModule: true,
   default: () => <div>connected accounts</div>
 }));
-jest.mock("../../settings/StorageHistorySettings", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../ServerNumberSetting", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../settings/StorageHistorySettings", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../ServerNumberSetting", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../../stores/useAuth", () => ({
   __esModule: true,
   default: (selector: (state: { session: null }) => unknown) =>

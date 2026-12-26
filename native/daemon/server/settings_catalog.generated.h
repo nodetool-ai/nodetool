@@ -39,7 +39,7 @@ inline constexpr std::array<std::string_view, 2> kEnum75{"international", "china
 inline constexpr std::array<std::string_view, 2> kEnum76{"true", "false"};
 
 // Every entry, in the order of settingCatalog().
-inline constexpr std::array<Definition, 174> kCatalog{{
+inline constexpr std::array<Definition, 175> kCatalog{{
     {"nodetool", "FONT_PATH", "Folders", "Location of font folder used by image processing nodes like RenderText. If not specified, the system will use default fonts.", {}, false, false},
     {"nodetool", "BLENDER_PATH", "Folders", "Path to the Blender executable used by the nodetool.blender nodes. If not specified, the nodes look for blender on PATH and in the well-known install locations.", {}, false, false},
     {"nodetool", "MODEL_FOLDERS", "Folders", "Extra folders the llama.cpp local and stable-diffusion.cpp providers search for models, subfolders included, such as a ComfyUI models folder. Separate several folders with ; (semicolon). llama.cpp lists every GGUF language model. stable-diffusion.cpp lists single-file .safetensors checkpoints that include their VAE and text encoders, as in ComfyUI's checkpoints folder.", {}, false, false},
@@ -126,7 +126,7 @@ inline constexpr std::array<Definition, 174> kCatalog{{
     {"nodetool", "API_ROUTE_API_KEY", "API Route", "API Route key for hosted OpenAI-compatible chat models. Get yours at https://www.api-route.com/api-keys", {}, false, true},
     {"nodetool", "RUNCRATE_API_KEY", "Runcrate", "Runcrate API key for open-weight chat models through an OpenAI-compatible API. Get yours at https://runcrate.ai/dashboard/api-keys", {}, false, true},
     {"nodetool", "STANDARDCOMPUTE_API_KEY", "Standard Compute", "Standard Compute API key for open and frontier chat models through an OpenAI-compatible gateway. Get yours at https://standardcompute.com/dashboard/api-keys", {}, false, true},
-    {"nodetool", "UBERLLM_API_KEY", "UberLLM", "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup", {}, false, true},
+    {"nodetool", "UBERLLM_API_KEY", "MartLLM", "MartLLM (formerly UberLLM) API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://martllm.com/signup?ref=agent:nodetool&next=/dashboard/keys", {}, false, true},
     {"nodetool", "MORSE_API_KEY", "Morse", "Morse API key for uncensored and standard open-weight chat models through a private, OpenAI-compatible API. Get yours at https://console.trymorse.ai", {}, false, true},
     {"nodetool", "ATLARA_API_KEY", "Atlara", "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai", {}, false, true},
     {"nodetool", "BF16_API_KEY", "bf16.ai", "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys", {}, false, true},
@@ -208,6 +208,7 @@ inline constexpr std::array<Definition, 174> kCatalog{{
     {"nodetool", "KLING_API_KEY", "Kling AI", "Kling AI API key for Kling video and image generation. See https://kling.ai/document-api/api/get-started/authentication", {}, false, true},
     {"nodetool", "BFL_API_KEY", "Black Forest Labs", "Black Forest Labs API key for FLUX image and video generation. Get yours at https://dashboard.bfl.ai/", {}, false, true},
     {"nodetool", "GIKY_API_KEY", "Giky", "Giky API key for Seedance 2.5 first/last-frame video, billed to your prepaid Giky balance. Get yours at https://gikyapi.com/", {}, false, true},
+    {"nodetool", "PIXELDOJO_API_KEY", "PixelDojo", "PixelDojo API key for P-Image and P-Video image and video generation, billed to your PixelDojo credits. Get yours at https://pixeldojo.ai/api-platform/api-keys", {}, false, true},
     {"nodetool", "TOAPIS_API_KEY", "ToAPIs", "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/", {}, false, true},
     {"nodetool", "MESHY_API_KEY", "Meshy", "Meshy AI API key for 3D model generation. Get yours at https://app.meshy.ai/settings/api-keys", {}, false, true},
     {"nodetool", "RODIN_API_KEY", "Rodin", "Rodin AI API key for 3D model generation. Get yours at https://hyperhuman.deemos.com/", {}, false, true},

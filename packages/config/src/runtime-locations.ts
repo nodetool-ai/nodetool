@@ -96,8 +96,16 @@ export function runtimeLocations(
   const condaOverride = env["NODETOOL_CONDA_ENV"]?.trim() || undefined;
   let configuredConda: string | undefined;
   if (!condaOverride && !options.condaEnv) {
-    const settings = runtimeSettingsSchema.safeParse(options.settings ?? (fs.existsSync(settingsFile)
-      ? yaml.load(fs.readFileSync(settingsFile, "utf8")) : undefined));
+    let rawSettings: unknown = options.settings;
+    if (rawSettings === undefined && fs.existsSync(settingsFile)) {
+      try {
+        rawSettings = yaml.load(fs.readFileSync(settingsFile, "utf8"));
+      } catch {
+        // Fall back to the default conda path when settings.yaml is unreadable or malformed.
+        rawSettings = undefined;
+      }
+    }
+    const settings = runtimeSettingsSchema.safeParse(rawSettings);
     if (settings.success && settings.data.CONDA_ENV?.trim()) {
       configuredConda = settings.data.CONDA_ENV;
     }

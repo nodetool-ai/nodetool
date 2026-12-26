@@ -346,6 +346,54 @@ describe("Replicate factory argument building", () => {
     expect(args.output_quality).toBe(0);
   });
 
+  it("omits default sentinel seed=-1 when the field's minimum forbids negative values", async () => {
+    // Qwen_Image_2 declares seed with default -1 and min 0.
+    const spec = (manifest as ReplicateManifestEntry[]).find(
+      (entry) => entry.className === "Qwen_Image_2"
+    )!;
+    const NodeClass = createReplicateNodeClass(spec);
+    const instance = new NodeClass({});
+    Object.assign(instance, { prompt: "a blue sphere" });
+
+    await instance.process(ctx);
+    expect(sent().input).not.toHaveProperty("seed");
+
+    // An explicit 0 or positive seed is valid and must be sent.
+    replyWith("ok");
+    const zeroSeed = new NodeClass({});
+    Object.assign(zeroSeed, { prompt: "a blue sphere", seed: 0 });
+    await zeroSeed.process(ctx);
+    expect(sent().input.seed).toBe(0);
+  });
+
+  it("preserves seed=-1 when the field's minimum allows -1", async () => {
+    // MMAudio declares seed with default -1 and min -1.
+    const spec = (manifest as ReplicateManifestEntry[]).find(
+      (entry) => entry.className === "MMAudio"
+    )!;
+    const instance = new (createReplicateNodeClass(spec))({});
+    Object.assign(instance, { prompt: "rain on glass" });
+
+    await instance.process(ctx);
+    expect(sent().input.seed).toBe(-1);
+  });
+
+  it("does not register EXCLUDED_FIELDS (prompt_template) as a declared property", async () => {
+    const spec = (manifest as ReplicateManifestEntry[]).find(
+      (entry) => entry.className === "Llama3_8B"
+    )!;
+    const NodeClass = createReplicateNodeClass(spec);
+
+    expect(
+      NodeClass.getDeclaredProperties().find((p) => p.name === "prompt_template")
+    ).toBeUndefined();
+
+    const instance = new NodeClass({});
+    Object.assign(instance, { prompt: "hello", prompt_template: "custom {prompt}" });
+    await instance.process(ctx);
+    expect(sent().input).not.toHaveProperty("prompt_template");
+  });
+
   it("does not mark text outputs as streaming iterations", () => {
     const NodeClass = createReplicateNodeClass({
       endpointId: "owner/model",

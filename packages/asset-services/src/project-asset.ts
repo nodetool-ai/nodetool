@@ -445,6 +445,10 @@ export async function saveProjectAsset(
       }
       const replayed = await Asset.find(args.userId, args.id);
       if (replayed) return replayed;
+      const [conflict] = await Asset.getMany([args.id]);
+      if (conflict) {
+        throw new Error(`Asset id ${args.id} is already in use`);
+      }
     }
     const exactPath = args.path !== undefined ? workspace.key(args.path) : null;
     // A file the caller named may already have its asset. That row is
@@ -546,7 +550,25 @@ export async function saveProjectAsset(
       }
       asset.project_id = projectId;
       await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
-      await asset.save();
+      if (args.id !== undefined && !existing[0]) {
+        const inserted = await asset.insertIfAbsent();
+        if (!inserted) {
+          const replayed = await Asset.find(args.userId, args.id);
+          if (replayed) {
+            if (!exactPath) {
+              await removeFile(
+                workspace,
+                path,
+                "Could not remove the file of a replayed asset"
+              );
+            }
+            return replayed;
+          }
+          throw new Error(`Asset id ${args.id} is already in use`);
+        }
+      } else {
+        await asset.save();
+      }
       return asset;
     } catch (error) {
       // No row names the file. A file this call named itself is removed. A
@@ -1295,6 +1317,11 @@ export async function moveProjectAssetFile(
   const source = await requireProjectAssetFile(asset);
   const destination = await requireProjectFolder(projectId, asset.user_id);
   if (!source) {
+    if (asset.workspace_path) {
+      throw new Error(
+        `The file ${asset.workspace_path} is in the folder of another project`
+      );
+    }
     asset.project_id = projectId;
     return { commit: async () => {}, undo: async () => restore() };
   }
@@ -1472,14 +1499,31 @@ async function pendingCollectPath(
   return rows.length === 0 ? path : null;
 }
 
-async function setCollectPath(asset: Asset, path: string | null): Promise<void> {
-  const current = asset.metadata?.[COLLECT_PATH_KEY];
-  if ((current ?? null) === path) return;
-  const metadata = { ...asset.metadata };
-  if (path === null) delete metadata[COLLECT_PATH_KEY];
-  else metadata[COLLECT_PATH_KEY] = path;
-  asset.metadata = metadata;
-  await asset.save();
+async function recordCollectPath(asset: Asset, path: string): Promise<void> {
+  const current = await Asset.find(asset.user_id, asset.id);
+  if (!current || current.external_path !== asset.external_path) {
+    throw new Error("The asset was relinked or deleted while it was copied");
+  }
+  if (current.metadata?.[COLLECT_PATH_KEY] === path) return;
+  const expectedMetadata = current.metadata;
+  current.metadata = { ...current.metadata, [COLLECT_PATH_KEY]: path };
+  if (!(await current.saveIfMetadataMatches(expectedMetadata))) {
+    throw new Error("The asset was relinked or deleted while it was copied");
+  }
+}
+
+async function clearCollectPath(
+  userId: string,
+  assetId: string,
+  expectedPath: string
+): Promise<void> {
+  const current = await Asset.find(userId, assetId);
+  if (!current || current.metadata?.[COLLECT_PATH_KEY] !== expectedPath) return;
+  const expectedMetadata = current.metadata;
+  const metadata = { ...current.metadata };
+  delete metadata[COLLECT_PATH_KEY];
+  current.metadata = metadata;
+  await current.saveIfMetadataMatches(expectedMetadata);
 }
 
 /** The partial content hash of a file in the project folder. */
@@ -1552,7 +1596,7 @@ async function collectOne(
         async (candidate) => hold(candidate)
       );
       path = published;
-      await setCollectPath(asset, published);
+      await recordCollectPath(asset, published);
     }
 
     const copyHash = await partialHashInFolder(workspace, path);
@@ -1570,6 +1614,7 @@ async function collectOne(
     if (!current || current.external_path !== asset.external_path) {
       throw new Error("The asset was relinked or deleted while it was copied");
     }
+    const expectedMetadata = current.metadata;
     current.workspace_path = path;
     current.external_path = null;
     current.project_id = projectId;
@@ -1578,7 +1623,9 @@ async function collectOne(
       withoutLinkKeys(current.metadata),
       fingerprint
     );
-    await current.save();
+    if (!(await current.saveIfMetadataMatches(expectedMetadata))) {
+      throw new Error("The asset was relinked or deleted while it was copied");
+    }
     return { kind: "copied", asset: { ...label, workspace_path: path } };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -1587,7 +1634,7 @@ async function collectOne(
       // The file is the copy this collect published. No row names it.
       await removeFile(workspace, path, "Could not remove a failed collect copy");
       try {
-        await setCollectPath(asset, null);
+        await clearCollectPath(asset.user_id, asset.id, path);
       } catch (saveError) {
         log.warn("Could not clear a failed collect from its asset", {
           assetId: asset.id,

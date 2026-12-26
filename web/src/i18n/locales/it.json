@@ -9612,8 +9612,8 @@
           "tooltip": "Vai alla piattaforma Standard Compute per ottenere la tua chiave API"
         },
         "UBERLLM_API_KEY": {
-          "button": "Ottieni la chiave API UberLLM",
-          "tooltip": "Vai alla piattaforma UberLLM per ottenere la tua chiave API"
+          "button": "Ottieni la chiave API MartLLM",
+          "tooltip": "Vai alla piattaforma MartLLM per ottenere la tua chiave API"
         },
         "MORSE_API_KEY": {
           "button": "Ottieni la chiave API Morse",
@@ -22562,7 +22562,6 @@
       "redrawsPriced": "Disegna {{images}} per ciò che è cambiato, circa {{cost}}, mantiene il resto e ricrea il livello. Poi l'assistente lo rifinisce nell'editor."
     },
     "app": {
-      "subline": "Descrivi la pagina, rivedi il progetto, poi creala e provala.",
       "redesign": "Riprogetta l'app",
       "creatingApp": "Creazione dell'app",
       "describeFirst": "Descrivi prima l'app",

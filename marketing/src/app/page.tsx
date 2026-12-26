@@ -8,9 +8,7 @@ import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
 import NodeToolHero from "../components/NodeToolHero";
 import HeroDemoPlayer from "../components/HeroDemoPlayer";
-import SurfaceShowcase, {
-  STORYBOARD_COST_COPY,
-} from "../components/SurfaceShowcase";
+import StillsToFilm from "../components/StillsToFilm";
 import StoryboardTeaser from "../components/storyboards/StoryboardTeaser";
 import FaqBlock from "../components/FaqBlock";
 import TestimonialsSection from "../components/TestimonialsSection";
@@ -35,8 +33,6 @@ const sectionNarrow = "mx-auto max-w-2xl px-6";
 
 /** One film, one commercial, one animation, each with its storyboard page. */
 const HOME_FILMS = ["mars-greenhouse", "bowl-time", "clay-monday"] as const;
-/** Stable across renders, so SurfaceShowcase does not rebuild its panels. */
-const HOME_SURFACE_COPY = { storyboard: STORYBOARD_COST_COPY };
 
 export default function Home() {
   const parallaxRef = useGridParallax();
@@ -167,19 +163,16 @@ export default function Home() {
           heading="Three 15-second films, with the brief behind each."
           body="Each film started as a short brief. Open one to watch it and see every shot with its camera and direction."
           showBrief
+          shotStrip
         />
 
         {/* 4. Testimonials: named people and teams, each with their own words. */}
         <TestimonialsSection className="py-16 sm:py-24" />
 
-        {/* 5. The cost behaviour: settle shots on stills before paying for
-            video. Prices come from the calculator catalog (stageCosts.ts). */}
-        <SurfaceShowcase
-          surfaceIds={["storyboard"]}
-          heading="Approve the still before you pay for the clip."
-          intro="The storyboard holds one still per shot."
-          copy={HOME_SURFACE_COPY}
-        />
+        {/* 5. The cost behaviour, told by scrolling: one board renders as
+            stills, the approved stills become clips, the clips become the
+            film. Prices come from the calculator catalog (stageCosts.ts). */}
+        <StillsToFilm />
 
         {/* 6. The way in. The FAQ rows also emit the page's FAQPage schema. */}
         <FaqBlock

@@ -150,19 +150,29 @@ export class VastProvider implements WorkerProvider {
     await vastApi(this.apiKey, `instances/${ref}/`, "PUT", {
       state: "running",
     });
-    const instance = await this.waitForReady(ref);
-    const ip = instance.public_ipaddr;
-    const port = externalPort(instance);
-    if (!ip || !port) {
-      throw new Error(
-        `Vast instance ${ref} resumed without a reachable ${WORKER_PORT} port`
-      );
+    try {
+      const instance = await this.waitForReady(ref, {
+        allowInitialStopped: true,
+      });
+      const ip = instance.public_ipaddr;
+      const port = externalPort(instance);
+      if (!ip || !port) {
+        throw new Error(
+          `Vast instance ${ref} resumed without a reachable ${WORKER_PORT} port`
+        );
+      }
+      return {
+        providerRef: ref,
+        wsUrl: `ws://${ip}:${port}`,
+        status: "running",
+      };
+    } catch (err) {
+      // Pause (do not terminate — keep the disk) so an instance that came up
+      // without a usable port or started after polling timed out does not leak
+      // live GPU billing.
+      await this.stop(ref).catch(() => {});
+      throw err;
     }
-    return {
-      providerRef: ref,
-      wsUrl: `ws://${ip}:${port}`,
-      status: "running",
-    };
   }
 
   /** Destroy the instance and its disk — real teardown, stops all billing. */
@@ -274,20 +284,29 @@ export class VastProvider implements WorkerProvider {
   /** Poll GET /instances/{id}/ until `running`. */
   private async waitForReady(
     id: string,
-    opts: { timeoutMs?: number; intervalMs?: number } = {}
+    opts: {
+      timeoutMs?: number;
+      intervalMs?: number;
+      allowInitialStopped?: boolean;
+    } = {}
   ): Promise<VastInstance> {
     const deadline = Date.now() + (opts.timeoutMs ?? 240_000);
     const intervalMs = opts.intervalMs ?? 5_000;
     let last: VastInstance | undefined;
+    let sawTransition = !opts.allowInitialStopped;
     while (Date.now() < deadline) {
       const instance = await this.getInstance(id);
       last = instance;
       const status = mapInstanceStatus(instance.actual_status);
       if (status === "running") return instance;
       if (status === "stopped") {
-        throw new Error(
-          `Vast instance ${id} reached terminal status ${instance.actual_status}`
-        );
+        if (sawTransition) {
+          throw new Error(
+            `Vast instance ${id} reached terminal status ${instance.actual_status}`
+          );
+        }
+      } else {
+        sawTransition = true;
       }
       await new Promise((r) => setTimeout(r, intervalMs));
     }

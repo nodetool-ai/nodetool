@@ -291,6 +291,70 @@ describe("storyboard review link", () => {
     expect(resolver).not.toHaveBeenCalled();
   });
 
+  it("serves no stored file that a shot names by its short id", async () => {
+    // An owner lookup resolves a 12-character prefix, and the rule on what
+    // an editor may add sees full ids only. So a ref by short id is never
+    // read as the owner here, in any of the forms a shot can store it.
+    const SHORT = "0123456789ab";
+    const FULL = "0123456789abcdef0123456789abcdef";
+    const { board, link } = await sharedBoard("public");
+    const row = (await Storyboard.findById(board.id))!;
+    const doc = row.toDocument();
+    doc.shots = [
+      shot("u1", 0, { keyframe: { uri: `asset://${SHORT}.png` } }),
+      shot("u2", 1, { keyframe: { asset_id: SHORT } }),
+      shot("u3", 2, { keyframe: { uri: `/api/storage/${OWNER}/${SHORT}.png` } }),
+      shot("u4", 3, { keyframe: { uri: `/api/storage/${SHORT}_thumb.jpg?v=1` } }),
+      shot("u5", 4, { clip: { uri: `asset://${SHORT}.mp4`, duration: 5 } }),
+      shot("f1", 5, { keyframe: { uri: `asset://${FULL}.png` } })
+    ] as never;
+    row.document = JSON.stringify(doc);
+    await row.save();
+    resolver.mockResolvedValue(PNG);
+
+    const listing = await app.inject({
+      method: "GET",
+      url: `/api/shared-storyboards/${link.token}`
+    });
+    const shots = (
+      listing.json() as {
+        shots: Array<{ id: string; has_still: boolean; has_clip: boolean }>;
+      }
+    ).shots;
+    expect(
+      shots.map(({ id, has_still, has_clip }) => [id, has_still, has_clip])
+    ).toEqual([
+      ["u1", false, false],
+      ["u2", false, false],
+      ["u3", false, false],
+      ["u4", false, false],
+      ["u5", false, false],
+      ["f1", true, false]
+    ]);
+
+    for (const path of [
+      "/shots/u1/still",
+      "/shots/u2/still",
+      "/shots/u3/still",
+      "/shots/u4/still",
+      "/shots/u5/clip"
+    ]) {
+      const res = await app.inject({
+        method: "GET",
+        url: `/api/shared-storyboards/${link.token}${path}`
+      });
+      expect(res.statusCode).toBe(404);
+    }
+    expect(resolver).not.toHaveBeenCalled();
+
+    const full = await app.inject({
+      method: "GET",
+      url: `/api/shared-storyboards/${link.token}/shots/f1/still`
+    });
+    expect(full.statusCode).toBe(200);
+    expect(resolver).toHaveBeenCalledWith(`asset://${FULL}.png`, OWNER, []);
+  });
+
   it("refuses bytes that are not the slot's kind", async () => {
     const { link } = await sharedBoard("public");
     const cases: [string, Uint8Array][] = [

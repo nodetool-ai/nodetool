@@ -268,7 +268,7 @@ export function storyboardModelInterfaces(): Pick<
       }
       if (timelineId !== undefined) fields.timeline_id = timelineId;
       const updated = await Storyboard.updateFieldsIfUnchanged(
-        id,
+        existing.id,
         baseUpdatedAt ?? existing.updated_at,
         fields,
         ops ? { ops: [...ops] } : undefined
@@ -484,15 +484,18 @@ export function scriptModelInterfaces(): Pick<
     updateTimelineSequence: async ({ userId, id, sequence, baseUpdatedAt }) => {
       const existing = await TimelineSequence.findById(id);
       if (!existing || existing.user_id !== userId) return null;
-      const next = TimelineSequence.fromTimelineSequence(
-        userId,
-        // SAFETY: the context contract says nodes pass a TimelineSequence
-        // document, and fromTimelineSequence reads its fields defensively.
-        sequence as SequenceDoc
-      );
+      // SAFETY: the context contract says nodes pass a TimelineSequence
+      // document, and fromTimelineSequence reads its fields defensively.
+      const seqDoc = sequence as SequenceDoc;
+      const next = TimelineSequence.fromTimelineSequence(userId, seqDoc);
+      const expectedUpdatedAt =
+        baseUpdatedAt ??
+        (isString(seqDoc?.updatedAt) && seqDoc.updatedAt.length > 0
+          ? seqDoc.updatedAt
+          : existing.updated_at);
       const updated = await TimelineSequence.updateFieldsIfUnchanged(
-        id,
-        baseUpdatedAt ?? next.updated_at,
+        existing.id,
+        expectedUpdatedAt,
         {
           name: next.name,
           fps: next.fps,
@@ -560,7 +563,7 @@ export function scriptModelInterfaces(): Pick<
       if (timelineId !== undefined) fields.timeline_id = timelineId;
       if (storyboardId !== undefined) fields.storyboard_id = storyboardId;
       const updated = await Script.updateFieldsIfUnchanged(
-        id,
+        existing.id,
         baseUpdatedAt ?? existing.updated_at,
         fields
       );
@@ -985,7 +988,7 @@ export function hostDbModelInterfaces(): Pick<
       if (!thread) {
         return { rows: [], next: null };
       }
-      const [items, nextCursor] = await Message.paginate(query.thread_id, {
+      const [items, nextCursor] = await Message.paginate(thread.id, {
         limit: query.limit ?? 100,
         startKey: cursor ?? undefined,
         reverse: query.reverse
@@ -1014,7 +1017,7 @@ export function hostDbModelInterfaces(): Pick<
       const msg = new Message({
         id: input.id,
         user_id: userId,
-        thread_id: input.thread_id,
+        thread_id: thread.id,
         role: input.role,
         name: input.name ?? null,
         content: input.content ?? null,
@@ -1147,7 +1150,7 @@ export function documentModelInterfaces(): ProcessingContextModelInterfaces {
         fields.thumbnail_asset_id = thumbnailAssetId;
       }
       const updated = await ImageDocument.updateFieldsIfUnchanged(
-        id,
+        existing.id,
         baseUpdatedAt ?? existing.updated_at,
         fields
       );

@@ -158,6 +158,27 @@ describe("codegen output", () => {
     const content = fs.readFileSync(controlPath, "utf-8");
     expect(content).toContain("outputNames:");
   });
+
+  test("generated factories with static and dynamic outputs accept dynamic output slots", async () => {
+    const { workflow, isOutputHandle } = await import("../src/core.js");
+    const { agent } = await import("../src/generated/nodetool.agents.js");
+    const { prompt } = await import("../src/generated/nodetool.text.js");
+    const { sketch } = await import("../src/generated/nodetool.constant.js");
+
+    const a = agent({ prompt: "hi" });
+    expect(isOutputHandle(a.output("text"))).toBe(true);
+    expect(a.output("custom_field").slot).toBe("custom_field");
+
+    const p = prompt({ prompt: "hello {{name}}" });
+    expect(p.output().slot).toBe("output");
+    expect(p.output("extra_slot").slot).toBe("extra_slot");
+
+    const s = sketch({});
+    expect(s.output("image").slot).toBe("image");
+    expect(s.output("layer_bg").slot).toBe("layer_bg");
+
+    workflow(a, p, s);
+  });
 });
 
 describe("flow codegen output", () => {

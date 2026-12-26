@@ -9475,8 +9475,8 @@
           "tooltip": "Go to Standard Compute API keys page"
         },
         "UBERLLM_API_KEY": {
-          "button": "Get UberLLM API key",
-          "tooltip": "Go to UberLLM API keys page"
+          "button": "Get MartLLM API key",
+          "tooltip": "Go to MartLLM API keys page"
         },
         "MORSE_API_KEY": {
           "button": "Get Morse API key",
@@ -22232,7 +22232,6 @@
       "redrawsPriced": "Draws {{images}} for what changed, about {{cost}}, keeps the rest, and rebuilds the level. The assistant then tunes it in the editor."
     },
     "app": {
-      "subline": "Describe the page, review its design, then build and test-run it.",
       "redesign": "Re-design the app",
       "creatingApp": "Creating your app",
       "describeFirst": "Describe the app first",

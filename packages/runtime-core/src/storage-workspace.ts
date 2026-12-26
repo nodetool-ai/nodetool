@@ -808,24 +808,26 @@ export class StorageWorkspace implements Workspace {
   }
 
   /**
-   * Refuse a path this workspace does not reach: one whose real location
-   * leaves the workspace, and one in the folder of another project inside it.
+   * Refuse a normalized key this workspace does not reach: one whose real
+   * location leaves the workspace, and one in the folder of another project
+   * inside it.
    *
-   * Called on every operation. `key()` refuses a `..` that climbs out
-   * lexically and the reserved directory. A symlink defeats that, which only
-   * a local workspace has. A path in a nested folder is refused on every
-   * backend: its files belong to the other project.
+   * Called on every operation. Takes an already-normalized key so a directory
+   * named `workspace` is never stripped a second time. `shown` is the caller's
+   * path named in errors.
    *
    * `asDirectory` is set by the operations that take a directory. They also
    * refuse the nested folder itself, which a path to a file cannot be.
    */
-  private async assertContained(
-    path: string,
+  private async assertKeyContained(
+    key: string,
+    shown: string,
     asDirectory = false
   ): Promise<void> {
     // The lexical rules, the reserved directory among them, hold on every
     // backend. Only the symlink half below needs a real directory.
-    const key = this.key(path);
+    if (!key) throw new WorkspacePathError(shown);
+    if (isReservedWorkspaceKey(key)) throw new WorkspaceReservedPathError(shown);
     let realKey = key;
     if (this.localDir) {
       // The root may not exist yet (a workspace folder created on first use).
@@ -835,7 +837,7 @@ export class StorageWorkspace implements Workspace {
       await this.ensureRoot();
       const target = resolvePath(this.localDir, key);
       const real = await realKeyWithinRoot(this.localDir, target);
-      if (real === null) throw new WorkspacePathError(path);
+      if (real === null) throw new WorkspacePathError(shown);
       realKey = real;
     }
     const isOther = (candidate: string): Promise<boolean> =>
@@ -845,32 +847,44 @@ export class StorageWorkspace implements Workspace {
     // The same goes for the reserved directory: `NODETO~1` and `.nodetool.`
     // are `.nodetool` only once the operating system has resolved them.
     if (realKey !== key && isReservedWorkspaceKey(realKey)) {
-      throw new WorkspaceReservedPathError(path);
+      throw new WorkspaceReservedPathError(shown);
     }
     if (
       (await isOther(key)) ||
       (realKey !== key && realKey !== "" && (await this.nested.covers(realKey)))
     ) {
-      throw new WorkspaceReservedPathError(path, "nested");
+      throw new WorkspaceReservedPathError(shown, "nested");
     }
+  }
+
+  private async assertContained(
+    path: string,
+    asDirectory = false
+  ): Promise<void> {
+    await this.assertKeyContained(this.key(path), path, asDirectory);
   }
 
   uri(path: string): string {
     return this.storage.uriForKey(this.key(path));
   }
 
+  private async readKey(key: string, shown = key): Promise<Uint8Array | null> {
+    await this.assertKeyContained(key, shown);
+    const bytes = await this.storage.retrieve(this.storage.uriForKey(key));
+    // The file backend answers with a Buffer, the object stores with a plain
+    // Uint8Array. A caller comparing or structured-cloning the result must
+    // not be able to tell which backend it got, so narrow to the common type.
+    if (bytes === null) return null;
+    return bytes instanceof Uint8Array && bytes.constructor === Uint8Array
+      ? bytes
+      : new Uint8Array(bytes);
+  }
+
   read(path: string): Promise<Uint8Array | null> {
     return withTaskSpan("io", "workspace.read", {}, async (span) => {
-      await this.assertContained(path);
-      const bytes = await this.storage.retrieve(this.uri(path));
+      const bytes = await this.readKey(this.key(path), path);
       span?.setAttribute("nodetool.workspace.bytes", bytes?.byteLength ?? 0);
-      // The file backend answers with a Buffer, the object stores with a plain
-      // Uint8Array. A caller comparing or structured-cloning the result must
-      // not be able to tell which backend it got, so narrow to the common type.
-      if (bytes === null) return null;
-      return bytes instanceof Uint8Array && bytes.constructor === Uint8Array
-        ? bytes
-        : new Uint8Array(bytes);
+      return bytes;
     });
   }
 
@@ -923,8 +937,16 @@ export class StorageWorkspace implements Workspace {
           // same rules: inside the workspace and outside the reserved directory.
           const slash = key.lastIndexOf("/");
           const beside = `${key.slice(0, slash + 1)}${stagingName}`;
-          if (stagingName.includes("/") || this.key(beside) !== beside) {
+          if (
+            !stagingName ||
+            stagingName.includes("/") ||
+            stagingName.includes("\\") ||
+            normalizeKey(beside, stagingName) !== beside
+          ) {
             throw new WorkspacePathError(stagingName);
+          }
+          if (isReservedWorkspaceKey(beside)) {
+            throw new WorkspaceReservedPathError(stagingName);
           }
         }
         const uri = await this.storage.storeIfAbsent(key, bytes, contentType, {
@@ -956,8 +978,14 @@ export class StorageWorkspace implements Workspace {
   }
 
   async stat(path: string): Promise<WorkspaceStat | null> {
-    await this.assertContained(path);
-    const key = this.key(path);
+    return this.statKey(this.key(path), path);
+  }
+
+  private async statKey(
+    key: string,
+    shown = key
+  ): Promise<WorkspaceStat | null> {
+    await this.assertKeyContained(key, shown);
     const st = await this.storage.stat(this.storage.uriForKey(key));
     if (st) {
       return {
@@ -987,7 +1015,7 @@ export class StorageWorkspace implements Workspace {
       });
     }
     if (await this.nested.isFolder(key)) {
-      throw new WorkspaceReservedPathError(path, "nested");
+      throw new WorkspaceReservedPathError(shown, "nested");
     }
     if (listing.entries.length > 0 || listing.commonPrefixes.length > 0) {
       return { path: key, size: 0, modifiedAt: 0, isDirectory: true };
@@ -1028,7 +1056,7 @@ export class StorageWorkspace implements Workspace {
     opts: { recursive?: boolean }
   ): Promise<WorkspaceEntry[]> {
     const key = normalize(path);
-    if (key) await this.assertContained(key, true);
+    if (key) await this.assertKeyContained(key, path, true);
     const prefix = key ? `${key}/` : "";
     const listing = await this.storage.list(
       prefix,
@@ -1076,7 +1104,7 @@ export class StorageWorkspace implements Workspace {
     // this delete the link's target. `list` reads through the symlink and
     // hands back keys that are lexically inside the root, so the adapter's own
     // lexical check passes and `unlink` follows the link out.
-    if (key) await this.assertContained(key, true);
+    if (key) await this.assertKeyContained(key, path, true);
     const listing = await this.storage.list(key ? `${key}/` : "");
     let deleted = 0;
     // NodeTool's own directory is left alone, and so is the folder of another
@@ -1100,7 +1128,7 @@ export class StorageWorkspace implements Workspace {
     // into it.
     const key = normalize(path);
     if (!key) return;
-    await this.assertContained(key, true);
+    await this.assertKeyContained(key, path, true);
     if (this.localDir) {
       await requireNode().fs.mkdir(resolvePath(this.localDir, key), {
         recursive: true
@@ -1108,23 +1136,32 @@ export class StorageWorkspace implements Workspace {
     }
   }
 
-  async copy(from: string, to: string): Promise<void> {
+  private async copyKey(
+    fromKey: string,
+    toKey: string,
+    shownFrom = fromKey,
+    shownTo = toKey
+  ): Promise<void> {
     const { storage } = this;
+    await this.assertKeyContained(fromKey, shownFrom);
+    await this.assertKeyContained(toKey, shownTo);
     if (storage.copy && !this.localDir) {
       // An object store copies inside itself, so a video of any size never
       // passes through this process. Both ends are held to the same rules a
       // read and a write apply.
-      await this.assertContained(from);
-      await this.assertContained(to);
-      const copied = await storage.copy(this.uri(from), this.key(to));
+      const copied = await storage.copy(storage.uriForKey(fromKey), toKey);
       if (copied !== null) return;
     }
-    const bytes = await this.read(from);
+    const bytes = await this.readKey(fromKey, shownFrom);
     if (bytes === null) {
-      throw new Error(`Cannot copy '${from}': it does not exist`);
+      throw new Error(`Cannot copy '${shownFrom}': it does not exist`);
     }
-    const st = await this.stat(from);
-    await this.write(to, bytes, st?.contentType);
+    const st = await this.statKey(fromKey, shownFrom);
+    await this.storage.store(toKey, bytes, st?.contentType);
+  }
+
+  async copy(from: string, to: string): Promise<void> {
+    await this.copyKey(this.key(from), this.key(to), from, to);
   }
 
   /**
@@ -1142,11 +1179,21 @@ export class StorageWorkspace implements Workspace {
     await this.assertContained(from);
     const fromKey = this.key(from);
     if (await this.storage.stat(this.storage.uriForKey(fromKey))) {
-      await this.copy(from, to);
-      await this.delete(from);
+      await this.assertContained(to);
+      const toKey = this.key(to);
+      if (toKey === fromKey) return;
+      if (this.localDir && toKey.toLowerCase() === fromKey.toLowerCase()) {
+        const { fs, path } = requireNode();
+        const target = resolvePath(this.localDir, toKey);
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.rename(resolvePath(this.localDir, fromKey), target);
+        return;
+      }
+      await this.copyKey(fromKey, toKey, from, to);
+      await this.storage.delete(this.storage.uriForKey(fromKey));
       return;
     }
-    const source = await this.stat(fromKey);
+    const source = await this.statKey(fromKey, from);
     if (!source?.isDirectory) {
       throw new Error(`Cannot move '${from}': it does not exist`);
     }
@@ -1156,8 +1203,27 @@ export class StorageWorkspace implements Workspace {
       throw new Error(`Cannot move '${from}' into itself`);
     }
     const caseOnly = toKey.toLowerCase() === fromKey.toLowerCase();
-    if (!caseOnly && (await this.stat(toKey))) {
-      throw new Error(`Cannot move '${from}' to '${to}': it already exists`);
+    if (!this.localDir || !caseOnly) {
+      if (await this.statKey(toKey, to)) {
+        throw new Error(`Cannot move '${from}' to '${to}': it already exists`);
+      }
+    } else {
+      const { fs } = requireNode();
+      const fromPath = resolvePath(this.localDir, fromKey);
+      const toPath = resolvePath(this.localDir, toKey);
+      let toStat: import("node:fs").BigIntStats | null = null;
+      try {
+        toStat = await fs.stat(toPath, { bigint: true });
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code !== "ENOENT" && code !== "ENOTDIR") throw err;
+      }
+      if (toStat) {
+        const fromStat = await fs.stat(fromPath, { bigint: true });
+        if (toStat.dev !== fromStat.dev || toStat.ino !== fromStat.ino) {
+          throw new Error(`Cannot move '${from}' to '${to}': it already exists`);
+        }
+      }
     }
     if (this.localDir) {
       const { fs, path } = requireNode();
@@ -1178,7 +1244,7 @@ export class StorageWorkspace implements Workspace {
       await Promise.all(
         listing.entries.slice(start, start + MOVE_CONCURRENCY).map(async (entry) => {
           const moved = `${toKey}/${entry.key.slice(fromKey.length + 1)}`;
-          await this.copy(entry.key, moved);
+          await this.copyKey(entry.key, moved);
           await this.storage.delete(entry.uri);
         })
       );
@@ -1197,7 +1263,7 @@ export class StorageWorkspace implements Workspace {
     await this.assertContained(path, true);
     const key = this.key(path);
     if (this.localDir) return resolvePath(this.localDir, key);
-    const bytes = await this.read(key);
+    const bytes = await this.readKey(key, path);
     if (bytes === null) {
       throw new Error(`Cannot stage '${path}': it does not exist`);
     }
@@ -1283,12 +1349,21 @@ export function createWorkspace(
 ): Workspace {
   const { nestedFolders } = opts;
   if (!opts.prefix) return new StorageWorkspace(storage, { nestedFolders });
-  return new StorageWorkspace(new PrefixedStorageAdapter(storage, opts.prefix), {
+  const prefixed = new PrefixedStorageAdapter(storage, opts.prefix);
+  return new StorageWorkspace(prefixed, {
     // A prefixed view of a local folder still has a real directory: the
     // subfolder the prefix names.
     localDir: (() => {
       const root = localRootOf(storage);
-      return root ? resolvePath(root, opts.prefix) : null;
+      if (!root) return null;
+      const { path } = requireNode();
+      const resolvedRoot = path.resolve(root);
+      const resolved = path.resolve(resolvedRoot, prefixed.prefix);
+      const rel = path.relative(resolvedRoot, resolved);
+      if (rel === "" || isClimb(rel, path) || path.isAbsolute(rel)) {
+        throw new WorkspacePathError(opts.prefix);
+      }
+      return resolved;
     })(),
     nestedFolders
   });
