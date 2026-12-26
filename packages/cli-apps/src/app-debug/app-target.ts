@@ -169,7 +169,7 @@ export async function resolveAppTarget(
 
   if (deps.loadApplication) {
     const application = await deps.loadApplication(ref);
-    if (application) return applicationTarget(ref, application, deps.loadFromDb);
+    if (application) return applicationTarget(application.id, application, deps.loadFromDb);
   }
 
   const workflow = await deps.loadFromDb(ref);
