@@ -43,14 +43,21 @@ interface MigrateKeysReport {
 }
 
 /** Every object belonging to an asset: the bytes plus its thumbnail. */
-function fileNamesFor(assetId: string, contentType: string): string[] {
-  return [getAssetFileName(assetId, contentType), `${assetId}_thumb.jpg`];
+function objectsFor(
+  assetId: string,
+  contentType: string
+): Array<{ fileName: string; contentType: string }> {
+  return [
+    { fileName: getAssetFileName(assetId, contentType), contentType },
+    { fileName: `${assetId}_thumb.jpg`, contentType: "image/jpeg" }
+  ];
 }
 
 async function migrateOne(
   adapter: StorageAdapter,
   userId: string,
   fileName: string,
+  contentType: string,
   dryRun: boolean
 ): Promise<"moved" | "already" | "missing" | "failed"> {
   const target = assetObjectKey(userId, fileName);
@@ -60,7 +67,7 @@ async function migrateOne(
 
   const bytes = await adapter.retrieve(adapter.uriForKey(fileName));
   if (!bytes) return "missing";
-  await adapter.store(target, bytes);
+  await adapter.store(target, bytes, contentType);
   // Only drop the original once the copy reads back, so an interrupted run
   // leaves the asset readable at one key or the other, never neither.
   if (!(await adapter.exists(adapter.uriForKey(target)))) return "failed";
@@ -85,13 +92,22 @@ export async function migrateStorageKeys(
   const assets = await Asset.allForMigration(opts.userId);
   for (const asset of assets) {
     if (asset.content_type === "folder") continue;
-    for (const fileName of fileNamesFor(asset.id, asset.content_type)) {
+    for (const { fileName, contentType } of objectsFor(
+      asset.id,
+      asset.content_type
+    )) {
       report.scanned += 1;
       const to = assetObjectKey(asset.user_id, fileName);
       let status: "moved" | "already" | "missing" | "failed";
       let error: string | undefined;
       try {
-        status = await migrateOne(adapter, asset.user_id, fileName, dryRun);
+        status = await migrateOne(
+          adapter,
+          asset.user_id,
+          fileName,
+          contentType,
+          dryRun
+        );
       } catch (err) {
         status = "failed";
         error = err instanceof Error ? err.message : String(err);
