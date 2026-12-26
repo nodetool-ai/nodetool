@@ -27,7 +27,6 @@ import {
   SAVE_TO_WORKSPACE_TITLE
 } from "@nodetool-ai/nodes-utils";
 import {
-  WorkspacePathError,
   WorkspaceReservedPathError,
   assertLocalPathIsOwn,
   createLocalWorkspace,
@@ -618,10 +617,7 @@ export class ListDocumentsNode extends BaseNode {
         await assertLocalReadIsOwn(context, path.resolve(candidate), candidate);
         return true;
       } catch (error) {
-        if (
-          error instanceof WorkspaceReservedPathError ||
-          error instanceof WorkspacePathError
-        ) {
+        if (error instanceof WorkspaceReservedPathError) {
           return false;
         }
         throw error;
