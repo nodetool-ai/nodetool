@@ -21,7 +21,11 @@ import type {
 } from "../../src/providers/types.js";
 import { generateStructured } from "../../src/providers/structured-output.js";
 import { runNativeWebSearch } from "../../src/providers/native-web-search.js";
-import { providerFailureDetail } from "../../src/providers/provider-error.js";
+import {
+  httpStatusFromError,
+  providerFailureDetail
+} from "../../src/providers/provider-error.js";
+import { providerFailureKind } from "../../src/providers/provider-call-failure.js";
 import { ProcessingContext } from "../../src/context.js";
 import { InMemoryStorageAdapter } from "@nodetool-ai/storage";
 
@@ -539,6 +543,216 @@ describe("ClaudeAgentProvider", () => {
     expect(chunks.some((c) => "content" in c && c.content === refusal)).toBe(
       false
     );
+  });
+
+  it("surfaces synthetic 429 spend-limit errors instead of swallowing subtype success", async () => {
+    const limitMessage =
+      "You've hit your monthly spend limit · raise it at clau.de/usage-credits · your 5-hour limit resets 3:10am (Europe/Amsterdam)";
+    const script: ClaudeCliMessage[] = [
+      sysInit("sess-limit", "claude-sonnet-4-6"),
+      {
+        type: "assistant",
+        error: "rate_limit",
+        is_api_error_message: true,
+        api_error_status: 429,
+        api_error: "usage_limit_reached",
+        api_error_type: "rate_limit_error",
+        parent_tool_use_id: null,
+        session_id: "sess-limit",
+        uuid: "u-limit",
+        message: {
+          model: "<synthetic>",
+          content: [{ type: "text", text: limitMessage }]
+        }
+      } as unknown as ClaudeCliMessage,
+      {
+        ...(successResult({
+          input_tokens: 0,
+          output_tokens: 0,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0
+        }) as object),
+        subtype: "success",
+        is_error: true,
+        terminal_reason: "api_error",
+        api_error_status: 429,
+        api_error_type: "rate_limit_error",
+        api_error: "usage_limit_reached",
+        result: limitMessage
+      } as unknown as ClaudeCliMessage
+    ];
+
+    // 1. generateMessages: throws real error, emits no content chunks, never bills "<synthetic>".
+    const msgProvider = new ClaudeAgentProvider({}, { queryFn: fakeQuery(script).fn });
+    const usageSpy = vi.spyOn(msgProvider, "trackUsage");
+    const streamed: ProviderStreamItem[] = [];
+    let msgFailure: unknown;
+    try {
+      for await (const item of msgProvider.generateMessages({
+        messages: [userMsg("hi")],
+        model: "sonnet"
+      })) {
+        streamed.push(item);
+      }
+    } catch (err) {
+      msgFailure = err;
+    }
+    expect(msgFailure).toBeInstanceOf(Error);
+    expect((msgFailure as Error).message).toBe(limitMessage);
+    expect(httpStatusFromError(msgFailure)).toBe(429);
+    expect(providerFailureKind(msgFailure)).toBe("rate_limit");
+    expect(chunksOf(streamed)).toEqual([]);
+    expect(usageSpy).toHaveBeenCalledTimes(1);
+    expect(usageSpy.mock.calls[0][0]).toBe("claude-sonnet-4-6");
+    expect(usageSpy.mock.calls[0][0]).not.toBe("<synthetic>");
+
+    // 2. generateStructured: rejects with the real error + 429 annotation instead of returning null.
+    const structuredProvider = new ClaudeAgentProvider(
+      {},
+      { queryFn: fakeQuery(script).fn }
+    );
+    let structuredFailure: unknown;
+    try {
+      await generateStructured(structuredProvider, {
+        messages: [userMsg("Outline 4 storyboard beats")],
+        model: "sonnet",
+        toolName: "beat_sheet",
+        toolDescription: "Submit the beat sheet",
+        schema: {
+          type: "object",
+          required: ["beats"],
+          properties: { beats: { type: "array", items: { type: "object" } } }
+        }
+      });
+    } catch (err) {
+      structuredFailure = err;
+    }
+    expect(structuredFailure).toBeInstanceOf(Error);
+    expect((structuredFailure as Error).message).toContain(limitMessage);
+    expect((structuredFailure as Error).message).toContain("(429)");
+    expect(httpStatusFromError(structuredFailure)).toBe(429);
+
+    // 3. generateLoop: emits no error assistant message or content chunks and throws.
+    const loopProvider = new ClaudeAgentProvider({}, { queryFn: fakeQuery(script).fn });
+    const loopItems: ProviderStreamItem[] = [];
+    let loopFailure: unknown;
+    try {
+      for await (const item of loopProvider.generateLoop({
+        messages: [userMsg("hi")],
+        model: "sonnet"
+      })) {
+        loopItems.push(item);
+      }
+    } catch (err) {
+      loopFailure = err;
+    }
+    expect(loopFailure).toBeInstanceOf(Error);
+    expect((loopFailure as Error).message).toBe(limitMessage);
+    expect(chunksOf(loopItems)).toEqual([]);
+    expect(
+      loopItems.filter((item) => "type" in item && item.type === "message")
+    ).toEqual([]);
+  });
+
+  it("throws when result carries is_error with subtype success and no assistant error frame", async () => {
+    const errorText = "Your organization has exceeded its request quota.";
+    const { fn } = fakeQuery([
+      sysInit("sess-err-only", "claude-sonnet-4-6"),
+      {
+        ...(successResult() as object),
+        subtype: "success",
+        is_error: true,
+        result: errorText
+      } as unknown as ClaudeCliMessage
+    ]);
+    const provider = new ClaudeAgentProvider({}, { queryFn: fn });
+    const items: ProviderStreamItem[] = [];
+    let failure: unknown;
+    try {
+      for await (const item of provider.generateMessages({
+        messages: [userMsg("hi")],
+        model: "sonnet"
+      })) {
+        items.push(item);
+      }
+    } catch (err) {
+      failure = err;
+    }
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe(errorText);
+    expect(chunksOf(items)).toEqual([]);
+  });
+
+  it("throws when the stream truncates after a synthetic error assistant frame with no result", async () => {
+    const syntheticMessage = "Overloaded — please try again shortly.";
+    const { fn } = fakeQuery([
+      sysInit("sess-trunc", "claude-sonnet-4-6"),
+      {
+        type: "assistant",
+        is_api_error_message: true,
+        api_error_status: 529,
+        api_error_type: "overloaded_error",
+        parent_tool_use_id: null,
+        session_id: "sess-trunc",
+        uuid: "u-overloaded",
+        message: {
+          model: "<synthetic>",
+          content: [{ type: "text", text: syntheticMessage }]
+        }
+      } as unknown as ClaudeCliMessage
+    ]);
+    const provider = new ClaudeAgentProvider({}, { queryFn: fn });
+    const items: ProviderStreamItem[] = [];
+    let failure: unknown;
+    try {
+      for await (const item of provider.generateMessages({
+        messages: [userMsg("hi")],
+        model: "sonnet"
+      })) {
+        items.push(item);
+      }
+    } catch (err) {
+      failure = err;
+    }
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe(syntheticMessage);
+    expect(httpStatusFromError(failure)).toBe(529);
+    expect(chunksOf(items)).toEqual([]);
+  });
+
+  it("throws credential error when the stream truncates after authentication_failed with no result", async () => {
+    const refusal = "OAuth token has expired. Please run /login";
+    const { fn } = fakeQuery([
+      sysInit("sess-auth-trunc"),
+      {
+        type: "assistant",
+        error: "authentication_failed",
+        parent_tool_use_id: null,
+        session_id: "sess-auth-trunc",
+        uuid: "u-auth-trunc",
+        message: {
+          model: "<synthetic>",
+          content: [{ type: "text", text: refusal }]
+        }
+      } as unknown as ClaudeCliMessage
+    ]);
+    const provider = new ClaudeAgentProvider({}, { queryFn: fn });
+    let failure: unknown;
+    try {
+      for await (const _item of provider.generateMessagesTraced({
+        messages: [userMsg("hi")],
+        model: "haiku"
+      })) {
+        // drain
+      }
+    } catch (err) {
+      failure = err;
+    }
+    expect(providerFailureDetail(failure)).toMatchObject({
+      code: "provider_auth",
+      provider: "claude_agent_sdk"
+    });
+    expect(httpStatusFromError(failure)).toBe(401);
   });
 
   it("surfaces exceptions thrown by the query generator", async () => {
