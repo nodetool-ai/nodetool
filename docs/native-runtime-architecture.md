@@ -105,10 +105,11 @@ Document persistence and live collaborative editing are separated into two layer
 
 ### Layer 1: Durable Document Persistence
 
-All eight document kinds persist through `@nodetool-ai/document-services` and the active database backend:
+NodeTool manages ten document kinds split across eight dedicated document-table kinds and two asset-backed document kinds:
 
-- Seven kinds declare typed `SaveBodies` and project-folder file sync rules in `packages/document-services/src/document-kinds.ts`: `workflow`, `timeline`, `storyboard`, `script`, `sketch` (`image_document`), `application`, and `jsscript`.
-- `game` documents persist through the database and project-folder game models (`native/game`, `packages/game-runtime`) under the same storage boundary.
+- Seven dedicated-table kinds declare typed `SaveBodies` and project-folder file sync rules in `packages/document-services/src/document-kinds.ts`: `workflow`, `timeline`, `storyboard`, `script`, `sketch` (`image_document`), `application`, and `jsscript`.
+- `game` documents persist through dedicated database tables (`games`, `game_draft_changes`) and project-folder game models (`native/game`, `packages/game-runtime`) under the same storage boundary.
+- Two asset-backed document kinds (`model3d` and `text-document`) persist on `nodetool_assets` through `AssetBackend` (`packages/asset-services/src/text-documents.ts` and `packages/model3d/src/operations.ts`).
 
 Every save validates optimistic concurrency (`expectedUpdatedAt` and `mutationId`), writes the database row and project-folder file atomically (via `nodetool-daemon`'s `store.generic.v1` `rows.write` + `file_batch` under `writer.lock` on local hosts, or Drizzle + `Workspace` on cloud/no-daemon hosts), records autosave or checkpoint versions, and publishes a `ChangeEvent` carrying `writerInstance`.
 
