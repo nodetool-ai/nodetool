@@ -1136,6 +1136,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     note: "The browser player supplies asset URLs resolved by the web app or relative paths under ./assets/ in a standalone export."
   },
   {
+    file: "packages/document-cores-wasm/src/index.ts",
+    owner: "document-cores WebAssembly loader",
+    inputSource: "fixed",
+    schemes: ["relative"],
+    authScope: "the page's own cookies",
+    redirects: "runtime-follows",
+    dnsRebinding: "n/a",
+    policy: "browser",
+    guardedBy: [],
+    note: "Loads fixed bundled ../wasm/<core>.wasm modules relative to import.meta.url. Node reads local file: URLs with node:fs/promises; fetch runs only in browser builds against static app assets and opens no server socket."
+  },
+  {
     file: "packages/image-nodes/src/nodes/image-io.ts",
     owner: "image ref → bytes (browser branch)",
     inputSource: "workflow",
