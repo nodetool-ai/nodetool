@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
@@ -243,6 +243,33 @@ describe("HfFastCache", () => {
     const snap = await cache.activeSnapshotDir("org/mymodel", "model");
     expect(snap).not.toBeNull();
     expect(snap!).toContain("abc123");
+  });
+
+  it("repoRoot discovers an existing repo on a cold cache instance", async () => {
+    const expectedRepoDir = await buildFakeHfCache(tmpDir, "org/mymodel", "abc123", {
+      "config.json": "{}"
+    });
+
+    const cache = new HfFastCache(tmpDir);
+    const root = await cache.repoRoot("org/mymodel", "model");
+    expect(root).toBe(expectedRepoDir);
+
+    await fs.rm(expectedRepoDir, { recursive: true, force: true });
+    expect(await cache.repoRoot("org/mymodel", "model")).toBeNull();
+  });
+
+  it("deleteCachedHfModel deletes a cached model on a cold HF_FAST_CACHE", async () => {
+    const repoDir = await buildFakeHfCache(tmpDir, "org/deletable", "abc123", {
+      "config.json": "{}"
+    });
+    process.env["HF_HUB_CACHE"] = tmpDir;
+    vi.resetModules();
+    const { deleteCachedHfModel } = await import("../src/hf-models.js");
+
+    const deleted = await deleteCachedHfModel("org/deletable");
+    expect(deleted).toBe(true);
+    await expect(fs.access(repoDir)).rejects.toThrow();
+    expect(await deleteCachedHfModel("org/deletable")).toBe(false);
   });
 });
 
