@@ -10,7 +10,7 @@ export const MODEL_LINE_PATTERNS = {
   // Hosted routes spell it `minimax/h3` or `minimax-h3`; Wan2GP's local
   // checkpoints are `minimax_h3_<variant>`.
   minimax: /minimax[/_-]h3(?![a-z0-9.])/,
-  wan: /wan-?2[.-]6(?!\/(?:text-to-image|image-edit))/,
+  wan: /(?:^|[/_-])wan-?2[.-]6(?![.\d]|\/(?:text-to-image|image-edit))/,
   kling: /kling(?:-video)?[-/]v?(?:2[.-][56]|3(?:\.0)?|o[13])(?![.\d])/,
   hailuo: /hailuo|minimax\/video-01|^[ist]2v-01(?![\d])/,
   seedream: /seedream[/-]v?[45](?![\d])/,
@@ -33,7 +33,7 @@ const FAMILY_PATTERNS: ReadonlyArray<readonly [ModelFamily, RegExp]> = [
   ["seedance", MODEL_LINE_PATTERNS.seedance],
   ["veo", MODEL_LINE_PATTERNS.veo],
   ["wan", MODEL_LINE_PATTERNS.wan],
-  ["sora", /(?:^|[/_-])sora(?:[-/]?2)?(?![a-z0-9.])/],
+  ["sora", /(?:^|[/_-])sora(?:[-/]?2(?![a-z0-9.])|(?![a-z0-9.]|[-/_]v?\d))/],
   ["minimax", MODEL_LINE_PATTERNS.minimax],
   ["minimax", MODEL_LINE_PATTERNS.hailuo],
   ["ltx", /(?:^|[/_-])ltx(?:[-/]?video|[-/]?2(?:[.-][0-9]+)?)(?![a-z0-9.])/],

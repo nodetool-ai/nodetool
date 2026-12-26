@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { resolveNodetoolDelegate } from "@nodetool-ai/protocol";
-import { presetParameterKeys } from "./params.js";
+import { presetParameterKeys, resolvePresetModelId } from "./params.js";
 import { compilePresets, type CompiledPresets } from "./compile.js";
 import type { Catalog } from "./catalog.js";
 import type { PresetMode } from "./schema.js";
@@ -33,18 +32,7 @@ export function compileMediaPresets(
     default:
       throw new Error(`Presets do not support mode ${mode}`);
   }
-  const task =
-    presetMode === "video"
-      ? "text_to_video"
-      : presetMode === "image_edit"
-        ? "image_to_image"
-        : presetMode === "image"
-          ? "text_to_image"
-          : presetMode === "video_edit" ? "video_to_video" : presetMode;
-  const modelId =
-    provider === "nodetool"
-      ? (resolveNodetoolDelegate(model, task)?.model ?? model)
-      : model;
+  const modelId = resolvePresetModelId(provider, model, presetMode);
   return compilePresets(presetIds, {
     modelId,
     mode: presetMode,
