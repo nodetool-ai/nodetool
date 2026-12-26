@@ -72,6 +72,12 @@ jest.mock("../../../stores/WorkspaceTabsStore", () => ({
   creationProjectId: () => "personal:test"
 }));
 
+/** The node a mocked `createNode` returns: the hook writes `properties.value`. */
+type DroppedNode = {
+  id: string;
+  data: { properties: { value?: unknown }; title: string };
+};
+
 describe("useDropHandler", () => {
   const mockScreenToFlowPosition = jest.fn();
   const mockCreateNode = jest.fn();
@@ -91,7 +97,7 @@ describe("useDropHandler", () => {
   beforeEach(() => {
     jest.clearAllMocks();
 
-    (useReactFlow as jest.Mock).mockReturnValue({
+    asMock(useReactFlow).mockReturnValue({
       screenToFlowPosition: mockScreenToFlowPosition.mockReturnValue({ x: 0, y: 0 })
     });
 
@@ -587,7 +593,13 @@ describe("useDropHandler", () => {
       dataTransfer: {
         getData: jest.fn().mockReturnValue(""),
         types: ["Files"],
-        items: [{ kind: "file" }, { kind: "file" }] as unknown as DataTransferItemList,
+        items: Object.assign(
+          [
+            stub<DataTransferItem>({ kind: "file" }),
+            stub<DataTransferItem>({ kind: "file" })
+          ],
+          { add: jest.fn(), clear: jest.fn(), remove: jest.fn() }
+        ),
         files
       }
     });
@@ -647,9 +659,9 @@ describe("useDropHandler", () => {
 
   it("installs a dropped example timeline and adds a node for the copy", async () => {
     const timelineMetadata = { node_type: "nodetool.constant.Timeline" };
-    const node = {
+    const node: DroppedNode = {
       id: "node-1",
-      data: { properties: {} as Record<string, unknown>, title: "" }
+      data: { properties: {}, title: "" }
     };
     mockGetMetadata.mockReturnValue(timelineMetadata);
     mockCreateNode.mockReturnValue(node);
@@ -680,9 +692,9 @@ describe("useDropHandler", () => {
     expect(mockAddNode).toHaveBeenCalledWith(node);
   });
   it("installs a dropped example storyboard and adds a node for the copy", async () => {
-    const node = {
+    const node: DroppedNode = {
       id: "node-1",
-      data: { properties: {} as Record<string, unknown>, title: "" }
+      data: { properties: {}, title: "" }
     };
     mockGetMetadata.mockReturnValue({ node_type: "nodetool.constant.Storyboard" });
     mockCreateNode.mockReturnValue(node);

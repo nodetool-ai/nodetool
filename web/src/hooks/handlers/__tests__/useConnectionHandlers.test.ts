@@ -1,6 +1,10 @@
 import { renderHook } from "@testing-library/react";
-import { asMock, asMockStore } from "../../../test-utils/doubles";
-import { OnConnectStartParams, Connection } from "@xyflow/react";
+import { asMock, asMockStore, stub } from "../../../test-utils/doubles";
+import {
+  OnConnectStartParams,
+  Connection,
+  FinalConnectionState
+} from "@xyflow/react";
 import useConnectionHandlers from "../useConnectionHandlers";
 import useConnectionStore from "../../../stores/ConnectionStore";
 import useMetadataStore from "../../../stores/MetadataStore";
@@ -46,15 +50,9 @@ jest.mock("../../../utils/TypeHandler", () => ({
 import { findOutputHandle, findInputHandle } from "../../../utils/handleUtils";
 import { isConnectable } from "../../../utils/TypeHandler";
 
-const mockFindOutputHandle = findOutputHandle as jest.MockedFunction<
-  typeof findOutputHandle
->;
-const mockFindInputHandle = findInputHandle as jest.MockedFunction<
-  typeof findInputHandle
->;
-const mockIsConnectable = isConnectable as jest.MockedFunction<
-  typeof isConnectable
->;
+const mockFindOutputHandle = asMock(findOutputHandle);
+const mockFindInputHandle = asMock(findInputHandle);
+const mockIsConnectable = asMock(isConnectable);
 
 // Test data
 const mockNodeMetadata: NodeMetadata = {
@@ -178,18 +176,44 @@ const rerouteNodeMetadata: NodeMetadata = {
             required_settings: []
 };
 
+interface ConnectEndClosestResult {
+  dataset?: { id?: string };
+  className?: string;
+}
+
+interface ConnectEndTargetDouble {
+  classList: { contains: (token: string) => boolean };
+  closest: (selector: string) => ConnectEndClosestResult | null;
+  parentElement: null;
+}
+
+interface ConnectEndEventDouble {
+  target: ConnectEndTargetDouble | EventTarget | null;
+  clientX: number;
+  clientY: number;
+}
+
+/**
+ * The end-of-drag handler reads `target.classList`, `target.closest`,
+ * `target.parentElement` and `clientX/Y`. Each test supplies those members on
+ * a fake target, which `stub` cannot check against a real `Element`.
+ */
+const asConnectEndEvent = (event: ConnectEndEventDouble): MouseEvent =>
+  // SAFETY: the double carries every member the handler reads, see above.
+  event as MouseEvent;
+
 const createMockNode = (id: string, type: string = "test.node") => ({
   id,
   type,
   position: { x: 0, y: 0 },
-  data: {
+  data: stub<NodeData>({
     properties: {},
     collapsed: false,
     selectable: true,
     workflow_id: "test-workflow",
     dynamic_properties: {},
     dynamic_outputs: {}
-  } as NodeData
+  })
 });
 
 describe("useConnectionHandlers", () => {
@@ -261,7 +285,7 @@ describe("useConnectionHandlers", () => {
         handleType: "source"
       };
 
-      result.current.onConnectStart({} as any, connectStartParams);
+      result.current.onConnectStart(stub<MouseEvent>({}), connectStartParams);
 
       expect(mockFindNode).toHaveBeenCalledWith("node1");
       expect(mockGetMetadata).toHaveBeenCalledWith("test.node");
@@ -285,7 +309,7 @@ describe("useConnectionHandlers", () => {
         handleType: "source"
       };
 
-      result.current.onConnectStart({} as any, connectStartParams);
+      result.current.onConnectStart(stub<MouseEvent>({}), connectStartParams);
 
       expect(consoleSpy).toHaveBeenCalledWith(
         "Node with id nonexistent not found"
@@ -309,7 +333,7 @@ describe("useConnectionHandlers", () => {
         handleType: "source"
       };
 
-      result.current.onConnectStart({} as any, connectStartParams);
+      result.current.onConnectStart(stub<MouseEvent>({}), connectStartParams);
 
       expect(consoleSpy).toHaveBeenCalledWith(
         "Metadata for node type test.node not found"
@@ -326,12 +350,12 @@ describe("useConnectionHandlers", () => {
 
       // Missing nodeId
       result.current.onConnectStart(
-        {} as any,
+        stub<MouseEvent>({}),
         {
           nodeId: "",
           handleId: "output",
           handleType: "source"
-        } as OnConnectStartParams
+        } satisfies OnConnectStartParams
       );
 
       expect(consoleSpy).toHaveBeenCalledWith(
@@ -782,7 +806,10 @@ describe("useConnectionHandlers", () => {
 
       const { result } = renderHook(() => useConnectionHandlers());
 
-      result.current.onConnectEnd(mockEvent as any, {} as any);
+      result.current.onConnectEnd(
+        asConnectEndEvent(mockEvent),
+        stub<FinalConnectionState>({})
+      );
 
       expect(mockOnConnect).toHaveBeenCalledWith({
         source: "sourceNode",
@@ -862,7 +889,10 @@ describe("useConnectionHandlers", () => {
 
       const { result } = renderHook(() => useConnectionHandlers());
 
-      result.current.onConnectEnd(mockEvent as any, {} as any);
+      result.current.onConnectEnd(
+        asConnectEndEvent(mockEvent),
+        stub<FinalConnectionState>({})
+      );
 
       expect(mockOnConnect).toHaveBeenCalledWith({
         source: "sourceNode",
@@ -942,7 +972,10 @@ describe("useConnectionHandlers", () => {
 
       const { result } = renderHook(() => useConnectionHandlers());
 
-      result.current.onConnectEnd(mockEvent as any, {} as any);
+      result.current.onConnectEnd(
+        asConnectEndEvent(mockEvent),
+        stub<FinalConnectionState>({})
+      );
 
       expect(mockOnConnect).toHaveBeenCalledWith({
         source: "rerouteNode",
@@ -1026,7 +1059,10 @@ describe("useConnectionHandlers", () => {
 
       const { result } = renderHook(() => useConnectionHandlers());
 
-      result.current.onConnectEnd(mockEvent as any, {} as any);
+      result.current.onConnectEnd(
+        asConnectEndEvent(mockEvent),
+        stub<FinalConnectionState>({})
+      );
 
       expect(mockOnConnect).not.toHaveBeenCalled();
       expect(mockOpenContextMenu).toHaveBeenCalledTimes(1);
@@ -1108,7 +1144,10 @@ describe("useConnectionHandlers", () => {
 
       const { result } = renderHook(() => useConnectionHandlers());
 
-      result.current.onConnectEnd(mockEvent as any, {} as any);
+      result.current.onConnectEnd(
+        asConnectEndEvent(mockEvent),
+        stub<FinalConnectionState>({})
+      );
 
       expect(mockOnConnect).not.toHaveBeenCalled();
       expect(mockOpenContextMenu).toHaveBeenCalledTimes(1);
@@ -1155,7 +1194,10 @@ describe("useConnectionHandlers", () => {
 
       const { result } = renderHook(() => useConnectionHandlers());
 
-      result.current.onConnectEnd(mockEvent as any, {} as any);
+      result.current.onConnectEnd(
+        asConnectEndEvent(mockEvent),
+        stub<FinalConnectionState>({})
+      );
 
       expect(mockOpenContextMenu).toHaveBeenCalledWith(
         "output-context-menu",
@@ -1210,7 +1252,10 @@ describe("useConnectionHandlers", () => {
 
       const { result } = renderHook(() => useConnectionHandlers());
 
-      result.current.onConnectEnd(mockEvent as any, {} as any);
+      result.current.onConnectEnd(
+        asConnectEndEvent(mockEvent),
+        stub<FinalConnectionState>({})
+      );
 
       expect(mockOpenContextMenu).toHaveBeenCalledWith(
         "input-context-menu",
@@ -1298,7 +1343,10 @@ describe("useConnectionHandlers", () => {
 
       const { result } = renderHook(() => useConnectionHandlers());
 
-      result.current.onConnectEnd(mockEvent as any, {} as any);
+      result.current.onConnectEnd(
+        asConnectEndEvent(mockEvent),
+        stub<FinalConnectionState>({})
+      );
 
       // updateNodeData should be called with key "node_1" (not "node" which already exists)
       expect(mockUpdateNodeData).toHaveBeenCalledWith("dynamicNode", {
@@ -1395,7 +1443,10 @@ describe("useConnectionHandlers", () => {
 
       const { result } = renderHook(() => useConnectionHandlers());
 
-      result.current.onConnectEnd(mockEvent as any, {} as any);
+      result.current.onConnectEnd(
+        asConnectEndEvent(mockEvent),
+        stub<FinalConnectionState>({})
+      );
 
       // New dynamic input is named after the upstream node's title, and
       // declared with the dragged output's type (connect-time inference).
@@ -1502,7 +1553,10 @@ describe("useConnectionHandlers", () => {
 
       const { result } = renderHook(() => useConnectionHandlers());
 
-      result.current.onConnectEnd(mockEvent as any, {} as any);
+      result.current.onConnectEnd(
+        asConnectEndEvent(mockEvent),
+        stub<FinalConnectionState>({})
+      );
 
       expect(mockOnConnect).toHaveBeenCalled();
       expect(mockUpdateNodeData).toHaveBeenLastCalledWith(
@@ -1552,10 +1606,17 @@ describe("useConnectionHandlers", () => {
       };
 
       const { result } = renderHook(() => useConnectionHandlers());
-      result.current.onConnectEnd(mockEvent as any, {
-        isValid: false,
-        toHandle: { nodeId: "targetNode", id: "image", type: "target" }
-      } as any);
+      result.current.onConnectEnd(
+        asConnectEndEvent(mockEvent),
+        stub<FinalConnectionState>({
+          isValid: false,
+          toHandle: stub<FinalConnectionState["toHandle"]>({
+            nodeId: "targetNode",
+            id: "image",
+            type: "target"
+          })
+        })
+      );
 
       expect(mockAddNotification).toHaveBeenCalledWith(
         expect.objectContaining({ content: "Cannot connect these handles" })
@@ -1630,7 +1691,10 @@ describe("useConnectionHandlers", () => {
       };
 
       const { result } = renderHook(() => useConnectionHandlers());
-      result.current.onConnectEnd(mockEvent as any, {} as any);
+      result.current.onConnectEnd(
+        asConnectEndEvent(mockEvent),
+        stub<FinalConnectionState>({})
+      );
 
       expect(mockUpdateNodeData).toHaveBeenCalledWith(
         "dynamicNode",

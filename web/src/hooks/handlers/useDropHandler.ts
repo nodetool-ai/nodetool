@@ -104,6 +104,7 @@ const isAssetResult = (value: unknown): value is Asset => {
     return false;
   }
 
+  // SAFETY: narrowed to a non-null object above; only string fields are read.
   const record = value as Record<string, unknown>;
   return (
     typeof record.id === "string" &&
@@ -140,6 +141,7 @@ export const useDropHandler = (): UseDropHandlerResult => {
   const onDrop = useCallback(
     async (event: React.DragEvent<HTMLDivElement>) => {
       event.preventDefault();
+      // SAFETY: drops on the canvas target a DOM element, so classList exists.
       const target = event.target as HTMLElement;
       const targetIsPane = target.classList.contains("react-flow__pane");
       const position = reactFlow.screenToFlowPosition({
