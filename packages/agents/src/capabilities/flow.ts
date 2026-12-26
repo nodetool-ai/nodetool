@@ -247,9 +247,11 @@ function streamTable(run: CapabilityRun): Map<string, OpenStream> {
 export async function closeAllStreams(run: CapabilityRun): Promise<void> {
   const table = STREAMS.get(run);
   if (!table) return;
-  const open = [...table.keys()];
+  const open = [...table.entries()];
   table.clear();
-  await Promise.all(open.map((id) => releaseStream({ id, table })));
+  await Promise.all(
+    open.map(([id, stream]) => releaseStream({ id, table, stream }))
+  );
 }
 
 /** Every held stream, so the release path is written once. */
