@@ -43,11 +43,24 @@ async function readResult(response: Response): Promise<ASRResult> {
   }
   return { text: result.data.text.trim(), chunks };
 }
-/** ID3-tagged MP3 or a raw MPEG audio frame sync. */
+/** ID3-tagged MP3 or a raw MPEG Layer III frame sync (excluding ADTS AAC). */
 function isMp3(bytes: Uint8Array): boolean {
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0x49 &&
+    bytes[1] === 0x44 &&
+    bytes[2] === 0x33
+  ) {
+    return true;
+  }
   return (
-    (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
-    (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)
+    bytes.length >= 2 &&
+    bytes[0] === 0xff &&
+    (bytes[1] & 0xe0) === 0xe0 &&
+    (bytes[1] & 0x18) !== 0x08 &&
+    (bytes[1] & 0x06) === 0x02 &&
+    (bytes.length < 3 ||
+      ((bytes[2] & 0xf0) !== 0xf0 && (bytes[2] & 0x0c) !== 0x0c))
   );
 }
 
