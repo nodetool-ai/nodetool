@@ -31,27 +31,29 @@ const execFile = promisify(execFileCb);
  * 7. Entrypoint
  */
 export function generateDockerfile(spec: ImageBuildSpec): string {
-  // --- Validate package names against shell injection ---
-  const SAFE_APT_PKG = /^[a-z0-9.+-]+$/;
-  const SAFE_PIP_PKG = /^[a-zA-Z0-9._[\]~=<>!,+-]+$/;
+  // --- Validate package names and URLs against shell/flag injection ---
+  const SAFE_APT_PKG = /^[a-z0-9][a-z0-9.+-]*$/;
+  const SAFE_PIP_PKG = /^[a-zA-Z0-9][a-zA-Z0-9._[\]~=<>!,+-]*$/;
   for (const pkg of spec.apt_packages) {
-    if (!SAFE_APT_PKG.test(pkg))
+    if (!SAFE_APT_PKG.test(pkg)) {
       throw new Error(`Invalid apt package name: ${pkg}`);
+    }
   }
   if (spec.python) {
     for (const pkg of spec.python.packages) {
-      if (!SAFE_PIP_PKG.test(pkg))
+      if (!SAFE_PIP_PKG.test(pkg)) {
         throw new Error(`Invalid pip package name: ${pkg}`);
+      }
     }
-    if (!/^https?:\/\//.test(spec.python.index_url)) {
+    if (!isSafeIndexUrl(spec.python.index_url)) {
       throw new Error(
-        `Invalid index URL (must start with http:// or https://): ${spec.python.index_url}`
+        `Invalid index URL (must be a safe http:// or https:// URL): ${spec.python.index_url}`
       );
     }
     for (const url of spec.python.extra_index_urls) {
-      if (!/^https?:\/\//.test(url)) {
+      if (!isSafeIndexUrl(url)) {
         throw new Error(
-          `Invalid extra index URL (must start with http:// or https://): ${url}`
+          `Invalid extra index URL (must be a safe http:// or https:// URL): ${url}`
         );
       }
     }
@@ -126,11 +128,11 @@ export function generateDockerfile(spec: ImageBuildSpec): string {
   // --- pip install ---
   if (spec.python && spec.python.packages.length > 0) {
     const pipArgs = ["pip install --no-cache-dir"];
-    pipArgs.push(`--index-url "${spec.python.index_url}"`);
+    pipArgs.push(`--index-url '${spec.python.index_url}'`);
     for (const url of spec.python.extra_index_urls) {
-      pipArgs.push(`--extra-index-url "${url}"`);
+      pipArgs.push(`--extra-index-url '${url}'`);
     }
-    pipArgs.push(spec.python.packages.join(" "));
+    pipArgs.push(spec.python.packages.map((pkg) => `'${pkg}'`).join(" "));
 
     lines.push(`RUN ${pipArgs.join(" \\\n    ")}`);
     lines.push("");
@@ -151,6 +153,27 @@ export function generateDockerfile(spec: ImageBuildSpec): string {
   lines.push("");
 
   return lines.join("\n");
+}
+
+function isSafeIndexUrl(url: string): boolean {
+  if (/[\s'"`$\\]/.test(url)) {
+    return false;
+  }
+  for (let i = 0; i < url.length; i++) {
+    const code = url.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) {
+      return false;
+    }
+  }
+  try {
+    const parsed = new URL(url);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.hostname.length > 0
+    );
+  } catch {
+    return false;
+  }
 }
 
 // ============================================================================
