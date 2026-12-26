@@ -5,10 +5,11 @@ import { TRPC_MAX_BATCH_SIZE } from "@nodetool-ai/protocol";
 export function createRpcClient(
   apiUrl: string
 ): ReturnType<typeof createTRPCUntypedClient> {
+  const baseUrl = apiUrl.replace(/\/+$/, "");
   return createTRPCUntypedClient({
     links: [
       httpBatchLink({
-        url: `${apiUrl}/trpc`,
+        url: `${baseUrl}/trpc`,
         maxItems: TRPC_MAX_BATCH_SIZE,
         methodOverride: "POST"
       })
