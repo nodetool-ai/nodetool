@@ -4,6 +4,7 @@
 #include "common/c_abi.h"
 #include "script/script_c_abi.h"
 #include "storyboard/storyboard_c_abi.h"
+#include "timeline/timeline_c_abi.h"
 #include "workflow/workflow_c_abi.h"
 
 #include <cstdint>
@@ -37,10 +38,17 @@ struct StoryboardHandleDeleter {
     }
 };
 
+struct TimelineHandleDeleter {
+    void operator()(nt_tl_handle_t* handle) const noexcept {
+        nt_tl_destroy(handle);
+    }
+};
+
 using UniqueDocHandle = std::unique_ptr<nt_doc_handle_t, DocHandleDeleter>;
 using UniqueWorkflowHandle = std::unique_ptr<nt_wf_handle_t, WorkflowHandleDeleter>;
 using UniqueScriptHandle = std::unique_ptr<nt_script_handle_t, ScriptHandleDeleter>;
 using UniqueStoryboardHandle = std::unique_ptr<nt_sb_handle_t, StoryboardHandleDeleter>;
+using UniqueTimelineHandle = std::unique_ptr<nt_tl_handle_t, TimelineHandleDeleter>;
 
 // Owned by the JS smoke handle wrapper via napi_wrap and reclaimed by finalizeHandleBox.
 // Thread affinity: Node-API JavaScript main/worker isolate thread only.
@@ -64,6 +72,12 @@ struct NapiScriptHandleBox {
 // Thread affinity: Node-API JavaScript main/worker isolate thread only.
 struct NapiStoryboardHandleBox {
     UniqueStoryboardHandle handle;
+};
+
+// Owned by the JS timeline handle wrapper via napi_wrap and reclaimed by finalizeTimelineHandleBox.
+// Thread affinity: Node-API JavaScript main/worker isolate thread only.
+struct NapiTimelineHandleBox {
+    UniqueTimelineHandle handle;
 };
 
 constexpr std::string_view kDisposedJson =
@@ -201,6 +215,13 @@ napi_value makeResultFromStoryboardHandle(napi_env env, nt_doc_status_t status, 
         std::string_view(nt_sb_last_output_ptr(handle), nt_sb_last_output_len(handle)));
 }
 
+napi_value makeResultFromTimelineHandle(napi_env env, nt_doc_status_t status, const nt_tl_handle_t* handle) {
+    return makeCallResult(
+        env,
+        status,
+        std::string_view(nt_tl_last_output_ptr(handle), nt_tl_last_output_len(handle)));
+}
+
 void finalizeHandleBox(napi_env /*env*/, void* finalizeData, void* /*finalizeHint*/) {
     std::unique_ptr<NapiHandleBox> owned(static_cast<NapiHandleBox*>(finalizeData));
 }
@@ -215,6 +236,10 @@ void finalizeScriptHandleBox(napi_env /*env*/, void* finalizeData, void* /*final
 
 void finalizeStoryboardHandleBox(napi_env /*env*/, void* finalizeData, void* /*finalizeHint*/) {
     std::unique_ptr<NapiStoryboardHandleBox> owned(static_cast<NapiStoryboardHandleBox*>(finalizeData));
+}
+
+void finalizeTimelineHandleBox(napi_env /*env*/, void* finalizeData, void* /*finalizeHint*/) {
+    std::unique_ptr<NapiTimelineHandleBox> owned(static_cast<NapiTimelineHandleBox*>(finalizeData));
 }
 
 NapiHandleBox* unwrapBox(napi_env env, napi_value thisArg) {
@@ -247,6 +272,14 @@ NapiStoryboardHandleBox* unwrapStoryboardBox(napi_env env, napi_value thisArg) {
         return nullptr;
     }
     return static_cast<NapiStoryboardHandleBox*>(raw);
+}
+
+NapiTimelineHandleBox* unwrapTimelineBox(napi_env env, napi_value thisArg) {
+    void* raw = nullptr;
+    if (napi_unwrap(env, thisArg, &raw) != napi_ok) {
+        return nullptr;
+    }
+    return static_cast<NapiTimelineHandleBox*>(raw);
 }
 
 // ── Phase 0 Smoke handle methods ────────────────────────────────────────────
@@ -1487,6 +1520,317 @@ napi_value statelessApplyStoryboardDelta(napi_env env, napi_callback_info info) 
     return makeResultFromStoryboardHandle(env, status, handle.get());
 }
 
+// ── Phase 4 Timeline handle methods & stateless evaluators ──────────────────
+
+napi_value tlHandleApplyOp(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr, nullptr, nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiTimelineHandleBox* box = unwrapTimelineBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyOp(opJson, idSeed, batchOpIndex?) requires at least 2 arguments");
+        return nullptr;
+    }
+    std::string opJson;
+    std::string idSeed;
+    std::uint64_t batchOpIndex = 0;
+    if (!readUtf8String(env, argv[0], opJson) ||
+        !readUtf8String(env, argv[1], idSeed) ||
+        !readOptionalUint64(env, argc, argv, 2U, 0, batchOpIndex)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_tl_apply_op(
+        box->handle.get(),
+        opJson.data(), opJson.size(),
+        idSeed.data(), idSeed.size(),
+        batchOpIndex);
+    return makeResultFromTimelineHandle(env, status, box->handle.get());
+}
+
+napi_value tlHandleApplyBatch(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiTimelineHandleBox* box = unwrapTimelineBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyBatch(opsJson, idSeed) requires 2 arguments");
+        return nullptr;
+    }
+    std::string opsJson;
+    std::string idSeed;
+    if (!readUtf8String(env, argv[0], opsJson) ||
+        !readUtf8String(env, argv[1], idSeed)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_tl_apply_batch(
+        box->handle.get(),
+        opsJson.data(), opsJson.size(),
+        idSeed.data(), idSeed.size());
+    return makeResultFromTimelineHandle(env, status, box->handle.get());
+}
+
+napi_value tlHandleApplyDelta(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiTimelineHandleBox* box = unwrapTimelineBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 1U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyDelta(deltaJson) requires 1 argument");
+        return nullptr;
+    }
+    std::string deltaJson;
+    if (!readUtf8String(env, argv[0], deltaJson)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_tl_apply_delta(
+        box->handle.get(), deltaJson.data(), deltaJson.size());
+    return makeResultFromTimelineHandle(env, status, box->handle.get());
+}
+
+napi_value tlHandleGetSnapshot(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiTimelineHandleBox* box = unwrapTimelineBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    std::int32_t indent = 0;
+    if (!readInt32OrDefault(env, argc, argv, 0U, 0, indent)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_tl_get_snapshot(box->handle.get(), indent);
+    return makeResultFromTimelineHandle(env, status, box->handle.get());
+}
+
+napi_value tlHandleIsDisposed(napi_env env, napi_callback_info info) {
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, nullptr, nullptr, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiTimelineHandleBox* box = unwrapTimelineBox(env, thisArg);
+    const bool disposed = (box == nullptr || !box->handle || nt_tl_is_disposed(box->handle.get()) != 0);
+    napi_value result = nullptr;
+    (void)napi_get_boolean(env, disposed, &result);
+    return result;
+}
+
+napi_value tlHandleDispose(napi_env env, napi_callback_info info) {
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, nullptr, nullptr, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiTimelineHandleBox* box = unwrapTimelineBox(env, thisArg);
+    if (box != nullptr && box->handle) {
+        box->handle.reset();
+    }
+    napi_value undef = nullptr;
+    (void)napi_get_undefined(env, &undef);
+    return undef;
+}
+
+napi_value createTimelineHandle(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    std::string initialJson;
+    if (!readOptionalUtf8String(env, argc, argv, 0U, initialJson)) {
+        return nullptr;
+    }
+    UniqueTimelineHandle rawHandle(nt_tl_create());
+    if (!rawHandle) {
+        napi_throw_error(env, "ERR_OUT_OF_MEMORY", "Failed to allocate native timeline handle");
+        return nullptr;
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_tl_init(
+            rawHandle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            const std::string errMsg(
+                nt_tl_last_output_ptr(rawHandle.get()),
+                nt_tl_last_output_len(rawHandle.get()));
+            napi_throw_error(env, "ERR_INVALID_DOCUMENT", errMsg.c_str());
+            return nullptr;
+        }
+    }
+
+    napi_value jsHandle = nullptr;
+    if (napi_create_object(env, &jsHandle) != napi_ok) {
+        return nullptr;
+    }
+    const napi_property_descriptor methods[] = {
+        {"applyOp", nullptr, tlHandleApplyOp, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyBatch", nullptr, tlHandleApplyBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyDelta", nullptr, tlHandleApplyDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getSnapshot", nullptr, tlHandleGetSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"isDisposed", nullptr, tlHandleIsDisposed, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"dispose", nullptr, tlHandleDispose, nullptr, nullptr, nullptr, napi_default, nullptr},
+    };
+    if (napi_define_properties(env, jsHandle, sizeof(methods) / sizeof(methods[0]), methods) != napi_ok) {
+        return nullptr;
+    }
+
+    auto box = std::make_unique<NapiTimelineHandleBox>();
+    box->handle = std::move(rawHandle);
+    if (napi_wrap(env, jsHandle, box.get(), finalizeTimelineHandleBox, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    (void)box.release();
+    return jsHandle;
+}
+
+napi_value statelessEvaluateTimelineOp(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value argv[4] = {nullptr, nullptr, nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 3U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "evaluateTimelineOp(initialJson, opJson, idSeed, batchOpIndex?) requires at least 3 arguments");
+        return nullptr;
+    }
+    std::string initialJson;
+    std::string opJson;
+    std::string idSeed;
+    std::uint64_t batchOpIndex = 0;
+    if (!readUtf8String(env, argv[0], initialJson) ||
+        !readUtf8String(env, argv[1], opJson) ||
+        !readUtf8String(env, argv[2], idSeed) ||
+        !readOptionalUint64(env, argc, argv, 3U, 0, batchOpIndex)) {
+        return nullptr;
+    }
+    UniqueTimelineHandle handle(nt_tl_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_tl_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromTimelineHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_tl_apply_op(
+        handle.get(),
+        opJson.data(), opJson.size(),
+        idSeed.data(), idSeed.size(),
+        batchOpIndex);
+    return makeResultFromTimelineHandle(env, status, handle.get());
+}
+
+napi_value statelessEvaluateTimelineBatch(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr, nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 3U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "evaluateTimelineBatch(initialJson, opsJson, idSeed) requires 3 arguments");
+        return nullptr;
+    }
+    std::string initialJson;
+    std::string opsJson;
+    std::string idSeed;
+    if (!readUtf8String(env, argv[0], initialJson) ||
+        !readUtf8String(env, argv[1], opsJson) ||
+        !readUtf8String(env, argv[2], idSeed)) {
+        return nullptr;
+    }
+    UniqueTimelineHandle handle(nt_tl_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_tl_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromTimelineHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_tl_apply_batch(
+        handle.get(),
+        opsJson.data(), opsJson.size(),
+        idSeed.data(), idSeed.size());
+    return makeResultFromTimelineHandle(env, status, handle.get());
+}
+
+napi_value statelessApplyTimelineDelta(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyTimelineDelta(initialJson, deltaJson) requires 2 arguments");
+        return nullptr;
+    }
+    std::string initialJson;
+    std::string deltaJson;
+    if (!readUtf8String(env, argv[0], initialJson) ||
+        !readUtf8String(env, argv[1], deltaJson)) {
+        return nullptr;
+    }
+    UniqueTimelineHandle handle(nt_tl_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_tl_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromTimelineHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_tl_apply_delta(
+        handle.get(), deltaJson.data(), deltaJson.size());
+    return makeResultFromTimelineHandle(env, status, handle.get());
+}
+
+napi_value statelessAreTimelineOpsIndependent(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "areTimelineOpsIndependent(opA, opB) requires 2 arguments");
+        return nullptr;
+    }
+    std::string opA;
+    std::string opB;
+    if (!readUtf8String(env, argv[0], opA) ||
+        !readUtf8String(env, argv[1], opB)) {
+        return nullptr;
+    }
+    UniqueTimelineHandle handle(nt_tl_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    const nt_doc_status_t status = nt_tl_are_ops_independent(
+        handle.get(), opA.data(), opA.size(), opB.data(), opB.size());
+    return makeResultFromTimelineHandle(env, status, handle.get());
+}
+
 napi_value initAddon(napi_env env, napi_value exports) {
     napi_value abiVersionVal = nullptr;
     napi_value backendVal = nullptr;
@@ -1515,6 +1859,11 @@ napi_value initAddon(napi_env env, napi_value exports) {
         {"evaluateStoryboardOp", nullptr, statelessEvaluateStoryboardOp, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"evaluateStoryboardBatch", nullptr, statelessEvaluateStoryboardBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"applyStoryboardDelta", nullptr, statelessApplyStoryboardDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"createTimelineHandle", nullptr, createTimelineHandle, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"evaluateTimelineOp", nullptr, statelessEvaluateTimelineOp, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"evaluateTimelineBatch", nullptr, statelessEvaluateTimelineBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyTimelineDelta", nullptr, statelessApplyTimelineDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"areTimelineOpsIndependent", nullptr, statelessAreTimelineOpsIndependent, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     if (napi_define_properties(env, exports, sizeof(props) / sizeof(props[0]), props) != napi_ok) {
         return nullptr;

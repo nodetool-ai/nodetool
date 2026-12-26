@@ -155,6 +155,44 @@ export interface StoryboardCoreModule {
   ): DocumentCoreCallResult;
 }
 
+export interface TimelineDocumentHandle {
+  applyOp(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDelta(deltaJson: string): DocumentCoreCallResult;
+  getSnapshot(indent?: number): DocumentCoreCallResult;
+  isDisposed(): boolean;
+  dispose(): void;
+}
+
+export interface TimelineCoreModule {
+  readonly backend: DocumentCoreBackendKind;
+  readonly abiVersion: number;
+  createTimelineHandle(initialJson?: string): TimelineDocumentHandle;
+  evaluateTimelineOp(
+    initialJson: string,
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  evaluateTimelineBatch(
+    initialJson: string,
+    opsJson: string,
+    idSeed: string
+  ): DocumentCoreCallResult;
+  applyTimelineDelta(
+    initialJson: string,
+    deltaJson: string
+  ): DocumentCoreCallResult;
+  areTimelineOpsIndependent(
+    opA: string,
+    opB: string
+  ): DocumentCoreCallResult;
+}
+
 export interface LoadDocumentCoreOptions {
   /** Force a specific backend instead of N-API with WASM fallback. */
   readonly preferBackend?: DocumentCoreBackendKind;

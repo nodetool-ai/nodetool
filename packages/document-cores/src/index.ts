@@ -10,6 +10,8 @@ import type {
   ScriptDocumentHandle,
   StoryboardCoreModule,
   StoryboardDocumentHandle,
+  TimelineCoreModule,
+  TimelineDocumentHandle,
   WorkflowCoreModule,
   WorkflowDocumentHandle,
 } from "./types.js";
@@ -27,6 +29,8 @@ export {
   type SmokeDocumentHandle,
   type StoryboardCoreModule,
   type StoryboardDocumentHandle,
+  type TimelineCoreModule,
+  type TimelineDocumentHandle,
   type WorkflowCoreModule,
   type WorkflowDocumentHandle,
 } from "./types.js";
@@ -48,6 +52,9 @@ interface WasmPackageModule {
   loadStoryboardWasmCore(options?: {
     readonly wasmBinary?: Uint8Array;
   }): Promise<StoryboardCoreModule>;
+  loadTimelineWasmCore(options?: {
+    readonly wasmBinary?: Uint8Array;
+  }): Promise<TimelineCoreModule>;
 }
 
 /**
@@ -97,6 +104,11 @@ interface RawNapiAddonShape {
   readonly evaluateStoryboardOp?: unknown;
   readonly evaluateStoryboardBatch?: unknown;
   readonly applyStoryboardDelta?: unknown;
+  readonly createTimelineHandle?: unknown;
+  readonly evaluateTimelineOp?: unknown;
+  readonly evaluateTimelineBatch?: unknown;
+  readonly applyTimelineDelta?: unknown;
+  readonly areTimelineOpsIndependent?: unknown;
 }
 
 function hasAddonShape(cause: unknown): cause is RawNapiAddonShape {
@@ -158,6 +170,21 @@ function isValidStoryboardCoreModule(cause: unknown): cause is StoryboardCoreMod
     typeof cause.evaluateStoryboardOp === "function" &&
     typeof cause.evaluateStoryboardBatch === "function" &&
     typeof cause.applyStoryboardDelta === "function"
+  );
+}
+
+function isValidTimelineCoreModule(cause: unknown): cause is TimelineCoreModule {
+  if (!hasAddonShape(cause)) {
+    return false;
+  }
+  return (
+    (cause.backend === "napi" || cause.backend === "wasm") &&
+    typeof cause.abiVersion === "number" &&
+    typeof cause.createTimelineHandle === "function" &&
+    typeof cause.evaluateTimelineOp === "function" &&
+    typeof cause.evaluateTimelineBatch === "function" &&
+    typeof cause.applyTimelineDelta === "function" &&
+    typeof cause.areTimelineOpsIndependent === "function"
   );
 }
 
@@ -548,4 +575,111 @@ export async function applyStoryboardDelta(
 ): Promise<DocumentCoreCallResult> {
   const mod = await loadStoryboardCore(options);
   return mod.applyStoryboardDelta(initialJson, deltaJson);
+}
+
+/**
+ * Attempts to load the native N-API v8 timeline core addon. Returns `null`
+ * when no matching `.node` addon is installed on this host.
+ */
+export function tryLoadNapiTimelineCore(
+  options?: Pick<LoadDocumentCoreOptions, "napiPath">
+): TimelineCoreModule | null {
+  const loaded = tryLoadRawNapiAddon(options);
+  if (loaded === null) {
+    return null;
+  }
+  if (!isValidTimelineCoreModule(loaded)) {
+    if (options?.napiPath ?? process.env.NODETOOL_DOCUMENT_CORES_NAPI_PATH) {
+      throw new Error("Invalid N-API timeline core module");
+    }
+    return null;
+  }
+  return loaded;
+}
+
+/**
+ * Loads the code-split WebAssembly timeline document core (`timeline.wasm`).
+ */
+export async function loadTimelineWasmCore(
+  options?: Pick<LoadDocumentCoreOptions, "wasmBinary">
+): Promise<TimelineCoreModule> {
+  const mod = await importWasmPackage();
+  return mod.loadTimelineWasmCore(options);
+}
+
+export async function loadWasmTimelineCore(
+  options?: Pick<LoadDocumentCoreOptions, "wasmBinary">
+): Promise<TimelineCoreModule> {
+  return loadTimelineWasmCore(options);
+}
+
+/**
+ * Loads the Phase 4 timeline core module: uses the native N-API v8 addon when
+ * present on the host, falling back automatically to code-split `timeline.wasm`.
+ */
+export async function loadTimelineCore(
+  options?: LoadDocumentCoreOptions
+): Promise<TimelineCoreModule> {
+  if (options?.preferBackend === "wasm") {
+    return loadTimelineWasmCore({ wasmBinary: options.wasmBinary });
+  }
+
+  const nativeCore = tryLoadNapiTimelineCore({ napiPath: options?.napiPath });
+  if (nativeCore !== null) {
+    return nativeCore;
+  }
+
+  if (options?.preferBackend === "napi") {
+    const pkg = resolvePlatformPackageName() ?? `${process.platform}-${process.arch}`;
+    throw new Error(`Native N-API timeline core is unavailable for ${pkg}`);
+  }
+
+  return loadTimelineWasmCore({ wasmBinary: options?.wasmBinary });
+}
+
+export async function createTimelineHandle(
+  initialJson?: string,
+  options?: LoadDocumentCoreOptions
+): Promise<TimelineDocumentHandle> {
+  const mod = await loadTimelineCore(options);
+  return mod.createTimelineHandle(initialJson);
+}
+
+export async function evaluateTimelineOp(
+  initialJson: string,
+  opJson: string,
+  idSeed: string,
+  batchOpIndex = 0,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadTimelineCore(options);
+  return mod.evaluateTimelineOp(initialJson, opJson, idSeed, batchOpIndex);
+}
+
+export async function evaluateTimelineBatch(
+  initialJson: string,
+  opsJson: string,
+  idSeed: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadTimelineCore(options);
+  return mod.evaluateTimelineBatch(initialJson, opsJson, idSeed);
+}
+
+export async function applyTimelineDelta(
+  initialJson: string,
+  deltaJson: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadTimelineCore(options);
+  return mod.applyTimelineDelta(initialJson, deltaJson);
+}
+
+export async function areTimelineOpsIndependent(
+  opA: string,
+  opB: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadTimelineCore(options);
+  return mod.areTimelineOpsIndependent(opA, opB);
 }

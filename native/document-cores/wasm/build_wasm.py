@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build code-split wasm32 document cores (smoke, workflow, script, storyboard) from native/document-cores/."""
+"""Build code-split wasm32 document cores (smoke, workflow, script, storyboard, timeline) from native/document-cores/."""
 import argparse
 import json
 import os
@@ -101,6 +101,30 @@ STORYBOARD_SOURCES = [
     "common/id_seed.cpp",
     "storyboard/storyboard_core.cpp",
     "storyboard/storyboard_c_abi.cpp",
+]
+
+TIMELINE_EXPORTED_FUNCTIONS = [
+    "_malloc",
+    "_free",
+    "_nt_tl_create",
+    "_nt_tl_dispose",
+    "_nt_tl_destroy",
+    "_nt_tl_is_disposed",
+    "_nt_tl_init",
+    "_nt_tl_apply_op",
+    "_nt_tl_apply_batch",
+    "_nt_tl_apply_delta",
+    "_nt_tl_get_snapshot",
+    "_nt_tl_are_ops_independent",
+    "_nt_tl_last_output_ptr",
+    "_nt_tl_last_output_len",
+]
+
+TIMELINE_SOURCES = [
+    "common/save_json.cpp",
+    "common/id_seed.cpp",
+    "timeline/timeline_core.cpp",
+    "timeline/timeline_c_abi.cpp",
 ]
 
 COMPILE_FLAGS = [
@@ -217,7 +241,7 @@ def main() -> int:
     parser.add_argument("--nlohmann-include", type=Path, default=None, help="Include directory containing nlohmann/json.hpp")
     parser.add_argument(
         "--target",
-        choices=("all", "smoke", "workflow", "script", "storyboard"),
+        choices=("all", "smoke", "workflow", "script", "storyboard", "timeline"),
         default="all",
         help="Which code-split wasm module(s) to build (default: all)",
     )
@@ -291,6 +315,22 @@ def main() -> int:
             sources=STORYBOARD_SOURCES,
             exported_functions=STORYBOARD_EXPORTED_FUNCTIONS,
             manifest_name="storyboard.build.json",
+            compiler=compiler,
+            env=env,
+            core_root=core_root,
+            nlohmann_inc=nlohmann_inc,
+            out_dir=out_dir,
+            version_line=version_line,
+        )
+        if rc != 0:
+            return rc
+
+    if args.target in ("all", "timeline"):
+        rc = build_target(
+            name="timeline",
+            sources=TIMELINE_SOURCES,
+            exported_functions=TIMELINE_EXPORTED_FUNCTIONS,
+            manifest_name="timeline.build.json",
             compiler=compiler,
             env=env,
             core_root=core_root,

@@ -155,6 +155,44 @@ export interface StoryboardCoreModule {
   ): DocumentCoreCallResult;
 }
 
+export interface TimelineDocumentHandle {
+  applyOp(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDelta(deltaJson: string): DocumentCoreCallResult;
+  getSnapshot(indent?: number): DocumentCoreCallResult;
+  isDisposed(): boolean;
+  dispose(): void;
+}
+
+export interface TimelineCoreModule {
+  readonly backend: DocumentCoreBackendKind;
+  readonly abiVersion: number;
+  createTimelineHandle(initialJson?: string): TimelineDocumentHandle;
+  evaluateTimelineOp(
+    initialJson: string,
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  evaluateTimelineBatch(
+    initialJson: string,
+    opsJson: string,
+    idSeed: string
+  ): DocumentCoreCallResult;
+  applyTimelineDelta(
+    initialJson: string,
+    deltaJson: string
+  ): DocumentCoreCallResult;
+  areTimelineOpsIndependent(
+    opA: string,
+    opB: string
+  ): DocumentCoreCallResult;
+}
+
 export interface LoadWasmCoreOptions {
   /** Optional pre-fetched `.wasm` bytes (for browsers or custom bundlers). */
   readonly wasmBinary?: Uint8Array;
@@ -288,6 +326,40 @@ interface EmscriptenStoryboardInstance extends EmscriptenMemoryRuntime {
   _nt_sb_last_output_len(handlePtr: number): number;
 }
 
+interface EmscriptenTimelineInstance extends EmscriptenMemoryRuntime {
+  _nt_tl_create(): number;
+  _nt_tl_dispose(handlePtr: number): void;
+  _nt_tl_destroy(handlePtr: number): void;
+  _nt_tl_is_disposed(handlePtr: number): number;
+  _nt_tl_init(handlePtr: number, jsonPtr: number, jsonLen: number): number;
+  _nt_tl_apply_op(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint
+  ): number;
+  _nt_tl_apply_batch(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number
+  ): number;
+  _nt_tl_apply_delta(handlePtr: number, deltaPtr: number, deltaLen: number): number;
+  _nt_tl_get_snapshot(handlePtr: number, indent: number): number;
+  _nt_tl_are_ops_independent(
+    handlePtr: number,
+    opAPtr: number,
+    opALen: number,
+    opBPtr: number,
+    opBLen: number
+  ): number;
+  _nt_tl_last_output_ptr(handlePtr: number): number;
+  _nt_tl_last_output_len(handlePtr: number): number;
+}
+
 type EmscriptenFactory<T> = (moduleArg?: {
   wasmBinary?: Uint8Array;
   locateFile?: (path: string) => string;
@@ -360,6 +432,15 @@ function readScriptOutput(instance: EmscriptenScriptInstance, handlePtr: number)
 function readStoryboardOutput(instance: EmscriptenStoryboardInstance, handlePtr: number): string {
   const outPtr = instance._nt_sb_last_output_ptr(handlePtr);
   const outLen = instance._nt_sb_last_output_len(handlePtr);
+  if (outPtr === 0 || outLen === 0) {
+    return "";
+  }
+  return instance.UTF8ToString(outPtr, outLen);
+}
+
+function readTimelineOutput(instance: EmscriptenTimelineInstance, handlePtr: number): string {
+  const outPtr = instance._nt_tl_last_output_ptr(handlePtr);
+  const outLen = instance._nt_tl_last_output_len(handlePtr);
   if (outPtr === 0 || outLen === 0) {
     return "";
   }
@@ -817,6 +898,107 @@ function createStoryboardWasmHandle(
   return handle;
 }
 
+function createTimelineWasmHandle(
+  instance: EmscriptenTimelineInstance,
+  initialJson?: string
+): TimelineDocumentHandle {
+  const ptr = instance._nt_tl_create();
+  if (ptr === 0) {
+    throw new Error("Failed to allocate WASM timeline handle");
+  }
+
+  if (initialJson !== undefined && initialJson.length > 0) {
+    const initStatus = withUtf8Buffer(instance, initialJson, (jsonPtr, jsonLen) =>
+      instance._nt_tl_init(ptr, jsonPtr, jsonLen)
+    );
+    if (initStatus !== NT_DOC_STATUS.OK) {
+      const errJson = readTimelineOutput(instance, ptr);
+      instance._nt_tl_destroy(ptr);
+      throw new Error(errJson);
+    }
+  }
+
+  const token: FinalizerToken = {
+    destroy: (p) => instance._nt_tl_destroy(p),
+    ptr,
+  };
+
+  const handle: TimelineDocumentHandle = {
+    applyOp(opJson: string, idSeed: string, batchOpIndex = 0): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_tl_apply_op(
+            token.ptr,
+            opPtr,
+            opLen,
+            seedPtr,
+            seedLen,
+            batchBig
+          );
+          return { status, json: readTimelineOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_tl_apply_batch(
+            token.ptr,
+            opsPtr,
+            opsLen,
+            seedPtr,
+            seedLen
+          );
+          return { status, json: readTimelineOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyDelta(deltaJson: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_tl_apply_delta(token.ptr, dPtr, dLen);
+        return { status, json: readTimelineOutput(instance, token.ptr) };
+      });
+    },
+
+    getSnapshot(indent = 0): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const status = instance._nt_tl_get_snapshot(token.ptr, indent);
+      return { status, json: readTimelineOutput(instance, token.ptr) };
+    },
+
+    isDisposed(): boolean {
+      return token.ptr === 0 || instance._nt_tl_is_disposed(token.ptr) !== 0;
+    },
+
+    dispose(): void {
+      if (token.ptr === 0) {
+        return;
+      }
+      const currentPtr = token.ptr;
+      token.ptr = 0;
+      handleRegistry?.unregister(token);
+      instance._nt_tl_destroy(currentPtr);
+    },
+  };
+
+  handleRegistry?.register(handle, token, token);
+  return handle;
+}
+
 async function readDefaultWasmBinary(fileName: string): Promise<Uint8Array> {
   const wasmUrl = new URL(`../wasm/${fileName}`, import.meta.url);
   const isNode = Boolean(globalThis.process?.versions?.node);
@@ -840,6 +1022,7 @@ let cachedSmokeInstancePromise: Promise<EmscriptenSmokeInstance> | null = null;
 let cachedWorkflowInstancePromise: Promise<EmscriptenWorkflowInstance> | null = null;
 let cachedScriptInstancePromise: Promise<EmscriptenScriptInstance> | null = null;
 let cachedStoryboardInstancePromise: Promise<EmscriptenStoryboardInstance> | null = null;
+let cachedTimelineInstancePromise: Promise<EmscriptenTimelineInstance> | null = null;
 
 async function instantiateWasm<T>(
   jsName: string,
@@ -1267,4 +1450,153 @@ export async function applyStoryboardDelta(
 ): Promise<DocumentCoreCallResult> {
   const mod = await loadStoryboardWasmCore(options);
   return mod.applyStoryboardDelta(initialJson, deltaJson);
+}
+
+/**
+ * Loads the code-split Phase 4 timeline WebAssembly document core module (`timeline.wasm`).
+ * All stateless helpers create and dispose a transient handle inside `finally`
+ * so server WASM fallback never leaks resident handles in linear memory.
+ */
+export async function loadTimelineWasmCore(
+  options?: LoadWasmCoreOptions
+): Promise<TimelineCoreModule> {
+  let instancePromise: Promise<EmscriptenTimelineInstance>;
+  if (options?.wasmBinary) {
+    instancePromise = instantiateWasm<EmscriptenTimelineInstance>(
+      "timeline.mjs",
+      "timeline.wasm",
+      options
+    );
+  } else {
+    cachedTimelineInstancePromise ??= instantiateWasm<EmscriptenTimelineInstance>(
+      "timeline.mjs",
+      "timeline.wasm"
+    );
+    instancePromise = cachedTimelineInstancePromise;
+  }
+  const instance = await instancePromise;
+
+  return {
+    backend: "wasm",
+    abiVersion: 8,
+
+    createTimelineHandle(initialJson?: string): TimelineDocumentHandle {
+      return createTimelineWasmHandle(instance, initialJson);
+    },
+
+    evaluateTimelineOp(
+      initialJson: string,
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0
+    ): DocumentCoreCallResult {
+      const handle = createTimelineWasmHandle(
+        instance,
+        initialJson.length > 0 ? initialJson : undefined
+      );
+      try {
+        return handle.applyOp(opJson, idSeed, batchOpIndex);
+      } finally {
+        handle.dispose();
+      }
+    },
+
+    evaluateTimelineBatch(
+      initialJson: string,
+      opsJson: string,
+      idSeed: string
+    ): DocumentCoreCallResult {
+      const handle = createTimelineWasmHandle(
+        instance,
+        initialJson.length > 0 ? initialJson : undefined
+      );
+      try {
+        return handle.applyBatch(opsJson, idSeed);
+      } finally {
+        handle.dispose();
+      }
+    },
+
+    applyTimelineDelta(initialJson: string, deltaJson: string): DocumentCoreCallResult {
+      const handle = createTimelineWasmHandle(
+        instance,
+        initialJson.length > 0 ? initialJson : undefined
+      );
+      try {
+        return handle.applyDelta(deltaJson);
+      } finally {
+        handle.dispose();
+      }
+    },
+
+    areTimelineOpsIndependent(opA: string, opB: string): DocumentCoreCallResult {
+      const ptr = instance._nt_tl_create();
+      if (ptr === 0) {
+        throw new Error("Failed to allocate WASM timeline handle");
+      }
+      try {
+        return withUtf8Buffer(instance, opA, (aPtr, aLen) =>
+          withUtf8Buffer(instance, opB, (bPtr, bLen) => {
+            const status = instance._nt_tl_are_ops_independent(ptr, aPtr, aLen, bPtr, bLen);
+            return { status, json: readTimelineOutput(instance, ptr) };
+          })
+        );
+      } finally {
+        instance._nt_tl_destroy(ptr);
+      }
+    },
+  };
+}
+
+export async function loadTimelineCore(
+  options?: LoadWasmCoreOptions
+): Promise<TimelineCoreModule> {
+  return loadTimelineWasmCore(options);
+}
+
+export async function createTimelineHandle(
+  initialJson?: string,
+  options?: LoadWasmCoreOptions
+): Promise<TimelineDocumentHandle> {
+  const mod = await loadTimelineWasmCore(options);
+  return mod.createTimelineHandle(initialJson);
+}
+
+export async function evaluateTimelineOp(
+  initialJson: string,
+  opJson: string,
+  idSeed: string,
+  batchOpIndex = 0,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadTimelineWasmCore(options);
+  return mod.evaluateTimelineOp(initialJson, opJson, idSeed, batchOpIndex);
+}
+
+export async function evaluateTimelineBatch(
+  initialJson: string,
+  opsJson: string,
+  idSeed: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadTimelineWasmCore(options);
+  return mod.evaluateTimelineBatch(initialJson, opsJson, idSeed);
+}
+
+export async function applyTimelineDelta(
+  initialJson: string,
+  deltaJson: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadTimelineWasmCore(options);
+  return mod.applyTimelineDelta(initialJson, deltaJson);
+}
+
+export async function areTimelineOpsIndependent(
+  opA: string,
+  opB: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadTimelineWasmCore(options);
+  return mod.areTimelineOpsIndependent(opA, opB);
 }
