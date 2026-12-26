@@ -1,8 +1,7 @@
 import { IS_NODE, importHidden, isAuthEnforced } from "@nodetool-ai/config";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import { bytesToBase64, tagAsServer } from "@nodetool-ai/nodes-utils";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { isSafePublicHttpsUrl } from "@nodetool-ai/runtime/safe-url";
+import { isSafePublicHttpsUrl, type ProcessingContext } from "@nodetool-ai/runtime";
 
 /** The single `output` slot `lib.browser.Screenshot` declares: a PNG image ref. */
 type ScreenshotLibNodeOutputs = {
