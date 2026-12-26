@@ -103,12 +103,21 @@ export async function* runBrowserWorkflow(
     platform: opts.platform ?? "browser"
   });
 
-  while (true) {
-    const next = await gen.next();
-    if (next.done) {
-      return stampResult(next.value, jobId, workflowId);
+  let done = false;
+  try {
+    while (true) {
+      const next = await gen.next();
+      if (next.done) {
+        done = true;
+        return stampResult(next.value, jobId, workflowId);
+      }
+      yield stamp(next.value, jobId, workflowId);
     }
-    yield stamp(next.value, jobId, workflowId);
+  } finally {
+    if (!done) {
+      // SAFETY: early consumer exit discards the inner generator return value.
+      await gen.return(undefined as never);
+    }
   }
 }
 
