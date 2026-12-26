@@ -412,4 +412,305 @@ describe("BrowserAudioSession transport selection and IR loading", () => {
     expect(queriedSinks).toEqual([1]);
     core.dispose();
   });
+
+  it("gates SharedParamReader on expectedEpoch until configureSlots publishes the matching epoch", () => {
+    const sab = createSharedParamBuffer(8);
+    const writer = new SharedParamWriter(sab);
+    const reader = new SharedParamReader(sab);
+
+    writer.configureSlots([10], [440], 1);
+    reader.resetCursor(1);
+    const applied: Array<[number, number]> = [];
+    expect(reader.readUpdated((slot, value) => applied.push([slot, value]))).toEqual({
+      applied: 1,
+      contended: 0,
+    });
+    expect(applied).toEqual([[10, 440]]);
+
+    // Advance writer in epoch 1 while reader moves to epoch 2 (hot reload / reset race window).
+    writer.setSlotValue(10, 880);
+    reader.resetCursor(2);
+    applied.length = 0;
+    expect(reader.readUpdated((slot, value) => applied.push([slot, value]))).toEqual({
+      applied: 0,
+      contended: 0,
+    });
+    expect(applied).toEqual([]);
+
+    // Once writer configures epoch 2, reader resumes applying updates.
+    writer.configureSlots([10], [220], 2);
+    expect(reader.readUpdated((slot, value) => applied.push([slot, value]))).toEqual({
+      applied: 1,
+      contended: 0,
+    });
+    expect(applied).toEqual([[10, 220]]);
+  });
+
+  it("resets SharedParamWriter on reset() and avoids stale params during hot plan reload", async () => {
+    const heapBuffer = new ArrayBuffer(65536);
+    const heapU8 = new Uint8Array(heapBuffer);
+    const heapU32 = new Uint32Array(heapBuffer);
+    const heapF32 = new Float32Array(heapBuffer);
+    const slotIdsPtr = 2048;
+    const sink0Ptr = 4096;
+    heapF32.fill(0.5, sink0Ptr >>> 2, (sink0Ptr >>> 2) + 256);
+    let nextAlloc = 16384;
+    let initialParams = new Map<number, number>();
+    let currentParams = new Map<number, number>();
+    let paramSlots: number[] = [];
+    const appliedParamCalls: Array<[number, number]> = [];
+
+    const mockWasm: RealtimeAudioWasmModule = {
+      HEAPU8: heapU8,
+      HEAPU32: heapU32,
+      HEAPF32: heapF32,
+      UTF8ToString: () => "",
+      stringToUTF8: (str, outPtr) => {
+        const bytes = new TextEncoder().encode(str);
+        heapU8.set(bytes, outPtr);
+        heapU8[outPtr + bytes.length] = 0;
+      },
+      lengthBytesUTF8: (str) => new TextEncoder().encode(str).length,
+      _malloc: (bytes) => {
+        const ptr = nextAlloc;
+        nextAlloc += (bytes + 7) & ~7;
+        return ptr;
+      },
+      _free: () => {},
+      _nt_rt_audio_create: () => 1,
+      _nt_rt_audio_destroy: () => {},
+      _nt_rt_audio_clear_slots: () => {},
+      _nt_rt_audio_stage_slot: () => 1,
+      _nt_rt_audio_load_plan: (_engine, jsonPtr, jsonLen) => {
+        const text = new TextDecoder().decode(heapU8.subarray(jsonPtr, jsonPtr + jsonLen));
+        const plan = JSON.parse(text) as { params: { slot: number; value: number }[] };
+        initialParams = new Map(plan.params.map((p) => [p.slot, p.value]));
+        currentParams = new Map(initialParams);
+        paramSlots = plan.params.map((p) => p.slot);
+        for (let i = 0; i < paramSlots.length; ++i) {
+          heapU32[(slotIdsPtr >>> 2) + i] = paramSlots[i];
+        }
+        return 1;
+      },
+      _nt_rt_audio_last_error: () => 0,
+      _nt_rt_audio_reset: () => {
+        currentParams = new Map(initialParams);
+      },
+      _nt_rt_audio_set_tempo: () => {},
+      _nt_rt_audio_has_plan: () => 1,
+      _nt_rt_audio_sample_rate: () => 48000,
+      _nt_rt_audio_quantum: () => 128,
+      _nt_rt_audio_channels: () => 2,
+      _nt_rt_audio_sink_count: () => 1,
+      _nt_rt_audio_playback_sink_index: () => 0,
+      _nt_rt_audio_node_count: () => 1,
+      _nt_rt_audio_param_count: () => paramSlots.length,
+      _nt_rt_audio_param_slot_ids: () => slotIdsPtr,
+      _nt_rt_audio_set_param_by_slot: (_engine, slotId, value) => {
+        currentParams.set(slotId, value);
+        appliedParamCalls.push([slotId, value]);
+        return 1;
+      },
+      _nt_rt_audio_push_event: () => 1,
+      _nt_rt_audio_process_quantum: () => 1,
+      _nt_rt_audio_sink_ptr: () => sink0Ptr,
+      _nt_rt_audio_meter_peak: () => 0,
+      _nt_rt_audio_meter_rms: () => 0,
+      _nt_rt_audio_stream_frame: () => 128,
+      _nt_rt_audio_non_finite_count: () => 0,
+      _nt_rt_audio_late_event_count: () => 0,
+      _nt_rt_audio_dropped_event_count: () => 0,
+      _nt_rt_audio_linked_states: () => 0,
+    };
+
+    let core!: RealtimeAudioWorkletCore;
+    let holdWorkletReplies = false;
+    const heldReplies: Array<() => void> = [];
+    const flushReplies = () => {
+      while (heldReplies.length > 0) {
+        heldReplies.shift()?.();
+      }
+    };
+
+    const fakeContext: BrowserAudioContextLike = {
+      sampleRate: 48000,
+      audioWorklet: { addModule: async () => {} },
+    };
+
+    const session = await BrowserAudioSession.create(fakeContext, {
+      workletModuleUrl: "/worklet.js",
+      crossOriginIsolated: true,
+      hasSharedArrayBuffer: true,
+      nodeFactory: (_ctx, _name, options) => {
+        const node: BrowserAudioWorkletNodeLike = {
+          port: {
+            onmessage: null,
+            postMessage: (raw) => {
+              core.handleMessage(raw as MainToWorkletMessage);
+            },
+          },
+        };
+        core = new RealtimeAudioWorkletCore(
+          {
+            postMessage: (msg) => {
+              const deliver = () => {
+                node.port.onmessage?.({ data: msg } as MessageEvent);
+              };
+              if (holdWorkletReplies) {
+                heldReplies.push(deliver);
+              } else {
+                queueMicrotask(deliver);
+              }
+            },
+          },
+          async () => mockWasm,
+          options.processorOptions,
+        );
+        return node;
+      },
+    });
+
+    const descriptors = new Map<string, LiveDescriptor>([
+      [
+        "test.Osc",
+        {
+          kind: "dsp",
+          kernel: "oscillator",
+          stateVersion: 1,
+          inputs: [],
+          output: "audio",
+          params: [
+            { property: "frequency", default: 440 },
+            { property: "amplitude", default: 0.5 },
+          ],
+        },
+      ],
+      ["test.AudioOut", { kind: "audio-output", input: "audio", sink: "device" }],
+    ]);
+
+    const compileOsc = (frequency: number, revision: number) => ({
+      graph: {
+        nodes: [
+          { id: "osc", type: "test.Osc", properties: { frequency, amplitude: 0.5 } },
+          { id: "out", type: "test.AudioOut", properties: {} },
+        ],
+        edges: [
+          { id: "e1", source: "osc", sourceHandle: "audio", target: "out", targetHandle: "audio" },
+        ],
+      },
+      descriptors,
+      outputs: ["out"],
+      session: {
+        sampleRate: 48000 as const,
+        quantum: 128 as const,
+        channels: "stereo" as const,
+        width: 64,
+        height: 64,
+        seed: 7,
+      },
+      revision,
+    });
+
+    const loaded1 = await session.compileAndLoad(compileOsc(220, 1));
+    expect(loaded1.status).toBe("ok");
+    if (loaded1.status !== "ok") {
+      throw new Error("Expected plan 1 load");
+    }
+    const freqSlot = loaded1.plan.params.find((p) => p.field === "frequency")!.slot;
+
+    // Update param over shared memory and render one quantum.
+    expect(session.setParam(freqSlot, 660)).toBe(true);
+    core.processBlock([new Float32Array(128), new Float32Array(128)]);
+    expect(currentParams.get(freqSlot)).toBe(660);
+
+    // Pause reply delivery during reset() to simulate quanta running before main thread handles reset-done.
+    holdWorkletReplies = true;
+    appliedParamCalls.length = 0;
+    const resetPromise = session.reset();
+    core.processBlock([new Float32Array(128), new Float32Array(128)]);
+    expect(currentParams.get(freqSlot)).toBe(220);
+    expect(appliedParamCalls).toEqual([]);
+
+    // Deliver reset-done and confirm SharedParamWriter is reset so setting 660 again is not deduplicated.
+    holdWorkletReplies = false;
+    flushReplies();
+    await resetPromise;
+    core.processBlock([new Float32Array(128), new Float32Array(128)]);
+    expect(currentParams.get(freqSlot)).toBe(220);
+
+    expect(session.setParam(freqSlot, 660)).toBe(true);
+    core.processBlock([new Float32Array(128), new Float32Array(128)]);
+    expect(currentParams.get(freqSlot)).toBe(660);
+
+    // Hot-reload Plan 2 (default 330) while holding plan-loaded reply to exercise the reload race window.
+    holdWorkletReplies = true;
+    appliedParamCalls.length = 0;
+    const reloadPromise = session.compileAndLoad(compileOsc(330, 2));
+
+    // Even an in-flight stale param write from Plan 1 must not pollute Plan 2 before epoch 3 is configured.
+    expect(session.setParam(freqSlot, 999)).toBe(true);
+    core.processBlock([new Float32Array(128), new Float32Array(128)]);
+    expect(currentParams.get(freqSlot)).toBe(330);
+    expect(appliedParamCalls).toEqual([]);
+
+    // Complete hot reload and verify new Plan 2 updates flow normally.
+    holdWorkletReplies = false;
+    flushReplies();
+    const loaded2 = await reloadPromise;
+    expect(loaded2.status).toBe("ok");
+    core.processBlock([new Float32Array(128), new Float32Array(128)]);
+    expect(currentParams.get(freqSlot)).toBe(330);
+
+    expect(session.setParam(freqSlot, 770)).toBe(true);
+    core.processBlock([new Float32Array(128), new Float32Array(128)]);
+    expect(currentParams.get(freqSlot)).toBe(770);
+
+    session.dispose();
+    core.dispose();
+  });
+
+  it("posts an error without hanging or unhandled rejections when wasmBinary instantiation fails", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const messages: WorkletToMainMessage[] = [];
+      let resolveError!: (msg: WorkletToMainMessage) => void;
+      const errorMessagePromise = new Promise<WorkletToMainMessage>((resolve) => {
+        resolveError = resolve;
+      });
+
+      const core = new RealtimeAudioWorkletCore(
+        {
+          postMessage: (msg) => {
+            messages.push(msg);
+            if (msg.type === "error") {
+              resolveError(msg);
+            }
+          },
+        },
+        (moduleArg) =>
+          new Promise<RealtimeAudioWasmModule>(() => {
+            // Mirrors Emscripten: calls instantiateWasm and waits forever for receiveInstance.
+            moduleArg?.instantiateWasm?.({}, () => {});
+          }),
+        { wasmBinary: new Uint8Array([0x00, 0x01, 0x02, 0x03]) },
+      );
+
+      const errorMsg = await errorMessagePromise;
+      expect(errorMsg.type).toBe("error");
+      if (errorMsg.type === "error") {
+        expect(errorMsg.message.length).toBeGreaterThan(0);
+      }
+      expect(messages).toHaveLength(1);
+      // Allow another turn to confirm no unhandledRejection fires asynchronously.
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(unhandled).toEqual([]);
+      core.dispose();
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
 });
