@@ -5,6 +5,21 @@ export type LiveRunTraceUpdate = StoredRunTraceUpdate & { resnapshot_required?: 
 const MAX_BUFFERED_SPANS = 128;
 const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
 
+/**
+ * Serialized size of each published update. Every socket of the user gets
+ * the same update object, so it is serialized once, not once per socket.
+ */
+const updateBytes = new WeakMap<StoredRunTraceUpdate, number>();
+
+function sizeOf(update: StoredRunTraceUpdate): number {
+  let bytes = updateBytes.get(update);
+  if (bytes === undefined) {
+    bytes = Buffer.byteLength(JSON.stringify(update));
+    updateBytes.set(update, bytes);
+  }
+  return bytes;
+}
+
 /** One transport write at a time, with a bounded cache of each span's latest record. */
 export class RunTraceLiveDelivery {
   private readonly queued = new Map<string, { update: StoredRunTraceUpdate; bytes: number }>();
@@ -31,7 +46,7 @@ export class RunTraceLiveDelivery {
       this.queuedBytes -= previous.bytes;
       this.resnapshotRequired = true;
     }
-    const bytes = Buffer.byteLength(JSON.stringify(update));
+    const bytes = sizeOf(update);
     if (bytes > this.limits.bytes) {
       this.resnapshotRequired = true;
       return;
