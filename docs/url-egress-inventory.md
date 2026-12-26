@@ -136,6 +136,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | PixelDojo image and video result downloads | `packages/runtime/src/providers/pixeldojo-provider.ts` | provider response |
 | BytePlus Seedance video result downloads | `packages/runtime/src/providers/byteplus-provider.ts` | provider response |
 | KIE endpoint result downloads (`downloadMedia`) | `packages/runtime/src/providers/kie-endpoint.ts` | provider response |
+| KIE media input upload | `packages/kie-nodes/src/kie-base.ts` | workflow |
 | Topaz result downloads and video part uploads | `packages/runtime/src/providers/topaz-provider.ts` | provider response |
 | Gemini node video download | `packages/llm-nodes/src/nodes/gemini.ts` | provider response |
 | Mistral API nodes | `packages/llm-nodes/src/nodes/mistral.ts` | fixed host (`api.mistral.ai` via `host.io.fetch` / `safeFetch`) |
