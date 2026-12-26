@@ -124,10 +124,33 @@ async function startPlayer(game: GameDocument, verifiedAssets: VerifiedStandalon
   const input = new GameInput();
   // HUD buttons press their input actions on the same input, by pointer, touch or gamepad focus.
   const hud = new GameUiController(input, browserGameUiMeasure(game.id));
-  const detachHud = attachGameUiPointer(canvas, hud, () => gameUiViewport2D(latest), () => !paused);
-  const detachMouse = attachGameMouseInput(canvas, input, { active: () => !paused && !document.hidden });
-  let hudInsets = browserGameUiInsets(canvas, gameUiViewport2D(latest));
-  window.addEventListener("resize", () => { hudInsets = browserGameUiInsets(canvas, gameUiViewport2D(latest)); });
+  let activeCanvas: HTMLCanvasElement = renderer.canvas ?? canvas;
+  let detachHud: () => void = () => undefined;
+  let detachMouse: () => void = () => undefined;
+  let hudInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+  function updateHudInsets(): void {
+    hudInsets = browserGameUiInsets(activeCanvas, gameUiViewport2D(latest));
+  }
+  function attachCanvas(next: HTMLCanvasElement): void {
+    detachMouse();
+    detachHud();
+    activeCanvas = next;
+    detachHud = attachGameUiPointer(activeCanvas, hud, () => gameUiViewport2D(latest), () => !paused);
+    detachMouse = attachGameMouseInput(activeCanvas, input, { active: () => !paused && !document.hidden });
+    updateHudInsets();
+  }
+  function syncCanvas(): void {
+    if (disposed) { return; }
+    const current = renderer.canvas;
+    if (current && current !== activeCanvas) {
+      attachCanvas(current);
+    }
+  }
+  attachCanvas(activeCanvas);
+  window.addEventListener("resize", () => {
+    syncCanvas();
+    updateHudInsets();
+  });
   let touchControls: GameTouchControls | undefined;
   function releaseAll(): void {
     touchControls?.release();
@@ -149,7 +172,10 @@ async function startPlayer(game: GameDocument, verifiedAssets: VerifiedStandalon
     touchControls = mountTouchControls(touchRoot, {
       layout: touchLayout(resolveGameInputBindings(game)), onChange: (state) => input.setTouch(state),
       active: () => !paused && !document.hidden,
-      claimPointer: (event) => claimGameUiPointer(canvas, hud, gameUiViewport2D(latest), event),
+      claimPointer: (event) => {
+        syncCanvas();
+        return claimGameUiPointer(activeCanvas, hud, gameUiViewport2D(latest), event);
+      },
       releasePointer: (id) => hud.pointerUp(id)
     });
   }
@@ -222,6 +248,7 @@ async function startPlayer(game: GameDocument, verifiedAssets: VerifiedStandalon
       return { tick: frame.tick, frameNumber };
     } finally {
       if (rendering === pending) { rendering = undefined; }
+      syncCanvas();
     }
   }
   let accumulator = 0;
@@ -263,6 +290,7 @@ async function startPlayer(game: GameDocument, verifiedAssets: VerifiedStandalon
     rendering = renderer.render(hud.annotate(latest), interpolation, particles)
       .then((stats) => {
         if (disposed) { return; }
+        syncCanvas();
         frameNumber += 1;
         budget.observe({ drawCalls: stats.drawCalls, particles: particles.count, voices: gameAudioVoiceCount(audio.mixerState()) });
         if (effects.some((effect) => !effect.required) && renderer.capabilities.fallbackReason) {
@@ -271,6 +299,7 @@ async function startPlayer(game: GameDocument, verifiedAssets: VerifiedStandalon
       })
       .catch((error: unknown) => {
         if (!disposed) {
+          syncCanvas();
           setPaused(true);
           showStatus(error instanceof Error ? error.message : "Rendering failed");
         }

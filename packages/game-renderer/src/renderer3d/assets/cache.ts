@@ -28,7 +28,7 @@ export class GameModelCache3D {
   async get(id: string): Promise<CachedModel> {
     let pending = this.models.get(id);
     if (!pending) {
-      pending = (async () => {
+      const load = (async () => {
         const started = performance.now();
         const source = await this.options.resolveModel?.(id, this.controller.signal);
         this.controller.signal.throwIfAborted();
@@ -55,6 +55,10 @@ export class GameModelCache3D {
         this.modelLoadMs += performance.now() - started;
         return cached;
       })();
+      pending = load.catch((error: unknown) => {
+        if (this.models.get(id) === pending) { this.models.delete(id); }
+        throw error;
+      });
       this.models.set(id, pending);
     }
     return pending;
