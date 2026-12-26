@@ -14,7 +14,8 @@ import type {
   GetSecret,
   Message,
   ProviderStreamItem,
-  ProviderTool
+  ProviderTool,
+  ToolCall as ProviderToolCall
 } from "@nodetool-ai/runtime";
 import {
   BaseProvider as BaseProviderClass,
@@ -27,6 +28,7 @@ import {
   PythonProvider,
   registerProvider,
   syncCustomProviders,
+  unregisterProvider,
   RECOMMENDED_MODELS
 } from "@nodetool-ai/runtime";
 import { initializeInstalledExecutionHost } from "@nodetool-ai/pack-manager";
@@ -208,7 +210,8 @@ function isKnownProvider(providerId: string): providerId is KnownProvider {
 
 /** The default model for a provider id, or undefined when the provider has none. */
 export function defaultModelFor(providerId: string): string | undefined {
-  return isKnownProvider(providerId) ? DEFAULT_MODELS[providerId] : undefined;
+  const id = providerId.toLowerCase();
+  return isKnownProvider(id) ? DEFAULT_MODELS[id] : undefined;
 }
 
 function hasAccountCatalog(
@@ -225,9 +228,10 @@ function hasAccountCatalog(
 export async function resolveDefaultModel(
   providerId: string
 ): Promise<string | undefined> {
-  if (providerId !== "codex") { return defaultModelFor(providerId); }
-  const provider = await createProviderStrict(providerId);
-  if (!hasAccountCatalog(provider)) { return defaultModelFor(providerId); }
+  const id = providerId.toLowerCase();
+  if (id !== "codex") { return defaultModelFor(id); }
+  const provider = await createProviderStrict(id);
+  if (!hasAccountCatalog(provider)) { return defaultModelFor(id); }
   try {
     const [first] = await provider.listAccountLanguageModels();
     return first.id;
@@ -265,14 +269,35 @@ const resolveForUser1: GetSecret = async (key) => {
  */
 let pythonProvidersPromise: Promise<void> | null = null;
 let pythonBridge: ReturnType<typeof createPythonBridge> | null = null;
+let pythonProvidersEpoch = 0;
+const registeredPythonProviderIds = new Set<string>();
+
+function unregisterPythonProviders(): void {
+  for (const id of registeredPythonProviderIds) {
+    unregisterProvider(id);
+  }
+  registeredPythonProviderIds.clear();
+}
+
 async function ensurePythonProvidersRegistered(): Promise<void> {
   if (!pythonProvidersPromise) {
+    const epoch = pythonProvidersEpoch;
     pythonProvidersPromise = (async () => {
       await initializeInstalledExecutionHost(import.meta.url);
+      if (epoch !== pythonProvidersEpoch) {
+        throw new Error("Python providers were closed during startup.");
+      }
       const bridge = createPythonBridge();
       pythonBridge = bridge;
       await bridge.connect();
-      for (const info of await bridge.listProviders()) {
+      if (epoch !== pythonProvidersEpoch) {
+        throw new Error("Python providers were closed during startup.");
+      }
+      const infos = await bridge.listProviders();
+      if (epoch !== pythonProvidersEpoch) {
+        throw new Error("Python providers were closed during startup.");
+      }
+      for (const info of infos) {
         // Don't shadow a TS-native provider that owns the same id (e.g. the
         // hosted HuggingFace provider vs. the Python local one).
         if (listRegisteredProviderIds().includes(info.id)) continue;
@@ -285,11 +310,15 @@ async function ensurePythonProvidersRegistered(): Promise<void> {
           _id: info.id,
           _capabilities: info.capabilities
         });
+        registeredPythonProviderIds.add(info.id);
       }
     })().catch((err) => {
-      pythonProvidersPromise = null;
-      pythonBridge?.close();
-      pythonBridge = null;
+      if (epoch === pythonProvidersEpoch) {
+        pythonProvidersPromise = null;
+        pythonBridge?.close();
+        pythonBridge = null;
+        unregisterPythonProviders();
+      }
       throw err;
     });
   }
@@ -301,9 +330,11 @@ async function ensurePythonProvidersRegistered(): Promise<void> {
  * process, so a command that leaves it running never exits.
  */
 export function closePythonProviders(): void {
+  pythonProvidersEpoch += 1;
   pythonBridge?.close();
   pythonBridge = null;
   pythonProvidersPromise = null;
+  unregisterPythonProviders();
 }
 
 /**
@@ -342,7 +373,9 @@ export async function ensureCustomProvidersRegistered(): Promise<void> {
       if (setting) {
         syncCustomProviders(parseCustomProviderCatalog(setting.getValue()));
       }
-    })().catch(() => undefined);
+    })().catch(() => {
+      customProvidersPromise = null;
+    });
   }
   return customProvidersPromise;
 }
@@ -530,10 +563,11 @@ export async function listProviderModels(
   providerId: string,
   kind: ProviderModelKind
 ): Promise<UnifiedModel[]> {
+  const id = providerId.toLowerCase();
   // Explicit discovery may show test models without admitting them to automatic selection.
-  const provider = providerId === "fake" && kind === "llm"
+  const provider = id === "fake" && kind === "llm"
     ? new FakeProvider()
-    : await createProviderStrict(providerId);
+    : await createProviderStrict(id);
   if (kind === "llm") {
     const models = await provider.getAvailableLanguageModels();
     const toolSupport = await Promise.all(
@@ -679,12 +713,17 @@ export class WebSocketProvider extends BaseProviderClass {
     maxTokens?: number;
   }): Promise<Message> {
     let content = "";
+    const toolCalls: ProviderToolCall[] = [];
     for await (const item of this.generateMessages(args)) {
       if ("type" in item && item.type === "chunk") {
         content += item.content ?? "";
+      } else if (!("type" in item)) {
+        toolCalls.push(item);
       }
     }
-    return { role: "assistant", content };
+    return toolCalls.length > 0
+      ? { role: "assistant", content, toolCalls }
+      : { role: "assistant", content };
   }
 
   async *generateMessages(args: {
