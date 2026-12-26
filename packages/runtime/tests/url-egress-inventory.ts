@@ -647,6 +647,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Resolves a document- or browser-authored fontFamily not in the bundled catalog against the google/fonts GitHub repo; assertGoogleFontsUrlAllowed narrows every URL to raw.githubusercontent.com before safeFetch runs its own check."
   ),
   guardedSafeFetch(
+    "packages/transformers-js-nodes/src/nodes/text-to-speech.ts",
+    "SpeechT5 speaker embeddings fetch",
+    "workflow",
+    "Fetches workflow-supplied SpeechT5 speaker embedding URLs as bounded float32 bytes through safeFetch before passing a Float32Array to Transformers.js."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/anthropic-provider.ts",
     "Anthropic media input",
     "workflow",
