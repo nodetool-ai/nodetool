@@ -14,6 +14,10 @@ import { TRPCError } from "@trpc/server";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { createLogger } from "@nodetool-ai/config";
 import {
+  documentHistorySummarySchema,
+  documentUiHintTypeSchema
+} from "@nodetool-ai/protocol";
+import {
   DaemonCapability,
   type ChangeEvent,
   type DaemonError,
@@ -89,6 +93,7 @@ const RESOURCE_TYPE_TO_DAEMON_KIND: Readonly<Record<string, string>> = {
   workflow: "workflow",
   timelinesequence: "timeline",
   imagedocument: "image_document",
+  sketch: "image_document",
   storyboard: "storyboard",
   script: "script",
   jsscript: "jsscript",
@@ -264,9 +269,15 @@ export async function enforceDaemonSingleUserOwner(
   });
 }
 
+/** Normalize wire daemon document kind aliases (`"sketch"` -> `"image_document"`). */
+export function normalizeDaemonDocumentKind(kind: string): string {
+  return kind === "sketch" ? "image_document" : kind;
+}
+
 /** Map a daemon `ChangeEvent.kind` wire string to `ResourceChange.resource_type`. */
 export function daemonKindToResourceType(kind: string): string {
-  return DAEMON_KIND_TO_RESOURCE_TYPE[kind] ?? kind;
+  const normalized = normalizeDaemonDocumentKind(kind);
+  return DAEMON_KIND_TO_RESOURCE_TYPE[normalized] ?? normalized;
 }
 
 /** Map a lowercased model class name (`resource_type`) to a daemon `WriteEvent.kind`, or null if unwatched. */
@@ -339,6 +350,49 @@ export function daemonChangeEventToResourceBusSignal(
   }
   if (typeof event.revision?.schemaVersion === "number") {
     payload.schema_version = event.revision.schemaVersion;
+  }
+  if (typeof event.revision?.rev === "number") {
+    payload.revision = event.revision.rev;
+  }
+  if (typeof event.baseRev === "number") {
+    payload.base_revision = event.baseRev;
+  }
+  if (typeof event.mutationId === "string" && event.mutationId.length > 0) {
+    payload.mutation_id = event.mutationId;
+  }
+  if (typeof event.deltaOmitted === "boolean") {
+    payload.delta_omitted = event.deltaOmitted;
+  }
+  if (typeof event.deltaJson === "string" && event.deltaJson.length > 0 && !event.deltaOmitted) {
+    try {
+      const parsed: unknown = JSON.parse(event.deltaJson);
+      if (isRecord(parsed)) {
+        const delta: Record<string, unknown> = { ...parsed };
+        if (delta["kind"] === "sketch") {
+          delta["kind"] = "image_document";
+        }
+        payload.delta = delta;
+      } else {
+        payload.delta_omitted = true;
+      }
+    } catch {
+      payload.delta_omitted = true;
+    }
+  }
+  if (event.history !== undefined) {
+    const parsedHistory = documentHistorySummarySchema.safeParse(event.history);
+    if (parsedHistory.success) {
+      payload.history = parsedHistory.data;
+    }
+  }
+  if (event.uiHint !== undefined) {
+    const parsedHintType = documentUiHintTypeSchema.safeParse(event.uiHint.hintType);
+    if (parsedHintType.success) {
+      payload.ui_hint = {
+        hintType: parsedHintType.data,
+        payload: event.uiHint.payload
+      };
+    }
   }
   return payload;
 }

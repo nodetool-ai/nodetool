@@ -46,6 +46,26 @@ export {
   type DaemonBinaryOptions,
   type OptionalNativeRuntimePaths
 } from "./launch.js";
+export type {
+  DaemonDocumentApplyBatchParams,
+  DaemonDocumentApplyOpParams,
+  DaemonDocumentCheckpointOutcome,
+  DaemonDocumentCheckpointParams,
+  DaemonDocumentCommitPatchParams,
+  DaemonDocumentDeltasSinceParams,
+  DaemonDocumentDeltasSinceResult,
+  DaemonDocumentFeedCursor,
+  DaemonDocumentHistorySummary,
+  DaemonDocumentMutationOutcome,
+  DaemonDocumentProjectScope,
+  DaemonDocumentRevisionDeltaEntry,
+  DaemonDocumentsCallOptions,
+  DaemonDocumentsClient,
+  DaemonDocumentSnapshotParams,
+  DaemonDocumentSnapshotResult,
+  DaemonDocumentUiHintParams,
+  DaemonDocumentUndoParams
+} from "./documents.js";
 export {
   DaemonCapability,
   isVersionNewer,
@@ -58,6 +78,7 @@ export {
   type ChangeEvent,
   type ChangeKind,
   type ChangeRevision,
+  type ChangeUiHint,
   type EventFrame,
   type FeedCursor,
   type Limits,
@@ -66,6 +87,7 @@ export {
   type SubscribeParams,
   type SubscribeResult,
   type Welcome,
+  type WriteChangeKind,
   type WriteEvent
 } from "./messages.js";
 export {

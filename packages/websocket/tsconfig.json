@@ -162,6 +162,9 @@
       "path": "../asset-services"
     },
     {
+      "path": "../document-cores"
+    },
+    {
       "path": "../document-services"
     },
     {
