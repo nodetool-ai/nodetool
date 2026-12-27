@@ -17,7 +17,7 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let onWriterLockAcquired: ((handle: { lockPath: string; helperPid?: number; isLost: boolean; release: () => Promise<void> }) => void) | null = null;
 let tryAcquireWriterLockHook:
@@ -376,6 +376,10 @@ describe("production server single-writer lock", () => {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
+
+  beforeEach(() => {
+    setEnv("NODETOOL_DAEMON", "0");
+  });
 
   afterEach(async () => {
     onWriterLockAcquired = null;
