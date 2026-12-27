@@ -368,7 +368,7 @@ std::vector<EdgeMark> edgeMarks(const EditDoc& doc, const EditPoints& points) {
 
 TrimResult trimBy(const EditDoc& doc, const EditPoints& points,
                   const std::function<double(const EditDoc&, const EditPoint&)>& wantedMs, const Env& env) {
-    TrimResult result{doc.clips};
+    TrimResult result;
     EditDoc current = doc;
     IdSet starts;
     IdSet ends;
@@ -382,16 +382,19 @@ TrimResult trimBy(const EditDoc& doc, const EditPoints& points,
         if (wanted == 0 || !std::isfinite(wanted)) { continue; }
         const bool follow = canFollowLinks(current, point, env);
         const auto beforeOverlap = overlaps(current.clips);
-        const auto attempt = [&](double deltaMs) -> std::optional<ClipList> {
+        const auto attempt = [&](double deltaMs) -> std::optional<TrimResult> {
             if (point.kind == Kind::Ripple && !follow && group.size() > 1) { return std::nullopt; }
             EditDoc candidate = current;
+            TrimResult attempted;
             const size_t count = follow ? 1 : group.size();
             try {
                 for (size_t j = 0; j < count; ++j) {
                     const auto& p = group[j];
                     auto next = candidate;
                     for (const auto& request : requestsFor(candidate, p, deltaMs, follow, env)) {
-                        next.clips = env.edit ? env.edit(next, request) : plainEdgeEdit(next, request, env.targeting);
+                        auto clips = env.edit ? env.edit(next, request) : plainEdgeEdit(next, request, env.targeting);
+                        if (clips != next.clips) { attempted.requests.push_back(request); }
+                        next.clips = std::move(clips);
                     }
                     if (std::abs(movement(candidate, next, p) - deltaMs) > EPSILON_MS) { return std::nullopt; }
                     candidate = std::move(next);
@@ -400,7 +403,8 @@ TrimResult trimBy(const EditDoc& doc, const EditPoints& points,
             } catch (const OpError&) {
                 return std::nullopt;
             }
-            return candidate.clips;
+            attempted.clips = std::move(candidate.clips);
+            return attempted;
         };
         double applied = wanted;
         int appliedFrames = frameCount(wanted / frameDuration(env.fps));
@@ -433,7 +437,10 @@ TrimResult trimBy(const EditDoc& doc, const EditPoints& points,
             result.appliedFrames = appliedFrames;
             result.atLimit = std::abs(applied - wanted) > EPSILON_MS;
         }
-        if (accepted) { current.clips = std::move(*accepted); }
+        if (accepted) {
+            current.clips = std::move(accepted->clips);
+            result.requests.insert(result.requests.end(), accepted->requests.begin(), accepted->requests.end());
+        }
     }
     result.clips = std::move(current.clips);
     return result;
@@ -559,6 +566,7 @@ bool DynamicTrim::tick(double clockMs) {
     if (m_atLimit) { result = nudgeFrames(m_base, m_points, reached, m_env); }
     const bool changed = result.clips != m_clips;
     m_clips = std::move(result.clips);
+    m_requests = std::move(result.requests);
     m_offsetFrames = reached;
     if (m_atLimit) {
         m_speed = 0;

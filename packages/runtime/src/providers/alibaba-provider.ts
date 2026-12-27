@@ -262,7 +262,8 @@ export class AlibabaProvider extends OpenAICompatProvider {
   }
 
   override async getAvailableVideoModels(): Promise<VideoModel[]> {
-    return wanVideoModels();
+    const host = new URL(this.compatBaseURL).hostname;
+    return wanVideoModels(host === "token-plan.ap-southeast-1.maas.aliyuncs.com");
   }
 
   override async getAvailableTTSModels(): Promise<TTSModel[]> {

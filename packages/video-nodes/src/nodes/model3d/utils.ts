@@ -102,18 +102,6 @@ export function filePath(uriOrPath: string): string {
   return uriOrPath;
 }
 
-export function dateName(name: string): string {
-  const now = new Date();
-  const pad = (v: number): string => String(v).padStart(2, "0");
-  return name
-    .replaceAll("%Y", String(now.getFullYear()))
-    .replaceAll("%m", pad(now.getMonth() + 1))
-    .replaceAll("%d", pad(now.getDate()))
-    .replaceAll("%H", pad(now.getHours()))
-    .replaceAll("%M", pad(now.getMinutes()))
-    .replaceAll("%S", pad(now.getSeconds()));
-}
-
 export function extFormat(filename: string): string {
   const ext = path.extname(filename).replace(".", "").toLowerCase();
   return ext || "glb";

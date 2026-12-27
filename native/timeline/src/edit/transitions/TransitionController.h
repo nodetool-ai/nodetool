@@ -31,9 +31,11 @@ signals:
     void documentChanged();
 private:
     QJsonObject withSourceCaps(QJsonObject payload) const;
+    QJsonObject gesturePayload(const QJsonObject& payload) const;
     QPointer<TimelineModel> m_model;
     QJsonArray m_lastPreview;
     QJsonObject m_before;
+    nt::schema::Root m_beforeRoot;
     QJsonObject m_payload;
     QString m_action;
     quint64 m_generation = 0;

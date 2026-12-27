@@ -9486,6 +9486,10 @@
           "button": "Hämta bf16.ai API-nyckel",
           "tooltip": "Gå till bf16.ai-plattformen för att få din API-nyckel"
         },
+        "KUNAVO_API_KEY": {
+          "button": "Hämta API-nyckel för Kunavo",
+          "tooltip": "Gå till Kunavo-plattformen för att få din API-nyckel"
+        },
         "TRUSTEDROUTER_API_KEY": {
           "button": "Hämta TrustedRouter API-nyckel",
           "tooltip": "Gå till TrustedRouter-plattformen för att få din API-nyckel"

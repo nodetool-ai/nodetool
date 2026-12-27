@@ -581,6 +581,11 @@ sec(
   "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys"
 );
 sec(
+  "KUNAVO_API_KEY",
+  "Kunavo",
+  "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys"
+);
+sec(
   "TRUSTEDROUTER_API_KEY",
   "TrustedRouter",
   "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool"

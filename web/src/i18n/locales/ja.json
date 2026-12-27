@@ -9486,6 +9486,10 @@
           "button": "bf16.ai API キーを取得する",
           "tooltip": "bf16.ai プラットフォームに移動して API キーを取得します"
         },
+        "KUNAVO_API_KEY": {
+          "button": "Kunavo API キーを取得する",
+          "tooltip": "Kunavo プラットフォームに移動して API キーを取得します"
+        },
         "TRUSTEDROUTER_API_KEY": {
           "button": "TrustedRouter API キーを取得する",
           "tooltip": "TrustedRouter プラットフォームに移動して API キーを取得します"

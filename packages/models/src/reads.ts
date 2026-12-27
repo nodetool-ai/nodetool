@@ -15,6 +15,8 @@ export {
 } from "./db-sqlite.js";
 export type { DatabaseConnection, DbDialect } from "./db-sqlite.js";
 
+export { AmbiguousResourceIdError } from "@nodetool-ai/models-core";
+
 export { Asset } from "./asset.js";
 export type { AssetInsert, AssetRow } from "./asset.js";
 

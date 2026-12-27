@@ -1,7 +1,4 @@
-// What the Markers feature adds to the editor: three document edits (one undo
-// entry each, so a bulk edit is one step), the key actions behind the Markers
-// menu and the marker context menu, and their menu items.
-#include "app/EditRegistry.h"
+// Key actions and menu items for the Markers menu and marker context menu.
 #include "app/MenuRegistry.h"
 #include "edit/ClipGestureController.h"
 #include "markers/MarkerOps.h"
@@ -91,10 +88,6 @@ bool currentColor(const QVariantMap& context, const QString& css) {
 }
 
 const bool registered = [] {
-    nt::app::registerEdit("markers.add", &addTyped);
-    nt::app::registerEdit("markers.update", &updateTyped);
-    nt::app::registerEdit("markers.remove", &removeTyped);
-
     using C = ClipGestureController&;
     using V = const QVariantMap&;
     const QString group = QStringLiteral("Playback");

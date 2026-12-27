@@ -226,6 +226,7 @@ const SETTING_LINKS: Record<string, string> = {
   MORSE_API_KEY: "https://console.trymorse.ai",
   ATLARA_API_KEY: "https://cloud.atlara.ai",
   BF16_API_KEY: "https://bf16.ai/dashboard/keys",
+  KUNAVO_API_KEY: "https://kunavo.com/app/keys",
   TRUSTEDROUTER_API_KEY:
     "https://trustedrouter.com/console/api-keys?utm_source=nodetool",
   HF_TOKEN: "https://huggingface.co/settings/tokens",
@@ -260,6 +261,7 @@ const SETTING_CREDENTIAL_KEYS: Record<string, string> = {
   MORSE_API_KEY: "MORSE_API_KEY",
   ATLARA_API_KEY: "ATLARA_API_KEY",
   BF16_API_KEY: "BF16_API_KEY",
+  KUNAVO_API_KEY: "KUNAVO_API_KEY",
   TRUSTEDROUTER_API_KEY: "TRUSTEDROUTER_API_KEY",
   HF_TOKEN: "HF_TOKEN",
   REPLICATE_API_TOKEN: "REPLICATE_API_TOKEN",

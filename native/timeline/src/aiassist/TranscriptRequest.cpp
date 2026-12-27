@@ -110,7 +110,29 @@ QJsonObject TranscriptRequest::applyCaption(QJsonObject document, const QJsonObj
 bool TranscriptRequest::apply() {
     if (!m_timeline || m_generation != m_timeline->documentGeneration() || !nt::aiassist::acceptsResult(m_observed, m_timeline->documentObject() /* json-boundary: acceptsResult takes JSON */)) { m_error = "The timeline changed. Transcribe the current clip again."; emit changed(); return false; }
     auto payload = m_candidate; payload.insert("clipId", m_clipId);
-    if (m_candidate.isEmpty() || !m_timeline->applyEdit("assist.applyTranscription", payload)) { return false; }
+    if (m_candidate.isEmpty()) { return false; }
+    if (m_timeline->documentServiceActive()) {
+        payload = {{"clipId", m_clipId}, {"words", m_candidate.value(u"words")}};
+        for (const auto& value : m_observed.value(u"clips").toArray()) {
+            if (value.toObject().value(u"id") == m_clipId) { payload.insert("expectedClip", value); break; }
+        }
+        if (!payload.contains(u"expectedClip")) { return false; }
+        const auto before = m_timeline->root();
+        const auto after = nt::aiassist::typed::applyTranscription(before, payload).root;
+        if (!after) { return false; }
+        const QString request = m_requestId;
+        const auto candidate = m_candidate;
+        const QPointer<TranscriptRequest> owner(this);
+        return m_timeline->applyServiceGesture(
+            QJsonArray{QJsonObject{{"name", "assist.applyTranscription"}, {"payload", payload}}},
+            tr("Apply transcription"), before, after, [owner, request, candidate] {
+                if (!owner || owner->m_requestId != request || owner->m_candidate != candidate) { return; }
+                owner->m_candidate = {};
+                QFile::remove(owner->m_recoveryFile);
+                emit owner->changed();
+            }) != 0;
+    }
+    if (!m_timeline->applyEdit("assist.applyTranscription", payload)) { return false; }
     m_candidate = {}; QFile::remove(m_recoveryFile); emit changed(); return true;
 }
 void TranscriptRequest::cancel() { if (!m_recoveryFile.isEmpty()) { QFile::remove(m_recoveryFile); } m_busy = false; m_candidate = {}; m_requestId.clear(); m_transport.close(); emit changed(); }

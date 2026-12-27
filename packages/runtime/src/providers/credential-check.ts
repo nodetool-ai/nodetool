@@ -178,6 +178,11 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://api.bf16.ai/v1/me",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  KUNAVO_API_KEY: {
+    label: "Kunavo",
+    url: () => "https://api.kunavo.com/v1/models",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   // /v1/models is public on TrustedRouter; /v1/key answers 401 without a valid key.
   TRUSTEDROUTER_API_KEY: {
     label: "TrustedRouter",

@@ -46,9 +46,11 @@ inline JSValue makeArgsArray(JSContext* ctx, int argc, JSValueConst* argv) {
 }
 
 inline JSValue resolvePromise(JSContext* ctx, JSValue value) {
-  JSValue funcs[2];
+  JSValue funcs[2] = {JS_UNDEFINED, JS_UNDEFINED};
   JSValue p = JS_NewPromiseCapability(ctx, funcs);
   if (JS_IsException(p)) {
+    JS_FreeValue(ctx, funcs[0]);
+    JS_FreeValue(ctx, funcs[1]);
     JS_FreeValue(ctx, value);
     return JS_EXCEPTION;
   }
@@ -61,9 +63,11 @@ inline JSValue resolvePromise(JSContext* ctx, JSValue value) {
 }
 
 inline JSValue rejectPromise(JSContext* ctx, JSValue err) {
-  JSValue funcs[2];
+  JSValue funcs[2] = {JS_UNDEFINED, JS_UNDEFINED};
   JSValue p = JS_NewPromiseCapability(ctx, funcs);
   if (JS_IsException(p)) {
+    JS_FreeValue(ctx, funcs[0]);
+    JS_FreeValue(ctx, funcs[1]);
     JS_FreeValue(ctx, err);
     return JS_EXCEPTION;
   }
@@ -735,12 +739,12 @@ inline JSValue parallelMapFn(JSContext* ctx, JSValueConst, int argc, JSValueCons
     if (total == 0) {
       return resolvePromise(ctx, JS_NewArray(ctx));
     }
-    JSValue funcs[2];
+    JSValue funcs[2] = {JS_UNDEFINED, JS_UNDEFINED};
     QuickJsValueOwner outer(ctx, JS_NewPromiseCapability(ctx, funcs));
+    QuickJsValueOwner resolve(ctx, funcs[0]), reject(ctx, funcs[1]);
     if (JS_IsException(outer.get())) {
       return JS_EXCEPTION;
     }
-    QuickJsValueOwner resolve(ctx, funcs[0]), reject(ctx, funcs[1]);
     QuickJsValueOwner holder(ctx, JS_NewObjectClass(ctx, magic));
     if (JS_IsException(holder.get())) {
       return JS_EXCEPTION;

@@ -430,6 +430,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     note: "An image answer that returns a URL instead of b64_json. A URL on MartLLM's own origin is downloaded with the provider transport; any other host goes through safeFetch."
   },
   {
+    file: "packages/runtime/src/providers/openrouter-provider.ts",
+    owner: "OpenRouter generated image downloads",
+    inputSource: "provider-response",
+    schemes: ["https"],
+    authScope: "none",
+    redirects: "checked-per-hop",
+    dnsRebinding: "deployment-egress",
+    policy: "guarded",
+    guardedBy: ["safeFetch"],
+    note: "Downloads provider-returned image URLs when generateImage returns a URL instead of b64_json, using safeFetch and readBoundedResponseBytes."
+  },
+  {
     file: "packages/runtime/src/providers/custom-openai-provider.ts",
     owner: "custom OpenAI-compatible provider",
     inputSource: "operator",
@@ -605,6 +617,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Kling AI video and image result downloads",
     "provider-response",
     "Task result URLs are screened; create and poll use the fixed API host picked by KLING_REGION."
+  ),
+  guardedSafeFetch(
+    "packages/runtime/src/providers/kling-mcp-provider.ts",
+    "Kling AI MCP reference uploads and result downloads",
+    "provider-response",
+    "Upload ticket URLs (redirects disabled) and task result URLs from Kling MCP replies are screened."
   ),
   guardedSafeFetch(
     "packages/runtime/src/providers/bfl-provider.ts",

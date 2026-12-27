@@ -12,7 +12,7 @@ import { DroppedFile, DOC_TYPES_REGEX } from '../types/chat.types';
  * Extracted outside the hook to prevent recreation on every render.
  * Supports both dataUri (web) and uri (native) file sources.
  */
-const makeMessageContent = (file: DroppedFile): MessageContent => {
+export const makeMessageContent = (file: DroppedFile): MessageContent => {
   // Use dataUri if available, otherwise fall back to uri
   const fileUri = file.dataUri || file.uri || '';
   

@@ -345,6 +345,10 @@ exclude:
   - plans/native-node-editor.md
   - plans/native-performance/
   - plans/native-apps/
+  - plans/native-runtime-management.md
+  - research/native-service-architecture.html
+  - research/native-service-distribution-architecture.md
+  - research/timeline-renderer-binary-architecture.md
   - native-node-editor-visual-comparison.md
   - superpowers/
   # Marketing-site audits. They cite repository source under marketing/ and

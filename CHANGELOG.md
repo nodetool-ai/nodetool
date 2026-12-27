@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `npm install @nodetool-ai/cli` installs the native `nodetool-daemon` on macOS and glibc Linux (arm64 and x64) and on Windows (x64) through the optional packages `@nodetool-ai/daemon-<platform>-<arch>`. Local commands then open the database through the daemon. Set `NODETOOL_DAEMON=0` to open it directly.
+
 ## [0.8.32] - 2026-12-18
 
 ### Added

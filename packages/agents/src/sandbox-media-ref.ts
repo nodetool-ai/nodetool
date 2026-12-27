@@ -23,6 +23,7 @@ import {
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 
 import { toGuestBytes, type GuestBytes } from "./sandbox-bytes.js";
+import { ownedStorageReference } from "./capabilities/storage-reference.js";
 export { MEDIA_REF_MEMBERS } from "./sandbox-constants.js";
 import {
   isNonBlankString,
@@ -375,7 +376,27 @@ export async function resolveRefBytes(
   // ref's inline data, asset id and storage key still resolve there; only the
   // path is ours to contain.
   const path = filesystemPathForUri(ref.uri);
-  const safeRef = path === null ? ref : { ...ref, uri: undefined };
+  let safeRef: MediaRefValue = path === null ? ref : { ...ref, uri: undefined };
+  if (path === null && isNonEmptyString(ref.uri)) {
+    const trimmedUri = ref.uri.trim();
+    const owned = await ownedStorageReference(
+      context,
+      trimmedUri,
+      context.projectId
+    );
+    if (!owned.ok) {
+      throw new Error(`${where}: ${owned.error}`);
+    }
+    if (owned.ref !== trimmedUri) {
+      safeRef = {
+        ...safeRef,
+        uri: owned.ref,
+        asset_id: owned.ref.startsWith("asset://")
+          ? owned.ref.slice("asset://".length)
+          : undefined
+      };
+    }
+  }
   const resolved =
     (await loadMediaRefBytes(safeRef, context)) ??
     (path === null ? null : await readContainedPath(where, path, resolvePath));

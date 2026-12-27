@@ -7,7 +7,7 @@ import { NodeProvider } from "../../../contexts/NodeContext";
 import { createNodeStore } from "../../../stores/NodeStore";
 import type { NodeStore } from "../../../stores/NodeStore";
 import type { NodeData } from "../../../stores/NodeData";
-import { asMock } from "../../../test-utils/doubles";
+import { asMock, stub } from "../../../test-utils/doubles";
 import useDragHandlers from "../useDragHandlers";
 
 const makeNode = (id: string, x: number): Node<NodeData> => ({
@@ -55,11 +55,10 @@ describe("useDragHandlers selection drag history", () => {
         <NodeProvider createStore={() => store}>{children}</NodeProvider>
       )
     });
-    const event = {
+    const event = stub<React.MouseEvent>({
       clientX: 0,
-      clientY: 0,
-      target: null
-    } as unknown as React.MouseEvent;
+      clientY: 0
+    });
 
     act(() => {
       result.current.onSelectionDragStart(event, store.getState().nodes);
