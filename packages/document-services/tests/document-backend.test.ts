@@ -694,6 +694,7 @@ describe("WorkspaceDocumentBackend security, locking, idempotency, undo/redo, an
 
     expect(trace).toEqual([
       "mayEdit:collab-editor",
+      "mayEdit:collab-editor",
       "lockDocumentRow:workflow:wf-1",
       "lockAccessEpochs:workflow:wf-1,project:proj-1",
       "mayEdit:collab-editor",
