@@ -1,3 +1,7 @@
+find_package(Qt6 6.12 REQUIRED COMPONENTS Network)
+if(NOT TARGET nodetool_document_service_client)
+    add_subdirectory(../document-client ${CMAKE_CURRENT_BINARY_DIR}/document-client)
+endif()
 if(NOT TARGET nodetool_ui_primitives)
     add_subdirectory(../ui_primitives ${CMAKE_CURRENT_BINARY_DIR}/ui_primitives)
 endif()
@@ -35,7 +39,7 @@ qt_add_qml_module(nodetool_storyboard
         src/StoryDrafts.cpp
         src/StoryWorkspace.h
         src/StoryWorkspace.cpp)
-target_link_libraries(nodetool_storyboard PUBLIC
+target_link_libraries(nodetool_storyboard PRIVATE nodetool_document_service_client PUBLIC
     nodetool_ui_primitives
     nodetool_media
     nodetool_model_picker
@@ -60,6 +64,9 @@ if(BUILD_TESTING)
     add_test(NAME tst_storydrafts COMMAND tst_storydrafts)
     set_tests_properties(tst_storydrafts PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    qt_add_executable(tst_storyboard_service tests/tst_storyboard_service.cpp)
+    target_link_libraries(tst_storyboard_service PRIVATE nodetool_storyboard Qt6::Test)
+    add_test(NAME tst_storyboard_service COMMAND tst_storyboard_service)
     qt_add_executable(tst_storyboardmarkdown tests/tst_storyboardmarkdown.cpp)
     target_link_libraries(tst_storyboardmarkdown PRIVATE nodetool_storyboard_markdown Qt6::Test)
     add_test(NAME tst_storyboardmarkdown COMMAND tst_storyboardmarkdown)

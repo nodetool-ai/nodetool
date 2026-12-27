@@ -95,6 +95,8 @@ describe("original publication identity", () => {
       return JSON.stringify(source.get(args[1].slice(original.sha.length + 1)));
     });
     expect(sourcePackageNames(original, run)).toEqual([names[0], names[1], "@nodetool-ai/reliability-harness"]);
+    source.set("packages/daemon-client/platforms.json", ["linux-x64"]);
+    expect(sourcePackageNames(original, run)).toContain("@nodetool-ai/daemon-linux-x64");
     source.set("packages/private/package.json", { name: names[0], version });
     expect(() => sourcePackageNames(original, run)).toThrow("duplicate original public package");
   });

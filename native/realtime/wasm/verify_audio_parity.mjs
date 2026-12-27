@@ -876,6 +876,10 @@ try {
       await session.loadPlan(plan);
       const gainSlot = plan.params.find((p) => p.field === "gain").slot;
       session.setParam(gainSlot, 0.9);
+      // The param travels over the MessagePort. Port messages arrive in order,
+      // so a stats round trip proves the worklet applied it before rendering.
+      // Without it a fast render can finish before the message lands.
+      await session.getStats();
       session.node.connect(ctx.destination);
       const rendered = await ctx.startRendering();
       const tail = rendered.getChannelData(0).subarray(256);

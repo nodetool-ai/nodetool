@@ -6,7 +6,7 @@ import {
   type StoryboardListItem
 } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import type { StoryboardRecastFilter } from "@nodetool-ai/protocol/api-schemas/host.js";
-import { hasDocumentRole } from "../access.js";
+import { hasDocumentRole, loadSharedDocument } from "../access.js";
 import { inIdOrder, underPersonal } from "./scope.js";
 
 type StoryboardResponse = ReturnType<typeof storyboardResponse.parse>;
@@ -16,7 +16,7 @@ export async function getStoryboard(
   userId: string,
   id: string
 ): Promise<StoryboardResponse | null> {
-  const board = await Storyboard.findById(id);
+  const board = await loadSharedDocument("storyboard", id, userId);
   if (!board || !(await hasDocumentRole("storyboard", board, userId, "viewer"))) {
     return null;
   }

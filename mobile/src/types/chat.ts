@@ -132,4 +132,9 @@ export interface WebSocketConfig {
    * of the URL.
    */
   headers?: Record<string, string>;
+  /**
+   * Optional dynamic header provider evaluated on every (re)connect attempt
+   * so refreshed auth tokens are sent on reconnects instead of a stale token.
+   */
+  getHeaders?: () => Record<string, string>;
 }

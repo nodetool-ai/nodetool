@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { chmod, mkdir, mkdtemp, rm, stat, symlink } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -84,6 +85,51 @@ describe("endpoint", () => {
     if (endpoint.caseRule === "fold") {
       expect(await namesDatabase(endpoint, join(dataDir, "Nodetool.sqlite3"))).toBe(true);
     }
+  });
+
+  it("ASTRA2-16: endpointFor({ createDir: false }) never invokes mkdir or creates missing directories", async () => {
+    const parent = await mkdtemp(join(tmpdir(), "daemon-client-no-create-"));
+    made.push(parent);
+    const missingParent = join(parent, "missing-parent");
+    const missingDataDir = join(missingParent, "data");
+    const mkdirSpy = vi.fn(async () => undefined);
+
+    await expect(
+      endpointFor(missingDataDir, DATABASE_FILE_NAME, { createDir: false, mkdir: mkdirSpy })
+    ).rejects.toMatchObject({
+      code: "no_daemon",
+      details: { subject: "missing_data_dir" }
+    });
+    expect(mkdirSpy).not.toHaveBeenCalled();
+    expect(existsSync(missingParent)).toBe(false);
+    expect(existsSync(missingDataDir)).toBe(false);
+
+    // Real filesystem without custom mkdir also creates nothing
+    await expect(
+      endpointFor(missingDataDir, DATABASE_FILE_NAME, { createDir: false })
+    ).rejects.toMatchObject({
+      code: "no_daemon",
+      details: { subject: "missing_data_dir" }
+    });
+    expect(existsSync(missingParent)).toBe(false);
+
+    // Regular file at dataDir rejects with validation without calling mkdir
+    const regularFile = join(parent, "not-a-dir");
+    await writeFile(regularFile, "file", "utf8");
+    await expect(
+      endpointFor(regularFile, DATABASE_FILE_NAME, { createDir: false, mkdir: mkdirSpy })
+    ).rejects.toMatchObject({ code: "validation" });
+    expect(mkdirSpy).not.toHaveBeenCalled();
+
+    // Existing directory resolves cleanly with createDir: false and zero mkdir calls
+    const existingDir = join(parent, "existing");
+    await mkdir(existingDir, { recursive: true });
+    const endpoint = await endpointFor(existingDir, DATABASE_FILE_NAME, {
+      createDir: false,
+      mkdir: mkdirSpy
+    });
+    expect(mkdirSpy).not.toHaveBeenCalled();
+    expect(endpoint.socket).toBe((await endpointFor(existingDir)).socket);
   });
 
   // F1 of the T1 review: Node has no peer uid check, so the folders above the

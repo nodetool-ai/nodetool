@@ -173,17 +173,10 @@ void AutomationRecorder::finish(int index, double end, bool write) {
     auto p=passes_.takeAt(index);
     gestures_.removeIf([&](const auto& g) { return g.track==p.track && g.param==p.param; });
     const auto t=track(p.track);
-    if (!write || !timeline_ || !t || t->lockedOr()) {
+    const bool shared = timeline_ && timeline_->documentServiceActive();
+    if (!write || !timeline_ || (!shared && (!t || t->lockedOr()))) {
         if (timeline_) { publishOverride(timeline_,p.track,p.param,std::nullopt); }
         return;
-    }
-    double after=baseFor(timeline_,p.track,p.param);
-    for (const auto& lane:nt::audio::nodejson::automationLanes(*t)) {
-        if (laneMatches(lane,p.param)) {
-            // json-boundary: automationValueAt takes a QJsonArray
-            after=nt::automation::automationValueAt(nt::audio::nodejson::lanePointsJson(lane),end+200,after);
-            break;
-        }
     }
     const QJsonObject last{{"timeMs",end},{"value",p.lastValue}};
     if (!p.samples.empty() && p.samples.last().toObject()["timeMs"].toDouble()==end) { p.samples[p.samples.size()-1]=last; }
@@ -196,11 +189,27 @@ void AutomationRecorder::finish(int index, double end, bool write) {
         if (!samples.empty() && samples.last().toObject()["timeMs"]==v["timeMs"]) { samples[samples.size()-1]=v; }
         else { samples.append(v); }
     }
-    // Publish the bridge before observers can compile the new curve. Its generation
-    // distinguishes a stale plan from one that already contains the written pass.
-    if (t->automationModeOr(QStringLiteral("read"))=="off" || p.param.contains(QChar(0x1f))) { publishOverride(timeline_,p.track,p.param,std::nullopt); }
-    else { timeline_->releaseMixerOverride(p.track,p.param,end,p.lastValue,after); }
-    const bool written=timeline_->applyEdit("writeTrackAutomationPass",{{"trackId",p.track},{"param",p.param},{"target",targetFor(p.param)},{"base",baseFor(timeline_,p.track,p.param)},
+    const bool device = p.param.contains(QChar(0x1f));
+    const auto base = baseFor(timeline_, p.track, p.param);
+    if (shared || t->automationModeOr(QStringLiteral("read")) == "off" || device) {
+        publishOverride(timeline_, p.track, p.param, std::nullopt);
+    } else {
+        double after = base;
+        for (const auto& lane : nt::audio::nodejson::automationLanes(*t)) {
+            if (laneMatches(lane, p.param)) {
+                // json-boundary: automationValueAt takes a QJsonArray
+                after = nt::automation::automationValueAt(nt::audio::nodejson::lanePointsJson(lane), end + 200, after);
+                break;
+            }
+        }
+        // Publish the bridge before observers can compile the new curve.
+        timeline_->releaseMixerOverride(p.track, p.param, end, p.lastValue, after);
+    }
+    if (shared) {
+        const double tolerance = device ? 0. : (p.param == "pan" ? 2 : 66) * .005;
+        samples = nt::automation::thinAutomationSamples(samples, tolerance);
+    }
+    const bool written = timeline_->commitAutomationPass({{"trackId",p.track},{"param",p.param},{"target",targetFor(p.param)},{"base",base},
         {"pass",QJsonObject{{"startMs",samples.first().toObject()["timeMs"]},{"endMs",samples.last().toObject()["timeMs"]},{"samples",samples}}},
         {"wasWrite",p.mode=="write"}});
     if (!written) { publishOverride(timeline_,p.track,p.param,std::nullopt); }
@@ -216,8 +225,11 @@ void AutomationRecorder::reconcile() {
     finishing_=true;
     for (qsizetype i=passes_.size(); i-- > 0;) {
         const auto t=track(passes_[i].track);
-        if (!t || t->lockedOr()) { finish(static_cast<int>(i),previousTime_,false); }
-        else if (t->automationModeOr(QStringLiteral("read"))!=passes_[i].mode) { finish(static_cast<int>(i),clock_ ? clock_->currentTimeMs() : previousTime_,!timeline_->undoStack()->canRedo()); }
+        if (!t || t->lockedOr()) {
+            const auto time = clock_ ? clock_->currentTimeMs() : previousTime_;
+            finish(static_cast<int>(i), time, timeline_ && timeline_->documentServiceActive());
+        }
+        else if (t->automationModeOr(QStringLiteral("read"))!=passes_[i].mode) { finish(static_cast<int>(i),clock_ ? clock_->currentTimeMs() : previousTime_,!timeline_->canRedo()); }
     }
     finishing_=false;
 }

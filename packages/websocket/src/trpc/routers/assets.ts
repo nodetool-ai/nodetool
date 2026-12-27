@@ -10,6 +10,9 @@
  */
 
 import { Buffer } from "node:buffer";
+import { TRPCError } from "@trpc/server";
+import { codeOf } from "@nodetool-ai/daemon-store";
+import { z } from "zod";
 import { realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, relative, sep } from "node:path";
 import { AmbiguousResourceIdError, Asset, Project } from "@nodetool-ai/models";
@@ -1183,11 +1186,54 @@ const assetReadProcedure = protectedProcedure.use(({ next }) =>
   withProjectFolderCache(() => next())
 );
 
+async function nativeOperation<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (cause) {
+    const refusal = codeOf(cause);
+    const code = refusal === "not_found" ? "NOT_FOUND" : refusal === "grant_denied" ? "FORBIDDEN" :
+      refusal === "validation" ? "BAD_REQUEST" : refusal === "conflict" || refusal === "in_use" ? "CONFLICT" :
+      "SERVICE_UNAVAILABLE";
+    throw new TRPCError({ code, cause, message: cause instanceof Error ? cause.message : String(cause) });
+  }
+}
+
 export const assetsRouter = router({
   list: assetReadProcedure
-    .input(listInput)
+    .input(listInput.extend({ search: z.string().optional() }))
     .output(listOutput)
     .query(async ({ ctx, input }) => {
+      const native = await ctx.apiOptions.nativeAssets?.(ctx.userId);
+      if (native) {
+        const page = await nativeOperation(() => native.list(input));
+        return {
+          assets: await Promise.all(page.assets.map((row) => toAssetResponse(new Asset(row), readResponseOptions(ctx)))),
+          next: page.next
+        };
+      }
+      if (input.search) {
+        const searchOptions: AssetSearchOptions = {
+          limit: input.page_size
+        };
+        if (input.project_id) {
+          searchOptions.projectId = input.project_id;
+        }
+        if (input.content_type) {
+          searchOptions.contentType = input.content_type;
+        }
+        if (input.workflow_id) {
+          searchOptions.workflowId = input.workflow_id;
+        }
+        if (input.cursor) {
+          searchOptions.cursor = input.cursor;
+        }
+        if (input.favorite !== undefined) {
+          searchOptions.filter = { favorite: input.favorite };
+        }
+        const result = await searchAssets(ctx.userId, input.search, searchOptions);
+        return { assets: await Promise.all(result.assets.map((asset) => toAssetResponse(asset, readResponseOptions(ctx)))),
+          next: result.nextCursor };
+      }
       // Inside a project the folders are the directories of its folder.
       const crossFolder =
         input.workflow_id ||
@@ -1608,6 +1654,12 @@ export const assetsRouter = router({
     .input(relinkExternalInput)
     .output(relinkExternalOutput)
     .mutation(async ({ ctx, input }) => {
+      const native = await ctx.apiOptions.nativeAssets?.(ctx.userId);
+      if (native) {
+        const path = isAbsolute(input.path) ? (await resolveExternalFile(input.path)).path : input.path;
+        const row = await nativeOperation(() => native.relink(input.id, path));
+        return toAssetResponse(new Asset(row), readResponseOptions(ctx));
+      }
       const asset = await Asset.find(ctx.userId, input.id);
       if (!asset) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Asset not found");
@@ -1774,6 +1826,41 @@ export const assetsRouter = router({
     .input(updateInput)
     .output(assetResponse)
     .mutation(async ({ ctx, input }) => {
+      const native = await ctx.apiOptions.nativeAssets?.(ctx.userId);
+      const isLibraryUpdate = input.content_type === undefined && input.sketch_document_id === undefined &&
+        input.timeline_id === undefined && input.size === undefined && input.data == null;
+      if (native && isLibraryUpdate) {
+        const row = await nativeOperation(async () => {
+          let metadata = input.metadata;
+          let expectedMetadata = input.expected_metadata;
+          if (input.tags !== undefined) {
+            const current = await native.get(input.id);
+            const stored = current.metadata as Record<string, unknown> | null;
+            if (expectedMetadata === undefined) expectedMetadata = stored ?? null;
+            metadata = { ...(metadata ?? stored ?? {}), tags: normalizeSearchTags(input.tags) };
+          }
+          return native.update(input.id, {
+            name: input.name,
+            parentId: input.parent_id,
+            favorite: input.favorite,
+            metadata,
+            expectedMetadata,
+            expectedUpdatedAt: input.expected_updated_at
+          });
+        });
+        return toAssetResponse(new Asset(row), readResponseOptions(ctx));
+      }
+      const bytesOnly = input.data != null && input.name === undefined && input.parent_id === undefined &&
+        input.favorite === undefined && input.metadata === undefined && input.expected_metadata === undefined &&
+        input.tags === undefined && input.sketch_document_id === undefined && input.timeline_id === undefined;
+      if (native && bytesOnly) {
+        const current = await nativeOperation(() => native.get(input.id));
+        const bytes = updateBytes(input);
+        if (current.workspace_path && bytes && (input.content_type === undefined || input.content_type === current.content_type)) {
+          const row = await nativeOperation(() => native.replaceFile(input.id, { bytes }, input.expected_updated_at));
+          return toAssetResponse(new Asset(row), readResponseOptions(ctx));
+        }
+      }
       const directory = parseProjectDirectoryId(input.id);
       if (directory) {
         return updateProjectDirectory(ctx.userId, directory, input);
@@ -1851,6 +1938,8 @@ export const assetsRouter = router({
     .input(deleteInput)
     .output(deleteOutput)
     .mutation(async ({ ctx, input }) => {
+      const native = await ctx.apiOptions.nativeAssets?.(ctx.userId);
+      if (native) return nativeOperation(() => native.remove(input.id));
       const directory = parseProjectDirectoryId(input.id);
       if (directory) {
         await requireOwnDirectory(ctx.userId, directory);

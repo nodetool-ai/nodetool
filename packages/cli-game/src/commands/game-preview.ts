@@ -11,7 +11,7 @@
  * The server is plain `node:http`. It serves a shell page, a status route, and
  * the files of the current build under `/play/<build>/`.
  */
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import { mkdtemp, open, readFile, rm, type FileHandle } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
@@ -20,6 +20,7 @@ import { pipeline } from "node:stream/promises";
 import type { Command } from "commander";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
 import { isString } from "@nodetool-ai/cli-common/predicates";
+import { hasPreviewAccess, isLoopbackHost, previewToken } from "@nodetool-ai/cli-common/preview-access";
 
 export const DEFAULT_GAME_PREVIEW_PORT = 7791;
 
@@ -69,31 +70,6 @@ const CONTENT_TYPES: Record<string, string> = {
   ".ttf": "font/ttf",
   ".otf": "font/otf"
 };
-
-/** Whether `host` only accepts connections from this machine. */
-export function isLoopbackHost(host: string): boolean {
-  return host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
-}
-
-function sameToken(given: string, expected: string): boolean {
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function cookieToken(req: IncomingMessage): string | undefined {
-  for (const part of (req.headers.cookie ?? "").split(";")) {
-    const [name, ...rest] = part.trim().split("=");
-    if (name === COOKIE) {
-      try {
-        return decodeURIComponent(rest.join("="));
-      } catch {
-        return undefined;
-      }
-    }
-  }
-  return undefined;
-}
 
 /**
  * Rebuild the game when its file changes. Builds run one at a time; a change
@@ -281,17 +257,9 @@ export function createGamePreviewHandler(options: GamePreviewServerOptions): (re
         sendError(res, 405, "The preview server only answers GET.");
         return;
       }
-      if (options.token !== undefined) {
-        const given = url.searchParams.get("token");
-        if (given !== null && sameToken(given, options.token)) {
-          res.setHeader("Set-Cookie", `${COOKIE}=${encodeURIComponent(options.token)}; HttpOnly; SameSite=Strict; Path=/`);
-        } else {
-          const cookie = cookieToken(req);
-          if (cookie === undefined || !sameToken(cookie, options.token)) {
-            sendError(res, 401, "Open the URL the preview command printed: it carries the access token.");
+      if (options.token !== undefined && !hasPreviewAccess(req, res, url, options.token, COOKIE)) {
+        sendError(res, 401, "Open the URL the preview command printed: it carries the access token.");
             return;
-          }
-        }
       }
       if (url.pathname === "/") {
         send(res, 200, shellPage(options.name), "text/html; charset=utf-8");
@@ -425,10 +393,7 @@ export function registerGamePreviewCommand<D>(game: Command, deps: GamePreviewDe
         if (!Number.isInteger(port) || port < 0 || port > 65535) {
           throw new Error(`--port must be a whole number from 0 to 65535 (got "${options.port}").`);
         }
-        if (options.token !== undefined && options.token.trim() === "") {
-          throw new Error("--token must not be empty.");
-        }
-        const token = options.token ?? (isLoopbackHost(options.host) ? undefined : randomBytes(16).toString("hex"));
+        const token = previewToken(options.host, options.token);
         const file = resolve(path);
         const workDir = await mkdtemp(join(tmpdir(), "nodetool-game-preview-"));
         const log = (line: string): void => { process.stderr.write(`${line}\n`); };

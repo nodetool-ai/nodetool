@@ -93,6 +93,16 @@ const tableColumnWidths = (
 
 const cellString = (cell: unknown): string => (cell == null ? "" : String(cell));
 
+const isSafeHttpUrl = (uri: string | null | undefined): uri is string => {
+  if (!uri) {return false;}
+  try {
+    const parsed = new URL(uri);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Format a Datetime object (month is 1-indexed from the API).
  */
@@ -199,6 +209,22 @@ export const OutputRenderer = React.memo(({ value }: OutputRendererProps) => {
       }
 
       if (isString(imgSource)) {
+        if (imgSource.startsWith("asset://")) {
+          if (!resolvedUri) {
+            return (
+              <Text style={[styles.placeholder, { color: colors.textSecondary }]}>
+                [Image Output]
+              </Text>
+            );
+          }
+          return (
+            <Image
+              source={{ uri: resolvedUri }}
+              style={[styles.image, { backgroundColor: colors.inputBg }]}
+              resizeMode="contain"
+            />
+          );
+        }
         const imageUri = imgSource.startsWith("data:")
           ? imgSource
           : (resolvedUri ??
@@ -245,7 +271,7 @@ export const OutputRenderer = React.memo(({ value }: OutputRendererProps) => {
     }
 
     case "html": {
-      const htmlUri = resolvedUri;
+      const htmlUri = isSafeHttpUrl(resolvedUri) ? resolvedUri : null;
       if (htmlUri) {
         return (
           <TouchableOpacity
@@ -266,7 +292,7 @@ export const OutputRenderer = React.memo(({ value }: OutputRendererProps) => {
     }
 
     case "document": {
-      const docUri = resolvedUri;
+      const docUri = isSafeHttpUrl(resolvedUri) ? resolvedUri : null;
       if (docUri) {
         return (
           <TouchableOpacity
@@ -452,11 +478,16 @@ export const OutputRenderer = React.memo(({ value }: OutputRendererProps) => {
       }
       const headers = columns.map((col) => {
         const c = col as string | DataframeColumn;
-        return isRecord(c) ? String(c.name) : String(c);
+        return isRecord(c) ? cellString(c.name) : cellString(c);
       });
       const bodyRows = data.slice(0, 50).map((rawRow) => {
-        const row = rawRow as unknown[] | Record<string, unknown>;
-        return (Array.isArray(row) ? row : Object.values(row)).map(cellString);
+        if (Array.isArray(rawRow)) {
+          return headers.map((_, i) => cellString(rawRow[i]));
+        }
+        if (isRecord(rawRow)) {
+          return headers.map((header) => cellString(rawRow[header]));
+        }
+        return headers.map(() => "");
       });
       const widths = tableColumnWidths(headers, bodyRows);
       return (
@@ -670,9 +701,15 @@ export const OutputRenderer = React.memo(({ value }: OutputRendererProps) => {
         if (!first.type) {
           const keys = Object.keys(first);
           if (keys.length > 0) {
-            const objectRows = (arr as Record<string, unknown>[])
+            const objectRows = arr
               .slice(0, 50)
-              .map((row) => keys.map((k) => cellString(row[k])));
+              .map((row) =>
+                keys.map((k) =>
+                  cellString(
+                    isRecord(row) && !Array.isArray(row) ? row[k] : undefined
+                  )
+                )
+              );
             const objectWidths = tableColumnWidths(keys, objectRows);
             return (
               <ScrollView horizontal showsHorizontalScrollIndicator>

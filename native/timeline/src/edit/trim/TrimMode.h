@@ -4,12 +4,13 @@
 // looping around the edit, and the state the Trim Monitor and the clip marks draw.
 // The logic is in TrimModel.h, and this connects it to the model and the clock.
 //
-// A dynamic trim writes the model with no undo entry while it runs, like a pointer
-// gesture, and K pushes one entry from the document at its start. Any press, key
-// command, undo or command from elsewhere commits it first.
+// A local dynamic trim uses transient edits and commits one undo entry. A service
+// trim queues the accepted edge requests together when it commits. Any press, key
+// command, undo or command from elsewhere settles the active trim first.
 // Looping only moves the clock, so it writes nothing to any model.
 
 #include "edit/trim/TrimModel.h"
+#include "model/DocumentEdit.h"
 
 #include <QElapsedTimer>
 #include <QJsonArray>
@@ -114,6 +115,8 @@ private:
         nt::edit::trim::EditPoints points;
         nt::edit::trim::Env env;
         bool moved = false;
+        nt::schema::Root serviceRoot;
+        std::vector<nt::edit::trim::EdgeRequest> requests;
     };
 
     nt::edit::trim::Env env();
@@ -126,7 +129,9 @@ private:
     void write(const nt::edit::ClipList& clips);
     // A mergeable entry takes in the next one that says `merge`, as a held key's repeats do.
     bool commit(const QString& text, const QJsonArray& before, const QJsonArray& after, bool mergeable = false, bool merge = false);
-    void commitTrim(const nt::edit::trim::TrimResult& result, const QString& text, bool merge);
+    bool commitTrim(const nt::edit::trim::TrimResult& result, const QString& text, bool merge);
+    bool commitServiceTrim(const nt::schema::Root& before, const std::vector<nt::edit::trim::EdgeRequest>& requests,
+                           const QString& text);
     void commitDynamic(bool liveClips = false);
     // Puts a running dynamic trim or drag on the undo stack. `liveClips`: end at the
     // model's clips, which someone else has changed, instead of the trim's own.
@@ -148,6 +153,7 @@ private:
     QVariantMap m_monitor;
     QString m_previousDisplay;
     std::unique_ptr<nt::edit::trim::DynamicTrim> m_dynamic;
+    nt::schema::Root m_dynamicServiceRoot;
     std::optional<Drag> m_drag;
     QTimer m_timer;
     QElapsedTimer m_elapsed;

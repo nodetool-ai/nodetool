@@ -664,6 +664,9 @@ inline int runTests(int argc, char** argv, const Tests& tests) noexcept try {
     transport::useUtf8Paths();
     // No suite reaches the keychain of the user: a daemon that a case starts
     // gets a master key store with no answer, unless the case names another.
+    // Opt into dev/test env forwarding for test suites; env-contract tests
+    // explicitly unset NODETOOL_DAEMON_ALLOW_DEV_ENV to exercise production mode.
+    setEnv("NODETOOL_DAEMON_ALLOW_DEV_ENV", "1", false);  // before any thread starts
     setEnv("NODETOOL_DAEMON_TEST_KEY_STORE", "none", false);  // before any thread starts
     const std::string selected = argc >= 2 ? argv[1] : "all";
     int failed = 0;

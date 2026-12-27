@@ -39,11 +39,15 @@ const REROUTE_OUTPUT_HANDLE = "output";
  * check for those rather than `instanceof HTMLElement`, which is also false
  * for an element from another document (an iframe, or jsdom's second realm).
  */
-const isElementTarget = (target: EventTarget | null): target is HTMLElement =>
-  target !== null &&
-  "classList" in target &&
-  typeof (target as HTMLElement).classList === "object" &&
-  isFunction((target as HTMLElement).closest);
+const isElementTarget = (target: EventTarget | null): target is HTMLElement => {
+  if (target === null || !("classList" in target)) {
+    return false;
+  }
+  // SAFETY: "classList" is present, so the target is element-shaped; the
+  // checks below confirm the members this file calls.
+  const element = target as HTMLElement;
+  return typeof element.classList === "object" && isFunction(element.closest);
+};
 
 const findClassNameinElementOrParents = (
   element: HTMLElement,
@@ -353,6 +357,7 @@ export default function useConnectionHandlers() {
 
       // targetIsNode: try to auto-connect or create dynamic property
       if (!connectionCreated.current && targetIsNode) {
+        // SAFETY: ".react-flow__node" selects the HTMLElement wrapper ReactFlow renders.
         const closestNode = htmlTarget.closest(".react-flow__node") as HTMLElement | null;
         const nodeId = closestNode?.dataset.id;
         if (!nodeId) {

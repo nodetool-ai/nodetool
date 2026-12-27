@@ -93,6 +93,12 @@ function websocketTest(name) {
  * suite reads its files.
  */
 const NATIVE_GAME_CHECK = { label: "native game: build and CTest", command: "node", args: ["scripts/check-native-game.mjs"] };
+/**
+ * The worker binary alone, for TypeScript suites that spawn it when no native
+ * game source changed. The full check adds the test executables and ctest.
+ */
+export const NATIVE_GAME_WORKER = { label: "native game: build worker", command: "node", args: ["scripts/check-native-game.mjs", "--worker"] };
+const NATIVE_GAME_SOURCES = /^(?:packages\/protocol\/(?:src\/native-game\.ts|scripts\/generate-native-game-schema\.ts|tests\/fixtures\/native-game\/)|native\/game\/|scripts\/check-native-game\.mjs$)/;
 const NATIVE_GAME_STAGING_CHECK = { label: "native game delivery: staging regressions", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/native-game-delivery.test.mjs"] };
 
 export const PATH_CHECKS = [
@@ -265,6 +271,16 @@ export const PATH_CHECKS = [
     path: /^scripts\/(?:crap-score\.mjs|__tests__\/crap-score\.test\.mjs)$/,
     steps: [{ label: "CRAP scoring", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/crap-score.test.mjs"] }]
   },
+  {
+    // Release and CI helpers that no package.json, turbo.json, composite
+    // action or other script loads. Each has its own suite, and nothing else
+    // can observe a change to them.
+    path: /^scripts\/(merge-mac-update-manifests|mutation-ci|packed-verification|release-notes|smoke-release-updater-assets|test-npm-matrix|update-windows-app-update-publisher|validate-release-assets)\.mjs$/,
+    stepsFor: (file) => {
+      const name = file.slice("scripts/".length, -".mjs".length);
+      return [{ label: `script: ${name}`, command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", `scripts/__tests__/${name}.test.mjs`] }];
+    }
+  },
   // Any other script suite. It tests a script, not a workspace. `fallback`:
   // used only when no entry above names the file.
   { path: /^scripts\/__tests__\//, fallback: true, steps: [{ label: "script regressions", command: "npm", args: ["run", "test:scripts"] }] },
@@ -391,7 +407,7 @@ export function buildPlan(files, packages, computeAffected) {
     const specific = matching.filter((c) => !c.fallback);
     const checks = specific.length > 0 ? specific : matching;
     if (checks.length === 0) globalFiles.push(file);
-    for (const step of checks.flatMap((c) => c.steps)) pathSteps.set(step.label, step);
+    for (const step of checks.flatMap((c) => c.stepsFor?.(file) ?? c.steps)) pathSteps.set(step.label, step);
   }
   if (globalFiles.length > 0) return { steps: fullPlan(), globalFiles };
 
@@ -405,9 +421,11 @@ export function buildPlan(files, packages, computeAffected) {
 
   const steps = [];
   const backend = result.affected.filter((n) => !appNames.has(n));
-  if (backend.some((name) => ["@nodetool-ai/websocket", "@nodetool-ai/game-runtime", "@nodetool-ai/cli-game", "@nodetool-ai/agents"].includes(name)) || files.some((file) => /^(?:packages\/protocol\/(?:src\/native-game\.ts|scripts\/generate-native-game-schema\.ts|tests\/fixtures\/native-game\/)|native\/game\/|scripts\/check-native-game\.mjs$)/.test(file))) {
+  if (files.some((file) => NATIVE_GAME_SOURCES.test(file))) {
     steps.push(NATIVE_GAME_CHECK);
     pathSteps.delete(NATIVE_GAME_CHECK.label);
+  } else if (backend.some((name) => ["@nodetool-ai/websocket", "@nodetool-ai/game-runtime", "@nodetool-ai/cli-game", "@nodetool-ai/agents"].includes(name))) {
+    steps.push(NATIVE_GAME_WORKER);
   }
   if (backend.length > 0) {
     steps.push({

@@ -7,6 +7,7 @@
 namespace nt::edit::clipboard {
 int copyClipsToClipboard(const ClipList &clips);
 bool hasClipboardClips();
+QJsonArray clipboardSnapshot();
 int clipboardClipCount();
 std::optional<QJsonObject> firstClipboardClip();
 void clearClipClipboard();

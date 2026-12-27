@@ -1,5 +1,6 @@
 #include "../../tests/RequireValue.h"
 #include "../../tests/TestAssetCacheRoot.h"
+#include "export/ExportCapabilities.h"
 #include "export/ExportController.h"
 #include "export/ExportEngine.h"
 #include "export/ExportSettings.h"
@@ -121,6 +122,35 @@ private slots:
         options.width = 0;
         options.height = -1;
         QCOMPARE(run().error, QString("Invalid export frame rate or canvas size"));
+        verifyMp4CapabilityGate();
+    }
+    void verifyMp4CapabilityGate() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        nt::Timeline timeline;
+        timeline.width = 64;
+        timeline.height = 64;
+        timeline.fps = 30;
+        timeline.durationMs = 200;
+        nt::exporting::Options options;
+        options.format = QStringLiteral("mp4");
+        options.output = dir.filePath(QStringLiteral("gate.mp4"));
+        if (!nt::exporting::mp4Available()) {
+            const auto result = nt::exporting::exportTimeline(timeline, options, nt::server::AssetCacheRoot{});
+            QVERIFY(!result.ok());
+            QCOMPARE(result.error, QStringLiteral("Requested export encoder is unavailable"));
+            QCOMPARE(QDir(dir.path()).entryList(QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden), QStringList{});
+            return;
+        }
+        QVERIFY(nt::exporting::h264Encoder() != nullptr);
+        options.videoEncoder = QStringLiteral("missing-h264-encoder");
+        const auto result = nt::exporting::exportTimeline(timeline, options, nt::server::AssetCacheRoot{});
+        QVERIFY(!result.ok());
+        QCOMPARE(result.error, QStringLiteral("Requested export encoder is unavailable"));
+        QCOMPARE(QDir(dir.path()).entryList(QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden), QStringList{});
+    }
+    void mp4UnavailableReturnsEncoderError() {
+        verifyMp4CapabilityGate();
     }
     void fitFrameModes() {
         QImage image(160, 90, QImage::Format_RGBA8888);
@@ -159,19 +189,33 @@ private slots:
         QVERIFY(document.open(QIODevice::WriteOnly));
         document.write(QJsonDocument(doc).toJson());
         document.close();
+        const bool hasMp4 = nt::exporting::mp4Available();
+        const QString format = hasMp4 ? QStringLiteral("mp4") : QStringLiteral("webm");
+        if (!hasMp4) {
+            QProcess unavailable;
+            const QString mp4Out = dir.filePath("unavailable.mp4");
+            unavailable.start(QStringLiteral(NT_EXPORT_BINARY),
+                QStringList{dir.filePath("moving.json"), "--export", mp4Out, "--format", "mp4"});
+            QVERIFY(unavailable.waitForFinished(30000));
+            QCOMPARE(unavailable.exitStatus(), QProcess::NormalExit);
+            QVERIFY(unavailable.exitCode() != 0);
+            const QString stderrText = QString::fromUtf8(unavailable.readAllStandardError());
+            QVERIFY2(stderrText.contains(QStringLiteral("Requested export encoder is unavailable")), qPrintable(stderrText));
+            QVERIFY(!QFile::exists(mp4Out));
+        }
         const auto run = [&](const QString& name, const QStringList& extra) {
             QProcess process;
-            // The default encoder, as the app exports: the LGPL FFmpeg of the packages has no libx264.
+            // The default encoder, as the app exports: clean LGPL Linux builds have no H.264 encoder and use WebM.
             process.start(QStringLiteral(NT_EXPORT_BINARY), QStringList{dir.filePath("moving.json"), "--export", dir.filePath(name),
-                "--format", "mp4"} + extra);
+                "--format", format} + extra);
             if (!process.waitForFinished(60000) || process.exitCode() != 0) {
                 qWarning().noquote() << name << "failed:" << process.readAllStandardError();
                 return qint64(-1);
             }
             return QFileInfo(dir.filePath(name)).size();
         };
-        const auto qualitySize = run("quality.mp4", {});
-        const auto bitrateSize = run("bitrate.mp4", {"--video-bitrate", "200"});
+        const auto qualitySize = run(QStringLiteral("quality.") + format, {});
+        const auto bitrateSize = run(QStringLiteral("bitrate.") + format, {"--video-bitrate", "200"});
         QVERIFY(qualitySize > 0 && bitrateSize > 0);
         QVERIFY2(bitrateSize * 2 < qualitySize, qPrintable(QString("target %1 vs quality %2 bytes").arg(bitrateSize).arg(qualitySize)));
     }
@@ -1279,7 +1323,8 @@ private slots:
         connect(&controller, &ExportController::progressChanged, &controller, [&] {
             if (controller.frame() >= 2 && !sent) { sent = true; controller.cancel(); }
         });
-        controller.start(dir.filePath("cancelled.mp4"), "mp4", false);
+        const QString format = nt::exporting::mp4Available() ? QStringLiteral("mp4") : QStringLiteral("webm");
+        controller.start(dir.filePath(QStringLiteral("cancelled.") + format), format, false);
         QTRY_VERIFY_WITH_TIMEOUT(!finished.empty(), 45000);
         QVERIFY2(sent, qPrintable(controller.error()));
         QVERIFY(!finished.first().first().toBool());

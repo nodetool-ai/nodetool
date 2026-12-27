@@ -723,6 +723,35 @@ export const FEATURE_GRAPHS: readonly SeedGraph[] = [
       ],
       edges: []
     }
+  },
+  {
+    id: "typed-dynamic-slots",
+    graph: {
+      nodes: [
+        node("src", "feat.Media", {}),
+        node(
+          "sink",
+          "feat.Dyn",
+          {},
+          {
+            dynamic_inputs: {
+              typed: { type: { type: "int" } },
+              untyped: {}
+            }
+          }
+        ),
+        node("plain", "feat.Listy", {}),
+        node("opaque", "feat.Unregistered", {})
+      ],
+      edges: [
+        edge("t1", "src", "output", "sink", "typed"),
+        edge("t2", "src", "output", "sink", "untyped"),
+        edge("t3", "src", "output", "plain", "single"),
+        edge("t4", "src", "output", "plain", "absent"),
+        edge("t5", "src", "output", "opaque", "anything"),
+        edge("t6", "src", "output", "sink", "__control__")
+      ]
+    }
   }
 ];
 

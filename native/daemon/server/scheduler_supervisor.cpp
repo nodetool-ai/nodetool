@@ -73,6 +73,41 @@ fs::path currentExecutableDir() {
     return {};
 }
 
+bool hasSurroundingAsciiWhitespace(std::string_view value) noexcept {
+    if (value.empty()) return false;
+    const auto isSpace = [](char c) noexcept {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
+    };
+    return isSpace(value.front()) || isSpace(value.back());
+}
+
+bool isValidatedAbsolutePathString(std::string_view raw) noexcept {
+    if (raw.empty() || hasSurroundingAsciiWhitespace(raw) || raw.find('\0') != std::string_view::npos) {
+        return false;
+    }
+#if defined(_WIN32)
+    const auto isAlpha = [](char c) noexcept { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); };
+    if (raw.size() >= 3 && isAlpha(raw[0]) && raw[1] == ':' && (raw[2] == '\\' || raw[2] == '/')) {
+        return true;
+    }
+    if (raw.size() >= 5 && raw[0] == '\\' && raw[1] == '\\') {
+        const std::string_view rest = raw.substr(2);
+        const std::size_t sep = rest.find_first_of("\\/");
+        if (sep == std::string_view::npos || sep == 0) return false;
+        const std::string_view share = rest.substr(sep + 1);
+        return !share.empty() && share.front() != '\\' && share.front() != '/';
+    }
+    return false;
+#else
+    return raw.front() == '/';
+#endif
+}
+
+bool isValidatedAbsolutePath(const fs::path& path) {
+    if (path.empty() || !path.is_absolute()) return false;
+    return isValidatedAbsolutePathString(wire::pathUtf8(path));
+}
+
 bool isExecutableFile(const fs::path& path) {
     if (path.empty()) return false;
     std::error_code ec;
@@ -82,6 +117,20 @@ bool isExecutableFile(const fs::path& path) {
 #else
     return true;
 #endif
+}
+
+bool hasGuestAssetsDir(const fs::path& bundlePath) {
+    const std::string stem = wire::pathUtf8(bundlePath.stem());
+    if (stem.empty()) return false;
+    const fs::path assetsDir = bundlePath.parent_path() / wire::pathFromUtf8(stem + ".assets");
+    std::error_code ec;
+    return fs::is_directory(assetsDir, ec) && !ec;
+}
+
+fs::path canonicalizeIfPossible(const fs::path& path) {
+    std::error_code ec;
+    const fs::path resolved = fs::weakly_canonical(path, ec);
+    return ec ? path : resolved;
 }
 
 struct PendingRpc {
@@ -1096,11 +1145,16 @@ struct SchedulerSupervisor::Impl {
 };
 
 fs::path SchedulerSupervisor::discoverScheduler(const fs::path& explicitPath) {
-    if (!explicitPath.empty() && isExecutableFile(explicitPath)) return explicitPath;
+    if (!explicitPath.empty()) {
+        if (!isValidatedAbsolutePath(explicitPath) || !isExecutableFile(explicitPath)) return {};
+        return canonicalizeIfPossible(explicitPath);
+    }
     // NOLINTNEXTLINE(concurrency-mt-unsafe): startup-only env read
     if (const char* env = std::getenv("NODETOOL_SCHEDULER_PATH"); env != nullptr && env[0] != '\0') {
+        if (!isValidatedAbsolutePathString(env)) return {};
         const fs::path p = wire::pathFromUtf8(env);
-        if (isExecutableFile(p)) return p;
+        if (!isExecutableFile(p)) return {};
+        return canonicalizeIfPossible(p);
     }
 
 #if defined(_WIN32)
@@ -1118,8 +1172,7 @@ fs::path SchedulerSupervisor::discoverScheduler(const fs::path& explicitPath) {
         };
         for (const auto& candidate : candidates) {
             if (isExecutableFile(candidate)) {
-                std::error_code ec;
-                return fs::weakly_canonical(candidate, ec);
+                return canonicalizeIfPossible(candidate);
             }
         }
     }
@@ -1128,18 +1181,22 @@ fs::path SchedulerSupervisor::discoverScheduler(const fs::path& explicitPath) {
 
 fs::path SchedulerSupervisor::discoverGraphRunner(const fs::path& explicitPath) {
     if (!explicitPath.empty()) {
-        if (!isExecutableFile(explicitPath)) return {};
-        std::error_code ec;
-        const fs::path resolved = fs::weakly_canonical(explicitPath, ec);
-        return ec ? explicitPath : resolved;
+        if (!isValidatedAbsolutePath(explicitPath) || !isExecutableFile(explicitPath)) return {};
+        return canonicalizeIfPossible(explicitPath);
     }
     // NOLINTNEXTLINE(concurrency-mt-unsafe): startup-only env read
     if (const char* env = std::getenv("NODETOOL_GRAPH_RUNNER_PATH"); env != nullptr && env[0] != '\0') {
+        if (!isValidatedAbsolutePathString(env)) return {};
         const fs::path p = wire::pathFromUtf8(env);
         if (!isExecutableFile(p)) return {};
-        std::error_code ec;
-        const fs::path resolved = fs::weakly_canonical(p, ec);
-        return ec ? p : resolved;
+        return canonicalizeIfPossible(p);
+    }
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): startup-only env read
+    if (const char* env = std::getenv("NODETOOL_GRAPH_RUNNER"); env != nullptr && env[0] != '\0') {
+        if (!isValidatedAbsolutePathString(env)) return {};
+        const fs::path p = wire::pathFromUtf8(env);
+        if (!isExecutableFile(p)) return {};
+        return canonicalizeIfPossible(p);
     }
 
 #if defined(_WIN32)
@@ -1160,71 +1217,72 @@ fs::path SchedulerSupervisor::discoverGraphRunner(const fs::path& explicitPath) 
         };
         for (const auto& candidate : candidates) {
             if (isExecutableFile(candidate)) {
-                std::error_code ec;
-                const fs::path resolved = fs::weakly_canonical(candidate, ec);
-                return ec ? candidate : resolved;
+                return canonicalizeIfPossible(candidate);
             }
         }
     }
     return {};
 }
 
+// ASTRA2-7: validate guest bundle + sibling `<stem>.assets/` directory as one
+// compatibility unit. An independent guest is accepted ONLY via an explicit
+// validated absolute `NODETOOL_GUEST_BUNDLE` override (with `<stem>.assets/`);
+// otherwise only own-unit companion locations beside `runnerPath` are probed.
 fs::path SchedulerSupervisor::discoverGuestBundle(const fs::path& runnerPath) {
     // NOLINTNEXTLINE(concurrency-mt-unsafe): startup-only env read
     if (const char* env = std::getenv("NODETOOL_GUEST_BUNDLE"); env != nullptr && env[0] != '\0') {
+        if (!isValidatedAbsolutePathString(env)) return {};
         const fs::path p = wire::pathFromUtf8(env);
         std::error_code ec;
         if (!fs::is_regular_file(p, ec) || ec) return {};
-        const fs::path resolved = fs::weakly_canonical(p, ec);
-        return ec ? p : resolved;
+        if (!hasGuestAssetsDir(p)) return {};
+        return canonicalizeIfPossible(p);
     }
-    if (runnerPath.empty()) return {};
+    if (runnerPath.empty() || !isValidatedAbsolutePath(runnerPath) || !isExecutableFile(runnerPath)) {
+        return {};
+    }
     const fs::path runnerDir = runnerPath.parent_path();
-    const std::array<fs::path, 12> candidates{
+    std::vector<fs::path> candidates{
         runnerDir / "guest.bin",
         runnerDir / "guest.js",
         runnerDir / "modules" / "guest.bin",
         runnerDir / "modules" / "guest.js",
-        runnerDir / "../Resources/guest.bin",
-        runnerDir / "../Resources/guest.js",
-        runnerDir / "../graph-runner/guest.bin",
-        runnerDir / "../graph-runner/guest.js",
-        runnerDir / "../../graph-runner/build/guest.bin",
-        runnerDir / "../../graph-runner/build/guest.js",
-        runnerDir / "../../../graph-runner/build/guest.bin",
-        runnerDir / "../../../graph-runner/build/guest.js",
     };
+#if defined(__APPLE__)
+    candidates.push_back(runnerDir / "../Resources/guest.bin");
+    candidates.push_back(runnerDir / "../Resources/guest.js");
+    candidates.push_back(runnerDir / "../Resources/modules/guest.bin");
+    candidates.push_back(runnerDir / "../Resources/modules/guest.js");
+#endif
     for (const auto& candidate : candidates) {
         std::error_code ec;
         if (!candidate.empty() && fs::is_regular_file(candidate, ec) && !ec) {
-            const fs::path resolved = fs::weakly_canonical(candidate, ec);
-            return ec ? candidate : resolved;
+            if (!hasGuestAssetsDir(candidate)) return {};
+            return canonicalizeIfPossible(candidate);
         }
     }
     return {};
 }
 
 Result<std::unique_ptr<SchedulerSupervisor>> SchedulerSupervisor::create(Options options) {
-    if (options.schedulerPath.empty()) {
-        options.schedulerPath = discoverScheduler();
-    }
+    options.schedulerPath = discoverScheduler(options.schedulerPath);
     if (options.schedulerPath.empty() || !isExecutableFile(options.schedulerPath)) {
         return Error{Errc::NotFound, "nodetool-scheduler executable not found", {}};
     }
-    // T13-6: advertise triggers.v1 only when both nodetool-graph-runner and a guest bundle
-    // are discoverable, so deployments that omit the native runner (e.g. Electron) let the
-    // Node server retain local trigger ownership.
+    // T13-6 / ASTRA2-7: advertise triggers.v1 only when the complete trigger runtime
+    // unit (validated absolute nodetool-graph-runner executable + guest bundle +
+    // sibling <stem>.assets/ directory) is present.
     const fs::path resolvedRunner = discoverGraphRunner(options.graphRunner);
     if (resolvedRunner.empty() || !isExecutableFile(resolvedRunner)) {
         return Error{Errc::NotFound, "nodetool-graph-runner executable not found", {}};
     }
     const fs::path resolvedBundle = discoverGuestBundle(resolvedRunner);
     if (resolvedBundle.empty()) {
-        return Error{Errc::NotFound, "nodetool guest bundle (guest.js or guest.bin) not found", {}};
+        return Error{Errc::NotFound,
+                     "nodetool guest bundle (guest.js or guest.bin with sibling <stem>.assets/ directory) not found",
+                     {}};
     }
-    if (options.graphRunner.empty()) {
-        options.graphRunner = resolvedRunner;
-    }
+    options.graphRunner = resolvedRunner;
 
     auto impl = std::make_unique<Impl>();
     impl->options = std::move(options);

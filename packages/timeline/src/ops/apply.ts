@@ -828,117 +828,15 @@ class OpScope {
       patch.durationMs !== undefined ? patch.durationMs - clip.durationMs : 0;
     const bpm = resolveTempo(this.state).bpm;
 
-    // A group carries what it holds (D4): shortening one pulls its children
-    // inside the window that leaves, and carries any child's linked media with
-    // it rather than separating linked A/V.
     if (isGroupClip(clip)) {
-      const unit = new Set(targets.map((target) => target.id));
-      const members = this.clips;
-      let trimmed = [...members];
-      // Trim linked roots by the same delta, and keep each group's descendants inside it.
-      for (let j = 0; j < members.length; j += 1) {
-        const member = members[j]!;
-        if (
-          member.id !== clip.id &&
-          (link === undefined || member.linkId !== link)
-        ) {
-          continue;
-        }
-        if (trimmed[j] !== member) continue;
-        if (isGroupClip(member)) {
-          trimmed = trimGroup(trimmed, member.id, "end", deltaDuration);
-        } else {
-          if (member.durationMs + deltaDuration <= 0) {
-            throw new Error(
-              "Linked trim would remove a clip. Shorten the trim or unlink it first."
-            );
-          }
-          trimmed[j] = trimClip(member, "end", deltaDuration, undefined, bpm);
-        }
-      }
-      if (followLinks) {
-        const byLink = new Map<string, number[]>();
-        const pending: number[] = [];
-        const propagated = new Set<string>();
-        for (let j = 0; j < members.length; j += 1) {
-          const memberLink = members[j]!.linkId;
-          if (memberLink !== undefined) {
-            const bucket = byLink.get(memberLink);
-            if (bucket) bucket.push(j);
-            else byLink.set(memberLink, [j]);
-          }
-          if (trimmed[j] !== members[j]) {
-            pending.push(j);
-          }
-        }
-        // A child trimmed by the group carries its linked media with it too.
-        for (let cursor = 0; cursor < pending.length; cursor += 1) {
-          const index = pending[cursor]!;
-          const memberLink = members[index]!.linkId;
-          if (memberLink === undefined || propagated.has(memberLink)) continue;
-          propagated.add(memberLink);
-          const beforeMember = members[index]!;
-          const afterMember = trimmed[index]!;
-          const headDelta = beforeMember.startMs - afterMember.startMs;
-          const tailDelta =
-            afterMember.startMs +
-            afterMember.durationMs -
-            (beforeMember.startMs + beforeMember.durationMs);
-          for (const peer of byLink.get(memberLink) ?? []) {
-            if (trimmed[peer] !== members[peer]) continue;
-            const peerMember = members[peer]!;
-            if (isGroupClip(peerMember)) {
-              const before = [...trimmed];
-              if (headDelta !== 0) {
-                trimmed = trimGroup(trimmed, peerMember.id, "start", headDelta);
-              }
-              if (tailDelta !== 0) {
-                trimmed = trimGroup(trimmed, peerMember.id, "end", tailDelta);
-              }
-              for (let k = 0; k < trimmed.length; k += 1) {
-                if (trimmed[k] !== before[k]) {
-                  pending.push(k);
-                }
-              }
-            } else {
-              let nextPeer = trimmed[peer]!;
-              if (headDelta !== 0) {
-                nextPeer = trimClip(nextPeer, "start", headDelta, undefined, bpm);
-              }
-              if (tailDelta !== 0) {
-                nextPeer = trimClip(nextPeer, "end", tailDelta, undefined, bpm);
-              }
-              trimmed[peer] = nextPeer;
-              pending.push(peer);
-            }
-          }
-        }
-      }
-      for (let j = 0; j < trimmed.length; j += 1) {
-        const member = trimmed[j]!;
-        if (!unit.has(member.id)) continue;
-        const limit = limitFor(member.id);
-        if (
-          limit !== undefined &&
-          outPointOf(member) > limit + SOURCE_BOUND_TOLERANCE_MS
-        ) {
-          throw new Error(
-            `Clip "${member.name}" cannot be longer than its source: the source ends at ${limit}ms.`
-          );
-        }
-      }
-      this.clips = trimmed;
-      for (let j = 0; j < trimmed.length; j += 1) {
-        if (trimmed[j] !== members[j]) {
-          const changedClip = trimmed[j]!;
-          this.mediaTracks = resliceTracksForTrimmedClip(
-            this.mediaTracks,
-            changedClip
-          );
-          this.touch(changedClip.id);
-        }
-      }
-      return this.resolveClip(clip.id);
+      return this.applyGroupTrim(clip, {
+        unit: new Set(targets.map((target) => target.id)),
+        link,
+        followLinks,
+        deltaDuration,
+        bpm,
+        limitFor
+      });
     }
 
     const effectiveIn = (member: TimelineClip): number =>
@@ -1084,6 +982,137 @@ class OpScope {
       this.touch(updated.id);
     }
     return this.resolveClip(clip.id);
+  }
+
+  /**
+   * The group branch of `applyTrim`. A group carries what it holds (D4):
+   * shortening one pulls its children inside the window that leaves, and
+   * carries any child's linked media with it rather than separating linked A/V.
+   */
+  private applyGroupTrim(
+    clip: TimelineClip,
+    opts: {
+      unit: ReadonlySet<string>;
+      link: string | undefined;
+      followLinks: boolean;
+      deltaDuration: number;
+      bpm: number;
+      limitFor: (id: string) => number | undefined;
+    }
+  ): TimelineClip {
+    const { unit, link, followLinks, deltaDuration, bpm, limitFor } = opts;
+    const members = this.clips;
+    let trimmed = [...members];
+    const isLinkedRoot = (member: TimelineClip): boolean =>
+      member.id === clip.id || (link !== undefined && member.linkId === link);
+
+    // Trim linked roots by the same delta, and keep each group's descendants inside it.
+    for (let j = 0; j < members.length; j += 1) {
+      const member = members[j]!;
+      if (!isLinkedRoot(member) || trimmed[j] !== member) continue;
+      if (isGroupClip(member)) {
+        trimmed = trimGroup(trimmed, member.id, "end", deltaDuration);
+        continue;
+      }
+      if (member.durationMs + deltaDuration <= 0) {
+        throw new Error(
+          "Linked trim would remove a clip. Shorten the trim or unlink it first."
+        );
+      }
+      trimmed[j] = trimClip(member, "end", deltaDuration, undefined, bpm);
+    }
+
+    if (followLinks) {
+      trimmed = this.carryLinkedPeers(members, trimmed, bpm);
+    }
+
+    for (const member of trimmed) {
+      if (!unit.has(member.id)) continue;
+      const limit = limitFor(member.id);
+      if (
+        limit !== undefined &&
+        outPointOf(member) > limit + SOURCE_BOUND_TOLERANCE_MS
+      ) {
+        throw new Error(
+          `Clip "${member.name}" cannot be longer than its source: the source ends at ${limit}ms.`
+        );
+      }
+    }
+
+    this.clips = trimmed;
+    trimmed.forEach((changedClip, j) => {
+      if (changedClip === members[j]) return;
+      this.mediaTracks = resliceTracksForTrimmedClip(
+        this.mediaTracks,
+        changedClip
+      );
+      this.touch(changedClip.id);
+    });
+    return this.resolveClip(clip.id);
+  }
+
+  /**
+   * Give each untouched linked peer of a trimmed member the same head and tail
+   * delta, once per link id. A peer that is a group trims its descendants too,
+   * and anything that changes queues its own peers.
+   */
+  private carryLinkedPeers(
+    members: readonly TimelineClip[],
+    initial: TimelineClip[],
+    bpm: number
+  ): TimelineClip[] {
+    let trimmed = initial;
+    const byLink = new Map<string, number[]>();
+    const pending: number[] = [];
+    const propagated = new Set<string>();
+    members.forEach((member, j) => {
+      if (member.linkId !== undefined) {
+        const bucket = byLink.get(member.linkId);
+        if (bucket) bucket.push(j);
+        else byLink.set(member.linkId, [j]);
+      }
+      if (trimmed[j] !== member) pending.push(j);
+    });
+    for (let cursor = 0; cursor < pending.length; cursor += 1) {
+      const index = pending[cursor]!;
+      const memberLink = members[index]!.linkId;
+      if (memberLink === undefined || propagated.has(memberLink)) continue;
+      propagated.add(memberLink);
+      const beforeMember = members[index]!;
+      const afterMember = trimmed[index]!;
+      const headDelta = beforeMember.startMs - afterMember.startMs;
+      const tailDelta =
+        afterMember.startMs +
+        afterMember.durationMs -
+        (beforeMember.startMs + beforeMember.durationMs);
+      for (const peer of byLink.get(memberLink) ?? []) {
+        if (trimmed[peer] !== members[peer]) continue;
+        const peerMember = members[peer]!;
+        if (isGroupClip(peerMember)) {
+          const before = [...trimmed];
+          if (headDelta !== 0) {
+            trimmed = trimGroup(trimmed, peerMember.id, "start", headDelta);
+          }
+          if (tailDelta !== 0) {
+            trimmed = trimGroup(trimmed, peerMember.id, "end", tailDelta);
+          }
+          trimmed.forEach((next, k) => {
+            if (next !== before[k]) pending.push(k);
+          });
+          continue;
+        }
+        let nextPeer = trimmed[peer]!;
+        if (headDelta !== 0) {
+          nextPeer = trimClip(nextPeer, "start", headDelta, undefined, bpm);
+        }
+        if (tailDelta !== 0) {
+          nextPeer = trimClip(nextPeer, "end", tailDelta, undefined, bpm);
+        }
+        trimmed[peer] = nextPeer;
+        pending.push(peer);
+      }
+    }
+    return trimmed;
   }
 
   /**

@@ -63,6 +63,14 @@ describe("redactTraceText", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("[REDACTED:blob]!");
   }, 10_000);
+
+  it("redacts ntg_ guest session tokens alongside ndt_ and nda_ tokens", () => {
+    const ntgToken = "ntg_eyJ2IjoxLCJ1IjoiZ3Vlc3RfMSIsImUiOjE3MDAwMDAwMDB9.abcdefghijklmnopqrstuvwxyz0123456789";
+    const ndtToken = "ndt_0123456789abcdef.fedcba9876543210";
+    const ndaToken = "nda_0123456789abcdef.fedcba9876543210";
+    expect(redactTraceText(`guest=${ntgToken} user=${ndtToken} app=${ndaToken}`))
+      .toBe("guest=[REDACTED:token] user=[REDACTED:token] app=[REDACTED:token]");
+  });
 });
 
 describe("createTraceTextRedactor", () => {

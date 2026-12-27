@@ -13,10 +13,10 @@ import { printTable } from "@nodetool-ai/cli-common/commands/output";
 import {
   NATIVE_RELAY_TARGETS,
   type NativeRelayTargetId,
-  findRelay,
   readNativeRelayEntry,
   relayLaunch,
   removeNativeRelayEntry,
+  resolveRelay,
   writeNativeRelayEntry
 } from "./timeline-relay.js";
 
@@ -125,8 +125,18 @@ async function installNativeRelay(
   const target = NATIVE_RELAY_TARGETS[targetId];
   const home = homedir();
   let relay: string;
+  let relaySource: string;
+  let launch: McpLaunch;
   try {
-    relay = findRelay({ target: targetId, explicit: opts.relay, home });
+    const resolved = resolveRelay({
+      target: targetId,
+      explicit: opts.relay,
+      invocationDir: process.cwd(),
+      home
+    });
+    relay = resolved.path;
+    relaySource = resolved.source;
+    launch = relayLaunch(relay, targetId);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
@@ -144,8 +154,7 @@ async function installNativeRelay(
     process.exitCode = 1;
     return;
   }
-  const launch = relayLaunch(relay, targetId);
-  console.log(`\n${target.appTitle} MCP relay: ${describeLaunch(launch)}`);
+  console.log(`\n${target.appTitle} MCP relay (${relaySource}): ${describeLaunch(launch)}`);
   if (opts.verify) {
     console.log("Starting the relay to check it…");
     try {
@@ -156,7 +165,7 @@ async function installNativeRelay(
     } catch (error) {
       console.error(
         `\nThe relay did not start: ${error instanceof Error ? error.message : String(error)}\n` +
-          "Check the path given with --relay, or skip this check with --no-verify."
+          "Check the path given with --relay or NODETOOL_MCP_RELAY_PATH, or skip this check with --no-verify."
       );
       process.exitCode = 1;
       return;
@@ -211,7 +220,8 @@ export function registerMcpClientCommands(mcp: Command): void {
     .option("--no-verify", "Write the config without starting the server first")
     .option(
       "--relay <path>",
-      "Path to nodetool-mcp-relay, with --timeline or --node-editor. Default: the installed app, then a dev build in a checkout"
+      "Path to nodetool-mcp-relay, with --timeline or --node-editor. " +
+        "Default: NODETOOL_MCP_RELAY_PATH, installed app, bundled @nodetool-ai/daemon-<target>, or dev checkout build"
     )
     .action(async (opts: InstallOptions) => {
       const nativeTarget = selectedNativeTarget(opts);

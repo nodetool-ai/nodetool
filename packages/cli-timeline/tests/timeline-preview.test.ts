@@ -6,7 +6,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadPreviewSource, previewMediaOf, type PreviewSource } from "../src/preview/source.js";
 import { createPreviewHandler, startPreviewServer, stripFrames, type PreviewRenderer, type StartedPreviewServer } from "../src/preview/server.js";
-import { isLoopbackHost, parsePort, previewToken, timelinePreviewRenderer } from "../src/commands/timeline-preview.js";
+import { parsePort, timelinePreviewRenderer } from "../src/commands/timeline-preview.js";
+import { isLoopbackHost, previewToken } from "@nodetool-ai/cli-common/preview-access";
 import type { runTimelineRender } from "../src/commands/timeline-render.js";
 
 const ASSET = "0123456789abcdef0123456789abcdef";

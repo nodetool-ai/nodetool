@@ -57,8 +57,8 @@ export async function loadConfiguredProviders(
   await Promise.all(
     providersMod.listRegisteredProviderIds().map(async (id) => {
       try {
-        if (await providersMod.isProviderConfigured(id, getSecretFor)) {
-          providers[id] = await providersMod.getProvider(id, getSecretFor);
+        if (await providersMod.isProviderConfigured(id, getSecretFor, userId)) {
+          providers[id] = await providersMod.getProvider(id, getSecretFor, userId);
         }
       } catch (err) {
         log.debug("Skipping provider without usable credentials", {

@@ -38,7 +38,7 @@ async function writer(root: string, slot: string, hold = false): Promise<ChildPr
   await writeFile(script, `
     import fs from 'node:fs/promises';
     import { syncBuiltinESMExports } from 'node:module';
-    if (${hold}) { fs.readdir = async () => { process.send('locked'); return new Promise(() => {}); }; syncBuiltinESMExports(); }
+    if (${hold}) { fs.readdir = async () => { process.send('locked'); return new Promise((resolve) => { setTimeout(resolve, 60_000); }); }; syncBuiltinESMExports(); }
     const { createNativeAtomicFileSaveStorage } = await import(${JSON.stringify(fileURLToPath(new URL("../src/native-json-save-files.ts", import.meta.url)))});
     const storage = createNativeAtomicFileSaveStorage({root:${JSON.stringify(root)},gameId:'game',engineContract:'native-cpp-1'});
     process.send('ready');

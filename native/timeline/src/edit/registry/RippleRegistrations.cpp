@@ -27,6 +27,9 @@ bool targetsGroup(const QString& action, const nt::schema::Root& root, const QJs
 }
 // The targeting state of the app, for a payload that does not carry it.
 QJsonObject withTargeting(QJsonObject payload) {
+    if (payload.contains("untargetedTrackIds") && payload.contains("syncLockOffTrackIds")) {
+        return payload;
+    }
     const auto& state = nt::targeting::TrackTargeting::current().state();
     if (!payload.contains("untargetedTrackIds")) {
         payload.insert("untargetedTrackIds", jsonIds(state.untargetedTrackIds));
