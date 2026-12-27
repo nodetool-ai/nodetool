@@ -29,9 +29,8 @@
 namespace nodetool::daemon::server::assetmanage {
 
 // Whether these writes serve the request: assets.createFolder, assets.delete,
-// assets.relinkExternal, and assets.updateMetadata that names a name, a
-// parentId, a favorite or a directory id.
-bool handles(std::string_view method, const nlohmann::json& params);
+// assets.relinkExternal, and assets.updateMetadata.
+bool handles(std::string_view method);
 
 // Runs one write. `db` is the gap store's write connection and `assetsDir`
 // is <data folder>/assets. Gap store worker thread only.

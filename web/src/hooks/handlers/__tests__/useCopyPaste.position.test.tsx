@@ -1,5 +1,5 @@
 import { renderHook, act } from "@testing-library/react";
-import { asMock } from "../../../test-utils/doubles";
+import { asMock, stub } from "../../../test-utils/doubles";
 import { useReactFlow, type Node } from "@xyflow/react";
 import { useCopyPaste } from "../useCopyPaste";
 import { useNodeStoreRef } from "../../../contexts/NodeContext";
@@ -27,13 +27,13 @@ const makeNode = (
   id: string,
   overrides: Partial<Node<NodeData>> = {}
 ): Node<NodeData> =>
-  ({
+  stub<Node<NodeData>>({
     id,
     type: "test",
     position: { x: 0, y: 0 },
     data: { properties: {}, dynamic_properties: {}, workflow_id: "w1" },
     ...overrides
-  }) as Node<NodeData>;
+  });
 
 describe("useCopyPaste positions of group children", () => {
   const group = makeNode("group-1", { position: { x: 500, y: 300 } });
@@ -140,10 +140,10 @@ describe("useCopyPaste positions of group children", () => {
       });
     }
 
-    const pastedAt = (call: number) =>
-      (setNodes.mock.calls[call][0] as Node<NodeData>[]).filter((n) =>
-        n.id.startsWith("new-")
-      )[0].position;
+    const pastedAt = (call: number) => {
+      const nodes: Node<NodeData>[] = setNodes.mock.calls[call][0];
+      return nodes.filter((n) => n.id.startsWith("new-"))[0].position;
+    };
     expect(Array.from({ length: 5 }, (_, i) => pastedAt(i))).toEqual([
       { x: 1000, y: 1000 },
       { x: 1040, y: 1040 },

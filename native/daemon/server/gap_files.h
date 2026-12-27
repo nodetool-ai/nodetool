@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -241,7 +242,8 @@ public:
     [[nodiscard]] std::optional<std::vector<std::string>> listEntryNames() const;
 
     // Reads a direct regular child file without following symlinks/reparse points.
-    [[nodiscard]] std::optional<std::string> readRegularFile(std::string_view name) const;
+    [[nodiscard]] std::optional<std::string> readRegularFile(
+        std::string_view name, std::size_t maxBytes = std::numeric_limits<std::size_t>::max()) const;
 
     // Unlinks a direct non-directory child entry without following symlinks/reparse points.
     // Returns true if removed or already absent; false on failure or if entry is a directory.

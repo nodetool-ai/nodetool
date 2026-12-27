@@ -60,11 +60,11 @@ public:
     void setExpectedInstance(const QString& instance);
     RpcResult getAsset(const QString& id);
     RpcResult query(const QString& procedure, const QJsonObject& input);
-    RpcResult mutate(const QString& procedure, const QJsonObject& input);
+    RpcResult mutate(const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration = 0);
 
 private:
     RpcResult loadDocument(const QString& procedure, const QJsonObject& input);
-    RpcResult saveDocument(const QString& procedure, const QJsonObject& input);
+    RpcResult saveDocument(const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration);
 
     std::unique_ptr<SessionRpcClient> m_server;
     // Shared with the app and its other users of the host.

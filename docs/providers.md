@@ -104,6 +104,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [ToAPIs](#toapis) | | ✅ | ✅ | | | | |
 | [Studio Router](#studio-router) | | ✅ | ✅ | | | | |
 | [Kling AI](#kling-ai) | | ✅ | ✅ | | | | |
+| [Kling AI MCP](#kling-ai-mcp) | | ✅ | ✅ | | | | |
 | [Black Forest Labs](#black-forest-labs) | | ✅ | ✅ | | | | |
 | [Giky](#giky) | | | ✅ | | | | |
 | [PixelDojo](#pixeldojo) | | ✅ | ✅ | | | | |
@@ -382,6 +383,17 @@ ToAPIs (toapis.com) is an independent gateway for third-party image and video mo
 ### Kling AI
 
 The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0, 4.0 Flash, 3.0 Turbo, 3.0, 3.0 Omni, O1, and 2.6 for text-to-video and image-to-video. Kling 4.0, 4.0 Flash, 3.0 Omni, and O1 also run reference-to-video through Kling's omni endpoint, with up to 10 reference images on 4.0 and 4.0 Flash and 7 on 3.0 Omni and O1, cited in the prompt as `@image_1`, `@image_2`. Kling reads reference videos only from a public URL and offers no upload, so reference videos and Motion Control are not supported. Images cover Kling Image 4.0 (up to 8K, 10 references), Image 3.0, Image 3.0 Omni, and Image O1. Kling keeps results for 30 days. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `KLING_API_KEY`, an API key from the Kling AI console. Set `KLING_REGION` to `china` for a mainland key. The older Access Key and Secret Key pair is not supported. Kling models are also reachable through kie.ai and other gateways, which use their own keys.
+
+### Kling AI MCP
+
+Use this connection to generate with an authorized Kling account from the image and video pickers. It uses the existing external MCP client. The separate `kling` provider continues to use `KLING_API_KEY`.
+
+1. Open **Settings > Integrations > MCP integration > External servers**. Add an enabled server with the exact ID `kling_ai`. Give it the display name **Kling AI**. Use the [official Kling setup guide](https://kling.ai/app/mcp/guide) for account authorization.
+2. For a local desktop installation using an OAuth-capable stdio bridge, set the command to `mcp-remote` and pass `https://kling.ai/mcp` as its first argument. Install the bridge separately and complete sign-in before testing. A host that disallows stdio needs an authorized transport it permits. This adapter does not add an OAuth client.
+3. Test the server. Check that `who_am_i` lists models for the intended task. If available, use `query_membership_and_credits` to check the account without starting a generation.
+4. Select **Kling AI MCP** (provider ID `kling_mcp`) and a model for the shot. In the reference video picker, Motion Control takes one subject image and one MP4 motion clip. Available choices depend on the connected account.
+
+Generating sends your prompt and selected media to Kling and can use credits. The provider uploads local references via single-use tickets and polls the submitted job. It returns the downloaded bytes to NodeTool for normal asset handling. Stopping a local wait may leave a billable job running. Check Kling history before retrying. A failed request never switches to the API-key provider.
 
 ### Black Forest Labs
 

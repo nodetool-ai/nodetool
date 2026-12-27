@@ -619,6 +619,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Task result URLs are screened; create and poll use the fixed API host picked by KLING_REGION."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/kling-mcp-provider.ts",
+    "Kling AI MCP reference uploads and result downloads",
+    "provider-response",
+    "Upload ticket URLs (redirects disabled) and task result URLs from Kling MCP replies are screened."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/bfl-provider.ts",
     "Black Forest Labs FLUX image and video result downloads",
     "provider-response",

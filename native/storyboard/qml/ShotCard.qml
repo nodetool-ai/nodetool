@@ -16,6 +16,7 @@ Rectangle {
     property bool selected: false
     property bool stillsOnly: false
     property bool readOnly: false
+    property bool reorderable: !readOnly
     property bool draggable: false
     property bool dropTarget: false
     property real ratio: 16 / 9
@@ -446,8 +447,8 @@ Rectangle {
         Ui.MenuItem { text: "Render still…"; visible: !card.readOnly; enabled: !card.generating; onTriggered: card.renderRequested("image") }
         Ui.MenuItem { text: "Render clip…"; visible: !card.readOnly; enabled: !card.generating && !card.clipNeedsStill; onTriggered: card.renderRequested("video") }
         Ui.MenuItem { objectName: "shotCardDuplicate"; text: "Duplicate shot"; visible: !card.readOnly; onTriggered: card.duplicateRequested() }
-        Ui.MenuItem { text: "Move earlier"; visible: !card.readOnly && !(card.placeInScene.first && card.placeInScene.last); enabled: !card.placeInScene.first; onTriggered: card.nudgeRequested(-1) }
-        Ui.MenuItem { text: "Move later"; visible: !card.readOnly && !(card.placeInScene.first && card.placeInScene.last); enabled: !card.placeInScene.last; onTriggered: card.nudgeRequested(1) }
+        Ui.MenuItem { text: "Move earlier"; visible: card.reorderable && !(card.placeInScene.first && card.placeInScene.last); enabled: !card.placeInScene.first; onTriggered: card.nudgeRequested(-1) }
+        Ui.MenuItem { text: "Move later"; visible: card.reorderable && !(card.placeInScene.first && card.placeInScene.last); enabled: !card.placeInScene.last; onTriggered: card.nudgeRequested(1) }
         Ui.MenuItem { objectName: "shotCardDelete"; text: "Delete shot"; visible: !card.readOnly; textTone: Ui.Text.Error; onTriggered: card.deleteRequested() }
     }
 }

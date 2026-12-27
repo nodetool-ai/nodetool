@@ -471,7 +471,7 @@ export async function getAvailableProviderIds(
   const checks = await Promise.all(
     ids.map(async (id) => ({
       id,
-      available: await isProviderConfigured(id, getSecret)
+      available: await isProviderConfigured(id, getSecret, userId)
     }))
   );
   return checks.filter((c) => c.available).map((c) => c.id);
@@ -482,12 +482,12 @@ async function instantiateProvider(
   userId: string
 ): Promise<ProviderInstance | null> {
   const getSecret = secretResolverFor(userId);
-  if (!(await isProviderConfigured(provider, getSecret))) {
+  if (!(await isProviderConfigured(provider, getSecret, userId))) {
     log.debug("Provider not configured", { provider, userId });
     return null;
   }
   try {
-    return await getProvider(provider, getSecret);
+    return await getProvider(provider, getSecret, userId);
   } catch (error) {
     log.warn("Provider instantiation failed", {
       provider,
@@ -894,6 +894,7 @@ export async function getAllModels(userId: string): Promise<UnifiedModel[]> {
 
   const localProviderIds = availableIds.filter(
     (providerId) =>
+      providerId === "kling_mcp" ||
       getRegisteredProvider(providerId)?.metadata.access !== "remote_api"
   );
   all.push(...(await collectProviderCatalogModels(userId, localProviderIds)));

@@ -20,6 +20,8 @@
 #include "model/TimelineJson.h"
 #include "model/DocumentJsonView.h"
 #include "model/TimelineModel.h"
+#include "../../document-client/documentservice/SharedDocumentLauncher.h"
+#include <QEventLoop>
 #include "edit/ClipGestureController.h"
 #include "export/FrameCapture.h"
 #include "motion/mattes/MatteResolver.h"
@@ -928,6 +930,14 @@ int main(int argc, char** argv) {
     parser.addOptions({benchOpt, framesOpt, sizeOpt, seekOpt, playOpt, shotOpt, selectOpt, warmupOpt, budgetOpt, noVsyncOpt, realtimeOpt, stillsOpt, stillFramesOpt, backgroundOpt, playStillsOpt, decodeOpt, decoderOpt, teardownOpt, hideTestOpt, onTopOpt, scrubOpt, scrubOutOpt, jsonOpt});
     const QCommandLineOption chatOpt(QStringLiteral("chat"), QStringLiteral("Open the native chat panel"));
     parser.addOption(chatOpt);
+    const QCommandLineOption servicePortOpt(QStringLiteral("document-service-port"),
+        QStringLiteral("Open the local timeline document service; set NODETOOL_TIMELINE_DOCUMENT_SERVICE_TOKEN"),
+        QStringLiteral("PORT"));
+    parser.addOption(servicePortOpt);
+    const QCommandLineOption sharedStateOpt(QStringLiteral("shared-state"),
+        QStringLiteral("Open one local JSON seed with a shared recoverable checkpoint"),
+        QStringLiteral("CHECKPOINT"));
+    parser.addOption(sharedStateOpt);
     parser.process(app);
     const QStringList previewResolutions{QStringLiteral("full"), QStringLiteral("half"),
                                          QStringLiteral("quarter"), QStringLiteral("eighth")};
@@ -956,7 +966,44 @@ int main(int argc, char** argv) {
         return 0;
     }
     auto sources = parser.positionalArguments();
-    if (!localDatastoreConfig.enabled && localDatastoreConfig.defaultToDaemon && sources.isEmpty()) {
+    const bool sharedMode = parser.isSet(sharedStateOpt);
+    const bool serviceMode = sharedMode || parser.isSet(servicePortOpt);
+    bool validServicePort = false;
+    auto servicePort = parser.value(servicePortOpt).toUShort(&validServicePort);
+    auto serviceToken = serviceMode ? qEnvironmentVariable("NODETOOL_TIMELINE_DOCUMENT_SERVICE_TOKEN") : QString{};
+    const bool invalidEndpoint = sharedMode
+        ? parser.isSet(servicePortOpt) || sources.size() != 1 || parser.value(sharedStateOpt).isEmpty()
+        : !validServicePort || servicePort == 0 || serviceToken.isEmpty() || serviceToken.size() > 128 || !sources.isEmpty();
+    if (serviceMode && (invalidEndpoint || localDatastoreConfig.enabled || nt::server::cloudTimelineSource() ||
+                        background || parser.isSet(realtimeOpt) || parser.isSet(chatOpt))) {
+        qCritical("Supply one seed with --shared-state or a document service port and token in an interactive window.");
+        return 2;
+    }
+    if (sharedMode) {
+        auto executable = QStringLiteral("timeline-document-service");
+#ifdef Q_OS_WIN
+        executable += QStringLiteral(".exe");
+#endif
+        const auto binary = qEnvironmentVariable("NODETOOL_DOCUMENT_SERVICE_BINARY",
+            QDir(QCoreApplication::applicationDirPath()).filePath(executable));
+        // Resolve the owner before constructing any editable model or window.
+        QEventLoop startup;
+        bool resolved = false;
+        nt::documentservice::launchSharedDocument(binary, sources.front(), parser.value(sharedStateOpt),
+            QStringLiteral("timeline"), &startup, [&](quint16 port, const QString& token) {
+                resolved = true;
+                servicePort = port;
+                serviceToken = token;
+                startup.quit();
+            });
+        if (!resolved) { startup.exec(); }
+        if (!servicePort || serviceToken.isEmpty()) {
+            qCritical("Could not start or join the shared timeline.");
+            return 2;
+        }
+        sources.clear();
+    }
+    if (!serviceMode && !localDatastoreConfig.enabled && localDatastoreConfig.defaultToDaemon && sources.isEmpty()) {
         localDatastoreConfig.enabled = true;
     }
     if (localDatastoreConfig.enabled) {
@@ -978,11 +1025,11 @@ int main(int argc, char** argv) {
                          qPrintable(openedLocal.error));
             return 1;
         }
-    } else {
+    } else if (!serviceMode) {
         // A window opened from one that runs the bundled server keeps that server running.
         nt::server::joinBundledServer();
     }
-    if (sources.isEmpty()) {
+    if (!serviceMode && sources.isEmpty()) {
         if (const auto startup = nt::app::dispatchDefaultStartup(app, parser)) {
             if (const auto* exitCode = std::get_if<int>(&*startup)) {
                 return *exitCode;
@@ -990,7 +1037,7 @@ int main(int argc, char** argv) {
             sources.append(std::get<QString>(*startup));
         }
     }
-    if (sources.size() != 1) {
+    if (!serviceMode && sources.size() != 1) {
         parser.showHelp(2);
     }
     // The cloud servers and their accounts the document bar shows.
@@ -998,7 +1045,7 @@ int main(int argc, char** argv) {
     // the keychain. Declared before the view, whose QML holds them, so they
     // outlive the view.
     std::unique_ptr<nodetool::account::qt::AccountServers> accountServers;
-    if (!background && !bench && QGuiApplication::platformName() != u"offscreen") {
+    if (!serviceMode && !background && !bench && QGuiApplication::platformName() != u"offscreen") {
         accountServers = std::make_unique<nodetool::account::qt::AccountServers>(
             nodetool::account::qt::sharedDataDir(), nodetool::account::qt::cloudServerOrigin(),
             [](const std::string& origin) {
@@ -1074,8 +1121,8 @@ int main(int argc, char** argv) {
         };
         nt::server::setCloudToken(cloudToken, cloudAuthorizer);
     }
-    const QString source = sources.first();
-    const auto loaded = nt::server::loadTimelineSource(source, assetCache);
+    const QString source = serviceMode ? QString{} : sources.first();
+    const auto loaded = serviceMode ? nt::ParseResult{} : nt::server::loadTimelineSource(source, assetCache);
     const QStringList wh = parser.value(sizeOpt).split(QLatin1Char('x'));
     bool okW = false;
     bool okH = false;
@@ -1085,7 +1132,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "error: --size must be WxH\n");
         return 2;
     }
-    if (!loaded.timeline) {
+    if (!serviceMode && !loaded.timeline) {
         if (loaded.unsupportedColorSpaceVersion && !bench && !parser.isSet(stillsOpt) &&
             !parser.isSet(playStillsOpt) && !parser.isSet(realtimeOpt) && !parser.isSet(scrubOpt) &&
             !parser.isSet(teardownOpt)) {
@@ -1157,13 +1204,23 @@ int main(int argc, char** argv) {
 
     TimelineModel model;
     model.setMediaPlayhead(parser.value(seekOpt).toDouble());
-    model.setTimeline(*loaded.timeline);
+    if (serviceMode) {
+        if (!model.openDocumentService(servicePort, serviceToken)) { return 2; }
+    } else {
+        model.setTimeline(*loaded.timeline);
+    }
     TakeSwitcher::attach(model, assetCache);
     // The model owns the resolver that gives each asset-backed clip its media.
     ClipMediaResolver::attach(model, assetCache);
     nt::music::MusicJobs::attach(model, assetCache);
     PlaybackClock clock;
     clock.setDurationMs(model.durationMs());
+    if (serviceMode) {
+        QObject::connect(&model, &TimelineModel::durationMsChanged, &clock,
+            [timeline = QPointer<TimelineModel>(&model), playback = QPointer<PlaybackClock>(&clock)] {
+                if (timeline && playback) { playback->setDurationMs(timeline->durationMs()); }
+            });
+    }
     QObject::connect(&clock, &PlaybackClock::timeChanged, &model,
         [timeline = QPointer<TimelineModel>(&model), playback = QPointer<PlaybackClock>(&clock)] {
             if (timeline && playback) { timeline->setMediaPlayhead(playback->time()); }
@@ -1261,7 +1318,7 @@ int main(int argc, char** argv) {
             matteResolver = std::make_unique<nt::motion::MatteResolver>(model, *media, assetCache);
         }
     };
-    const bool allowLocalSave = !bench && !parser.isSet(realtimeOpt) && !parser.isSet(teardownOpt);
+    const bool allowLocalSave = !serviceMode && !bench && !parser.isSet(realtimeOpt) && !parser.isSet(teardownOpt);
     const auto attachLocal = [&localSaver, &matteResolver, &model, &app, &session, allowLocalSave](const QString& path) {
         localSaver.reset();
         matteResolver.reset();
@@ -1276,8 +1333,8 @@ int main(int argc, char** argv) {
                                           [&localSaver] { return localSaver->lastError(); });
         }
     };
-    refreshMedia();
-    if (!activeHost) {
+    if (!serviceMode) { refreshMedia(); }
+    if (!serviceMode && !activeHost) {
         if (const auto target = nt::server::serverSaveTarget(); target && target->server.isValid()) {
             nt::server::RemoteHostOptions remoteOpts;
             remoteOpts.baseUrl = target->server;
@@ -1290,11 +1347,13 @@ int main(int argc, char** argv) {
             }
         }
     }
-    if (source.startsWith(QStringLiteral("local://timeline/")) && activeHost && activeHost->isLocal()) {
-        session.attachInitialHost(activeHost, source.sliced(QStringLiteral("local://timeline/").size()),
-                                  loaded.timeline->document().updatedAtOr());
-    } else {
-        session.attachInitialServer(loaded.timeline->document().updatedAtOr());
+    if (!serviceMode) {
+        if (source.startsWith(QStringLiteral("local://timeline/")) && activeHost && activeHost->isLocal()) {
+            session.attachInitialHost(activeHost, source.sliced(QStringLiteral("local://timeline/").size()),
+                                      loaded.timeline->document().updatedAtOr());
+        } else {
+            session.attachInitialServer(loaded.timeline->document().updatedAtOr());
+        }
     }
     if (!session.autosaveController() && allowLocalSave && QFileInfo(source).isFile()) {
         attachLocal(source);
@@ -1472,7 +1531,7 @@ int main(int argc, char** argv) {
     uiControl.reset();
     nt::mcp::TimelineMcpRoutes mcpRoutes(assistantCommands, chatHost, assistantTools, clock);
     std::unique_ptr<nt::mcp::TimelineMcpHost> mcpHost;
-    if (!bench && !parser.isSet(teardownOpt)) {
+    if (!serviceMode && !bench && !parser.isSet(teardownOpt)) {
         const QPointer folder = view.rootObject()->property("projectFolder").value<ProjectFolderState*>();
         const auto projectInfo = [&model, folder] {
             nt::mcp::TimelineMcpHost::ProjectInfo info{model.projectId(), {}};

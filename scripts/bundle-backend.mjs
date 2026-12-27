@@ -41,6 +41,7 @@ import { fileURLToPath, pathToFileURL } from "url";
 import { verifyBackendBundle } from "./verify-backend-bundle.mjs";
 import { isMediaPath } from "./package-media.mjs";
 import { backendServerBuildOptions } from "./backend-server-build-options.mjs";
+import { NATIVE_SERVICES, servicePackageName } from "./release/native-services.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -283,6 +284,15 @@ const ESBUILD_ONLY_EXTERNAL_PACKAGES = [
   // server.mjs, which crashed on `new DOMMatrix()` at backend startup.
   ...SERVER_OPTIONAL_PACKAGES,
   "pdfjs-dist",
+  // Native service platform packages (`@nodetool-ai/daemon-<target>`,
+  // `@nodetool-ai/native-runtime-<target>`) carry OS-specific binaries staged
+  // outside `server.mjs` (Electron `resources/daemon/` or native app helpers).
+  // List exact target packages from `catalog.json` rather than a wildcard so
+  // workspace packages like `@nodetool-ai/daemon-client` and
+  // `@nodetool-ai/daemon-store` stay bundled into `server.mjs`.
+  ...NATIVE_SERVICES.flatMap((service) =>
+    service.targets.map((target) => servicePackageName(service, target))
+  ),
 ];
 const esbuildOnlyExternalSet = new Set(ESBUILD_ONLY_EXTERNAL_PACKAGES);
 
@@ -1214,6 +1224,26 @@ async function main() {
     },
     logLevel: "warning",
   });
+
+  // Verify static `catalog.json` inlining: when `@nodetool-ai/native-services`
+  // is bundled into `server.mjs`, `catalog.json` must be inlined at build time
+  // so extracted bundles never read the static catalog off disk via import.meta.url.
+  const bundledInputs = Object.keys(result.metafile.inputs).map((file) =>
+    file.replaceAll("\\", "/")
+  );
+  if (
+    bundledInputs.some((file) =>
+      /(?:^|\/)(?:@nodetool-ai\/)?native-services\/dist\/catalog\.js$/.test(file)
+    ) &&
+    !bundledInputs.some((file) =>
+      /(?:^|\/)(?:@nodetool-ai\/)?native-services\/catalog\.json$/.test(file)
+    )
+  ) {
+    throw new Error(
+      "server.mjs bundles @nodetool-ai/native-services/catalog without statically " +
+        "inlining packages/native-services/catalog.json."
+    );
+  }
 
   // Print metafile analysis
   const analysis = await esbuild.analyzeMetafile(result.metafile, {

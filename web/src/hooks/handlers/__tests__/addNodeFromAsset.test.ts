@@ -1,5 +1,6 @@
 import { renderHook, act } from "@testing-library/react";
-import { asMock } from "../../../test-utils/doubles";
+import { asMock, stub } from "../../../test-utils/doubles";
+import type { Asset } from "../../../stores/ApiTypes";
 import { useAddNodeFromAsset } from "../addNodeFromAsset";
 import { useNodes } from "../../../contexts/NodeContext";
 import useMetadataStore from "../../../stores/MetadataStore";
@@ -58,17 +59,17 @@ describe("useAddNodeFromAsset", () => {
     mockGetMetadata.mockReturnValue(metadata);
     mockCreateNode.mockReturnValue(createdNode);
 
-    const asset = {
+    const asset = stub<Asset>({
       id: "asset-model-1",
       name: "mesh.glb",
       content_type: "model/gltf-binary",
       get_url: "/assets/mesh.glb"
-    };
+    });
 
     const { result } = renderHook(() => useAddNodeFromAsset());
 
     act(() => {
-      result.current(asset as any, { x: 120, y: 240 });
+      result.current(asset, { x: 120, y: 240 });
     });
 
     expect(mockGetMetadata).toHaveBeenCalledWith("nodetool.constant.Model3D");
@@ -90,17 +91,17 @@ describe("useAddNodeFromAsset", () => {
     mockGetMetadata.mockReturnValue(metadata);
     mockCreateNode.mockReturnValue(createdNode);
 
-    const asset = {
+    const asset = stub<Asset>({
       id: "asset-md-1",
       name: "notes.md",
       content_type: "text/markdown",
       get_url: "/assets/notes.md"
-    };
+    });
 
     const { result } = renderHook(() => useAddNodeFromAsset());
 
     act(() => {
-      result.current(asset as any, { x: 10, y: 20 });
+      result.current(asset, { x: 10, y: 20 });
     });
 
     expect(mockGetMetadata).toHaveBeenCalledWith("nodetool.constant.Document");
@@ -126,22 +127,24 @@ describe("useAddNodeFromAsset", () => {
 
     mockGetMetadata.mockReturnValue(metadata);
     mockCreateNode.mockReturnValue(createdNode);
-    asMock(global.fetch).mockResolvedValue({
-      ok: true,
-      arrayBuffer: async () => new TextEncoder().encode("plain hello").buffer
-    } as unknown as Response);
+    asMock(global.fetch).mockResolvedValue(
+      stub<Response>({
+        ok: true,
+        arrayBuffer: async () => new TextEncoder().encode("plain hello").buffer
+      })
+    );
 
-    const asset = {
+    const asset = stub<Asset>({
       id: "asset-txt-1",
       name: "notes.txt",
       content_type: "text/plain",
       get_url: "/assets/notes.txt"
-    };
+    });
 
     const { result } = renderHook(() => useAddNodeFromAsset());
 
     await act(async () => {
-      result.current(asset as any, { x: 10, y: 20 });
+      result.current(asset, { x: 10, y: 20 });
     });
 
     expect(mockGetMetadata).toHaveBeenCalledWith("nodetool.constant.String");
@@ -159,17 +162,17 @@ describe("useAddNodeFromAsset", () => {
     mockGetMetadata.mockReturnValue(metadata);
     mockCreateNode.mockReturnValue(createdNode);
 
-    const asset = {
+    const asset = stub<Asset>({
       id: "folder-1",
       name: "My Folder",
       content_type: "folder",
       get_url: null
-    };
+    });
 
     const { result } = renderHook(() => useAddNodeFromAsset());
 
     act(() => {
-      result.current(asset as any, { x: 0, y: 0 });
+      result.current(asset, { x: 0, y: 0 });
     });
 
     expect(mockGetMetadata).toHaveBeenCalledWith(

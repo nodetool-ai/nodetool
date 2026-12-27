@@ -416,4 +416,266 @@ describe("electron daemon discovery", () => {
       })
     ).toEqual({ NODETOOL_DAEMON_PATH: "/custom/path/nodetool-daemon" });
   });
+
+  describe("PR1 contract fixtures: companion assets and applyElectronDaemonEnv matrix", () => {
+    test.each([
+      {
+        name: "packaged resources/daemon missing descriptors.json returns null",
+        descriptors: false,
+        migrateBin: true,
+        expectedFound: false,
+      },
+      {
+        name: "packaged resources/daemon missing migrate.bin returns null",
+        descriptors: true,
+        migrateBin: false,
+        expectedFound: false,
+      },
+      {
+        name: "packaged resources/daemon missing both descriptors.json and migrate.bin returns null",
+        descriptors: false,
+        migrateBin: false,
+        expectedFound: false,
+      },
+      {
+        name: "packaged resources/daemon with both descriptors.json and migrate.bin is accepted",
+        descriptors: true,
+        migrateBin: true,
+        expectedFound: true,
+      },
+    ])("$name", ({ descriptors, migrateBin, expectedFound }) => {
+      const resourcesPath = path.join(tmpRoot, "Contents", "Resources");
+      const bundled = createFakeDaemonLayout(path.join(resourcesPath, "daemon"), {
+        descriptors,
+        migrateBin,
+      });
+
+      const found = findBundledDaemonBinary({
+        isPackaged: true,
+        resourcesPath,
+        electronDir: path.join(tmpRoot, "electron"),
+        repoRoot: tmpRoot,
+      });
+      expect(found).toBe(expectedFound ? bundled : null);
+    });
+
+    test("packaged darwin falls back from incomplete resources/daemon to Contents/Helpers paired with Contents/Resources/modules", () => {
+      const contentsDir = path.join(tmpRoot, "App.app", "Contents");
+      const resourcesPath = path.join(contentsDir, "Resources");
+      // Incomplete resources/daemon (missing migrate.bin) must be skipped.
+      createFakeDaemonLayout(path.join(resourcesPath, "daemon"), {
+        platform: "darwin",
+        descriptors: true,
+        migrateBin: false,
+      });
+      // Complete Contents/Helpers/nodetool-daemon with Contents/Resources/modules/{descriptors.json,migrate.bin}.
+      const helperBin = createFakeDaemonLayout(contentsDir, {
+        platform: "darwin",
+        macResourcesModules: true,
+        descriptors: true,
+        migrateBin: true,
+      });
+
+      const found = findBundledDaemonBinary({
+        isPackaged: true,
+        resourcesPath,
+        electronDir: path.join(tmpRoot, "electron"),
+        repoRoot: tmpRoot,
+        platform: "darwin",
+        isExecutable: (candidate) => fs.existsSync(candidate),
+      });
+      expect(found).toBe(helperBin);
+    });
+
+    test.each([
+      { name: "darwin Helpers missing migrate.bin is rejected", descriptors: true, migrateBin: false },
+      { name: "darwin Helpers missing descriptors.json is rejected", descriptors: false, migrateBin: true },
+    ])("$name", ({ descriptors, migrateBin }) => {
+      const contentsDir = path.join(tmpRoot, "Incomplete.app", "Contents");
+      const resourcesPath = path.join(contentsDir, "Resources");
+      createFakeDaemonLayout(contentsDir, {
+        platform: "darwin",
+        macResourcesModules: true,
+        descriptors,
+        migrateBin,
+      });
+
+      const found = findBundledDaemonBinary({
+        isPackaged: true,
+        resourcesPath,
+        electronDir: path.join(tmpRoot, "electron"),
+        repoRoot: tmpRoot,
+        platform: "darwin",
+        isExecutable: (candidate) => fs.existsSync(candidate),
+      });
+      expect(found).toBeNull();
+    });
+
+    test("hasRequiredDaemonModules only checks ../Resources/modules on darwin, never linux or win32", () => {
+      const contentsDir = path.join(tmpRoot, "Bundle", "Contents");
+      const helperBin = path.join(contentsDir, "Helpers", "nodetool-daemon");
+      const resourcesModules = path.join(contentsDir, "Resources", "modules");
+      const present = new Set([
+        path.join(resourcesModules, "descriptors.json"),
+        path.join(resourcesModules, "migrate.bin"),
+      ]);
+      const exists = (filePath: string) => present.has(filePath);
+
+      expect(hasRequiredDaemonModules(helperBin, { platform: "darwin", exists })).toBe(true);
+      expect(hasRequiredDaemonModules(helperBin, { platform: "linux", exists })).toBe(false);
+      expect(
+        hasRequiredDaemonModules(path.join(contentsDir, "Helpers", "nodetool-daemon.exe"), {
+          platform: "win32",
+          exists,
+        })
+      ).toBe(false);
+    });
+
+    test("dev mode skips incomplete electron/daemon missing migrate.bin and falls back to complete build-release", () => {
+      const electronDir = path.join(tmpRoot, "electron");
+      createFakeDaemonLayout(path.join(electronDir, "daemon"), {
+        descriptors: true,
+        migrateBin: false,
+      });
+      const releaseBin = createFakeDaemonLayout(
+        path.join(tmpRoot, "native", "daemon", "build-release", "server")
+      );
+
+      const found = findBundledDaemonBinary({
+        isPackaged: false,
+        resourcesPath: "",
+        electronDir,
+        repoRoot: tmpRoot,
+      });
+      expect(found).toBe(releaseBin);
+    });
+
+    test("packaged mode rejects non-executable daemon binary on POSIX and empty resourcesPath", () => {
+      const resourcesPath = path.join(tmpRoot, "Contents", "Resources");
+      const bundled = createFakeDaemonLayout(path.join(resourcesPath, "daemon"));
+      if (process.platform !== "win32") {
+        fs.chmodSync(bundled, 0o644);
+        expect(
+          findBundledDaemonBinary({
+            isPackaged: true,
+            resourcesPath,
+            electronDir: path.join(tmpRoot, "electron"),
+            repoRoot: tmpRoot,
+          })
+        ).toBeNull();
+      }
+
+      expect(
+        findBundledDaemonBinary({
+          isPackaged: true,
+          resourcesPath: "",
+          electronDir: path.join(tmpRoot, "electron"),
+          repoRoot: tmpRoot,
+        })
+      ).toBeNull();
+    });
+
+    interface ApplyEnvCase {
+      readonly name: string;
+      readonly initialEnv: Readonly<Record<string, string>>;
+      readonly withBundle: boolean;
+      readonly expectedOutcome:
+        | { readonly mode: "daemon"; readonly daemonPath: string }
+        | { readonly mode: "disabled" }
+        | { readonly mode: "default" }
+        | "bundled";
+      readonly expectedDaemonEnv: string | undefined;
+      readonly expectedPath: string | "bundled" | undefined;
+    }
+
+    const applyEnvCases: readonly ApplyEnvCase[] = [
+      {
+        name: "NODETOOL_DAEMON=0 disables daemon and deletes inherited NODETOOL_DAEMON_PATH",
+        initialEnv: {
+          NODETOOL_DAEMON: "0",
+          NODETOOL_DAEMON_PATH: "/inherited/nodetool-daemon",
+        },
+        withBundle: true,
+        expectedOutcome: { mode: "disabled" },
+        expectedDaemonEnv: "0",
+        expectedPath: undefined,
+      },
+      {
+        name: "DATABASE_URL overrides NODETOOL_DAEMON=1, sets NODETOOL_DAEMON=0, and deletes inherited NODETOOL_DAEMON_PATH",
+        initialEnv: {
+          DATABASE_URL: "postgres://user:pass@localhost:5432/nodetool",
+          NODETOOL_DAEMON: "1",
+          NODETOOL_DAEMON_PATH: "/inherited/nodetool-daemon",
+        },
+        withBundle: true,
+        expectedOutcome: { mode: "disabled" },
+        expectedDaemonEnv: "0",
+        expectedPath: undefined,
+      },
+      {
+        name: "whitespace-only DATABASE_URL does not disable daemon and injects bundled NODETOOL_DAEMON_PATH",
+        initialEnv: {
+          DATABASE_URL: "   ",
+        },
+        withBundle: true,
+        expectedOutcome: "bundled",
+        expectedDaemonEnv: undefined,
+        expectedPath: "bundled",
+      },
+      {
+        name: "explicit NODETOOL_DAEMON_PATH (trimmed) is preserved and returns mode daemon",
+        initialEnv: {
+          NODETOOL_DAEMON_PATH: "  /custom/nodetool-daemon  ",
+        },
+        withBundle: true,
+        expectedOutcome: { mode: "daemon", daemonPath: "/custom/nodetool-daemon" },
+        expectedDaemonEnv: undefined,
+        expectedPath: "/custom/nodetool-daemon",
+      },
+      {
+        name: "clean env with bundled binary injects NODETOOL_DAEMON_PATH and returns mode daemon",
+        initialEnv: {},
+        withBundle: true,
+        expectedOutcome: "bundled",
+        expectedDaemonEnv: undefined,
+        expectedPath: "bundled",
+      },
+      {
+        name: "clean env without bundled binary (or incomplete assets) returns mode default and leaves NODETOOL_DAEMON_PATH unset",
+        initialEnv: {},
+        withBundle: false,
+        expectedOutcome: { mode: "default" },
+        expectedDaemonEnv: undefined,
+        expectedPath: undefined,
+      },
+    ];
+
+    test.each(applyEnvCases)(
+      "applyElectronDaemonEnv: $name",
+      ({ initialEnv, withBundle, expectedOutcome, expectedDaemonEnv, expectedPath }) => {
+        const resourcesPath = path.join(tmpRoot, "Resources");
+        const bundled = withBundle
+          ? createFakeDaemonLayout(path.join(resourcesPath, "daemon"))
+          : createFakeDaemonLayout(path.join(resourcesPath, "daemon"), { migrateBin: false });
+
+        const backendEnv: Record<string, string> = { ...initialEnv };
+        const outcome = applyElectronDaemonEnv(backendEnv, {
+          isPackaged: true,
+          resourcesPath,
+          electronDir: path.join(tmpRoot, "electron"),
+          repoRoot: tmpRoot,
+        });
+
+        if (expectedOutcome === "bundled") {
+          expect(outcome).toEqual({ mode: "daemon", daemonPath: bundled });
+        } else {
+          expect(outcome).toEqual(expectedOutcome);
+        }
+        expect(backendEnv.NODETOOL_DAEMON).toBe(expectedDaemonEnv);
+        expect(backendEnv.NODETOOL_DAEMON_PATH).toBe(
+          expectedPath === "bundled" ? bundled : expectedPath
+        );
+      }
+    );
+  });
 });

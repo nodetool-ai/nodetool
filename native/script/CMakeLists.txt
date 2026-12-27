@@ -1,11 +1,15 @@
 # NodeTool.Script: the script editor view and the script line edits that the
 # node editor and the timeline share. The edits need only QtCore.
-if(NOT TARGET nodetool_storyboard)
-    add_subdirectory(../storyboard ${CMAKE_CURRENT_BINARY_DIR}/storyboard)
-endif()
+option(NODETOOL_SCRIPT_AUTHORING_ONLY "Build only nodetool_script_authoring (Qt6::Core only, no QML)" OFF)
 qt_add_library(nodetool_script_authoring STATIC src/ScriptAuthoring.h src/ScriptAuthoring.cpp)
 target_link_libraries(nodetool_script_authoring PUBLIC Qt6::Core)
 target_include_directories(nodetool_script_authoring PUBLIC src)
+if(NODETOOL_SCRIPT_AUTHORING_ONLY)
+    return()
+endif()
+if(NOT TARGET nodetool_storyboard)
+    add_subdirectory(../storyboard ${CMAKE_CURRENT_BINARY_DIR}/storyboard)
+endif()
 qt_add_library(nodetool_script STATIC)
 qt_add_qml_module(nodetool_script
     URI NodeTool.Script

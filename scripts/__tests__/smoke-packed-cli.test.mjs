@@ -76,8 +76,8 @@ it("keeps the required core-smoke status dependent on verification and the indep
   for (const command of ["npm run typecheck", "npm run lint", "npm run dev:nodetool -- harness gate --base origin/main --jobs 1", "npm run backend:smoke"]) {
     expect(checks).toContain(command);
   }
-  // Only the CI image, which ships libsecret, gates the packed install.
-  expect(workflow.jobs["packed-install"].needs).toBe("ci-image");
+  // The CI image ships libsecret, and the daemon is part of a Linux x64 install.
+  expect(workflow.jobs["packed-install"].needs).toEqual(["ci-image", "daemon"]);
   expect(workflow.jobs["packed-install"].container.image).toBe("${{ needs.ci-image.outputs.image }}");
   const packedChecks = workflow.jobs["packed-install"].steps.map(step => step.run);
   expect(packedChecks).toContain("node scripts/publish-packages.mjs --pack-only --tarballs-dir .packed-artifacts");

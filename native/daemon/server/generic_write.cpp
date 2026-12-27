@@ -1,5 +1,7 @@
 #include "generic_write.h"
 
+#include "asset_reference_store.h"
+
 #include "save_json.h"
 #include "save_sql.h"
 #include "trigger_store.h"
@@ -658,7 +660,8 @@ Json runPatch(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op
     return rowJson(desc, *updated);
 }
 
-Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op, std::string_view where) {
+Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op, std::string_view where,
+               assetmanage::AssetReferenceCheck::Ids& deletedAssets) {
     const std::string id = textMember(op, "id");
     const auto whereIt = op.find("where");
     const bool hasId = !id.empty();
@@ -743,6 +746,7 @@ Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& o
         store::requireOk(ctx.db, q, "the delete query of " + desc.kind);
     }
 
+    if (desc.kind == "asset") deletedAssets.insert(targetIds.begin(), targetIds.end());
     for (const std::string& rowId : targetIds) {
         for (const ChildCascade& child : desc.children) {
             if (child.filterColumn && child.filterValue) {
@@ -967,6 +971,7 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
         // 2. Execute all row operations inside the uncommitted transaction.
         const ExecCtx ctx{db, registry, request.userId, writerId};
         Json results = Json::array();
+        assetmanage::AssetReferenceCheck::Ids deletedAssets;
         for (std::size_t i = 0; i < ops.size(); ++i) {
             const Ordered& op = ops[i];
             const std::string where = "ops[" + std::to_string(i) + "]";
@@ -989,7 +994,7 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
                     results.push_back(runPatch(ctx, desc, op, where, false));
                 } else if (hasDelete) {
                     const TableDescriptor& desc = resolveDescriptor(registry, textMember(op, "delete"), RowOperation::Delete, where);
-                    results.push_back(runDelete(ctx, desc, op, where));
+                    results.push_back(runDelete(ctx, desc, op, where, deletedAssets));
                 } else if (hasReplaceRefs) {
                     results.push_back(runReplaceRefs(ctx, op, where));
                 } else {
@@ -1000,6 +1005,9 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
                 throw withIndex(std::move(refusal), i);
             }
         }
+
+        // Use the final row state and refuse before publishing any file operations.
+        assetmanage::requireAssetsUnreferenced(db, request.userId, deletedAssets, request.drafts.get());
 
         // 3. Bound reply payload against maxReplyBytes BEFORE touching files or committing.
         std::string payload = Json{{"results", std::move(results)}}.dump();
