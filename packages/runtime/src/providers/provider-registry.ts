@@ -3,6 +3,7 @@ import {
   mayUseServerCredential,
   registerUserCredentialKey
 } from "@nodetool-ai/config";
+import { externalMcpAccessFor } from "../external-mcp-access.js";
 import type { BaseProvider } from "./base-provider.js";
 import { creditAccountFor } from "./provider-credits.js";
 
@@ -204,7 +205,8 @@ export async function loadProviderClass(
  */
 export async function getProvider(
   providerId: string,
-  getSecret: GetSecret
+  getSecret: GetSecret,
+  userId?: string
 ): Promise<BaseProvider> {
   const registration = _PROVIDER_REGISTRY.get(providerId);
   if (!registration) {
@@ -244,6 +246,8 @@ export async function getProvider(
   }
 
   const ProviderClass = await loadProviderClass(providerId);
+  // Only host callers supply the owner. Never read it from a model or workflow.
+  if (providerId === "kling_mcp") kwargs._userId = userId;
   const provider = new ProviderClass(kwargs);
   const secretKey = getProviderSecretKey(providerId);
   const credential = secretKey ? kwargs[secretKey] : undefined;
@@ -278,13 +282,25 @@ export function getProviderSecretKey(providerId: string): string | null {
 /** Check if a provider's required credentials are resolvable. */
 export async function isProviderConfigured(
   providerId: string,
-  getSecret: GetSecret
+  getSecret: GetSecret,
+  userId?: string
 ): Promise<boolean> {
   const reg = _PROVIDER_REGISTRY.get(providerId);
   if (!reg) {
     // Stryker disable next-line StringLiteral,ObjectLiteral: diagnostic log, not asserted.
     log.debug("isProviderConfigured: not registered", { providerId });
     return false;
+  }
+
+  if (providerId === "kling_mcp") {
+    const access = externalMcpAccessFor({ userId });
+    if (!access) return false;
+    try {
+      return (await access.servers()).some((server) => server.id === "kling_ai");
+    } catch {
+      // A missing external connection must not hide other providers.
+      return false;
+    }
   }
 
   // Keys starting with "_" are runtime injections (e.g. `_bridge`, `_id` for

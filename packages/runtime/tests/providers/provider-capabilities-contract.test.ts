@@ -4,6 +4,7 @@
  * task its offline model catalog offers is declared.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setExternalMcpResolver } from "../../src/external-mcp-access.js";
 import {
   getProvider,
   listRegisteredProviderIds
@@ -132,9 +133,17 @@ describe("provider capability contract", () => {
         throw new Error("network disabled in the capability contract");
       })
     );
+    setExternalMcpResolver(() => ({
+      servers: async () => [],
+      tools: async () => [],
+      call: async () => {
+        throw new Error("network disabled in the capability contract");
+      }
+    }));
   });
 
   afterEach(() => {
+    setExternalMcpResolver(null);
     vi.unstubAllGlobals();
   });
 
@@ -146,7 +155,7 @@ describe("provider capability contract", () => {
 
   it.each(ids)("%s implements every capability it declares", async (id) => {
     expect(vi.isMockFunction(globalThis.fetch)).toBe(true);
-    const provider = await getProvider(id, dummySecret);
+    const provider = await getProvider(id, dummySecret, "contract-test-user");
     const unimplemented = provider
       .getCapabilities()
       .filter((capability) => capability in CAPABILITY_OPERATIONS)
@@ -163,7 +172,7 @@ describe("provider capability contract", () => {
     "%s declares every task its model catalog offers",
     async (id) => {
       expect(vi.isMockFunction(globalThis.fetch)).toBe(true);
-      const provider = await getProvider(id, dummySecret);
+      const provider = await getProvider(id, dummySecret, "contract-test-user");
       const declared = new Set<string>(provider.getCapabilities());
       const undeclared = (await catalogCapabilities(provider)).filter(
         (task) => !declared.has(task)
