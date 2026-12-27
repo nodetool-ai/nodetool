@@ -1,7 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { chmod, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { existsSync } from "node:fs";
+import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import {
   dirname,
@@ -13,11 +11,34 @@ import {
   win32 as win32Path
 } from "node:path";
 import {
+  ClientErrorCode,
+  DaemonClient,
+  DaemonError,
+  resolveDaemonService,
+  type ResolveDaemonServiceOptions
+} from "@nodetool-ai/daemon-client";
+import {
   resolveSidecarNode,
   type ResolvedSidecarNode,
   type ResolveSidecarNodeOptions
 } from "@nodetool-ai/native-services/locator";
-import type { CleanupFailureTarget } from "@nodetool-ai/native-services/process";
+import {
+  buildDaemonColdStartEnv,
+  buildOneShotServiceEnv,
+  clampTimeoutMs,
+  cleanupDirectoryWithRetry,
+  DEFAULT_KILL_GRACE_MS,
+  DEFAULT_MAX_LINE_BYTES,
+  DEFAULT_POST_EXIT_CLOSE_GRACE_MS,
+  MAX_TIMEOUT_MS,
+  OneShotProcessError,
+  runOneShotProcess,
+  startOneShotProcess,
+  type CleanupDirectoryResult,
+  type CleanupFailureTarget,
+  type OneShotProcessHandle,
+  type OneShotProcessResult
+} from "@nodetool-ai/native-services/process";
 import {
   applySyntheticPlatformManifest,
   graphRunnerGuestBundle,
@@ -92,6 +113,9 @@ export class GraphRunnerError extends Error {
 }
 
 export type GraphRunnerJobStatus = "completed" | "failed" | "cancelled";
+
+/** Immutable daemon execution mode resolved once for both parent and child (`ASTRA2-4`). */
+export type GraphRunnerDaemonMode = "enabled" | "connect_only" | "disabled";
 
 export interface JobUpdateMessage {
   readonly type: "job_update";
@@ -227,6 +251,8 @@ export interface GraphRunnerCliOptions {
   readonly userId?: string;
   /** Disable daemon mode via `--no-daemon`. */
   readonly noDaemon?: boolean;
+  /** Require an already-running daemon without cold-starting one via `--no-daemon-start`. */
+  readonly noDaemonStart?: boolean;
   /** Directory granted for node SQLite files via `--sqlite-dir`. */
   readonly sqliteDir?: string;
   /** Model database filename inside `sqliteDir` via `--models-db` (requires `sqliteDir`). */
@@ -266,6 +292,40 @@ export interface GraphRunnerRunArgsInput extends GraphRunnerCliOptions {
   readonly guestBundle?: string;
 }
 
+/**
+ * Context passed to the trusted-parent daemon startup hook (`ensureDaemon`)
+ * before spawning a stripped `nodetool-graph-runner` process in daemon mode.
+ */
+export interface GraphRunnerEnsureDaemonContext {
+  /** Immutable daemon mode (`"enabled"` cold-starts if needed; `"connect_only"` uses `start: false`). */
+  readonly mode: Exclude<GraphRunnerDaemonMode, "disabled">;
+  /** Resolved absolute data directory whose daemon serves `<dataDir>/nodetool.sqlite3`, or null if unresolved. */
+  readonly dataDir: string | null;
+  /** Full path to `<dataDir>/nodetool.sqlite3`, or null if `dataDir` could not be resolved. */
+  readonly dbPath: string | null;
+  /**
+   * Validated explicit or co-located `nodetool-daemon` executable path;
+   * `undefined` when automatic discovery is delegated to `@nodetool-ai/daemon-client`.
+   */
+  readonly daemonPath: string | undefined;
+  /**
+   * Immutable parent-filtered daemon cold-start environment (`buildDaemonColdStartEnv`),
+   * preserving `SECRETS_MASTER_KEY`, `NODETOOL_DISABLE_TRIGGERS`, and validated
+   * absolute runtime overrides while excluding `NODETOOL_SIDECAR_*` and provider keys.
+   * Threaded directly into `DaemonClient.connect({ env })` without mutating `process.env`.
+   */
+  readonly daemonEnv: Readonly<Record<string, string>>;
+  /** Unified effective parent environment resolved for this invocation. */
+  readonly sourceEnv: Readonly<NodeJS.ProcessEnv>;
+  /** Cancellation signal from the caller. */
+  readonly signal?: AbortSignal;
+}
+
+/** Trusted-parent hook responsible for establishing/cold-starting `nodetool-daemon` before a daemon-backed run. */
+export type GraphRunnerEnsureDaemonFn = (
+  context: GraphRunnerEnsureDaemonContext
+) => Promise<void>;
+
 export interface GraphRunnerRunOptions
   extends GraphRunnerLocatorOptions,
     GraphRunnerCliOptions {
@@ -280,8 +340,18 @@ export interface GraphRunnerRunOptions
   readonly secrets?: Readonly<Record<string, string>>;
   /** Working directory for the spawned `nodetool-graph-runner` process. */
   readonly cwd?: string;
-  /** Environment override for the spawned process (defaults to `process.env`). */
+  /** Parent environment filtered through the one-shot allowlist (defaults to `process.env`). */
   readonly env?: NodeJS.ProcessEnv;
+  /** Additional non-sidecar env var names to forward from `env` / `process.env`. */
+  readonly allowEnvKeys?: readonly string[];
+  /** Explicit job-scoped environment overrides applied after allowlist filtering (`NODETOOL_SIDECAR_*` ignored; use `sidecarToken`). */
+  readonly extraEnv?: Readonly<Record<string, string | undefined>>;
+  /**
+   * Optional trusted-parent daemon startup hook invoked before spawning
+   * `nodetool-graph-runner` in daemon mode (defaults to connecting via
+   * `@nodetool-ai/daemon-client` with the immutable daemon cold-start environment).
+   */
+  readonly ensureDaemon?: GraphRunnerEnsureDaemonFn;
   /** Maximum runtime in milliseconds before terminating the runner with `timeout`. */
   readonly timeoutMs?: number;
   /** Cancellation signal; aborts reject with `GraphRunnerError("cancelled")`. */
@@ -338,6 +408,8 @@ export interface CompileGuestBundleOptions extends GraphRunnerLocatorOptions {
   readonly outPath: string;
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
+  readonly allowEnvKeys?: readonly string[];
+  readonly extraEnv?: Readonly<Record<string, string | undefined>>;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly killGraceMs?: number;
@@ -358,6 +430,8 @@ export interface BenchGraphRunnerLoadOptions extends GraphRunnerLocatorOptions {
   readonly gpu?: boolean;
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
+  readonly allowEnvKeys?: readonly string[];
+  readonly extraEnv?: Readonly<Record<string, string | undefined>>;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly killGraceMs?: number;
@@ -385,15 +459,17 @@ export interface GraphRunnerBenchLoadResult {
   readonly guestBundle: string;
 }
 
-const DEFAULT_KILL_GRACE_MS = 3_000;
-const DEFAULT_PIPE_CLOSE_GRACE_MS = 2_000;
 const DEFAULT_MAX_STDERR_BYTES = 64 * 1024;
-const DEFAULT_MAX_STDOUT_LINE_BYTES = 16 * 1024 * 1024;
 const DEFAULT_MAX_SIMPLE_STDOUT_BYTES = 256 * 1024;
-const MAX_TIMEOUT_MS = 2_147_483_647;
 const DEFAULT_CLEANUP_MAX_ATTEMPTS = 5;
 const DEFAULT_CLEANUP_BASE_DELAY_MS = 25;
-const RETRYABLE_CLEANUP_ERROR_CODES = new Set<string>(["EPERM", "EBUSY", "EACCES"]);
+const GRAPH_RUNNER_EXTRA_ENV_KEYS: readonly string[] = Object.freeze([
+  "BLENDER_PATH",
+  "YT_DLP_PATH",
+  "NODETOOL_TIMELINE_BIN",
+  "TESSDATA_PREFIX",
+  "NODETOOL_PACKAGE_ASSETS_DIR"
+]);
 const TERMINAL_JOB_STATUSES = new Set<GraphRunnerJobStatus>([
   "completed",
   "failed",
@@ -541,14 +617,7 @@ export function isGraphRunnerAvailable(
   return resolved.binary !== null && resolved.guestBundle !== null;
 }
 
-/**
- * Validate CLI invariants from `native/graph-runner/src/main.cpp` and build
- * the argv array for `nodetool-graph-runner run`.
- */
-export function buildGraphRunnerRunArgs(options: GraphRunnerRunArgsInput): string[] {
-  if (!options.graphPath.trim()) {
-    throw new GraphRunnerError("invalid_options", "graphPath must be a non-empty path");
-  }
+function validateGraphRunnerCliOptions(options: GraphRunnerCliOptions): void {
   if (options.dataDir && options.modelsDb) {
     throw new GraphRunnerError(
       "invalid_options",
@@ -587,6 +656,17 @@ export function buildGraphRunnerRunArgs(options: GraphRunnerRunArgsInput): strin
       "repeat must be an integer >= 1"
     );
   }
+}
+
+/**
+ * Validate CLI invariants from `native/graph-runner/src/main.cpp` and build
+ * the argv array for `nodetool-graph-runner run`.
+ */
+export function buildGraphRunnerRunArgs(options: GraphRunnerRunArgsInput): string[] {
+  if (!options.graphPath.trim()) {
+    throw new GraphRunnerError("invalid_options", "graphPath must be a non-empty path");
+  }
+  validateGraphRunnerCliOptions(options);
 
   const args: string[] = ["run"];
   if (options.guestBundle) {
@@ -622,6 +702,9 @@ export function buildGraphRunnerRunArgs(options: GraphRunnerRunArgsInput): strin
   }
   if (options.noDaemon) {
     args.push("--no-daemon");
+  }
+  if (options.noDaemonStart) {
+    args.push("--no-daemon-start");
   }
   if (options.sqliteDir) {
     args.push("--sqlite-dir", options.sqliteDir);
@@ -838,8 +921,10 @@ export function parseGraphRunnerOutput(
 }
 
 interface EffectiveRuntimeEnvs {
-  readonly baseEnv: NodeJS.ProcessEnv;
-  readonly locatorEnv: NodeJS.ProcessEnv;
+  /** Unified immutable environment view shared across parent mode/dataDir/daemon and child env (`ASTRA2-4`). */
+  readonly unifiedEnv: Readonly<NodeJS.ProcessEnv>;
+  /** Isolated locator environment preserving explicit empty `locatorOptions.env` overrides for binary lookup. */
+  readonly locatorEnv: Readonly<NodeJS.ProcessEnv>;
   readonly locatorOptions: ResolveNativeRuntimeServiceOptions;
 }
 
@@ -847,17 +932,23 @@ function deriveEffectiveRuntimeEnvs(
   options: GraphRunnerLocatorOptions & { readonly env?: NodeJS.ProcessEnv }
 ): EffectiveRuntimeEnvs {
   const baseEnv: NodeJS.ProcessEnv = options.env ?? process.env;
-  const locatorEnv: NodeJS.ProcessEnv =
+  const unifiedEnv: Readonly<NodeJS.ProcessEnv> = Object.freeze(
+    options.locatorOptions?.env !== undefined
+      ? { ...baseEnv, ...options.locatorOptions.env }
+      : { ...baseEnv }
+  );
+  const locatorEnv: Readonly<NodeJS.ProcessEnv> = Object.freeze(
     options.locatorOptions?.env !== undefined
       ? options.env !== undefined
         ? { ...options.env, ...options.locatorOptions.env }
-        : options.locatorOptions.env
-      : baseEnv;
+        : { ...options.locatorOptions.env }
+      : { ...baseEnv }
+  );
   const locatorOptions: ResolveNativeRuntimeServiceOptions = {
     ...options.locatorOptions,
     env: locatorEnv
   };
-  return { baseEnv, locatorEnv, locatorOptions };
+  return { unifiedEnv, locatorEnv, locatorOptions };
 }
 
 function formatUnknownError(error: unknown): string {
@@ -923,62 +1014,9 @@ function requireResolvedRuntime(
   throw new GraphRunnerError("binary_not_found", unit.detail);
 }
 
-function createUtf8TailBuffer(maxBytes: number): {
-  push(chunk: Buffer): void;
-  toString(): string;
-} {
-  const chunks: Buffer[] = [];
-  let totalBytes = 0;
-  return {
-    push(chunk: Buffer): void {
-      if (maxBytes <= 0 || chunk.length === 0) {
-        return;
-      }
-      if (chunk.length >= maxBytes) {
-        chunks.length = 0;
-        chunks.push(Buffer.from(chunk.subarray(chunk.length - maxBytes)));
-        totalBytes = maxBytes;
-        return;
-      }
-      chunks.push(Buffer.from(chunk));
-      totalBytes += chunk.length;
-      while (totalBytes > maxBytes && chunks.length > 0) {
-        const overflow = totalBytes - maxBytes;
-        const first = chunks[0];
-        if (first.length <= overflow) {
-          chunks.shift();
-          totalBytes -= first.length;
-        } else {
-          chunks[0] = first.subarray(overflow);
-          totalBytes -= overflow;
-        }
-      }
-    },
-    toString(): string {
-      if (chunks.length === 0) {
-        return "";
-      }
-      const combined = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, totalBytes);
-      let start = 0;
-      // Skip orphaned UTF-8 continuation bytes after tail truncation.
-      while (start < combined.length && (combined[start] & 0xc0) === 0x80) {
-        start += 1;
-      }
-      return combined.subarray(start).toString("utf8");
-    }
-  };
-}
-
-function normalizeTimeoutMs(timeoutMs: number | undefined): number | undefined {
-  if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    return undefined;
-  }
-  return Math.min(timeoutMs, MAX_TIMEOUT_MS);
-}
-
 function normalizePipeCloseGraceMs(pipeCloseGraceMs: number | undefined): number {
   if (pipeCloseGraceMs === undefined) {
-    return DEFAULT_PIPE_CLOSE_GRACE_MS;
+    return DEFAULT_POST_EXIT_CLOSE_GRACE_MS;
   }
   if (!Number.isFinite(pipeCloseGraceMs) || pipeCloseGraceMs < 0) {
     throw new GraphRunnerError(
@@ -987,6 +1025,13 @@ function normalizePipeCloseGraceMs(pipeCloseGraceMs: number | undefined): number
     );
   }
   return Math.min(pipeCloseGraceMs, MAX_TIMEOUT_MS);
+}
+
+function sanitizeKillGraceMs(graceMs: number | undefined): number {
+  if (graceMs === undefined || !Number.isFinite(graceMs)) {
+    return DEFAULT_KILL_GRACE_MS;
+  }
+  return Math.min(Math.max(0, graceMs), MAX_TIMEOUT_MS);
 }
 
 function normalizeByteLimit(
@@ -1033,33 +1078,7 @@ function sanitizeErrnoCode(code: string | undefined): string | undefined {
   return /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : undefined;
 }
 
-function defaultCleanupSleep(ms: number): Promise<void> {
-  return new Promise<void>((resolvePromise) => {
-    // Keep retry timers referenced until cleanup finishes or retries exhaust so
-    // short-lived CLI processes do not exit while staged files remain on disk.
-    setTimeout(resolvePromise, ms);
-  });
-}
-
-interface RemoveWithRetryOutcome {
-  readonly ok: boolean;
-  readonly code: string | undefined;
-  readonly attempts: number;
-}
-
-interface CleanupTempDirOutcome {
-  readonly ok: boolean;
-  readonly code: string | undefined;
-  readonly attempts: number;
-  readonly priorityFilesRemaining: number;
-}
-
-interface ValidatedPriorityFile {
-  readonly targetPath: string;
-  readonly parentSegments: readonly string[];
-}
-
-function parseRelativePrioritySegments(entry: string): readonly string[] {
+function validatePriorityFileEntry(entry: string): void {
   if (typeof entry !== "string" || entry.trim().length === 0) {
     throw new GraphRunnerError(
       "invalid_options",
@@ -1091,14 +1110,9 @@ function parseRelativePrioritySegments(entry: string): readonly string[] {
       );
     }
   }
-  return segments;
-}
-
-function resolveContainedPriorityFile(dir: string, entry: string): ValidatedPriorityFile {
-  const segments = parseRelativePrioritySegments(entry);
-  const resolvedDir = resolve(dir);
-  const resolvedTarget = resolve(resolvedDir, ...segments);
-  const rel = relative(resolvedDir, resolvedTarget);
+  const probeRoot = resolve("staging-probe-root");
+  const probeTarget = resolve(probeRoot, ...segments);
+  const rel = relative(probeRoot, probeTarget);
   if (
     rel.length === 0 ||
     rel === ".." ||
@@ -1111,220 +1125,90 @@ function resolveContainedPriorityFile(dir: string, entry: string): ValidatedPrio
       "priorityFiles entry escapes the staging directory"
     );
   }
-  return {
-    targetPath: join(dir, ...segments),
-    parentSegments: segments.slice(0, -1)
-  };
 }
 
-function pathForLstat(dirPath: string): string {
-  if (/^[a-zA-Z]:[\\/]+$/.test(dirPath)) {
-    return dirPath;
+function mapSpawnError(binary: string, error: unknown): GraphRunnerError {
+  if (error instanceof GraphRunnerError) {
+    return error;
   }
-  let end = dirPath.length;
-  while (end > 0 && (dirPath[end - 1] === "/" || dirPath[end - 1] === "\\")) {
-    end -= 1;
+  if (error instanceof OneShotProcessError) {
+    return new GraphRunnerError(error.code, error.message, { cause: error });
   }
-  return end > 0 ? dirPath.slice(0, end) : dirPath;
-}
-
-async function assertNoSymlinkParents(
-  dir: string,
-  parentSegments: readonly string[]
-): Promise<void> {
-  try {
-    const dirStat = await lstat(pathForLstat(dir));
-    if (dirStat.isSymbolicLink()) {
-      throw new GraphRunnerError(
-        "invalid_options",
-        "Staging directory must not be a symbolic link"
-      );
-    }
-    if (!dirStat.isDirectory()) {
-      throw new GraphRunnerError(
-        "invalid_options",
-        "Staging path must be a directory"
-      );
-    }
-  } catch (error) {
-    if (error instanceof GraphRunnerError) {
-      throw error;
-    }
-    const code = sanitizeErrnoCode(getErrnoCode(error));
-    if (code === "ENOENT") {
-      return;
-    }
-    throw new GraphRunnerError(
-      "invalid_options",
-      `Unable to verify staging directory${code ? ` (${code})` : ""}`
-    );
-  }
-
-  let current = dir;
-  for (const segment of parentSegments) {
-    current = join(current, segment);
-    try {
-      const stat = await lstat(current);
-      if (stat.isSymbolicLink()) {
-        throw new GraphRunnerError(
-          "invalid_options",
-          "priorityFiles entries must not traverse symbolic link parent directories"
-        );
-      }
-      if (!stat.isDirectory()) {
-        throw new GraphRunnerError(
-          "invalid_options",
-          "priorityFiles parent path component inside staging directory is not a directory"
-        );
-      }
-    } catch (error) {
-      if (error instanceof GraphRunnerError) {
-        throw error;
-      }
-      const code = sanitizeErrnoCode(getErrnoCode(error));
-      if (code === "ENOENT") {
-        return;
-      }
-      throw new GraphRunnerError(
-        "invalid_options",
-        `Unable to verify priorityFiles parent directory${code ? ` (${code})` : ""}`
-      );
-    }
-  }
-}
-
-async function removeWithRetry(
-  target: string,
-  remove: (path: string) => Promise<void>,
-  sleep: (ms: number) => Promise<void>,
-  maxAttempts: number,
-  baseDelayMs: number
-): Promise<RemoveWithRetryOutcome> {
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      await remove(target);
-      return { ok: true, code: undefined, attempts: attempt };
-    } catch (error) {
-      if (error instanceof GraphRunnerError) {
-        throw error;
-      }
-      const rawCode = getErrnoCode(error);
-      if (rawCode === "ENOENT") {
-        return { ok: true, code: undefined, attempts: attempt };
-      }
-      const code = sanitizeErrnoCode(rawCode);
-      if (
-        attempt >= maxAttempts ||
-        code === undefined ||
-        !RETRYABLE_CLEANUP_ERROR_CODES.has(code)
-      ) {
-        return { ok: false, code, attempts: attempt };
-      }
-      const delayMs = Math.min(baseDelayMs * 2 ** (attempt - 1), MAX_TIMEOUT_MS);
-      if (delayMs > 0) {
-        await sleep(delayMs);
-      }
-    }
-  }
-  return { ok: false, code: undefined, attempts: maxAttempts };
+  const code = getErrnoCode(error);
+  const missing = code === "ENOENT" || code === "EACCES";
+  return new GraphRunnerError(
+    missing ? "binary_not_found" : "spawn_failed",
+    `Failed to spawn ${binary}: ${formatUnknownError(error)}`,
+    { cause: error }
+  );
 }
 
 async function cleanupTempDirDetailed(
   dir: string,
   options: CleanupTempDirOptions = {}
-): Promise<CleanupTempDirOutcome> {
+): Promise<CleanupDirectoryResult> {
   const maxAttempts = Math.max(
     1,
     Math.floor(options.maxAttempts ?? DEFAULT_CLEANUP_MAX_ATTEMPTS)
   );
   const baseDelayMs = Math.max(0, options.baseDelayMs ?? DEFAULT_CLEANUP_BASE_DELAY_MS);
-  const removeDir =
-    options.remove ??
-    ((target: string): Promise<void> => rm(target, { recursive: true, force: true }));
-  const removeFile =
-    options.removeFile ??
-    options.remove ??
-    ((target: string): Promise<void> => rm(target, { force: true }));
-  const sleep = options.sleep ?? defaultCleanupSleep;
-
-  const validatedPriorityFiles: ValidatedPriorityFile[] = [];
-  if (options.priorityFiles !== undefined && options.priorityFiles.length > 0) {
-    if (typeof dir !== "string" || dir.trim().length === 0) {
-      throw new GraphRunnerError(
-        "invalid_options",
-        "Staging directory path must be non-empty"
-      );
-    }
-    for (const filePath of options.priorityFiles) {
-      validatedPriorityFiles.push(resolveContainedPriorityFile(dir, filePath));
-    }
-    for (const entry of validatedPriorityFiles) {
-      await assertNoSymlinkParents(dir, entry.parentSegments);
-    }
-  }
-
-  let priorityFilesFailed = 0;
-  let firstPriorityCode: string | undefined;
-  for (const entry of validatedPriorityFiles) {
-    const safeRemoveFile = async (target: string): Promise<void> => {
-      await assertNoSymlinkParents(dir, entry.parentSegments);
-      await removeFile(target);
-    };
-    const fileResult = await removeWithRetry(
-      entry.targetPath,
-      safeRemoveFile,
-      sleep,
+  try {
+    return await cleanupDirectoryWithRetry(dir, {
       maxAttempts,
-      baseDelayMs
-    );
-    if (!fileResult.ok) {
-      priorityFilesFailed += 1;
-      firstPriorityCode ??= fileResult.code;
+      initialDelayMs: baseDelayMs,
+      maxDelayMs: MAX_TIMEOUT_MS,
+      backoffFactor: 2,
+      priorityFiles: options.priorityFiles,
+      throwOnFailure: false,
+      rmFn: options.remove
+        ? (target: string): Promise<void> => options.remove!(target)
+        : undefined,
+      rmFileFn: options.removeFile
+        ? (target: string): Promise<void> => options.removeFile!(target)
+        : options.remove
+          ? (target: string): Promise<void> => options.remove!(target)
+          : undefined,
+      sleepFn: options.sleep
+        ? async (ms: number): Promise<void> => {
+            if (ms > 0) {
+              await options.sleep!(ms);
+            }
+          }
+        : undefined
+    });
+  } catch (error) {
+    if (error instanceof RangeError) {
+      throw new GraphRunnerError("invalid_options", error.message);
     }
+    throw error;
   }
-
-  const dirResult = await removeWithRetry(dir, removeDir, sleep, maxAttempts, baseDelayMs);
-  if (dirResult.ok) {
-    return {
-      ok: true,
-      code: undefined,
-      attempts: dirResult.attempts,
-      priorityFilesRemaining: 0
-    };
-  }
-  return {
-    ok: false,
-    code: dirResult.code ?? firstPriorityCode,
-    attempts: dirResult.attempts,
-    priorityFilesRemaining: priorityFilesFailed
-  };
 }
 
 /**
  * Remove a temporary directory, retrying transient filesystem lock errors
- * (`EPERM`, `EBUSY`, `EACCES`) with bounded exponential backoff.
+ * (`EPERM`, `EBUSY`, `EACCES`, `ENOTEMPTY`) with referenced timers and
+ * bounded exponential backoff (`F10`, `ASTRA2-10`, `ASTRA2-11`).
  */
 export async function cleanupTempDir(
   dir: string,
   options: CleanupTempDirOptions = {}
 ): Promise<boolean> {
   const outcome = await cleanupTempDirDetailed(dir, options);
-  return outcome.ok;
+  return outcome.removed;
 }
 
 function createRedactedCleanupError(
-  outcome: CleanupTempDirOutcome,
+  outcome: CleanupDirectoryResult,
   hadStagedSecrets: boolean,
   details?: Pick<GraphRunnerErrorDetails, "exitCode" | "signal" | "stderr">
 ): GraphRunnerError {
   const safeCode = sanitizeErrnoCode(outcome.code);
   const codePart = safeCode !== undefined ? ` (${safeCode})` : "";
-  const failedTargets: CleanupFailureTarget[] =
-    outcome.priorityFilesRemaining > 0
-      ? ["priority_file", "staging_dir"]
-      : ["staging_dir"];
+  const failedTargets: readonly CleanupFailureTarget[] =
+    outcome.failedTargets.length > 0 ? outcome.failedTargets : ["staging_dir"];
+  const priorityFailed = failedTargets.includes("priority_file");
   const targetDesc =
-    hadStagedSecrets && outcome.priorityFilesRemaining > 0
+    hadStagedSecrets && priorityFailed
       ? "staged secrets and temporary staging directory"
       : "temporary staging directory";
   return new GraphRunnerError(
@@ -1380,295 +1264,212 @@ function attachCleanupFailureToPrimaryError(
   );
 }
 
-function destroyChildStdio(child: ChildProcess): void {
-  if (child.stdout && !child.stdout.destroyed) {
-    child.stdout.destroy();
-  }
-  if (child.stderr && !child.stderr.destroyed) {
-    child.stderr.destroy();
-  }
-}
-
-function findPackageRootFor(entryPath: string, packageName: string): string | null {
-  let dir = dirname(entryPath);
-  for (;;) {
-    const manifest = join(dir, "package.json");
-    if (existsSync(manifest)) {
-      try {
-        const parsed = JSON.parse(readFileSync(manifest, "utf8")) as { name?: unknown };
-        if (parsed.name === packageName) {
-          return dir;
-        }
-      } catch {
-        // Keep walking if an intermediate directory has an unreadable package.json.
-      }
-    }
-    const parent = dirname(dir);
-    if (parent === dir) {
-      return null;
-    }
-    dir = parent;
-  }
-}
-
-function resolvePackageDirFrom(fromPath: string | URL, packageName: string): string | null {
-  const req = createRequire(fromPath);
-  try {
-    return dirname(req.resolve(`${packageName}/package.json`));
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException | null)?.code;
-    if (code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") {
-      return null;
-    }
-  }
-  try {
-    return findPackageRootFor(req.resolve(packageName), packageName);
-  } catch {
-    return null;
-  }
-}
-
-function resolveDaemonPlatformPackageDir(
-  daemonPkgName: string,
+function findColocatedDaemonCandidate(
+  runnerBinary: string,
   options?: NativeRuntimeBinaryOptions
 ): string | null {
-  if (options?.resolvePackageDir) {
-    return options.resolvePackageDir(daemonPkgName);
+  const platform = options?.platform ?? process.platform;
+  const pathOps =
+    platform === "win32"
+      ? win32Path
+      : platform === process.platform
+        ? { dirname, join }
+        : posixPath;
+  const exists = options?.exists ?? existsSync;
+  const exe = platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+  const runnerDir = pathOps.dirname(runnerBinary);
+  const adjacent = pathOps.join(runnerDir, exe);
+  if (exists(adjacent)) {
+    return adjacent;
   }
-  const daemonClientDir = resolvePackageDirFrom(import.meta.url, "@nodetool-ai/daemon-client");
-  if (daemonClientDir !== null) {
-    const nested = resolvePackageDirFrom(join(daemonClientDir, "package.json"), daemonPkgName);
-    if (nested !== null) {
-      return nested;
+  if (platform === "darwin") {
+    const helper = pathOps.join(pathOps.dirname(runnerDir), "Helpers", exe);
+    if (exists(helper)) {
+      return helper;
     }
   }
-  return resolvePackageDirFrom(import.meta.url, daemonPkgName);
+  return null;
 }
 
 function hasColocatedDaemonForRunner(
   runnerBinary: string,
   options?: NativeRuntimeBinaryOptions
 ): boolean {
-  const platform = options?.platform ?? process.platform;
-  const pathOps =
-    platform === "win32" ? win32Path : platform === process.platform ? { dirname, join } : posixPath;
-  const exists = options?.exists ?? existsSync;
-  const exe = platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
-  const runnerDir = pathOps.dirname(runnerBinary);
-  if (exists(pathOps.join(runnerDir, exe))) {
-    return true;
-  }
-  if (platform === "darwin" && exists(pathOps.join(pathOps.dirname(runnerDir), "Helpers", exe))) {
-    return true;
-  }
-  return false;
+  return findColocatedDaemonCandidate(runnerBinary, options) !== null;
 }
 
-function discoverDaemonBinaryForGraphRunner(
-  runnerBinary: string,
-  env: NodeJS.ProcessEnv,
-  options?: NativeRuntimeBinaryOptions
-): string | null {
-  const platform = options?.platform ?? process.platform;
-  const arch = options?.arch ?? process.arch;
-  const pathOps =
-    platform === "win32" ? win32Path : platform === process.platform ? { dirname, join } : posixPath;
-  const exists = options?.exists ?? existsSync;
-  const exe = platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+function createDaemonResolutionError(
+  resolved: Exclude<ResolvedService, { readonly status: "found" }>
+): DaemonError {
+  if (resolved.status === "invalid") {
+    const details: Record<string, string> = {
+      subject: "invalid_daemon_installation",
+      service: resolved.service,
+      source: resolved.source,
+      reason: resolved.reason,
+      detail: resolved.detail
+    };
+    if (resolved.executable !== undefined) {
+      details["executable"] = resolved.executable;
+    }
+    return new DaemonError(
+      ClientErrorCode.daemonNotFound,
+      `invalid nodetool-daemon installation (${resolved.reason}): ${resolved.detail}`,
+      details
+    );
+  }
+  return new DaemonError(ClientErrorCode.daemonNotFound, resolved.detail, {
+    subject: "daemon_unavailable",
+    service: resolved.service,
+    reason: resolved.reason
+  });
+}
 
-  // Leave co-located app-bundled daemons to native discovery.cpp without an env override.
-  if (hasColocatedDaemonForRunner(runnerBinary, options)) {
+function isDaemonNoStartEnabled(
+  env: Readonly<Record<string, string | undefined>>
+): boolean {
+  const raw = env["NODETOOL_DAEMON_NO_START"]?.trim();
+  return raw === "1" || raw === "true" || raw === "TRUE";
+}
+
+function resolveGraphRunnerDataDir(
+  explicitDataDir: string | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+  cwd: string | undefined,
+  platform: NodeJS.Platform = process.platform
+): string | null {
+  const baseCwd = cwd ?? process.cwd();
+  const resolveAbsolute = (candidate: string): string =>
+    platform === "win32"
+      ? win32Path.resolve(baseCwd, candidate)
+      : resolve(baseCwd, candidate);
+
+  if (explicitDataDir !== undefined && explicitDataDir.trim().length > 0) {
+    return resolveAbsolute(explicitDataDir.trim());
+  }
+  const fromEnv = env["NODETOOL_DATA_DIR"]?.trim();
+  if (fromEnv) {
+    return resolveAbsolute(fromEnv);
+  }
+  if (platform === "win32") {
+    const appData = env["APPDATA"]?.trim();
+    if (appData) {
+      return win32Path.resolve(baseCwd, win32Path.join(appData, "nodetool"));
+    }
+    const home = env["USERPROFILE"]?.trim() || env["HOME"]?.trim();
+    if (home) {
+      return win32Path.resolve(baseCwd, win32Path.join(home, "AppData", "Roaming", "nodetool"));
+    }
     return null;
   }
-
-  const self = pathOps.dirname(options?.execPath ?? process.execPath);
-  const besideSelf = pathOps.join(self, exe);
-  if (exists(besideSelf)) {
-    return besideSelf;
+  const xdgDataHome = env["XDG_DATA_HOME"]?.trim();
+  if (xdgDataHome) {
+    return resolve(baseCwd, join(xdgDataHome, "nodetool"));
   }
-  if (platform === "darwin") {
-    const selfHelper = pathOps.join(pathOps.dirname(self), "Helpers", exe);
-    if (exists(selfHelper)) {
-      return selfHelper;
-    }
-  }
-
-  const pkgDir = resolveDaemonPlatformPackageDir(`@nodetool-ai/daemon-${platform}-${arch}`, options);
-  if (pkgDir !== null) {
-    const inBin = pathOps.join(pkgDir, "bin", exe);
-    if (exists(inBin)) {
-      return inBin;
-    }
-    const atRoot = pathOps.join(pkgDir, exe);
-    if (exists(atRoot)) {
-      return atRoot;
-    }
-  }
-
-  if (platform === "darwin") {
-    const systemApp = pathOps.join("/Applications/Nodetool.app/Contents/Resources/daemon", exe);
-    if (exists(systemApp)) {
-      return systemApp;
-    }
-    if (env.HOME) {
-      const userApp = pathOps.join(env.HOME, "Applications/Nodetool.app/Contents/Resources/daemon", exe);
-      if (exists(userApp)) {
-        return userApp;
-      }
-    }
+  const home = env["HOME"]?.trim();
+  if (home) {
+    return resolve(baseCwd, join(home, ".local", "share", "nodetool"));
   }
   return null;
 }
 
-function trimTrailingIncompleteUtf8(buf: Buffer): Buffer {
-  if (buf.length === 0) {
-    return buf;
-  }
-  let idx = buf.length - 1;
-  let continuations = 0;
-  while (idx >= 0 && continuations < 3 && (buf[idx] & 0xc0) === 0x80) {
-    idx -= 1;
-    continuations += 1;
-  }
-  if (idx < 0) {
-    return buf;
-  }
-  const lead = buf[idx];
-  let expected = 1;
-  if ((lead & 0xe0) === 0xc0) {
-    expected = 2;
-  } else if ((lead & 0xf0) === 0xe0) {
-    expected = 3;
-  } else if ((lead & 0xf8) === 0xf0) {
-    expected = 4;
-  }
-  if (expected > 1 && continuations + 1 < expected) {
-    return buf.subarray(0, idx);
-  }
-  return buf;
+interface DaemonExecutionPlan {
+  readonly mode: GraphRunnerDaemonMode;
+  readonly dataDir: string | null;
+  readonly dbPath: string | null;
 }
 
-function createLinePump(
-  onLine: (line: string) => void,
-  maxLineBytes: number,
-  onOverflow?: (limitBytes: number) => void
-): {
-  push(chunk: Buffer): void;
-  flush(): void;
-} {
-  const limit = Math.max(0, maxLineBytes);
-  const lineChunks: Buffer[] = [];
-  let lineBytes = 0;
-  let truncated = false;
-
-  const emitLine = (): void => {
-    if (truncated && onOverflow !== undefined) {
-      lineChunks.length = 0;
-      lineBytes = 0;
-      truncated = false;
-      return;
-    }
-    let combined =
-      lineChunks.length === 0
-        ? Buffer.alloc(0)
-        : lineChunks.length === 1
-          ? lineChunks[0]
-          : Buffer.concat(lineChunks, lineBytes);
-    const wasTruncated = truncated;
-    lineChunks.length = 0;
-    lineBytes = 0;
-    truncated = false;
-    if (!wasTruncated && combined.length > 0 && combined[combined.length - 1] === 0x0d) {
-      combined = combined.subarray(0, combined.length - 1);
-    } else if (wasTruncated) {
-      combined = trimTrailingIncompleteUtf8(combined);
-    }
-    onLine(combined.toString("utf8"));
-  };
-
-  return {
-    push(chunk: Buffer): void {
-      let offset = 0;
-      while (offset < chunk.length) {
-        const nl = chunk.indexOf(0x0a, offset);
-        const segEnd = nl === -1 ? chunk.length : nl;
-        if (!truncated && segEnd > offset) {
-          if (onOverflow !== undefined) {
-            let effectiveEnd = segEnd;
-            if (nl !== -1 && chunk[segEnd - 1] === 0x0d) {
-              effectiveEnd = segEnd - 1;
-            }
-            const segLen = effectiveEnd - offset;
-            if (lineBytes + segLen > limit) {
-              lineChunks.length = 0;
-              lineBytes = 0;
-              truncated = true;
-              onOverflow(limit);
-            } else if (segLen > 0) {
-              lineChunks.push(Buffer.from(chunk.subarray(offset, effectiveEnd)));
-              lineBytes += segLen;
-            }
-          } else {
-            const segLen = segEnd - offset;
-            const remaining = limit - lineBytes;
-            if (remaining > 0) {
-              const take = Math.min(segLen, remaining);
-              lineChunks.push(Buffer.from(chunk.subarray(offset, offset + take)));
-              lineBytes += take;
-            }
-            if (segLen > remaining) {
-              truncated = true;
-            }
-          }
-        }
-        if (nl !== -1) {
-          emitLine();
-          offset = nl + 1;
-        } else {
-          break;
-        }
-      }
-    },
-    flush(): void {
-      if (lineBytes > 0 || truncated) {
-        emitLine();
-      }
-    }
-  };
+function resolveDaemonExecutionPlan(
+  options: GraphRunnerRunOptions,
+  unifiedEnv: Readonly<NodeJS.ProcessEnv>,
+  platform: NodeJS.Platform
+): DaemonExecutionPlan {
+  const explicitDataDir = options.dataDir?.trim();
+  const useDaemon =
+    Boolean(explicitDataDir) ||
+    (!options.noDaemon &&
+      !options.modelsDb &&
+      unifiedEnv["NODETOOL_DAEMON"] !== "0");
+  if (!useDaemon) {
+    return { mode: "disabled", dataDir: null, dbPath: null };
+  }
+  const mode: Exclude<GraphRunnerDaemonMode, "disabled"> =
+    options.noDaemonStart === true || isDaemonNoStartEnabled(unifiedEnv)
+      ? "connect_only"
+      : "enabled";
+  const dataDir = resolveGraphRunnerDataDir(
+    explicitDataDir,
+    unifiedEnv,
+    options.cwd,
+    platform
+  );
+  const pathOps =
+    platform === "win32"
+      ? win32Path
+      : platform === process.platform
+        ? { join }
+        : posixPath;
+  const dbPath = dataDir !== null ? pathOps.join(dataDir, "nodetool.sqlite3") : null;
+  return { mode, dataDir, dbPath };
 }
 
-function terminateChild(
-  child: ChildProcess,
-  graceMs: number
-): NodeJS.Timeout | undefined {
-  if (child.exitCode !== null || child.signalCode !== null) {
-    return undefined;
+function hasCustomDaemonLocatorOverrides(
+  locatorOptions: ResolveNativeRuntimeServiceOptions | undefined
+): boolean {
+  if (locatorOptions === undefined) {
+    return false;
   }
+  return (
+    locatorOptions.resolvePackageDir !== undefined ||
+    locatorOptions.expectedVersion !== undefined ||
+    locatorOptions.exists !== undefined ||
+    locatorOptions.isFile !== undefined ||
+    locatorOptions.isDirectory !== undefined ||
+    locatorOptions.isExecutable !== undefined ||
+    locatorOptions.readFile !== undefined ||
+    locatorOptions.execPath !== undefined ||
+    locatorOptions.platform !== undefined ||
+    locatorOptions.arch !== undefined
+  );
+}
+
+async function defaultEnsureDaemon(
+  context: GraphRunnerEnsureDaemonContext
+): Promise<void> {
+  if (!context.dataDir || !context.dbPath) {
+    throw new GraphRunnerError(
+      "invalid_options",
+      "Cannot determine default data directory for daemon mode; pass dataDir or noDaemon"
+    );
+  }
+  if (context.signal?.aborted) {
+    throw new GraphRunnerError("cancelled", "Graph runner execution was cancelled");
+  }
+  const frozenEnv: Readonly<NodeJS.ProcessEnv> = Object.freeze({
+    ...context.daemonEnv
+  });
+  const client = await DaemonClient.connect({
+    dataDir: context.dataDir,
+    database: context.dbPath,
+    ...(context.daemonPath !== undefined ? { daemonPath: context.daemonPath } : undefined),
+    env: frozenEnv,
+    identity: { kind: "trusted", name: "nodetool-graph-runner" },
+    start: context.mode === "enabled",
+    unrefWhenIdle: true
+  });
   try {
-    child.kill("SIGTERM");
+    await client.close();
   } catch {
-    // Child already exited between the status check and kill().
-    return undefined;
+    // Daemon is already serving; ignore teardown errors on the parent handshake socket.
   }
-  const safeGraceMs = Number.isFinite(graceMs)
-    ? Math.min(Math.max(0, graceMs), MAX_TIMEOUT_MS)
-    : DEFAULT_KILL_GRACE_MS;
-  const timer = setTimeout(() => {
-    if (child.exitCode === null && child.signalCode === null) {
-      try {
-        child.kill("SIGKILL");
-      } catch {
-        // Ignore if child exited before SIGKILL fired.
-      }
-    }
-  }, safeGraceMs);
-  timer.unref();
-  return timer;
+  if (context.signal?.aborted) {
+    throw new GraphRunnerError("cancelled", "Graph runner execution was cancelled");
+  }
 }
 
 /**
  * Start a `nodetool-graph-runner run` subprocess with live NDJSON streaming
- * and cooperative cancellation.
+ * and cooperative cancellation via `@nodetool-ai/native-services/process`.
  */
 export async function startGraphRun(
   options: GraphRunnerRunOptions
@@ -1690,6 +1491,7 @@ export async function startGraphRun(
       "Provide at most one of secrets or secretsPath"
     );
   }
+  validateGraphRunnerCliOptions(options);
   const maxStderrBytes = normalizeByteLimit(
     options.maxStderrBytes,
     DEFAULT_MAX_STDERR_BYTES,
@@ -1697,24 +1499,27 @@ export async function startGraphRun(
   );
   const maxLineBytes = normalizePositiveByteLimit(
     options.maxLineBytes,
-    DEFAULT_MAX_STDOUT_LINE_BYTES,
+    DEFAULT_MAX_LINE_BYTES,
     "maxLineBytes"
   );
   const pipeCloseGraceMs = normalizePipeCloseGraceMs(options.pipeCloseGraceMs);
-  const effectiveTimeoutMs = normalizeTimeoutMs(options.timeoutMs);
+  const effectiveTimeoutMs = clampTimeoutMs(options.timeoutMs);
+  const killGraceMs = sanitizeKillGraceMs(options.killGraceMs);
   const retainMessages = options.retainMessages !== false;
   if (options.cleanupOptions?.priorityFiles !== undefined) {
     for (const entry of options.cleanupOptions.priorityFiles) {
-      parseRelativePrioritySegments(entry);
+      validatePriorityFileEntry(entry);
     }
   }
-  const { baseEnv, locatorEnv, locatorOptions } = deriveEffectiveRuntimeEnvs(options);
+
+  const { unifiedEnv, locatorEnv, locatorOptions } = deriveEffectiveRuntimeEnvs(options);
+  const platform = locatorOptions.platform ?? process.platform;
   const { binary, guestBundle } = requireResolvedRuntime({
     binary: options.binary,
     guestBundle: options.guestBundle,
     locatorOptions
   });
-  const sidecarNode = resolveGraphRunnerSidecarNode(locatorEnv);
+  const sidecarNode = resolveGraphRunnerSidecarNode(unifiedEnv);
   if (sidecarNode.status === "invalid") {
     throw new GraphRunnerError("invalid_options", sidecarNode.detail);
   }
@@ -1725,13 +1530,236 @@ export async function startGraphRun(
     throw new GraphRunnerError("invalid_options", sidecarNode.detail);
   }
 
+  const hasCustomBinary = Boolean(options.binary?.trim());
+  const hasCustomGuestBundle = Boolean(options.guestBundle?.trim());
+  let defaultRunner: string | null = binary;
+  let defaultGuestBundle: string | null = guestBundle;
+  if (hasCustomBinary || hasCustomGuestBundle) {
+    const defaultUnit = resolveGraphRunnerUnit({ locatorOptions });
+    if (defaultUnit.status === "found") {
+      defaultRunner = defaultUnit.executable;
+      defaultGuestBundle = defaultUnit.assets["guestBundle"] ?? null;
+    } else {
+      defaultRunner = null;
+      defaultGuestBundle = null;
+    }
+  }
+
+  const envOverrides: Record<string, string | undefined> = {
+    ...options.extraEnv
+  };
+  let nodeBinary: string | undefined;
+  if (sidecarNode.status === "found") {
+    nodeBinary = sidecarNode.executable;
+    if (sidecarNode.requiresRunAsNode) {
+      envOverrides["ELECTRON_RUN_AS_NODE"] = "1";
+    }
+  } else {
+    envOverrides["NODETOOL_NODE"] = undefined;
+  }
+  const explicitGuestBundle = locatorEnv["NODETOOL_GUEST_BUNDLE"]?.trim();
+  if (explicitGuestBundle) {
+    envOverrides["NODETOOL_GUEST_BUNDLE"] = explicitGuestBundle;
+  } else if (defaultGuestBundle !== null) {
+    envOverrides["NODETOOL_GUEST_BUNDLE"] = defaultGuestBundle;
+  } else if (options.locatorOptions?.env !== undefined) {
+    envOverrides["NODETOOL_GUEST_BUNDLE"] = undefined;
+  }
+
+  // Resolve ONE immutable daemon execution mode and ONE absolute dataDir
+  // before branching so parent and child can never disagree (`ASTRA2-4`).
+  const daemonPlan = resolveDaemonExecutionPlan(options, unifiedEnv, platform);
+
+  if (daemonPlan.mode !== "disabled") {
+    const daemonResolveOpts: ResolveDaemonServiceOptions = {
+      platform,
+      arch: locatorOptions.arch,
+      execPath: locatorOptions.execPath,
+      env: unifiedEnv,
+      resolvePackageDir: locatorOptions.resolvePackageDir,
+      expectedVersion: locatorOptions.expectedVersion,
+      requireCompanionAssets: true,
+      exists: locatorOptions.exists,
+      isFile: locatorOptions.isFile,
+      isDirectory: locatorOptions.isDirectory,
+      isExecutable: locatorOptions.isExecutable,
+      readFile: locatorOptions.readFile
+    };
+
+    const rawExplicitDaemonPath = locatorEnv["NODETOOL_DAEMON_PATH"];
+    const hasExplicitDaemonOverride =
+      rawExplicitDaemonPath !== undefined && rawExplicitDaemonPath.length > 0;
+    const colocatedDaemonCandidate = findColocatedDaemonCandidate(binary, locatorOptions);
+    const colocatedDaemon = colocatedDaemonCandidate !== null;
+    let daemonPathForParent: string | undefined;
+
+    if (hasExplicitDaemonOverride) {
+      // Strictly validate genuine explicit NODETOOL_DAEMON_PATH overrides (`ASTRA2-5`).
+      const resolvedExplicit = resolveDaemonService(undefined, {
+        ...daemonResolveOpts,
+        env: locatorEnv
+      });
+      if (resolvedExplicit.status !== "found") {
+        const daemonErr = createDaemonResolutionError(resolvedExplicit);
+        throw new GraphRunnerError(
+          "spawn_failed",
+          `Failed to ensure nodetool-daemon before launching nodetool-graph-runner: ${daemonErr.message}`,
+          { cause: daemonErr }
+        );
+      }
+      daemonPathForParent = resolvedExplicit.executable;
+      envOverrides["NODETOOL_DAEMON_PATH"] = resolvedExplicit.executable;
+    } else {
+      envOverrides["NODETOOL_DAEMON_PATH"] = undefined;
+      if (colocatedDaemonCandidate !== null) {
+        const resolvedColocated = resolveDaemonService(colocatedDaemonCandidate, {
+          ...daemonResolveOpts,
+          env: {}
+        });
+        if (resolvedColocated.status === "found") {
+          daemonPathForParent = resolvedColocated.executable;
+        } else if (
+          options.ensureDaemon === undefined &&
+          daemonPlan.mode === "enabled" &&
+          resolvedColocated.status === "invalid"
+        ) {
+          const daemonErr = createDaemonResolutionError(resolvedColocated);
+          throw new GraphRunnerError(
+            "spawn_failed",
+            `Failed to ensure nodetool-daemon before launching nodetool-graph-runner: ${daemonErr.message}`,
+            { cause: daemonErr }
+          );
+        }
+      } else if (
+        options.ensureDaemon === undefined &&
+        daemonPlan.mode === "enabled" &&
+        hasCustomDaemonLocatorOverrides(options.locatorOptions)
+      ) {
+        // When custom locator overrides are supplied, evaluate strict
+        // resolveDaemonService() (including manifest/expectedVersion checks)
+        // without injecting any npm path into daemonPath (`ASTRA2-5`).
+        const resolvedAuto = resolveDaemonService(undefined, daemonResolveOpts);
+        if (resolvedAuto.status === "invalid") {
+          const daemonErr = createDaemonResolutionError(resolvedAuto);
+          throw new GraphRunnerError(
+            "spawn_failed",
+            `Failed to ensure nodetool-daemon before launching nodetool-graph-runner: ${daemonErr.message}`,
+            { cause: daemonErr }
+          );
+        }
+      }
+    }
+
+    const explicitRunnerPath = locatorEnv["NODETOOL_GRAPH_RUNNER_PATH"]?.trim();
+    let daemonRunnerPath: string | undefined;
+    if (explicitRunnerPath) {
+      envOverrides["NODETOOL_GRAPH_RUNNER_PATH"] = explicitRunnerPath;
+      daemonRunnerPath = explicitRunnerPath;
+    } else if (
+      !colocatedDaemon &&
+      defaultRunner !== null &&
+      !hasColocatedDaemonForRunner(defaultRunner, locatorOptions)
+    ) {
+      envOverrides["NODETOOL_GRAPH_RUNNER_PATH"] = defaultRunner;
+      daemonRunnerPath = defaultRunner;
+    } else if (options.locatorOptions?.env !== undefined) {
+      envOverrides["NODETOOL_GRAPH_RUNNER_PATH"] = undefined;
+    }
+
+    // Trusted-parent daemon cold-start ownership (F5 / D2 / ASTRA2-3 / ASTRA2-4 / ASTRA2-5):
+    // Build an immutable daemon cold-start env threaded directly into
+    // DaemonClient.connect({ env }) without mutating process.env, pass explicit
+    // daemonPath ONLY for validated overrides / verified co-located binaries,
+    // honor connect_only with start: false, and share the exact resolved absolute
+    // dataDir with both parent and child.
+    const daemonColdStartOverrides: Record<string, string | undefined> = {
+      NODETOOL_DAEMON_PATH: daemonPathForParent
+    };
+    if (daemonPlan.dataDir !== null) {
+      daemonColdStartOverrides["NODETOOL_DATA_DIR"] = daemonPlan.dataDir;
+    }
+    if (daemonRunnerPath !== undefined) {
+      daemonColdStartOverrides["NODETOOL_GRAPH_RUNNER_PATH"] = daemonRunnerPath;
+    } else if (options.locatorOptions?.env !== undefined) {
+      daemonColdStartOverrides["NODETOOL_GRAPH_RUNNER_PATH"] = undefined;
+    }
+    if (explicitGuestBundle) {
+      daemonColdStartOverrides["NODETOOL_GUEST_BUNDLE"] = explicitGuestBundle;
+    } else if (defaultGuestBundle !== null) {
+      daemonColdStartOverrides["NODETOOL_GUEST_BUNDLE"] = defaultGuestBundle;
+    } else if (options.locatorOptions?.env !== undefined) {
+      daemonColdStartOverrides["NODETOOL_GUEST_BUNDLE"] = undefined;
+    }
+    if (nodeBinary !== undefined) {
+      daemonColdStartOverrides["NODETOOL_NODE"] = nodeBinary;
+    }
+    if (sidecarNode.status === "found" && sidecarNode.requiresRunAsNode) {
+      daemonColdStartOverrides["ELECTRON_RUN_AS_NODE"] = "1";
+    }
+    const allowDevLoaderEnv = unifiedEnv["NODETOOL_DAEMON_ALLOW_DEV_ENV"] === "1";
+    if (allowDevLoaderEnv) {
+      daemonColdStartOverrides["NODETOOL_DAEMON_ALLOW_DEV_ENV"] = "1";
+    }
+    const daemonEnv: Readonly<Record<string, string>> = Object.freeze(
+      buildDaemonColdStartEnv({
+        baseEnv: unifiedEnv,
+        platform,
+        allowDevLoaderEnv,
+        overrides: daemonColdStartOverrides
+      })
+    );
+    const ensureContext: GraphRunnerEnsureDaemonContext = {
+      mode: daemonPlan.mode,
+      dataDir: daemonPlan.dataDir,
+      dbPath: daemonPlan.dbPath,
+      daemonPath: daemonPathForParent,
+      daemonEnv,
+      sourceEnv: unifiedEnv,
+      signal: options.signal
+    };
+    try {
+      if (options.ensureDaemon !== undefined) {
+        await options.ensureDaemon(ensureContext);
+      } else {
+        await defaultEnsureDaemon(ensureContext);
+      }
+    } catch (error) {
+      if (options.signal?.aborted) {
+        throw new GraphRunnerError("cancelled", "Graph runner execution was cancelled", {
+          cause: error
+        });
+      }
+      if (error instanceof GraphRunnerError) {
+        throw error;
+      }
+      throw new GraphRunnerError(
+        "spawn_failed",
+        `Failed to ensure nodetool-daemon before launching nodetool-graph-runner: ${formatUnknownError(error)}`,
+        { cause: error }
+      );
+    }
+    if (options.signal?.aborted) {
+      throw new GraphRunnerError("cancelled", "Graph runner execution was cancelled");
+    }
+    envOverrides["NODETOOL_DAEMON"] = undefined;
+    if (daemonPlan.dataDir !== null) {
+      envOverrides["NODETOOL_DATA_DIR"] = daemonPlan.dataDir;
+    }
+  } else {
+    envOverrides["NODETOOL_DAEMON"] = "0";
+    envOverrides["NODETOOL_DAEMON_PATH"] = undefined;
+  }
+  // Always disable native cold-start for managed one-shot runners regardless of
+  // branch or extraEnv overrides (`ASTRA2-4`).
+  envOverrides["NODETOOL_DAEMON_NO_START"] = "1";
+
   let tempDir: string | null = null;
   let effectiveGraphPath = options.graphPath ?? "";
   let effectiveSecretsPath = options.secretsPath;
   let stagedSecretsRelativePath: string | null = null;
   const hadStagedSecrets = options.secrets !== undefined;
 
-  const removeStagedTempDir = async (): Promise<CleanupTempDirOutcome | null> => {
+  const removeStagedTempDir = async (): Promise<CleanupDirectoryResult | null> => {
     if (tempDir === null) {
       return null;
     }
@@ -1758,11 +1786,13 @@ export async function startGraphRun(
           priorityFiles: [secretFile]
         }).catch(() => undefined);
       }
+      const safeCode = sanitizeErrnoCode(getErrnoCode(unexpectedError));
       return {
-        ok: false,
-        code: sanitizeErrnoCode(getErrnoCode(unexpectedError)),
+        removed: false,
+        failedTargets:
+          secretFile !== null ? ["priority_file", "staging_dir"] : ["staging_dir"],
         attempts: 1,
-        priorityFilesRemaining: secretFile !== null ? 1 : 0
+        ...(safeCode !== undefined ? { code: safeCode } : undefined)
       };
     }
   };
@@ -1795,13 +1825,19 @@ export async function startGraphRun(
     }
     args = buildGraphRunnerRunArgs({
       ...options,
+      dataDir:
+        daemonPlan.mode === "disabled"
+          ? undefined
+          : (daemonPlan.dataDir ?? options.dataDir),
+      noDaemon: daemonPlan.mode === "disabled",
+      noDaemonStart: daemonPlan.mode === "connect_only",
       graphPath: effectiveGraphPath,
       guestBundle,
       secretsPath: effectiveSecretsPath
     });
   } catch (error) {
     const cleanupOutcome = await removeStagedTempDir();
-    if (cleanupOutcome !== null && !cleanupOutcome.ok) {
+    if (cleanupOutcome !== null && !cleanupOutcome.removed) {
       const cleanupError = createRedactedCleanupError(cleanupOutcome, hadStagedSecrets);
       throw attachCleanupFailureToPrimaryError(error, cleanupError);
     }
@@ -1811,222 +1847,47 @@ export async function startGraphRun(
   if (options.signal?.aborted) {
     const primary = new GraphRunnerError("cancelled", "Graph runner execution was cancelled");
     const cleanupOutcome = await removeStagedTempDir();
-    if (cleanupOutcome !== null && !cleanupOutcome.ok) {
+    if (cleanupOutcome !== null && !cleanupOutcome.removed) {
       const cleanupError = createRedactedCleanupError(cleanupOutcome, hadStagedSecrets);
       throw attachCleanupFailureToGraphRunnerError(primary, cleanupError);
     }
     throw primary;
   }
 
-  const hasCustomBinary = Boolean(options.binary?.trim());
-  const hasCustomGuestBundle = Boolean(options.guestBundle?.trim());
-  let defaultRunner: string | null = binary;
-  let defaultGuestBundle: string | null = guestBundle;
-  if (hasCustomBinary || hasCustomGuestBundle) {
-    const defaultUnit = resolveGraphRunnerUnit({ locatorOptions });
-    if (defaultUnit.status === "found") {
-      defaultRunner = defaultUnit.executable;
-      defaultGuestBundle = defaultUnit.assets["guestBundle"] ?? null;
-    } else {
-      defaultRunner = null;
-      defaultGuestBundle = null;
-    }
-  }
+  const allowExtraKeys =
+    options.allowEnvKeys !== undefined && options.allowEnvKeys.length > 0
+      ? [...GRAPH_RUNNER_EXTRA_ENV_KEYS, ...options.allowEnvKeys]
+      : GRAPH_RUNNER_EXTRA_ENV_KEYS;
+  const childEnv = buildOneShotServiceEnv({
+    baseEnv: unifiedEnv,
+    platform,
+    allowExtraKeys,
+    overrides: envOverrides,
+    nodeBinary,
+    sidecarToken: options.sidecarToken
+  });
 
-  const childEnv: NodeJS.ProcessEnv = { ...baseEnv };
-  if (sidecarNode.status === "found") {
-    childEnv.NODETOOL_NODE = sidecarNode.executable;
-    if (sidecarNode.requiresRunAsNode) {
-      childEnv.ELECTRON_RUN_AS_NODE = "1";
-    }
-  } else {
-    delete childEnv.NODETOOL_NODE;
-  }
-  const explicitGuestBundle = locatorEnv.NODETOOL_GUEST_BUNDLE?.trim();
-  if (explicitGuestBundle) {
-    childEnv.NODETOOL_GUEST_BUNDLE = explicitGuestBundle;
-  } else if (defaultGuestBundle !== null) {
-    childEnv.NODETOOL_GUEST_BUNDLE = defaultGuestBundle;
-  } else if (options.locatorOptions?.env !== undefined) {
-    delete childEnv.NODETOOL_GUEST_BUNDLE;
-  }
-  if (options.sidecarToken) {
-    childEnv.NODETOOL_SIDECAR_TOKEN = options.sidecarToken;
-  }
-  const useDaemon =
-    Boolean(options.dataDir) ||
-    (!options.noDaemon && !options.modelsDb && locatorEnv.NODETOOL_DAEMON !== "0");
-  if (useDaemon) {
-    const colocatedDaemon = hasColocatedDaemonForRunner(binary, locatorOptions);
-    const explicitDaemonPath = locatorEnv.NODETOOL_DAEMON_PATH?.trim();
-    if (explicitDaemonPath) {
-      childEnv.NODETOOL_DAEMON_PATH = explicitDaemonPath;
-    } else {
-      if (options.locatorOptions?.env !== undefined) {
-        delete childEnv.NODETOOL_DAEMON_PATH;
-      }
-      if (!colocatedDaemon) {
-        const discoveredDaemon = discoverDaemonBinaryForGraphRunner(
-          binary,
-          locatorEnv,
-          locatorOptions
-        );
-        if (discoveredDaemon !== null) {
-          childEnv.NODETOOL_DAEMON_PATH = discoveredDaemon;
-        }
-      }
-    }
-    const explicitRunnerPath = locatorEnv.NODETOOL_GRAPH_RUNNER_PATH?.trim();
-    if (explicitRunnerPath) {
-      childEnv.NODETOOL_GRAPH_RUNNER_PATH = explicitRunnerPath;
-    } else if (
-      !colocatedDaemon &&
-      defaultRunner !== null &&
-      !hasColocatedDaemonForRunner(defaultRunner, locatorOptions)
-    ) {
-      childEnv.NODETOOL_GRAPH_RUNNER_PATH = defaultRunner;
-    } else if (options.locatorOptions?.env !== undefined) {
-      delete childEnv.NODETOOL_GRAPH_RUNNER_PATH;
-    }
-  }
+  const summaryAccumulator = createMessageSummaryAccumulator(retainMessages);
+  let hasCallbackError = false;
+  let rawCallbackError: unknown = undefined;
 
-  let child: ChildProcess;
+  let proc: OneShotProcessHandle;
   try {
-    child = spawn(binary, args, {
+    proc = startOneShotProcess({
+      binary,
+      args,
       cwd: options.cwd,
       env: childEnv,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true
-    });
-  } catch (error) {
-    const errno = error as NodeJS.ErrnoException;
-    const missing = errno.code === "ENOENT" || errno.code === "EACCES";
-    const primary = new GraphRunnerError(
-      missing ? "binary_not_found" : "spawn_failed",
-      `Failed to spawn ${binary}: ${errno.message}`,
-      { cause: error }
-    );
-    const cleanupOutcome = await removeStagedTempDir();
-    if (cleanupOutcome !== null && !cleanupOutcome.ok) {
-      const cleanupError = createRedactedCleanupError(cleanupOutcome, hadStagedSecrets);
-      throw attachCleanupFailureToGraphRunnerError(primary, cleanupError);
-    }
-    throw primary;
-  }
-
-  const killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
-  const summaryAccumulator = createMessageSummaryAccumulator(retainMessages);
-  const stderrBuffer = createUtf8TailBuffer(maxStderrBytes);
-  let settled = false;
-  let abortedBySignal = false;
-  let cancelledByCaller = false;
-  let timedOut = false;
-  let hasCallbackError = false;
-  let callbackError: unknown = undefined;
-  let lineOverflowed = false;
-  let lineOverflowMessage: string | null = null;
-  let killTimer: NodeJS.Timeout | undefined;
-  let timeoutTimer: NodeJS.Timeout | undefined;
-  let pipeCloseTimer: NodeJS.Timeout | undefined;
-  let stdoutClosed = child.stdout === null;
-  let stderrClosed = child.stderr === null;
-  let finalizeFromCancel: (() => void) | undefined;
-
-  const stopChild = (graceMs: number): void => {
-    if (killTimer === undefined) {
-      killTimer = terminateChild(child, graceMs);
-    }
-  };
-
-  const result = new Promise<GraphRunnerRunResult>((resolvePromise, rejectPromise) => {
-    const finish = (outcome: GraphRunnerRunResult | GraphRunnerError): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      if (timeoutTimer !== undefined) {
-        clearTimeout(timeoutTimer);
-        timeoutTimer = undefined;
-      }
-      if (killTimer !== undefined) {
-        clearTimeout(killTimer);
-        killTimer = undefined;
-      }
-      if (pipeCloseTimer !== undefined) {
-        clearTimeout(pipeCloseTimer);
-        pipeCloseTimer = undefined;
-      }
-      options.signal?.removeEventListener("abort", onAbort);
-      const settleWithCleanupError = (cleanupError: GraphRunnerError): void => {
-        if (outcome instanceof GraphRunnerError) {
-          rejectPromise(attachCleanupFailureToGraphRunnerError(outcome, cleanupError));
-          return;
-        }
-        if (outcome.status === "failed") {
-          resolvePromise({
-            ...outcome,
-            error: outcome.error
-              ? `${outcome.error}; ${cleanupError.message}`
-              : cleanupError.message,
-            cleanupError
-          });
-          return;
-        }
-        rejectPromise(cleanupError);
-      };
-
-      void removeStagedTempDir()
-        .then((cleanupOutcome) => {
-          if (cleanupOutcome !== null && !cleanupOutcome.ok) {
-            const cleanupError = createRedactedCleanupError(
-              cleanupOutcome,
-              hadStagedSecrets,
-              {
-                exitCode: outcome.exitCode,
-                signal: outcome.signal,
-                stderr: outcome.stderr
-              }
-            );
-            settleWithCleanupError(cleanupError);
-            return;
-          }
-          if (outcome instanceof GraphRunnerError) {
-            rejectPromise(outcome);
-          } else {
-            resolvePromise(outcome);
-          }
-        })
-        .catch((unexpectedError: unknown) => {
-          const safeCode = sanitizeErrnoCode(getErrnoCode(unexpectedError));
-          const codePart = safeCode !== undefined ? ` (${safeCode})` : "";
-          const failedTargets: CleanupFailureTarget[] = hadStagedSecrets
-            ? ["priority_file", "staging_dir"]
-            : ["staging_dir"];
-          const cleanupError = new GraphRunnerError(
-            "cleanup_failed",
-            hadStagedSecrets
-              ? `Failed to remove staged secrets and temporary staging directory${codePart}`
-              : `Failed to remove temporary staging directory${codePart}`,
-            {
-              exitCode: outcome.exitCode,
-              signal: outcome.signal,
-              stderr: outcome.stderr,
-              cleanupDetails: {
-                code: safeCode,
-                attempts: 1,
-                failedTargets
-              }
-            }
-          );
-          settleWithCleanupError(cleanupError);
-        });
-    };
-
-    const stdoutPump = createLinePump(
-      (line) => {
-        if (lineOverflowed) {
-          return;
-        }
+      stdin: "ignore",
+      timeoutMs: effectiveTimeoutMs,
+      signal: options.signal,
+      killGraceMs,
+      postExitCloseGraceMs: pipeCloseGraceMs,
+      maxStdoutBytes: 0,
+      maxStderrBytes,
+      maxLineBytes,
+      maxStderrLineBytes: maxStderrBytes > 0 ? maxStderrBytes : DEFAULT_MAX_STDERR_BYTES,
+      onStdoutLine: (line: string): void => {
         const parsed = parseGraphRunnerLine(line);
         if (parsed === null) {
           return;
@@ -2037,228 +1898,193 @@ export async function startGraphRun(
             options.onMessage(parsed);
           } catch (err) {
             hasCallbackError = true;
-            callbackError = err;
-            stopChild(killGraceMs);
+            rawCallbackError = err;
+            throw new Error(formatUnknownError(err));
           }
         }
       },
-      maxLineBytes,
-      (limit) => {
-        if (!lineOverflowed && !hasCallbackError && !timedOut && !abortedBySignal) {
-          lineOverflowed = true;
-          lineOverflowMessage = `nodetool-graph-runner stdout line exceeded maxLineBytes (${limit} bytes)`;
-          stopChild(killGraceMs);
-        }
-      }
-    );
-
-    const maxStderrLineBytes = maxStderrBytes > 0 ? maxStderrBytes : DEFAULT_MAX_STDERR_BYTES;
-    const stderrPump = options.onStderrLine
-      ? createLinePump((line) => {
-          if (options.onStderrLine && !hasCallbackError) {
-            try {
-              options.onStderrLine(line);
-            } catch (err) {
-              hasCallbackError = true;
-              callbackError = err;
-              stopChild(killGraceMs);
+      onStderrLine: options.onStderrLine
+        ? (line: string): void => {
+            if (options.onStderrLine && !hasCallbackError) {
+              try {
+                options.onStderrLine(line);
+              } catch (err) {
+                hasCallbackError = true;
+                rawCallbackError = err;
+                throw new Error(formatUnknownError(err));
+              }
             }
           }
-        }, maxStderrLineBytes)
-      : null;
+        : undefined
+    });
+  } catch (error) {
+    const primary = mapSpawnError(binary, error);
+    const cleanupOutcome = await removeStagedTempDir();
+    if (cleanupOutcome !== null && !cleanupOutcome.removed) {
+      const cleanupError = createRedactedCleanupError(cleanupOutcome, hadStagedSecrets);
+      throw attachCleanupFailureToGraphRunnerError(primary, cleanupError);
+    }
+    throw primary;
+  }
 
-    const finalize = (exitCode: number | null, signal: NodeJS.Signals | null): void => {
-      if (settled) {
-        return;
-      }
-      if (!lineOverflowed && !hasCallbackError) {
-        stdoutPump.flush();
-      }
-      if (!hasCallbackError) {
-        stderrPump?.flush();
-      }
-      const stderr = stderrBuffer.toString();
+  // Await `proc.result` immediately before async staging cleanup so synchronous
+  // `spawn()` failures never leave a rejected promise unobserved across I/O (F7 / SOL-7).
+  if (!proc.spawned) {
+    let primaryError: GraphRunnerError;
+    try {
+      await proc.result;
+      primaryError = new GraphRunnerError("cancelled", "Graph runner execution was cancelled");
+    } catch (error) {
+      primaryError = mapSpawnError(binary, error);
+    }
+    const cleanupOutcome = await removeStagedTempDir();
+    if (cleanupOutcome !== null && !cleanupOutcome.removed) {
+      const cleanupError = createRedactedCleanupError(cleanupOutcome, hadStagedSecrets);
+      throw attachCleanupFailureToGraphRunnerError(primaryError, cleanupError);
+    }
+    throw primaryError;
+  }
 
-      if (hasCallbackError) {
-        const message = formatUnknownError(callbackError);
-        finish(
-          new GraphRunnerError("protocol_error", `Stream callback failed: ${message}`, {
-            exitCode,
-            signal,
-            stderr,
-            cause: callbackError
-          })
-        );
-        return;
+  const result: Promise<GraphRunnerRunResult> = (async (): Promise<GraphRunnerRunResult> => {
+    let outcome: GraphRunnerRunResult | undefined;
+    let primaryError: GraphRunnerError | undefined;
+    let details: Pick<GraphRunnerErrorDetails, "exitCode" | "signal" | "stderr"> | undefined;
+    try {
+      let procResult: OneShotProcessResult;
+      try {
+        procResult = await proc.result;
+      } catch (error) {
+        throw mapSpawnError(binary, error);
       }
-      if (lineOverflowed) {
-        finish(
-          new GraphRunnerError(
-            "protocol_error",
-            lineOverflowMessage ??
-              `nodetool-graph-runner stdout line exceeded maxLineBytes (${maxLineBytes} bytes)`,
-            { exitCode, signal, stderr }
-          )
-        );
-        return;
+
+      details = {
+        exitCode: procResult.exitCode,
+        signal: procResult.signal,
+        stderr: procResult.stderr
+      };
+
+      if (hasCallbackError || procResult.terminationReason === "callback_error") {
+        const cause = hasCallbackError ? rawCallbackError : procResult.callbackError;
+        const message = formatUnknownError(cause);
+        throw new GraphRunnerError("protocol_error", `Stream callback failed: ${message}`, {
+          ...details,
+          cause
+        });
       }
-      if (timedOut) {
-        finish(
-          new GraphRunnerError(
-            "timeout",
-            `nodetool-graph-runner timed out after ${effectiveTimeoutMs} ms`,
-            { exitCode, signal, stderr }
-          )
+      if (procResult.lineOverflowed || procResult.terminationReason === "line_overflow") {
+        const detail =
+          procResult.protocolError?.message ??
+          `stdout line exceeded maxLineBytes (${maxLineBytes} bytes)`;
+        throw new GraphRunnerError(
+          "protocol_error",
+          `nodetool-graph-runner ${detail}`,
+          { ...details, cause: procResult.protocolError }
         );
-        return;
       }
-      if (abortedBySignal) {
-        finish(
-          new GraphRunnerError("cancelled", "Graph runner execution was cancelled", {
-            exitCode,
-            signal,
-            stderr
-          })
+      if (procResult.terminationReason === "timeout") {
+        throw new GraphRunnerError(
+          "timeout",
+          `nodetool-graph-runner timed out after ${effectiveTimeoutMs} ms`,
+          details
         );
-        return;
       }
-      if (exitCode === 2 && !cancelledByCaller) {
-        const detail = stderr.trim();
-        finish(
-          new GraphRunnerError(
-            "usage_error",
-            detail
-              ? `nodetool-graph-runner usage error: ${detail}`
-              : "nodetool-graph-runner exited with usage error (status 2)",
-            { exitCode, signal, stderr }
-          )
+      if (procResult.terminationReason === "abort") {
+        throw new GraphRunnerError("cancelled", "Graph runner execution was cancelled", details);
+      }
+      if (procResult.exitCode === 2 && procResult.terminationReason !== "cancel") {
+        const detail = procResult.stderr.trim();
+        throw new GraphRunnerError(
+          "usage_error",
+          detail
+            ? `nodetool-graph-runner usage error: ${detail}`
+            : "nodetool-graph-runner exited with usage error (status 2)",
+          details
         );
-        return;
       }
 
       const summary = summaryAccumulator.finish(
-        stderr,
-        exitCode,
-        signal,
-        cancelledByCaller
+        procResult.stderr,
+        procResult.exitCode,
+        procResult.signal,
+        procResult.terminationReason === "cancel"
       );
-      finish({
+      outcome = {
         status: summary.status,
-        exitCode,
-        signal,
+        exitCode: procResult.exitCode,
+        signal: procResult.signal,
         outputs: summary.outputs,
         error: summary.error,
         messages: summary.messages,
-        stderr,
+        stderr: procResult.stderr,
         binary,
         guestBundle
-      });
-    };
-
-    finalizeFromCancel = (): void => {
-      destroyChildStdio(child);
-      finalize(child.exitCode, child.signalCode);
-    };
-
-    const onAbort = (): void => {
-      if (settled) {
-        return;
-      }
-      abortedBySignal = true;
-      if (child.exitCode !== null || child.signalCode !== null) {
-        destroyChildStdio(child);
-        finalize(child.exitCode, child.signalCode);
-        return;
-      }
-      stopChild(killGraceMs);
-    };
-    options.signal?.addEventListener("abort", onAbort, { once: true });
-
-    if (effectiveTimeoutMs !== undefined) {
-      timeoutTimer = setTimeout(() => {
-        if (settled) {
-          return;
-        }
-        timedOut = true;
-        stopChild(killGraceMs);
-      }, effectiveTimeoutMs);
-      timeoutTimer.unref();
+      };
+    } catch (error) {
+      primaryError = error instanceof GraphRunnerError ? error : mapSpawnError(binary, error);
     }
 
-    child.stdout?.on("data", (chunk: Buffer) => {
-      if (!settled && !lineOverflowed) {
-        stdoutPump.push(chunk);
+    let cleanupError: GraphRunnerError | undefined;
+    try {
+      const cleanupOutcome = await removeStagedTempDir();
+      if (cleanupOutcome !== null && !cleanupOutcome.removed) {
+        cleanupError = createRedactedCleanupError(cleanupOutcome, hadStagedSecrets, details);
       }
-    });
-    child.stdout?.once("close", () => {
-      stdoutClosed = true;
-    });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      if (!settled) {
-        stderrBuffer.push(chunk);
-        if (stderrPump !== null && !hasCallbackError) {
-          stderrPump.push(chunk);
+    } catch (unexpectedError: unknown) {
+      const safeCode = sanitizeErrnoCode(getErrnoCode(unexpectedError));
+      const codePart = safeCode !== undefined ? ` (${safeCode})` : "";
+      const failedTargets: readonly CleanupFailureTarget[] = hadStagedSecrets
+        ? ["priority_file", "staging_dir"]
+        : ["staging_dir"];
+      cleanupError = new GraphRunnerError(
+        "cleanup_failed",
+        hadStagedSecrets
+          ? `Failed to remove staged secrets and temporary staging directory${codePart}`
+          : `Failed to remove temporary staging directory${codePart}`,
+        {
+          exitCode: details?.exitCode,
+          signal: details?.signal,
+          stderr: details?.stderr,
+          cleanupDetails: {
+            code: safeCode,
+            attempts: 1,
+            failedTargets
+          }
         }
-      }
-    });
-    child.stderr?.once("close", () => {
-      stderrClosed = true;
-    });
-
-    child.once("error", (error: NodeJS.ErrnoException) => {
-      const missing = error.code === "ENOENT" || error.code === "EACCES";
-      finish(
-        new GraphRunnerError(
-          missing ? "binary_not_found" : "spawn_failed",
-          `Failed to start ${binary}: ${error.message}`,
-          { cause: error }
-        )
       );
-    });
+    }
 
-    child.once("exit", (exitCode, signal) => {
-      if (settled) {
-        return;
+    if (primaryError !== undefined) {
+      throw cleanupError !== undefined
+        ? attachCleanupFailureToGraphRunnerError(primaryError, cleanupError)
+        : primaryError;
+    }
+    if (outcome === undefined) {
+      throw cleanupError ?? new GraphRunnerError("spawn_failed", "Graph runner produced no outcome");
+    }
+    if (cleanupError !== undefined) {
+      if (outcome.status === "failed") {
+        return {
+          ...outcome,
+          error: outcome.error
+            ? `${outcome.error}; ${cleanupError.message}`
+            : cleanupError.message,
+          cleanupError
+        };
       }
-      if (timeoutTimer !== undefined) {
-        clearTimeout(timeoutTimer);
-        timeoutTimer = undefined;
-      }
-      if (killTimer !== undefined) {
-        clearTimeout(killTimer);
-        killTimer = undefined;
-      }
-      if (!stdoutClosed || !stderrClosed) {
-        pipeCloseTimer = setTimeout(() => {
-          pipeCloseTimer = undefined;
-          destroyChildStdio(child);
-          finalize(exitCode, signal);
-        }, pipeCloseGraceMs);
-      }
-    });
-
-    child.once("close", (exitCode, signal) => {
-      finalize(exitCode, signal);
-    });
-  });
+      throw cleanupError;
+    }
+    return outcome;
+  })();
 
   const cancel = async (graceMs: number = killGraceMs): Promise<void> => {
-    if (!settled) {
-      if (child.exitCode === null && child.signalCode === null) {
-        cancelledByCaller = true;
-        stopChild(graceMs);
-      } else if (pipeCloseTimer !== undefined) {
-        cancelledByCaller = true;
-        finalizeFromCancel?.();
-      }
-    }
+    await proc.cancel(sanitizeKillGraceMs(graceMs));
     await result.catch(() => {
       // Wait for process exit and cleanup without rethrowing from cancel().
     });
   };
 
   return {
-    pid: child.pid,
+    pid: proc.pid,
     binary,
     guestBundle,
     args,
@@ -2282,12 +2108,12 @@ interface SimpleCommandResult {
   readonly signal: NodeJS.Signals | null;
 }
 
-function runSimpleCommand(
+async function runSimpleCommand(
   binary: string,
   args: readonly string[],
   options: {
     readonly cwd?: string;
-    readonly env?: NodeJS.ProcessEnv;
+    readonly env: Readonly<Record<string, string | undefined>>;
     readonly timeoutMs?: number;
     readonly signal?: AbortSignal;
     readonly killGraceMs?: number;
@@ -2298,233 +2124,112 @@ function runSimpleCommand(
   }
 ): Promise<SimpleCommandResult> {
   if (options.signal?.aborted) {
-    return Promise.reject(
-      new GraphRunnerError("cancelled", "Graph runner command was cancelled")
-    );
+    throw new GraphRunnerError("cancelled", "Graph runner command was cancelled");
   }
-  let maxStdoutBytes: number;
-  let maxStderrBytes: number;
-  let pipeCloseGraceMs: number;
+  const maxStdoutBytes = normalizeByteLimit(
+    options.maxStdoutBytes,
+    DEFAULT_MAX_SIMPLE_STDOUT_BYTES,
+    "maxStdoutBytes"
+  );
+  const maxStderrBytes = normalizeByteLimit(
+    options.maxStderrBytes,
+    DEFAULT_MAX_STDERR_BYTES,
+    "maxStderrBytes"
+  );
+  const pipeCloseGraceMs = normalizePipeCloseGraceMs(options.pipeCloseGraceMs);
+  const effectiveTimeoutMs = clampTimeoutMs(options.timeoutMs);
+  const killGraceMs = sanitizeKillGraceMs(options.killGraceMs);
+
+  let hasCallbackError = false;
+  let rawCallbackError: unknown = undefined;
+
+  let procResult: OneShotProcessResult;
   try {
-    maxStdoutBytes = normalizeByteLimit(
-      options.maxStdoutBytes,
-      DEFAULT_MAX_SIMPLE_STDOUT_BYTES,
-      "maxStdoutBytes"
-    );
-    maxStderrBytes = normalizeByteLimit(
-      options.maxStderrBytes,
-      DEFAULT_MAX_STDERR_BYTES,
-      "maxStderrBytes"
-    );
-    pipeCloseGraceMs = normalizePipeCloseGraceMs(options.pipeCloseGraceMs);
-  } catch (error) {
-    return Promise.reject(error);
-  }
-  const effectiveTimeoutMs = normalizeTimeoutMs(options.timeoutMs);
-
-  return new Promise<SimpleCommandResult>((resolvePromise, rejectPromise) => {
-    let child: ChildProcess;
-    try {
-      child = spawn(binary, args, {
-        cwd: options.cwd,
-        env: options.env ?? process.env,
-        stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true
-      });
-    } catch (error) {
-      const errno = error as NodeJS.ErrnoException;
-      const missing = errno.code === "ENOENT" || errno.code === "EACCES";
-      rejectPromise(
-        new GraphRunnerError(
-          missing ? "binary_not_found" : "spawn_failed",
-          `Failed to spawn ${binary}: ${errno.message}`,
-          { cause: error }
-        )
-      );
-      return;
-    }
-
-    const killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
-    const stdoutBuffer = createUtf8TailBuffer(maxStdoutBytes);
-    const stderrBuffer = createUtf8TailBuffer(maxStderrBytes);
-    let settled = false;
-    let aborted = false;
-    let timedOut = false;
-    let hasCallbackError = false;
-    let callbackError: unknown = undefined;
-    let killTimer: NodeJS.Timeout | undefined;
-    let timeoutTimer: NodeJS.Timeout | undefined;
-    let pipeCloseTimer: NodeJS.Timeout | undefined;
-    let stdoutClosed = child.stdout === null;
-    let stderrClosed = child.stderr === null;
-
-    const stopChild = (): void => {
-      if (killTimer === undefined) {
-        killTimer = terminateChild(child, killGraceMs);
-      }
-    };
-
-    const finish = (outcome: SimpleCommandResult | GraphRunnerError): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      if (timeoutTimer !== undefined) {
-        clearTimeout(timeoutTimer);
-        timeoutTimer = undefined;
-      }
-      if (killTimer !== undefined) {
-        clearTimeout(killTimer);
-        killTimer = undefined;
-      }
-      if (pipeCloseTimer !== undefined) {
-        clearTimeout(pipeCloseTimer);
-        pipeCloseTimer = undefined;
-      }
-      options.signal?.removeEventListener("abort", onAbort);
-      if (outcome instanceof GraphRunnerError) {
-        rejectPromise(outcome);
-      } else {
-        resolvePromise(outcome);
-      }
-    };
-
-    const maxStderrLineBytes = maxStderrBytes > 0 ? maxStderrBytes : DEFAULT_MAX_STDERR_BYTES;
-    const stderrPump = options.onStderrLine
-      ? createLinePump((line) => {
-          if (options.onStderrLine && !hasCallbackError) {
-            try {
-              options.onStderrLine(line);
-            } catch (err) {
-              hasCallbackError = true;
-              callbackError = err;
-              stopChild();
+    procResult = await runOneShotProcess({
+      binary,
+      args,
+      cwd: options.cwd,
+      env: options.env,
+      stdin: "ignore",
+      timeoutMs: effectiveTimeoutMs,
+      signal: options.signal,
+      killGraceMs,
+      postExitCloseGraceMs: pipeCloseGraceMs,
+      maxStdoutBytes,
+      maxStderrBytes,
+      maxStderrLineBytes: maxStderrBytes > 0 ? maxStderrBytes : DEFAULT_MAX_STDERR_BYTES,
+      onStderrLine: options.onStderrLine
+        ? (line: string): void => {
+            if (options.onStderrLine && !hasCallbackError) {
+              try {
+                options.onStderrLine(line);
+              } catch (err) {
+                hasCallbackError = true;
+                rawCallbackError = err;
+                throw new Error(formatUnknownError(err));
+              }
             }
           }
-        }, maxStderrLineBytes)
-      : null;
+        : undefined
+    });
+  } catch (error) {
+    throw mapSpawnError(binary, error);
+  }
 
-    const finalize = (exitCode: number | null, signal: NodeJS.Signals | null): void => {
-      if (settled) {
-        return;
+  if (hasCallbackError || procResult.terminationReason === "callback_error") {
+    const cause = hasCallbackError ? rawCallbackError : procResult.callbackError;
+    const message = formatUnknownError(cause);
+    throw new GraphRunnerError("protocol_error", `Stream callback failed: ${message}`, {
+      exitCode: procResult.exitCode,
+      signal: procResult.signal,
+      stderr: procResult.stderr,
+      cause
+    });
+  }
+  if (procResult.terminationReason === "timeout") {
+    throw new GraphRunnerError(
+      "timeout",
+      `nodetool-graph-runner timed out after ${effectiveTimeoutMs} ms`,
+      {
+        exitCode: procResult.exitCode,
+        signal: procResult.signal,
+        stderr: procResult.stderr
       }
-      if (!hasCallbackError) {
-        stderrPump?.flush();
-      }
-      const stdout = stdoutBuffer.toString();
-      const stderr = stderrBuffer.toString();
-      if (hasCallbackError) {
-        const message = formatUnknownError(callbackError);
-        finish(
-          new GraphRunnerError("protocol_error", `Stream callback failed: ${message}`, {
-            exitCode,
-            signal,
-            stderr,
-            cause: callbackError
-          })
-        );
-        return;
-      }
-      if (timedOut) {
-        finish(
-          new GraphRunnerError(
-            "timeout",
-            `nodetool-graph-runner timed out after ${effectiveTimeoutMs} ms`,
-            { exitCode, signal, stderr }
-          )
-        );
-        return;
-      }
-      if (aborted) {
-        finish(
-          new GraphRunnerError("cancelled", "Graph runner command was cancelled", {
-            exitCode,
-            signal,
-            stderr
-          })
-        );
-        return;
-      }
-      finish({ stdout, stderr, exitCode, signal });
-    };
+    );
+  }
+  if (procResult.terminationReason === "abort") {
+    throw new GraphRunnerError("cancelled", "Graph runner command was cancelled", {
+      exitCode: procResult.exitCode,
+      signal: procResult.signal,
+      stderr: procResult.stderr
+    });
+  }
+  return {
+    stdout: procResult.stdout,
+    stderr: procResult.stderr,
+    exitCode: procResult.exitCode,
+    signal: procResult.signal
+  };
+}
 
-    const onAbort = (): void => {
-      if (settled) {
-        return;
-      }
-      aborted = true;
-      if (child.exitCode !== null || child.signalCode !== null) {
-        destroyChildStdio(child);
-        finalize(child.exitCode, child.signalCode);
-        return;
-      }
-      stopChild();
-    };
-    options.signal?.addEventListener("abort", onAbort, { once: true });
-
-    if (effectiveTimeoutMs !== undefined) {
-      timeoutTimer = setTimeout(() => {
-        if (settled) {
-          return;
-        }
-        timedOut = true;
-        stopChild();
-      }, effectiveTimeoutMs);
-      timeoutTimer.unref();
+function buildSimpleCommandEnv(
+  unifiedEnv: Readonly<NodeJS.ProcessEnv>,
+  guestBundle: string,
+  allowEnvKeys: readonly string[] | undefined,
+  extraEnv: Readonly<Record<string, string | undefined>> | undefined
+): Record<string, string> {
+  const allowExtraKeys =
+    allowEnvKeys !== undefined && allowEnvKeys.length > 0
+      ? [...GRAPH_RUNNER_EXTRA_ENV_KEYS, ...allowEnvKeys]
+      : GRAPH_RUNNER_EXTRA_ENV_KEYS;
+  return buildOneShotServiceEnv({
+    baseEnv: unifiedEnv,
+    allowExtraKeys,
+    overrides: {
+      ...extraEnv,
+      NODETOOL_GUEST_BUNDLE: guestBundle,
+      NODETOOL_DAEMON_NO_START: "1"
     }
-
-    child.stdout?.on("data", (chunk: Buffer) => {
-      if (!settled) {
-        stdoutBuffer.push(chunk);
-      }
-    });
-    child.stdout?.once("close", () => {
-      stdoutClosed = true;
-    });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      if (!settled) {
-        stderrBuffer.push(chunk);
-        if (stderrPump !== null && !hasCallbackError) {
-          stderrPump.push(chunk);
-        }
-      }
-    });
-    child.stderr?.once("close", () => {
-      stderrClosed = true;
-    });
-    child.once("error", (error: NodeJS.ErrnoException) => {
-      const missing = error.code === "ENOENT" || error.code === "EACCES";
-      finish(
-        new GraphRunnerError(
-          missing ? "binary_not_found" : "spawn_failed",
-          `Failed to start ${binary}: ${error.message}`,
-          { cause: error }
-        )
-      );
-    });
-    child.once("exit", (exitCode, signal) => {
-      if (settled) {
-        return;
-      }
-      if (timeoutTimer !== undefined) {
-        clearTimeout(timeoutTimer);
-        timeoutTimer = undefined;
-      }
-      if (killTimer !== undefined) {
-        clearTimeout(killTimer);
-        killTimer = undefined;
-      }
-      if (!stdoutClosed || !stderrClosed) {
-        pipeCloseTimer = setTimeout(() => {
-          pipeCloseTimer = undefined;
-          destroyChildStdio(child);
-          finalize(exitCode, signal);
-        }, pipeCloseGraceMs);
-      }
-    });
-    child.once("close", (exitCode, signal) => {
-      finalize(exitCode, signal);
-    });
   });
 }
 
@@ -2535,7 +2240,7 @@ export async function compileGuestBundle(
   if (!options.outPath.trim()) {
     throw new GraphRunnerError("invalid_options", "outPath must be a non-empty path");
   }
-  const { baseEnv, locatorOptions } = deriveEffectiveRuntimeEnvs(options);
+  const { unifiedEnv, locatorOptions } = deriveEffectiveRuntimeEnvs(options);
   const { binary, guestBundle } = requireResolvedRuntime(
     { binary: options.binary, guestBundle: options.guestBundle, locatorOptions },
     options.bundlePath
@@ -2545,7 +2250,7 @@ export async function compileGuestBundle(
     ["compile", "--bundle", guestBundle, "--out", options.outPath],
     {
       ...options,
-      env: { ...baseEnv, NODETOOL_GUEST_BUNDLE: guestBundle }
+      env: buildSimpleCommandEnv(unifiedEnv, guestBundle, options.allowEnvKeys, options.extraEnv)
     }
   );
   if (res.exitCode === 2) {
@@ -2575,7 +2280,7 @@ export async function compileGuestBundle(
 export async function benchGraphRunnerLoad(
   options: BenchGraphRunnerLoadOptions = {}
 ): Promise<GraphRunnerBenchLoadResult> {
-  const { baseEnv, locatorOptions } = deriveEffectiveRuntimeEnvs(options);
+  const { unifiedEnv, locatorOptions } = deriveEffectiveRuntimeEnvs(options);
   const { binary, guestBundle } = requireResolvedRuntime({
     binary: options.binary,
     guestBundle: options.guestBundle,
@@ -2587,7 +2292,7 @@ export async function benchGraphRunnerLoad(
   }
   const res = await runSimpleCommand(binary, args, {
     ...options,
-    env: { ...baseEnv, NODETOOL_GUEST_BUNDLE: guestBundle }
+    env: buildSimpleCommandEnv(unifiedEnv, guestBundle, options.allowEnvKeys, options.extraEnv)
   });
   if (res.exitCode === 2) {
     throw new GraphRunnerError(

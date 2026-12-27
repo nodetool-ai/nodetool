@@ -1,5 +1,4 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -11,6 +10,16 @@ import {
   type ResolvedService,
   type ResolvedServiceInvalid
 } from "@nodetool-ai/native-services/locator";
+import {
+  buildOneShotServiceEnv,
+  clampTimeoutMs,
+  cleanupDirectoryWithRetry,
+  DEFAULT_MAX_STDERR_BYTES,
+  DEFAULT_MAX_STDOUT_BYTES,
+  DEFAULT_POST_EXIT_CLOSE_GRACE_MS,
+  MAX_TIMEOUT_MS,
+  runOneShotProcess
+} from "@nodetool-ai/native-services/process";
 import type { Diagnostic, RealtimePlan } from "./Types.js";
 
 export type { ResolvedService };
@@ -21,11 +30,8 @@ export const REALTIME_EXECUTABLE_NAME = binaryFilename(
 );
 
 const DEFAULT_OFFLINE_TIMEOUT_MS = 60_000;
-const DEFAULT_PIPE_CLOSE_GRACE_MS = 2_000;
-const DEFAULT_MAX_STDOUT_BYTES = 1024 * 1024;
-const DEFAULT_MAX_STDERR_BYTES = 256 * 1024;
+const DEFAULT_REALTIME_KILL_GRACE_MS = 1_000;
 const DEFAULT_MAX_BENCH_PROTOCOL_STDOUT_BYTES = 4 * 1024 * 1024;
-const MAX_TIMEOUT_MS = 2_147_483_647;
 const BENCH_PROFILES = new Set<RealtimeBenchProfile>([
   "idle",
   "busy",
@@ -95,7 +101,10 @@ export interface RealtimeProcessOptions {
   readonly binaryOptions?: RealtimeBinaryOptions;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
+  /** Parent environment filtered through the one-shot allowlist (defaults to `process.env`). */
   readonly env?: NodeJS.ProcessEnv;
+  /** Additional non-sidecar env var names to forward from `env` / `process.env`. */
+  readonly allowEnvKeys?: readonly string[];
   readonly cwd?: string;
   /** Maximum stdout bytes retained in the returned result (default 1 MiB, keeping the tail). */
   readonly maxStdoutBytes?: number;
@@ -746,14 +755,6 @@ class RealtimeTimeoutError extends Error {
   }
 }
 
-function normalizeTimeoutMs(timeoutMs: number | undefined): number | undefined {
-  const resolved = timeoutMs ?? DEFAULT_OFFLINE_TIMEOUT_MS;
-  if (!Number.isFinite(resolved) || resolved <= 0) {
-    return undefined;
-  }
-  return Math.min(resolved, MAX_TIMEOUT_MS);
-}
-
 function defaultOfflineTimeoutMs(
   duration: string | number | undefined,
   fps: string | number | undefined
@@ -790,65 +791,12 @@ function normalizeMaxOutputBytes(
 
 function normalizePipeCloseGraceMs(value: number | undefined): number {
   if (value === undefined) {
-    return DEFAULT_PIPE_CLOSE_GRACE_MS;
+    return DEFAULT_POST_EXIT_CLOSE_GRACE_MS;
   }
   if (!Number.isFinite(value) || value < 0) {
     throw new RangeError("pipeCloseGraceMs must be a finite non-negative number");
   }
   return Math.min(value, MAX_TIMEOUT_MS);
-}
-
-function createUtf8TailBuffer(maxBytes: number): {
-  push(chunk: Buffer | string): void;
-  toString(): string;
-} {
-  const chunks: Buffer[] = [];
-  let totalBytes = 0;
-  return {
-    push(chunk: Buffer | string): void {
-      if (maxBytes <= 0 || chunk.length === 0) {
-        return;
-      }
-      const buf = Buffer.isBuffer(chunk)
-        ? Buffer.from(chunk)
-        : Buffer.from(chunk, "utf8");
-      if (buf.length === 0) {
-        return;
-      }
-      if (buf.length >= maxBytes) {
-        chunks.length = 0;
-        chunks.push(buf.subarray(buf.length - maxBytes));
-        totalBytes = maxBytes;
-        return;
-      }
-      chunks.push(buf);
-      totalBytes += buf.length;
-      while (totalBytes > maxBytes && chunks.length > 0) {
-        const overflow = totalBytes - maxBytes;
-        const first = chunks[0]!;
-        if (first.length <= overflow) {
-          chunks.shift();
-          totalBytes -= first.length;
-        } else {
-          chunks[0] = first.subarray(overflow);
-          totalBytes -= overflow;
-        }
-      }
-    },
-    toString(): string {
-      if (chunks.length === 0) {
-        return "";
-      }
-      const combined =
-        chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, totalBytes);
-      let start = 0;
-      // Drop orphaned UTF-8 continuation bytes after tail truncation.
-      while (start < combined.length && (combined[start]! & 0xc0) === 0x80) {
-        start += 1;
-      }
-      return combined.subarray(start).toString("utf8");
-    }
-  };
 }
 
 function createBoundedUtf8HeadBuffer(maxBytes: number): {
@@ -889,7 +837,7 @@ function createBoundedUtf8HeadBuffer(maxBytes: number): {
   };
 }
 
-function execRealtime(
+async function execRealtime(
   binaryPath: string,
   args: readonly string[],
   options: Pick<
@@ -897,6 +845,7 @@ function execRealtime(
     | "timeoutMs"
     | "signal"
     | "env"
+    | "allowEnvKeys"
     | "cwd"
     | "maxStdoutBytes"
     | "maxStderrBytes"
@@ -916,183 +865,67 @@ function execRealtime(
     "maxStderrBytes"
   );
   const pipeCloseGraceMs = normalizePipeCloseGraceMs(options.pipeCloseGraceMs);
-  return new Promise((resolvePromise, rejectPromise) => {
-    const signal = options.signal;
-    if (signal?.aborted) {
-      rejectPromise(createAbortError());
-      return;
-    }
+  if (options.signal?.aborted) {
+    throw createAbortError();
+  }
 
-    const child = spawn(binaryPath, [...args], {
-      cwd: options.cwd,
-      env: options.env ?? process.env,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true
-    });
-
-    const stdoutBuffer = createUtf8TailBuffer(maxStdoutBytes);
-    const stderrBuffer = createUtf8TailBuffer(maxStderrBytes);
-    const protocolStdoutBuffer =
-      options.maxProtocolStdoutBytes !== undefined
-        ? createBoundedUtf8HeadBuffer(options.maxProtocolStdoutBytes)
-        : null;
-    let settled = false;
-    let pendingError: Error | null = null;
-    let killTimer: ReturnType<typeof setTimeout> | undefined;
-    let pipeCloseTimer: ReturnType<typeof setTimeout> | undefined;
-    let stdoutClosed = child.stdout === null;
-    let stderrClosed = child.stderr === null;
-
-    const cleanup = (): void => {
-      if (timeoutTimer !== undefined) {
-        clearTimeout(timeoutTimer);
-      }
-      if (killTimer !== undefined) {
-        clearTimeout(killTimer);
-      }
-      if (pipeCloseTimer !== undefined) {
-        clearTimeout(pipeCloseTimer);
-        pipeCloseTimer = undefined;
-      }
-      signal?.removeEventListener("abort", onAbort);
-    };
-
-    const destroyStdio = (): void => {
-      if (child.stdout && !child.stdout.destroyed) {
-        child.stdout.destroy();
-      }
-      if (child.stderr && !child.stderr.destroyed) {
-        child.stderr.destroy();
-      }
-    };
-
-    const killChild = (): void => {
-      if (
-        killTimer === undefined &&
-        child.exitCode === null &&
-        child.signalCode === null
-      ) {
-        child.kill("SIGTERM");
-        killTimer = setTimeout(() => {
-          if (child.exitCode === null && child.signalCode === null) {
-            child.kill("SIGKILL");
-          }
-        }, 1_000);
-      }
-    };
-
-    const finishResolve = (result: ExecResult): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      cleanup();
-      resolvePromise(result);
-    };
-
-    const finishReject = (error: Error): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      cleanup();
-      rejectPromise(error);
-    };
-
-    const finalize = (
-      exitCode: number | null,
-      termSignal: NodeJS.Signals | null
-    ): void => {
-      if (pendingError !== null) {
-        finishReject(pendingError);
-      } else {
-        const protocolResult = protocolStdoutBuffer?.toResult();
-        finishResolve({
-          exitCode,
-          signal: termSignal,
-          stdout: stdoutBuffer.toString(),
-          stderr: stderrBuffer.toString(),
-          protocolStdout: protocolResult?.text,
-          protocolStdoutTruncated: protocolResult?.truncated
-        });
-      }
-    };
-
-    const cancelWith = (error: Error): void => {
-      if (settled || pendingError !== null) {
-        return;
-      }
-      pendingError = error;
-      if (timeoutTimer !== undefined) {
-        clearTimeout(timeoutTimer);
-      }
-      signal?.removeEventListener("abort", onAbort);
-      if (child.exitCode !== null || child.signalCode !== null) {
-        destroyStdio();
-        finishReject(error);
-        return;
-      }
-      killChild();
-    };
-
-    const onAbort = (): void => {
-      cancelWith(createAbortError());
-    };
-
-    signal?.addEventListener("abort", onAbort, { once: true });
-
-    const timeoutMs = normalizeTimeoutMs(options.timeoutMs);
-    const timeoutTimer =
-      timeoutMs !== undefined
-        ? setTimeout(() => {
-            cancelWith(new RealtimeTimeoutError(timeoutMs));
-          }, timeoutMs)
-        : undefined;
-
-    child.stdout.on("data", (chunk: Buffer | string) => {
-      if (!settled) {
-        stdoutBuffer.push(chunk);
-        protocolStdoutBuffer?.push(chunk);
-      }
-    });
-    child.stdout.once("close", () => {
-      stdoutClosed = true;
-    });
-    child.stderr.on("data", (chunk: Buffer | string) => {
-      if (!settled) {
-        stderrBuffer.push(chunk);
-      }
-    });
-    child.stderr.once("close", () => {
-      stderrClosed = true;
-    });
-    child.once("error", (error: Error) => {
-      if (child.pid === undefined || pendingError === null) {
-        finishReject(pendingError ?? error);
-      }
-    });
-    child.once("exit", (exitCode, termSignal) => {
-      if (settled) {
-        return;
-      }
-      if (timeoutTimer !== undefined) {
-        clearTimeout(timeoutTimer);
-      }
-      if (killTimer !== undefined) {
-        clearTimeout(killTimer);
-      }
-      if (!stdoutClosed || !stderrClosed) {
-        pipeCloseTimer = setTimeout(() => {
-          pipeCloseTimer = undefined;
-          destroyStdio();
-          finalize(exitCode, termSignal);
-        }, pipeCloseGraceMs);
-      }
-    });
-    child.once("close", (exitCode, termSignal) => {
-      finalize(exitCode, termSignal);
-    });
+  const timeoutMs = clampTimeoutMs(options.timeoutMs ?? DEFAULT_OFFLINE_TIMEOUT_MS);
+  const childEnv = buildOneShotServiceEnv({
+    baseEnv: options.env ?? process.env,
+    allowExtraKeys: options.allowEnvKeys
   });
+
+  const protocolStdoutBuffer =
+    options.maxProtocolStdoutBytes !== undefined
+      ? createBoundedUtf8HeadBuffer(options.maxProtocolStdoutBytes)
+      : null;
+  let sawProtocolLine = false;
+
+  const result = await runOneShotProcess({
+    binary: binaryPath,
+    args,
+    cwd: options.cwd,
+    env: childEnv,
+    stdin: "ignore",
+    timeoutMs,
+    signal: options.signal,
+    killGraceMs: DEFAULT_REALTIME_KILL_GRACE_MS,
+    postExitCloseGraceMs: pipeCloseGraceMs,
+    maxStdoutBytes,
+    maxStderrBytes,
+    ...(protocolStdoutBuffer !== null && options.maxProtocolStdoutBytes !== undefined
+      ? {
+          maxLineBytes: options.maxProtocolStdoutBytes,
+          onStdoutLine: (line: string): void => {
+            if (sawProtocolLine) {
+              protocolStdoutBuffer.push("\n");
+            }
+            sawProtocolLine = true;
+            protocolStdoutBuffer.push(line);
+          }
+        }
+      : undefined)
+  });
+
+  if (result.timedOut) {
+    throw new RealtimeTimeoutError(timeoutMs ?? DEFAULT_OFFLINE_TIMEOUT_MS);
+  }
+  if (result.aborted) {
+    throw createAbortError();
+  }
+
+  const protocolResult = protocolStdoutBuffer?.toResult();
+  return {
+    exitCode: result.exitCode,
+    signal: result.signal,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    protocolStdout: protocolResult?.text,
+    protocolStdoutTruncated:
+      protocolResult !== undefined
+        ? protocolResult.truncated || result.lineOverflowed
+        : undefined
+  };
 }
 
 function parseManifest(raw: string): RealtimeOfflineManifest {
@@ -1312,7 +1145,7 @@ export async function runRealtimeOffline(
     };
   } finally {
     if (stagingDir) {
-      await rm(stagingDir, { recursive: true, force: true });
+      await cleanupDirectoryWithRetry(stagingDir, { bestEffort: true });
     }
   }
 }
@@ -1332,6 +1165,7 @@ export async function checkRealtimePlan(
       timeoutMs: options.timeoutMs,
       signal: options.signal,
       env: options.env,
+      allowEnvKeys: options.allowEnvKeys,
       cwd: options.cwd,
       maxStdoutBytes: options.maxStdoutBytes,
       maxStderrBytes: options.maxStderrBytes,
@@ -1368,7 +1202,7 @@ export async function checkRealtimePlan(
       stderr: result.stderr
     };
   } finally {
-    await rm(tempRoot, { recursive: true, force: true });
+    await cleanupDirectoryWithRetry(tempRoot, { bestEffort: true });
   }
 }
 
@@ -1485,7 +1319,7 @@ export async function runRealtimeBench(
     };
   } finally {
     if (stagingDir) {
-      await rm(stagingDir, { recursive: true, force: true });
+      await cleanupDirectoryWithRetry(stagingDir, { bestEffort: true });
     }
   }
 }
