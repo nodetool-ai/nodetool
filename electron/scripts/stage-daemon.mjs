@@ -30,6 +30,8 @@ const ELECTRON_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const REPO_ROOT = path.dirname(ELECTRON_DIR);
 const DEFAULT_STAGE_DIR = path.join(ELECTRON_DIR, "daemon");
 export const STAGE_MARKER_FILE = ".nodetool-staged";
+export const STAGE_MARKER_SCHEMA_VERSION = 1;
+const DEFAULT_NOTICES_FILE = "THIRD_PARTY_NOTICES.txt";
 const TRANSIENT_RENAME_ERRORS = new Set(["EPERM", "EBUSY", "EACCES"]);
 
 function exeName(base, platform) {
@@ -41,6 +43,104 @@ function normalizeExpectedArch(arch) {
   if (arch === "x64" || arch === "x86_64") return "x86_64";
   if (arch === "arm64" || arch === "aarch64") return "arm64";
   return arch;
+}
+
+function normalizeTargetArch(arch) {
+  if (!arch) return process.arch;
+  if (arch === "x86_64" || arch === "x64") return "x64";
+  if (arch === "aarch64" || arch === "arm64") return "arm64";
+  return arch;
+}
+
+function readJsonIfExists(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function stageProtocolVersionFromSpec(spec) {
+  if (typeof spec?.protocolVersion === "number" && Number.isFinite(spec.protocolVersion)) {
+    return spec.protocolVersion;
+  }
+  if (typeof spec?.wireProtocolVersion === "number" && Number.isFinite(spec.wireProtocolVersion)) {
+    return spec.wireProtocolVersion;
+  }
+  return undefined;
+}
+
+/**
+ * Resolve bundle metadata (version, protocolVersions, noticesFile) from
+ * `packages/native-services/catalog.json` and the family's host manifest.
+ * Combines npm manifest `protocolVersion` and daemon `wireProtocolVersion`
+ * (mirroring `familyStageProtocolVersions()` in `@nodetool-ai/native-services/catalog`).
+ * Safe to run before `npm ci` or against isolated temporary `repoRoot` paths.
+ */
+export function resolveStageMarkerMetadata(
+  family,
+  { repoRoot = REPO_ROOT, version = null, protocolVersions = null, noticesFile = null } = {}
+) {
+  const catalog =
+    readJsonIfExists(path.join(repoRoot, "packages", "native-services", "catalog.json")) ??
+    readJsonIfExists(path.join(REPO_ROOT, "packages", "native-services", "catalog.json"));
+  const familySpec = family && catalog?.families ? catalog.families[family] : null;
+  const resolvedNoticesFile =
+    (typeof noticesFile === "string" && noticesFile.length > 0 ? noticesFile : null) ??
+    (typeof catalog?.noticesFile === "string" && catalog.noticesFile.length > 0
+      ? catalog.noticesFile
+      : DEFAULT_NOTICES_FILE);
+
+  let resolvedProtocolVersions = {};
+  if (protocolVersions && typeof protocolVersions === "object" && !Array.isArray(protocolVersions)) {
+    resolvedProtocolVersions = protocolVersions;
+  } else if (familySpec && Array.isArray(familySpec.executables) && catalog?.services) {
+    const collected = {};
+    for (const serviceId of familySpec.executables) {
+      const protoVersion = stageProtocolVersionFromSpec(catalog.services[serviceId]);
+      if (protoVersion !== undefined) {
+        collected[serviceId] = protoVersion;
+      }
+    }
+    resolvedProtocolVersions = collected;
+  }
+
+  let resolvedVersion =
+    typeof version === "string" && version.length > 0 ? version : null;
+  if (!resolvedVersion) {
+    const hostDir =
+      typeof familySpec?.hostDir === "string"
+        ? familySpec.hostDir
+        : family === "daemon"
+          ? path.join("packages", "daemon-client")
+          : null;
+    const candidates = [];
+    if (hostDir) {
+      candidates.push(path.join(repoRoot, hostDir, "package.json"));
+      if (path.resolve(repoRoot) !== path.resolve(REPO_ROOT)) {
+        candidates.push(path.join(REPO_ROOT, hostDir, "package.json"));
+      }
+    }
+    candidates.push(path.join(repoRoot, "package.json"));
+    if (path.resolve(repoRoot) !== path.resolve(REPO_ROOT)) {
+      candidates.push(path.join(REPO_ROOT, "package.json"));
+    }
+    for (const candidate of candidates) {
+      const manifest = readJsonIfExists(candidate);
+      if (typeof manifest?.version === "string" && manifest.version.length > 0) {
+        resolvedVersion = manifest.version;
+        break;
+      }
+    }
+  }
+
+  return {
+    family: family ?? null,
+    version: resolvedVersion,
+    protocolVersions: resolvedProtocolVersions,
+    noticesFile: resolvedNoticesFile,
+  };
 }
 
 function runTool(command, args, { env = process.env, allowFailure = false } = {}) {
@@ -1199,10 +1299,48 @@ export function validateStageDir({
   return canonStage;
 }
 
-/** Write the staging ownership marker inside a staged bundle directory. */
+/**
+ * Write the structured staging ownership and bundle metadata marker inside a
+ * staged bundle directory. Intentionally omits in-bundle binary hashes because
+ * post-staging code signing and notarization mutate binary bytes.
+ */
 export function writeStageMarker(stageDir, metadata = {}) {
-  const payload = { stagedBy: "nodetool", ...metadata };
+  const family =
+    typeof metadata.family === "string" && metadata.family.length > 0
+      ? metadata.family
+      : typeof metadata.service === "string" && metadata.service.length > 0
+        ? metadata.service
+        : null;
+  const protocolVersions =
+    metadata.protocolVersions &&
+    typeof metadata.protocolVersions === "object" &&
+    !Array.isArray(metadata.protocolVersions)
+      ? Object.fromEntries(
+          Object.entries(metadata.protocolVersions)
+            .filter(([, value]) => typeof value === "number" && Number.isFinite(value))
+            .sort(([a], [b]) => a.localeCompare(b))
+        )
+      : {};
+  const payload = {
+    schemaVersion: STAGE_MARKER_SCHEMA_VERSION,
+    stagedBy: "nodetool",
+    family,
+    version:
+      typeof metadata.version === "string" && metadata.version.length > 0
+        ? metadata.version
+        : null,
+    target:
+      typeof metadata.target === "string" && metadata.target.length > 0
+        ? metadata.target
+        : null,
+    protocolVersions,
+    noticesFile:
+      typeof metadata.noticesFile === "string" && metadata.noticesFile.length > 0
+        ? metadata.noticesFile
+        : DEFAULT_NOTICES_FILE,
+  };
   fs.writeFileSync(path.join(stageDir, STAGE_MARKER_FILE), `${JSON.stringify(payload, null, 2)}\n`);
+  return payload;
 }
 
 /**
@@ -1310,6 +1448,7 @@ export function stageDaemon({
   verify = false,
   skipSmoke = false,
   expectedArch = null,
+  version = null,
   libSearchDirs = [],
   maxGlibc = env.NT_LINUX_MAX_GLIBC || null,
   maxGlibcxx = env.NT_LINUX_MAX_GLIBCXX || null,
@@ -1413,7 +1552,11 @@ export function stageDaemon({
       }
     }
     staged.push(...bundledLibs);
-    writeStageMarker(tmpStage, { service: "daemon" });
+    const target = `${platform}-${normalizeTargetArch(expectedArch)}`;
+    writeStageMarker(tmpStage, {
+      ...resolveStageMarkerMetadata("daemon", { repoRoot, version }),
+      target,
+    });
 
     if (verify) {
       verifyStagedDaemon({
