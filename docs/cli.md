@@ -2450,8 +2450,8 @@ or unreadable, and gives the command that sets it.
 
 ### `nodetool auth`
 
-Sign in to providers that use an account instead of an API key. Today that is
-Claude: `auth claude` runs the same OAuth flow the `claude` CLI does and writes
+Sign in to providers that use an account instead of an API key. There are two:
+Claude and Dreamina. `auth claude` runs the same OAuth flow the `claude` CLI does and writes
 the tokens to the Claude Agent SDK's credential file
 (`~/.claude/.credentials.json`), so a NodeTool login and a `claude login` are
 interchangeable. The Claude Agent provider picks the file up with no further
@@ -2460,7 +2460,7 @@ configuration. No database and no server are involved.
 Reach for it when you want to run agents on a Claude subscription rather than
 store an `ANTHROPIC_API_KEY`.
 
-**Subcommands:** `claude login`, `claude status`, `claude refresh`, `claude logout`
+**Subcommands:** `claude login`, `claude status`, `claude refresh`, `claude logout`, `dreamina install`, `dreamina login`, `dreamina status`, `dreamina logout`
 
 **Options:**
 
@@ -2468,9 +2468,10 @@ store an `ANTHROPIC_API_KEY`.
   subscription (for `login`).
 - `--manual` — skip the loopback listener and paste the code the browser shows.
   This is the flow for a headless or remote machine (for `login`).
-- `--no-browser` — print the URL instead of opening a browser (for `login`).
-- `--force` — refresh even when the current token is still valid (for `refresh`).
-- `--json` — output as JSON. Available on `login`, `status`, and `refresh`.
+- `--no-browser` — print the URL instead of opening a browser (for `claude login` and `dreamina login`).
+- `--force` — refresh even when the current token is still valid (for `claude refresh`). On `dreamina install` it downloads again even when the CLI is installed. On `dreamina login` it clears the existing login first.
+- `--install` — install the Dreamina CLI first if it is missing (for `dreamina login`).
+- `--json` — output as JSON. Available on `claude login`, `claude status`, `claude refresh`, `dreamina install`, `dreamina login` and `dreamina status`.
 
 **Examples:**
 
@@ -2486,7 +2487,14 @@ nodetool auth claude status
 nodetool auth claude refresh --force
 
 nodetool auth claude logout
+
+# Dreamina: install the official dreamina-canvas CLI, then sign in
+nodetool auth dreamina install
+nodetool auth dreamina login
 ```
+
+`auth dreamina` installs and signs in to the CLI behind the `dreamina` provider.
+See [Dreamina](providers.md#dreamina).
 
 The same flow is available over HTTP at
 `/api/oauth/claude/{start,complete,tokens,disconnect}` and as a sign-in card on
