@@ -3422,6 +3422,7 @@ await app.register(websocketPlugin, {
   sdkLiveRunnerRegistry,
   frontendRendererRegistry,
   workerManager,
+  enforceAuth,
   getPythonBridgeReady,
   ensurePythonBridge: async () => {
     if (getPythonBridgeReady()) {

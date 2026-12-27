@@ -15,12 +15,29 @@ import {
 
 vi.mock("@nodetool-ai/models", async (orig) => {
   const actual = await orig<typeof import("@nodetool-ai/models")>();
+  const workflowGet = vi.fn();
   return {
     ...actual,
     Workflow: {
       ...actual.Workflow,
-      get: vi.fn(),
-      find: vi.fn(),
+      get: workflowGet,
+      getExact: vi.fn(async (id: string) => (await workflowGet(id)) ?? null),
+      getForUser: vi.fn(async (userId: string, id: string) => {
+        const wf = (await workflowGet(id)) as { user_id?: string } | null | undefined;
+        return wf && wf.user_id === userId ? wf : null;
+      }),
+      find: vi.fn(async (userId: string, id: string) => {
+        const wf = (await workflowGet(id)) as
+          | { user_id?: string; access?: string }
+          | null
+          | undefined;
+        if (!wf) return null;
+        return wf.user_id === userId || wf.access === "public" ? wf : null;
+      }),
+      findForEdit: vi.fn(async (userId: string, id: string) => {
+        const wf = (await workflowGet(id)) as { user_id?: string } | null | undefined;
+        return wf && wf.user_id === userId ? wf : null;
+      }),
       paginate: vi.fn()
     },
     Asset: {

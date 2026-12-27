@@ -76,7 +76,8 @@ const STATE_TRANSITIONS: Record<string, { from: ConnectionState[]; to: Connectio
 };
 
 export class WebSocketManager {
-  private config: Required<Omit<WebSocketConfig, 'protocols'>>;
+  private config: Required<Omit<WebSocketConfig, 'protocols' | 'getHeaders'>>;
+  private getHeaders?: () => Record<string, string>;
   private ws: WebSocket | null = null;
   private state: ConnectionState = 'disconnected';
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -87,6 +88,7 @@ export class WebSocketManager {
   private reconnectAttempt = 0;
   private intentionalDisconnect = false;
   private messageQueue: WebSocketMessage[] = [];
+  private connectPromise: Promise<void> | null = null;
   private connectionResolver: (() => void) | null = null;
   private connectionRejector: ((error: Error) => void) | null = null;
   private callbacks: WebSocketCallbacks = {};
@@ -102,6 +104,7 @@ export class WebSocketManager {
         this.handleBackground();
       }
     });
+    this.getHeaders = config.getHeaders;
     this.config = {
       url: config.url,
       reconnect: config.reconnect ?? true,
@@ -193,10 +196,9 @@ export class WebSocketManager {
     this.reconnectAttempt = 0;
 
     if (this.state === 'connected') {
-      // State says connected but the socket isn't OPEN — it died while
-      // suspended without an onclose. Close it so handleClose drives recovery.
-      console.log('WebSocket: app foregrounded with a stale socket, closing it');
-      this.ws?.close();
+      // State says connected but the socket isn't OPEN (already CLOSED or null) —
+      // calling close() alone won't fire onclose, so run dead-connection recovery.
+      this.handleDeadConnection('socket no longer open on foreground');
       return;
     }
 
@@ -219,8 +221,7 @@ export class WebSocketManager {
 
   public async connect(): Promise<void> {
     if (this.state === 'connecting' || this.state === 'reconnecting') {
-      // Already connecting
-      return;
+      return this.connectPromise ?? Promise.resolve();
     }
 
     if (!this.transitionTo('connect')) {
@@ -499,11 +500,14 @@ export class WebSocketManager {
     }
   }
 
-  private async establishConnection(): Promise<void> {
+  private establishConnection(): Promise<void> {
+    if (this.connectPromise) {
+      return this.connectPromise;
+    }
     this.intentionalDisconnect = false;
     this.clearTimers();
 
-    return new Promise<void>((resolve, reject) => {
+    const promise = new Promise<void>((resolve, reject) => {
       this.connectionResolver = resolve;
       this.connectionRejector = reject;
 
@@ -512,9 +516,10 @@ export class WebSocketManager {
         // on native platforms; this is how we pass `Authorization` so the auth
         // token never appears in the URL. Headers are ignored on web, where the
         // server's `?api_key=` fallback would be needed instead.
-        const hasHeaders = Object.keys(this.config.headers).length > 0;
+        const headers = this.getHeaders ? this.getHeaders() : this.config.headers;
+        const hasHeaders = Object.keys(headers).length > 0;
         this.ws = hasHeaders
-          ? new WebSocket(this.config.url, undefined, { headers: this.config.headers })
+          ? new WebSocket(this.config.url, undefined, { headers })
           : new WebSocket(this.config.url);
         // Set binary type for msgpack
         this.ws.binaryType = 'arraybuffer';
@@ -522,9 +527,15 @@ export class WebSocketManager {
         this.startConnectionTimeout();
       } catch (error) {
         this.handleConnectionError(toError(error, 'Failed to open WebSocket'));
-        reject(error);
+      }
+    }).finally(() => {
+      if (this.connectPromise === promise) {
+        this.connectPromise = null;
       }
     });
+
+    this.connectPromise = promise;
+    return promise;
   }
 
   private getReconnectDelay(): number {
@@ -639,14 +650,32 @@ export class WebSocketManager {
     } as WebSocketCloseEvent);
   }
 
+  private detachSocketHandlers(socket: WebSocket): void {
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.onerror = null;
+    socket.onclose = null;
+  }
+
   private startConnectionTimeout(): void {
     this.connectionTimer = setTimeout(() => {
+      this.connectionTimer = null;
       if (this.state === 'connecting' || this.state === 'reconnecting') {
         console.error('Connection timeout');
-        this.handleConnectionError(new Error('Connection timeout'));
-        if (this.ws) {
-          this.ws.close();
+        const timedOut = this.ws;
+        if (timedOut) {
+          this.detachSocketHandlers(timedOut);
+          try {
+            timedOut.close();
+          } catch (error) {
+            console.log('Failed to close timed-out socket:', error);
+          }
         }
+        this.handleConnectionError(new Error('Connection timeout'));
+        this.handleClose({
+          code: 1006,
+          reason: 'Connection timeout',
+        } as WebSocketCloseEvent);
       }
     }, this.config.timeoutInterval);
   }
@@ -703,9 +732,21 @@ export class WebSocketManager {
     this.lifecycleUnsubscribe = null;
 
     if (this.ws) {
-      this.ws.close();
+      this.detachSocketHandlers(this.ws);
+      try {
+        this.ws.close();
+      } catch (error) {
+        console.log('Failed to close socket during destroy:', error);
+      }
       this.ws = null;
     }
+
+    if (this.connectionRejector) {
+      this.connectionRejector(new Error('WebSocketManager destroyed'));
+      this.connectionResolver = null;
+      this.connectionRejector = null;
+    }
+    this.connectPromise = null;
 
     this.messageQueue = [];
     this.state = 'disconnected';

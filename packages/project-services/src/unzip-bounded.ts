@@ -34,10 +34,17 @@ export function unzipBounded(
           `Bundle rejected: too many entries (limit ${maxEntries})`
         );
       }
-      if (file.originalSize < 0) {
+      if (
+        !Number.isFinite(file.originalSize) ||
+        !Number.isFinite(file.size) ||
+        file.originalSize < 0 ||
+        file.size < 0
+      ) {
         throw new Error("Bundle rejected: invalid entry size");
       }
-      totalHeaderUncompressed += file.originalSize;
+      // fflate slices `file.size` bytes for STORE entries regardless of
+      // `file.originalSize`, so bound against the larger of the two headers.
+      totalHeaderUncompressed += Math.max(file.originalSize, file.size);
       if (totalHeaderUncompressed > maxBytes) {
         throw new Error(
           `Bundle rejected: decompressed size exceeds ${maxBytes} bytes`
