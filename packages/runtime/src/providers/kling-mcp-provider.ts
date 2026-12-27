@@ -172,6 +172,7 @@ export function klingResult(data: unknown, video: boolean): string | undefined {
     const found = klingResult(row[field], video);
     if (found) return found;
   }
+  return undefined;
 }
 
 export class KlingMcpProvider extends BaseProvider {
@@ -288,12 +289,11 @@ export class KlingMcpProvider extends BaseProvider {
       });
     }
     // Submit once. A retry here could spend the user's credits twice.
-    const job = await invoke(
-      this.api,
-      tool,
-      { model: entry.model, arguments: args, ...(inputs.length ? { inputs } : {}) },
-      p.signal
-    );
+    const payload: Record<string, unknown> = { model: entry.model, arguments: args };
+    if (inputs.length > 0) {
+      payload.inputs = inputs;
+    }
+    const job = await invoke(this.api, tool, payload, p.signal);
     const generationId = z
       .string()
       .min(1)
