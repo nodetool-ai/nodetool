@@ -1596,6 +1596,7 @@ export class WorkflowLiveSession {
   private undoMirrorInvalidated = false;
   private failedMutations: OptimisticConflictNotice[] = [];
   private reconcileInFlight: Promise<void> | null = null;
+  private pendingSessionSyncSnapshot: DocumentSnapshotResult<Workflow> | null = null;
   private pendingSettleWaiters = 0;
   private disposed = false;
 
@@ -1664,7 +1665,7 @@ export class WorkflowLiveSession {
   private wrapBackend(raw: DocumentBackend): DocumentBackend {
     const recoverAuthoritativeSnapshot = async (): Promise<void> => {
       try {
-        await this.applyAuthoritativeSnapshotFromBackend(raw);
+        await this.applyAuthoritativeSnapshotFromBackend(raw, false);
         this.recoveryError = null;
         this.emitStateChange();
       } catch (err) {
@@ -1676,8 +1677,36 @@ export class WorkflowLiveSession {
     };
 
     return {
-      getSnapshot: (req) => raw.getSnapshot(req),
+      getSnapshot: async <TDoc = unknown>(
+        req: Parameters<DocumentBackend["getSnapshot"]>[0]
+      ): Promise<DocumentSnapshotResult<TDoc>> => {
+        const staged = this.pendingSessionSyncSnapshot;
+        if (staged && req.kind === "workflow" && req.id === this.workflowId) {
+          this.pendingSessionSyncSnapshot = null;
+          const widened: DocumentSnapshotResult<unknown> = staged;
+          // SAFETY: WorkflowLiveSession instantiates OptimisticDocumentSession<Workflow>, so TDoc is Workflow.
+          return widened as DocumentSnapshotResult<TDoc>;
+        }
+        return raw.getSnapshot<TDoc>(req);
+      },
       getDeltasSince: async (req) => {
+        const staged = this.pendingSessionSyncSnapshot;
+        if (
+          staged &&
+          req.kind === "workflow" &&
+          req.id === this.workflowId &&
+          req.fromRevision < staged.revision
+        ) {
+          return {
+            kind: "workflow",
+            id: this.workflowId,
+            updatedAt: staged.updatedAt,
+            currentRevision: staged.revision,
+            fullReloadRequired: true,
+            deltas: [],
+            history: staged.history
+          };
+        }
         try {
           const result = await raw.getDeltasSince(req);
           if (this.recoveryError) {
@@ -1726,7 +1755,8 @@ export class WorkflowLiveSession {
   }
 
   private async applyAuthoritativeSnapshotFromBackend(
-    backend: DocumentBackend = this.backend
+    backend: DocumentBackend = this.backend,
+    syncSession = true
   ): Promise<void> {
     const snap = await backend.getSnapshot<Workflow>({
       userId: this.userId,
@@ -1741,11 +1771,12 @@ export class WorkflowLiveSession {
       snap.document
     );
     const { workflow: normalized } = normalizeWorkflowForLive(mergedRaw);
-    this.latestWorkflowEnvelope = normalized;
-    this.latestRevision = snap.revision;
-    this.latestHistory = snap.history
+    const history = snap.history
       ? { ...snap.history }
       : { ...EMPTY_DOCUMENT_HISTORY_SUMMARY };
+    this.latestWorkflowEnvelope = normalized;
+    this.latestRevision = snap.revision;
+    this.latestHistory = history;
     this.undoMirrorInvalidated = false;
     this.nodeTypeCache.clear();
     for (const node of normalized.graph?.nodes ?? []) {
@@ -1753,11 +1784,41 @@ export class WorkflowLiveSession {
         this.nodeTypeCache.set(node.id, node.type);
       }
     }
-    if (this.handle) {
+    if (syncSession && this.session) {
+      if (snap.revision > this.session.getConfirmedRevision()) {
+        this.pendingSessionSyncSnapshot = {
+          ...snap,
+          document: normalized,
+          history
+        };
+        try {
+          this.session.handleChangeEvent({
+            kind: "workflow",
+            id: this.workflowId,
+            baseRevision: snap.revision,
+            revision: snap.revision,
+            deltaOmitted: true
+          });
+          await this.session.flush();
+        } finally {
+          this.pendingSessionSyncSnapshot = null;
+        }
+        if (this.disposed) {
+          return;
+        }
+        this.latestRevision = this.session.getConfirmedRevision();
+        this.latestHistory = this.session.getHistorySummary();
+      } else {
+        if (this.handle) {
+          this.handle.resetConfirmed(normalized);
+        }
+        this.session.reconcileHistory(history);
+      }
+    } else if (this.handle) {
       this.handle.resetConfirmed(normalized);
     }
-    this.onSnapshotReset?.(normalized, snap.revision);
-    this.onRevisionChange?.(snap.revision);
+    this.onSnapshotReset?.(normalized, this.latestRevision);
+    this.onRevisionChange?.(this.latestRevision);
     this.onHistoryChange?.(this.latestHistory);
   }
 

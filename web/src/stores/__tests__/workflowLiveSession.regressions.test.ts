@@ -945,4 +945,104 @@ describe("workflow live session Astra R1 regressions", () => {
       store.getState().cleanup();
     }
   });
+
+  it("advances OptimisticDocumentSession confirmedRevision after fullReloadRequired reconcile so the next edit avoids a spurious 409", async () => {
+    useMetadataStore.getState().setMetadata({
+      [TEXT_META.node_type]: TEXT_META
+    });
+    const core = await loadWorkflowWasmCore();
+    const initialWf = makeWorkflow();
+    const store = createNodeStore(initialWf);
+    const backend = makeMockBackend();
+    const onSnapshotReset = jest.fn((doc: Workflow, rev: number) =>
+      store.getState().applyLiveSnapshot(doc, rev)
+    );
+    const session = createWorkflowLiveSession({
+      workflowId: initialWf.id,
+      initialWorkflow: initialWf,
+      initialRevision: 4,
+      backend,
+      loadWorkflowCore: async () => core,
+      getNodes: () => store.getState().nodes,
+      onDelta: (delta) => store.getState().applyLiveDelta(delta),
+      onSnapshotReset
+    });
+    store.getState().attachLiveSession(session);
+    await session.ready;
+
+    try {
+      expect(session.getConfirmedRevision()).toBe(4);
+
+      const reloadedWf = makeWorkflow({
+        name: "Updated via CLI",
+        graph: {
+          nodes: [
+            ...(initialWf.graph?.nodes ?? []),
+            {
+              id: "n3",
+              type: "nodetool.text.Text",
+              data: { text: "from-cli" },
+              dynamic_properties: {},
+              ui_properties: {
+                position: { x: 400, y: 20 },
+                selected: false,
+                selectable: true,
+                title: "From CLI"
+              }
+            }
+          ],
+          edges: []
+        }
+      });
+
+      backend.getDeltasSinceMock.mockResolvedValueOnce({
+        kind: "workflow",
+        id: initialWf.id,
+        updatedAt: "2026-01-01T00:01:00.000Z",
+        currentRevision: 6,
+        fullReloadRequired: true,
+        deltas: [],
+        history: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY, canUndo: false, undoDepth: 0 }
+      });
+      backend.getSnapshotMock.mockResolvedValueOnce({
+        kind: "workflow",
+        id: initialWf.id,
+        projectId: "",
+        revision: 6,
+        updatedAt: "2026-01-01T00:01:00.000Z",
+        schemaVersion: 1,
+        document: reloadedWf,
+        history: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY, canUndo: false, undoDepth: 0 }
+      });
+
+      await session.reconcile();
+
+      expect(session.getConfirmedRevision()).toBe(6);
+      expect(backend.getSnapshotMock).toHaveBeenCalledTimes(1);
+      expect(onSnapshotReset).toHaveBeenCalledTimes(1);
+      expect(onSnapshotReset.mock.calls[0]?.[1]).toBe(6);
+
+      backend.applyOpMock.mockClear();
+      backend.applyOpMock.mockResolvedValueOnce({
+        kind: "workflow",
+        id: initialWf.id,
+        baseRevision: 6,
+        revision: 7,
+        updatedAt: "2026-01-01T00:01:05.000Z",
+        history: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY, canUndo: true, undoDepth: 1 },
+        replayed: false
+      });
+
+      store
+        .getState()
+        .updateNodeData("n3", { properties: { text: "edited-after-reload" } });
+      await session.flush();
+
+      expect(backend.applyOpMock).toHaveBeenCalledTimes(1);
+      expect(backend.applyOpMock.mock.calls[0]?.[0]?.expectedRevision).toBe(6);
+      expect(session.getConfirmedRevision()).toBe(7);
+    } finally {
+      store.getState().cleanup();
+    }
+  });
 });
