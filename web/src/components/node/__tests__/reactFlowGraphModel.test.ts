@@ -10,6 +10,7 @@ import {
   nodeDrivenEdgeSelection,
   nodeLayoutSignature,
   sameIdSet,
+  selectionPropsForPanControls,
   sortedKeysOf
 } from "../reactFlowGraphModel";
 
@@ -300,5 +301,18 @@ describe("sameIdSet", () => {
     expect(sameIdSet(new Set(["a", "b"]), new Set(["b", "a"]))).toBe(true);
     expect(sameIdSet(new Set(["a"]), new Set(["b"]))).toBe(false);
     expect(sameIdSet(new Set(["a"]), new Set(["a", "b"]))).toBe(false);
+  });
+});
+
+describe("selectionPropsForPanControls", () => {
+  it("enables pane selectionOnDrag and disables Shift selectionKeyCode for RMB pan", () => {
+    expect(selectionPropsForPanControls("RMB")).toEqual({
+      selectionOnDrag: true,
+      selectionKeyCode: null
+    });
+  });
+
+  it("leaves default Shift selectionKeyCode for LMB pan where left-drag pans", () => {
+    expect(selectionPropsForPanControls("LMB")).toEqual({});
   });
 });

@@ -584,6 +584,79 @@ describe("WorkflowLiveSession + NodeStore WASM optimistic integration", () => {
     expect(store.getState().liveRevision).toBe(1);
   });
 
+  test("dragging a newly created node and a snapshot-loaded node preserves draggable props and commits moveNodes on pointer-up without position", async () => {
+    const { store, session: live } = await mountLiveStore();
+
+    // 1. Hydrate from live snapshot and drag the loaded node.
+    store.getState().applyLiveSnapshot(makeWorkflow(), 0);
+    const loadedNode = store.getState().findNode("n1");
+    expect(loadedNode).toBeDefined();
+    expect(loadedNode?.draggable).not.toBe(false);
+    expect(loadedNode?.dragHandle).toBe(".node-drag-handle");
+
+    store.getState().onNodesChange([
+      {
+        id: "n1",
+        type: "position",
+        dragging: true,
+        position: { x: 140, y: 180 }
+      }
+    ]);
+    // React Flow v12 omits `position` on the drag-end change.
+    store.getState().onNodesChange([
+      { id: "n1", type: "position", dragging: false }
+    ]);
+    await live.flush();
+    expect(store.getState().findNode("n1")?.position).toEqual({
+      x: 140,
+      y: 180
+    });
+    expect(backend.applyOpCalls).toHaveLength(1);
+    expect(backend.applyOpCalls[0].op).toEqual({
+      op: "moveNodes",
+      positions: { n1: { x: 140, y: 180 } },
+      space: "relative"
+    });
+
+    // 2. Create and add a brand-new node via createNode + addNode, then drag it.
+    const created = store
+      .getState()
+      .createNode(
+        TEST_METADATA["nodetool.text.Text"],
+        { x: 50, y: 60 },
+        { text: "fresh" }
+      );
+    store.getState().addNode(created);
+    await live.flush();
+
+    const inserted = store.getState().findNode(created.id);
+    expect(inserted).toBeDefined();
+    expect(inserted?.draggable).not.toBe(false);
+    expect(inserted?.dragHandle).toBe(".node-drag-handle");
+
+    store.getState().onNodesChange([
+      {
+        id: created.id,
+        type: "position",
+        dragging: true,
+        position: { x: 220, y: 260 }
+      }
+    ]);
+    store.getState().onNodesChange([
+      { id: created.id, type: "position", dragging: false }
+    ]);
+    await live.flush();
+    expect(store.getState().findNode(created.id)?.position).toEqual({
+      x: 220,
+      y: 260
+    });
+    expect(backend.applyOpCalls[backend.applyOpCalls.length - 1].op).toEqual({
+      op: "moveNodes",
+      positions: { [created.id]: { x: 220, y: 260 } },
+      space: "relative"
+    });
+  });
+
   test("typing bursts attach deterministic groupId prop:<nodeId>:<propName> and coalesce pending edits", async () => {
     const { store, session: live } = await mountLiveStore();
     const rpcGate = createDeferred<void>();
