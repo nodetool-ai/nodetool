@@ -366,6 +366,76 @@ describe("assetToFalUrl", () => {
     expect(mockFetch).not.toHaveBeenCalled();
     expect(provider.uploadCalls).toHaveLength(0);
   });
+
+  it.each([
+    "https://evil.com/?q=fal.media",
+    "https://fal.media.evil.com/img.png",
+    "https://notfal.media/img.png",
+    "https://fal.run.evil.com/img.png",
+    "http://fal.media/img.png"
+  ])("does not pass through spoofed or non-HTTPS fal URL %s directly", async (uri) => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      headers: new Headers()
+    } as unknown as Response);
+
+    const url = await assetToFalUrl({ type: "image", uri }, falCtx);
+    expect(url).toBeNull();
+  });
+
+  it("does not treat asset:// URI containing fal.media as a FAL CDN URL", async () => {
+    const context = {
+      storage: { retrieve: vi.fn(async () => null) },
+      resolveAssetBytes: vi.fn(async () => ({
+        bytes: Uint8Array.from([1, 2, 3])
+      }))
+    };
+    uploadUrls.push("https://v3.fal.media/files/from-asset.png");
+
+    const url = await assetToFalUrl(
+      { type: "image", uri: "asset://fal.media-123" },
+      withUpload(context)
+    );
+    expect(url).toBe("https://v3.fal.media/files/from-asset.png");
+    expect(context.resolveAssetBytes).toHaveBeenCalledWith(
+      "asset://fal.media-123"
+    );
+  });
+
+  it("decodes and uploads a base64 data: URI in ref.uri with its MIME type", async () => {
+    const payload = Buffer.from([1, 2, 3, 4]).toString("base64");
+    uploadUrls.push("https://v3.fal.media/files/from-data-uri.jpg");
+
+    const url = await assetToFalUrl(
+      { type: "image", uri: `data:image/jpeg;base64,${payload}` },
+      falCtx
+    );
+
+    expect(url).toBe("https://v3.fal.media/files/from-data-uri.jpg");
+    expect(provider.uploadCalls).toHaveLength(1);
+    expect(provider.uploadCalls[0]).toMatchObject({
+      bytes: new Uint8Array([1, 2, 3, 4]),
+      mimeType: "image/jpeg"
+    });
+  });
+
+  it("decodes and uploads a data: URI in ref.data without double-decoding", async () => {
+    const payload = Buffer.from([9, 8, 7]).toString("base64");
+    uploadUrls.push("https://v3.fal.media/files/from-data-field.wav");
+
+    const url = await assetToFalUrl(
+      { type: "audio", data: `data:audio/wav;base64,${payload}` },
+      falCtx
+    );
+
+    expect(url).toBe("https://v3.fal.media/files/from-data-field.wav");
+    expect(provider.uploadCalls).toHaveLength(1);
+    expect(provider.uploadCalls[0]).toMatchObject({
+      bytes: new Uint8Array([9, 8, 7]),
+      mimeType: "audio/wav"
+    });
+  });
 });
 
 /* ================================================================== */
@@ -443,5 +513,33 @@ describe("imageToDataUrl", () => {
       uri: "https://x.com/photo.jpg"
     });
     expect(url).toBe(`data:image/jpeg;base64,${b64}`);
+  });
+
+  it("returns null when fetching an HTTPS URI fails with a non-OK HTTP status", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      arrayBuffer: async () => Buffer.from("<html>Not Found</html>").buffer,
+      headers: new Headers({ "content-type": "text/html" })
+    } as unknown as Response);
+
+    const url = await imageToDataUrl({
+      uri: "https://cdn.example.com/missing.png"
+    });
+    expect(url).toBeNull();
+  });
+
+  it("returns an existing data: URI in ref.uri directly without fetching", async () => {
+    const dataUri = "data:image/webp;base64,UklGRh4AAABXRUJQ";
+    const url = await imageToDataUrl({ type: "image", uri: dataUri });
+    expect(url).toBe(dataUri);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("returns an existing data: URI in ref.data without double-wrapping", async () => {
+    const dataUri = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+    const url = await imageToDataUrl({ type: "image", data: dataUri });
+    expect(url).toBe(dataUri);
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });

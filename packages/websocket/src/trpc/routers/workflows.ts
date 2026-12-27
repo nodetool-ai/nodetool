@@ -35,7 +35,11 @@ import type {
   WorkflowVersion as WorkflowVersionModel
 } from "@nodetool-ai/models";
 import { loadPythonPackageMetadata, type NodeRegistry } from "@nodetool-ai/node-sdk";
-import { isComfyNodeType, scanExampleNeeds } from "@nodetool-ai/protocol";
+import {
+  isComfyNodeType,
+  isShortResourceId,
+  scanExampleNeeds
+} from "@nodetool-ai/protocol";
 import { workflowToScript } from "@nodetool-ai/dsl";
 import { createLogger } from "@nodetool-ai/config";
 import {
@@ -166,12 +170,20 @@ async function runWorkflowService<T>(run: () => Promise<T>): Promise<T> {
  * owner, or a viewer with the history option. Anyone else gets the 404 a
  * missing workflow gets.
  */
-async function requireHistory(workflowId: string, userId: string): Promise<void> {
-  const { role } = await requireWorkflowRole(workflowId, userId, "viewer");
-  if (role !== "viewer") return;
-  if (!mayReadHistory(await effectiveAccess(userId, "workflow", workflowId))) {
+async function requireHistory(
+  workflowId: string,
+  userId: string
+): Promise<WorkflowModel> {
+  const { workflow, role } = await requireWorkflowRole(
+    workflowId,
+    userId,
+    "viewer"
+  );
+  if (role !== "viewer") return workflow;
+  if (!mayReadHistory(await effectiveAccess(userId, "workflow", workflow.id))) {
     throwApiError(ApiErrorCode.WORKFLOW_NOT_FOUND, "Workflow not found");
   }
+  return workflow;
 }
 
 /** Load a workflow and require at least `minimum` access, else 404. */
@@ -801,8 +813,8 @@ export const workflowsRouter = router({
       .query(async ({ ctx, input }) => {
         // Owners and editors see version history, and viewers with the
         // history option (AC26).
-        await requireHistory(input.id, ctx.userId);
-        const versions = await WorkflowVersion.listForWorkflow(input.id, {
+        const workflow = await requireHistory(input.id, ctx.userId);
+        const versions = await WorkflowVersion.listForWorkflow(workflow.id, {
           limit: input.limit
         });
         return { versions: versions.map(toVersionResponse) };
@@ -818,9 +830,9 @@ export const workflowsRouter = router({
           ctx.userId,
           "editor"
         );
-        const nextVer = await WorkflowVersion.nextVersion(input.id);
+        const nextVer = await WorkflowVersion.nextVersion(workflow.id);
         const version = (await WorkflowVersion.create({
-          workflow_id: input.id,
+          workflow_id: workflow.id,
           user_id: ctx.userId,
           name: input.name ?? null,
           description: input.description ?? null,
@@ -841,7 +853,7 @@ export const workflowsRouter = router({
           "editor"
         );
         const version = await WorkflowVersion.findByVersion(
-          input.id,
+          workflow.id,
           input.version
         );
         if (!version)
@@ -857,7 +869,7 @@ export const workflowsRouter = router({
           version.graph
         );
         const restored = await Workflow.updateFieldsIfUnchanged(
-          input.id,
+          workflow.id,
           workflow.updated_at,
           {
             graph: version.graph,
@@ -933,8 +945,8 @@ export const workflowsRouter = router({
           "owner"
         );
         const [collaborators, shares] = await Promise.all([
-          WorkflowCollaborator.listForWorkflow(input.id),
-          WorkflowShare.listForWorkflow(input.id)
+          WorkflowCollaborator.listForWorkflow(workflow.id),
+          WorkflowShare.listForWorkflow(workflow.id)
         ]);
         return {
           collaborators: await withPersonNames(
@@ -956,13 +968,17 @@ export const workflowsRouter = router({
       .input(sharingCreateLinkInput)
       .output(shareItem)
       .mutation(async ({ ctx, input }) => {
-        await requireWorkflowRole(input.id, ctx.userId, "owner");
+        const { workflow } = await requireWorkflowRole(
+          input.id,
+          ctx.userId,
+          "owner"
+        );
         await requirePermission(
           ctx.userId,
           input.role === "public" ? "share_public" : "share_links"
         );
         const share = await WorkflowShare.ensure({
-          workflowId: input.id,
+          workflowId: workflow.id,
           role: input.role,
           createdBy: ctx.userId
         });
@@ -975,8 +991,12 @@ export const workflowsRouter = router({
       .input(sharingRevokeLinkInput)
       .output(sharingOkOutput)
       .mutation(async ({ ctx, input }) => {
-        await requireWorkflowRole(input.id, ctx.userId, "owner");
-        const share = await requireShareOf(input.id, input.share_id);
+        const { workflow } = await requireWorkflowRole(
+          input.id,
+          ctx.userId,
+          "owner"
+        );
+        const share = await requireShareOf(workflow.id, input.share_id);
         if (!share.isRevoked) await share.revoke();
         return { ok: true as const };
       }),
@@ -987,8 +1007,12 @@ export const workflowsRouter = router({
       .input(sharingSetLinkOptionsInput)
       .output(shareItem)
       .mutation(async ({ ctx, input }) => {
-        await requireWorkflowRole(input.id, ctx.userId, "owner");
-        const share = await requireShareOf(input.id, input.share_id);
+        const { workflow } = await requireWorkflowRole(
+          input.id,
+          ctx.userId,
+          "owner"
+        );
+        const share = await requireShareOf(workflow.id, input.share_id);
         await share.setOptions(input.options);
         invalidateSharedAssets();
         return toShareItem(share);
@@ -998,8 +1022,12 @@ export const workflowsRouter = router({
       .input(sharingDismissNoticeInput)
       .output(sharingOkOutput)
       .mutation(async ({ ctx, input }) => {
-        await requireWorkflowRole(input.id, ctx.userId, "owner");
-        const share = await requireShareOf(input.id, input.share_id);
+        const { workflow } = await requireWorkflowRole(
+          input.id,
+          ctx.userId,
+          "owner"
+        );
+        const share = await requireShareOf(workflow.id, input.share_id);
         if (share.owner_notice !== null) {
           share.owner_notice = null;
           await share.save();
@@ -1037,16 +1065,20 @@ export const workflowsRouter = router({
       .input(sharingSetInvitationOptionsInput)
       .output(collaboratorItem)
       .mutation(async ({ ctx, input }) => {
-        await requireWorkflowRole(input.id, ctx.userId, "owner");
-        const grant = await WorkflowCollaborator.findInvitation(
+        const { workflow } = await requireWorkflowRole(
           input.id,
+          ctx.userId,
+          "owner"
+        );
+        const grant = await WorkflowCollaborator.findInvitation(
+          workflow.id,
           input.user_id
         );
         if (!grant) {
           throwApiError(ApiErrorCode.NOT_FOUND, "Invitation not found");
         }
         const updated = await WorkflowCollaborator.invite({
-          workflowId: input.id,
+          workflowId: workflow.id,
           userId: input.user_id,
           role: grant.role,
           invitedBy: grant.invited_by,
@@ -1064,9 +1096,13 @@ export const workflowsRouter = router({
       .input(sharingSetRoleInput)
       .output(collaboratorItem)
       .mutation(async ({ ctx, input }) => {
-        await requireWorkflowRole(input.id, ctx.userId, "owner");
-        const grants = await WorkflowCollaborator.setRole(
+        const { workflow } = await requireWorkflowRole(
           input.id,
+          ctx.userId,
+          "owner"
+        );
+        const grants = await WorkflowCollaborator.setRole(
+          workflow.id,
           input.user_id,
           input.role,
           ctx.userId
@@ -1085,11 +1121,16 @@ export const workflowsRouter = router({
       .input(sharingRemoveCollaboratorInput)
       .output(sharingOkOutput)
       .mutation(async ({ ctx, input }) => {
-        if (input.user_id !== ctx.userId) {
-          await requireWorkflowRole(input.id, ctx.userId, "owner");
-        }
+        const workflowId =
+          input.user_id !== ctx.userId
+            ? (await requireWorkflowRole(input.id, ctx.userId, "owner")).workflow
+                .id
+            : isShortResourceId(input.id)
+              ? (((await Workflow.get(input.id)) as WorkflowModel | null)?.id ??
+                input.id)
+              : input.id;
         const removed = await WorkflowCollaborator.remove(
-          input.id,
+          workflowId,
           input.user_id,
           ctx.userId
         );

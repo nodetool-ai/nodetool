@@ -9,6 +9,7 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { Command } from "commander";
 import {
+  createSketchVersionStore,
   registerSketchVersionsCommands,
   toVersionListItem,
   parseVersionNumber,
@@ -443,5 +444,112 @@ describe("sketch versions helpers", () => {
     for (const bad of ["0", "-1", "1.5", "v2", ""]) {
       expect(() => parseVersionNumber(bad)).toThrow(/positive integer/);
     }
+  });
+});
+
+describe("createSketchVersionStore short ID resolution", () => {
+  const fullId = "abcdef1234567890abcdef1234567890";
+  const shortId = fullId.slice(0, 12);
+
+  function buildShortIdProgram() {
+    const deleteRow = vi.fn(async () => undefined);
+    const fullDoc: ImageDocumentRow = {
+      ...imageDocument(),
+      id: fullId
+    };
+    const storedVersion = {
+      ...versionRow({ image_document_id: fullId }),
+      delete: deleteRow
+    };
+
+    const models = {
+      findDocument: vi.fn(async (id: string) =>
+        id === fullId || id === shortId ? fullDoc : null
+      ),
+      listVersions: vi.fn(async (imageDocumentId: string) =>
+        imageDocumentId === fullId ? [storedVersion] : []
+      ),
+      findVersion: vi.fn(async (imageDocumentId: string, version: number) =>
+        imageDocumentId === fullId && version === 2 ? storedVersion : null
+      ),
+      snapshot: vi.fn(async () =>
+        versionRow({
+          id: "ver-3",
+          image_document_id: fullId,
+          version: 3,
+          save_type: "restore"
+        })
+      ),
+      restore: vi.fn(async () => ({
+        ...fullDoc,
+        width: 1280,
+        height: 720,
+        background_color: "#101010"
+      }))
+    };
+
+    const versionStore = createSketchVersionStore(models);
+    const program = new Command();
+    program.exitOverride();
+    const sketch = program.command("sketch");
+    registerSketchVersionsCommands(sketch, {
+      store: async () => versionStore,
+      validate: async () => ({ ok: true, errors: [], warnings: [] }),
+      confirmDelete: async () => true
+    });
+
+    return { program, models, versionStore, deleteRow };
+  }
+
+  it("translates 12-char short ids to the full id for list, show, restore, and delete", async () => {
+    const { program, models, deleteRow } = buildShortIdProgram();
+
+    const listed = await captureOutput(() =>
+      program.parseAsync(["node", "cli", "sketch", "versions", "list", shortId, "--json"])
+    );
+    expect(listed.exitCode).toBeNull();
+    expect(models.listVersions).toHaveBeenCalledWith(fullId, {});
+    expect(JSON.parse(listed.stdout.trim()).versions).toHaveLength(1);
+
+    const shown = await captureOutput(() =>
+      program.parseAsync(["node", "cli", "sketch", "versions", "show", shortId, "2", "--json"])
+    );
+    expect(shown.exitCode).toBeNull();
+    expect(models.findVersion).toHaveBeenCalledWith(fullId, 2);
+    expect(JSON.parse(shown.stdout.trim()).version).toBe(2);
+
+    const restored = await captureOutput(() =>
+      program.parseAsync(["node", "cli", "sketch", "versions", "restore", shortId, "2", "--json"])
+    );
+    expect(restored.exitCode).toBe(0);
+    expect(models.restore).toHaveBeenCalledWith(
+      expect.objectContaining({ id: fullId }),
+      expect.objectContaining({ image_document_id: fullId, version: 2 })
+    );
+
+    const deleted = await captureOutput(() =>
+      program.parseAsync([
+        "node",
+        "cli",
+        "sketch",
+        "versions",
+        "delete",
+        shortId,
+        "2",
+        "--yes",
+        "--json"
+      ])
+    );
+    expect(deleted.exitCode).toBeNull();
+    expect(deleteRow).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(deleted.stdout.trim())).toMatchObject({ deleted: true });
+  });
+
+  it("resolves short ids even when listVersions is called without prior load", async () => {
+    const { versionStore, models } = buildShortIdProgram();
+    const rows = await versionStore.listVersions(shortId, {});
+    expect(rows).toHaveLength(1);
+    expect(models.findDocument).toHaveBeenCalledWith(shortId);
+    expect(models.listVersions).toHaveBeenCalledWith(fullId, {});
   });
 });

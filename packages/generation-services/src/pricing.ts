@@ -111,9 +111,15 @@ export function priceGeneration(
   if (!Number.isFinite(price.unit_price)) return null;
 
   const unit = (price.billing_unit ?? "").toLowerCase();
-  const billedQuantity =
+  const perVideoMp =
     unit.includes("megapixel") && isVideoCapability(spend.capability)
       ? videoMegapixels(spend.params)
+      : null;
+  const billedQuantity =
+    unit.includes("megapixel") && isVideoCapability(spend.capability)
+      ? perVideoMp === null
+        ? null
+        : perVideoMp * quantity
       : quantity;
   // A per-megapixel video is billed on every frame. Without the frame size
   // and length the catalog cannot price it, and one megapixel is far too low.

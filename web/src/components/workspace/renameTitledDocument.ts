@@ -1,4 +1,5 @@
 import { trpcClient } from "../../trpc/client";
+import { getAcknowledgedStoryboardSnapshot } from "../../serverState/storyboardAcknowledgedSnapshot";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
 import { useScriptStore } from "../../stores/script/ScriptStore";
 
@@ -23,7 +24,15 @@ export async function renameTitledDocument(
       baseUpdatedAt: revision
     });
     if (loadedRevision) {
-      store.setServerRevision(id, updated.updatedAt);
+      const prevSnapshot = getAcknowledgedStoryboardSnapshot(id, loadedRevision);
+      if (prevSnapshot) {
+        store.setServerRevision(id, updated.updatedAt, {
+          ...prevSnapshot,
+          title: name
+        });
+      } else {
+        store.setServerRevision(id, updated.updatedAt);
+      }
       store.setTitle(id, name);
     }
   } else {

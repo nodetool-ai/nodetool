@@ -17,6 +17,7 @@ import { spawn as spawnFn } from "node:child_process";
 import * as httpsModule from "node:https";
 import { installCondaPackages } from "../src/conda.js";
 import { fileExists } from "../src/fs.js";
+import { runtimeRegistryFor } from "../src/packages/registry.js";
 import {
   getStalePacks,
   installExpectedPackages,
@@ -373,6 +374,47 @@ describe('installPythonPack', () => {
 
     expect(installCondaPackageBySpec).not.toHaveBeenCalled();
     expect(installCalls()[0].join(' ')).toContain('--torch-backend cu128');
+  });
+
+  test('auto-installs the Python runtime before snapshotting pip packages and detecting GPU platform', async () => {
+    const events: string[] = [];
+    let pythonInstalled = false;
+    vi.mocked(fileExists).mockImplementation(async () => pythonInstalled);
+    const runSpy = vi
+      .spyOn(runtimeRegistryFor(host), 'runToCompletion')
+      .mockImplementation(async (id, op) => {
+        events.push(`runtime:${id}:${op}`);
+        pythonInstalled = true;
+        return { success: true, message: 'python ok' };
+      });
+    try {
+      fakeUv([{ name: 'nodetool-core', version: '0.8.2' }]);
+      const baseSpawn = spawn.getMockImplementation()!;
+      spawn.mockImplementation((command: string, args: readonly string[]) => {
+        events.push(`uv:${args[0]}:${args[1] ?? ''}`);
+        return baseSpawn(command, args);
+      });
+      fakePyPI('nodetool-huggingface', '0.8.2');
+      detectTorchPlatform.mockImplementation(async () => {
+        events.push(`detect:${pythonInstalled}`);
+        return { platform: 'cu128', backend: 'cu128', indexUrl: 'https://download.pytorch.org/whl/cu128' };
+      });
+
+      const result = await installPackage('nodetool-ai/nodetool-huggingface');
+
+      expect(result.success).toBe(true);
+      expect(runSpy).toHaveBeenCalledWith('python', 'install');
+      expect(events[0]).toBe('runtime:python:install');
+      expect(events.indexOf('runtime:python:install')).toBeLessThan(events.indexOf('uv:pip:list'));
+      expect(events.indexOf('runtime:python:install')).toBeLessThan(events.indexOf('detect:true'));
+      const [args] = installCalls();
+      expect(args).toEqual(
+        expect.arrayContaining(['nodetool-huggingface==0.8.2', 'nodetool-core>=0.8.2', '--torch-backend', 'cu128'])
+      );
+    } finally {
+      runSpy.mockRestore();
+      vi.mocked(fileExists).mockResolvedValue(true);
+    }
   });
 });
 

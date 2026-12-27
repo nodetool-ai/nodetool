@@ -795,6 +795,78 @@ process.stdout.write("RESULT " + JSON.stringify(results));`);
     expect(results.map((r) => r.harnessId)).toEqual(["big", "small"]);
     expect(results.every((r) => r.ok)).toBe(true);
   });
+
+  it("settles a serial check on spawn error without hanging", async () => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const missingDir = join(
+      tmpdir(),
+      `gate-missing-cwd-${process.pid}-${Date.now()}`
+    );
+    const [result] = await executeChecks(
+      [check("missing-cwd", node("process.exit(0)"))],
+      runOpts({
+        repoRoot: missingDir,
+        jobs: 1,
+        json: true,
+        timeoutMs: 30_000,
+        timeoutSeconds: 30
+      })
+    );
+    expect(result).toMatchObject({
+      harnessId: "missing-cwd",
+      ok: false,
+      exitCode: 1,
+      timedOut: false,
+      killed: true
+    });
+  });
+
+  it("settles a serial JSON check on timeout even with a detached pipe holder", async () => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const dir = mkdtempSync(join(tmpdir(), "gate-detached-pipe-"));
+    const pidPath = join(dir, "holder-pid");
+    const holderCode =
+      `require("node:fs").writeFileSync(${JSON.stringify(pidPath)},String(process.pid));` +
+      `setTimeout(()=>{},60000);`;
+    const parentCode =
+      `const c=require("node:child_process").spawn(process.execPath,["-e",${JSON.stringify(holderCode)}],` +
+      `{detached:true,stdio:["ignore",1,2]});c.unref();setTimeout(()=>{},60000);`;
+    try {
+      const timeoutMs = process.platform === "win32" ? 2000 : 400;
+      const [result] = await executeChecks(
+        [check("detached-pipe", node(parentCode))],
+        runOpts({
+          jobs: 1,
+          json: true,
+          timeoutMs,
+          timeoutSeconds: timeoutMs / 1000
+        })
+      );
+      expect(result).toMatchObject({
+        harnessId: "detached-pipe",
+        ok: false,
+        exitCode: 124,
+        timedOut: true,
+        killed: true
+      });
+    } finally {
+      if (existsSync(pidPath)) {
+        const pid = Number(readFileSync(pidPath, "utf8"));
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch (error) {
+          if (
+            !(error instanceof Error) ||
+            !("code" in error) ||
+            error.code !== "ESRCH"
+          ) {
+            throw error;
+          }
+        }
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("printGatePlan", () => {

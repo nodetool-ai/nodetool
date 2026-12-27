@@ -152,9 +152,20 @@ export class SpatialWorld3D {
     }
     const sameVector = (actual: GameVector3, expected: GameVector3): boolean =>
       actual.x === Math.fround(expected.x) && actual.y === Math.fround(expected.y) && actual.z === Math.fround(expected.z);
-    const sameRotation = (actual: { x: number; y: number; z: number; w: number }, expected: GameQuaternion3D): boolean =>
-      actual.x === Math.fround(expected[0]) && actual.y === Math.fround(expected[1]) &&
-      actual.z === Math.fround(expected[2]) && actual.w === Math.fround(expected[3]);
+    const sameRotation = (actual: { x: number; y: number; z: number; w: number }, expected: GameQuaternion3D): boolean => {
+      const length = Math.hypot(expected[0], expected[1], expected[2], expected[3]);
+      if (length === 0 || !Number.isFinite(length)) { return false; }
+      const nx = expected[0] / length;
+      const ny = expected[1] / length;
+      const nz = expected[2] / length;
+      const nw = expected[3] / length;
+      const matches = (sign: number): boolean =>
+        Math.abs(actual.x - sign * nx) <= 1e-5 &&
+        Math.abs(actual.y - sign * ny) <= 1e-5 &&
+        Math.abs(actual.z - sign * nz) <= 1e-5 &&
+        Math.abs(actual.w - sign * nw) <= 1e-5;
+      return matches(1) || matches(-1);
+    };
     const shapeTypes = { box: this.rapier.ShapeType.Cuboid, sphere: this.rapier.ShapeType.Ball,
       capsule: this.rapier.ShapeType.Capsule, convexHull: this.rapier.ShapeType.ConvexPolyhedron,
       triangleMesh: this.rapier.ShapeType.TriMesh } as const;

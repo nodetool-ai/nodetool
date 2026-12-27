@@ -3,7 +3,10 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createMinimalServer, resolveMinimalServerBackend, type MinimalFeatureHost } from "./index.js";
-import type { ConfiguredFeature, ServerFeature } from "@nodetool-ai/server-features";
+import type { ConfiguredFeature, FeatureDescriptor, ServerFeature } from "@nodetool-ai/server-features";
+
+const DEFAULT_HOST = "127.0.0.1";
+const DEFAULT_PORT = 7777;
 
 function tokenAssignments(value: string | undefined): Record<string, string> {
   if (!value) {
@@ -23,7 +26,78 @@ function tokenAssignments(value: string | undefined): Record<string, string> {
   return tokens;
 }
 
-function parseConfiguredFeatures(raw: string | undefined): ConfiguredFeature<MinimalFeatureHost>[] {
+export function parseListenHost(value: string | undefined): string {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : DEFAULT_HOST;
+}
+
+export function parseListenPort(value: string | undefined): number {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return DEFAULT_PORT;
+  }
+  const port = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error(`PORT must be a whole number from 0 to 65535 (got "${value}")`);
+  }
+  return port;
+}
+
+function isValidFeaturePackageSpecifier(specifier: string): boolean {
+  if (!/^(@[a-z0-9-]+\/)?[a-z0-9-]+(\/[a-z0-9.-]+)*$/.test(specifier)) {
+    return false;
+  }
+  return !specifier.split("/").some((segment) => segment === "." || segment === "..");
+}
+
+function isOptionalStringArray(value: unknown): value is readonly string[] | undefined {
+  return value === undefined || (Array.isArray(value) && value.every((item) => typeof item === "string"));
+}
+
+function isFeatureDescriptor(value: unknown): value is FeatureDescriptor {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  if (!("id" in value) || typeof value.id !== "string") {
+    return false;
+  }
+  if (!("apiVersion" in value) || typeof value.apiVersion !== "number") {
+    return false;
+  }
+  if ("packageName" in value && value.packageName !== undefined && typeof value.packageName !== "string") {
+    return false;
+  }
+  if (
+    "packId" in value &&
+    value.packId !== undefined &&
+    value.packId !== null &&
+    typeof value.packId !== "string"
+  ) {
+    return false;
+  }
+  if ("requires" in value && !isOptionalStringArray(value.requires)) {
+    return false;
+  }
+  if ("capabilities" in value && !isOptionalStringArray(value.capabilities)) {
+    return false;
+  }
+  if ("nodeTypes" in value && !isOptionalStringArray(value.nodeTypes)) {
+    return false;
+  }
+  return true;
+}
+
+export function isServerFeature(value: unknown): value is ServerFeature<MinimalFeatureHost> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  if (!("descriptor" in value) || !("activate" in value)) {
+    return false;
+  }
+  return isFeatureDescriptor(value.descriptor) && typeof value.activate === "function";
+}
+
+export function parseConfiguredFeatures(raw: string | undefined): ConfiguredFeature<MinimalFeatureHost>[] {
   const configured: ConfiguredFeature<MinimalFeatureHost>[] = [];
   for (const entry of (raw ?? "").split(",").filter(Boolean)) {
     const separator = entry.indexOf("=");
@@ -32,17 +106,19 @@ function parseConfiguredFeatures(raw: string | undefined): ConfiguredFeature<Min
     }
     const id = entry.slice(0, separator);
     const specifier = entry.slice(separator + 1);
-    if (!/^(@[a-z0-9-]+\/)?[a-z0-9-]+(\/[a-z0-9/.-]+)?$/.test(specifier)) {
+    if (!isValidFeaturePackageSpecifier(specifier)) {
       throw new Error("Features must name explicitly installed npm packages");
     }
     configured.push({
       id,
       load: async () => {
-        const module: { default?: ServerFeature<MinimalFeatureHost> } = await import(specifier);
-        if (!module.default) {
-          throw new Error(`Configured feature ${id} has no default descriptor`);
+        const loaded: unknown = await import(specifier);
+        const exported =
+          typeof loaded === "object" && loaded !== null && "default" in loaded ? loaded.default : undefined;
+        if (!isServerFeature(exported)) {
+          throw new Error(`Configured feature ${id} must export a default server feature with descriptor and activate`);
         }
-        return module.default;
+        return exported;
       }
     });
   }
@@ -56,10 +132,14 @@ export async function startMinimalServerMain(
 ): Promise<Awaited<ReturnType<typeof createMinimalServer>>> {
   const configured = parseConfiguredFeatures(env.NODETOOL_FEATURES);
   const tokens = tokenAssignments(env.NODETOOL_TOKENS);
+  const host = parseListenHost(env.HOST);
+  const port = parseListenPort(env.PORT);
+  const daemonPath = env.NODETOOL_DAEMON_PATH?.trim() || undefined;
   const backend = resolveMinimalServerBackend({
     directory: env.NODETOOL_DATA_DIR ?? "./nodetool-data",
     tokens,
-    env
+    env: daemonPath === env.NODETOOL_DAEMON_PATH ? env : { ...env, NODETOOL_DAEMON_PATH: daemonPath },
+    daemonPath
   });
   const app = await createMinimalServer({
     directory: backend.directory,
@@ -67,6 +147,7 @@ export async function startMinimalServerMain(
     masterKey: env.SECRETS_MASTER_KEY ?? "",
     tokens,
     useDaemon: backend.useDaemon,
+    daemonPath,
     features: configured,
     openAIBaseURL: env.OPENAI_BASE_URL
   });
@@ -75,6 +156,17 @@ export async function startMinimalServerMain(
       process.removeListener(signal, onSignal);
     }
   };
+  const closeApp = app.close.bind(app);
+  function closeServer(): Promise<undefined>;
+  function closeServer(cb: (err?: Error) => void): undefined;
+  function closeServer(cb?: (err?: Error) => void): Promise<undefined> | undefined {
+    removeSignalHandlers();
+    if (typeof cb === "function") {
+      return closeApp(cb);
+    }
+    return closeApp();
+  }
+  app.close = closeServer;
   const onSignal = (): void => {
     removeSignalHandlers();
     void app.close().catch((error: unknown) => {
@@ -86,10 +178,7 @@ export async function startMinimalServerMain(
     process.once(signal, onSignal);
   }
   try {
-    await app.listen({
-      host: env.HOST ?? "127.0.0.1",
-      port: Number(env.PORT ?? 7777)
-    });
+    await app.listen({ host, port });
   } catch (error) {
     removeSignalHandlers();
     await app.close().catch(() => undefined);

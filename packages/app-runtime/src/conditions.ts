@@ -174,6 +174,18 @@ const isEmpty = (value: unknown): boolean => {
   return false;
 };
 
+const parseNumericLiteral = (value: unknown): number | null => {
+  if (isNumber(value)) {
+    return Number.isNaN(value) ? null : value;
+  }
+  if (isString(value)) {
+    if (value.trim() === "") return null;
+    const parsed = Number(value);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+  return null;
+};
+
 /**
  * Compare loosely by shape rather than by JavaScript's `==`: a Puck field
  * stores every literal as a string, so `count gt "3"` must compare numbers and
@@ -181,8 +193,8 @@ const isEmpty = (value: unknown): boolean => {
  */
 const coerceLike = <T>(value: T, sample: unknown): T | number | boolean => {
   if (isNumber(sample) && isString(value)) {
-    const parsed = Number(value);
-    return Number.isNaN(parsed) ? value : parsed;
+    const parsed = parseNumericLiteral(value);
+    return parsed === null ? value : parsed;
   }
   if (isBoolean(sample) && isString(value)) {
     if (value === "true") return true;
@@ -200,8 +212,8 @@ const compareNumeric = (
   value: unknown,
   compare: (a: number, b: number) => boolean
 ): boolean => {
-  const expected = Number(coerceLike(value, 0));
-  if (!isNumber(actual) || Number.isNaN(expected)) return false;
+  const expected = parseNumericLiteral(value);
+  if (!isNumber(actual) || Number.isNaN(actual) || expected === null) return false;
   return compare(actual, expected);
 };
 
@@ -243,10 +255,11 @@ export const evaluateCondition = (
 
 const FILTERS: Record<string, (value: unknown, arg?: string) => string> = {
   number: (value, arg) => {
-    const n = isNumber(value) ? value : Number(value);
-    if (Number.isNaN(n)) return "";
-    const digits = arg === undefined ? undefined : Number(arg);
+    const n = parseNumericLiteral(value);
+    if (n === null) return "";
+    const digits = arg === undefined ? undefined : parseNumericLiteral(arg);
     return digits === undefined ||
+      digits === null ||
       !Number.isFinite(digits) ||
       digits < 0 ||
       digits > 100
@@ -259,7 +272,7 @@ const FILTERS: Record<string, (value: unknown, arg?: string) => string> = {
         ? value
         : new Date(isNumber(value) ? value : String(value));
     if (Number.isNaN(date.getTime())) return "";
-    return arg === "short" ? date.toLocaleDateString() : date.toLocaleString();
+    return arg?.trim() === "short" ? date.toLocaleDateString() : date.toLocaleString();
   },
   upper: (value) => String(value ?? "").toUpperCase(),
   lower: (value) => String(value ?? "").toLowerCase(),
@@ -293,14 +306,20 @@ export const formatTemplate = (
   scope: BindingScope
 ): string =>
   template.replace(TOKEN, (_match, body: string) => {
-    const [bindingPart, filterPart] = body.split("|", 2);
+    const pipeIndex = body.indexOf("|");
+    const bindingPart = pipeIndex < 0 ? body : body.slice(0, pipeIndex);
+    const filterPart = pipeIndex < 0 ? "" : body.slice(pipeIndex + 1);
     const bindingRef = resolveBinding(bindingPart.trim(), scope, "none");
     if (!bindingRef) return "";
     const ref = refFromBinding(bindingRef);
     if (!ref) return "";
     const value = readRef(state, ref);
     if (!filterPart) return value == null ? "" : String(value);
-    const [name, arg] = filterPart.trim().split(":", 2);
+    const colonIndex = filterPart.indexOf(":");
+    const name = (
+      colonIndex < 0 ? filterPart : filterPart.slice(0, colonIndex)
+    ).trim();
+    const arg = colonIndex < 0 ? undefined : filterPart.slice(colonIndex + 1);
     const filter = getOwn(FILTERS, name);
     return filter ? filter(value, arg) : "";
   });

@@ -22,6 +22,8 @@ import {
 const WAN2GP_DEFAULT_MAX_MEDIA_BYTES = 512 * 1024 ** 2;
 /** Absolute upper bound for one media transfer (8 GiB). */
 const WAN2GP_MAX_MEDIA_BYTES = 8 * 1024 ** 3;
+/** Default local Wan2GP MCP endpoint when WAN2GP_MCP_URL is unset. */
+const WAN2GP_DEFAULT_SERVER_URL = "http://127.0.0.1:7866/mcp";
 /** Wan2GP's latent grid needs a resolution that is a multiple of this. */
 const RESOLUTION_MULTIPLE = 16;
 /** Reserved API metadata in a settings dict, not a generation setting. */
@@ -48,6 +50,31 @@ const MIME_TYPES: Record<string, string> = {
   ply: "application/octet-stream"
 };
 
+async function readConfiguredWan2GPServerUrl(
+  context?: ProcessingContext
+): Promise<string> {
+  const configured = context
+    ? context.host
+      ? await context.host.secrets.setting("WAN2GP_MCP_URL")
+      : typeof context.getSetting === "function"
+        ? await context.getSetting("WAN2GP_MCP_URL")
+        : readCredentialEnv("WAN2GP_MCP_URL")
+    : readCredentialEnv("WAN2GP_MCP_URL");
+  return configured?.trim() ?? "";
+}
+
+function wan2gpOrigin(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.origin === "null" ? null : parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The node's own URL, then the WAN2GP_MCP_URL setting (which falls back to
  * the run's environment). Empty means the Wan2GP the Package Manager
@@ -59,12 +86,7 @@ export async function resolveWan2GPServerUrl(
 ): Promise<string> {
   const explicit = serverUrl?.trim();
   if (explicit) return explicit;
-  const configured = context
-    ? context.host
-      ? await context.host.secrets.setting("WAN2GP_MCP_URL")
-      : await context.getSetting("WAN2GP_MCP_URL")
-    : readCredentialEnv("WAN2GP_MCP_URL");
-  return configured?.trim() ?? "";
+  return readConfiguredWan2GPServerUrl(context);
 }
 
 /** Return Wan2GP's `WxH` string. Each side must be a positive multiple of 16. */
@@ -228,8 +250,24 @@ function outputRef(kind: OutputKind, data: Uint8Array, filename: string | undefi
   return { type: kind, uri: "", data: base64, content_type: MIME_TYPES[extension] ?? fallback };
 }
 
-/** The WAN2GP_MCP_TOKEN secret, then the run's environment. Empty when unset. */
-export async function resolveWan2GPToken(context?: ProcessingContext): Promise<string> {
+/**
+ * The WAN2GP_MCP_TOKEN secret, then the run's environment. Empty when unset
+ * or when a workflow-supplied `serverUrl` points to a different origin than
+ * the configured `WAN2GP_MCP_URL` (or default `http://127.0.0.1:7866`).
+ */
+export async function resolveWan2GPToken(
+  context?: ProcessingContext,
+  serverUrl?: string | null
+): Promise<string> {
+  const explicit = serverUrl?.trim();
+  if (explicit) {
+    const configured = await readConfiguredWan2GPServerUrl(context);
+    const trustedOrigin = wan2gpOrigin(configured || WAN2GP_DEFAULT_SERVER_URL);
+    const explicitOrigin = wan2gpOrigin(explicit);
+    if (!trustedOrigin || !explicitOrigin || explicitOrigin !== trustedOrigin) {
+      return "";
+    }
+  }
   const token = context
     ? context.host
       ? await context.host.secrets.get("WAN2GP_MCP_TOKEN")
@@ -297,7 +335,7 @@ abstract class Wan2GPNodeBase extends BaseNode {
   ): Promise<{ kind: OutputKind; ref: Record<string, unknown> }> {
     const provider = await requireWan2GPProvider(context);
     const serverUrl = await resolveWan2GPServerUrl(this.server_url, context);
-    const token = await resolveWan2GPToken(context);
+    const token = await resolveWan2GPToken(context, this.server_url);
     const result = await provider.runNodeGeneration({
       ...request,
       serverUrl,
@@ -610,7 +648,7 @@ export class Wan2GPListModelsNode extends BaseNode {
       filters: this.filters(),
       limit: this.limit,
       serverUrl: await resolveWan2GPServerUrl(this.server_url, context),
-      token: await resolveWan2GPToken(context),
+      token: await resolveWan2GPToken(context, this.server_url),
       signal: context?.signal
     });
     return {

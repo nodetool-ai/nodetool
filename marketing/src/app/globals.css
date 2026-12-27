@@ -457,6 +457,54 @@
   }
 }
 
+/*
+ * Homepage film cards (StoryboardCard `shotStrip`). The strip under the
+ * poster is the film's shot list drawn to scale. Its shots slide out from
+ * under the poster as the card scrolls in, on the card's own view timeline.
+ * While the film plays, script writes `--t` (0 to 1, or -1 at rest) and the
+ * playhead and the current shot follow it. Without scroll-timeline support
+ * the strip is simply there.
+ */
+.shot-strip-card {
+  --t: -1;
+  view-timeline-name: --film-card;
+}
+
+.shot-strip-live {
+  opacity: calc(
+    clamp(0, (var(--t) - var(--start)) * 1000 + 1, 1) *
+      clamp(0, (var(--end) - var(--t)) * 1000, 1)
+  );
+}
+
+.shot-strip-playhead {
+  left: calc(clamp(0, var(--t), 1) * 100%);
+  opacity: clamp(0, (var(--t) + 0.5) * 1000, 1);
+  transition: left 260ms linear;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .shot-strip-shot {
+      animation: shot-deal cubic-bezier(0.2, 0.7, 0.2, 1) both;
+      animation-timeline: --film-card;
+      animation-range: entry calc(30% + var(--i) * 12%) cover
+        calc(35% + var(--i) * 5%);
+    }
+  }
+}
+
+@keyframes shot-deal {
+  from {
+    opacity: 0;
+    transform: translateY(-110%) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

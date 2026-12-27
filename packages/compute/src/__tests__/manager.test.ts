@@ -615,6 +615,43 @@ describe("WorkerManager — attach / detach / getActiveWorker", () => {
     await expect(manager.attach("nope")).rejects.toThrow(/nope/);
   });
 
+  it("attach rejects stopped, terminated, and error instances without mutating state", async () => {
+    const { manager, models, settings } = makeManager();
+    await manager.createProfile(PROFILE_INPUT);
+    const active = await manager.provision("hf-a40");
+    const stopped = await manager.provision("hf-a40");
+    const terminated = await manager.provision("hf-a40");
+    const errored = await manager.provision("hf-a40");
+    await manager.attach(active.id);
+    await manager.stop(stopped.id);
+    await manager.terminate(terminated.id);
+    models.instances.get(errored.id)!.status = "error";
+
+    await expect(manager.attach(stopped.id)).rejects.toThrow(/stopped/);
+    await expect(manager.attach(terminated.id)).rejects.toThrow(/terminated/);
+    await expect(manager.attach(errored.id)).rejects.toThrow(/error/);
+
+    expect(models.instances.get(stopped.id)?.status).toBe("stopped");
+    expect(models.instances.get(terminated.id)?.status).toBe("terminated");
+    expect(models.instances.get(errored.id)?.status).toBe("error");
+    expect(models.instances.get(active.id)?.status).toBe("attached");
+    expect(settings.store.get(ACTIVE_KEY)).toBe(active.id);
+  });
+
+  it("attach reverts a previously-attached worker back to running", async () => {
+    const { manager, models, settings } = makeManager();
+    await manager.createProfile(PROFILE_INPUT);
+    const first = await manager.provision("hf-a40");
+    const second = await manager.provision("hf-a40");
+    await manager.attach(first.id);
+
+    await manager.attach(second.id);
+
+    expect(settings.store.get(ACTIVE_KEY)).toBe(second.id);
+    expect(models.instances.get(second.id)?.status).toBe("attached");
+    expect(models.instances.get(first.id)?.status).toBe("running");
+  });
+
   it("detach clears the pointer and marks the previously-attached instance running", async () => {
     const { manager, models, settings } = makeManager();
     await manager.createProfile(PROFILE_INPUT);
@@ -778,6 +815,68 @@ describe("WorkerManager — reconcile", () => {
 
     expect(summary.orphans).toEqual([
       { target: "runpod", providerRef: "pod-orphan", status: "running" },
+    ]);
+  });
+
+  it("reconciles tracked running/attached instances whose provider status became stopped, terminated, or error", async () => {
+    const { manager, models, settings, provider } = makeManager();
+    provider.costUsd = 1.0;
+    await manager.createProfile(PROFILE_INPUT);
+    const pausedOutOfBand = await manager.provision("hf-a40"); // pod-1
+    const erroredOutOfBand = await manager.provision("hf-a40"); // pod-2
+    const terminatedOutOfBand = await manager.provision("hf-a40"); // pod-3
+    await manager.attach(pausedOutOfBand.id);
+
+    // Provider still lists the refs, but none of them are live anymore.
+    provider.liveList = [
+      { providerRef: pausedOutOfBand.provider_ref, status: "stopped" },
+      { providerRef: erroredOutOfBand.provider_ref, status: "error" },
+      { providerRef: terminatedOutOfBand.provider_ref, status: "terminated" },
+    ];
+
+    const summary = await manager.reconcile();
+
+    expect(models.instances.get(pausedOutOfBand.id)?.status).toBe("stopped");
+    expect(models.instances.get(erroredOutOfBand.id)?.status).toBe("error");
+    expect(models.instances.get(terminatedOutOfBand.id)?.status).toBe(
+      "terminated"
+    );
+    expect(settings.store.has("active_worker_instance_id")).toBe(false);
+    expect(summary).toEqual({
+      orphans: [],
+      liveCount: 0,
+      estimatedCostUsd: 0,
+    });
+  });
+
+  it("surfaces provider-live instances as orphans when their DB row is marked stopped or terminated", async () => {
+    const { manager, provider } = makeManager();
+    await manager.createProfile(PROFILE_INPUT);
+    const stoppedInDb = await manager.provision("hf-a40"); // pod-1
+    const terminatedInDb = await manager.provision("hf-a40"); // pod-2
+    await manager.stop(stoppedInDb.id);
+    await manager.terminate(terminatedInDb.id);
+
+    // Provider still reports both pods as running and billing.
+    provider.liveList = [
+      { providerRef: stoppedInDb.provider_ref, status: "running" },
+      { providerRef: terminatedInDb.provider_ref, status: "running" },
+    ];
+
+    const summary = await manager.reconcile();
+
+    expect(summary.liveCount).toBe(0);
+    expect(summary.orphans).toEqual([
+      {
+        target: "runpod",
+        providerRef: stoppedInDb.provider_ref,
+        status: "running",
+      },
+      {
+        target: "runpod",
+        providerRef: terminatedInDb.provider_ref,
+        status: "running",
+      },
     ]);
   });
 

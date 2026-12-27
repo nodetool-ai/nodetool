@@ -170,6 +170,9 @@ const TimelineRoute = React.lazy(
 const SketchEditorPage = React.lazy(
   () => import("./components/sketch/SketchEditorPage")
 );
+const CreativeCanvasPage = React.lazy(
+  () => import("./components/creative_canvas/CreativeCanvasPage")
+);
 const WorkspaceShell = React.lazy(
   () => import("./components/workspace/WorkspaceShell")
 );
@@ -535,6 +538,27 @@ function getRoutes() {
             <SkipLinks />
             <React.Suspense fallback={<LoadingSpinner />}>
               <SketchEditorPage />
+            </React.Suspense>
+          </div>
+        </ProtectedRoute>
+      )
+    },
+    {
+      // Creative canvas prototype: a free board stored in this browser.
+      path: "/canvas/:canvasId",
+      element: (
+        <ProtectedRoute>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              width: "100%",
+              height: "100%"
+            }}
+          >
+            <SkipLinks />
+            <React.Suspense fallback={<LoadingSpinner />}>
+              <CreativeCanvasPage />
             </React.Suspense>
           </div>
         </ProtectedRoute>

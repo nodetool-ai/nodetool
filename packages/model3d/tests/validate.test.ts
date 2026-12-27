@@ -133,4 +133,115 @@ describe("validateModel3D", () => {
       validateModel3D(duplicate).warnings.map((w) => w.message).join("\n")
     ).toMatch(/2 objects are named "box"/);
   });
+
+  it("rejects prototype property names for accessor type and componentType", () => {
+    const badType = lit();
+    badType.accessors![0].type = "toString";
+    expect(messages(badType).join("\n")).toMatch(/accessors\[0\]\.type is "toString"/);
+
+    const badComponent = lit();
+    badComponent.accessors![0].componentType = "constructor" as unknown as number;
+    expect(messages(badComponent).join("\n")).toMatch(/accessors\[0\]\.componentType/);
+  });
+
+  it("rejects negative, NaN, non-integer, and under-sized-stride bounds bypasses", () => {
+    const cases: Array<[string, (json: GltfJson) => void, RegExp]> = [
+      [
+        "negative accessor.byteOffset",
+        (json) => {
+          json.accessors![0].byteOffset = -1000;
+        },
+        /accessors\[0\]\.byteOffset/
+      ],
+      [
+        "NaN accessor.byteOffset",
+        (json) => {
+          json.accessors![0].byteOffset = Number.NaN;
+        },
+        /accessors\[0\]\.byteOffset/
+      ],
+      [
+        "non-integer accessor.count",
+        (json) => {
+          json.accessors![0].count = 1.5;
+        },
+        /accessors\[0\]\.count/
+      ],
+      [
+        "under-sized bufferView.byteStride",
+        (json) => {
+          // POSITION is VEC3 float (12 bytes), so byteStride 4 is smaller than an element.
+          const viewIndex = json.accessors![0].bufferView as number;
+          json.bufferViews![viewIndex].byteStride = 4;
+        },
+        /byteStride 4, smaller than its 12-byte element/
+      ],
+      [
+        "negative bufferView.byteStride",
+        (json) => {
+          const viewIndex = json.accessors![0].bufferView as number;
+          json.bufferViews![viewIndex].byteStride = -12;
+        },
+        /byteStride is -12/
+      ],
+      [
+        "NaN bufferView.byteStride",
+        (json) => {
+          const viewIndex = json.accessors![0].bufferView as number;
+          json.bufferViews![viewIndex].byteStride = Number.NaN;
+        },
+        /byteStride is NaN/
+      ],
+      [
+        "negative bufferView.byteOffset",
+        (json) => {
+          json.bufferViews![0].byteOffset = -16;
+        },
+        /bufferViews\[0\]\.byteOffset/
+      ],
+      [
+        "NaN bufferView.byteOffset",
+        (json) => {
+          json.bufferViews![0].byteOffset = Number.NaN;
+        },
+        /bufferViews\[0\]\.byteOffset/
+      ],
+      [
+        "negative bufferView.byteLength",
+        (json) => {
+          json.bufferViews![0].byteLength = -4;
+        },
+        /bufferViews\[0\]\.byteLength/
+      ],
+      [
+        "NaN bufferView.byteLength",
+        (json) => {
+          json.bufferViews![0].byteLength = Number.NaN;
+        },
+        /bufferViews\[0\]\.byteLength/
+      ],
+      [
+        "negative buffer.byteLength",
+        (json) => {
+          json.buffers![0].byteLength = -1;
+        },
+        /buffers\[0\]\.byteLength/
+      ],
+      [
+        "NaN buffer.byteLength",
+        (json) => {
+          json.buffers![0].byteLength = Number.NaN;
+        },
+        /buffers\[0\]\.byteLength/
+      ]
+    ];
+
+    for (const [label, breakIt, pattern] of cases) {
+      const json = lit();
+      breakIt(json);
+      const report = validateModel3D(json);
+      expect(report.ok, label).toBe(false);
+      expect(report.errors.map((issue) => issue.message).join("\n"), label).toMatch(pattern);
+    }
+  });
 });

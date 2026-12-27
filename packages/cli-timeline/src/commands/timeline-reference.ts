@@ -11,6 +11,7 @@
  */
 import type { Command } from "commander";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
+import { closeLocalDbSafely } from "./local-db-cleanup.js";
 
 const PASSES = ["clay", "depth", "normal"] as const;
 type ReferencePass = (typeof PASSES)[number];
@@ -172,10 +173,16 @@ export function registerTimelineReferenceCommand(timeline: Command): void {
         clip: string,
         options: TimelineReferenceCliOptions
       ) => {
+        let exitCode: number | undefined;
         try {
           await renderReference(timelineId, clip, options);
         } catch (error) {
-          process.exit(printCommandError(error, options.json));
+          exitCode = printCommandError(error, options.json);
+        } finally {
+          await closeLocalDbSafely();
+        }
+        if (exitCode !== undefined) {
+          process.exit(exitCode);
         }
       }
     );

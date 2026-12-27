@@ -22,6 +22,7 @@ import {
   createSupabaseStorageClient,
   type SupabaseBucketApi
 } from "./supabase-rest.js";
+import { normalizeStorageKey } from "./storage-keys.js";
 import type { StorageConfig } from "./factory.js";
 
 /** Builds the URL a client fetches `key` from. */
@@ -148,7 +149,11 @@ function batchedSupabaseSigner(
 export function createAssetUrlBuilder(config: StorageConfig): AssetUrlBuilder {
   switch (config.kind) {
     case "file": {
-      return async (key: string) => `/api/storage/${key.replace(/^\/+/, "")}`;
+      return async (key: string) => {
+        const normalized = normalizeStorageKey(key);
+        const encoded = normalized.split("/").map(encodeURIComponent).join("/");
+        return `/api/storage/${encoded}`;
+      };
     }
 
     case "s3": {

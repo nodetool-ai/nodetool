@@ -18,7 +18,6 @@
 import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
-  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -26,10 +25,12 @@ import {
   realpathSync,
   rmSync,
   statSync,
-  symlinkSync
+  symlinkSync,
+  type Stats
 } from "node:fs";
 import { availableParallelism } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
+import { pathUnderRoot } from "./project.js";
 
 /** Never linked or copied into a worker. `target` holds the workers themselves. */
 export const SKIP = new Set([".git", ".hg", ".svn", "target", ".metrics"]);
@@ -57,7 +58,21 @@ export function workerCount(siteCount: number, requested: number | null, cores =
   return Math.max(1, Math.min(siteCount, cores, limit));
 }
 
+function safeStat(path: string): Stats | null {
+  try {
+    return statSync(path);
+  } catch {
+    return null;
+  }
+}
+
 function link(destination: string, target: string): void {
+  if (lstatSync(target).isSymbolicLink() && safeStat(target) === null) {
+    if (process.platform !== "win32") {
+      symlinkSync(readlinkSync(target), destination);
+    }
+    return;
+  }
   const source = realpathSync(target);
   if (process.platform === "win32") {
     if (statSync(source).isDirectory()) {
@@ -81,7 +96,7 @@ function linkChildren(workerDir: string, realDir: string, except: string | null)
   }
 }
 
-function copyTree(destination: string, source: string): void {
+function copyTree(destination: string, source: string, seen: ReadonlySet<string> = new Set([realpathSync(source)])): void {
   mkdirSync(destination, { recursive: true });
   for (const name of readdirSync(source)) {
     if (SKIP.has(name)) {
@@ -90,14 +105,31 @@ function copyTree(destination: string, source: string): void {
     const from = join(source, name);
     const to = join(destination, name);
     const stat = lstatSync(from);
-    if (LINKED.has(name) || stat.isSymbolicLink()) {
-      if (stat.isSymbolicLink() && !existsSync(from)) {
-        symlinkSync(readlinkSync(from), to);
-      } else {
-        link(to, from);
+    if (LINKED.has(name)) {
+      link(to, from);
+    } else if (stat.isSymbolicLink()) {
+      const targetStat = safeStat(from);
+      if (targetStat === null) {
+        if (process.platform !== "win32") {
+          symlinkSync(readlinkSync(from), to);
+        }
+      } else if (targetStat.isFile()) {
+        copyFileSync(from, to);
+      } else if (targetStat.isDirectory()) {
+        const real = realpathSync(from);
+        if (seen.has(real)) {
+          link(to, from);
+        } else {
+          const nextSeen = new Set(seen);
+          nextSeen.add(real);
+          copyTree(to, from, nextSeen);
+        }
       }
     } else if (stat.isDirectory()) {
-      copyTree(to, from);
+      const real = realpathSync(from);
+      const nextSeen = new Set(seen);
+      nextSeen.add(real);
+      copyTree(to, from, nextSeen);
     } else if (stat.isFile()) {
       copyFileSync(from, to);
     }
@@ -129,8 +161,11 @@ export function createWorker(worker: string, root: string, unit: string): void {
 
 /** Map a directory inside the real tree to the same place inside a worker. */
 export function mappedPath(worker: string, root: string, path: string): string {
-  const relativePath = resolve(path).slice(resolve(root).length);
-  return join(worker, relativePath);
+  const normalized = pathUnderRoot(root, path);
+  if (normalized === null) {
+    throw new Error(`path ${path} is outside project root ${root}`);
+  }
+  return join(worker, relative(resolve(root), normalized));
 }
 
 /** Workers per package, created on first use and removed by `dispose`. */

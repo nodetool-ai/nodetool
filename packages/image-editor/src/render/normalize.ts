@@ -25,12 +25,12 @@ const isRecord = (value: unknown): value is UnknownRecord =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isNumber = (value: unknown): value is number =>
-  typeof value === "number" && !Number.isNaN(value);
+  typeof value === "number" && Number.isFinite(value);
 
 const isString = (value: unknown): value is string => typeof value === "string";
 
 function num(value: unknown, fallback: number): number {
-  return isNumber(value) && Number.isFinite(value) ? value : fallback;
+  return isNumber(value) ? value : fallback;
 }
 
 const QUAD_MODES: ReadonlySet<string> = new Set<RenderQuadMode>([

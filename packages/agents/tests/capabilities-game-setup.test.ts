@@ -548,4 +548,32 @@ describe("build_game", () => {
       "nodetool.audio.TextToMusic"
     );
   });
+
+  it("refuses game setup capabilities for a workflow in another project when projectId is set (u05-11)", async () => {
+    const row = await Workflow.create<Workflow>({
+      user_id: "u1",
+      project_id: "project-a",
+      name: "Game Workflow",
+      description: "",
+      access: "private",
+      graph: { nodes: [], edges: [] },
+      run_mode: "workflow"
+    });
+    const otherProjectRun = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      nodeRegistry: registry,
+      projectId: "project-b"
+    });
+
+    for (const [cap, args] of [
+      ["set_game_setup", { workflow_id: row.id, brief: "x" }],
+      ["design_game", { workflow_id: row.id }],
+      ["update_game_design", { workflow_id: row.id, title: "x" }],
+      ["build_game", { workflow_id: row.id }]
+    ] as const) {
+      const res = (await otherProjectRun.invoke(cap, args)) as { error?: string };
+      expect(res.error).toContain("was not found");
+    }
+  });
 });

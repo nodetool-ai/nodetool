@@ -379,8 +379,10 @@ function joinAudio(head: TimelineClip, clips: readonly TimelineClip[]): void {
     }
   }
   const last = clips[clips.length - 1]!;
-  if (head.outPointMs !== undefined && last.outPointMs !== undefined) {
-    head.outPointMs = last.outPointMs;
+  if (head.outPointMs !== undefined) {
+    head.outPointMs =
+      last.outPointMs ??
+      (last.inPointMs ?? 0) + last.durationMs * sourceRate(last);
   }
   if (last.fadeOutMs !== undefined) head.fadeOutMs = last.fadeOutMs;
   else delete head.fadeOutMs;

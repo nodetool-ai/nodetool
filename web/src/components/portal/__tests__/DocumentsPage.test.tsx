@@ -17,6 +17,14 @@ import { useAuth } from "../../../stores/useAuth";
 import DocumentsPage from "../DocumentsPage";
 
 const mockOpenPageTab = jest.fn();
+// Drawing a cover fetches files and needs a canvas. Its own test covers that.
+jest.mock("../DocumentCover", () => ({
+  __esModule: true,
+  default: ({ source }: { source: { type: string } }) => (
+    <div data-testid="cover">{source.type}</div>
+  )
+}));
+
 jest.mock("../../workspace/openPageTab", () => ({
   openPageTab: (...args: unknown[]) => mockOpenPageTab(...args)
 }));
@@ -84,8 +92,7 @@ let mockDocumentPageData: {
   total: 0,
   partial: false
 };
-let mockModelAssets: MockAsset[] = [];
-let mockSvgAssets: MockAsset[] = [];
+let mockCanvasAssets: MockAsset[] = [];
 
 const mockDocumentPageQuery = jest.fn();
 const mockAssetsListQuery = jest.fn();
@@ -112,16 +119,9 @@ jest.mock("../../../trpc/client", () => ({
           options?: unknown
         ) => {
           mockAssetsListQuery(input, options);
-          if (input.content_type === "model") {
+          if (input.content_type === "application/vnd.nodetool.canvas+json") {
             return {
-              data: { assets: mockModelAssets, next: null },
-              isPending: false,
-              error: null
-            };
-          }
-          if (input.content_type === "image/svg+xml") {
-            return {
-              data: { assets: mockSvgAssets, next: null },
+              data: { assets: mockCanvasAssets, next: null },
               isPending: false,
               error: null
             };
@@ -235,23 +235,13 @@ const ALL_DOCUMENTS: MockDocument[] = [
   }
 ];
 
-const MODEL_ASSETS: MockAsset[] = [
+const CANVAS_ASSETS: MockAsset[] = [
   {
-    id: "m3-1",
-    name: "Studio Bottle Blockout.glb",
-    content_type: "model/gltf-binary",
+    id: "cv-1",
+    name: "Moodboard.canvas.json",
+    content_type: "application/vnd.nodetool.canvas+json",
     created_at: "2026-12-14T01:00:00Z",
     updated_at: "2026-12-14T01:30:00Z"
-  }
-];
-
-const SVG_ASSETS: MockAsset[] = [
-  {
-    id: "svg-1",
-    name: "Logo Lockup.svg",
-    content_type: "image/svg+xml",
-    created_at: "2026-12-14T00:30:00Z",
-    updated_at: "2026-12-14T00:45:00Z"
   }
 ];
 
@@ -271,8 +261,7 @@ describe("DocumentsPage", () => {
       total: ALL_DOCUMENTS.length,
       partial: false
     };
-    mockModelAssets = MODEL_ASSETS;
-    mockSvgAssets = SVG_ASSETS;
+    mockCanvasAssets = CANVAS_ASSETS;
     useAuth.setState({ user: { id: "u1" } as never });
     useWorkspaceTabsStore.setState({
       tabs: [],
@@ -312,7 +301,7 @@ describe("DocumentsPage", () => {
     expect(screen.queryByText(/Open →/)).not.toBeInTheDocument();
 
     const list = screen.getByRole("list", { name: "Project documents" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(11);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(10);
 
     // Storyboard metrics stay aligned and timelines show duration once.
     const storyboardCard = within(list).getByRole("button", {
@@ -332,12 +321,11 @@ describe("DocumentsPage", () => {
       "Batch Thumbnail Upscaler",
       "Social Aspect Exporter",
       "Key Art Composite",
-      "Logo Lockup.svg",
       "Voiceover Notes.md",
       "Launch Voiceover",
       "export-clips.js",
-      "Studio Bottle Blockout.glb",
-      "Interactive End Card"
+      "Interactive End Card",
+      "Moodboard"
     ]) {
       expect(within(list).getByRole("button", { name: title })).toBeInTheDocument();
     }
@@ -375,7 +363,7 @@ describe("DocumentsPage", () => {
     expect(
       screen.getByRole("button", { name: /Sort documents: Type/ })
     ).toBeInTheDocument();
-    expect(getOrderedTitles()[0]).toBe("Studio Bottle Blockout.glb");
+    expect(getOrderedTitles()[0]).toBe("Social Aspect Exporter");
 
     // Switch to compact List view and open a document.
     await user.click(screen.getByRole("button", { name: "List view" }));
@@ -384,7 +372,7 @@ describe("DocumentsPage", () => {
       "true"
     );
     const list = screen.getByRole("list", { name: "Project documents" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(11);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(10);
     await user.click(
       within(list).getByRole("button", { name: "Batch Thumbnail Upscaler" })
     );
@@ -399,10 +387,10 @@ describe("DocumentsPage", () => {
       name: "Document type filters"
     });
     expect(
-      within(filterGroup).getByRole("button", { name: /All.*11/ })
+      within(filterGroup).getByRole("button", { name: /All.*10/ })
     ).toHaveAttribute("aria-pressed", "true");
     expect(
-      within(filterGroup).getByRole("button", { name: /Sketches.*2/ })
+      within(filterGroup).getByRole("button", { name: /Sketches.*1/ })
     ).toBeInTheDocument();
     expect(
       within(filterGroup).getByRole("button", { name: /Scripts.*2/ })
@@ -411,23 +399,16 @@ describe("DocumentsPage", () => {
       within(filterGroup).getByRole("button", { name: /Text.*1/ })
     ).toBeInTheDocument();
     expect(
-      within(filterGroup).getByRole("button", { name: /3D.*1/ })
-    ).toBeInTheDocument();
-    expect(
       within(filterGroup).getByRole("button", { name: /Games.*1/ })
     ).toBeInTheDocument();
 
-    // Sketches chip includes both Sketch and SVG documents.
     await user.click(
       within(filterGroup).getByRole("button", { name: /Sketches/ })
     );
     let list = screen.getByRole("list", { name: "Project documents" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     expect(
       within(list).getByRole("button", { name: "Key Art Composite" })
-    ).toBeInTheDocument();
-    expect(
-      within(list).getByRole("button", { name: "Logo Lockup.svg" })
     ).toBeInTheDocument();
 
     // Scripts chip includes voiceover scripts and JS scripts.
@@ -449,14 +430,6 @@ describe("DocumentsPage", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     expect(
       within(list).getByRole("button", { name: "Voiceover Notes.md" })
-    ).toBeInTheDocument();
-
-    // 3D chip shows glTF / model3d assets.
-    await user.click(within(filterGroup).getByRole("button", { name: /3D/ }));
-    list = screen.getByRole("list", { name: "Project documents" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
-    expect(
-      within(list).getByRole("button", { name: "Studio Bottle Blockout.glb" })
     ).toBeInTheDocument();
   });
 
@@ -495,24 +468,49 @@ describe("DocumentsPage", () => {
       within(
         screen.getByRole("list", { name: "Project documents" })
       ).getAllByRole("listitem")
-    ).toHaveLength(11);
+    ).toHaveLength(10);
+  });
+
+  it("gives every grid card a cover, and names the type of a card with no metrics", () => {
+    renderPage();
+
+    const list = screen.getByRole("list", { name: "Project documents" });
+    const covers = within(list).getAllByTestId("cover");
+    expect(covers).toHaveLength(10);
+    expect(
+      within(
+        within(list).getByRole("button", { name: "Batch Thumbnail Upscaler" })
+      ).getByText("Workflow")
+    ).toBeInTheDocument();
+  });
+
+  it("asks for no asset but canvases, so 3D models and SVGs stay in the Library", () => {
+    renderPage();
+
+    const contentTypes = mockAssetsListQuery.mock.calls.map(
+      ([input]) => (input as { content_type?: string }).content_type
+    );
+    expect(new Set(contentTypes)).toEqual(
+      new Set(["application/vnd.nodetool.canvas+json"])
+    );
+    expect(
+      screen.queryByRole("button", { name: /^3D/ })
+    ).not.toBeInTheDocument();
   });
 
   it("opens the clicked document in a workspace tab", async () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(
-      screen.getByRole("button", { name: "Studio Bottle Blockout.glb" })
-    );
+    await user.click(screen.getByRole("button", { name: "Moodboard" }));
 
     const state = useWorkspaceTabsStore.getState();
-    expect(state.activeTabId).toBe("model3d:m3-1");
+    expect(state.activeTabId).toBe("canvas:cv-1");
     expect(state.tabs).toContainEqual(
       expect.objectContaining({
-        type: "model3d",
-        ref: "m3-1",
-        title: "Studio Bottle Blockout.glb",
+        type: "canvas",
+        ref: "cv-1",
+        title: "Moodboard",
         projectId: "proj-launch"
       })
     );
@@ -534,8 +532,7 @@ describe("DocumentsPage", () => {
   it("renders empty project state with New and Start from an example actions", async () => {
     const user = userEvent.setup();
     mockDocumentPageData = { documents: [], total: 0, partial: false };
-    mockModelAssets = [];
-    mockSvgAssets = [];
+    mockCanvasAssets = [];
     renderPage();
 
     expect(
@@ -575,6 +572,6 @@ describe("DocumentsPage", () => {
       within(
         screen.getByRole("list", { name: "Project documents" })
       ).getAllByRole("listitem")
-    ).toHaveLength(11);
+    ).toHaveLength(10);
   });
 });

@@ -12,8 +12,9 @@
  * the control that renders one does too.
  */
 
-import React, { memo, type ReactNode } from "react";
+import React, { memo, useCallback, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 
 import {
   Box,
@@ -22,15 +23,30 @@ import {
   MOTION,
   SPACING,
   Text,
+  ToolbarIconButton,
   TYPOGRAPHY,
   reducedMotion
 } from "../ui_primitives";
+import { openStoryboardOnCanvas } from "../creative_canvas/openStoryboardCanvas";
+import { sceneOrder } from "../../lib/storyboard/sceneOrder";
+import { useNotificationStore } from "../../stores/NotificationStore";
+import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
+import { getErrorMessage } from "../../utils/errorHandling";
 
 export interface SceneHeaderProps {
   /** 1-based derived scene position. */
   number: number;
   /** The scene's slugline. Absent on the implicit legacy header. */
   slugline?: string;
+  /** Optional storyboard id; falls back to the active storyboard tab. */
+  storyboardId?: string;
+  /** Optional scene id; derived from the storyboard's scene order when omitted. */
+  sceneId?: string;
+  /** Optional canvas title override. */
+  title?: string;
+  /** Optional project id; falls back to the active workspace tab. */
+  projectId?: string;
   /** Controls at the end of the row: the scene's clips. */
   actions?: ReactNode;
 }
@@ -66,9 +82,58 @@ const numberSx = {
 const SceneHeaderInner: React.FC<SceneHeaderProps> = ({
   number,
   slugline,
+  storyboardId,
+  sceneId,
+  title,
+  projectId,
   actions
 }) => {
   const { t, i18n } = useTranslation();
+  const activeTab = useWorkspaceTabsStore(
+    (state) => state.tabs.find((tab) => tab.id === state.activeTabId) ?? null
+  );
+  const resolvedStoryboardId =
+    storyboardId ??
+    (activeTab?.type === "storyboard" ? activeTab.ref : undefined);
+  const resolvedProjectId = projectId ?? activeTab?.projectId;
+
+  const handleExploreScene = useCallback(() => {
+    if (!resolvedStoryboardId) {
+      return;
+    }
+    const board = useStoryboardStore.getState().getBoard(resolvedStoryboardId);
+    const derivedSceneId =
+      sceneId ??
+      (board ? (sceneOrder(board.shots)[number - 1]?.sceneId ?? undefined) : undefined);
+    const resolvedTitle =
+      title ??
+      (slugline
+        ? `${slugline} Canvas`
+        : board?.title?.trim()
+          ? `${board.title.trim()} · Scene ${number}`
+          : `Scene ${number} Canvas`);
+    void openStoryboardOnCanvas({
+      storyboardId: resolvedStoryboardId,
+      sceneId: derivedSceneId,
+      title: resolvedTitle,
+      projectId: resolvedProjectId
+    }).catch((error: unknown) => {
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        alert: true,
+        dismissable: true,
+        content: getErrorMessage(error, "Could not open scene on canvas")
+      });
+    });
+  }, [
+    resolvedStoryboardId,
+    sceneId,
+    number,
+    title,
+    slugline,
+    resolvedProjectId
+  ]);
+
   return (
     <Box className="scene-header" sx={headerSx}>
       <FlexRow align="baseline" gap={SPACING.md} wrap>
@@ -80,7 +145,7 @@ const SceneHeaderInner: React.FC<SceneHeaderProps> = ({
         {slugline ? (
           <Caption color="secondary">{slugline}</Caption>
         ) : null}
-        {actions ? (
+        {actions || resolvedStoryboardId ? (
           <FlexRow
             align="center"
             gap={SPACING.xs}
@@ -88,6 +153,21 @@ const SceneHeaderInner: React.FC<SceneHeaderProps> = ({
             sx={{ ml: "auto", alignSelf: "center" }}
           >
             {actions}
+            {resolvedStoryboardId ? (
+              <ToolbarIconButton
+                className="scene-header-hover-action"
+                icon={<DashboardOutlinedIcon fontSize="small" />}
+                tooltip={t(
+                  "screens4_14.storyboard.sceneHeader.exploreOnCanvas",
+                  { defaultValue: "Explore scene on canvas" }
+                )}
+                ariaLabel={t(
+                  "screens4_14.storyboard.sceneHeader.exploreOnCanvas",
+                  { defaultValue: "Explore scene on canvas" }
+                )}
+                onClick={handleExploreScene}
+              />
+            ) : null}
           </FlexRow>
         ) : null}
       </FlexRow>

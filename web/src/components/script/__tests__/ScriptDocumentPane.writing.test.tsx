@@ -14,10 +14,9 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../StoryboardLinkControl", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 import { useScriptStore } from "../../../stores/script/ScriptStore";
 import { undoScript } from "../../../stores/script/timelineSync";

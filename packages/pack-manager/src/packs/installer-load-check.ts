@@ -153,14 +153,18 @@ export async function verifyPackLoads(snapshot: InstalledPackSnapshot, catalog: 
   if (nodePacks.length) {
     const resolution = snapshot.resolution;
     if (!resolution) { throw new Error("Node pack load checks need an installed pack project"); }
-    // The CLI's own SDK wins when it has one. Otherwise the project's hoisted copy does.
-    const expected = findPackageRoot(NODE_SDK_PACKAGE, resolution.cliRoot) ?? findPackageRoot(NODE_SDK_PACKAGE, resolution.projectRoot);
+    const projectRoot = realpathSync(resolution.projectRoot);
+    // The CLI's own SDK wins when it has one at the admitted version. Otherwise the project's hoisted copy does.
+    const cliSdk = hostCopy(NODE_SDK_PACKAGE, resolution);
+    const projectSdk = cliSdk?.accepted ? null : findPackageRoot(NODE_SDK_PACKAGE, projectRoot, projectRoot);
+    const expected = (cliSdk?.accepted ? cliSdk.root : null) ?? projectSdk ?? cliSdk?.root ?? null;
     if (!expected) { throw new Error("Node packs require an installed node-sdk"); }
     const sdk = sdkManifest.parse(JSON.parse(await readFile(join(expected, "package.json"), "utf8")));
     if (sdk.version !== context.coreVersion) { throw new Error("Node SDK version differs from the admitted core version"); }
+    if (projectSdk && !within(projectRoot, projectSdk)) { throw new Error("Node SDK resolves outside the pack project"); }
     const sdkPin = catalog.installPins?.find(pin => pin.name === NODE_SDK_PACKAGE);
-    if (sdkPin && within(resolution.projectRoot, expected)) {
-      const entry = (await readInstallTree(resolution.projectRoot)).find(item => item.realPath === expected);
+    if (sdkPin && within(projectRoot, expected)) {
+      const entry = (await readInstallTree(projectRoot)).find(item => item.realPath === expected);
       if (!entry || sdkPin.version !== entry.version || sdkPin.integrity !== entry.integrity) { throw new Error("Node SDK integrity differs from its catalog pin"); }
     }
     const typesByPack = new Map<string, string[]>();

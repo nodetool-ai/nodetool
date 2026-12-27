@@ -14,11 +14,13 @@
 
 import { and, desc, eq, like, lt, or, sql, type SQL } from "drizzle-orm";
 import {
+  effectiveAssetId,
   effectiveVoice,
   needsVoicing,
   currentTake,
   scriptLines
 } from "@nodetool-ai/timeline";
+import type { TimelineClip } from "@nodetool-ai/timeline";
 import type {
   ScriptLine as ProtocolScriptLine,
   ScriptSection as ProtocolScriptSection,
@@ -47,6 +49,7 @@ import { Prediction, type ProjectSpendGroup } from "./prediction.js";
 import { Script, type ScriptDocument } from "./script.js";
 import { Storyboard, type StoryboardDocument } from "./storyboard.js";
 import { TimelineSequence } from "./timeline-sequence.js";
+import { Workflow, type WorkflowGraph } from "./workflow.js";
 import {
   listDocumentFiles,
   type ProjectDocumentFile
@@ -169,15 +172,49 @@ export interface TimelinePreview {
   kind: "timeline";
   /** Total span the bars are laid out against. */
   durationMs: number;
+  /** Image and video assets spread over the cut. */
+  frames: ProjectThumbnail[];
   tracks: TimelinePreviewTrack[];
 }
 
+/** The opening shots of a board that has no still yet. */
+export interface StoryboardPreview {
+  kind: "storyboard";
+  shots: Array<{ text: string }>;
+}
+
+export interface WorkflowPreviewNode {
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** A workflow's graph as boxes and connections. */
+export interface WorkflowPreview {
+  kind: "workflow";
+  nodes: WorkflowPreviewNode[];
+  /** Indexes into `nodes`. */
+  edges: Array<{ source: number; target: number }>;
+}
+
+/** The first lines of a JS script. */
+export interface CodePreview {
+  kind: "code";
+  lines: string[];
+}
+
 /**
- * What a document card draws when it has no stills: a script's opening lines,
- * a cut's tracks as bars. Sliced down to what a 120px card shows, so a card
- * renders from the summary without fetching the document.
+ * What a document card draws when it has no stills. Sliced down to what a card
+ * shows, so a card renders from the summary without fetching the document.
  */
-export type ProjectDocumentPreview = ScriptPreview | TimelinePreview;
+export type ProjectDocumentPreview =
+  | StoryboardPreview
+  | ScriptPreview
+  | TimelinePreview
+  | WorkflowPreview
+  | CodePreview;
 
 /**
  * The kinds a project overview lists: every {@link ProjectDocumentKind}, the
@@ -259,6 +296,20 @@ const SCRIPT_PREVIEW_LINES = 4;
 const TIMELINE_PREVIEW_TRACKS = 3;
 const TIMELINE_PREVIEW_CLIPS = 16;
 
+/** Shots an unrendered board shows, and characters per shot. */
+const STORYBOARD_PREVIEW_SHOTS = 4;
+const STORYBOARD_PREVIEW_CHARS = 120;
+
+/** Nodes a workflow's miniature draws. */
+const WORKFLOW_PREVIEW_NODES = 60;
+/** The size of a node whose stored graph has none. */
+const WORKFLOW_NODE_WIDTH = 280;
+const WORKFLOW_NODE_HEIGHT = 160;
+
+/** Lines a JS script card excerpts, and characters per line. */
+const CODE_PREVIEW_LINES = 12;
+const CODE_PREVIEW_CHARS = 80;
+
 export function storyboardStatus(doc: StoryboardDocument): StoryboardStatus {
   return {
     kind: "storyboard",
@@ -284,6 +335,21 @@ export function storyboardThumbnails(
     });
   }
   return stills;
+}
+
+/** The opening shots of a board, or null when it has a still or no shots. */
+export function storyboardPreview(
+  doc: StoryboardDocument
+): StoryboardPreview | null {
+  if (doc.shots.length === 0 || doc.shots.some((shot) => shot.keyframe)) {
+    return null;
+  }
+  return {
+    kind: "storyboard",
+    shots: doc.shots.slice(0, STORYBOARD_PREVIEW_SHOTS).map((shot) => ({
+      text: (shot.action ?? "").slice(0, STORYBOARD_PREVIEW_CHARS)
+    }))
+  };
 }
 
 /** The pace speed a voicing of this script sends now, null for the default. */
@@ -350,9 +416,30 @@ function isPreviewTrack(
   return (PREVIEW_TRACK_TYPES as readonly string[]).includes(track.type);
 }
 
+type PreviewClipInput = Pick<
+  TimelineClip,
+  "trackId" | "startMs" | "durationMs"
+> &
+  Partial<Pick<TimelineClip, "mediaType" | "status" | "currentAssetId">>;
+
+/** Up to {@link MONTAGE_LIMIT} different pictures, spread evenly over the cut. */
+function timelineFrames(clips: readonly PreviewClipInput[]): ProjectThumbnail[] {
+  const assetIds = new Set<string>();
+  for (const clip of [...clips].sort((a, b) => a.startMs - b.startMs)) {
+    if (clip.mediaType !== "video" && clip.mediaType !== "image") continue;
+    const assetId = effectiveAssetId(clip);
+    if (assetId) assetIds.add(assetId);
+  }
+  const all = [...assetIds];
+  const count = Math.min(all.length, MONTAGE_LIMIT);
+  return Array.from({ length: count }, (_, i) => ({
+    asset_id: all[Math.floor((i * all.length) / count)]!
+  }));
+}
+
 export function timelinePreview(
   tracks: readonly PreviewTrackInput[],
-  clips: readonly { trackId: string; startMs: number; durationMs: number }[],
+  clips: readonly PreviewClipInput[],
   durationMs: number
 ): TimelinePreview {
   const ordered = tracks
@@ -362,6 +449,7 @@ export function timelinePreview(
   return {
     kind: "timeline",
     durationMs,
+    frames: timelineFrames(clips),
     tracks: ordered.map((track) => ({
       type: track.type,
       name: track.name ?? "",
@@ -374,6 +462,73 @@ export function timelinePreview(
           durationMs: clip.durationMs
         }))
     }))
+  };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const finite = (value: unknown, fallback: number): number =>
+  typeof value === "number" && Number.isFinite(value) ? value : fallback;
+
+/** Canvas furniture: a group frames other nodes and a comment runs nothing. */
+const UNDRAWN_NODE_TYPES: ReadonlySet<unknown> = new Set([
+  "nodetool.workflows.base_node.Group",
+  "nodetool.workflows.base_node.Comment"
+]);
+
+/**
+ * A workflow's miniature: each node's box and what connects to what. Null for
+ * an empty graph.
+ */
+export function workflowPreview(
+  graph: Pick<WorkflowGraph, "nodes" | "edges">
+): WorkflowPreview | null {
+  const position = (node: Record<string, unknown>) => {
+    const ui = isRecord(node["ui_properties"]) ? node["ui_properties"] : {};
+    const at = isRecord(ui["position"]) ? ui["position"] : {};
+    return { ui, x: finite(at["x"], 0), y: finite(at["y"], 0) };
+  };
+  const byId = new Map(graph.nodes.map((node) => [node["id"], node]));
+  const drawn = graph.nodes
+    .filter((node) => !UNDRAWN_NODE_TYPES.has(node["type"]))
+    .slice(0, WORKFLOW_PREVIEW_NODES);
+  if (drawn.length === 0) return null;
+
+  const indexOf = new Map(drawn.map((node, index) => [node["id"], index]));
+  const nodes = drawn.map((node) => {
+    const { ui, x, y } = position(node);
+    // A node in a group stores its position relative to the group.
+    const parent = node["parent_id"] ? byId.get(node["parent_id"]) : undefined;
+    const origin = parent ? position(parent) : { x: 0, y: 0 };
+    return {
+      type: typeof node["type"] === "string" ? node["type"] : "",
+      x: x + origin.x,
+      y: y + origin.y,
+      width: finite(ui["width"], WORKFLOW_NODE_WIDTH),
+      height: finite(ui["height"], WORKFLOW_NODE_HEIGHT)
+    };
+  });
+  const edges: WorkflowPreview["edges"] = [];
+  for (const edge of graph.edges) {
+    const source = indexOf.get(edge["source"]);
+    const target = indexOf.get(edge["target"]);
+    if (source !== undefined && target !== undefined) {
+      edges.push({ source, target });
+    }
+  }
+  return { kind: "workflow", nodes, edges };
+}
+
+/** The first lines of a JS script. Null for an empty body. */
+export function codePreview(code: string): CodePreview | null {
+  if (!code.trim()) return null;
+  return {
+    kind: "code",
+    lines: code
+      .trimStart()
+      .split("\n", CODE_PREVIEW_LINES)
+      .map((line) => line.trimEnd().slice(0, CODE_PREVIEW_CHARS))
   };
 }
 
@@ -821,7 +976,7 @@ const storyboardCard = (row: Storyboard): DocumentCard => {
   return {
     status: storyboardStatus(doc),
     thumbnails: storyboardThumbnails(doc),
-    preview: null
+    preview: storyboardPreview(doc)
   };
 };
 
@@ -1094,13 +1249,40 @@ async function loadCard(
 }
 
 /**
+ * A card on a page. It adds the picture of the kinds the overview and the
+ * project list only name: a workflow's graph and a JS script's code.
+ */
+async function loadPageCard(
+  type: ProjectSummaryDocumentType,
+  id: string
+): Promise<DocumentCard> {
+  switch (type) {
+    case "workflow": {
+      const row = await Workflow.get<Workflow>(id);
+      return row
+        ? { ...EMPTY_CARD, preview: workflowPreview(row.getGraph()) }
+        : EMPTY_CARD;
+    }
+    case "jsscript": {
+      const row = await JsScript.findById(id);
+      return row
+        ? { ...EMPTY_CARD, preview: codePreview(row.toDocument().code) }
+        : EMPTY_CARD;
+    }
+    default:
+      return loadCard(type, id);
+  }
+}
+
+/**
  * The cards on one page of a project's documents.
  *
  * {@link summarizeProject} reads every document whole, every entity and the
  * whole ledger, which is what the project overview needs. A page of four
  * cards needs none of that: the listing reads three columns per table, and
  * only the documents on the page are read whole and have their spend summed.
- * The order and the per-card fields match the overview's.
+ * The order and the per-card fields match the overview's, except the previews
+ * {@link loadPageCard} adds.
  */
 export async function summarizeProjectDocumentPage(
   userId: string,
@@ -1124,7 +1306,7 @@ export async function summarizeProjectDocumentPage(
   );
   const visible = refs.slice(page.offset, page.offset + page.limit);
   const [cards, spend] = await Promise.all([
-    Promise.all(visible.map((ref) => loadCard(ref.type, ref.ref))),
+    Promise.all(visible.map((ref) => loadPageCard(ref.type, ref.ref))),
     Prediction.spendByDocuments(
       userId,
       projectId,

@@ -229,6 +229,7 @@ export function App({
   const sessionAllow = useRef(new Set<string>());
   const active = useRef(false);
   const mounted = useRef(true);
+  const forceQuitOnError = useRef(false);
   const scrollGeneration = useRef(0);
   const [scrollKey, setScrollKey] = useState("0");
 
@@ -472,6 +473,7 @@ export function App({
         .reverse()
     );
     sessionAllow.current.clear();
+    forceQuitOnError.current = false;
     setTodos([]);
     setTasks({});
     setUsage("");
@@ -540,11 +542,24 @@ export function App({
   async function quit(): Promise<void> {
     try {
       await persist();
-      await saveSettings({ provider, model });
-      exit();
+      forceQuitOnError.current = false;
     } catch (error) {
-      setStatus(`Could not save session: ${errorText(error)}. Try /export.`);
+      if (forceQuitOnError.current) {
+        exit();
+        return;
+      }
+      forceQuitOnError.current = true;
+      const message = `Could not save session: ${errorText(error)}. Try /export, or press Ctrl+C / run /quit again to exit without saving.`;
+      add("system", message);
+      setStatus(message);
+      return;
     }
+    try {
+      await saveSettings({ provider, model });
+    } catch {
+      /* Do not trap the user in fullscreen chat if settings cannot be written. */
+    }
+    exit();
   }
   function tools(): import("@nodetool-ai/agents").Tool[] {
     const belt = [
@@ -762,6 +777,7 @@ export function App({
         thread.current = newSessionId();
         setSessionId(newSessionId());
         sessionAllow.current.clear();
+        forceQuitOnError.current = false;
         setClearedCount(0);
         setTodos([]);
         setTasks({});
@@ -975,7 +991,11 @@ export function App({
           }
         }
       } else {
-        const ctx = await createChatContext({ workspaceDir });
+        const ctx = await createChatContext({
+          workspaceDir,
+          signal: abort.signal
+        });
+        ctx.signal = abort.signal;
         const unsubscribe = ctx.addMessageListener(processEvent);
         // Generations in the turn emit prediction messages; the ledger turns
         // them into the rows `costs list` and `generations list` read.

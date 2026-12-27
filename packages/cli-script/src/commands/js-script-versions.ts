@@ -97,29 +97,92 @@ async function defaultValidate(document: unknown): Promise<JsScriptValidation> {
   return validateJsScriptDoc(document);
 }
 
+interface JsScriptVersionModels {
+  findScript: (id: string) => Promise<JsScriptRow | null>;
+  listForScript: (
+    jsScriptId: string,
+    opts: { limit?: number; saveType?: string }
+  ) => Promise<JsScriptVersionRow[]>;
+  findByVersion: (
+    jsScriptId: string,
+    version: number
+  ) => Promise<(JsScriptVersionRow & { delete: () => Promise<void> }) | null>;
+  snapshot: (
+    script: JsScriptRow,
+    opts: { saveType: "manual" | "restore"; name?: string | null }
+  ) => Promise<JsScriptVersionRow>;
+  updateFieldsIfUnchanged: (
+    id: string,
+    updatedAt: string,
+    fields: { document: string }
+  ) => Promise<JsScriptRow | null>;
+}
+
+/**
+ * Wrap the script and version models so a 12-character short script id
+ * resolved by `load` (or passed directly) reaches version queries under the
+ * row's canonical id.
+ */
+export function createJsScriptVersionStore(
+  models: JsScriptVersionModels
+): JsScriptVersionStore {
+  const resolvedIds = new Map<string, string>();
+  const resolveScriptId = async (id: string): Promise<string> => {
+    const cached = resolvedIds.get(id);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const row = await models.findScript(id);
+    if (row) {
+      resolvedIds.set(id, row.id);
+      return row.id;
+    }
+    return id;
+  };
+
+  return {
+    load: async (id) => {
+      const row = await models.findScript(id);
+      if (row) {
+        resolvedIds.set(id, row.id);
+      }
+      return row;
+    },
+    listVersions: async (jsScriptId, opts) =>
+      await models.listForScript(await resolveScriptId(jsScriptId), opts),
+    findVersion: async (jsScriptId, version) =>
+      await models.findByVersion(await resolveScriptId(jsScriptId), version),
+    snapshot: async (script, opts) => await models.snapshot(script, opts),
+    restore: async (script, version) =>
+      await models.updateFieldsIfUnchanged(script.id, script.updated_at, {
+        document: version.document
+      }),
+    deleteVersion: async (jsScriptId, version) => {
+      const row = await models.findByVersion(
+        await resolveScriptId(jsScriptId),
+        version
+      );
+      if (row) await row.delete();
+    }
+  };
+}
+
 async function defaultStore(): Promise<JsScriptVersionStore> {
   const { JsScript, JsScriptVersion } =
     await import("@nodetool-ai/models");
   const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
   await setupLocalDb({ unlockSecrets: false });
 
-  return {
-    load: async (id) => await JsScript.findById(id),
-    listVersions: async (jsScriptId, opts) =>
-      await JsScriptVersion.listForScript(jsScriptId, opts),
-    findVersion: async (jsScriptId, version) =>
-      await JsScriptVersion.findByVersion(jsScriptId, version),
-    snapshot: async (script, opts) =>
-      await JsScriptVersion.snapshot(script, opts),
-    restore: async (script, version) =>
-      await JsScript.updateFieldsIfUnchanged(script.id, script.updated_at, {
-        document: version.document
-      }),
-    deleteVersion: async (jsScriptId, version) => {
-      const row = await JsScriptVersion.findByVersion(jsScriptId, version);
-      if (row) await row.delete();
-    }
-  };
+  return createJsScriptVersionStore({
+    findScript: (id) => JsScript.findById(id),
+    listForScript: (jsScriptId, opts) =>
+      JsScriptVersion.listForScript(jsScriptId, opts),
+    findByVersion: (jsScriptId, version) =>
+      JsScriptVersion.findByVersion(jsScriptId, version),
+    snapshot: (script, opts) => JsScriptVersion.snapshot(script, opts),
+    updateFieldsIfUnchanged: (id, updatedAt, fields) =>
+      JsScript.updateFieldsIfUnchanged(id, updatedAt, fields)
+  });
 }
 
 const spec: VersionCommandSpec<

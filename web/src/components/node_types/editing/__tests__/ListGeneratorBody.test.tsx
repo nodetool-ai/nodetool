@@ -17,10 +17,9 @@ const nodeId = "node-1";
 let mockStreamBuffer: string[] | undefined;
 
 // The model chip reads the node store, which this suite does not provide.
-jest.mock("../../../node/NodeModelChips", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../node/NodeModelChips", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 jest.mock("../../../../stores/WorkflowRunsStore", () => ({
   __esModule: true,

@@ -97,6 +97,7 @@ describe("OpenMenu guided flows", () => {
       .map((item) => item.querySelector(".MuiListItemText-primary")?.textContent);
 
     expect(collapsedItems).toEqual([
+      "Canvas",
       "Image, video or audio",
       "Chat",
       "Storyboard",
@@ -118,6 +119,7 @@ describe("OpenMenu guided flows", () => {
       .map((item) => item.querySelector(".MuiListItemText-primary")?.textContent);
 
     expect(expandedItems).toEqual([
+      "Canvas",
       "Image, video or audio",
       "Chat",
       "Storyboard",

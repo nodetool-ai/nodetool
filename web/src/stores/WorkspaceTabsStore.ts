@@ -64,7 +64,10 @@ export type WorkspaceTabType =
   // `ref` is the Create session's thread id (kind "create"), filed in a
   // project like a chat. The Create view opened before sessions existed has
   // `ref` `CREATE_REF`, records nothing, and stays global.
-  | "create";
+  | "create"
+  // A Creative Canvas tab: a free spatial board for media, notes, ink, and
+  // live-linked assets and documents.
+  | "canvas";
 
 export type WorkspaceTabMode = "view" | "edit";
 

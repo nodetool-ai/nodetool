@@ -97,6 +97,56 @@ export function unreadOutputIssues(
   return issues;
 }
 
+function validationIssueKey(issue: GraphValidationIssue): string {
+  return JSON.stringify([
+    issue.severity,
+    issue.code,
+    issue.nodeId ?? null,
+    issue.nodeType ?? null,
+    issue.edgeId ?? null,
+    issue.packId ?? null,
+    issue.message
+  ]);
+}
+
+function mergeValidationIssues(
+  authoredIssues: readonly GraphValidationIssue[],
+  collapsedIssues: readonly GraphValidationIssue[]
+): GraphValidationIssue[] {
+  const remainingFromAuthored = new Map<string, number>();
+  for (const issue of authoredIssues) {
+    const key = validationIssueKey(issue);
+    remainingFromAuthored.set(key, (remainingFromAuthored.get(key) ?? 0) + 1);
+  }
+  const merged = [...authoredIssues];
+  for (const issue of collapsedIssues) {
+    const key = validationIssueKey(issue);
+    const remaining = remainingFromAuthored.get(key) ?? 0;
+    if (remaining > 0) {
+      remainingFromAuthored.set(key, remaining - 1);
+      continue;
+    }
+    merged.push(issue);
+  }
+  return merged;
+}
+
+function countValidationIssues(
+  issues: readonly GraphValidationIssue[]
+): GraphValidationReport["counts"] {
+  const counts = { errors: 0, warnings: 0, info: 0 };
+  for (const issue of issues) {
+    if (issue.severity === "error") {
+      counts.errors += 1;
+    } else if (issue.severity === "warning") {
+      counts.warnings += 1;
+    } else {
+      counts.info += 1;
+    }
+  }
+  return counts;
+}
+
 export async function runValidate(
   ref: string,
   deps: ValidateDeps
@@ -155,15 +205,13 @@ export async function runValidate(
         ? []
         : localRegistry.validateNode(descriptor, connected)
     });
+    const issues = mergeValidationIssues(authored.issues, graphReport.issues);
+    const counts = countValidationIssues(issues);
     graphReport = {
       ...authored,
-      ok: authored.ok && graphReport.ok,
-      issues: [...authored.issues, ...graphReport.issues],
-      counts: {
-        errors: authored.counts.errors + graphReport.counts.errors,
-        warnings: authored.counts.warnings + graphReport.counts.warnings,
-        info: authored.counts.info + graphReport.counts.info
-      }
+      ok: counts.errors === 0,
+      issues,
+      counts
     };
   }
   const unread = unreadOutputIssues(graph, registryView);

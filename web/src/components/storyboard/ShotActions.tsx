@@ -21,6 +21,7 @@ import {
   resolveEffectiveProductionRequirement,
   shotRenderMode
 } from "@nodetool-ai/protocol";
+import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
@@ -54,6 +55,9 @@ import {
 } from "../../hooks/useResolvedMediaUri";
 import { useAssetUpload } from "../../serverState/useAssetUpload";
 import { useNotificationStore } from "../../stores/NotificationStore";
+import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
+import { openStoryboardOnCanvas } from "../creative_canvas/openStoryboardCanvas";
+import { getErrorMessage } from "../../utils/errorHandling";
 import { mediaRefFromAsset } from "../../utils/mediaRef";
 import { captureLastFrame } from "./lastFrame";
 
@@ -84,6 +88,8 @@ interface ShotActionsProps {
   placement?: "hover" | "inline";
   /** Plays the storyboard slideshow starting from this shot. */
   onPlay?: () => void;
+  /** The shot is part of a scene clip, so its own render says so. */
+  renderAlone?: boolean;
   /** Opens the shot's editor. Without it there is no edit action. */
   onEdit?: (shotId: string, focus: "fields" | "dialogue") => void;
   /** Called after the shot is deleted, for a surface that showed it. */
@@ -102,6 +108,7 @@ const swallowEvent = (event: React.SyntheticEvent): void => {
 const hiddenInputSx = { display: "none" } as const;
 
 const ShotActionsInner: React.FC<ShotActionsProps> = ({
+  renderAlone,
   boardId,
   shot,
   readOnly,
@@ -240,6 +247,33 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
     () => onEdit?.(shot.id, "fields"),
     [onEdit, shot.id]
   );
+
+  const handleExploreOnCanvas = useCallback(() => {
+    const board = useStoryboardStore.getState().getBoard(boardId);
+    const activeTab = useWorkspaceTabsStore.getState().getActiveTab();
+    const projectId =
+      activeTab?.type === "storyboard" && activeTab.ref === boardId
+        ? activeTab.projectId
+        : activeTab?.projectId;
+    const shotLabel = shot.slug?.trim() || `Shot ${shot.index + 1}`;
+    const title = board?.title?.trim()
+      ? `${board.title.trim()} · ${shotLabel}`
+      : `${shotLabel} Canvas`;
+    void openStoryboardOnCanvas({
+      storyboardId: boardId,
+      sceneId: shot.scene_id,
+      shotId: shot.id,
+      title,
+      projectId
+    }).catch((error: unknown) => {
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        alert: true,
+        dismissable: true,
+        content: getErrorMessage(error, "Could not open shot on canvas")
+      });
+    });
+  }, [boardId, shot.id, shot.index, shot.scene_id, shot.slug]);
 
   const handleUpload = useCallback(
     (files: File[]) => {
@@ -405,6 +439,9 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
             : undefined
         }
         onRenderClip={showMenuRenderClip ? handleRenderClip : undefined}
+        renderClipLabel={
+          renderAlone ? t("sceneClipBracket.renderAlone") : undefined
+        }
         renderClipDisabled={clipNeedsStill}
         renderDisabled={isGenerating}
         onStopGeneration={!readOnly && isGenerating ? handleStopGeneration : undefined}
@@ -487,6 +524,16 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
                 onClick={handleEdit}
               />
             )}
+            <ToolbarIconButton
+              icon={<DashboardOutlinedIcon fontSize="inherit" />}
+              tooltip={t("screens4_15.storyboard.shotCard.exploreOnCanvas", {
+                defaultValue: "Explore on canvas"
+              })}
+              ariaLabel={t("screens4_15.storyboard.shotCard.exploreOnCanvas", {
+                defaultValue: "Explore on canvas"
+              })}
+              onClick={handleExploreOnCanvas}
+            />
           </>
         )}
       </ShotHoverToolbar>

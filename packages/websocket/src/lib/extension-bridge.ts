@@ -1,7 +1,8 @@
 /**
  * Local-only Chrome extension WebSocket bridge and 1-click pairing route.
  *
- * Mounts two endpoints strictly on local installs (never on `isCloudProfile()`):
+ * Mounts two endpoints strictly on local installs. A server that other people
+ * sign in to, or the cloud profile, gets neither ({@link isExtensionBridgeAvailable}):
  *   - `GET /ws/extension` (WebSocket): loopback-only, paired with a persisted
  *     32-byte hex token checked via `crypto.timingSafeEqual`, attached to the
  *     process-wide {@link ExtensionWsHub}.
@@ -25,12 +26,24 @@ import {
   registerExtensionHub,
   type ExtensionWsSocket
 } from "@nodetool-ai/browser";
+import { isSharedServer } from "@nodetool-ai/config";
 import { isCloudProfile } from "./cloud-profile.js";
 import { isLoopbackAddress } from "./localhost-trust.js";
 
 const TOKEN_ENV = "NODETOOL_EXTENSION_TOKEN";
 const TOKEN_FILE_NAME = "extension-bridge-token";
 const DEFAULT_PORT = 7777;
+
+/**
+ * Whether this server may pair with the browser extension. The extension
+ * drives its user's own signed-in Chrome, so only a server that belongs to
+ * one person offers it: never the cloud profile, and never a server that
+ * enforces sign-in, where every signed-in person could read the pairing
+ * token.
+ */
+export function isExtensionBridgeAvailable(): boolean {
+  return !isCloudProfile() && !isSharedServer();
+}
 
 const PAIR_PAGE_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
@@ -87,8 +100,8 @@ export function defaultExtensionTokenPath(): string {
 export function getOrCreateExtensionBridgeToken(
   options: ExtensionBridgeTokenOptions = {}
 ): string {
-  if (isCloudProfile()) {
-    throw new Error("The browser extension bridge is disabled on the cloud profile");
+  if (!isExtensionBridgeAvailable()) {
+    throw new Error("The browser extension bridge is off on a shared server");
   }
   const envToken = (options.envToken ?? process.env[TOKEN_ENV] ?? "").trim();
   if (envToken.length > 0) return envToken;
@@ -125,7 +138,7 @@ export function verifyExtensionBridgeToken(
 export function buildExtensionPairInfo(
   options: ExtensionBridgeTokenOptions & { port?: number } = {}
 ): ExtensionPairInfo {
-  if (isCloudProfile()) {
+  if (!isExtensionBridgeAvailable()) {
     throw new Error("The browser extension pairs only with a local NodeTool server");
   }
   const port = options.port ?? getExtensionBridgePort();
@@ -306,7 +319,7 @@ export function registerExtensionBridgeRoutes(
 
   app.get("/ws/extension", { websocket: true }, (socket: WebSocket, req) => {
     const peerAddress = req.socket?.remoteAddress ?? req.ip ?? "";
-    if (isCloudProfile() || !isLoopbackAddress(peerAddress)) {
+    if (!isExtensionBridgeAvailable() || !isLoopbackAddress(peerAddress)) {
       socket.close(4003, "Forbidden");
       return;
     }
@@ -339,7 +352,7 @@ export function registerExtensionBridgeRoutes(
   });
 
   app.get("/api/extension/pair", async (req, reply) => {
-    if (isCloudProfile()) {
+    if (!isExtensionBridgeAvailable()) {
       return reply.status(404).send({ detail: "Not found" });
     }
     const peerAddress = req.socket?.remoteAddress ?? req.ip ?? "";

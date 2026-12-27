@@ -1,5 +1,6 @@
 /**
- * The cloud profile drops the `browser_*` capabilities.
+ * The cloud profile, and any server that enforces sign-in, drop the
+ * `browser_*` capabilities.
  *
  * Two doors have to agree. The belt every host assembles
  * (`availableBuiltinToolNames`) is what a model sees, so dropping a name there
@@ -49,7 +50,22 @@ const { UNGATED, createCapabilityRun } = await import(
   "../src/capabilities/invoke.js"
 );
 
-const KEYS = ["NODETOOL_NODE_PROFILE", "NODETOOL_ENV"] as const;
+const KEYS = [
+  "NODETOOL_NODE_PROFILE",
+  "NODETOOL_ENV",
+  "OIDC_ISSUER",
+  "OIDC_CLIENT_ID",
+  "SUPABASE_URL",
+  "SUPABASE_KEY"
+] as const;
+
+/** A self-hosted server that people sign in to with SSO. */
+function enforceSignIn(): void {
+  process.env["NODETOOL_ENV"] = "production";
+  process.env["NODETOOL_NODE_PROFILE"] = "full";
+  process.env["OIDC_ISSUER"] = "https://idp.example.test";
+  process.env["OIDC_CLIENT_ID"] = "nodetool";
+}
 const saved: Record<string, string | undefined> = {};
 
 /** Every `browser_*` name the module declares. */
@@ -88,6 +104,16 @@ describe("isBrowserEnabled", () => {
     process.env["NODETOOL_NODE_PROFILE"] = "full";
     expect(isBrowserEnabled()).toBe(true);
   });
+
+  it("is off on a self-hosted server that enforces sign-in", () => {
+    enforceSignIn();
+    expect(isBrowserEnabled()).toBe(false);
+    delete process.env["OIDC_ISSUER"];
+    delete process.env["OIDC_CLIENT_ID"];
+    process.env["SUPABASE_URL"] = "https://project.supabase.test";
+    process.env["SUPABASE_KEY"] = "anon";
+    expect(isBrowserEnabled()).toBe(false);
+  });
 });
 
 describe("the belt", () => {
@@ -124,6 +150,12 @@ describe("the belt", () => {
     const names = availableBuiltinToolNames();
     for (const name of BROWSER_NAMES) expect(names).toContain(name);
   });
+
+  it("drops them on a self-hosted server that enforces sign-in", () => {
+    enforceSignIn();
+    const names = availableBuiltinToolNames();
+    for (const name of BROWSER_NAMES) expect(names).not.toContain(name);
+  });
 });
 
 describe("the capabilities themselves", () => {
@@ -141,6 +173,17 @@ describe("the capabilities themselves", () => {
       });
     }
     // The refusal is before the action layer, not a failure inside it.
+    expect(reached).toEqual([]);
+  });
+
+  it("every one refuses on a server that enforces sign-in", async () => {
+    enforceSignIn();
+
+    for (const entry of browserModule.exports) {
+      await expect(entry.impl(run, {})).resolves.toEqual({
+        error: BROWSER_DISABLED_ERROR
+      });
+    }
     expect(reached).toEqual([]);
   });
 

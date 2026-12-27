@@ -13,6 +13,8 @@ const searchHfHub = vi.fn();
 const listAllHfModels = vi.fn();
 const readCachedHfModels = vi.fn();
 const startDownload = vi.fn();
+const closeLocalDb = vi.fn(async () => undefined);
+const rpcQuery = vi.fn();
 const storedSettings = new Map<string, string>();
 const resolveStoredHfEndpoint = vi.fn(
   async (read?: (key: string) => Promise<string | null>) =>
@@ -20,10 +22,14 @@ const resolveStoredHfEndpoint = vi.fn(
 );
 
 vi.mock("@nodetool-ai/cli-local/local-db", () => ({
-  setupLocalDb: vi.fn(async () => undefined)
+  setupLocalDb: vi.fn(async () => undefined),
+  closeLocalDb
 }));
 vi.mock("@nodetool-ai/cli-local/local-secrets", () => ({
   resolveLocalSecret: vi.fn(async (key: string) => storedSettings.get(key) ?? null)
+}));
+vi.mock("@nodetool-ai/cli-common/rpc-client", () => ({
+  createRpcClient: () => ({ query: rpcQuery })
 }));
 
 class FakeDownloadManager {
@@ -88,6 +94,29 @@ vi.mock("@nodetool-ai/runtime", () => ({
       path: null,
       downloaded: false,
       modality: "asr",
+      provider: "openai",
+      supported_systems: ["linux"]
+    },
+    {
+      id: "gpt-image-2",
+      type: "image_model",
+      name: "GPT Image 2",
+      repo_id: null,
+      path: null,
+      downloaded: false,
+      modality: "image",
+      task: "text_to_image",
+      provider: "openai"
+    },
+    {
+      id: "gpt-image-2",
+      type: "image_model",
+      name: "GPT Image 2",
+      repo_id: null,
+      path: null,
+      downloaded: false,
+      modality: "image",
+      task: "image_to_image",
       provider: "openai"
     }
   ]
@@ -149,6 +178,8 @@ beforeEach(() => {
   listAllHfModels.mockReset();
   readCachedHfModels.mockReset();
   startDownload.mockReset();
+  closeLocalDb.mockClear();
+  rpcQuery.mockReset();
   storedSettings.clear();
 });
 
@@ -228,14 +259,27 @@ describe("models list-hf", () => {
     expect(searchHfHub).not.toHaveBeenCalled();
   });
 
-  it("exits(1) when searchHfHub throws", async () => {
+  it("exits(1) when searchHfHub throws, closes local DB, and emits JSON error with --json", async () => {
     searchHfHub.mockRejectedValueOnce(new Error("Unknown model type 'foo'"));
     const program = await buildProgram();
-    const { exitCode, stderr } = await captureOutput(() =>
-      program.parseAsync(["node", "cli", "models", "list-hf", "foo"])
+    const { exitCode, stderr, stdout } = await captureOutput(() =>
+      program.parseAsync(["node", "cli", "models", "list-hf", "foo", "--json"])
     );
     expect(exitCode).toBe(1);
     expect(stderr).toContain("Unknown");
+    expect(JSON.parse(stdout.trim())).toEqual({ error: "Unknown model type 'foo'" });
+    expect(closeLocalDb).toHaveBeenCalledTimes(1);
+  });
+
+  it("emits JSON error with --json when --limit is invalid", async () => {
+    const program = await buildProgram();
+    const { exitCode, stdout, stderr } = await captureOutput(() =>
+      program.parseAsync(["node", "cli", "models", "list-hf", "qwen2", "--limit", "0", "--json"])
+    );
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("--limit must be an integer");
+    expect(JSON.parse(stdout.trim()).error).toContain("--limit must be an integer");
+    expect(closeLocalDb).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -416,5 +460,76 @@ describe("models recommended", () => {
     );
     const rows = JSON.parse(stdout.trim()) as unknown[];
     expect(rows).toHaveLength(3);
+  });
+
+  it("emits JSON error on invalid --category when --json is set", async () => {
+    const program = await buildProgram();
+    const { exitCode, stdout, stderr } = await captureOutput(() =>
+      program.parseAsync([
+        "node",
+        "cli",
+        "models",
+        "recommended",
+        "--category",
+        "bogus",
+        "--json"
+      ])
+    );
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("Invalid --category");
+    expect(JSON.parse(stdout.trim()).error).toContain("Invalid --category");
+  });
+
+  it("handles --check-servers when server strips modality/task/supported_systems and preserves category/system filters", async () => {
+    rpcQuery.mockResolvedValueOnce([
+      { id: "gpt-4o-mini", type: "language_model", name: "GPT-4o mini", provider: "openai", downloaded: true },
+      { id: "whisper-1", type: "asr_model", name: "Whisper", provider: "openai", downloaded: false },
+      { id: "gpt-image-2", type: "image_model", name: "GPT Image 2", provider: "openai", downloaded: false },
+      { id: "gpt-image-2", type: "image_model", name: "GPT Image 2", provider: "openai", downloaded: false }
+    ]);
+    const program = await buildProgram();
+    const { exitCode, stdout } = await captureOutput(() =>
+      program.parseAsync([
+        "node",
+        "cli",
+        "models",
+        "recommended",
+        "--check-servers",
+        "--api-url",
+        "http://localhost:7777",
+        "--category",
+        "image-image-to-image",
+        "--json"
+      ])
+    );
+    expect(exitCode).toBeNull();
+    const rows = JSON.parse(stdout.trim()) as Array<{ id: string; modality: string; task: string }>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: "gpt-image-2", modality: "image", task: "image_to_image" });
+  });
+
+  it("filters --check-servers results by --system using backfilled supported_systems", async () => {
+    rpcQuery.mockResolvedValueOnce([
+      { id: "gpt-4o-mini", type: "language_model", name: "GPT-4o mini", provider: "openai", downloaded: true },
+      { id: "whisper-1", type: "asr_model", name: "Whisper", provider: "openai", downloaded: false }
+    ]);
+    const program = await buildProgram();
+    const { exitCode, stdout } = await captureOutput(() =>
+      program.parseAsync([
+        "node",
+        "cli",
+        "models",
+        "recommended",
+        "--check-servers",
+        "--api-url",
+        "http://localhost:7777",
+        "--system",
+        "darwin",
+        "--json"
+      ])
+    );
+    expect(exitCode).toBeNull();
+    const rows = JSON.parse(stdout.trim()) as Array<{ id: string }>;
+    expect(rows.map((r) => r.id)).toEqual(["gpt-4o-mini"]);
   });
 });

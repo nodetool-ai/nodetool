@@ -380,6 +380,18 @@ function verticalBoxBlurFloat(
   }
 }
 
+const FEATHER_PASSES = 3;
+
+function normalizeFeatherRadius(radiusPx: number): number {
+  if (!Number.isFinite(radiusPx)) {
+    return 0;
+  }
+  return Math.max(
+    0,
+    Math.min(MAX_SELECTION_FEATHER_RADIUS, Math.round(radiusPx))
+  );
+}
+
 /**
  * Approximate Gaussian feather via three box blurs, in place. Values are
  * clamped without peak renormalization (Photoshop-like: thin selections stay
@@ -391,14 +403,10 @@ export function featherSelectionInPlace(
   sel: RasterSelection,
   radiusPx: number
 ): void {
-  const requestedRadius = Math.max(
-    0,
-    Math.min(MAX_SELECTION_FEATHER_RADIUS, Math.round(radiusPx))
-  );
-  if (requestedRadius <= 0) {
+  const requestedRadius = normalizeFeatherRadius(radiusPx);
+  if (requestedRadius <= 0 || !isValidSelection(sel)) {
     return;
   }
-  const passes = 3;
   const blurRadius = Math.max(1, Math.round(requestedRadius / 2));
   const { width: w, height: h, data } = sel;
   const n = w * h;
@@ -407,7 +415,7 @@ export function featherSelectionInPlace(
   for (let i = 0; i < n; i += 1) {
     cur[i] = data[i];
   }
-  for (let p = 0; p < passes; p += 1) {
+  for (let p = 0; p < FEATHER_PASSES; p += 1) {
     horizontalBoxBlurFloat(cur, tmp, w, h, blurRadius);
     verticalBoxBlurFloat(tmp, cur, w, h, blurRadius);
   }
@@ -416,12 +424,69 @@ export function featherSelectionInPlace(
   }
 }
 
-/** {@link featherSelectionInPlace} on a copy. */
+/**
+ * {@link featherSelectionInPlace} on a copy, expanding the mask bounds as
+ * needed so the outward feather tail is not clipped on tight masks.
+ */
 export function featherSelection(
   sel: RasterSelection,
   radius: number
 ): RasterSelection {
-  const out = cloneSelection(sel);
-  featherSelectionInPlace(out, radius);
+  const requestedRadius = normalizeFeatherRadius(radius);
+  if (requestedRadius <= 0 || !isValidSelection(sel)) {
+    return cloneSelection(sel);
+  }
+  const { width, height, data } = sel;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (data[row + x] > 0) {
+        if (x < minX) {
+          minX = x;
+        }
+        if (y < minY) {
+          minY = y;
+        }
+        if (x > maxX) {
+          maxX = x;
+        }
+        maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) {
+    return cloneSelection(sel);
+  }
+  const blurRadius = Math.max(1, Math.round(requestedRadius / 2));
+  const bleed = FEATHER_PASSES * blurRadius;
+  const padLeft = Math.max(0, bleed - minX);
+  const padTop = Math.max(0, bleed - minY);
+  const padRight = Math.max(0, bleed - (width - 1 - maxX));
+  const padBottom = Math.max(0, bleed - (height - 1 - maxY));
+  if (padLeft === 0 && padTop === 0 && padRight === 0 && padBottom === 0) {
+    const out = cloneSelection(sel);
+    featherSelectionInPlace(out, requestedRadius);
+    return out;
+  }
+  const outW = width + padLeft + padRight;
+  const outH = height + padTop + padBottom;
+  const outData = new Uint8ClampedArray(outW * outH);
+  for (let y = 0; y < height; y += 1) {
+    const srcOff = y * width;
+    const dstOff = (y + padTop) * outW + padLeft;
+    outData.set(data.subarray(srcOff, srcOff + width), dstOff);
+  }
+  const out: RasterSelection = {
+    width: outW,
+    height: outH,
+    data: outData,
+    originX: (sel.originX ?? 0) - padLeft,
+    originY: (sel.originY ?? 0) - padTop
+  };
+  featherSelectionInPlace(out, requestedRadius);
   return out;
 }

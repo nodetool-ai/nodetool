@@ -18,10 +18,9 @@ jest.mock("../../../contexts/WorkflowManagerContext", () => ({
   ) => selector({ setCurrentWorkflowId })
 }));
 
-jest.mock("../../panels/FrontendToolRuntimeSync", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../panels/FrontendToolRuntimeSync", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 /**
  * The layout Puck emits once the author has picked a theme: the shell seeds

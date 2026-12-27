@@ -9,7 +9,7 @@
  */
 
 import { promises as fs } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
 export interface CachedTjsModel {
   repo_id: string;
@@ -111,10 +111,34 @@ export async function scanTransformersJsCache(
   return results;
 }
 
-/** Check whether a single repo is present in the cache (cheap, no recursion). */
+function parseRepoId(repoId: string): [string, string] | null {
+  if (!repoId || repoId.includes("\0") || repoId.includes("\\")) return null;
+  const parts = repoId.split("/");
+  if (parts.length !== 2) return null;
+  const [org, repo] = parts;
+  if (
+    !org ||
+    !repo ||
+    org === "." ||
+    org === ".." ||
+    repo === "." ||
+    repo === ".."
+  ) {
+    return null;
+  }
+  return [org, repo];
+}
+
+/** Check whether a single repo is present in the cache. */
 export async function isRepoCached(
   cacheDir: string,
   repoId: string
 ): Promise<boolean> {
-  return dirHasAnyFile(join(cacheDir, repoId));
+  const parsed = parseRepoId(repoId);
+  if (!parsed) return false;
+  const root = resolve(cacheDir);
+  const target = resolve(root, parsed[0], parsed[1]);
+  const rel = relative(root, target);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return false;
+  return dirHasAnyFile(target);
 }

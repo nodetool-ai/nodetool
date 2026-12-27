@@ -7,7 +7,7 @@ import { hasAnyField, someFieldSet } from "../schema-rules/common.js";
 import { cameraFromSentence, screenplayReferences, shotGraphicsElements } from "../schema-rules/storyboards.js";
 import { cameraPresetIdsSchema } from "../creative.js";
 import type { Screenplay, Shot, StoryboardBeat } from "../creative.js";
-import { SCENE_CLIP_MAX_SHOTS, SCENE_CLIP_MIN_SHOTS } from "../one-take.js";
+import { SCENE_CLIP_MAX_SHOTS } from "../one-take.js";
 import {
   creativeContext,
   productionRequirement,
@@ -34,11 +34,102 @@ const mediaRef = z
   })
   .passthrough();
 
+// Mirrors `ClipComposition` in `clip-edits.ts`: what a composed clip was built from.
+export const clipComposition = z.object({
+  base_asset_id: z.string().min(1),
+  edit_ids: z.array(z.string().min(1))
+});
+
+// Mirrors `ClipVersion`: a rendered clip that can say which take it came from.
+const clipVersionRef = mediaRef.extend({
+  composed_from: clipComposition.optional(),
+  take: z
+    .object({
+      id: z.string(),
+      from_asset_id: z.string(),
+      note_ids: z.array(z.string()),
+      still_asset_id: z.string().optional(),
+      direction: z.string()
+    })
+    .passthrough()
+    .optional(),
+  covers: z
+    .array(
+      z.object({
+        shot_id: z.string(),
+        start_seconds: z.number(),
+        end_seconds: z.number()
+      })
+    )
+    .optional(),
+  waits_for_pick: z.boolean().optional()
+});
+
 const shotModelRef = z.object({
   id: z.string(),
   provider: z.string(),
   name: z.string().optional()
 });
+
+// Mirrors `ClipEdit` in `clip-edits.ts`: a repair of a time range in a clip.
+export const clipEditMark = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("stroke"),
+    points: z.array(z.tuple([z.number(), z.number()])),
+    text: z.string().optional()
+  }),
+  z.object({
+    kind: z.literal("note"),
+    x: z.number(),
+    y: z.number(),
+    text: z.string()
+  })
+]);
+// Mirrors `TakeNote` in `clip-takes.ts`.
+export const takeNote = z
+  .object({
+    id: z.string(),
+    take_asset_id: z.string(),
+    seconds: z.number().min(0),
+    text: z.string(),
+    marks: z.array(clipEditMark),
+    created_by: z.enum(["user", "agent"])
+  })
+  .passthrough();
+export const clipEdit = z
+  .object({
+    id: z.string(),
+    base_asset_id: z.string(),
+    start_seconds: z.number().min(0),
+    end_seconds: z.number().positive(),
+    frame_seconds: z.number().min(0),
+    comment: z.string(),
+    marks: z.array(clipEditMark),
+    instruction: z.string().optional(),
+    frame_asset_id: z.string().nullable().optional(),
+    send_frame: z.boolean().optional(),
+    model: shotModelRef.optional(),
+    source_asset_id: z.string().optional(),
+    result_asset_id: z.string().nullable().optional(),
+    status: z.enum(["open", "rendering", "ready", "kept", "failed"]),
+    failure_reason: z.string().optional(),
+    source_edit_ids: z.array(z.string()).optional(),
+    run: z
+      .object({
+        request_id: z.string(),
+        started_at: z.string(),
+        source_asset_id: z.string().optional(),
+        source_edit_ids: z.array(z.string()),
+        slice_seconds: z.number().positive(),
+        offset_seconds: z.number().min(0),
+        range_seconds: z.number().positive(),
+        raw_asset_id: z.string().optional()
+      })
+      .passthrough()
+      .optional(),
+    created_by: z.enum(["user", "agent"])
+  })
+  .passthrough();
 
 /** Authored box of an element, normalized to the canvas (top-left origin). Values may leave 0..1 to bleed off an edge. */
 export const graphicsFrame = z.object({
@@ -181,9 +272,13 @@ export const storyboardShot = z
     graphics: storyboardShotGraphics.optional(),
     duration_seconds: z.number().optional(),
     keyframe: mediaRef.nullable().optional(),
-    clip: mediaRef.nullable().optional(),
+    clip: clipVersionRef.nullable().optional(),
     keyframe_versions: z.array(mediaRef).optional(),
-    clip_versions: z.array(mediaRef).optional(),
+    clip_versions: z.array(clipVersionRef).optional(),
+    /** Repairs of time ranges in this shot's rendered clips. */
+    clip_edits: z.array(clipEdit).optional(),
+    /** What to change in a next take, on moments of this shot's takes. */
+    take_notes: z.array(takeNote).optional(),
     still_model: shotModelRef.optional(),
     clip_model: shotModelRef.optional(),
     /** Ordered ids of the linked script's lines this shot covers. */
@@ -607,17 +702,29 @@ export const oneTakeDirection = z.object({
 export type OneTakeDirectionSchema = z.infer<typeof oneTakeDirection>;
 
 // Mirrors `SceneClipDirection` in `one-take.ts`: a run of 2 to 5 consecutive
-// shots rendered as one clip.
+// shots rendered as one clip. A one-shot entry renders nothing: it keeps that
+// shot out of automatic groups (`scene-clip-groups.ts`).
 export const sceneClipDirection = oneTakeDirection.extend({
   id: z.string(),
   shot_ids: z
     .array(z.string())
-    .min(SCENE_CLIP_MIN_SHOTS)
+    .min(1)
     .max(SCENE_CLIP_MAX_SHOTS),
   reference_shot_ids: z.array(z.string()).nullable().optional(),
   reference_entity_ids: z.array(z.string()).nullable().optional()
 });
 export type SceneClipDirectionSchema = z.infer<typeof sceneClipDirection>;
+
+// Mirrors `SceneClipClaim` in `creative.ts`: durable per-group lease held while
+// a worker renders a scene clip, renewed while the provider call is in flight.
+export const sceneClipClaim = z.object({
+  claim_id: z.string().min(1),
+  owner_shot_id: z.string().min(1),
+  shot_ids: z.array(z.string().min(1)).min(1),
+  claimed_at: z.number().finite(),
+  lease_until: z.number().finite()
+});
+export type SceneClipClaimSchema = z.infer<typeof sceneClipClaim>;
 
 /** What the Director is asked for when the flow does not say otherwise. */
 export const DEFAULT_SETUP_SHOT_COUNT = 6;
@@ -677,7 +784,12 @@ export const storyboardDocument = z.object({
    * Runs of consecutive shots rendered as one clip each. Optional and
    * additive: a board without it renders shot by shot.
    */
-  scene_clips: z.array(sceneClipDirection).optional()
+  scene_clips: z.array(sceneClipDirection).optional(),
+  /**
+   * Durable per-group leases held while scene clips are actively rendering.
+   * Optional and additive: cleared on landing or release, expired per lease.
+   */
+  scene_clip_claims: z.array(sceneClipClaim).optional()
 });
 export type StoryboardDocumentSchema = z.infer<typeof storyboardDocument>;
 
@@ -812,3 +924,114 @@ export const installExampleStoryboardInput = z.object({
 export type InstallExampleStoryboardInput = z.infer<
   typeof installExampleStoryboardInput
 >;
+
+/** Practical upper bound (seconds) on clip-edit media processing procedures. */
+export const CLIP_EDIT_MAX_DURATION_SECONDS = 300;
+
+/** Tolerance (seconds) for floating-point slice/range edge comparisons. */
+const CLIP_EDIT_WINDOW_EPSILON_SECONDS = 0.001;
+
+/** A range edit's video as `composeClip` takes it. */
+export const composeClipInput = z
+  .object({
+    storyboardId: z.string().min(1),
+    baseAssetId: z.string().min(1),
+    /** `clipEditSegments` of the base clip and the kept edits. */
+    segments: z
+      .array(
+        z
+          .object({
+            asset_id: z.string().min(1),
+            in_seconds: z.number().min(0).max(CLIP_EDIT_MAX_DURATION_SECONDS),
+            duration_seconds: z
+              .number()
+              .positive()
+              .max(CLIP_EDIT_MAX_DURATION_SECONDS),
+            edit_id: z.string().nullable()
+          })
+          .refine(
+            (segment) =>
+              segment.in_seconds + segment.duration_seconds <=
+              CLIP_EDIT_MAX_DURATION_SECONDS,
+            {
+              message: `Segment window exceeds maximum duration of ${CLIP_EDIT_MAX_DURATION_SECONDS} seconds.`
+            }
+          )
+      )
+      .min(1)
+      .max(200),
+    /** The video of every edit the segments name, with its range's length. */
+    results: z
+      .array(
+        z.object({
+          asset_id: z.string().min(1),
+          range_seconds: z
+            .number()
+            .positive()
+            .max(CLIP_EDIT_MAX_DURATION_SECONDS)
+        })
+      )
+      .max(100)
+  })
+  .superRefine((input, context) => {
+    const total = input.segments.reduce(
+      (sum, segment) => sum + segment.duration_seconds,
+      0
+    );
+    if (total > CLIP_EDIT_MAX_DURATION_SECONDS) {
+      context.addIssue({
+        code: "custom",
+        path: ["segments"],
+        message: `Total composed duration exceeds maximum of ${CLIP_EDIT_MAX_DURATION_SECONDS} seconds.`
+      });
+    }
+    const ranges = new Map(
+      input.results.map((result) => [result.asset_id, result.range_seconds])
+    );
+    input.segments.forEach((segment, index) => {
+      if (!segment.edit_id) {
+        return;
+      }
+      const range = ranges.get(segment.asset_id);
+      if (
+        range !== undefined &&
+        (segment.in_seconds >= range ||
+          segment.in_seconds + segment.duration_seconds > range + 0.01)
+      ) {
+        context.addIssue({
+          code: "custom",
+          path: ["segments", index],
+          message: "Edit segment window exceeds its result range."
+        });
+      }
+    });
+  });
+export type ComposeClipInput = z.infer<typeof composeClipInput>;
+
+export const fitClipEditInput = z
+  .object({
+    storyboardId: z.string().min(1),
+    /** The video the model returned. */
+    assetId: z.string().min(1),
+    /** How long the slice sent to the model was. */
+    sliceSeconds: z.number().positive().max(CLIP_EDIT_MAX_DURATION_SECONDS),
+    /** Where the edited range starts inside the slice. */
+    offsetSeconds: z.number().min(0).max(CLIP_EDIT_MAX_DURATION_SECONDS),
+    durationSeconds: z.number().positive().max(CLIP_EDIT_MAX_DURATION_SECONDS)
+  })
+  .refine(
+    (input) =>
+      input.offsetSeconds + input.durationSeconds <=
+      input.sliceSeconds + CLIP_EDIT_WINDOW_EPSILON_SECONDS,
+    {
+      path: ["durationSeconds"],
+      message: "The range does not lie inside the slice."
+    }
+  );
+export type FitClipEditInput = z.infer<typeof fitClipEditInput>;
+
+export const clipMediaOutput = z.object({
+  assetId: z.string(),
+  durationSeconds: z.number()
+});
+export type ClipMediaOutput = z.infer<typeof clipMediaOutput>;

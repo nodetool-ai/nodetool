@@ -618,7 +618,7 @@ export function workflowToScript(
 
   const body: string[] = [];
   const buffers = new Set([...streamConsumers.values()].flatMap((consumers) => consumers.flatMap((consumer) => consumer.collectVar ? [consumer.collectVar] : [])));
-  for (const buffer of buffers) body.push(`const ${buffer} = [];`);
+  for (const buffer of buffers) body.push(`let ${buffer} = SKIPPED;`);
   if (buffers.size > 0) body.push("");
   for (const node of ordered) {
     const variable = variables.get(node.id)!;
@@ -671,12 +671,25 @@ export function workflowToScript(
         if (consumer.emitPort) {
           body.push(`    await emit(${JSON.stringify(consumer.emitPort)}, item[${key}]);`);
         } else if (consumer.collectVar) {
+          body.push(`    if (${consumer.collectVar} === SKIPPED) ${consumer.collectVar} = [];`);
           body.push(`    ${consumer.collectVar}.push(item[${key}]);`);
         }
       }
       body.push("  }");
     }
     body.push(`}, ${formatLiteral(node.properties, "")});`);
+    const nodeBuffers = [
+      ...new Set(
+        consumers.flatMap((consumer) =>
+          consumer.collectVar ? [consumer.collectVar] : []
+        )
+      )
+    ];
+    for (const buffer of nodeBuffers) {
+      body.push(
+        `if (${variable} !== SKIPPED && ${buffer} === SKIPPED) ${buffer} = [];`
+      );
+    }
     body.push("");
   }
 

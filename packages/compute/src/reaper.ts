@@ -60,23 +60,30 @@ export async function runReaperOnce(deps: ReaperDeps): Promise<void> {
   const instances = await deps.manager.list();
 
   for (const instance of instances) {
-    // Already-paused or already-destroyed instances are done.
-    if (instance.status === "stopped" || instance.status === "terminated") {
+    // Already-destroyed instances are done. Paused (`stopped`) instances still
+    // get evaluated for `max_lifetime_minutes` termination so retained volumes
+    // do not bill forever.
+    if (instance.status === "terminated") {
       continue;
     }
 
-    const profile = await deps.getProfile(instance.profile_name);
-    if (!profile) {
-      continue;
-    }
+    try {
+      const profile = await deps.getProfile(instance.profile_name);
+      if (!profile) {
+        continue;
+      }
 
-    // Hard TTL wins over idle: if both fire, destroy (the stronger action)
-    // rather than merely pause.
-    const action = reapAction(instance, profile, nowMs);
-    if (action === "terminate") {
-      await deps.manager.terminate(instance.id);
-    } else if (action === "stop") {
-      await deps.manager.stop(instance.id);
+      // Hard TTL wins over idle: if both fire, destroy (the stronger action)
+      // rather than merely pause.
+      const action = reapAction(instance, profile, nowMs);
+      if (action === "terminate") {
+        await deps.manager.terminate(instance.id);
+      } else if (action === "stop" && instance.status !== "stopped") {
+        await deps.manager.stop(instance.id);
+      }
+    } catch {
+      // One failing instance (e.g. already-deleted pod or revoked provider key)
+      // must not block reaping the remaining live instances.
     }
   }
 }

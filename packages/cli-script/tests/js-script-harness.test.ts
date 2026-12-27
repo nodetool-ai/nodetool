@@ -144,6 +144,22 @@ describe("resolveJsScriptTarget", () => {
       /JS script not found/
     );
   });
+
+  it("canonicalizes a 12-char short id to the loaded row's full id", async () => {
+    const fullId = "0123456789abcdef0123456789abcdef";
+    const shortId = fullId.slice(0, 12);
+    const loaded = await resolveJsScriptTarget(shortId, {
+      loadScript: async (id) =>
+        id === shortId
+          ? { id: fullId, name: "Stored", document: JSON.stringify(document) }
+          : null
+    });
+    expect(loaded.target).toEqual({
+      kind: "id",
+      ref: fullId,
+      name: "Stored"
+    });
+  });
 });
 
 describe("runJsScriptValidate", () => {
@@ -178,6 +194,36 @@ describe("runJsScriptOnce", () => {
       { n: 1 },
       undefined,
       undefined
+    );
+  });
+
+  it("seeds the canonical full script id when invoked with a 12-char short id", async () => {
+    const fullId = "abcdef0123456789abcdef0123456789";
+    const shortId = fullId.slice(0, 12);
+    const execute = vi.fn(async () => ({
+      ok: true,
+      outputs: { total: 2 },
+      logs: [],
+      duration_ms: 1
+    }));
+    const { target } = await runJsScriptOnce(
+      shortId,
+      { n: 1 },
+      {
+        core: core(),
+        loadScript: async (id) =>
+          id === shortId
+            ? { id: fullId, name: "Adder", document: JSON.stringify(document) }
+            : null,
+        execute
+      }
+    );
+    expect(target.ref).toBe(fullId);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ code: document.code }),
+      { n: 1 },
+      undefined,
+      fullId
     );
   });
 
@@ -220,6 +266,36 @@ describe("runJsScriptTests", () => {
       grade: async () => report
     });
     expect(got).toEqual(report);
+  });
+
+  it("seeds the canonical full script id into each graded case for DB targets", async () => {
+    const fullId = "fedcba9876543210fedcba9876543210";
+    const shortId = fullId.slice(0, 12);
+    const execute = vi.fn(async () => ({
+      ok: true,
+      outputs: { total: 2 },
+      logs: [],
+      duration_ms: 1
+    }));
+    const { target } = await runJsScriptTests(shortId, {
+      core: core(),
+      loadScript: async (id) =>
+        id === shortId
+          ? { id: fullId, name: "Adder", document: JSON.stringify(document) }
+          : null,
+      execute,
+      grade: async (doc, runCase) => {
+        await runCase(doc, { n: 1 });
+        return { ok: true, passed: 1, failed: 0, results: [] };
+      }
+    });
+    expect(target.ref).toBe(fullId);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ code: document.code }),
+      { n: 1 },
+      undefined,
+      fullId
+    );
   });
 
   it.each([runJsScriptTests, (ref: string, deps: Parameters<typeof runJsScriptTests>[1]) =>
@@ -345,12 +421,20 @@ describe("runJsScriptDebug", () => {
   it("runs no bridge at all when there is no script", async () => {
     const dir = outDir();
     const createBridge = vi.fn();
+    const debugCore = core();
     const { report } = await runJsScriptDebug(
       scriptFile(),
       { outDir: dir },
-      { ...noLoader, core: core(), createBridge }
+      { ...noLoader, core: debugCore, createBridge }
     );
     expect(createBridge).not.toHaveBeenCalled();
     expect(report.interactions).toEqual([]);
+    expect(debugCore.buildJsScriptDebugReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        options: expect.objectContaining({
+          packDtsSources: expect.any(Map)
+        })
+      })
+    );
   });
 });

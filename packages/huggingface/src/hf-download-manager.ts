@@ -12,7 +12,10 @@ import { listFiles } from "@huggingface/hub";
 import { resolveHfEndpoint } from "@nodetool-ai/config";
 
 import { asyncHfDownload, hfRepoCacheDir } from "./hf-downloader.js";
-import { downloadLlamaCppModel } from "./llama-cpp-download.js";
+import {
+  downloadLlamaCppModel,
+  isLlamaCppModelCached
+} from "./llama-cpp-download.js";
 import { resolveHfToken } from "./hf-auth.js";
 import { augmentHfHubAccessError } from "./hf-access-errors.js";
 
@@ -360,10 +363,20 @@ export async function planHfDownload(
     treeEntries.push({ type: entry.type, path: entry.path, size: entry.size });
   }
 
-  let files = filterFiles(treeEntries, allowPatterns, ignorePatterns);
-  // If a specific path was requested, narrow to just that file
+  let files: HfTreeEntry[];
   if (filePath) {
-    files = files.filter((f) => f.path === filePath);
+    // When a specific path is requested, select it directly instead of dropping
+    // it via whole-repo deduplication (ALWAYS_IGNORE_PATTERNS or preferring
+    // .safetensors over .bin).
+    files = treeEntries.filter((f) => f.type === "file" && f.path === filePath);
+    if (allowPatterns && allowPatterns.length > 0) {
+      files = files.filter((f) => matchesAnyPattern(f.path, allowPatterns));
+    }
+    if (ignorePatterns && ignorePatterns.length > 0) {
+      files = files.filter((f) => !matchesAnyPattern(f.path, ignorePatterns));
+    }
+  } else {
+    files = filterFiles(treeEntries, allowPatterns, ignorePatterns);
   }
   // The llama.cpp cache is a flat directory of GGUF files. README and
   // config files from a whole-repo request do not belong there.
@@ -373,7 +386,11 @@ export async function planHfDownload(
 
   const plan: HfDownloadPlan = { files: [], totalBytes: 0, cachedFiles: [] };
   for (const file of files) {
-    if (await isFileCached(repoId, file.path, cacheDir)) {
+    const cached =
+      modelType === "llama_cpp"
+        ? await isLlamaCppModelCached(repoId, file.path)
+        : await isFileCached(repoId, file.path, cacheDir);
+    if (cached) {
       plan.cachedFiles.push(file.path);
     } else {
       const size = file.size ?? 0;

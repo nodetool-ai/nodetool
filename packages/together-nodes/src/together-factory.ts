@@ -10,6 +10,7 @@
  * `context.callProviderEndpoint`.
  */
 
+import { randomUUID } from "node:crypto";
 import {
   applyContentCardBody,
   BaseNode,
@@ -24,7 +25,11 @@ import {
   registerDeclaredProperty
 } from "@nodetool-ai/node-sdk";
 import type { NodeClass, NodeValue, PropOptions } from "@nodetool-ai/node-sdk";
-import { mapPromptAssetsToInputs } from "@nodetool-ai/runtime";
+import {
+  extForImageMime,
+  mapPromptAssetsToInputs,
+  sniffImageMime
+} from "@nodetool-ai/runtime";
 import type {
   AssetMediaKind,
   PromptAssetInputField,
@@ -184,9 +189,18 @@ async function storeMedia(
   mimeOverride: string | undefined,
   context: ProcessContext | undefined
 ): Promise<TogetherNodeOutput> {
-  const mime = mimeOverride ?? MEDIA_MIME[outputType];
-  const ext = mime === "audio/wav" ? "wav" : MEDIA_EXT[outputType];
-  const filename = `together-${outputType}-${Date.now()}.${ext}`;
+  const mime =
+    mimeOverride ??
+    (outputType === "image"
+      ? sniffImageMime(bytes) ?? MEDIA_MIME.image
+      : MEDIA_MIME[outputType]);
+  const ext =
+    outputType === "image"
+      ? extForImageMime(mime) ?? MEDIA_EXT.image
+      : mime === "audio/wav"
+        ? "wav"
+        : MEDIA_EXT[outputType];
+  const filename = `together-${outputType}-${Date.now()}-${randomUUID()}.${ext}`;
 
   const storage = context?.storage;
   if (storage?.store) {

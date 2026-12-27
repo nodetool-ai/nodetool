@@ -152,12 +152,12 @@ export function audioRefFromBytes(
   bytes: Uint8Array,
   format: string
 ): MinimaxAudioRef {
-  // SAFETY: the `in` check just established that `format` is one of the four
-  // own keys of AUDIO_FORMAT_MIME, so the indexed read hits a declared entry.
-  const contentType =
-    format in AUDIO_FORMAT_MIME
-      ? AUDIO_FORMAT_MIME[format as MinimaxAudioFormat]
-      : "audio/mpeg";
+  const normalized = format.toLowerCase();
+  // SAFETY: Object.hasOwn checks own properties only, establishing that
+  // `normalized` is one of the four declared keys of AUDIO_FORMAT_MIME.
+  const contentType = Object.hasOwn(AUDIO_FORMAT_MIME, normalized)
+    ? AUDIO_FORMAT_MIME[normalized as MinimaxAudioFormat]
+    : "audio/mpeg";
   return {
     type: "audio",
     data: bytesToBase64(bytes),

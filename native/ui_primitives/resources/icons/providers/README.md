@@ -1,6 +1,6 @@
 # Provider brand icons
 
-Vendored from [`@lobehub/icons-static-svg`](https://github.com/lobehub/lobe-icons)
+Most icons are vendored from [`@lobehub/icons-static-svg`](https://github.com/lobehub/lobe-icons)
 version **1.91.0**. These files are native-owned copies.
 
 The native copy uses the former native picker build output. Monochrome SVGs
@@ -8,9 +8,13 @@ had `currentColor` replaced with `#C5C8CE` during that build. The light-scheme m
 color with `#535A64`. Color SVGs retain their upstream colors. The native build reads these files directly. To update
 an icon, record the upstream version and any modifications here.
 
+The Ideogram icons are the unmodified white and black symbols from
+[Ideogram's brand assets](https://ideogram.ai/branding/), used in the dark
+and light schemes respectively.
+
 ## License
 
-The icons are published under the **MIT license** (per the package's
+The LobeHub icons are published under the **MIT license** (per the package's
 `package.json` and the upstream repo's
 [LICENSE](https://github.com/lobehub/lobe-icons/blob/master/LICENSE)):
 

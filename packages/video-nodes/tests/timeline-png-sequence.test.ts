@@ -21,6 +21,7 @@ import { crc32 } from "node:zlib";
 import {
   encodeRgbaPng,
   openPngSequenceEncoder,
+  openPngZipWriter,
   type PngSequenceManifest
 } from "../src/nodes/timeline/pngSequence.js";
 
@@ -166,6 +167,62 @@ describe("openPngSequenceEncoder", () => {
       expect(manifest.alpha).toBe(false);
       expect(manifest.count).toBe(1);
     } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("aborts cleanly after queued writes without unhandled rejections", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nodetool-pngseq-abort-"));
+    const outPath = path.join(dir, "frames.zip");
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const writer = openPngZipWriter({
+        outPath,
+        width: 4,
+        height: 4,
+        fps: 24,
+        alpha: true
+      });
+      const png = encodeRgbaPng(halfTransparent(4, 4), 4, 4);
+      writer.addPng(png);
+      writer.addPng(png);
+      writer.abort();
+      await writer.finish();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("captures stream errors via a persistent listener and rejects finish()", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nodetool-pngseq-err-"));
+    const outPath = path.join(dir, "does-not-exist", "frames.zip");
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const writer = openPngZipWriter({
+        outPath,
+        width: 4,
+        height: 4,
+        fps: 24,
+        alpha: false
+      });
+      writer.addPng(encodeRgbaPng(halfTransparent(4, 4), 4, 4));
+      // Allow the WriteStream's async open to emit ENOENT before finish() is called.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      await expect(writer.finish()).rejects.toThrow(/ENOENT/);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
       await fs.rm(dir, { recursive: true, force: true });
     }
   });

@@ -405,4 +405,49 @@ describe("transfer file operations on PostgreSQL", { timeout: 30_000 }, () => {
     expect(Date.parse(second!.created_at)).toBeGreaterThan(Date.parse(first!.created_at));
     expect([first!.transfer_id, second!.transfer_id]).toEqual([older.transferId, newer.transferId]);
   });
+
+  it("sets workspace_path and records fingerprint when replacing a cloud asset with null workspace_path", async () => {
+    const { projectId } = await published();
+    const oldBytes = encoder.encode("legacy bytes");
+    const newBytes = encoder.encode("replacement bytes");
+    const legacy = await Asset.create<Asset>({
+      user_id: OWNER,
+      project_id: projectId,
+      parent_id: OWNER,
+      name: "legacy.png",
+      content_type: "image/png",
+      workspace_path: null,
+      size: oldBytes.byteLength,
+      content_hash: sha(oldBytes)
+    });
+
+    const result = await send(
+      projectId,
+      false,
+      [
+        {
+          op: "put_asset_file",
+          asset_id: legacy.id,
+          path: "media/legacy.png",
+          hash: sha(newBytes),
+          size: newBytes.byteLength,
+          base_hash: sha(oldBytes),
+          name: "legacy.png",
+          content_type: "image/png"
+        }
+      ],
+      [newBytes]
+    );
+    expect(result).toMatchObject({ outcome: "committed" });
+    expect(await text(projectId, "media/legacy.png")).toBe("replacement bytes");
+
+    const updated = await Asset.get<Asset>(legacy.id);
+    expect(updated).toMatchObject({
+      workspace_path: "media/legacy.png",
+      content_hash: sha(newBytes),
+      size: newBytes.byteLength
+    });
+    expect(updated?.metadata).toMatchObject({ workspace_size: newBytes.byteLength });
+  });
 });
+

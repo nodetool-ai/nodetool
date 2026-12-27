@@ -25,11 +25,22 @@ const KEYRING_ACCOUNT = "secrets_master_key";
 
 let cachedMasterKey: string | null = null;
 
+interface InitFailure {
+  message: string;
+  isKeychainError: boolean;
+}
+
 /** Why the last key resolution failed, named when a secret then needs the key. */
-let lastInitFailure: string | null = null;
+let lastInitFailure: InitFailure | null = null;
 
 /** In-flight resolution promise, used to de-duplicate concurrent first-run inits. */
 let initInFlight: Promise<string> | null = null;
+
+/** Generation counter at which `initInFlight` was started. */
+let initInFlightGeneration = -1;
+
+/** Monotonic generation counter bumped on cache/keychain mutations to fence stale resolutions. */
+let cacheGeneration = 0;
 
 /** Minimal keytar interface for the methods we use. */
 interface KeytarModule {
@@ -142,14 +153,18 @@ export function getMasterKey(): string {
     // Stryker disable next-line all: diagnostic log, not behavior
     log.debug("Master key source", { source: "env" });
     cachedMasterKey = envKey;
+    lastInitFailure = null;
     return envKey;
   }
 
   if (lastInitFailure !== null) {
-    throw new KeychainAccessError(
-      `${lastInitFailure}\nFor a machine without a system keychain (Docker, CI, ` +
-        "Linux without libsecret), set SECRETS_MASTER_KEY to a base64-encoded 32-byte key."
-    );
+    if (lastInitFailure.isKeychainError) {
+      throw new KeychainAccessError(
+        `${lastInitFailure.message}\nFor a machine without a system keychain (Docker, CI, ` +
+          "Linux without libsecret), set SECRETS_MASTER_KEY to a base64-encoded 32-byte key."
+      );
+    }
+    throw new Error(lastInitFailure.message);
   }
 
   throw new Error(
@@ -183,25 +198,38 @@ export async function initMasterKey(): Promise<string> {
   // this, each would independently generate a *different* key and race to
   // persist it, leaving the cache and keychain inconsistent and orphaning any
   // secrets encrypted under the losing key.
-  if (initInFlight !== null) {
+  if (initInFlight !== null && initInFlightGeneration === cacheGeneration) {
     return initInFlight;
   }
 
-  initInFlight = resolveMasterKey();
+  const generation = cacheGeneration;
+  const promise = resolveMasterKey(generation);
+  initInFlight = promise;
+  initInFlightGeneration = generation;
   try {
-    const key = await initInFlight;
-    lastInitFailure = null;
+    const key = await promise;
+    if (cacheGeneration === generation) {
+      lastInitFailure = null;
+    }
     return key;
   } catch (err: unknown) {
-    lastInitFailure = err instanceof Error ? err.message : String(err);
+    if (cacheGeneration === generation) {
+      lastInitFailure = {
+        message: err instanceof Error ? err.message : String(err),
+        isKeychainError: err instanceof KeychainAccessError
+      };
+    }
     throw err;
   } finally {
-    initInFlight = null;
+    if (initInFlight === promise) {
+      initInFlight = null;
+      initInFlightGeneration = -1;
+    }
   }
 }
 
 /** Resolve the master key from all sources. See {@link initMasterKey}. */
-async function resolveMasterKey(): Promise<string> {
+async function resolveMasterKey(generation: number): Promise<string> {
   // 1. Check environment variable
   const envKey = process.env["SECRETS_MASTER_KEY"];
   if (envKey) {
@@ -231,8 +259,10 @@ async function resolveMasterKey(): Promise<string> {
     );
     if (storedKey) {
       // Stryker disable next-line all: diagnostic log, not behavior
-    log.debug("Master key source", { source: "keychain" });
-      cachedMasterKey = storedKey;
+      log.debug("Master key source", { source: "keychain" });
+      if (cacheGeneration === generation) {
+        cachedMasterKey = storedKey;
+      }
       return storedKey;
     }
   } catch (err: unknown) {
@@ -243,6 +273,15 @@ async function resolveMasterKey(): Promise<string> {
   // 3. Auto-generate and persist to keychain. Persisting is mandatory; using
   // an unpersisted generated key would make encrypted secrets unrecoverable on
   // the next launch.
+  if (cacheGeneration !== generation) {
+    if (cachedMasterKey !== null) {
+      return cachedMasterKey;
+    }
+    throw new Error(
+      "Master key initialization was superseded by a concurrent key update."
+    );
+  }
+
   const newKey = generateMasterKey();
   try {
     await keytar.setPassword(KEYRING_SERVICE, KEYRING_ACCOUNT, newKey);
@@ -252,7 +291,9 @@ async function resolveMasterKey(): Promise<string> {
     const message = err instanceof Error ? err.message : String(err);
     throw keychainAccessError(`Unable to store master key in system keychain: ${message}`);
   }
-  cachedMasterKey = newKey;
+  if (cacheGeneration === generation) {
+    cachedMasterKey = newKey;
+  }
   return newKey;
 }
 
@@ -263,6 +304,7 @@ async function resolveMasterKey(): Promise<string> {
  * re-read from environment or keychain.
  */
 export function clearMasterKeyCache(): void {
+  cacheGeneration++;
   cachedMasterKey = null;
   lastInitFailure = null;
 }
@@ -273,7 +315,9 @@ export function clearMasterKeyCache(): void {
  * @param masterKey - The master key to use.
  */
 export function setMasterKey(masterKey: string): void {
+  cacheGeneration++;
   cachedMasterKey = masterKey;
+  lastInitFailure = null;
 }
 
 /**
@@ -283,9 +327,18 @@ export function setMasterKey(masterKey: string): void {
  * @throws {Error} If keychain write fails.
  */
 export async function setMasterKeyPersistent(masterKey: string): Promise<void> {
-  const keytar = _keytar ?? await loadKeytar();
+  const priorInit = initInFlight;
+  const generation = ++cacheGeneration;
+  if (priorInit !== null) {
+    await priorInit.catch(() => undefined);
+  }
+  const keytar = _keytar ?? (await loadKeytar());
   await keytar.setPassword(KEYRING_SERVICE, KEYRING_ACCOUNT, masterKey);
-  cachedMasterKey = masterKey;
+  if (cacheGeneration === generation) {
+    cacheGeneration++;
+    cachedMasterKey = masterKey;
+    lastInitFailure = null;
+  }
 }
 
 /**
@@ -297,12 +350,21 @@ export async function setMasterKeyPersistent(masterKey: string): Promise<void> {
  * @throws {Error} If keychain deletion fails.
  */
 export async function deleteMasterKey(): Promise<boolean> {
-  const keytar = _keytar ?? await loadKeytar();
+  const priorInit = initInFlight;
+  const generation = ++cacheGeneration;
+  if (priorInit !== null) {
+    await priorInit.catch(() => undefined);
+  }
+  const keytar = _keytar ?? (await loadKeytar());
   const deleted = await keytar.deletePassword(
     KEYRING_SERVICE,
     KEYRING_ACCOUNT
   );
-  cachedMasterKey = null;
+  if (cacheGeneration === generation) {
+    cacheGeneration++;
+    cachedMasterKey = null;
+    lastInitFailure = null;
+  }
   return deleted;
 }
 
@@ -312,5 +374,5 @@ export async function deleteMasterKey(): Promise<boolean> {
  * @returns True if SECRETS_MASTER_KEY environment variable is set.
  */
 export function isUsingEnvKey(): boolean {
-  return process.env["SECRETS_MASTER_KEY"] !== undefined;
+  return Boolean(process.env["SECRETS_MASTER_KEY"]);
 }

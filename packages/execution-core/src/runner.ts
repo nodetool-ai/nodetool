@@ -88,6 +88,28 @@ function isControlEventValue(value: unknown): value is ControlEvent {
   );
 }
 
+/**
+ * Normalize a controller output value into a ControlEvent. Values that already
+ * carry `event_type` (such as `{ event_type: "stop" }`) are preserved as-is;
+ * plain property objects are wrapped in a `run` event.
+ */
+function toControlEvent(value: unknown): ControlEvent | null {
+  if (isControlEventValue(value)) {
+    return value;
+  }
+  if (!isObjectValue(value) || Array.isArray(value)) {
+    return null;
+  }
+  const raw = value as Record<string, unknown>;
+  const properties =
+    "properties" in raw &&
+    isObjectValue(raw.properties) &&
+    !Array.isArray(raw.properties)
+      ? (raw.properties as Record<string, unknown>)
+      : raw;
+  return { event_type: "run", properties };
+}
+
 /** An output_update whose value is a streamed audio chunk (sample payload). */
 function isAudioChunkOutputUpdate(msg: ProcessingMessage): boolean {
   if (msg.type !== "output_update") return false;
@@ -1858,7 +1880,7 @@ export class WorkflowRunner {
     // Handle __control_output__ from controller nodes (Python parity:
     // send_messages wraps __control_output__ in RunEvent and routes to
     // all controlled nodes via control edges).
-    if ("__control_output__" in outputs) {
+    if (Object.hasOwn(outputs, "__control_output__")) {
       await this._routeControlOutput(
         sourceNodeId,
         outputs["__control_output__"]
@@ -1883,9 +1905,10 @@ export class WorkflowRunner {
 
     for (const edge of outgoing) {
       if (isControlEdge(edge)) {
-        // Route control events from controller nodes to controlled nodes.
-        // Try __control__ first, then fall back to __control_output__
-        // (already handled above, skip duplicate routing).
+        // __control_output__ was already routed to all outgoing control edges
+        // above; skip edges whose sourceHandle is __control_output__ to avoid
+        // delivering the event twice.
+        if (edge.sourceHandle === "__control_output__") continue;
         const value = Object.hasOwn(outputs, edge.sourceHandle)
           ? outputs[edge.sourceHandle]
           : undefined;
@@ -1893,27 +1916,8 @@ export class WorkflowRunner {
         const targetInbox = this._inboxes.get(edge.target);
         if (!targetInbox) continue;
 
-        // Ensure the value is a proper ControlEvent with event_type.
-        // Controller nodes output raw property dicts
-        // (e.g. {brightness: 5}) via __control_output__. These must be
-        // wrapped in a RunEvent so the controlled actor's _runControlled()
-        // recognises them. (Python parity: send_messages wraps
-        // __control_output__ in RunEvent.)
-        let controlEvent: ControlEvent;
-        if (isControlEventValue(value)) {
-          controlEvent = value;
-        } else if (isObjectValue(value)) {
-          // Raw property dict — wrap as RunEvent
-          const raw = value as Record<string, unknown>;
-          // Support nested {properties: {...}} shape from LLM output
-          const properties =
-            "properties" in raw && isObjectValue(raw.properties)
-              ? raw.properties
-              : raw;
-          controlEvent = { event_type: "run", properties };
-        } else {
-          continue; // skip non-object values
-        }
+        const controlEvent = toControlEvent(value);
+        if (!controlEvent) continue;
 
         const ctrlEdgeId =
           edge.id ??
@@ -2267,25 +2271,13 @@ export class WorkflowRunner {
     sourceNodeId: string,
     controlOutput: unknown
   ): Promise<void> {
-    if (!isObjectValue(controlOutput)) return;
+    const event = toControlEvent(controlOutput);
+    if (!event) return;
 
     const controlEdges = this._graph
       .findOutgoingEdges(sourceNodeId)
       .filter(isControlEdge);
     if (controlEdges.length === 0) return;
-
-    let properties = controlOutput as Record<string, unknown>;
-
-    // Extract properties if nested inside a metadata wrapper
-    if (
-      "properties" in properties &&
-      isObjectValue(properties.properties) &&
-      !Array.isArray(properties.properties)
-    ) {
-      properties = properties.properties as Record<string, unknown>;
-    }
-
-    const event: ControlEvent = { event_type: "run", properties };
 
     for (const edge of controlEdges) {
       const targetInbox = this._inboxes.get(edge.target);

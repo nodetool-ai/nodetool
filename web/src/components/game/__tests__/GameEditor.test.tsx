@@ -81,11 +81,21 @@ jest.mock("../panels/inspector/GameInspector", () => ({
   __esModule: true, default: ({ onEditScript }: ComponentProps<typeof GameInspector>) => <button
     onClick={() => onEditScript(mockDocument.entrySceneId, "player", 0)}>Edit player script</button>
 }));
-jest.mock("../panels/inspector/GameRuntimeInspector", () => ({ __esModule: true, default: () => null }));
-jest.mock("../panels/authoring/GameAuthoringPreview", () => ({ __esModule: true, default: () => null }));
-jest.mock("../panels/changes/GameChanges", () => ({ __esModule: true, default: () => null }));
-jest.mock("../panels/agent/GameAgentPanel", () => ({ __esModule: true, default: () => null }));
-jest.mock("../panels/assets/GameAssetBrowser", () => ({ __esModule: true, default: () => null }));
+jest.mock("../panels/inspector/GameRuntimeInspector", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../panels/authoring/GameAuthoringPreview", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../panels/changes/GameChanges", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../panels/agent/GameAgentPanel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../panels/assets/GameAssetBrowser", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../panels/scripts/GameScriptPane", () => ({
   __esModule: true, default: ({ error, onReplay }: ComponentProps<typeof GameScriptPane>) => <>
     <p>{error?.message}</p>

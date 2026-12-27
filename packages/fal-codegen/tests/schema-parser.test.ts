@@ -410,6 +410,80 @@ describe("array of single-asset wrapper structs", () => {
     expect(field?.propType).toBe("list[ImageConditioningInput]");
     expect(field?.nestedAssetKey).toBeUndefined();
   });
+
+  it("does NOT collapse a wrapper carrying a non-media *_url sub-field and preserves it on nested objects", () => {
+    const p = new SchemaParser();
+    const spec = p.parse(
+      schemaWith(
+        {
+          single_item: { $ref: "#/components/schemas/ImageWithWebhook" },
+          items_list: {
+            type: "array",
+            items: { $ref: "#/components/schemas/ImageWithWebhook" }
+          }
+        },
+        {
+          ImageWithWebhook: {
+            type: "object",
+            title: "ImageWithWebhook",
+            properties: {
+              image_url: { type: "string" },
+              webhook_url: { type: "string", description: "Callback URL" }
+            }
+          }
+        }
+      )
+    );
+    const listField = spec.inputFields.find((f) => f.name === "items_list");
+    expect(listField?.propType).toBe("list[ImageWithWebhook]");
+    expect(listField?.nestedAssetKey).toBeUndefined();
+
+    const singleField = spec.inputFields.find((f) => f.name === "single_item");
+    expect(singleField?.nestedAssetKey).toBe("image_url");
+    const subField = spec.inputFields.find((f) => f.name === "webhook_url");
+    expect(subField).toMatchObject({
+      name: "webhook_url",
+      propType: "str",
+      parentField: "single_item"
+    });
+  });
+
+  it("does NOT collapse a wrapper with multiple media *_url fields and preserves additional media *_url sub-fields", () => {
+    const p = new SchemaParser();
+    const spec = p.parse(
+      schemaWith(
+        {
+          single_pair: { $ref: "#/components/schemas/FramePair" },
+          pair_list: {
+            type: "array",
+            items: { $ref: "#/components/schemas/FramePair" }
+          }
+        },
+        {
+          FramePair: {
+            type: "object",
+            title: "FramePair",
+            properties: {
+              start_image_url: { type: "string" },
+              end_image_url: { type: "string", description: "End frame URL" }
+            }
+          }
+        }
+      )
+    );
+    const listField = spec.inputFields.find((f) => f.name === "pair_list");
+    expect(listField?.propType).toBe("list[FramePair]");
+    expect(listField?.nestedAssetKey).toBeUndefined();
+
+    const singleField = spec.inputFields.find((f) => f.name === "single_pair");
+    expect(singleField?.nestedAssetKey).toBe("start_image_url");
+    const subField = spec.inputFields.find((f) => f.name === "end_image_url");
+    expect(subField).toMatchObject({
+      name: "end_image_url",
+      propType: "str",
+      parentField: "single_pair"
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1192,5 +1266,101 @@ describe("const-valued properties", () => {
     const field = spec.inputFields.find((f) => f.name === "duration");
     const enumDef = spec.enums.find((e) => e.name === field?.enumRef);
     expect(enumDef?.values.map(([, v]) => v)).toEqual(["4s", "6s", "8s"]);
+  });
+
+  it("collects all values from multi-const anyOf and oneOf unions", () => {
+    const spec = parser.parse(
+      schemaAround({
+        duration: {
+          anyOf: [
+            { type: "string", const: "4s" },
+            { type: "string", const: "6s" },
+            { type: "string", const: "8s" },
+            { type: "null" }
+          ]
+        },
+        quality: {
+          oneOf: [
+            { type: "string", const: "low" },
+            { type: "string", const: "high" }
+          ]
+        }
+      })
+    );
+    const duration = spec.inputFields.find((f) => f.name === "duration");
+    expect(duration?.propType).toBe("enum");
+    expect(duration?.enumValues).toEqual(["4s", "6s", "8s"]);
+
+    const quality = spec.inputFields.find((f) => f.name === "quality");
+    expect(quality?.propType).toBe("enum");
+    expect(quality?.enumValues).toEqual(["low", "high"]);
+  });
+
+  it("resolves $ref enums both top-level and inside anyOf/oneOf", () => {
+    const doc = schemaAround({
+      aspect_ratio: { $ref: "#/components/schemas/AspectRatio" },
+      optional_ratio: {
+        anyOf: [
+          { $ref: "#/components/schemas/AspectRatio" },
+          { type: "null" }
+        ]
+      }
+    });
+    (doc.components.schemas as Record<string, unknown>)["AspectRatio"] = {
+      type: "string",
+      enum: ["16:9", "9:16", "1:1"]
+    };
+
+    const spec = parser.parse(doc);
+    const direct = spec.inputFields.find((f) => f.name === "aspect_ratio");
+    expect(direct?.propType).toBe("enum");
+    expect(direct?.enumValues).toEqual(["16:9", "9:16", "1:1"]);
+
+    const optional = spec.inputFields.find((f) => f.name === "optional_ratio");
+    expect(optional?.propType).toBe("enum");
+    expect(optional?.enumValues).toEqual(["16:9", "9:16", "1:1"]);
+  });
+
+  it("ignores const: null and empty enum arrays instead of creating invalid enums", () => {
+    const spec = parser.parse(
+      schemaAround({
+        nullable_text: {
+          anyOf: [{ const: null }, { type: "string" }]
+        },
+        only_null: {
+          const: null
+        },
+        empty_enum: {
+          type: "string",
+          enum: []
+        },
+        null_only_enum: {
+          type: "string",
+          enum: [null]
+        },
+        nullable_enum: {
+          type: "string",
+          enum: ["fast", "quality", null]
+        }
+      })
+    );
+
+    for (const fieldName of [
+      "nullable_text",
+      "only_null",
+      "empty_enum",
+      "null_only_enum"
+    ]) {
+      const field = spec.inputFields.find((f) => f.name === fieldName);
+      expect(field?.propType).not.toBe("enum");
+      expect(field?.enumRef).toBeUndefined();
+      expect(field?.enumValues).toBeUndefined();
+    }
+
+    const nullableEnum = spec.inputFields.find(
+      (f) => f.name === "nullable_enum"
+    );
+    expect(nullableEnum?.propType).toBe("enum");
+    expect(nullableEnum?.enumValues).toEqual(["fast", "quality"]);
   });
 });

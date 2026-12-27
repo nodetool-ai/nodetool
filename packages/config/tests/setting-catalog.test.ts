@@ -66,4 +66,9 @@ describe("setting catalog", () => {
       .filter((envVar) => !seen.add(envVar));
     expect(duplicates).toEqual([]);
   });
+
+  it("marks ACESTEP_SERVER_PATH as an executable and ACESTEP_MODELS_DIR as a host path", () => {
+    expect(settingDefinition("ACESTEP_SERVER_PATH")?.hostPath).toBe("executable");
+    expect(settingDefinition("ACESTEP_MODELS_DIR")?.hostPath).toBe("path");
+  });
 });

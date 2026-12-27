@@ -12,6 +12,9 @@
  *
  * PDFs: first page rendered via @hyzyla/pdfium + sharp, JPEG-encoded.
  *
+ * 3D models: this process has no renderer. The first browser that shows a
+ * model draws it and stores the picture through `storeDrawnThumbnail`.
+ *
  * Video and audio decode in process through `@nodetool-ai/runtime/media`.
  *
  * A source is either bytes or a file on this host. From a file, the decoder and
@@ -263,6 +266,23 @@ export function assetHasRasterThumbnail(contentType: string): boolean {
   );
 }
 
+/**
+ * Whether this content type gets a thumbnail a client draws. Nothing here can
+ * make one, so a changed file leaves the asset without a thumbnail until a
+ * client draws the new contents.
+ */
+export function assetThumbnailIsClientDrawn(contentType: string): boolean {
+  return contentType.startsWith("model/");
+}
+
+/** Whether a stored thumbnail can exist for this content type at all. */
+export function assetMayHaveThumbnail(contentType: string): boolean {
+  return (
+    assetHasRasterThumbnail(contentType) ||
+    assetThumbnailIsClientDrawn(contentType)
+  );
+}
+
 type ThumbGenerator = (source: ThumbnailSource) => Promise<Buffer>;
 
 function thumbGeneratorFor(contentType: string): ThumbGenerator | null {
@@ -334,6 +354,58 @@ async function storedThumbnailSource(
   return null;
 }
 
+/** Remove a stored thumbnail. Failures are logged and swallowed. */
+async function removeThumbnail(
+  adapter: StorageAdapter,
+  userId: string,
+  assetId: string
+): Promise<void> {
+  try {
+    await adapter.delete(
+      adapter.uriForKey(assetObjectKey(userId, thumbnailKey(assetId)))
+    );
+  } catch (err) {
+    log.warn("removing a stale thumbnail failed", {
+      assetId,
+      error: String(err)
+    });
+  }
+}
+
+/** Most pixels decoded from a picture a client sent. */
+const DRAWN_THUMBNAIL_MAX_PIXELS = 4096 * 4096;
+
+/**
+ * Store a picture a client drew as the asset's thumbnail. It is decoded and
+ * encoded again like every other thumbnail, so what is stored is always a
+ * JPEG of thumbnail size. False when the bytes are not a picture.
+ */
+export async function storeDrawnThumbnail(
+  userId: string,
+  assetId: string,
+  picture: Uint8Array
+): Promise<boolean> {
+  const sharp = await loadSharpOrThrow();
+  let thumb: Buffer;
+  try {
+    thumb = await resizeAndEncode(
+      sharp(picture, { limitInputPixels: DRAWN_THUMBNAIL_MAX_PIXELS })
+    );
+  } catch (err) {
+    log.warn("a drawn thumbnail is not a picture", {
+      assetId,
+      error: String(err)
+    });
+    return false;
+  }
+  await getAssetAdapter().store(
+    assetObjectKey(userId, thumbnailKey(assetId)),
+    new Uint8Array(thumb),
+    THUMB_CONTENT_TYPE
+  );
+  return true;
+}
+
 /** Whether a stored thumbnail object exists for `assetId` under either key layout. */
 export async function hasStoredThumbnail(
   userId: string,
@@ -379,6 +451,11 @@ export async function storeAssetThumbnail(
   contentType: string,
   source: ThumbnailSource
 ): Promise<void> {
+  if (assetThumbnailIsClientDrawn(contentType)) {
+    // These bytes may replace the ones the stored picture was drawn from.
+    await removeThumbnail(getAssetAdapter(), userId, assetId);
+    return;
+  }
   const generator = thumbGeneratorFor(contentType);
   if (!generator) return;
   await storeThumbnail(
@@ -404,17 +481,7 @@ export async function refreshAssetThumbnail(
   contentType: string,
   source: ThumbnailSource | null
 ): Promise<void> {
-  const adapter = getAssetAdapter();
-  try {
-    await adapter.delete(
-      adapter.uriForKey(assetObjectKey(userId, thumbnailKey(assetId)))
-    );
-  } catch (err) {
-    log.warn("removing a stale thumbnail failed", {
-      assetId,
-      error: String(err)
-    });
-  }
+  await removeThumbnail(getAssetAdapter(), userId, assetId);
   if (source) await storeAssetThumbnail(userId, assetId, contentType, source);
 }
 

@@ -78,7 +78,7 @@ export async function resolveJsScriptTarget(
   if (!record) {
     throw new Error(`JS script not found: ${ref}`);
   }
-  const target: JsScriptDebugTarget = { kind: "id", ref };
+  const target: JsScriptDebugTarget = { kind: "id", ref: record.id };
   if (record.name) {
     target.name = record.name;
   }

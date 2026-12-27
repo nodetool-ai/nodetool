@@ -1,4 +1,4 @@
-import { BaseNode, prop } from "@nodetool-ai/node-sdk";
+import { BaseNode, isRecord, prop } from "@nodetool-ai/node-sdk";
 import type { NodeClass } from "@nodetool-ai/node-sdk";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import { loadMediaRefBytes } from "@nodetool-ai/runtime";
@@ -98,7 +98,9 @@ export class MinimaxImageToVideoNode extends BaseNode {
   async process(
     context?: ProcessingContext
   ): Promise<MinimaxImageToVideoNodeOutputs> {
-    const imageBytes = await loadMediaRefBytes(this.image, context);
+    const imageBytes = isRecord(this.image)
+      ? await loadMediaRefBytes(this.image, context)
+      : null;
     if (!imageBytes || imageBytes.length === 0) {
       throw new Error("An input image is required");
     }
@@ -121,7 +123,9 @@ export class MinimaxImageToVideoNode extends BaseNode {
     } else {
       body.first_frame_image = dataUrl;
     }
-    const endBytes = await loadMediaRefBytes(this.end_image, context);
+    const endBytes = isRecord(this.end_image)
+      ? await loadMediaRefBytes(this.end_image, context)
+      : null;
     if (endBytes && endBytes.length > 0) {
       if (model !== "MiniMax-Hailuo-02") {
         throw new Error(`MiniMax model ${model} takes no end frame`);

@@ -67,156 +67,169 @@ export async function compositeLayersHeadless(
   const format: GPUTextureFormat = "rgba8unorm";
 
   const compositor = new WebGPULayerCompositor(device, format, "nearest");
-  compositor.ensureSize(width, height);
-  const texA = compositor.textureA;
-  const texB = compositor.textureB;
-  if (!texA || !texB) {
-    compositor.dispose();
-    throw new Error("Compositor failed to allocate accumulation textures");
-  }
-
   const sources: GPUTexture[] = [];
-  const encoder = device.createCommandEncoder({ label: "headless-composite" });
+  let resolved: GPUTexture | null = null;
+  let readback: GPUBuffer | null = null;
+  let readbackMapped = false;
 
-  // Seed the read texture transparent so the first blend pass composites
-  // layer 0 over nothing.
-  const clear = encoder.beginRenderPass({
-    colorAttachments: [
-      {
-        view: texA.createView(),
-        loadOp: "clear",
-        clearValue: { r: 0, g: 0, b: 0, a: 0 },
-        storeOp: "store"
-      }
-    ]
-  });
-  clear.end();
+  try {
+    compositor.ensureSize(width, height);
+    const texA = compositor.textureA;
+    const texB = compositor.textureB;
+    if (!texA || !texB) {
+      throw new Error("Compositor failed to allocate accumulation textures");
+    }
 
-  compositor.beginFrame();
-  let read = texA;
-  let write = texB;
-  for (const layer of layers) {
-    const lw = Math.max(1, Math.floor(layer.width));
-    const lh = Math.max(1, Math.floor(layer.height));
-    const source = device.createTexture({
-      label: "headless-composite-layer",
-      size: { width: lw, height: lh },
+    const encoder = device.createCommandEncoder({ label: "headless-composite" });
+
+    // Seed the read texture transparent so the first blend pass composites
+    // layer 0 over nothing.
+    const clear = encoder.beginRenderPass({
+      colorAttachments: [
+        {
+          view: texA.createView(),
+          loadOp: "clear",
+          clearValue: { r: 0, g: 0, b: 0, a: 0 },
+          storeOp: "store"
+        }
+      ]
+    });
+    clear.end();
+
+    compositor.beginFrame();
+    let read = texA;
+    let write = texB;
+    for (const layer of layers) {
+      const lw = Math.max(1, Math.floor(layer.width));
+      const lh = Math.max(1, Math.floor(layer.height));
+      const source = device.createTexture({
+        label: "headless-composite-layer",
+        size: { width: lw, height: lh },
+        format,
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+      });
+      sources.push(source);
+      // Re-wrap as an ArrayBuffer-backed view: `writeTexture` rejects
+      // SharedArrayBuffer-backed sources under the DOM WebGPU typings.
+      // SAFETY: narrows `ArrayBufferLike` to `ArrayBuffer` for the typings only.
+      // The wrap is a view over the same bytes and `writeTexture` copies out of
+      // it identically whichever buffer kind actually backs `layer.rgba`, and
+      // the explicit byteOffset/byteLength below keep the view's bounds.
+      const data = new Uint8Array(
+        layer.rgba.buffer as ArrayBuffer,
+        layer.rgba.byteOffset,
+        layer.rgba.byteLength
+      );
+      device.queue.writeTexture(
+        { texture: source },
+        data,
+        { bytesPerRow: lw * 4, rowsPerImage: lh },
+        { width: lw, height: lh }
+      );
+
+      const transform =
+        layer.transform ?? defaultLayerTransform(lw, lh, width, height);
+      compositor.renderBlendPass(encoder, read, write, {
+        source,
+        opacity: layer.opacity,
+        blendModeId: layer.blendModeId,
+        canvasW: width,
+        canvasH: height,
+        invAffine: layerTransformToInverseAffine(transform, lw, lh)
+      });
+      // Swap: the texture we just wrote becomes the next pass's read.
+      const next = read;
+      read = write;
+      write = next;
+    }
+
+    // `read` now holds the final composite (premultiplied). Resolve it to
+    // straight alpha on the GPU instead of un-premultiplying per pixel on the
+    // CPU: a full-screen pass that divides RGB by alpha, into its own texture.
+    const final = read;
+    resolved = device.createTexture({
+      label: "headless-composite-resolved",
+      size: { width, height },
       format,
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
     });
-    // Re-wrap as an ArrayBuffer-backed view: `writeTexture` rejects
-    // SharedArrayBuffer-backed sources under the DOM WebGPU typings.
-    // SAFETY: narrows `ArrayBufferLike` to `ArrayBuffer` for the typings only.
-    // The wrap is a view over the same bytes and `writeTexture` copies out of
-    // it identically whichever buffer kind actually backs `layer.rgba`, and
-    // the explicit byteOffset/byteLength below keep the view's bounds.
-    const data = new Uint8Array(
-      layer.rgba.buffer as ArrayBuffer,
-      layer.rgba.byteOffset,
-      layer.rgba.byteLength
-    );
-    device.queue.writeTexture(
-      { texture: source },
-      data,
-      { bytesPerRow: lw * 4, rowsPerImage: lh },
-      { width: lw, height: lh }
-    );
-    sources.push(source);
-
-    const transform =
-      layer.transform ?? defaultLayerTransform(lw, lh, width, height);
-    compositor.renderBlendPass(encoder, read, write, {
-      source,
-      opacity: layer.opacity,
-      blendModeId: layer.blendModeId,
-      canvasW: width,
-      canvasH: height,
-      invAffine: layerTransformToInverseAffine(transform, lw, lh)
+    const resolveModule = device.createShaderModule({
+      label: "headless-composite-unpremultiply",
+      code: `${FULLSCREEN_QUAD_VERTEX}\n${UNPREMULTIPLY_FRAGMENT}`
     });
-    // Swap: the texture we just wrote becomes the next pass's read.
-    const next = read;
-    read = write;
-    write = next;
-  }
+    const resolvePipeline = device.createRenderPipeline({
+      label: "headless-composite-unpremultiply",
+      layout: "auto",
+      vertex: { module: resolveModule, entryPoint: "vs_main" },
+      fragment: {
+        module: resolveModule,
+        entryPoint: "fs_unpremultiply",
+        targets: [{ format }]
+      },
+      primitive: { topology: "triangle-strip" }
+    });
+    const resolvePass = encoder.beginRenderPass({
+      colorAttachments: [
+        {
+          view: resolved.createView(),
+          loadOp: "clear",
+          clearValue: { r: 0, g: 0, b: 0, a: 0 },
+          storeOp: "store"
+        }
+      ]
+    });
+    resolvePass.setPipeline(resolvePipeline);
+    resolvePass.setBindGroup(
+      0,
+      device.createBindGroup({
+        layout: resolvePipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: final.createView() }]
+      })
+    );
+    resolvePass.draw(4);
+    resolvePass.end();
 
-  // `read` now holds the final composite (premultiplied). Resolve it to
-  // straight alpha on the GPU instead of un-premultiplying per pixel on the
-  // CPU: a full-screen pass that divides RGB by alpha, into its own texture.
-  const final = read;
-  const resolved = device.createTexture({
-    label: "headless-composite-resolved",
-    size: { width, height },
-    format,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
-  });
-  const resolveModule = device.createShaderModule({
-    label: "headless-composite-unpremultiply",
-    code: `${FULLSCREEN_QUAD_VERTEX}\n${UNPREMULTIPLY_FRAGMENT}`
-  });
-  const resolvePipeline = device.createRenderPipeline({
-    label: "headless-composite-unpremultiply",
-    layout: "auto",
-    vertex: { module: resolveModule, entryPoint: "vs_main" },
-    fragment: {
-      module: resolveModule,
-      entryPoint: "fs_unpremultiply",
-      targets: [{ format }]
-    },
-    primitive: { topology: "triangle-strip" }
-  });
-  const resolvePass = encoder.beginRenderPass({
-    colorAttachments: [
-      {
-        view: resolved.createView(),
-        loadOp: "clear",
-        clearValue: { r: 0, g: 0, b: 0, a: 0 },
-        storeOp: "store"
+    const bytesPerRow = Math.ceil((width * 4) / ROW_ALIGNMENT) * ROW_ALIGNMENT;
+    readback = device.createBuffer({
+      label: "headless-composite-readback",
+      size: bytesPerRow * height,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+    });
+    encoder.copyTextureToBuffer(
+      { texture: resolved },
+      { buffer: readback, bytesPerRow, rowsPerImage: height },
+      { width, height }
+    );
+    device.queue.submit([encoder.finish()]);
+    await readback.mapAsync(GPUMapMode.READ);
+    readbackMapped = true;
+    const mapped = new Uint8Array(readback.getMappedRange());
+    // Pixels are already straight-alpha; just drop the 256-byte row padding
+    // `copyTextureToBuffer` requires (a per-row memcpy, no per-pixel math).
+    const rgba = new Uint8Array(width * height * 4);
+    const rowBytes = width * 4;
+    for (let row = 0; row < height; row++) {
+      rgba.set(
+        mapped.subarray(row * bytesPerRow, row * bytesPerRow + rowBytes),
+        row * rowBytes
+      );
+    }
+
+    return { rgba, width, height };
+  } finally {
+    if (readback) {
+      try {
+        if (readbackMapped) {
+          readback.unmap();
+        }
+      } finally {
+        readback.destroy();
       }
-    ]
-  });
-  resolvePass.setPipeline(resolvePipeline);
-  resolvePass.setBindGroup(
-    0,
-    device.createBindGroup({
-      layout: resolvePipeline.getBindGroupLayout(0),
-      entries: [{ binding: 0, resource: final.createView() }]
-    })
-  );
-  resolvePass.draw(4);
-  resolvePass.end();
-
-  const bytesPerRow = Math.ceil((width * 4) / ROW_ALIGNMENT) * ROW_ALIGNMENT;
-  const readback = device.createBuffer({
-    label: "headless-composite-readback",
-    size: bytesPerRow * height,
-    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
-  });
-  encoder.copyTextureToBuffer(
-    { texture: resolved },
-    { buffer: readback, bytesPerRow, rowsPerImage: height },
-    { width, height }
-  );
-  device.queue.submit([encoder.finish()]);
-  await readback.mapAsync(GPUMapMode.READ);
-  const mapped = new Uint8Array(readback.getMappedRange());
-  // Pixels are already straight-alpha; just drop the 256-byte row padding
-  // `copyTextureToBuffer` requires (a per-row memcpy, no per-pixel math).
-  const rgba = new Uint8Array(width * height * 4);
-  const rowBytes = width * 4;
-  for (let row = 0; row < height; row++) {
-    rgba.set(
-      mapped.subarray(row * bytesPerRow, row * bytesPerRow + rowBytes),
-      row * rowBytes
-    );
+    }
+    resolved?.destroy();
+    for (const source of sources) {
+      source.destroy();
+    }
+    compositor.dispose();
   }
-  readback.unmap();
-  readback.destroy();
-  resolved.destroy();
-
-  for (const source of sources) {
-    source.destroy();
-  }
-  compositor.dispose();
-
-  return { rgba, width, height };
 }

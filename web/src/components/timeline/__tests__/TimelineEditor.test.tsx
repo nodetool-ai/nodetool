@@ -130,10 +130,9 @@ jest.mock("../../properties/TTSModelSelect", () => ({
 
 // The "Save as Asset" folder chooser uses useFolderTree (TanStack Query); no-op
 // it for the same no-QueryClientProvider reason as above.
-jest.mock("../../assets/SaveToFolderMenu", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../assets/SaveToFolderMenu", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 // `TopBar`'s Code button and the inspector tab list both read whether the
 // timeline has embedded code via TanStack Query. Same no-QueryClientProvider

@@ -22,13 +22,22 @@ if (process.env.NT_COMPILER_LAUNCHER) {
 if (process.platform === "linux" && hasCmd("ld.lld")) {
   configureExtra.push("-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld");
 }
-const commands = [
+// `--worker` builds only the `game-worker` executable that the TypeScript
+// integration suites spawn (NODETOOL_NATIVE_GAME_WORKER). It skips the
+// contract checks, the test executables and ctest, which only change when
+// native game files change and which the full check and native-game.yml run.
+const workerOnly = process.argv.includes("--worker");
+const configure = ["cmake", ["-S", "native/game", "-B", build, "-DCMAKE_BUILD_TYPE=Debug", "-DGAME_BUILD_PLAYER=OFF", "-DGAME_BUILD_EDITOR=OFF", ...configureExtra]];
+const commands = workerOnly ? [
+  configure,
+  ["cmake", ["--build", build, "--parallel", jobs, "--target", "game-worker"]]
+] : [
   [process.execPath, ["--import", "tsx", "packages/protocol/scripts/generate-native-game-schema.ts", "--check"]],
   [process.execPath, ["--import", "tsx", "packages/protocol/scripts/generate-native-game-cpp.ts", "--check"]],
   [process.execPath, ["native/game/scripts/check-no-internal-json.mjs"]],
   [process.execPath, ["native/game/scripts/check-layer-boundaries.mjs"]],
   [process.execPath, ["scripts/check-native-game-skills.mjs"]],
-  ["cmake", ["-S", "native/game", "-B", build, "-DCMAKE_BUILD_TYPE=Debug", "-DGAME_BUILD_PLAYER=OFF", "-DGAME_BUILD_EDITOR=OFF", ...configureExtra]],
+  configure,
   ["cmake", ["--build", build, "--parallel", jobs]],
   ["ctest", ["--test-dir", build, "--output-on-failure", "--no-tests=error"]]
 ];

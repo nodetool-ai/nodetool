@@ -129,12 +129,24 @@ export class SliceImageGridLibNode extends BaseNode {
     const tiles: Array<Record<string, unknown>> = [];
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < columns; col++) {
-        const x = Math.round((col * width) / columns);
-        const y = Math.round((row * height) / rows);
-        const right = Math.round(((col + 1) * width) / columns);
-        const bottom = Math.round(((row + 1) * height) / rows);
-        const tileWidth = Math.max(1, right - x);
-        const tileHeight = Math.max(1, bottom - y);
+        const x = Math.min(
+          width - 1,
+          Math.max(0, Math.round((col * width) / columns))
+        );
+        const y = Math.min(
+          height - 1,
+          Math.max(0, Math.round((row * height) / rows))
+        );
+        const right = Math.min(
+          width,
+          Math.max(x + 1, Math.round(((col + 1) * width) / columns))
+        );
+        const bottom = Math.min(
+          height,
+          Math.max(y + 1, Math.round(((row + 1) * height) / rows))
+        );
+        const tileWidth = right - x;
+        const tileHeight = bottom - y;
         const out = await sharp(src, { failOn: "none" })
           .extract({
             left: x,

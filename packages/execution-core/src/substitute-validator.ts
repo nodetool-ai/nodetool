@@ -94,24 +94,41 @@ export function hasFullValidatorCoverage(
 ): boolean {
   const types = Object.values(declaredOutputs);
   if (types.length === 0) return false;
-  return types.every((type) => {
-    const base = baseType(type);
-    if (REFERENCE_TYPES.has(base)) return canResolveRefs;
-    return (
-      base === "str" ||
-      base === "string" ||
-      base === "int" ||
-      base === "integer" ||
-      base === "float" ||
-      base === "number" ||
-      base === "bool" ||
-      base === "boolean" ||
-      base === "list" ||
-      base === "array" ||
-      base === "dict" ||
-      base === "object"
-    );
-  });
+  return types.every((type) => isTypeCovered(type, canResolveRefs));
+}
+
+function isTypeCovered(type: string, canResolveRefs: boolean): boolean {
+  const base = baseType(type);
+  if (REFERENCE_TYPES.has(base)) return canResolveRefs;
+  if (base === "list" || base === "array") {
+    const elemType = listElementType(type);
+    if (elemType !== null) {
+      return isTypeCovered(elemType, canResolveRefs);
+    }
+    if (type.includes("[")) return false;
+    return true;
+  }
+  return (
+    base === "str" ||
+    base === "string" ||
+    base === "int" ||
+    base === "integer" ||
+    base === "float" ||
+    base === "number" ||
+    base === "bool" ||
+    base === "boolean" ||
+    base === "dict" ||
+    base === "object"
+  );
+}
+
+function listElementType(type: string): string | null {
+  const trimmed = type.trim();
+  const open = trimmed.indexOf("[");
+  if (open === -1) return null;
+  if (!trimmed.endsWith("]")) return null;
+  const inner = trimmed.slice(open + 1, -1).trim();
+  return inner.length > 0 ? inner : null;
 }
 
 function baseType(type: string): string {
@@ -150,10 +167,30 @@ async function validateOne(
         ? null
         : `output "${slot}" must be a boolean, got ${describe(value)}`;
     case "list":
-    case "array":
-      return Array.isArray(value)
-        ? null
-        : `output "${slot}" must be a list, got ${describe(value)}`;
+    case "array": {
+      const elemType = listElementType(type);
+      if (elemType === null && type.includes("[")) {
+        return `output "${slot}" has type "${type}", which has no runtime validation rule`;
+      }
+      if (elemType !== null && !isTypeCovered(elemType, true)) {
+        return `output "${slot}" has type "${type}", which has no runtime validation rule`;
+      }
+      if (!Array.isArray(value)) {
+        return `output "${slot}" must be a list, got ${describe(value)}`;
+      }
+      if (elemType !== null) {
+        for (let i = 0; i < value.length; i++) {
+          const elemIssue = await validateOne(
+            `${slot}[${i}]`,
+            value[i],
+            elemType,
+            opts
+          );
+          if (elemIssue) return elemIssue;
+        }
+      }
+      return null;
+    }
     case "dict":
     case "object":
       return isPlainObject(value)

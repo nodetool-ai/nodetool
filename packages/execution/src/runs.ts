@@ -205,6 +205,9 @@ export async function getRunTrace(userId: string, id: string, options: RunTraceO
 }
 const logsCursorSchema = z.object({ time_ms: z.number(), id: z.string() });
 function logCursor(log: RunLog): string { return Buffer.from(JSON.stringify({ time_ms: log.time_ms, id: log.id })).toString("base64url"); }
+function compareLogOrder(a: { time_ms: number; id: string }, b: { time_ms: number; id: string }): number {
+  return a.time_ms - b.time_ms || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
 export async function getRunLogs(userId: string, id: string, options: RunLogsOptions = {}): Promise<GetRunLogsResult> {
   const parsed = validate(runLogsOptionsSchema, options); const run = await resolve(userId, id);
   const rows = scopedRows(run, await queryRunReaderSpans(userId, run)); const logs: RunLog[] = [];
@@ -218,11 +221,11 @@ export async function getRunLogs(userId: string, id: string, options: RunLogsOpt
       const entry: RunLog = { id: `${row.span_id}:${event.id ?? index}`, span_id: row.span_id, span_name: record.name, time_ms: event.time_ms, name: event.name,
         level: typeof level === "string" ? level : null, source: typeof source === "string" ? source : null, attributes: attrs };
       if ((parsed.level && entry.level !== parsed.level) || (parsed.source && entry.source !== parsed.source) || (parsed.since_ms !== undefined && entry.time_ms < parsed.since_ms) || (parsed.until_ms !== undefined && entry.time_ms > parsed.until_ms)) { continue; }
-      if (cursor && (entry.time_ms < cursor.time_ms || entry.time_ms === cursor.time_ms && entry.id <= cursor.id)) { continue; }
+      if (cursor && compareLogOrder(entry, cursor) <= 0) { continue; }
       logs.push(entry);
     }
   }
-  logs.sort((a, b) => a.time_ms - b.time_ms || a.id.localeCompare(b.id));
+  logs.sort(compareLogOrder);
   const page = parsed.newest ? logs.slice(-parsed.limit) : logs.slice(0, parsed.limit); const budget: ReaderBudget = { remaining: RUN_READER_CONTENT_LIMIT, string_limit: parsed.include_content && parsed.span_id ? RUN_READER_CONTENT_LIMIT : RUN_READER_STRING_LIMIT };
   const spanIds = [...new Set(page.map((entry) => entry.span_id))];
   const contentRows = parsed.include_content ? await queryRunReaderSpans(userId, run, { includeContent: true, spanIds: spanIds.slice(0, 10) }) : [];

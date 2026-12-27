@@ -25,22 +25,18 @@ jest.mock("../../../../hooks/useWorkers", () => ({
 
 // Keep the heavy child components inert — this test is about the header toggle
 // and the empty-state, not the sidebars/hero.
-jest.mock("../ModelTypeSidebar", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../ModelsRightSidebar", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../LocalModelsHero", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../onboarding/ModelOnboarding", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../ModelTypeSidebar", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../ModelsRightSidebar", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../LocalModelsHero", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../onboarding/ModelOnboarding", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 import ModelListIndex from "../ModelListIndex";
 import { useModelManagerStore } from "../../../../stores/ModelManagerStore";

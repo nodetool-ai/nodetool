@@ -156,4 +156,65 @@ describe("fetchFalPricing", () => {
     const out = await fetchFalPricing(["fal-ai/a", "fal-ai/b"], "key");
     expect(out).toEqual({});
   });
+
+  it("handles null or missing unit values without throwing", async () => {
+    vi.stubGlobal(
+      "fetch",
+      makeFetchMock(() => ({
+        ok: true,
+        status: 200,
+        jsonBody: {
+          prices: [
+            {
+              endpoint_id: "fal-ai/a",
+              unit_price: 0.05,
+              unit: null,
+              currency: "USD"
+            },
+            {
+              endpoint_id: "fal-ai/b",
+              unit_price: 0.06,
+              currency: "USD"
+            }
+          ]
+        }
+      }))
+    );
+
+    const out = await fetchFalPricing(["fal-ai/a", "fal-ai/b"], "key");
+    expect(out).toEqual({
+      "fal-ai/a": { unit_price: 0.05, billing_unit: "", currency: "USD" },
+      "fal-ai/b": { unit_price: 0.06, billing_unit: "", currency: "USD" }
+    });
+  });
+
+  it("does not throw when fetch rejects with a network error", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("ECONNRESET");
+      })
+    );
+
+    const out = await fetchFalPricing(["fal-ai/a", "fal-ai/b"], "key");
+    expect(out).toEqual({});
+  });
+
+  it("does not throw when a 200 response returns malformed JSON", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => {
+          throw new SyntaxError("Unexpected end of JSON input");
+        },
+        text: async () => ""
+      }))
+    );
+
+    const out = await fetchFalPricing(["fal-ai/a"], "key");
+    expect(out).toEqual({});
+  });
 });

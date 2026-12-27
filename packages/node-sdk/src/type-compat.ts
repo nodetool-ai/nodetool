@@ -11,7 +11,12 @@ import {
   areTypeNamesCompatible,
   type DynamicSlotMeta
 } from "@nodetool-ai/protocol";
-import { isBoolean, isNumber, isString } from "./type-predicates.js";
+import {
+  isBoolean,
+  isNumber,
+  isObjectLike,
+  isString
+} from "./type-predicates.js";
 
 /** Structural view of a type-metadata object, whatever produced it. */
 export interface TypeMetaLike {
@@ -22,26 +27,32 @@ export interface TypeMetaLike {
 
 /** Render type metadata as a NodeTool type string (`list[image]`, `str`, …). */
 export function typeMetaToString(
-  tm: TypeMetaLike | null | undefined
+  tm: TypeMetaLike | string | null | undefined
 ): string {
-  if (!tm || !isString(tm.type) || !tm.type) return "";
+  if (!tm) return "";
+  if (isString(tm)) return tm;
+  if (!isString(tm.type) || !tm.type) return "";
   const rawArgs = Array.isArray(tm.type_args)
     ? tm.type_args
     : Array.isArray(tm.args)
       ? tm.args
       : [];
   const args = rawArgs
-    .map((a) => typeMetaToString(a as TypeMetaLike))
+    .map((a) => typeMetaToString(a as TypeMetaLike | string))
     .filter(Boolean);
   return args.length > 0 ? `${tm.type}[${args.join(", ")}]` : tm.type;
 }
 
 /** The declared type of a dynamic slot as a type string ("" when unknown). */
 export function slotTypeToString(
-  slot: DynamicSlotMeta | null | undefined
+  slot: DynamicSlotMeta | TypeMetaLike | string | null | undefined
 ): string {
   if (!slot) return "";
-  return typeMetaToString(slot.type);
+  if (isString(slot)) return slot;
+  if (isString(slot.type)) return typeMetaToString(slot);
+  return isObjectLike(slot.type)
+    ? typeMetaToString(slot.type as TypeMetaLike)
+    : "";
 }
 
 /** Types that accept anything — never a mismatch on either side of an edge. */

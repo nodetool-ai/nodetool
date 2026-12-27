@@ -157,6 +157,45 @@ describe("uploadImageInput", () => {
       expect.objectContaining({ mimeType: "audio/mpeg" })
     );
   });
+
+  it("passes public URLs containing localhost or loopback substrings in path or query", async () => {
+    const { context, uploadProviderMedia } = uploadContext();
+    for (const uri of [
+      "https://cdn.example.com/images/localhost-preview.png",
+      "https://example.com/photo.png?ref=127.0.0.1",
+      "https://mylocalhost.example.com/a.png",
+      "HTTPS://example.com/upper-scheme.png"
+    ]) {
+      const result = await uploadImageInput({ type: "image", uri }, context);
+      expect(result).toBe(uri);
+    }
+    expect(uploadProviderMedia).not.toHaveBeenCalled();
+  });
+
+  it("uploads rather than passing through private, RFC1918, uppercase, or local host URLs", async () => {
+    for (const uri of [
+      "http://LOCALHOST:8000/a.png",
+      "http://localhost./a.png",
+      "http://sub.localhost/a.png",
+      "http://10.0.0.5/a.png",
+      "http://172.16.0.1/a.png",
+      "http://192.168.1.10/a.png",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://[::1]:8000/a.png",
+      "http://[::ffff:127.0.0.1]/a.png",
+      "http://[fc00::1]/a.png",
+      "http://nas.local/a.png",
+      "http://api.internal/a.png"
+    ]) {
+      const { context, uploadProviderMedia } = uploadContext();
+      const result = await uploadImageInput(
+        { type: "image", uri, data: PNG_HEADER },
+        context
+      );
+      expect(result).toBe("https://kie.example/uploaded.png");
+      expect(uploadProviderMedia).toHaveBeenCalledTimes(1);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -289,6 +328,93 @@ describe("kieExecute", () => {
         sunoEndpoint: "/api/v1/generate"
       })
     ).rejects.toThrow("No sunoData in Suno response");
+  });
+
+  it("rejects malformed or non-object resultJson with the task id", async () => {
+    for (const badResultJson of ["{not-json", "null", "[]", "42", 123]) {
+      const { context } = scriptedKie({
+        endpoints: {
+          "*": {
+            output: { code: 200, data: { state: "success", resultJson: badResultJson } },
+            requestId: "task_bad_json"
+          }
+        }
+      });
+      await expect(
+        kieExecute(context, { model: "m", input: {}, capability: "text_to_image" })
+      ).rejects.toThrow("Invalid resultJson in response (taskId: task_bad_json)");
+      await expect(
+        kieExecute(context, {
+          model: "m",
+          input: {},
+          capability: "text_to_image",
+          resultObjectKey: "lyrics"
+        })
+      ).rejects.toThrow("Invalid resultJson in response (taskId: task_bad_json)");
+    }
+  });
+
+  it("rejects non-array or non-string resultUrls in resultJson", async () => {
+    for (const badUrls of ["https://kie.cdn.test/not-array.png", [null], [123], ["   "]]) {
+      const { context } = scriptedKie({
+        endpoints: {
+          "*": {
+            output: {
+              code: 200,
+              data: { state: "success", resultJson: JSON.stringify({ resultUrls: badUrls }) }
+            },
+            requestId: "task_bad_urls"
+          }
+        }
+      });
+      await expect(
+        kieExecute(context, { model: "m", input: {}, capability: "text_to_image" })
+      ).rejects.toThrow("No resultUrls in resultJson (taskId: task_bad_urls)");
+    }
+  });
+
+  it("rejects non-array sunoData and malformed Suno track entries", async () => {
+    for (const badSunoData of ["not-an-array", { length: 1 }]) {
+      const { context } = scriptedKie({
+        endpoints: {
+          "*": {
+            output: {
+              code: 200,
+              data: { status: "SUCCESS", response: { sunoData: badSunoData } }
+            }
+          }
+        }
+      });
+      await expect(
+        kieExecute(context, {
+          model: "generate-music",
+          input: {},
+          capability: "text_to_music",
+          sunoEndpoint: "/api/v1/generate"
+        })
+      ).rejects.toThrow("No sunoData in Suno response");
+    }
+
+    for (const badTrack of [null, 42, { audioUrl: 123 }, { audioUrl: "   " }]) {
+      const { context } = scriptedKie({
+        endpoints: {
+          "*": {
+            output: {
+              code: 200,
+              data: { status: "SUCCESS", response: { sunoData: [badTrack] } }
+            }
+          }
+        }
+      });
+      await expect(
+        kieExecute(context, {
+          model: "generate-music",
+          input: {},
+          capability: "text_to_music",
+          sunoEndpoint: "/api/v1/generate"
+        })
+      ).rejects.toThrow("No audioUrl in Suno response");
+    }
   });
 
   it("returns the id a direct endpoint answers with", async () => {

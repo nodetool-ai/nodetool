@@ -43,7 +43,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { usePrefersReducedMotion } from "../lib/useGridParallax";
-import { STAGE_COSTS } from "../data/stageCosts";
 import { useNearViewport } from "../lib/useNearViewport";
 
 interface Surface {
@@ -114,16 +113,6 @@ const SURFACES: Surface[] = [
     asset: "surface-nodes",
   },
 ];
-
-/**
- * The storyboard panel as the homepage tells it: the cost of a still against
- * a clip. The homepage owns that argument (site-editorial.spec.md), so only
- * the homepage passes it. Prices come from the calculator catalog.
- */
-export const STORYBOARD_COST_COPY = {
-  headline: "Preview each shot before animating it",
-  body: `Try out characters and camera angles as still images before spending money on video. A ${STAGE_COSTS.stillModel} still costs ${STAGE_COSTS.stillPrice}. Five seconds of ${STAGE_COSTS.clipModel} costs ${STAGE_COSTS.clipPrice}. Only the shots you approve become clips. (${STAGE_COSTS.attribution})`,
-};
 
 interface SurfaceShowcaseProps {
   surfaceIds?: string[];

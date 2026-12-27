@@ -132,10 +132,9 @@ jest.mock("../../chat/composer/ModeChips", () => ({
   __esModule: true,
   default: () => <div data-testid="mode-chips" />
 }));
-jest.mock("../../chat/composer/MediaCostEstimate", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../chat/composer/MediaCostEstimate", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 const mockUseExtensionStatus = jest.fn<
   { status: ExtensionStatus | undefined; isLoading: boolean },
   [boolean?]

@@ -349,6 +349,114 @@ describe("priceGenspendEntry", () => {
     expect(priced.assumptions?.join(" ")).not.toContain("MP output size");
     expect(priced.unit_price).toBeCloseTo(0.04, 10);
   });
+
+  it("honors an entry-pinned tier on alias and variant entries instead of the offering base tier", () => {
+    const aliasedQuality: GenspendPrice = {
+      unit_price: 0.025,
+      billing_unit: "images",
+      unit_class: "per-image",
+      model_slug: "ideogram-4",
+      match: "alias",
+      live: true,
+      source_url: "https://example.test/ideogram-4",
+      tier: "quality",
+      variants: [
+        { price_usd: 0.008, unit_class: "per-image", tier: "turbo", is_base: true },
+        { price_usd: 0.025, unit_class: "per-image", tier: "quality", is_base: false }
+      ]
+    };
+    expect(priceGenspendEntry(aliasedQuality, {}).unit_price).toBeCloseTo(0.025, 10);
+
+    const variantPro: GenspendPrice = {
+      unit_price: 0.539,
+      billing_unit: "seconds",
+      unit_class: "per-video-second",
+      model_slug: "hailuo-2.3",
+      match: "variant",
+      live: true,
+      source_url: "https://example.test/hailuo-2.3",
+      tier: "pro",
+      variants: [
+        { price_usd: 0.308, unit_class: "per-video-second", tier: "standard", is_base: true },
+        { price_usd: 0.539, unit_class: "per-video-second", tier: "pro", is_base: false },
+        { price_usd: 0.209, unit_class: "per-video-second", tier: "fast", is_base: false }
+      ]
+    };
+    expect(priceGenspendEntry(variantPro, { seconds: 5 }).unit_price).toBeCloseTo(2.695, 10);
+  });
+
+  it("keeps the pinned variant row when sibling rows share the same tier", () => {
+    const fluxUltra: GenspendPrice = {
+      unit_price: 0.06,
+      billing_unit: "images",
+      unit_class: "per-image",
+      model_slug: "flux-1.1-pro",
+      match: "variant",
+      live: true,
+      source_url: "https://example.test/flux-1.1-pro",
+      tier: "pro",
+      variants: [
+        { price_usd: 0.04, unit_class: "per-image", tier: "pro", is_base: true },
+        { price_usd: 0.05, unit_class: "per-image", tier: "pro", is_base: false },
+        { price_usd: 0.06, unit_class: "per-image", tier: "pro", is_base: false }
+      ]
+    };
+    expect(priceGenspendEntry(fluxUltra, {}).unit_price).toBeCloseTo(0.06, 10);
+  });
+
+  it("falls back to entry.unit_price when resolution is unset and variants lack an is_base row", () => {
+    const noBaseVariant: GenspendPrice = {
+      unit_price: 0.03,
+      billing_unit: "images",
+      unit_class: "per-image",
+      model_slug: "flux-2-pro",
+      match: "provider-id",
+      live: true,
+      source_url: "https://example.test/flux-2-pro",
+      variants: [
+        { price_usd: 0.045, unit_class: "per-image", resolution: "1080p", is_base: false }
+      ]
+    };
+    const unset = priceGenspendEntry(noBaseVariant, {});
+    expect(unset.unit_price).toBeCloseTo(0.03, 10);
+    expect(unset.resolution).toBeUndefined();
+    expect(unset.assumptions?.join(" ")).toContain("base spec");
+
+    const explicit = priceGenspendEntry(noBaseVariant, { resolution: "1080p" });
+    expect(explicit.unit_price).toBeCloseTo(0.045, 10);
+    expect(explicit.resolution).toBe("1080p");
+
+    expect(priceGenspendEntry(noBaseVariant, { resolution: "4K" }).declined).toBe(
+      "no published price at 4K"
+    );
+  });
+
+  it("applies a resolution-scoped input_video_second re-rate using the resolved base-spec resolution", () => {
+    // LADDER's base spec is 720p and its input_video_second surcharge is scoped to 720p.
+    const price = priceGenspendEntry(LADDER, {
+      seconds: 5,
+      referenceVideoSeconds: 5
+    });
+    expect(price.unit_price).toBeCloseTo(1.25, 10);
+    expect(price.resolution).toBe("720p");
+    expect(price.warnings).toBeUndefined();
+
+    // When the base spec is 480p and only 720p has a video-input rate, keep generation cost + warn.
+    const base480: GenspendPrice = {
+      ...LADDER,
+      unit_price: 0.095,
+      variants: LADDER.variants!.map((v) => ({
+        ...v,
+        is_base: v.resolution === "480p"
+      }))
+    };
+    const fallback = priceGenspendEntry(base480, {
+      seconds: 5,
+      referenceVideoSeconds: 5
+    });
+    expect(fallback.unit_price).toBeCloseTo(0.475, 10);
+    expect(fallback.warnings?.join(" ")).toContain("no video-input rate");
+  });
 });
 
 describe("formatUsd", () => {

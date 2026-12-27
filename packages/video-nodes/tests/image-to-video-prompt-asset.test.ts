@@ -50,6 +50,44 @@ describe("ImageToVideoNode — inline asset prompt mapping", () => {
     expect(params.prompt).toBe("loop forever");
     expect(params.seed).toBe(20261031);
   });
+
+  it("routes an asset:// mention when image holds an empty ImageRef placeholder", async () => {
+    const node = new ImageToVideoNode();
+    node.assign({
+      prompt: "animate asset://a.png slowly",
+      image: {
+        type: "image",
+        uri: "",
+        asset_id: null,
+        data: null,
+        metadata: null
+      }
+    });
+
+    const { context, captured } = makeContext();
+    await node.process(context as never);
+
+    const params = (captured.req as { params: Record<string, unknown> }).params;
+    const image = params.image as Uint8Array;
+    expect(Array.from(image)).toEqual(Array.from(assetBytes));
+    expect(params.prompt).toBe("animate image slowly");
+  });
+
+  it("routes an asset:// mention when image list contains only empty Uint8Array placeholders", async () => {
+    const node = new ImageToVideoNode();
+    node.assign({
+      prompt: "animate asset://a.png gently",
+      image: [{ type: "image", uri: "", asset_id: null, data: new Uint8Array() }]
+    });
+
+    const { context, captured } = makeContext();
+    await node.process(context as never);
+
+    const params = (captured.req as { params: Record<string, unknown> }).params;
+    const image = params.image as Uint8Array;
+    expect(Array.from(image)).toEqual(Array.from(assetBytes));
+    expect(params.prompt).toBe("animate image gently");
+  });
 });
 
 describe("ImageToVideoNode — end image", () => {

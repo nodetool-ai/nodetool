@@ -35,12 +35,30 @@ import {
   type ErrorTraceSource
 } from "@nodetool-ai/models";
 import { createRequire } from "node:module";
+/**
+ * Set by `scripts/bundle-backend.mjs` through esbuild `define`. The bundled
+ * `server.mjs` has no `package.json` one directory up, so without it packaged
+ * builds report `"unknown"`.
+ */
+declare const __NODETOOL_VERSION__: string | undefined;
+
+function isNonEmptyString(value: string | undefined): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
 function getVersion(): string {
   try {
-    const manifest: { version: string } = createRequire(import.meta.url)(
+    if (isNonEmptyString(__NODETOOL_VERSION__)) {
+      return __NODETOOL_VERSION__;
+    }
+  } catch {
+    // __NODETOOL_VERSION__ is only defined in bundled builds.
+  }
+  try {
+    const manifest: { version?: string } = createRequire(import.meta.url)(
       "../package.json"
     );
-    return manifest.version;
+    return manifest.version || "unknown";
   } catch {
     return "unknown";
   }
@@ -138,7 +156,7 @@ function toWire(trace: ErrorTraceRow) {
     source: trace.source,
     severity: trace.severity,
     error_type: trace.error_type,
-    message: trace.message,
+    message: trace.message || "(no message)",
     stack: trace.stack,
     context: trace.context,
     app_version: trace.app_version,
@@ -183,6 +201,7 @@ export async function syncErrorTraces(
         error: error instanceof Error ? error.message : String(error)
       };
     }
+    await response.body?.cancel().catch(() => undefined);
     if (!response.ok) {
       return { pushed, error: `sync target answered HTTP ${response.status}` };
     }
@@ -198,7 +217,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 function retentionDays(env: Env): number {
-  const raw = Number(env["NODETOOL_ERROR_TRACE_RETENTION_DAYS"]);
+  const value = env["NODETOOL_ERROR_TRACE_RETENTION_DAYS"]?.trim();
+  if (!value) return DEFAULT_ERROR_TRACE_RETENTION_DAYS;
+  const raw = Number(value);
   return Number.isFinite(raw) && raw >= 0
     ? raw
     : DEFAULT_ERROR_TRACE_RETENTION_DAYS;

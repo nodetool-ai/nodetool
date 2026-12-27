@@ -1089,7 +1089,7 @@ export class DirectGenerationService {
     const createRun = this.host.createRun ?? createGenerationRun;
     const { generate, seamAssetId, storeAsset, discardAsset } = createRun({
       store,
-      durable: this.host.durable,
+      durable: req.mode === "music" && req.music ? false : this.host.durable,
       callbacks: this.host.callbacks,
       presets,
       userId,
@@ -1448,40 +1448,67 @@ export class DirectGenerationService {
               instructions: req.instructions,
               audio_format: requestedFormat
             },
-        null,
-        async () => {
+        {},
+        async (abort) => {
           const speech =
             req.mode === "music"
-              ? await generateMusicBytes(provider, {
-                  model: {
-                    id: req.model,
-                    name: req.model,
-                    provider: req.provider
+              ? await generateMusicBytes(
+                  provider,
+                  {
+                    model: {
+                      id: req.model,
+                      name: req.model,
+                      provider: req.provider
+                    },
+                    prompt,
+                    durationSeconds: req.durationSeconds,
+                    signal: abort
                   },
-                  prompt,
-                  durationSeconds: req.durationSeconds
-                })
-              : await generateSpeechBytes(provider, {
-                  text: prompt,
-                  model: req.model,
-                  voice: req.voice,
-                  speed: req.speed,
-                  language: req.language,
-                  instructions: req.instructions,
-                  audioFormat: requestedFormat
-                });
-          if (!speech) throw new Error("Provider returned no audio data");
-          return storeAsset(speech.bytes, speech.mimeType, speech.ext);
+                  () => abort.aborted
+                )
+              : await generateSpeechBytes(
+                  provider,
+                  {
+                    text: prompt,
+                    model: req.model,
+                    voice: req.voice,
+                    speed: req.speed,
+                    language: req.language,
+                    instructions: req.instructions,
+                    audioFormat: requestedFormat,
+                    signal: abort
+                  },
+                  () => abort.aborted
+                );
+          if (!speech) {
+            abort.throwIfAborted();
+            throw new Error("Provider returned no audio data");
+          }
+          return {
+            data: speech.bytes,
+            mimeType: speech.mimeType,
+            ext: speech.ext
+          };
         },
         audioGenerationId
       );
-      await linkGenerationAssets(
-        requireStoreMethods(store, LEDGER_METHODS, "link generation assets"),
-        userId,
-        [audioGenerationId],
-        [generated.output]
-      );
-      return { asset_ids: [generated.output] };
+      const seamId = seamAssetId(generated);
+      const assetId =
+        seamId ??
+        (await storeAsset(
+          generated.output.data,
+          generated.output.mimeType,
+          generated.output.ext
+        ));
+      if (!seamId) {
+        await linkGenerationAssets(
+          requireStoreMethods(store, LEDGER_METHODS, "link generation assets"),
+          userId,
+          [generated.id],
+          [assetId]
+        );
+      }
+      return { asset_ids: [assetId] };
     }
 
     const imageModel: ProviderImageModel = {
@@ -1645,12 +1672,13 @@ export class DirectGenerationService {
           "upscale_image",
           { prompt: hint, scale: req.scale ?? null, image: sourceBytes },
           {},
-          async () => [
+          async (abort) => [
             await provider.upscaleImage(sourceBytes, {
               model: imageModel,
               scale: req.scale ?? null,
               prompt: hint,
-              seed: req.seed ?? null
+              seed: req.seed ?? null,
+              signal: abort
             })
           ]
         );

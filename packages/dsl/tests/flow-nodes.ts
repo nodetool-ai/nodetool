@@ -198,6 +198,32 @@ export class FloodNode extends BaseNode {
   }
 }
 
+/** Reads `limit` items and returns without draining the rest of `items`. */
+export class TakeFirstNode extends BaseNode {
+  static readonly nodeType = "nodetool.flowtest.TakeFirst";
+  static readonly title = "Take First";
+  static readonly isStreamingInput = true;
+
+  @prop({ type: "int", default: 1 })
+  declare limit: number;
+
+  async process(): Promise<Record<string, unknown>> {
+    return {};
+  }
+
+  async run(
+    inputs: StreamingInputs,
+    outputs: StreamingOutputs
+  ): Promise<void> {
+    let taken = 0;
+    for await (const item of inputs.stream("items")) {
+      await outputs.emit("value", item);
+      taken++;
+      if (taken >= this.limit) return;
+    }
+  }
+}
+
 export function buildTestRegistry(): NodeRegistry {
   const registry = new NodeRegistry();
   for (const NodeClass of [
@@ -208,7 +234,8 @@ export function buildTestRegistry(): NodeRegistry {
     UppercaseStreamNode,
     InterleaveNode,
     GroupEmitNode,
-    FloodNode
+    FloodNode,
+    TakeFirstNode
   ]) {
     registry.register(NodeClass);
   }

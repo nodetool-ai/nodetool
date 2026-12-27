@@ -228,11 +228,18 @@ describe("IdentityClient link flows", () => {
     });
   });
 
-  it("completes a code the route accepts", async () => {
-    const { fetch } = fakeFetch([{ status: 200, body: { linked: true } }]);
+  it("completes a code the route accepts and clears any cached token", async () => {
+    const { fetch, calls } = fakeFetch([
+      tokenReply("tok-old", 10_000_000, "user-old"),
+      { status: 200, body: { linked: true } },
+      tokenReply("tok-new", 10_000_000, "user-new")
+    ]);
     const identity = client(fetch, () => 0);
 
+    expect(await identity.resolve("12345")).toMatchObject({ token: "tok-old", userId: "user-old" });
     expect(await identity.completeDeepLink("12345", "abc")).toEqual({ ok: true });
+    expect(await identity.resolve("12345")).toMatchObject({ token: "tok-new", userId: "user-new" });
+    expect(calls).toHaveLength(3);
   });
 
   it("unlinks and drops the cached token", async () => {

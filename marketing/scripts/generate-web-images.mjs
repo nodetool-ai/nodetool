@@ -5,7 +5,7 @@
 //   node scripts/generate-web-images.mjs --check  fail if a copy is missing
 //
 // Delete a copy to regenerate it after its source changes.
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
@@ -35,7 +35,18 @@ export const webImages = [
   { source: `${commercial}/card.jpg`, output: `${commercial}/card-1280.webp`, width: 1280 },
   { source: `${commercial}/poster.webp`, output: `${commercial}/poster-1280.webp`, width: 1280 },
   { source: `${ugc}/hero.jpg`, output: `${ugc}/hero-720.webp`, width: 720 },
-  { source: `${sku}/source-to-set.webp`, output: `${sku}/source-to-set-1280.webp`, width: 1280 }
+  { source: `${sku}/source-to-set.webp`, output: `${sku}/source-to-set-1280.webp`, width: 1280 },
+  // Shot strips under the homepage films (StoryboardCard `shotStrip`). Keep
+  // this list in step with HOME_FILMS in src/app/page.tsx.
+  ...["mars-greenhouse", "bowl-time", "clay-monday"].flatMap((slug) =>
+    readdirSync(path.join(publicDir, "storyboards", slug))
+      .filter((file) => file.endsWith(".jpg") && file !== "poster.jpg")
+      .map((file) => ({
+        source: `storyboards/${slug}/${file}`,
+        output: `storyboards/${slug}/${file.replace(/\.jpg$/, "-320.webp")}`,
+        width: 320
+      }))
+  )
 ];
 
 const check = process.argv.includes("--check");

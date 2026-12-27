@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  imageBytesToDataUri,
   isSafeHttpUrl,
   resolveAssetBytes,
   resolveVideoDimensions,
@@ -159,11 +160,120 @@ describe("resolveAssetBytes", () => {
     expect(await resolveAssetBytes("", undefined, "image")).toBeNull();
   });
 
+  it("encodes raw-RGBA in-flight images to PNG instead of passing raw pixel bytes", async () => {
+    const rgba = new Uint8Array([
+      255, 0, 0, 255,
+      0, 255, 0, 255,
+      0, 0, 255, 255,
+      255, 255, 255, 255
+    ]);
+    const out = await resolveAssetBytes(
+      {
+        type: "image",
+        mimeType: "image/x-raw-rgba",
+        data: rgba,
+        width: 2,
+        height: 2
+      },
+      undefined,
+      "image"
+    );
+    expect(out).not.toBeNull();
+    expect(out).not.toBe(rgba);
+    // PNG magic signature: 89 50 4E 47 0D 0A 1A 0A
+    expect(Array.from(out!.subarray(0, 8))).toEqual([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
+    ]);
+  });
+
+  it("cancels the error response body when an asset fetch returns non-OK", async () => {
+    const cancel = vi.fn(async () => {});
+    global.fetch = vi.fn(async () => ({
+      ok: false,
+      status: 502,
+      headers: new Headers(),
+      body: { cancel }
+    })) as unknown as typeof fetch;
+    await expect(
+      resolveAssetBytes({ uri: "https://cdn.example.org/broken.png" }, undefined, "image")
+    ).rejects.toThrow("Together asset fetch failed: HTTP 502");
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects responses whose content-length exceeds 100 MB and cancels the body", async () => {
+    const cancel = vi.fn(async () => {});
+    const oversized = 100 * 1024 * 1024 + 1;
+    global.fetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-length": String(oversized) }),
+      body: { cancel }
+    })) as unknown as typeof fetch;
+    await expect(
+      resolveAssetBytes({ uri: "https://cdn.example.org/huge.png" }, undefined, "image")
+    ).rejects.toThrow("104857600-byte limit");
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects streamed responses exceeding 100 MB without content-length and cancels the stream", async () => {
+    let chunksPulled = 0;
+    let cancelled = false;
+    const chunk = new Uint8Array(51 * 1024 * 1024);
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          chunksPulled += 1;
+          controller.enqueue(chunk);
+        },
+        cancel() {
+          cancelled = true;
+        }
+      },
+      { highWaterMark: 0 }
+    );
+    global.fetch = vi.fn(async () => new Response(stream, { status: 200 })) as unknown as typeof fetch;
+    await expect(
+      resolveAssetBytes({ uri: "https://cdn.example.org/stream.png" }, undefined, "image")
+    ).rejects.toThrow("104857600-byte limit");
+    expect(cancelled).toBe(true);
+    expect(chunksPulled).toBe(2);
+  });
+
+  it("forwards context.signal for both string and record URL refs", async () => {
+    const controller = new AbortController();
+    const seenSignals: Array<AbortSignal | null | undefined> = [];
+    global.fetch = vi.fn(async (_url, init) => {
+      seenSignals.push(init?.signal);
+      init?.signal?.throwIfAborted();
+      return new Response(Uint8Array.from([0xaa]), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    await resolveAssetBytes("https://cdn.example.org/a.png", { signal: controller.signal }, "image");
+    await resolveAssetBytes({ uri: "https://cdn.example.org/b.png" }, { signal: controller.signal }, "image");
+    expect(seenSignals).toEqual([controller.signal, controller.signal]);
+
+    controller.abort(new Error("user cancelled"));
+    await expect(
+      resolveAssetBytes({ uri: "https://cdn.example.org/c.png" }, { signal: controller.signal }, "image")
+    ).rejects.toThrow("user cancelled");
+  });
+
   describe("SSRF guard — never fetches private / loopback / metadata hosts", () => {
     const blocked = [
       "http://localhost/a.png",
+      "http://localhost./a.png",
+      "http://localhost.../a.png",
       "http://foo.localhost/a.png",
+      "http://foo.localhost./a.png",
+      "http://ip6-localhost/a.png",
+      "http://ip6-localhost./a.png",
+      "http://ip6-loopback/a.png",
+      "http://printer.local/a.png",
+      "http://printer.local./a.png",
+      "http://metadata.google.internal/computeMetadata/v1/",
+      "http://metadata.google.internal./computeMetadata/v1/",
       "http://127.0.0.1/a.png",
+      "http://127.0.0.1./a.png",
       "http://127.1/a.png",
       "http://0177.0.0.1/a.png",
       "http://0x7f.0.0.1/a.png",
@@ -186,10 +296,48 @@ describe("resolveAssetBytes", () => {
         await expect(
           resolveAssetBytes({ uri }, undefined, "image")
         ).rejects.toThrow("Cannot resolve");
+        expect(await resolveAssetBytes(uri, undefined, "image")).toBeNull();
         expect(fetchSpy).not.toHaveBeenCalled();
         expect(isSafeHttpUrl(uri)).toBe(false);
       });
     }
+
+    it("accepts public hosts with or without a trailing dot", () => {
+      expect(isSafeHttpUrl("https://cdn.example.org/a.png")).toBe(true);
+      expect(isSafeHttpUrl("https://cdn.example.org./a.png")).toBe(true);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// imageBytesToDataUri
+// ---------------------------------------------------------------------------
+describe("imageBytesToDataUri", () => {
+  it("sniffs PNG, JPEG, WebP and GIF magic bytes instead of hardcoding JPEG", () => {
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]);
+    const webp = Uint8Array.from([
+      0x52, 0x49, 0x46, 0x46, 0x04, 0x00, 0x00, 0x00,
+      0x57, 0x45, 0x42, 0x50
+    ]);
+    const gif = Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]);
+    const unknown = Uint8Array.from([0x01, 0x02, 0x03, 0x04]);
+
+    expect(imageBytesToDataUri(png)).toBe(
+      `data:image/png;base64,${Buffer.from(png).toString("base64")}`
+    );
+    expect(imageBytesToDataUri(jpeg)).toBe(
+      `data:image/jpeg;base64,${Buffer.from(jpeg).toString("base64")}`
+    );
+    expect(imageBytesToDataUri(webp)).toBe(
+      `data:image/webp;base64,${Buffer.from(webp).toString("base64")}`
+    );
+    expect(imageBytesToDataUri(gif)).toBe(
+      `data:image/gif;base64,${Buffer.from(gif).toString("base64")}`
+    );
+    expect(imageBytesToDataUri(unknown)).toBe(
+      `data:image/png;base64,${Buffer.from(unknown).toString("base64")}`
+    );
   });
 });
 

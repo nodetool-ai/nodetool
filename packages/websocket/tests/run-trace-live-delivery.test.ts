@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { StoredRunTraceUpdate } from "@nodetool-ai/protocol";
 import { RunTraceLiveDelivery, type LiveRunTraceUpdate } from "../src/lib/run-trace-live-delivery.js";
 
@@ -19,6 +19,20 @@ async function drainMicrotasks(): Promise<void> {
 }
 
 describe("bounded stored trace delivery", () => {
+  it("serializes an update once for every socket that receives it", async () => {
+    const shared = update(1, "x".repeat(1024));
+    const deliveries = Array.from({ length: 8 }, () => new RunTraceLiveDelivery(async () => {}, () => {}));
+    const stringify = vi.spyOn(JSON, "stringify");
+    try {
+      for (const delivery of deliveries) { delivery.enqueue(shared); }
+      expect(stringify.mock.calls.filter(([value]) => value === shared)).toHaveLength(1);
+    } finally {
+      stringify.mockRestore();
+    }
+    for (const delivery of deliveries) { delivery.close(); }
+    await drainMicrotasks();
+  });
+
   it("bounds a slow reader and signals resnapshot while delivering the latest records", async () => {
     let release: (() => void) | undefined;
     const blocked = new Promise<void>((resolve) => { release = resolve; });

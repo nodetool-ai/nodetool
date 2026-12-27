@@ -272,9 +272,9 @@ export class ImageDocument extends DBModel {
    * Missing and not-yours are the same answer, so a caller cannot probe ids.
    */
   static async deleteOwned(userId: string, id: string): Promise<boolean> {
-    return changingAccess([{ kind: "sketch", id }], async () => {
-      const row = await ImageDocument.getForUser<ImageDocument>(userId, id);
-      if (!row) return false;
+    const row = await ImageDocument.getForUser<ImageDocument>(userId, id);
+    if (!row) return false;
+    return changingAccess([{ kind: "sketch", id: row.id }], async () => {
       await row.delete();
       await removeDocumentSharing("sketch", row.id);
       // Belt-and-braces with the FK cascade: version rows outliving their

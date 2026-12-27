@@ -45,6 +45,7 @@ import {
 } from "./genspend-calc.js";
 import falUnitPricingCatalog from "./fal-unit-pricing-catalog.js";
 import kieUnitPricingCatalog from "./kie-unit-pricing-catalog.js";
+import { resolveKiePricing } from "./kie-pricing-api.js";
 import {
   getGenspendPrice,
   getGenspendPricesByModelId,
@@ -198,11 +199,16 @@ function falPricingKey(modelId: string): string {
 
 function falPrice(modelId: string): ScalarPrice | null {
   const prices = falUnitPricingCatalog.prices;
+  if (!prices) return null;
+  const fallbackKey = falPricingKey(modelId);
   // SAFETY: the FAL catalog is generated JSON shipped with the package, so its
   // rows have no declared field types here; every field is checked below
   // before it becomes a price.
-  const entry = (prices?.[modelId] ??
-    prices?.[falPricingKey(modelId)]) as CatalogPrice | undefined;
+  const entry = (Object.hasOwn(prices, modelId)
+    ? prices[modelId]
+    : Object.hasOwn(prices, fallbackKey)
+      ? prices[fallbackKey]
+      : undefined) as CatalogPrice | undefined;
   if (!entry) return null;
   if (!isFiniteNumber(entry.unit_price)) return null;
   return {
@@ -216,9 +222,11 @@ function falPrice(modelId: string): ScalarPrice | null {
 }
 
 function kiePrice(modelId: string): ScalarPrice | null {
+  const prices = kieUnitPricingCatalog.prices;
+  if (!prices) return null;
   // SAFETY: as in `falPrice` — generated JSON with no declared field types,
   // checked field by field below.
-  const entry = kieUnitPricingCatalog.prices?.[modelId] as
+  const entry = resolveKiePricing(prices, modelId) as
     | CatalogPrice
     | undefined;
   if (!entry) return null;
@@ -234,6 +242,42 @@ function kiePrice(modelId: string): ScalarPrice | null {
     },
     tierCount: isFiniteNumber(entry.tier_count) ? entry.tier_count : undefined
   };
+}
+
+/**
+ * Convert a provider-catalog scalar to a per-run price, declining kie-specific
+ * ambiguous ("varies") or token-rate ("million tokens") units that
+ * `priceScalarUnit` does not enumerate.
+ */
+function priceCatalogScalar(
+  scalar: ScalarPrice,
+  params?: ModelPriceParams
+): ModelParamPrice {
+  const unit = scalar.price.billing_unit.trim().toLowerCase();
+  const declineReason =
+    unit === "varies"
+      ? 'the catalog prices this model per "varies", which has no fixed value per run'
+      : /^(?:1\s*)?(?:million|thousand)\s+tokens?$/.test(unit)
+        ? `the catalog prices this model per "${scalar.price.billing_unit.trim()}", which the node states nothing about`
+        : null;
+  if (declineReason !== null) {
+    const result: ModelParamPrice = {
+      unit_price: 0,
+      billing_unit: scalar.price.billing_unit,
+      currency: scalar.price.currency ?? "USD",
+      source: scalar.price.source,
+      declined: declineReason
+    };
+    if (scalar.tierCount !== undefined && scalar.tierCount > 1) {
+      result.warnings = [
+        `this model publishes ${scalar.tierCount} priced tiers and the catalog carries only the cheapest — the figure is a lower bound`
+      ];
+    }
+    return result;
+  }
+  return priceScalarUnit(scalar.price, params, {
+    tierCount: scalar.tierCount
+  });
 }
 
 /**
@@ -362,9 +406,7 @@ export function getModelUnitPrice(
   // unpriced next to a catalog that does carry a number for it.
   const scalar = ownScalarPrice(model);
   if (scalar) {
-    const priced = priceScalarUnit(scalar.price, params, {
-      tierCount: scalar.tierCount
-    });
+    const priced = priceCatalogScalar(scalar, params);
     if (!priced.declined) return priced;
     if (entry) return flatGenspendPrice(entry);
     // Keep the refusal: the reason it carries is what the cost views show

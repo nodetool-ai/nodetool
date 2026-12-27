@@ -11,6 +11,7 @@ import {
   WorkflowRunner,
   withExplicitNodeFlags,
   MessageStream,
+  type ResolvedNodeType,
   type RunResult
 } from "@nodetool-ai/kernel";
 import {
@@ -130,19 +131,40 @@ export class ExecutionSession {
       runRequest.trigger_event = init.triggerEvent;
     }
 
+    const settleTrace = async (
+      status: "completed" | "failed" | "cancelled",
+      error?: string | null
+    ): Promise<void> => {
+      try {
+        await settleRegisteredRunTrace(
+          init.context,
+          status,
+          error,
+          undefined,
+          { kind: "workflow", sourceId: init.jobId }
+        );
+      } catch (traceErr) {
+        log.warn("settleRegisteredRunTrace threw", {
+          jobId: this.jobId,
+          error: traceErr instanceof Error ? traceErr.message : String(traceErr)
+        });
+      }
+    };
+
     this.resultPromise = Promise.resolve()
       .then(() => withRegisteredRunTrace(init.context, "workflow.run", () => inAppRunCostAccount(init.context.appRunCostAccount, () => init.runner.run(runRequest, init.graph))))
       .then(
         async (result) => {
-          await settleRegisteredRunTrace(init.context, result.status === "cancelled" ? "cancelled" : result.status === "failed" ? "failed" : "completed", result.error);
+          const reason = this.endReason(result.status);
+          await settleTrace(reason, result.error);
           void init.lifecycle?.jobEnd({
             ...boundary,
-            reason: this.endReason(result.status)
+            reason
           });
           return result;
         },
         async (err: unknown) => {
-          await settleRegisteredRunTrace(init.context, "failed", err instanceof Error ? err.message : String(err));
+          await settleTrace("failed", err instanceof Error ? err.message : String(err));
           // `run()` documents that it never rejects, but the boundary must
           // close even if that ever stops being true — an abandoned run is
           // exactly the leak `job.end` exists to prevent.
@@ -308,8 +330,15 @@ export class ExecutionSession {
         // hydration. Without this, multi-edge fan-in into a non-list
         // property is misclassified as list aggregation (the kernel only
         // gates on a populated `propertyTypes` map).
+        const primaryResolver = options.resolveNodeType;
         const loaded = await Graph.loadFromDict(normalized, {
-          resolver: options.resolveNodeType
+          resolver: async (nodeType: string) => {
+            const resolved =
+              typeof primaryResolver === "function"
+                ? await primaryResolver(nodeType)
+                : await primaryResolver.resolveNodeType(nodeType);
+            return resolved ?? resolveBridgeNodeType(bridge, nodeType);
+          }
         });
         // `loadFromDict` drops a node whose type nothing resolves, with its
         // edges. The run then "completed" without that node, so a typo or a
@@ -321,8 +350,7 @@ export class ExecutionSession {
           if (
             isString(node.id) &&
             isString(node.type) &&
-            !kept.has(node.id) &&
-            !bridge?.hasNodeType(node.type)
+            !kept.has(node.id)
           ) {
             unknownTypes.add(node.type);
           }
@@ -498,6 +526,64 @@ export class ExecutionSession {
     this._cancelReason = reason ?? this._cancelReason ?? "cancelled";
     this.runner.cancel();
   }
+}
+
+interface PythonTypeMetaLike {
+  type: string;
+  type_args?: ReadonlyArray<PythonTypeMetaLike>;
+}
+
+function pythonTypeMetadataToString(typeMeta: PythonTypeMetaLike): string {
+  const args = (typeMeta.type_args ?? [])
+    .map(pythonTypeMetadataToString)
+    .filter(Boolean);
+  return args.length > 0
+    ? `${typeMeta.type}[${args.join(", ")}]`
+    : typeMeta.type;
+}
+
+function resolveBridgeNodeType(
+  bridge: PythonBridgeBase | null,
+  nodeType: string
+): ResolvedNodeType | null {
+  if (!bridge?.hasNodeType(nodeType)) return null;
+  const metaList =
+    typeof bridge.getNodeMetadata === "function"
+      ? bridge.getNodeMetadata()
+      : undefined;
+  const meta = Array.isArray(metaList)
+    ? metaList.find((entry) => entry.node_type === nodeType)
+    : undefined;
+  if (!meta) {
+    return { nodeType };
+  }
+  const propertyTypes = Object.fromEntries(
+    (meta.properties ?? []).map((prop) => [
+      prop.name,
+      pythonTypeMetadataToString(prop.type)
+    ])
+  );
+  const outputs = Object.fromEntries(
+    (meta.outputs ?? []).map((output) => [
+      output.name,
+      pythonTypeMetadataToString(output.type)
+    ])
+  );
+  return {
+    nodeType: meta.node_type,
+    propertyTypes,
+    outputs,
+    supportsDynamicInputs: meta.is_dynamic ?? false,
+    descriptorDefaults: {
+      name: meta.title,
+      is_streaming_input: meta.is_streaming_input ?? false,
+      is_streaming_output: meta.is_streaming_output ?? false,
+      is_controlled: false,
+      is_join_node: false,
+      is_trigger: false,
+      retry_safe: false
+    }
+  };
 }
 
 async function cleanupWorkspace(

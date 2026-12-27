@@ -27,11 +27,11 @@ function castFn(type: string): string {
   }
 }
 
-/** A default emitted verbatim rather than as a scalar: media ref, list, or `null`. */
+/** A default emitted verbatim rather than as a scalar: media ref or list. */
 function isStructuredDefault(
   value: FieldDef["default"]
-): value is JsonRecord | JsonValue[] | null {
-  return typeof value === "object";
+): value is JsonRecord | JsonValue[] {
+  return typeof value === "object" && value !== null;
 }
 
 function defaultLiteral(
@@ -39,11 +39,21 @@ function defaultLiteral(
   type: FieldDef["type"]
 ): string {
   if (def === null || def === undefined) {
-    return type === "bool" ? "false" : '""';
+    if (type === "bool") return "false";
+    if (type === "int" || type === "float") return "0";
+    if (type.startsWith("list[")) return "[]";
+    return '""';
   }
   return isJsonString(def) || isStructuredDefault(def)
     ? JSON.stringify(def)
     : String(def);
+}
+
+function escapeTemplateLiteral(text: string): string {
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/`/g, "'")
+    .replace(/\$\{/g, "\\${");
 }
 
 function fieldToVarName(name: string): string {
@@ -136,7 +146,7 @@ function renderClass(node: NodeConfig, moduleConfig: ModuleConfig): string {
   const fullClassName = `${node.className}Node`;
   const nodeType = `kie.${moduleConfig.moduleName}.${node.className}`;
   const title = node.title || classNameToTitle(node.className);
-  const description = node.description.replace(/`/g, "'");
+  const description = escapeTemplateLiteral(node.description);
   const pollInterval =
     node.pollInterval ?? moduleConfig.defaultPollInterval ?? 2000;
   const maxAttempts = node.maxAttempts ?? moduleConfig.defaultMaxAttempts ?? 300;
@@ -171,16 +181,7 @@ function renderClass(node: NodeConfig, moduleConfig: ModuleConfig): string {
 function renderProp(field: FieldDef): string {
   const parts: string[] = [];
   parts.push(`type: ${JSON.stringify(field.type)}`);
-  if (field.default !== undefined) {
-    if (isAssetType(field.type) && isStructuredDefault(field.default)) {
-      parts.push(`default: ${JSON.stringify(field.default)}`);
-    } else {
-      parts.push(`default: ${defaultLiteral(field.default, field.type)}`);
-    }
-  } else {
-    const listType = field.type.startsWith("list[");
-    parts.push(`default: ${field.type === "bool" ? "false" : listType ? "[]" : '""'}`);
-  }
+  parts.push(`default: ${defaultLiteral(field.default, field.type)}`);
   if (field.values?.length) {
     parts.push(`values: ${JSON.stringify(field.values)}`);
   }

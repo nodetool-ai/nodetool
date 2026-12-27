@@ -27,6 +27,7 @@ const WorkflowEditorSurface = React.lazy(() => import("./WorkflowEditorSurface")
 const ImageSurface = React.lazy(() => import("./ImageSurface"));
 const SvgSurface = React.lazy(() => import("./SvgSurface"));
 const SketchSurface = React.lazy(() => import("./SketchSurface"));
+const CanvasSurface = React.lazy(() => import("./CanvasSurface"));
 const TextSurface = React.lazy(() => import("./TextSurface"));
 const DocumentSurface = React.lazy(() => import("./DocumentSurface"));
 const Model3DSurface = React.lazy(() => import("./Model3DSurface"));
@@ -106,6 +107,10 @@ const surfaceFor = (tab: WorkspaceTab, active: boolean) => {
     case "sketch":
       return (
         <SketchSurface refId={tab.ref} mode={tab.mode} active={active} tab={tab} />
+      );
+    case "canvas":
+      return (
+        <CanvasSurface refId={tab.ref} mode={tab.mode} active={active} tab={tab} />
       );
     case "document":
       return <DocumentSurface tab={tab} />;

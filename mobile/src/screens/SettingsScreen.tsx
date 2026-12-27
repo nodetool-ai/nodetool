@@ -23,6 +23,8 @@ import {
 import { queryClient } from '../queryClient';
 import { useTheme } from '../hooks/useTheme';
 import { useAuthStore } from '../stores/AuthStore';
+import { useChatStore } from '../stores/ChatStore';
+import { resetDocumentStores } from '../documents/documentStore';
 import { FONT_SIZE, FONT_WEIGHT, MIN_TOUCH_TARGET, RADIUS, SPACING } from '../utils/tokens';
 
 const SAVED_INDICATOR_MS = 2000;
@@ -39,18 +41,26 @@ function isValidUrl(url: string): boolean {
   }
 }
 
+function normalizeApiHost(host: string): string {
+  return host.trim().replace(/\/+$/, '');
+}
+
 /**
- * Point the app at a new server. Cached queries and the realtime socket belong
- * to the old host, so both are dropped; the socket reconnects to the new host
- * on its next use.
+ * Point the app at a new server. Cached queries, open documents, and the
+ * realtime/chat sockets belong to the old host, so all are dropped; the
+ * sockets reconnect to the new host on their next use.
  */
-async function switchApiHost(host: string): Promise<void> {
-  const previous = apiService.getApiHost();
-  await apiService.saveApiHost(host);
-  if (host !== previous) {
+async function switchApiHost(host: string): Promise<string> {
+  const normalized = normalizeApiHost(host);
+  const previous = normalizeApiHost(apiService.getApiHost());
+  await apiService.saveApiHost(normalized);
+  if (normalized !== previous) {
     webSocketService.disconnect();
+    useChatStore.getState().disconnect();
+    resetDocumentStores();
   }
   queryClient.clear();
+  return normalized;
 }
 
 function connectionStatusMessage(status: ServerDiagnosticStatus): string {
@@ -148,22 +158,22 @@ export default function SettingsScreen() {
 
   const handleSave = async () => {
     Keyboard.dismiss();
-    const trimmed = apiHost.trim();
+    const normalized = normalizeApiHost(apiHost);
 
-    if (!trimmed) {
+    if (!normalized) {
       Alert.alert('Error', 'Enter the address of your NodeTool server.');
       return;
     }
 
-    if (!isValidUrl(trimmed)) {
+    if (!isValidUrl(normalized)) {
       Alert.alert('Invalid address', 'Enter an address that starts with http:// or https://.');
       return;
     }
 
     try {
       setIsSaving(true);
-      await switchApiHost(trimmed);
-      setApiHost(trimmed);
+      const savedHost = await switchApiHost(normalized);
+      setApiHost(savedHost);
       showSavedIndicator();
     } catch (error) {
       console.error('Failed to save settings:', error);
@@ -175,26 +185,26 @@ export default function SettingsScreen() {
 
   const handleTestConnection = async () => {
     Keyboard.dismiss();
-    const trimmed = apiHost.trim();
+    const normalized = normalizeApiHost(apiHost);
 
-    if (!trimmed) {
+    if (!normalized) {
       Alert.alert('Error', 'Enter the address of your NodeTool server.');
       return;
     }
 
-    if (!isValidUrl(trimmed)) {
+    if (!isValidUrl(normalized)) {
       Alert.alert('Invalid address', 'Enter an address that starts with http:// or https://.');
       return;
     }
 
     try {
       setConnectionStatus('testing');
-      const result = await diagnoseServer(trimmed);
+      const result = await diagnoseServer(normalized);
 
       if (result.status === 'ready') {
         try {
-          await switchApiHost(trimmed);
-          setApiHost(trimmed);
+          const savedHost = await switchApiHost(normalized);
+          setApiHost(savedHost);
         } catch (error: unknown) {
           console.error('Failed to save the tested server:', error);
           Alert.alert('Server ready', 'The server is ready, but its URL could not be saved.');

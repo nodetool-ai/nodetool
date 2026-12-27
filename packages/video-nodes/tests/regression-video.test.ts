@@ -696,6 +696,65 @@ describe("FrameToVideoNode — numbers frames contiguously despite gaps", () => 
     expect(args).toContain("2x2");
     expect(args).not.toContain("image2pipe");
   });
+
+  it("resolves URI/asset-backed frames via context in process()", async () => {
+    const assets: Record<string, Uint8Array> = {
+      "asset://frame-1": new Uint8Array([1, 2, 3]),
+      "asset://frame-2": new Uint8Array([4, 5, 6])
+    };
+    const context = {
+      resolveAssetBytes: async (uri: string) => ({
+        bytes: assets[uri] ?? new Uint8Array()
+      })
+    };
+    const node = new FrameToVideoNode();
+    node.assign({
+      frame: [
+        { type: "image", uri: "asset://frame-1" },
+        { type: "image", asset_id: "frame-2" }
+      ],
+      fps: 24
+    });
+
+    await expect(node.process(context as never)).rejects.toThrow(
+      "Combining frames into a video failed"
+    );
+    const encoder = mediaCalls.find((call) => call.fn === "openVideoFrameEncoder");
+    expect(encoder).toMatchObject({ input: "png", frames: 2 });
+  });
+
+  it("resolves URI/asset-backed frames via context in streaming run()", async () => {
+    const assets: Record<string, Uint8Array> = {
+      "asset://stream-1": new Uint8Array([10, 20, 30]),
+      "asset://stream-2": new Uint8Array([40, 50, 60])
+    };
+    const context = {
+      resolveAssetBytes: async (uri: string) => ({
+        bytes: assets[uri] ?? new Uint8Array()
+      })
+    };
+    const node = new FrameToVideoNode();
+    const inputs = {
+      async *any(): AsyncGenerator<[string, unknown]> {
+        yield ["fps", 12];
+        yield ["frame", { type: "image", uri: "asset://stream-1" }];
+        yield ["frame", { type: "image", uri: "asset://stream-2" }];
+      }
+    };
+    const emitted: Array<[string, unknown]> = [];
+    const outputs = {
+      emit: async (handle: string, value: unknown) => {
+        emitted.push([handle, value]);
+      }
+    };
+
+    await expect(
+      node.run(inputs as never, outputs as never, context as never)
+    ).rejects.toThrow("Combining frames into a video failed");
+    const encoder = mediaCalls.find((call) => call.fn === "openVideoFrameEncoder");
+    expect(encoder).toMatchObject({ input: "png", frames: 2 });
+    expect(emitted).toHaveLength(0);
+  });
 });
 
 // ─── Concat — accepts dynamic single inputs AND list<video> inputs ───────────

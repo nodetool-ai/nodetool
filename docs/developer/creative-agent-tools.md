@@ -226,7 +226,7 @@ Rejections the tools return, from `packages/timeline/src/production.ts`:
 - "Product close-up generation requires a resolved product reference asset."
 - "The selected generation route cannot consume the required reference assets."
 - "Speech duration Nms exceeds the Nms production slot."
-- A destination whose host has no shared adapter is rejected and no media changes.
+- Acceptance applies to `timeline_clip` destinations. A `storyboard_shot` or `script_line` destination is rejected with `unsupported_acceptance_destination`, and no media changes.
 
 
 ### On-camera performance

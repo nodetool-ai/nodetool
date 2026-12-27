@@ -125,7 +125,7 @@ describe("AtlasCloud wire parity", () => {
       { method: "GET", url: "https://api.atlascloud.ai/api/v1/model/prediction/pred-img", headers: API_HEADERS, body: null },
       { method: "GET", url: "https://cdn.atlas.example/out.png", headers: {}, body: null }
     ]);
-    expect(store).toHaveBeenCalledWith(expect.stringMatching(/^atlascloud-image-\d+\.jpg$/), Uint8Array.from([7, 8]), "image/jpeg");
+    expect(store).toHaveBeenCalledWith(expect.stringMatching(/^atlascloud-image-\d+-[0-9a-f-]+\.jpg$/), Uint8Array.from([7, 8]), "image/jpeg");
     expect((out.output as { type: string }).type).toBe("image");
   });
 
@@ -171,7 +171,7 @@ describe("AtlasCloud wire parity", () => {
       { method: "GET", url: "https://api.atlascloud.ai/api/v1/model/prediction/pred-vid", headers: API_HEADERS, body: null },
       { method: "GET", url: "https://cdn.atlas.example/out.mp4", headers: {}, body: null }
     ]);
-    expect(store).toHaveBeenCalledWith(expect.stringMatching(/^atlascloud-video-\d+\.mp4$/), Uint8Array.from([9]), "video/mp4");
+    expect(store).toHaveBeenCalledWith(expect.stringMatching(/^atlascloud-video-\d+-[0-9a-f-]+\.mp4$/), Uint8Array.from([9]), "video/mp4");
     expect((out.output as { type: string }).type).toBe("video");
   });
 });

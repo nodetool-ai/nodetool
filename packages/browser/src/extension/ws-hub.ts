@@ -290,6 +290,19 @@ export class ExtensionWsHub {
           if (!session) return;
           this.multiSessionSupport = "supported";
           if (this.probeSessionId === wireSessionId) this.probeSessionId = null;
+          if (
+            session.releasing ||
+            session.client.closed ||
+            !this.clients.has(session.client.id)
+          ) {
+            this.toExtension({
+              kind: "detach",
+              sessionId: wireSessionId,
+              reason: "Client disconnected"
+            });
+            this.dispatchMultiAttaches();
+            return;
+          }
           session.attached = true;
           this.sendToClient(session.client.id, {
             kind: "attached",
@@ -304,20 +317,37 @@ export class ExtensionWsHub {
           this.sessionsByWire.delete(this.probeSessionId);
           this.probeSessionId = null;
           this.multiSessionSupport = "legacy";
+          for (const queued of this.pendingMultiAttaches.splice(0)) {
+            this.waiting.push(queued);
+          }
           if (session) {
             clearTimeout(session.releaseTimer);
             session.client.wireSessionId = null;
+            if (
+              session.releasing ||
+              session.client.closed ||
+              !this.clients.has(session.client.id)
+            ) {
+              this.owner = session.client;
+              this.startLegacyRelease(session.client, "Client disconnected");
+              return;
+            }
             session.client.attached = true;
             this.owner = session.client;
             this.sendToClient(session.client.id, frame);
-          }
-          for (const queued of this.pendingMultiAttaches.splice(0)) {
-            this.waiting.push(queued);
           }
           if (!this.owner) this.attachNext();
           return;
         }
         if (this.owner) {
+          if (
+            this.releasing ||
+            this.owner.closed ||
+            !this.clients.has(this.owner.id)
+          ) {
+            this.toExtension({ kind: "detach", reason: "Client disconnected" });
+            return;
+          }
           this.owner.attached = true;
           this.sendToClient(this.owner.id, frame);
         }
@@ -357,9 +387,13 @@ export class ExtensionWsHub {
           this.dispatchMultiAttaches();
           return;
         }
-        if (this.owner) this.sendToClient(this.owner.id, frame);
+        if (this.owner) {
+          this.owner.attached = false;
+          this.sendToClient(this.owner.id, frame);
+        }
         this.owner = null;
         clearTimeout(this.releaseTimer);
+        this.releaseTimer = undefined;
         this.releasing = false;
         this.attachNext();
         if (!this.owner) this.dispatchMultiAttaches();
@@ -642,10 +676,19 @@ export class ExtensionWsHub {
       return;
     }
     if (client !== this.owner || this.releasing) return;
+    this.startLegacyRelease(client, reason);
+  }
+
+  private startLegacyRelease(client: HubClient, reason?: string): void {
     this.releasing = true;
     client.attached = false;
     this.toExtension({ kind: "detach", reason });
+    clearTimeout(this.releaseTimer);
     this.releaseTimer = setTimeout(() => {
+      if (this.owner !== client || !this.releasing) return;
+      this.releaseTimer = undefined;
+      this.owner = null;
+      this.releasing = false;
       const message =
         "Browser extension did not acknowledge tab release. Update the NodeTool extension and reconnect it.";
       for (const entry of this.waiting.splice(0)) {

@@ -1,5 +1,5 @@
 import { lstat, readlink, realpath } from "node:fs/promises";
-import { dirname, extname, isAbsolute, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const PATH_PROPERTIES = new Set(["path", "file_path", "folder_path", "folder", "directory", "input_path", "output_path"]);
@@ -19,32 +19,38 @@ function datedName(name) {
   return name.replace(/%([YmdHMS])/g, (_, field) => String(fields[field]).padStart(field === "Y" ? 4 : 2, "0"));
 }
 
-async function existingPath(path) {
-  try {
-    return await realpath(path);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+export async function existingPath(path) {
+  const seen = new Set();
+  async function walk(target) {
+    const normalized = resolve(target);
     try {
-      if ((await lstat(path)).isSymbolicLink()) return existingPath(resolve(dirname(path), await readlink(path)));
-    } catch (missing) {
-      if (missing.code !== "ENOENT") throw missing;
+      return await realpath(normalized);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      try {
+        if ((await lstat(normalized)).isSymbolicLink()) {
+          if (seen.has(normalized)) throw error;
+          seen.add(normalized);
+          return walk(resolve(dirname(normalized), await readlink(normalized)));
+        }
+      } catch (missing) {
+        if (missing.code !== "ENOENT") throw missing;
+      }
+      const parent = dirname(normalized);
+      if (parent === normalized) throw error;
+      return resolve(await walk(parent), basename(normalized));
     }
-    const parent = dirname(path);
-    if (parent === path) throw error;
-    return resolve(await existingPath(parent), path.slice(parent.length + 1));
   }
+  return walk(path);
 }
 
 export function createNodeInputBoundary(roots) {
   const base = resolve(roots[0]);
-  async function localPath(value) {
+  async function localPathString(value) {
     if (value === null || value === undefined || value === "") return base;
-    if (typeof value !== "string") {
-      if (typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid node input path");
-      const result = { ...value };
-      if (Object.hasOwn(result, "path")) result.path = await localPath(result.path);
-      result.uri = typeof result.uri === "string" && result.uri !== "" ? result.uri : pathToFileURL(base).href;
-      return result;
+    if (typeof value !== "string") throw new Error("Invalid node input path");
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]+:/.test(value) && !/^file:/i.test(value)) {
+      throw new Error("Node input path leaves this application's storage");
     }
     const path = /^file:/i.test(value) ? fileURLToPath(value) : isAbsolute(value) ? value : resolve(base, value);
     const actual = await existingPath(path);
@@ -53,6 +59,25 @@ export function createNodeInputBoundary(roots) {
       throw new Error("Node input path leaves this application's storage");
     }
     return actual;
+  }
+  async function localPath(value) {
+    if (value === null || value === undefined || value === "") return base;
+    if (typeof value !== "string") {
+      if (typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid node input path");
+      const result = { ...value };
+      let resolvedPath;
+      if (Object.hasOwn(result, "path")) {
+        resolvedPath = await localPathString(result.path);
+        result.path = resolvedPath;
+      }
+      if (result.uri !== undefined && result.uri !== null && result.uri !== "") {
+        result.uri = pathToFileURL(await localPathString(result.uri)).href;
+      } else {
+        result.uri = pathToFileURL(resolvedPath ?? base).href;
+      }
+      return result;
+    }
+    return localPathString(value);
   }
   async function media(value) {
     if (Array.isArray(value)) return Promise.all(value.map(media));
@@ -85,24 +110,42 @@ export function createNodeInputBoundary(roots) {
       } else result[property.name] = await typed(result[property.name], property.type);
     }
     if (writer) {
-      const folder = result.save_to_workspace === true ? base : typeof result.folder === "string" ? result.folder : result.folder?.path ?? result.folder?.uri ?? base;
-      const destination = /^file:/i.test(folder) ? fileURLToPath(folder) : folder;
+      const writableRoot = await existingPath(base);
+      const assertWritable = async (target) => {
+        const resolved = await localPathString(target);
+        if (resolved !== writableRoot && !resolved.startsWith(writableRoot + sep)) {
+          throw new Error("Node output path leaves this application's storage");
+        }
+        return resolved;
+      };
+      if (result.save_to_workspace === true) {
+        result.folder = base;
+      }
+      const rawFolders =
+        result.save_to_workspace === true
+          ? [base]
+          : typeof result.folder === "string"
+            ? [result.folder]
+            : result.folder && typeof result.folder === "object" && !Array.isArray(result.folder)
+              ? [result.folder.path, result.folder.uri].filter((entry) => entry !== undefined && entry !== null && entry !== "")
+              : [base];
+      const destinations = await Promise.all((rawFolders.length > 0 ? rawFolders : [base]).map(assertWritable));
       const rawName = (result.filename == null ? "" : String(result.filename)).trim() || FALLBACK_FILENAMES[metadata.node_type] || "";
       const name = datedName(rawName);
       if (name.trim() !== "") {
-        const writableRoot = await existingPath(base);
         const names = [...new Set([rawName, name])];
         if (!extname(name) && metadata.node_type === "nodetool.image.SaveImage") names.push(...["png", "jpg", "webp", "gif", "bmp"].map((extension) => `${name}.${extension}`));
         if (!extname(name) && metadata.node_type === "nodetool.model3d.SaveModel3D") names.push(`${name}.${String(result.model?.format || extname(result.model?.uri ?? "").slice(1) || "glb").toLowerCase()}`);
-        for (const filename of names) {
-          const target = await localPath(resolve(destination || base, filename));
-          if (target !== writableRoot && !target.startsWith(writableRoot + sep)) throw new Error("Node output path leaves this application's storage");
+        for (const destination of destinations) {
+          for (const filename of names) {
+            await assertWritable(resolve(destination, filename));
+          }
         }
       }
       if (metadata.node_type === "nodetool.document.SaveDocument" && result.path) {
         result.path = await localPath(result.path);
-        const writableRoot = await existingPath(base);
-        if (typeof result.path !== "string" || result.path !== writableRoot && !result.path.startsWith(writableRoot + sep)) throw new Error("Node output path leaves this application's storage");
+        if (typeof result.path !== "string") throw new Error("Node output path leaves this application's storage");
+        result.path = await assertWritable(result.path);
       }
     }
     return result;

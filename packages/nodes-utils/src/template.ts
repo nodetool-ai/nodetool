@@ -83,32 +83,32 @@ export type TemplateVars = Record<string, TemplateValue>;
  * values from `vars`. Unknown placeholders are left intact.
  */
 export function renderTemplate(template: string, vars: TemplateVars): string {
-  let result = template;
-
-  // {{ var|filter1|filter2 }}. The content class excludes both braces so the
-  // lazy repetition can't scan across `{`/`}` runs — without that, inputs like
-  // `{{{{{{...` give quadratic backtracking (CodeQL polynomial-ReDoS). A
-  // placeholder expression never legitimately contains a brace. Surrounding
-  // whitespace is handled by the per-part trim() below.
-  result = result.replace(/\{\{([^{}]+?)\}\}/g, (match, expr: string) => {
-    const parts = expr.split("|").map((p) => p.trim());
-    const varName = parts[0];
-    if (varName in vars) {
-      const strValue = String(vars[varName] ?? "");
-      return parts.length > 1
-        ? applyFilters(strValue, parts.slice(1))
-        : strValue;
+  // Substitute `{{ var|filter1|filter2 }}` and `{var}` in a single pass so
+  // substituted values are never re-parsed as placeholders. Both content
+  // classes exclude `{` and `}` so repeated braces cannot cause quadratic
+  // backtracking (CodeQL polynomial-ReDoS).
+  return template.replace(
+    /\{\{([^{}]+?)\}\}|(?<!\{)\{([^{}]+?)\}(?!\})/g,
+    (
+      match: string,
+      doubleExpr: string | undefined,
+      singleExpr: string | undefined
+    ): string => {
+      if (doubleExpr !== undefined) {
+        const parts = doubleExpr.split("|").map((p) => p.trim());
+        const varName = parts[0];
+        if (Object.hasOwn(vars, varName)) {
+          const strValue = String(vars[varName] ?? "");
+          return parts.length > 1
+            ? applyFilters(strValue, parts.slice(1))
+            : strValue;
+        }
+        return match;
+      }
+      if (singleExpr !== undefined && Object.hasOwn(vars, singleExpr)) {
+        return String(vars[singleExpr] ?? "");
+      }
+      return match;
     }
-    return match;
-  });
-
-  // {var} (single brace, no filters)
-  for (const [key, value] of Object.entries(vars)) {
-    const strValue = String(value ?? "");
-    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const single = new RegExp(`(?<!\\{)\\{${escapedKey}\\}(?!\\})`, "g");
-    result = result.replace(single, () => strValue);
-  }
-
-  return result;
+  );
 }

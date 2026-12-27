@@ -99,6 +99,7 @@ export const RUNTIME_PACKAGES = {
     // in process, so yt-dlp never merges.
     condaPackages: ["yt-dlp"],
     verifyBinary: "yt-dlp",
+    windowsBinSubdir: "Scripts",
   }),
 
   // Exported games compile with cargo. The platform toolchain cargo links with

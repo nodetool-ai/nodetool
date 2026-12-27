@@ -29,9 +29,10 @@ import {
   type ComfyExecutionOutput
 } from "./comfy-sdk.js";
 import {
-  describeComfyTarget,
+  buildComfyServerUrl,
   normalizeComfyServerUrl,
   resolveComfyTarget,
+  sanitizeComfyUrl,
   type ComfyTarget
 } from "./comfy-target.js";
 
@@ -47,10 +48,70 @@ export const COMFY_CLOUD_ORIGIN = "https://cloud.comfy.org";
 
 const OBJECT_INFO_TTL_MS = 30 * 60 * 1000;
 const SERVER_OBJECT_INFO_TTL_MS = 30 * 1000;
-const objectInfoCache = new Map<
-  string,
-  { at: number; info: Promise<ComfyObjectInfo> }
->();
+const MAX_OBJECT_INFO_CACHE_ENTRIES = 32;
+
+interface ObjectInfoCacheEntry {
+  at: number;
+  ttlMs: number;
+  info: Promise<ComfyObjectInfo>;
+  settled: boolean;
+  waiters: number;
+  controller: AbortController;
+}
+
+const objectInfoCache = new Map<string, ObjectInfoCacheEntry>();
+const cacheKeySalt = new Uint8Array(16);
+globalThis.crypto.getRandomValues(cacheKeySalt);
+
+async function hashCacheKey(parts: readonly string[]): Promise<string> {
+  const payload = new TextEncoder().encode(JSON.stringify(parts));
+  const salted = new Uint8Array(cacheKeySalt.length + payload.length);
+  salted.set(cacheKeySalt, 0);
+  salted.set(payload, cacheKeySalt.length);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", salted);
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+}
+
+function createAbortError(signal?: AbortSignal): Error {
+  if (signal?.reason instanceof Error) {
+    return signal.reason;
+  }
+  const err = new Error("The operation was aborted.");
+  err.name = "AbortError";
+  return err;
+}
+
+async function cancelResponseBody(res: Response): Promise<void> {
+  try {
+    await res.body?.cancel();
+  } catch {
+    // Ignore body cancellation failures so the original HTTP error is preserved.
+  }
+}
+
+function pruneObjectInfoCache(now: number): void {
+  for (const [entryKey, entry] of objectInfoCache) {
+    if (entry.settled && now - entry.at >= entry.ttlMs) {
+      objectInfoCache.delete(entryKey);
+    }
+  }
+  while (objectInfoCache.size > MAX_OBJECT_INFO_CACHE_ENTRIES) {
+    let evictKey: string | undefined;
+    for (const [entryKey, entry] of objectInfoCache) {
+      if (entry.settled) {
+        evictKey = entryKey;
+        break;
+      }
+    }
+    if (evictKey === undefined) {
+      evictKey = objectInfoCache.keys().next().value;
+    }
+    if (evictKey === undefined) break;
+    objectInfoCache.delete(evictKey);
+  }
+}
 
 /**
  * Comfy Cloud's node catalog (`GET /api/object_info`), cached per API key for
@@ -61,35 +122,131 @@ export function fetchComfyObjectInfo(
   options: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}
 ): Promise<ComfyObjectInfo> {
   const doFetch = options.fetchImpl ?? fetch;
-  return cachedObjectInfo(apiKey, OBJECT_INFO_TTL_MS, async () => {
-    const res = await doFetch(`${COMFY_CLOUD_ORIGIN}/api/object_info`, {
-      headers: { "X-API-Key": apiKey, Accept: "application/json" },
-      signal: options.signal
-    });
-    if (!res.ok) {
-      throw new Error(
-        `Comfy Cloud node catalog request failed: HTTP ${res.status}`
-      );
-    }
-    return (await res.json()) as ComfyObjectInfo;
-  });
+  return cachedObjectInfo(
+    ["cloud", apiKey],
+    OBJECT_INFO_TTL_MS,
+    async (signal) => {
+      const res = await doFetch(`${COMFY_CLOUD_ORIGIN}/api/object_info`, {
+        headers: { "X-API-Key": apiKey, Accept: "application/json" },
+        signal
+      });
+      if (!res.ok) {
+        await cancelResponseBody(res);
+        throw new Error(
+          `Comfy Cloud node catalog request failed: HTTP ${res.status}`
+        );
+      }
+      return (await res.json()) as ComfyObjectInfo;
+    },
+    options.signal
+  );
 }
 
-function cachedObjectInfo(
-  key: string,
+async function cachedObjectInfo(
+  keyParts: readonly string[],
   ttlMs: number,
-  load: () => Promise<ComfyObjectInfo>
+  load: (signal: AbortSignal) => Promise<ComfyObjectInfo>,
+  callerSignal?: AbortSignal
 ): Promise<ComfyObjectInfo> {
-  const cached = objectInfoCache.get(key);
-  if (cached && Date.now() - cached.at < ttlMs) {
-    return cached.info;
+  if (callerSignal?.aborted) {
+    throw createAbortError(callerSignal);
   }
-  const info = load();
-  objectInfoCache.set(key, { at: Date.now(), info });
-  info.catch(() => {
-    if (objectInfoCache.get(key)?.info === info) objectInfoCache.delete(key);
+  const key = await hashCacheKey(keyParts);
+  if (callerSignal?.aborted) {
+    throw createAbortError(callerSignal);
+  }
+  const now = Date.now();
+  pruneObjectInfoCache(now);
+
+  let entry = objectInfoCache.get(key);
+  if (entry && (!entry.settled || now - entry.at < entry.ttlMs)) {
+    objectInfoCache.delete(key);
+    objectInfoCache.set(key, entry);
+  } else {
+    if (entry) {
+      objectInfoCache.delete(key);
+    }
+    const controller = new AbortController();
+    const created: ObjectInfoCacheEntry = {
+      at: now,
+      ttlMs,
+      info: Promise.resolve({} as ComfyObjectInfo),
+      settled: false,
+      waiters: 0,
+      controller
+    };
+    created.info = load(controller.signal).then(
+      (result) => {
+        created.settled = true;
+        created.at = Date.now();
+        return result;
+      },
+      (err) => {
+        created.settled = true;
+        if (objectInfoCache.get(key) === created) {
+          objectInfoCache.delete(key);
+        }
+        throw err;
+      }
+    );
+    created.info.catch(() => {
+      // Rejection is forwarded to active callers and evicts the cache entry.
+    });
+    objectInfoCache.set(key, created);
+    pruneObjectInfoCache(now);
+    entry = created;
+  }
+
+  if (!callerSignal) {
+    entry.waiters += 1;
+    try {
+      return await entry.info;
+    } finally {
+      entry.waiters -= 1;
+    }
+  }
+
+  entry.waiters += 1;
+  return await new Promise<ComfyObjectInfo>((resolve, reject) => {
+    let done = false;
+    const cleanup = (): void => {
+      callerSignal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = (): void => {
+      if (done) return;
+      done = true;
+      cleanup();
+      entry.waiters -= 1;
+      if (!entry.settled && entry.waiters === 0) {
+        if (objectInfoCache.get(key) === entry) {
+          objectInfoCache.delete(key);
+        }
+        entry.controller.abort(createAbortError(callerSignal));
+      }
+      reject(createAbortError(callerSignal));
+    };
+    if (callerSignal.aborted) {
+      onAbort();
+      return;
+    }
+    callerSignal.addEventListener("abort", onAbort, { once: true });
+    entry.info.then(
+      (value) => {
+        if (done) return;
+        done = true;
+        cleanup();
+        entry.waiters -= 1;
+        resolve(value);
+      },
+      (err) => {
+        if (done) return;
+        done = true;
+        cleanup();
+        entry.waiters -= 1;
+        reject(err);
+      }
+    );
   });
-  return info;
 }
 
 /**
@@ -101,30 +258,37 @@ export function fetchComfyServerObjectInfo(
   options: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}
 ): Promise<ComfyObjectInfo> {
   const url = normalizeComfyServerUrl(serverUrl);
+  const safeUrl = sanitizeComfyUrl(url);
   const doFetch = options.fetchImpl ?? fetch;
-  return cachedObjectInfo(url, SERVER_OBJECT_INFO_TTL_MS, async () => {
-    let res: Response;
-    try {
-      res = await doFetch(`${url}/object_info`, {
-        headers: { Accept: "application/json" },
-        signal: options.signal
-      });
-    } catch (err) {
-      throw new Error(
-        `Could not reach the ComfyUI server at ${url}. Start it or correct COMFY_SERVER_URL in Settings. (${err instanceof Error ? err.message : String(err)})`
-      );
-    }
-    if (!res.ok) {
-      const hint =
-        res.status === 404
-          ? " ComfyUI may still be starting, or this URL may not be a ComfyUI server."
-          : "";
-      throw new Error(
-        `The ComfyUI server at ${url} returned HTTP ${res.status} for its node catalog.${hint}`
-      );
-    }
-    return (await res.json()) as ComfyObjectInfo;
-  });
+  return cachedObjectInfo(
+    ["server", url],
+    SERVER_OBJECT_INFO_TTL_MS,
+    async (signal) => {
+      let res: Response;
+      try {
+        res = await doFetch(buildComfyServerUrl(url, "/object_info"), {
+          headers: { Accept: "application/json" },
+          signal
+        });
+      } catch (err) {
+        throw new Error(
+          `Could not reach the ComfyUI server at ${safeUrl}. Start it or correct COMFY_SERVER_URL in Settings. (${err instanceof Error ? err.message : String(err)})`
+        );
+      }
+      if (!res.ok) {
+        await cancelResponseBody(res);
+        const hint =
+          res.status === 404
+            ? " ComfyUI may still be starting, or this URL may not be a ComfyUI server."
+            : "";
+        throw new Error(
+          `The ComfyUI server at ${safeUrl} returned HTTP ${res.status} for its node catalog.${hint}`
+        );
+      }
+      return (await res.json()) as ComfyObjectInfo;
+    },
+    options.signal
+  );
 }
 
 const WORKER_TRANSPORT_SPECIFIER = "./comfy-worker-transport.js";
@@ -132,10 +296,11 @@ const WORKER_TRANSPORT_SPECIFIER = "./comfy-worker-transport.js";
 /** A ComfyUI worker's node catalog, cached briefly like a server's (Node-only). */
 export function fetchComfyWorkerCatalog(
   url: string,
-  token?: string
+  token?: string,
+  options: { signal?: AbortSignal } = {}
 ): Promise<ComfyObjectInfo> {
   return cachedObjectInfo(
-    `worker:${url}`,
+    ["worker", url, token ? `token:${token}` : "anonymous"],
     SERVER_OBJECT_INFO_TTL_MS,
     async () => {
       const mod = (await import(
@@ -150,7 +315,8 @@ export function fetchComfyWorkerCatalog(
         url,
         token
       )) as ComfyObjectInfo;
-    }
+    },
+    options.signal
   );
 }
 
@@ -165,7 +331,7 @@ export function fetchComfyTargetCatalog(
     case "server":
       return fetchComfyServerObjectInfo(target.url, options);
     case "worker":
-      return fetchComfyWorkerCatalog(target.url, target.token);
+      return fetchComfyWorkerCatalog(target.url, target.token, options);
   }
 }
 

@@ -58,7 +58,25 @@ const idParams = { type: "object", required: ["id"], properties: { id: { type: "
 const objectBody = { type: "object", additionalProperties: true };
 const record = z.record(z.string(), z.unknown());
 const workflowBody = record.refine(value => value.graph === undefined || graph.safeParse(value.graph).success, "Invalid workflow graph");
+const assetUploadMetadata = z.object({
+  name: z.string().optional(),
+  parent_id: z.string().nullish(),
+  duration: z.number().finite().nullish(),
+  metadata: record.nullish(),
+  sketch_document_id: z.string().nullish(),
+  workflow_id: z.string().nullish(),
+  node_id: z.string().nullish(),
+  job_id: z.string().nullish(),
+  timeline_id: z.string().nullish(),
+  project_id: z.string().optional(),
+  favorite: z.boolean().optional()
+});
 const command = z.object({ command: z.enum(["run_job", "cancel_job", "reconnect_job"]), data: record });
+
+function redactSecret<T extends Record<string, unknown>>(secret: T): Omit<T, "encrypted_value" | "value"> {
+  const { encrypted_value: _encrypted, value: _value, ...metadata } = secret;
+  return metadata;
+}
 
 /** Create an authenticated execution host. The caller owns repository lifecycle. */
 export async function createServerCore(options: ServerCoreOptions): Promise<FastifyInstance> {
@@ -91,7 +109,13 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
       : options.auth.extractTokenFromHeaders(headers);
     if (!token) return reply.code(401).send({ error: "Authentication required" });
     const result = await options.auth.verifyToken(token);
-    if (!result.ok || !result.userId || result.applicationId || result.tokenType === TokenType.APP_SESSION) return reply.code(401).send({ error: "Authentication failed" });
+    const allowedTokenType =
+      result.tokenType === undefined ||
+      result.tokenType === TokenType.USER ||
+      result.tokenType === TokenType.STATIC;
+    if (!result.ok || !result.userId || result.applicationId || !allowedTokenType) {
+      return reply.code(401).send({ error: "Authentication failed" });
+    }
     users.set(request, result.userId);
   });
   function user(request: FastifyRequest): string {
@@ -165,7 +189,7 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
     let bytes: Buffer | undefined;
     let filename = "asset";
     let contentType = "application/octet-stream";
-    let metadata: Record<string, unknown> = {};
+    let metadata: z.infer<typeof assetUploadMetadata> = {};
     if (request.isMultipart()) {
       for await (const part of request.parts()) {
         if (part.type === "file") {
@@ -179,7 +203,7 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
         } else if (part.fieldname === "json" || part.fieldname === "asset") {
           if (part.valueTruncated) return reply.code(413).send({ error: "Asset metadata is too large" });
           if (typeof part.value !== "string") return reply.code(400).send({ error: "Invalid asset metadata JSON" });
-          try { metadata = record.parse(JSON.parse(part.value)); }
+          try { metadata = assetUploadMetadata.parse(JSON.parse(part.value)); }
           catch { return reply.code(400).send({ error: "Invalid asset metadata JSON" }); }
         }
       }
@@ -188,7 +212,7 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
     const id = randomBytes(16).toString("hex");
     await writeFile(join(options.assetDirectory, id), bytes, { flag: "wx", mode: 0o600 });
     try {
-      return await options.repository.put("assets", user(request), { ...metadata, id, name: typeof metadata.name === "string" ? metadata.name : filename, content_type: contentType, size: bytes.byteLength });
+      return await options.repository.put("assets", user(request), { ...metadata, id, name: metadata.name ?? filename, content_type: contentType, size: bytes.byteLength });
     } catch (error) {
       await unlink(join(options.assetDirectory, id));
       throw error;
@@ -214,14 +238,14 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
   });
   app.get("/api/jobs", async request => options.repository.list("jobs", user(request)));
   app.get<{ Params: { id: string } }>("/api/jobs/:id", { schema: { params: idParams } }, async (request, reply) => (await options.repository.get("jobs", user(request), request.params.id)) ?? reply.code(404).send({ error: "Job not found" }));
-  app.get("/api/secrets", async request => (await options.repository.list("secrets", user(request))).map(({ encrypted_value: _encrypted, ...metadata }) => metadata));
+  app.get("/api/secrets", async request => (await options.repository.list("secrets", user(request))).map(redactSecret));
   app.post("/api/secrets", { schema: { body: objectBody } }, async (request, reply) => {
     if (!options.secrets) return reply.code(503).send({ error: "Secrets encryption is not configured" });
     const body = z.object({ key: z.string().min(1), value: z.string(), description: z.string().optional() }).parse(request.body);
     const existing = (await options.repository.list("secrets", user(request))).find(secret => secret.key === body.key);
-    const saved = await options.repository.put("secrets", user(request), { ...existing, key: body.key, description: body.description ?? "", encrypted_value: options.secrets.encrypt(user(request), body.value) });
-    const { encrypted_value: _encrypted, ...metadata } = saved;
-    return metadata;
+    const existingMetadata = existing ? redactSecret(existing) : undefined;
+    const saved = await options.repository.put("secrets", user(request), { ...existingMetadata, key: body.key, description: body.description ?? "", encrypted_value: options.secrets.encrypt(user(request), body.value) });
+    return redactSecret(saved);
   });
   async function start(userId: string, data: Record<string, unknown>, emit: (event: Record<string, unknown>) => void): Promise<string> {
     const input = z.object({ workflow_id: z.string(), job_id: z.string().min(1).max(256).nullish(), params: record.nullish(), graph: z.unknown().optional() }).parse(data);
@@ -246,15 +270,32 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
     const session: JobSession = { userId, workflowId: stored.id, listeners: new Set([emit]), replay: [], sequence: 0, replayBytes: 0, finished: false };
     sessions.set(job.id, session);
     const publish: Listener = event => {
-      const frame = { ...event, job_id: job.id, workflow_id: stored.id, job_seq: ++session.sequence };
-      const bytes = pack(frame).byteLength;
+      const nextSequence = session.sequence + 1;
+      const frame = { ...event, job_id: job.id, workflow_id: stored.id, job_seq: nextSequence };
+      let bytes: number;
+      try {
+        bytes = pack(frame).byteLength;
+      } catch {
+        app.log.error({ job_id: job.id }, "Encoding job event failed");
+        return;
+      }
+      session.sequence = nextSequence;
       session.replay.push({ event: frame, bytes });
       session.replayBytes += bytes;
       while (session.replay.length > 128 || session.replayBytes > 1024 * 1024) {
         const removed = session.replay.shift();
         if (removed) session.replayBytes -= removed.bytes;
       }
-      for (const listener of session.listeners) listener(frame);
+      for (const listener of [...session.listeners]) {
+        try {
+          listener(frame);
+        } catch {
+          app.log.error(
+            { job_id: job.id },
+            event.status === "failed" ? "Sending job failure event failed" : "Sending job event failed"
+          );
+        }
+      }
     };
     const controller = new AbortController();
     const usage = { input_tokens: 0, output_tokens: 0 };
@@ -265,31 +306,41 @@ export async function createServerCore(options: ServerCoreOptions): Promise<Fast
     const completion = Promise.resolve().then(async () => {
       try {
         publish({ type: "job_update", job_id: job.id, status: "running" });
-        const result = await options.executor.run({ graph: workflowGraph, params: input.params ?? {}, signal: controller.signal, userId, jobId: job.id, emit: publish, recordUsage });
-        const status = controller.signal.aborted ? "cancelled" : "completed";
-        await options.repository.put("jobs", userId, { ...job, status, metadata_json: { result, usage }, finished_at: new Date().toISOString() });
-        publish({ type: "job_update", job_id: job.id, status, result });
-      } catch (error) {
-        const status = controller.signal.aborted ? "cancelled" : "failed";
-        await options.repository.put("jobs", userId, { ...job, status, metadata_json: { usage }, error_message: error instanceof Error ? error.message : "Execution failed", finished_at: new Date().toISOString() });
-        publish({ type: "job_update", job_id: job.id, status, error: error instanceof Error ? error.message : "Execution failed" });
+        let outcome:
+          | { readonly ok: true; readonly result: Record<string, unknown> }
+          | { readonly ok: false; readonly errorMessage: string };
+        try {
+          const result = await options.executor.run({ graph: workflowGraph, params: input.params ?? {}, signal: controller.signal, userId, jobId: job.id, emit: publish, recordUsage });
+          outcome = { ok: true, result };
+        } catch (error) {
+          outcome = { ok: false, errorMessage: error instanceof Error ? error.message : "Execution failed" };
+        }
+        if (outcome.ok) {
+          const status = controller.signal.aborted ? "cancelled" : "completed";
+          await options.repository.put("jobs", userId, { ...job, status, metadata_json: { result: outcome.result, usage }, finished_at: new Date().toISOString() });
+          publish({ type: "job_update", job_id: job.id, status, result: outcome.result });
+        } else {
+          const status = controller.signal.aborted ? "cancelled" : "failed";
+          await options.repository.put("jobs", userId, { ...job, status, metadata_json: { usage }, error_message: outcome.errorMessage, finished_at: new Date().toISOString() });
+          publish({ type: "job_update", job_id: job.id, status, error: outcome.errorMessage });
+        }
+      } catch {
+        app.log.error({ job_id: job.id }, "Finalizing job failed");
+        publish({ type: "job_update", job_id: job.id, status: "failed", error: "Saving job status failed" });
       } finally {
         running.delete(job.id);
         claimedJobIds.delete(requestedJobId);
         session.finished = true;
+        session.listeners.clear();
+        if (sessions.get(job.id) === session) {
+          sessions.delete(job.id);
+          sessions.set(job.id, session);
+        }
         const completed = [...sessions.entries()].filter(([, entry]) => entry.finished);
         for (const [id] of completed.slice(0, Math.max(0, completed.length - 32))) sessions.delete(id);
       }
-    }).catch(() => {
-      app.log.error({ job_id: job.id }, "Finalizing job failed");
-      try {
-        publish({ type: "job_update", job_id: job.id, status: "failed", error: "Saving job status failed" });
-      } catch {
-        app.log.error({ job_id: job.id }, "Sending job failure event failed");
-      }
     });
-    const finalized = completion.finally(() => session.listeners.clear());
-    running.set(job.id, { userId, controller, completion: finalized });
+    running.set(job.id, { userId, controller, completion });
     return job.id;
   }
   app.post<{ Params: { id: string } }>("/api/workflows/:id/run", { schema: { params: idParams, body: objectBody } }, async (request, reply) => reply.code(202).send({ job_id: await start(user(request), { ...record.parse(request.body), workflow_id: request.params.id }, () => {}) }));

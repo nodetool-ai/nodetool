@@ -306,10 +306,10 @@ export async function createProjectDirectory(
   parent: string,
   name: string
 ): Promise<string> {
-  const index = await loadProjectDirectoryIndex(userId, projectId);
-  const workspace = requireWorkspace(index);
-  const path = childPath(workspace, parent, name);
   return withProjectFolderLock(userId, projectId, async () => {
+    const index = await loadProjectDirectoryIndex(userId, projectId);
+    const workspace = requireWorkspace(index);
+    const path = childPath(workspace, parent, name);
     await refuseOtherFolder(workspace, path);
     if (await directoryExists(index, path)) {
       throw new ProjectDirectoryError(
@@ -353,48 +353,54 @@ export async function moveProjectDirectory(
   from: string,
   to: string
 ): Promise<ProjectDirectoryMove> {
-  const index = await loadProjectDirectoryIndex(userId, projectId);
-  const workspace = requireWorkspace(index);
-  let target: string;
-  try {
-    target = workspace.key(to);
-  } catch {
-    throw new ProjectDirectoryError(`"${to}" cannot be a folder here`);
-  }
-  if (!from) throw new ProjectDirectoryError("The project folder cannot move");
-  if (target === from) {
-    return { from, to: target, files: 0, legacy: 0 };
-  }
-  if (isWithinDirectory(target, from)) {
-    throw new ProjectDirectoryError("A folder cannot move into itself");
-  }
-  if (isHiddenDirectory(directoryName(target))) {
-    throw new ProjectDirectoryError(
-      `"${directoryName(target)}" is a hidden name. Folder names cannot start with a dot.`
-    );
-  }
-
   return withProjectFolderLock(userId, projectId, async () => {
+    const index = await loadProjectDirectoryIndex(userId, projectId);
+    const workspace = requireWorkspace(index);
+    if (!from) throw new ProjectDirectoryError("The project folder cannot move");
+    let source: string;
+    try {
+      source = workspace.key(from);
+    } catch {
+      throw new ProjectDirectoryError(`"${from}" cannot be a folder here`);
+    }
+    let target: string;
+    try {
+      target = workspace.key(to);
+    } catch {
+      throw new ProjectDirectoryError(`"${to}" cannot be a folder here`);
+    }
+    if (target === source) {
+      return { from: source, to: target, files: 0, legacy: 0 };
+    }
+    if (isWithinDirectory(target, source)) {
+      throw new ProjectDirectoryError("A folder cannot move into itself");
+    }
+    if (isHiddenDirectory(directoryName(target))) {
+      throw new ProjectDirectoryError(
+        `"${directoryName(target)}" is a hidden name. Folder names cannot start with a dot.`
+      );
+    }
+
     // Checked here and not left to the move: a directory that is on no disk
     // moves by its rows alone, and those must not be rewritten into another
     // project's folder either.
-    await refuseOtherFolder(workspace, from);
+    await refuseOtherFolder(workspace, source);
     await refuseOtherFolder(workspace, target);
-    const caseOnly = target.toLowerCase() === from.toLowerCase();
+    const caseOnly = target.toLowerCase() === source.toLowerCase();
     if (!caseOnly && (await directoryExists(index, target))) {
       throw new ProjectDirectoryError(
         `A folder or file named "${directoryName(target)}" already exists there`
       );
     }
-    const onDisk = (await workspace.stat(from))?.isDirectory === true;
+    const onDisk = (await workspace.stat(source))?.isDirectory === true;
     if (onDisk) {
       try {
-        await workspace.move(from, target);
+        await workspace.move(source, target);
       } catch (error) {
         // The directory holds the folder of another project or of a game.
         if (error instanceof WorkspaceReservedPathError) {
           throw new ProjectDirectoryError(
-            `"${directoryName(from)}" holds the folder of another project and cannot be renamed or moved`
+            `"${directoryName(source)}" holds the folder of another project and cannot be renamed or moved`
           );
         }
         throw error;
@@ -403,21 +409,21 @@ export async function moveProjectDirectory(
 
     let files: number;
     try {
-      files = await Asset.moveWorkspaceDirectory(userId, projectId, from, target);
+      files = await Asset.moveWorkspaceDirectory(userId, projectId, source, target);
     } catch (error) {
-      if (onDisk) await moveBack(workspace, target, from);
+      if (onDisk) await moveBack(workspace, target, source);
       throw error;
     }
 
-    const legacy = await refileLegacyRows(index, from, target);
+    const legacy = await refileLegacyRows(index, source, target);
     log.info("project directory moved", {
       projectId,
-      from,
+      from: source,
       to: target,
       files,
       legacy
     });
-    return { from, to: target, files, legacy };
+    return { from: source, to: target, files, legacy };
   });
 }
 

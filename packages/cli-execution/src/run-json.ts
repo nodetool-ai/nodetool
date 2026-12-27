@@ -169,17 +169,57 @@ export async function printRunJson(
   }
 }
 
+function describeBytes(value: Uint8Array): string {
+  return `<${value.byteLength} bytes>`;
+}
+
+/**
+ * Replace `Uint8Array` / `Buffer` values before `JSON.stringify` runs.
+ * `JSON.stringify` invokes `Buffer.prototype.toJSON()` before the replacer,
+ * expanding a `Buffer` into `{ type: "Buffer", data: [...] }` byte by byte.
+ */
+function summarizeByteArrays(value: unknown, ancestors: Set<unknown>): unknown {
+  if (value instanceof Uint8Array) {
+    return describeBytes(value);
+  }
+  if (!isObjectLike(value) || ancestors.has(value)) {
+    return value;
+  }
+  if (isFunctionValue(value.toJSON)) {
+    return value;
+  }
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => summarizeByteArrays(item, ancestors));
+    }
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        summarizeByteArrays(item, ancestors)
+      ])
+    );
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
+function replaceByteArray(this: unknown, key: string, item: unknown): unknown {
+  const raw = isObjectLike(this) ? this[key] : item;
+  const candidate = raw instanceof Uint8Array ? raw : item;
+  return candidate instanceof Uint8Array ? describeBytes(candidate) : item;
+}
+
 /**
  * One-line rendering of a value for the human-readable output. Byte arrays are
  * described rather than expanded, so a 4 MB frame does not cost tens of
  * megabytes of text on its way to being truncated to `maxChars`.
  */
 export function previewJson(value: unknown, maxChars?: number): string {
+  const prepared = summarizeByteArrays(value, new Set());
   // `JSON.stringify` is typed `string` but returns undefined for an undefined
   // or non-serializable root.
-  const text: string | undefined = JSON.stringify(value, (_key, item: unknown) =>
-    item instanceof Uint8Array ? `<${item.byteLength} bytes>` : item
-  );
+  const text: string | undefined = JSON.stringify(prepared, replaceByteArray);
   if (text === undefined) return "undefined";
   if (maxChars === undefined || text.length <= maxChars) return text;
   return `${text.slice(0, maxChars)}…`;

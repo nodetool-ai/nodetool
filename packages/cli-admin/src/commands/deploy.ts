@@ -31,7 +31,48 @@ import {
   promptLine,
   runEditor
 } from "./deploy-helpers.js";
-import type { DeploymentType } from "@nodetool-ai/deploy";
+import type { AnyDeployment, DeploymentType } from "@nodetool-ai/deploy";
+import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
+
+const REDACTED = "[REDACTED]";
+const SECRET_ENV_KEY_RE =
+  /(?:^|[_-])(?:SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIALS?|API[_-]?KEY|PRIVATE[_-]?KEY)(?:$|[_-])|(?:KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIALS?|DATABASE_URL|_DSN|COOKIE|AUTHORIZATION)$/i;
+const URL_CREDENTIALS_RE = /([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi;
+
+function redactUrlCredentials(value: string): string {
+  return value.replace(URL_CREDENTIALS_RE, `$1${REDACTED}@`);
+}
+
+function redactDeploymentForShow(deployment: AnyDeployment): AnyDeployment {
+  const redacted: AnyDeployment = { ...deployment };
+  if (redacted.server_auth_token) {
+    redacted.server_auth_token = REDACTED;
+  }
+  if (redacted.server_url) {
+    redacted.server_url = redactUrlCredentials(redacted.server_url);
+  }
+  if (redacted.ssh?.password) {
+    redacted.ssh = {
+      ...redacted.ssh,
+      password: REDACTED
+    };
+  }
+  if (redacted.container.environment) {
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(redacted.container.environment)) {
+      if (SECRET_ENV_KEY_RE.test(key)) {
+        env[key] = value.length > 0 ? REDACTED : value;
+      } else {
+        env[key] = redactUrlCredentials(value);
+      }
+    }
+    redacted.container = {
+      ...redacted.container,
+      environment: env
+    };
+  }
+  return redacted;
+}
 
 const SUPPORTED_TYPES: DeploymentType[] = ["docker"];
 
@@ -203,12 +244,14 @@ function registerShow(deploy: Command): void {
   deploy
     .command("show <name>")
     .description("Print deployment config as YAML")
+    .option("--show-secrets", "Print unredacted secret values")
     .action(
-      runAction(async (name: string) => {
+      runAction(async (name: string, opts: { showSecrets?: boolean }) => {
         const config = await loadConfigOrExit();
         const dep = getDeploymentOrExit(config, name);
+        const output = opts.showSecrets ? dep : redactDeploymentForShow(dep);
         process.stdout.write(
-          yaml.dump({ [name]: dep }, { sortKeys: false, noCompatMode: true })
+          yaml.dump({ [name]: output }, { sortKeys: false, noCompatMode: true })
         );
       })
     );
@@ -437,6 +480,7 @@ function registerWorkflows(deploy: Command): void {
           const config = await loadConfigOrExit();
           const dep = getDeploymentOrExit(config, deploymentName);
           const client = await getAdminClient(dep, deploymentName, opts);
+          await setupLocalDb({ unlockSecrets: false });
           const syncer = new WorkflowSyncer(client, makeSyncerDeps());
           const ok = await syncer.syncWorkflow(workflowId);
           if (!ok) process.exit(1);

@@ -129,6 +129,27 @@ describe("aggregateKiePricingByModelId", () => {
     ]);
     expect(Object.keys(out)).toHaveLength(0);
   });
+
+  it("normalizes non-chat token billing units so scalar pricing declines them", () => {
+    const out = aggregateKiePricingByModelId([
+      row({
+        creditPrice: "140",
+        usdPrice: "0.7",
+        creditUnit: "per million tokens",
+        interfaceType: "audio",
+        anchor: "https://kie.ai/gemini-tts?model=gemini-2.5-pro-preview-tts",
+      }),
+      row({
+        creditPrice: "2",
+        usdPrice: "0.01",
+        creditUnit: "per thousand tokens",
+        interfaceType: "audio",
+        anchor: "https://kie.ai/tts-k?model=acme%2Ftts-k",
+      }),
+    ]);
+    expect(out["gemini-2.5-pro-preview-tts"].billing_unit).toBe("1m tokens");
+    expect(out["acme/tts-k"].billing_unit).toBe("1k_tokens");
+  });
 });
 
 describe("resolveKiePricing", () => {
@@ -161,6 +182,15 @@ describe("resolveKiePricing", () => {
     // seedance-2 must not borrow seedance-2-fast's price.
     expect(resolveKiePricing(catalog, "bytedance/seedance-2")).toBeUndefined();
     expect(resolveKiePricing(catalog, "bytedance/seedream-v4-edit")).toBeUndefined();
+  });
+
+  it("ignores Object.prototype keys and empty normalized ids", () => {
+    expect(resolveKiePricing(catalog, "toString")).toBeUndefined();
+    expect(resolveKiePricing(catalog, "constructor")).toBeUndefined();
+    expect(resolveKiePricing(catalog, "valueOf")).toBeUndefined();
+    expect(resolveKiePricing(catalog, "__proto__")).toBeUndefined();
+    expect(resolveKiePricing(catalog, "")).toBeUndefined();
+    expect(resolveKiePricing(catalog, "---")).toBeUndefined();
   });
 });
 

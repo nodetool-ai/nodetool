@@ -12,9 +12,13 @@ import {
   notifyBridgeUpdate,
   registerExtensionHub
 } from "@nodetool-ai/browser";
+import { appRouter } from "../src/trpc/router.js";
+import { createCallerFactory } from "../src/trpc/index.js";
+import type { Context } from "../src/trpc/context.js";
 import {
   buildExtensionPairInfo,
   getOrCreateExtensionBridgeToken,
+  isExtensionBridgeAvailable,
   isExtensionBridgeRoute,
   registerExtensionBridgeRoutes,
   setExtensionBridgePort,
@@ -229,5 +233,62 @@ describe("extension-bridge local WebSocket hub and pairing", () => {
     expect(html).toContain("location.hash");
     // The page must never inline the local token on the server side.
     expect(html).not.toContain(token);
+  });
+
+  it("offers nothing on a server that enforces sign-in, where every user could pair", async () => {
+    app = Fastify({ logger: false });
+    await app.register(websocket);
+    registerExtensionBridgeRoutes(app, { tokenPath });
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const token = getOrCreateExtensionBridgeToken({ tokenPath });
+    expect(isExtensionBridgeAvailable()).toBe(true);
+
+    vi.stubEnv("OIDC_ISSUER", "https://idp.example.test");
+    vi.stubEnv("OIDC_CLIENT_ID", "nodetool");
+    expect(isExtensionBridgeAvailable()).toBe(false);
+    expect(() => getOrCreateExtensionBridgeToken({ tokenPath })).toThrow(/shared server/i);
+    expect(() => buildExtensionPairInfo({ tokenPath })).toThrow(/local NodeTool server/i);
+
+    // A valid token from loopback, which is what a reverse proxy on the same
+    // machine presents for every remote caller, is still refused.
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${port}/ws/extension?token=${encodeURIComponent(token)}`
+    );
+    expect((await waitForClose(ws)).code).toBe(4003);
+    const pairRes = await fetch(`http://127.0.0.1:${port}/api/extension/pair`);
+    expect(pairRes.status).toBe(404);
+  });
+});
+
+describe("extension router on a server that enforces sign-in", () => {
+  const caller = createCallerFactory(appRouter)({
+    userId: "someone-else",
+    registry: {} as never,
+    apiOptions: { metadataRoots: [], registry: {} as never } as never,
+    pythonBridge: {} as never,
+    getPythonBridgeReady: () => false
+  } as Context);
+
+  beforeEach(() => {
+    vi.stubEnv("SUPABASE_URL", "https://project.supabase.test");
+    vi.stubEnv("SUPABASE_KEY", "anon");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("hands no signed-in user the pairing token", async () => {
+    await expect(caller.extension.pairInfo()).rejects.toMatchObject({
+      code: "FORBIDDEN"
+    });
+  });
+
+  it("installs no native host for a signed-in user", async () => {
+    await expect(caller.extension.installHost()).rejects.toMatchObject({
+      code: "FORBIDDEN"
+    });
   });
 });

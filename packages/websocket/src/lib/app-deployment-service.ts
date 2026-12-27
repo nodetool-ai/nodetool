@@ -220,12 +220,12 @@ export async function getApplicationDeployment(
   applicationId: string
 ): Promise<ApplicationDeploymentSchema | null> {
   requireEnabled();
-  await loadOwnedApplication(userId, applicationId);
-  const deployment = await ApplicationDeployment.findLive(applicationId);
+  const app = await loadOwnedApplication(userId, applicationId);
+  const deployment = await ApplicationDeployment.findLive(app.id);
   if (!deployment) return null;
   return toResponse(
     deployment,
-    await currentBlockedReason(applicationId, userId)
+    await currentBlockedReason(app.id, userId)
   );
 }
 
@@ -244,7 +244,7 @@ export async function deployApplication(
 ): Promise<ApplicationDeploymentSchema> {
   requireEnabled();
   const app = await loadOwnedApplication(userId, applicationId);
-  const release = await releasedApplicationRelease(applicationId, userId);
+  const release = await releasedApplicationRelease(app.id, userId);
   if (!release) {
     throwApiError(
       ApiErrorCode.INVALID_INPUT,
@@ -258,7 +258,7 @@ export async function deployApplication(
     applicationReleaseResponse.parse(release)
   );
   if (blocked) throwApiError(ApiErrorCode.INVALID_INPUT, blocked);
-  if (!hasFiniteBudgetLimit(await getApplicationBudget(applicationId))) {
+  if (!hasFiniteBudgetLimit(await getApplicationBudget(app.id))) {
     throwApiError(ApiErrorCode.INVALID_INPUT, PUBLIC_BUDGET_REQUIRED);
   }
   const deployment = await ApplicationDeployment.ensure({
@@ -278,8 +278,8 @@ export async function undeployApplication(
   applicationId: string
 ): Promise<{ ok: true }> {
   requireEnabled();
-  await loadOwnedApplication(userId, applicationId);
-  await ApplicationDeployment.revokeAllLive(applicationId);
+  const app = await loadOwnedApplication(userId, applicationId);
+  await ApplicationDeployment.revokeAllLive(app.id);
   return { ok: true };
 }
 

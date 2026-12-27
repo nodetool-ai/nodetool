@@ -3,13 +3,6 @@ import { css } from "@emotion/react";
 import React, { memo, useMemo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ImageIcon from "@mui/icons-material/Image";
-import VideoFileIcon from "@mui/icons-material/VideoFile";
-import AudioFileIcon from "@mui/icons-material/AudioFile";
-import TextSnippetIcon from "@mui/icons-material/TextSnippet";
-import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
-import DataObjectIcon from "@mui/icons-material/DataObject";
-import TableChartIcon from "@mui/icons-material/TableChart";
-import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFile";
 import { Asset } from "../../stores/ApiTypes";
 import {
   DeleteButton,
@@ -32,10 +25,12 @@ import { formatFileSize } from "../../utils/formatUtils";
 import { useSettingsStore } from "../../stores/SettingsStore";
 import { useAssetActions } from "./useAssetActions";
 import AssetFileStatus from "./AssetFileStatus";
+import AssetArt from "./art/AssetArt";
+import { assetArtKind } from "./art/assetArtKind";
 import { useSetAssetFavorite } from "../../serverState/useAssetFavorite";
 import { useActivateOnKey } from "../../hooks/useActivateOnKey";
 import {
-  useAudioThumbnail,
+  useStoredPicture,
   useVideoThumbnail
 } from "../../hooks/useVideoThumbnail";
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
@@ -44,6 +39,11 @@ import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 
+/** Characters of a long name that stay visible at its end. */
+const NAME_TAIL = 8;
+
+/** Height of the name strip under a file's art. */
+const FOOTER_HEIGHT = getSpacingPx(SPACING.xxl);
 
 const styles = (theme: Theme) =>
   css({
@@ -186,7 +186,7 @@ const styles = (theme: Theme) =>
       transition: MOTION.opacity,
       ...reducedMotion({ transition: MOTION.none })
     },
-    "&.audio .asset-caption, &:hover .asset-file-stats, &:hover .asset-caption, &:hover .asset::after, &:focus-visible .asset-file-stats, &:focus-visible .asset-caption, &:focus-visible .asset::after, &:hover .asset .asset-favorite, &:focus-within .asset .asset-favorite, .asset .asset-favorite.is-favorite":
+    "&:hover .asset-file-stats, &:hover .asset-caption, &:hover .asset::after, &:focus-visible .asset-file-stats, &:focus-visible .asset-caption, &:focus-visible .asset::after, &:hover .asset .asset-favorite, &:focus-within .asset .asset-favorite, .asset .asset-favorite.is-favorite":
       {
         opacity: 1
       },
@@ -224,6 +224,47 @@ const styles = (theme: Theme) =>
       // Leaves room for the star in the bottom-right corner.
       padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xxxl)} ${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.sm)}`,
       background: `linear-gradient(0deg, ${theme.vars.palette.c_scrim}, transparent)`
+    },
+    // A file is known by its name, so its strip is always there, below the art.
+    ".asset.has-footer": {
+      "--asset-footer": FOOTER_HEIGHT
+    },
+    ".asset-art-area": {
+      position: "absolute",
+      inset: "0 0 var(--asset-footer, 0px) 0"
+    },
+    ".has-footer .asset-caption": {
+      opacity: 1,
+      display: "flex",
+      alignItems: "center",
+      gap: getSpacingPx(SPACING.sm),
+      height: FOOTER_HEIGHT,
+      boxSizing: "border-box",
+      padding: `0 ${getSpacingPx(SPACING.sm)}`,
+      background: theme.vars.palette.background.paper,
+      borderTop: `1px solid ${theme.vars.palette.divider}`
+    },
+    ".has-footer .name": {
+      display: "flex",
+      flex: "1 1 0",
+      width: "auto",
+      minWidth: 0,
+      whiteSpace: "pre",
+      fontSize: theme.fontSizeSmaller,
+      color: theme.vars.palette.text.primary
+    },
+    ".name-head": {
+      overflow: "hidden",
+      textOverflow: "ellipsis"
+    },
+    ".name-tail": {
+      flexShrink: 0
+    },
+    ".has-footer .meta": {
+      flex: "0 0 auto",
+      width: "auto",
+      margin: 0,
+      color: theme.vars.palette.text.secondary
     },
     ".name": {
       position: "relative",
@@ -309,7 +350,7 @@ const styles = (theme: Theme) =>
     },
     ".asset-favorite": {
       position: "absolute",
-      bottom: getSpacingPx(SPACING.xs),
+      bottom: `calc(var(--asset-footer, 0px) + ${getSpacingPx(SPACING.xs)})`,
       right: getSpacingPx(SPACING.xs),
       zIndex: Z_INDEX.raised,
       borderRadius: BORDER_RADIUS.circle,
@@ -363,24 +404,14 @@ const styles = (theme: Theme) =>
       height: "auto",
       fontSize: theme.fontSizeSmaller
     },
+    // A drawing keeps its proportions and a margin. The ground is a middle
+    // grey, so black line art and white line art both show.
     "&.svg .asset .image, &.svg .asset .image-aspect-ratio": {
+      boxSizing: "border-box",
+      padding: "12%",
       backgroundSize: "contain",
-      backgroundColor: theme.vars.palette.background.paper
-    },
-    "&.audio .asset .image.audio-waveform": {
-      backgroundSize: "contain",
-      backgroundColor: theme.vars.palette.common.black,
-      "&::after": {
-        content: '""',
-        position: "absolute",
-        top: "50%",
-        left: getSpacingPx(SPACING.md),
-        right: getSpacingPx(SPACING.md),
-        height: "1px",
-        transform: "translateY(-50%)",
-        backgroundColor: `rgb(${theme.vars.palette.primary.mainChannel} / 0.5)`,
-        pointerEvents: "none"
-      }
+      backgroundOrigin: "content-box",
+      backgroundColor: theme.vars.palette.grey[500]
     },
     // ITEM
     "&:after": {
@@ -484,44 +515,20 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
     handleDelete
   } = useAssetActions(asset);
 
-  // Combine related type checks into a single useMemo for better performance
-  const {
-    assetType,
-    assetFileEnding,
-    isImage,
-    isSvg,
-    isText,
-    isAudio,
-    isVideo,
-    isPdf,
-    isJson,
-    isCsv
-  } = useMemo(() => {
-    const contentType = asset?.content_type || "";
-    const name = asset?.name || "";
-    const parts = contentType.split("/");
-
-    return {
-      assetType: parts[0] || "unknown",
-      assetFileEnding: parts[1] || "unknown",
-      isSvg:
-        contentType === "image/svg+xml" || name.toLowerCase().endsWith(".svg"),
-      isImage:
-        contentType.match("image") !== null ||
-        name.toLowerCase().endsWith(".svg"),
-      isText: contentType.match("text") !== null,
-      isAudio: contentType.match("audio") !== null,
-      isVideo: contentType.match("video") !== null,
-      isPdf: contentType.match("pdf") !== null,
-      isJson: contentType.includes("json") || name.toLowerCase().endsWith(".json"),
-      isCsv: contentType.includes("csv") || name.toLowerCase().endsWith(".csv")
-    };
-  }, [asset?.content_type, asset?.name]);
+  const contentType = asset?.content_type || "";
+  const [assetType = "unknown", assetFileEnding = "unknown"] =
+    contentType.split("/").filter(Boolean);
+  const kind = assetArtKind(asset);
+  const isSvg = kind === "svg";
+  const isImage = kind === "image" || isSvg;
+  const isVideo = kind === "video";
 
   // Videos have no paintable fallback: `get_url` is an MP4, which no browser
   // renders as a background image. When the server thumbnail is missing we ask
   // the server to repair it in the background and decode a poster frame locally.
-  const repairAssetId = asset?.offline ? null : asset?.id;
+  // It repairs only what its content type calls a video.
+  const repairAssetId =
+    asset?.offline || !contentType.startsWith("video/") ? null : asset?.id;
   const videoThumbUrl = useVideoThumbnail(
     isVideo ? asset?.thumb_url : null,
     isVideo ? asset?.get_url : null,
@@ -554,13 +561,6 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
     asset?.get_url
   ]);
 
-  // Audio assets render their server-generated waveform thumbnail when present
-  // (repaired in the background when missing) and fall back to AudioFileIcon.
-  const audioThumbUrl = useAudioThumbnail(
-    isAudio ? asset?.thumb_url : null,
-    isAudio ? repairAssetId : null
-  );
-
   // A fresh upload can be listed before its thumbnail is written. The hook
   // shows the full image until the thumbnail loads, instead of a black tile.
   const rasterThumbUrl = useImageThumbnail(
@@ -568,6 +568,14 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
     isImage && !isSvg ? asset?.get_url : null
   );
   const imageUrl = isSvg ? asset.get_url : rasterThumbUrl;
+  // The tile paints the full image when the thumbnail failed. When that one
+  // fails too, the file is gone and the tile shows its type.
+  const fullImageUrl =
+    isImage && imageUrl !== asset.thumb_url ? imageUrl : null;
+  const fullImage = useStoredPicture(fullImageUrl);
+  const isImageGone = Boolean(fullImageUrl) && fullImage.failed;
+  const showArt =
+    isImageGone || (isVideo ? !videoThumbUrl : !isImage);
 
   const metaLine = [
     assetsOrder === "date" && asset.created_at && assetItemSize > 2
@@ -607,6 +615,9 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
   }, [onDoubleClick, asset]);
 
   const hasFileStatus = asset.offline === true || asset.linked === true;
+  const showCaption = showInfo && showName && assetItemSize > 1;
+  const hasFooter = showArt && showCaption;
+  const name = asset.name ?? "";
   const showFiletypeStat =
     !hasFileStatus && showInfo && showFiletype && Boolean(assetFileEnding) && assetItemSize > 3;
   const showFileSizeStat =
@@ -636,9 +647,19 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
       aria-label={asset.name}
       onKeyDown={handleItemKeyDown}
     >
-      <div className={`asset ${isImage ? "alpha-surface" : ""}`}>
+      <div
+        className={`asset${isImage ? " alpha-surface" : ""}${hasFooter ? " has-footer" : ""}`}
+      >
         {!asset.get_url && <div className="asset-missing" />}
-        {isImage && (
+        {showArt && (
+          <div
+            className="asset-art-area"
+            onClick={kind === "audio" ? handleAudioClick : undefined}
+          >
+            <AssetArt asset={asset} kind={kind} />
+          </div>
+        )}
+        {isImage && !isImageGone && (
           <>
             {!asset.get_url && <ImageIcon className="placeholder" />}
             {asset.get_url && (
@@ -661,42 +682,13 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
             )}
           </>
         )}
-        {isText && !isJson && !isCsv && (
-          <TextSnippetIcon
-            className="placeholder"
-            titleAccess={asset.content_type || t("fileTypes.text")}
-          />
-        )}
-        {isAudio && (
-          audioThumbUrl ? (
-            <div
-              className="image audio-waveform"
-              style={{ backgroundImage: `url(${audioThumbUrl})` }}
-              onClick={handleAudioClick}
-              aria-label={asset.id}
-            />
-          ) : (
-            <AudioFileIcon
-              style={{ color: `var(--c_${assetType})` }}
-              onClick={handleAudioClick}
-              className="placeholder"
-              titleAccess={asset.content_type || t("fileTypes.audio")}
-            />
-          )
-        )}
         {isVideo && (
           <>
-            {videoThumbUrl ? (
+            {videoThumbUrl && (
               <div
                 className="image"
                 style={{ backgroundImage: `url(${videoThumbUrl})` }}
                 aria-label={asset.id}
-              />
-            ) : (
-              <VideoFileIcon
-                className="placeholder"
-                style={{ color: `var(--c_${assetType})`, zIndex: Z_INDEX.raised }}
-                titleAccess={asset.content_type || t("fileTypes.video")}
               />
             )}
             {hoverVideoSrc && (
@@ -708,56 +700,6 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
             )}
           </>
         )}
-        {isPdf && (
-          <>
-            {!asset.thumb_url && (
-              <PictureAsPdfIcon
-                className="placeholder"
-                style={{ color: `var(--c_${assetType})` }}
-                titleAccess={asset.content_type || t("fileTypes.pdf")}
-              />
-            )}
-            {asset.thumb_url && (
-              // The server renders the first page to a JPEG; `get_url` is the
-              // PDF itself, which no browser paints as a background image — it
-              // only pulls the whole document down behind an empty tile.
-              <div
-                className="image"
-                style={{
-                  backgroundImage: `url(${asset.thumb_url})`
-                }}
-                aria-label={asset.id}
-              />
-            )}
-          </>
-        )}
-        {isJson && (
-          <DataObjectIcon
-            className="placeholder"
-            style={{ color: `var(--c_${assetType})` }}
-            titleAccess={asset.content_type || t("fileTypes.json")}
-          />
-        )}
-        {isCsv && (
-          <TableChartIcon
-            className="placeholder"
-            style={{ color: `var(--c_${assetType})` }}
-            titleAccess={asset.content_type || t("fileTypes.csv")}
-          />
-        )}
-        {!isImage &&
-          !isVideo &&
-          !isAudio &&
-          !isText &&
-          !isPdf &&
-          !isJson &&
-          !isCsv && (
-            <InsertDriveFileIcon
-              className="placeholder"
-              style={{ color: `var(--c_${assetType})` }}
-              titleAccess={asset.content_type || t("fileTypes.unknown")}
-            />
-          )}
         {showFavoriteButton && (
           <FavoriteButton
             className={`asset-favorite${asset.favorite ? " is-favorite" : ""}`}
@@ -765,12 +707,23 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
             onToggle={handleToggleFavorite}
           />
         )}
-        {showInfo && showName && assetItemSize > 1 && (
+        {hasFooter && (
+          <div className="asset-caption" title={name}>
+            <Text className="name">
+              <span className="name-head">{name.slice(0, -NAME_TAIL)}</span>
+              <span className="name-tail">{name.slice(-NAME_TAIL)}</span>
+            </Text>
+            {metaLine && assetItemSize > 2 && (
+              <Text className="meta">{metaLine}</Text>
+            )}
+          </div>
+        )}
+        {showCaption && !hasFooter && (
           <div className="asset-caption">
             <Text
               className={`name ${assetItemSize > 4 ? "large" : ""}`}
             >
-              {asset.name}
+              {name}
             </Text>
             {metaLine && <Text className="meta">{metaLine}</Text>}
           </div>

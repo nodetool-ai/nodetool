@@ -918,7 +918,8 @@ export async function handleWorkflowImportBundle(
   }
   if (projectId !== "default") {
     try {
-      await Project.requireOwned(userId, projectId);
+      const project = await Project.requireOwned(userId, projectId);
+      projectId = project.id;
     } catch {
       return errorResponse(400, "Project not found");
     }
@@ -959,7 +960,8 @@ export async function handleWorkflowImportBundle(
         access: "private",
         graph: wf.graph,
         settings: wf.settings ?? null,
-        run_mode: wf.run_mode ?? "workflow"
+        run_mode: wf.run_mode ?? "workflow",
+        project_id: projectId
       });
       created.push(toWorkflowResponse(workflow));
     }

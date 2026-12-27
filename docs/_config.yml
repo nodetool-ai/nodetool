@@ -293,6 +293,7 @@ exclude:
   - project-folders/
   - correlation-design.md
   - app-runs-design.md
+  - editor-packages-design.md
   - workflow-loops.md
   # Internal implementation plans & specs (agentic-worker instructions).
   - plan/video-export.md
@@ -330,6 +331,9 @@ exclude:
   - plans/wrong-stack-integration-architecture.md
   - plans/wrong-stack-integration-astra-review.md
   - plans/wrong-stack-integration-tasks.md
+  - plans/creative-canvas-vision.md
+  - plans/filmmaking-knowledge-skills.md
+  - plans/scene-clips-and-range-edits.md
   # Music editor UI spec and agent model routing. They cite native/ and web/
   # source and excluded engineering docs, which no built page can resolve.
   - design/MUSIC_EDITOR_UI.md

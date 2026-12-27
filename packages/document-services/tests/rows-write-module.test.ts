@@ -174,4 +174,31 @@ describe("rows write module scope", () => {
     await update(inside.id);
     expect(readEntityMarker((await Asset.find("u1", entity.id))!.metadata)?.reference_asset_id).toBe(inside.id);
   });
+
+  it("refuses an empty projectId on entities.upsert so it cannot scan out-of-scope entities", async () => {
+    const p2 = await projectId("P2");
+    const foreignAsset = await Asset.create<Asset>({
+      user_id: "u1",
+      project_id: p2,
+      name: "hero-p2.png",
+      content_type: "image/png"
+    });
+    const personalAsset = await Asset.create<Asset>({
+      user_id: "u1",
+      project_id: "default",
+      name: "hero-personal.png",
+      content_type: "image/png"
+    });
+    const hero = { kind: "character" as const, name: "Hero", descriptor: "the hero of P2" };
+    await client["entities.upsert"]({ ...hero, imageAssetId: foreignAsset.id, projectId: p2 }, caller);
+
+    const personalScope = { projects: ["personal:u1"] };
+    const call = client["entities.upsert"](
+      { ...hero, descriptor: "overwritten from personal", imageAssetId: personalAsset.id, projectId: "", scope: personalScope },
+      caller
+    );
+    expect(await refusalCode(call)).toBe("Invalid");
+    expect(entityFromAsset((await Asset.find("u1", foreignAsset.id))!)?.descriptor).toBe("the hero of P2");
+    expect(entityFromAsset((await Asset.find("u1", personalAsset.id))!)).toBeNull();
+  });
 });

@@ -143,7 +143,7 @@ async function exactRow<K extends RefDocumentKind>(
   spec: DocumentKind<K>,
   id: string
 ): Promise<DocumentRows[K] | null> {
-  const row = await spec.load(id);
+  const row = spec.loadExact ? await spec.loadExact(id) : await spec.load(id);
   return row?.id === id ? row : null;
 }
 
@@ -545,8 +545,16 @@ export async function createDocumentInScope<K extends RefDocumentKind>(
     requireInScope(scope, request.userId, projectId, "The new document")
   );
   if (isLimited(scope) && body.id) {
+    let lookupId = body.id;
+    if (request.kind === "application") {
+      try {
+        lookupId = normalizeApplicationId(body.id);
+      } catch {
+        throw invalidApplicationId();
+      }
+    }
     // SAFETY: DOCUMENT_KINDS maps each kind to the DocumentKind of that kind.
-    const existing = await exactRow(DOCUMENT_KINDS[request.kind] as DocumentKind<K>, body.id);
+    const existing = await exactRow(DOCUMENT_KINDS[request.kind] as DocumentKind<K>, lookupId);
     if (existing && existing.user_id === request.userId) {
       requireInScope(scope, request.userId, existing.project_id, `Document ${existing.id}`);
     }
@@ -564,7 +572,7 @@ export async function removeDocumentInScope(
 ): Promise<void> {
   const scope = parseProjectScope(scopeInput);
   if (isLimited(scope)) {
-    const stored = await DOCUMENT_KINDS[request.kind].load(request.id);
+    const stored = await DOCUMENT_KINDS[request.kind].load(request.id, request.userId);
     if (stored && stored.user_id === request.userId) {
       requireInScope(scope, request.userId, stored.project_id, `Document ${request.id}`);
     }

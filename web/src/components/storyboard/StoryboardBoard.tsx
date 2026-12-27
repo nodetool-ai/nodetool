@@ -110,6 +110,7 @@ import {
   UndoRedoButtons,
   BORDER_RADIUS,
   SPACING,
+  SPACING_PX,
   Z_INDEX,
   type DocumentBarRender,
   type DocumentBarSlots,
@@ -127,6 +128,10 @@ import {
   useStoryboardGenerationStore
 } from "../../stores/storyboard/StoryboardGenerationStore";
 import { useGenerateShot } from "../../hooks/storyboard/useGenerateShot";
+import { useSceneClipSender } from "../../hooks/storyboard/useRenderSceneClip";
+import { useSceneClipModel } from "../../hooks/storyboard/useSceneClipModel";
+import { planSceneClipBatch } from "../../hooks/storyboard/sceneClipBatch";
+import { sceneClipBlockerText } from "./sceneClipBlockerText";
 import { useStoryboardShotFocus } from "../../hooks/storyboard/useStoryboardShotFocus";
 import {
   useImageModelsByProvider,
@@ -152,7 +157,10 @@ import {
   useRenderBatchCostEstimate,
   type RenderBatchCostEstimate
 } from "../../hooks/storyboard/useRenderBatchCostEstimate";
-import { useBoardScriptLines } from "../../hooks/storyboard/useShotDuration";
+import {
+  useBoardScriptLines,
+  useMeasuredShots
+} from "../../hooks/storyboard/useShotDuration";
 import { sceneOrder, type SceneGroup } from "../../lib/storyboard/sceneOrder";
 import BoardGenreChip from "./BoardGenreChip";
 import BoardLineageChip from "./BoardLineageChip";
@@ -164,7 +172,7 @@ import SceneHeader from "./SceneHeader";
 import SceneClipControls from "./SceneClipControls";
 import {
   newSceneClipShotIds,
-  sceneClipParts,
+  sceneClipStatus,
   sceneClipsInGroup
 } from "./sceneClips";
 import ScriptLinkControl, {
@@ -173,6 +181,13 @@ import ScriptLinkControl, {
 } from "./ScriptLinkControl";
 import { useStoryboardSaveStatus } from "../../stores/storyboard/StoryboardSaveStatusStore";
 import ShotCard from "./ShotCard";
+import { SceneClipBracket, SceneClipGroupHint } from "./SceneClipBracket";
+import SceneClipStage from "./SceneClipStage";
+import SceneClipStageOverlay from "./SceneClipStageOverlay";
+import {
+  useSceneClipBrackets,
+  type SceneClipDraft
+} from "./useSceneClipBrackets";
 import { shotPreviewClip } from "./ShotActions";
 import { shotWorkflowMedia } from "./shotWorkflowMedia";
 import BoardActionsMenu from "./BoardActionsMenu";
@@ -731,20 +746,6 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   const sceneClips =
     useStoryboardStore((state) => state.boards[boardId]?.sceneClips) ??
     NO_SCENE_CLIPS;
-  const sceneClipTags = useMemo(() => {
-    const tags = new Map<string, string>();
-    for (const [shotId, part] of sceneClipParts(shots, sceneClips)) {
-      tags.set(
-        shotId,
-        t("screens4_20.storyboardBoard.clipPartTag", {
-          position: part.position,
-          count: part.count,
-          window: part.window
-        })
-      );
-    }
-    return tags;
-  }, [shots, sceneClips, t]);
   const sceneClipsByGroup = useMemo(
     () =>
       new Map(
@@ -755,11 +756,8 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       ),
     [sceneGroups, sceneClips]
   );
-  const [sceneClipDialog, setSceneClipDialog] = useState<{
-    sceneShots: Shot[];
-    clip: SceneClipDirection;
-    saved: boolean;
-  } | null>(null);
+  const [sceneClipDialog, setSceneClipDialog] =
+    useState<SceneClipDraft | null>(null);
   const openSceneClip = useCallback(
     (sceneId: string | null, clip: SceneClipDirection | null) => {
       const group = sceneGroups.find((g) => g.sceneId === sceneId);
@@ -786,8 +784,32 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     [sceneGroups, sceneClipsByGroup]
   );
   const closeSceneClip = useCallback(() => setSceneClipDialog(null), []);
+  const brackets = useSceneClipBrackets({
+    boardId,
+    readOnly,
+    onOpenDraft: setSceneClipDialog
+  });
+  // How many cards fit a row, so a bracket that wraps can say it continues.
+  const [gridColumns, setGridColumns] = useState(0);
 
   const hasShots = shots.length > 0;
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const measure = (): void => {
+      const group = grid.querySelector<HTMLElement>('[role="group"]');
+      const tracks = group
+        ? getComputedStyle(group).gridTemplateColumns.split(" ")
+        : [];
+      setGridColumns(tracks.length);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [hasShots, view]);
   const hasAnyClip = useMemo(
     () => shots.some((shot) => Boolean(shotPreviewClip(shot))),
     [shots]
@@ -1231,7 +1253,60 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       : null;
   const stillStepActive = nextRenderStep === "stills";
   const clipStepActive = nextRenderStep === "clips";
-  const clipModelTasks = requiredVideoTasksForShots(dialogClipTargets);
+  // Neighboring shots of one scene render as one scene clip; the rest render
+  // alone.
+  const sceneClipContext = useSceneClipModel(boardId);
+  const sendSceneClip = useSceneClipSender(boardId);
+  const storedBoard = useStoryboardStore((state) => state.boards[boardId]);
+  const measuredShots = useMeasuredShots(boardId, shots);
+  const batchBoard = useMemo(
+    () =>
+      storedBoard && {
+        ...storedBoard,
+        shots: measuredShots,
+        sceneClips: [...sceneClips]
+      },
+    [storedBoard, measuredShots, sceneClips]
+  );
+  const [sceneModelSelection, setSceneModelSelection] =
+    useState<VideoModelValue | null>(null);
+  const clipSelectionIds =
+    renderDialog?.kind === "clips" ? renderDialog.shotIds : null;
+  const sceneClipBatch = useMemo(
+    () =>
+      planSceneClipBatch({
+        board: batchBoard,
+        ...sceneClipContext,
+        model:
+          renderDialog?.kind === "clips" && sceneModelSelection
+            ? {
+                id: sceneModelSelection.id,
+                provider: sceneModelSelection.provider,
+                name: sceneModelSelection.name
+              }
+            : sceneClipContext.model,
+        targetIds: new Set(dialogClipTargets.map((shot) => shot.id)),
+        selection: Boolean(clipSelectionIds)
+      }),
+    [
+      batchBoard,
+      sceneClipContext,
+      renderDialog,
+      sceneModelSelection,
+      dialogClipTargets,
+      clipSelectionIds
+    ]
+  );
+  const singleClipTargets = useMemo(
+    () =>
+      dialogClipTargets.filter(
+        (shot) => !sceneClipBatch.groupedShotIds.has(shot.id)
+      ),
+    [dialogClipTargets, sceneClipBatch]
+  );
+  const hasClipWork =
+    sceneClipBatch.render.length > 0 || singleClipTargets.length > 0;
+  const clipModelTasks = requiredVideoTasksForShots(singleClipTargets);
   const settingsVisible = settingsOpen;
 
   // The toolbar's one-line summary: how big the board is, how it looks, and
@@ -1364,12 +1439,26 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     setRenderDialog({ kind: "stills", shotIds: null });
   }, [defaultStillSelection]);
 
+  const resetSceneModelSelection = useCallback(() => {
+    const entry = videoModels.find(
+      (candidate) =>
+        candidate.id === sceneClipContext.model?.id &&
+        candidate.provider === sceneClipContext.model.provider
+    );
+    setSceneModelSelection(
+      entry
+        ? videoValue(entry)
+        : findRememberedVideoModel("reference_to_video")
+    );
+  }, [videoModels, sceneClipContext.model, findRememberedVideoModel]);
+
   const openClipRenderDialog = useCallback(() => {
+    resetSceneModelSelection();
     setClipSelections(
       defaultClipSelectionsForTasks(requiredVideoTasksForShots(pendingClips))
     );
     setRenderDialog({ kind: "clips", shotIds: null });
-  }, [defaultClipSelectionsForTasks, pendingClips]);
+  }, [defaultClipSelectionsForTasks, pendingClips, resetSceneModelSelection]);
 
   const openSelectedStillRenderDialog = useCallback(() => {
     if (selectedStillTargets.length === 0) {
@@ -1386,6 +1475,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     if (selectedClipTargets.length === 0) {
       return;
     }
+    resetSceneModelSelection();
     setClipSelections(
       defaultClipSelectionsForTasks(
         requiredVideoTasksForShots(selectedClipTargets)
@@ -1395,7 +1485,11 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       kind: "clips",
       shotIds: selectedClipTargets.map((shot) => shot.id)
     });
-  }, [defaultClipSelectionsForTasks, selectedClipTargets]);
+  }, [
+    defaultClipSelectionsForTasks,
+    selectedClipTargets,
+    resetSceneModelSelection
+  ]);
 
   // A shot that cannot start records the reason on itself (its card shows it,
   // and it is toasted), so one failure must not stop the rest of the batch.
@@ -1424,23 +1518,49 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     );
   }, [dialogStillTargets, generateKeyframe, boardId, stillSelection, setImageModel]);
   const handleGenerateAllClips = useCallback(() => {
-    if (
-      dialogClipTargets.length === 0 ||
-      clipModelTasks.some((task) => !clipSelections[task])
-    ) {
+    if (!hasClipWork || clipModelTasks.some((task) => !clipSelections[task])) {
       return;
     }
-    // SAFETY: clipModelTasks is a non-empty constant list, so at(-1) is defined.
-    const lastModel = clipSelections[clipModelTasks.at(-1) as VideoModelTask];
+    const lastTask = clipModelTasks.at(-1);
+    const lastModel = lastTask ? clipSelections[lastTask] : sceneModelSelection;
     if (lastModel) {
       setVideoModel(boardId, lastModel);
     }
     setRenderDialog(null);
+    // An automatic group becomes a saved scene clip when it renders.
+    const sceneClipsByOwner = new Map(
+      sceneClipBatch.render.map((item) => {
+        const id = item.saved.id || crypto.randomUUID();
+        if (!item.saved.id) {
+          useStoryboardStore
+            .getState()
+            .setSceneClip(boardId, { ...item.saved, id });
+        }
+        return [item.ownerShotId, { ...item.send, id }] as const;
+      })
+    );
     const batchId = crypto.randomUUID();
     void runRenderBatch(
       "clip",
-      dialogClipTargets.map((shot) => shot.id),
+      [
+        ...sceneClipsByOwner.keys(),
+        ...singleClipTargets.map((shot) => shot.id)
+      ],
       async (shotId) => {
+        const sceneClip = sceneClipsByOwner.get(shotId);
+        if (sceneClip) {
+          await sendSceneClip(sceneClip).catch((error: unknown) => {
+            useNotificationStore.getState().addNotification({
+              type: "error",
+              alert: true,
+              dismissable: true,
+              content: `${t("screens4_14.storyboard.sceneClip.startFailed")} ${
+                error instanceof Error ? error.message : String(error)
+              }`
+            });
+          });
+          return;
+        }
         const shot = useStoryboardStore
           .getState()
           .getBoard(boardId)
@@ -1458,12 +1578,17 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       boardId
     );
   }, [
-    dialogClipTargets,
+    hasClipWork,
+    sceneClipBatch,
+    singleClipTargets,
+    sendSceneClip,
+    sceneModelSelection,
     generateClip,
     boardId,
     clipModelTasks,
     clipSelections,
-    setVideoModel
+    setVideoModel,
+    t
   ]);
 
   // What each batch button is about to spend, over exactly the shots it loops.
@@ -1485,12 +1610,36 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     "still",
     stillModelForShot
   );
-  const clipsCost = useRenderBatchCostEstimate(
+  const singleClipsCost = useRenderBatchCostEstimate(
     boardId,
-    dialogClipTargets,
+    singleClipTargets,
     "clip",
     clipModelForShot
   );
+  const clipsCost = useMemo((): RenderBatchCostEstimate => {
+    const priced = sceneClipBatch.render.filter((item) => item.cost !== null);
+    const shotCount = (items: typeof priced): number =>
+      items.reduce((sum, item) => sum + item.group.shot_ids.length, 0);
+    return {
+      shotCount:
+        singleClipsCost.shotCount + shotCount(sceneClipBatch.render),
+      requestCount:
+        singleClipsCost.requestCount + sceneClipBatch.render.length,
+      cost: priced.reduce(
+        (sum, item) => sum + (item.cost ?? 0),
+        singleClipsCost.cost
+      ),
+      pricedCount: singleClipsCost.pricedCount + shotCount(priced),
+      pricedRequestCount:
+        singleClipsCost.pricedRequestCount + priced.length,
+      reasons: Array.from(
+        new Set([...singleClipsCost.reasons, ...sceneClipBatch.reasons])
+      ),
+      notes: Array.from(
+        new Set([...singleClipsCost.notes, ...sceneClipBatch.notes])
+      )
+    };
+  }, [sceneClipBatch, singleClipsCost]);
   // The stills batch is half the spend: those shots need clips next. Priced
   // with each shot's remembered clip model, so the dialog can show the whole
   // job before the first half of it starts.
@@ -2404,7 +2553,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 : ""
             }`}
             confirmDisabled={
-              dialogClipTargets.length === 0 ||
+              !hasClipWork ||
               clipModelTasks.some((task) => !clipSelections[task])
             }
           >
@@ -2412,6 +2561,58 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               <Caption color="secondary">
                 {t("screens4_20.storyboardBoard.clipBatchModelHelp")}
               </Caption>
+              {(sceneClipBatch.render.length > 0 ||
+                singleClipTargets.length > 0) && (
+                <Text size="small" data-testid="clip-batch-summary">
+                  {[
+                    sceneClipBatch.render.length > 0 &&
+                      t("sceneClipBracket.batchSceneClips", {
+                        count: sceneClipBatch.render.length
+                      }),
+                    singleClipTargets.length > 0 &&
+                      t("sceneClipBracket.batchSingleShots", {
+                        count: singleClipTargets.length
+                      })
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              )}
+              {sceneClipBatch.blocked.length > 0 && (
+                <AlertBanner
+                  severity="warning"
+                  data-testid="clip-batch-blocked"
+                >
+                  {sceneClipBatch.blocked.map(({ group, blockers }) => (
+                    <Caption key={group.id} component="div">
+                      {t("sceneClipBracket.batchBlocked", {
+                        shots: group.shot_ids
+                          .map((id) => captions.card.get(id))
+                          .join(", "),
+                        reason: blockers
+                          .map((blocker) =>
+                            sceneClipBlockerText(blocker, t, i18n.language)
+                          )
+                          .join(" ")
+                      })}
+                    </Caption>
+                  ))}
+                </AlertBanner>
+              )}
+              {(sceneClipBatch.render.length > 0 ||
+                sceneClipBatch.blocked.length > 0) && (
+                <FormField
+                  label={t("sceneClipBracket.sceneModel")}
+                  sx={modelFieldSx}
+                >
+                  <VideoModelSelect
+                    value={sceneModelSelection?.id ?? ""}
+                    provider={sceneModelSelection?.provider}
+                    task="reference_to_video"
+                    onChange={setSceneModelSelection}
+                  />
+                </FormField>
+              )}
               {clipModelTasks.map((task) => (
                 <FormField
                   key={task}
@@ -2791,6 +2992,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                         aria-label={t("screens4_20.storyboardBoard.sceneGroupLabel", { number: group.number })}
                         sx={{
                           ...shotGridSx,
+                          position: "relative",
                           minWidth: 0,
                           width: "100%"
                         }}
@@ -2804,45 +3006,94 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                                 sceneId={group.sceneId}
                                 sceneShots={group.shots}
                                 boardShots={shots}
-                                clips={
+                                clips={(
                                   sceneClipsByGroup.get(group.sceneId) ??
                                   NO_SCENE_CLIPS
-                                }
+                                ).filter(
+                                  // A bracketed clip says its run and status
+                                  // under the cards, and opens from its menu.
+                                  (clip) =>
+                                    searching ||
+                                    sceneClipStatus(shots, clip) === "broken"
+                                )}
                                 onOpen={openSceneClip}
                               />
                             )
                           }
                         />
-                        {group.shots.map((shot) => (
-                          <Box key={shot.id} sx={shotSlotSx}>
-                            <ShotCard
-                              boardId={boardId}
-                              shot={shot}
-                              caption={captions.card.get(shot.id)}
-                              durationSeconds={durations.get(shot.id)}
-                              sceneClipTag={sceneClipTags.get(shot.id)}
-                              renderContext={renderContext}
-                              selected={selectedShotIdSet.has(shot.id)}
-                              onSelect={handleSelectShot}
-                              onPlay={handlePlayShot}
-                              readOnly={readOnly}
-                              draggable={!readOnly && !directing && !searching}
-                              dropTarget={shot.id === dropTargetId}
-                              onDragStart={handleDragStart}
-                              onDragEnter={handleDragEnter}
-                              onDragEnd={handleDragEnd}
-                              onDrop={handleDrop}
-                              onEdit={readOnly ? undefined : handleEditShot}
-                            />
-                            {!readOnly && !directing && !searching && (
-                              <ShotInsertPoint
-                                afterShotId={shot.id}
-                                label={captions.search.get(shot.id) ?? ""}
-                                onInsert={handleInsertShot}
+                        {group.shots.map((shot, index) => {
+                          // A filtered or rewriting grid has gaps a bracket
+                          // cannot span.
+                          const bracketed = !directing && !searching;
+                          const cell = bracketed
+                            ? brackets.cells.get(shot.id)
+                            : undefined;
+                          const groupShot = bracketed
+                            ? brackets.groupable.get(shot.id)
+                            : undefined;
+                          const column =
+                            gridColumns > 0 ? index % gridColumns : -1;
+                          return (
+                            <Box
+                              key={shot.id}
+                              data-bracket-shot-id={shot.id}
+                              sx={shotSlotSx}
+                            >
+                              <ShotCard
+                                boardId={boardId}
+                                shot={shot}
+                                caption={captions.card.get(shot.id)}
+                                durationSeconds={durations.get(shot.id)}
+                                inSceneClip={cell !== undefined}
+                                inRenderedSceneClip={cell?.status === "rendered"}
+                                renderContext={renderContext}
+                                selected={selectedShotIdSet.has(shot.id)}
+                                onSelect={handleSelectShot}
+                                onPlay={handlePlayShot}
+                                readOnly={readOnly}
+                                draggable={
+                                  !readOnly && !directing && !searching
+                                }
+                                dropTarget={shot.id === dropTargetId}
+                                onDragStart={handleDragStart}
+                                onDragEnter={handleDragEnter}
+                                onDragEnd={handleDragEnd}
+                                onDrop={handleDrop}
+                                onEdit={readOnly ? undefined : handleEditShot}
                               />
-                            )}
-                          </Box>
-                        ))}
+                              {cell ? (
+                                <SceneClipBracket
+                                  {...cell}
+                                  overhang={SPACING_PX.xl / 2}
+                                  continuedBefore={!cell.first && column === 0}
+                                  continuedAfter={
+                                    !cell.last && column === gridColumns - 1
+                                  }
+                                />
+                              ) : groupShot ? (
+                                <SceneClipGroupHint onGroup={groupShot} />
+                              ) : null}
+                              {!readOnly && !directing && !searching && (
+                                <ShotInsertPoint
+                                  afterShotId={shot.id}
+                                  label={captions.search.get(shot.id) ?? ""}
+                                  onInsert={handleInsertShot}
+                                />
+                              )}
+                            </Box>
+                          );
+                        })}
+                        {brackets.stage &&
+                          group.shots.some(
+                            (shot) => shot.id === brackets.stage?.currentShotId
+                          ) && (
+                            <SceneClipStageOverlay
+                              key="scene-clip-stage"
+                              shotId={brackets.stage.currentShotId}
+                            >
+                              <SceneClipStage {...brackets.stage} />
+                            </SceneClipStageOverlay>
+                          )}
                         {isLastGroup && !readOnly && !directing && !searching && (
                           <Box
                             component="button"

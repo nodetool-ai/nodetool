@@ -2,8 +2,8 @@
  * Unified project Documents page.
  *
  * Lists every document in the active project — storyboards, timelines,
- * workflows, apps, sketches, SVGs, text/markdown files, scripts, JS scripts,
- * 3D models, and games — with search, category filter chips with live counts,
+ * workflows, apps, sketches, text/markdown files, scripts, JS scripts,
+ * and games — with search, category filter chips with live counts,
  * and direct creation / example entry points.
  */
 
@@ -13,7 +13,8 @@ import {
   useEffect,
   useMemo,
   useState,
-  type MouseEvent
+  type MouseEvent,
+  type ReactElement
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -23,7 +24,6 @@ import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import BrushOutlinedIcon from "@mui/icons-material/BrushOutlined";
-import CategoryOutlinedIcon from "@mui/icons-material/CategoryOutlined";
 import DashboardCustomizeOutlinedIcon from "@mui/icons-material/DashboardCustomizeOutlined";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import DataObjectOutlinedIcon from "@mui/icons-material/DataObjectOutlined";
@@ -32,8 +32,8 @@ import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
 import KeyboardArrowDownOutlinedIcon from "@mui/icons-material/KeyboardArrowDownOutlined";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
 import RecordVoiceOverOutlinedIcon from "@mui/icons-material/RecordVoiceOverOutlined";
+import SpaceDashboardOutlinedIcon from "@mui/icons-material/SpaceDashboardOutlined";
 import SportsEsportsOutlinedIcon from "@mui/icons-material/SportsEsportsOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
 import ViewListOutlinedIcon from "@mui/icons-material/ViewListOutlined";
 
 import {
@@ -43,6 +43,10 @@ import {
 import { useAuth } from "../../stores/useAuth";
 import { useProjects } from "../../hooks/useProjects";
 import { trpc } from "../../trpc/client";
+import {
+  CANVAS_MIME_TYPE,
+  canvasDisplayTitle
+} from "../creative_canvas/canvasPersistence";
 import ErrorBanner from "../support/ErrorBanner";
 import OpenMenu from "../workspace/OpenMenu";
 import { openPageTab } from "../workspace/openPageTab";
@@ -84,16 +88,18 @@ import {
   formatDuration,
   type ProjectDocument
 } from "../projects/projectStatus";
+import { TYPE_COLOR } from "../workspace/tabTypeIdentity";
+import DocumentCover, { type CoverSource } from "./DocumentCover";
 import { relativeTime } from "../../utils/formatDateAndTime";
 
 /** Narrowest document card before the grid drops a column, in px. */
-const CARD_MIN_WIDTH = 220;
+const CARD_MIN_WIDTH = 260;
 /** Width of the search field on desktop, in px. */
 const SEARCH_INPUT_WIDTH = 180;
 /** Largest page supported by `projects.documentPage`. */
 const DOCUMENT_PAGE_LIMIT = 50;
-/** Maximum asset-backed documents (3D models, SVGs) loaded per project. */
-const ASSET_DOCUMENT_LIMIT = 50;
+/** Most canvases loaded per project. A canvas is stored as an asset. */
+const CANVAS_LIMIT = 50;
 const STALE_TIME_MS = 15_000;
 
 /** Subtle secondary action button matching the navigation mockup. */
@@ -107,18 +113,11 @@ const SECONDARY_BUTTON_SX = {
   }
 } as const;
 
-/** Compact card layout with title, optional metrics, and timestamp directly underneath. */
+/** A cover edge to edge, with the title and one line of detail under it. */
 const DOCUMENT_CARD_SX = {
   width: "100%",
-  flex: 1,
-  display: "flex",
-  flexDirection: "column",
-  gap: SPACING.sm,
   minWidth: 0,
-  borderRadius: BORDER_RADIUS.lg,
-  "&:hover": {
-    borderColor: "primary.light"
-  }
+  overflow: "hidden"
 } as const;
 
 /** Small muted type glyph placed directly before each document title. */
@@ -162,6 +161,7 @@ type DocumentViewMode = "grid" | "list";
 
 export type DocumentCategory =
   | "all"
+  | "canvas"
   | "storyboard"
   | "timeline"
   | "workflow"
@@ -169,12 +169,15 @@ export type DocumentCategory =
   | "sketch"
   | "script"
   | "text"
-  | "model3d"
   | "game";
 
 type ConcreteDocumentCategory = Exclude<DocumentCategory, "all">;
 
-type DocumentTabType = ProjectDocument["type"] | "model3d" | "svg";
+/**
+ * What a user works on. Imported and generated files, 3D models and SVGs
+ * included, are assets: they are in the Library.
+ */
+type DocumentTabType = ProjectDocument["type"] | "canvas";
 
 interface UnifiedDocumentItem {
   key: string;
@@ -185,10 +188,13 @@ interface UnifiedDocumentItem {
   summary: string;
   updatedAt: string;
   progress: ReturnType<typeof documentProgress>;
+  /** What the grid card's cover is drawn from. */
+  cover: CoverSource;
 }
 
 const CATEGORY_ORDER: readonly DocumentCategory[] = [
   "all",
+  "canvas",
   "storyboard",
   "timeline",
   "workflow",
@@ -196,12 +202,13 @@ const CATEGORY_ORDER: readonly DocumentCategory[] = [
   "sketch",
   "script",
   "text",
-  "model3d",
   "game"
 ];
 
 const categoryForType = (type: DocumentTabType): ConcreteDocumentCategory => {
   switch (type) {
+    case "canvas":
+      return "canvas";
     case "storyboard":
       return "storyboard";
     case "timeline":
@@ -211,15 +218,12 @@ const categoryForType = (type: DocumentTabType): ConcreteDocumentCategory => {
     case "application":
       return "app";
     case "sketch":
-    case "svg":
       return "sketch";
     case "script":
     case "jsscript":
       return "script";
     case "text":
       return "text";
-    case "model3d":
-      return "model3d";
     case "game":
       return "game";
   }
@@ -229,6 +233,8 @@ const categoryLabel = (category: DocumentCategory, t: TFunction): string => {
   switch (category) {
     case "all":
       return t("portal.documentsPage.filters.all", "All");
+    case "canvas":
+      return t("portal.documentsPage.filters.canvases", "Canvases");
     case "storyboard":
       return t("portal.documentsPage.filters.storyboards", "Storyboards");
     case "timeline":
@@ -243,8 +249,6 @@ const categoryLabel = (category: DocumentCategory, t: TFunction): string => {
       return t("portal.documentsPage.filters.scripts", "Scripts");
     case "text":
       return t("portal.documentsPage.filters.text", "Text");
-    case "model3d":
-      return t("portal.documentsPage.filters.model3d", "3D");
     case "game":
       return t("portal.documentsPage.filters.games", "Games");
   }
@@ -252,6 +256,8 @@ const categoryLabel = (category: DocumentCategory, t: TFunction): string => {
 
 const typeBadgeLabel = (type: DocumentTabType, t: TFunction): string => {
   switch (type) {
+    case "canvas":
+      return t("portal.documentsPage.types.canvas", "Canvas");
     case "storyboard":
       return t("portal.documentsPage.types.storyboard", "Storyboard");
     case "timeline":
@@ -262,46 +268,28 @@ const typeBadgeLabel = (type: DocumentTabType, t: TFunction): string => {
       return t("portal.documentsPage.types.application", "App");
     case "sketch":
       return t("portal.documentsPage.types.sketch", "Sketch");
-    case "svg":
-      return t("portal.documentsPage.types.svg", "SVG");
     case "text":
       return t("portal.documentsPage.types.text", "Text");
     case "script":
       return t("portal.documentsPage.types.script", "Script");
     case "jsscript":
       return t("portal.documentsPage.types.jsscript", "JS script");
-    case "model3d":
-      return t("portal.documentsPage.types.model3d", "3D model");
     case "game":
       return t("portal.documentsPage.types.game", "Game");
   }
 };
 
-const documentTypeIcon = (type: DocumentTabType) => {
-  switch (type) {
-    case "storyboard":
-      return <DashboardOutlinedIcon />;
-    case "timeline":
-      return <MovieOutlinedIcon />;
-    case "workflow":
-      return <AccountTreeOutlinedIcon />;
-    case "application":
-      return <DashboardCustomizeOutlinedIcon />;
-    case "sketch":
-      return <BrushOutlinedIcon />;
-    case "svg":
-      return <CategoryOutlinedIcon />;
-    case "text":
-      return <DescriptionOutlinedIcon />;
-    case "script":
-      return <RecordVoiceOverOutlinedIcon />;
-    case "jsscript":
-      return <DataObjectOutlinedIcon />;
-    case "model3d":
-      return <ViewInArOutlinedIcon />;
-    case "game":
-      return <SportsEsportsOutlinedIcon />;
-  }
+const DOCUMENT_TYPE_ICON: Record<DocumentTabType, ReactElement> = {
+  canvas: <SpaceDashboardOutlinedIcon />,
+  storyboard: <DashboardOutlinedIcon />,
+  timeline: <MovieOutlinedIcon />,
+  workflow: <AccountTreeOutlinedIcon />,
+  application: <DashboardCustomizeOutlinedIcon />,
+  sketch: <BrushOutlinedIcon />,
+  text: <DescriptionOutlinedIcon />,
+  script: <RecordVoiceOverOutlinedIcon />,
+  jsscript: <DataObjectOutlinedIcon />,
+  game: <SportsEsportsOutlinedIcon />
 };
 
 const SORT_OPTIONS: readonly {
@@ -427,19 +415,11 @@ const DocumentsPageInternal = () => {
     { id: projectId ?? "", offset: 0, limit: DOCUMENT_PAGE_LIMIT },
     { enabled: queryEnabled, staleTime: STALE_TIME_MS }
   );
-  const modelsQuery = trpc.assets.list.useQuery(
+  const canvasesQuery = trpc.assets.list.useQuery(
     {
-      content_type: "model",
+      content_type: CANVAS_MIME_TYPE,
       project_id: projectId ?? "",
-      page_size: ASSET_DOCUMENT_LIMIT
-    },
-    { enabled: queryEnabled, staleTime: STALE_TIME_MS, retry: false }
-  );
-  const svgsQuery = trpc.assets.list.useQuery(
-    {
-      content_type: "image/svg+xml",
-      project_id: projectId ?? "",
-      page_size: ASSET_DOCUMENT_LIMIT
+      page_size: CANVAS_LIMIT
     },
     { enabled: queryEnabled, staleTime: STALE_TIME_MS, retry: false }
   );
@@ -462,12 +442,13 @@ const DocumentsPageInternal = () => {
         name: doc.name,
         summary: cardSummary(doc),
         updatedAt: doc.updatedAt,
-        progress: cardProgress(doc)
+        progress: cardProgress(doc),
+        cover: { type: "document", document: doc }
       });
     }
 
-    for (const asset of modelsQuery.data?.assets ?? []) {
-      const key = `model3d:${asset.id}`;
+    for (const asset of canvasesQuery.data?.assets ?? []) {
+      const key = `canvas:${asset.id}`;
       if (seen.has(key)) {
         continue;
       }
@@ -475,30 +456,17 @@ const DocumentsPageInternal = () => {
       items.push({
         key,
         ref: asset.id,
-        tabType: "model3d",
-        category: "model3d",
-        name: asset.name,
+        tabType: "canvas",
+        category: "canvas",
+        name: canvasDisplayTitle(asset.name),
         summary: "",
         updatedAt: asset.updated_at ?? asset.created_at ?? "",
-        progress: null
-      });
-    }
-
-    for (const asset of svgsQuery.data?.assets ?? []) {
-      const key = `svg:${asset.id}`;
-      if (seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
-      items.push({
-        key,
-        ref: asset.id,
-        tabType: "svg",
-        category: "sketch",
-        name: asset.name,
-        summary: "",
-        updatedAt: asset.updated_at ?? asset.created_at ?? "",
-        progress: null
+        progress: null,
+        cover: {
+          type: "canvas",
+          id: asset.id,
+          updatedAt: asset.updated_at ?? asset.created_at ?? ""
+        }
       });
     }
 
@@ -506,13 +474,13 @@ const DocumentsPageInternal = () => {
     return items;
   }, [
     documentsQuery.data?.documents,
-    modelsQuery.data?.assets,
-    svgsQuery.data?.assets
+    canvasesQuery.data?.assets
   ]);
 
   const counts = useMemo<Record<DocumentCategory, number>>(() => {
     const next: Record<DocumentCategory, number> = {
       all: allDocuments.length,
+      canvas: 0,
       storyboard: 0,
       timeline: 0,
       workflow: 0,
@@ -520,7 +488,6 @@ const DocumentsPageInternal = () => {
       sketch: 0,
       script: 0,
       text: 0,
-      model3d: 0,
       game: 0
     };
     for (const item of allDocuments) {
@@ -933,7 +900,7 @@ const DocumentsPageInternal = () => {
                 >
                   <Tooltip title={typeLabel}>
                     <Box component="span" sx={TYPE_ICON_SX} aria-hidden>
-                      {documentTypeIcon(doc.tabType)}
+                      {DOCUMENT_TYPE_ICON[doc.tabType]}
                     </Box>
                   </Tooltip>
                   <FlexColumn sx={{ flex: 1, minWidth: 0 }}>
@@ -998,18 +965,14 @@ const DocumentsPageInternal = () => {
       ) : (
         <AutoGrid
           minItemWidth={CARD_MIN_WIDTH}
-          gap={SPACING.md}
+          gap={SPACING.xl}
           role="list"
           aria-label={t("portal.documentsPage.listLabel", "Project documents")}
           sx={{ width: "100%" }}
         >
           {filteredDocuments.map((doc) => {
             const typeLabel = typeBadgeLabel(doc.tabType, t);
-            const updatedLabel = doc.updatedAt
-              ? t("portal.documentsPage.updated", "Updated {{time}}", {
-                  time: relativeTime(doc.updatedAt)
-                })
-              : "";
+            const typeIcon = DOCUMENT_TYPE_ICON[doc.tabType];
             return (
               <Box
                 key={doc.key}
@@ -1019,54 +982,83 @@ const DocumentsPageInternal = () => {
                 <Card
                   variant="outlined"
                   radius="lg"
-                  padding={SPACING.lg}
+                  padding="none"
                   clickable
                   hoverable
                   onClick={() => handleOpenDocument(doc)}
                   aria-label={doc.name}
                   sx={DOCUMENT_CARD_SX}
                 >
-                  <FlexRow
-                    fullWidth
-                    align="center"
-                    gap={SPACING.sm}
-                    sx={{ minWidth: 0 }}
-                  >
-                    <Tooltip title={typeLabel}>
-                      <Box component="span" sx={TYPE_ICON_SX} aria-hidden>
-                        {documentTypeIcon(doc.tabType)}
-                      </Box>
-                    </Tooltip>
-                    <TruncatedText
-                      component="div"
-                      sx={{
-                        ...TYPOGRAPHY.sans.label,
-                        color: "text.primary",
-                        flex: 1,
-                        minWidth: 0
-                      }}
+                  <DocumentCover source={doc.cover} icon={typeIcon} />
+                  <FlexColumn gap={SPACING.xs} sx={{ p: SPACING.lg }}>
+                    <FlexRow
+                      fullWidth
+                      align="center"
+                      gap={SPACING.sm}
+                      // Room for the pill, so cards with and without one align.
+                      sx={{ minWidth: 0, minHeight: CONTROL.height.xs }}
                     >
-                      {doc.name}
-                    </TruncatedText>
-                    {doc.progress && (
-                      <StatusPill
-                        tone={doc.progress.tone}
-                        sx={BORDERLESS_PILL_SX}
+                      <Tooltip title={typeLabel}>
+                        <Box
+                          component="span"
+                          sx={{ ...TYPE_ICON_SX, color: TYPE_COLOR[doc.tabType] }}
+                          aria-hidden
+                        >
+                          {typeIcon}
+                        </Box>
+                      </Tooltip>
+                      <TruncatedText
+                        component="div"
+                        sx={{
+                          ...TYPOGRAPHY.sans.label,
+                          color: "text.primary",
+                          flex: 1,
+                          minWidth: 0
+                        }}
                       >
-                        {doc.progress.label}
-                      </StatusPill>
-                    )}
-                  </FlexRow>
-
-                  {doc.summary && (
-                    <Caption color="secondary" sx={{ minWidth: 0 }}>
-                      {doc.summary}
-                    </Caption>
-                  )}
-
-                  {updatedLabel && (
-                    <Caption color="secondary">{updatedLabel}</Caption>
-                  )}
+                        {doc.name}
+                      </TruncatedText>
+                      {doc.progress && (
+                        <StatusPill
+                          tone={doc.progress.tone}
+                          sx={BORDERLESS_PILL_SX}
+                        >
+                          {doc.progress.label}
+                        </StatusPill>
+                      )}
+                    </FlexRow>
+                    <FlexRow
+                      fullWidth
+                      align="baseline"
+                      justify="space-between"
+                      gap={SPACING.md}
+                      sx={{ minWidth: 0 }}
+                    >
+                      <TruncatedText
+                        component="div"
+                        sx={{
+                          ...TYPOGRAPHY.sans.caption,
+                          color: "text.secondary",
+                          minWidth: 0
+                        }}
+                      >
+                        {doc.summary || typeLabel}
+                      </TruncatedText>
+                      {doc.updatedAt && (
+                        <Caption
+                          color="secondary"
+                          title={t(
+                            "portal.documentsPage.updated",
+                            "Updated {{time}}",
+                            { time: relativeTime(doc.updatedAt) }
+                          )}
+                          sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                        >
+                          {relativeTime(doc.updatedAt)}
+                        </Caption>
+                      )}
+                    </FlexRow>
+                  </FlexColumn>
                 </Card>
               </Box>
             );

@@ -7,7 +7,10 @@ import { trimHyphens } from "@nodetool-ai/cli-common/trimHyphens";
  * self-contained debug bundle to disk. Returns the report so an agent can act on
  * it directly and iterate (edit → re-run) without re-reading files.
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { initTelemetry } from "@nodetool-ai/runtime";
 import { runOnServer } from "./server-runner.js";
@@ -15,7 +18,45 @@ import { runInBrowser } from "./browser-runner.js";
 import { buildVerdict } from "./verdict.js";
 import { renderReportMarkdown } from "./markdown.js";
 import { resolveTarget } from "./target.js";
+import { getTraceFileSize } from "./trace.js";
 import type { DebugGraph, DebugOptions, DebugReport } from "./types.js";
+
+/**
+ * `initTelemetry()` is a process-wide one-shot that appends to a single JSONL
+ * file for the life of the process. Routing debug spans into one per-process
+ * temp sink and slicing each run's newly appended bytes into that run's
+ * `server/trace.jsonl` prevents `--watch` re-runs from accumulating stale
+ * spans and ensures repeated runs with new `outDir`s each get their own trace.
+ */
+let activeTraceSinkPath: string | null = null;
+
+async function ensureDebugTraceSink(): Promise<string | null> {
+  if (activeTraceSinkPath) {
+    return activeTraceSinkPath;
+  }
+  const sinkPath = join(
+    tmpdir(),
+    `nodetool-debug-trace-${process.pid}-${randomUUID()}.jsonl`
+  );
+  const initialized = await initTelemetry({ traceFile: sinkPath, silent: true });
+  if (initialized === false) {
+    return null;
+  }
+  activeTraceSinkPath = sinkPath;
+  process.once("exit", () => {
+    try {
+      rmSync(sinkPath, { force: true });
+    } catch {
+      // Best-effort temp cleanup.
+    }
+  });
+  return sinkPath;
+}
+
+/** Test-only reset for the cached per-process debug trace sink path. */
+export function _resetDebugTraceSinkForTest(): void {
+  activeTraceSinkPath = null;
+}
 
 export interface DebugHarnessDeps {
   /** Load a workflow graph by DB id (injected to keep models out of light paths). */
@@ -113,12 +154,19 @@ export async function runDebug(
     await mkdir(serverDir, { recursive: true });
 
     // Tracing is opt-in (`--trace`): loading the OTel SDK and processing spans
-    // is real overhead. When enabled, route span output into the bundle — this
-    // wins because the `debug` command skips the global telemetry init.
+    // is real overhead. When enabled, route span output through one process-wide
+    // sink and copy only this run's slice into the bundle — this wins because
+    // the `debug` command skips the global telemetry init.
     let tracePath: string | null = null;
+    let traceOutputPath: string | null = null;
+    let traceStartOffset: number | undefined;
     if (captureTrace) {
-      tracePath = join(serverDir, "trace.jsonl");
-      await initTelemetry({ traceFile: tracePath, silent: true });
+      traceOutputPath = join(serverDir, "trace.jsonl");
+      await rm(traceOutputPath, { force: true });
+      tracePath = await ensureDebugTraceSink();
+      if (tracePath) {
+        traceStartOffset = await getTraceFileSize(tracePath);
+      }
     }
 
     const runInput: Parameters<typeof runOnServer>[0] = {
@@ -126,6 +174,8 @@ export async function runDebug(
       workflowId: resolved.info.workflowId,
       params,
       tracePath,
+      traceOutputPath,
+      traceStartOffset,
       timeoutMs: options.timeoutMs,
       onInterventionLine: log
     };

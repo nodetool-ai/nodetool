@@ -310,6 +310,156 @@ describe("MetadataParser.parseNode()", () => {
     const field = spec.inputFields.find((f) => f.name === "lora_url")!;
     expect(field.default).toBeNull();
   });
+
+  it("maps list properties using type_args and bracketed type strings", () => {
+    const entry = makeEntry({
+      properties: [
+        {
+          name: "images",
+          type: { type: "list", type_args: [{ type: "image" }], optional: false },
+          default: null,
+          title: "Images",
+          description: ""
+        },
+        {
+          name: "stop",
+          type: { type: "list", type_args: [{ type: "str" }], optional: false },
+          default: [],
+          title: "Stop",
+          description: ""
+        },
+        {
+          name: "documents",
+          type: {
+            type: "list",
+            type_args: [
+              { type: "dict", type_args: [{ type: "str" }, { type: "any" }] }
+            ],
+            optional: true
+          },
+          default: null,
+          title: "Documents",
+          description: ""
+        },
+        {
+          name: "inline_videos",
+          type: { type: "list[video]", optional: false },
+          default: undefined,
+          title: "Videos",
+          description: ""
+        },
+        {
+          name: "untyped_list",
+          type: { type: "list", type_args: [], optional: false },
+          default: null,
+          title: "Untyped",
+          description: ""
+        }
+      ]
+    });
+    const spec = parser.parseNode(entry);
+    expect(spec.inputFields.find((f) => f.name === "images")).toMatchObject({
+      propType: "list[image]",
+      tsType: "image[]",
+      default: []
+    });
+    expect(spec.inputFields.find((f) => f.name === "stop")).toMatchObject({
+      propType: "list[str]",
+      tsType: "string[]",
+      default: []
+    });
+    expect(spec.inputFields.find((f) => f.name === "documents")).toMatchObject({
+      propType: "list[dict[str, any]]",
+      tsType: "object[]",
+      default: null
+    });
+    expect(
+      spec.inputFields.find((f) => f.name === "inline_videos")
+    ).toMatchObject({
+      propType: "list[video]",
+      tsType: "video[]",
+      default: []
+    });
+    expect(
+      spec.inputFields.find((f) => f.name === "untyped_list")
+    ).toMatchObject({
+      propType: "list[any]",
+      tsType: "any[]",
+      default: []
+    });
+  });
+
+  it("maps dict properties using type_args and preserves dict defaults", () => {
+    const entry = makeEntry({
+      properties: [
+        {
+          name: "response_format",
+          type: {
+            type: "dict",
+            type_args: [{ type: "str" }, { type: "any" }],
+            optional: true
+          },
+          default: { type: "json_object" },
+          title: "Response Format",
+          description: ""
+        },
+        {
+          name: "scores",
+          type: { type: "dict[str, float]", optional: false },
+          default: null,
+          title: "Scores",
+          description: ""
+        },
+        {
+          name: "raw_dict",
+          type: { type: "dict", optional: true },
+          default: null,
+          title: "Raw Dict",
+          description: ""
+        }
+      ]
+    });
+    const spec = parser.parseNode(entry);
+    expect(
+      spec.inputFields.find((f) => f.name === "response_format")
+    ).toMatchObject({
+      propType: "dict[str, any]",
+      tsType: "object",
+      default: { type: "json_object" }
+    });
+    expect(spec.inputFields.find((f) => f.name === "scores")).toMatchObject({
+      propType: "dict[str, float]",
+      tsType: "object",
+      default: null
+    });
+    expect(spec.inputFields.find((f) => f.name === "raw_dict")).toMatchObject({
+      propType: "dict[str, any]",
+      tsType: "object",
+      default: null
+    });
+  });
+
+  it("preserves list and dict output types from outputs metadata", () => {
+    const listEntry = makeEntry({
+      outputs: [
+        { type: { type: "list", type_args: [{ type: "image" }] }, name: "output" }
+      ]
+    });
+    expect(parser.parseNode(listEntry).outputType).toBe("list[image]");
+
+    const dictEntry = makeEntry({
+      outputs: [
+        {
+          type: {
+            type: "dict",
+            type_args: [{ type: "str" }, { type: "any" }]
+          },
+          name: "output"
+        }
+      ]
+    });
+    expect(parser.parseNode(dictEntry).outputType).toBe("dict[str, any]");
+  });
 });
 
 // ---------------------------------------------------------------------------

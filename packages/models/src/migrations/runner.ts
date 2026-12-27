@@ -198,7 +198,7 @@ export class MigrationRunner {
 
   // ── Locking mechanism ──────────────────────────────────────────────
 
-  private async acquireLock(timeout = 30000): Promise<boolean> {
+  private async acquireLock(timeout = 30000): Promise<string> {
     const lockId = `${hostname()}:${randomUUID().slice(0, 8)}`;
     const start = Date.now();
 
@@ -212,7 +212,7 @@ export class MigrationRunner {
       await this.adapter.commit();
 
       if (this.adapter.getRowcount() > 0) {
-        return true;
+        return lockId;
       }
 
       // Check for stale lock (older than 5 minutes)
@@ -230,7 +230,7 @@ export class MigrationRunner {
           );
           await this.adapter.commit();
           if (this.adapter.getRowcount() > 0) {
-            return true;
+            return lockId;
           }
         }
       }
@@ -243,11 +243,12 @@ export class MigrationRunner {
     );
   }
 
-  private async releaseLock(): Promise<void> {
+  private async releaseLock(lockId: string): Promise<void> {
     await this.adapter.execute(
       `UPDATE ${MIGRATION_LOCK_TABLE}
        SET locked_at = NULL, locked_by = NULL
-       WHERE id = 1`
+       WHERE id = 1 AND locked_by = ?`,
+      [lockId]
     );
     await this.adapter.commit();
   }
@@ -331,9 +332,7 @@ export class MigrationRunner {
       }
     }
 
-    if (!dryRun) {
-      await this.acquireLock();
-    }
+    const lockId = dryRun ? null : await this.acquireLock();
 
     try {
       if (dbState === DatabaseState.LEGACY_DATABASE && !dryRun) {
@@ -372,8 +371,8 @@ export class MigrationRunner {
 
       return appliedVersions;
     } finally {
-      if (!dryRun) {
-        await this.releaseLock();
+      if (lockId !== null) {
+        await this.releaseLock(lockId);
       }
     }
   }
@@ -470,7 +469,7 @@ export class MigrationRunner {
       await this.createTrackingTables();
     }
 
-    await this.acquireLock();
+    const lockId = await this.acquireLock();
 
     try {
       if (force && hasTracking) {
@@ -505,14 +504,14 @@ export class MigrationRunner {
 
       return baselined;
     } finally {
-      await this.releaseLock();
+      await this.releaseLock(lockId);
     }
   }
 
   // ── Rollback ───────────────────────────────────────────────────────
 
   async rollback(steps = 1): Promise<string[]> {
-    await this.acquireLock();
+    const lockId = await this.acquireLock();
 
     try {
       const applied = await this.getAppliedMigrations();
@@ -554,7 +553,7 @@ export class MigrationRunner {
 
       return rolledBack;
     } finally {
-      await this.releaseLock();
+      await this.releaseLock(lockId);
     }
   }
 

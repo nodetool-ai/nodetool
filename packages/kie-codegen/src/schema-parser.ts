@@ -298,49 +298,94 @@ function numericValue(value: JsonValue | undefined): number | undefined {
   return isJsonNumber(value) && Number.isFinite(value) ? value : undefined;
 }
 
+const PROSE_NUMBER =
+  "(?<![\\d,])(-?\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|-?\\d+(?:\\.\\d+)?)(?![\\d]|,\\d{3}(?!\\d))";
+const MIN_TEXT_RE = new RegExp(`\\bMinimum:\\s*${PROSE_NUMBER}`, "i");
+const MAX_TEXT_RE = new RegExp(`\\bMaximum:\\s*${PROSE_NUMBER}`, "i");
+const RANGE_TEXT_RE = new RegExp(
+  `\\b(?:Range|Duration|Length)\\b[^.\\n\\r]*?(?:\\[|\\(|:)?\\s*${PROSE_NUMBER}\\s*(?:,\\s+|\\bto\\b|-|~)\\s*${PROSE_NUMBER}`,
+  "i"
+);
+
+function parseProseNumber(raw: string): number | undefined {
+  const parsed = Number(raw.replace(/,/g, ""));
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 function numericBoundsFromText(text: string): NumericBounds {
-  const minMatch = text.match(/\bMinimum:\s*(-?\d+(?:\.\d+)?)/i);
-  const maxMatch = text.match(/\bMaximum:\s*(-?\d+(?:\.\d+)?)/i);
+  const minMatch = text.match(MIN_TEXT_RE);
+  const maxMatch = text.match(MAX_TEXT_RE);
   if (minMatch || maxMatch) {
-    const bounds: NumericBounds = {};
-    if (minMatch) {
-      bounds.min = Number(minMatch[1]);
+    const min = minMatch ? parseProseNumber(minMatch[1]) : undefined;
+    const max = maxMatch ? parseProseNumber(maxMatch[1]) : undefined;
+    if (min !== undefined && max !== undefined && min > max) {
+      return {};
     }
-    if (maxMatch) {
-      bounds.max = Number(maxMatch[1]);
+    const bounds: NumericBounds = {};
+    if (min !== undefined) {
+      bounds.min = min;
+    }
+    if (max !== undefined) {
+      bounds.max = max;
     }
     return bounds;
   }
 
-  const rangeMatch = text.match(
-    /\b(?:Range|Duration|Length)\b[^.\n\r]*?(?:\[|\(|:)?\s*(-?\d+(?:\.\d+)?)\s*(?:,|to|-|~)\s*(-?\d+(?:\.\d+)?)/i
-  );
+  const rangeMatch = text.match(RANGE_TEXT_RE);
   if (rangeMatch) {
-    return { min: Number(rangeMatch[1]), max: Number(rangeMatch[2]) };
+    const min = parseProseNumber(rangeMatch[1]);
+    const max = parseProseNumber(rangeMatch[2]);
+    if (min !== undefined && max !== undefined && min <= max) {
+      return { min, max };
+    }
   }
   return {};
 }
 
-function boundsForSchema(schema: JsonRecord): NumericBounds {
+function boundsForSchema(
+  type: FieldDef["type"],
+  schema: JsonRecord
+): NumericBounds {
+  if (type === "str") {
+    return {
+      min: numericValue(schema.minLength),
+      max: numericValue(schema.maxLength)
+    };
+  }
+  if (type.startsWith("list[")) {
+    return {
+      min: numericValue(schema.minItems),
+      max: numericValue(schema.maxItems)
+    };
+  }
+  if (type !== "int" && type !== "float") {
+    return {};
+  }
+
+  const schemaMin = numericValue(schema.minimum);
+  const schemaMax = numericValue(schema.maximum);
   const descriptionBounds = numericBoundsFromText(
     cleanDescription(schema.description)
   );
-  return {
-    min:
-      numericValue(schema.minimum) ??
-      numericValue(schema.minLength) ??
-      numericValue(schema.minItems) ??
-      descriptionBounds.min,
-    max:
-      numericValue(schema.maximum) ??
-      numericValue(schema.maxLength) ??
-      numericValue(schema.maxItems) ??
-      descriptionBounds.max
-  };
+  let min = schemaMin ?? descriptionBounds.min;
+  let max = schemaMax ?? descriptionBounds.max;
+
+  if (min !== undefined && max !== undefined && min > max) {
+    if (schemaMin !== undefined && schemaMax === undefined) {
+      max = undefined;
+    } else if (schemaMax !== undefined && schemaMin === undefined) {
+      min = undefined;
+    } else if (schemaMin === undefined && schemaMax === undefined) {
+      min = undefined;
+      max = undefined;
+    }
+  }
+
+  return { min, max };
 }
 
 function applyBounds(field: FieldDef, schema: JsonRecord): void {
-  const bounds = boundsForSchema(schema);
+  const bounds = boundsForSchema(field.type, schema);
   if (bounds.min !== undefined) {
     field.min = bounds.min;
   }
@@ -356,7 +401,7 @@ function coerceDefault(schema: JsonRecord, type: FieldDef["type"]): JsonValue {
   if (type.startsWith("list[")) {
     return [];
   }
-  if (schema.default !== undefined) {
+  if (schema.default !== undefined && schema.default !== null) {
     return schema.default;
   }
   if (type === "bool") {

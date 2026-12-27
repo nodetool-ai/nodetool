@@ -367,6 +367,10 @@ class SupabaseCollectionAdapter implements VectorCollection {
 
   async query(query: VectorQuery): Promise<VectorMatch[]> {
     const split = splitFilter(query.filter);
+    const scopedSplit: SplitFilter = {
+      metadata: this.withPartition(split.metadata, query.partition),
+      documentMatch: split.documentMatch
+    };
     const topK = query.topK ?? 10;
 
     let queryEmbedding = query.embedding;
@@ -382,8 +386,8 @@ class SupabaseCollectionAdapter implements VectorCollection {
         p_collection: this.state.name,
         p_query_embedding: encodePgVector(queryEmbedding),
         p_match_count: topK,
-        p_metadata_filter: this.withPartition(split.metadata, query.partition),
-        p_document_match: split.documentMatch
+        p_metadata_filter: scopedSplit.metadata,
+        p_document_match: scopedSplit.documentMatch
       });
       if (error) {
         throw new Error(`Supabase: ${error.message}`);
@@ -393,12 +397,12 @@ class SupabaseCollectionAdapter implements VectorCollection {
 
     // Keyword search on `document` (no embedding function available).
     if (query.text) {
-      return this.keywordSearch(query.text, topK, split);
+      return this.keywordSearch(query.text, topK, scopedSplit);
     }
 
     // URI substring search.
     if (query.uri) {
-      return this.uriSearch(query.uri, topK, split);
+      return this.uriSearch(query.uri, topK, scopedSplit);
     }
 
     return [];

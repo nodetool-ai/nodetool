@@ -888,11 +888,10 @@ async function runCheckSerial(
 ): Promise<RawOutcome> {
   const { spawn } = await import("node:child_process");
   return new Promise<RawOutcome>((resolveOutcome) => {
-    const stdout: Buffer[] = [];
-    const stderr: Buffer[] = [];
-    let stdoutBytes = 0;
-    let stderrBytes = 0;
+    const stdout = { chunks: [] as Buffer[], bytes: 0 };
+    const stderr = { chunks: [] as Buffer[], bytes: 0 };
     let errorCode: string | undefined;
+    let settled = false;
     const child = spawn(check.command, {
       cwd: o.repoRoot,
       shell: selfcheckShell(),
@@ -910,37 +909,14 @@ async function runCheckSerial(
       killProcessTree(child);
     };
     const release = trackGroup(killGroup);
-    const kill = (reason: string): void => {
-      if (errorCode !== undefined) {
+    const settle = (
+      status: number | null,
+      signal: NodeJS.Signals | null
+    ): void => {
+      if (settled) {
         return;
       }
-      errorCode = reason;
-      killGroup();
-    };
-    const timer = setTimeout(() => kill("ETIMEDOUT"), o.timeoutMs);
-    const capture = (chunks: Buffer[], chunk: Buffer, bytes: number): number => {
-      if (errorCode !== undefined) {
-        return bytes;
-      }
-      const remaining = SELFCHECK_MAX_BUFFER - bytes;
-      if (remaining > 0) {
-        chunks.push(chunk.subarray(0, remaining));
-      }
-      if (chunk.length > remaining) {
-        kill("ENOBUFS");
-      }
-      return bytes + Math.min(chunk.length, remaining);
-    };
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdoutBytes = capture(stdout, chunk, stdoutBytes);
-    });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderrBytes = capture(stderr, chunk, stderrBytes);
-    });
-    child.on("error", (error: NodeJS.ErrnoException) => {
-      errorCode ??= error.code ?? "UNKNOWN";
-    });
-    child.on("close", (status, signal) => {
+      settled = true;
       clearTimeout(timer);
       release();
       resolveOutcome({
@@ -948,9 +924,50 @@ async function runCheckSerial(
         signal,
         errorCode,
         hasError: errorCode !== undefined,
-        stdout: Buffer.concat(stdout, stdoutBytes).toString("utf8"),
-        stderr: Buffer.concat(stderr, stderrBytes).toString("utf8")
+        stdout: Buffer.concat(stdout.chunks, stdout.bytes).toString("utf8"),
+        stderr: Buffer.concat(stderr.chunks, stderr.bytes).toString("utf8")
       });
+    };
+    const kill = (reason: string): void => {
+      if (errorCode !== undefined) {
+        return;
+      }
+      errorCode = reason;
+      killGroup();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      settle(null, "SIGKILL");
+    };
+    const timer = setTimeout(() => kill("ETIMEDOUT"), o.timeoutMs);
+    const capture = (
+      stream: { chunks: Buffer[]; bytes: number },
+      chunk: Buffer
+    ): void => {
+      if (errorCode !== undefined) {
+        return;
+      }
+      const remaining = SELFCHECK_MAX_BUFFER - stream.bytes;
+      const take = Math.min(chunk.length, remaining);
+      if (take > 0) {
+        stream.chunks.push(chunk.subarray(0, take));
+        stream.bytes += take;
+      }
+      if (chunk.length > remaining) {
+        kill("ENOBUFS");
+      }
+    };
+    child.stdout?.on("data", (chunk: Buffer) => {
+      capture(stdout, chunk);
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      capture(stderr, chunk);
+    });
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      errorCode ??= error.code ?? "UNKNOWN";
+      settle(null, null);
+    });
+    child.on("close", (status, signal) => {
+      settle(status, signal);
     });
   });
 }

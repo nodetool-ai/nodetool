@@ -170,6 +170,19 @@ function positiveInt(value: number, what: string): number {
   return value;
 }
 
+function nonNegativeInt(value: number, what: string): number {
+  if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
+    throw new RangeError(`${what} must be an integer from 0 to 2^32 - 1, got ${value}`);
+  }
+  return value;
+}
+
+function clampUint32(value: number, min: number, max = 0xffffffff): number {
+  if (Number.isNaN(value) || value <= min) return min;
+  if (value >= max) return max;
+  return Math.floor(value);
+}
+
 /** Throws unless `array` holds at least `length` elements. */
 function atLeast<T extends { length: number }>(array: T, length: number, what: string): T {
   if (array.length < length) {
@@ -239,7 +252,7 @@ export class Kernels {
     rgbaIn(rgba, width, height);
     const out = new Uint8Array(width * height * 4);
     this.run("nt_image_rank_filter", [
-      { in: rgba }, { out }, width, height, Math.min(Math.max(0, Math.floor(size)), 25), Math.min(Math.max(0, Math.floor(rank)), 0xffffffff)
+      { in: rgba }, { out }, width, height, clampUint32(size, 0, 25), clampUint32(rank, 0)
     ]);
     return out;
   }
@@ -261,10 +274,11 @@ export class Kernels {
 
   /** Channel `index` of interleaved samples. Returns `samples` itself when mono. */
   extractChannel(samples: Float32Array, channels: number, index = 0): Float32Array {
-    if (positiveInt(channels, "channels") === 1) return samples;
+    positiveInt(channels, "channels");
     if (!Number.isInteger(index) || index < 0 || index >= channels) {
       throw new RangeError(`channel index ${index} is outside 0..${channels - 1}`);
     }
+    if (channels === 1) return samples;
     const frames = Math.floor(samples.length / channels);
     const out = new Float32Array(frames);
     this.run("nt_signal_extract_channel", [{ in: samples }, { out }, frames, channels, index]);
@@ -311,7 +325,7 @@ export class Kernels {
   }
 
   bitcrush(samples: Float32Array, channels: number, bitDepth: number, reduction: number): Float32Array {
-    return this.effect("nt_audio_bitcrush", samples, channels, [bitDepth, Math.max(1, Math.floor(reduction))]);
+    return this.effect("nt_audio_bitcrush", samples, channels, [bitDepth, clampUint32(reduction, 1)]);
   }
 
   compress(samples: Float32Array, channels: number, sampleRate: number, p: CompressParams): Float32Array {
@@ -377,7 +391,7 @@ export class Kernels {
     atLeast(state, length, "state");
     const frames = Math.floor(samples.length / channels);
     const out = new Float32Array(frames * channels);
-    this.run("nt_audio_bitcrush_block", [{ inout: state }, { in: samples }, { out }, frames, channels, bitDepth, Math.max(1, Math.floor(reduction))]);
+    this.run("nt_audio_bitcrush_block", [{ inout: state }, { in: samples }, { out }, frames, channels, bitDepth, clampUint32(reduction, 1)]);
     return out;
   }
   createCompressState(channels: number, sampleRate: number): Float64Array {
@@ -494,7 +508,18 @@ export class Kernels {
     if (!(inRate > 0 && inRate <= 1536000 && outRate > 0 && outRate <= 1536000)) throw new RangeError("Invalid sample rate");
     if (inRate === outRate || samples.length === 0) return samples;
     const frames = Math.floor(samples.length / channels);
+    const expectedFrames = Math.round((frames * outRate) / inRate);
+    const maxFrames =
+      this.backend.kind === "wasm"
+        ? Math.floor(0xffffffff / (channels * Float32Array.BYTES_PER_ELEMENT))
+        : Math.floor(Number.MAX_SAFE_INTEGER / channels);
+    if (!Number.isSafeInteger(expectedFrames) || expectedFrames > maxFrames) {
+      throw new RangeError("Resampled output exceeds maximum supported size");
+    }
     const count = this.backend.call("nt_resample_output_frames", [frames, inRate, outRate]);
+    if (!Number.isSafeInteger(count) || count < 0 || count > maxFrames) {
+      throw new RangeError("Resampled output exceeds maximum supported size");
+    }
     const out = new Float32Array(count * channels);
     this.run("nt_resample", [{ in: samples }, { out }, frames, channels, inRate, outRate]);
     return out;
@@ -524,7 +549,7 @@ export class Kernels {
 
   /** State for `channels` channels of nt_biquad_process and nt_vcf_process. */
   createBiquadState(channels: number): Float64Array {
-    return new Float64Array(STATE_LEN.biquad * Math.max(1, channels));
+    return new Float64Array(STATE_LEN.biquad * positiveInt(channels, "channels"));
   }
 
   /** Filters interleaved samples, carrying `state` across calls. */
@@ -580,6 +605,7 @@ export class Kernels {
     pitch?: Float32Array,
     fm?: Float32Array
   ): Float32Array {
+    nonNegativeInt(count, "count");
     atLeast(state, STATE_LEN.oscillator, "state");
     if (pitch) atLeast(pitch, count, "pitch");
     if (fm) atLeast(fm, count, "fm");
@@ -592,6 +618,7 @@ export class Kernels {
   }
 
   lfo(state: Float64Array, p: LfoParams, sampleRate: number, count: number, clock?: Float32Array): Float32Array {
+    nonNegativeInt(count, "count");
     atLeast(state, STATE_LEN.lfo, "state");
     if (clock) atLeast(clock, count, "clock");
     const out = new Float32Array(count);
@@ -613,6 +640,7 @@ export class Kernels {
 
   /** The gate pattern from absolute frame `startFrame`. */
   gate(startFrame: number, onSeconds: number, offSeconds: number, amplitude: number, sampleRate: number, count: number): Float32Array {
+    nonNegativeInt(count, "count");
     const out = new Float32Array(count);
     this.backend.call("nt_gate_process", [startFrame, onSeconds, offSeconds, amplitude, sampleRate, { out }, count]);
     return out;

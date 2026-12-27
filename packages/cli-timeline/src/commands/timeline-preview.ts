@@ -8,13 +8,14 @@
  * storyboard shows each shot's selected still and take from the local asset
  * store. The page follows edits to the file or the row.
  */
-import { randomBytes } from "node:crypto";
 import type { Command } from "commander";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
+import { isLoopbackHost, previewToken } from "@nodetool-ai/cli-common/preview-access";
 import type { TimelineSequenceRecord } from "../timeline-debug/target.js";
 import type { PreviewRenderer } from "../preview/server.js";
 import type { StoryboardRecord } from "../preview/source.js";
 import { runTimelineRender } from "./timeline-render.js";
+import { closeLocalDbSafely } from "./local-db-cleanup.js";
 
 export const DEFAULT_PREVIEW_PORT = 7790;
 
@@ -24,23 +25,6 @@ interface TimelinePreviewCliOptions {
   scale: string;
   token?: string;
   json?: boolean;
-}
-
-/** Whether `host` only accepts connections from this machine. */
-export function isLoopbackHost(host: string): boolean {
-  return host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
-}
-
-/**
- * The access token: the one given, or a random one when the server listens
- * beyond loopback. A loopback server without `--token` needs none.
- */
-export function previewToken(host: string, given: string | undefined): string | undefined {
-  if (given !== undefined) {
-    if (given.trim() === "") throw new Error("--token must not be empty.");
-    return given;
-  }
-  return isLoopbackHost(host) ? undefined : randomBytes(16).toString("hex");
 }
 
 export function parsePort(value: string): number {
@@ -122,6 +106,7 @@ export function registerTimelinePreviewCommand(
     .option("--token <token>", "Require this access token (default: a random token when --host is not loopback)")
     .option("--json", "Print {url, port, token, kind, name} as one JSON line when the server is ready")
     .action(async (ref: string, opts: TimelinePreviewCliOptions) => {
+      let workDir: string | undefined;
       try {
         const fs = await import("node:fs/promises");
         const os = await import("node:os");
@@ -144,7 +129,7 @@ export function registerTimelinePreviewCommand(
         // Fail before listening when the target does not resolve.
         const first = await loadPreviewSource(ref, deps);
 
-        const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "nodetool-preview-"));
+        workDir = await fs.mkdtemp(path.join(os.tmpdir(), "nodetool-preview-"));
         const started = await startPreviewServer({
           host: opts.host,
           port,
@@ -161,10 +146,22 @@ export function registerTimelinePreviewCommand(
           throw error;
         });
 
+        const activeWorkDir = workDir;
+        let stopping = false;
         const stop = (): void => {
-          void started.close().finally(() =>
-            fs.rm(workDir, { recursive: true, force: true }).finally(() => process.exit(0))
-          );
+          if (stopping) {
+            return;
+          }
+          stopping = true;
+          void (async () => {
+            try {
+              await started.close();
+            } finally {
+              await fs.rm(activeWorkDir, { recursive: true, force: true }).catch(() => undefined);
+              await closeLocalDbSafely();
+              process.exit(0);
+            }
+          })();
         };
         process.once("SIGINT", stop);
         process.once("SIGTERM", stop);
@@ -184,6 +181,11 @@ export function registerTimelinePreviewCommand(
           console.log("Stop with Ctrl+C.");
         }
       } catch (e) {
+        if (workDir !== undefined) {
+          const { rm } = await import("node:fs/promises");
+          await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+        }
+        await closeLocalDbSafely();
         process.exit(printCommandError(e, opts.json));
       }
     });

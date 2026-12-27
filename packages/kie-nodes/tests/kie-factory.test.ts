@@ -390,4 +390,129 @@ describe("createKieNodeClass value lists", () => {
     const params = kie.provider.endpointCalls.at(-1)!.input;
     expect(params).toEqual({ prompt: "a red cube", seed: 0 });
   });
+
+  it("drops blank, null, and boolean values from number lists instead of coercing to 0", async () => {
+    const params = await runWith({
+      mask_indexs: [0, "1", "2.9", "", "   ", null, undefined, false, true, "bad", NaN, Infinity],
+      weights: ["0", 0.5, "", "  ", null, false, true, []]
+    });
+
+    expect(params.mask_indexs).toEqual([0, 1, 2]);
+    expect(params.weights).toEqual([0, 0.5]);
+  });
+
+  it("omits number lists when given only blank, null, or boolean entries", async () => {
+    const params = await runWith({
+      mask_indexs: ["", null, false],
+      weights: ""
+    });
+
+    expect(params).not.toHaveProperty("mask_indexs");
+    expect(params).not.toHaveProperty("weights");
+  });
 });
+
+describe("createKieNodeClass scalar coercion and conditional fields", () => {
+  const conditionalSpec: KieManifestEntry = {
+    className: "ConditionalTestNode",
+    moduleName: "image",
+    modelId: "test/conditional",
+    title: "Conditional Test",
+    description: "test",
+    outputType: "image",
+    pollInterval: 1000,
+    maxAttempts: 10,
+    fields: [
+      { name: "prompt", type: "str", default: "" },
+      { name: "steps", type: "int", default: 20 },
+      { name: "guidance", type: "float", default: 7.5 },
+      { name: "enable_safety", type: "bool", default: true },
+      { name: "seed", type: "int", default: -1 },
+      { name: "use_hd", type: "bool", default: false },
+      { name: "extra_steps", type: "int", default: 0 },
+      { name: "style", type: "str", default: "" }
+    ],
+    conditionalFields: [
+      { field: "seed", condition: "gte_zero" },
+      { field: "use_hd", condition: "truthy" },
+      { field: "extra_steps", condition: "truthy" },
+      { field: "style", condition: "truthy" }
+    ]
+  };
+
+  const runConditional = async (values: Record<string, unknown>) => {
+    const NodeClass = createKieNodeClass(conditionalSpec);
+    const node = new (NodeClass as new () => InstanceType<typeof NodeClass>)();
+    Object.assign(node as unknown as Record<string, unknown>, {
+      prompt: "hello",
+      ...values
+    });
+    const kie = scriptedKie();
+    await node.process(kie.context);
+    return kie.provider.endpointCalls.at(-1)!.input;
+  };
+
+  it("coerces boolean strings, truncates ints, and omits blank numeric strings", async () => {
+    const params = await runConditional({
+      enable_safety: "false",
+      steps: 12.9,
+      guidance: "   "
+    });
+
+    expect(params.enable_safety).toBe(false);
+    expect(params.steps).toBe(12);
+    expect(params).not.toHaveProperty("guidance");
+
+    const paramsZeroBool = await runConditional({
+      enable_safety: "0",
+      steps: ""
+    });
+    expect(paramsZeroBool.enable_safety).toBe(false);
+    expect(paramsZeroBool).not.toHaveProperty("steps");
+  });
+
+  it("omits gte_zero fields when coercion yields null and keeps non-negative numbers", async () => {
+    const blankSeed = await runConditional({ seed: "" });
+    expect(blankSeed).not.toHaveProperty("seed");
+
+    const invalidSeed = await runConditional({ seed: "abc" });
+    expect(invalidSeed).not.toHaveProperty("seed");
+
+    const negSeed = await runConditional({ seed: -1 });
+    expect(negSeed).not.toHaveProperty("seed");
+
+    const zeroSeed = await runConditional({ seed: 0 });
+    expect(zeroSeed.seed).toBe(0);
+
+    const floatSeed = await runConditional({ seed: 42.8 });
+    expect(floatSeed.seed).toBe(42);
+  });
+
+  it("evaluates truthy conditionals on coerced values rather than raw inputs", async () => {
+    const falsyStrings = await runConditional({
+      use_hd: "false",
+      extra_steps: "not-a-number",
+      style: ""
+    });
+    expect(falsyStrings).not.toHaveProperty("use_hd");
+    expect(falsyStrings).not.toHaveProperty("extra_steps");
+    expect(falsyStrings).not.toHaveProperty("style");
+
+    const zeroAndBlank = await runConditional({
+      use_hd: "0",
+      extra_steps: "   "
+    });
+    expect(zeroAndBlank).not.toHaveProperty("use_hd");
+    expect(zeroAndBlank).not.toHaveProperty("extra_steps");
+
+    const truthyValues = await runConditional({
+      use_hd: "true",
+      extra_steps: "5.9",
+      style: "cinematic"
+    });
+    expect(truthyValues.use_hd).toBe(true);
+    expect(truthyValues.extra_steps).toBe(5);
+    expect(truthyValues.style).toBe("cinematic");
+  });
+});
+

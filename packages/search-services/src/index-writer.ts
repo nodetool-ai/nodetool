@@ -13,7 +13,7 @@ import {
 import type { SearchResourceType } from "@nodetool-ai/protocol";
 import { chunkIdsOfItems } from "./embed.js";
 import { EXTRACTOR_VERSION, type ExtractedItem } from "./extract.js";
-import { removeChunkVectors } from "./semantic.js";
+import { imageVectorId, removeChunkVectors } from "./semantic.js";
 
 /** `|a|b|`, so a filter on one tag is a `LIKE '%|a|%'` match. */
 export function encodeTags(tags: readonly string[]): string | null {
@@ -48,7 +48,8 @@ export async function writeIndexedItem(
         title: searchItems.title,
         project_id: searchItems.project_id,
         source_version: searchItems.source_version,
-        extractor_version: searchItems.extractor_version
+        extractor_version: searchItems.extractor_version,
+        image_embedded_version: searchItems.image_embedded_version
       })
       .from(searchItems)
       .where(
@@ -101,18 +102,40 @@ export async function writeIndexedItem(
           }
         : {};
     const settled = state === "ready" && !extracted.hasContent ? { indexed_at: now, error: null } : {};
-    // A new source may enrich again even after earlier attempts failed.
+    // A new source may enrich and embed images again even after earlier attempts failed.
     const sourceMoved = existing !== undefined && existing.source_version !== extracted.sourceVersion;
-    const enrichReset = sourceMoved ? { enrich_attempts: 0, enrich_error: null } : {};
+    const retryReset = sourceMoved
+      ? {
+          enrich_attempts: 0,
+          enrich_error: null,
+          image_embed_attempts: 0,
+          image_embed_error: null
+        }
+      : {};
+    const projectMoved = existing !== undefined && existing.project_id !== extracted.projectId;
+    const imageMoveReset = projectMoved ? { image_embedded_version: null } : {};
     const chunks = extracted.chunks.filter((chunk) => chunk.text.trim());
     // The chunks this write replaces, by id: one whose text did not change keeps its vector.
     const embedded = new Map<string, { field: string; text: string; embedding_space: string | null }>();
     if (existing) {
       await db
         .update(searchItems)
-        .set({ ...row, ...queued, ...settled, ...enrichReset })
+        .set({ ...row, ...queued, ...settled, ...retryReset, ...imageMoveReset })
         .where(eq(searchItems.id, itemId));
-      if (existing.project_id !== extracted.projectId || existing.title !== extracted.title) {
+      const staleVectors = new Set<string>();
+      if (projectMoved) {
+        // Vectors live under the old project's partition. Drop them here so
+        // moving an item into an excluded project leaves no orphaned vectors
+        // behind, and moving to another project does not leave stale hits in
+        // the old partition.
+        const itemChunks = await db
+          .select({ id: searchChunks.id })
+          .from(searchChunks)
+          .where(eq(searchChunks.item_id, itemId));
+        for (const chunk of itemChunks) staleVectors.add(chunk.id);
+        if (existing.image_embedded_version) staleVectors.add(imageVectorId(itemId));
+      }
+      if (projectMoved || existing.title !== extracted.title) {
         // A vector records the project it was written under, and the query
         // partitions on it. Embed the moved item again under its new project.
         // A chunk is embedded with its item's title, so a renamed item is
@@ -134,10 +157,11 @@ export async function writeIndexedItem(
           and(eq(searchChunks.item_id, itemId), inArray(searchChunks.field, [...METADATA_FIELDS]))
         );
       for (const chunk of previous) embedded.set(chunk.id, chunk);
-      removed = previous.map((chunk) => chunk.id).filter((id) => {
-        const ordinal = Number(id.slice(id.lastIndexOf("_m") + 2));
-        return !(Number.isInteger(ordinal) && ordinal < chunks.length);
-      });
+      for (const chunk of previous) {
+        const ordinal = Number(chunk.id.slice(chunk.id.lastIndexOf("_m") + 2));
+        if (!(Number.isInteger(ordinal) && ordinal < chunks.length)) staleVectors.add(chunk.id);
+      }
+      removed = [...staleVectors];
       await db
         .delete(searchChunks)
         .where(

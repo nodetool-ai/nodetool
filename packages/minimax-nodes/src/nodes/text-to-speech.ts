@@ -1,5 +1,10 @@
-import { BaseNode, prop } from "@nodetool-ai/node-sdk";
-import type { NodeClass } from "@nodetool-ai/node-sdk";
+import {
+  BaseNode,
+  isFiniteNumber,
+  isString,
+  prop
+} from "@nodetool-ai/node-sdk";
+import type { NodeClass, NodeValue } from "@nodetool-ai/node-sdk";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import {
   audioRefFromBytes,
@@ -13,6 +18,17 @@ import {
 } from "../minimax-base.js";
 
 const TTS_FORMATS = ["mp3", "wav", "flac"];
+
+function parseFiniteNumber(value: NodeValue, fallback: number): number {
+  if (isFiniteNumber(value)) return value;
+  if (isString(value)) {
+    const trimmed = value.trim();
+    if (!trimmed) return fallback;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+  return fallback;
+}
 
 /**
  * `/v1/t2a_v2` request. `emotion` and `language_boost` are omitted entirely
@@ -165,11 +181,15 @@ export class MinimaxTextToSpeechNode extends BaseNode {
     const languageBoost = String(this.language_boost ?? "auto");
     const format = String(this.format ?? "mp3");
 
+    const speed = parseFiniteNumber(this.speed, 1.0);
+    const volume = parseFiniteNumber(this.volume, 1.0);
+    const pitch = Math.trunc(parseFiniteNumber(this.pitch, 0)) || 0;
+
     const voiceSetting: MinimaxVoiceSetting = {
       voice_id: voiceId,
-      speed: Math.max(0.5, Math.min(2.0, Number(this.speed ?? 1.0))),
-      vol: Math.max(0.1, Math.min(10.0, Number(this.volume ?? 1.0))),
-      pitch: Math.max(-12, Math.min(12, Math.trunc(Number(this.pitch ?? 0))))
+      speed: Math.max(0.5, Math.min(2.0, speed)),
+      vol: Math.max(0.1, Math.min(10.0, volume)),
+      pitch: Math.max(-12, Math.min(12, pitch))
     };
     if (emotion && emotion !== "auto") {
       voiceSetting.emotion = emotion;

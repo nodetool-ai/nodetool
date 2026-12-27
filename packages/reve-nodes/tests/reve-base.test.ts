@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { ProcessingContext, ScriptedProvider } from "@nodetool-ai/runtime";
 import {
+  normalizeTestTimeScaling,
   postprocessingArray,
   refToBase64,
   refToBytes,
@@ -79,15 +80,74 @@ describe("refToBytes / refToBase64", () => {
   it("throws without data or uri", async () => {
     await expect(refToBytes({})).rejects.toThrow("Image has no data or URI");
   });
+
+  it("rejects zero-length byte payloads from storage, asset resolution, and data URIs", async () => {
+    const emptyStorageCtx = {
+      storage: { retrieve: vi.fn().mockResolvedValue(new Uint8Array(0)) }
+    };
+    await expect(
+      refToBytes({ uri: "memory://temporary/empty.png" }, emptyStorageCtx as never)
+    ).rejects.toThrow("Image has no data or URI");
+
+    const emptyAssetCtx = {
+      resolveAssetBytes: vi
+        .fn()
+        .mockResolvedValue({ bytes: new Uint8Array(0) })
+    };
+    await expect(
+      refToBytes({ uri: "asset://empty-asset" }, emptyAssetCtx as never)
+    ).rejects.toThrow("Image has no data or URI");
+
+    await expect(
+      refToBytes({ uri: "data:image/png;base64," })
+    ).rejects.toThrow("Image has no data or URI");
+
+    await expect(
+      refToBytes({ data: "data:image/png;base64," })
+    ).rejects.toThrow("Image has no data or URI");
+
+    await expect(refToBytes({ data: "   " })).rejects.toThrow(
+      "Image has no data or URI"
+    );
+  });
 });
 
 describe("postprocessingArray", () => {
-  it("maps none to an empty array", () => {
+  it("maps none, null, empty, and whitespace to an empty array", () => {
     expect(postprocessingArray("none")).toEqual([]);
+    expect(postprocessingArray(" none ")).toEqual([]);
+    expect(postprocessingArray("")).toEqual([]);
+    expect(postprocessingArray("   ")).toEqual([]);
+    expect(postprocessingArray(null)).toEqual([]);
     expect(postprocessingArray(undefined)).toEqual([]);
   });
-  it("wraps a single operation", () => {
+  it("wraps and trims a single operation", () => {
     expect(postprocessingArray("upscale")).toEqual(["upscale"]);
+    expect(postprocessingArray(" upscale ")).toEqual(["upscale"]);
+  });
+});
+
+describe("normalizeTestTimeScaling", () => {
+  it("falls back to 1 for missing, blank, or non-finite values", () => {
+    expect(normalizeTestTimeScaling(undefined)).toBe(1);
+    expect(normalizeTestTimeScaling(null)).toBe(1);
+    expect(normalizeTestTimeScaling("")).toBe(1);
+    expect(normalizeTestTimeScaling("   ")).toBe(1);
+    expect(normalizeTestTimeScaling("abc")).toBe(1);
+    expect(normalizeTestTimeScaling(Number.NaN)).toBe(1);
+    expect(normalizeTestTimeScaling(Number.POSITIVE_INFINITY)).toBe(1);
+    expect(normalizeTestTimeScaling(Number.NEGATIVE_INFINITY)).toBe(1);
+  });
+
+  it("clamps and truncates finite values to [1, 15]", () => {
+    expect(normalizeTestTimeScaling(0)).toBe(1);
+    expect(normalizeTestTimeScaling(-5)).toBe(1);
+    expect(normalizeTestTimeScaling(1)).toBe(1);
+    expect(normalizeTestTimeScaling(" 4 ")).toBe(4);
+    expect(normalizeTestTimeScaling(3.9)).toBe(3);
+    expect(normalizeTestTimeScaling(15)).toBe(15);
+    expect(normalizeTestTimeScaling(20)).toBe(15);
+    expect(normalizeTestTimeScaling("99")).toBe(15);
   });
 });
 
@@ -167,5 +227,43 @@ describe("reveGenerate", () => {
       "cancelled"
     );
     expect(provider.endpointCalls[0].signal?.aborted).toBe(true);
+  });
+
+  it("drops none/empty postprocessing entries and sanitizes test_time_scaling", async () => {
+    const { provider, context } = scripted({ image: "QkFTRTY0" });
+
+    await reveGenerate(context, "create", {
+      prompt: "a cat",
+      postprocessing: ["none"],
+      test_time_scaling: Number.NaN
+    });
+    expect(provider.endpointCalls[0].input).toEqual({ prompt: "a cat" });
+
+    await reveGenerate(context, "create", {
+      prompt: "a dog",
+      postprocessing: ["", "none", "  "],
+      test_time_scaling: Number.POSITIVE_INFINITY
+    });
+    expect(provider.endpointCalls[1].input).toEqual({ prompt: "a dog" });
+
+    await reveGenerate(context, "create", {
+      prompt: "a bird",
+      postprocessing: ["none", "", "upscale"],
+      test_time_scaling: 25
+    });
+    expect(provider.endpointCalls[2].input).toEqual({
+      prompt: "a bird",
+      postprocessing: ["upscale"],
+      test_time_scaling: 15
+    });
+
+    await reveGenerate(context, "create", {
+      prompt: "a fox",
+      test_time_scaling: 0
+    });
+    expect(provider.endpointCalls[3].input).toEqual({
+      prompt: "a fox",
+      test_time_scaling: 1
+    });
   });
 });

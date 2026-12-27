@@ -129,7 +129,9 @@ export function validateEnvelope(
     return fail("timestamp_invalid");
   }
   const time = Date.parse(timestamp);
-  if (Number.isNaN(time)) return fail("timestamp_invalid");
+  if (Number.isNaN(time) || new Date(time).toISOString() !== timestamp) {
+    return fail("timestamp_invalid");
+  }
   if (options.now) {
     const now = options.now.getTime();
     if (time > now + HOUR_MS) return fail("timestamp_in_future");

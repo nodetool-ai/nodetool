@@ -61,6 +61,8 @@ export interface BridgeChatSocket {
   onFrame(listener: (frame: RenderFrame) => void): () => void;
   /** Connection-state transitions; `connected` after a drop triggers resume. */
   onStateChange(listener: (state: string) => void): () => void;
+  /** Current connection state, when exposed by the socket implementation. */
+  getState?(): string;
 }
 
 /** A connected NodeTool client bound to one user's delegated token. */
@@ -148,6 +150,10 @@ interface RunningTurn {
   lastSeq: number;
   /** The turn's frames have been requested; a reconnect now means resume. */
   sent: boolean;
+  /** Outbound turn waiting for the socket to finish opening. */
+  pendingSend: BridgeSendOptions | null;
+  /** User asked to stop while the socket was not open. */
+  stopRequested: boolean;
 }
 
 interface Conversation {
@@ -171,6 +177,8 @@ interface Session {
   readonly dispose: () => void;
   /** Conversations whose `n` has been recovered from the server. */
   readonly recovered: Set<string>;
+  /** Latest connection state reported by the socket. */
+  connectionState: string;
 }
 
 /** Frames carry `chat_seq` on the wire; the renderer reads `seq`. */
@@ -283,7 +291,24 @@ export class TurnRouter {
     if (!session) {
       return false;
     }
-    session.client.socket.stop(conversation.running.threadId);
+    const running = conversation.running;
+    if (!running.sent) {
+      running.pendingSend = null;
+      this.handleFrame(session, {
+        type: "generation_stopped",
+        thread_id: running.threadId
+      });
+      return true;
+    }
+    if (session.connectionState !== "connected") {
+      running.stopRequested = true;
+      return true;
+    }
+    try {
+      session.client.socket.stop(running.threadId);
+    } catch {
+      running.stopRequested = true;
+    }
     return true;
   }
 
@@ -328,18 +353,33 @@ export class TurnRouter {
   }
 
   /**
-   * Drop a user's session and cached token after the server rejects it. The
-   * next turn mints a fresh token and opens a new socket, rather than retrying
-   * a credential the server has already refused.
+   * Drop a user's session, conversations and cached token after the server
+   * rejects credentials or the account link changes. The next turn mints a
+   * fresh token and opens a new socket rather than reusing stale state.
    */
   invalidateSession(telegramUserId: string): void {
     const session = this.sessions.get(telegramUserId);
-    if (!session) {
-      return;
+    if (session) {
+      if (session.connectionState === "connected") {
+        for (const conversation of this.conversations.values()) {
+          if (
+            conversation.telegramUserId === telegramUserId &&
+            conversation.running !== null &&
+            conversation.running.sent
+          ) {
+            try {
+              session.client.socket.stop(conversation.running.threadId);
+            } catch {
+              // Best-effort cancel before tearing down the session.
+            }
+          }
+        }
+      }
+      session.dispose();
+      session.client.socket.disconnect();
+      this.sessions.delete(telegramUserId);
     }
-    session.dispose();
-    session.client.socket.disconnect();
-    this.sessions.delete(telegramUserId);
+    this.clearUserConversations(telegramUserId);
     this.identity.invalidate(telegramUserId);
   }
 
@@ -356,17 +396,40 @@ export class TurnRouter {
 
   // -------------------------------------------------------------------------
 
+  private clearUserConversations(telegramUserId: string): void {
+    for (const [chatId, conversation] of this.conversations) {
+      if (conversation.telegramUserId !== telegramUserId) {
+        continue;
+      }
+      if (conversation.running !== null) {
+        this.byThread.delete(conversation.running.threadId);
+        conversation.running = null;
+      }
+      conversation.queue.length = 0;
+      this.conversations.delete(chatId);
+    }
+  }
+
   private ensureSession(telegramUserId: string, token: string, userId: string): Session {
     const existing = this.sessions.get(telegramUserId);
-    if (existing && existing.token === token && existing.userId === userId) {
+    if (
+      existing &&
+      existing.token === token &&
+      existing.userId === userId &&
+      existing.connectionState !== "disconnected"
+    ) {
       return existing;
     }
+    const sameUser = existing !== undefined && existing.userId === userId;
     if (existing) {
-      // A re-minted token means a new socket: the old one authenticated with
-      // a credential that is on its way out.
+      // A re-minted token or re-linked account means a new socket: the old one
+      // authenticated with a credential that is on its way out.
       existing.dispose();
       existing.client.socket.disconnect();
       this.sessions.delete(telegramUserId);
+      if (!sameUser) {
+        this.clearUserConversations(telegramUserId);
+      }
     }
 
     const client = this.makeClient({ token, userId });
@@ -382,18 +445,15 @@ export class TurnRouter {
           off();
         }
       },
-      recovered: existing?.recovered ?? new Set<string>()
+      recovered: sameUser ? existing.recovered : new Set<string>(),
+      connectionState: client.socket.getState?.() ?? "idle"
     };
     unsubscribers.push(client.socket.onFrame((frame) => this.handleFrame(session, frame)));
     unsubscribers.push(
-      client.socket.onStateChange((state) => {
-        if (state === "connected") {
-          this.resumeRunningTurns(session);
-        }
-      })
+      client.socket.onStateChange((state) => this.handleStateChange(session, state))
     );
-    client.socket.connect();
     this.sessions.set(telegramUserId, session);
+    client.socket.connect();
     return session;
   }
 
@@ -429,40 +489,149 @@ export class TurnRouter {
 
   private startTurn(session: Session, conversation: Conversation, text: string): string {
     const threadId = deriveThreadId(conversation.chatId, session.uid8, conversation.threadIndex);
-    const running: RunningTurn = {
-      threadId,
-      renderer: createRendererState({ editThrottleMs: this.config.editThrottleMs }),
-      lastSeq: 0,
-      sent: false
-    };
-    conversation.running = running;
-    this.byThread.set(threadId, conversation);
-
-    session.client.socket.send({
+    const sendOptions: BridgeSendOptions = {
       threadId,
       text,
       provider: this.config.provider ?? null,
       model: this.config.model ?? null,
       agentMode: true,
       permissionMode: this.config.permissionMode ?? "auto"
-    });
-    running.sent = true;
+    };
+    const running: RunningTurn = {
+      threadId,
+      renderer: createRendererState({ editThrottleMs: this.config.editThrottleMs }),
+      lastSeq: 0,
+      sent: false,
+      pendingSend: sendOptions,
+      stopRequested: false
+    };
+    conversation.running = running;
+    this.byThread.set(threadId, conversation);
+
+    if (session.connectionState === "connected") {
+      try {
+        session.client.socket.send(sendOptions);
+        running.sent = true;
+        running.pendingSend = null;
+      } catch (err) {
+        this.byThread.delete(threadId);
+        conversation.running = null;
+        throw err;
+      }
+    }
     return threadId;
   }
 
-  private resumeRunningTurns(session: Session): void {
+  private handleStateChange(session: Session, state: string): void {
+    const prevState = session.connectionState;
+    session.connectionState = state;
+    if (state === "connected") {
+      this.syncRunningTurns(session);
+      return;
+    }
+    // ChatSocket transitions `reconnecting` -> `error` when reconnect attempts
+    // are exhausted. `disconnected` is only observed here on an unexpected
+    // close because intentional closes dispose listeners first.
+    if ((prevState === "reconnecting" && state === "error") || state === "disconnected") {
+      this.handleTerminalDisconnect(session);
+    }
+  }
+
+  private syncRunningTurns(session: Session): void {
     for (const conversation of this.conversations.values()) {
       if (conversation.telegramUserId !== session.telegramUserId) {
         continue;
       }
       const running = conversation.running;
-      if (running === null || !running.sent) {
+      if (running === null) {
+        continue;
+      }
+      if (!running.sent) {
+        if (running.pendingSend === null) {
+          continue;
+        }
+        try {
+          session.client.socket.send(running.pendingSend);
+          running.sent = true;
+          running.pendingSend = null;
+        } catch {
+          this.failRunningTurn(
+            session,
+            conversation,
+            "Lost connection to the NodeTool server. Send your message again to reconnect."
+          );
+        }
         continue;
       }
       // The renderer suppresses any replayed frame it has already applied, so
       // asking for one seq too many costs nothing and asking for one too few
       // would lose text.
-      session.client.socket.resume(running.threadId, running.lastSeq);
+      try {
+        session.client.socket.resume(running.threadId, running.lastSeq);
+        if (running.stopRequested) {
+          session.client.socket.stop(running.threadId);
+          running.stopRequested = false;
+        }
+      } catch {
+        this.failRunningTurn(
+          session,
+          conversation,
+          "Lost connection to the NodeTool server. Send your message again to reconnect."
+        );
+      }
+    }
+  }
+
+  private handleTerminalDisconnect(session: Session): void {
+    if (this.sessions.get(session.telegramUserId) === session) {
+      this.sessions.delete(session.telegramUserId);
+    }
+    session.dispose();
+    session.client.socket.disconnect();
+    this.identity.invalidate(session.telegramUserId);
+
+    for (const conversation of this.conversations.values()) {
+      if (conversation.telegramUserId !== session.telegramUserId) {
+        continue;
+      }
+      conversation.queue.length = 0;
+      if (conversation.running !== null) {
+        this.failRunningTurn(
+          session,
+          conversation,
+          "Lost connection to the NodeTool server. Send your message again to reconnect."
+        );
+      }
+    }
+  }
+
+  private failRunningTurn(session: Session, conversation: Conversation, message: string): void {
+    const running = conversation.running;
+    if (running === null) {
+      return;
+    }
+    this.byThread.delete(running.threadId);
+    conversation.running = null;
+    this.deliverError(session, conversation, running.threadId, running.renderer, message);
+  }
+
+  private deliverError(
+    session: Session,
+    conversation: Conversation,
+    threadId: string,
+    renderer: RendererState,
+    message: string
+  ): void {
+    const result = foldFrame(renderer, { type: "error", message } as RenderFrame, this.now());
+    if (result.ops.length > 0) {
+      const context: DeliveryContext = {
+        chatId: conversation.chatId,
+        telegramUserId: session.telegramUserId,
+        userId: session.userId,
+        threadId,
+        token: session.token
+      };
+      this.deliver(conversation, context, result.ops);
     }
   }
 
@@ -549,6 +718,17 @@ export class TurnRouter {
     if (next === undefined) {
       return;
     }
-    this.startTurn(session, conversation, next.text);
+    try {
+      this.startTurn(session, conversation, next.text);
+    } catch {
+      this.deliverError(
+        session,
+        conversation,
+        deriveThreadId(conversation.chatId, session.uid8, conversation.threadIndex),
+        createRendererState({ editThrottleMs: this.config.editThrottleMs }),
+        "Lost connection to the NodeTool server. Send your message again to reconnect."
+      );
+      conversation.queue.length = 0;
+    }
   }
 }

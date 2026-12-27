@@ -16,12 +16,12 @@ export function resolveInstalledPack(
   const entry = context.packs.find((candidate) => candidate.id === pack.id);
   const selected = entry?.packages.find((candidate) => target === candidate.npm || target.startsWith(candidate.npm + "/"));
   if (!selected || selected.version !== context.coreVersion) {
-    throw createMissingPackError(pack.id);
+    throw createMissingPackError(pack.id, [], context.install);
   }
   const schema = packageManifestSchema.extend({ name: z.literal(selected.npm), version: z.string() });
   const manifest = schema.parse(JSON.parse(readFileSync(join(selected.realPackageRoot, "package.json"), "utf8")));
   if (manifest.version !== context.coreVersion) {
-    throw createMissingPackError(pack.id);
+    throw createMissingPackError(pack.id, [], context.install);
   }
   const subpath = target === selected.npm ? "." : `.${target.slice(selected.npm.length)}`;
   const exported = esmExportPath(manifest, subpath);
@@ -30,11 +30,14 @@ export function resolveInstalledPack(
   }
   const segments = exported.split(/[\\/]/);
   if (isAbsolute(exported) || (manifest.exports && !exported.startsWith("./")) ||
-    segments.includes("..") || segments.includes("node_modules") || exported.includes("?") || exported.includes("#")) {
+    segments.includes("..") || segments.some((segment) => segment.toLowerCase() === "node_modules") || exported.includes("?") || exported.includes("#")) {
     throw new Error(`Invalid export target for ${selected.npm}: ${subpath}`);
   }
   const file = realpathSync(join(selected.realPackageRoot, exported));
   const within = relative(selected.realPackageRoot, file);
+  if (within === "") {
+    throw new Error(`Invalid export target for ${selected.npm}: ${subpath}`);
+  }
   if (within === ".." || within.startsWith(".." + sep) || isAbsolute(within)) {
     throw new Error(`Export ${subpath} escapes admitted package ${selected.npm}`);
   }

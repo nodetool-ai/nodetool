@@ -21,14 +21,6 @@ import {
 
 // --- Helpers ---
 
-function audioRef(bytes: number[]) {
-  return {
-    type: "audio",
-    uri: "",
-    data: Buffer.from(new Uint8Array(bytes)).toString("base64")
-  };
-}
-
 function videoRef(bytes: number[]) {
   return {
     type: "video",
@@ -108,24 +100,24 @@ describe("RepeatAudioNode — uses loops property (not count)", () => {
   it("repeats audio by loops count", async () => {
     const node = new RepeatAudioNode();
     node.assign({
-      audio: audioRef([1, 2]),
+      audio: wavRef([100, 200]),
       loops: 3
     });
     const result = await node.process();
     const output = result.output as { data: string };
     const bytes = Buffer.from(output.data, "base64");
-    expect(bytes.length).toBe(6); // 2 bytes × 3 loops
+    expect(samplesOf(bytes)).toEqual([100, 200, 100, 200, 100, 200]);
   });
 
   it("defaults to 2 loops", async () => {
     const node = new RepeatAudioNode();
     node.assign({
-      audio: audioRef([1, 2, 3])
+      audio: wavRef([100, 200, 300])
     });
     const result = await node.process();
     const output = result.output as { data: string };
     const bytes = Buffer.from(output.data, "base64");
-    expect(bytes.length).toBe(6); // 3 bytes × 2 loops
+    expect(samplesOf(bytes)).toEqual([100, 200, 300, 100, 200, 300]);
   });
 });
 

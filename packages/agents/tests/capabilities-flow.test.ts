@@ -26,6 +26,7 @@ import {
   FLOW_INVOKE_DEPTH_KEY,
   MAX_FLOW_INVOKE_DEPTH,
   MAX_OPEN_NODE_STREAMS,
+  closeAllStreams,
   setFlowBackend,
   unavailableNodeRefusal
 } from "../src/capabilities/flow.js";
@@ -329,6 +330,51 @@ describe("node streams", () => {
     expect(closed).toEqual({ closed: true, was_open: true });
     expect(fake.cleanedUp).toEqual(["test.Stream"]);
     expect(fake.closedFlows).toBe(1);
+  });
+
+  it("closeAllStreams releases every open stream and runs its cleanup", async () => {
+    const fake = pinFake();
+    const capabilityRun = run();
+    const first = (await capabilityRun.invoke("open_node_stream", {
+      type: "test.Stream"
+    })) as { stream_id: string };
+    const second = (await capabilityRun.invoke("open_node_stream", {
+      type: "test.Stream"
+    })) as { stream_id: string };
+    await capabilityRun.invoke("take_node_stream", { stream_id: first.stream_id });
+    await capabilityRun.invoke("take_node_stream", { stream_id: second.stream_id });
+    expect(fake.cleanedUp).toEqual([]);
+    expect(fake.closedFlows).toBe(0);
+
+    await closeAllStreams(capabilityRun);
+
+    expect(fake.cleanedUp).toEqual(["test.Stream", "test.Stream"]);
+    expect(fake.closedFlows).toBe(2);
+    // Streams were removed from the table so taking after closeAllStreams reports unknown.
+    const after = (await capabilityRun.invoke("take_node_stream", {
+      stream_id: first.stream_id
+    })) as Record<string, unknown>;
+    expect(after["error"]).toBe("unknown_node_stream");
+  });
+
+  it("aborting the run context signal closes every open stream", async () => {
+    const fake = pinFake();
+    const controller = new AbortController();
+    const ctx = context();
+    ctx.signal = controller.signal;
+    const capabilityRun = run(ctx);
+    const opened = (await capabilityRun.invoke("open_node_stream", {
+      type: "test.Stream"
+    })) as { stream_id: string };
+    await capabilityRun.invoke("take_node_stream", { stream_id: opened.stream_id });
+    expect(fake.cleanedUp).toEqual([]);
+    expect(fake.closedFlows).toBe(0);
+
+    controller.abort(new Error("cancelled"));
+    await vi.waitFor(() => {
+      expect(fake.cleanedUp).toEqual(["test.Stream"]);
+      expect(fake.closedFlows).toBe(1);
+    });
   });
 
   it("closing an unknown stream is not an error", async () => {

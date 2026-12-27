@@ -725,6 +725,9 @@ export class WebSocketChatClient {
           const message = event.message;
           if (
             message.type === "tool_call_update" &&
+            !event.parentToolCallId &&
+            !message.parent_tool_call_id &&
+            !(message.subtask_depth && message.subtask_depth > 0) &&
             message.tool_call_id &&
             !announcedCalls.has(message.tool_call_id)
           ) {
@@ -737,6 +740,9 @@ export class WebSocketChatClient {
             };
           } else if (
             message.type === "tool_result_update" &&
+            !event.parentToolCallId &&
+            !message.parent_tool_call_id &&
+            !(message.subtask_depth && message.subtask_depth > 0) &&
             message.tool_call_id &&
             !completedCalls.has(message.tool_call_id)
           ) {

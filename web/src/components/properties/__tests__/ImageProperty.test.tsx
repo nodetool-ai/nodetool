@@ -9,10 +9,9 @@ jest.mock("../PropertyDropzone", () => ({
   __esModule: true,
   default: () => <div>Upload product image</div>
 }));
-jest.mock("../../node/PropertyLabel", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../node/PropertyLabel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 it("renders an app image input without a node editor provider", () => {
   const props: PropertyProps = {

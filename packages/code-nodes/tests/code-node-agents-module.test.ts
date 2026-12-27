@@ -105,4 +105,56 @@ describe("CodeNode — injected agents module", () => {
     );
     expect(result).toEqual({ hasYtDlp: true });
   }, 60_000);
+
+  it("forwards context.signal to toolbelt and capability runs", async () => {
+    const controller = new AbortController();
+    const signalContext = { signal: controller.signal } as unknown as ProcessingContext;
+    const seenSignals: {
+      belt?: AbortSignal;
+      capRun?: AbortSignal;
+      mount?: AbortSignal;
+    } = {};
+
+    const injected = {
+      ...agents,
+      assembleSandboxToolbelt: () => [new MarkerTool()],
+      capabilityRunForTools: (
+        tools: Parameters<typeof agents.capabilityRunForTools>[0],
+        ctx: Parameters<typeof agents.capabilityRunForTools>[1],
+        opts: Parameters<typeof agents.capabilityRunForTools>[2]
+      ) => {
+        seenSignals.belt = opts.signal;
+        return agents.capabilityRunForTools(tools, ctx, opts);
+      },
+      createCapabilityRun: (
+        opts: Parameters<typeof agents.createCapabilityRun>[0]
+      ) => {
+        seenSignals.capRun = opts.signal;
+        return agents.createCapabilityRun(opts);
+      },
+      mountCapabilityModules: (
+        code: Parameters<typeof agents.mountCapabilityModules>[0],
+        run: Parameters<typeof agents.mountCapabilityModules>[1],
+        opts?: Parameters<typeof agents.mountCapabilityModules>[2]
+      ) => {
+        seenSignals.mount = opts?.signal;
+        return agents.mountCapabilityModules(code, run, opts);
+      }
+    } as unknown as AgentsModule;
+    setCodeNodeAgentsModule(injected);
+
+    const result = await runNode(
+      `
+      import { invoke_node } from "@nodetool-ai/sandbox-nodetool/flow";
+      const wfs = await nodetool.workflows.list({});
+      return { kind: typeof invoke_node, count: wfs.length };
+      `,
+      signalContext
+    );
+
+    expect(result).toEqual({ kind: "function", count: 1 });
+    expect(seenSignals.belt).toBe(controller.signal);
+    expect(seenSignals.capRun).toBe(controller.signal);
+    expect(seenSignals.mount).toBe(controller.signal);
+  }, 60_000);
 });

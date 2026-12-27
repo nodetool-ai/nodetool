@@ -15,10 +15,9 @@ jest.mock("../../../serverState/useEntities", () => ({
 jest.mock("../../workspace/openPageTab", () => ({
   openPageTab: jest.fn()
 }));
-jest.mock("../../node/ImageRefPreview", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../node/ImageRefPreview", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const renderPicker = (onCreateStarted?: () => void) =>
   render(

@@ -79,6 +79,32 @@ function decodeTensorMeta(value: JsonValue): TensorMeta {
 // Header reading
 // ---------------------------------------------------------------------------
 
+/** Maximum safetensors JSON header size (100 MiB, matching the safetensors spec). */
+const MAX_SAFETENSORS_HEADER_BYTES = 100 * 1024 * 1024;
+
+function readExactAtSync(
+  fd: number,
+  offset: number,
+  length: number
+): Buffer {
+  const buf = Buffer.allocUnsafe(length);
+  let totalRead = 0;
+  while (totalRead < length) {
+    const bytesRead = fs.readSync(
+      fd,
+      buf,
+      totalRead,
+      length - totalRead,
+      offset + totalRead
+    );
+    if (bytesRead <= 0) {
+      throw new Error("Unexpected EOF while reading safetensors header");
+    }
+    totalRead += bytesRead;
+  }
+  return buf;
+}
+
 /**
  * Read the JSON header from a .safetensors file.
  * Format: 8-byte little-endian uint64 header length, then UTF-8 JSON blob.
@@ -86,12 +112,23 @@ function decodeTensorMeta(value: JsonValue): TensorMeta {
 function readSafetensorsHeader(filePath: string) {
   const fd = fs.openSync(filePath, "r");
   try {
-    const lenBuf = Buffer.alloc(8);
-    fs.readSync(fd, lenBuf, 0, 8, 0);
-    const headerLen = Number(lenBuf.readBigUInt64LE(0));
+    const fileSize = fs.fstatSync(fd).size;
+    if (fileSize < 8) {
+      throw new Error(`Truncated safetensors file: ${filePath}`);
+    }
 
-    const headerBuf = Buffer.alloc(headerLen);
-    fs.readSync(fd, headerBuf, 0, headerLen, 8);
+    const lenBuf = readExactAtSync(fd, 0, 8);
+    const headerLenBig = lenBuf.readBigUInt64LE(0);
+    if (
+      headerLenBig === 0n ||
+      headerLenBig > BigInt(MAX_SAFETENSORS_HEADER_BYTES) ||
+      8n + headerLenBig > BigInt(fileSize)
+    ) {
+      throw new Error(`Invalid safetensors header length: ${filePath}`);
+    }
+
+    const headerLen = Number(headerLenBig);
+    const headerBuf = readExactAtSync(fd, 8, headerLen);
     const parsed = parseJsonObject(headerBuf.toString("utf-8"));
     if (parsed === null) {
       throw new Error(`Unreadable safetensors header: ${filePath}`);

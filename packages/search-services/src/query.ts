@@ -10,6 +10,8 @@ import { and, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import {
   getDatabase,
   getPortableDb,
+  LOOSE_PROJECT_ID,
+  personalProjectId,
   projectScopeCondition,
   searchChunks,
   searchItems
@@ -34,7 +36,7 @@ import {
   similarityOf,
   type EmbeddingSpace
 } from "./semantic.js";
-import type { VectorQuery } from "@nodetool-ai/vectorstore";
+import type { VectorCollection, VectorMatch } from "@nodetool-ai/vectorstore";
 import { existingSourceIds } from "./sources.js";
 import { ensureLibraryIndexed } from "./sync.js";
 
@@ -246,11 +248,23 @@ function itemConditions(request: LibrarySearchRequest): SQL {
     parts.push(sql`i.content_type LIKE ${`${escapeLike(filter.contentType)}%`} ESCAPE '\\'`);
   }
   if (filter.folder) {
-    let folder = filter.folder;
-    while (folder.endsWith("/")) folder = folder.slice(0, -1);
-    parts.push(
-      sql`(i.folder_path = ${folder} OR i.folder_path LIKE ${`${escapeLike(folder)}/%`} ESCAPE '\\')`
-    );
+    const segments = filter.folder
+      .split("/")
+      .map((segment) => segment.trim())
+      .filter(Boolean);
+    if (segments.length > 0) {
+      const slash = segments.join("/");
+      const spaced = segments.join(" / ");
+      if (slash === spaced) {
+        parts.push(
+          sql`(i.folder_path = ${slash} OR i.folder_path LIKE ${`${escapeLike(slash)}/%`} ESCAPE '\\' OR i.folder_path LIKE ${`${escapeLike(slash)} / %`} ESCAPE '\\')`
+        );
+      } else {
+        parts.push(
+          sql`(i.folder_path = ${slash} OR i.folder_path LIKE ${`${escapeLike(slash)}/%`} ESCAPE '\\' OR i.folder_path = ${spaced} OR i.folder_path LIKE ${`${escapeLike(spaced)} / %`} ESCAPE '\\')`
+        );
+      }
+    }
   }
   for (const tag of filter.tags ?? []) {
     const normalized = tag.trim().toLowerCase();
@@ -419,6 +433,40 @@ async function answeringSpace(userId: string, space: EmbeddingSpace): Promise<Em
   return older?.space ?? space;
 }
 
+/**
+ * Vector partitions a project scope reads. Personal includes loose items
+ * (`default`) that have not been migrated yet, matching `projectScopeCondition`.
+ */
+function queryPartitions(userId: string, projectId: string | undefined): readonly string[] | null {
+  if (!projectId) return null;
+  if (projectId === personalProjectId(userId)) return [projectId, LOOSE_PROJECT_ID];
+  return [projectId];
+}
+
+async function queryVectorCollection(
+  collection: VectorCollection,
+  vector: number[],
+  userId: string,
+  projectId: string | undefined
+): Promise<VectorMatch[]> {
+  const partitions = queryPartitions(userId, projectId);
+  if (!partitions) return collection.query({ embedding: vector, topK: SEMANTIC_DEPTH });
+  if (partitions.length === 1) {
+    return collection.query({ embedding: vector, topK: SEMANTIC_DEPTH, partition: partitions[0] });
+  }
+  const results = await Promise.all(
+    partitions.map((partition) => collection.query({ embedding: vector, topK: SEMANTIC_DEPTH, partition }))
+  );
+  const byId = new Map<string, VectorMatch>();
+  for (const list of results) {
+    for (const hit of list) {
+      const existing = byId.get(hit.id);
+      if (!existing || hit.distance < existing.distance) byId.set(hit.id, hit);
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.distance - b.distance).slice(0, SEMANTIC_DEPTH);
+}
+
 /** Rank items by the meaning of their text, or explain why that is not possible. Null when it is not set up. */
 async function rankTextByMeaning(
   request: LibrarySearchRequest,
@@ -436,9 +484,7 @@ async function rankTextByMeaning(
     vector = null;
   }
   if (!vector) return { note: UNAVAILABLE_NOTE };
-  const vectorQuery: VectorQuery = { embedding: vector, topK: SEMANTIC_DEPTH };
-  if (request.projectId) vectorQuery.partition = request.projectId;
-  const hits = await collection.query(vectorQuery);
+  const hits = await queryVectorCollection(collection, vector, request.userId, request.projectId);
   const near = hits.filter((hit) => similarityOf(hit.distance) >= MIN_SEMANTIC_SIMILARITY);
   if (near.length === 0) return { ids: [], chunks: new Map(), images: new Set() };
   const chunkIds = near.map((hit) => hit.id);
@@ -496,9 +542,7 @@ async function rankImagesByMeaning(request: LibrarySearchRequest, probe: ImagePr
     }
   }
   if (!vector) return null;
-  const vectorQuery: VectorQuery = { embedding: vector, topK: SEMANTIC_DEPTH };
-  if (request.projectId) vectorQuery.partition = request.projectId;
-  const hits = await collection.query(vectorQuery);
+  const hits = await queryVectorCollection(collection, vector, request.userId, request.projectId);
   const near = hits.filter((hit) => similarityOf(hit.distance) >= MIN_IMAGE_SIMILARITY);
   if (near.length === 0) return [];
   const itemOfVector = new Map<string, string>();

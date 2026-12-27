@@ -109,6 +109,7 @@ export class DaemonLink {
   }
 
   private failed(reason: string): boolean {
+    if (this.stopped) return true;
     if (this.serving) {
       this.options.log?.(`The daemon connection is lost: ${reason}`);
     }
@@ -120,6 +121,7 @@ export class DaemonLink {
   }
 
   private served(): void {
+    if (this.stopped) return;
     if (!this.serving) this.options.log?.("The daemon connection serves");
     this.serving = true;
     this.lastServed = this.now();
@@ -131,6 +133,7 @@ export class DaemonLink {
     try {
       client = await this.options.connect();
     } catch (error) {
+      if (this.stopped) return;
       if (!this.failed(messageOf(error))) {
         this.schedule(this.retryMs, () => this.connectOnce());
       }
@@ -151,8 +154,10 @@ export class DaemonLink {
     if (this.stopped || client === null) return;
     try {
       await client.call("daemon.status", {}, undefined, { timeoutMs: this.probeTimeoutMs, priority: 0 });
+      if (this.stopped) return;
       this.served();
     } catch (error) {
+      if (this.stopped) return;
       if (!isLinkFailure(error)) {
         this.served();
       } else if (this.failed(messageOf(error))) {

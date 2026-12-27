@@ -4,21 +4,63 @@
  * With no file arguments it reads the working-tree changes from git. Prints the
  * affected packages and the minimal build/test commands; `--json` for tooling.
  */
+import { execFileSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import {
   computeAffected,
-  EXTRA_WORKSPACE_PATHS,
-  TOP_LEVEL_WORKSPACES,
-  type AffectedResult,
-  type PackageInfo
+  readWorkspacePackages,
+  type AffectedResult
 } from "../affected/affected.js";
+import { collectChangedFiles } from "../harness/changed-files.js";
 
 interface AffectedCliOptions {
   base?: string;
   json?: boolean;
 }
 
-export function registerAffectedCommand(program: Command): void {
+export interface RegisterAffectedOptions {
+  repoRoot?: string;
+}
+
+/** Read changed file paths from git without quoting non-ASCII names or losing rename sources. */
+export function readAffectedFiles(repoRoot: string, base?: string): string[] {
+  // argv, never a shell line: `--base` is a git ref, and ref names
+  // may carry `;`, `$(…)` and backticks.
+  const git = (args: readonly string[]): string =>
+    execFileSync("git", args, {
+      cwd: repoRoot,
+      encoding: "utf8"
+    });
+  if (base) {
+    return collectChangedFiles({
+      base,
+      statusOutput: "",
+      diffOutput: git([
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "-z",
+        `${base}...HEAD`,
+        "--"
+      ])
+    });
+  }
+  return collectChangedFiles({
+    statusOutput: git([
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--untracked-files=all"
+    ])
+  });
+}
+
+export function registerAffectedCommand(
+  program: Command,
+  options?: RegisterAffectedOptions
+): void {
   program
     .command("affected [files...]")
     .description(
@@ -31,89 +73,14 @@ export function registerAffectedCommand(program: Command): void {
     .option("--json", "Print the result as JSON")
     .action(async (files: string[], opts: AffectedCliOptions) => {
       try {
-        const { readFileSync, readdirSync, existsSync } = await import(
-          "node:fs"
-        );
-        const { join, resolve, dirname } = await import("node:path");
-        const { fileURLToPath } = await import("node:url");
-        const { execFileSync } = await import("node:child_process");
-
         const here = dirname(fileURLToPath(import.meta.url));
-        // dist layout: packages/cli-full/dist/commands → repo root is four up.
-        const repoRoot = resolve(here, "..", "..", "..", "..");
+        // dist layout: packages/cli-harness/dist/commands → repo root is four up.
+        const repoRoot =
+          options?.repoRoot ?? resolve(here, "..", "..", "..", "..");
 
-        // Workspaces come from the root package.json, not from a scan of
-        // packages/ — `reliability/harness` is a workspace too, and scanning
-        // one directory reported every change under it as belonging to no
-        // workspace at all.
-        const rootPkg = JSON.parse(
-          readFileSync(join(repoRoot, "package.json"), "utf8")
-        ) as { workspaces?: string[] };
-        const topLevel = new Set<string>(TOP_LEVEL_WORKSPACES);
-        const dirs: string[] = [];
-        for (const entry of rootPkg.workspaces ?? []) {
-          const pattern = entry.replace(/\/$/, "");
-          if (!pattern.endsWith("/*")) {
-            dirs.push(pattern);
-            continue;
-          }
-          const parent = pattern.slice(0, -2);
-          if (!existsSync(join(repoRoot, parent))) continue;
-          for (const child of readdirSync(join(repoRoot, parent), {
-            withFileTypes: true
-          })) {
-            if (child.isDirectory()) dirs.push(`${parent}/${child.name}`);
-          }
-        }
-
-        const packages: PackageInfo[] = [];
-        for (const dir of dirs) {
-          // web/electron get their own command shape in computeAffected.
-          if (topLevel.has(dir)) continue;
-          const pkgJsonPath = join(repoRoot, dir, "package.json");
-          if (!existsSync(pkgJsonPath)) continue;
-          try {
-            const pkg = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
-              name?: string;
-              dependencies?: Record<string, string>;
-              devDependencies?: Record<string, string>;
-            };
-            if (!pkg.name) continue;
-            const allDeps = {
-              ...(pkg.dependencies ?? {}),
-              ...(pkg.devDependencies ?? {})
-            };
-            packages.push({
-              name: pkg.name,
-              dir,
-              internalDeps: Object.keys(allDeps).filter((d) =>
-                d.startsWith("@nodetool-ai/")
-              ),
-              ownedPaths: [...(EXTRA_WORKSPACE_PATHS[pkg.name] ?? [])]
-            });
-          } catch {
-            // A malformed package.json shouldn't abort the whole mapping.
-          }
-        }
-
-        let changedFiles = files;
-        if (changedFiles.length === 0) {
-          // argv, never a shell line: `--base` is a git ref, and ref names
-          // may carry `;`, `$(…)` and backticks.
-          const args = opts.base
-            ? ["diff", "--name-only", `${opts.base}...HEAD`]
-            : ["status", "--porcelain"];
-          const out = execFileSync("git", args, {
-            cwd: repoRoot,
-            encoding: "utf8"
-          });
-          changedFiles = opts.base
-            ? out.split("\n").map((l) => l.trim()).filter(Boolean)
-            : out
-                .split("\n")
-                .map((l) => l.slice(3).trim())
-                .filter(Boolean);
-        }
+        const packages = readWorkspacePackages(repoRoot);
+        const changedFiles =
+          files.length > 0 ? files : readAffectedFiles(repoRoot, opts.base);
 
         const result = computeAffected(changedFiles, packages);
 

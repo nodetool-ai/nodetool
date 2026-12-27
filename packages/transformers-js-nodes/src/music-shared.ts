@@ -56,7 +56,7 @@ const musicgenCache = new ModelCache<Musicgen>(
   async ({ model }) => {
     await model.dispose();
   },
-  ["generate"]
+  ["model.generate"]
 );
 
 /**
@@ -150,6 +150,7 @@ export async function generateMusic(
   signal?.throwIfAborted();
   const { model, tokenizer } = musicgen;
   const { InterruptableStoppingCriteria: Stopper } = await loadTransformers();
+  signal?.throwIfAborted();
 
   const generateOptions: Record<string, unknown> = {
     ...tokenizer(prompt),
@@ -165,6 +166,7 @@ export async function generateMusic(
   // the sampling loop, not wait for it.
   let cleanup = (): void => {};
   if (Stopper && signal) {
+    signal.throwIfAborted();
     const criteria = new Stopper();
     const onAbort = () => criteria.interrupt();
     signal.addEventListener("abort", onAbort, { once: true });
@@ -173,7 +175,14 @@ export async function generateMusic(
   }
 
   try {
-    const audio = await model.generate(generateOptions);
+    // An interrupt can cause the audio decoder to fail on a partial sequence.
+    // Surface the abort, not that internal error.
+    const audio = await model.generate(generateOptions).catch(
+      (error: unknown) => {
+        signal?.throwIfAborted();
+        throw error;
+      }
+    );
     signal?.throwIfAborted();
     return {
       audio: audio.data,

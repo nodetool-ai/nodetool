@@ -169,12 +169,23 @@ function trpcCodeToHostCode(code: string | undefined): HostErrorCode | null {
   }
 }
 
+function isCancellationError(err: Error): boolean {
+  return err.name === "AbortError" || err.name === "TimeoutError";
+}
+
 function mapServerError(err: Error | TRPCClientError<never>): Error {
   if (isHostError(err)) return err;
-  if (err.name === "AbortError") {
+  if (isCancellationError(err)) {
     return new HostError("cancelled", err.message, BACKEND);
   }
   if (err instanceof TRPCClientError) {
+    if (err.cause instanceof Error && isCancellationError(err.cause)) {
+      return new HostError(
+        "cancelled",
+        err.cause.message || err.message,
+        BACKEND
+      );
+    }
     const trpcCode =
       err.data && isString(err.data.code) ? err.data.code : undefined;
     const mapped = trpcCodeToHostCode(trpcCode);
@@ -201,6 +212,22 @@ async function callServer<T>(
     try {
       return await fn();
     } catch (err) {
+      if (signal?.aborted) {
+        if (isHostError(err) && err.code === "cancelled") {
+          throw err;
+        }
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : isString(err) && err.length > 0
+              ? err
+              : signal.reason instanceof Error && signal.reason.message
+                ? signal.reason.message
+                : isString(signal.reason) && signal.reason.length > 0
+                  ? signal.reason
+                  : `Host operation cancelled (${BACKEND})`;
+        throw new HostError("cancelled", message, BACKEND);
+      }
       if (err instanceof Error) {
         throw mapServerError(err);
       }
@@ -287,20 +314,38 @@ function entityRowFromAsset(
 }
 
 function resolveServerUrl(baseUrl: string, pathOrUrl: string): string {
-  if (
-    pathOrUrl.startsWith("http://") ||
-    pathOrUrl.startsWith("https://")
-  ) {
+  if (/^https?:\/\//i.test(pathOrUrl)) {
     return pathOrUrl;
   }
   const suffix = pathOrUrl.startsWith("/") ? pathOrUrl : `/${pathOrUrl}`;
   return `${baseUrl}${suffix}`;
 }
 
+function isSameOriginUrl(baseUrl: string, targetUrl: string): boolean {
+  try {
+    const base = new URL(baseUrl);
+    const target = new URL(targetUrl, base);
+    return target.origin === base.origin;
+  } catch {
+    return (
+      targetUrl.startsWith("/") &&
+      !targetUrl.startsWith("//") &&
+      !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(targetUrl)
+    );
+  }
+}
+
 function authHeaders(client: NodetoolClient): Record<string, string> {
   return client.authToken
     ? { Authorization: `Bearer ${client.authToken}` }
     : {};
+}
+
+function authHeadersForUrl(
+  client: NodetoolClient,
+  targetUrl: string
+): Record<string, string> {
+  return isSameOriginUrl(client.baseUrl, targetUrl) ? authHeaders(client) : {};
 }
 
 interface AssetListCallInput {
@@ -1951,14 +1996,12 @@ export function createServerHost(
               throw err;
             }
             if (!asset.get_url) return null;
-            const response = await client.fetch(
-              resolveServerUrl(client.baseUrl, asset.get_url),
-              {
-                method: "GET",
-                headers: authHeaders(client),
-                signal
-              }
-            );
+            const downloadUrl = resolveServerUrl(client.baseUrl, asset.get_url);
+            const response = await client.fetch(downloadUrl, {
+              method: "GET",
+              headers: authHeadersForUrl(client, downloadUrl),
+              signal
+            });
             if (response.status === 404) return null;
             if (!response.ok) {
               throw new Error(

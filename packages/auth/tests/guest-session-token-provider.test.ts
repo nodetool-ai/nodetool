@@ -70,4 +70,39 @@ describe("guest session tokens", () => {
       error: "Guest session expired"
     });
   });
+
+  it("returns not-ok without leaking when the signing key accessor throws or rejects", async () => {
+    const { token } = mintGuestSessionToken(KEY, GUEST, 60, () => AT);
+
+    const syncThrowing = new GuestSessionTokenProvider(
+      () => {
+        throw new Error("internal keychain secret failure");
+      },
+      { now: () => AT }
+    );
+    expect(await syncThrowing.verifyToken(token)).toEqual({
+      ok: false,
+      error: "Guest session signing key unavailable"
+    });
+
+    const asyncRejecting = new GuestSessionTokenProvider(
+      async () => {
+        throw new Error("daemon socket ECONNREFUSED");
+      },
+      { now: () => AT }
+    );
+    expect(await asyncRejecting.verifyToken(token)).toEqual({
+      ok: false,
+      error: "Guest session signing key unavailable"
+    });
+
+    const invalidKey = new GuestSessionTokenProvider(
+      () => null as unknown as string,
+      { now: () => AT }
+    );
+    expect(await invalidKey.verifyToken(token)).toEqual({
+      ok: false,
+      error: "Guest session signing key unavailable"
+    });
+  });
 });

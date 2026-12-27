@@ -277,7 +277,7 @@ export async function applyFileOperations(
   const placementAsset = new Map<string, string>();
   for (const entry of plan.assets) {
     if (entry.action === "replace") {
-      await entry.asset.update({ content_hash: entry.hash, size: entry.size });
+      await entry.asset.update({ workspace_path: entry.path, content_hash: entry.hash, size: entry.size });
       createdIds.push(entry.asset.id);
       continue;
     }

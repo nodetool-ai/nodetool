@@ -18,10 +18,9 @@ jest.mock("tabulator-tables", () => ({
     destroy() {}
   }
 }));
-jest.mock("../TableActions", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../TableActions", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const keyEdit = (
   oldKey: string,

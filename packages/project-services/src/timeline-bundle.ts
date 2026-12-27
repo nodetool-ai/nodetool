@@ -442,6 +442,11 @@ export async function importTimelineBundle(
     );
   }
 
+  // Validate at the boundary — the same gate the tRPC `update` applies, so an
+  // uploaded document cannot smuggle fields the editor would then write back,
+  // and an invalid document persists no orphan assets.
+  const validated = bundledTimeline.parse(bundle.timeline);
+
   const imported: ImportTimelineBundleResult["imported"] = [];
   const missing = new Set<string>(bundle.manifest.missing_assets ?? []);
   const idMap = new Map<string, string>();
@@ -476,13 +481,10 @@ export async function importTimelineBundle(
     idMap.set(entry.asset_id, assetId);
   }
 
-  // Validate at the boundary — the same gate the tRPC `update` applies, so an
-  // uploaded document cannot smuggle fields the editor would then write back.
-  const validated = bundledTimeline.parse(bundle.timeline);
   const timeline = rewriteTimelineAssetIds(validated, idMap);
 
   // An id the document names that no manifest row covered has no bytes here.
-  for (const id of collectTimelineAssetIds(bundle.timeline)) {
+  for (const id of collectTimelineAssetIds(validated)) {
     if (!idMap.has(id)) {
       missing.add(id);
     }

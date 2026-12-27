@@ -61,6 +61,8 @@ interface ShotHoverToolbarProps {
   renderStillLabel?: string;
   /** Opens the clip render dialog, where the model is picked. */
   onRenderClip?: () => void;
+  /** Optional custom label for the clip render menu item. */
+  renderClipLabel?: string;
   /** Disables the clip render menu item independently (e.g., still required). */
   renderClipDisabled?: boolean;
   /** Disables render items while the shot is rendering. */
@@ -128,6 +130,7 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
   onRenderStill,
   renderStillLabel,
   onRenderClip,
+  renderClipLabel,
   renderClipDisabled,
   renderDisabled,
   onStopGeneration,
@@ -270,7 +273,10 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
         )}
         {onRenderClip && (
           <MenuItemPrimitive
-            label={t("screens4_17.storyboard.shotHoverToolbar.renderClip")}
+            label={
+              renderClipLabel ??
+              t("screens4_17.storyboard.shotHoverToolbar.renderClip")
+            }
             icon={<MovieOutlinedIcon fontSize="small" />}
             disabled={renderDisabled || renderClipDisabled}
             onClick={runAndClose(onRenderClip)}

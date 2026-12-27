@@ -27,10 +27,9 @@ jest.mock("../../../hooks/editor/useMonacoEditor", () => ({
   })
 }));
 
-jest.mock("../../chat/containers/ChatView", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../chat/containers/ChatView", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const renderModal = (onChange: (text: string) => void) => (
   <ThemeProvider theme={mockTheme}>

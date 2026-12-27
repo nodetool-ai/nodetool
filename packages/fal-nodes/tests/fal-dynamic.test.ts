@@ -607,3 +607,199 @@ describe("FalDynamicNode.process — fal.ai model URL", () => {
     expect(callOrder.some((u) => u.endsWith("llms.txt"))).toBe(true);
   });
 });
+
+/* ================================================================== */
+/*  FalDynamicNode.process — secret & internal property isolation      */
+/* ================================================================== */
+
+describe("FalDynamicNode.process — secret and BaseNode isolation", () => {
+  function makeSchema(
+    properties: Record<string, Record<string, unknown>>,
+    required: string[] = []
+  ) {
+    return {
+      info: { "x-fal-metadata": { endpointId: "fal-ai/custom" } },
+      paths: {
+        "/fal-ai/custom": {
+          post: {
+            requestBody: {
+              content: {
+                "application/json": {
+                  schema: { type: "object", properties, required }
+                }
+              }
+            }
+          },
+          get: {
+            responses: {
+              "200": {
+                content: {
+                  "application/json": {
+                    schema: { type: "object", properties: {} }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    };
+  }
+
+  it("never leaks _secrets or BaseNode internals/methods on schema key collision", async () => {
+    const collidingSchema = makeSchema({
+      prompt: { type: "string" },
+      _secrets: { type: "object" },
+      _internalProps: { type: "object" },
+      model_info: { type: "string" },
+      process: { type: "string" },
+      validate: { type: "boolean" },
+      dynamicProps: { type: "object" },
+      toString: { type: "string" }
+    });
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(collidingSchema)
+    });
+    provider.scriptEndpoint("*", { output: { ok: true } });
+
+    vi.spyOn(ctx, "getSecret").mockImplementation(async (key) =>
+      key === "FAL_API_KEY" ? "super-secret-fal-key" : null
+    );
+
+    const node = new FalDynamicNode();
+    const executor = node.toExecutor();
+    await executor.process(
+      {
+        model_info:
+          "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/custom",
+        prompt: "hello"
+      },
+      ctx
+    );
+
+    const { input } = provider.endpointCalls[0];
+    expect(input).toEqual({ prompt: "hello" });
+    expect("_secrets" in input).toBe(false);
+    expect("_internalProps" in input).toBe(false);
+    expect("model_info" in input).toBe(false);
+    expect("process" in input).toBe(false);
+    expect("validate" in input).toBe(false);
+    expect("dynamicProps" in input).toBe(false);
+    expect(Object.hasOwn(input, "toString")).toBe(false);
+  });
+
+  it("forwards a user-provided dynamic input even if its name matches a BaseNode method", async () => {
+    const schema = makeSchema({
+      prompt: { type: "string" },
+      validate: { type: "boolean" }
+    });
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(schema)
+    });
+    provider.scriptEndpoint("*", { output: { ok: true } });
+
+    const node = new FalDynamicNode();
+    const executor = node.toExecutor();
+    await executor.process(
+      {
+        model_info:
+          "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/custom",
+        prompt: "hello",
+        validate: true
+      },
+      ctx
+    );
+
+    expect(provider.endpointCalls[0].input).toEqual({
+      prompt: "hello",
+      validate: true
+    });
+  });
+
+  it("resolves asset:// and asset_id-only image/video/audio refs using context and omits unset optional refs", async () => {
+    const schema = makeSchema(
+      {
+        image_url: { type: "string" },
+        video_url: { type: "string" },
+        audio_url: { type: "string" },
+        mask_url: { type: "string" }
+      },
+      ["image_url", "video_url", "audio_url"]
+    );
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(schema)
+    });
+    provider.scriptEndpoint("*", { output: { ok: true } });
+
+    const imgBytes = Uint8Array.from([137, 80, 78, 71]);
+    const vidBytes = Uint8Array.from([0, 0, 0, 24]);
+    const audBytes = Uint8Array.from([82, 73, 70, 70]);
+    const resolveAssetBytes = vi.fn(async (uri: string) => {
+      if (uri === "asset://img-1") return { bytes: imgBytes };
+      if (uri === "asset://vid-1") return { bytes: vidBytes };
+      if (uri === "asset://aud-1") return { bytes: audBytes };
+      return { bytes: null };
+    });
+    (ctx as unknown as { resolveAssetBytes: typeof resolveAssetBytes }).resolveAssetBytes =
+      resolveAssetBytes;
+
+    const node = new FalDynamicNode();
+    const executor = node.toExecutor();
+    await executor.process(
+      {
+        model_info:
+          "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/custom",
+        image_url: { type: "image", asset_id: "img-1" },
+        video_url: { type: "video", uri: "asset://vid-1" },
+        audio_url: { type: "audio", asset_id: "aud-1" },
+        mask_url: {
+          type: "image",
+          uri: "",
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      ctx
+    );
+
+    const { input } = provider.endpointCalls[0];
+    expect(input.image_url).toBe(
+      `data:image/png;base64,${Buffer.from(imgBytes).toString("base64")}`
+    );
+    expect(input.video_url).toBe("https://fal.media/uploaded.mp4");
+    expect(input.audio_url).toBe("https://fal.media/uploaded.mp4");
+    expect("mask_url" in input).toBe(false);
+    expect(resolveAssetBytes).toHaveBeenCalledWith("asset://img-1");
+    expect(resolveAssetBytes).toHaveBeenCalledWith("asset://vid-1");
+    expect(resolveAssetBytes).toHaveBeenCalledWith("asset://aud-1");
+    expect(provider.uploadCalls.map((c) => c.mimeType)).toEqual([
+      "video/mp4",
+      "audio/wav"
+    ]);
+  });
+
+  it("throws when a required asset ref is unset", async () => {
+    const schema = makeSchema({ image_url: { type: "string" } }, ["image_url"]);
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(schema)
+    });
+
+    const node = new FalDynamicNode();
+    const executor = node.toExecutor();
+    await expect(
+      executor.process(
+        {
+          model_info:
+            "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=fal-ai/custom",
+          image_url: { type: "image", uri: "", asset_id: null, data: null }
+        },
+        ctx
+      )
+    ).rejects.toThrow("Missing required input: image_url");
+  });
+});

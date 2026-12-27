@@ -1056,12 +1056,43 @@ async function resolveCaseIds(
     .filter(Boolean);
 }
 
+export interface EvalDeps {
+  loadProviders: () => Promise<
+    Pick<
+      typeof import("@nodetool-ai/cli-providers"),
+      "createProviderStrict" | "buildConfiguredProviders" | "closePythonProviders"
+    >
+  >;
+  loadRegistry: () => Promise<
+    Pick<
+      typeof import("@nodetool-ai/cli-execution/node-registry"),
+      "buildFullRegistry"
+    >
+  >;
+  loadLocalDb: () => Promise<
+    Pick<
+      typeof import("@nodetool-ai/cli-local/local-db"),
+      "setupCliDb" | "closeLocalDb"
+    >
+  >;
+}
+
+const defaultEvalDeps: EvalDeps = {
+  loadProviders: () => import("@nodetool-ai/cli-providers"),
+  loadRegistry: () => import("@nodetool-ai/cli-execution/node-registry"),
+  loadLocalDb: () => import("@nodetool-ai/cli-local/local-db")
+};
+
 /**
  * Shared runner for every suite: handles `--list`, builds the provider/
  * registry/find-model deps, runs the suite, and applies the common
  * `--out`/`--json`/`--min-success` handling.
  */
-async function runSuite(suite: EvalSuite, opts: EvalCliOptions): Promise<void> {
+async function runSuite(
+  suite: EvalSuite,
+  opts: EvalCliOptions,
+  deps: EvalDeps = defaultEvalDeps
+): Promise<void> {
   if (opts.list) {
     const keyless = new Set(
       suite.keylessCaseIds ? await suite.keylessCaseIds() : []
@@ -1094,24 +1125,33 @@ async function runSuite(suite: EvalSuite, opts: EvalCliOptions): Promise<void> {
     return;
   }
 
+  let closePythonProviders: (() => void) | undefined;
+  let closeLocalDb: (() => Promise<void>) | undefined;
   try {
-    const [{ createProviderStrict, buildConfiguredProviders }, registryMod] =
-      await Promise.all([
-        import("@nodetool-ai/cli-providers"),
-        import("@nodetool-ai/cli-execution/node-registry")
-      ]);
+    const [providersMod, registryMod, localDbMod] = await Promise.all([
+      deps.loadProviders(),
+      deps.loadRegistry(),
+      deps.loadLocalDb()
+    ]);
+    closePythonProviders = providersMod.closePythonProviders;
+    closeLocalDb = localDbMod.closeLocalDb;
 
-    const provider = await createProviderStrict(opts.provider);
+    await localDbMod.setupCliDb();
+
+    const provider = await providersMod.createProviderStrict(opts.provider);
     const registry = await registryMod.buildFullRegistry();
     const providers =
       opts.findModel === false
         ? undefined
-        : keepProviders(await buildConfiguredProviders(), opts.modelProviders);
+        : keepProviders(
+            await providersMod.buildConfiguredProviders(),
+            opts.modelProviders
+          );
 
     const caseIds = await resolveCaseIds(suite, opts);
 
     const judge = opts.judgeModel
-      ? await resolveJudge(opts.judgeModel, createProviderStrict)
+      ? await resolveJudge(opts.judgeModel, providersMod.createProviderStrict)
       : undefined;
 
     const runOptions: Parameters<typeof suite.run>[0] = {
@@ -1203,6 +1243,15 @@ async function runSuite(suite: EvalSuite, opts: EvalCliOptions): Promise<void> {
     // An agent reading `--json` gets parseable output on the failure path too.
     if (opts.json) console.log(JSON.stringify({ error: message }, null, 2));
     process.exitCode = 1;
+  } finally {
+    try {
+      closePythonProviders?.();
+    } catch {
+      // Best-effort cleanup before exit.
+    }
+    if (closeLocalDb) {
+      await closeLocalDb().catch(() => undefined);
+    }
   }
 }
 
@@ -1228,7 +1277,10 @@ async function resolveJudge(
   return { provider: await createProvider(head), model: spec.slice(cut + 1) };
 }
 
-export function registerEvalCommand(program: Command): void {
+export function registerEvalCommand(
+  program: Command,
+  deps: EvalDeps = defaultEvalDeps
+): void {
   const evalCmd = program
     .command("eval")
     .description("Evaluation suites for the agent system");
@@ -1318,7 +1370,7 @@ export function registerEvalCommand(program: Command): void {
         "graph-examples only: dev (default), held-out or all"
       )
       .action(async (opts: EvalCliOptions) => {
-        await runSuite(suite, opts);
+        await runSuite(suite, opts, deps);
         // A graph run that touched the GPU leaves Dawn's event poller alive,
         // so the loop never drains. Exit once the report is out.
         process.exit(process.exitCode ?? 0);

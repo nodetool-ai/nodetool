@@ -47,4 +47,32 @@ describe("CodeNode — capability modules", () => {
       )
     ).rejects.toThrow(/not a NodeTool capability module/);
   }, 60_000);
+
+  it("mounts capability modules for legacy yield bodies", async () => {
+    const node = new CodeNode({
+      code: `
+        import { invoke_node } from "@nodetool-ai/sandbox-nodetool/flow";
+        yield({ kind: typeof invoke_node });
+      `
+    });
+    const bags: Record<string, unknown>[] = [];
+    for await (const bag of node.genProcess(fakeContext)) {
+      bags.push(bag);
+    }
+    expect(bags).toEqual([{ kind: "function" }]);
+  }, 60_000);
+
+  it("refuses an unknown capability namespace in a legacy yield body", async () => {
+    const node = new CodeNode({
+      code: `
+        import { anything } from "@nodetool-ai/sandbox-nodetool/not-a-namespace";
+        yield({ out: typeof anything });
+      `
+    });
+    await expect(async () => {
+      for await (const _ of node.genProcess(fakeContext)) {
+        // drain
+      }
+    }).rejects.toThrow(/not a NodeTool capability module/);
+  }, 60_000);
 });

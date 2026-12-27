@@ -9,10 +9,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import mockTheme from "../../../__mocks__/themeMock";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 
-jest.mock("../../node/ImageRefPreview", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../node/ImageRefPreview", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const mockSearch = jest.fn();
 const mockGet = jest.fn();

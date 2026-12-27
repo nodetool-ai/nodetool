@@ -96,6 +96,62 @@ describe("parseWavBytes chunk traversal", () => {
     expect(readWavHeader(new Uint8Array([1, 2, 3, 4]))).toBeNull();
     expect(parseWavBytes(new Uint8Array([1, 2, 3, 4]))).toBeNull();
   });
+
+  it("rejects WAV headers with zero sampleRate or zero numChannels", () => {
+    const base = encodeWav(new Float32Array([0.1, -0.1, 0.2, -0.2]), 16000, 1);
+
+    const zeroRate = base.slice();
+    new DataView(zeroRate.buffer).setUint32(24, 0, true);
+    expect(readWavHeader(zeroRate)).toBeNull();
+    expect(parseWavBytes(zeroRate)).toBeNull();
+
+    const zeroChannels = base.slice();
+    new DataView(zeroChannels.buffer).setUint16(22, 0, true);
+    expect(readWavHeader(zeroChannels)).toBeNull();
+    expect(parseWavBytes(zeroChannels)).toBeNull();
+  });
+
+  it("rejects WAV with fmt chunkSize smaller than 16 instead of reading past chunk bounds", () => {
+    // 12-byte RIFF/WAVE + 8-byte fmt header + 8-byte truncated fmt body + 8-byte data header + 8-byte payload
+    const buf = new Uint8Array(12 + 16 + 16);
+    const view = new DataView(buf.buffer);
+    buf.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+    view.setUint32(4, buf.length - 8, true);
+    buf.set([0x57, 0x41, 0x56, 0x45], 8); // WAVE
+    buf.set([0x66, 0x6d, 0x74, 0x20], 12); // fmt
+    view.setUint32(16, 8, true); // chunkSize < 16
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // 1 ch
+    view.setUint32(24, 16000, true); // sampleRate
+    // Next chunk starts at offset 28, so body + 16 (= 36) <= buf.length (44)
+    buf.set([0x64, 0x61, 0x74, 0x61], 28); // data
+    view.setUint32(32, 8, true);
+    // Put 16 at offset 34 (fmt body + 14) to catch unchecked reads crossing into data chunk
+    view.setUint16(34, 16, true);
+
+    expect(readWavHeader(buf)).toBeNull();
+    expect(parseWavBytes(buf)).toBeNull();
+  });
+
+  it("rejects WAVE_FORMAT_EXTENSIBLE with fmt chunkSize smaller than 26", () => {
+    const buf = new Uint8Array(12 + 24 + 16);
+    const view = new DataView(buf.buffer);
+    buf.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+    view.setUint32(4, buf.length - 8, true);
+    buf.set([0x57, 0x41, 0x56, 0x45], 8); // WAVE
+    buf.set([0x66, 0x6d, 0x74, 0x20], 12); // fmt
+    view.setUint32(16, 16, true); // chunkSize = 16 (< 26 required for SubFormat GUID)
+    view.setUint16(20, 0xfffe, true); // WAVE_FORMAT_EXTENSIBLE
+    view.setUint16(22, 1, true); // 1 ch
+    view.setUint32(24, 16000, true); // sampleRate
+    view.setUint16(34, 16, true); // bitsPerSample
+    buf.set([0x64, 0x61, 0x74, 0x61], 36); // data
+    view.setUint32(40, 8, true);
+    // Byte offset 44 = fmt body (20) + 24; place PCM tag (1) in data payload
+    view.setUint16(44, 1, true);
+
+    expect(parseWavBytes(buf)).toBeNull();
+  });
 });
 
 describe("Buffer-free operation (browser environment)", () => {

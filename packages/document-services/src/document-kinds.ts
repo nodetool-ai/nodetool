@@ -22,13 +22,19 @@ import {
   type DocumentFileLocation,
   type FolderLockHandle,
   type FolderLockOps,
+  type StoryboardDocument,
   type TimelineDocument,
   type WorkflowGraph,
   type WorkflowUpdateFields
 } from "@nodetool-ai/models/documents";
 
 export type { FolderLockHandle, FolderLockOps };
-import { type RefDocumentKind } from "@nodetool-ai/protocol";
+import { z } from "zod";
+import {
+  isString,
+  type RefDocumentKind,
+  type SceneClipClaim
+} from "@nodetool-ai/protocol";
 import { ApiErrorCode } from "@nodetool-ai/protocol/api-schemas/api-error-code.js";
 import type { PatchApplicationInput } from "@nodetool-ai/protocol/api-schemas/applications.js";
 import {
@@ -36,9 +42,16 @@ import {
   type PatchJsScriptInput
 } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
 import type { PatchScriptInput } from "@nodetool-ai/protocol/api-schemas/scripts.js";
-import type { PatchStoryboardInput } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
+import {
+  sceneClipClaim,
+  type PatchStoryboardInput
+} from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import type { PatchTimelineInput } from "@nodetool-ai/protocol/api-schemas/timeline.js";
-import { hasDocumentRole } from "./access.js";
+import {
+  hasDocumentRole,
+  loadSharedDocument,
+  loadSharedDocumentExact
+} from "./access.js";
 import { requireInScope, type ProjectScope } from "./reads/scope.js";
 import { sketchSaveContent, type DocumentContent } from "./refs.js";
 import {
@@ -181,7 +194,8 @@ export interface DocumentKind<K extends RefDocumentKind> {
   notFoundCode: ApiErrorCode;
   notFoundMessage: string;
   conflictMessage: string;
-  load(id: string): Promise<DocumentRows[K] | null>;
+  load(id: string, userId?: string): Promise<DocumentRows[K] | null>;
+  loadExact?(id: string): Promise<DocumentRows[K] | null>;
   mayEdit(row: DocumentRows[K], userId: string): Promise<boolean>;
   /** The stored schema version, for a kind that records one. */
   schemaVersion?(row: DocumentRows[K]): number;
@@ -242,6 +256,165 @@ function mergedTimelineDocument(
   };
 }
 
+type StoryboardShotLike = {
+  id: string;
+  status?: string;
+  clip?: {
+    asset_id?: string | null;
+    uri?: string | null;
+    temp_id?: unknown;
+  } | null;
+};
+
+type StoryboardDocumentLike = {
+  shots: readonly StoryboardShotLike[];
+  screenplay?: { shots?: readonly StoryboardShotLike[] } | null;
+  scene_clip_claims?: readonly SceneClipClaim[];
+};
+
+const storedSceneClipClaimsSchema = z.object({
+  scene_clip_claims: z.array(z.unknown()).optional()
+});
+
+function shotClipIdentity(shot: StoryboardShotLike | undefined): string | null {
+  const clip = shot?.clip;
+  if (!clip) return null;
+  if (clip.asset_id) {
+    return `asset:${clip.asset_id}`;
+  }
+  if (clip.uri) {
+    return `uri:${clip.uri}`;
+  }
+  if (isString(clip.temp_id) && clip.temp_id.length > 0) {
+    return `temp:${clip.temp_id}`;
+  }
+  return "present";
+}
+
+function readStoredSceneClipClaims(doc: StoryboardDocument): SceneClipClaim[] {
+  const parsed = storedSceneClipClaimsSchema.safeParse(doc);
+  if (!parsed.success || !parsed.data.scene_clip_claims) return [];
+  const claims: SceneClipClaim[] = [];
+  for (const entry of parsed.data.scene_clip_claims) {
+    const valid = sceneClipClaim.safeParse(entry);
+    if (valid.success) {
+      claims.push(valid.data);
+    }
+  }
+  return claims;
+}
+
+interface SyncedStoryboardShots {
+  shots: StoryboardShotLike[];
+  changed: boolean;
+}
+
+function syncGeneratingShotStatuses(
+  shots: readonly StoryboardShotLike[],
+  generatingShotIds: ReadonlySet<string>
+): SyncedStoryboardShots {
+  let changed = false;
+  const updated = shots.map((shot) => {
+    if (generatingShotIds.has(shot.id) && shot.status !== "clip_generating") {
+      changed = true;
+      return { ...shot, status: "clip_generating" };
+    }
+    return shot;
+  });
+  return { shots: updated, changed };
+}
+
+/**
+ * The stored storyboard document with the fields an editor's save sent.
+ *
+ * Server-owned `scene_clip_claims` (and the `clip_generating` status on shots
+ * covered by a preserved active claim) survive ordinary client saves that omit
+ * `scene_clip_claims`. A stored claim is dropped when its lease expired, any
+ * claimed shot was deleted, or its owner shot's active clip was explicitly
+ * replaced by the client.
+ */
+export function mergedStoryboardDocument<T extends StoryboardDocumentLike>(
+  current: StoryboardDocument,
+  sent: T,
+  now = Date.now()
+): T {
+  // Callers that explicitly send `scene_clip_claims` (including `[]`) own the
+  // field and are not overridden by stored claims.
+  if (sent.scene_clip_claims !== undefined) {
+    return sent;
+  }
+  const storedClaims = readStoredSceneClipClaims(current);
+  if (storedClaims.length === 0) {
+    return sent;
+  }
+
+  const storedShotsById = new Map(current.shots.map((shot) => [shot.id, shot]));
+  const sentShotsById = new Map(sent.shots.map((shot) => [shot.id, shot]));
+
+  const preservedClaims: SceneClipClaim[] = [];
+  const preservedGeneratingShotIds = new Set<string>();
+
+  for (const claim of storedClaims) {
+    if (claim.lease_until <= now) continue;
+    const sentOwner = sentShotsById.get(claim.owner_shot_id);
+    if (!sentOwner) continue;
+    if (!claim.shot_ids.every((id) => sentShotsById.has(id))) continue;
+
+    const storedOwner = storedShotsById.get(claim.owner_shot_id);
+    const storedClipKey = shotClipIdentity(storedOwner);
+    const sentClipKey = shotClipIdentity(sentOwner);
+    if (sentClipKey !== null && sentClipKey !== storedClipKey) {
+      continue;
+    }
+
+    preservedClaims.push(claim);
+    for (const shotId of [claim.owner_shot_id, ...claim.shot_ids]) {
+      if (storedShotsById.get(shotId)?.status === "clip_generating") {
+        preservedGeneratingShotIds.add(shotId);
+      }
+    }
+  }
+
+  if (preservedClaims.length === 0) {
+    return sent;
+  }
+
+  const { shots, changed: shotsChanged } = syncGeneratingShotStatuses(
+    sent.shots,
+    preservedGeneratingShotIds
+  );
+
+  const syncedScreenplayShots = sent.screenplay?.shots
+    ? syncGeneratingShotStatuses(
+        sent.screenplay.shots,
+        preservedGeneratingShotIds
+      )
+    : null;
+  const screenplayShotsChanged = syncedScreenplayShots?.changed ?? false;
+
+  if (!shotsChanged && !screenplayShotsChanged) {
+    return {
+      ...sent,
+      scene_clip_claims: preservedClaims
+    };
+  }
+
+  if (sent.screenplay && screenplayShotsChanged && syncedScreenplayShots) {
+    return {
+      ...sent,
+      shots: shotsChanged ? shots : sent.shots,
+      screenplay: { ...sent.screenplay, shots: syncedScreenplayShots.shots },
+      scene_clip_claims: preservedClaims
+    };
+  }
+
+  return {
+    ...sent,
+    shots,
+    scene_clip_claims: preservedClaims
+  };
+}
+
 /** Refuse an invalid document as the caller's error, not a server fault. */
 export function assertValidJsScript(
   document: NonNullable<PatchJsScriptInput["document"]>
@@ -264,7 +437,8 @@ const timeline: DocumentKind<"timeline"> = {
   notFoundCode: ApiErrorCode.NOT_FOUND,
   notFoundMessage: "Timeline sequence not found",
   conflictMessage: "Timeline has been modified since last load",
-  load: (id) => TimelineSequence.findById(id),
+  load: (id, userId) => loadSharedDocument("timeline", id, userId),
+  loadExact: (id) => loadSharedDocumentExact("timeline", id),
   mayEdit: editable("timeline"),
   schemaVersion: (row) => row.schema_version,
   async prepare(row, request) {
@@ -320,7 +494,8 @@ const sketch: DocumentKind<"sketch"> = {
   notFoundCode: ApiErrorCode.NOT_FOUND,
   notFoundMessage: "Image document not found",
   conflictMessage: modifiedMessage("Document"),
-  load: (id) => ImageDocument.findById(id),
+  load: (id, userId) => loadSharedDocument("sketch", id, userId),
+  loadExact: (id) => loadSharedDocumentExact("sketch", id),
   mayEdit: editable("sketch"),
   async prepare(row, { body }) {
     const fields: Parameters<typeof ImageDocument.updateFieldsIfUnchanged>[2] = {};
@@ -353,12 +528,16 @@ const storyboard: DocumentKind<"storyboard"> = {
   notFoundCode: ApiErrorCode.NOT_FOUND,
   notFoundMessage: "Storyboard not found",
   conflictMessage: modifiedMessage("Storyboard"),
-  load: (id) => Storyboard.findById(id),
+  load: (id, userId) => loadSharedDocument("storyboard", id, userId),
+  loadExact: (id) => loadSharedDocumentExact("storyboard", id),
   mayEdit: editable("storyboard"),
   async prepare(row, { body }) {
     const fields: Parameters<typeof Storyboard.updateFieldsIfUnchanged>[2] = {};
     if (body.name !== undefined) fields.name = body.name;
-    if (body.document !== undefined) fields.document = JSON.stringify(body.document);
+    if (body.document !== undefined) {
+      const merged = mergedStoryboardDocument(row.toDocument(), body.document);
+      fields.document = JSON.stringify(merged);
+    }
     if (body.timelineId !== undefined) fields.timeline_id = body.timelineId;
     return {
       content: fields.document,
@@ -372,7 +551,8 @@ const script: DocumentKind<"script"> = {
   notFoundCode: ApiErrorCode.NOT_FOUND,
   notFoundMessage: "Script not found",
   conflictMessage: modifiedMessage("Script"),
-  load: (id) => Script.findById(id),
+  load: (id, userId) => loadSharedDocument("script", id, userId),
+  loadExact: (id) => loadSharedDocumentExact("script", id),
   mayEdit: editable("script"),
   async prepare(row, { body }) {
     const fields: Parameters<typeof Script.updateFieldsIfUnchanged>[2] = {};
@@ -392,7 +572,8 @@ const jsscript: DocumentKind<"jsscript"> = {
   notFoundCode: ApiErrorCode.NOT_FOUND,
   notFoundMessage: "JS script not found",
   conflictMessage: modifiedMessage("JS script"),
-  load: (id) => JsScript.findById(id),
+  load: (id, userId) => loadSharedDocument("jsscript", id, userId),
+  loadExact: (id) => loadSharedDocumentExact("jsscript", id),
   mayEdit: editable("jsscript"),
   async prepare(row, { body }) {
     const fields: Parameters<typeof JsScript.updateFieldsIfUnchanged>[2] = {};
@@ -413,7 +594,8 @@ const application: DocumentKind<"application"> = {
   notFoundCode: ApiErrorCode.NOT_FOUND,
   notFoundMessage: "Application not found",
   conflictMessage: modifiedMessage("Application"),
-  load: (id) => Application.findById(id),
+  load: (id, userId) => loadSharedDocument("application", id, userId),
+  loadExact: (id) => loadSharedDocumentExact("application", id),
   mayEdit: editable("application"),
   async prepare(row, { body }) {
     const fields: Parameters<typeof Application.updateFieldsIfUnchanged>[2] = {};
@@ -437,8 +619,8 @@ const application: DocumentKind<"application"> = {
   // The model's delete is the cascade: the child tables carry no owner check
   // of their own, so a row left behind goes to whoever next claims this id.
   async remove(userId, id) {
-    const row = await Application.findById(id);
-    if (!row || row.user_id !== userId) return false;
+    const row = await Application.getForUser<Application>(userId, id);
+    if (!row) return false;
     return changingAccess([{ kind: "application", id: row.id }], async () => {
       await row.delete();
       return true;
@@ -450,7 +632,11 @@ const workflow: DocumentKind<"workflow"> = {
   notFoundCode: ApiErrorCode.WORKFLOW_NOT_FOUND,
   notFoundMessage: "Workflow not found",
   conflictMessage: modifiedMessage("Workflow"),
-  load: async (id) => (await Workflow.get<Workflow>(id)) ?? null,
+  load: async (id, userId) =>
+    userId !== undefined
+      ? Workflow.findForEdit(userId, id)
+      : ((await Workflow.get<Workflow>(id)) ?? null),
+  loadExact: (id) => Workflow.getExact<Workflow>(id),
   async mayEdit(row, userId) {
     if (row.user_id === userId) return true;
     return (await WorkflowCollaborator.findFor(row.id, userId))?.role === "editor";

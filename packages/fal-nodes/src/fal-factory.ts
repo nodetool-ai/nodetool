@@ -159,18 +159,22 @@ function describeRef(ref: Record<string, unknown>): string {
 function validateRequiredAssetArgs(
   instance: BaseNode,
   spec: FalManifestEntry,
-  nodeTitle: string
+  nodeTitle: string,
+  overrides: Record<string, NodeValue> = {}
 ): void {
   for (const field of spec.inputFields) {
     if (field.parentField || !field.required) continue;
     const kind = assetKindOf(field.propType);
     if (!kind) continue;
-    const value = resolveFieldValue(
-      instance,
-      field.name,
-      field.apiParamName,
-      field.propType
-    );
+    const value =
+      field.name in overrides
+        ? overrides[field.name]
+        : resolveFieldValue(
+            instance,
+            field.name,
+            field.apiParamName,
+            field.propType
+          );
     const suffix =
       field.name === "mask" ? " (it must match the image dimensions)" : "";
     // The node is reachable outside a graph — `run_node`, the single-node
@@ -194,22 +198,58 @@ function validateRequiredAssetArgs(
   }
 }
 
+const NUMERIC_STR_FIELD_RE =
+  /^(?:seed|steps|width|height|scale|duration|strength|stability|temperature|top_k|top_p|accuracy|compression|creativity|denoise|detail|grain|halo|noise|realism|sharp|sharpen|softness|texture|context|fov_x|frames_per_second|seconds_total|num_speakers|num_frames_to_sample|measured_(?:i|lra|thresh|tp)|target_lufs)$|_(?:seconds|ms|fps|kbps|mm|count|limit|steps|scale|ratio|factor|strength|threshold|penalty|temperature|top_k|top_p|compression|detail|frames|samples|tokens|amount|offset|time|frame|row|index|length|colors|start|end|duration|lufs)$/i;
+
+function isNumericStringField(field: {
+  name: string;
+  propType: string;
+  default?: unknown;
+  description?: string;
+  min?: number;
+  max?: number;
+}): boolean {
+  if (field.propType !== "str") return false;
+  if (field.min === undefined && field.max === undefined) return false;
+  if (typeof field.default === "number") return true;
+  if (typeof field.default === "string" && field.default !== "") return false;
+  if (
+    field.description &&
+    /\b(?:characters|chars)\b/i.test(field.description)
+  ) {
+    return false;
+  }
+  if (
+    (field.min !== undefined &&
+      (field.min < 0 || !Number.isInteger(field.min))) ||
+    (field.max !== undefined &&
+      (field.max < 0 || !Number.isInteger(field.max)))
+  ) {
+    return true;
+  }
+  return NUMERIC_STR_FIELD_RE.test(field.name);
+}
+
 /**
- * A `str` field that declares a numeric `min` or `max` is a number the codegen
- * typed as a string (ElevenLabs SFX `duration_seconds`: "Duration in seconds
- * (0.5-22)"). Send it as a number. Blank, or a `0` below a positive `min`
- * (the number widget's empty state), is sent as unset, so the provider picks
- * its own default instead of rejecting the request.
+ * Some nullable numeric fields in the manifest are typed `str` by codegen
+ * (ElevenLabs SFX `duration_seconds`: "Duration in seconds (0.5-22)"). Send
+ * those as numbers, and treat blank or `0` below a positive `min` (the number
+ * widget's empty state) as unset. Genuine string fields whose `min`/`max`
+ * come from OpenAPI length bounds (`minLength`/`maxLength`) pass through as
+ * strings unchanged.
  */
 function numericStringField(
   value: NodeValue,
-  field: { propType: string; min?: number; max?: number }
+  field: {
+    name: string;
+    propType: string;
+    default?: unknown;
+    description?: string;
+    min?: number;
+    max?: number;
+  }
 ): NodeValue {
-  if (
-    field.propType !== "str" ||
-    (field.min === undefined && field.max === undefined) ||
-    typeof value !== "string"
-  ) {
+  if (typeof value !== "string" || !isNumericStringField(field)) {
     return value;
   }
   const text = value.trim();
@@ -222,10 +262,12 @@ function numericStringField(
 async function buildArgs(
   instance: BaseNode,
   spec: FalManifestEntry,
-  context?: ProcessingContext
+  context?: ProcessingContext,
+  resolvedOverrides?: Record<string, NodeValue>
 ): Promise<Record<string, unknown>> {
   const args: Record<string, unknown> = {};
-  const overrides = await promptAssetOverrides(instance, spec, context);
+  const overrides =
+    resolvedOverrides ?? (await promptAssetOverrides(instance, spec, context));
 
   for (const field of spec.inputFields) {
     if (field.parentField) continue;
@@ -513,8 +555,9 @@ export function createFalNodeClass(manifestSpec: FalManifestEntry): NodeClass {
     async process(
       context?: ProcessingContext
     ): Promise<Record<string, unknown>> {
-      validateRequiredAssetArgs(this, specRef, title);
-      const args = await buildArgs(this, specRef, context);
+      const overrides = await promptAssetOverrides(this, specRef, context);
+      validateRequiredAssetArgs(this, specRef, title, overrides);
+      const args = await buildArgs(this, specRef, context, overrides);
       const { data: res, requestId } = await callFalEndpoint(context, {
         endpoint: endpointId,
         args,

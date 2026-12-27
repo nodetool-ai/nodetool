@@ -17,8 +17,8 @@ test.describe("home page posters on a phone", () => {
     );
     expect(early).toEqual([]);
 
-    const poster = page.locator('#surfaces img[src$="-poster.webp"]').first();
-    await page.locator("#surfaces").scrollIntoViewIfNeeded();
-    await expect(poster).toHaveAttribute("src", /\/surface-storyboard-poster\.webp$/);
+    const film = page.locator("#stills-first video");
+    await page.locator("#stills-first").scrollIntoViewIfNeeded();
+    await expect(film).toHaveAttribute("poster", /\/storyboards\/mars-greenhouse\/poster\.jpg$/);
   });
 });

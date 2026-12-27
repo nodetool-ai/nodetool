@@ -84,4 +84,32 @@ describe("isRepoCached", () => {
     await fs.mkdir(join(root, "Xenova", "empty"), { recursive: true });
     expect(await isRepoCached(root, "Xenova/empty")).toBe(false);
   });
+
+  it("rejects path traversal outside cacheDir", async () => {
+    const cacheDir = join(root, "cache");
+    await fs.mkdir(cacheDir, { recursive: true });
+    await writeFile(join(root, "outside", "secret.txt"), "secret");
+
+    expect(await isRepoCached(cacheDir, "../outside")).toBe(false);
+    expect(await isRepoCached(cacheDir, "../../outside")).toBe(false);
+    expect(await isRepoCached(cacheDir, "org/../../outside")).toBe(false);
+    expect(await isRepoCached(cacheDir, "Xenova/..")).toBe(false);
+    expect(await isRepoCached(cacheDir, "..\\outside")).toBe(false);
+  });
+
+  it("rejects non-org/repo inputs that would cause false-positive cache hits", async () => {
+    await writeFile(join(root, "Xenova", "present", "onnx", "model.onnx"), "x");
+
+    expect(await isRepoCached(root, "")).toBe(false);
+    expect(await isRepoCached(root, ".")).toBe(false);
+    expect(await isRepoCached(root, "./")).toBe(false);
+    expect(await isRepoCached(root, "/")).toBe(false);
+    expect(await isRepoCached(root, "Xenova")).toBe(false);
+    expect(await isRepoCached(root, "Xenova/")).toBe(false);
+    expect(await isRepoCached(root, "/Xenova/present")).toBe(false);
+    expect(await isRepoCached(root, "Xenova//present")).toBe(false);
+    expect(await isRepoCached(root, "Xenova/present/onnx")).toBe(false);
+    expect(await isRepoCached(root, "Xenova\\present")).toBe(false);
+    expect(await isRepoCached(root, "Xenova/present\0")).toBe(false);
+  });
 });

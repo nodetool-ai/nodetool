@@ -71,13 +71,40 @@ export async function resolveComfyTarget(
   );
 }
 
-function sanitizeTargetUrl(raw: string): string {
+/** Strip credentials, query strings, and fragments from a Comfy URL for logs, errors, and status output. */
+export function sanitizeComfyUrl(raw: string): string {
   try {
     const parsed = new URL(raw);
-    const path = parsed.pathname === "/" ? "" : stripTrailingSlashes(parsed.pathname);
+    const path =
+      parsed.pathname === "/" ? "" : stripTrailingSlashes(parsed.pathname);
     return `${parsed.origin}${path}`;
   } catch {
-    return raw.split(/[?#]/, 1)[0];
+    return raw
+      .split(/[?#]/, 1)[0]
+      .replace(/^([a-z][a-z0-9+.-]*:\/\/)?[^/@]*@/i, "$1");
+  }
+}
+
+/**
+ * Append an API path (for example `/system_stats` or `/object_info`) to a
+ * normalized ComfyUI server URL without breaking query parameters or fragments.
+ */
+export function buildComfyServerUrl(
+  baseUrl: string,
+  endpointPath: string
+): string {
+  const suffix = endpointPath.startsWith("/")
+    ? endpointPath
+    : `/${endpointPath}`;
+  try {
+    const parsed = new URL(baseUrl);
+    const basePath =
+      parsed.pathname === "/" ? "" : stripTrailingSlashes(parsed.pathname);
+    parsed.pathname = `${basePath}${suffix}`;
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return `${stripTrailingSlashes(baseUrl.split(/[?#]/, 1)[0])}${suffix}`;
   }
 }
 
@@ -87,8 +114,8 @@ export function describeComfyTarget(target: ComfyTarget): string {
     case "cloud":
       return "Comfy Cloud";
     case "server":
-      return `the ComfyUI server at ${sanitizeTargetUrl(target.url)}`;
+      return `the ComfyUI server at ${sanitizeComfyUrl(target.url)}`;
     case "worker":
-      return `the ComfyUI worker at ${sanitizeTargetUrl(target.url)}`;
+      return `the ComfyUI worker at ${sanitizeComfyUrl(target.url)}`;
   }
 }

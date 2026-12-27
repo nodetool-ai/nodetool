@@ -1506,7 +1506,7 @@ export class ChatTurnHandler {
   ): Promise<string | null> {
     if (!ctx.storage) return null;
     const ext = IMAGE_MIME_TO_EXT[mimeType] ?? "png";
-    const key = `${randomUUID()}.${ext}`;
+    const key = `temp/${randomUUID()}.${ext}`;
     try {
       await ctx.storage.store(key, bytes, mimeType);
       registerTemporaryImageHandle(ctx, key);

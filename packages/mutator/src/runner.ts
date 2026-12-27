@@ -13,15 +13,25 @@ export interface CommandResult {
 export interface CommandRunner {
   verbose: boolean;
   run(command: string, cwd: string, timeoutSeconds: number | null): Promise<CommandResult>;
+  dispose?(): void;
 }
 
 const OUTPUT_LIMIT = 64 * 1024;
 
 export class ShellRunner implements CommandRunner {
+  private readonly active = new Set<() => void>();
+
   constructor(
     public readonly verbose = false,
     private readonly env: NodeJS.ProcessEnv = process.env
   ) {}
+
+  dispose(): void {
+    for (const abort of [...this.active]) {
+      abort();
+    }
+    this.active.clear();
+  }
 
   run(command: string, cwd: string, timeoutSeconds: number | null): Promise<CommandResult> {
     if (this.verbose) {
@@ -61,15 +71,22 @@ export class ShellRunner implements CommandRunner {
               child.stderr.destroy();
               deadline = setTimeout(() => finish(128), 1000);
             }, timeoutSeconds * 1000);
+      const abort = () => {
+        finish(128);
+      };
+      this.active.add(abort);
       const finish = (code: number) => {
         if (finished) return;
         finished = true;
+        this.active.delete(abort);
         if (timer) {
           clearTimeout(timer);
         }
         if (deadline) clearTimeout(deadline);
         // A test runner can leave workers behind after its main process exits.
         killGroup(child.pid);
+        child.stdout.destroy();
+        child.stderr.destroy();
         resolvePromise({ code, timedOut, seconds: (performance.now() - started) / 1000, output });
       };
       child.once("error", (error) => {

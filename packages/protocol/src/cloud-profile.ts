@@ -247,8 +247,8 @@ export const NON_CLOUD_PROVIDER_IDS: readonly string[] = [
   "antigravity",
   // A personal account reached by spawning the local `copilot` CLI.
   "copilot",
-  // A logged-in Dreamina tab in the user's own Chrome, reached through the
-  // NodeTool extension.
+  // Local `dreamina-canvas` CLI (with Chrome tab fallback for video recreate
+  // and music).
   "dreamina",
   // A logged-in chatgpt.com tab in the user's own Chrome, reached through the
   // NodeTool extension.

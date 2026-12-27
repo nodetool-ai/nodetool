@@ -75,7 +75,7 @@ export function createCoreExecutionHost(options: CoreExecutionOptions = {}): Cor
     if (nodeType === 'nodetool.http.Request') { Object.assign(propertyTypes,{url:'str',method:'str',body:'str'}); }
     const required = nodeType === 'nodetool.http.Request' ? ['url'] : [];
     const outputTypes = Object.keys(outputs).length === 1 && outputs.output === 'any' && nodeType.startsWith('nodetool.constant.') ? {output:propertyTypes.value} : outputs;
-    register({required,type: {nodeType, propertyTypes, outputs:outputTypes, supportsDynamicInputs: nodeType === 'nodetool.text.Concat' || nodeType === 'nodetool.text.Template', descriptorDefaults: {input_mode:'buffered', retry_safe:false}}, create: (_node, request) => ({appendStaticInputs:nodeType === 'nodetool.constant.List' || nodeType === 'nodetool.constant.TextList' ? ['value'] : undefined,process: inputs => process(inputs, request)})});
+    register({required,type: {nodeType, propertyTypes, outputs:outputTypes, supportsDynamicInputs: nodeType === 'nodetool.text.Concat' || nodeType === 'nodetool.text.Template', descriptorDefaults: {input_mode:'buffered', retry_safe:false}}, create: (node, request) => ({appendStaticInputs:nodeType === 'nodetool.constant.List' || nodeType === 'nodetool.constant.TextList' ? ['value'] : undefined,process: inputs => process({...(node.properties ?? {}), ...(node.dynamic_properties ?? {}), ...inputs}, request)})});
   };
   const constants = {Bool:false,Integer:0,Float:0,String:'',List:[],TextList:[],Dict:{},JSON:{}};
   for (const [name,fallback] of Object.entries(constants)) {
@@ -99,20 +99,38 @@ export function createCoreExecutionHost(options: CoreExecutionOptions = {}): Cor
   simple('nodetool.control.If', async inputs => inputs.condition ? {if_true: inputs.value ?? null} : {if_false: inputs.value ?? null}, {if_true:'any',if_false:'any'});
   simple('nodetool.text.Concat', async inputs => ({output: Object.values(inputs).flatMap(value => Array.isArray(value) ? value : [value]).map(value => String(value ?? '')).join('')}));
   simple('nodetool.text.Template', async inputs => {
-    let result = String(inputs.string ?? '');
-    for (const [key,value] of Object.entries(inputs)) {
+    const template = String(inputs.string ?? '');
+    const values = new Map<string, string>();
+    for (const [key, value] of Object.entries(inputs)) {
       if (key === 'string') { continue; }
-      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      result = result.replace(new RegExp(`\\{\\{\\s*${escaped}\\s*\\}\\}|(?<!\\{)\\{${escaped}\\}(?!\\})`, 'g'), () => String(value ?? ''));
+      values.set(key, String(value ?? ''));
     }
-    return {output:result};
+    if (values.size === 0) { return { output: template }; }
+    const result = template.replace(
+      /\{\{([^{}]*)\}\}|(?<!\{)\{([^{}]*)\}(?!\})/g,
+      (match, doubleRaw: string | undefined, singleRaw: string | undefined) => {
+        if (doubleRaw !== undefined) {
+          const exact = values.get(doubleRaw);
+          if (exact !== undefined) { return exact; }
+          const trimmed = values.get(doubleRaw.trim());
+          if (trimmed !== undefined) { return trimmed; }
+          return match;
+        }
+        if (singleRaw !== undefined) {
+          const exact = values.get(singleRaw);
+          if (exact !== undefined) { return exact; }
+        }
+        return match;
+      }
+    );
+    return { output: result };
   });
   simple('nodetool.json.Parse', async inputs => ({output: JSON.parse(String(inputs.text ?? inputs.value ?? ''))}));
   simple('nodetool.json.Stringify', async inputs => ({output: JSON.stringify(inputs.value)}));
   simple('nodetool.http.Request', async (inputs,request) => {
-    const method = String(inputs.method ?? 'GET').toUpperCase();
+    const method = (String(inputs.method ?? '').trim() || 'GET').toUpperCase();
     const init: RequestInit = {method,signal:request.signal};
-    if (isText(inputs.body)) { init.body = inputs.body; }
+    if (isText(inputs.body) && method !== 'GET' && method !== 'HEAD') { init.body = inputs.body; }
     const response = await safeFetch(String(inputs.url), init);
     return {output:await response.text(), status:response.status};
   }, {output:'str',status:'int'});

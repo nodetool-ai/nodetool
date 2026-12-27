@@ -76,6 +76,39 @@ describe("FileUserManager.addUser", () => {
     };
     expect(raw.version).toBe("1.0");
   });
+
+  it("persists, rotates, verifies, and removes a '__proto__' user without mutating prototypes", async () => {
+    const created = await manager.addUser("__proto__", "admin");
+
+    const listed = await manager.listUsers();
+    expect(Object.getPrototypeOf(listed)).toBe(Object.prototype);
+    expect(Object.hasOwn(listed, "__proto__")).toBe(true);
+
+    const fetched = await manager.getUser("__proto__");
+    expect(fetched).not.toBeNull();
+    expect(fetched!.id).toBe(created.userId);
+    expect(fetched!.username).toBe("__proto__");
+    expect(fetched!.role).toBe("admin");
+
+    expect((await manager.verifyToken(created.token))?.id).toBe(created.userId);
+    await expect(manager.addUser("__proto__")).rejects.toThrow(
+      /already exists/i
+    );
+
+    const rotated = await manager.resetToken("__proto__");
+    expect(rotated.userId).toBe(created.userId);
+    expect(rotated.token).not.toBe(created.token);
+    expect(await manager.verifyToken(created.token)).toBeNull();
+    expect((await manager.verifyToken(rotated.token))?.id).toBe(created.userId);
+
+    const afterReset = await manager.listUsers();
+    expect(Object.getPrototypeOf(afterReset)).toBe(Object.prototype);
+    expect(Object.hasOwn(afterReset, "__proto__")).toBe(true);
+
+    await manager.removeUser("__proto__");
+    expect(await manager.getUser("__proto__")).toBeNull();
+    expect(await manager.verifyToken(rotated.token)).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------

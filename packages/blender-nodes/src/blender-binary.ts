@@ -73,6 +73,36 @@ function parseVersion(output: string): [number, number, number] | null {
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
+/** Env keys a Blender child may inherit. Everything else stays out. */
+export const BLENDER_ALLOWED_ENV_KEYS = [
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "LANG",
+  "SYSTEMROOT",
+  "CUDA_VISIBLE_DEVICES"
+] as const;
+
+/** Build the scrubbed environment passed to Blender child processes. */
+export function scrubbedBlenderEnv(
+  extra?: Readonly<Record<string, string>>
+): Record<string, string> {
+  const entries: Array<[string, string]> = [];
+  if (IS_NODE) {
+    const procEnv = safeProcessEnv();
+    for (const key of BLENDER_ALLOWED_ENV_KEYS) {
+      const value = procEnv[key];
+      if (value !== undefined) entries.push([key, value]);
+    }
+  }
+  if (extra) {
+    for (const [key, value] of Object.entries(extra)) {
+      entries.push([key, value]);
+    }
+  }
+  return Object.fromEntries(entries);
+}
+
 interface ProbeFailure {
   candidate: string;
   detail: string;
@@ -86,7 +116,7 @@ async function probe(candidate: string): Promise<{
     const { stdout, stderr, exitCode } = await runHostBinary(
       candidate,
       ["--version"],
-      { cwd: ".", timeoutMs: 15000 }
+      { cwd: ".", timeoutMs: 15000, env: scrubbedBlenderEnv() }
     );
     if (exitCode !== 0) {
       return {

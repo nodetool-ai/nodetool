@@ -20,6 +20,7 @@ contract is `storyboard-core`. The brief shapes are the board skills
 | `get(id)` | Reads the brief, style, aspect ratio, models, `revision`, and every shot with its id, index, slug, action, camera, motion, duration, status, `has_still`, `has_clip` and `covered_by`. | The board |
 | `edit(id, ops, {expected_revision})` | Applies ops in order and saves. It spends nothing. `expected_revision` refuses the edit when the board changed after you read it. | The result of each op |
 | `renderStills(id, {targets, provider, model, style, stale_only, concurrency})` | Makes keyframe stills with the image model. | The stills it made |
+| `renderSceneClips(id, {targets, provider, model, resolution, max_seconds, dry_run, concurrency})` | Preferred. Renders neighboring shots of a scene as one video. Expensive. | The groups rendered or blocked, and `single_shot_ids` |
 | `renderClips(id, {targets, provider, model, resolution, mode, stale_only, concurrency})` | Makes clips with the video model. This is the expensive step. | The clips it made, and the shots it skipped |
 | `reviseClip(id, target, instruction, {provider, model})` | Changes one clip with a video-to-video edit: "make it darker, add rain". | The new take |
 | `assembleTimeline(id, {name, fps})` | Lays the rendered clips end to end into a timeline. | The timeline id, and what it skipped |
@@ -88,7 +89,8 @@ await nodetool.storyboards.edit(id, [
 await nodetool.storyboards.renderStills(id);   // cheap: review only, never a video input
 // … view the stills, fix shots with update_shot, render again with stale_only …
 // Confirm the shot count and the clip cost with the user before this call.
-await nodetool.storyboards.renderClips(id);    // expensive: every shot that needs a clip
+await nodetool.storyboards.renderSceneClips(id); // expensive: groups of shots as one video each
+await nodetool.storyboards.renderClips(id);    // expensive: the lone shots that remain
 const cut = await nodetool.storyboards.assembleTimeline(id);
 ```
 

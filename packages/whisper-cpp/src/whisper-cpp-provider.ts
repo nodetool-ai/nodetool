@@ -74,9 +74,12 @@ export class WhisperCppProvider extends BaseProvider {
     options: TranscribeOptions,
     signal?: AbortSignal
   ): Promise<ASRResult> {
+    signal?.throwIfAborted();
+    const variant = await resolveVariant(this.gpuBackend);
+    signal?.throwIfAborted();
     return contextCache.withContext(
       modelPath,
-      await resolveVariant(this.gpuBackend),
+      variant,
       this.gpuBackend !== "cpu",
       async (context) => {
         signal?.throwIfAborted();
@@ -84,7 +87,7 @@ export class WhisperCppProvider extends BaseProvider {
           ...options,
           maxThreads: Math.max(1, Math.min(8, availableParallelism() - 1))
         });
-        const abort = () => {
+        const abort = (): void => {
           void task.stop().catch(() => {
             /* The task promise reports native failures. */
           });
@@ -104,7 +107,8 @@ export class WhisperCppProvider extends BaseProvider {
         } finally {
           signal?.removeEventListener("abort", abort);
         }
-      }
+      },
+      signal
     );
   }
   override async automaticSpeechRecognition(args: AsrArgs): Promise<ASRResult> {

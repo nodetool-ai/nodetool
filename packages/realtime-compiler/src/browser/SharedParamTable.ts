@@ -3,13 +3,14 @@
 
 export const SHARED_PARAM_TABLE_MAGIC = 0x4e545054; // "NTPT"
 export const SHARED_PARAM_TABLE_VERSION = 1;
-export const SHARED_PARAM_HEADER_WORDS = 4;
+export const SHARED_PARAM_HEADER_WORDS = 5;
 export const SHARED_PARAM_ENTRY_WORDS = 4;
 
 const MAGIC_WORD = 0;
 const VERSION_WORD = 1;
 const CAPACITY_WORD = 2;
 const GLOBAL_SEQ_WORD = 3;
+const EPOCH_WORD = 4;
 
 const ENTRY_SEQ_OFFSET = 0;
 const ENTRY_SLOT_ID_OFFSET = 1;
@@ -48,6 +49,7 @@ export function createSharedParamBuffer(capacity = 256): SharedArrayBuffer {
   Atomics.store(words, VERSION_WORD, SHARED_PARAM_TABLE_VERSION);
   Atomics.store(words, CAPACITY_WORD, capacity);
   Atomics.store(words, GLOBAL_SEQ_WORD, 0);
+  Atomics.store(words, EPOCH_WORD, 0);
   for (let i = 0; i < capacity; ++i) {
     const base = SHARED_PARAM_HEADER_WORDS + i * SHARED_PARAM_ENTRY_WORDS;
     Atomics.store(words, base + ENTRY_SEQ_OFFSET, 0);
@@ -79,7 +81,11 @@ export class SharedParamWriter {
     return this.capacity;
   }
 
-  configureSlots(slotIds: readonly number[], initialValues?: readonly number[]): void {
+  configureSlots(
+    slotIds: readonly number[],
+    initialValues?: readonly number[],
+    epoch?: number,
+  ): void {
     if (slotIds.length > this.capacity) {
       throw new RangeError(`Plan requires ${slotIds.length} params, exceeding shared capacity ${this.capacity}`);
     }
@@ -99,6 +105,11 @@ export class SharedParamWriter {
         this.slotToEntry.set(slotId, i);
         this.lastValues.set(slotId, value);
       }
+    }
+    if (epoch !== undefined) {
+      Atomics.store(this.words, EPOCH_WORD, epoch | 0);
+    } else {
+      Atomics.add(this.words, EPOCH_WORD, 1);
     }
     Atomics.add(this.words, GLOBAL_SEQ_WORD, 1);
   }
@@ -180,6 +191,7 @@ export class SharedParamReader {
   private readonly capacity: number;
   private readonly seenRevisions: Int32Array;
   private lastGlobalSeq = -1;
+  private expectedEpoch: number | null = null;
 
   constructor(buffer: SharedArrayBuffer) {
     this.words = new Int32Array(buffer);
@@ -193,9 +205,10 @@ export class SharedParamReader {
     this.seenRevisions = new Int32Array(this.capacity);
   }
 
-  resetCursor(): void {
+  resetCursor(expectedEpoch?: number): void {
     this.lastGlobalSeq = -1;
     this.seenRevisions.fill(0);
+    this.expectedEpoch = expectedEpoch !== undefined ? (expectedEpoch | 0) : null;
   }
 
   /**
@@ -203,6 +216,12 @@ export class SharedParamReader {
    * entry. Contended entries retain their prior value without blocking.
    */
   readUpdated(onValue: (slotId: number, value: number) => void): SharedParamReadStats {
+    if (this.expectedEpoch !== null) {
+      const tableEpoch = Atomics.load(this.words, EPOCH_WORD);
+      if (tableEpoch !== this.expectedEpoch) {
+        return { applied: 0, contended: 0 };
+      }
+    }
     const globalSeq = Atomics.load(this.words, GLOBAL_SEQ_WORD);
     if (globalSeq === this.lastGlobalSeq) {
       return { applied: 0, contended: 0 };

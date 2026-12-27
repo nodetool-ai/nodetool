@@ -412,7 +412,7 @@ function spawnBounded(
       }
       reject(err);
     });
-    child.on("close", (code) => {
+    child.on("close", (code, closeSignal) => {
       done();
       if (aborted) {
         reject(abortReason());
@@ -438,10 +438,44 @@ function spawnBounded(
         });
         return;
       }
-      resolve({ stdout, stderr, exitCode: code ?? 0, truncated });
+      if (code === null) {
+        const signalNumber =
+          closeSignal !== null ? POSIX_SIGNAL_NUMBERS[closeSignal] : undefined;
+        const exitCode =
+          typeof signalNumber === "number" ? 128 + signalNumber : 1;
+        const note = closeSignal
+          ? `Process terminated by signal ${closeSignal}`
+          : "Process terminated without an exit code";
+        resolve({
+          stdout,
+          stderr: stderr ? `${stderr}\n${note}` : note,
+          exitCode,
+          truncated
+        });
+        return;
+      }
+      resolve({ stdout, stderr, exitCode: code, truncated });
     });
   });
 }
+
+const POSIX_SIGNAL_NUMBERS: Partial<Record<NodeJS.Signals, number>> = {
+  SIGHUP: 1,
+  SIGINT: 2,
+  SIGQUIT: 3,
+  SIGILL: 4,
+  SIGTRAP: 5,
+  SIGABRT: 6,
+  SIGBUS: 7,
+  SIGFPE: 8,
+  SIGKILL: 9,
+  SIGUSR1: 10,
+  SIGSEGV: 11,
+  SIGUSR2: 12,
+  SIGPIPE: 13,
+  SIGALRM: 14,
+  SIGTERM: 15
+};
 
 const EXT_MIME: Record<string, string> = {
   mp4: "video/mp4",

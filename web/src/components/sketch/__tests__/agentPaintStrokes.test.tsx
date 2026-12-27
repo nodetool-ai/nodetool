@@ -34,10 +34,9 @@ import { createDefaultDocument, type Layer } from "../types";
 // by hooks/__tests__/useResolvedMediaUri.test.tsx).
 jest.mock("../../../hooks/useResolvedMediaUri");
 
-jest.mock("../SketchAgentPanel", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../SketchAgentPanel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 

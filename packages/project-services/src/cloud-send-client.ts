@@ -495,7 +495,9 @@ async function planWorkspaceFiles(
   const files: CapturedWorkspaceFile[] = [];
   for (const file of found) {
     const base = bases.get(file.path);
-    if (base && Number(base.size) === file.size && Number(base.mtime_ms) === file.modifiedAt) continue;
+    // Whole milliseconds, as a BIGINT column holds them.
+    const mtimeMs = Math.floor(file.modifiedAt);
+    if (base && Number(base.size) === file.size && Number(base.mtime_ms) === mtimeMs) continue;
     const hash = await contentHashOfWorkspaceFile(workspace, file.path);
     await pausePoint("send.capture.workspace-file-read");
     const after = await workspace.stat(file.path);
@@ -508,7 +510,7 @@ async function planWorkspaceFiles(
       size: file.size,
       base_hash: base?.base_hash ?? null
     });
-    files.push({ path: file.path, hash, size: file.size, mtimeMs: file.modifiedAt });
+    files.push({ path: file.path, hash, size: file.size, mtimeMs });
   }
   // A path with a base and no file is a deletion for the review to confirm.
   // A path that still holds a file which is no longer a workspace file, such
@@ -669,7 +671,12 @@ async function finishCommitted(
     for (const file of plan.workspaceFiles ?? []) {
       // A file the person left out keeps its old base, so it is offered again.
       if (keptPaths.has(file.path) || !sentPaths.has(file.path)) continue;
-      await setCloudLinkWorkspaceFileBase(link, { path: file.path, hash: file.hash, size: file.size, mtimeMs: file.mtimeMs });
+      await setCloudLinkWorkspaceFileBase(link, {
+        path: file.path,
+        hash: file.hash,
+        size: file.size,
+        mtimeMs: Math.floor(file.mtimeMs)
+      });
     }
     for (const operation of plan.manifest.file_operations ?? []) {
       if (operation.op === "delete_workspace_file") await deleteCloudLinkWorkspaceFile(link.id, operation.path);

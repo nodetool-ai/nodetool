@@ -1,7 +1,14 @@
-import { BaseNode, prop } from "@nodetool-ai/node-sdk";
+import {
+  BaseNode,
+  isBoolean,
+  isFiniteNumber,
+  isNonEmptyString,
+  isString,
+  prop
+} from "@nodetool-ai/node-sdk";
 import type { ChartConfig, ChartData, ChartSeries } from "@nodetool-ai/protocol";
 import { loadCanvas } from "@nodetool-ai/runtime";
-import { asRows, type DataframeInput } from "./data.js";
+import { asRows, type CellValue, type DataframeInput } from "./data.js";
 
 /** Output handles ChartRendererLibNode.process() emits. */
 type ChartRendererLibNodeOutputs = {
@@ -10,19 +17,56 @@ type ChartRendererLibNodeOutputs = {
 
 type ChartType = "bar" | "line" | "scatter";
 
-/** Seaborn plot kinds a chart config can name, mapped to what chart.js draws. */
+/** Plot kinds a chart config can name, mapped to what chart.js draws. */
 const PLOT_TYPE_CHARTS = {
+  bar: "bar",
   scatter: "scatter",
+  scatterplot: "scatter",
   line: "line",
+  lineplot: "line",
   barplot: "bar",
   histplot: "bar",
+  histogram: "bar",
   boxplot: "bar",
+  box: "bar",
   pointplot: "line",
   countplot: "bar"
 } as const satisfies Record<string, ChartType>;
 
 function isPlotType(plot: string): plot is keyof typeof PLOT_TYPE_CHARTS {
   return Object.hasOwn(PLOT_TYPE_CHARTS, plot);
+}
+
+function seriesText(
+  series: ChartSeries,
+  primary: keyof ChartSeries,
+  fallback?: keyof ChartSeries
+): string | undefined {
+  const first = series[primary];
+  if (isNonEmptyString(first)) {
+    return first;
+  }
+  if (fallback !== undefined) {
+    const second = series[fallback];
+    if (isNonEmptyString(second)) {
+      return second;
+    }
+  }
+  return undefined;
+}
+
+function toNumericCell(value: CellValue | undefined): number | null {
+  if (isFiniteNumber(value)) {
+    return value;
+  }
+  if (isBoolean(value)) {
+    return Number(value);
+  }
+  if (isString(value) && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
 }
 
 export class ChartRendererLibNode extends BaseNode {
@@ -150,78 +194,54 @@ export class ChartRendererLibNode extends BaseNode {
     for (let i = 0; i < records.length; i++) {
       const row = records[i];
       if (row) {
-        for (const key in row) {
-          if (Object.prototype.hasOwnProperty.call(row, key)) {
-            keys.add(key);
-          }
+        for (const key of Object.keys(row)) {
+          keys.add(key);
         }
       }
     }
     const colNames = [...keys];
-    const rows = records.map((r) => colNames.map((name) => r[name] ?? null));
+    const rows = records.map((r) =>
+      colNames.map((name) => (Object.hasOwn(r, name) ? (r[name] ?? null) : null))
+    );
 
-    const { createCanvas, Path2D: napiPath2D } = await loadCanvas();
-    let ChartJS: typeof import("chart.js");
-    try {
-      ChartJS = await import("chart.js");
-    } catch (e) {
-      throw new Error(
-        "Chart rendering requires 'chart.js'. " +
-          "Install it with: npm install chart.js. " +
-          `(${e instanceof Error ? e.message : String(e)})`
-      );
-    }
-
-    // chart.js reads globalThis.Path2D for path caching. Some peer libraries
-    // (e.g. @llamaindex/liteparse, used by ConvertToMarkdown for PDF text
-    // extraction) install a no-op Path2D stub so pdf.js can import in Node;
-    // chart.js then constructs that empty stub and crashes with
-    // "ctx.moveTo is not a function". Restore @napi-rs/canvas's real Path2D
-    // for the duration of rendering.
-    const previousPath2D = globalThis.Path2D;
-    // SAFETY: `lib.dom` types `Path2D` as a global class, so its declared type
-    // admits neither skia's constructor here nor the `delete` below. The
-    // `finally` restores exactly what `previousPath2D` captured.
-    (globalThis as { Path2D?: unknown }).Path2D = napiPath2D;
-
-    const { Chart, registerables } = ChartJS;
-    Chart.register(...registerables);
-
-    const configData: ChartData = config.data ?? {
+    const configData: ChartData = config?.data ?? {
       type: "chart_data",
       series: []
     };
     const series: ChartSeries[] = configData.series ?? [];
 
     const firstSeries: ChartSeries = series[0] ?? {};
-    const plotType = String(firstSeries.plot_type ?? "barplot").toLowerCase();
+    const plotType = (
+      seriesText(firstSeries, "plot_type", "type") ?? "barplot"
+    ).toLowerCase();
     const chartType: ChartType = isPlotType(plotType)
       ? PLOT_TYPE_CHARTS[plotType]
       : "bar";
 
     // Extract x and y column indices
-    const xCol = String(firstSeries.x ?? colNames[0] ?? "");
-    const yCol = String(firstSeries.y ?? colNames[1] ?? "");
+    const xCol = seriesText(firstSeries, "x_column", "x") ?? colNames[0] ?? "";
+    const yCol = seriesText(firstSeries, "y_column", "y") ?? colNames[1] ?? "";
     const xIdx = colNames.indexOf(xCol);
     const yIdx = colNames.indexOf(yCol);
 
     const labels =
       xIdx >= 0
-        ? rows.map((r) => String(r[xIdx]))
+        ? rows.map((r) => (r[xIdx] === null ? "" : String(r[xIdx])))
         : rows.map((_, i) => String(i));
-    const values = yIdx >= 0 ? rows.map((r) => Number(r[yIdx])) : [];
+    const values = yIdx >= 0 ? rows.map((r) => toNumericCell(r[yIdx])) : [];
 
     const datasets =
       series.length > 0
         ? series.map((s) => {
-            const sYCol = String(s.y ?? yCol);
+            const sYCol = seriesText(s, "y_column", "y") ?? yCol;
             const sYIdx = colNames.indexOf(sYCol);
             const data =
-              sYIdx >= 0 ? rows.map((r) => Number(r[sYIdx])) : values;
+              sYIdx >= 0 ? rows.map((r) => toNumericCell(r[sYIdx])) : values;
+            const label = seriesText(s, "label") ?? sYCol;
             return {
-              label: sYCol,
+              label,
               data,
-              backgroundColor: s.color ? String(s.color) : undefined
+              backgroundColor: seriesText(s, "color")
             };
           })
         : [{ label: yCol, data: values }];
@@ -235,56 +255,102 @@ export class ChartRendererLibNode extends BaseNode {
         // around the plot area.
         layout: { padding: this.trim_margins ? 0 : 8 },
         plugins: {
-          title: config.title
+          title: config?.title
             ? { display: true, text: String(config.title) }
             : undefined
         },
         scales: {
-          x: config.x_label
+          x: config?.x_label
             ? { title: { display: true, text: String(config.x_label) } }
             : undefined,
-          y: config.y_label
+          y: config?.y_label
             ? { title: { display: true, text: String(config.y_label) } }
             : undefined
         }
       }
     };
 
+    const { createCanvas, Path2D: napiPath2D } = await loadCanvas();
+    let ChartJS: typeof import("chart.js");
+    try {
+      ChartJS = await import("chart.js");
+    } catch (e) {
+      throw new Error(
+        "Chart rendering requires 'chart.js'. " +
+          "Install it with: npm install chart.js. " +
+          `(${e instanceof Error ? e.message : String(e)})`
+      );
+    }
+
+    const { Chart, registerables } = ChartJS;
     const backgroundColor = this.background_color;
     const cvs = createCanvas(width, height);
     const ctx = cvs.getContext("2d");
+    // SAFETY: Chart.js only draws through the 2D methods a skia canvas
+    // implements. The DOM `CanvasRenderingContext2D` it names also declares
+    // members skia cannot have (`drawFocusIfNeeded`, an `HTMLCanvasElement`
+    // `canvas`) and Chart.js never calls.
+    const chartCtx: CanvasRenderingContext2D = ctx as typeof ctx &
+      CanvasRenderingContext2D;
 
-    // Fill background
-    ctx.fillStyle = backgroundColor;
-    ctx.fillRect(0, 0, width, height);
+    // chart.js reads globalThis.Path2D for path caching. Some peer libraries
+    // (e.g. @llamaindex/liteparse, used by ConvertToMarkdown for PDF text
+    // extraction) install a no-op Path2D stub so pdf.js can import in Node;
+    // chart.js then constructs that empty stub and crashes with
+    // "ctx.moveTo is not a function". Restore @napi-rs/canvas's real Path2D
+    // for the duration of rendering.
+    const previousPath2D = globalThis.Path2D;
+    // SAFETY: `lib.dom` types `Path2D` as a global class, so its declared type
+    // admits neither skia's constructor here nor the `delete` below. The
+    // `finally` restores exactly what `previousPath2D` captured.
+    (globalThis as { Path2D?: unknown }).Path2D = napiPath2D;
 
+    let chart: InstanceType<typeof Chart> | undefined;
     let buffer: Buffer;
     try {
-      // SAFETY: Chart.js only draws through the 2D methods a skia canvas
-      // implements. The DOM `CanvasRenderingContext2D` it names also declares
-      // members skia cannot have (`drawFocusIfNeeded`, an `HTMLCanvasElement`
-      // `canvas`) and Chart.js never calls.
-      const chartCtx: CanvasRenderingContext2D = ctx as typeof ctx &
-        CanvasRenderingContext2D;
-      const chart = new Chart(chartCtx, {
+      Chart.register(...registerables);
+      chart = new Chart(chartCtx, {
         ...chartConfig,
         options: {
           ...chartConfig.options,
           responsive: false,
           animation: false
-        }
+        },
+        plugins: backgroundColor
+          ? [
+              {
+                id: "chartRendererBackground",
+                beforeDraw(chartInstance) {
+                  const { ctx: chartCanvasCtx } = chartInstance;
+                  chartCanvasCtx.save();
+                  chartCanvasCtx.globalCompositeOperation = "destination-over";
+                  chartCanvasCtx.fillStyle = backgroundColor;
+                  chartCanvasCtx.fillRect(
+                    0,
+                    0,
+                    chartInstance.width,
+                    chartInstance.height
+                  );
+                  chartCanvasCtx.restore();
+                }
+              }
+            ]
+          : []
       });
       chart.draw();
 
       buffer = cvs.toBuffer("image/png");
-      chart.destroy();
     } finally {
-      if (previousPath2D === undefined) {
-        // SAFETY: nothing declared `Path2D` before this render, so removing the
-        // one installed above restores the environment the node inherited.
-        delete (globalThis as { Path2D?: unknown }).Path2D;
-      } else {
-        globalThis.Path2D = previousPath2D;
+      try {
+        (chart ?? Chart.getChart(chartCtx))?.destroy();
+      } finally {
+        if (previousPath2D === undefined) {
+          // SAFETY: nothing declared `Path2D` before this render, so removing the
+          // one installed above restores the environment the node inherited.
+          delete (globalThis as { Path2D?: unknown }).Path2D;
+        } else {
+          globalThis.Path2D = previousPath2D;
+        }
       }
     }
 

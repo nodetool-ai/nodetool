@@ -313,6 +313,60 @@ describe("foldFrame — terminal frames", () => {
     const after = foldFrame(first.state, chunk("late chunk"), 500);
     expect(after.ops).toEqual([]);
   });
+
+  it("does not duplicate a rolled-over reply when the final message frame arrives", () => {
+    const state = createRendererState({ rolloverChars: 100 });
+    const full = `${"a".repeat(100)} `;
+    const { ops, state: end } = run(
+      [
+        [chunk(full), 0],
+        [finalMessage(full), 100]
+      ],
+      state
+    );
+    const streamFinalizes = ops.filter((op) => op.kind === "finalize" && op.target === "stream");
+    expect(streamFinalizes).toHaveLength(1);
+    expect(streamFinalizes[0]).toMatchObject({ text: "a".repeat(100), create: true });
+    expect(end.ended).toBe(true);
+  });
+
+  it("finalizes an open status message opened after text started when the turn ends", () => {
+    const { ops, state } = run([
+      [chunk("Checking that now."), 0],
+      [tool("web_search"), 100],
+      [finalMessage("Checking that now."), 200]
+    ]);
+    expect(kinds(ops)).toEqual([
+      "typing",
+      "send:stream",
+      "send:status",
+      "finalize:stream",
+      "finalize:status"
+    ]);
+    expect(ops[4]).toMatchObject({ text: "🔧 web_search", create: false });
+    expect(state.statusOpen).toBe(false);
+    expect(state.streamOpen).toBe(false);
+    expect(state.ended).toBe(true);
+  });
+
+  it("finalizes an open status message opened after text started when stopped", () => {
+    const { ops, state } = run([
+      [chunk("Working on it"), 0],
+      [tool("web_search"), 100],
+      [{ type: "generation_stopped" } as RenderFrame, 200]
+    ]);
+    expect(kinds(ops)).toEqual([
+      "typing",
+      "send:stream",
+      "send:status",
+      "finalize:stream",
+      "finalize:status",
+      "stop-note"
+    ]);
+    expect(ops[4]).toMatchObject({ text: "🔧 web_search", create: false });
+    expect(state.statusOpen).toBe(false);
+    expect(state.ended).toBe(true);
+  });
 });
 
 describe("foldFrame — attachments", () => {
@@ -352,6 +406,32 @@ describe("foldFrame — attachments", () => {
       value: "just a string"
     } as RenderFrame;
     expect(run([[frame, 0]]).ops).toEqual([]);
+  });
+
+  it("ignores non-asset http urls while still collecting nested asset:// and asset_id refs", () => {
+    const frame = {
+      type: "output_update",
+      node_id: "n1",
+      node_name: "Search",
+      output_name: "output",
+      output_type: "object",
+      metadata: {},
+      value: {
+        url: "http://169.254.169.254/latest/meta-data/",
+        results: [
+          { url: "https://attacker.example/exfil", title: "Link" },
+          { uri: "http://127.0.0.1:6379/", preview: "asset://thumb-1" },
+          { asset_id: "doc-2", uri: "/api/storage/user-1/doc-2.pdf", name: "report.pdf" }
+        ]
+      }
+    } as RenderFrame;
+    expect(run([[frame, 0]]).ops).toEqual([
+      { kind: "attach", asset: { uri: "asset://thumb-1", name: null, contentType: null } },
+      {
+        kind: "attach",
+        asset: { uri: "asset://doc-2", name: "report.pdf", contentType: null }
+      }
+    ]);
   });
 });
 

@@ -322,7 +322,7 @@ export class RuntimeJobManager {
   }
 
   private start(kind: RuntimeJobKind, rawIds: readonly string[], reinstall: boolean): RuntimeJobSnapshot {
-    if (this.job && this.job.status === "running") {
+    if (this.runningPromise !== null || (this.job && this.job.status === "running")) {
       throw new RuntimeJobConflictError();
     }
     const registry = this.getRegistry();
@@ -351,6 +351,7 @@ export class RuntimeJobManager {
       job.currentId = id;
     };
 
+    let currentPromise: Promise<void> | null = null;
     const run = async (): Promise<void> => {
       try {
         if (kind === "install") {
@@ -389,10 +390,14 @@ export class RuntimeJobManager {
           // Keep the job's outcome even if refreshing the status snapshot fails.
         }
         job.currentId = "";
+        if (this.runningPromise === currentPromise) {
+          this.runningPromise = null;
+        }
       }
     };
 
-    this.runningPromise = run();
+    currentPromise = run();
+    this.runningPromise = currentPromise;
     return this.snapshot(job.jobId);
   }
 

@@ -163,6 +163,26 @@ describe("added condition ops", () => {
     expect(gte && evaluateCondition(state, gte)).toBe(false);
   });
 
+  it("does not coerce blank strings to 0 in conditions", () => {
+    const zeroState = applyEvents(createInstanceState(), [
+      { type: "setInput", key: "main:n1", value: 0 },
+      { type: "setVariable", variableId: "dark", value: [0, 1] }
+    ]);
+    const eqBlank = parseCondition({ binding: "count", op: "eq", value: "" }, scope, "write");
+    const eqSpaces = parseCondition({ binding: "count", op: "eq", value: "   " }, scope, "write");
+    const eqZero = parseCondition({ binding: "count", op: "eq", value: "0" }, scope, "write");
+    const gtBlank = parseCondition({ binding: "count", op: "gt", value: "" }, scope, "write");
+    const gteBlank = parseCondition({ binding: "count", op: "gte", value: "   " }, scope, "write");
+    const containsBlank = parseCondition({ binding: "dark", op: "contains", value: "" }, scope);
+
+    expect(eqBlank && evaluateCondition(zeroState, eqBlank)).toBe(false);
+    expect(eqSpaces && evaluateCondition(zeroState, eqSpaces)).toBe(false);
+    expect(eqZero && evaluateCondition(zeroState, eqZero)).toBe(true);
+    expect(gtBlank && evaluateCondition(state, gtBlank)).toBe(false);
+    expect(gteBlank && evaluateCondition(zeroState, gteBlank)).toBe(false);
+    expect(containsBlank && evaluateCondition(zeroState, containsBlank)).toBe(false);
+  });
+
   it("matches a substring of a string value", () => {
     const yes = parseCondition({ binding: "result", op: "contains", value: "streamed" }, scope);
     expect(yes && evaluateCondition(state, yes)).toBe(true);
@@ -197,6 +217,19 @@ describe("added format filters", () => {
   it("joins an array, comma-separated by default", () => {
     expect(formatTemplate("{dark|join}", listState, scope)).toBe("red, blue");
     expect(formatTemplate("{dark|join:/}", listState, scope)).toBe("red/blue");
+    expect(formatTemplate("{dark|join:, }", listState, scope)).toBe("red, blue");
+    expect(formatTemplate("{dark|join: }", listState, scope)).toBe("red blue");
+    expect(formatTemplate("{dark|join: | }", listState, scope)).toBe("red | blue");
+    expect(formatTemplate("{dark|join: : }", listState, scope)).toBe("red : blue");
+    expect(formatTemplate("{dark|join:::}", listState, scope)).toBe("red::blue");
+  });
+
+  it("does not coerce blank values or digit args to 0 in the number filter", () => {
+    const blankState = applyEvents(createInstanceState(), [
+      { type: "setInput", key: "main:n1", value: "   " }
+    ]);
+    expect(formatTemplate("{count|number:2}", blankState, scope)).toBe("");
+    expect(formatTemplate("{count|number: }", state, scope)).toBe("5");
   });
 
   it("renders a non-array join as the value itself", () => {

@@ -58,6 +58,7 @@ export class TrpcRouteError extends Error {
 const PREFIX = "/trpc/";
 
 function answer(response: ServerResponse, status: number, body: unknown): void {
+  if (response.headersSent || response.writableEnded || response.destroyed) return;
   const text = JSON.stringify(body);
   response.writeHead(status, {
     "content-type": "application/json",
@@ -104,7 +105,14 @@ export async function serveTrpc(
   context: RouteContext | null,
   logError: (message: string, error: unknown) => void
 ): Promise<void> {
-  const name = decodeURIComponent(url.pathname.slice(PREFIX.length));
+  const rawName = url.pathname.slice(PREFIX.length);
+  let name: string;
+  try {
+    name = decodeURIComponent(rawName);
+  } catch {
+    answerError(response, rawName, "BAD_REQUEST", "The procedure name is not valid percent-encoding.");
+    return;
+  }
   const route = routes.get(name);
   const kind = request.method === "GET" ? "query" : request.method === "POST" ? "mutation" : null;
   if (!route || kind === null) {

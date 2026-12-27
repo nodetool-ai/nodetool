@@ -744,16 +744,21 @@ describe("scenes do not change the cut", () => {
   const scenedShots = (sceneOf: Record<string, string> = SCENE_OF): Shot[] =>
     unscenedShots().map((shot) => ({ ...shot, scene_id: sceneOf[shot.id] }));
 
-  const screenplay = (shots: Shot[], boardScenes?: Scene[]): Screenplay => ({
-    type: "screenplay",
-    id: "screenplay-1",
-    title: "Harbour",
-    aspect_ratio: "16:9",
-    narration: "the light turns",
-    music_prompt: "low strings, no percussion",
-    shots,
-    ...(boardScenes ? { scenes: boardScenes } : {})
-  });
+  const screenplay = (shots: Shot[], boardScenes?: Scene[]): Screenplay => {
+    const doc: Screenplay = {
+      type: "screenplay",
+      id: "screenplay-1",
+      title: "Harbour",
+      aspect_ratio: "16:9",
+      narration: "the light turns",
+      music_prompt: "low strings, no percussion",
+      shots
+    };
+    if (boardScenes) {
+      doc.scenes = boardScenes;
+    }
+    return doc;
+  };
 
   const assemble = (board: Screenplay): AssembledTimeline =>
     buildStoryboardTimeline({
@@ -944,14 +949,22 @@ describe("shotClipPlacements", () => {
     );
     for (const clip of assembled) {
       const placement = placements.get(clip.storyboardShotId ?? "");
-      expect(placement).toEqual({
-        mediaType: clip.mediaType,
+      const expected: {
+        mediaType: "video" | "image";
+        assetId: string | undefined;
+        durationMs: number;
+        inPointMs?: number;
+        outPointMs?: number;
+      } = {
+        mediaType: clip.mediaType as "video" | "image",
         assetId: clip.currentAssetId,
-        durationMs: clip.durationMs,
-        ...(clip.inPointMs !== undefined
-          ? { inPointMs: clip.inPointMs, outPointMs: clip.outPointMs }
-          : {})
-      });
+        durationMs: clip.durationMs
+      };
+      if (clip.inPointMs !== undefined) {
+        expected.inPointMs = clip.inPointMs;
+        expected.outPointMs = clip.outPointMs;
+      }
+      expect(placement).toEqual(expected);
     }
     expect(assembled).toHaveLength(3);
     expect(placements.get("covered")).toMatchObject({
@@ -1002,5 +1015,168 @@ describe("retargetShotSourceClips", () => {
     const clips = [stamped({ id: "v", mediaType: "video", currentAssetId: "new" })];
 
     expect(retargetShotSourceClips(clips, target)).toBe(clips);
+  });
+
+  it("updates source in/out points on video and audio clips when sourceWindow changes (F21)", () => {
+    const clips = [
+      stamped({
+        id: "v",
+        mediaType: "video",
+        currentAssetId: "t1",
+        inPointMs: 3000,
+        outPointMs: 8000
+      }),
+      stamped({
+        id: "a",
+        mediaType: "audio",
+        storyboardElementId: "$source-audio",
+        currentAssetId: "t1",
+        inPointMs: 3000,
+        outPointMs: 8000
+      })
+    ];
+
+    const next = retargetShotSourceClips(clips, {
+      boardId: "b1",
+      shotId: "s1",
+      assetId: "t2",
+      sourceWindow: { startSeconds: 5, endSeconds: 10 }
+    });
+
+    expect(next).not.toBe(clips);
+    expect(next[0]).toMatchObject({
+      currentAssetId: "t2",
+      inPointMs: 5000,
+      outPointMs: 10000,
+      status: "generated"
+    });
+    expect(next[1]).toMatchObject({
+      currentAssetId: "t2",
+      inPointMs: 5000,
+      outPointMs: 10000,
+      status: "generated"
+    });
+  });
+
+  it("updates source in/out points even when assetId already matches and no-ops when both match (F21)", () => {
+    const clips = [
+      stamped({
+        id: "v",
+        mediaType: "video",
+        currentAssetId: "t1",
+        inPointMs: 3000,
+        outPointMs: 8000
+      })
+    ];
+
+    const same = retargetShotSourceClips(clips, {
+      boardId: "b1",
+      shotId: "s1",
+      assetId: "t1",
+      sourceWindow: { startSeconds: 3, endSeconds: 8 }
+    });
+    expect(same).toBe(clips);
+
+    const moved = retargetShotSourceClips(clips, {
+      boardId: "b1",
+      shotId: "s1",
+      assetId: "t1",
+      sourceWindow: { startSeconds: 5, endSeconds: 10 }
+    });
+    expect(moved).not.toBe(clips);
+    expect(moved[0]).toMatchObject({
+      currentAssetId: "t1",
+      inPointMs: 5000,
+      outPointMs: 10000
+    });
+  });
+
+  it("clears bounded source trims on video and audio clips when sourceWindow is null (F21)", () => {
+    const clips = [
+      stamped({
+        id: "v",
+        mediaType: "video",
+        currentAssetId: "scene-1",
+        inPointMs: 5000,
+        outPointMs: 10000
+      }),
+      stamped({
+        id: "a",
+        mediaType: "audio",
+        storyboardElementId: "$source-audio",
+        currentAssetId: "scene-1",
+        inPointMs: 5000,
+        outPointMs: 10000
+      })
+    ];
+
+    const next = retargetShotSourceClips(clips, {
+      boardId: "b1",
+      shotId: "s1",
+      assetId: "solo-unknown-duration",
+      sourceWindow: null
+    });
+
+    expect(next).not.toBe(clips);
+    expect(next[0]).toMatchObject({
+      currentAssetId: "solo-unknown-duration",
+      inPointMs: 0,
+      status: "generated"
+    });
+    expect(next[0].outPointMs).toBeUndefined();
+    expect("outPointMs" in next[0]).toBe(false);
+    expect(next[1]).toMatchObject({
+      currentAssetId: "solo-unknown-duration",
+      inPointMs: 0,
+      status: "generated"
+    });
+    expect(next[1].outPointMs).toBeUndefined();
+    expect("outPointMs" in next[1]).toBe(false);
+
+    // Repeating sourceWindow: null on the already-cleared clips is a no-op.
+    const repeat = retargetShotSourceClips(next, {
+      boardId: "b1",
+      shotId: "s1",
+      assetId: "solo-unknown-duration",
+      sourceWindow: null
+    });
+    expect(repeat).toBe(next);
+  });
+
+  it("clears an owner-head outPointMs when sourceWindow is null while leaving undefined sourceWindow untouched (F21)", () => {
+    const clips = [
+      stamped({
+        id: "v",
+        mediaType: "video",
+        currentAssetId: "scene-1",
+        inPointMs: 0,
+        outPointMs: 4000
+      })
+    ];
+
+    // Omitting sourceWindow preserves existing trim points.
+    const unchangedTrim = retargetShotSourceClips(clips, {
+      boardId: "b1",
+      shotId: "s1",
+      assetId: "other-asset"
+    });
+    expect(unchangedTrim[0]).toMatchObject({
+      currentAssetId: "other-asset",
+      inPointMs: 0,
+      outPointMs: 4000
+    });
+
+    // Explicitly passing null clears the obsolete outPointMs bound.
+    const cleared = retargetShotSourceClips(clips, {
+      boardId: "b1",
+      shotId: "s1",
+      assetId: "solo-unknown-duration",
+      sourceWindow: null
+    });
+    expect(cleared[0]).toMatchObject({
+      currentAssetId: "solo-unknown-duration",
+      inPointMs: 0
+    });
+    expect(cleared[0].outPointMs).toBeUndefined();
   });
 });

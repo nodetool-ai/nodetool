@@ -53,16 +53,32 @@ describe("GraphBuilder", () => {
     expect(errors.some((e) => e.includes("cycle"))).toBe(true);
   });
 
-  it("accepts a cycle that closes on a Loop node's feedback input", () => {
+  it("accepts a cycle that closes on a Loop node's feedback input and keeps all nodes in build() (u05-06)", () => {
     const builder = new GraphBuilder();
+    builder.addNode("init", "test.Init");
     builder.addNode("loop", "nodetool.control.Loop");
     builder.addNode("step", "test.Node");
+    builder.addNode("sink", "test.Sink");
+    expect(builder.addEdge("init", "out", "loop", "initial")).toHaveLength(0);
     expect(builder.addEdge("loop", "value", "step", "in")).toHaveLength(0);
     expect(builder.addEdge("step", "out", "loop", "next")).toHaveLength(0);
+    expect(builder.addEdge("loop", "done", "sink", "in")).toHaveLength(0);
     expect(builder.validate()).toEqual([]);
 
+    const built = builder.build();
+    const ids = built.nodes.map((n) => n.id);
+    expect(ids).toHaveLength(4);
+    expect(ids).toEqual(expect.arrayContaining(["init", "loop", "step", "sink"]));
+    expect(ids.indexOf("init")).toBeLessThan(ids.indexOf("loop"));
+    expect(ids.indexOf("loop")).toBeLessThan(ids.indexOf("step"));
+    expect(ids.indexOf("loop")).toBeLessThan(ids.indexOf("sink"));
+
     // Closing the same loop on a non-feedback input is still a cycle.
-    const errors = builder.addEdge("step", "out", "loop", "initial");
+    const builder2 = new GraphBuilder();
+    builder2.addNode("loop", "nodetool.control.Loop");
+    builder2.addNode("step", "test.Node");
+    expect(builder2.addEdge("loop", "value", "step", "in")).toHaveLength(0);
+    const errors = builder2.addEdge("step", "out", "loop", "initial");
     expect(errors.some((e) => e.includes("cycle"))).toBe(true);
   });
 

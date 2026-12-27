@@ -135,7 +135,7 @@ function assetContent(asset: Asset): Promise<ContentResult> {
 
 /** A project folder file's passages, or null when the file or its project is gone. */
 async function projectFileContent(userId: string, resourceId: string): Promise<ContentResult | null> {
-  const parsed = parseProjectFileResourceId(resourceId);
+  const parsed = parseProjectFileResourceId(resourceId, userId);
   if (!parsed) return null;
   const folders = projectFileSource();
   if (!folders) throw new Error("This process cannot read project folders.");

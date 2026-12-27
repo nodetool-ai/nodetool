@@ -335,6 +335,61 @@ describe("workflowToScript", () => {
     expect(await runNodeScript(workflowToScript(graph, { target: "node" }).code, {})).toEqual({});
   });
 
+  test("preserves SKIPPED across stream-collected buffers when an upstream branch is not taken", async () => {
+    const graph: Graph = {
+      nodes: [
+        { id: "if", type: "nodetool.control.If", data: { condition: false, value: ["a", "b"] } },
+        { id: "fe", type: "nodetool.control.ForEach", data: {} },
+        { id: "col", type: "nodetool.control.Collect", data: {} },
+        { id: "o", type: "nodetool.output.Output", data: { name: "collected" } }
+      ],
+      edges: [
+        { source: "if", sourceHandle: "if_true", target: "fe", targetHandle: "input_list" },
+        { source: "fe", sourceHandle: "output", target: "col", targetHandle: "input_item" },
+        { source: "col", sourceHandle: "output", target: "o", targetHandle: "value" }
+      ]
+    };
+    expect(await runNodeScript(workflowToScript(graph, { target: "node" }).code, {})).toEqual({});
+  });
+
+  test("preserves SKIPPED across forwarded intermediate Output buffers", async () => {
+    const graph: Graph = {
+      nodes: [
+        { id: "if", type: "nodetool.control.If", data: { condition: false, value: ["a", "b"] } },
+        { id: "fe", type: "nodetool.control.ForEach", data: {} },
+        { id: "mid", type: "nodetool.output.Output", data: { name: "mid" } },
+        { id: "col", type: "nodetool.control.Collect", data: {} },
+        { id: "o", type: "nodetool.output.Output", data: { name: "final" } }
+      ],
+      edges: [
+        { source: "if", sourceHandle: "if_true", target: "fe", targetHandle: "input_list" },
+        { source: "fe", sourceHandle: "output", target: "mid", targetHandle: "value" },
+        { source: "mid", sourceHandle: "output", target: "col", targetHandle: "input_item" },
+        { source: "col", sourceHandle: "output", target: "o", targetHandle: "value" }
+      ]
+    };
+    expect(await runNodeScript(workflowToScript(graph, { target: "node" }).code, {})).toEqual({});
+  });
+
+  test("a taken branch producing an empty stream still runs downstream Collect", async () => {
+    const graph: Graph = {
+      nodes: [
+        { id: "if", type: "nodetool.control.If", data: { condition: true, value: [] } },
+        { id: "fe", type: "nodetool.control.ForEach", data: {} },
+        { id: "col", type: "nodetool.control.Collect", data: {} },
+        { id: "o", type: "nodetool.output.Output", data: { name: "collected" } }
+      ],
+      edges: [
+        { source: "if", sourceHandle: "if_true", target: "fe", targetHandle: "input_list" },
+        { source: "fe", sourceHandle: "output", target: "col", targetHandle: "input_item" },
+        { source: "col", sourceHandle: "output", target: "o", targetHandle: "value" }
+      ]
+    };
+    expect(await runNodeScript(workflowToScript(graph, { target: "node" }).code, {})).toEqual({
+      collected: []
+    });
+  });
+
   test("correlation-dependent Zip is rejected during conversion", () => {
     const script = workflowToScript({ nodes: [{ id: "z", type: "nodetool.control.Zip", data: {} }], edges: [] }, { target: "node" });
     expect(script.unsupported).toContainEqual(expect.objectContaining({ node_id: "z" }));

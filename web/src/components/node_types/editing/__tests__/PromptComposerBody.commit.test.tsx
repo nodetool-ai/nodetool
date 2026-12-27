@@ -48,14 +48,12 @@ jest.mock("../promptComposer/promptEditorState", () => ({
 
 // The asset typeahead/drop plugins don't participate in committing the prompt;
 // stub them so the editor stays light.
-jest.mock("../promptComposer/AssetMentionPlugin", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../promptComposer/AssetDropPlugin", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../promptComposer/AssetMentionPlugin", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../promptComposer/AssetDropPlugin", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 jest.mock("../../../../hooks/nodes/useBespokePropertyWriter", () => ({
   useBespokePropertyWriter: () => ({

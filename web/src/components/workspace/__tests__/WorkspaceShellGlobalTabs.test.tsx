@@ -72,14 +72,12 @@ jest.mock("../../ui_primitives", () => ({
   ...jest.requireActual("../../ui_primitives"),
   LoadingSpinner: () => <div role="status" aria-label="Loading" />
 }));
-jest.mock("../../panels/FrontendToolRuntimeSync", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../WorkspaceTabBar", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../panels/FrontendToolRuntimeSync", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../WorkspaceTabBar", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../TabContent", () => ({
   __esModule: true,
   default: () => <div>Tab surface</div>
@@ -88,18 +86,15 @@ jest.mock("../../projects/NewProjectSurface", () => ({
   __esModule: true,
   default: () => <div>New project</div>
 }));
-jest.mock("../../panels/PanelLeft", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../panels/PanelRight", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../panels/PanelBottom", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../panels/PanelLeft", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../panels/PanelRight", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../panels/PanelBottom", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../node_editor/Alert", () => ({
   __esModule: true,
   default: () => <div>Notification popups</div>

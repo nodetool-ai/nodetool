@@ -11,7 +11,7 @@
  * it, so one helper serves all of them.
  */
 
-type ToolError = { error: string };
+import type { ToolError } from "./tool-error.js";
 
 /** Longest name the routers accept for any of these documents. */
 export const MAX_DOCUMENT_NAME_LENGTH = 200;

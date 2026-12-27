@@ -316,7 +316,7 @@ const WEB_LIBRARY_SUITES =
   "npm run test --workspace=web -- src/components/assets/ src/components/asset_viewer/ " +
   "src/components/collections/ src/components/workflows/ stores/__tests__/AssetStore " +
   "stores/__tests__/AssetGridStore stores/__tests__/CollectionStore.test stores/__tests__/RecentAssetsStore " +
-  "stores/__tests__/WorkflowAssetStore stores/__tests__/WorkflowListViewStore " +
+  "stores/__tests__/WorkflowAssetStore " +
   "stores/__tests__/FavoriteWorkflowsStore serverState/__tests__/useAsset";
 const WEB_MODELS_SUITES =
   "npm run test --workspace=web -- src/components/hugging_face/ src/components/model_menu/ " +
@@ -2958,7 +2958,6 @@ export const SURFACES: SurfaceEntry[] = [
       "web/src/stores/CollectionStore.ts",
       "web/src/stores/RecentAssetsStore.ts",
       "web/src/stores/WorkflowAssetStore.ts",
-      "web/src/stores/WorkflowListViewStore.ts",
       "web/src/stores/FavoriteWorkflowsStore.ts",
       "web/src/serverState/useAsset.ts",
       "web/src/serverState/useAssetById.ts",
@@ -3126,6 +3125,8 @@ export const SURFACES: SurfaceEntry[] = [
       "demo/scripts/build-pattern-cast-media.mjs",
       "demo/scripts/record-comfy-challenge.mjs",
       "demo/scripts/record-new-design-showcase.mjs",
+      "demo/scripts/record-beat-sheet-demo.mjs",
+      "demo/scripts/record-step2-3-guided.mjs",
       "demo/webpack-stubs/"
     ]
   },
@@ -3823,7 +3824,11 @@ export const UNCLAIMED_PATHS: Record<string, string> = {
     "checks every directory ships, shipped-skill-names.test.ts checks the " +
     "calls each one names against the registry, and check-agents-docs.mjs " +
     "checks the frontmatter name, the one-document rule and the " +
-    ".claude/skills symlinks."
+    ".claude/skills symlinks.",
+  "wrong-stack-explainer/":
+    "Static HTML explainer for the wrong.systems integration plan, opened " +
+    "by hand in a browser. Nothing builds, imports or ships it, and no " +
+    "harness drives it."
 };
 
 /**

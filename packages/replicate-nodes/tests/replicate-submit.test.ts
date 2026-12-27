@@ -98,6 +98,82 @@ describe("assetToUrl with an upload context (upload paths)", () => {
     expect(ctx.uploadProviderMedia).not.toHaveBeenCalled();
   });
 
+  it("cancels the response body on non-OK fetches before falling back", async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      body: { cancel }
+    });
+    const ctx = uploadContext("https://replicate.delivery/unused");
+
+    const result = await assetToUrl(
+      { uri: "https://example.com/error.png" },
+      ctx
+    );
+    expect(result).toBe("https://example.com/error.png");
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(ctx.uploadProviderMedia).not.toHaveBeenCalled();
+  });
+
+  it("rejects responses whose Content-Length exceeds the 100 MB cap without buffering", async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    const arrayBuffer = vi.fn();
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({
+        "content-type": "image/png",
+        "content-length": String(100 * 1024 * 1024 + 1)
+      }),
+      body: { cancel },
+      arrayBuffer
+    });
+    const ctx = uploadContext("https://replicate.delivery/unused");
+
+    const result = await assetToUrl(
+      { uri: "https://example.com/huge.png" },
+      ctx
+    );
+    expect(result).toBe("https://example.com/huge.png");
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(arrayBuffer).not.toHaveBeenCalled();
+    expect(ctx.uploadProviderMedia).not.toHaveBeenCalled();
+  });
+
+  it("cancels streamed responses that exceed the 100 MB cap mid-transfer", async () => {
+    const oneMb = new Uint8Array(1024 * 1024);
+    let sent = 0;
+    const onCancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent >= 105) {
+          controller.close();
+          return;
+        }
+        sent += 1;
+        controller.enqueue(oneMb);
+      },
+      cancel() {
+        onCancel();
+      }
+    });
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ "content-type": "image/png" }),
+      body
+    });
+    const ctx = uploadContext("https://replicate.delivery/unused");
+
+    const result = await assetToUrl(
+      { uri: "https://example.com/stream-dos.png" },
+      ctx
+    );
+    expect(result).toBe("https://example.com/stream-dos.png");
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(sent).toBeLessThan(105);
+    expect(ctx.uploadProviderMedia).not.toHaveBeenCalled();
+  });
+
   it("returns null for un-fetchable local paths instead of a broken relative URL", async () => {
     // No storage in context and the local-server fetch fails — Replicate
     // cannot use a relative path, so the arg should be omitted (null).

@@ -91,12 +91,50 @@ export interface FeatureHost {
   readonly close: () => Promise<void>;
 }
 
-function checkDescriptor(descriptor: FeatureDescriptor): void {
-  if (!descriptor.id || descriptor.apiVersion !== FEATURE_API_VERSION) {
-    throw new FeatureConfigurationError(`Feature ${descriptor.id} requires unsupported API ${descriptor.apiVersion}`);
+function isPlainObject<T>(value: T): value is NonNullable<T> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString<T>(value: T): value is T & string {
+  return typeof value === "string";
+}
+
+function isCallable<Args extends readonly never[], Return>(
+  value: ((...args: Args) => Return) | void
+): value is (...args: Args) => Return {
+  return typeof value === "function";
+}
+
+function checkDescriptor(descriptor: FeatureDescriptor, expectedId?: string): void {
+  if (!isPlainObject(descriptor)) {
+    throw new FeatureConfigurationError(
+      expectedId ? `Feature ${expectedId} loaded an invalid descriptor` : "Feature descriptor must be an object"
+    );
+  }
+  if (!isString(descriptor.id) || descriptor.id.length === 0) {
+    throw new FeatureConfigurationError(
+      expectedId
+        ? `Feature ${expectedId} loaded descriptor ${String(descriptor.id)}`
+        : `Feature ${String(descriptor.id)} requires unsupported API ${String(descriptor.apiVersion)}`
+    );
+  }
+  if (descriptor.apiVersion !== FEATURE_API_VERSION) {
+    throw new FeatureConfigurationError(`Feature ${descriptor.id} requires unsupported API ${String(descriptor.apiVersion)}`);
+  }
+  if (descriptor.packageName !== undefined && (!isString(descriptor.packageName) || descriptor.packageName.length === 0)) {
+    throw new FeatureConfigurationError(`Feature ${descriptor.id} contains an invalid packageName`);
+  }
+  if (descriptor.packId !== undefined && descriptor.packId !== null && (!isString(descriptor.packId) || descriptor.packId.length === 0)) {
+    throw new FeatureConfigurationError(`Feature ${descriptor.id} contains an invalid packId`);
   }
   for (const values of [descriptor.requires, descriptor.capabilities, descriptor.nodeTypes]) {
-    if (values?.some((value) => !value) || new Set(values).size !== (values?.length ?? 0)) {
+    if (values === undefined) {
+      continue;
+    }
+    if (!Array.isArray(values)) {
+      throw new FeatureConfigurationError(`Feature ${descriptor.id} contains invalid declarations`);
+    }
+    if (values.some((value) => !isString(value) || value.length === 0) || new Set(values).size !== values.length) {
       throw new FeatureConfigurationError(`Feature ${descriptor.id} contains empty or duplicate declarations`);
     }
   }
@@ -120,25 +158,66 @@ export async function configureFeatures<Host>(
   host: Host,
   catalog: readonly FeatureDescriptor[] = []
 ): Promise<FeatureHost> {
-  const catalogDescriptors = new Map(catalog.map(descriptor => [descriptor.id, descriptor]));
+  const catalogDescriptors = new Map<string, FeatureDescriptor>();
+  const nodeOwners = new Map<string, string>();
+  const installedNodes = new Set<string>();
+  for (const descriptor of catalog) {
+    checkDescriptor(descriptor);
+    if (catalogDescriptors.has(descriptor.id)) {
+      throw new FeatureConfigurationError(`Feature ${descriptor.id} appears more than once in the catalog`);
+    }
+    catalogDescriptors.set(descriptor.id, descriptor);
+    for (const nodeType of descriptor.nodeTypes ?? []) {
+      const owner = nodeOwners.get(nodeType);
+      if (owner !== undefined) {
+        throw new FeatureConfigurationError(`Node ${nodeType} is declared by both ${owner} and ${descriptor.id}`);
+      }
+      nodeOwners.set(nodeType, descriptor.id);
+    }
+  }
+  const configuredIds = new Set<string>();
+  for (const entry of configured) {
+    if (!isPlainObject(entry) || !isString(entry.id) || entry.id.length === 0) {
+      throw new FeatureConfigurationError("Configured feature entry must have a non-empty id");
+    }
+    if (configuredIds.has(entry.id)) {
+      throw new FeatureConfigurationError(`Feature ${entry.id} is configured more than once`);
+    }
+    if (!isCallable(entry.load)) {
+      throw new FeatureConfigurationError(`Configured feature ${entry.id} is missing a load function`);
+    }
+    configuredIds.add(entry.id);
+  }
   const modules = new Map<string, ServerFeature<Host>>();
   const descriptors = new Map<string, FeatureDescriptor>();
   for (const entry of configured) {
-    if (modules.has(entry.id)) {
-      throw new FeatureConfigurationError(`Feature ${entry.id} is configured more than once`);
-    }
     let feature: ServerFeature<Host>;
     try {
       feature = await entry.load();
     } catch (cause) {
       throw new FeatureInitializationError(entry.id, `Loading configured feature ${entry.id} failed`, cause, catalogDescriptors.get(entry.id));
     }
-    checkDescriptor(feature.descriptor);
+    if (!isPlainObject(feature)) {
+      throw new FeatureConfigurationError(`Feature ${entry.id} loader did not return a feature object`);
+    }
+    checkDescriptor(feature.descriptor, entry.id);
     if (feature.descriptor.id !== entry.id) {
       throw new FeatureConfigurationError(`Feature ${entry.id} loaded descriptor ${feature.descriptor.id}`);
     }
+    if (!isCallable(feature.activate)) {
+      throw new FeatureConfigurationError(`Feature ${entry.id} is missing an activate function`);
+    }
     modules.set(entry.id, feature);
-    descriptors.set(entry.id, snapshot({ ...catalogDescriptors.get(entry.id), ...feature.descriptor }));
+    const catalogDescriptor = catalogDescriptors.get(entry.id);
+    descriptors.set(entry.id, snapshot({
+      id: feature.descriptor.id,
+      apiVersion: feature.descriptor.apiVersion,
+      packageName: feature.descriptor.packageName ?? catalogDescriptor?.packageName,
+      packId: feature.descriptor.packId !== undefined ? feature.descriptor.packId : catalogDescriptor?.packId,
+      requires: feature.descriptor.requires,
+      capabilities: feature.descriptor.capabilities,
+      nodeTypes: feature.descriptor.nodeTypes
+    }));
   }
   const remaining = new Map<string, number>();
   const dependents = new Map<string, string[]>();
@@ -174,23 +253,6 @@ export async function configureFeatures<Host>(
   if (ordered.length !== descriptors.size) {
     throw new FeatureConfigurationError("Feature prerequisites contain a cycle");
   }
-  const nodeOwners = new Map<string, string>();
-  const installedNodes = new Set<string>();
-  const catalogIds = new Set<string>();
-  for (const descriptor of catalog) {
-    checkDescriptor(descriptor);
-    if (catalogIds.has(descriptor.id)) {
-      throw new FeatureConfigurationError(`Feature ${descriptor.id} appears more than once in the catalog`);
-    }
-    catalogIds.add(descriptor.id);
-    for (const nodeType of descriptor.nodeTypes ?? []) {
-      const owner = nodeOwners.get(nodeType);
-      if (owner !== undefined) {
-        throw new FeatureConfigurationError(`Node ${nodeType} is declared by both ${owner} and ${descriptor.id}`);
-      }
-      nodeOwners.set(nodeType, descriptor.id);
-    }
-  }
   for (const descriptor of descriptors.values()) {
     for (const nodeType of descriptor.nodeTypes ?? []) {
       const owner = nodeOwners.get(nodeType);
@@ -202,24 +264,32 @@ export async function configureFeatures<Host>(
     }
   }
   const cleanup: Array<() => void | Promise<void>> = [];
-  const close = async (): Promise<void> => {
-    const errors: unknown[] = [];
-    while (cleanup.length > 0) {
-      try {
-        await cleanup.pop()?.();
-      } catch (error) {
-        errors.push(error);
-      }
+  let closePromise: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    if (!closePromise) {
+      closePromise = (async (): Promise<void> => {
+        const errors: unknown[] = [];
+        while (cleanup.length > 0) {
+          try {
+            await cleanup.pop()?.();
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+        if (errors.length > 0) {
+          throw new AggregateError(errors, "Closing server features failed");
+        }
+      })();
     }
-    if (errors.length > 0) {
-      throw new AggregateError(errors, "Closing server features failed");
-    }
+    return closePromise;
   };
   for (const id of ordered) {
     try {
       const dispose = await modules.get(id)?.activate(host);
-      if (dispose) {
+      if (isCallable(dispose)) {
         cleanup.push(dispose);
+      } else if (dispose !== undefined) {
+        throw new FeatureConfigurationError(`Feature ${id} returned a non-function disposer`);
       }
     } catch (cause) {
       try {
@@ -233,9 +303,9 @@ export async function configureFeatures<Host>(
     }
   }
   const features = Object.freeze([...descriptors.values()]);
-  const recoveryDescriptors = [...catalog, ...features];
+  const recoveryDescriptors = [...catalogDescriptors.values(), ...features];
   const recoveryPackages = new Map(recoveryDescriptors.flatMap(entry => entry.packageName ? [[entry.id, entry.packageName] as const] : []));
-  const recoveryPackIds = new Map(recoveryDescriptors.map(entry => [entry.id, entry.packId === undefined ? entry.id : entry.packId] as const));
+  const recoveryPackIds = new Map(recoveryDescriptors.flatMap(entry => entry.packId !== undefined ? [[entry.id, entry.packId] as const] : []));
   return {
     features,
     capabilities: Object.freeze([...new Set(features.flatMap((descriptor) => descriptor.capabilities ?? []))].sort()),

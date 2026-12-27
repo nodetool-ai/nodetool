@@ -191,3 +191,19 @@ it("names the runtime package to install when the binding is missing", async () 
     .catch((err: unknown) => err);
   expect(missingRuntimePackageOf(error)).toBe("whisper-cpp");
 });
+it("rejects immediately on an already-aborted signal without probing GPU or loading the model", async () => {
+  const { WhisperCppProvider } = await import("../src/whisper-cpp-provider.js");
+  const controller = new AbortController();
+  controller.abort(new Error("already cancelled"));
+  const provider = new WhisperCppProvider({ WHISPER_CPP_MODELS_DIR: dir });
+  await expect(
+    provider.transcribePcm(
+      join(dir, "ggml-base.en.bin"),
+      new ArrayBuffer(32000),
+      {},
+      controller.signal
+    )
+  ).rejects.toThrow("already cancelled");
+  expect(mocks.load).not.toHaveBeenCalled();
+  expect(mocks.transcribe).not.toHaveBeenCalled();
+});

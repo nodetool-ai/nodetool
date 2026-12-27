@@ -326,15 +326,20 @@ function readDynamicInputs(
   return (fromData ?? {}) as Record<string, DynamicSlotMeta>;
 }
 
+/** Explicit inline dynamic slot values, or undefined when the node carries none. */
+function readExplicitDynamicProperties(
+  node: GraphValidationNode
+): Record<string, unknown> | undefined {
+  return (
+    asRecord(node.dynamic_properties) ?? asRecord(node.data?.dynamic_properties)
+  );
+}
+
 /** Inline dynamic slot values, from either graph shape. */
 function readDynamicProperties(
   node: GraphValidationNode
 ): Record<string, unknown> {
-  return (
-    asRecord(node.dynamic_properties) ??
-    asRecord(node.data?.dynamic_properties) ??
-    {}
-  );
+  return readExplicitDynamicProperties(node) ?? {};
 }
 
 /** Typed dynamic output declarations, from either graph shape. */
@@ -1270,7 +1275,9 @@ function collectSlotTypeAliasIssues(
     }
   };
   for (const [slotName, slot] of Object.entries(readDynamicInputs(node))) {
-    check("input", slotName, slot?.type);
+    const slotType =
+      isRecord(slot) && !isString(slot.type) ? slot.type : slot;
+    check("input", slotName, slotType);
   }
   for (const [slotName, slotType] of Object.entries(
     readDynamicOutputs(node)
@@ -1514,19 +1521,30 @@ export function validateGraph(
     issues.push(...collectLeftoverWiringHandleIssues(id, type, node));
 
     if (!type || !isStaticallyKnownNode(registry, type)) continue;
+    const dynamicInputs =
+      asRecord(node.dynamic_inputs) ?? asRecord(node.data?.dynamic_inputs);
+    const dynamicProperties = readExplicitDynamicProperties(node);
     const propIssues = registry.validateNode(
       {
         id,
         type,
         properties: readProperties(node),
         // Without these the registry cannot reach validateDynamicSlots, so a
-        // slot declared `required` is never checked.
-        dynamic_inputs: readDynamicInputs(node),
-        dynamic_properties: readDynamicProperties(node)
+        // slot declared `required` is never checked. Leave `dynamic_properties`
+        // undefined when absent so BaseNode.validateProperties can fall back to
+        // dynamic values riding along in `properties`.
+        ...(dynamicInputs && {
+          dynamic_inputs: dynamicInputs as Record<string, DynamicSlotMeta>
+        }),
+        ...(dynamicProperties && { dynamic_properties: dynamicProperties })
       },
       connected
     );
     for (const pi of propIssues) {
+      // Inline dynamic slot type mismatches are reported below as warnings
+      // with code `dynamic_type_mismatch`; skip them here so they are not
+      // double-reported as `property` errors.
+      if (pi.code === "dynamic_type_mismatch") continue;
       issues.push({
         severity: "error",
         code: "property",
@@ -1724,10 +1742,18 @@ export function validateGraph(
     const slotNames = Object.keys(slots);
     if (slotNames.length === 0) continue;
     const id = String(node.id ?? "");
-    const values = readDynamicProperties(node);
+    const explicitValues = readExplicitDynamicProperties(node);
+    const meta = explicitValues
+      ? undefined
+      : registry.getMetadata(String(node.type ?? ""));
+    const declaredNames = meta
+      ? new Set(meta.properties.map((p) => p.name))
+      : undefined;
+    const values = explicitValues ?? readProperties(node);
     const connected = connectedByNode.get(id);
     for (const name of slotNames) {
       if (connected?.has(name)) continue;
+      if (!explicitValues && declaredNames?.has(name)) continue;
       const typeStr = slotTypeToString(slots[name]);
       const value = ownProp(values, name);
       if (valueIncompatibleWithType(value, typeStr)) {

@@ -6,9 +6,9 @@
  */
 
 import { afterAll, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { CompiledModuleCache, computeCacheKey } from "../src/cache.js";
 import { SANDBOX_COMPILER_VERSION } from "../src/options.js";
@@ -163,6 +163,52 @@ describe("CompiledModuleCache", () => {
     expect(entry).toBeDefined();
     expect(readdirSync(root).filter((name) => name.endsWith(".tmp"))).toHaveLength(0);
   });
+
+  it("evicts and misses on null, primitive, array, or structurally corrupt JSON entries", () => {
+    const root = join(cacheRoot, "corrupt-json");
+    mkdirSync(root, { recursive: true });
+    const cache = new CompiledModuleCache(root);
+    const key = computeCacheKey(baseInput);
+    const filePath = join(root, `${key}.json`);
+
+    const payloads = [
+      "null",
+      "123",
+      '"not-an-object"',
+      "[]",
+      JSON.stringify({
+        key,
+        npmName: "fixture-clean",
+        compilerVersion: SANDBOX_COMPILER_VERSION,
+        source: "export const x = 1;",
+        probeOk: true,
+        scanWarnings: "corrupt"
+      }),
+      JSON.stringify({
+        key,
+        npmName: "fixture-clean",
+        compilerVersion: SANDBOX_COMPILER_VERSION,
+        source: "export const x = 1;",
+        probeOk: true,
+        inputDigests: [null]
+      }),
+      JSON.stringify({
+        key,
+        npmName: "fixture-clean",
+        compilerVersion: SANDBOX_COMPILER_VERSION,
+        source: "export const x = 1;",
+        probeOk: true,
+        bytes: -5
+      })
+    ];
+
+    for (const payload of payloads) {
+      writeFileSync(filePath, payload, "utf8");
+      expect(() => cache.read(key)).not.toThrow();
+      expect(cache.read(key)).toBeUndefined();
+      expect(readdirSync(root)).toHaveLength(0);
+    }
+  });
 });
 
 describe("compileNpmModule caching", () => {
@@ -267,5 +313,45 @@ describe("compileNpmModule caching", () => {
     await compileNpmModule({ packDir, npmName: "fixture-clean", cache });
     const forced = await compileNpmModule({ packDir, npmName: "fixture-clean", noCache: true });
     expect(forced.cached).toBe(false);
+  });
+
+  it("canonicalizes relative and symlinked pack directories across bundling and pointer lookups", async () => {
+    const root = join(workspace, "canonical");
+    const realParent = join(root, "deep", "nested");
+    const realPack = materializePack("clean", realParent);
+    const linkPack = join(root, "link-pack");
+    symlinkSync(realPack, linkPack);
+    const relativePack = relative(process.cwd(), realPack);
+
+    const cache = new CompiledModuleCache(join(cacheRoot, "canonical"));
+    const fromLink = await compileNpmModule({ packDir: linkPack, npmName: "fixture-clean", cache });
+    expect(fromLink.outcome.status).toBe("compiled");
+    expect(fromLink.cached).toBe(false);
+
+    const entry = cache.readForPack(realPack, "fixture-clean");
+    expect(entry).toBeDefined();
+    expect(entry?.inputDigests.every((digest) => digest.sha256 !== "unreadable")).toBe(true);
+    expect(cache.readForPack(linkPack, "fixture-clean")?.key).toBe(fromLink.key);
+    expect(cache.readForPack(relativePack, "fixture-clean")?.key).toBe(fromLink.key);
+
+    const fromRelative = await compileNpmModule({
+      packDir: relativePack,
+      npmName: "fixture-clean",
+      cache
+    });
+    expect(fromRelative.outcome.status).toBe("compiled");
+    expect(fromRelative.cached).toBe(true);
+    expect(fromRelative.key).toBe(fromLink.key);
+
+    // Installing a shadowing copy in the real parent directory must invalidate
+    // lookups through both the real path and the symlink at a shallower depth.
+    const shadow = join(realParent, "node_modules", "fixture-clean");
+    mkdirSync(shadow, { recursive: true });
+    writeFileSync(
+      join(shadow, "package.json"),
+      JSON.stringify({ name: "fixture-clean", version: "2.0.0", type: "module", main: "index.js" })
+    );
+    expect(cache.readForPack(realPack, "fixture-clean")).toBeUndefined();
+    expect(cache.readForPack(linkPack, "fixture-clean")).toBeUndefined();
   });
 });

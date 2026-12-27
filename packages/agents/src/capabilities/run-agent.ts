@@ -27,6 +27,8 @@ import { capabilityProviderTool } from "./invoke.js";
 import { capabilitySpec } from "./metadata.js";
 import { agentsSpecs } from "./agents.specs.js";
 import type { CapabilityImpl } from "./types.js";
+import { assetUriForBareId, ownedStorageReference } from "./storage-reference.js";
+import { filesystemPathForUri } from "../sandbox-media-ref.js";
 import { truncateToolResult } from "../constants.js";
 import {
   isNonEmptyString,
@@ -103,6 +105,18 @@ export const runAgentImpl: CapabilityImpl = async (run, args) => {
   const label = isNonEmptyString(args["label"]) ? args["label"].trim() : "agent";
 
   const context = run.context;
+  const resolvedImages: string[] = [];
+  for (const raw of images) {
+    const trimmed = assetUriForBareId(raw.trim());
+    if (filesystemPathForUri(trimmed) !== null) {
+      return {
+        error: `run_agent images cannot read filesystem paths (${trimmed}). Pass an asset:// URI, data: URI, or URL.`
+      };
+    }
+    const owned = await ownedStorageReference(context, trimmed, run.projectId);
+    if (!owned.ok) return { error: owned.error };
+    resolvedImages.push(owned.ref);
+  }
   const signal = run.signal ?? context.signal;
   const reporter = agentActivityReporter(context, label);
   const provider = await context.getProvider(model.provider);
@@ -155,7 +169,7 @@ export const runAgentImpl: CapabilityImpl = async (run, args) => {
     ? `\n\nWhen the task is done, call ${SUBMIT_TOOL} with the result.`
     : "";
   const content: MessageContent[] = [
-    ...images.map(imagePart),
+    ...resolvedImages.map(imagePart),
     { type: "text", text: prompt }
   ];
   // asset:// images become data the provider can read.

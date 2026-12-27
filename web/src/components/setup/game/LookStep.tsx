@@ -20,6 +20,7 @@ import {
   Box,
   EditorButton,
   Caption,
+  CollapsibleSection,
   FlexColumn,
   FormField,
   GAP,
@@ -258,6 +259,8 @@ const LookStepInternal: React.FC<GameLookStepProps> = ({
           <PresetTileGrid
             label={t("pass3_6.game.look.artStyleLabel")}
             presets={tiles}
+            // Six styles and "No style" fit one row at the flow's width.
+            minColumnWidth={150}
             selectedId={styleEntityId}
             onSelect={onStyleSelect}
             onAddOwn={() => onStyleSelect(NO_GAME_STYLE_ID)}
@@ -269,25 +272,34 @@ const LookStepInternal: React.FC<GameLookStepProps> = ({
         )}
       </FormField>
 
-      <FlexColumn gap={GAP.tight}>
-        <Text size="small" component="h3">
-          {t("pass3_6.game.look.buildDrawsHeading")}
-        </Text>
-        <FlexColumn
-          gap={GAP.tight}
-          component="ul"
-          sx={{ listStyle: "none", m: 0, p: 0, "& li": { listStyle: "none" } }}
-        >
-          {imageSlots.map((line) => (
-            <Caption key={line} component="li" color="secondary">
-              {localizeSlotDescription(line, t)}
-            </Caption>
-          ))}
+      {/* The per-image list is detail for the curious: the footer already
+          says how many images the build draws and what they cost. */}
+      <CollapsibleSection
+        title={
+          <Text size="normal" color="secondary" component="h3">
+            {t("pass3_6.game.look.buildDrawsHeading")}
+          </Text>
+        }
+        defaultOpen={false}
+        compact
+      >
+        <FlexColumn gap={GAP.tight}>
+          <FlexColumn
+            gap={GAP.tight}
+            component="ul"
+            sx={{ listStyle: "none", m: 0, p: 0, "& li": { listStyle: "none" } }}
+          >
+            {imageSlots.map((line) => (
+              <Caption key={line} component="li" color="secondary">
+                {localizeSlotDescription(line, t)}
+              </Caption>
+            ))}
+          </FlexColumn>
+          <Caption color="secondary" component="p">
+            {t("pass3_6.game.look.assetNote")}
+          </Caption>
         </FlexColumn>
-        <Caption color="secondary" component="p">
-          {t("pass3_6.game.look.assetNote")}
-        </Caption>
-      </FlexColumn>
+      </CollapsibleSection>
     </FlexColumn>
   );
 };

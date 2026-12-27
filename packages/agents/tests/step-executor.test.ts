@@ -921,4 +921,58 @@ describe("StepExecutor", () => {
     expect(turn).toBe(2);
     expect(step.error).toContain("exceeded 2 iterations without completion");
   });
+
+  it("marks an aborted unstructured step as StepFailed rather than StepCompleted", async () => {
+    const step: Step = {
+      id: "step_aborted_unstructured",
+      instructions: "Write a response",
+      completed: false,
+      dependsOn: [],
+      logs: []
+    };
+    const task: Task = {
+      id: "task_aborted_unstructured",
+      title: "Aborted Unstructured Test",
+      steps: [step]
+    };
+    const cancel = new AbortController();
+    const provider = {
+      ...createMockProvider(),
+      generateLoop: async function* () {
+        yield {
+          type: "message" as const,
+          message: { role: "assistant" as const, content: "Partial prose before abort." }
+        };
+        cancel.abort(new Error("user stopped"));
+      }
+    } as unknown as BaseProvider;
+
+    const executor = new StepExecutor({
+      task,
+      step,
+      context: createMockContext(),
+      provider,
+      model: "test-model",
+      signal: cancel.signal
+    });
+
+    const messages: ProcessingMessage[] = [];
+    for await (const msg of executor.execute()) {
+      messages.push(msg);
+    }
+
+    expect(step.completed).toBe(false);
+    expect(step.failed).toBe(true);
+    expect(step.error).toContain("cancelled");
+    expect(
+      messages.filter(
+        (m) => m.type === "task_update" && (m as TaskUpdate).event === "step_completed"
+      )
+    ).toHaveLength(0);
+    expect(
+      messages.filter(
+        (m) => m.type === "task_update" && (m as TaskUpdate).event === "step_failed"
+      )
+    ).toHaveLength(1);
+  });
 });

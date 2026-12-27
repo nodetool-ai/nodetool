@@ -168,24 +168,88 @@ describe("SqliteVecProvider", () => {
     await expect(
       col.query({ text: "hello", filter: { kind: "greeting" } })
     ).rejects.toBeInstanceOf(UnsupportedFilterError);
+
+    // Mixed metadata + $document must not silently drop metadata predicates.
+    await expect(
+      col.query({
+        text: "hello",
+        filter: { $document: { $contains: "hello" }, kind: "greeting" }
+      })
+    ).rejects.toBeInstanceOf(UnsupportedFilterError);
+
+    // $and / $or containing unsupported metadata predicates must throw.
+    await expect(
+      col.query({
+        text: "hello",
+        filter: {
+          $and: [{ $document: { $contains: "hello" } }, { kind: "greeting" }]
+        }
+      })
+    ).rejects.toBeInstanceOf(UnsupportedFilterError);
+
+    await expect(
+      col.query({
+        text: "hello",
+        filter: { $or: [{ kind: "greeting" }, { kind: "other" }] }
+      })
+    ).rejects.toBeInstanceOf(UnsupportedFilterError);
+
+    await expect(
+      col.query({
+        text: "hello",
+        filter: { $document: { $not_contains: "bye" } }
+      })
+    ).rejects.toBeInstanceOf(UnsupportedFilterError);
+
+    await expect(
+      col.query({ text: "hello", filter: { $or: [] } })
+    ).rejects.toBeInstanceOf(UnsupportedFilterError);
   });
 
-  it("supports document-text filters", async () => {
+  it("supports document-text filters including $and and escapes LIKE wildcards", async () => {
     const col = await provider.createCollection({
       name: "docs",
       embeddingFunction: fakeEf
     });
     await col.upsert([
       { id: "1", document: "the quick brown fox" },
-      { id: "2", document: "lazy dog sleeps" }
+      { id: "2", document: "the quick red dog" },
+      { id: "3", document: "save 100% on a_b\\c" },
+      { id: "4", document: "save 1000 on axb\\c" }
     ]);
 
-    const results = await col.query({
+    const single = await col.query({
       text: "fox",
       topK: 5,
       filter: { $document: { $contains: "fox" } }
     });
-    expect(results.map((r) => r.id)).toEqual(["1"]);
+    expect(single.map((r) => r.id)).toEqual(["1"]);
+
+    const both = await col.query({
+      text: "quick",
+      topK: 5,
+      filter: {
+        $and: [
+          { $document: { $contains: "quick" } },
+          { $document: { $contains: "fox" } }
+        ]
+      }
+    });
+    expect(both.map((r) => r.id)).toEqual(["1"]);
+
+    const pct = await col.query({
+      text: "save",
+      topK: 5,
+      filter: { $document: { $contains: "100%" } }
+    });
+    expect(pct.map((r) => r.id)).toEqual(["3"]);
+
+    const underscoreAndSlash = await col.query({
+      text: "save",
+      topK: 5,
+      filter: { $document: { $contains: "a_b\\c" } }
+    });
+    expect(underscoreAndSlash.map((r) => r.id)).toEqual(["3"]);
   });
 
   it("preserves uri through upsert / get / query", async () => {

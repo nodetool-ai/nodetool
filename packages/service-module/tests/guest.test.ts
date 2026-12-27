@@ -253,4 +253,134 @@ describe("serveModule", () => {
     globalThis.__module!.start("c4", "missing", { userId: "u" }, "{}");
     expect(host.ends[0].result).toMatchObject({ ok: false, error: { code: "Unsupported" } });
   });
+
+  it("serializes undefined stream items as JSON null", async () => {
+    const rawItems: string[] = [];
+    const host = record();
+    const baseEmit = globalThis.__host!.emit;
+    globalThis.__host!.emit = (callId, item) => {
+      rawItems.push(item);
+      baseEmit(callId, item);
+    };
+    const undefModule = defineModule({
+      name: "undef",
+      version: 1,
+      hostApi: 1,
+      concurrency: "concurrent",
+      needs: {},
+      procedures: {
+        stream: {
+          shape: "stream",
+          effect: "read",
+          input: { trusted: true },
+          output: { trusted: true },
+          item: z.string().optional(),
+          async run(_input, ctx) {
+            ctx.emit(undefined);
+            ctx.emit("a");
+            return "ok";
+          }
+        }
+      }
+    });
+    serveModule(undefModule, undefined);
+    const end = host.nextEnd();
+    globalThis.__module!.start("c14", "stream", { userId: "u" }, "{}");
+    await end;
+    expect(rawItems).toEqual(["null", '"a"']);
+    expect(host.items).toEqual([null, "a"]);
+    expect(host.ends[0].result).toEqual({ ok: true, value: "ok" });
+  });
+
+  it("does not emit after procedure.run settles", async () => {
+    const host = record();
+    let emitLater!: (item: number) => void;
+    const lateModule = defineModule({
+      name: "late",
+      version: 1,
+      hostApi: 1,
+      concurrency: "concurrent",
+      needs: {},
+      procedures: {
+        stream: {
+          shape: "stream",
+          effect: "read",
+          input: { trusted: true },
+          output: { trusted: true },
+          item: z.number(),
+          async run(_input, ctx) {
+            emitLater = (n) => ctx.emit(n);
+            ctx.emit(1);
+            ctx.afterReply(async () => {
+              ctx.emit(2);
+            });
+            return "ok";
+          }
+        }
+      }
+    });
+    serveModule(lateModule, undefined);
+    const end = host.nextEnd();
+    const settled = host.nextSettled();
+    globalThis.__module!.start("c15", "stream", { userId: "u" }, "{}");
+    await end;
+    await settled;
+    emitLater(3);
+    expect(host.items).toEqual([1]);
+  });
+
+  it("rolls back a transaction when cancelled mid-call", async () => {
+    const committed = new Map<string, string>();
+    let staged: Map<string, string> | null = null;
+    let entered!: () => void;
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const txModule = defineModule({
+      name: "tx",
+      version: 1,
+      hostApi: 1,
+      concurrency: "serial",
+      needs: { db: "write" },
+      procedures: {
+        save: {
+          shape: "call",
+          effect: "write",
+          transaction: true,
+          input: { trusted: true },
+          output: { trusted: true },
+          async run() {
+            staged?.set("k", "v");
+            entered();
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+            return { ok: true };
+          }
+        }
+      }
+    });
+    const host = record();
+    serveModule(txModule, undefined, {
+      transaction: async (body) => {
+        staged = new Map();
+        try {
+          const result = await body();
+          for (const [k, v] of staged) committed.set(k, v);
+          return result;
+        } finally {
+          staged = null;
+        }
+      }
+    });
+    const end = host.nextEnd();
+    globalThis.__module!.start("c16", "save", { userId: "u" }, "{}");
+    await ready;
+    globalThis.__module!.cancel("c16");
+    release();
+    await end;
+    expect(host.ends[0].result).toMatchObject({ ok: false, error: { code: "Cancelled" } });
+    expect(committed.size).toBe(0);
+  });
 });

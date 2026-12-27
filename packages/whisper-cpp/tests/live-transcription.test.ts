@@ -162,3 +162,55 @@ it("passes cancellation to the transcription and releases VAD", async () => {
   expect(mocks.release).toHaveBeenCalledOnce();
   expect(emitted).toEqual([]);
 });
+it("aborts in-flight and queued transcriptions when input fails", async () => {
+  mocks.vadModels.mockResolvedValue([]);
+  let releaseFirst: (() => void) | undefined;
+  let firstStarted: (() => void) | undefined;
+  const started = new Promise<void>((resolve) => {
+    firstStarted = resolve;
+  });
+  let receivedSignal: AbortSignal | undefined;
+  mocks.transcribe.mockImplementationOnce(
+    async (_model, _audio, _options, signal: AbortSignal) => {
+      receivedSignal = signal;
+      firstStarted?.();
+      await new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+        signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      signal.throwIfAborted();
+      return { text: "should not emit", chunks: [] };
+    }
+  );
+  const incoming = inputs([]);
+  incoming.any = async function* () {
+    yield ["chunk", audio(1)];
+    yield ["chunk", audio(1)];
+    await started;
+    throw new Error("input stream failed");
+  };
+  await expect(
+    new LiveTranscriptionNode({ max_segment_s: 1 }).run(incoming, outputs)
+  ).rejects.toThrow("input stream failed");
+  releaseFirst?.();
+  expect(receivedSignal?.aborted).toBe(true);
+  expect(mocks.transcribe).toHaveBeenCalledTimes(1);
+  expect(emitted).toEqual([]);
+});
+it("does not flush buffered audio through VAD when stream is cancelled", async () => {
+  const controller = new AbortController();
+  mocks.detect.mockResolvedValue([{ t0: 0, t1: 50 }]);
+  const incoming = inputs([], controller.signal);
+  incoming.any = async function* () {
+    // Less than 1 second stays buffered until stream end.
+    yield ["chunk", audio(0.5)];
+    controller.abort(new Error("cancelled"));
+  };
+  await expect(
+    new LiveTranscriptionNode().run(incoming, outputs)
+  ).rejects.toThrow("cancelled");
+  expect(mocks.detect).not.toHaveBeenCalled();
+  expect(mocks.transcribe).not.toHaveBeenCalled();
+  expect(mocks.release).toHaveBeenCalledOnce();
+  expect(emitted).toEqual([]);
+});

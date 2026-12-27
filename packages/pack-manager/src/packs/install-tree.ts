@@ -25,8 +25,14 @@ export async function readInstallTree(root: string): Promise<readonly TreePackag
     if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) { throw error; }
   }
   if (raw !== undefined) { lock = lockSchema.parse(JSON.parse(raw)); }
+  let realRoot: string;
+  try { realRoot = await realpath(root); }
+  catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") { return []; }
+    throw error;
+  }
   const result: TreePackage[] = [];
-  const pending = [join(root, "node_modules")];
+  const pending = [join(realRoot, "node_modules")];
   while (pending.length) {
     const modules = pending.pop()!;
     let entries;
@@ -39,8 +45,13 @@ export async function readInstallTree(root: string): Promise<readonly TreePackag
     for (const entry of entries) {
       if (entry.name.startsWith(".")) { continue; }
       if (entry.name.startsWith("@")) {
-        for (const scoped of await readdir(join(modules, entry.name))) {
-          directories.push(join(modules, entry.name, scoped));
+        if (entry.isSymbolicLink()) { throw new Error(`Installer refuses linked package ${join(modules, entry.name)}`); }
+        if (!entry.isDirectory()) { continue; }
+        for (const scoped of await readdir(join(modules, entry.name), { withFileTypes: true })) {
+          if (scoped.name.startsWith(".")) { continue; }
+          if (scoped.isDirectory() || scoped.isSymbolicLink()) {
+            directories.push(join(modules, entry.name, scoped.name));
+          }
         }
       } else if (entry.isDirectory() || entry.isSymbolicLink()) {
         directories.push(join(modules, entry.name));
@@ -50,7 +61,7 @@ export async function readInstallTree(root: string): Promise<readonly TreePackag
       const actual = await realpath(directory);
       if (actual !== resolve(directory)) { throw new Error(`Installer refuses linked package ${directory}`); }
       const manifest = manifestSchema.parse(JSON.parse(await readFile(join(directory, "package.json"), "utf8")));
-      const path = relative(root, directory).replaceAll("\\", "/");
+      const path = relative(realRoot, directory).replaceAll("\\", "/");
       const pinned = lock?.packages[path];
       if (lock && (!pinned || pinned.version !== manifest.version)) { throw new Error(`Hidden lock is missing or stale for ${path}`); }
       result.push({ path, name: manifest.name, version: manifest.version, integrity: pinned?.integrity, realPath: actual });

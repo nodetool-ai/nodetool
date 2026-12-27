@@ -69,6 +69,7 @@ function isColumnDef(header: ColumnHeader): header is ColumnDef {
 
 /** `header.name` is untrusted despite `ColumnDef` declaring it a string. */
 function columnName(header: ColumnHeader): string {
+  if (header === null || header === undefined) return "";
   return isColumnDef(header) ? String(header.name ?? "") : String(header);
 }
 
@@ -76,14 +77,25 @@ function rowsFromColumnData(
   columns: readonly ColumnHeader[],
   data: readonly CellValue[][]
 ): Row[] {
-  const names = columns.map(columnName).filter((name) => name.length > 0);
-  if (names.length === 0) return [];
+  const indexedColumns: Array<{ name: string; index: number }> = [];
+  for (let index = 0; index < columns.length; index++) {
+    const name = columnName(columns[index]);
+    if (name.length > 0) {
+      indexedColumns.push({ name, index });
+    }
+  }
+  if (indexedColumns.length === 0) return [];
 
   return data.map((row) => {
     const record: Row = {};
-    names.forEach((name, index) => {
-      record[name] = row[index] ?? null;
-    });
+    for (const { name, index } of indexedColumns) {
+      Object.defineProperty(record, name, {
+        value: row[index] ?? null,
+        enumerable: true,
+        writable: true,
+        configurable: true
+      });
+    }
     return record;
   });
 }

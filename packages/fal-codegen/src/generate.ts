@@ -20,7 +20,8 @@
 
 import { parseArgs } from "node:util";
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { SchemaFetcher } from "./schema-fetcher.js";
 import { SchemaParser } from "./schema-parser.js";
 import { NodeGenerator } from "./node-generator.js";
@@ -34,18 +35,6 @@ import {
   writePricingBundles,
   type SpecWithModule
 } from "./fal-pricing-write.js";
-
-const { values } = parseArgs({
-  options: {
-    "no-cache": { type: "boolean", default: false },
-    strict: { type: "boolean", default: false },
-    "no-pricing": { type: "boolean", default: false },
-    output: {
-      type: "string",
-      default: join(process.cwd(), "..", "fal-nodes", "src", "fal-manifest.json")
-    }
-  }
-});
 
 interface GenerationFailure {
   endpointId: string;
@@ -70,10 +59,14 @@ function throwIfStrictFailures(
 }
 
 
-async function generatePricing(
+export async function generatePricing(
   specs: SpecWithModule[],
   manifestPath: string,
-  skip: boolean
+  skip: boolean,
+  options: {
+    apiKey?: string;
+    fetchPricing?: typeof fetchFalPricing;
+  } = {}
 ): Promise<void> {
   const paths = pricingPaths(manifestPath);
 
@@ -82,7 +75,8 @@ async function generatePricing(
     return;
   }
 
-  const apiKey = process.env.FAL_API_KEY;
+  const apiKey =
+    options.apiKey !== undefined ? options.apiKey : process.env.FAL_API_KEY;
   if (!apiKey) {
     const outcome = await preserveOrWriteEmptyPricingBundles(paths);
     if (outcome === "preserved" || outcome === "partial") {
@@ -103,13 +97,29 @@ async function generatePricing(
   console.log(
     `\nFetching FAL pricing for ${endpointIds.length} endpoint(s)...`
   );
-  const prices = await fetchFalPricing(endpointIds, apiKey);
+  const fetchPricing = options.fetchPricing ?? fetchFalPricing;
+  const prices =
+    endpointIds.length > 0 ? await fetchPricing(endpointIds, apiKey) : {};
   const writtenAt = new Date().toISOString();
   const bundles = buildPricingBundles(specs, prices, writtenAt);
+  const resolved = Object.keys(bundles.byNodeType.byNodeType).length;
+
+  if (resolved === 0) {
+    const outcome = await preserveOrWriteEmptyPricingBundles(paths);
+    if (outcome === "preserved" || outcome === "partial") {
+      console.warn(
+        "\nFAL pricing fetch returned no prices — keeping existing pricing bundles."
+      );
+    } else {
+      console.warn(
+        "\nFAL pricing fetch returned no prices — wrote empty pricing stubs (no existing bundles)."
+      );
+    }
+    return;
+  }
 
   await writePricingBundles(bundles, paths);
 
-  const resolved = Object.keys(bundles.byNodeType.byNodeType).length;
   console.log(
     `Wrote pricing for ${resolved}/${endpointIds.length} endpoint(s) ` +
       `to ${paths.byNodeTypePath}`
@@ -124,6 +134,23 @@ async function generatePricing(
 }
 
 async function main(): Promise<void> {
+  const { values } = parseArgs({
+    options: {
+      "no-cache": { type: "boolean", default: false },
+      strict: { type: "boolean", default: false },
+      "no-pricing": { type: "boolean", default: false },
+      output: {
+        type: "string",
+        default: join(
+          process.cwd(),
+          "..",
+          "fal-nodes",
+          "src",
+          "fal-manifest.json"
+        )
+      }
+    }
+  });
   const useCache = !values["no-cache"];
   const strict = values.strict!;
   const outputPath = values.output!;
@@ -164,7 +191,9 @@ async function main(): Promise<void> {
   await generatePricing(allSpecs, outputPath, skipPricing);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}

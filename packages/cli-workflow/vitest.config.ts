@@ -111,7 +111,10 @@ const realPackageTests = [
   "tests/game-command-hud-ui.test.ts",
   "tests/game-command-saves.test.ts",
   "tests/import-bundle.test.ts",
-  "tests/node-run-writer-lock.test.ts"
+  "tests/node-run-writer-lock.test.ts",
+  "tests/generations-short-id.test.ts",
+  "tests/workflows-reexec-lock.test.ts",
+  "tests/workflows-short-id-and-export.test.ts"
 ];
 
 export default defineConfig({

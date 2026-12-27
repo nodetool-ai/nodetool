@@ -51,7 +51,7 @@ One key reaches models from many companies.
 | [API Route](#api-route) | ✅ | | | | | | |
 | [Runcrate](#runcrate) | ✅ | | | | | | |
 | [Standard Compute](#standard-compute) | ✅ | | | | | | |
-| [UberLLM](#uberllm) | ✅ | ✅ | | | | | |
+| [MartLLM](#martllm) | ✅ | ✅ | | | | | |
 | [Morse](#morse) | ✅ | | | | | | |
 | [Atlara](#atlara) | ✅ | | | | | | |
 | [bf16.ai](#bf16ai) | ✅ | | | | | | |
@@ -105,6 +105,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [Kling AI](#kling-ai) | | ✅ | ✅ | | | | |
 | [Black Forest Labs](#black-forest-labs) | | ✅ | ✅ | | | | |
 | [Giky](#giky) | | | ✅ | | | | |
+| [PixelDojo](#pixeldojo) | | ✅ | ✅ | | | | |
 | [Comfy Cloud](#comfy-cloud) | | ⁵ | ⁵ | | | | |
 | [Cohere](#cohere) | | | | | | ✅ | |
 | [Voyage AI](#voyage-ai) | | | | | | ✅ | |
@@ -179,6 +180,12 @@ Mistral runs chat models (Mistral, Mixtral) plus one embedding model, `mistral-e
 
 Alibaba Cloud Model Studio serves the Qwen chat models, including the Qwen3-VL vision line, with streaming and tool calling. The same key generates media: Wan video, Qwen-Image and Wan image generation, and `qwen3-tts-flash` speech. Cloud only, keyed by `DASHSCOPE_API_KEY`. Get a key at [Model Studio](https://modelstudio.console.alibabacloud.com/). Keys belong to one region, and a key from the Beijing region needs `DASHSCOPE_REGION` set to `china`. Not every model is offered in every region. See [Regional endpoints](developer/providers/index.md#regional-endpoints).
 
+#### Singapore Token Plan
+
+Select **Alibaba Cloud** and set `DASHSCOPE_API_KEY` to the key for your plan. Set `DASHSCOPE_BASE_URL` to `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`. This endpoint selects **HappyWan** (`happywan`) and **Wan 3.0 Video** (`wan3.0-video`) in both video pickers. Availability depends on your plan. Other endpoints keep the existing Wan catalog.
+
+If a custom OpenAI-compatible endpoint lists an image model but returns an empty HTTP 404 when you generate a still, check the request path. Chat and model discovery use the compatible endpoint. The Alibaba Cloud provider sends image requests to `/api/v1/services/aigc/multimodal-generation/generation` and video jobs to `/api/v1/services/aigc/video-generation/video-synthesis` on the same host. For an existing storyboard, reselect the model under **Alibaba Cloud** so the shot uses the native provider.
+
 ### BytePlus
 
 BytePlus ModelArk runs Seed chat models, Seedream image generation and editing, and Seedance text-to-video and image-to-video. Cloud only, keyed by `BYTEPLUS_ARK_API_KEY`. Keys work in one region only, so set `BYTEPLUS_ARK_BASE_URL` when your key belongs to another region. Seed speech and transcription are not available. Get a key in the [ModelArk console](https://console.byteplus.com/ark).
@@ -239,9 +246,9 @@ Runcrate serves open chat models (DeepSeek, Qwen, GLM, Kimi, gpt-oss and others)
 
 Standard Compute serves open and frontier chat models. Its default model, `StandardCompute`, sends each request to the cheapest enabled model that can handle it, with automatic fallback. Text only. Cloud only, keyed by `STANDARDCOMPUTE_API_KEY`. Get a key at [Standard Compute](https://standardcompute.com/dashboard/api-keys). See the [Standard Compute docs](https://docs.standardcompute.com).
 
-### UberLLM
+### MartLLM
 
-UberLLM serves chat models (Claude, GPT, Gemini, DeepSeek, Qwen, GLM, Kimi and others) and image models on one key. Cloud only, keyed by `UBERLLM_API_KEY`. Prices are per request from prepaid credit, listed per model at [uberllm.dev/models](https://uberllm.dev/models). Get a key at [UberLLM](https://uberllm.dev/signup). See the [UberLLM docs](https://uberllm.dev/docs).
+MartLLM (formerly UberLLM) serves chat models (Claude, Gemini, DeepSeek, Qwen, GLM, Kimi and others) and image models on one key. Cloud only, keyed by `UBERLLM_API_KEY`. Prices are per request from prepaid credit, listed per model at [martllm.com/models](https://martllm.com/models?ref=agent:nodetool). Get a key at [MartLLM](https://martllm.com/signup?ref=agent:nodetool&next=/dashboard/keys). See the [MartLLM docs](https://martllm.com/docs?ref=agent:nodetool).
 
 ### Morse
 
@@ -304,6 +311,14 @@ Antigravity reaches the models in Google's Antigravity CLI, including Gemini, on
 ### GitHub Copilot
 
 GitHub Copilot reaches the models your Copilot account offers through the GitHub Copilot CLI. There is no API key. Install the CLI (`npm install -g @github/copilot`), then run `copilot login` once in a terminal. The model list comes from your account, and `auto` lets Copilot pick. Prompts must be text. Copilot does not generate images here. NodeTool blocks the CLI's shell, file, and URL tools, so the CLI reaches only the tools NodeTool offers.
+
+### Dreamina
+
+Dreamina generates images (Seedream 5.0 Pro, GPT Image 2.5, Nano Banana Pro), video (Seedance 2.5, 2.0, and 1.0), and Seed Audio (1.5 and 1.0) through Dreamina's official `dreamina-canvas` CLI on your own Dreamina account. There is no API key, and it is not available in NodeTool's hosted cloud.
+
+Install and sign in from **Settings → Models & Providers → Dreamina** (one-click checksum-verified CLI install into NodeTool's app data directory, followed by browser device sign-in), or from the command line with `nodetool auth dreamina install` and `nodetool auth dreamina login`. You can also install the CLI yourself (`curl -fsSL https://dreamina.capcut.com/canvas-cli/install.sh | bash` on macOS/Linux, or `irm https://dreamina.capcut.com/canvas-cli/install.ps1 | iex` in PowerShell on Windows) and run `dreamina-canvas auth login`. Set `DREAMINA_CLI_PATH` in Settings if the executable is not in NodeTool's data directory, on `PATH`, or in `~/.local/bin` or `~/bin`. Set `DREAMINA_CREDIT_LIMIT` to cap the maximum Dreamina credits one generation may cost (500 by default). Any run priced above the limit stops before spending anything and reports the price.
+
+Each generation saves as a node on a `NodeTool` canvas in your Dreamina account and tracks its submit id so retries pick up an unfinished job instead of paying twice. Reference-to-video places uploaded images, videos, and audio at `[Image N]`, `[Video N]`, and `[Audio N]` markers in the prompt. Seed, negative prompt, and image-to-image strength have no flags in `dreamina-canvas` and are ignored with a warning. Video recreate (`videoToVideo`) and music (`textToMusic`) are not offered by the CLI yet and still run through a signed-in `dreamina.capcut.com` tab via the [Chrome extension](chrome-extension.md#example-dreamina-video-recreate-and-music).
 
 ## Media specialists
 
@@ -371,6 +386,11 @@ The `bfl` provider calls the Black Forest Labs API directly. Images cover FLUX 3
 ### Giky
 
 The `giky` provider calls [Giky API](https://gikyapi.com/docs/) with your own key and bills your prepaid Giky balance. It offers one model, Seedance 2.5, for image-to-video from a first frame and an optional last frame, at 4 to 30 seconds, 480p to 1080p, and the aspect ratios `adaptive`, 16:9, 9:16, 1:1, 4:3, 3:4 and 21:9. Giky prices it per second by resolution in its public [model catalog](https://gikyapi.com/api/catalog), so check the current rate there before a long clip. NodeTool uploads the frames to Giky's temporary storage, creates the task with an `Idempotency-Key`, and polls it every 5 seconds. A task in `needs_review` keeps being polled and is never resubmitted. If it is still under review when the wait ends, the run fails with that state so you can check it in the Giky dashboard. An insufficient balance (HTTP 402) or an idempotency conflict (HTTP 409) fails the run with that reason, and a rate limit (HTTP 429) is retried after `Retry-After`. NodeTool never falls back to another provider or model. A stopped run cancels a task that is still queued. A task already submitted upstream finishes and is billed. No chat. Cloud only, keyed by `GIKY_API_KEY`.
+
+### PixelDojo
+
+The `pixeldojo` provider calls the [PixelDojo API](https://pixeldojo.ai/api-platform) with your own key and bills your PixelDojo credits. Images are P-Image for text-to-image and P-Image Edit for edits from 1 to 5 source images. Video is P-Video for text-to-video and image-to-video with an optional last frame, at 1 to 20 seconds and 720p or 1080p. P-Video Edit restyles a clip of up to 15 seconds with up to 4 reference images. Grok Video Extend adds 2 to 10 seconds to the end of an MP4 or MOV clip that is at least 2 and under 15 seconds long. P-Video Upscale raises a clip of up to 50 MB to 720p, 1080p, 2K or 4K, for clips up to 80, 40, 20 and 10 seconds long. NodeTool checks these limits before it uploads anything, so a clip PixelDojo would refuse costs nothing. Inputs go to PixelDojo's 24-hour upload storage. Each job is submitted once and polled with backoff from 2 to 30 seconds, and a failed status check is retried instead of abandoning the job. PixelDojo has no cancel endpoint, so a stopped run stops waiting but the job still finishes and is billed. No chat. Cloud only, keyed by `PIXELDOJO_API_KEY` from [PixelDojo API keys](https://pixeldojo.ai/api-platform/api-keys).
+
 ### Comfy Cloud
 
 Comfy Cloud runs a ComfyUI workflow on cloud.comfy.org, with no local ComfyUI install or GPU. It is reached through the **Run ComfyUI Workflow (Comfy Cloud)** node rather than a model dropdown, because the graph you paste in names its own models. Cloud only, keyed by `COMFY_API_KEY` from [platform.comfy.org](https://platform.comfy.org). The same key also authenticates partner API nodes inside the graph. See [ComfyUI](comfyui.md).

@@ -57,11 +57,7 @@ import {
   backgroundGenerationLimitError,
   startBackgroundGeneration
 } from "./background-generation.js";
-
-type ToolError = { error: string };
-
-const isError = (value: unknown): value is ToolError =>
-  isRecord(value) && isString((value as ToolError).error);
+import { type ToolError, isToolError } from "./tool-error.js";
 
 /** Content types the 3D surface reads and writes. */
 const GLTF_CONTENT_TYPES = new Set(["model/gltf-binary", "model/gltf+json"]);
@@ -109,7 +105,7 @@ async function loadModelBytes(
   rawId: unknown
 ): Promise<LoadedModelBytes | ToolError> {
   const assetId = assetIdOf(rawId);
-  if (isError(assetId)) return assetId;
+  if (isToolError(assetId)) return assetId;
 
   const userId = userIdOf(run.context);
   if (!userId) return { error: "No user is bound to this session." };
@@ -148,7 +144,7 @@ async function loadModel(
   rawId: unknown
 ): Promise<LoadedModel | ToolError> {
   const loaded = await loadModelBytes(run, rawId);
-  if (isError(loaded)) return loaded;
+  if (isToolError(loaded)) return loaded;
 
   const { parseModel3D } = await import("@nodetool-ai/model3d");
   try {
@@ -345,7 +341,7 @@ const createModel3d: CapabilityExport = {
 
     if (params["ops"] !== undefined) {
       const applied = await applyOps(run, file, params["ops"]);
-      if (isError(applied)) return applied;
+      if (isToolError(applied)) return applied;
     }
 
     const fileName = /\.(glb|gltf)$/i.test(name.trim())
@@ -387,7 +383,7 @@ const getModel3d: CapabilityExport = {
   spec: getModel3dSpec,
   impl: async (run, params) => {
     const model = await loadModel(run, params["model_id"]);
-    if (isError(model)) return model;
+    if (isToolError(model)) return model;
 
     const { listScene, sceneBounds, selectedId } = await import(
       "@nodetool-ai/model3d"
@@ -437,7 +433,7 @@ async function applyOps(
     const ref = entry["model"].trim();
     if (ref === "" || models.has(ref)) continue;
     const source = await loadModel(run, ref);
-    if (isError(source)) {
+    if (isToolError(source)) {
       return { error: `ops[${index}] (add_model) failed: ${source.error}` };
     }
     models.set(ref, source.file);
@@ -464,10 +460,10 @@ const editModel3d: CapabilityExport = {
   spec: editModel3dSpec,
   impl: async (run, params) => {
     const model = await loadModel(run, params["model_id"]);
-    if (isError(model)) return model;
+    if (isToolError(model)) return model;
 
     const applied = await applyOps(run, model.file, params["ops"]);
-    if (isError(applied)) return applied;
+    if (isToolError(applied)) return applied;
 
     const saved = await saveModel(run.context, model);
     if (saved) return saved;
@@ -502,7 +498,7 @@ const validateModel3d: CapabilityExport = {
       json = inline as GltfJson;
     } else {
       const model = await loadModel(run, params["model_id"]);
-      if (isError(model)) return model;
+      if (isToolError(model)) return model;
       json = model.file.json;
       modelId = model.assetId;
     }
@@ -652,7 +648,7 @@ const renderModel3d: CapabilityExport = {
     // it. A guest that imports this module by name still lands here.
     if (!isBlenderEnabled()) return { error: BLENDER_DISABLED_ERROR };
     const model = await loadModelBytes(run, params["model_id"]);
-    if (isError(model)) return model;
+    if (isToolError(model)) return model;
 
     const id = randomUUID();
     if (params["background"] === true) {

@@ -54,7 +54,7 @@ const WIRE: Record<"image" | "video" | "speech" | "transcribe", WireRequest[]> =
         url: "https://api.together.xyz/v2/videos",
         method: "POST",
         headers: JSON_HEADERS,
-        body: `{"model":"minimax/hailuo-02","prompt":"waves","width":720,"height":1280,"seconds":"6","seed":3,"frame_images":[{"input_image":"data:image/jpeg;base64,${PNG_B64}","frame":"first"}]}`
+        body: `{"model":"minimax/hailuo-02","prompt":"waves","width":720,"height":1280,"seconds":"6","seed":3,"frame_images":[{"input_image":"data:image/png;base64,${PNG_B64}","frame":"first"}]}`
       },
       {
         url: "https://api.together.xyz/v2/videos/job-1",

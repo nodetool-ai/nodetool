@@ -80,8 +80,19 @@ describe("project file names", () => {
     expect(projectFileContentType("Makefile")).toBeNull();
   });
 
-  it("splits a resource id at the first colon", () => {
+  it("splits a resource id into project id and path, including personal:<userId>", () => {
     expect(parseProjectFileResourceId("p1:notes/a:b.md")).toEqual({ projectId: "p1", path: "notes/a:b.md" });
+    expect(parseProjectFileResourceId("personal:user-1:notes/a:b.md")).toEqual({
+      projectId: "personal:user-1",
+      path: "notes/a:b.md"
+    });
+    expect(parseProjectFileResourceId("personal:org:u1:notes/a.md", "org:u1")).toEqual({
+      projectId: "personal:org:u1",
+      path: "notes/a.md"
+    });
+    expect(parseProjectFileResourceId("personal:user-1")).toBeNull();
+    expect(parseProjectFileResourceId("personal::notes/a.md")).toBeNull();
+    expect(parseProjectFileResourceId("personal:user-1:")).toBeNull();
     expect(parseProjectFileResourceId("nocolon")).toBeNull();
   });
 });
@@ -179,5 +190,30 @@ describe.each(dialects)("project folder files on %s", (_name, open) => {
       .from(searchItems)
       .where(eq(searchItems.resource_id, `${PROJECT}:huge.txt`));
     expect(item?.state).toBe("skipped");
+  });
+
+  it("indexes, searches and reads a folder file in personal:<userId>", async () => {
+    const personalId = `personal:${USER}`;
+    const now = new Date().toISOString();
+    await getPortableDb()
+      .insert(projects)
+      .values({ id: personalId, user_id: USER, name: "Personal", created_at: now, updated_at: now });
+    folders.set(
+      personalId,
+      new Map([["notes/journal.md", { text: "# Notes\n\nMet at the botanical conservatory.", modifiedAt: 1_500 }]])
+    );
+    setProjectFileSource(folderSource(folders, unreadable));
+    await index();
+
+    const result = await searchLibrary({ userId: USER, query: "conservatory", projectId: personalId });
+    expect(result.hits).toHaveLength(1);
+    expect(result.hits[0]).toMatchObject({
+      resourceType: "project_file",
+      resourceId: `${personalId}:notes/journal.md`,
+      projectId: personalId,
+      folderPath: "notes"
+    });
+    const read = await readLibraryPassage({ userId: USER, id: `${personalId}:notes/journal.md` });
+    expect(read.ok && read.passages[0]?.text).toContain("botanical conservatory");
   });
 });

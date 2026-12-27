@@ -439,4 +439,86 @@ describe("getModelUnitPrice", () => {
     const price = getModelUnitPrice({ id: entry[0], provider: "kie" });
     expect(price?.warnings?.join(" ")).toContain("lower bound");
   });
+
+  it("prices pinned tier and variant catalog entries at their own rate, not the offering base", () => {
+    expect(
+      getModelUnitPrice({
+        id: "ideogram/v4/quality/text-to-image",
+        provider: "atlascloud"
+      })?.unit_price
+    ).toBeCloseTo(0.025, 10);
+
+    expect(
+      getModelUnitPrice({
+        id: "fal-ai/flux-pro/v1.1-ultra",
+        provider: "fal_ai"
+      })?.unit_price
+    ).toBeCloseTo(0.06, 10);
+
+    expect(
+      getModelUnitPrice(
+        { id: "minimax/hailuo-2.3/i2v-pro", provider: "atlascloud" },
+        { seconds: 6 }
+      )?.unit_price
+    ).toBeCloseTo(0.539 * 6, 10);
+  });
+
+  it("prices fal-ai/flux-2-pro at its base price when resolution is unset", () => {
+    const unset = getModelUnitPrice({ id: "fal-ai/flux-2-pro", provider: "fal_ai" });
+    expect(unset?.unit_price).toBeCloseTo(0.03, 10);
+    expect(unset?.assumptions?.join(" ")).toContain("base spec");
+
+    const hd = getModelUnitPrice(
+      { id: "fal-ai/flux-2-pro", provider: "fal_ai" },
+      { resolution: "1080p" }
+    );
+    expect(hd?.unit_price).toBeCloseTo(0.045, 10);
+  });
+
+  it("resolves kie catalog ids through aliases and punctuation normalization without prototype leaks", () => {
+    const music = getModelUnitPrice({ id: "generate-music", provider: "kie" });
+    expect(music?.declined).toBeUndefined();
+    expect(music?.unit_price).toBeGreaterThan(0);
+
+    const upscale = getModelUnitPrice({ id: "topaz/image-upscale", provider: "kie" });
+    expect(upscale?.declined).toBeUndefined();
+    expect(upscale?.unit_price).toBeGreaterThan(0);
+
+    expect(getModelUnitPrice({ id: "toString", provider: "kie" })).toBeNull();
+    expect(getModelUnitPrice({ id: "constructor", provider: "kie" })).toBeNull();
+    expect(getModelUnitPrice({ id: "toString", provider: "fal_ai" })).toBeNull();
+  });
+
+  it("declines kie million-tokens and varies units instead of returning a flat per-run figure", () => {
+    const tokenTts = getModelUnitPrice({
+      id: "gemini-2.5-pro-preview-tts",
+      provider: "kie"
+    });
+    expect(tokenTts?.declined).toContain("million tokens");
+    expect(tokenTts?.unit_price).toBe(0);
+
+    const varies = getModelUnitPrice({ id: "minimax-h3", provider: "kie" });
+    expect(varies?.declined).toContain("varies");
+    expect(varies?.unit_price).toBe(0);
+
+    // When kie carries "varies" but GenSpend carries a flat per-image price,
+    // the decline falls through to GenSpend's real rate.
+    const fallback = getModelUnitPrice({
+      id: "grok-imagine/text-to-image",
+      provider: "kie"
+    });
+    expect(fallback?.declined).toBeUndefined();
+    expect(fallback?.unit_price).toBeCloseTo(0.02, 10);
+    expect(fallback?.billing_unit).toBe("images");
+  });
+
+  it("re-rates seedance-2 video input at its base 720p spec when resolution is unset", () => {
+    const price = getModelUnitPrice(
+      { id: "bytedance/seedance-2", provider: "kie" },
+      { seconds: 5, referenceVideoSeconds: 5 }
+    );
+    expect(price?.declined).toBeUndefined();
+    expect(price?.unit_price).toBeCloseTo(1.25, 10);
+    expect(price?.resolution).toBe("720p");
+  });
 });

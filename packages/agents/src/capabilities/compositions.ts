@@ -35,6 +35,7 @@ import {
 } from "./compositions.specs.js";
 import { userIdOf } from "../tools/mcp-tool-support.js";
 import { isRecord, isString } from "../utils/type-guards.js";
+import { type ToolError, isToolError } from "./tool-error.js";
 
 /** The metadata key a saved composition's marker lives under. */
 export const COMPOSITION_METADATA_KEY = "nodetool_composition";
@@ -44,11 +45,6 @@ const SHIPPED_SUFFIX = ".composition.json";
 
 /** Application assets scanned per database page when discovering user compositions. */
 const COMPOSITION_ASSET_PAGE_SIZE = 1000;
-
-type ToolError = { error: string };
-
-const isError = (value: unknown): value is ToolError =>
-  isRecord(value) && isString((value as ToolError).error);
 
 export type CompositionSource = "shipped" | "user";
 
@@ -258,7 +254,7 @@ const listCompositions: CapabilityExport = {
     }
     if (wanted !== "shipped") {
       const mine = await loadUserCompositions(run);
-      if (isError(mine)) {
+      if (isToolError(mine)) {
         // A session with no user still lists the shipped half rather than
         // failing: those need no database at all.
         if (wanted === "user") return mine;

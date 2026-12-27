@@ -98,4 +98,37 @@ describe("XML escaping", () => {
     expect(xml).not.toContain("& Jerry <3");
     expect(xml).toContain('font-family="A &quot;B&quot; &amp; C"');
   });
+
+  it("escapes viewBox to prevent attribute breakout and XML injection", async () => {
+    const doc = new DocumentLibNode();
+    doc.assign({
+      elements: [],
+      viewBox: '0 0 100 100"><script>alert(1)</script><g x="'
+    });
+
+    const out = (await doc.process()).output as { data: string };
+    const xml = Buffer.from(out.data, "base64").toString("utf-8");
+    expect(xml).not.toContain("<script>");
+    expect(xml).toContain(
+      'viewBox="0 0 100 100&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;g x=&quot;"'
+    );
+  });
+
+  it("coerces non-string element content instead of throwing", async () => {
+    const doc = new DocumentLibNode();
+    doc.assign({
+      elements: [
+        { name: "text", content: 42 as unknown as string },
+        { name: "text", content: 0 as unknown as string },
+        { name: "text", content: false as unknown as string }
+      ]
+    });
+
+    const out = (await doc.process()).output as { data: string };
+    const xml = Buffer.from(out.data, "base64").toString("utf-8");
+    expect(xml).toContain("<text>42</text>");
+    expect(xml).toContain("<text>0</text>");
+    expect(xml).toContain("<text>false</text>");
+  });
 });
+

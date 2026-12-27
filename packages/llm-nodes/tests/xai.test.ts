@@ -270,7 +270,8 @@ describe("GenerateImage", () => {
 
     expect(result.output).toEqual({
       type: "image",
-      data: "data:image/png;base64,aGVsbG8="
+      data: "aGVsbG8=",
+      content_type: "image/png"
     });
     expect(result.revised_prompt).toBe("a vivid sunset");
   });

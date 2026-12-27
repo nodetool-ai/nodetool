@@ -5,12 +5,14 @@
  * The cloud is a fake transport that lists workspace files only.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  closeDb,
   createCloudLink,
+  getCloudLink,
   initTestDb,
   listCloudLinkWorkspaceFiles,
   setCloudLinkWorkspaceFileBase,
@@ -18,12 +20,17 @@ import {
 } from "@nodetool-ai/models";
 import {
   createLocalWorkspace,
+  createWorkspace,
   setProjectFolderResolver,
   type ProjectFolderResolution,
   type Workspace
 } from "@nodetool-ai/runtime";
+import { InMemoryStorageAdapter } from "@nodetool-ai/storage";
 import type { CaptureRevisionSetOutput } from "@nodetool-ai/protocol/api-schemas/receive.js";
+import type { CommitTransferInput, TransferAttemptResult } from "@nodetool-ai/protocol/api-schemas/transfer.js";
 import { captureReceive, runReceive, type ReceiveTransport } from "../src/cloud-receive-client.js";
+import { captureSend, runSend, type SendTransport } from "../src/cloud-send-client.js";
+import { initPgliteDb } from "./_helpers/pglite-db.js";
 
 const USER = "local-user";
 const PROJECT = "a".repeat(32);
@@ -105,7 +112,12 @@ describe("receiving workspace files", { timeout: 30_000 }, () => {
   async function exchanged(path: string, bytes: Uint8Array, keepLocal = true): Promise<void> {
     await folder.write(path, bytes);
     const found = await folder.stat(path);
-    await setCloudLinkWorkspaceFileBase(link, { path, hash: sha(bytes), size: found!.size, mtimeMs: found!.modifiedAt });
+    await setCloudLinkWorkspaceFileBase(link, {
+      path,
+      hash: sha(bytes),
+      size: found!.size,
+      mtimeMs: Math.floor(found!.modifiedAt)
+    });
     if (!keepLocal) await folder.delete(path);
   }
 
@@ -171,7 +183,7 @@ describe("receiving workspace files", { timeout: 30_000 }, () => {
       expect(bases.get(path)?.base_hash).toBe(sha(cloud.files.get(path)!));
     }
     const placed = await folder.stat("new.txt");
-    expect(Number(bases.get("new.txt")!.mtime_ms)).toBe(placed!.modifiedAt);
+    expect(Number(bases.get("new.txt")!.mtime_ms)).toBe(Math.floor(placed!.modifiedAt));
     expect(Number(bases.get("both.txt")!.size)).toBe(-1);
 
     // The next receive offers nothing.
@@ -216,4 +228,129 @@ describe("receiving workspace files", { timeout: 30_000 }, () => {
     expect(outcome).toMatchObject({ status: "finished", result: { workspaceCloudDeleted: ["old.txt"] } });
     expect(await readFile(join(root, PROJECT, "old.txt"), "utf8")).toBe("base");
   });
+
+  it("places a received workspace file beside a colliding local directory instead of throwing EISDIR", async () => {
+    await mkdir(join(root, PROJECT, "notes"), { recursive: true });
+    await writeFile(join(root, PROJECT, "notes", "keep.txt"), "inside dir");
+    cloud.files.set("notes", text("cloud file content"));
+
+    const review = await captureReceive(cloud, link);
+    expect(review.workspaceFiles).toMatchObject([{ path: "notes", status: "new" }]);
+
+    const outcome = await runReceive(cloud, review.setId, [], {
+      includeWorkspaceFiles: [{ path: "notes", hash: sha(text("cloud file content")) }]
+    });
+    expect(outcome.status).toBe("finished");
+    if (outcome.status !== "finished") return;
+
+    const kept = outcome.result.workspaceKeptBeside ?? [];
+    expect(kept).toHaveLength(1);
+    expect(kept[0]!.path).toBe("notes");
+    expect(await local(kept[0]!.keptPath)).toBe("cloud file content");
+    expect((await stat(join(root, PROJECT, "notes"))).isDirectory()).toBe(true);
+    expect(await readFile(join(root, PROJECT, "notes", "keep.txt"), "utf8")).toBe("inside dir");
+  });
+
+  it("refuses to hash a workspace file when the project folder is virtual (no localDir)", async () => {
+    const virtualFolder = createWorkspace(new InMemoryStorageAdapter(), { prefix: `workspaces/${PROJECT}` });
+    await virtualFolder.write("notes.txt", text("local bytes"));
+    setProjectFolderResolver(async (projectId): Promise<ProjectFolderResolution> => {
+      if (projectId !== PROJECT) return { ok: false, reason: "No such folder" };
+      return { ok: true, projectId, workspace: virtualFolder };
+    });
+    cloud.files.set("notes.txt", text("cloud bytes"));
+
+    await expect(captureReceive(cloud, link)).rejects.toThrow("A receive needs a project folder on this computer");
+  });
 });
+
+describe("workspace file mtimeMs rounding on PostgreSQL BIGINT", { timeout: 60_000 }, () => {
+  let root: string | null = null;
+  let folder: Workspace;
+
+  beforeEach(async () => {
+    await closeDb();
+    await initPgliteDb();
+    root = await mkdtemp(join(tmpdir(), "nodetool-mtime-pg-"));
+    folder = createLocalWorkspace(join(root, PROJECT));
+    await folder.mkdir("");
+    setProjectFolderResolver(async (projectId): Promise<ProjectFolderResolution> => {
+      if (projectId !== PROJECT) return { ok: false, reason: "No such folder" };
+      return { ok: true, projectId, workspace: folder };
+    });
+  }, 60_000);
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    setProjectFolderResolver(null);
+    await closeDb();
+    if (root) {
+      await rm(root, { recursive: true, force: true });
+      root = null;
+    }
+  });
+
+  it("stores whole-millisecond mtime_ms for fractional stat timestamps on both send and receive", async () => {
+    const fractionalMtime = 1700000000123.75;
+    const originalStat = folder.stat.bind(folder);
+    const originalList = folder.list.bind(folder);
+    vi.spyOn(folder, "stat").mockImplementation(async (path) => {
+      const info = await originalStat(path);
+      return info ? { ...info, modifiedAt: fractionalMtime } : null;
+    });
+    vi.spyOn(folder, "list").mockImplementation(async (path, opts) => {
+      const entries = await originalList(path, opts);
+      return entries.map((entry) => (entry.isDirectory ? entry : { ...entry, modifiedAt: fractionalMtime }));
+    });
+
+    // 1. Send a workspace file with fractional modifiedAt to PostgreSQL BIGINT.
+    await folder.write("sent.txt", text("from local"));
+    const sendReview = await captureSend({
+      userId: USER,
+      projectId: PROJECT,
+      serverKey: "0123456789abcdef",
+      accountId: "account-1",
+      projectName: "PG Sync"
+    });
+    const sentOp = sendReview.fileOperations.find((op) => op.op === "put_workspace_file" && op.path === "sent.txt");
+    expect(sentOp).toBeDefined();
+
+    const sendTransport: SendTransport = {
+      async open() {
+        return { needed_hashes: [], allowance_bytes: null, used_bytes: 0 };
+      },
+      async stageFile() {},
+      async commit(input: CommitTransferInput): Promise<TransferAttemptResult> {
+        return { outcome: "committed", project_id: CLOUD_PROJECT, documents: [], attempt_id: input.attempt_id };
+      },
+      async status() {
+        return { state: "open", attempts: [] };
+      },
+      async cancel() {
+        return { state: "cancelled" };
+      }
+    };
+    const sendOutcome = await runSend(sendTransport, sendReview.transferId, {
+      includeWorkspaceFiles: [{ path: "sent.txt", hash: sha(text("from local")) }]
+    });
+    expect(sendOutcome.status).toBe("committed");
+
+    const link = await getCloudLink(USER, PROJECT);
+    expect(link).not.toBeNull();
+    const afterSendBases = await listCloudLinkWorkspaceFiles(link!.id);
+    expect(Number(afterSendBases.get("sent.txt")!.mtime_ms)).toBe(Math.floor(fractionalMtime));
+
+    // 2. Receive a workspace file with fractional modifiedAt into PostgreSQL BIGINT.
+    const receiveCloud = new FakeCloud();
+    receiveCloud.files.set("received.txt", text("from cloud"));
+    const receiveReview = await captureReceive(receiveCloud, link!);
+    const receiveOutcome = await runReceive(receiveCloud, receiveReview.setId, [], {
+      includeWorkspaceFiles: [{ path: "received.txt", hash: sha(text("from cloud")) }]
+    });
+    expect(receiveOutcome.status).toBe("finished");
+
+    const afterReceiveBases = await listCloudLinkWorkspaceFiles(link!.id);
+    expect(Number(afterReceiveBases.get("received.txt")!.mtime_ms)).toBe(Math.floor(fractionalMtime));
+  });
+});
+

@@ -192,7 +192,7 @@ it("closes an open gallery when the flow moves to another step", async () => {
       <ThemeProvider theme={mockTheme}>
         <SetupFlow<Stage>
           config={{
-            labels: { title: "Game", subline: "" },
+            labels: { title: "Game" },
             steps,
             stage,
             onStageChange: jest.fn()

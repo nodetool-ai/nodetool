@@ -1,5 +1,6 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import AssetItem from "../AssetItem";
@@ -55,8 +56,13 @@ jest.mock("../useAssetActions", () => ({
   })
 }));
 
-const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+const queryClient = new QueryClient();
+const withProviders = (ui: React.ReactElement) => (
+  <QueryClientProvider client={queryClient}>
+    <ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>
+  </QueryClientProvider>
+);
+const renderWithTheme = (ui: React.ReactElement) => render(withProviders(ui));
 
 const baseImageAsset: Asset = {
   id: "a1",
@@ -293,7 +299,7 @@ describe("AssetItem", () => {
     }
   });
 
-  it("shows the PDF icon only until a page thumbnail exists", () => {
+  it("shows a PDF's type until a page thumbnail exists", () => {
     const pdfAsset: Asset = {
       ...baseImageAsset,
       id: "p1",
@@ -305,8 +311,8 @@ describe("AssetItem", () => {
     const { container, unmount } = renderWithTheme(
       <AssetItem asset={pdfAsset} isSelected={false} showDeleteButton={false} />
     );
-    expect(container.querySelector(".asset .image")).toBeTruthy();
-    expect(screen.queryByTestId("PictureAsPdfIcon")).toBeNull();
+    const picture = container.querySelector(".asset-art-picture") as HTMLElement;
+    expect(picture.style.backgroundImage).toContain("p1_thumb.jpg");
     unmount();
 
     renderWithTheme(
@@ -316,7 +322,28 @@ describe("AssetItem", () => {
         showDeleteButton={false}
       />
     );
-    expect(screen.getByTestId("PictureAsPdfIcon")).toBeInTheDocument();
+    expect(screen.getByText("PDF")).toBeInTheDocument();
+  });
+
+  it("shows the type of an image whose file is gone", async () => {
+    const OriginalImage = global.Image;
+    class MissingImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_url: string) {
+        void Promise.resolve().then(() => this.onerror?.());
+      }
+    }
+    global.Image = MissingImage as unknown as typeof Image;
+    try {
+      const { container } = renderWithTheme(
+        <AssetItem asset={baseImageAsset} showDeleteButton={false} />
+      );
+      expect(await screen.findByText("JPG")).toBeInTheDocument();
+      expect(container.querySelector(".asset .image")).toBeNull();
+    } finally {
+      global.Image = OriginalImage;
+    }
   });
 
   it("calls onDoubleClick with asset on double click", () => {
@@ -594,7 +621,7 @@ describe("AssetItem", () => {
   });
 
   describe("Audio waveform thumbnails and memo updates", () => {
-    it("renders the audio waveform thumbnail when present and triggers audio selection on click", async () => {
+    it("selects the audio on a click on its art, and follows a repaired waveform", async () => {
       const OriginalImage = global.Image;
       class LoadedImage {
         onload: (() => void) | null = null;
@@ -612,70 +639,32 @@ describe("AssetItem", () => {
           name: "podcast.wav",
           content_type: "audio/wav",
           get_url: "/api/storage/aud-1.wav",
-          thumb_url: "/api/storage/aud-1_thumb.jpg"
+          thumb_url: null
         };
-        const { container } = renderWithTheme(
+        const tile = (asset: Asset) => (
           <AssetItem
-            asset={audioAsset}
+            asset={asset}
             showDeleteButton={false}
             onSetCurrentAudioAsset={onSetCurrentAudioAsset}
           />
         );
-        await waitFor(() =>
-          expect(container.querySelector(".asset .image.audio-waveform")).toBeTruthy()
-        );
-        const waveform = container.querySelector(".asset .image.audio-waveform") as HTMLElement;
-        expect(waveform.style.backgroundImage).toContain("/api/storage/aud-1_thumb.jpg");
-        expect(screen.queryByTestId("AudioFileIcon")).toBeNull();
-
-        fireEvent.click(waveform);
+        const { container, rerender } = renderWithTheme(tile(audioAsset));
+        fireEvent.click(screen.getByText("WAV"));
         expect(onSetCurrentAudioAsset).toHaveBeenCalledWith(audioAsset);
-      } finally {
-        global.Image = OriginalImage;
-      }
-    });
 
-    it("falls back to AudioFileIcon when the audio waveform thumbnail is missing and updates when thumb_url repairs", async () => {
-      const OriginalImage = global.Image;
-      class LoadedImage {
-        onload: (() => void) | null = null;
-        onerror: (() => void) | null = null;
-        set src(_url: string) {
-          void Promise.resolve().then(() => this.onload?.());
-        }
-      }
-      global.Image = LoadedImage as unknown as typeof Image;
-      try {
-        const audioAsset: Asset = {
-          ...baseImageAsset,
-          id: "aud-2",
-          name: "voice.wav",
-          content_type: "audio/wav",
-          get_url: "/api/storage/aud-2.wav",
-          thumb_url: null
-        };
-        const { container, rerender } = renderWithTheme(
-          <AssetItem asset={audioAsset} showDeleteButton={false} />
-        );
-        expect(screen.getByTestId("AudioFileIcon")).toBeInTheDocument();
-        expect(container.querySelector(".asset .image.audio-waveform")).toBeNull();
-
-        // When background repair finishes and asset.thumb_url updates, memo must re-render.
-        const repaired: Asset = {
-          ...audioAsset,
-          thumb_url: "/api/storage/aud-2_thumb.jpg?v=12345"
-        };
+        // jsdom cannot read pixels, so the tile paints the server's picture.
         rerender(
-          <ThemeProvider theme={mockTheme}>
-            <AssetItem asset={repaired} showDeleteButton={false} />
-          </ThemeProvider>
+          withProviders(
+            tile({ ...audioAsset, thumb_url: "/api/storage/aud-1_thumb.jpg?v=1" })
+          )
         );
         await waitFor(() =>
-          expect(container.querySelector(".asset .image.audio-waveform")).toBeTruthy()
+          expect(
+            (container.querySelector(".asset-art-picture") as HTMLElement | null)
+              ?.style.backgroundImage
+          ).toContain("/api/storage/aud-1_thumb.jpg?v=1")
         );
-        const waveform = container.querySelector(".asset .image.audio-waveform") as HTMLElement;
-        expect(waveform.style.backgroundImage).toContain("/api/storage/aud-2_thumb.jpg?v=12345");
-        expect(screen.queryByTestId("AudioFileIcon")).toBeNull();
+        expect(screen.queryByText("WAV")).toBeNull();
       } finally {
         global.Image = OriginalImage;
       }

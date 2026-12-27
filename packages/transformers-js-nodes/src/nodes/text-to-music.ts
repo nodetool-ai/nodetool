@@ -80,6 +80,7 @@ export class TextToMusicNode extends BaseNode {
   async process(context?: ProcessingContext): Promise<TextToMusicNodeOutputs> {
     const prompt = asString(this.prompt);
     if (!prompt) throw new Error("Prompt is required");
+    context?.signal?.throwIfAborted();
     const repoId = extractRepoId(this.model) || defaultRepoFor(TJS_TYPE);
 
     const musicgen = await getMusicgen(repoId, undefined, undefined);

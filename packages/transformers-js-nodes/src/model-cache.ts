@@ -47,7 +47,7 @@ export class ModelCache<T extends object> {
     private readonly maxEntries: number,
     private readonly dispose: (model: T) => Promise<void> | void,
     private readonly trackedMethods: readonly string[] = [],
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = () => Date.now(),
     private readonly graceMs: number = EVICTION_GRACE_MS
   ) {}
 
@@ -134,24 +134,62 @@ export class ModelCache<T extends object> {
       }
       return result;
     };
-    const tracked = new Set(this.trackedMethods);
-    return new Proxy(model, {
-      apply: (target, _thisArg, args: ModelOutput[]): ModelOutput => {
-        // A plain call, not target.apply: a Transformers.js pipeline is a
-        // closure re-parented onto a plain class, so it has no `apply` method.
-        // The closure reads its own state, not `this`.
-        const call = target as ModelMethod;
-        return counted(() => call(...args));
-      },
-      get: (target, prop): ModelMember => {
-        const value = (target as Record<PropertyKey, ModelMember>)[prop];
-        if (typeof prop === "string" && tracked.has(prop) && typeof value === "function") {
-          const method = value as ModelMethod;
-          return (...args: ModelOutput[]): ModelOutput =>
-            counted(() => method.apply(target, args));
+    const proxyCache = new WeakMap<object, object>();
+    const wrap = <U extends object>(
+      obj: U,
+      paths: readonly string[],
+      isRoot: boolean
+    ): U => {
+      const direct = new Set<string>();
+      const nested = new Map<string, string[]>();
+      for (const path of paths) {
+        const dot = path.indexOf(".");
+        if (dot === -1) {
+          direct.add(path);
+        } else {
+          const head = path.slice(0, dot);
+          const tail = path.slice(dot + 1);
+          const list = nested.get(head);
+          if (list) list.push(tail);
+          else nested.set(head, [tail]);
         }
-        return value;
       }
-    });
+      const handler: ProxyHandler<U> = {
+        get: (target, prop): ModelMember => {
+          const value = (target as Record<PropertyKey, ModelMember>)[prop];
+          if (typeof prop === "string") {
+            if (direct.has(prop) && typeof value === "function") {
+              const method = value as ModelMethod;
+              return (...args: ModelOutput[]): ModelOutput =>
+                counted(() => method.apply(target, args));
+            }
+            const childPaths = nested.get(prop);
+            if (
+              childPaths &&
+              value !== null &&
+              (typeof value === "object" || typeof value === "function")
+            ) {
+              const cached = proxyCache.get(value);
+              if (cached) return cached;
+              const wrapped = wrap(value, childPaths, false);
+              proxyCache.set(value, wrapped);
+              return wrapped;
+            }
+          }
+          return value;
+        }
+      };
+      if (isRoot) {
+        handler.apply = (target, _thisArg, args: ModelOutput[]): ModelOutput => {
+          // A plain call, not target.apply: a Transformers.js pipeline is a
+          // closure re-parented onto a plain class, so it has no `apply` method.
+          // The closure reads its own state, not `this`.
+          const call = target as ModelMethod;
+          return counted(() => call(...args));
+        };
+      }
+      return new Proxy(obj, handler);
+    };
+    return wrap(model, this.trackedMethods, true);
   }
 }

@@ -20,6 +20,7 @@ import { localModelInterfaces } from "@nodetool-ai/cli-execution/local-model-int
 export async function createChatContext(opts: {
   workspaceDir?: string | null;
   userId?: string;
+  signal?: AbortSignal;
 }): Promise<ProcessingContext> {
   const workspaceDir = opts.workspaceDir ?? null;
   const context = new ProcessingContext({
@@ -31,6 +32,9 @@ export async function createChatContext(opts: {
     // an asset it made unless a server answers on port 7777.
     storage: new FileStorageAdapter(getDefaultAssetsPath())
   });
+  if (opts.signal) {
+    context.signal = opts.signal;
+  }
   context.setModelInterfaces(await localModelInterfaces());
   return context;
 }

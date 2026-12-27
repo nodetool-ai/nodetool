@@ -147,7 +147,9 @@ interface StorageRequestHeaders {
  * bucket, with the service key.
  */
 export function hasDotSegment(key: string): boolean {
-  return key.split("/").some((segment) => segment === "." || segment === "..");
+  return key
+    .split(/[/\\]/)
+    .some((segment) => segment === "." || segment === "..");
 }
 
 /** Encode an object key path segment-by-segment (slashes stay literal). */
@@ -306,6 +308,8 @@ export function createSupabaseStorageClient(
             if (!response.ok) {
               return { error: await readError(response) };
             }
+            // Drain the unused body so the keep-alive connection is reusable.
+            await response.arrayBuffer().catch(() => undefined);
             return { error: null };
           },
 
@@ -360,6 +364,8 @@ export function createSupabaseStorageClient(
             if (!response.ok) {
               return { error: await readError(response) };
             }
+            // Drain the unused body so the keep-alive connection is reusable.
+            await response.arrayBuffer().catch(() => undefined);
             return { error: null };
           },
 
@@ -380,6 +386,8 @@ export function createSupabaseStorageClient(
             if (!response.ok) {
               return { error: await readError(response) };
             }
+            // Drain the unused body so the keep-alive connection is reusable.
+            await response.arrayBuffer().catch(() => undefined);
             return { error: null };
           },
 
@@ -508,7 +516,7 @@ export function createSupabaseStorageClient(
           getPublicUrl(key) {
             return {
               data: {
-                publicUrl: `${base}/storage/v1/object/public/${bucket}/${key}`
+                publicUrl: `${base}/storage/v1/object/public/${bucket}/${encodeKey(key)}`
               }
             };
           }

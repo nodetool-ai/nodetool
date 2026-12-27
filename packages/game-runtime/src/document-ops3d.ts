@@ -107,13 +107,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function merge(base: unknown, patch: unknown): unknown {
-  if (!isRecord(base) || !isRecord(patch)) { return patch; }
-  if (patch.kind !== undefined && base.kind !== patch.kind || patch.type !== undefined && base.type !== patch.type) { return patch; }
-  const result: Record<string, unknown> = { ...base };
+  if (!isRecord(patch)) { return patch; }
+  const replace = !isRecord(base) ||
+    patch.kind !== undefined && base.kind !== patch.kind ||
+    patch.type !== undefined && base.type !== patch.type;
+  const result: Record<string, unknown> = replace ? {} : { ...base };
   for (const [key, value] of Object.entries(patch)) {
     if (RESERVED_KEYS.has(key)) { continue; }
     if (value === null) { delete result[key]; }
-    else { result[key] = merge(Object.hasOwn(base, key) ? base[key] : undefined, value); }
+    else { result[key] = merge(!replace && Object.hasOwn(base, key) ? base[key] : undefined, value); }
   }
   return result;
 }

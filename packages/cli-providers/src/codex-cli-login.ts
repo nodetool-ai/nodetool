@@ -13,7 +13,7 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -85,8 +85,13 @@ async function readAuthFile(path: string): Promise<CodexCliAuth | null> {
 /** Replace the file in one step, so the Codex CLI never reads a partial write. */
 async function writeAuthFile(path: string, auth: CodexCliAuth): Promise<void> {
   const temporary = join(dirname(path), `.auth.json.${randomBytes(6).toString("hex")}.tmp`);
-  await writeFile(temporary, `${JSON.stringify(auth, null, 2)}\n`, { mode: 0o600 });
-  await rename(temporary, path);
+  try {
+    await writeFile(temporary, `${JSON.stringify(auth, null, 2)}\n`, { mode: 0o600 });
+    await rename(temporary, path);
+  } catch (error) {
+    await unlink(temporary).catch(() => undefined);
+    throw error;
+  }
 }
 
 interface RefreshOptions {
@@ -120,16 +125,20 @@ async function refreshLogin(
   // Read the file again so fields the Codex CLI owns are kept as they are.
   const auth = await readAuthFile(path);
   if (!auth?.tokens) { return access_token; }
-  await writeAuthFile(path, {
-    ...auth,
-    tokens: {
-      ...auth.tokens,
-      access_token,
-      ...(refresh_token && { refresh_token }),
-      ...(id_token && { id_token })
-    },
-    last_refresh: new Date(options.now()).toISOString()
-  });
+  try {
+    await writeAuthFile(path, {
+      ...auth,
+      tokens: {
+        ...auth.tokens,
+        access_token,
+        ...(refresh_token && { refresh_token }),
+        ...(id_token && { id_token })
+      },
+      last_refresh: new Date(options.now()).toISOString()
+    });
+  } catch {
+    // Keep the newly rotated access token even when auth.json cannot be updated.
+  }
   return access_token;
 }
 

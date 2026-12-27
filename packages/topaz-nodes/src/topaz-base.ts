@@ -48,7 +48,10 @@ export interface TopazVideoMetadata {
 export function sourceContainerFromRef(ref: unknown): string {
   if (!ref || typeof ref !== "object") return "mp4";
   const r = ref as { format?: string | null; uri?: string };
-  if (r.format) return r.format.replace(/^\./, "").toLowerCase();
+  if (r.format) {
+    const normalized = r.format.trim().replace(/^\./, "").toLowerCase();
+    if (normalized) return normalized;
+  }
   if (r.uri) {
     const m = r.uri.match(/\.(mp4|m4v|mov|mkv|webm|avi)(?:[?#]|$)/i);
     if (m) return m[1].toLowerCase();
@@ -80,12 +83,15 @@ export const topazImageRef = imageRefFromBytes;
 
 export async function probeVideoMetadata(
   bytes: Uint8Array,
-  container = "mp4"
+  container = "mp4",
+  signal?: AbortSignal
 ): Promise<TopazVideoMetadata> {
+  const probeOptions = signal ? { signal } : undefined;
   let probe: Awaited<ReturnType<typeof probeMedia>>;
   try {
-    probe = await probeMedia(bytes);
+    probe = await probeMedia(bytes, probeOptions);
   } catch (err) {
+    if (signal?.aborted) throw err;
     throw new Error(`Failed to probe video metadata: ${String(err)}`);
   }
   const video = probe.video;
@@ -94,7 +100,9 @@ export async function probeVideoMetadata(
   }
   const duration = probe.durationSec ?? 0;
   const frameRate = video.averageFps;
-  const frameCount = (await packetTimes(bytes))?.length || Math.round(duration * frameRate);
+  const frameCount =
+    (await packetTimes(bytes, probeOptions))?.length ||
+    Math.round(duration * frameRate);
   return {
     resolution: { width: video.width, height: video.height },
     container,
@@ -116,7 +124,13 @@ export function topazImageFields(
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(fields)) {
     if (v === null || v === undefined || v === "") continue;
-    if ((k === "output_width" || k === "output_height") && v === 0) continue;
+    if (
+      (k === "output_width" || k === "output_height") &&
+      typeof v === "number" &&
+      v <= 0
+    ) {
+      continue;
+    }
     out[k] = v;
   }
   return out;
@@ -126,7 +140,12 @@ async function downloadResult(
   context: ProcessingContext,
   url: string
 ): Promise<Uint8Array> {
-  return context.downloadProviderMedia({ provider: TOPAZ_PROVIDER, url });
+  const args: Parameters<ProcessingContext["downloadProviderMedia"]>[0] = {
+    provider: TOPAZ_PROVIDER,
+    url
+  };
+  if (context.signal) args.signal = context.signal;
+  return context.downloadProviderMedia(args);
 }
 
 export async function topazExecuteImageTask(
@@ -143,6 +162,7 @@ export async function topazExecuteImageTask(
     input: { image: imageBytes, ...topazImageFields(fields) }
   };
   if (job.nodeId) call.nodeId = job.nodeId;
+  if (context.signal) call.signal = context.signal;
   const { output } = await context.callProviderEndpoint(call);
   // Spec: { download_url, head_url, expiry }.
   const lookup = (output ?? {}) as Record<string, unknown>;
@@ -173,14 +193,34 @@ const AUDIO_MODE_MAP: Record<
 };
 
 function num(value: unknown): number | undefined {
-  if (value === null || value === undefined || value === "") return undefined;
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === "string" && value.trim() === "") return undefined;
   const n = Number(value);
   return Number.isFinite(n) ? n : undefined;
 }
 
+function positiveNum(value: unknown): number | undefined {
+  const n = num(value);
+  return n !== undefined && n > 0 ? n : undefined;
+}
+
+function nonEmptyString(value: unknown, fallback: string): string {
+  if (value === null || value === undefined) return fallback;
+  const text = String(value).trim();
+  return text || fallback;
+}
+
+/** Resolve the requested output video container, defaulting to `mp4` when blank. */
+export function topazOutputContainer(fields: Record<string, unknown>): string {
+  const normalized = nonEmptyString(fields.output_container, "mp4")
+    .replace(/^\./, "")
+    .toLowerCase();
+  return normalized || "mp4";
+}
+
 function buildUpscaleFilter(
   fields: Record<string, unknown>
-) {
+): Record<string, unknown> {
   const filter: Record<string, unknown> = { model: String(fields.model) };
   if (fields.video_type) filter.videoType = String(fields.video_type);
   if (fields.auto) filter.auto = String(fields.auto);
@@ -203,14 +243,14 @@ function buildUpscaleFilter(
 
 function buildInterpolationFilter(
   fields: Record<string, unknown>
-) {
+): Record<string, unknown> {
   const filter: Record<string, unknown> = { model: String(fields.model) };
-  const slowmo = num(fields.slowmo);
+  const slowmo = positiveNum(fields.slowmo);
   if (slowmo !== undefined && slowmo !== 1) filter.slowmo = slowmo;
-  const fps = num(fields.fps);
-  if (fps !== undefined && fps > 0) filter.fps = fps;
+  const fps = positiveNum(fields.fps) ?? positiveNum(fields.output_frame_rate);
+  if (fps !== undefined) filter.fps = fps;
   if (fields.duplicate) filter.duplicate = true;
-  const threshold = num(fields.duplicate_threshold);
+  const threshold = positiveNum(fields.duplicate_threshold);
   if (threshold !== undefined && fields.duplicate) {
     filter.duplicateThreshold = threshold;
   }
@@ -236,20 +276,26 @@ function buildVideoFilters(
 function buildVideoOutput(
   fields: Record<string, unknown>,
   sourceMeta: TopazVideoMetadata
-) {
-  const audioMode = String(fields.audio_mode ?? "copy").toLowerCase();
+): Record<string, unknown> {
+  const audioMode = nonEmptyString(fields.audio_mode, "copy").toLowerCase();
   const audio = AUDIO_MODE_MAP[audioMode] ?? AUDIO_MODE_MAP.copy;
 
   const output: Record<string, unknown> = {
     resolution: {
-      width: num(fields.output_width) || sourceMeta.resolution.width,
-      height: num(fields.output_height) || sourceMeta.resolution.height
+      width: positiveNum(fields.output_width) ?? sourceMeta.resolution.width,
+      height: positiveNum(fields.output_height) ?? sourceMeta.resolution.height
     },
-    frameRate: num(fields.output_frame_rate) || sourceMeta.frameRate,
-    container: String(fields.output_container ?? "mp4"),
-    videoEncoder: String(fields.video_encoder ?? "H264"),
+    frameRate:
+      positiveNum(fields.output_frame_rate) ??
+      positiveNum(fields.fps) ??
+      sourceMeta.frameRate,
+    container: topazOutputContainer(fields),
+    videoEncoder: nonEmptyString(fields.video_encoder, "H264"),
     // One of dynamicCompressionLevel or videoBitrate is required.
-    dynamicCompressionLevel: String(fields.dynamic_compression_level ?? "Mid"),
+    dynamicCompressionLevel: nonEmptyString(
+      fields.dynamic_compression_level,
+      "Mid"
+    ),
     audioTransfer: audio.audioTransfer
   };
   if (audio.audioCodec) output.audioCodec = audio.audioCodec;
@@ -285,6 +331,7 @@ export async function topazExecuteVideoTask(
     input: { ...topazVideoCreateBody(job.videoKind, fields, sourceMeta), video: videoBytes }
   };
   if (job.nodeId) call.nodeId = job.nodeId;
+  if (context.signal) call.signal = context.signal;
   const { output } = await context.callProviderEndpoint(call);
   // Spec: { download: { url, expiresIn, expiresAt } }.
   const final = (output ?? {}) as Record<string, unknown>;

@@ -119,3 +119,50 @@ it("evicts an idle model instead of waiting for a busy older one", async () => {
   await a;
   await cache.dispose();
 });
+it("dispose releases loaded contexts even when another entry fails to load", async () => {
+  let failLoad: ((error: Error) => void) | undefined;
+  const failedLoad = new Promise<never>((_resolve, reject) => {
+    failLoad = reject;
+  });
+  const releaseB = vi.fn(async () => {});
+  mocks.init
+    .mockReturnValueOnce(failedLoad)
+    .mockResolvedValueOnce({ release: releaseB });
+  const cache = new ContextCache();
+  const a = cache.withContext("a", "default", false, async () => {});
+  await cache.withContext("b", "default", false, async () => {});
+  const disposing = cache.dispose();
+  failLoad?.(new Error("load failed"));
+  await expect(a).rejects.toThrow("load failed");
+  await disposing;
+  expect(releaseB).toHaveBeenCalledOnce();
+});
+it("serializes concurrent dispose and eviction without double-releasing contexts", async () => {
+  const releaseA = vi.fn(async () => {});
+  const releaseB = vi.fn(async () => {});
+  mocks.init
+    .mockResolvedValueOnce({ release: releaseA })
+    .mockResolvedValueOnce({ release: releaseB });
+  const cache = new ContextCache(1);
+  let finishA: (() => void) | undefined;
+  const waitA = new Promise<void>((resolve) => {
+    finishA = resolve;
+  });
+  let startedA: (() => void) | undefined;
+  const startA = new Promise<void>((resolve) => {
+    startedA = resolve;
+  });
+  const a = cache.withContext("a", "default", false, async () => {
+    startedA?.();
+    await waitA;
+  });
+  await startA;
+  // B queues behind A's eviction while two dispose calls race with it.
+  const b = cache.withContext("b", "default", false, async () => {});
+  const dispose1 = cache.dispose();
+  const dispose2 = cache.dispose();
+  finishA?.();
+  await Promise.all([a, b, dispose1, dispose2]);
+  expect(releaseA).toHaveBeenCalledOnce();
+  expect(releaseB).toHaveBeenCalledOnce();
+});

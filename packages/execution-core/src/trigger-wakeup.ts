@@ -225,7 +225,14 @@ export class TriggerWakeupService {
       const inbox = this._inboxFor(opts.runId, opts.nodeId);
       await inbox.append("trigger", opts.payload, `trigger-${opts.inputId}`);
 
-      await this._store.insertIfAbsent(input);
+      const inserted = await this._store.insertIfAbsent(input);
+      if (!inserted) {
+        // Stryker disable next-line StringLiteral,ObjectLiteral: diagnostic log args only
+        log.debug("Trigger input already exists (idempotent)", {
+          inputId: opts.inputId
+        });
+        return false;
+      }
 
       type LogFieldsFields = {
         inputId: string;

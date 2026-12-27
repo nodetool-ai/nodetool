@@ -201,6 +201,9 @@ The `ENTITIES:` line is the consistency contract: every entity named must exist 
 * One idea per shot.
 * Verbs in VO, nouns on screen. Never duplicate.
 * Escalate one problem. Never list multiple pains.
+* When a person carries the spot, load `film-story-structure` for the hook, the pressure and the turn. The hook starts inside their normal situation as it begins to go wrong, or on a sharp moment of the problem. Show the normal situation right after it, in the Brand landing or the first shot of the Problem beat. The Problem beat then forces them to act.
+* Hold the reaction that decides the spot on a readable face, medium close-up to loose close-up, even when the cuts around it are fast.
+* When the product carries the spot, use the same line: starting state, concrete test, visible effect.
 * Proof sits immediately after the claim it validates.
 * One CTA only.
 * The closing line pays off, ideally echoes, the hook.

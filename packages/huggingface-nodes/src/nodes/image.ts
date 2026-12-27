@@ -6,6 +6,7 @@ import {
   hfPipelineJson,
   imageRefFromBase64,
   imageRefFromBytes,
+  isRefSet,
   jsonArray,
   jsonNumber,
   jsonObject,
@@ -152,7 +153,7 @@ export class TextToImageNode extends BaseNode {
     });
 
     return {
-      output: imageRefFromBytes(bytes, mimeType.startsWith("image/") ? mimeType : "image/png")
+      output: imageRefFromBytes(bytes, mimeType)
     };
   }
 }
@@ -235,7 +236,7 @@ export class ImageToImageNode extends BaseNode {
     context?: Parameters<BaseNode["process"]>[0]
   ): Promise<ImageToImageNodeOutputs> {
     const image = this.image;
-    if (!image || (!image.uri && !image.data)) {
+    if (!isRefSet(image)) {
       throw new Error("Input image is required");
     }
 
@@ -260,7 +261,7 @@ export class ImageToImageNode extends BaseNode {
     });
 
     return {
-      output: imageRefFromBytes(bytes, mimeType.startsWith("image/") ? mimeType : "image/png")
+      output: imageRefFromBytes(bytes, mimeType)
     };
   }
 }
@@ -315,7 +316,7 @@ export class ImageClassificationNode extends BaseNode {
     context?: Parameters<BaseNode["process"]>[0]
   ): Promise<ImageClassificationNodeOutputs> {
     const image = this.image;
-    if (!image || (!image.uri && !image.data)) {
+    if (!isRefSet(image)) {
       throw new Error("Input image is required");
     }
 
@@ -375,7 +376,7 @@ export class ImageSegmentationNode extends BaseNode {
     context?: Parameters<BaseNode["process"]>[0]
   ): Promise<ImageSegmentationNodeOutputs> {
     const image = this.image;
-    if (!image || (!image.uri && !image.data)) {
+    if (!isRefSet(image)) {
       throw new Error("Input image is required");
     }
 
@@ -453,7 +454,7 @@ export class ObjectDetectionNode extends BaseNode {
     context?: Parameters<BaseNode["process"]>[0]
   ): Promise<ObjectDetectionNodeOutputs> {
     const image = this.image;
-    if (!image || (!image.uri && !image.data)) {
+    if (!isRefSet(image)) {
       throw new Error("Input image is required");
     }
 

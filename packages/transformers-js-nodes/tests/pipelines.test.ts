@@ -125,6 +125,51 @@ describe("Transformers.js pipeline nodes", () => {
     expect(interrupt).toHaveBeenCalledOnce();
   });
 
+  it("text generation does not invoke pipeline if aborted while loading the model", async () => {
+    const controller = new AbortController();
+    const pipelineFn = vi.fn(async () => [{ generated_text: "should not run" }]);
+    __setTransformersModuleForTesting({
+      pipeline: (async () => {
+        controller.abort();
+        return pipelineFn;
+      }) as unknown as (
+        task: string,
+        model?: string,
+        options?: Record<string, unknown>
+      ) => Promise<unknown>,
+      InterruptableStoppingCriteria: class {
+        interrupt() {}
+      }
+    });
+    const node = new TextGenerationNode({ prompt: "Hello" });
+    await expect(
+      node.process({ signal: controller.signal } as unknown as ProcessingContext)
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(pipelineFn).not.toHaveBeenCalled();
+  });
+
+  it("text generation surfaces AbortError instead of an internal interrupt error", async () => {
+    const controller = new AbortController();
+    const pipelineFn = vi.fn(async () => {
+      controller.abort();
+      throw new Error("internal onnx interrupt failure");
+    });
+    __setTransformersModuleForTesting({
+      pipeline: (async () => pipelineFn) as unknown as (
+        task: string,
+        model?: string,
+        options?: Record<string, unknown>
+      ) => Promise<unknown>,
+      InterruptableStoppingCriteria: class {
+        interrupt() {}
+      }
+    });
+    const node = new TextGenerationNode({ prompt: "Hello" });
+    await expect(
+      node.process({ signal: controller.signal } as unknown as ProcessingContext)
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("returns the top label for text classification", async () => {
     stubPipeline(async () => [
       { label: "POSITIVE", score: 0.97 },

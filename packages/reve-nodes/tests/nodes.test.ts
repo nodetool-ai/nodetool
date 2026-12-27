@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NodeRegistry } from "@nodetool-ai/node-sdk";
 import { ProcessingContext, ScriptedProvider } from "@nodetool-ai/runtime";
 import type { ScriptedEndpointReply } from "@nodetool-ai/runtime";
 import { CreateImageNode } from "../src/nodes/create-image.js";
@@ -30,6 +31,10 @@ function setup(reply: ScriptedEndpointReply = OK_REPLY): {
   context.setProviderResolver(() => provider);
   return { provider, context };
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("Reve nodes", () => {
   describe("CreateImageNode", () => {
@@ -84,6 +89,29 @@ describe("Reve nodes", () => {
       expect(provider.endpointCalls[0].input.postprocessing).toEqual([
         "upscale"
       ]);
+    });
+
+    it("omits postprocessing when blank and normalizes invalid test_time_scaling", async () => {
+      const { provider, context } = setup();
+      await new CreateImageNode({
+        prompt: "x",
+        postprocessing: "",
+        test_time_scaling: ""
+      }).process(context);
+      expect(provider.endpointCalls[0].input.postprocessing).toBeUndefined();
+      expect(provider.endpointCalls[0].input.test_time_scaling).toBe(1);
+
+      await new CreateImageNode({
+        prompt: "x",
+        test_time_scaling: "not-a-number"
+      }).process(context);
+      expect(provider.endpointCalls[1].input.test_time_scaling).toBe(1);
+
+      await new CreateImageNode({
+        prompt: "x",
+        test_time_scaling: 42
+      }).process(context);
+      expect(provider.endpointCalls[2].input.test_time_scaling).toBe(15);
     });
 
     it("never reads an API key from the node", async () => {
@@ -164,6 +192,45 @@ describe("Reve nodes", () => {
         "Edit instruction is required"
       );
     });
+
+    it("checks for a processing context before resolving reference image bytes", async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      const assetNode = new EditImageNode({
+        edit_instruction: "make it night",
+        image: { type: "image", uri: "asset://missing-without-context" }
+      });
+      await expect(assetNode.process()).rejects.toThrow(
+        "Reve Edit Image requires a processing context"
+      );
+
+      const urlNode = new EditImageNode({
+        edit_instruction: "make it night",
+        image: { type: "image", uri: "https://example.com/ref.png" }
+      });
+      await expect(urlNode.process()).rejects.toThrow(
+        "Reve Edit Image requires a processing context"
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("normalizes empty and out-of-range test_time_scaling", async () => {
+      const { provider, context } = setup();
+      await new EditImageNode({
+        edit_instruction: "x",
+        image: { type: "image", data: FAKE_IMAGE_B64 },
+        test_time_scaling: ""
+      }).process(context);
+      expect(provider.endpointCalls[0].input.test_time_scaling).toBe(1);
+
+      await new EditImageNode({
+        edit_instruction: "x",
+        image: { type: "image", data: FAKE_IMAGE_B64 },
+        test_time_scaling: 0
+      }).process(context);
+      expect(provider.endpointCalls[1].input.test_time_scaling).toBe(1);
+    });
   });
 
   describe("RemixImageNode", () => {
@@ -202,6 +269,81 @@ describe("Reve nodes", () => {
       await expect(node.process()).rejects.toThrow(
         "at most 6 reference images"
       );
+    });
+
+    it("declares reference_images as list[image] and coerces a single image", async () => {
+      const declared = RemixImageNode.getDeclaredProperties().find(
+        (p) => p.name === "reference_images"
+      );
+      expect(declared?.options.type).toBe("list[image]");
+
+      const registry = new NodeRegistry();
+      registry.register(RemixImageNode);
+      const meta = registry.getMetadata("reve.RemixImage");
+      const refProp = meta?.properties.find((p) => p.name === "reference_images");
+      expect(refProp?.type).toEqual({
+        type: "list",
+        type_args: [{ type: "image", type_args: [] }]
+      });
+
+      const { provider, context } = setup();
+      const singleRef = { type: "image", data: FAKE_IMAGE_B64 };
+      const node = new RemixImageNode({
+        prompt: "restyle <img>0</img>",
+        reference_images: singleRef
+      });
+      expect(node.reference_images).toEqual([singleRef]);
+      await node.process(context);
+      expect(provider.endpointCalls[0].input.reference_images).toEqual([
+        FAKE_IMAGE_B64
+      ]);
+
+      // Direct property assignment (bypassing assign) also works.
+      const directNode = new RemixImageNode({ prompt: "restyle <img>0</img>" });
+      directNode.reference_images = singleRef;
+      await directNode.process(context);
+      expect(provider.endpointCalls[1].input.reference_images).toEqual([
+        FAKE_IMAGE_B64
+      ]);
+    });
+
+    it("checks for a processing context before resolving reference images", async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      const assetNode = new RemixImageNode({
+        prompt: "blend <img>0</img>",
+        reference_images: [{ type: "image", uri: "asset://missing-without-context" }]
+      });
+      await expect(assetNode.process()).rejects.toThrow(
+        "Reve Remix Image requires a processing context"
+      );
+
+      const urlNode = new RemixImageNode({
+        prompt: "blend <img>0</img>",
+        reference_images: [{ type: "image", uri: "https://example.com/ref.png" }]
+      });
+      await expect(urlNode.process()).rejects.toThrow(
+        "Reve Remix Image requires a processing context"
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("normalizes empty and out-of-range test_time_scaling", async () => {
+      const { provider, context } = setup();
+      await new RemixImageNode({
+        prompt: "blend <img>0</img>",
+        reference_images: [{ type: "image", data: FAKE_IMAGE_B64 }],
+        test_time_scaling: ""
+      }).process(context);
+      expect(provider.endpointCalls[0].input.test_time_scaling).toBe(1);
+
+      await new RemixImageNode({
+        prompt: "blend <img>0</img>",
+        reference_images: [{ type: "image", data: FAKE_IMAGE_B64 }],
+        test_time_scaling: 99
+      }).process(context);
+      expect(provider.endpointCalls[1].input.test_time_scaling).toBe(15);
     });
   });
 });

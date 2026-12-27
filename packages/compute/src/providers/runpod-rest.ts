@@ -489,20 +489,30 @@ export async function waitForPodEndpoint(
     exposure: "http" | "tcp";
     timeoutMs?: number;
     intervalMs?: number;
+    /**
+     * When true (resume), tolerate initial `EXITED` reads while RunPod is still
+     * processing the asynchronous start action. Once any non-`EXITED` status is
+     * observed, a subsequent `EXITED` is treated as terminal.
+     */
+    allowInitialExited?: boolean;
   }
 ): Promise<{ pod: RunpodPod; wsUrl: string }> {
   const deadline = Date.now() + (opts.timeoutMs ?? 240_000);
   const intervalMs = opts.intervalMs ?? 5_000;
   let last: RunpodPod | undefined;
+  let sawTransition = !opts.allowInitialExited;
   while (Date.now() < deadline) {
     const pod = await getPod(apiKey, id);
     last = pod;
-    if (
-      pod.status === "TERMINATED" ||
-      pod.status === "EXITED" ||
-      pod.status === "ERROR"
-    ) {
+    if (pod.status === "TERMINATED" || pod.status === "ERROR") {
       throw new Error(`Pod ${id} reached terminal status ${pod.status}`);
+    }
+    if (pod.status === "EXITED") {
+      if (sawTransition) {
+        throw new Error(`Pod ${id} reached terminal status ${pod.status}`);
+      }
+    } else if (pod.status) {
+      sawTransition = true;
     }
     if (pod.status === "RUNNING") {
       if (opts.exposure === "http") {

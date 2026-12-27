@@ -120,6 +120,7 @@ describe("APIKeysTabContent on a hosted deployment", () => {
     expect(screen.queryByText("Codex")).not.toBeInTheDocument();
     expect(screen.queryByText("Antigravity")).not.toBeInTheDocument();
     expect(screen.queryByText("GitHub Copilot")).not.toBeInTheDocument();
+    expect(screen.queryByText("Dreamina")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /install antigravity/i })
     ).not.toBeInTheDocument();

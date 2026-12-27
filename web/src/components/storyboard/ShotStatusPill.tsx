@@ -50,9 +50,11 @@ export const isShotGenerating = (shot: Shot): boolean =>
 export const shotPill = (
   shot: Shot,
   jobStatus?: ShotGenerationStatus,
-  stale = false
+  stale = false,
+  hideCovered = false
 ): ShotPill | null => {
-  const lifecycle = lifecyclePill(shot, jobStatus);
+  const step = lifecyclePill(shot, jobStatus);
+  const lifecycle = hideCovered && step?.label === "covered" ? null : step;
   if (!stale) {
     return lifecycle;
   }
@@ -103,12 +105,15 @@ interface ShotStatusPillProps {
    */
   renderContext?: BoardRenderContext | null;
   sx?: SxProps<Theme>;
+  /** A scene clip bracket under the card already says the shot is covered. */
+  hideCovered?: boolean;
 }
 
 const ShotStatusPillInner = ({
   shot,
   renderContext,
-  sx
+  sx,
+  hideCovered
 }: ShotStatusPillProps) => {
   const { t } = useTranslation();
   const jobStatus = useStoryboardGenerationStore(
@@ -118,7 +123,7 @@ const ShotStatusPillInner = ({
   // and re-rendering the other is a step the creator still owes.
   const staleness = renderContext ? shotStaleness(shot, renderContext) : null;
   const stale = !!staleness && (staleness.keyframe || staleness.clip);
-  const pill = shotPill(shot, jobStatus, stale);
+  const pill = shotPill(shot, jobStatus, stale, hideCovered);
   if (!pill) {
     return null;
   }

@@ -9,6 +9,26 @@ describe("parseLcov", () => {
     const map = parseLcov("SF:src/a.ts\nDA:1,1\nDA:2,0\nDA:3,5\nend_of_record\n", "/pkg");
     expect([...(map.get(resolve("/pkg/src/a.ts")) ?? [])]).toEqual([1, 3]);
   });
+
+  it("merges duplicate SF records and normalizes absolute paths", () => {
+    const first = `${resolve("/pkg/src")}/../src/a.ts`;
+    const second = `${resolve("/pkg/src")}//a.ts`;
+    const lcov = [
+      `SF:${first}`,
+      "DA:1,1",
+      "DA:2,0",
+      "end_of_record",
+      `SF:${second}`,
+      "DA:1,0",
+      "DA:4,2",
+      "end_of_record",
+      "SF:src/a.ts",
+      "DA:6,1",
+      "end_of_record"
+    ].join("\n");
+    const map = parseLcov(lcov, "/pkg");
+    expect([...(map.get(resolve("/pkg/src/a.ts")) ?? [])].sort((a, b) => a - b)).toEqual([1, 4, 6]);
+  });
 });
 
 describe("istanbulLines", () => {

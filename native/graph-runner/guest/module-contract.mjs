@@ -90,6 +90,7 @@ export const MODULES = {
       RecoverableNodeError: realRuntime("recoverable-node-error.js"),
       SVG_MIME: realRuntime("providers/image-mime.js"),
       WEB_SEARCH_TOOL_NAME: realRuntime("providers/types.js"),
+      WorkspacePathError: realWorkspace,
       WorkspaceReservedPathError: realWorkspace,
       assertLocalPathIsOwn: impl("host/runtime.mjs"),
       assetRefToPromptToken: realRuntime("prompt-asset-refs"),
@@ -330,6 +331,13 @@ export const MODULES = {
       transcribeSpeech: unavailable("server-only", "compacts and uploads speech audio for transcription")
     }
   },
+  [`${RT}/compose-clip-edits`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      composeClipEdits: nodeMedia(),
+      fitClipEditResult: nodeMedia()
+    }
+  },
   [`${RT}/trim-video-window`]: {
     provider: "host/runtime.mjs",
     exports: { trimVideoWindow: pure("a pure helper of the runtime's video trimming") }
@@ -383,6 +391,7 @@ export const MODULES = {
       isCloudProfileEnv: unavailable("server-only", "reads the server's deployment profile"),
       isCreditModelAllowed: unavailable("server-only", "reads the server's credit settings"),
       isServerEnvOnlySetting: unavailable("server-only", "reads the server's auth settings"),
+      isSharedServer: impl("shims/config.cjs"),
       loadPackageAssetBytes: unavailable("server-only", "reads package files from the server's disk instead of the packageAssets capability"),
       loadPackageAssetJson: impl("shims/config.cjs"),
       managedWorkspaceKey: unavailable("server-only", "names a server workspace"),

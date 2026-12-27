@@ -16,6 +16,7 @@
 
 import { createLogger, importNodeBuiltin } from "@nodetool-ai/config";
 
+import { MAX_ENGINE_TIMEOUT_MS } from "./interpreter.js";
 import {
   isWorkerToHostMessage,
   SANDBOX_DISPATCHER_BINDINGS,
@@ -568,6 +569,13 @@ export class SandboxWorkerPool {
     // Idle again: stop holding the process open.
     handle.unref?.();
     this.idle.push(handle);
+    handle.onDeath(() => {
+      const idx = this.idle.indexOf(handle);
+      if (idx >= 0) {
+        this.idle.splice(idx, 1);
+        this.live--;
+      }
+    });
   }
 }
 
@@ -729,6 +737,7 @@ export async function runInWorker(
     };
 
     handle.onDeath((error) => settle(failure(runId, error), true));
+    if (settled) return;
 
     handle.onMessage((message) => {
       if (settled) return;
@@ -780,10 +789,11 @@ export async function runInWorker(
       };
       if (options.signal.aborted) {
         abortListener();
-      } else {
-        options.signal.addEventListener("abort", abortListener, { once: true });
+        return;
       }
+      options.signal.addEventListener("abort", abortListener, { once: true });
     }
+    if (settled) return;
 
     // Backstop for a worker that answers nothing at all — a wedged thread never
     // reaches its own deadline, so the main thread keeps one of its own.
@@ -794,10 +804,13 @@ export async function runInWorker(
     // (`DEFAULT_SUSPEND_ALLOWANCE_MS`) under every run, so a wedged worker —
     // a guest that OOMs marshaling a host value, say — outlived its
     // `timeoutMs` by half an hour instead of failing.
-    const backstop =
+    const rawBackstop =
       options.run.timeoutMs +
       (options.run.hasClock ? Math.max(0, options.run.suspendAllowanceMs) : 0) +
       DEADLINE_MARGIN_MS;
+    const backstop = Number.isFinite(rawBackstop)
+      ? Math.min(Math.max(rawBackstop, 1), MAX_ENGINE_TIMEOUT_MS)
+      : MAX_ENGINE_TIMEOUT_MS;
     deadlineTimer = setTimeout(() => {
       settle(
         failure(

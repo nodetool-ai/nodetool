@@ -140,4 +140,116 @@ describe("connectVerifiedWindowsPipe default PowerShell launcher", () => {
     );
     defaultSock.destroy();
   });
+
+  it("waits for stderr flush instead of failing on early child exit", async () => {
+    const emitter = new EventEmitter();
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const bridge: WindowsPipeBridgeProcess = {
+      stdin,
+      stdout,
+      stderr,
+      kill: vi.fn(() => true),
+      ref: vi.fn(),
+      unref: vi.fn(),
+      once: emitter.once.bind(emitter),
+      removeListener: emitter.removeListener.bind(emitter)
+    };
+
+    const promise = connectVerifiedWindowsPipe(pipe, {
+      platform: "win32",
+      spawnBridge: () => bridge
+    });
+
+    // Simulate child emitting `exit` before stderr finishes flushing its status line.
+    emitter.emit("exit", 2);
+    await new Promise((resolve) => setImmediate(resolve));
+    stderr.write("NOT_FOUND");
+    stderr.end();
+    emitter.emit("close", 2);
+
+    await expect(promise).rejects.toMatchObject({ code: "not_listening" });
+
+    const busyEmitter = new EventEmitter();
+    const busyStderr = new PassThrough();
+    const busyBridge: WindowsPipeBridgeProcess = {
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      stderr: busyStderr,
+      kill: vi.fn(() => true),
+      ref: vi.fn(),
+      unref: vi.fn(),
+      once: busyEmitter.once.bind(busyEmitter),
+      removeListener: busyEmitter.removeListener.bind(busyEmitter)
+    };
+
+    const busyPromise = connectVerifiedWindowsPipe(pipe, {
+      platform: "win32",
+      spawnBridge: () => busyBridge
+    });
+    busyEmitter.emit("exit", 4);
+    await new Promise((resolve) => setImmediate(resolve));
+    busyStderr.write("PIPE_BUSY\n");
+    busyStderr.end();
+    busyEmitter.emit("close", 4);
+
+    await expect(busyPromise).rejects.toMatchObject({ code: "backlog_full", retryable: true });
+  });
+
+  it("buffers early stdout before a data listener is attached and drains stdout before emitting close", async () => {
+    const emitter = new EventEmitter();
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const bridge: WindowsPipeBridgeProcess = {
+      stdin,
+      stdout,
+      stderr,
+      kill: vi.fn(() => true),
+      ref: vi.fn(),
+      unref: vi.fn(),
+      once: emitter.once.bind(emitter),
+      removeListener: emitter.removeListener.bind(emitter)
+    };
+
+    const connectPromise = connectVerifiedWindowsPipe(pipe, {
+      platform: "win32",
+      spawnBridge: () => bridge
+    });
+    stderr.write("VERIFIED\n");
+    // Data arrives on stdout before the caller attaches a `data` listener.
+    stdout.write(Buffer.from("early-welcome"));
+    const sock = await connectPromise;
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const events: string[] = [];
+    sock.on("data", (chunk: Buffer) => events.push(`data:${chunk.toString("utf8")}`));
+    sock.on("close", () => events.push("close"));
+
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(events).toEqual(["data:early-welcome"]);
+
+    // Pause explicitly, verify attaching another data listener keeps it paused until resume().
+    sock.pause();
+    stdout.write(Buffer.from("paused-frame"));
+    sock.on("data", () => undefined);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(events).toEqual(["data:early-welcome"]);
+    sock.resume();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(events).toEqual(["data:early-welcome", "data:paused-frame"]);
+
+    // Child emits `exit` before the trailing frame on stdout finishes draining.
+    emitter.emit("exit", 0);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(sock.destroyed).toBe(false);
+    stdout.write(Buffer.from("goodbye-frame"));
+    stdout.end();
+    emitter.emit("close", 0);
+
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(events).toEqual(["data:early-welcome", "data:paused-frame", "data:goodbye-frame", "close"]);
+    expect(sock.destroyed).toBe(true);
+  });
 });

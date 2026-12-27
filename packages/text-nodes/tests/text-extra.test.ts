@@ -251,3 +251,141 @@ describe("AutomaticSpeechRecognitionNode — audio refs", () => {
     expect(result.text).toBe("hello");
   });
 });
+
+describe("EmbeddingTextNode chunkText bounds", () => {
+  it("treats fractional chunk_size between 0 and 1 as a single chunk instead of looping infinitely", async () => {
+    const { EmbeddingTextNode } = await import("@nodetool-ai/text-nodes");
+    const calls: Array<Record<string, unknown>> = [];
+    const context = {
+      runProviderPrediction: async (req: { params: Record<string, unknown> }) => {
+        calls.push(req.params);
+        return [[1, 2]];
+      }
+    };
+
+    const node = new EmbeddingTextNode();
+    node.assign({ input: "hello", chunk_size: 0.5 });
+    const result = await node.process(
+      context as unknown as Parameters<EmbeddingTextNode["process"]>[0]
+    );
+
+    expect(calls[0]?.text).toEqual(["hello"]);
+    expect(result.output).toEqual([1, 2]);
+  });
+});
+
+describe("LoadTextFolderNode wildcard patterns", () => {
+  it("supports ? wildcards including leading ? without throwing SyntaxError", async () => {
+    const { LoadTextFolderNode } = await import("@nodetool-ai/text-nodes");
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "loadtext-qmark-"));
+    try {
+      await fs.writeFile(path.join(dir, "a.txt"), "one");
+      await fs.writeFile(path.join(dir, "ab.txt"), "two");
+
+      const node = new LoadTextFolderNode();
+      node.assign({ folder: dir, pattern: "?.txt" });
+      const { paths, texts } = await node.process();
+
+      expect(paths.map((p) => path.basename(p))).toEqual(["a.txt"]);
+      expect(texts).toEqual(["one"]);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("matches repeated * wildcards without exponential backtracking", async () => {
+    const { LoadTextFolderNode } = await import("@nodetool-ai/text-nodes");
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "loadtext-redos-"));
+    try {
+      await fs.writeFile(path.join(dir, `${"a".repeat(40)}.txt`), "data");
+
+      const node = new LoadTextFolderNode();
+      node.assign({ folder: dir, pattern: `${"*a".repeat(25)}b.txt` });
+      const startedAt = Date.now();
+      const { paths } = await node.process();
+
+      expect(paths).toEqual([]);
+      expect(Date.now() - startedAt).toBeLessThan(1000);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("FilterRegexStringNode full_match semantics", () => {
+  it("rejects empty string when full_match is true and pattern requires characters", async () => {
+    const { FilterRegexStringNode } = await import("@nodetool-ai/text-nodes");
+    const node = new FilterRegexStringNode();
+    node.assign({ pattern: "abc", full_match: true, value: "" });
+    expect(await node.process()).toEqual({});
+  });
+
+  it("matches alternations and lazy quantifiers across the entire string when full_match is true", async () => {
+    const { FilterRegexStringNode } = await import("@nodetool-ai/text-nodes");
+    const alt = new FilterRegexStringNode();
+    alt.assign({ pattern: "a|ab", full_match: true, value: "ab" });
+    expect(await alt.process()).toEqual({ output: "ab" });
+
+    alt.assign({ value: "ax" });
+    expect(await alt.process()).toEqual({});
+
+    const lazy = new FilterRegexStringNode();
+    lazy.assign({ pattern: "a+?", full_match: true, value: "aaa" });
+    expect(await lazy.process()).toEqual({ output: "aaa" });
+
+    const lazyEnd = new FilterRegexStringNode();
+    lazyEnd.assign({ pattern: ".*?b", full_match: true, value: "abcb" });
+    expect(await lazyEnd.process()).toEqual({ output: "abcb" });
+  });
+
+  it("rejects invalid regex patterns with unmatched parentheses when full_match is true", async () => {
+    const { FilterRegexStringNode } = await import("@nodetool-ai/text-nodes");
+    const node = new FilterRegexStringNode();
+    node.assign({ pattern: "a)(b", full_match: true, value: "ab" });
+    expect(await node.process()).toEqual({});
+  });
+});
+
+describe("TemplateTextNode single-pass substitution", () => {
+  it("prevents second-order template injection across variables", async () => {
+    const { TemplateTextNode } = await import("@nodetool-ai/text-nodes");
+    const node = new TemplateTextNode();
+    node.assign({ string: "user={{ user }} token={token}" });
+    node.setDynamic("user", "{{ token }} and {token}");
+    node.setDynamic("token", "SECRET");
+
+    expect((await node.process()).output).toBe(
+      "user={{ token }} and {token} token=SECRET"
+    );
+  });
+
+  it("prevents self-double-substitution between {{ var }} and {var}", async () => {
+    const { TemplateTextNode } = await import("@nodetool-ai/text-nodes");
+    const node = new TemplateTextNode();
+    node.assign({ string: "{{ a }} / {b}" });
+    node.setDynamic("a", "prefix {a} suffix");
+    node.setDynamic("b", "prefix {{ b }} suffix");
+
+    expect((await node.process()).output).toBe(
+      "prefix {a} suffix / prefix {{ b }} suffix"
+    );
+  });
+
+  it("leaves unknown and prototype keys intact and preserves $ replacement sequences", async () => {
+    const { TemplateTextNode } = await import("@nodetool-ai/text-nodes");
+    const node = new TemplateTextNode();
+    node.assign({ string: "{{ a }} { a } {{ missing }} {{ toString }}" });
+    node.setDynamic("a", "$& $$ $1");
+
+    expect((await node.process()).output).toBe(
+      "$& $$ $1 { a } {{ missing }} {{ toString }}"
+    );
+  });
+});
+

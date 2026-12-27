@@ -33,11 +33,11 @@ export type NodeClient<P> = { [K in keyof P]: ClientFunction<P[K]> };
 function stream<Item, O>(
   start: (emit: (item: Item) => void) => Promise<O>
 ): ResultStream<Item, O> {
-  const queue: Item[] = [];
+  const queue: { item: Item }[] = [];
   let wake: (() => void) | null = null;
   let done = false;
   const result = start((item) => {
-    queue.push(item);
+    queue.push({ item });
     wake?.();
   }).finally(() => {
     done = true;
@@ -49,9 +49,9 @@ function stream<Item, O>(
     result,
     async *[Symbol.asyncIterator]() {
       for (;;) {
-        const item = queue.shift();
-        if (item !== undefined) {
-          yield item;
+        const entry = queue.shift();
+        if (entry !== undefined) {
+          yield entry.item;
           continue;
         }
         if (done) break;

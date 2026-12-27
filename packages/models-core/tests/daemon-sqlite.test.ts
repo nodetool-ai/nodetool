@@ -209,8 +209,15 @@ function createFakeDaemonSqlClient(withSecretsRpc = true): FakeClientHandle {
       }
     },
 
-    async sqlTxCommit(txId: string): Promise<void> {
-      calls.push({ method: "sql.tx.commit", txId });
+    async sqlTxCommit(
+      txId: string,
+      options?: { events?: readonly Record<string, unknown>[] }
+    ): Promise<void> {
+      calls.push({
+        method: "sql.tx.commit",
+        txId,
+        ...(options?.events ? { events: options.events } : {})
+      });
       if (txId !== activeTxId) {
         throw new FakeDaemonError("validation", "unknown txId");
       }
@@ -617,12 +624,6 @@ describe("createDaemonRepository", () => {
         if (method === "rows.list") {
           const kind = String(p.kind ?? "");
           const rows = [...(storeRows.get(kind)?.values() ?? [])];
-          if (kind === "job") {
-            return {
-              result: {},
-              payload: Buffer.from(JSON.stringify({ jobs: rows }), "utf8")
-            };
-          }
           return {
             result: {},
             payload: Buffer.from(JSON.stringify({ rows, next: null }), "utf8")
@@ -907,7 +908,7 @@ describe("createDaemonRepository", () => {
     fake.sqlite.close();
   });
 
-  it("TSA13: job create, update, and delete attach change-feed events to sql.exec", async () => {
+  it("TSA13: job create, update, and delete attach change-feed events to sql.tx.commit", async () => {
     const fake = createFakeDaemonSqlClient(true);
     const repo = createDaemonRepository(fake.client);
 
@@ -924,15 +925,17 @@ describe("createDaemonRepository", () => {
     expect(updatedJob.status).toBe("completed");
     expect(await repo.delete("jobs", "1", createdJob.id)).toBe(true);
 
-    const execCallsWithEvents = fake.calls.filter((c) => c.method === "sql.exec" && Array.isArray(c.events));
-    expect(execCallsWithEvents).toHaveLength(3);
-    expect(execCallsWithEvents[0]?.events).toEqual([
+    const commitCallsWithEvents = fake.calls.filter(
+      (c) => c.method === "sql.tx.commit" && Array.isArray(c.events)
+    );
+    expect(commitCallsWithEvents).toHaveLength(3);
+    expect(commitCallsWithEvents[0]?.events).toEqual([
       expect.objectContaining({ kind: "job", id: createdJob.id, projectId: "proj-1", change: "created" })
     ]);
-    expect(execCallsWithEvents[1]?.events).toEqual([
+    expect(commitCallsWithEvents[1]?.events).toEqual([
       expect.objectContaining({ kind: "job", id: createdJob.id, projectId: "proj-1", change: "updated" })
     ]);
-    expect(execCallsWithEvents[2]?.events).toEqual([
+    expect(commitCallsWithEvents[2]?.events).toEqual([
       expect.objectContaining({ kind: "job", id: createdJob.id, projectId: "proj-1", change: "deleted" })
     ]);
     fake.sqlite.close();
@@ -1278,6 +1281,274 @@ describe("createDaemonRepository", () => {
       expect(updated.updated_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
       expect(updated.updated_at > legacyStamp).toBe(true);
     }
+    fake.sqlite.close();
+  });
+
+  it("uses descriptor rows.list/rows.get for jobs with store.generic.v1, paginates with cursor, decodes job JSON columns, and falls back to SQL without store.generic.v1", async () => {
+    // 1. Modern daemon with store.generic.v1: descriptor rows.list + rows.get with columns
+    {
+      const fake = createFakeDaemonSqlClient(true);
+      const rpcCalls: Array<{ method: string; params: Record<string, unknown> }> = [];
+      const page1Job = {
+        id: "job-page-1",
+        user_id: "1",
+        workflow_id: "wf-1",
+        status: "failed",
+        graph: JSON.stringify({ nodes: [{ id: "n1" }], edges: [] }),
+        params: JSON.stringify({ seed: 42 }),
+        logs: JSON.stringify([{ level: "error", msg: "boom" }]),
+        metadata_json: JSON.stringify({ outputs: { text: "hello" } }),
+        error_message: "node failed",
+        created_at: "2026-01-01T00:00:00.000Z",
+        updated_at: "2026-01-01T00:01:00.000Z"
+      };
+      const page2Job = {
+        id: "job-page-2",
+        user_id: "1",
+        workflow_id: "wf-1",
+        status: "completed",
+        graph: JSON.stringify({ nodes: [], edges: [] }),
+        params: JSON.stringify({ seed: 43 }),
+        logs: JSON.stringify([]),
+        metadata_json: JSON.stringify({ durationMs: 120 }),
+        error_message: null,
+        created_at: "2026-01-01T00:02:00.000Z",
+        updated_at: "2026-01-01T00:03:00.000Z"
+      };
+
+      const genericClient: DaemonRepositoryClient = {
+        ...fake.client,
+        capabilities: new Set(["rows.read.v1", "store.generic.v1", "sql.v1"]),
+        async call(method: string, params?: Record<string, unknown>) {
+          const p = params ?? {};
+          rpcCalls.push({ method, params: p });
+          if (method === "rows.list" && p.kind === "job") {
+            expect(p.where).toEqual([]);
+            expect(p.query).toBeUndefined();
+            if (!p.cursor) {
+              // Simulate daemon.cpp setting result.nextCursor = "" when nextCursorOf("job", body)
+              // doesn't match descriptor payload's `next` key.
+              return {
+                result: { hasMore: false, nextCursor: "" },
+                payload: Buffer.from(
+                  JSON.stringify({ rows: [page1Job], next: '["job-page-1"]' }),
+                  "utf8"
+                )
+              };
+            }
+            expect(p.cursor).toBe('["job-page-1"]');
+            return {
+              result: { hasMore: false, nextCursor: "" },
+              payload: Buffer.from(JSON.stringify({ rows: [page2Job], next: null }), "utf8")
+            };
+          }
+          if (method === "rows.get" && p.kind === "job") {
+            expect(Array.isArray(p.columns)).toBe(true);
+            const cols = p.columns as string[];
+            expect(cols).toEqual(
+              expect.arrayContaining([
+                "id",
+                "metadata_json",
+                "error_message",
+                "created_at",
+                "updated_at",
+                "graph",
+                "params",
+                "logs"
+              ])
+            );
+            return {
+              result: {},
+              payload: Buffer.from(JSON.stringify(page1Job), "utf8")
+            };
+          }
+          return fake.client.call(method, params);
+        }
+      };
+
+      const repo = createDaemonRepository(genericClient);
+      const listed = await repo.list("jobs", "1");
+      expect(listed).toHaveLength(2);
+      expect(listed.map((j) => j.id)).toEqual(["job-page-1", "job-page-2"]);
+      expect(listed[0]).toMatchObject({
+        id: "job-page-1",
+        error_message: "node failed",
+        created_at: "2026-01-01T00:00:00.000Z",
+        updated_at: "2026-01-01T00:01:00.000Z",
+        graph: { nodes: [{ id: "n1" }], edges: [] },
+        params: { seed: 42 },
+        logs: [{ level: "error", msg: "boom" }],
+        metadata_json: { outputs: { text: "hello" } }
+      });
+
+      const fetched = await repo.get("jobs", "1", "job-page-1");
+      expect(fetched).toMatchObject({
+        id: "job-page-1",
+        error_message: "node failed",
+        created_at: "2026-01-01T00:00:00.000Z",
+        updated_at: "2026-01-01T00:01:00.000Z",
+        metadata_json: { outputs: { text: "hello" } }
+      });
+      expect(rpcCalls.filter((c) => c.method === "rows.list")).toHaveLength(2);
+      expect(rpcCalls.filter((c) => c.method === "rows.get")).toHaveLength(1);
+      fake.sqlite.close();
+    }
+
+    // 2. Older daemon with rows.read.v1 + sql.v1 WITHOUT store.generic.v1: falls back to SQL
+    {
+      const fake = createFakeDaemonSqlClient(true);
+      const rpcCalls: string[] = [];
+      const legacyClient: DaemonRepositoryClient = {
+        ...fake.client,
+        capabilities: new Set(["rows.read.v1", "sql.v1"]),
+        async call(method: string, params?: Record<string, unknown>) {
+          rpcCalls.push(method);
+          return fake.client.call(method, params);
+        }
+      };
+
+      const repo = createDaemonRepository(legacyClient);
+      const saved = await repo.put("jobs", "1", {
+        workflow_id: "wf-legacy",
+        status: "failed",
+        error_message: "legacy err",
+        metadata_json: { outputs: { count: 3 } }
+      });
+      const fetched = await repo.get("jobs", "1", saved.id);
+      const listed = await repo.list("jobs", "1");
+      expect(rpcCalls).toEqual([]);
+      expect(fetched).toMatchObject({
+        id: saved.id,
+        error_message: "legacy err",
+        metadata_json: { outputs: { count: 3 } },
+        created_at: saved.created_at,
+        updated_at: saved.updated_at
+      });
+      expect(listed).toHaveLength(1);
+      expect(listed[0]?.metadata_json).toEqual({ outputs: { count: 3 } });
+      fake.sqlite.close();
+    }
+  });
+
+  it("does not emit spurious daemon change-feed events or return true when SQL put/delete affects 0 rows", async () => {
+    const fake = createFakeDaemonSqlClient(true);
+    const repo = createDaemonRepository(fake.client);
+
+    // 1. Local SQL put() targeting an ID owned by another user -> 0 rows affected, rolls back, 0 events
+    const otherJob = await repo.put("jobs", "other-user", {
+      id: "job-owned-by-other",
+      workflow_id: "wf-1",
+      status: "running"
+    });
+    expect(otherJob.id).toBe("job-owned-by-other");
+
+    fake.calls.length = 0;
+    await expect(
+      repo.put("jobs", "1", {
+        id: "job-owned-by-other",
+        workflow_id: "wf-1",
+        status: "failed"
+      })
+    ).rejects.toThrow("Resource ID is already owned by another user");
+    expect(fake.calls.some((c) => Array.isArray(c.events) && c.events.length > 0)).toBe(false);
+    expect(fake.calls.some((c) => c.method === "sql.tx.rollback")).toBe(true);
+    expect(fake.calls.some((c) => c.method === "sql.tx.commit")).toBe(false);
+
+    // 2. Local SQL delete() when row disappears concurrently between get() and DELETE -> returns false, 0 events
+    const localJob = await repo.put("jobs", "1", {
+      workflow_id: "wf-1",
+      status: "running"
+    });
+    const origSqlQuery = fake.client.sqlQuery.bind(fake.client);
+    let deleteDuringGet = true;
+    fake.client.sqlQuery = async (sqlText, params, opts) => {
+      const res = await origSqlQuery(sqlText, params, opts);
+      if (deleteDuringGet && /FROM\s+"?nodetool_jobs"?/i.test(sqlText)) {
+        deleteDuringGet = false;
+        fake.sqlite.prepare("DELETE FROM nodetool_jobs WHERE id = ?").run(localJob.id);
+      }
+      return res;
+    };
+    fake.calls.length = 0;
+    expect(await repo.delete("jobs", "1", localJob.id)).toBe(false);
+    expect(fake.calls.some((c) => Array.isArray(c.events) && c.events.length > 0)).toBe(false);
+    expect(fake.calls.some((c) => c.method === "sql.tx.rollback")).toBe(true);
+    expect(fake.calls.some((c) => c.method === "sql.tx.commit")).toBe(false);
+
+    // 3. Non-local SQL delete() when row disappears concurrently -> returns false
+    const nonLocalJob = await repo.put("jobs", "alice", {
+      workflow_id: "wf-1",
+      status: "running"
+    });
+    let deleteNonLocalDuringGet = true;
+    fake.client.sqlQuery = async (sqlText, params, opts) => {
+      const res = await origSqlQuery(sqlText, params, opts);
+      if (deleteNonLocalDuringGet && /FROM\s+"?nodetool_jobs"?/i.test(sqlText)) {
+        deleteNonLocalDuringGet = false;
+        fake.sqlite.prepare("DELETE FROM nodetool_jobs WHERE id = ?").run(nonLocalJob.id);
+      }
+      return res;
+    };
+    expect(await repo.delete("jobs", "alice", nonLocalJob.id)).toBe(false);
+    fake.client.sqlQuery = origSqlQuery;
+    fake.sqlite.close();
+  });
+
+  it("ignores explicit undefined properties in SQL put() on both insert and update while honoring explicit null", async () => {
+    const fake = createFakeDaemonSqlClient(true);
+    const repo = createDaemonRepository(fake.client);
+
+    // Insert with explicit undefined on NOT NULL DEFAULT columns uses SQLite defaults
+    const createdJob = await repo.put("jobs", "1", {
+      workflow_id: "wf-1",
+      status: undefined,
+      project_id: undefined,
+      job_type: undefined,
+      retry_count: undefined,
+      error: "initial error",
+      params: { a: 1 }
+    });
+    expect(createdJob.status).toBe("scheduled");
+    expect(createdJob.project_id).toBe("default");
+    expect(createdJob.job_type).toBe("");
+    expect(createdJob.retry_count).toBe(0);
+    expect(createdJob.error).toBe("initial error");
+    expect(createdJob.params).toEqual({ a: 1 });
+
+    // Update with explicit undefined preserves existing values; explicit null clears nullable column
+    fake.calls.length = 0;
+    const updatedJob = await repo.put("jobs", "1", {
+      id: createdJob.id,
+      status: "completed",
+      project_id: undefined,
+      params: undefined,
+      error: null
+    });
+    expect(updatedJob.status).toBe("completed");
+    expect(updatedJob.project_id).toBe("default");
+    expect(updatedJob.params).toEqual({ a: 1 });
+    expect(updatedJob.error).toBeNull();
+
+    // Update on non-default project with explicit project_id: undefined preserves project_id and event.projectId
+    const scopedJob = await repo.put("jobs", "1", {
+      workflow_id: "wf-1",
+      project_id: "proj-keep",
+      status: "running",
+      name: "Keep Name"
+    });
+    fake.calls.length = 0;
+    const updatedScoped = await repo.put("jobs", "1", {
+      id: scopedJob.id,
+      status: "completed",
+      project_id: undefined,
+      name: undefined
+    });
+    expect(updatedScoped.project_id).toBe("proj-keep");
+    expect(updatedScoped.name).toBe("Keep Name");
+    const commitCall = fake.calls.find((c) => c.method === "sql.tx.commit");
+    expect(commitCall?.events).toEqual([
+      expect.objectContaining({ kind: "job", id: scopedJob.id, projectId: "proj-keep", change: "updated" })
+    ]);
     fake.sqlite.close();
   });
 });

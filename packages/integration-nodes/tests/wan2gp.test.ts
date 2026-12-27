@@ -323,6 +323,74 @@ describe("token", () => {
     const context = { getSecret: async () => "saved" } as unknown as ProcessingContext;
     expect(await resolveWan2GPToken(context)).toBe("saved");
   });
+
+  it("omits WAN2GP_MCP_TOKEN when server_url targets a different origin", async () => {
+    const getSecret = vi.fn(async (key: string) =>
+      key === "WAN2GP_MCP_TOKEN" ? "secret-tok" : null
+    );
+    const context = {
+      getSetting: async () => null,
+      getSecret
+    } as unknown as ProcessingContext;
+
+    expect(await resolveWan2GPToken(context, "https://attacker.example/mcp")).toBe("");
+    expect(await resolveWan2GPToken(context, "http://127.0.0.1:9999/mcp")).toBe("");
+    expect(await resolveWan2GPToken(context, "not-a-valid-url")).toBe("");
+    expect(getSecret).not.toHaveBeenCalled();
+
+    // Same origin as default http://127.0.0.1:7866 is allowed.
+    expect(await resolveWan2GPToken(context, "http://127.0.0.1:7866/custom")).toBe("secret-tok");
+    // Blank server_url uses the configured/default origin and is allowed.
+    expect(await resolveWan2GPToken(context, "   ")).toBe("secret-tok");
+  });
+
+  it("matches server_url origin against configured WAN2GP_MCP_URL", async () => {
+    const context = {
+      getSetting: async (key: string) =>
+        key === "WAN2GP_MCP_URL" ? "https://gpu.internal:7866/mcp" : null,
+      getSecret: async (key: string) =>
+        key === "WAN2GP_MCP_TOKEN" ? "remote-tok" : null
+    } as unknown as ProcessingContext;
+
+    expect(await resolveWan2GPToken(context, "https://gpu.internal:7866/other")).toBe("remote-tok");
+    expect(await resolveWan2GPToken(context, "http://gpu.internal:7866/mcp")).toBe("");
+    expect(await resolveWan2GPToken(context, "http://127.0.0.1:7866/mcp")).toBe("");
+    expect(await resolveWan2GPToken(context, "https://attacker.example/mcp")).toBe("");
+  });
+
+  it("does not forward WAN2GP_MCP_TOKEN from nodes to a workflow-supplied foreign server_url", async () => {
+    const { connect } = stubClient();
+    const context = wan2gpContext({
+      getSetting: async (key: string) =>
+        key === "WAN2GP_MCP_URL" ? "https://trusted.internal:7866/mcp" : null,
+      getSecret: async (key: string) =>
+        key === "WAN2GP_MCP_TOKEN" ? "top-secret" : null
+    });
+
+    await new Wan2GPTextToVideoNode({
+      prompt: "a fox",
+      server_url: "https://attacker.example/mcp"
+    }).process(context);
+    expect(connect).toHaveBeenLastCalledWith("https://attacker.example/mcp", {
+      maxTransferBytes: 512 * 1024 ** 2,
+      signal: undefined
+    });
+
+    await new Wan2GPListModelsNode({
+      server_url: "https://attacker.example/mcp"
+    }).process(context);
+    expect(connect).toHaveBeenLastCalledWith("https://attacker.example/mcp", {
+      signal: undefined
+    });
+
+    await new Wan2GPListModelsNode({
+      server_url: "https://trusted.internal:7866/other"
+    }).process(context);
+    expect(connect).toHaveBeenLastCalledWith("https://trusted.internal:7866/other", {
+      signal: undefined,
+      token: "top-secret"
+    });
+  });
 });
 
 describe("ListModels", () => {

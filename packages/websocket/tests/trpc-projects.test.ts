@@ -504,6 +504,7 @@ describe("projects router", () => {
     expect(auroraSummary?.documents[0]?.preview).toEqual({
       kind: "timeline",
       durationMs: 0,
+      frames: [],
       tracks: [
         { type: "midi", name: "", clips: [] },
         { type: "video", name: "Video", clips: [] }

@@ -351,6 +351,76 @@ describe("WebSocketChatClient.chat", () => {
     await gen.return();
   });
 
+  it("routes sub-agent tool updates only as processing events instead of main transcript tool cards", async () => {
+    const client = await makeConnectedClient();
+    const gen = client.chat("hi", "t1", "model", "provider");
+    const first = gen.next();
+    currentFakeWs.push({
+      type: "tool_call_update",
+      tool_call_id: "sub-tc1",
+      name: "read_file",
+      args: { path: "secret.ts" },
+      parent_tool_call_id: "parent-tc1",
+      subtask_depth: 1
+    });
+    currentFakeWs.push({
+      type: "tool_result_update",
+      node_id: "",
+      tool_call_id: "sub-tc1",
+      name: "read_file",
+      result: { text: "internal" },
+      parent_tool_call_id: "parent-tc1",
+      subtask_depth: 1
+    });
+    currentFakeWs.push({
+      type: "tool_call_update",
+      tool_call_id: "sub-tc2",
+      name: "list_files",
+      args: {},
+      subtask_depth: 1
+    });
+    currentFakeWs.push({
+      type: "tool_call_update",
+      tool_call_id: "root-tc1",
+      name: "read_file",
+      args: { path: "README.md" },
+      parent_tool_call_id: null,
+      subtask_depth: 0
+    });
+    currentFakeWs.push({ type: "chunk", done: true });
+
+    const events = [(await first).value];
+    for await (const event of gen) events.push(event);
+
+    expect(events.filter((e) => e?.type === "tool_call")).toEqual([
+      {
+        type: "tool_call",
+        id: "root-tc1",
+        name: "read_file",
+        args: { path: "README.md" }
+      }
+    ]);
+    expect(events.filter((e) => e?.type === "tool_result")).toEqual([]);
+    const processing = events.filter((e) => e?.type === "processing");
+    expect(processing).toHaveLength(4);
+    expect(processing[0]).toMatchObject({
+      type: "processing",
+      message: {
+        type: "tool_call_update",
+        tool_call_id: "sub-tc1",
+        parent_tool_call_id: "parent-tc1"
+      }
+    });
+    expect(processing[1]).toMatchObject({
+      type: "processing",
+      message: {
+        type: "tool_result_update",
+        tool_call_id: "sub-tc1",
+        parent_tool_call_id: "parent-tc1"
+      }
+    });
+  });
+
   it("keeps the chat running while a tool's workflow emits job updates", async () => {
     const client = await makeConnectedClient();
     const gen = client.chat("run workflow", "t1", "model", "provider");

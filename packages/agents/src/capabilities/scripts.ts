@@ -75,6 +75,7 @@ import { clampConcurrency, mapWithConcurrency } from "./concurrency.js";
 import { resolveProjectId } from "./project-scope.js";
 import { editWithRename, parseRename } from "./rename.js";
 import { requireCapabilityMethod } from "./store-port.js";
+import { type ToolError, isToolError } from "./tool-error.js";
 /** Lines one call may voice, so a whole-script call cannot run away. */
 const MAX_LINES_PER_CALL = 60;
 /** Tokens the writer may spend on one script. */
@@ -93,13 +94,6 @@ const SETUP_STAGES: ReadonlyArray<ScriptSetup["stage"]> = [
 const SETUP_PACES: readonly string[] = ["slow", "normal", "fast"];
 /** Attempts to land a document write: the first try plus one re-read-and-reapply (ADR 0001). */
 const CAS_ATTEMPTS = 2;
-
-type ToolError = { error: string };
-
-const isError = (value: unknown): value is ToolError =>
-  !!value &&
-  typeof value === "object" &&
-  typeof (value as ToolError).error === "string";
 
 const errorMessage = (e: unknown): string =>
   e instanceof Error ? e.message : String(e);
@@ -218,7 +212,7 @@ async function appendTake(
   if (!userId) return { error: "No user is bound to this session." };
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const current = await loadScript(run, scriptId);
-    if (isError(current)) return current;
+    if (isToolError(current)) return current;
     const { row, doc } = current;
     let updated: ScriptLine | undefined;
     const sections = doc.sections.map((section) => ({
@@ -541,7 +535,7 @@ const getScript: CapabilityExport = {
   spec: getScriptSpec,
   impl: async (run, params) => {
     const handle = await loadScript(run, params["script_id"]);
-    if (isError(handle)) return handle;
+    if (isToolError(handle)) return handle;
     const { row, doc } = handle;
     const { currentTake, effectiveVoice, needsVoicing, scriptLines } =
       await import("@nodetool-ai/timeline");
@@ -685,11 +679,11 @@ const voiceScriptLines: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const handle = await loadScript(run, params["script_id"]);
-    if (isError(handle)) return handle;
+    if (isToolError(handle)) return handle;
     const { row, doc } = handle;
 
     const override = voiceOverrideFrom(params);
-    if (isError(override)) return override;
+    if (isToolError(override)) return override;
 
     const { effectiveVoice, needsVoicing, scriptLines } =
       await import("@nodetool-ai/timeline");
@@ -698,7 +692,7 @@ const voiceScriptLines: CapabilityExport = {
       effectiveVoice,
       needsVoicing
     });
-    if (isError(selected)) return selected;
+    if (isToolError(selected)) return selected;
     if (selected.length === 0) {
       // "Every line with a voice is already up to date" was true of a script
       // whose lines have no voice at all — vacuously, since there were none to
@@ -834,7 +828,7 @@ const voiceScriptLines: CapabilityExport = {
             createdAt: new Date().toISOString()
           };
           const saved = await appendTake(run, row.id, line.id, take);
-          if (isError(saved)) return { ...base, error: saved.error };
+          if (isToolError(saved)) return { ...base, error: saved.error };
 
           return {
             ...base,
@@ -867,7 +861,7 @@ const assembleScriptTimeline: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const handle = await loadScript(run, params["script_id"]);
-    if (isError(handle)) return handle;
+    if (isToolError(handle)) return handle;
     const { row, doc } = handle;
 
     const userId = context.userId;
@@ -1324,7 +1318,7 @@ function parseScriptOps(raw: unknown): ParsedScriptOp[] | ToolError {
     }
     const name = op.trim() as ScriptOpName;
     const args = normalizeOpArgs(name, index, rest);
-    if (isError(args)) return args;
+    if (isToolError(args)) return args;
     parsed.push({ op: name, args });
   }
   return parsed;
@@ -1681,7 +1675,7 @@ const editScript: CapabilityExport = {
   spec: editScriptSpec,
   impl: async (run, params) => {
     const name = parseRename(params["name"]);
-    if (isError(name)) return name;
+    if (isToolError(name)) return name;
     return editWithRename({
       ops: params["ops"],
       name,
@@ -1689,7 +1683,7 @@ const editScript: CapabilityExport = {
       applyOps: () => applyScriptEdit(run, params),
       rename: async (next) => {
         const script = await loadScript(run, params["script_id"]);
-        if (isError(script)) return script;
+        if (isToolError(script)) return script;
         const userId = run.context.userId;
         if (!userId) return { error: "No user is bound to this session." };
         const updateScriptFn = await requireCapabilityMethod(
@@ -1725,13 +1719,13 @@ async function applyScriptEdit(
   params: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const ops = parseScriptOps(params["ops"]);
-  if (isError(ops)) return ops;
+  if (isToolError(ops)) return ops;
 
   const { scriptLines } = await import("@nodetool-ai/timeline");
 
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const script = await loadScript(run, params["script_id"]);
-    if (isError(script)) return script;
+    if (isToolError(script)) return script;
     const { row, doc } = script;
 
     // A failing op is recorded and the script continues: stopping at the
@@ -2027,11 +2021,11 @@ const deriveStoryboardFromScript: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const handle = await loadScript(run, params["script_id"]);
-    if (isError(handle)) return handle;
+    if (isToolError(handle)) return handle;
     const { row, doc } = handle;
 
     const model = resolveDirectorModel(params);
-    if (isError(model)) return model;
+    if (isToolError(model)) return model;
 
     const { deriveShotScaffold, joinLineTexts, validateScriptLink } =
       await import("@nodetool-ai/protocol");
@@ -2097,7 +2091,7 @@ const deriveStoryboardFromScript: CapabilityExport = {
         } catch (e) {
           normalized = { error: errorMessage(e) };
         }
-        if (!isError(normalized)) {
+        if (!isToolError(normalized)) {
           shots = normalized;
           directorNote = undefined;
           break;
@@ -2169,7 +2163,7 @@ const deriveStoryboardFromScript: CapabilityExport = {
       context.userId,
       run.store
     );
-    if (isError(stamped)) {
+    if (isToolError(stamped)) {
       return {
         error: `Storyboard ${boardId} was created and links script ${row.id}, but the script's back-pointer could not be written: ${stamped.error} The board is valid; the script reads as unlinked until this is retried.`,
         storyboard_id: boardId,
@@ -2229,7 +2223,7 @@ const writeScript: CapabilityExport = {
   spec: writeScriptSpec,
   impl: async (run, params) => {
     const script = await loadScript(run, params["script_id"]);
-    if (isError(script)) return script;
+    if (isToolError(script)) return script;
     const { row, doc } = script;
 
     const setup = doc.setup;
@@ -2359,7 +2353,7 @@ const writeScript: CapabilityExport = {
     if (!userId) return { error: "No user is bound to this session." };
     for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
       const current = await loadScript(run, row.id);
-      if (isError(current)) return current;
+      if (isToolError(current)) return current;
       const next = current.doc;
       // A line that comes back with an id the script already carries keeps its
       // takes: re-voicing a line the writer did not touch would spend money to

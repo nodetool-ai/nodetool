@@ -37,9 +37,11 @@ export async function cancelGeneration(
       id: generationId,
       now: new Date().toISOString()
     });
-    return requested.ok
-      ? { status: "cancellation_requested", row: existing }
-      : { status: "not_running", durable: true };
+    if (!requested.ok) {
+      return { status: "not_running", durable: true };
+    }
+    generationRegistry.cancel(generationId, userId);
+    return { status: "cancellation_requested", row: existing };
   }
   if (generationRegistry.cancel(generationId, userId)) {
     return { status: "aborted" };

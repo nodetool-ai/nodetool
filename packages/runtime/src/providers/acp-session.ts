@@ -369,7 +369,14 @@ export interface AcpToolCallInfo {
    * titles an MCP tool `<server>-<tool>` there and `<tool>` on the request.
    */
   firstTitle?: string;
+  /** Tool arguments (`rawInput` or `args`), used to identify wrapped MCP calls. */
+  rawInput?: Record<string, unknown>;
 }
+
+const isDefaultOwnTool = (call: AcpToolCallInfo): boolean =>
+  Boolean(call.name?.startsWith(ACP_TOOL_PREFIX)) ||
+  (call.name === "call_mcp_tool" &&
+    call.rawInput?.["ServerName"] === ACP_TOOL_SERVER_NAME);
 
 /**
  * The answer to a permission request. NodeTool's own tools are allowed, plus
@@ -379,7 +386,7 @@ export interface AcpToolCallInfo {
 export function permissionOutcome(
   params: Record<string, unknown>,
   extraAllowed: readonly string[] = [],
-  isOwnTool: (call: AcpToolCallInfo) => boolean = (c) => !!c.name?.startsWith(ACP_TOOL_PREFIX)
+  isOwnTool: (call: AcpToolCallInfo) => boolean = isDefaultOwnTool
 ): unknown {
   const toolCall = record(params["toolCall"]);
   const name = toolCall?.["name"];
@@ -387,7 +394,8 @@ export function permissionOutcome(
   const info: AcpToolCallInfo = {
     name: isString(name) ? name : undefined,
     title: isString(toolCall?.["title"]) ? (toolCall["title"] as string) : undefined,
-    firstTitle: isString(toolCall?.["firstTitle"]) ? (toolCall["firstTitle"] as string) : undefined
+    firstTitle: isString(toolCall?.["firstTitle"]) ? (toolCall["firstTitle"] as string) : undefined,
+    rawInput: record(toolCall?.["rawInput"]) ?? record(toolCall?.["args"]) ?? undefined
   };
   const allowed = isOwnTool(info) || (!!info.name && extraAllowed.includes(info.name));
   const wanted = allowed ? "allow" : "reject";

@@ -306,8 +306,6 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   );
   const [stillModifyMode, setStillModifyMode] =
     useState<StillModifyMode | null>(null);
-  const [iterateOpen, setIterateOpen] = useState(false);
-  const [iterateText, setIterateText] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const shots = useStoryboardStore(
@@ -339,7 +337,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   );
   const setEntityIds = useStoryboardStore((state) => state.setEntityIds);
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
-  const { generateClip, generateRevisedClip } = useGenerateShot();
+  const { generateClip } = useGenerateShot();
   const { data: allEntities } = useEntities();
 
   const coveringJob = useStoryboardGenerationStore((state) =>
@@ -639,17 +637,6 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
     }
   }, [commit, dirty, durationInvalid, shot, startRender]);
 
-  const handleIterateConfirm = useCallback(() => {
-    const instruction = iterateText.trim();
-    if (instruction.length > 0 && shot) {
-      const saved = dirty && !durationInvalid ? (commit() ?? shot) : shot;
-      void generateRevisedClip(boardId, saved, instruction).catch(
-        () => undefined
-      );
-    }
-    setIterateOpen(false);
-    setIterateText("");
-  }, [iterateText, shot, dirty, durationInvalid, commit, generateRevisedClip, boardId]);
 
   const handleDeleteConfirmed = useCallback(() => {
     setConfirmDelete(false);
@@ -1306,21 +1293,6 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
           )
         )}
         <MenuItemPrimitive
-          label={t("screens4_16.shotEditPanel.iterate", {
-            defaultValue: "Iterate on clip…"
-          })}
-          secondary={
-            !shot.clip
-              ? t("i18n-cont-storyboard-04.storyboard.shotInspector.renderClipFirst")
-              : undefined
-          }
-          disabled={generating || !shot.clip}
-          onClick={() => {
-            setMenuAnchor(null);
-            setIterateOpen(true);
-          }}
-        />
-        <MenuItemPrimitive
           label={t("screens4_16.shotEditPanel.moveEarlier")}
           dividerBefore
           onClick={() => handleNudge("up")}
@@ -1373,34 +1345,6 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
           onClose={closeStillRender}
         />
       )}
-
-      <Dialog
-        open={iterateOpen}
-        onClose={() => setIterateOpen(false)}
-        title={t(
-          "i18n-cont-storyboard-04.storyboard.shotInspector.iterateDialogTitle"
-        )}
-        onConfirm={handleIterateConfirm}
-        confirmText={t("i18n-cont-storyboard-04.storyboard.shotInspector.iterate")}
-        confirmDisabled={iterateText.trim().length === 0}
-      >
-        <FlexColumn gap={SPACING.xs}>
-          <Caption color="secondary">
-            {t(
-              "i18n-cont-storyboard-04.storyboard.shotInspector.iterateDescription"
-            )}
-          </Caption>
-          <TextArea
-            value={iterateText}
-            placeholder={t(
-              "i18n-cont-storyboard-04.storyboard.shotInspector.iteratePlaceholder"
-            )}
-            onChange={(value) => setIterateText(value)}
-            rows={3}
-            autoFocus
-          />
-        </FlexColumn>
-      </Dialog>
 
       <Dialog
         open={confirmDelete}

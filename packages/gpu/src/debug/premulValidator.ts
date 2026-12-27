@@ -206,33 +206,40 @@ export function encodePremulValidationPass(args: EncodeValidationArgs): void {
       GPUBufferUsage.COPY_SRC |
       GPUBufferUsage.COPY_DST
   });
-  // Zero the counters before the pass.
-  device.queue.writeBuffer(counters, 0, new Uint32Array([0, 0, 0, 0]));
+  let readback: GPUBuffer | undefined;
+  try {
+    // Zero the counters before the pass.
+    device.queue.writeBuffer(counters, 0, new Uint32Array([0, 0, 0, 0]));
 
-  const readback = device.createBuffer({
-    label: "premul-validator-readback",
-    size: COUNTERS_SIZE_BYTES,
-    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
-  });
+    readback = device.createBuffer({
+      label: "premul-validator-readback",
+      size: COUNTERS_SIZE_BYTES,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+    });
 
-  const bindGroup = device.createBindGroup({
-    label: "premul-validator-bindgroup",
-    layout: bindGroupLayout,
-    entries: [
-      { binding: 0, resource: output.createView() },
-      { binding: 1, resource: { buffer: counters } }
-    ]
-  });
+    const bindGroup = device.createBindGroup({
+      label: "premul-validator-bindgroup",
+      layout: bindGroupLayout,
+      entries: [
+        { binding: 0, resource: output.createView() },
+        { binding: 1, resource: { buffer: counters } }
+      ]
+    });
 
-  const pass = encoder.beginComputePass({ label: "premul-validator-pass" });
-  pass.setPipeline(pipeline);
-  pass.setBindGroup(0, bindGroup);
-  const wgX = Math.ceil(output.width / 8);
-  const wgY = Math.ceil(output.height / 8);
-  pass.dispatchWorkgroups(Math.max(1, wgX), Math.max(1, wgY), 1);
-  pass.end();
+    const pass = encoder.beginComputePass({ label: "premul-validator-pass" });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bindGroup);
+    const wgX = Math.ceil(output.width / 8);
+    const wgY = Math.ceil(output.height / 8);
+    pass.dispatchWorkgroups(Math.max(1, wgX), Math.max(1, wgY), 1);
+    pass.end();
 
-  encoder.copyBufferToBuffer(counters, 0, readback, 0, COUNTERS_SIZE_BYTES);
+    encoder.copyBufferToBuffer(counters, 0, readback, 0, COUNTERS_SIZE_BYTES);
+  } catch (err) {
+    readback?.destroy();
+    counters.destroy();
+    throw err;
+  }
 
   let sink = debugSinks.get(ctx);
   if (!sink) {
@@ -265,41 +272,62 @@ export async function consumePremulDebugWarnings(
   // Detach so concurrent encoders can begin a fresh batch.
   debugSinks.delete(ctx);
   const violations: DebugViolation[] = [];
-  for (const entry of sink) {
-    await entry.buffer.mapAsync(GPUMapMode.READ);
-    const view = new Uint32Array(entry.buffer.getMappedRange().slice(0));
-    entry.buffer.unmap();
-    entry.buffer.destroy();
-    entry.countersBuffer?.destroy();
-    const violation: DebugViolation = {
-      moduleKey: entry.moduleKey,
-      rgbExceedsA: view[0] ?? 0,
-      negative: view[1] ?? 0,
-      nan: view[2] ?? 0,
-      totalChecked: view[3] ?? 0
-    };
-    if (
-      violation.rgbExceedsA > 0 ||
-      violation.negative > 0 ||
-      violation.nan > 0
-    ) {
-      // `console` is not in this package's tsconfig `lib`, but every host
-      // (browser, Electron, Node) has it on globalThis. Routed through a
-      // typed alias so DOM lib isn't required.
-      // SAFETY: the asserted shape claims one optional member, read through
-      // `?.` below, so a host without `console` logs nothing instead of
-      // throwing.
-      const con = (globalThis as { console?: { warn(...args: unknown[]): void } })
-        .console;
-      con?.warn(
-        `[gpu/premul-debug] ${violation.moduleKey}: ` +
-          `rgbExceedsA=${violation.rgbExceedsA} ` +
-          `negative=${violation.negative} ` +
-          `nan=${violation.nan} ` +
-          `(of ${violation.totalChecked} texels)`
-      );
+  let index = 0;
+  try {
+    for (; index < sink.length; index++) {
+      const entry = sink[index];
+      let mapped = false;
+      let view: Uint32Array;
+      try {
+        await entry.buffer.mapAsync(GPUMapMode.READ);
+        mapped = true;
+        view = new Uint32Array(entry.buffer.getMappedRange().slice(0));
+      } finally {
+        try {
+          if (mapped) {
+            entry.buffer.unmap();
+          }
+        } finally {
+          entry.buffer.destroy();
+          entry.countersBuffer?.destroy();
+        }
+      }
+      const violation: DebugViolation = {
+        moduleKey: entry.moduleKey,
+        rgbExceedsA: view[0] ?? 0,
+        negative: view[1] ?? 0,
+        nan: view[2] ?? 0,
+        totalChecked: view[3] ?? 0
+      };
+      if (
+        violation.rgbExceedsA > 0 ||
+        violation.negative > 0 ||
+        violation.nan > 0
+      ) {
+        // `console` is not in this package's tsconfig `lib`, but every host
+        // (browser, Electron, Node) has it on globalThis. Routed through a
+        // typed alias so DOM lib isn't required.
+        // SAFETY: the asserted shape claims one optional member, read through
+        // `?.` below, so a host without `console` logs nothing instead of
+        // throwing.
+        const con = (globalThis as { console?: { warn(...args: unknown[]): void } })
+          .console;
+        con?.warn(
+          `[gpu/premul-debug] ${violation.moduleKey}: ` +
+            `rgbExceedsA=${violation.rgbExceedsA} ` +
+            `negative=${violation.negative} ` +
+            `nan=${violation.nan} ` +
+            `(of ${violation.totalChecked} texels)`
+        );
+      }
+      violations.push(violation);
     }
-    violations.push(violation);
+    return violations;
+  } finally {
+    for (let i = index + 1; i < sink.length; i++) {
+      const remaining = sink[i];
+      remaining.buffer.destroy();
+      remaining.countersBuffer?.destroy();
+    }
   }
-  return violations;
 }

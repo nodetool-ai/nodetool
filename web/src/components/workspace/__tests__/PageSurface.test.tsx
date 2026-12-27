@@ -23,10 +23,9 @@ jest.mock("../../menus/SettingsMenu", () => ({
   default: () => <div>settings page</div>
 }));
 
-jest.mock("../../tutorials/TutorialsPage", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../tutorials/TutorialsPage", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock(
   "../../portal/AppsPage",
   () => ({
@@ -55,18 +54,15 @@ jest.mock("../../hugging_face/model_list/ModelsPage", () => ({
   __esModule: true,
   default: () => <div>models page</div>
 }));
-jest.mock("../../packages/PackagesPage", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../collections/CollectionsExplorer", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../entities/EntityLibrary", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../packages/PackagesPage", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../collections/CollectionsExplorer", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../entities/EntityLibrary", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 describe("PageSurface", () => {
   it("gives the Assets tab a bounded pane so the grid owns the scroll", async () => {

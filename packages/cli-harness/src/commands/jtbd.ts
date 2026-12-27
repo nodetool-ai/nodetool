@@ -259,7 +259,15 @@ function printSuite(report: JobSuiteReport, outDir: string): void {
 
 /** Every `report.json` under the bundle directory, one per job run. */
 async function loadRunReports(dir: string): Promise<JobRunReport[]> {
-  const entries = await readdir(dir, { withFileTypes: true });
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch (err) {
+    if (err instanceof Error && "code" in err && err.code === "ENOENT") {
+      return [];
+    }
+    throw err;
+  }
   const reports: JobRunReport[] = [];
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
@@ -302,7 +310,11 @@ async function optimizeRuns(
   const selected =
     opts.all === true ? reports : reports.filter((r) => !r.achieved || r.friction.length > 0);
   if (selected.length === 0) {
-    console.log("Every run was clean — nothing to review. Use --all to review anyway.");
+    if (opts.json) {
+      console.log(JSON.stringify([], null, 2));
+    } else {
+      console.log("Every run was clean — nothing to review. Use --all to review anyway.");
+    }
     return;
   }
 

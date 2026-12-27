@@ -55,6 +55,7 @@ jest.mock("../DefaultModelsMenu", () => () => null);
 jest.mock("../RemoteSettingsMenu", () => () => null);
 jest.mock("../AntigravityCard", () => () => null);
 jest.mock("../CopilotCard", () => () => null);
+jest.mock("../DreaminaCard", () => () => null);
 jest.mock("../../comfy/LocalComfyConnect", () => () => null);
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {

@@ -123,6 +123,7 @@ const SOURCE_PROVIDERS = {
   "kling-provider.ts": "kling",
   "bfl-provider.ts": "bfl",
   "giky-provider.ts": "giky",
+  "pixeldojo-provider.ts": "pixeldojo",
   "openrouter-provider.ts": "openrouter",
   "requesty-provider.ts": "requesty",
   "opper-provider.ts": "opper",

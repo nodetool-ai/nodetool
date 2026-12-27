@@ -12,6 +12,7 @@ import {
   BaseNode,
   classifyFields,
   classNameToTitle,
+  coerceManifestScalar,
   defaultForPropType,
   propertyOf,
   registerDeclaredProperty,
@@ -155,7 +156,16 @@ function normalizeStringList(value: unknown): string[] {
 
 function normalizeNumberList(value: unknown): number[] {
   const items = Array.isArray(value) ? value : [value];
-  return items.map(Number).filter((item) => Number.isFinite(item));
+  const result: number[] = [];
+  for (const item of items) {
+    if (typeof item === "number") {
+      if (Number.isFinite(item)) result.push(item);
+    } else if (typeof item === "string" && item.trim().length > 0) {
+      const n = Number(item);
+      if (Number.isFinite(n)) result.push(n);
+    }
+  }
+  return result;
 }
 
 /**
@@ -190,28 +200,6 @@ function normalizeValueList(value: unknown, type: string): unknown[] {
     return normalizeRecordList(value);
   }
   return normalizeStringList(value);
-}
-
-/** A scalar as the KIE API takes it, after coercion from the stored value. */
-type CoercedScalar = string | number | boolean | null | undefined;
-
-function castValue(value: unknown, type: string): CoercedScalar {
-  if (value === null || value === undefined) return value;
-  switch (type) {
-    case "int":
-    case "float": {
-      // A saved graph can hold a non-numeric string in a numeric slot. `Number`
-      // answers NaN there, and NaN reaches KIE as the literal "NaN" or a
-      // JSON null. Return null so the caller's empty-arg pruning drops the
-      // field and the model's own default applies.
-      const n = Number(value);
-      return Number.isFinite(n) ? n : null;
-    }
-    case "bool":
-      return Boolean(value);
-    default:
-      return String(value);
-  }
 }
 
 function computeFieldClassification(fields: KieFieldDef[]) {
@@ -320,7 +308,7 @@ async function buildParams(
     // regardless of any saved value, since the field is no longer exposed.
     if (field.name === "num_images") {
       const paramName = spec.paramNames?.[field.name] ?? field.name;
-      params[paramName] = castValue(1, field.type);
+      params[paramName] = coerceManifestScalar(1, field.type, field.values);
       continue;
     }
 
@@ -336,15 +324,19 @@ async function buildParams(
       continue;
     }
 
-    const cast = castValue(value ?? defLit, field.type);
+    const cast = coerceManifestScalar(
+      (value ?? defLit) as NodeValue,
+      field.type,
+      field.values
+    );
 
     const conditional = spec.conditionalFields?.find(
       (c) => c.field === field.name
     );
     if (conditional?.condition === "gte_zero") {
-      if (Number(cast) >= 0) params[paramName] = cast;
+      if (typeof cast === "number" && cast >= 0) params[paramName] = cast;
     } else if (conditional?.condition === "truthy") {
-      if (value) params[paramName] = cast;
+      if (cast) params[paramName] = cast;
     } else {
       // No conditional, or an unconditional rule ("not_default"): include the
       // param as-is. Mirrors the codegen reference (node-generator.ts), whose
@@ -352,7 +344,7 @@ async function buildParams(
       // `else if (!conditional)` was dead code inside `if (conditional)`, so
       // "not_default" fields were silently dropped from the request.
       const sent = unsetZeroBelowMin(cast, field.min, field.default);
-      if (sent !== null) params[paramName] = sent;
+      if (sent !== null && sent !== undefined) params[paramName] = sent;
     }
   }
 

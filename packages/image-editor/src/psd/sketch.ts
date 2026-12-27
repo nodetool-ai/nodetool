@@ -110,13 +110,58 @@ export function buildPsdLayerTree(
   doc: PsdSourceDocument,
   renderLayer: SketchPsdSources["renderLayer"]
 ): PsdNode[] {
-  const ids = new Set(doc.layers.map((layer) => layer.id));
+  const groupIds = new Set<string>();
+  const seenIds = new Set<string>();
+  for (const layer of doc.layers) {
+    if (seenIds.has(layer.id)) {
+      continue;
+    }
+    seenIds.add(layer.id);
+    if (layer.type === "group") {
+      groupIds.add(layer.id);
+    }
+  }
+
+  const effectiveParent = new Map<string, string | null>();
+  for (const layer of doc.layers) {
+    if (effectiveParent.has(layer.id)) {
+      continue;
+    }
+    // Only another group layer can be a parent; dangling, self, or non-group
+    // parent ids put the layer at the root so dropping it cannot lose pixels.
+    const parent =
+      layer.parentId &&
+      layer.parentId !== layer.id &&
+      groupIds.has(layer.parentId)
+        ? layer.parentId
+        : null;
+    effectiveParent.set(layer.id, parent);
+  }
+
+  // Break any parent cycles among groups so cyclic subtrees remain reachable.
+  const resolved = new Set<string>();
+  for (const groupId of groupIds) {
+    if (resolved.has(groupId)) {
+      continue;
+    }
+    const path = new Set<string>();
+    let cur: string | null = groupId;
+    while (cur !== null && !resolved.has(cur)) {
+      if (path.has(cur)) {
+        effectiveParent.set(cur, null);
+        break;
+      }
+      path.add(cur);
+      cur = effectiveParent.get(cur) ?? null;
+    }
+    for (const id of path) {
+      resolved.add(id);
+    }
+  }
+
   const childrenOf = new Map<string | null, PsdSourceLayer[]>();
   for (const layer of doc.layers) {
-    // A dangling parent id puts the layer at the root, as the panel does not
-    // show it otherwise and dropping it would lose pixels.
-    const parent =
-      layer.parentId && ids.has(layer.parentId) ? layer.parentId : null;
+    const parent = effectiveParent.get(layer.id) ?? null;
     const siblings = childrenOf.get(parent);
     if (siblings) {
       siblings.push(layer);
