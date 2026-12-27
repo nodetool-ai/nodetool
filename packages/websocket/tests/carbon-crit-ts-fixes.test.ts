@@ -334,11 +334,18 @@ describe("Gemini Carbon critical review TS fixes", () => {
         });
         expect(reloadedRow?.metadata?.["model3d_scene"]).toBeUndefined();
 
-        // 2. JSON .gltf file without metadata.scene hydrates scene from workspace_path.
+        // 2. JSON .gltf file without metadata.scene hydrates into the canonical model3d scene schema from workspace_path.
         const gltfScene = {
           asset: { version: "2.0" },
-          scenes: [{ nodes: [] }],
-          objects: []
+          scene: 0,
+          scenes: [{ nodes: [0] }],
+          nodes: [
+            {
+              name: "Crate",
+              translation: [1, 2, 3],
+              extras: { nodetool_id: "node_crate_1" }
+            }
+          ]
         };
         await writeFile(
           join(tmpRoot, "scene.gltf"),
@@ -355,9 +362,20 @@ describe("Gemini Carbon critical review TS fixes", () => {
           metadata: null
         });
         const loadedGltf = await persistence.loadRow("model3d", gltfAsset.id);
-        expect((loadedGltf?.document as Record<string, unknown>)["scene"]).toEqual(
-          gltfScene
-        );
+        expect(loadedGltf).not.toBeNull();
+        expect((loadedGltf!.document as Record<string, unknown>)["scene"]).toEqual({
+          version: 1,
+          objects: [
+            expect.objectContaining({
+              id: "node_crate_1",
+              uuid: "node_crate_1",
+              name: "Crate",
+              position: [1, 2, 3],
+              visible: true
+            })
+          ],
+          selectedTarget: null
+        });
 
         // 3. Binary .glb without metadata.scene keeps scene unset and core rejects with model3d_codec_unavailable.
         const glbBytes = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0]);
