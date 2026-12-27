@@ -36,7 +36,16 @@ export {
   type EndpointPlatformDeps
 } from "./endpoint.js";
 export { requestRetire, type WindowsPipeConnector } from "./discovery.js";
-export { daemonBinary, daemonPlatformPackageName, type DaemonBinaryOptions } from "./launch.js";
+export {
+  daemonBinary,
+  daemonBundledBinary,
+  daemonLaunchEnv,
+  daemonPackageDir,
+  daemonPlatformPackageName,
+  discoverOptionalNativeRuntime,
+  type DaemonBinaryOptions,
+  type OptionalNativeRuntimePaths
+} from "./launch.js";
 export {
   DaemonCapability,
   isVersionNewer,

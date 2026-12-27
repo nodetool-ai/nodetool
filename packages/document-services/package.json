@@ -21,7 +21,16 @@
     "@nodetool-ai/runtime": "*",
     "zod": "^4.0.0"
   },
+  "peerDependencies": {
+    "@nodetool-ai/service-runtime": "*"
+  },
+  "peerDependenciesMeta": {
+    "@nodetool-ai/service-runtime": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@nodetool-ai/service-runtime": "*",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest": "^5.0.1",
     "@types/node": "^22.0.0"
@@ -86,6 +95,12 @@
       "types": "./dist/module.d.ts",
       "import": "./dist/module.js",
       "default": "./dist/module.js"
+    },
+    "./native-session": {
+      "nodetool-dev": "./src/native-session.ts",
+      "types": "./dist/native-session.d.ts",
+      "import": "./dist/native-session.js",
+      "default": "./dist/native-session.js"
     },
     "./node-host": {
       "nodetool-dev": "./src/node-host.ts",

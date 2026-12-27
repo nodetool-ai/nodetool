@@ -20,6 +20,12 @@
       "types": "./dist/browser/index.d.ts",
       "import": "./dist/browser/index.js",
       "default": "./dist/browser/index.js"
+    },
+    "./native": {
+      "nodetool-dev": "./src/native.ts",
+      "types": "./dist/native.d.ts",
+      "import": "./dist/native.js",
+      "default": "./dist/native.js"
     }
   },
   "files": [
@@ -36,7 +42,16 @@
   "dependencies": {
     "@nodetool-ai/protocol": "*"
   },
+  "peerDependencies": {
+    "@nodetool-ai/daemon-client": "*"
+  },
+  "peerDependenciesMeta": {
+    "@nodetool-ai/daemon-client": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@nodetool-ai/daemon-client": "*",
     "ajv": "^8.20.0",
     "sharp": "^0.35.3",
     "tsx": "^4.0.0",

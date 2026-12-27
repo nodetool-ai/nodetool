@@ -220,7 +220,11 @@ private slots:
         QCOMPARE(settings().value("width").toInt(), 1080);
         QCOMPARE(settings().value("height").toInt(), 1920);
         QCOMPARE(panel->property("presetId").toString(), QString("vertical-9x16"));
-        QVERIFY(panel->setProperty("format", "webm"));
+        if (panel->property("format").toString() == QStringLiteral("webm")) {
+            QVERIFY(panel->setProperty("autoBitrate", false));
+        } else {
+            QVERIFY(panel->setProperty("format", "webm"));
+        }
         QCOMPARE(panel->property("presetId").toString(), QString());
         QCOMPARE(panel->property("rangeSummary").toString().contains("45 frames"), true);
         QSignalSpy requested(panel, SIGNAL(exportRequested(QVariant)));

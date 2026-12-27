@@ -11,7 +11,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cwchar>
 #include <future>
+#include <string_view>
 #include <vector>
 
 // The status channel and the two detached start paths of Windows (daemon.md 6.2).
@@ -136,12 +138,78 @@ struct ComApartment {
     ~ComApartment() { CoUninitialize(); }
 };
 
-// The variables the daemon reads from its environment (secrets_service.cpp,
-// gap_store.cpp) plus the system variables required to resolve DLLs (vips/webp)
-// and temp directories when Win32_ProcessStartup.EnvironmentVariables replaces
-// the default WMI environment block.
-constexpr std::array<const wchar_t*, 6> kDaemonVariables{
-    L"PATH", L"SYSTEMROOT", L"TEMP", L"TMP", L"SECRETS_MASTER_KEY", L"PROJECTS_DIR"};
+// The variables the daemon reads from its environment (daemon.cpp,
+// secrets_service.cpp, gap_store.cpp, scheduler_supervisor.cpp) plus the
+// system variables required to resolve DLLs (vips/webp) and temp directories
+// when Win32_ProcessStartup.EnvironmentVariables replaces the default WMI
+// environment block.
+constexpr std::array<const wchar_t*, 12> kDaemonVariables{
+    L"PATH",
+    L"SYSTEMROOT",
+    L"TEMP",
+    L"TMP",
+    L"SECRETS_MASTER_KEY",
+    L"PROJECTS_DIR",
+    L"VECTORSTORE_DB_PATH",
+    L"NODETOOL_DISABLE_TRIGGERS",
+    L"NODETOOL_WORKSPACES_DIR",
+    L"NODETOOL_SCHEDULER_PATH",
+    L"NODETOOL_GRAPH_RUNNER_PATH",
+    L"NODETOOL_GUEST_BUNDLE"};
+
+constexpr std::array<std::wstring_view, 2> kStrippedDaemonEnvVars{
+    L"NODETOOL_SIDECAR_TOKEN",
+    L"NODETOOL_SIDECAR_URL"};
+
+struct EnvStringsFree {
+    void operator()(LPWCH block) const noexcept {
+        if (block != nullptr) (void)FreeEnvironmentStringsW(block);
+    }
+};
+using EnvStrings = std::unique_ptr<WCHAR, EnvStringsFree>;
+
+constexpr wchar_t asciiLower(wchar_t c) noexcept {
+    return (c >= L'A' && c <= L'Z') ? static_cast<wchar_t>(c - L'A' + L'a') : c;
+}
+
+bool equalsIgnoreCaseAscii(std::wstring_view a, std::wstring_view b) noexcept {
+    if (a.size() != b.size()) return false;
+    return std::equal(a.begin(), a.end(), b.begin(), [](wchar_t x, wchar_t y) noexcept {
+        return asciiLower(x) == asciiLower(y);
+    });
+}
+
+bool isStrippedDaemonEnvEntry(std::wstring_view entry) noexcept {
+    const std::size_t eq = entry.find(L'=');
+    const std::wstring_view key = eq == std::wstring_view::npos ? entry : entry.substr(0, eq);
+    for (const std::wstring_view name : kStrippedDaemonEnvVars) {
+        if (equalsIgnoreCaseAscii(key, name)) return true;
+    }
+    return false;
+}
+
+// Builds a double-NUL-terminated UTF-16 environment block with job-specific
+// sidecar variables removed for CreateProcessW. Fails closed on error so a
+// launch never falls back to inheriting an unfiltered parent environment.
+Result<std::wstring> filteredProcessEnvironmentBlock() {
+    const EnvStrings raw(GetEnvironmentStringsW());
+    if (!raw) {
+        const DWORD err = GetLastError();
+        if (err != 0) return lastError(Errc::Internal, "GetEnvironmentStringsW", err);
+        return Error{Errc::Internal, "GetEnvironmentStringsW returned null", {}};
+    }
+    std::wstring block;
+    for (const wchar_t* cur = raw.get(); *cur != L'\0'; cur += std::wcslen(cur) + 1) {
+        const std::wstring_view entry(cur);
+        if (!isStrippedDaemonEnvEntry(entry)) {
+            block.append(entry);
+            block.push_back(L'\0');
+        }
+    }
+    if (block.empty()) block.push_back(L'\0');
+    block.push_back(L'\0');
+    return block;
+}
 
 // "NAME=value" for each of kDaemonVariables this process has.
 std::vector<std::wstring> daemonEnvironment() {
@@ -306,9 +374,14 @@ Result<std::unique_ptr<StatusChannel>> spawnDetached(const fs::path& binary, con
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION started{};
     std::wstring mutableLine = commandLine;
+    auto filteredEnv = filteredProcessEnvironmentBlock();
+    if (!filteredEnv) return filteredEnv.error();
+    if (filteredEnv.value().empty()) {
+        return Error{Errc::Internal, "cannot construct sanitized daemon environment block", {}};
+    }
     if (CreateProcessW(binary.c_str(), mutableLine.data(), nullptr, nullptr, FALSE,
-                       DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB | CREATE_UNICODE_ENVIRONMENT, nullptr,
-                       nullptr, &startup, &started) != 0) {
+                       DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB | CREATE_UNICODE_ENVIRONMENT,
+                       filteredEnv.value().data(), nullptr, &startup, &started) != 0) {
         (void)CloseHandle(started.hThread);
         channel->watch(Win(started.hProcess));
         return Result<std::unique_ptr<StatusChannel>>(std::move(channel));

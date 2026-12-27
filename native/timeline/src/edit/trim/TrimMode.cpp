@@ -3,6 +3,7 @@
 #include "app/EditRegistry.h"
 #include "app/Preferences/PreferencesSettings.h"
 #include "edit/ClipGestureController.h"
+#include "edit/ServiceEditSequence.h"
 #include "edit/clipboard/RawDocument.h"
 #include "edit/keys/AudioCrossfade.h"
 #include "edit/transitions/TransitionEdits.h"
@@ -50,6 +51,14 @@ QVariant sideMap(const std::optional<MonitorSide>& side) {
     return QVariantMap{{"clipId", side->clipId}, {"name", side->name}, {"trackId", side->trackId},
                        {"mediaType", side->mediaType}, {"frameTimeMs", side->frameTimeMs},
                        {"sourceTimeMs", side->sourceTimeMs}};
+}
+QJsonObject edgePayload(QJsonObject payload, const EdgeRequest& request) {
+    payload.insert("clipId", request.clipId);
+    payload.insert("deltaMs", request.deltaMs);
+    payload.insert("linked", request.linked);
+    if (!request.edge.isEmpty()) payload.insert("edge", request.edge);
+    if (request.maxSourceDurationMs) payload.insert("maxSourceDurationMs", *request.maxSourceDurationMs);
+    return payload;
 }
 QJsonObject clipIn(const ClipList& clips, const QString& id) {
     const auto it = std::ranges::find_if(clips, [&](const auto& c) { return clipId(c) == id; });
@@ -133,13 +142,8 @@ ClipList TrimMode::runEdge(const EditDoc& doc, const EdgeRequest& request) {
     QJsonObject raw = m_timeline->documentObject();  // json-boundary: JSON-only API or QML payload
     raw.insert("clips", structure::clipsToJson(doc.clips));
     QJsonObject payload = m_gestures.targetingPayload();
-    payload.insert("clipId", request.clipId);
-    payload.insert("deltaMs", request.deltaMs);
-    payload.insert("linked", request.linked);
-    if (!request.edge.isEmpty()) payload.insert("edge", request.edge);
-    if (request.maxSourceDurationMs) payload.insert("maxSourceDurationMs", *request.maxSourceDurationMs);
     ClipList result;
-    for (const auto& clip : edit(std::move(raw), payload).value("clips").toArray()) result.push_back(clip.toObject());
+    for (const auto& clip : edit(std::move(raw), edgePayload(std::move(payload), request)).value("clips").toArray()) result.push_back(clip.toObject());
     return result;
 }
 
@@ -224,8 +228,19 @@ bool TrimMode::commit(const QString& text, const QJsonArray& before, const QJson
     return true;
 }
 
-void TrimMode::commitTrim(const TrimResult& result, const QString& text, bool merge) {
-    commit(text, m_timeline->clipsJson(), structure::clipsToJson(result.clips), true, merge);
+bool TrimMode::commitServiceTrim(const nt::schema::Root& before, const std::vector<EdgeRequest>& requests,
+                                 const QString& text) {
+    ServiceEditSequence sequence(before);
+    const auto targeting = m_gestures.targetingPayload();
+    for (const auto& request : requests) {
+        if (!sequence.append(request.action, edgePayload(targeting, request))) { return false; }
+    }
+    return sequence.commit(*m_timeline, text);
+}
+
+bool TrimMode::commitTrim(const TrimResult& result, const QString& text, bool merge) {
+    if (m_timeline->documentServiceActive()) { return commitServiceTrim(m_timeline->root(), result.requests, text); }
+    return commit(text, m_timeline->clipsJson(), structure::clipsToJson(result.clips), true, merge);
 }
 
 void TrimMode::selectEdge(const QString& clipId, bool out, const QString& mode, bool add, bool dragged) {
@@ -261,16 +276,14 @@ bool TrimMode::toggleKind() {
 bool TrimMode::nudge(int frames, bool merge) {
     if (!active() || !m_timeline) return false;
     settleEdits();
-    commitTrim(nudgeFrames(m_gestures.editDoc(), m_points, frames, env()), editText(m_points.front().kind), merge);
-    return true;
+    return commitTrim(nudgeFrames(m_gestures.editDoc(), m_points, frames, env()), editText(m_points.front().kind), merge);
 }
 
 bool TrimMode::extendToPlayhead(bool merge) {
     if (!active() || !m_timeline || !m_clock) return false;
     settleEdits();
-    commitTrim(trim::extendToPlayhead(m_gestures.editDoc(), m_points, m_clock->currentTimeMs(), env()),
-               QStringLiteral("Extend edit"), merge);
-    return true;
+    return commitTrim(trim::extendToPlayhead(m_gestures.editDoc(), m_points, m_clock->currentTimeMs(), env()),
+                      QStringLiteral("Extend edit"), merge);
 }
 
 // The default transition at each selected cut, in one undo entry: a cross-fade
@@ -291,6 +304,8 @@ bool TrimMode::applyDefaultTransition() {
             caps.insert(QString::fromStdString(c.id), *cap);
         }
     }
+    const bool service = m_timeline->documentServiceActive();
+    ServiceEditSequence sequence(m_timeline->root());
     IdSet done;
     for (const auto& selected : m_points) {
         for (const auto& point : linkedPoints(doc, selected, environment)) {
@@ -305,6 +320,10 @@ bool TrimMode::applyDefaultTransition() {
             if (editableUserTargets(doc, both, false, false).size() != both.size()) continue;
             if (right.value("mediaType").toString() != u"audio") {
                 const QJsonObject payload{{"clipId", cut->second}, {"durationMs", DEFAULT_TRANSITION_MS}, {"sourceCaps", caps}};
+                if (service) {
+                    sequence.append(QStringLiteral("setTransitionDuration"), payload);
+                    continue;
+                }
                 raw = nt::app::applyTypedToRaw(std::move(raw), [&payload](const nt::schema::Root& root) {
                     return transitions::setTransitionDurationTyped(root, payload);
                 });
@@ -313,6 +332,7 @@ bool TrimMode::applyDefaultTransition() {
             // Clips that overlapped already have their cross-fade, and a second would only
             // change its fades. A picture's transition above may have just extended these.
             if (std::abs(clipEndMs(clipIn(doc.clips, cut->first)) - clipStartMs(clipIn(doc.clips, cut->second))) > 1) continue;
+            if (service) { return false; }
             // Only this cut: on these two clips alone, and each keeps its other edge.
             AudioCrossfadeOptions options;
             options.sourceDurationMs = [&caps](const QJsonObject& c) -> std::optional<double> {
@@ -335,7 +355,9 @@ bool TrimMode::applyDefaultTransition() {
             raw.insert("clips", next);
         }
     }
-    commit(QStringLiteral("Apply default transition"), before, raw.value("clips").toArray());
+    const auto text = QStringLiteral("Apply default transition");
+    if (service) { return sequence.commit(*m_timeline, text); }
+    commit(text, before, raw.value("clips").toArray());
     return true;
 }
 
@@ -395,6 +417,7 @@ void TrimMode::shuttle(int direction, bool slow) {
     stopLoop();
     if (!m_dynamic) {
         m_clock->pause();
+        if (m_timeline->documentServiceActive()) { m_dynamicServiceRoot = m_timeline->root(); }
         m_dynamic = std::make_unique<DynamicTrim>(m_gestures.editDoc(), m_points, env());
         m_window = m_gestures.window();
         if (m_window) m_window->installEventFilter(this);
@@ -416,7 +439,7 @@ void TrimMode::advance() {
 }
 
 void TrimMode::writeDynamic() {
-    write(m_dynamic->clips());
+    if (!m_dynamicServiceRoot) { write(m_dynamic->clips()); }
     if (const auto at = m_dynamic->editTime(); at && m_clock) m_clock->seek(*at);
 }
 
@@ -431,6 +454,13 @@ void TrimMode::stop() {
 void TrimMode::commitDynamic(bool liveClips) {
     if (!m_dynamic) return;
     const auto text = m_dynamic->commit();
+    if (m_dynamicServiceRoot) {
+        const auto before = m_dynamicServiceRoot;
+        const auto requests = m_dynamic->requests();
+        endDynamic();
+        if (text && !liveClips) { commitServiceTrim(before, requests, *text); }
+        return;
+    }
     const QJsonArray before = structure::clipsToJson(m_dynamic->baseClips());
     const QJsonArray after = liveClips ? m_timeline->clipsJson() : structure::clipsToJson(m_dynamic->clips());
     endDynamic();
@@ -439,7 +469,7 @@ void TrimMode::commitDynamic(bool liveClips) {
 
 void TrimMode::settleEdits(bool liveClips) {
     if (m_dynamic) commitDynamic(liveClips);
-    if (m_drag) endDrag(true);
+    if (m_drag) endDrag(!liveClips || !m_drag->serviceRoot);
 }
 
 void TrimMode::cancelDynamic() {
@@ -456,6 +486,7 @@ void TrimMode::endDynamic() {
     m_timer.stop();
     if (m_window) m_window->removeEventFilter(this);
     m_dynamic.reset();
+    m_dynamicServiceRoot.reset();
     emit dynamicChanged();
 }
 
@@ -476,15 +507,18 @@ void TrimMode::beginDrag(const QString& side) {
     const EditPoints previous = m_points;
     // The counters count from the selection, so they carry on across a retarget.
     setPoints(retargetForDrag(doc, m_points, dragSide, environment), false);
-    m_drag = Drag{doc, m_timeline->clipsJson(), previous, m_points, std::move(environment)};
+    const auto base = m_timeline->documentServiceActive() ? m_timeline->root() : nt::schema::Root{};
+    m_drag = Drag{doc, base ? QJsonArray{} : m_timeline->clipsJson(), previous, m_points,
+                  std::move(environment), false, base, {}};
     emit dragChanged();
 }
 
 void TrimMode::dragFrames(int frames) {
     if (!m_drag) return;
-    const auto result = nudgeFrames(m_drag->base, m_drag->points, frames, m_drag->env);
+    auto result = nudgeFrames(m_drag->base, m_drag->points, frames, m_drag->env);
     m_drag->moved = result.clips != m_drag->base.clips;
-    write(result.clips);
+    if (m_drag->serviceRoot) { m_drag->requests = std::move(result.requests); }
+    else { write(result.clips); }
 }
 
 void TrimMode::endDrag(bool completed) {
@@ -492,9 +526,11 @@ void TrimMode::endDrag(bool completed) {
     Drag drag = std::move(*m_drag);
     m_drag.reset();
     if (completed && drag.moved) {
-        commit(editText(drag.points.front().kind), drag.before, m_timeline->clipsJson());
+        const auto text = editText(drag.points.front().kind);
+        if (drag.serviceRoot) { commitServiceTrim(drag.serviceRoot, drag.requests, text); }
+        else { commit(text, drag.before, m_timeline->clipsJson()); }
     } else if (!completed) {
-        if (drag.moved) write(drag.base.clips);
+        if (drag.moved && !drag.serviceRoot) write(drag.base.clips);
         setPoints(drag.previous, false);
     }
     emit dragChanged();

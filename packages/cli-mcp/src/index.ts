@@ -1,5 +1,17 @@
 import { Command } from "commander";
 import { registerMcpClientCommands } from "./commands/mcp.js";
+export {
+  NATIVE_RELAY_TARGETS,
+  findRelay,
+  mcpRelayBinary,
+  mcpRelayPlatformPackageName,
+  relayCandidates,
+  relayLaunch,
+  type McpRelayBinaryOptions,
+  type NativeRelayTarget,
+  type NativeRelayTargetId,
+  type RelaySearchOptions
+} from "./commands/timeline-relay.js";
 
 const SHUTDOWN_SIGNALS = ["SIGINT", "SIGTERM"] as const;
 

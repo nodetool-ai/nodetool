@@ -4,10 +4,13 @@
 #include <QJsonArray>
 
 namespace {
-QStringList clipIds(const QJsonObject& payload) {
+QStringList ids(const QJsonArray& values) {
     QStringList result;
-    for (const auto& id : payload.value("clipIds").toArray()) { result.append(id.toString()); }
+    for (const auto& value : values) { result.append(value.toString()); }
     return result;
+}
+QStringList clipIds(const QJsonObject& payload) {
+    return ids(payload.value("clipIds").toArray());
 }
 nt::app::EditResult done(const nt::framehold::TypedResult& result) {
     if (!result.ok()) { return {}; }
@@ -17,8 +20,10 @@ const bool add = nt::app::registerEdit("frameHold.add", [](const nt::schema::Roo
     return done(nt::framehold::addFrameHoldTyped(root, clipIds(p), p.value("atMs").toDouble()));
 });
 const bool insert = nt::app::registerEdit("frameHold.insertSegment", [](const nt::schema::Root& root, const QJsonObject& p) {
+    const auto syncOff = p.value("syncLockOffTrackIds");
+    const auto tracks = syncOff.isArray() ? std::optional{ids(syncOff.toArray())} : std::nullopt;
     return done(nt::framehold::insertFrameHoldSegmentTyped(root, p.value("clipId").toString(),
-        p.value("atMs").toDouble(), p.value("durationMs").toDouble()));
+        p.value("atMs").toDouble(), p.value("durationMs").toDouble(), tracks));
 });
 const bool options = nt::app::registerEdit("frameHold.options", [](const nt::schema::Root& root, const QJsonObject& p) {
     return done(nt::framehold::setFrameHoldOptionsTyped(root, {clipIds(p), p.value("enabled").toBool(true),
