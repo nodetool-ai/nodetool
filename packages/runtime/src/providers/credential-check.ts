@@ -178,6 +178,11 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://api.bf16.ai/v1/me",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  KUNAVO_API_KEY: {
+    label: "Kunavo",
+    url: () => "https://api.kunavo.com/v1/models",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   // /v1/models is public without a key on AIGROW, but answers 401 to a wrong one.
   AIGROW_API_KEY: {
     label: "AIGROW",

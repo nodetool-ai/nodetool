@@ -99,8 +99,8 @@ const Need twoClips{[](const QVariantMap& c) { return clipTargets(c).size() >= 2
 const Need deletionSelection{[](const QVariantMap& c) {
     return hasSelection(c) || hasSectionRange(c) || (gestures(c) && !gestures(c)->selectedGap().isEmpty());
 }, QStringLiteral("Select clips, a gap or a section first.")};
-const Need canUndo{[](const QVariantMap& c) { return hasEditor(c) && gestures(c)->timeline()->undoStack()->canUndo(); }, QStringLiteral("Nothing to undo.")};
-const Need canRedo{[](const QVariantMap& c) { return hasEditor(c) && gestures(c)->timeline()->undoStack()->canRedo(); }, QStringLiteral("Nothing to redo.")};
+const Need canUndo{[](const QVariantMap& c) { return hasEditor(c) && gestures(c)->timeline()->canUndo(); }, QStringLiteral("Nothing to undo.")};
+const Need canRedo{[](const QVariantMap& c) { return hasEditor(c) && gestures(c)->timeline()->canRedo(); }, QStringLiteral("Nothing to redo.")};
 const Need oneClip{[](const QVariantMap& c) { return clipTargets(c).size() == 1; }, QStringLiteral("Select one clip first.")};
 const Need playheadOnSelectedClip{[](const QVariantMap& c) {
     const auto clips = menu::targetClips(c);

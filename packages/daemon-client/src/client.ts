@@ -7,7 +7,7 @@ import { basename, dirname } from "node:path";
 
 import { discover, type Connected, type DiscoveryInput } from "./discovery.js";
 import type { DaemonSocket } from "./windows-pipe.js";
-import { endpointFor } from "./endpoint.js";
+import { endpointFor, type EndpointPlatformDeps } from "./endpoint.js";
 import { ClientErrorCode, DaemonError } from "./errors.js";
 import {
   boundsAfterWelcome,
@@ -92,6 +92,11 @@ export interface ConnectOptions {
   daemonArgs?: string[];
   /** Shipped daemon version advertised in `hello` and used for §6.5 upgrade handoff (default {@link SHIPPED_DAEMON_VERSION}). */
   daemonVersion?: string;
+  /**
+   * Optional immutable environment snapshot threaded through endpoint lookup,
+   * daemon binary resolution, and cold-start launch without mutating `process.env` (`ASTRA2-3`).
+   */
+  env?: Readonly<NodeJS.ProcessEnv>;
   /**
    * When true, call `socket.unref()` while the client is idle (no pending or
    * open requests, no active subscriptions, no active SQL transactions, and not
@@ -376,7 +381,18 @@ interface ActiveSubscription {
  * event loop that created the client.
  */
 export class DaemonClient {
+  private readonly reconnectListeners = new Set<() => void>();
+
+  /** Re-establish connection-scoped state after a successful reconnect. */
+  onReconnect(listener: () => void): () => void {
+    this.reconnectListeners.add(listener);
+    return () => this.reconnectListeners.delete(listener);
+  }
+
   private socket: DaemonSocket | null = null;
+  get connected(): boolean {
+    return !this.closed && this.socket !== null && !this.socket.destroyed;
+  }
   private decoder = new FrameDecoder();
   private welcomeValue: Welcome;
   private capabilitySet: ReadonlySet<string>;
@@ -430,7 +446,15 @@ export class DaemonClient {
       throw new DaemonError(ClientErrorCode.validation, "connect requires dataDir or database");
     }
     const resolvedFileName = options.fileName ?? (options.database ? basename(options.database) : undefined);
-    const endpoint = await endpointFor(resolvedDataDir, resolvedFileName);
+    const envSnapshot: Readonly<NodeJS.ProcessEnv> | undefined =
+      options.env !== undefined ? Object.freeze({ ...options.env }) : undefined;
+    const endpointDeps: EndpointPlatformDeps = {
+      createDir: options.start !== false
+    };
+    if (envSnapshot !== undefined) {
+      endpointDeps.env = envSnapshot;
+    }
+    const endpoint = await endpointFor(resolvedDataDir, resolvedFileName, endpointDeps);
     const want = [...new Set([...(options.want ?? []), ...(options.requireCapabilities ?? [])])];
     const hello: Hello = {
       protocol: { min: WIRE_VERSION, max: WIRE_VERSION },
@@ -461,6 +485,9 @@ export class DaemonClient {
     };
     if (options.daemonPath !== undefined) {
       input.daemonPath = options.daemonPath;
+    }
+    if (envSnapshot !== undefined) {
+      input.env = envSnapshot;
     }
     const session = await discover(input);
     // The daemon refuses a missing capability at hello. This check also holds for a daemon that does not.
@@ -947,6 +974,7 @@ export class DaemonClient {
       return this.closePromise;
     }
     this.closed = true;
+    this.reconnectListeners.clear();
     clearTimeout(this.reconnectTimer);
     this.stop.abort();
     const error = new DaemonError(ClientErrorCode.closed, "the daemon client is closed");
@@ -1429,6 +1457,13 @@ export class DaemonClient {
     }
     this.backoffMs = BACKOFF_MIN_MS;
     this.adopt(session);
+    if (this.socket === session.socket) {
+      for (const listener of this.reconnectListeners) {
+        queueMicrotask(() => {
+          if (this.reconnectListeners.has(listener) && this.socket === session.socket) listener();
+        });
+      }
+    }
   }
 
   private failWaiting(error: DaemonError): void {

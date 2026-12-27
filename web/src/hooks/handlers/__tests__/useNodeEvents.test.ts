@@ -61,7 +61,7 @@ describe("useNodeEvents", () => {
         clientX: 100,
         clientY: 200
       });
-      const mockNode = { id: "node-1" } as Node;
+      const mockNode = stub<Node>({ id: "node-1" });
 
       result.current.handleNodeContextMenu(mockEvent, mockNode);
 
@@ -85,7 +85,7 @@ describe("useNodeEvents", () => {
         clientX: 50,
         clientY: 75
       });
-      const mockNode = { id: "different-node", type: "test" } as Node;
+      const mockNode = stub<Node>({ id: "different-node", type: "test" });
 
       result.current.handleNodeContextMenu(mockEvent, mockNode);
 

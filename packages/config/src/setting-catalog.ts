@@ -581,6 +581,11 @@ sec(
   "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys"
 );
 sec(
+  "KUNAVO_API_KEY",
+  "Kunavo",
+  "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys"
+);
+sec(
   "AIGROW_API_KEY",
   "AIGROW",
   "AIGROW API key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aigrow.gg/dashboard/api"

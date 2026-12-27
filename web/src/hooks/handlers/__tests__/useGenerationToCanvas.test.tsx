@@ -7,7 +7,7 @@ const createNode = jest.fn((_meta: unknown, position: { x: number; y: number }) 
   data: { properties: {} }
 }));
 const addNode = jest.fn();
-const nodeStoreState = { nodes: [] as unknown[], createNode, addNode };
+const nodeStoreState = { nodes: new Array<unknown>(), createNode, addNode };
 const getMetadata = jest.fn(() => ({ node_type: "stub" }));
 
 jest.mock("../../../contexts/NodeContext", () => ({
@@ -36,7 +36,7 @@ import {
 const imageBlock: MediaContentBlock = {
   type: "image_url",
   image: { type: "image", asset_id: "a1", uri: "http://x/img.png" }
-} as MediaContentBlock;
+};
 
 beforeEach(() => {
   createNode.mockClear();
@@ -55,9 +55,8 @@ describe("useAddMediaToCanvas", () => {
 
     expect(createNode).toHaveBeenCalledTimes(1);
     expect(addNode).toHaveBeenCalledTimes(1);
-    const created = addNode.mock.calls[0][0] as {
-      data: { properties: { value: unknown } };
-    };
+    const created: { data: { properties: { value: unknown } } } =
+      addNode.mock.calls[0][0];
     expect(created.data.properties.value).toEqual({
       type: "image",
       asset_id: "a1",

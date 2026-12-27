@@ -962,6 +962,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "KUNAVO_API_KEY",
+                  "group": "Kunavo",
+                  "description": "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "AIGROW_API_KEY",
                   "group": "AIGROW",
                   "description": "AIGROW API key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aigrow.gg/dashboard/api",
@@ -2678,6 +2687,15 @@
                   "env_var": "BF16_API_KEY",
                   "group": "bf16.ai",
                   "description": "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "KUNAVO_API_KEY",
+                  "group": "Kunavo",
+                  "description": "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -4482,6 +4500,15 @@
                   "env_var": "BF16_API_KEY",
                   "group": "bf16.ai",
                   "description": "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "KUNAVO_API_KEY",
+                  "group": "Kunavo",
+                  "description": "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -126,20 +126,36 @@ describe("minimal server main entrypoint", () => {
 
   it("forwards env.NODETOOL_DAEMON_PATH to DaemonClient.connect and ignores whitespace-only paths", async () => {
     const directory = await tempDir();
+    const daemonDir = join(directory, "daemon");
+    const modulesDir = join(daemonDir, "modules");
+    const exeSuffix = process.platform === "win32" ? ".exe" : "";
+    const daemonPath = join(daemonDir, `nodetool-daemon${exeSuffix}`);
+    const migratePath = join(daemonDir, `nodetool-migrate${exeSuffix}`);
+    await mkdir(modulesDir, { recursive: true });
+    await Promise.all([
+      writeFile(daemonPath, ""),
+      writeFile(migratePath, ""),
+      writeFile(join(modulesDir, "descriptors.json"), "{}"),
+      writeFile(join(modulesDir, "migrate.bin"), "")
+    ]);
+    if (process.platform !== "win32") {
+      await Promise.all([chmod(daemonPath, 0o755), chmod(migratePath, 0o755)]);
+    }
+
     const stub = createStubDaemonClient();
     const connectSpy = vi.spyOn(DaemonClient, "connect").mockResolvedValue(stub.client);
 
     const app = await startMinimalServerMain({
       NODETOOL_DATA_DIR: directory,
       NODETOOL_TOKENS: JSON.stringify({ [tokenOne]: "1" }),
-      NODETOOL_DAEMON_PATH: "/custom/path/to/nodetool-daemon",
+      NODETOOL_DAEMON_PATH: daemonPath,
       HOST: "127.0.0.1",
       PORT: "0"
     });
     try {
       expect(connectSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          daemonPath: "/custom/path/to/nodetool-daemon",
+          daemonPath,
           want: [DaemonCapability.sql, DaemonCapability.secrets]
         })
       );

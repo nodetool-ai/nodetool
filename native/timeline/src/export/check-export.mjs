@@ -34,6 +34,43 @@ export function run(program, argv, options = {}) {
 export function exportFile(fixture, out, format = "mp4", extra = []) {
   return JSON.parse(run(bin, [fixture, "--export", out, "--format", format, "--json", ...extra]).stdout);
 }
+/**
+ * Choose the video export container for the binary under test. macOS and
+ * Windows always require MP4. Clean LGPL Linux builds without a software H.264
+ * encoder (`ExportCapabilities::mp4Available() == false`) fall back to WebM
+ * (`libvpx-vp9` + `libopus`) while Linux builds with H.264 still verify MP4.
+ */
+export function resolveVideoExportFormat({ binary = bin, platform = process.platform, probe } = {}) {
+  if (platform !== "linux") return "mp4";
+  let result;
+  if (probe) {
+    result = probe(binary);
+  } else {
+    const dir = fs.mkdtempSync(path.join(scratchBase, "nt-export-probe-"));
+    try {
+      const fixture = path.join(dir, "probe.json");
+      const out = path.join(dir, "probe.mp4");
+      fs.writeFileSync(fixture, JSON.stringify({
+        id: "mp4-capability-probe",
+        width: 64,
+        height: 64,
+        fps: 30,
+        durationMs: 100,
+        tracks: [{ id: "v", type: "video" }],
+        clips: [{ id: "c", trackId: "v", mediaType: "video", startMs: 0, durationMs: 100 }]
+      }));
+      result = spawnSync(binary, [fixture, "--export", out, "--format", "mp4", "--json"], {
+        encoding: "utf8", maxBuffer: 16 * 1024 * 1024
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  if (result.error) throw result.error;
+  if (result.status === 0) return "mp4";
+  if (/Requested export encoder is unavailable/.test(result.stderr ?? "")) return "webm";
+  throw new Error(`MP4 export capability probe failed (exit ${result.status}): ${(result.stderr ?? "").trim()}`);
+}
 // Older FFmpeg decoders expose the padded final AAC frame. Honor the file's
 // declared stream duration, never the fixture's expected length.
 export function decodeAudio(file, output) {
@@ -151,7 +188,8 @@ function golden() {
   const shard = args.includes("--shard") ? args[args.indexOf("--shard") + 1] : null;
   const expected = shardOf(media, shard);
   assert.ok(expected.length > 0, `Shard ${shard} holds no media fixture`);
-  console.log(`export_golden: ${expected.length} of ${media.length} fixtures${shard ? ` (shard ${shard})` : ''}`);
+  const format = resolveVideoExportFormat();
+  console.log(`export_golden: ${expected.length} of ${media.length} fixtures (${format})${shard ? ` (shard ${shard})` : ''}`);
   // Each 1080p or 4K export is tens of megabytes, so each fixture's files are
   // removed once it is compared.
   const out = fs.mkdtempSync(path.join(scratchBase, "nt-export-golden-"));
@@ -181,8 +219,8 @@ function golden() {
         console.log(`UNMET ${name}: ${knownUnsupported[name]}: ${preview.stdout.trim().split("\n").join("; ")}`);
         continue;
       }
-      const movie = path.join(out, `${name}.mp4`);
-      const exported = run(bin, [fixture, "--export", movie, "--format", "mp4", "--json"]);
+      const movie = path.join(out, `${name}.${format}`);
+      const exported = run(bin, [fixture, "--export", movie, "--format", format, "--json"]);
       const exportResult = JSON.parse(exported.stdout);
       console.log(JSON.stringify({ fixture: name, export: exportResult }));
       // Keep backend and encoder diagnostics that successful child runs used to discard.
@@ -280,10 +318,11 @@ export function checkRange() {
     doc.clips[0].mediaPath = path.join(root, "fixtures", doc.clips[0].mediaPath);
     const fixture = path.join(dir, "motion.json");
     fs.writeFileSync(fixture, JSON.stringify(doc));
-    const full = path.join(dir, "full.mp4");
-    const range = path.join(dir, "range.mp4");
-    exportFile(fixture, full);
-    exportFile(fixture, range, "mp4", ["--start-ms", "200", "--end-ms", "800"]);
+    const format = resolveVideoExportFormat();
+    const full = path.join(dir, `full.${format}`);
+    const range = path.join(dir, `range.${format}`);
+    exportFile(fixture, full, format);
+    exportFile(fixture, range, format, ["--start-ms", "200", "--end-ms", "800"]);
     const decode = (movie, frame, output) => {
       run("ffmpeg", ["-v", "error", "-y", "-i", movie, "-vf", `select=eq(n\\,${frame})`,
         "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", output]);

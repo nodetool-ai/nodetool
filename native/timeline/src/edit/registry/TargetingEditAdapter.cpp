@@ -14,10 +14,14 @@ IdSet ids(const QJsonValue& value) {
     return result;
 }
 TargetingState targeting(const QJsonObject& payload) {
-    auto state = nt::targeting::TrackTargeting::current().state();
-    if (payload.contains("untargetedTrackIds")) { state.untargetedTrackIds = ids(payload.value("untargetedTrackIds")); }
-    if (payload.contains("syncLockOffTrackIds")) { state.syncLockOffTrackIds = ids(payload.value("syncLockOffTrackIds")); }
-    return state;
+    const auto targeted = payload.value("untargetedTrackIds");
+    const auto syncLocked = payload.value("syncLockOffTrackIds");
+    if (!targeted.isUndefined() && !syncLocked.isUndefined()) {
+        return {ids(targeted), ids(syncLocked)};
+    }
+    const auto& state = nt::targeting::TrackTargeting::current().state();
+    return {targeted.isUndefined() ? state.untargetedTrackIds : ids(targeted),
+            syncLocked.isUndefined() ? state.syncLockOffTrackIds : ids(syncLocked)};
 }
 
 namespace st = nt::edit::structural;
