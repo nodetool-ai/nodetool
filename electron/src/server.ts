@@ -29,6 +29,20 @@ function getNodeBackendPath(): string {
   return path.join(__dirname, "..", "..", "packages", "server", "src", "main.ts");
 }
 
+const isSmokeMode = process.env.NODETOOL_ELECTRON_SMOKE === "1";
+
+function parseSmokePort(): number | null {
+  const raw = process.env.NODETOOL_PORT?.trim();
+  if (!raw || !/^\d+$/.test(raw)) {
+    return null;
+  }
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    return null;
+  }
+  return parsed;
+}
+
 /** In dev mode we need tsx to run TypeScript source directly. */
 function isDevMode(): boolean {
   return !app.isPackaged;
@@ -365,31 +379,37 @@ async function startServer(): Promise<void> {
   } catch {
     const message = `Node.js backend not found at ${backendEntryPoint}. Run 'npm run build:packages' first.`;
     logMessage(message, "error");
-    if (!process.env.CI) {
+    if (!process.env.CI && !isSmokeMode) {
       dialog.showErrorBox("Backend Not Found", message);
     }
     throw new Error(message);
   }
 
-  const basePort = 7777;
+  const smokePort = isSmokeMode ? parseSmokePort() : null;
+  const basePort = smokePort ?? 7777;
+  if (smokePort !== null && !(await isPortAvailable(smokePort))) {
+    const message = `Smoke mode port ${smokePort} (NODETOOL_PORT) is already in use.`;
+    logMessage(message, "error");
+    throw new Error(message);
+  }
   // Dev mode loads the renderer from the Vite dev server, whose /api and /ws
   // proxy target is pinned to 7777 (web/vite.config.ts, PROXY_API_TARGET). A
   // backend on any other port is unreachable from the UI: every API call comes
   // back 502 and the websockets never connect. Fail loudly instead.
-  if (isDevMode() && !(await isPortAvailable(basePort))) {
+  if (isDevMode() && smokePort === null && !(await isPortAvailable(basePort))) {
     const message =
       `Port ${basePort} is already in use. In dev mode the backend must own ` +
       `it, because the Vite dev server proxies /api and /ws there. Stop the ` +
       `other process (lsof -nP -iTCP:${basePort} -sTCP:LISTEN) and start the ` +
       `app again, or point Vite elsewhere with PROXY_API_TARGET.`;
     logMessage(message, "error");
-    if (!process.env.CI) {
+    if (!process.env.CI && !isSmokeMode) {
       dialog.showErrorBox("Port In Use", message);
     }
     throw new Error(message);
   }
   logMessage(`Finding available port starting from ${basePort}...`);
-  const selectedPort = await findAvailablePort(basePort);
+  const selectedPort = smokePort ?? (await findAvailablePort(basePort));
   serverState.serverPort = selectedPort;
   serverState.initialURL = `http://127.0.0.1:${selectedPort}`;
   logMessage(`Selected port: ${selectedPort}`);
@@ -533,6 +553,15 @@ async function startServer(): Promise<void> {
         : "Local daemon mode disabled by NODETOOL_DAEMON=0; using direct SQLite"
     );
   }
+  if (daemonResult.schedulerPath) {
+    logMessage(`Local scheduler binary configured: ${daemonResult.schedulerPath}`);
+  }
+  if (daemonResult.realtimePath) {
+    logMessage(`Local realtime binary configured: ${daemonResult.realtimePath}`);
+  }
+  if (daemonResult.graphRunnerPath) {
+    logMessage(`Local graph-runner binary configured: ${daemonResult.graphRunnerPath}`);
+  }
 
   // Dev mode: spawn the backend as a SEPARATE Node process (child_process),
   // not Electron's utilityProcess. Electron's embedded V8 enables the heap
@@ -636,7 +665,7 @@ function handleServerOutput(output: string): void {
     serverState.error = message;
     serverState.status = "error";
     serverState.isStarted = false;
-    if (!process.env.CI) {
+    if (!process.env.CI && !isSmokeMode) {
       dialog.showErrorBox("Server Error", message);
     }
     emitServerError(message);
@@ -681,7 +710,7 @@ async function initializeBackendServerNow(): Promise<void> {
     serverState.error = undefined;
     
     // Check if there's an existing NodeTool server process from PID file
-    let existingPid = await findExistingServerPid();
+    let existingPid = isSmokeMode ? null : await findExistingServerPid();
     if (shutdownRequested) {
       return;
     }
@@ -691,7 +720,7 @@ async function initializeBackendServerNow(): Promise<void> {
     // backend, or an orphan from a session whose PID file was overwritten).
     // If the port is taken anyway, identify the listener so the responsive
     // branch below can offer reuse-or-kill instead of failing on "Port In Use".
-    if (!existingPid && !(await isPortAvailable(7777))) {
+    if (!isSmokeMode && !existingPid && !(await isPortAvailable(7777))) {
       const portPid = findPidListeningOnPort(7777);
       if (portPid && portPid !== process.pid) {
         logMessage(
@@ -880,7 +909,7 @@ async function initializeBackendServerNow(): Promise<void> {
       serverState.status = "error";
       serverState.error = summary;
       emitServerError(summary);
-      if (!process.env.CI) {
+      if (!process.env.CI && !isSmokeMode) {
         await showWriterLockBusyDialog(notice);
       }
       // A caller that shows the error, such as the splash's Retry, names the holder too.

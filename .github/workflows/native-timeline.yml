@@ -585,7 +585,7 @@ jobs:
           set -uo pipefail
           run=true
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]] && files=$(git diff --name-only HEAD^1 HEAD); then
-            pattern='^(native/(daemon|document-editor|app-host|datastore|documents|rows|host-files|server-session|settings|secrets|protocol|core|ui_primitives|timeline/src/(server|app|projectfiles))/|\.github/workflows/native-timeline\.yml$|docker/ci-native/)'
+            pattern='^(native/(daemon|document-editor|app-host|datastore|documents|rows|host-files|server-session|settings|secrets|protocol|core|ui_primitives|timeline/src/(server|app|projectfiles))/|scripts/daemon-web-native-interop\.mjs$|\.github/workflows/native-timeline\.yml$|docker/ci-native/)'
             if ! grep -qE "$pattern" <<< "$files"; then
               run=false
               echo "No daemon/editor integration path changed; skipping daemon_two_editors."
@@ -614,6 +614,19 @@ jobs:
             -DNODETOOL_DAEMON_DOCUMENT_EDITOR_BIN="$GITHUB_WORKSPACE/native/document-editor/build/nodetool-document-editor-preview"
           cmake --build native/daemon/build --parallel "$(nproc)"
           ctest --test-dir native/daemon/build --output-on-failure --no-tests=error --timeout 600 -R '^daemon_two_editors$'
+
+      - name: Node API/WS and native timeline daemon interop (Linux)
+        if: github.event_name != 'push' && matrix.shard.id == 'non-render-2' && steps.daemon-two-editors.outputs.run == 'true'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: |
+          set -euo pipefail
+          node scripts/daemon-web-native-interop.mjs \
+            --daemon "$GITHUB_WORKSPACE/native/daemon/build/server/nodetool-daemon" \
+            --timeline "$GITHUB_WORKSPACE/native/timeline/build-ci/nodetool-timeline" \
+            --backend "$GITHUB_WORKSPACE/packages/websocket/dist/server.js" \
+            --timeout-ms 90000
 
       - name: Diagnose Linux matte crash
         if: github.event_name != 'push' && failure() && matrix.shard.id == 'render'

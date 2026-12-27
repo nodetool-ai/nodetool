@@ -306,6 +306,8 @@ jobs:
           path: .release-tools
           sparse-checkout: |
             scripts/smoke-backend-bundle.mjs
+            electron/scripts/smoke-electron-app.mjs
+            electron/scripts/native-binary-manifest.mjs
             scripts/check-linux-isa-baseline.mjs
             scripts/update-windows-app-update-publisher.mjs
             .github/scripts/with-window-manager.sh
@@ -665,6 +667,13 @@ jobs:
         shell: bash -l {0}
         run: node scripts/reliability-packed-journey.mjs electron/dist/win-unpacked/resources/backend --daemon electron/dist/win-unpacked/resources/daemon/nodetool-daemon.exe
 
+      - name: Smoke-test unpacked Electron app (Windows)
+        if: matrix.os == 'windows-2022'
+        shell: bash -l {0}
+        env:
+          CI: "true"
+        run: node .release-tools/electron/scripts/smoke-electron-app.mjs electron/dist/win-unpacked
+
       - name: Resolve Windows artifacts (paths)
         if: matrix.os == 'windows-2022'
         shell: bash -l {0}
@@ -1015,6 +1024,20 @@ jobs:
           echo "::error::No packed backend found under electron/dist — nothing was journey-tested."
           find electron/dist -maxdepth 2 -type d | head -50
           exit 1
+
+      - name: Smoke-test unpacked Electron app (Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        env:
+          CI: "true"
+        run: xvfb-run -a node .release-tools/electron/scripts/smoke-electron-app.mjs electron/dist/linux-unpacked
+
+      - name: Smoke-test unpacked Electron app (macOS arm64)
+        if: matrix.os == 'macos-latest' && matrix.arch == 'arm64'
+        shell: bash
+        env:
+          CI: "true"
+        run: node .release-tools/electron/scripts/smoke-electron-app.mjs electron/dist/mac-arm64
 
       - name: Smoke-launch macOS .app
         if: matrix.os == 'macos-latest'

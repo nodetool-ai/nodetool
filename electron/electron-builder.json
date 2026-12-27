@@ -60,6 +60,10 @@
         {
             "from": "daemon",
             "to": "daemon"
+        },
+        {
+            "from": "native-runtime",
+            "to": "native-runtime"
         }
     ],
     "publish": [

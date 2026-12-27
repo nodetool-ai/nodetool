@@ -1,0 +1,208 @@
+name: Electron native smoke
+
+# Stages the native helper binaries (nodetool-daemon family, NodeToolVstHost,
+# nodetool-account-helper), packs Electron unpacked (--dir), and runs
+# `electron/scripts/smoke-electron-app.mjs` to verify the manifest, real
+# Electron launch, daemon spawn, tRPC CRUD round-trip, and zero-orphan teardown.
+#
+# Pull requests run Linux x64 only for fast feedback. Nightly schedules and
+# manual dispatches run the full desktop matrix (Linux x64, macOS arm64,
+# Windows x64).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 4 * * *"
+  pull_request:
+    paths:
+      - "electron/**"
+      - "native/daemon/**"
+      - "native/vst-host/**"
+      - "native/account-helper/**"
+      - "scripts/release/native-services.mjs"
+      - "scripts/release/stage-native-service.mjs"
+      - ".github/workflows/electron-native-smoke.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: electron-native-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"linux-x64","os":"ubuntu-24.04","platform":"linux","arch":"x64"}]' || '[{"name":"linux-x64","os":"ubuntu-24.04","platform":"linux","arch":"x64"},{"name":"macos-arm64","os":"macos-15","platform":"darwin","arch":"arm64"},{"name":"windows-x64","os":"windows-latest","platform":"win32","arch":"x64"}]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          package-manager-cache: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Configure node-gyp Python path
+        shell: bash
+        run: |
+          echo "npm_config_python=$(which python)" >> "$GITHUB_ENV"
+          echo "NODE_GYP_FORCE_PYTHON=$(which python)" >> "$GITHUB_ENV"
+
+      - name: Install Linux build and Xvfb dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            ninja-build pkg-config patchelf meson \
+            libglib2.0-dev libexpat1-dev libjpeg-turbo8-dev libpng-dev libleptonica-dev \
+            libsecret-1-dev libcurl4-openssl-dev \
+            libasound2-dev libx11-dev libxext-dev libxinerama-dev \
+            libxrandr-dev libxcursor-dev libfreetype6-dev libfontconfig1-dev \
+            libgtk-3-0 libnss3 libgbm1 libasound2t64 \
+            xvfb xauth dbus-x11 xfwm4 x11-utils
+
+      - name: Pinned nodetool-daemon dependencies (Linux)
+        if: matrix.platform == 'linux'
+        uses: ./.github/actions/graph-runner-deps
+        env:
+          VIPS_VERSION: "8.18.7"
+          VIPS_SHA256: 5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94
+          WEBP_VERSION: "1.6.0"
+          WEBP_SHA256: e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+          TESSERACT_VERSION: "5.5.3"
+          TESSERACT_SHA256: 9218e62793116d42a9f6d14cd9348518b27f382096eea3d0f2d1a24616bb5884
+          DEPS_PREFIX: /opt/nt-graph-runner-deps
+
+      - name: Select newest Xcode (macOS)
+        if: matrix.platform == 'darwin'
+        shell: bash
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          clang++ --version
+
+      - name: Install native dependencies (macOS)
+        if: matrix.platform == 'darwin'
+        shell: bash
+        run: |
+          brew install ninja pkgconf vips webp
+          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+
+      - name: Install native dependencies (Windows)
+        if: matrix.platform == 'win32'
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5; do
+            choco install -y ninja pkgconfiglite || true
+            if command -v pkg-config.exe >/dev/null; then break; fi
+            sleep 60
+          done
+          if ! command -v pkg-config.exe >/dev/null; then
+            echo "::error::Chocolatey could not install pkg-config"
+            exit 1
+          fi
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install curl:x64-windows-static-md
+          vcpkg install "libvips[cplusplus,jpeg,png,webp]" libwebp curl --triplet x64-windows
+          vcpkg_root="$VCPKG_INSTALLATION_ROOT/installed/x64-windows"
+          echo "CMAKE_PREFIX_PATH=$vcpkg_root" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$(cygpath -w "$vcpkg_root/lib/pkgconfig")" >> "$GITHUB_ENV"
+          echo "$vcpkg_root/bin" >> "$GITHUB_PATH"
+
+      - name: Set up MSVC (Windows)
+        if: matrix.platform == 'win32'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Install dependencies
+        shell: bash
+        run: npm ci
+
+      - name: Build workspace packages
+        shell: bash
+        env:
+          NODE_OPTIONS: "--max_old_space_size=4096"
+          NODETOOL_TURBO_CONCURRENCY: ${{ runner.os == 'Windows' && '4' || '' }}
+        run: npm run build:packages
+
+      - name: Build Web
+        shell: bash
+        env:
+          NODE_OPTIONS: "--max_old_space_size=4096"
+        run: npm run build --workspace=web
+
+      - name: Build and stage VST host
+        shell: bash
+        run: node electron/scripts/build-vst-host.mjs
+
+      - name: Build and stage account helper
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            export CMAKE_TOOLCHAIN_FILE="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake"
+            export VCPKG_DEFAULT_TRIPLET=x64-windows-static-md
+          fi
+          node electron/scripts/build-account-helper.mjs
+
+      - name: Build and stage nodetool-daemon
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            node electron/scripts/build-daemon.mjs --arch arm64 --verify
+          else
+            node electron/scripts/build-daemon.mjs --verify
+          fi
+
+      - name: Pack Electron unpacked
+        shell: bash
+        env:
+          NODE_OPTIONS: "--max_old_space_size=4096"
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -euo pipefail
+          cd electron
+          npm run vite:build
+          npm run prepare-backend
+          npm run prepare-mcpb
+          npm run prepare-chrome-extension
+          if [[ "${{ matrix.platform }}" == "darwin" ]]; then
+            npm run stage-daemon -- --arch arm64 --verify
+            npx electron-builder --config electron-builder.json --mac --arm64 --dir --publish never
+          elif [[ "${{ matrix.platform }}" == "win32" ]]; then
+            npm run stage-daemon -- --verify
+            npx electron-builder --config electron-builder.json --config.win.signAndEditExecutable=false --win --x64 --dir --publish never
+          else
+            npm run stage-daemon -- --verify
+            npx electron-builder --config electron-builder.json --linux --x64 --dir --publish never
+          fi
+
+      - name: Smoke-test unpacked Electron app (Linux)
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          CI: "true"
+        run: xvfb-run -a node electron/scripts/smoke-electron-app.mjs electron/dist/linux-unpacked
+
+      - name: Smoke-test unpacked Electron app (macOS/Windows)
+        if: matrix.platform != 'linux'
+        shell: bash
+        env:
+          CI: "true"
+        run: |
+          set -euo pipefail
+          if [[ "${{ matrix.platform }}" == "darwin" ]]; then
+            node electron/scripts/smoke-electron-app.mjs electron/dist/mac-arm64
+          else
+            node electron/scripts/smoke-electron-app.mjs electron/dist/win-unpacked
+          fi

@@ -135,15 +135,24 @@ let isAppQuitting = false;
 let isClosingWindowsForShutdown = false;
 let mainWindow: BrowserWindow | null = null;
 let isShowingUnexpectedError = false;
+const isSmokeMode = process.env.NODETOOL_ELECTRON_SMOKE === "1";
+
+if (isSmokeMode) {
+  const handleSmokeSignal = () => {
+    app.quit();
+  };
+  process.on("SIGTERM", handleSmokeSignal);
+  process.on("SIGINT", handleSmokeSignal);
+}
 
 /**
  * Enforce single-instance semantics — a second launch surfaces the existing
  * window instead of spawning a duplicate backend server. Skipped under
  * `NODE_ENV=test` so automated tests can run in isolation without needing
- * to coordinate a lock, and in dev mode where multiple developers may run
- * concurrent Electron instances on the same machine.
+ * to coordinate a lock, in smoke mode, and in dev mode where multiple developers
+ * may run concurrent Electron instances on the same machine.
  */
-if (process.env.NODE_ENV !== "test" && !isElectronDevMode()) {
+if (process.env.NODE_ENV !== "test" && !isElectronDevMode() && !isSmokeMode) {
   const gotLock = app.requestSingleInstanceLock();
   if (!gotLock) {
     // Exit at once. `app.quit()` runs the before-quit handler below, which
@@ -190,7 +199,7 @@ function shouldForceQuit(error: unknown): boolean {
 }
 
 function showUnexpectedErrorDialog(title: string, message: string): void {
-  if (isShowingUnexpectedError) {
+  if (isSmokeMode || isShowingUnexpectedError) {
     return;
   }
   isShowingUnexpectedError = true;
@@ -401,15 +410,19 @@ async function initialize(): Promise<void> {
         validationResult.errors.join("\n") +
         "\n\nPlease ensure the application has proper permissions to these locations.";
 
-      dialog.showErrorBox("Permission Error", permissionMessage);
+      if (!isSmokeMode) {
+        dialog.showErrorBox("Permission Error", permissionMessage);
+      }
       app.quit();
       return;
     }
 
     const isDevMode = isElectronDevMode();
-    if (!isDevMode) {
+    if (!isDevMode && !isSmokeMode) {
       logMessage("Setting up auto updater...");
       setupAutoUpdater();
+    } else if (isSmokeMode) {
+      logMessage("Smoke mode: skipping auto updater");
     } else {
       logMessage("Running in Electron dev mode");
       logCondaEnvironmentForDevMode();
@@ -418,7 +431,9 @@ async function initialize(): Promise<void> {
     if (isDevMode) {
       logMessage("Skipping environment installation and package update checks");
       // Explain the upcoming keychain prompt before the backend touches keytar.
-      await showKeychainExplanationIfNeeded();
+      if (!isSmokeMode) {
+        await showKeychainExplanationIfNeeded();
+      }
       logMessage("Starting backend server");
       await initializeBackendServerWithKeychainRetry();
       logMessage("initializeBackendServer() completed");
@@ -440,7 +455,9 @@ async function initialize(): Promise<void> {
       }
 
       // Explain the upcoming keychain prompt before the backend touches keytar.
-      await showKeychainExplanationIfNeeded();
+      if (!isSmokeMode) {
+        await showKeychainExplanationIfNeeded();
+      }
 
       // Start the backend server regardless of Python availability
       logMessage("Starting backend server");
@@ -475,14 +492,14 @@ async function initialize(): Promise<void> {
       return;
     }
 
-    if (!process.env.CI) {
+    if (!process.env.CI && !isSmokeMode) {
       dialog.showErrorBox(
         "Initialization Error",
         `Failed to initialize: ${message}`,
       );
       app.quit();
     } else {
-      logMessage("CI environment: skipping error dialog, app stays open for testing", "warn");
+      logMessage("CI/smoke environment: skipping error dialog, app stays open for testing", "warn");
     }
   }
 }
@@ -529,7 +546,7 @@ app.on("ready", async () => {
 
   const ipcPromise = initializeIpcHandlers();
 
-  const mediaPromise = process.env.NODE_ENV !== "test"
+  const mediaPromise = process.env.NODE_ENV !== "test" && !isSmokeMode
     ? checkMediaPermissions()
     : Promise.resolve();
 
@@ -629,6 +646,11 @@ function closeWindowRespectingBeforeUnload(
     };
 
     const onWillPreventUnload = (unloadEvent: Electron.Event) => {
+      if (isSmokeMode) {
+        unloadEvent.preventDefault();
+        armTimer();
+        return;
+      }
       // Pause timeout while modal confirmation dialog blocks the event loop so
       // taking >5s to confirm cannot expire the timer before "closed" arrives.
       clearTimeout(timer);
@@ -1035,6 +1057,10 @@ app.on("before-quit", (event) => {
 app.on("window-all-closed", async () => {
   logMessage("All windows closed");
   if (isQuittingForUpdate() || isClosingWindowsForShutdown) {
+    return;
+  }
+  if (isSmokeMode) {
+    app.quit();
     return;
   }
 
