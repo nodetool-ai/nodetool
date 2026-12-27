@@ -571,10 +571,16 @@ void testCarbonCrit11AmbiguousPrefixes(TestContext& ctx) {
     const std::string ambMarker1 = "fedcba98765400000000000000000001";
     const std::string ambMarker2 = "fedcba98765400000000000000000002";
     const std::string ambMarkerPref = "fedcba987654";
+    const std::string ambTrack1 = "33333333333300000000000000000001";
+    const std::string ambTrack2 = "33333333333300000000000000000002";
+    const std::string ambTrackPref = "333333333333";
 
     TimelineDocumentCore core;
     const std::string initDoc =
-        R"({"fps":30,"bpm":120,"tracks":[{"id":"t1","name":"V1","kind":"video"}],"clips":[)"
+        R"({"fps":30,"bpm":120,"tracks":[{"id":"t1","name":"V1","kind":"video"},)"
+        R"({"id":")" + ambTrack1 + R"(","name":"V2","kind":"video"},)"
+        R"({"id":")" + ambTrack2 + R"(","name":"V3","kind":"video"}],)"
+        R"("clips":[)"
         R"({"id":")" + validClip + R"(","trackId":"t1","mediaType":"video","startMs":0,"durationMs":1000},)"
         R"({"id":")" + ambClip1 + R"(","trackId":"t1","mediaType":"video","startMs":1000,"durationMs":1000},)"
         R"({"id":")" + ambClip2 + R"(","trackId":"t1","mediaType":"video","startMs":2000,"durationMs":1000})"
@@ -607,6 +613,33 @@ void testCarbonCrit11AmbiguousPrefixes(TestContext& ctx) {
         seed, 2);
     ctx.check(!markerRes.ok && markerRes.errorCode == "ambiguous_id", "crit11 markers.remove rejects ambiguous prefix atomically");
     ctx.check(core.revision() == revBefore && core.getSnapshot(0) == snapBefore, "crit11 markers.remove leaves state unchanged");
+
+    // SOL-FINAL-5: trimClip (findClipIndex) rejects ambiguous 12-char prefix with ambiguous_id.
+    const auto trimRes = core.applyOp(
+        R"({"op":"trimClip","clipId":")" + ambPref + R"(","edge":"end","deltaMs":-100})",
+        seed, 3);
+    ctx.check(!trimRes.ok && trimRes.errorCode == "ambiguous_id", "sol-final-5 trimClip rejects ambiguous prefix");
+    ctx.check(core.revision() == revBefore && core.getSnapshot(0) == snapBefore, "sol-final-5 trimClip leaves state unchanged");
+
+    // SOL-FINAL-5: setTrackMixer (findTrackIndex) rejects ambiguous 12-char prefix with ambiguous_id.
+    const auto trackMixerRes = core.applyOp(
+        R"({"op":"setTrackMixer","trackId":")" + ambTrackPref + R"(","volumeDb":-6})",
+        seed, 4);
+    ctx.check(!trackMixerRes.ok && trackMixerRes.errorCode == "ambiguous_id", "sol-final-5 setTrackMixer rejects ambiguous prefix");
+    ctx.check(core.revision() == revBefore && core.getSnapshot(0) == snapBefore, "sol-final-5 setTrackMixer leaves state unchanged");
+
+    // SOL-FINAL-5: moveClips toTrackId (findTrackIndex) rejects ambiguous 12-char prefix with ambiguous_id.
+    const auto moveTrackRes = core.applyOp(
+        R"({"op":"moveClips","clipId":")" + validPref + R"(","deltaMs":100,"toTrackId":")" + ambTrackPref + R"("})",
+        seed, 5);
+    ctx.check(!moveTrackRes.ok && moveTrackRes.errorCode == "ambiguous_id", "sol-final-5 moveClips toTrackId rejects ambiguous prefix");
+    ctx.check(core.revision() == revBefore && core.getSnapshot(0) == snapBefore, "sol-final-5 moveClips toTrackId leaves state unchanged");
+
+    // Non-existent prefix still returns not_found.
+    const auto missingTrimRes = core.applyOp(
+        R"({"op":"trimClip","clipId":"000000000000","edge":"end","deltaMs":-100})",
+        seed, 6);
+    ctx.check(!missingTrimRes.ok && missingTrimRes.errorCode == "not_found", "sol-final-5 trimClip missing prefix returns not_found");
 }
 
 } // namespace

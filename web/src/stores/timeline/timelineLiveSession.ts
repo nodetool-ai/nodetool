@@ -1540,66 +1540,32 @@ export class TimelineLiveSession {
 
   /**
    * Reconcile this session against the backend after reconnect or an
-   * unversioned resource update. Fetches deltas from `confirmedRevision` and
-   * falls back to authoritative snapshot recovery when a full reload or
-   * omitted delta is required.
+   * unversioned resource update. Routes catch-up through
+   * `OptimisticDocumentSession` so `since.history` is applied authoritatively
+   * and multi-delta catch-up without per-transition history invalidates mirrors
+   * instead of fabricating separate entries.
    */
   async reconcile(): Promise<void> {
     await this.ready;
     if (this.disposed || !this.session) {
       return;
     }
-    const confirmedRev = this.session.getConfirmedRevision();
-    let since;
-    try {
-      since = await this.backend.getDeltasSince({
-        userId: this.userId,
-        kind: "timeline",
-        id: this.sequenceId,
-        fromRevision: confirmedRev
-      });
-    } catch {
-      return;
-    }
-    if (this.disposed || !this.session) {
-      return;
-    }
-    if (since.fullReloadRequired) {
+    if (!this.session.getStateSnapshot()?.catchUpActive) {
+      const nextRev = this.session.getConfirmedRevision() + 1;
       this.session.handleChangeEvent({
         kind: "timeline",
         id: this.sequenceId,
-        revision: Math.max(since.currentRevision, confirmedRev + 1),
-        baseRevision: confirmedRev,
+        revision: nextRev,
+        baseRevision: nextRev,
         deltaOmitted: true
       });
-      await this.session.flush();
-      return;
     }
-    for (const entry of since.deltas) {
-      if (this.disposed || !this.session) {
-        return;
-      }
-      if (entry.revision <= this.session.getConfirmedRevision()) {
-        continue;
-      }
-      this.session.handleChangeEvent({
-        kind: "timeline",
-        id: this.sequenceId,
-        revision: entry.revision,
-        baseRevision: entry.baseRevision,
-        transitionType: entry.transitionType,
-        writerInstance: entry.actorInstance,
-        ...(entry.mutationId !== undefined && { mutationId: entry.mutationId }),
-        ...(entry.delta !== undefined && { delta: entry.delta }),
-        ...(entry.deltaOmitted === true && { deltaOmitted: true })
-      });
-    }
+    await this.session.flush();
     const nextRev = this.session.getConfirmedRevision();
     if (nextRev !== this.latestRevision) {
       this.latestRevision = nextRev;
       this.onRevisionChange?.(nextRev);
     }
-    await this.session.flush();
   }
 
   /** Wait until initialization and all queued RPCs / catch-up requests settle. */

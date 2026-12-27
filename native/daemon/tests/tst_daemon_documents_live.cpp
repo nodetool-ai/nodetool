@@ -2637,6 +2637,43 @@ void carbonCriticalRegressions() {
                   "model3d undo with blobSha256 snapshot_ref");
     require(readFile(shaKeyGlb) == sv0, "model3d undo restored v0 from blobSha256 snapshot_ref");
 
+    // 6. SOL-FINAL-2: JSON-backed model3d file (with UTF-8 BOM + whitespace) is authoritative over stale metadata.scene.
+    const std::string jsonM3dId = hex32();
+    const fs::path jsonM3dPath = f.folder("1") / "Models" / "scene_bom.json";
+    const std::string jsonFileBody =
+        std::string("\xEF\xBB\xBF \n") +
+        R"({"version":1,"objects":[{"id":"diskObj","kind":"box","name":"DiskBox"}],"selectedTarget":"diskObj"})";
+    { std::ofstream(jsonM3dPath, std::ios::binary) << jsonFileBody; }
+    const std::string staleMeta =
+        R"({"scene":{"version":1,"objects":[{"id":"staleObj","kind":"sphere","name":"StaleMetaSphere"}]},"keep":true})";
+    execSql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, size, workspace_path, content_hash, metadata, revision, created_at, updated_at) VALUES ('" +
+                jsonM3dId + "', '1', '" + projId + "', 'scene_bom.json', 'model/gltf+json', " +
+                std::to_string(jsonFileBody.size()) + ", 'Models/scene_bom.json', '" +
+                wire::sha256Hex(jsonFileBody) + "', '" + staleMeta + "', 0, '" + now + "', '" + now + "');");
+    const Json jsonSnap = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "model3d"}, {"id", jsonM3dId}}).wait(),
+                                              "json model3d snap"));
+    require(jsonSnap.at("document").at("scene").at("objects").size() == 1 &&
+                jsonSnap.at("document").at("scene").at("objects")[0].at("name") == "DiskBox",
+            "SOL-FINAL-2 getSnapshot prefers BOM+whitespace JSON file over stale metadata.scene");
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "model3d"},
+                                {"id", jsonM3dId},
+                                {"op", {{"op", "add_object"}, {"kind", "cylinder"}, {"name", "AddedCyl"}}},
+                                {"expectedRevision", 0},
+                                {"mutationId", hex32()}}).wait(),
+                  "json model3d applyOp");
+    const std::string diskAfterAdd = readFile(jsonM3dPath);
+    const Json diskAfterJson = Json::parse(diskAfterAdd);
+    require(diskAfterJson.at("objects").size() == 2 && diskAfterJson.at("objects")[1].at("name") == "AddedCyl",
+            "SOL-FINAL-2 applyOp wrote updated scene back to JSON file");
+    require(querySqlText(f.database, "SELECT content_hash FROM nodetool_assets WHERE id = '" + jsonM3dId + "'") ==
+                wire::sha256Hex(diskAfterAdd),
+            "SOL-FINAL-2 applyOp updated content_hash for JSON file");
+    const Json clearedMeta = Json::parse(querySqlText(f.database, "SELECT metadata FROM nodetool_assets WHERE id = '" + jsonM3dId + "'"));
+    require(!clearedMeta.contains("scene") && !clearedMeta.contains("model3d_scene") && clearedMeta.value("keep", false),
+            "SOL-FINAL-2 applyOp cleared stale metadata.scene while keeping unrelated metadata");
+
     close(client);
     finish(f);
 }

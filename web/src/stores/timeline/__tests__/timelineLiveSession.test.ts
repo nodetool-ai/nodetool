@@ -1286,4 +1286,82 @@ describe("TimelineLiveSession + TimelineStore (real timeline.wasm)", () => {
       backend.dispose();
     }
   });
+
+  it("SOL-FINAL-4: reconcile() applies authoritative since.history and invalidates mirrors on grouped multi-revision catch-up", async () => {
+    const { store, backend, session } = await setupLiveTimelineStore();
+    try {
+      store.getState().addMarker({ timeMs: 500, label: "Seed" });
+      await session.flush();
+      expect(session.getStateSnapshot()?.confirmedUndoMirrorDepth).toBe(1);
+      expect(session.getHistorySummary().undoDepth).toBe(1);
+
+      const revBefore = session.getConfirmedRevision();
+      const first = await backend.applyOp({
+        userId: "peer",
+        kind: "timeline",
+        id: session.sequenceId,
+        mutationId: "tl-grouped-1",
+        editingInstance: "peer-inst",
+        expectedRevision: revBefore,
+        op: {
+          op: "markers.add",
+          id: "mk_grp_1",
+          timeMs: 1500,
+          label: "Grouped 1"
+        }
+      });
+      const second = await backend.applyOp({
+        userId: "peer",
+        kind: "timeline",
+        id: session.sequenceId,
+        mutationId: "tl-grouped-2",
+        editingInstance: "peer-inst",
+        expectedRevision: first.revision,
+        op: {
+          op: "markers.add",
+          id: "mk_grp_2",
+          timeMs: 2500,
+          label: "Grouped 2"
+        }
+      });
+
+      // Simulate server coalescing both missed revisions into ONE undo entry (undoDepth: 2, redoDepth: 3).
+      const origGetDeltas = backend.getDeltasSince.bind(backend);
+      backend.getDeltasSince = async (input) => {
+        const res = await origGetDeltas(input);
+        return {
+          ...res,
+          currentRevision: second.revision,
+          history: {
+            canUndo: true,
+            canRedo: true,
+            undoDepth: 2,
+            redoDepth: 3,
+            undoLabel: "Grouped",
+            redoLabel: "Redone"
+          }
+        };
+      };
+
+      await session.reconcile();
+
+      expect(session.getConfirmedRevision()).toBe(second.revision);
+      expect(session.getHistorySummary()).toEqual({
+        canUndo: true,
+        canRedo: true,
+        undoDepth: 2,
+        redoDepth: 3,
+        undoLabel: "Grouped",
+        redoLabel: "Redone"
+      });
+      // Multi-delta catch-up without per-transition history must invalidate mirrors
+      // instead of fabricating two separate apply mirror entries.
+      expect(session.getStateSnapshot()?.confirmedUndoMirrorDepth).toBe(0);
+      expect(store.getState().markers.some((m) => m.id === "mk_grp_1")).toBe(true);
+      expect(store.getState().markers.some((m) => m.id === "mk_grp_2")).toBe(true);
+    } finally {
+      store.getState().detachLiveSession();
+      backend.dispose();
+    }
+  });
 });

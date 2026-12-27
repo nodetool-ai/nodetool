@@ -892,4 +892,178 @@ describe("DaemonAssetBackend clearUndoReferences forwarding & error mapping", ()
       await closeDb();
     }
   });
+
+  it("SOL-FINAL-3: returns undo_history_only refusal for snapshot_ref-only refs and prunes cleanly with clearUndoReferences: true", async () => {
+    await initTestDb();
+    const prevResolver = getProjectFolderResolver();
+    const tmpRoot = await mkdtemp(join(tmpdir(), "nt-sol-final-3-"));
+    const gcEvents: Array<{
+      userId: string;
+      removed: ReadonlyArray<{ kind: string; documentId: string; projectId?: string }>;
+    }> = [];
+    const unsub = addUndoEntriesRemovedHook((ev) => {
+      gcEvents.push(ev);
+    });
+    try {
+      await Project.create<Project>({
+        id: PROJECT_ID,
+        user_id: USER_ID,
+        name: "Sol Final 3 Project"
+      });
+      const blobDir = join(tmpRoot, ".nodetool", "undo-blobs");
+      await mkdir(blobDir, { recursive: true });
+      setProjectFolderResolver(async (projectId) => {
+        if (projectId !== PROJECT_ID) {
+          return { ok: false, reason: "not_found", message: "missing" };
+        }
+        return {
+          ok: true,
+          workspace: createLocalWorkspace(tmpRoot),
+          nodetoolDir: createLocalWorkspace(join(tmpRoot, ".nodetool"))
+        };
+      });
+
+      const refAsset = await Asset.create<Asset>({
+        id: "1".repeat(32),
+        user_id: USER_ID,
+        project_id: PROJECT_ID,
+        name: "OnlyInSnapshot.png",
+        content_type: "image/png"
+      });
+      const sketch = await ImageDocument.create<ImageDocument>({
+        id: "sk_sol_final_3",
+        user_id: USER_ID,
+        project_id: PROJECT_ID,
+        name: "Snapshot Sketch",
+        document: JSON.stringify({
+          sketch: {
+            version: 1,
+            canvas: { width: 100, height: 100, backgroundColor: "#ffffff" },
+            layers: [],
+            activeLayerId: ""
+          },
+          layerBindings: []
+        })
+      });
+
+      const cleanBlobSha = "a".repeat(64);
+      const refBlobSha = "b".repeat(64);
+      await writeFile(
+        join(blobDir, cleanBlobSha),
+        JSON.stringify({ version: 1, layers: [] }),
+        "utf8"
+      );
+      await writeFile(
+        join(blobDir, refBlobSha),
+        JSON.stringify({
+          version: 1,
+          layers: [{ id: "layer_ref", asset_id: refAsset.id }]
+        }),
+        "utf8"
+      );
+
+      // applied: seq 1 (clean), seq 2 (ref blob) -> prune applied <= 2; keep seq 3 (clean)
+      // undone:  seq 4 (clean), seq 5 (ref blob) -> prune undone >= 5; keep seq 4 (clean)
+      await insertUndoEntry({
+        kind: "image_document",
+        documentId: sketch.id,
+        seq: 1,
+        state: "applied",
+        payloadFormat: "snapshot_ref",
+        forwardPayload: JSON.stringify({ sha256: cleanBlobSha }),
+        inversePayload: JSON.stringify({ sha256: cleanBlobSha })
+      });
+      await insertUndoEntry({
+        kind: "image_document",
+        documentId: sketch.id,
+        seq: 2,
+        state: "applied",
+        payloadFormat: "snapshot_ref",
+        forwardPayload: JSON.stringify({ blobHash: refBlobSha }),
+        inversePayload: JSON.stringify({ blobHash: cleanBlobSha })
+      });
+      await insertUndoEntry({
+        kind: "image_document",
+        documentId: sketch.id,
+        seq: 3,
+        state: "applied",
+        payloadFormat: "snapshot_ref",
+        forwardPayload: JSON.stringify({ sha256: cleanBlobSha }),
+        inversePayload: JSON.stringify({ sha256: cleanBlobSha })
+      });
+      await insertUndoEntry({
+        kind: "image_document",
+        documentId: sketch.id,
+        seq: 4,
+        state: "undone",
+        payloadFormat: "snapshot_ref",
+        forwardPayload: JSON.stringify({ sha256: cleanBlobSha }),
+        inversePayload: JSON.stringify({ sha256: cleanBlobSha })
+      });
+      await insertUndoEntry({
+        kind: "image_document",
+        documentId: sketch.id,
+        seq: 5,
+        state: "undone",
+        payloadFormat: "snapshot_ref",
+        forwardPayload: JSON.stringify({ blobSha256: refBlobSha }),
+        inversePayload: JSON.stringify({ sha256: cleanBlobSha })
+      });
+
+      const backend = new WorkspaceAssetBackend();
+
+      // 1. Default delete refuses with structured undo_history_only error.
+      let caught: unknown;
+      try {
+        await backend.delete({ userId: USER_ID, id: refAsset.id });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(AssetInUseError);
+      const inUse = caught as AssetInUseError;
+      expect(inUse.reason).toBe("undo_history_only");
+      expect(inUse.documents).toEqual([
+        {
+          kind: "image_document",
+          id: sketch.id,
+          name: "Snapshot Sketch",
+          assetIds: [refAsset.id]
+        }
+      ]);
+      // Nothing pruned or deleted on refusal.
+      expect(await listUndoSeqStates("image_document", sketch.id)).toHaveLength(5);
+      expect(await Asset.find(USER_ID, refAsset.id)).not.toBeNull();
+      expect(gcEvents).toEqual([]);
+
+      // 2. Delete with clearUndoReferences: true prunes applied <= 2 and undone >= 5, deletes asset, and notifies GC.
+      const deleted = await backend.delete({
+        userId: USER_ID,
+        id: refAsset.id,
+        clearUndoReferences: true
+      });
+      expect(deleted.deleted_asset_ids).toEqual([refAsset.id]);
+      expect(await Asset.find(USER_ID, refAsset.id)).toBeNull();
+      expect(await listUndoSeqStates("image_document", sketch.id)).toEqual([
+        { seq: 3, state: "applied" },
+        { seq: 4, state: "undone" }
+      ]);
+      expect(gcEvents).toEqual([
+        {
+          userId: USER_ID,
+          removed: [
+            {
+              kind: "image_document",
+              documentId: sketch.id,
+              projectId: PROJECT_ID
+            }
+          ]
+        }
+      ]);
+    } finally {
+      unsub();
+      setProjectFolderResolver(prevResolver);
+      await rm(tmpRoot, { recursive: true, force: true });
+      await closeDb();
+    }
+  });
 });

@@ -360,6 +360,27 @@ function unwrapExtraDocumentInput(
   };
 }
 
+function isJsonBackedModel3dEnvelope(
+  envelope: Record<string, unknown>
+): boolean {
+  if (typeof envelope["model3d_file_is_json"] === "boolean") {
+    return envelope["model3d_file_is_json"];
+  }
+  const contentType = isString(envelope["content_type"])
+    ? envelope["content_type"].toLowerCase()
+    : "";
+  if (
+    contentType.includes("model/gltf+json") ||
+    contentType.includes("application/json")
+  ) {
+    return true;
+  }
+  const wp = isString(envelope["workspace_path"])
+    ? envelope["workspace_path"].toLowerCase()
+    : "";
+  return wp.endsWith(".gltf") || wp.endsWith(".json");
+}
+
 function finalizeExtraDocument(
   kind: ExtraNativeKind,
   rawNextDoc: unknown,
@@ -375,6 +396,15 @@ function finalizeExtraDocument(
       scene: rawNextDoc
     };
     delete wrapped["model3d_scene"];
+    if (isJsonBackedModel3dEnvelope(model3dEnvelope)) {
+      const bytes = utf8Encoder.encode(JSON.stringify(rawNextDoc));
+      wrapped["content_hash"] = sha256HexOfBytes(bytes);
+      return {
+        nextDocument: wrapped,
+        nextDocumentJson: JSON.stringify(wrapped),
+        fileBytes: bytes
+      };
+    }
     return {
       nextDocument: wrapped,
       nextDocumentJson: JSON.stringify(wrapped)
@@ -457,6 +487,16 @@ function mapTransitionResult(
       changed =
         extractTextContent(beforeDocument) !==
         extractTextContent(finalized.nextDocument);
+    } else if (
+      kind === "model3d" &&
+      model3dEnvelope !== null &&
+      isRecord(finalized.nextDocument) &&
+      deepEqualValues(
+        readModel3dEnvelopeScene(model3dEnvelope),
+        finalized.nextDocument["scene"]
+      )
+    ) {
+      changed = false;
     } else if (deepEqualValues(beforeDocument, finalized.nextDocument)) {
       changed = false;
     }

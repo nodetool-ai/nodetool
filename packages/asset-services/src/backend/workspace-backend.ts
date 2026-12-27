@@ -63,9 +63,11 @@ import {
   findSavedAssetReferences,
   findSavedDbAssetReferences,
   formatAssetInUseMessage,
+  mergeUndoAssetReferenceDocuments,
   notifyUndoEntriesRemoved,
   pruneDocumentUndoReferences,
-  scanSavedFilesystemAssetReferences,
+  scanSavedFilesystemAssetReferencesDetailed,
+  scanUndoSnapshotBlobAssetReferences,
   undoHitsToAssetReferenceHits,
   type UndoAssetReferenceDocument
 } from "../asset-references.js";
@@ -2582,6 +2584,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
         throw new AssetNotFoundError("Asset not found");
       }
       assertWritable(current);
+      const blobRefsCache = new Map<string, readonly string[]>();
       if (!force) {
         const preDb = await findSavedDbAssetReferences(current.user_id, [
           current.id
@@ -2592,15 +2595,23 @@ export class WorkspaceAssetBackend implements AssetBackend {
             preDb.hits
           );
         }
-        const preFs = await scanSavedFilesystemAssetReferences(
+        const preFs = await scanSavedFilesystemAssetReferencesDetailed(
           current.user_id,
-          preDb
+          preDb,
+          { blobRefsCache }
         );
-        if (preFs.length > 0) {
-          throw new AssetInUseError(formatAssetInUseMessage(preFs), preFs);
+        if (preFs.hits.length > 0) {
+          throw new AssetInUseError(
+            formatAssetInUseMessage(preFs.hits),
+            preFs.hits
+          );
         }
-        if (preDb.undoHits.length > 0 && !clearUndoReferences) {
-          throw createUndoOnlyAssetInUseError(preDb.undoHits);
+        const preUndoHits = mergeUndoAssetReferenceDocuments(
+          preDb.undoHits,
+          preFs.undoHits
+        );
+        if (preUndoHits.length > 0 && !clearUndoReferences) {
+          throw createUndoOnlyAssetInUseError(preUndoHits);
         }
       }
 
@@ -2633,13 +2644,25 @@ export class WorkspaceAssetBackend implements AssetBackend {
                 txDb.hits
               );
             }
-            if (txDb.undoHits.length > 0) {
+            const txBlobUndoHits =
+              (txDb.undoSnapshotSources?.length ?? 0) > 0
+                ? await scanUndoSnapshotBlobAssetReferences(
+                    txCurrent.user_id,
+                    txDb,
+                    { blobRefsCache }
+                  )
+                : [];
+            const txUndoHits = mergeUndoAssetReferenceDocuments(
+              txDb.undoHits,
+              txBlobUndoHits
+            );
+            if (txUndoHits.length > 0) {
               if (!clearUndoReferences) {
-                throw createUndoOnlyAssetInUseError(txDb.undoHits);
+                throw createUndoOnlyAssetInUseError(txUndoHits);
               }
               await pruneDocumentUndoReferences(
                 txCurrent.user_id,
-                txDb.undoHits,
+                txUndoHits,
                 {
                   onUndoEntriesRemoved: (event) => {
                     prunedUndoDocs.push(...event.removed);
@@ -2692,6 +2715,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
           ...assets.map((asset) => asset.id),
           ...matchingFolders.map(({ row }) => row.id)
         ];
+        const blobRefsCache = new Map<string, readonly string[]>();
         if (!force && deletingIds.length > 0) {
           const preDb = await findSavedDbAssetReferences(userId, deletingIds);
           if (preDb.hits.length > 0) {
@@ -2700,12 +2724,23 @@ export class WorkspaceAssetBackend implements AssetBackend {
               preDb.hits
             );
           }
-          const preFs = await scanSavedFilesystemAssetReferences(userId, preDb);
-          if (preFs.length > 0) {
-            throw new AssetInUseError(formatAssetInUseMessage(preFs), preFs);
+          const preFs = await scanSavedFilesystemAssetReferencesDetailed(
+            userId,
+            preDb,
+            { blobRefsCache }
+          );
+          if (preFs.hits.length > 0) {
+            throw new AssetInUseError(
+              formatAssetInUseMessage(preFs.hits),
+              preFs.hits
+            );
           }
-          if (preDb.undoHits.length > 0 && !clearUndoReferences) {
-            throw createUndoOnlyAssetInUseError(preDb.undoHits);
+          const preUndoHits = mergeUndoAssetReferenceDocuments(
+            preDb.undoHits,
+            preFs.undoHits
+          );
+          if (preUndoHits.length > 0 && !clearUndoReferences) {
+            throw createUndoOnlyAssetInUseError(preUndoHits);
           }
         }
 
@@ -2735,11 +2770,21 @@ export class WorkspaceAssetBackend implements AssetBackend {
                   txDb.hits
                 );
               }
-              if (txDb.undoHits.length > 0) {
+              const txBlobUndoHits =
+                (txDb.undoSnapshotSources?.length ?? 0) > 0
+                  ? await scanUndoSnapshotBlobAssetReferences(userId, txDb, {
+                      blobRefsCache
+                    })
+                  : [];
+              const txUndoHits = mergeUndoAssetReferenceDocuments(
+                txDb.undoHits,
+                txBlobUndoHits
+              );
+              if (txUndoHits.length > 0) {
                 if (!clearUndoReferences) {
-                  throw createUndoOnlyAssetInUseError(txDb.undoHits);
+                  throw createUndoOnlyAssetInUseError(txUndoHits);
                 }
-                await pruneDocumentUndoReferences(userId, txDb.undoHits, {
+                await pruneDocumentUndoReferences(userId, txUndoHits, {
                   onUndoEntriesRemoved: (event) => {
                     prunedUndoDocs.push(...event.removed);
                   }
@@ -2815,6 +2860,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
       assertWritable(member);
     }
     const deletingIds = tree.map((member) => member.id);
+    const blobRefsCache = new Map<string, readonly string[]>();
     if (!force && deletingIds.length > 0) {
       const preDb = await findSavedDbAssetReferences(userId, deletingIds);
       if (preDb.hits.length > 0) {
@@ -2823,12 +2869,23 @@ export class WorkspaceAssetBackend implements AssetBackend {
           preDb.hits
         );
       }
-      const preFs = await scanSavedFilesystemAssetReferences(userId, preDb);
-      if (preFs.length > 0) {
-        throw new AssetInUseError(formatAssetInUseMessage(preFs), preFs);
+      const preFs = await scanSavedFilesystemAssetReferencesDetailed(
+        userId,
+        preDb,
+        { blobRefsCache }
+      );
+      if (preFs.hits.length > 0) {
+        throw new AssetInUseError(
+          formatAssetInUseMessage(preFs.hits),
+          preFs.hits
+        );
       }
-      if (preDb.undoHits.length > 0 && !clearUndoReferences) {
-        throw createUndoOnlyAssetInUseError(preDb.undoHits);
+      const preUndoHits = mergeUndoAssetReferenceDocuments(
+        preDb.undoHits,
+        preFs.undoHits
+      );
+      if (preUndoHits.length > 0 && !clearUndoReferences) {
+        throw createUndoOnlyAssetInUseError(preUndoHits);
       }
     }
 
@@ -2860,11 +2917,21 @@ export class WorkspaceAssetBackend implements AssetBackend {
               txDb.hits
             );
           }
-          if (txDb.undoHits.length > 0) {
+          const txBlobUndoHits =
+            (txDb.undoSnapshotSources?.length ?? 0) > 0
+              ? await scanUndoSnapshotBlobAssetReferences(userId, txDb, {
+                  blobRefsCache
+                })
+              : [];
+          const txUndoHits = mergeUndoAssetReferenceDocuments(
+            txDb.undoHits,
+            txBlobUndoHits
+          );
+          if (txUndoHits.length > 0) {
             if (!clearUndoReferences) {
-              throw createUndoOnlyAssetInUseError(txDb.undoHits);
+              throw createUndoOnlyAssetInUseError(txUndoHits);
             }
-            await pruneDocumentUndoReferences(userId, txDb.undoHits, {
+            await pruneDocumentUndoReferences(userId, txUndoHits, {
               onUndoEntriesRemoved: (event) => {
                 prunedUndoDocs.push(...event.removed);
               }

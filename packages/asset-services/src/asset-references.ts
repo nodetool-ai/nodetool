@@ -1195,6 +1195,98 @@ export interface UndoSnapshotBlobScanSource {
   readonly documentName: string | null;
   readonly projectId: string;
   readonly blobSha256: string;
+  /** Highest referencing `applied` seq for this `(kind, documentId, blobSha256)`. */
+  readonly maxReferencingAppliedSeq?: number | null;
+  /** Lowest referencing `undone` seq for this `(kind, documentId, blobSha256)`. */
+  readonly minReferencingUndoneSeq?: number | null;
+}
+
+export interface FilesystemReferenceScanResult {
+  /** Hard blocking filesystem hits (Markdown files, saved games). */
+  readonly hits: AssetReferenceHit[];
+  /** Undo-only hits found inside retained `snapshot_ref` undo blobs. */
+  readonly undoHits: UndoAssetReferenceDocument[];
+}
+
+/** Merge two lists of `UndoAssetReferenceDocument` entries by `(kind, documentId)`. */
+export function mergeUndoAssetReferenceDocuments(
+  base: readonly UndoAssetReferenceDocument[],
+  extra: readonly UndoAssetReferenceDocument[]
+): UndoAssetReferenceDocument[] {
+  if (extra.length === 0) {
+    return [...base];
+  }
+  const byDoc = new Map<
+    string,
+    {
+      kind: string;
+      documentId: string;
+      documentName: string | null;
+      projectId: string | null;
+      assetIds: Set<string>;
+      maxApplied: number | null;
+      minUndone: number | null;
+    }
+  >();
+  const addEntry = (entry: UndoAssetReferenceDocument): void => {
+    const key = `${entry.kind}\u0000${entry.documentId}`;
+    let agg = byDoc.get(key);
+    if (!agg) {
+      agg = {
+        kind: entry.kind,
+        documentId: entry.documentId,
+        documentName: entry.documentName,
+        projectId: entry.projectId ?? null,
+        assetIds: new Set<string>(),
+        maxApplied: null,
+        minUndone: null
+      };
+      byDoc.set(key, agg);
+    } else {
+      if (!agg.documentName && entry.documentName) {
+        agg.documentName = entry.documentName;
+      }
+      if (!agg.projectId && entry.projectId) {
+        agg.projectId = entry.projectId;
+      }
+    }
+    for (const id of entry.assetIds) {
+      agg.assetIds.add(id);
+    }
+    if (entry.maxReferencingAppliedSeq !== null) {
+      agg.maxApplied =
+        agg.maxApplied === null
+          ? entry.maxReferencingAppliedSeq
+          : Math.max(agg.maxApplied, entry.maxReferencingAppliedSeq);
+    }
+    if (entry.minReferencingUndoneSeq !== null) {
+      agg.minUndone =
+        agg.minUndone === null
+          ? entry.minReferencingUndoneSeq
+          : Math.min(agg.minUndone, entry.minReferencingUndoneSeq);
+    }
+  };
+  for (const entry of base) {
+    addEntry(entry);
+  }
+  for (const entry of extra) {
+    addEntry(entry);
+  }
+  return [...byDoc.values()]
+    .sort((a, b) =>
+      a.kind === b.kind
+        ? a.documentId.localeCompare(b.documentId)
+        : a.kind.localeCompare(b.kind)
+    )
+    .map((entry) => ({
+      kind: entry.kind,
+      documentId: entry.documentId,
+      documentName: entry.documentName,
+      projectId: entry.projectId,
+      assetIds: [...entry.assetIds].sort(),
+      maxReferencingAppliedSeq: entry.maxApplied,
+      minReferencingUndoneSeq: entry.minUndone
+    }));
 }
 
 export interface SavedDbReferenceScanResult {
@@ -1775,8 +1867,18 @@ export async function findSavedDbAssetReferences(
   // document_id IN (deletedAssetIds)` (D3 §3, Testing Decisions §6).
   // Also collect `snapshot_ref` blob hashes for filesystem scanning (`CARBON-CRIT-10` / `CPP-66`).
   const undoHits: UndoAssetReferenceDocument[] = [];
-  const undoSnapshotSources: UndoSnapshotBlobScanSource[] = [];
-  const seenUndoSnapshotKeys = new Set<string>();
+  const snapshotSourcesByKey = new Map<
+    string,
+    {
+      kind: string;
+      documentId: string;
+      documentName: string | null;
+      projectId: string;
+      blobSha256: string;
+      maxApplied: number | null;
+      minUndone: number | null;
+    }
+  >();
   const docInfoCache = new Map<
     string,
     { readonly name: string | null; readonly projectId: string | null }
@@ -1860,16 +1962,26 @@ export async function findSavedDbAssetReferences(
           const blobSha256 = extractSnapshotRefBlobHash(value);
           if (blobSha256) {
             const snapKey = `${docKind}\u0000${docId}\u0000${blobSha256}`;
-            if (!seenUndoSnapshotKeys.has(snapKey)) {
-              seenUndoSnapshotKeys.add(snapKey);
+            let src = snapshotSourcesByKey.get(snapKey);
+            if (!src) {
               const info = await getDocInfo(docKind, docId);
-              undoSnapshotSources.push({
+              src = {
                 kind: docKind,
                 documentId: docId,
                 documentName: info.name,
                 projectId: info.projectId ?? "default",
-                blobSha256
-              });
+                blobSha256,
+                maxApplied: null,
+                minUndone: null
+              };
+              snapshotSourcesByKey.set(snapKey, src);
+            }
+            if (state === "applied") {
+              src.maxApplied =
+                src.maxApplied === null ? seq : Math.max(src.maxApplied, seq);
+            } else {
+              src.minUndone =
+                src.minUndone === null ? seq : Math.min(src.minUndone, seq);
             }
           }
         }
@@ -1921,6 +2033,18 @@ export async function findSavedDbAssetReferences(
     }
   }
 
+  const undoSnapshotSources: UndoSnapshotBlobScanSource[] = [
+    ...snapshotSourcesByKey.values()
+  ].map((src) => ({
+    kind: src.kind,
+    documentId: src.documentId,
+    documentName: src.documentName,
+    projectId: src.projectId,
+    blobSha256: src.blobSha256,
+    maxReferencingAppliedSeq: src.maxApplied,
+    minReferencingUndoneSeq: src.minUndone
+  }));
+
   return {
     hits,
     undoHits,
@@ -1933,14 +2057,147 @@ export async function findSavedDbAssetReferences(
 }
 
 /**
+ * Scan retained `snapshot_ref` undo blobs (`CARBON-CRIT-10` / `CPP-66` /
+ * `SOL-FINAL-3`) and aggregate matches into `UndoAssetReferenceDocument`
+ * entries preserving contiguous applied-prefix / undone-suffix bounds.
+ */
+export async function scanUndoSnapshotBlobAssetReferences(
+  userId: string,
+  scan: Pick<
+    SavedDbReferenceScanResult,
+    "deleting" | "entities" | "undoSnapshotSources"
+  >,
+  options: {
+    /** Optional per-delete cache mapping `(projectId, blobSha256, isStoryboard)` to matched asset IDs. */
+    readonly blobRefsCache?: Map<string, readonly string[]>;
+  } = {}
+): Promise<UndoAssetReferenceDocument[]> {
+  const undoSnapshotSources = scan.undoSnapshotSources ?? [];
+  if (scan.deleting.size === 0 || undoSnapshotSources.length === 0) {
+    return [];
+  }
+  const folderCache = new Map<
+    string,
+    Awaited<ReturnType<typeof requireProjectFolder>>
+  >();
+  const blobMatchesByDoc = new Map<
+    string,
+    {
+      kind: string;
+      documentId: string;
+      documentName: string | null;
+      projectId: string | null;
+      assetIds: Set<string>;
+      maxApplied: number | null;
+      minUndone: number | null;
+    }
+  >();
+  for (const src of undoSnapshotSources) {
+    const isStoryboard = src.kind === "storyboard";
+    const cacheKey = `${src.projectId}\u0000${src.blobSha256}\u0000${isStoryboard ? "1" : "0"}`;
+    let matched = options.blobRefsCache?.get(cacheKey);
+    if (!matched) {
+      const label = `Undo snapshot blob ${src.blobSha256} for ${src.kind} "${src.documentName || src.documentId}"`;
+      let folder = folderCache.get(src.projectId);
+      if (!folder) {
+        try {
+          folder = await requireProjectFolder(src.projectId, userId);
+          folderCache.set(src.projectId, folder);
+        } catch (error) {
+          throw new AssetReferenceCheckUnavailableError(
+            `${label} could not be checked for asset references: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
+      }
+      const bytes = folder.nodetoolDir
+        ? await readWorkspaceReferenceFileChecked(
+            folder.nodetoolDir,
+            `undo-blobs/${src.blobSha256}`,
+            MAX_UNDO_BLOB_REFERENCE_BYTES,
+            label
+          )
+        : await readWorkspaceReferenceFileChecked(
+            folder.workspace,
+            `.nodetool/undo-blobs/${src.blobSha256}`,
+            MAX_UNDO_BLOB_REFERENCE_BYTES,
+            label
+          );
+      if (!bytes) {
+        throw new AssetReferenceCheckUnavailableError(
+          `Cannot verify asset references in missing or corrupt undo snapshot blob ${src.blobSha256}`
+        );
+      }
+      const text = markdownDecoder.decode(bytes);
+      matched = matchDeletingIds(
+        scan.deleting,
+        scan.entities,
+        findDocumentAssetReferences(text, {
+          storyboard: isStoryboard
+        }),
+        true
+      );
+      options.blobRefsCache?.set(cacheKey, matched);
+    }
+    if (matched.length === 0) {
+      continue;
+    }
+    const docKey = `${src.kind}\u0000${src.documentId}`;
+    let agg = blobMatchesByDoc.get(docKey);
+    if (!agg) {
+      agg = {
+        kind: src.kind,
+        documentId: src.documentId,
+        documentName: src.documentName,
+        projectId: src.projectId,
+        assetIds: new Set<string>(),
+        maxApplied: null,
+        minUndone: null
+      };
+      blobMatchesByDoc.set(docKey, agg);
+    }
+    for (const id of matched) {
+      agg.assetIds.add(id);
+    }
+    const maxApp = src.maxReferencingAppliedSeq ?? null;
+    const minUnd = src.minReferencingUndoneSeq ?? null;
+    if (maxApp !== null) {
+      agg.maxApplied =
+        agg.maxApplied === null ? maxApp : Math.max(agg.maxApplied, maxApp);
+    }
+    if (minUnd !== null) {
+      agg.minUndone =
+        agg.minUndone === null ? minUnd : Math.min(agg.minUndone, minUnd);
+    }
+  }
+  return [...blobMatchesByDoc.values()]
+    .sort((a, b) =>
+      a.kind === b.kind
+        ? a.documentId.localeCompare(b.documentId)
+        : a.kind.localeCompare(b.kind)
+    )
+    .map((agg) => ({
+      kind: agg.kind,
+      documentId: agg.documentId,
+      documentName: agg.documentName,
+      projectId: agg.projectId,
+      assetIds: [...agg.assetIds].sort(),
+      maxReferencingAppliedSeq: agg.maxApplied,
+      minReferencingUndoneSeq: agg.minUndone
+    }));
+}
+
+/**
  * Scan filesystem-backed Markdown documents (`TS-7`), saved game workspace
  * JSON files (`TS-6`), and retained `snapshot_ref` undo blobs (`CARBON-CRIT-10`
- * / `CPP-66`). Fails closed with `AssetReferenceCheckUnavailableError` whenever
- * a referenced project/game folder, undo blob, or file cannot be checked or
- * exceeds the scan size cap; skips ONLY confirmed missing or intentionally
- * excluded (nested-project) files.
+ * / `CPP-66` / `SOL-FINAL-3`), returning hard blocking hits separately from
+ * undo-only `snapshot_ref` hits. Fails closed with
+ * `AssetReferenceCheckUnavailableError` whenever a referenced project/game
+ * folder, undo blob, or file cannot be checked or exceeds the scan size cap;
+ * skips ONLY confirmed missing or intentionally excluded (nested-project) files.
  */
-export async function scanSavedFilesystemAssetReferences(
+export async function scanSavedFilesystemAssetReferencesDetailed(
   userId: string,
   scan: Pick<
     SavedDbReferenceScanResult,
@@ -1950,8 +2207,11 @@ export async function scanSavedFilesystemAssetReferences(
     | "gameSources"
     | "undoSnapshotSources"
   >,
-  options: { resolveGameWorkspace?: GameWorkspaceResolver | null } = {}
-): Promise<AssetReferenceHit[]> {
+  options: {
+    resolveGameWorkspace?: GameWorkspaceResolver | null;
+    blobRefsCache?: Map<string, readonly string[]>;
+  } = {}
+): Promise<FilesystemReferenceScanResult> {
   const undoSnapshotSources = scan.undoSnapshotSources ?? [];
   if (
     scan.deleting.size === 0 ||
@@ -1959,7 +2219,7 @@ export async function scanSavedFilesystemAssetReferences(
       scan.gameSources.length === 0 &&
       undoSnapshotSources.length === 0)
   ) {
-    return [];
+    return { hits: [], undoHits: [] };
   }
 
   const hits: AssetReferenceHit[] = [];
@@ -2122,92 +2382,39 @@ export async function scanSavedFilesystemAssetReferences(
     }
   }
 
-  if (undoSnapshotSources.length > 0) {
-    const folderCache = new Map<
-      string,
-      Awaited<ReturnType<typeof requireProjectFolder>>
-    >();
-    const blobMatchesByDoc = new Map<
-      string,
-      {
-        kind: string;
-        documentId: string;
-        documentName: string | null;
-        assetIds: Set<string>;
-      }
-    >();
-    for (const src of undoSnapshotSources) {
-      const label = `Undo snapshot blob ${src.blobSha256} for ${src.kind} "${src.documentName || src.documentId}"`;
-      let folder = folderCache.get(src.projectId);
-      if (!folder) {
-        try {
-          folder = await requireProjectFolder(src.projectId, userId);
-          folderCache.set(src.projectId, folder);
-        } catch (error) {
-          throw new AssetReferenceCheckUnavailableError(
-            `${label} could not be checked for asset references: ${
-              error instanceof Error ? error.message : String(error)
-            }`
-          );
-        }
-      }
-      const bytes = folder.nodetoolDir
-        ? await readWorkspaceReferenceFileChecked(
-            folder.nodetoolDir,
-            `undo-blobs/${src.blobSha256}`,
-            MAX_UNDO_BLOB_REFERENCE_BYTES,
-            label
-          )
-        : await readWorkspaceReferenceFileChecked(
-            folder.workspace,
-            `.nodetool/undo-blobs/${src.blobSha256}`,
-            MAX_UNDO_BLOB_REFERENCE_BYTES,
-            label
-          );
-      if (!bytes) {
-        throw new AssetReferenceCheckUnavailableError(
-          `Cannot verify asset references in missing or corrupt undo snapshot blob ${src.blobSha256}`
-        );
-      }
-      const text = markdownDecoder.decode(bytes);
-      const matched = matchDeletingIds(
-        scan.deleting,
-        scan.entities,
-        findDocumentAssetReferences(text, {
-          storyboard: src.kind === "storyboard"
-        }),
-        true
-      );
-      if (matched.length === 0) {
-        continue;
-      }
-      const docKey = `${src.kind}\u0000${src.documentId}`;
-      let agg = blobMatchesByDoc.get(docKey);
-      if (!agg) {
-        agg = {
-          kind: src.kind,
-          documentId: src.documentId,
-          documentName: src.documentName,
-          assetIds: new Set<string>()
-        };
-        blobMatchesByDoc.set(docKey, agg);
-      }
-      for (const id of matched) {
-        agg.assetIds.add(id);
-      }
-    }
-    for (const agg of blobMatchesByDoc.values()) {
-      hits.push({
-        kind: "document_undo_entry",
-        sourceId: agg.documentId,
-        sourceName: agg.documentName,
-        documentKind: agg.kind,
-        assetIds: [...agg.assetIds].sort()
-      });
-    }
-  }
+  const undoHits = await scanUndoSnapshotBlobAssetReferences(userId, scan, {
+    blobRefsCache: options.blobRefsCache
+  });
 
-  return hits;
+  return { hits, undoHits };
+}
+
+/**
+ * Scan filesystem-backed Markdown documents (`TS-7`), saved game workspace
+ * JSON files (`TS-6`), and retained `snapshot_ref` undo blobs (`CARBON-CRIT-10`
+ * / `CPP-66`). Fails closed with `AssetReferenceCheckUnavailableError` whenever
+ * a referenced project/game folder, undo blob, or file cannot be checked or
+ * exceeds the scan size cap; skips ONLY confirmed missing or intentionally
+ * excluded (nested-project) files.
+ */
+export async function scanSavedFilesystemAssetReferences(
+  userId: string,
+  scan: Pick<
+    SavedDbReferenceScanResult,
+    | "deleting"
+    | "entities"
+    | "markdownSources"
+    | "gameSources"
+    | "undoSnapshotSources"
+  >,
+  options: { resolveGameWorkspace?: GameWorkspaceResolver | null } = {}
+): Promise<AssetReferenceHit[]> {
+  const result = await scanSavedFilesystemAssetReferencesDetailed(
+    userId,
+    scan,
+    options
+  );
+  return [...result.hits, ...undoHitsToAssetReferenceHits(result.undoHits)];
 }
 
 /**
@@ -2223,11 +2430,18 @@ export async function findSavedAssetReferences(
   assetIds: Iterable<string>
 ): Promise<AssetReferenceHit[]> {
   const dbScan = await findSavedDbAssetReferences(userId, assetIds);
-  const fsHits = await scanSavedFilesystemAssetReferences(userId, dbScan);
+  const fsScan = await scanSavedFilesystemAssetReferencesDetailed(
+    userId,
+    dbScan
+  );
+  const mergedUndo = mergeUndoAssetReferenceDocuments(
+    dbScan.undoHits,
+    fsScan.undoHits
+  );
   return [
     ...dbScan.hits,
-    ...fsHits,
-    ...undoHitsToAssetReferenceHits(dbScan.undoHits)
+    ...fsScan.hits,
+    ...undoHitsToAssetReferenceHits(mergedUndo)
   ];
 }
 

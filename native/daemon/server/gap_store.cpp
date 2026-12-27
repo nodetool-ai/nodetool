@@ -3551,11 +3551,12 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
         deleteDerivedFiles(assetsDir, request.userId, resolvedId, nextContentType, false);
         (void)handleStagingPinned->unlinkEntry(partName);
         if (!sameStagingFolder) (void)handleStagingPinned->unlinkEntry(handleJournalName);
+        const std::string mutationId = handle.handle;
         if (!keepDeferredJournal) {
             (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
-            deleteAssetOpCommit(db.get(), request.userId, handle.handle);
+            deleteAssetOpCommit(db.get(), request.userId, mutationId);
         }
-        unregisterStaged(handle.handle);
+        unregisterStaged(mutationId);
         handles.erase(found);
         GapOutcome out = assetOutcome(resolvedId, row->projectId, wire::Change::Updated, updatedAt, request.userId);
         if (hasAssetsRevisionCol && !liveDocKind.empty() && livePrevRev && liveNextRev) {
@@ -3568,7 +3569,7 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
             docEv.writerInstance = instanceId;
             docEv.ownerId = request.userId;
             docEv.baseRev = *livePrevRev;
-            docEv.mutationId = handle.handle;
+            docEv.mutationId = mutationId;
             docEv.deltaOmitted = true;
             docEv.transitionType = "legacy_save";
             out.events.push_back(std::move(docEv));
@@ -3730,8 +3731,9 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
     if (!sameStagingFolder) (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
     (void)handleStagingPinned->unlinkEntry(partName);
     (void)handleStagingPinned->unlinkEntry(handleJournalName);
-    deleteAssetOpCommit(db.get(), request.userId, handle.handle);
-    unregisterStaged(handle.handle);
+    const std::string mutationId = handle.handle;
+    deleteAssetOpCommit(db.get(), request.userId, mutationId);
+    unregisterStaged(mutationId);
     handles.erase(found);
     GapOutcome out = assetOutcome(resolvedId, row->projectId, wire::Change::Updated, updatedAt, request.userId);
     if (hasAssetsRevisionCol && !liveDocKind.empty() && livePrevRev && liveNextRev) {
@@ -3744,7 +3746,7 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
         docEv.writerInstance = instanceId;
         docEv.ownerId = request.userId;
         docEv.baseRev = *livePrevRev;
-        docEv.mutationId = handle.handle;
+        docEv.mutationId = mutationId;
         docEv.deltaOmitted = true;
         docEv.transitionType = "legacy_save";
         out.events.push_back(std::move(docEv));

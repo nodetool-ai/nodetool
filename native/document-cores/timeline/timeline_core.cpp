@@ -269,16 +269,6 @@ IdResolveResult resolveIdInListStatus(
     return {IdResolveStatus::Ok, std::move(*match)};
 }
 
-std::optional<std::string> resolveIdInList(
-    std::string_view input,
-    const std::vector<std::string>& authorized) {
-    const auto res = resolveIdInListStatus(input, authorized);
-    if (res.status != IdResolveStatus::Ok) {
-        return std::nullopt;
-    }
-    return res.id;
-}
-
 bool readUniqueStringArray(const Ordered& val, std::vector<std::string>& out, bool allowEmpty) {
     if (!val.is_array()) {
         return false;
@@ -673,38 +663,81 @@ double frameStepMs(double startMs, std::int64_t frames, double fps) {
     return std::max(0.0, (currentFrame + static_cast<double>(frames)) * frameMs);
 }
 
-std::optional<std::size_t> findTrackIndex(const Ordered& tracks, std::string_view trackId) {
-    if (!tracks.is_array()) {
-        return std::nullopt;
+struct IndexResolveResult {
+    IdResolveStatus status = IdResolveStatus::NotFound;
+    std::size_t index = 0;
+
+    [[nodiscard]] bool ok() const noexcept {
+        return status == IdResolveStatus::Ok;
     }
-    const std::vector<std::string> ids = collectRowIds(tracks);
-    const auto resolved = resolveIdInList(trackId, ids);
-    if (!resolved.has_value()) {
-        return std::nullopt;
+    [[nodiscard]] bool ambiguous() const noexcept {
+        return status == IdResolveStatus::Ambiguous;
     }
-    for (std::size_t i = 0; i < tracks.size(); ++i) {
-        if (getStringOr(tracks[i], "id") == *resolved) {
-            return i;
-        }
+};
+
+OpExecResult makeResolveIndexError(
+    const IndexResolveResult& res,
+    std::string_view label,
+    std::string_view capLabel,
+    std::string_view rawId,
+    std::string_view notFoundMessage = {}) {
+    if (res.status == IdResolveStatus::Ambiguous) {
+        return makeOpError(
+            "ambiguous_id",
+            "Ambiguous " + std::string(label) + " ID prefix: " + std::string(rawId));
     }
-    return std::nullopt;
+    if (!notFoundMessage.empty()) {
+        return makeOpError("not_found", std::string(notFoundMessage));
+    }
+    return makeOpError("not_found", std::string(capLabel) + " not found: " + std::string(rawId));
 }
 
-std::optional<std::size_t> findClipIndex(const Ordered& clips, std::string_view clipId) {
-    if (!clips.is_array()) {
-        return std::nullopt;
+OpExecResult makeClipIndexError(
+    const IndexResolveResult& res,
+    std::string_view rawId,
+    std::string_view notFoundMessage = {}) {
+    return makeResolveIndexError(res, "clip", "Clip", rawId, notFoundMessage);
+}
+
+OpExecResult makeTrackIndexError(
+    const IndexResolveResult& res,
+    std::string_view rawId,
+    std::string_view notFoundMessage = {}) {
+    return makeResolveIndexError(res, "track", "Track", rawId, notFoundMessage);
+}
+
+IndexResolveResult findTrackIndex(const Ordered& tracks, std::string_view trackId) {
+    if (!tracks.is_array()) {
+        return {IdResolveStatus::NotFound, 0};
     }
-    const std::vector<std::string> ids = collectRowIds(clips);
-    const auto resolved = resolveIdInList(clipId, ids);
-    if (!resolved.has_value()) {
-        return std::nullopt;
+    const std::vector<std::string> ids = collectRowIds(tracks);
+    const auto resolved = resolveIdInListStatus(trackId, ids);
+    if (resolved.status != IdResolveStatus::Ok) {
+        return {resolved.status, 0};
     }
-    for (std::size_t i = 0; i < clips.size(); ++i) {
-        if (getStringOr(clips[i], "id") == *resolved) {
-            return i;
+    for (std::size_t i = 0; i < tracks.size(); ++i) {
+        if (getStringOr(tracks[i], "id") == resolved.id) {
+            return {IdResolveStatus::Ok, i};
         }
     }
-    return std::nullopt;
+    return {IdResolveStatus::NotFound, 0};
+}
+
+IndexResolveResult findClipIndex(const Ordered& clips, std::string_view clipId) {
+    if (!clips.is_array()) {
+        return {IdResolveStatus::NotFound, 0};
+    }
+    const std::vector<std::string> ids = collectRowIds(clips);
+    const auto resolved = resolveIdInListStatus(clipId, ids);
+    if (resolved.status != IdResolveStatus::Ok) {
+        return {resolved.status, 0};
+    }
+    for (std::size_t i = 0; i < clips.size(); ++i) {
+        if (getStringOr(clips[i], "id") == resolved.id) {
+            return {IdResolveStatus::Ok, i};
+        }
+    }
+    return {IdResolveStatus::NotFound, 0};
 }
 
 bool isTrackLocked(const Ordered& doc, std::string_view trackId) {
@@ -2065,27 +2098,27 @@ OpExecResult opMoveClips(Ordered& doc, const Ordered& op, std::string_view /*idS
     const bool linked = getBoolOr(op, "linked", true);
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto primaryIdx = findClipIndex(clips, primaryId);
-    if (!primaryIdx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + primaryId);
+    if (!primaryIdx.ok()) {
+        return makeClipIndexError(primaryIdx, primaryId, "Clip not found: " + primaryId);
     }
 
     if (framesVal != nullptr) {
-        const double start = clipStartMs(clips[*primaryIdx]);
+        const double start = clipStartMs(clips[primaryIdx.index]);
         deltaMs = frameStepMs(start, frames, docFps(doc)) - start;
     }
 
     if (!toTrackId.empty()) {
         const Ordered& tracks = ensureArrayField(doc, "tracks");
         const auto targetTrackIdx = findTrackIndex(tracks, toTrackId);
-        if (!targetTrackIdx.has_value()) {
-            return makeOpError("not_found", "Target track not found: " + toTrackId);
+        if (!targetTrackIdx.ok()) {
+            return makeTrackIndexError(targetTrackIdx, toTrackId, "Target track not found: " + toTrackId);
         }
-        const Ordered& targetTrack = tracks[*targetTrackIdx];
+        const Ordered& targetTrack = tracks[targetTrackIdx.index];
         if (getBoolOr(targetTrack, "locked", false)) {
             return makeOpError("conflict", "Target track is locked");
         }
         toTrackId = getStringOr(targetTrack, "id");
-        const std::string mediaType = getStringOr(clips[*primaryIdx], "mediaType");
+        const std::string mediaType = getStringOr(clips[primaryIdx.index], "mediaType");
         if (!mediaType.empty() && !clipFitsTrack(mediaType, getStringOr(targetTrack, "type"))) {
             return makeOpError("invalid_argument", "Clip mediaType does not fit target track");
         }
@@ -2094,8 +2127,11 @@ OpExecResult opMoveClips(Ordered& doc, const Ordered& op, std::string_view /*idS
     std::vector<std::string> editableRoots;
     for (const auto& sid : selectedIds) {
         const auto idx = findClipIndex(clips, sid);
-        if (idx.has_value() && !isClipLocked(doc, clips[*idx])) {
-            editableRoots.push_back(getStringOr(clips[*idx], "id"));
+        if (idx.ambiguous()) {
+            return makeClipIndexError(idx, sid);
+        }
+        if (idx.ok() && !isClipLocked(doc, clips[idx.index])) {
+            editableRoots.push_back(getStringOr(clips[idx.index], "id"));
         }
     }
     if (editableRoots.empty()) {
@@ -2126,7 +2162,7 @@ OpExecResult opMoveClips(Ordered& doc, const Ordered& op, std::string_view /*idS
             c["startMs"] = nextStart;
             changed = true;
         }
-        if (cid == getStringOr(clips[*primaryIdx], "id") && !toTrackId.empty() &&
+        if (cid == getStringOr(clips[primaryIdx.index], "id") && !toTrackId.empty() &&
             getStringOr(c, "trackId") != toTrackId) {
             c["trackId"] = toTrackId;
             changed = true;
@@ -2160,17 +2196,17 @@ OpExecResult opTrimClipImpl(Ordered& doc, const Ordered& op, bool ripple) {
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawClipId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawClipId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawClipId, "Clip not found: " + rawClipId);
     }
-    if (isClipLocked(doc, clips[*idx])) {
+    if (isClipLocked(doc, clips[idx.index])) {
         return makeOpError("conflict", "Clip or track is locked");
     }
 
     const double deltaMs = deltaVal->get<double>();
     const bool linked = getBoolOr(op, "linked", true);
     const double bpm = docBpm(doc);
-    const Ordered original = clips[*idx];
+    const Ordered original = clips[idx.index];
     const std::string clipId = getStringOr(original, "id");
     const std::string linkId = linked ? getStringOr(original, "linkId") : std::string{};
     const double oldEnd = clipEndMs(original);
@@ -2183,7 +2219,7 @@ OpExecResult opTrimClipImpl(Ordered& doc, const Ordered& op, bool ripple) {
     }
 
     Ordered workingClips = clips;
-    workingClips[*idx] = *trimmedPrimary;
+    workingClips[idx.index] = *trimmedPrimary;
 
     std::unordered_set<std::string> touchedIds{clipId};
     std::unordered_set<std::string> touchedTracks{getStringOr(original, "trackId")};
@@ -2194,7 +2230,7 @@ OpExecResult opTrimClipImpl(Ordered& doc, const Ordered& op, bool ripple) {
         const double gEnd = clipEndMs(*trimmedPrimary);
         for (std::size_t i = 0; i < workingClips.size(); ++i) {
             const std::string cid = getStringOr(workingClips[i], "id");
-            if (i == *idx || descendants.find(cid) == descendants.end()) {
+            if (i == idx.index || descendants.find(cid) == descendants.end()) {
                 continue;
             }
             const bool needStartTrim = clipStartMs(workingClips[i]) < gStart;
@@ -2227,7 +2263,7 @@ OpExecResult opTrimClipImpl(Ordered& doc, const Ordered& op, bool ripple) {
         }
     } else if (!linkId.empty()) {
         for (std::size_t i = 0; i < workingClips.size(); ++i) {
-            if (i == *idx) {
+            if (i == idx.index) {
                 continue;
             }
             if (getStringOr(workingClips[i], "linkId") == linkId) {
@@ -2443,8 +2479,11 @@ OpExecResult opDeleteClipsImpl(Ordered& doc, const Ordered& op, bool ripple) {
     std::unordered_set<std::string> explicitTargets;
     for (const auto& sid : selectedIds) {
         const auto idx = findClipIndex(clips, sid);
-        if (idx.has_value()) {
-            explicitTargets.insert(getStringOr(clips[*idx], "id"));
+        if (idx.ambiguous()) {
+            return makeClipIndexError(idx, sid);
+        }
+        if (idx.ok()) {
+            explicitTargets.insert(getStringOr(clips[idx.index], "id"));
         }
     }
     if (explicitTargets.empty()) {
@@ -2648,10 +2687,10 @@ OpExecResult opRollClipEdge(Ordered& doc, const Ordered& op, std::string_view, s
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    if (isClipLocked(doc, clips[*idx]) || isGroupClip(clips[*idx])) {
+    if (isClipLocked(doc, clips[idx.index]) || isGroupClip(clips[idx.index])) {
         return makeOpError("conflict", "Clip cannot be rolled");
     }
 
@@ -2660,13 +2699,13 @@ OpExecResult opRollClipEdge(Ordered& doc, const Ordered& op, std::string_view, s
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
 
-    const Ordered& primary = clips[*idx];
+    const Ordered& primary = clips[idx.index];
     const std::string tid = getStringOr(primary, "trackId");
     const double cutTime = (edge == "start") ? clipStartMs(primary) : clipEndMs(primary);
 
     std::optional<std::size_t> neighbourIdx;
     for (std::size_t i = 0; i < clips.size(); ++i) {
-        if (i == *idx || getStringOr(clips[i], "trackId") != tid ||
+        if (i == idx.index || getStringOr(clips[i], "trackId") != tid ||
             isGroupClip(clips[i]) || isClipLocked(doc, clips[i])) {
             continue;
         }
@@ -2701,7 +2740,7 @@ OpExecResult opRollClipEdge(Ordered& doc, const Ordered& op, std::string_view, s
         return makeOpError("invalid_argument", err);
     }
 
-    clips[*idx] = std::move(*nextPrimary);
+    clips[idx.index] = std::move(*nextPrimary);
     clips[*neighbourIdx] = std::move(*nextNeighbour);
     return OpExecResult{true, true, {}, {}, Ordered::object()};
 }
@@ -2717,12 +2756,12 @@ OpExecResult opRateStretchClip(Ordered& doc, const Ordered& op, std::string_view
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
 
     const bool linked = getBoolOr(op, "linked", true);
-    const std::string primaryId = getStringOr(clips[*idx], "id");
+    const std::string primaryId = getStringOr(clips[idx.index], "id");
     const auto memberIds = expandMoveUnitIds(clips, {primaryId}, linked);
 
     for (const auto& c : clips) {
@@ -2756,10 +2795,10 @@ OpExecResult opRateStretchClip(Ordered& doc, const Ordered& op, std::string_view
         maxRatio = std::min(maxRatio, std::max(1.0, roomMs / std::max(1e-9, mDur)));
     }
 
-    const double primarySpeed = sourceRate(clips[*idx]);
+    const double primarySpeed = sourceRate(clips[idx.index]);
     const double minRatio = primarySpeed / kRateStretchMaxSpeed;
     const double ratioCap = std::min(maxRatio, primarySpeed / kRateStretchMinSpeed);
-    const double wantedRatio = durVal->get<double>() / std::max(1e-9, clipDurationMs(clips[*idx]));
+    const double wantedRatio = durVal->get<double>() / std::max(1e-9, clipDurationMs(clips[idx.index]));
     const double ratio = std::min(ratioCap, std::max(minRatio, wantedRatio));
     if (!std::isfinite(ratio) || std::abs(ratio - 1.0) < 1e-9) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
@@ -2806,12 +2845,12 @@ OpExecResult opSlideClip(Ordered& doc, const Ordered& op, std::string_view, std:
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
 
     const bool linked = getBoolOr(op, "linked", true);
-    const std::string primaryId = getStringOr(clips[*idx], "id");
+    const std::string primaryId = getStringOr(clips[idx.index], "id");
     const auto memberIds = expandMoveUnitIds(clips, {primaryId}, linked);
 
     double minDelta = -std::numeric_limits<double>::infinity();
@@ -2962,8 +3001,8 @@ OpExecResult opSlipClip(Ordered& doc, const Ordered& op, std::string_view, std::
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
 
     const double sourceDelta = deltaVal->get<double>();
@@ -2972,7 +3011,7 @@ OpExecResult opSlipClip(Ordered& doc, const Ordered& op, std::string_view, std::
     }
 
     const bool linked = getBoolOr(op, "linked", true);
-    const auto memberIds = expandMoveUnitIds(clips, {getStringOr(clips[*idx], "id")}, linked);
+    const auto memberIds = expandMoveUnitIds(clips, {getStringOr(clips[idx.index], "id")}, linked);
     Ordered working = clips;
 
     for (auto& c : working) {
@@ -3019,11 +3058,11 @@ OpExecResult opCloseGapAt(Ordered& doc, const Ordered& op, std::string_view, std
 
     const Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto trackIdx = findTrackIndex(tracks, rawTrackId);
-    if (!trackIdx.has_value()) {
-        return makeOpError("not_found", "Track not found: " + rawTrackId);
+    if (!trackIdx.ok()) {
+        return makeTrackIndexError(trackIdx, rawTrackId, "Track not found: " + rawTrackId);
     }
-    const std::string trackId = getStringOr(tracks[*trackIdx], "id");
-    if (getBoolOr(tracks[*trackIdx], "locked", false)) {
+    const std::string trackId = getStringOr(tracks[trackIdx.index], "id");
+    if (getBoolOr(tracks[trackIdx.index], "locked", false)) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
 
@@ -3192,17 +3231,17 @@ OpExecResult opGroupClips(Ordered& doc, const Ordered& op, std::string_view idSe
 
     for (const auto& sid : selectedIds) {
         const auto idx = findClipIndex(clips, sid);
-        if (!idx.has_value()) {
-            return makeOpError("not_found", "Clip not found: " + sid);
+        if (!idx.ok()) {
+            return makeClipIndexError(idx, sid, "Clip not found: " + sid);
         }
-        if (isClipLocked(doc, clips[*idx])) {
+        if (isClipLocked(doc, clips[idx.index])) {
             return makeOpError("conflict", "Cannot group locked clip");
         }
-        memberIndices.push_back(*idx);
-        minStart = std::min(minStart, clipStartMs(clips[*idx]));
-        maxEnd = std::max(maxEnd, clipEndMs(clips[*idx]));
+        memberIndices.push_back(idx.index);
+        minStart = std::min(minStart, clipStartMs(clips[idx.index]));
+        maxEnd = std::max(maxEnd, clipEndMs(clips[idx.index]));
         if (firstTrackId.empty()) {
-            firstTrackId = getStringOr(clips[*idx], "trackId");
+            firstTrackId = getStringOr(clips[idx.index], "trackId");
         }
     }
 
@@ -3251,16 +3290,19 @@ OpExecResult opUngroupClips(Ordered& doc, const Ordered& op, std::string_view, s
     std::unordered_set<std::string> groupIds;
     for (const auto& sid : selectedIds) {
         const auto idx = findClipIndex(clips, sid);
-        if (!idx.has_value()) {
+        if (idx.ambiguous()) {
+            return makeClipIndexError(idx, sid);
+        }
+        if (!idx.ok()) {
             continue;
         }
-        if (isGroupClip(clips[*idx])) {
-            if (isClipLocked(doc, clips[*idx])) {
+        if (isGroupClip(clips[idx.index])) {
+            if (isClipLocked(doc, clips[idx.index])) {
                 return makeOpError("conflict", "Cannot ungroup locked group clip");
             }
-            groupIds.insert(getStringOr(clips[*idx], "id"));
+            groupIds.insert(getStringOr(clips[idx.index], "id"));
         } else {
-            const std::string pid = getStringOr(clips[*idx], "parentId");
+            const std::string pid = getStringOr(clips[idx.index], "parentId");
             if (!pid.empty()) {
                 groupIds.insert(pid);
             }
@@ -3313,13 +3355,13 @@ OpExecResult opLinkClips(Ordered& doc, const Ordered& op, std::string_view idSee
     std::vector<std::size_t> indices;
     for (const auto& rid : rawIds) {
         const auto idx = findClipIndex(clips, rid);
-        if (!idx.has_value()) {
-            return makeOpError("not_found", "Clip not found: " + rid);
+        if (!idx.ok()) {
+            return makeClipIndexError(idx, rid, "Clip not found: " + rid);
         }
-        if (isClipLocked(doc, clips[*idx])) {
-            return makeOpError("conflict", "Cannot link locked clip: " + getStringOr(clips[*idx], "id"));
+        if (isClipLocked(doc, clips[idx.index])) {
+            return makeOpError("conflict", "Cannot link locked clip: " + getStringOr(clips[idx.index], "id"));
         }
-        indices.push_back(*idx);
+        indices.push_back(idx.index);
     }
 
     MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
@@ -3367,8 +3409,11 @@ OpExecResult opUnlinkClips(Ordered& doc, const Ordered& op, std::string_view, st
     bool changed = false;
     for (const auto& tid : targets) {
         const auto idx = findClipIndex(clips, tid);
-        if (idx.has_value() && hasKey(clips[*idx], "linkId")) {
-            clips[*idx].erase("linkId");
+        if (idx.ambiguous()) {
+            return makeClipIndexError(idx, tid);
+        }
+        if (idx.ok() && hasKey(clips[idx.index], "linkId")) {
+            clips[idx.index].erase("linkId");
             changed = true;
         }
     }
@@ -3466,14 +3511,14 @@ OpExecResult opSetTrack(Ordered& doc, const Ordered& op, std::string_view, std::
 
     Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto idx = findTrackIndex(tracks, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Track not found: " + rawId);
+    if (!idx.ok()) {
+        return makeTrackIndexError(idx, rawId, "Track not found: " + rawId);
     }
-    const auto existing = tracks[*idx].find(prop);
-    if (existing != tracks[*idx].end() && *existing == *val) {
+    const auto existing = tracks[idx.index].find(prop);
+    if (existing != tracks[idx.index].end() && *existing == *val) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
-    tracks[*idx][prop] = *val;
+    tracks[idx.index][prop] = *val;
     return OpExecResult{true, true, {}, {}, Ordered::object()};
 }
 
@@ -3484,12 +3529,12 @@ OpExecResult opDuplicateTrack(Ordered& doc, const Ordered& op, std::string_view 
     }
     Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto idx = findTrackIndex(tracks, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Track not found: " + rawId);
+    if (!idx.ok()) {
+        return makeTrackIndexError(idx, rawId, "Track not found: " + rawId);
     }
 
     MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
-    const Ordered& sourceTrack = tracks[*idx];
+    const Ordered& sourceTrack = tracks[idx.index];
     const std::string sourceTrackId = getStringOr(sourceTrack, "id");
     const std::string newTrackId = mint.nextId("track");
 
@@ -3506,7 +3551,7 @@ OpExecResult opDuplicateTrack(Ordered& doc, const Ordered& op, std::string_view 
     Ordered nextTracks = Ordered::array();
     for (std::size_t i = 0; i < tracks.size(); ++i) {
         nextTracks.push_back(tracks[i]);
-        if (i == *idx) {
+        if (i == idx.index) {
             nextTracks.push_back(std::move(clonedTrack));
         }
     }
@@ -3569,13 +3614,13 @@ OpExecResult opRemoveTrack(Ordered& doc, const Ordered& op, std::string_view, st
     }
     Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto idx = findTrackIndex(tracks, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Track not found: " + rawId);
+    if (!idx.ok()) {
+        return makeTrackIndexError(idx, rawId, "Track not found: " + rawId);
     }
-    if (getBoolOr(tracks[*idx], "locked", false)) {
-        return makeOpError("conflict", "Cannot remove locked track: " + getStringOr(tracks[*idx], "id"));
+    if (getBoolOr(tracks[idx.index], "locked", false)) {
+        return makeOpError("conflict", "Cannot remove locked track: " + getStringOr(tracks[idx.index], "id"));
     }
-    const std::string trackId = getStringOr(tracks[*idx], "id");
+    const std::string trackId = getStringOr(tracks[idx.index], "id");
 
     // Preflight clip locks on the track being removed.
     std::unordered_set<std::string> deletedClipIds;
@@ -3592,7 +3637,7 @@ OpExecResult opRemoveTrack(Ordered& doc, const Ordered& op, std::string_view, st
 
     Ordered nextTracks = Ordered::array();
     for (std::size_t i = 0; i < tracks.size(); ++i) {
-        if (i != *idx) {
+        if (i != idx.index) {
             nextTracks.push_back(tracks[i]);
         }
     }
@@ -3742,14 +3787,14 @@ OpExecResult opReorderTracks(Ordered& doc, const Ordered& op, std::string_view, 
     std::unordered_set<std::string> seen;
     for (const auto& rawId : orderedIds) {
         const auto idx = findTrackIndex(tracks, rawId);
-        if (!idx.has_value()) {
-            return makeOpError("not_found", "Track not found in reorderTracks: " + rawId);
+        if (!idx.ok()) {
+            return makeTrackIndexError(idx, rawId, "Track not found in reorderTracks: " + rawId);
         }
-        const std::string cid = getStringOr(tracks[*idx], "id");
+        const std::string cid = getStringOr(tracks[idx.index], "id");
         if (!seen.insert(cid).second) {
             return makeOpError("invalid_argument", "Duplicate track ID in reorderTracks");
         }
-        nextTracks.push_back(tracks[*idx]);
+        nextTracks.push_back(tracks[idx.index]);
     }
     reindexTracks(nextTracks);
     const bool changed = (nextTracks != tracks);
@@ -3777,14 +3822,14 @@ OpExecResult opSetClipTransition(Ordered& doc, const Ordered& op, std::string_vi
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    if (isClipLocked(doc, clips[*idx])) {
+    if (isClipLocked(doc, clips[idx.index])) {
         return makeOpError("conflict", "Clip is locked");
     }
 
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     const Ordered before = clip;
 
     if (modeVal != nullptr) {
@@ -3861,14 +3906,14 @@ OpExecResult opSetTransitionDuration(Ordered& doc, const Ordered& op, std::strin
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    if (isClipLocked(doc, clips[*idx])) {
+    if (isClipLocked(doc, clips[idx.index])) {
         return makeOpError("conflict", "Clip is locked");
     }
 
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     const Ordered before = clip;
     double dur = durVal->get<double>();
     if (const Ordered* caps = findField(op, "sourceCaps"); caps != nullptr && caps->is_object()) {
@@ -3899,16 +3944,16 @@ OpExecResult opRemoveTransition(Ordered& doc, const Ordered& op, std::string_vie
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    if (isClipLocked(doc, clips[*idx])) {
+    if (isClipLocked(doc, clips[idx.index])) {
         return makeOpError("conflict", "Clip is locked");
     }
-    if (!hasKey(clips[*idx], "transitionIn")) {
+    if (!hasKey(clips[idx.index], "transitionIn")) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
-    clips[*idx].erase("transitionIn");
+    clips[idx.index].erase("transitionIn");
     return OpExecResult{true, true, {}, {}, Ordered::object()};
 }
 
@@ -3938,10 +3983,10 @@ OpExecResult opApplyFades(Ordered& doc, const Ordered& op, std::string_view, std
 
     for (const auto& rid : clipIds) {
         const auto idx = findClipIndex(clips, rid);
-        if (!idx.has_value()) {
-            return makeOpError("not_found", "Clip not found: " + rid);
+        if (!idx.ok()) {
+            return makeClipIndexError(idx, rid, "Clip not found: " + rid);
         }
-        Ordered& clip = clips[*idx];
+        Ordered& clip = clips[idx.index];
         if (isClipLocked(doc, clip)) {
             continue;
         }
@@ -3998,10 +4043,10 @@ OpExecResult opClearFades(Ordered& doc, const Ordered& op, std::string_view, std
     bool changed = false;
     for (const auto& rid : clipIds) {
         const auto idx = findClipIndex(clips, rid);
-        if (!idx.has_value()) {
-            return makeOpError("not_found", "Clip not found: " + rid);
+        if (!idx.ok()) {
+            return makeClipIndexError(idx, rid, "Clip not found: " + rid);
         }
-        Ordered& clip = clips[*idx];
+        Ordered& clip = clips[idx.index];
         if (isClipLocked(doc, clip)) {
             continue;
         }
@@ -4037,11 +4082,11 @@ OpExecResult opApplyAudioCrossfades(Ordered& doc, const Ordered& op, std::string
     std::unordered_set<std::string> chosen;
     for (const auto& rid : clipIds) {
         const auto idx = findClipIndex(clips, rid);
-        if (!idx.has_value()) {
-            return makeOpError("not_found", "Clip not found: " + rid);
+        if (!idx.ok()) {
+            return makeClipIndexError(idx, rid, "Clip not found: " + rid);
         }
-        if (getStringOr(clips[*idx], "mediaType") == "audio" && !isClipLocked(doc, clips[*idx])) {
-            chosen.insert(getStringOr(clips[*idx], "id"));
+        if (getStringOr(clips[idx.index], "mediaType") == "audio" && !isClipLocked(doc, clips[idx.index])) {
+            chosen.insert(getStringOr(clips[idx.index], "id"));
         }
     }
     if (chosen.empty()) {
@@ -4284,10 +4329,10 @@ OpExecResult opFrameHoldAdd(Ordered& doc, const Ordered& op, std::string_view id
     std::unordered_set<std::string> selectedToSplit;
     for (const auto& rid : clipIds) {
         const auto idx = findClipIndex(clips, rid);
-        if (!idx.has_value()) {
-            return makeOpError("not_found", "Clip not found: " + rid);
+        if (!idx.ok()) {
+            return makeClipIndexError(idx, rid, "Clip not found: " + rid);
         }
-        const Ordered& c = clips[*idx];
+        const Ordered& c = clips[idx.index];
         if (getStringOr(c, "mediaType") != "video" || !(clipStartMs(c) <= atMs && atMs < clipEndMs(c))) {
             continue;
         }
@@ -4362,10 +4407,10 @@ OpExecResult opFrameHoldInsertSegment(Ordered& doc, const Ordered& op, std::stri
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    const Ordered target = clips[*idx];
+    const Ordered target = clips[idx.index];
     const double atMs = atVal->get<double>();
     const double cs = clipStartMs(target);
     const double ce = clipEndMs(target);
@@ -4492,10 +4537,10 @@ OpExecResult opFrameHoldOptions(Ordered& doc, const Ordered& op, std::string_vie
     bool changed = false;
     for (const auto& rid : clipIds) {
         const auto idx = findClipIndex(clips, rid);
-        if (!idx.has_value()) {
-            return makeOpError("not_found", "Clip not found: " + rid);
+        if (!idx.ok()) {
+            return makeClipIndexError(idx, rid, "Clip not found: " + rid);
         }
-        Ordered& c = clips[*idx];
+        Ordered& c = clips[idx.index];
         if (getStringOr(c, "mediaType") != "video") {
             continue;
         }
@@ -4760,13 +4805,13 @@ OpExecResult opSetTrackAutomationMode(Ordered& doc, const Ordered& op, std::stri
     }
     Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto idx = findTrackIndex(tracks, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Track not found: " + rawId);
+    if (!idx.ok()) {
+        return makeTrackIndexError(idx, rawId, "Track not found: " + rawId);
     }
-    if (getStringOr(tracks[*idx], "automationMode") == mode) {
+    if (getStringOr(tracks[idx.index], "automationMode") == mode) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
-    tracks[*idx]["automationMode"] = mode;
+    tracks[idx.index]["automationMode"] = mode;
     return OpExecResult{true, true, {}, {}, Ordered::object()};
 }
 
@@ -4841,11 +4886,11 @@ OpExecResult opWriteTrackAutomationPass(Ordered& doc, const Ordered& op, std::st
 
     Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto idx = findTrackIndex(tracks, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Track not found: " + rawId);
+    if (!idx.ok()) {
+        return makeTrackIndexError(idx, rawId, "Track not found: " + rawId);
     }
 
-    Ordered& track = tracks[*idx];
+    Ordered& track = tracks[idx.index];
     Ordered& lanes = ensureArrayField(track, "automation");
 
     std::optional<std::size_t> laneIdx;
@@ -4924,13 +4969,13 @@ OpExecResult opSetTrackAutomation(Ordered& doc, const Ordered& op, std::string_v
     }
     Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto idx = findTrackIndex(tracks, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Track not found: " + rawId);
+    if (!idx.ok()) {
+        return makeTrackIndexError(idx, rawId, "Track not found: " + rawId);
     }
-    if (hasKey(tracks[*idx], "automation") && tracks[*idx].at("automation") == *lanesVal) {
+    if (hasKey(tracks[idx.index], "automation") && tracks[idx.index].at("automation") == *lanesVal) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
-    tracks[*idx]["automation"] = *lanesVal;
+    tracks[idx.index]["automation"] = *lanesVal;
     return OpExecResult{true, true, {}, {}, Ordered::object()};
 }
 
@@ -5289,10 +5334,10 @@ OpExecResult opKeyframesInput(Ordered& doc, const Ordered& op, std::string_view 
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -5318,10 +5363,10 @@ OpExecResult opKeyframesField(Ordered& doc, const Ordered& op, std::string_view 
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -5355,10 +5400,10 @@ OpExecResult opKeyframesStopwatch(Ordered& doc, const Ordered& op, std::string_v
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -5384,10 +5429,10 @@ OpExecResult opKeyframesToggle(Ordered& doc, const Ordered& op, std::string_view
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -5430,10 +5475,10 @@ OpExecResult opKeyframesDelete(Ordered& doc, const Ordered& op, std::string_view
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -5472,10 +5517,10 @@ OpExecResult opKeyframesKey(Ordered& doc, const Ordered& op, std::string_view id
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -5501,10 +5546,10 @@ OpExecResult opKeyframesMove(Ordered& doc, const Ordered& op, std::string_view, 
     const std::string rowFilter = getStringOr(op, "row");
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -5561,10 +5606,10 @@ OpExecResult opKeyframesEasing(Ordered& doc, const Ordered& op, std::string_view
     const std::string rowFilter = getStringOr(op, "row");
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -5621,10 +5666,10 @@ OpExecResult opKeyframesAnimations(Ordered& doc, const Ordered& op, std::string_
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -5647,10 +5692,10 @@ OpExecResult opKeyframesMoveMany(Ordered& doc, const Ordered& op, std::string_vi
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -5736,10 +5781,10 @@ OpExecResult opKeyframesEasingMany(Ordered& doc, const Ordered& op, std::string_
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -5780,10 +5825,10 @@ OpExecResult opKeyframesDeleteMany(Ordered& doc, const Ordered& op, std::string_
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -5831,10 +5876,10 @@ OpExecResult opKeyframesBypass(Ordered& doc, const Ordered& op, std::string_view
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     const Ordered before = clip;
     if (!hasKey(clip, "bypassedFixedEffects") || !clip["bypassedFixedEffects"].is_object()) {
         clip["bypassedFixedEffects"] = Ordered::object();
@@ -5860,12 +5905,12 @@ OpExecResult opMidiSetNotes(Ordered& doc, const Ordered& op, std::string_view, s
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
     Ordered nextNotes = *notesVal;
     sortMidiNotes(nextNotes);
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     const Ordered before = clip;
     clip.erase("pattern");
     clip["notes"] = std::move(nextNotes);
@@ -5880,10 +5925,10 @@ OpExecResult opMidiSetControllers(Ordered& doc, const Ordered& op, std::string_v
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     const Ordered before = clip;
     clip["controllers"] = *ctrlVal;
     return OpExecResult{true, clip != before, {}, {}, Ordered::object()};
@@ -5899,12 +5944,12 @@ OpExecResult opMidiSetEvents(Ordered& doc, const Ordered& op, std::string_view, 
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
     Ordered nextNotes = *notesVal;
     sortMidiNotes(nextNotes);
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     const Ordered before = clip;
     clip.erase("pattern");
     clip["notes"] = std::move(nextNotes);
@@ -5924,8 +5969,8 @@ OpExecResult opMidiMoveNotes(Ordered& doc, const Ordered& op, std::string_view, 
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
 
     if (notesVal != nullptr) {
@@ -5934,7 +5979,7 @@ OpExecResult opMidiMoveNotes(Ordered& doc, const Ordered& op, std::string_view, 
         }
         Ordered nextNotes = *notesVal;
         sortMidiNotes(nextNotes);
-        Ordered& clip = clips[*idx];
+        Ordered& clip = clips[idx.index];
         const Ordered before = clip;
         clip["notes"] = std::move(nextNotes);
         return OpExecResult{true, clip != before, {}, {}, Ordered::object()};
@@ -5947,7 +5992,7 @@ OpExecResult opMidiMoveNotes(Ordered& doc, const Ordered& op, std::string_view, 
         return makeOpError("invalid_argument", "midi.moveNotes requires notes or (noteIds, deltaTick, deltaPitch)");
     }
 
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     Ordered& notes = ensureArrayField(clip, "notes");
     std::unordered_set<std::string> targetSet(noteIds.begin(), noteIds.end());
     const double dt = dtVal->get<double>();
@@ -5976,8 +6021,8 @@ OpExecResult opMidiResizeNotes(Ordered& doc, const Ordered& op, std::string_view
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
 
     if (notesVal != nullptr) {
@@ -5986,7 +6031,7 @@ OpExecResult opMidiResizeNotes(Ordered& doc, const Ordered& op, std::string_view
         }
         Ordered nextNotes = *notesVal;
         sortMidiNotes(nextNotes);
-        Ordered& clip = clips[*idx];
+        Ordered& clip = clips[idx.index];
         const Ordered before = clip;
         clip["notes"] = std::move(nextNotes);
         return OpExecResult{true, clip != before, {}, {}, Ordered::object()};
@@ -5999,7 +6044,7 @@ OpExecResult opMidiResizeNotes(Ordered& doc, const Ordered& op, std::string_view
         return makeOpError("invalid_argument", "midi.resizeNotes requires notes or (noteIds, deltaTick, positive minTick)");
     }
 
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     Ordered& notes = ensureArrayField(clip, "notes");
     std::unordered_set<std::string> targetSet(noteIds.begin(), noteIds.end());
     std::int64_t dtInt = 0;
@@ -6031,10 +6076,10 @@ OpExecResult opMidiSetNoteVelocities(Ordered& doc, const Ordered& op, std::strin
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     Ordered& notes = ensureArrayField(clip, "notes");
     std::unordered_map<std::string, Ordered> patches;
     for (const auto& p : *notesVal) {
@@ -6060,15 +6105,15 @@ OpExecResult opMidiAddNotes(Ordered& doc, const Ordered& op, std::string_view id
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
     if (notesVal->empty()) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
 
     MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     clip.erase("pattern");
     Ordered& notes = ensureArrayField(clip, "notes");
     std::size_t idxNote = 0;
@@ -6095,10 +6140,10 @@ OpExecResult opMidiRemoveNotes(Ordered& doc, const Ordered& op, std::string_view
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (!hasKey(clip, "notes") || !clip["notes"].is_array()) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
@@ -6133,11 +6178,11 @@ OpExecResult opMidiPatchNotes(Ordered& doc, const Ordered& op, std::string_view 
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
 
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     Ordered& notes = ensureArrayField(clip, "notes");
     const Ordered before = notes;
 
@@ -6248,6 +6293,9 @@ OpExecResult opPasteImpl(
             return makeOpError("invalid_argument", "Clipboard clips must have unique id, trackId, non-negative startMs/durationMs");
         }
         const auto resolvedTrack = resolveIdInListStatus(rawTid, allTrackIds);
+        if (resolvedTrack.status == IdResolveStatus::Ambiguous) {
+            return makeOpError("ambiguous_id", "Ambiguous track ID prefix: " + rawTid);
+        }
         if (resolvedTrack.status != IdResolveStatus::Ok) {
             continue;
         }
@@ -6368,10 +6416,10 @@ OpExecResult opPasteAttributes(Ordered& doc, const Ordered& op, std::string_view
 
     for (const auto& sid : selectedIds) {
         const auto idx = findClipIndex(clips, sid);
-        if (!idx.has_value()) {
-            return makeOpError("not_found", "Clip not found: " + sid);
+        if (!idx.ok()) {
+            return makeClipIndexError(idx, sid, "Clip not found: " + sid);
         }
-        Ordered& dst = clips[*idx];
+        Ordered& dst = clips[idx.index];
         if (isClipLocked(doc, dst)) {
             continue;
         }
@@ -6568,13 +6616,13 @@ OpExecResult opAltDragCopy(Ordered& doc, const Ordered& op, std::string_view idS
     if (!toTrackId.empty()) {
         const Ordered& tracks = ensureArrayField(doc, "tracks");
         const auto tidx = findTrackIndex(tracks, toTrackId);
-        if (!tidx.has_value()) {
-            return makeOpError("not_found", "Target track not found: " + toTrackId);
+        if (!tidx.ok()) {
+            return makeTrackIndexError(tidx, toTrackId, "Target track not found: " + toTrackId);
         }
-        if (getBoolOr(tracks[*tidx], "locked", false)) {
+        if (getBoolOr(tracks[tidx.index], "locked", false)) {
             return makeOpError("conflict", "Target track is locked");
         }
-        toTrackId = getStringOr(tracks[*tidx], "id");
+        toTrackId = getStringOr(tracks[tidx.index], "id");
     }
 
     const bool linked = getBoolOr(op, "linked", true);
@@ -6690,10 +6738,10 @@ OpExecResult opApplyTranscription(Ordered& doc, const Ordered& op, std::string_v
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     Ordered normalizedExpected = *expectedVal;
     normalizedExpected["id"] = getStringOr(clip, "id");
     if (hasKey(normalizedExpected, "trackId") && normalizedExpected.at("trackId").is_string()) {
@@ -6751,10 +6799,10 @@ OpExecResult opSetClipCaption(Ordered& doc, const Ordered& op, std::string_view,
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     const Ordered before = clip;
     if (capVal->is_null()) {
         clip.erase("caption");
@@ -6781,12 +6829,12 @@ OpExecResult addOneClipToDoc(Ordered& doc, const Ordered& clipObj, MintContext& 
     // which may insert "clips" and reallocate doc's ordered object storage (CPP-2).
     const Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto tidx = findTrackIndex(tracks, rawTrackId);
-    if (!tidx.has_value()) {
-        return makeOpError("not_found", "Track not found for clip: " + rawTrackId);
+    if (!tidx.ok()) {
+        return makeTrackIndexError(tidx, rawTrackId, "Track not found for clip: " + rawTrackId);
     }
-    const std::string resolvedTrackId = getStringOr(tracks[*tidx], "id");
-    const std::string resolvedTrackType = getStringOr(tracks[*tidx], "type");
-    if (getBoolOr(tracks[*tidx], "locked", false)) {
+    const std::string resolvedTrackId = getStringOr(tracks[tidx.index], "id");
+    const std::string resolvedTrackType = getStringOr(tracks[tidx.index], "type");
+    if (getBoolOr(tracks[tidx.index], "locked", false)) {
         return makeOpError("conflict", "Cannot add clip to locked track: " + resolvedTrackId);
     }
 
@@ -6904,22 +6952,22 @@ OpExecResult opPatchClip(Ordered& doc, const Ordered& op, std::string_view, std:
         }
         const Ordered& tracks = ensureArrayField(doc, "tracks");
         const auto tidx = findTrackIndex(tracks, tv->get<std::string>());
-        if (!tidx.has_value()) {
-            return makeOpError("not_found", "Track not found: " + tv->get<std::string>());
+        if (!tidx.ok()) {
+            return makeTrackIndexError(tidx, tv->get<std::string>(), "Track not found: " + tv->get<std::string>());
         }
-        if (getBoolOr(tracks[*tidx], "locked", false)) {
+        if (getBoolOr(tracks[tidx.index], "locked", false)) {
             return makeOpError("conflict", "Target track is locked");
         }
-        resolvedPatchTrackId = getStringOr(tracks[*tidx], "id");
-        resolvedPatchTrackType = getStringOr(tracks[*tidx], "type");
+        resolvedPatchTrackId = getStringOr(tracks[tidx.index], "id");
+        resolvedPatchTrackType = getStringOr(tracks[tidx.index], "type");
     }
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    const Ordered before = clips[*idx];
+    const Ordered before = clips[idx.index];
     if (isClipLocked(doc, before)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -6942,7 +6990,7 @@ OpExecResult opPatchClip(Ordered& doc, const Ordered& op, std::string_view, std:
     }
     const bool changed = (staged != before);
     if (changed) {
-        clips[*idx] = std::move(staged);
+        clips[idx.index] = std::move(staged);
     }
     return OpExecResult{true, changed, {}, {}, Ordered::object()};
 }
@@ -7169,14 +7217,14 @@ OpExecResult opSetClipSpeed(Ordered& doc, const Ordered& op, std::string_view, s
 
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
 
     const double newSpeed = speedVal->get<double>();
     const bool linked = getBoolOr(op, "linked", true);
     const bool ripple = getBoolOr(op, "ripple", false);
-    const auto memberIds = expandMoveUnitIds(clips, {getStringOr(clips[*idx], "id")}, linked);
+    const auto memberIds = expandMoveUnitIds(clips, {getStringOr(clips[idx.index], "id")}, linked);
 
     for (const auto& c : clips) {
         if (memberIds.find(getStringOr(c, "id")) != memberIds.end()) {
@@ -7207,7 +7255,7 @@ OpExecResult opSetClipSpeed(Ordered& doc, const Ordered& op, std::string_view, s
         }
     }
 
-    const double primaryOldEnd = clipEndMs(clips[*idx]);
+    const double primaryOldEnd = clipEndMs(clips[idx.index]);
     double primaryDelta = 0.0;
     std::unordered_set<std::string> affectedTracks;
 
@@ -7249,7 +7297,7 @@ OpExecResult opSetClipSpeed(Ordered& doc, const Ordered& op, std::string_view, s
         }
         retimeCaptionInPlace(m, 0.0, oldRate / newSpeed);
         affectedTracks.insert(getStringOr(m, "trackId"));
-        if (i == *idx) {
+        if (i == idx.index) {
             primaryDelta = nextDur - oldDur;
         }
     }
@@ -7296,10 +7344,10 @@ OpExecResult opSetClipOptionalObjectField(
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }
@@ -7345,10 +7393,10 @@ OpExecResult opSetClipsGain(Ordered& doc, const Ordered& op, std::string_view, s
 
     for (const auto& rid : clipIds) {
         const auto idx = findClipIndex(clips, rid);
-        if (!idx.has_value()) {
-            return makeOpError("not_found", "Clip not found: " + rid);
+        if (!idx.ok()) {
+            return makeClipIndexError(idx, rid, "Clip not found: " + rid);
         }
-        Ordered& clip = clips[*idx];
+        Ordered& clip = clips[idx.index];
         if (isClipLocked(doc, clip)) {
             continue;
         }
@@ -7385,10 +7433,10 @@ OpExecResult opSetTrackMixer(Ordered& doc, const Ordered& op, std::string_view, 
     }
     Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto idx = findTrackIndex(tracks, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Track not found: " + rawId);
+    if (!idx.ok()) {
+        return makeTrackIndexError(idx, rawId, "Track not found: " + rawId);
     }
-    Ordered& track = tracks[*idx];
+    Ordered& track = tracks[idx.index];
     const Ordered before = track;
     if (volVal != nullptr) {
         track["volumeDb"] = volVal->get<double>();
@@ -7407,10 +7455,10 @@ OpExecResult opSetTrackEffects(Ordered& doc, const Ordered& op, std::string_view
     }
     Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto idx = findTrackIndex(tracks, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Track not found: " + rawId);
+    if (!idx.ok()) {
+        return makeTrackIndexError(idx, rawId, "Track not found: " + rawId);
     }
-    Ordered& track = tracks[*idx];
+    Ordered& track = tracks[idx.index];
     if (hasKey(track, "effects") && track.at("effects") == *effectsVal) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
@@ -7426,10 +7474,10 @@ OpExecResult opSetTrackInstrument(Ordered& doc, const Ordered& op, std::string_v
     }
     Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto idx = findTrackIndex(tracks, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Track not found: " + rawId);
+    if (!idx.ok()) {
+        return makeTrackIndexError(idx, rawId, "Track not found: " + rawId);
     }
-    Ordered& track = tracks[*idx];
+    Ordered& track = tracks[idx.index];
     if (hasKey(track, "instrument") && track.at("instrument") == *instVal) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
@@ -7445,8 +7493,8 @@ OpExecResult opSetTrackChords(Ordered& doc, const Ordered& op, std::string_view,
     }
     Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto idx = findTrackIndex(tracks, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Track not found: " + rawId);
+    if (!idx.ok()) {
+        return makeTrackIndexError(idx, rawId, "Track not found: " + rawId);
     }
     std::vector<Ordered> sorted(chordsVal->begin(), chordsVal->end());
     std::stable_sort(sorted.begin(), sorted.end(), [](const Ordered& a, const Ordered& b) {
@@ -7456,7 +7504,7 @@ OpExecResult opSetTrackChords(Ordered& doc, const Ordered& op, std::string_view,
     for (auto& ch : sorted) {
         nextChords.push_back(std::move(ch));
     }
-    Ordered& track = tracks[*idx];
+    Ordered& track = tracks[idx.index];
     if (hasKey(track, "chords") && track.at("chords") == nextChords) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
@@ -7484,10 +7532,10 @@ OpExecResult opSetClipStepPattern(Ordered& doc, const Ordered& op, std::string_v
     }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
-    if (!idx.has_value()) {
-        return makeOpError("not_found", "Clip not found: " + rawId);
+    if (!idx.ok()) {
+        return makeClipIndexError(idx, rawId, "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
+    Ordered& clip = clips[idx.index];
     if (isClipLocked(doc, clip)) {
         return makeOpError("conflict", "Clip is locked");
     }

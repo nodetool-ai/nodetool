@@ -6,24 +6,27 @@
  * - CARBON-CRIT-9: unified DocumentCoreComposeInverseArgs & S0 reconstruction from S1
  * - CARBON-CRIT-12: scoped undo-GC listeners, disposal, and no "default" fallback
  */
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
 import {
   Asset,
   Project,
   closeDb,
-  getPortableDb,
   initTestDb,
   notifyLiveHistoryRemoved
 } from "@nodetool-ai/models";
 import { notifyUndoEntriesRemoved } from "@nodetool-ai/asset-services";
+import { DOCUMENT_LIVE_REQUIRED_CAPABILITIES } from "@nodetool-ai/protocol";
 import { createLocalWorkspace } from "@nodetool-ai/runtime";
 import {
   DrizzleDocumentPersistence,
+  clearServerDocumentBackendResolver,
+  connectServerDocumentBackend,
   createServerWorkspaceDocumentBackend,
+  getActiveDocumentPersistenceCount,
+  installServerDocumentBackendResolver,
   resetServerDocumentBackendDefaults
 } from "../src/lib/document-backend.js";
 import {
@@ -608,6 +611,252 @@ describe("Gemini Carbon critical review TS fixes", () => {
       expect(await storeDefault.readUndoBlob(unrefDefault)).not.toBeNull();
 
       backendB.dispose();
+    });
+  });
+
+  describe("SOL-FINAL-2: JSON-backed model3d file authority & persistence", () => {
+    it("prefers workspace JSON over stale metadata.scene, writes edits back to disk with hash/size updates, and leaves binary .glb untouched", async () => {
+      await initTestDb();
+      const tmpRoot = await mkdtemp(join(tmpdir(), "nt-sol-final-2-"));
+      try {
+        const userId = "user_sol_final_2";
+        const projectId = `personal:${userId}`;
+        await Project.create<Project>({
+          id: projectId,
+          user_id: userId,
+          name: "Sol Final 2 Project"
+        });
+        const workspace = createLocalWorkspace(tmpRoot);
+        const evaluator = makeEvaluator();
+        const backend = createServerWorkspaceDocumentBackend({
+          evaluator,
+          resolveWorkspace: async () => workspace
+        });
+        const persistence = new DrizzleDocumentPersistence({
+          resolveWorkspace: async () => workspace
+        });
+
+        // JSON .gltf with stale metadata.scene in DB.
+        const diskScene = {
+          objects: [{ id: "obj_disk", kind: "box", name: "Disk Box", position: [0, 0, 0] }],
+          selectedTarget: null
+        };
+        const gltfPath = join(tmpRoot, "scene.gltf");
+        const initialBytes = new TextEncoder().encode(JSON.stringify(diskScene));
+        await writeFile(gltfPath, initialBytes);
+
+        const gltfAsset = await Asset.create<Asset>({
+          id: hexId(5101),
+          user_id: userId,
+          project_id: projectId,
+          name: "scene.gltf",
+          content_type: "model/gltf+json",
+          workspace_path: "scene.gltf",
+          content_hash: sha256HexOfBytes(initialBytes),
+          size: initialBytes.byteLength,
+          metadata: {
+            scene: {
+              objects: [{ id: "obj_stale", kind: "box", name: "Stale Meta", position: [0, 0, 0] }],
+              selectedTarget: null
+            }
+          }
+        });
+
+        // 1. loadRow must prefer disk JSON over stale metadata.scene.
+        const loaded = await persistence.loadRow("model3d", gltfAsset.id);
+        expect(loaded).not.toBeNull();
+        expect((loaded!.document as Record<string, unknown>)["scene"]).toEqual(diskScene);
+        expect((loaded!.document as Record<string, unknown>)["model3d_file_is_json"]).toBe(true);
+
+        // 2. applyOp must persist updated JSON to workspace_path and update content_hash/size.
+        const opRes = await backend.applyOp({
+          userId,
+          kind: "model3d",
+          id: gltfAsset.id,
+          op: { op: "select_object", target: "obj_disk" },
+          expectedRevision: 0,
+          mutationId: hexId(5102),
+          idSeed: hexId(5103)
+        });
+        expect(opRes.revision).toBe(1);
+
+        const writtenBytes = new Uint8Array(await readFile(gltfPath));
+        const writtenJson = JSON.parse(new TextDecoder().decode(writtenBytes)) as Record<string, unknown>;
+        expect(writtenJson["selectedTarget"]).toBe("obj_disk");
+        expect(writtenJson["objects"]).toEqual(diskScene.objects);
+
+        const updatedRow = await Asset.find(userId, gltfAsset.id);
+        expect(updatedRow?.content_hash).toBe(sha256HexOfBytes(writtenBytes));
+        expect(updatedRow?.size).toBe(writtenBytes.byteLength);
+        expect((updatedRow?.metadata?.["scene"] as Record<string, unknown>)["selectedTarget"]).toBe("obj_disk");
+
+        // 3. Even if metadata.scene becomes stale again, reload reads the authoritative file on disk.
+        updatedRow!.metadata = {
+          scene: { objects: [], selectedTarget: null }
+        };
+        await updatedRow!.save();
+        const reloaded = await persistence.loadRow("model3d", gltfAsset.id);
+        expect(
+          ((reloaded!.document as Record<string, unknown>)["scene"] as Record<string, unknown>)["selectedTarget"]
+        ).toBe("obj_disk");
+
+        // 4. Binary .glb asset leaves binary bytes untouched and updates only metadata.scene.
+        const glbBytes = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0, 12, 0, 0, 0]);
+        const glbPath = join(tmpRoot, "overlay.glb");
+        await writeFile(glbPath, glbBytes);
+        const glbAsset = await Asset.create<Asset>({
+          id: hexId(5110),
+          user_id: userId,
+          project_id: projectId,
+          name: "overlay.glb",
+          content_type: "model/gltf-binary",
+          workspace_path: "overlay.glb",
+          content_hash: sha256HexOfBytes(glbBytes),
+          size: glbBytes.byteLength,
+          metadata: {
+            scene: {
+              objects: [{ id: "glb_obj", kind: "box", name: "GLB Box", position: [0, 0, 0] }],
+              selectedTarget: null
+            }
+          }
+        });
+        const glbLoaded = await persistence.loadRow("model3d", glbAsset.id);
+        expect((glbLoaded!.document as Record<string, unknown>)["model3d_file_is_json"]).toBe(false);
+        const glbOp = await backend.applyOp({
+          userId,
+          kind: "model3d",
+          id: glbAsset.id,
+          op: { op: "select_object", target: "glb_obj" },
+          expectedRevision: 0,
+          mutationId: hexId(5111),
+          idSeed: hexId(5112)
+        });
+        expect(glbOp.revision).toBe(1);
+        expect(new Uint8Array(await readFile(glbPath))).toEqual(glbBytes);
+        const glbRowAfter = await Asset.find(userId, glbAsset.id);
+        expect((glbRowAfter?.metadata?.["scene"] as Record<string, unknown>)["selectedTarget"]).toBe("glb_obj");
+
+        backend.dispose();
+      } finally {
+        await rm(tmpRoot, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("SOL-FINAL-6: backend shutdown and resolver cleanup dispose persistence instances", () => {
+    it("leaves zero leaked persistence instances or GC listeners across daemon, fallback, failure, and resolver cycles", async () => {
+      await initTestDb();
+      resetServerDocumentBackendDefaults();
+      expect(getActiveDocumentPersistenceCount()).toBe(0);
+
+      const userId = "user_sol_final_6";
+      const projectId = `personal:${userId}`;
+      await Project.create<Project>({
+        id: projectId,
+        user_id: userId,
+        name: "Sol Final 6"
+      });
+      const blobSpy = vi.fn(async () => null);
+
+      // 1. Daemon-mode connect + close.
+      const daemonClose = vi.fn(async () => undefined);
+      const daemonHandle = await connectServerDocumentBackend({
+        database: "/tmp/nonexistent-sol-final-6.sqlite",
+        resolveUndoBlobStore: blobSpy,
+        connectClient: async () =>
+          ({
+            welcome: {
+              owner: "1",
+              capabilities: [...DOCUMENT_LIVE_REQUIRED_CAPABILITIES]
+            },
+            capabilities: new Set(DOCUMENT_LIVE_REQUIRED_CAPABILITIES),
+            call: vi.fn(),
+            subscribe: () => () => undefined,
+            close: daemonClose
+          }) as unknown as Parameters<
+            typeof connectServerDocumentBackend
+          >[0] extends { connectClient?: (opts: infer _O) => Promise<infer C> }
+            ? C
+            : never
+      });
+      expect(daemonHandle.mode).toBe("daemon");
+      expect(getActiveDocumentPersistenceCount()).toBe(1);
+      await daemonHandle.close();
+      expect(daemonClose).toHaveBeenCalledTimes(1);
+      expect(getActiveDocumentPersistenceCount()).toBe(0);
+
+      // 2. missing_capability fallback connect + close.
+      const fallback1 = await connectServerDocumentBackend({
+        database: "/tmp/nonexistent-sol-final-6.sqlite",
+        resolveUndoBlobStore: blobSpy,
+        connectClient: async () => {
+          throw { code: "missing_capability", message: "no live docs" };
+        }
+      });
+      expect(fallback1.mode).toBe("workspace_fallback");
+      expect(getActiveDocumentPersistenceCount()).toBe(1);
+      await fallback1.close();
+      expect(getActiveDocumentPersistenceCount()).toBe(0);
+
+      // 3. Upgrade-check fallback connect + close.
+      const fallback2 = await connectServerDocumentBackend({
+        database: "/tmp/nonexistent-sol-final-6.sqlite",
+        resolveUndoBlobStore: blobSpy,
+        retireDaemon: async () => undefined,
+        connectClient: async () =>
+          ({
+            welcome: { owner: "1", capabilities: [] },
+            capabilities: new Set<string>(),
+            call: vi.fn(),
+            subscribe: () => () => undefined,
+            close: vi.fn(async () => undefined)
+          }) as unknown as Parameters<
+            typeof connectServerDocumentBackend
+          >[0] extends { connectClient?: (opts: infer _O) => Promise<infer C> }
+            ? C
+            : never
+      });
+      expect(fallback2.mode).toBe("workspace_fallback");
+      expect(getActiveDocumentPersistenceCount()).toBe(1);
+      await fallback2.close();
+      expect(getActiveDocumentPersistenceCount()).toBe(0);
+
+      // 4. Connection failure disposes immediately.
+      await expect(
+        connectServerDocumentBackend({
+          database: "/tmp/nonexistent-sol-final-6.sqlite",
+          resolveUndoBlobStore: blobSpy,
+          connectClient: async () => {
+            throw new Error("connection refused");
+          }
+        })
+      ).rejects.toThrow("connection refused");
+      expect(getActiveDocumentPersistenceCount()).toBe(0);
+
+      // 5. Replacing and clearing resolver disposes internally owned instances.
+      installServerDocumentBackendResolver({
+        usingDaemonDb: () => false,
+        daemonBackend: null
+      });
+      expect(getActiveDocumentPersistenceCount()).toBe(1);
+      installServerDocumentBackendResolver({
+        usingDaemonDb: () => false,
+        daemonBackend: null
+      });
+      expect(getActiveDocumentPersistenceCount()).toBe(1);
+      clearServerDocumentBackendResolver();
+      expect(getActiveDocumentPersistenceCount()).toBe(0);
+
+      // Verify zero leaked GC listeners respond to history removal.
+      blobSpy.mockClear();
+      notifyLiveHistoryRemoved({
+        kind: "image_document",
+        documentIds: ["sk_after_close"],
+        userId,
+        projectId
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(blobSpy).not.toHaveBeenCalled();
     });
   });
 });

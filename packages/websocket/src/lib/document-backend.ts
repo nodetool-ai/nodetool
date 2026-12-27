@@ -1451,10 +1451,8 @@ export class DrizzleDocumentPersistence
           doc["text"] = content;
           doc["content"] = content;
         } else if (kind === "model3d") {
-          const metaScene = readCanonicalModel3dScene(row.metadata);
-          if (metaScene !== null) {
-            doc["scene"] = metaScene;
-          } else if (row.workspace_path) {
+          let fileIsJson = false;
+          if (row.workspace_path) {
             const workspace = await this.resolveWorkspaceFor({
               kind: "model3d",
               userId: row.user_id,
@@ -1466,10 +1464,18 @@ export class DrizzleDocumentPersistence
                 const parsed = parseJsonSafe(utf8Decoder.decode(rawBytes), null);
                 if (isRecord(parsed)) {
                   doc["scene"] = parsed;
+                  fileIsJson = true;
                 }
               }
             }
           }
+          if (!fileIsJson) {
+            const metaScene = readCanonicalModel3dScene(row.metadata);
+            if (metaScene !== null) {
+              doc["scene"] = metaScene;
+            }
+          }
+          doc["model3d_file_is_json"] = fileIsJson;
         }
         return {
           id: row.id,
@@ -3521,37 +3527,52 @@ export async function connectServerDocumentBackend(
         daemonBackend: null,
         workspaceBackend,
         retired: false,
-        async close() {}
+        async close() {
+          workspaceBackend.dispose();
+        }
       };
     }
+    workspaceBackend.dispose();
     throw error;
   }
 
   let activeClient: DocumentDaemonClient = initialClient;
-  const resolved = await connectDaemonDocumentBackendWithFallback({
-    client: initialClient,
-    retireAndReconnect: async (staleClient) => {
-      try {
-        if (options.retireDaemon) {
-          await options.retireDaemon(options.database);
-        } else if (typeof staleClient.retire === "function") {
-          await staleClient.retire("upgrade");
-        } else {
-          const endpoint = await endpointFor(
-            dirname(options.database),
-            basename(options.database)
-          );
-          await requestRetire(endpoint, SHIPPED_DAEMON_VERSION);
+  let resolved: Awaited<
+    ReturnType<typeof connectDaemonDocumentBackendWithFallback>
+  >;
+  try {
+    resolved = await connectDaemonDocumentBackendWithFallback({
+      client: initialClient,
+      retireAndReconnect: async (staleClient) => {
+        try {
+          if (options.retireDaemon) {
+            await options.retireDaemon(options.database);
+          } else if (typeof staleClient.retire === "function") {
+            await staleClient.retire("upgrade");
+          } else {
+            const endpoint = await endpointFor(
+              dirname(options.database),
+              basename(options.database)
+            );
+            await requestRetire(endpoint, SHIPPED_DAEMON_VERSION);
+          }
+        } finally {
+          await staleClient.close?.().catch(() => undefined);
         }
-      } finally {
-        await staleClient.close?.().catch(() => undefined);
-      }
-      const nextClient = await openClient();
-      activeClient = nextClient;
-      return nextClient;
-    },
-    fallbackBackend: () => workspaceBackend
-  });
+        const nextClient = await openClient();
+        activeClient = nextClient;
+        return nextClient;
+      },
+      fallbackBackend: () => workspaceBackend
+    });
+  } catch (error) {
+    await activeClient.close?.().catch(() => undefined);
+    if (activeClient !== initialClient) {
+      await initialClient.close?.().catch(() => undefined);
+    }
+    workspaceBackend.dispose();
+    throw error;
+  }
 
   if (resolved.mode === "workspace-fallback") {
     // Close both original and replacement clients if still open to prevent leaking sockets.
@@ -3572,7 +3593,9 @@ export async function connectServerDocumentBackend(
       daemonBackend: null,
       workspaceBackend,
       retired: resolved.retired,
-      async close() {}
+      async close() {
+        workspaceBackend.dispose();
+      }
     };
   }
 
@@ -3583,7 +3606,11 @@ export async function connectServerDocumentBackend(
     workspaceBackend,
     retired: resolved.retired,
     async close() {
-      await resolved.client.close?.();
+      try {
+        await resolved.client.close?.();
+      } finally {
+        workspaceBackend.dispose();
+      }
     }
   };
 }
@@ -3593,8 +3620,17 @@ export async function connectServerDocumentBackend(
 let defaultNativeDocumentCoreEvaluator: NativeDocumentCoreEvaluator | null =
   null;
 let defaultServerDocumentCoreEvaluator: DocumentCoreEvaluator | undefined;
-let defaultServerWorkspaceDocumentBackend: WorkspaceDocumentBackend | null =
-  null;
+let defaultServerWorkspaceDocumentBackend:
+  | (WorkspaceDocumentBackend & { dispose(): void })
+  | null = null;
+let ownedInstalledWorkspaceBackend:
+  | (WorkspaceDocumentBackend & { dispose(): void })
+  | null = null;
+
+/** Return the count of currently registered server persistence instances. */
+export function getActiveDocumentPersistenceCount(): number {
+  return activePersistenceInstances.size;
+}
 
 function getDefaultNativeDocumentCoreEvaluator(): NativeDocumentCoreEvaluator {
   defaultNativeDocumentCoreEvaluator ??= createNativeDocumentCoreEvaluator();
@@ -3612,6 +3648,7 @@ export function setServerDocumentCoreEvaluator(
   evaluator: DocumentCoreEvaluator | undefined
 ): void {
   defaultServerDocumentCoreEvaluator = evaluator;
+  defaultServerWorkspaceDocumentBackend?.dispose();
   defaultServerWorkspaceDocumentBackend = null;
 }
 
@@ -3642,11 +3679,20 @@ export interface InstallServerDocumentBackendResolverOptions {
 export function installServerDocumentBackendResolver(
   args: InstallServerDocumentBackendResolverOptions
 ): void {
+  const createdInternally = args.workspaceBackend === undefined;
   const workspaceBackend =
     args.workspaceBackend ??
     createServerWorkspaceDocumentBackend({
       evaluator: getServerDocumentCoreEvaluator()
     });
+  if (ownedInstalledWorkspaceBackend !== null) {
+    ownedInstalledWorkspaceBackend.dispose();
+    ownedInstalledWorkspaceBackend = null;
+  }
+  if (createdInternally) {
+    ownedInstalledWorkspaceBackend =
+      workspaceBackend as WorkspaceDocumentBackend & { dispose(): void };
+  }
   setDocumentBackendResolver((userId) => {
     const useDaemon =
       args.daemonBackend !== null &&
@@ -3687,6 +3733,10 @@ export function getServerDocumentBackend(userId: string): DocumentBackend {
 export function clearServerDocumentBackendResolver(): void {
   clearDocumentBackendResolver();
   setDocumentBackendPortResolver(null);
+  if (ownedInstalledWorkspaceBackend !== null) {
+    ownedInstalledWorkspaceBackend.dispose();
+    ownedInstalledWorkspaceBackend = null;
+  }
 }
 
 /** Reset lazy default workspace backend, active persistence listeners, and evaluator overrides (for tests). */
@@ -3696,6 +3746,7 @@ export function resetServerDocumentBackendDefaults(): void {
   }
   activePersistenceInstances.clear();
   activePersistenceCleanup.clear();
+  ownedInstalledWorkspaceBackend = null;
   defaultServerWorkspaceDocumentBackend = null;
   defaultServerDocumentCoreEvaluator = undefined;
   defaultNativeDocumentCoreEvaluator = null;

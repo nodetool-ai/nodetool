@@ -424,6 +424,25 @@ Ordered buildCoreEnvelope(const LoadedDoc& loaded, const Ordered& innerDoc) {
     return env;
 }
 
+std::string_view stripOptionalUtf8Bom(std::string_view bytes) noexcept {
+    if (bytes.size() >= 3 &&
+        static_cast<unsigned char>(bytes[0]) == 0xEF &&
+        static_cast<unsigned char>(bytes[1]) == 0xBB &&
+        static_cast<unsigned char>(bytes[2]) == 0xBF) {
+        return bytes.substr(3);
+    }
+    return bytes;
+}
+
+bool looksLikeJsonObjectBytes(std::string_view bytes) noexcept {
+    const std::string_view view = stripOptionalUtf8Bom(bytes);
+    for (const char ch : view) {
+        if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') continue;
+        return ch == '{';
+    }
+    return false;
+}
+
 // Builds the live `document` object for a loaded row.
 Ordered documentPayloadOf(sqlite3* db, const std::string& userId, const LoadedDoc& loaded) {
     if (loaded.kind == "workflow") {
@@ -508,9 +527,11 @@ Ordered documentPayloadOf(sqlite3* db, const std::string& userId, const LoadedDo
         doc["size"] = savesql::integerOf(loaded.row, "size");
         const std::string rel = fileRelPathForAuthoritative(loaded.kind, loaded.row);
         std::optional<Ordered> scene;
-        if (const auto bytes = readProjectFileBytes(db, userId, loaded, rel); bytes && !bytes->empty() && bytes->front() == '{') {
-            Ordered parsed = parseOrderedStrictOrCorrupt(*bytes, "model3d " + loaded.id + " scene file");
-            if (parsed.is_object() && parsed.contains("objects") && parsed["objects"].is_array()) {
+        if (const auto bytes = readProjectFileBytes(db, userId, loaded, rel);
+            bytes && looksLikeJsonObjectBytes(*bytes)) {
+            Ordered parsed = parseOrderedStrictOrCorrupt(std::string(stripOptionalUtf8Bom(*bytes)),
+                                                         "model3d " + loaded.id + " scene file");
+            if (parsed.is_object()) {
                 scene = std::move(parsed);
             }
         }
@@ -1805,6 +1826,22 @@ void persistImageDocumentRow(sqlite3* db, const Row& priorRow, const std::string
     syncDocumentAssetRefs(db, "image_document", docId, serialized, nextUpdatedAt);
 }
 
+void clearModel3dMetadataSceneIfPresent(sqlite3* db, const Row& priorRow, const std::string& userId,
+                                        const std::string& docId) {
+    const auto priorMeta = savesql::optionalText(priorRow, "metadata");
+    if (!priorMeta || priorMeta->empty()) return;
+    Ordered parsed = Ordered::parse(*priorMeta, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) return;
+    if (!parsed.contains("scene") && !parsed.contains("model3d_scene")) return;
+    parsed.erase("scene");
+    parsed.erase("model3d_scene");
+    Statement upd(db, "UPDATE nodetool_assets SET metadata = ? WHERE id = ? AND user_id = ?");
+    if (!upd.text(savejson::stringify(parsed, 0)).text(docId).text(userId).done()) {
+        throw store::refuse(ErrorCode::Internal,
+                            std::string("failed clearing stale model3d metadata scene: ") + sqlite3_errmsg(db));
+    }
+}
+
 void persistModel3dMetadataScene(sqlite3* db, const Row& priorRow, const std::string& userId, const std::string& docId,
                                  const Ordered& sceneDoc, std::int64_t nextRev, const std::string& nextUpdatedAt) {
     Ordered meta = Ordered::object();
@@ -2454,13 +2491,14 @@ std::string loadExtraCoreInitJson(sqlite3* db, const std::string& userId, const 
             model3dFileIsJsonOut = true;
             return {};
         }
-        if (bytes->front() == '{') {
+        if (looksLikeJsonObjectBytes(*bytes)) {
+            const std::string_view jsonView = stripOptionalUtf8Bom(*bytes);
             Ordered parsed;
             std::string parseErr;
-            if (savejson::parseStrict(*bytes, parsed, parseErr) && parsed.is_object()) {
+            if (savejson::parseStrict(jsonView, parsed, parseErr) && parsed.is_object()) {
                 model3dFileIsJsonOut = true;
                 if (baseFileHashOut != nullptr) *baseFileHashOut = wire::sha256Hex(*bytes);
-                return *bytes;
+                return std::string(jsonView);
             }
         }
         if (const auto metaText = savesql::optionalText(loaded.row, "metadata"); metaText && !metaText->empty()) {
@@ -2520,6 +2558,7 @@ void persistExtraCoreDocument(sqlite3* db, const fs::path& database, const Folde
                                                baseFileHash, true,
                                                preparedFiles, std::move(stagedRegistry), std::move(hooks));
                 updateAuthoritativeRow(db, loaded, userId, bytes, nextRev, nextUpdatedAt);
+                clearModel3dMetadataSceneIfPresent(db, loaded.row, userId, loaded.id);
             } else {
                 persistModel3dMetadataScene(db, loaded.row, userId, loaded.id, nextDoc, nextRev, nextUpdatedAt);
             }
@@ -3164,6 +3203,9 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
                     if (pub.newBlobHash) effectiveForwardPayload = formatSnapshotPayload(forwardPayload, *pub.newBlobHash);
                 }
                 updateAuthoritativeRow(db, loaded, request.userId, bytesToWrite, nextRev, nextUpdatedAt, pub.newGameDraftVersionId);
+                if (kind == "model3d" && looksLikeJsonObjectBytes(bytesToWrite)) {
+                    clearModel3dMetadataSceneIfPresent(db, loaded.row, request.userId, loaded.id);
+                }
             }
         } else {
             std::string serializedNext;
@@ -3489,6 +3531,9 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
                                                               preservePriorBlob, false, baseFileHash, true,
                                                               preparedFiles, std::move(stagedRegistry), hooks);
                     updateAuthoritativeRow(db, loaded, request.userId, bytesToWrite, nextRev, nextUpdatedAt, pub.newGameDraftVersionId);
+                    if (kind == "model3d" && looksLikeJsonObjectBytes(bytesToWrite)) {
+                        clearModel3dMetadataSceneIfPresent(db, loaded.row, request.userId, loaded.id);
+                    }
                 }
             } else {
                 const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
