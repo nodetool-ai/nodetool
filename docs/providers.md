@@ -180,9 +180,9 @@ Mistral runs chat models (Mistral, Mixtral) plus one embedding model, `mistral-e
 
 Alibaba Cloud Model Studio serves the Qwen chat models, including the Qwen3-VL vision line, with streaming and tool calling. The same key generates media: Wan video, Qwen-Image and Wan image generation, and `qwen3-tts-flash` speech. Cloud only, keyed by `DASHSCOPE_API_KEY`. Get a key at [Model Studio](https://modelstudio.console.alibabacloud.com/). Keys belong to one region, and a key from the Beijing region needs `DASHSCOPE_REGION` set to `china`. Not every model is offered in every region. See [Regional endpoints](developer/providers/index.md#regional-endpoints).
 
-#### Singapore Token Plan
+#### Token Plan
 
-Select **Alibaba Cloud** and set `DASHSCOPE_API_KEY` to the key for your plan. Set `DASHSCOPE_BASE_URL` to `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`. This endpoint selects **HappyWan** (`happywan`) and **Wan 3.0 Video** (`wan3.0-video`) in both video pickers. Availability depends on your plan. Other endpoints keep the existing Wan catalog.
+Select **Alibaba Cloud** and set `DASHSCOPE_API_KEY` to the key for your plan. Set `DASHSCOPE_BASE_URL` to `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1` (Singapore) or `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` (Beijing). These endpoints select **HappyWan** (`happywan`) and **Wan 3.0 Video** (`wan3.0-video`) in both video pickers. Availability depends on your plan. Other endpoints keep the existing Wan catalog.
 
 If a custom OpenAI-compatible endpoint lists an image model but returns an empty HTTP 404 when you generate a still, check the request path. Chat and model discovery use the compatible endpoint. The Alibaba Cloud provider sends image requests to `/api/v1/services/aigc/multimodal-generation/generation` and video jobs to `/api/v1/services/aigc/video-generation/video-synthesis` on the same host. For an existing storyboard, reselect the model under **Alibaba Cloud** so the shot uses the native provider.
 
