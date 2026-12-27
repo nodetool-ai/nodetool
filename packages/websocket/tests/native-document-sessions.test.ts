@@ -1990,8 +1990,12 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
 
       // Once the child later confirms exit, the deferred cleanup still finishes cleanly.
       confirmExit();
-      await new Promise((r) => setTimeout(r, 25));
-      expect(existsSync(sessionTempDir)).toBe(false);
+      await vi.waitFor(
+        () => {
+          expect(existsSync(sessionTempDir)).toBe(false);
+        },
+        { timeout: 2000, interval: 10 }
+      );
       expect(readdirSync(sessionRoot)).toEqual([]);
       expect(manager.activeCount).toBe(0);
     } finally {
