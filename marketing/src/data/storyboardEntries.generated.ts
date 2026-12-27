@@ -950,17 +950,17 @@ export const storyboardEntries = [
   {
     "slug": "mars-greenhouse",
     "route": "/storyboards/mars-greenhouse",
-    "title": "Mars Greenhouse",
-    "description": "An astronaut finds the first tomato ripening in a greenhouse on Mars.",
-    "brief": "An astronaut finds the first tomato ripening in a greenhouse on Mars. Strong colour story (red, green, white) and one emotional beat.",
-    "style": "Grounded sci-fi feature film, anamorphic look, subtle lens flares. Warm magenta-white grow lights inside, pale butterscotch sky outside.",
+    "title": "Storm on Mars",
+    "description": "A dust storm tears open a woman's home on Mars, and she has seconds of air left to save herself.",
+    "brief": "A woman lives alone in a small station on Mars. A dust storm hits and rips the wall of her room open. She has to reach her helmet and get out before the air is gone. Quiet at first, then violent, then silent.",
+    "style": "Live-action science-fiction feature film, 65mm look, spherical prime lenses, fine grain. Low light from a few real sources: cold daylight and one warm bulb before the storm, dirty brown storm light and one red lamp after it. Dust, scuffs and patches on every surface.",
     "tags": [
       "film",
       "science-fiction"
     ],
     "category": "film",
     "aspectRatio": "16:9",
-    "plannedSeconds": 15,
+    "plannedSeconds": 28.05,
     "bundle": "mars-greenhouse.storyboard.json",
     "video": {
       "src": "https://media.nodetool.ai/showcase/storyboards/mars-greenhouse/mars-greenhouse.mp4",
@@ -971,70 +971,109 @@ export const storyboardEntries = [
       },
       "width": 1280,
       "height": 720,
-      "duration": 15.02
+      "duration": 28.05
     },
     "shots": [
       {
         "number": 1,
-        "title": "Complex on the dunes",
-        "action": "A huge greenhouse complex of seven linked translucent domes and long glass tunnels glowing across red dunes under a pale sky, a tiny rover parked beside it for scale.",
+        "title": "Calm station",
+        "action": "A small station of seven patched domes sits on dark gravel under a huge pale sky, a rover parked beside it. A thin brown line lies along the horizon.",
         "framing": "Extreme wide shot",
-        "movement": "Slow push in",
-        "seconds": 3,
+        "movement": "Static",
+        "seconds": 3.05,
         "image": {
-          "src": "/storyboards/mars-greenhouse/complex-on-the-dunes.jpg",
+          "src": "/storyboards/mars-greenhouse/calm-station.jpg",
           "width": 1280,
           "height": 720
         }
       },
       {
         "number": 2,
-        "title": "Inside the great dome",
-        "action": "Wide view inside the largest dome: terraced hydroponic rows stretching far into the distance under a high curved ceiling, the astronaut a small figure in the central aisle, helmet on.",
+        "title": "She looks up",
+        "action": "A woman in a worn pressure suit, bareheaded, drinks coffee at her table. She stops, and her eyes go to the wall.",
         "framing": "Medium shot",
-        "movement": "Steadicam follow from behind",
-        "seconds": 3,
+        "movement": "Static",
+        "seconds": 3.75,
         "image": {
-          "src": "/storyboards/mars-greenhouse/inside-the-great-dome.jpg",
+          "src": "/storyboards/mars-greenhouse/she-looks-up.jpg",
           "width": 1280,
           "height": 720
         }
       },
       {
         "number": 3,
-        "title": "First tomato",
-        "action": "A single ripe red tomato hanging among green leaves.",
-        "framing": "Close up",
-        "movement": "Rack focus from leaves to fruit",
-        "seconds": 3,
+        "title": "Storm hits",
+        "action": "A wall of dust towers over the station and rolls across the domes. Static sparks jump on the metal ribs, the daylight dies, and one spark is left in the dark.",
+        "framing": "Wide shot",
+        "movement": "Static",
+        "seconds": 4.02,
         "image": {
-          "src": "/storyboards/mars-greenhouse/first-tomato.jpg",
+          "src": "/storyboards/mars-greenhouse/storm-hits.jpg",
           "width": 1280,
           "height": 720
         }
       },
       {
         "number": 4,
-        "title": "Cupped in hand",
-        "action": "Astronaut in her helmet cupping the tomato in her gloved hand, a quiet smile visible through the visor, warm light on her face.",
-        "framing": "Medium close up",
-        "movement": "Static",
-        "seconds": 3,
+        "title": "Wall tears",
+        "action": "The dome wall rips open above the bunk. The bulb dies, a red lamp comes on, books and papers fly, and she is thrown to the floor.",
+        "framing": "Wide shot",
+        "movement": "Handheld",
+        "seconds": 2.25,
         "image": {
-          "src": "/storyboards/mars-greenhouse/cupped-in-hand.jpg",
+          "src": "/storyboards/mars-greenhouse/wall-tears.jpg",
           "width": 1280,
           "height": 720
         }
       },
       {
         "number": 5,
-        "title": "Storm over the complex",
-        "action": "The whole greenhouse complex seen from high above, its seven glowing domes and tunnels small against the dunes, a vast dust storm rolling in on the horizon.",
-        "framing": "Wide shot",
-        "movement": "Crane up and back",
-        "seconds": 3,
+        "title": "Last breath",
+        "action": "She hangs from the table leg by one hand and reaches for her helmet. She breathes out one long white breath, lets go of the table, and grabs the helmet with both hands.",
+        "framing": "Medium shot",
+        "movement": "Handheld, low to the floor",
+        "seconds": 4.8,
         "image": {
-          "src": "/storyboards/mars-greenhouse/storm-over-the-complex.jpg",
+          "src": "/storyboards/mars-greenhouse/last-breath.jpg",
+          "width": 1280,
+          "height": 720
+        }
+      },
+      {
+        "number": 6,
+        "title": "Helmet locks",
+        "action": "She drives the helmet down over her head and locks it to the neck ring. There is frost on her brows. Her breath fogs the visor.",
+        "framing": "Close up",
+        "movement": "Handheld",
+        "seconds": 2.95,
+        "image": {
+          "src": "/storyboards/mars-greenhouse/helmet-locks.jpg",
+          "width": 1280,
+          "height": 720
+        }
+      },
+      {
+        "number": 7,
+        "title": "Crawl to the hatch",
+        "action": "Seen through the open hatch, she crawls across the floor toward the camera, the torn room and the red lamp behind her.",
+        "framing": "Wide shot",
+        "movement": "Static",
+        "seconds": 4.83,
+        "image": {
+          "src": "/storyboards/mars-greenhouse/crawl-to-the-hatch.jpg",
+          "width": 1280,
+          "height": 720
+        }
+      },
+      {
+        "number": 8,
+        "title": "Hatch shut",
+        "action": "The hatch closes and shuts out the storm light. She sits in the dark, her face lit by the helmet lamp.",
+        "framing": "Medium shot",
+        "movement": "Static",
+        "seconds": 2.4,
+        "image": {
+          "src": "/storyboards/mars-greenhouse/hatch-shut.jpg",
           "width": 1280,
           "height": 720
         }

@@ -103,8 +103,8 @@ export const contentDates: {
       "hash": "15aa859980022b99"
     },
     "/storyboards/mars-greenhouse": {
-      "date": "2026-10-06",
-      "hash": "a21f31c2b7bb5831"
+      "date": "2026-12-27",
+      "hash": "b0bbe20ca2ede2dc"
     },
     "/storyboards/morning-syrup": {
       "date": "2026-10-06",

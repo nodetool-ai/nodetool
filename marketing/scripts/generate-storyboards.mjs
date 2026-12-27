@@ -178,7 +178,9 @@ for (const name of files) {
     tags: bundle.tags,
     category: categoryOf(bundle.tags),
     aspectRatio: doc.aspectRatio,
-    plannedSeconds: shots.reduce((sum, shot) => sum + shot.seconds, 0),
+    plannedSeconds: Number(
+      shots.reduce((sum, shot) => sum + shot.seconds, 0).toFixed(2)
+    ),
     bundle: name,
     video: {
       src: `${MEDIA_BASE}/${slug}/${slug}.mp4`,

@@ -1726,25 +1726,37 @@
       "sha256": "d6188723dc3764a952bf90f140568234e482ef9597efa34f97843ea91ae334e9",
       "size": 71632
     },
-    "storyboards/mars-greenhouse/complex-on-the-dunes.jpg": {
-      "sha256": "618064187396bbb65e2b49857b5e2ca4aad42f60c7baed5b38e2032687a8c5c8",
-      "size": 103045
+    "storyboards/mars-greenhouse/calm-station.jpg": {
+      "sha256": "e87779e8dff1a50fd1343067b6e1deb5b3d269f51cd733163cfda0970b7346e8",
+      "size": 77667
     },
-    "storyboards/mars-greenhouse/cupped-in-hand.jpg": {
-      "sha256": "02ec1b0e3b4b1dcefe37f56f91904dbe1faef842d968675321e6e90b3bad4c24",
-      "size": 87714
+    "storyboards/mars-greenhouse/crawl-to-the-hatch.jpg": {
+      "sha256": "a06d3a7f7058176571799f5e6b295a9061f992c0c15c8835b2f4ffb2e4f25d48",
+      "size": 54399
     },
-    "storyboards/mars-greenhouse/first-tomato.jpg": {
-      "sha256": "3bb2d66499500891218d0bafcdbdc93271085f9fbaf67c5715a91fc6f9b11fb2",
-      "size": 92323
+    "storyboards/mars-greenhouse/hatch-shut.jpg": {
+      "sha256": "e453c3ddc730560abe88adc8355d06eda5903c2942901b3728a17bc8cb996bcf",
+      "size": 26998
     },
-    "storyboards/mars-greenhouse/inside-the-great-dome.jpg": {
-      "sha256": "ad8ce288b6222a41b4a9616df7d4cc011b554377378d7adc968676443b967d72",
-      "size": 104121
+    "storyboards/mars-greenhouse/helmet-locks.jpg": {
+      "sha256": "d5670cb009f7980f693325085b84a115c92d94b386cb79763dac24342eef042d",
+      "size": 40854
     },
-    "storyboards/mars-greenhouse/storm-over-the-complex.jpg": {
-      "sha256": "0f1163a02c2070d5433cc156088ac8f733b9207c9478dc1336445aa3baab5fb4",
-      "size": 111379
+    "storyboards/mars-greenhouse/last-breath.jpg": {
+      "sha256": "ce35e10924d77bee7d7f5b4b39cb31c452555b4d33bcf91df3cbe49c3a5a62c5",
+      "size": 57326
+    },
+    "storyboards/mars-greenhouse/she-looks-up.jpg": {
+      "sha256": "e3474f4e61358ab511fbff74dc78c10414cca4c9e1e41568442ed2aae0cad9df",
+      "size": 61985
+    },
+    "storyboards/mars-greenhouse/storm-hits.jpg": {
+      "sha256": "9c7dae00dd0ced67b6b25a0db2dfd50bff4181fb7465c689eea1bc1ab7bd14cc",
+      "size": 77814
+    },
+    "storyboards/mars-greenhouse/wall-tears.jpg": {
+      "sha256": "6d0c9883fdeb5b208a6503326f8caa70886e9d12b5d60e20c473638944776370",
+      "size": 73245
     },
     "storyboards/morning-syrup/fork-lift.jpg": {
       "sha256": "7cce70142a9001cea9a619427725e4a3881be384508112b303d33057239c16ab",
