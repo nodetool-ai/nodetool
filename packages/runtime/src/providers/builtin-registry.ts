@@ -275,6 +275,13 @@ registerBuiltinProvider(
   { TOAPIS_API_KEY: "" }
 );
 registerBuiltinProvider(
+  "kling_mcp",
+  () => import("./kling-mcp-provider.js").then((m) => m.KlingMcpProvider),
+  {},
+  {},
+  { displayName: "Kling AI MCP" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.KLING,
   () => import("./kling-provider.js").then((m) => m.KlingProvider),
   { KLING_API_KEY: "" },
