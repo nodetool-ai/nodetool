@@ -75,7 +75,9 @@ struct LaunchCandidate {
 
 // Discovers local Python worker launch candidates in priority order:
 // explicit command/args -> NODETOOL_PYTHON_BRIDGE_CMD -> NODETOOL_WORKER_CMD
-// -> NODETOOL_PYTHON -> active VIRTUAL_ENV / CONDA_PREFIX -> managed envs.
+// -> NODETOOL_PYTHON -> NODETOOL_CONDA_ENV -> active VIRTUAL_ENV ->
+// configured NodeTool env (settings.yaml CONDA_ENV / default conda_env) and
+// active CONDA_PREFIX (ordered by NODETOOL_HOST) -> managed envs.
 [[nodiscard]] std::vector<LaunchCandidate> discoverPythonLaunchCandidates(
     const PythonBridgeOptions& options);
 

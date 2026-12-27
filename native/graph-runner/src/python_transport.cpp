@@ -20,6 +20,7 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -58,6 +59,7 @@ namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
 constexpr std::size_t kMaxStderrLines = 200;
+constexpr std::size_t kMaxSettingsYamlBytes = std::size_t{64} * std::size_t{1024};
 constexpr std::string_view kReadyMarker = "NODETOOL_STDIO_READY";
 constexpr std::string_view kMissingRuntimePrefix = "MISSING_RUNTIME:python:";
 constexpr auto kDefaultWriteStallTimeout = std::chrono::seconds(5);
@@ -292,6 +294,213 @@ bool looksLikeNodeToolEnv(std::string_view envPath) {
   const std::string name = toLowerAscii(fs::path(envPath).filename().string());
   return name == "nodetool" || name == "nodetool_env" || name == "conda_env" ||
          normalized.find("/nodetool/conda_env") != std::string::npos;
+}
+
+// Extracts the top-level `CONDA_ENV` scalar from a NodeTool settings.yaml
+// buffer. Ignores blank lines, comments, and indented keys, and supports
+// optional single/double quotes and inline `#` comments.
+std::optional<std::string> parseCondaEnvFromYamlText(std::string_view content) {
+  std::optional<std::string> result;
+  std::size_t pos = 0;
+  if (content.starts_with("\xEF\xBB\xBF")) {
+    pos = 3;
+  }
+
+  while (pos < content.size()) {
+    const std::size_t nl = content.find('\n', pos);
+    const std::size_t lineEnd = (nl == std::string_view::npos) ? content.size() : nl;
+    std::string_view line = content.substr(pos, lineEnd - pos);
+    pos = (nl == std::string_view::npos) ? content.size() : (nl + 1);
+
+    if (!line.empty() && line.back() == '\r') {
+      line.remove_suffix(1);
+    }
+    if (line.empty() || line[0] == ' ' || line[0] == '\t' || line[0] == '#') {
+      continue;
+    }
+
+    std::string_view rest;
+    if (line.starts_with("CONDA_ENV")) {
+      rest = line.substr(9);
+    } else if (line.starts_with("\"CONDA_ENV\"") || line.starts_with("'CONDA_ENV'")) {
+      rest = line.substr(11);
+    } else {
+      continue;
+    }
+
+    while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t')) {
+      rest.remove_prefix(1);
+    }
+    if (rest.empty() || rest.front() != ':') {
+      continue;
+    }
+    rest.remove_prefix(1);
+
+    while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t')) {
+      rest.remove_prefix(1);
+    }
+    if (rest.empty() || rest.front() == '#') {
+      result.reset();
+      continue;
+    }
+
+    std::string value;
+    if (rest.front() == '\'') {
+      bool closed = false;
+      std::size_t i = 1;
+      while (i < rest.size()) {
+        if (rest[i] == '\'') {
+          if (i + 1 < rest.size() && rest[i + 1] == '\'') {
+            value.push_back('\'');
+            i += 2;
+            continue;
+          }
+          closed = true;
+          ++i;
+          break;
+        }
+        value.push_back(rest[i]);
+        ++i;
+      }
+      if (!closed) continue;
+      while (i < rest.size() && (rest[i] == ' ' || rest[i] == '\t')) ++i;
+      if (i < rest.size() && rest[i] != '#') continue;
+    } else if (rest.front() == '"') {
+      bool closed = false;
+      std::size_t i = 1;
+      while (i < rest.size()) {
+        const char c = rest[i];
+        if (c == '\\' && i + 1 < rest.size()) {
+          const char next = rest[i + 1];
+          switch (next) {
+            case 'n': value.push_back('\n'); break;
+            case 'r': value.push_back('\r'); break;
+            case 't': value.push_back('\t'); break;
+            default: value.push_back(next); break;
+          }
+          i += 2;
+          continue;
+        }
+        if (c == '"') {
+          closed = true;
+          ++i;
+          break;
+        }
+        value.push_back(c);
+        ++i;
+      }
+      if (!closed) continue;
+      while (i < rest.size() && (rest[i] == ' ' || rest[i] == '\t')) ++i;
+      if (i < rest.size() && rest[i] != '#') continue;
+    } else {
+      std::size_t end = rest.size();
+      for (std::size_t i = 0; i < rest.size(); ++i) {
+        if (rest[i] == '#' && i > 0 && (rest[i - 1] == ' ' || rest[i - 1] == '\t')) {
+          end = i;
+          break;
+        }
+      }
+      value = trimAscii(rest.substr(0, end));
+      if (value == "~" || value == "null" || value == "Null" || value == "NULL") {
+        result.reset();
+        continue;
+      }
+    }
+
+    value = trimAscii(value);
+    if (!value.empty()) {
+      result = std::move(value);
+    } else {
+      result.reset();
+    }
+  }
+  return result;
+}
+
+std::optional<std::string> readCondaEnvFromSettingsYaml(const fs::path& settingsPath) {
+  if (settingsPath.empty()) return std::nullopt;
+  std::error_code ec;
+  if (!fs::is_regular_file(settingsPath, ec) || ec) return std::nullopt;
+  const std::uintmax_t fileSize = fs::file_size(settingsPath, ec);
+  if (ec || fileSize == 0 || fileSize > kMaxSettingsYamlBytes) return std::nullopt;
+
+  std::ifstream in(settingsPath, std::ios::binary);
+  if (!in.is_open()) return std::nullopt;
+  std::string buffer(static_cast<std::size_t>(fileSize), '\0');
+  in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+  const std::streamsize bytesRead = in.gcount();
+  if (bytesRead <= 0) return std::nullopt;
+  buffer.resize(static_cast<std::size_t>(bytesRead));
+  return parseCondaEnvFromYamlText(buffer);
+}
+
+std::optional<std::string> readConfiguredCondaEnv() {
+  std::vector<fs::path> settingsPaths;
+#if defined(_WIN32)
+  const std::string appData = getEnvStr("APPDATA");
+  const std::string home = getEnvStr("USERPROFILE");
+  if (!appData.empty()) {
+    settingsPaths.push_back(fs::path(appData) / "nodetool" / "settings.yaml");
+  } else if (!home.empty()) {
+    settingsPaths.push_back(fs::path(home) / "nodetool" / "settings.yaml");
+  }
+#else
+  const std::string xdgConfig = getEnvStr("XDG_CONFIG_HOME");
+  if (!xdgConfig.empty()) {
+    const fs::path xdgPath(xdgConfig);
+    if (xdgPath.is_absolute()) {
+      settingsPaths.push_back(xdgPath / "nodetool" / "settings.yaml");
+    }
+  }
+  const std::string home = getEnvStr("HOME");
+  if (!home.empty()) {
+    settingsPaths.push_back(fs::path(home) / ".config" / "nodetool" / "settings.yaml");
+  }
+#endif
+  for (const auto& settingsPath : settingsPaths) {
+    if (auto configured = readCondaEnvFromSettingsYaml(settingsPath); configured.has_value()) {
+      return configured;
+    }
+  }
+  return std::nullopt;
+}
+
+fs::path defaultManagedCondaEnvDir(std::string_view host) {
+#if defined(_WIN32)
+  const std::string allUsers = getEnvStr("ALLUSERSPROFILE");
+  if (host == "desktop" && !allUsers.empty()) {
+    return fs::path(allUsers) / "nodetool" / "conda_env";
+  }
+  const std::string appData = getEnvStr("APPDATA");
+  if (!appData.empty()) {
+    return fs::path(appData) / "nodetool" / "conda_env";
+  }
+  const std::string home = getEnvStr("USERPROFILE");
+  if (!home.empty()) {
+    return fs::path(home) / "AppData" / "Roaming" / "nodetool" / "conda_env";
+  }
+  return {};
+#else
+#if !defined(__APPLE__)
+  if (host == "desktop" && !getEnvStr("SUDO_USER").empty()) {
+    return fs::path("/opt/nodetool/conda_env");
+  }
+#else
+  (void)host;
+#endif
+  const std::string xdgData = getEnvStr("XDG_DATA_HOME");
+  if (!xdgData.empty()) {
+    const fs::path xdgPath(xdgData);
+    if (xdgPath.is_absolute()) {
+      return xdgPath / "nodetool" / "conda_env";
+    }
+  }
+  const std::string home = getEnvStr("HOME");
+  if (!home.empty()) {
+    return fs::path(home) / ".local" / "share" / "nodetool" / "conda_env";
+  }
+  return {};
+#endif
 }
 
 std::vector<std::string> defaultPythonWorkerArgs(const std::vector<std::string>& extra) {
@@ -1664,38 +1873,87 @@ std::vector<LaunchCandidate> discoverPythonLaunchCandidates(const PythonBridgeOp
     return candidates;
   }
 
-  // 4. Active VIRTUAL_ENV / CONDA_PREFIX.
+  // 4. Environment / configured / active Python environments.
   auto envPython = [](const fs::path& prefix) -> fs::path {
 #if defined(_WIN32)
-    if (isExecutableFile(prefix / "Scripts" / "python.exe")) return prefix / "Scripts" / "python.exe";
-    return prefix / "python.exe";
+    if (isExecutableFile(prefix / "Scripts" / "python.exe")) {
+      return (prefix / "Scripts" / "python.exe").lexically_normal();
+    }
+    return (prefix / "python.exe").lexically_normal();
 #else
-    return prefix / "bin" / "python";
+    return (prefix / "bin" / "python").lexically_normal();
 #endif
   };
+  auto condaEnvPython = [](const fs::path& prefix) -> fs::path {
+#if defined(_WIN32)
+    return (prefix / "python.exe").lexically_normal();
+#else
+    return (prefix / "bin" / "python").lexically_normal();
+#endif
+  };
+
+  if (const std::string condaOverride = getEnvStr("NODETOOL_CONDA_ENV"); !condaOverride.empty()) {
+    const fs::path py = condaEnvPython(condaOverride);
+    if (isExecutableFile(py)) {
+      pushUnique(LaunchCandidate{py.string(), defaultPythonWorkerArgs(options.extraWorkerArgs),
+                                 "NODETOOL_CONDA_ENV"});
+    }
+  }
 
   if (const std::string venv = getEnvStr("VIRTUAL_ENV"); !venv.empty()) {
     const fs::path py = envPython(venv);
     if (isExecutableFile(py)) {
-      pushUnique(LaunchCandidate{py.string(), defaultPythonWorkerArgs(options.extraWorkerArgs), "active VIRTUAL_ENV"});
-    }
-  }
-  if (const std::string conda = getEnvStr("CONDA_PREFIX"); !conda.empty() && looksLikeNodeToolEnv(conda)) {
-    const fs::path py = envPython(conda);
-    if (isExecutableFile(py)) {
-      pushUnique(LaunchCandidate{py.string(), defaultPythonWorkerArgs(options.extraWorkerArgs), "active CONDA_PREFIX"});
+      pushUnique(LaunchCandidate{py.string(), defaultPythonWorkerArgs(options.extraWorkerArgs),
+                                 "active VIRTUAL_ENV"});
     }
   }
 
-  // 5. NodeTool-managed Python environments.
+  const std::string host = getEnvStr("NODETOOL_HOST");
+  auto pushActiveCondaPrefix = [&]() {
+    if (const std::string conda = getEnvStr("CONDA_PREFIX"); !conda.empty() && looksLikeNodeToolEnv(conda)) {
+      const fs::path py = envPython(conda);
+      if (isExecutableFile(py)) {
+        pushUnique(LaunchCandidate{py.string(), defaultPythonWorkerArgs(options.extraWorkerArgs),
+                                   "active CONDA_PREFIX"});
+      }
+    }
+  };
+  auto pushConfiguredNodeToolEnv = [&]() {
+    if (host == "docker") return;
+    if (const auto configuredEnv = readConfiguredCondaEnv(); configuredEnv.has_value()) {
+      const fs::path py = condaEnvPython(*configuredEnv);
+      if (isExecutableFile(py)) {
+        pushUnique(LaunchCandidate{py.string(), defaultPythonWorkerArgs(options.extraWorkerArgs),
+                                   "configured NodeTool env"});
+      }
+    }
+    if (const fs::path defaultEnv = defaultManagedCondaEnvDir(host); !defaultEnv.empty()) {
+      const fs::path py = condaEnvPython(defaultEnv);
+      if (isExecutableFile(py)) {
+        pushUnique(LaunchCandidate{py.string(), defaultPythonWorkerArgs(options.extraWorkerArgs),
+                                   "NodeTool-managed env"});
+      }
+    }
+  };
+
+  if (host == "source") {
+    pushActiveCondaPrefix();
+    pushConfiguredNodeToolEnv();
+  } else {
+    pushConfiguredNodeToolEnv();
+    pushActiveCondaPrefix();
+  }
+
+  // 5. NodeTool-managed Python environments (matches TS runtime-locations + python-stdio-bridge).
+  std::vector<fs::path> managed;
 #if defined(_WIN32)
   const std::string home = getEnvStr("USERPROFILE");
   const std::string allUsers = getEnvStr("ALLUSERSPROFILE");
   const std::string appData = getEnvStr("APPDATA");
-  std::vector<fs::path> managed;
   if (!allUsers.empty()) managed.push_back(fs::path(allUsers) / "nodetool" / "conda_env" / "python.exe");
   if (!appData.empty()) managed.push_back(fs::path(appData) / "nodetool" / "conda_env" / "python.exe");
   if (!home.empty()) {
+    managed.push_back(fs::path(home) / "AppData" / "Roaming" / "nodetool" / "conda_env" / "python.exe");
     managed.push_back(fs::path(home) / "Miniconda3" / "envs" / "nodetool" / "python.exe");
     managed.push_back(fs::path(home) / "miniconda3" / "envs" / "nodetool" / "python.exe");
     managed.push_back(fs::path(home) / "Anaconda3" / "envs" / "nodetool" / "python.exe");
@@ -1704,15 +1962,28 @@ std::vector<LaunchCandidate> discoverPythonLaunchCandidates(const PythonBridgeOp
   managed.push_back(fs::path("C:\\ProgramData\\nodetool\\conda_env\\python.exe"));
 #elif defined(__APPLE__)
   const std::string home = getEnvStr("HOME");
-  std::vector<fs::path> managed;
+  const std::string xdgData = getEnvStr("XDG_DATA_HOME");
+  if (!xdgData.empty()) {
+    const fs::path xdgPath(xdgData);
+    if (xdgPath.is_absolute()) {
+      managed.push_back(xdgPath / "nodetool" / "conda_env" / "bin" / "python");
+    }
+  }
   if (!home.empty()) {
+    managed.push_back(fs::path(home) / ".local" / "share" / "nodetool" / "conda_env" / "bin" / "python");
     managed.push_back(fs::path(home) / "nodetool_env" / "bin" / "python");
     managed.push_back(fs::path(home) / "miniconda3" / "envs" / "nodetool" / "bin" / "python");
     managed.push_back(fs::path(home) / "anaconda3" / "envs" / "nodetool" / "bin" / "python");
   }
 #else
   const std::string home = getEnvStr("HOME");
-  std::vector<fs::path> managed;
+  const std::string xdgData = getEnvStr("XDG_DATA_HOME");
+  if (!xdgData.empty()) {
+    const fs::path xdgPath(xdgData);
+    if (xdgPath.is_absolute()) {
+      managed.push_back(xdgPath / "nodetool" / "conda_env" / "bin" / "python");
+    }
+  }
   if (!home.empty()) {
     managed.push_back(fs::path(home) / ".local" / "share" / "nodetool" / "conda_env" / "bin" / "python");
     managed.push_back(fs::path(home) / "miniconda3" / "envs" / "nodetool" / "bin" / "python");
@@ -1721,8 +1992,10 @@ std::vector<LaunchCandidate> discoverPythonLaunchCandidates(const PythonBridgeOp
   managed.push_back(fs::path("/opt/nodetool/conda_env/bin/python"));
 #endif
   for (const auto& py : managed) {
-    if (isExecutableFile(py)) {
-      pushUnique(LaunchCandidate{py.string(), defaultPythonWorkerArgs(options.extraWorkerArgs), "NodeTool-managed env"});
+    const fs::path normalized = py.lexically_normal();
+    if (isExecutableFile(normalized)) {
+      pushUnique(LaunchCandidate{normalized.string(), defaultPythonWorkerArgs(options.extraWorkerArgs),
+                                 "NodeTool-managed env"});
     }
   }
 

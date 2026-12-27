@@ -1878,6 +1878,254 @@ void testWorkerTracebackPropagation() {
   shutdown();
 }
 
+// ---------------------------------------------------------------------------
+// Test 19: Launch candidate discovery (NODETOOL_CONDA_ENV, settings.yaml, XDG)
+// ---------------------------------------------------------------------------
+void testPythonLaunchCandidateDiscovery() {
+  struct TempDirGuard {
+    fs::path dir;
+    explicit TempDirGuard(fs::path p) : dir(std::move(p)) {}
+    ~TempDirGuard() {
+      std::error_code ec;
+      if (!dir.empty()) fs::remove_all(dir, ec);
+    }
+    TempDirGuard(const TempDirGuard&) = delete;
+    TempDirGuard& operator=(const TempDirGuard&) = delete;
+  };
+
+  auto createFakePython = [](const fs::path& envDir) -> fs::path {
+#if defined(_WIN32)
+    const fs::path py = (envDir / "python.exe").lexically_normal();
+#else
+    const fs::path py = (envDir / "bin" / "python").lexically_normal();
+#endif
+    fs::create_directories(py.parent_path());
+    {
+      std::ofstream out(py, std::ios::binary);
+      out << "#!/bin/sh\n";
+    }
+#if !defined(_WIN32)
+    std::error_code ec;
+    fs::permissions(py,
+                    fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec,
+                    fs::perm_options::replace, ec);
+#endif
+    return py;
+  };
+
+  auto writeTextFile = [](const fs::path& p, const std::string& text) {
+    fs::create_directories(p.parent_path());
+    std::ofstream out(p, std::ios::binary);
+    out << text;
+  };
+
+  TempDirGuard tmp{makeTempDir("discovery")};
+  const fs::path fakeHome = tmp.dir / "home";
+  fs::create_directories(fakeHome);
+
+  // Isolate from the host environment for every discovery test case.
+  ScopedEnvVar envBridgeCmd("NODETOOL_PYTHON_BRIDGE_CMD", std::nullopt);
+  ScopedEnvVar envWorkerCmd("NODETOOL_WORKER_CMD", std::nullopt);
+  ScopedEnvVar envPy("NODETOOL_PYTHON", std::nullopt);
+  ScopedEnvVar envCondaOverride("NODETOOL_CONDA_ENV", std::nullopt);
+  ScopedEnvVar envVenv("VIRTUAL_ENV", std::nullopt);
+  ScopedEnvVar envCondaPrefix("CONDA_PREFIX", std::nullopt);
+  ScopedEnvVar envHost("NODETOOL_HOST", std::nullopt);
+#if defined(_WIN32)
+  ScopedEnvVar envHome("USERPROFILE", fakeHome.string());
+  ScopedEnvVar envAppData("APPDATA", (fakeHome / "AppData" / "Roaming").string());
+  ScopedEnvVar envAllUsers("ALLUSERSPROFILE", std::nullopt);
+#else
+  ScopedEnvVar envHome("HOME", fakeHome.string());
+  ScopedEnvVar envXdgConfig("XDG_CONFIG_HOME", std::nullopt);
+  ScopedEnvVar envXdgData("XDG_DATA_HOME", std::nullopt);
+#endif
+
+  const fs::path overrideEnv = tmp.dir / "override-env";
+  const fs::path overridePy = createFakePython(overrideEnv);
+  const fs::path homeSettingsEnv = tmp.dir / "settings env";
+  const fs::path homeSettingsPy = createFakePython(homeSettingsEnv);
+#if defined(_WIN32)
+  const fs::path defaultManagedPy =
+      createFakePython(fakeHome / "AppData" / "Roaming" / "nodetool" / "conda_env");
+  const fs::path homeSettingsFile = fakeHome / "AppData" / "Roaming" / "nodetool" / "settings.yaml";
+#else
+  const fs::path fakeXdgData = tmp.dir / "xdg-data";
+  const fs::path fakeXdgConfig = tmp.dir / "xdg-config";
+  const fs::path xdgSettingsEnv = tmp.dir / "xdg-settings-env";
+  const fs::path xdgSettingsPy = createFakePython(xdgSettingsEnv);
+  const fs::path xdgDataPy = createFakePython(fakeXdgData / "nodetool" / "conda_env");
+  const fs::path defaultManagedPy =
+      createFakePython(fakeHome / ".local" / "share" / "nodetool" / "conda_env");
+  const fs::path homeSettingsFile = fakeHome / ".config" / "nodetool" / "settings.yaml";
+#endif
+
+  // 19A: Default managed path (~/.local/share/nodetool/conda_env on macOS/Linux)
+  // is discovered with no env overrides or settings.yaml.
+  {
+    const auto cands = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+    CHECK(!cands.empty());
+    if (!cands.empty()) {
+      CHECK(cands[0].command == defaultManagedPy.string());
+      CHECK(cands[0].source == "NodeTool-managed env");
+      CHECK(cands[0].args == std::vector<std::string>({"-m", "nodetool.worker", "--stdio"}));
+    }
+  }
+
+  // 19B: NODETOOL_CONDA_ENV overrides settings.yaml and managed envs, and deduplicates.
+  {
+    writeTextFile(homeSettingsFile, "CONDA_ENV: " + overrideEnv.string() + "\n");
+    ScopedEnvVar setOverride("NODETOOL_CONDA_ENV", overrideEnv.string() + "/");
+    const auto cands = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+    CHECK(cands.size() >= 2);
+    if (cands.size() >= 2) {
+      CHECK(cands[0].command == overridePy.string());
+      CHECK(cands[0].source == "NODETOOL_CONDA_ENV");
+      CHECK(cands[1].command == defaultManagedPy.string());
+    }
+    int overrideMatches = 0;
+    for (const auto& c : cands) {
+      if (c.command == overridePy.string()) ++overrideMatches;
+    }
+    CHECK(overrideMatches == 1);
+  }
+
+  // 19C: settings.yaml CONDA_ENV parsing (comments, blank lines, nested key ignored,
+  // unquoted, single-quoted, double-quoted, inline comments, null/oversized fallback).
+  {
+    writeTextFile(
+        homeSettingsFile,
+        "# leading comment\n"
+        "\n"
+        "NESTED:\n"
+        "  CONDA_ENV: " + overrideEnv.string() + "\n"
+        "CONDA_ENV: '" + homeSettingsEnv.string() + "'  # inline comment\n");
+    const auto cands = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+    CHECK(!cands.empty());
+    if (!cands.empty()) {
+      CHECK(cands[0].command == homeSettingsPy.string());
+      CHECK(cands[0].source == "configured NodeTool env");
+    }
+
+    // Double-quoted value with spaces + CRLF.
+    writeTextFile(homeSettingsFile,
+                  "\xEF\xBB\xBF# BOM + CRLF\r\nCONDA_ENV: \"" + homeSettingsEnv.string() + "\"\r\n");
+    const auto doubleQuoted = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+    CHECK(!doubleQuoted.empty());
+    if (!doubleQuoted.empty()) {
+      CHECK(doubleQuoted[0].command == homeSettingsPy.string());
+      CHECK(doubleQuoted[0].source == "configured NodeTool env");
+    }
+
+    // Unquoted value with inline comment.
+    writeTextFile(homeSettingsFile, "CONDA_ENV: " + overrideEnv.string() + " # comment\n");
+    const auto unquoted = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+    CHECK(!unquoted.empty());
+    if (!unquoted.empty()) {
+      CHECK(unquoted[0].command == overridePy.string());
+      CHECK(unquoted[0].source == "configured NodeTool env");
+    }
+
+    // Non-existent CONDA_ENV in settings.yaml falls through cleanly to default managed env.
+    writeTextFile(homeSettingsFile, "CONDA_ENV: " + (tmp.dir / "does-not-exist").string() + "\n");
+    const auto missingConfigured = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+    CHECK(!missingConfigured.empty());
+    if (!missingConfigured.empty()) {
+      CHECK(missingConfigured[0].command == defaultManagedPy.string());
+      CHECK(missingConfigured[0].source == "NodeTool-managed env");
+    }
+
+    // Oversized settings.yaml (> 64 KiB) is safely skipped without unbounded reads.
+    std::string oversized(std::size_t{70} * std::size_t{1024}, '#');
+    oversized += "\nCONDA_ENV: " + overrideEnv.string() + "\n";
+    writeTextFile(homeSettingsFile, oversized);
+    const auto oversizedRes = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+    CHECK(!oversizedRes.empty());
+    if (!oversizedRes.empty()) {
+      CHECK(oversizedRes[0].command == defaultManagedPy.string());
+    }
+    std::error_code ec;
+    fs::remove(homeSettingsFile, ec);
+  }
+
+#if !defined(_WIN32)
+  // 19D: XDG_CONFIG_HOME/nodetool/settings.yaml precedence and fallback to ~/.config.
+  {
+    writeTextFile(homeSettingsFile, "CONDA_ENV: " + homeSettingsEnv.string() + "\n");
+    const fs::path xdgSettingsFile = fakeXdgConfig / "nodetool" / "settings.yaml";
+    writeTextFile(xdgSettingsFile, "CONDA_ENV: " + xdgSettingsEnv.string() + "\n");
+    ScopedEnvVar setXdgCfg("XDG_CONFIG_HOME", fakeXdgConfig.string());
+    const auto cands = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+    CHECK(!cands.empty());
+    if (!cands.empty()) {
+      CHECK(cands[0].command == xdgSettingsPy.string());
+      CHECK(cands[0].source == "configured NodeTool env");
+    }
+
+    // When XDG_CONFIG_HOME settings.yaml sets CONDA_ENV: null, fall back to ~/.config.
+    writeTextFile(xdgSettingsFile, "CONDA_ENV: null\n");
+    const auto fallback = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+    CHECK(!fallback.empty());
+    if (!fallback.empty()) {
+      CHECK(fallback[0].command == homeSettingsPy.string());
+      CHECK(fallback[0].source == "configured NodeTool env");
+    }
+    std::error_code ec;
+    fs::remove(homeSettingsFile, ec);
+    fs::remove(xdgSettingsFile, ec);
+  }
+
+  // 19E: XDG_DATA_HOME/nodetool/conda_env/bin/python discovery (and relative XDG ignored).
+  {
+    ScopedEnvVar setXdgData("XDG_DATA_HOME", fakeXdgData.string());
+    const auto cands = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+    CHECK(cands.size() >= 2);
+    if (cands.size() >= 2) {
+      CHECK(cands[0].command == xdgDataPy.string());
+      CHECK(cands[0].source == "NodeTool-managed env");
+      CHECK(cands[1].command == defaultManagedPy.string());
+    }
+  }
+  {
+    ScopedEnvVar setRelXdgData("XDG_DATA_HOME", std::string("relative/xdg"));
+    const auto cands = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+    CHECK(!cands.empty());
+    if (!cands.empty()) {
+      CHECK(cands[0].command == defaultManagedPy.string());
+    }
+  }
+#endif
+
+  // 19F: active CONDA_PREFIX vs configured NodeTool env ordering under NODETOOL_HOST=source.
+  {
+    const fs::path activeCondaEnv = tmp.dir / "nodetool";
+    const fs::path activeCondaPy = createFakePython(activeCondaEnv);
+    writeTextFile(homeSettingsFile, "CONDA_ENV: " + homeSettingsEnv.string() + "\n");
+    ScopedEnvVar setCondaPrefix("CONDA_PREFIX", activeCondaEnv.string());
+
+    // Default host: configured NodeTool env precedes active CONDA_PREFIX.
+    {
+      const auto cands = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+      CHECK(cands.size() >= 2);
+      if (cands.size() >= 2) {
+        CHECK(cands[0].command == homeSettingsPy.string());
+        CHECK(cands[0].source == "configured NodeTool env");
+      }
+    }
+    // NODETOOL_HOST=source: active CONDA_PREFIX precedes configured NodeTool env.
+    {
+      ScopedEnvVar setSourceHost("NODETOOL_HOST", std::string("source"));
+      const auto cands = gr::python::discoverPythonLaunchCandidates(gr::PythonBridgeOptions{});
+      CHECK(cands.size() >= 2);
+      if (cands.size() >= 2) {
+        CHECK(cands[0].command == activeCondaPy.string());
+        CHECK(cands[0].source == "active CONDA_PREFIX");
+        CHECK(cands[1].command == homeSettingsPy.string());
+      }
+    }
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1900,6 +2148,7 @@ int main(int argc, char** argv) {
     testCancelOrderingAndSyncRpcCancel();
     testEnvTimeoutsAndResultBlobLimits();
     testWorkerTracebackPropagation();
+    testPythonLaunchCandidateDiscovery();
     testGraphRunnerE2E(guestBundlePath);
   } catch (const std::exception& e) {
     std::fprintf(stderr, "test_python_bridge: uncaught exception: %s\n", e.what());
