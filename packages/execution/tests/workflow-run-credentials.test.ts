@@ -7,7 +7,10 @@
 import { describe, expect, it, afterEach } from "vitest";
 // Importing the runtime barrel registers the builtin providers this test
 // asserts against.
-import { listRegisteredProviderIds } from "@nodetool-ai/runtime";
+import {
+  listRegisteredProviderIds,
+  setExternalMcpResolver
+} from "@nodetool-ai/runtime";
 import { unconfiguredProviderErrors } from "../src/service/workflow-run.js";
 
 const nullResolver = { resolveSecret: () => null };
@@ -34,6 +37,7 @@ describe("unconfiguredProviderErrors", () => {
   const savedAlibabaUrl = process.env["DASHSCOPE_BASE_URL"];
 
   afterEach(() => {
+    setExternalMcpResolver(null);
     if (saved === undefined) delete process.env["OPENAI_API_KEY"];
     else process.env["OPENAI_API_KEY"] = saved;
     if (savedAlibabaKey === undefined) delete process.env["DASHSCOPE_API_KEY"];
@@ -87,6 +91,35 @@ describe("unconfiguredProviderErrors", () => {
         storeResolver({ DASHSCOPE_API_KEY: "sk-test" })
       )
     ).toEqual([]);
+  });
+
+  it("checks per-user external MCP availability for kling_mcp", async () => {
+    setExternalMcpResolver((userId) =>
+      userId === "alice"
+        ? {
+            servers: async () => [{ id: "kling_ai", name: "Kling AI" }],
+            tools: async () => [],
+            call: async () => ({ text: "{}", isError: false, images: [], links: [] })
+          }
+        : null
+    );
+    expect(
+      await unconfiguredProviderErrors(graphWithProvider("kling_mcp"), {
+        resolveSecret: () => null,
+        userId: "alice"
+      })
+    ).toEqual([]);
+    const bobErrors = await unconfiguredProviderErrors(
+      graphWithProvider("kling_mcp"),
+      { resolveSecret: () => null, userId: "bob" }
+    );
+    expect(bobErrors).toHaveLength(1);
+    expect(bobErrors[0]).toContain('"kling_mcp"');
+    const anonErrors = await unconfiguredProviderErrors(
+      graphWithProvider("kling_mcp"),
+      nullResolver
+    );
+    expect(anonErrors).toHaveLength(1);
   });
 
   it("skips unregistered ids — the model-selection check owns those", async () => {

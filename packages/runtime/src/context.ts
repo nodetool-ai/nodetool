@@ -2286,7 +2286,7 @@ export class ProcessingContext implements RuntimeNodeContext {
       const resolved = this._providerResolver
         ? await this._providerResolver(providerId)
         : await import("./providers/builtin-registry.js").then(({ getProvider }) =>
-            getProvider(providerId, (key) => this.getSecret(key))
+            getProvider(providerId, (key) => this.getSecret(key), this.userId)
           );
       this._providers.set(providerId, resolved);
       resolved.setMessageEmitter((msg) =>
@@ -2309,7 +2309,7 @@ export class ProcessingContext implements RuntimeNodeContext {
   async isProviderConfigured(providerId: string): Promise<boolean> {
     const { isProviderConfigured: check } =
       await import("./providers/builtin-registry.js");
-    return check(providerId, (key) => this.getSecret(key));
+    return check(providerId, (key) => this.getSecret(key), this.userId);
   }
 
   // -----------------------------------------------------------------------

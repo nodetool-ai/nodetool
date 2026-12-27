@@ -302,7 +302,8 @@ export class ExecutionSession {
           params: options.params,
           providerConfiguration,
           ...(registry && { registry }),
-          resolveSecret: (key) => context.getSecret(key)
+          resolveSecret: (key) => context.getSecret(key),
+          userId: context.userId
         });
       }
       // A resolver supplied directly already owns its bridge. A factory

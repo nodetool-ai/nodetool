@@ -113,6 +113,8 @@ export interface CredentialResolver {
   resolveSecret: (
     key: string
   ) => Promise<string | null | undefined> | string | null | undefined;
+  /** The run's user identity, for providers backed by per-user connections. */
+  userId?: string;
 }
 
 /**
@@ -148,7 +150,11 @@ export async function unconfiguredProviderErrors(
   })) {
     if (!known.has(provider)) continue;
     if (
-      await isProviderConfigured(provider, (key) => resolver.resolveSecret(key))
+      await isProviderConfigured(
+        provider,
+        (key) => resolver.resolveSecret(key),
+        resolver.userId
+      )
     ) {
       continue;
     }
@@ -251,6 +257,8 @@ export interface PreflightOptions {
   providerConfiguration?: ProviderConfigurationChecker;
   /** Resolves a credential the way the coming run will. */
   resolveSecret: CredentialResolver["resolveSecret"];
+  /** The run's user identity, for providers backed by per-user connections. */
+  userId?: string;
   /**
    * Node registry for the unset-model check. Without one, unpicked models are
    * left to the kernel's own node validation.
@@ -318,7 +326,8 @@ export async function collectPreflightIssues(
   }
   const checker = options.providerConfiguration ?? unconfiguredProviderErrors;
   const credentials = await checker(graph, {
-    resolveSecret: options.resolveSecret
+    resolveSecret: options.resolveSecret,
+    userId: options.userId
   });
   return credentials.map((message) => ({ kind: "credential", message }));
 }

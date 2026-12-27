@@ -64,6 +64,7 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
   vgenv: "MiniMax H3 video provider; generateMessage(s) always throws.",
   toapis: "GPT Image and Seedance 2 image/video provider; generateMessage(s) always throws.",
   kling: "Kling video and image provider; generateMessage(s) always throws.",
+  kling_mcp: "Kling video and image provider via external MCP; generateMessage(s) always throws.",
   bfl: "Black Forest Labs FLUX image and video provider; generateMessage(s) always throws.",
   giky: "Giky Seedance 2.5 first/last-frame video provider; generateMessage(s) always throws.",
   pixeldojo: "PixelDojo P-Image and P-Video image and video provider; generateMessage(s) always throws.",
