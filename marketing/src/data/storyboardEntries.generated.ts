@@ -969,9 +969,9 @@ export const storyboardEntries = [
         "width": 1280,
         "height": 720
       },
-      "width": 1280,
-      "height": 720,
-      "duration": 28.05
+      "width": 1920,
+      "height": 1080,
+      "duration": 28.04
     },
     "shots": [
       {
@@ -983,8 +983,8 @@ export const storyboardEntries = [
         "seconds": 3.05,
         "image": {
           "src": "/storyboards/mars-greenhouse/calm-station.jpg",
-          "width": 1280,
-          "height": 720
+          "width": 1920,
+          "height": 1080
         }
       },
       {
@@ -996,8 +996,8 @@ export const storyboardEntries = [
         "seconds": 3.75,
         "image": {
           "src": "/storyboards/mars-greenhouse/she-looks-up.jpg",
-          "width": 1280,
-          "height": 720
+          "width": 1920,
+          "height": 1080
         }
       },
       {
@@ -1009,8 +1009,8 @@ export const storyboardEntries = [
         "seconds": 4.02,
         "image": {
           "src": "/storyboards/mars-greenhouse/storm-hits.jpg",
-          "width": 1280,
-          "height": 720
+          "width": 1920,
+          "height": 1080
         }
       },
       {
@@ -1022,8 +1022,8 @@ export const storyboardEntries = [
         "seconds": 2.25,
         "image": {
           "src": "/storyboards/mars-greenhouse/wall-tears.jpg",
-          "width": 1280,
-          "height": 720
+          "width": 1920,
+          "height": 1080
         }
       },
       {
@@ -1035,8 +1035,8 @@ export const storyboardEntries = [
         "seconds": 4.8,
         "image": {
           "src": "/storyboards/mars-greenhouse/last-breath.jpg",
-          "width": 1280,
-          "height": 720
+          "width": 1920,
+          "height": 1080
         }
       },
       {
@@ -1048,8 +1048,8 @@ export const storyboardEntries = [
         "seconds": 2.95,
         "image": {
           "src": "/storyboards/mars-greenhouse/helmet-locks.jpg",
-          "width": 1280,
-          "height": 720
+          "width": 1920,
+          "height": 1080
         }
       },
       {
@@ -1061,8 +1061,8 @@ export const storyboardEntries = [
         "seconds": 4.83,
         "image": {
           "src": "/storyboards/mars-greenhouse/crawl-to-the-hatch.jpg",
-          "width": 1280,
-          "height": 720
+          "width": 1920,
+          "height": 1080
         }
       },
       {
@@ -1074,8 +1074,8 @@ export const storyboardEntries = [
         "seconds": 2.4,
         "image": {
           "src": "/storyboards/mars-greenhouse/hatch-shut.jpg",
-          "width": 1280,
-          "height": 720
+          "width": 1920,
+          "height": 1080
         }
       }
     ]
