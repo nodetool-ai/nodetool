@@ -66,7 +66,7 @@ async function resolveProvider(providerId: string, userId: string) {
     const value = await getStoredSecret(key, userId);
     recordRunTraceSecret(value);
     return value ?? undefined;
-  });
+  }, userId);
 }
 
 const isProduction = process.env["NODETOOL_ENV"] === "production";
