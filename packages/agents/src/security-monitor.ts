@@ -256,7 +256,7 @@ export function parseVerdict(text: string): SecurityVerdict | null {
   if (blockTag !== null || tierTag !== null) {
     const tier = coerceTier(tierTag);
     return {
-      block: blockTag !== null ? coerceBlock(blockTag) : tier !== "none",
+      block: coerceBlock(blockTag) || tier !== "none",
       tier,
       severity: coerceSeverity(tagBody(trimmed, "severity")),
       reason: tagBody(trimmed, "reason") ?? ""

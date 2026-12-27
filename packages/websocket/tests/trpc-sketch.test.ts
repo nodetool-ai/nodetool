@@ -70,6 +70,26 @@ vi.mock("@nodetool-ai/models", async (orig) => {
       };
     }
     static findById = vi.fn();
+    // Plain static methods (not vi.fn so `vi.resetAllMocks()` cannot strip
+    // their bodies) delegating to the stubbed `findById`.
+    static async getExact(id: string): Promise<StubImageDocument | null> {
+      return ((await StubImageDocument.findById(id)) as StubImageDocument | null) ?? null;
+    }
+    static async getForUser(
+      userId: string,
+      id: string
+    ): Promise<StubImageDocument | null> {
+      const row = (await StubImageDocument.findById(id)) as StubImageDocument | null;
+      return row && row.user_id === userId ? row : null;
+    }
+    static async getMany(ids: readonly string[]): Promise<StubImageDocument[]> {
+      const rows: StubImageDocument[] = [];
+      for (const id of ids) {
+        const row = (await StubImageDocument.findById(id)) as StubImageDocument | null;
+        if (row) rows.push(row);
+      }
+      return rows;
+    }
     // The create path inserts a new row and never replaces one.
     static async insertNew(data: Record<string, unknown>): Promise<StubImageDocument> {
       return new StubImageDocument(data);

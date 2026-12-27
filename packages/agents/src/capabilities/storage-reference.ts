@@ -49,7 +49,7 @@ export function isStorageReference(value: string): boolean {
 }
 
 /** The storage key a reference names, without query or fragment. */
-function storageKeyOf(value: string): string {
+export function storageKeyOf(value: string): string {
   if (value.startsWith(RELATIVE_STORAGE_ROUTE)) {
     return value.slice(RELATIVE_STORAGE_ROUTE.length).split(/[?#]/)[0] ?? "";
   }
@@ -60,6 +60,10 @@ function storageKeyOf(value: string): string {
     ? routePath.slice(STORAGE_ROUTE.length)
     : value.slice(value.indexOf("://") + 3);
   return path.split(/[?#]/)[0] ?? "";
+}
+
+export function isSandboxStorageKey(key: string): boolean {
+  return SANDBOX_KEY.test(key);
 }
 
 /** The asset id a stored file name carries: `<id>.<ext>`, `<id>_thumb.<ext>`. */
@@ -120,7 +124,7 @@ export async function ownedStorageReference(
   if (SANDBOX_KEY.test(key)) return { ok: true, ref: value };
   // A host with no asset row lookup (the single-user CLI) has no tenant
   // boundary to keep. Every server entrance (MCP, chat, inference) has one.
-  if (!context.hasModelInterface("getAssetInfo")) {
+  if (!context.hasModelInterface?.("getAssetInfo")) {
     return { ok: true, ref: value };
   }
   const assetId = assetIdOfKey(key);

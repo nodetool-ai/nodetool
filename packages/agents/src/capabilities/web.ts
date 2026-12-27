@@ -91,6 +91,84 @@ const DEFAULT_HEADERS = {
   "Accept-Language": "en-US,en;q=0.9"
 } satisfies Record<string, string>;
 
+export const MAX_BROWSER_RESPONSE_BYTES = 10 * 1024 * 1024;
+export const MAX_HTTP_RESPONSE_BYTES = 10 * 1024 * 1024;
+export const MAX_DOWNLOAD_FILE_BYTES = 100 * 1024 * 1024;
+
+function exceedsLimitError(maxBytes: number, actualBytes?: number): Error {
+  return actualBytes !== undefined
+    ? new Error(
+        `Response body (${actualBytes} bytes) exceeds the ${maxBytes}-byte limit`
+      )
+    : new Error(`Response body exceeds the ${maxBytes}-byte limit`);
+}
+
+async function readResponseBytesWithLimit(
+  response: Response,
+  maxBytes: number
+): Promise<Uint8Array> {
+  const rawLength = response.headers?.get?.("Content-Length");
+  const declared = rawLength ? Number(rawLength) : NaN;
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel?.().catch(() => {});
+    throw exceedsLimitError(maxBytes, declared);
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) {
+      throw exceedsLimitError(maxBytes, bytes.byteLength);
+    }
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw exceedsLimitError(maxBytes);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
+async function readResponseTextWithLimit(
+  response: Response,
+  maxBytes: number
+): Promise<string> {
+  const rawLength = response.headers?.get?.("Content-Length");
+  const declared = rawLength ? Number(rawLength) : NaN;
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel?.().catch(() => {});
+    throw exceedsLimitError(maxBytes, declared);
+  }
+  if (!response.body) {
+    const text = await response.text();
+    const byteLength = Buffer.byteLength(text, "utf8");
+    if (byteLength > maxBytes) {
+      throw exceedsLimitError(maxBytes, byteLength);
+    }
+    return text;
+  }
+  const bytes = await readResponseBytesWithLimit(response, maxBytes);
+  return new TextDecoder("utf-8").decode(bytes);
+}
+
 async function getSerpApiKey(context: ProcessingContext): Promise<string> {
   const fromCtx = await context.getSecret("SERPAPI_API_KEY");
   if (fromCtx) return fromCtx;
@@ -834,10 +912,14 @@ const browser: CapabilityExport = {
       });
 
       if (!response.ok) {
+        await response.body?.cancel?.().catch(() => {});
         return `Error: HTTP ${response.status} ${response.statusText} fetching ${url}`;
       }
 
-      const html = await response.text();
+      const html = await readResponseTextWithLimit(
+        response,
+        MAX_BROWSER_RESPONSE_BYTES
+      );
       return htmlToText(html);
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : String(e);
@@ -1067,6 +1149,7 @@ const downloadFile: CapabilityExport = {
       });
 
       if (!response.ok) {
+        await response.body?.cancel?.().catch(() => {});
         return {
           url,
           output_file: outputFile,
@@ -1081,7 +1164,10 @@ const downloadFile: CapabilityExport = {
       const parsedLength = contentLength ? parseInt(contentLength, 10) : NaN;
       const fileSizeBytes = Number.isFinite(parsedLength) ? parsedLength : null;
 
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      const bytes = await readResponseBytesWithLimit(
+        response,
+        MAX_DOWNLOAD_FILE_BYTES
+      );
       const { persistBinaryOutput } = await import("../tools/binary-output.js");
       const persisted = await persistBinaryOutput(context, bytes, {
         outputFile,
@@ -1145,7 +1231,10 @@ const httpRequest: CapabilityExport = {
       });
 
       const contentType = response.headers.get("Content-Type") ?? "unknown";
-      const text = await response.text();
+      const text = await readResponseTextWithLimit(
+        response,
+        MAX_HTTP_RESPONSE_BYTES
+      );
 
       return {
         url,

@@ -5,7 +5,7 @@ import {
   scriptResponse,
   type ScriptListItem
 } from "@nodetool-ai/protocol/api-schemas/scripts.js";
-import { hasDocumentRole } from "../access.js";
+import { hasDocumentRole, loadSharedDocument } from "../access.js";
 import { inIdOrder, underPersonal } from "./scope.js";
 
 type ScriptResponse = ReturnType<typeof scriptResponse.parse>;
@@ -22,7 +22,7 @@ export function toScriptListItem(script: Script): ScriptListItem {
 
 /** A script the caller may view: the owner's, or one shared with them. */
 export async function getScript(userId: string, id: string): Promise<ScriptResponse | null> {
-  const script = await Script.findById(id);
+  const script = await loadSharedDocument("script", id, userId);
   if (!script || !(await hasDocumentRole("script", script, userId, "viewer"))) {
     return null;
   }

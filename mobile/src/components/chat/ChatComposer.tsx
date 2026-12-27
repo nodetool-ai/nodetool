@@ -21,11 +21,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import { MessageContent, ChatStatus } from '../../types';
 import { DroppedFile } from '../../types/chat.types';
 import { useTheme } from '../../hooks/useTheme';
-import { useFileHandling } from '../../hooks/useFileHandling';
+import { useFileHandling, makeMessageContent } from '../../hooks/useFileHandling';
 import { useVoiceInput } from '../../hooks/useVoiceInput';
+import { apiService } from '../../services/api';
 import { FilePreview } from './FilePreview';
 import { HIT_SLOP } from '../../utils/tokens';
 import {
@@ -82,7 +84,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   // so the composer only pads it when the chat fills the screen.
   const tabBarHeight = useContext(BottomTabBarHeightContext);
   const bottomInset = tabBarHeight === undefined ? insets.bottom : 0;
-  const { droppedFiles, addDroppedFiles, removeFile, clearFiles, getFileContents } = useFileHandling();
+  const { droppedFiles, addDroppedFiles, removeFile, clearFiles } = useFileHandling();
 
   const mode = useMediaGenerationStore((s) => s.mode);
   const setMode = useMediaGenerationStore((s) => s.setMode);
@@ -181,7 +183,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     const content: MessageContent[] = [];
 
     if (hasFiles) {
-      const fileContents = getFileContents();
+      const fileContents = files.map(makeMessageContent);
       content.push(...fileContents);
     }
 
@@ -214,7 +216,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     }
 
     Keyboard.dismiss();
-  }, [canSend, text, hasFiles, getFileContents, onSendMessage, buildMediaGeneration, externalFiles, onExternalFilesChange, clearFiles, stopVoice]);
+  }, [canSend, text, hasFiles, files, onSendMessage, buildMediaGeneration, externalFiles, onExternalFilesChange, clearFiles, stopVoice]);
 
   const handleStop = useCallback(() => {
     onStop?.();
@@ -252,19 +254,26 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       Alert.alert('Permission required', 'Camera access is needed to take photos.');
       return;
     }
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      quality: 0.8,
-    });
-    if (!result.canceled && result.assets.length > 0) {
-      const asset = result.assets[0];
-      addFilesToState([{
-        name: asset.fileName || `photo_${Date.now()}.jpg`,
-        type: asset.mimeType || 'image/jpeg',
-        size: asset.fileSize || 0,
-        uri: asset.uri,
-      }]);
+    try {
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.8,
+        base64: true,
+      });
+      if (!result.canceled && result.assets.length > 0) {
+        const asset = result.assets[0];
+        const mimeType = asset.mimeType || 'image/jpeg';
+        addFilesToState([{
+          name: asset.fileName || `photo_${Date.now()}.jpg`,
+          type: mimeType,
+          size: asset.fileSize || 0,
+          uri: asset.uri,
+          dataUri: asset.base64 ? `data:${mimeType};base64,${asset.base64}` : undefined,
+        }]);
+      }
+    } catch (error) {
+      console.error('[handleTakePhoto] Error launching camera:', error);
     }
   }, [addFilesToState]);
 
@@ -307,18 +316,71 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   const handlePickDocument = useCallback(async () => {
     setShowAttachmentMenu(false);
-    const result = await DocumentPicker.getDocumentAsync({
-      multiple: true,
-      copyToCacheDirectory: true,
-    });
-    if (!result.canceled && result.assets.length > 0) {
-      const newFiles: DroppedFile[] = result.assets.map((asset: DocumentPicker.DocumentPickerAsset) => ({
-        name: asset.name,
-        type: asset.mimeType || 'application/octet-stream',
-        size: asset.size || 0,
-        uri: asset.uri,
-      }));
-      addFilesToState(newFiles);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        multiple: true,
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || result.assets.length === 0) {
+        return;
+      }
+
+      const newFiles: DroppedFile[] = [];
+      let failedCount = 0;
+
+      for (const asset of result.assets) {
+        const mimeType = asset.mimeType || 'application/octet-stream';
+        try {
+          const uploaded = await apiService.uploadAsset({
+            uri: asset.uri,
+            name: asset.name,
+            contentType: mimeType,
+            parentId: '',
+          });
+          const dotIndex = asset.name.lastIndexOf('.');
+          const ext = dotIndex > 0 ? asset.name.slice(dotIndex + 1).toLowerCase() : '';
+          const assetUri = ext ? `asset://${uploaded.id}.${ext}` : `asset://${uploaded.id}`;
+          newFiles.push({
+            name: asset.name,
+            type: mimeType,
+            size: asset.size || 0,
+            uri: assetUri,
+          });
+        } catch (uploadError) {
+          if (typeof FileSystem.readAsStringAsync === 'function') {
+            try {
+              const base64 = await FileSystem.readAsStringAsync(asset.uri, {
+                encoding: FileSystem.EncodingType?.Base64 ?? 'base64',
+              });
+              newFiles.push({
+                name: asset.name,
+                type: mimeType,
+                size: asset.size || 0,
+                dataUri: `data:${mimeType};base64,${base64}`,
+              });
+              continue;
+            } catch (readError) {
+              console.error('[handlePickDocument] Fallback read failed:', readError);
+            }
+          }
+          console.error('[handlePickDocument] Upload failed:', uploadError);
+          failedCount += 1;
+        }
+      }
+
+      if (newFiles.length > 0) {
+        addFilesToState(newFiles);
+      }
+      if (failedCount > 0) {
+        Alert.alert(
+          'Attachment failed',
+          failedCount === 1
+            ? 'Could not upload the selected file. Please try again.'
+            : `${failedCount} files could not be uploaded. Please try again.`
+        );
+      }
+    } catch (error) {
+      console.error('[handlePickDocument] Error picking document:', error);
     }
   }, [addFilesToState]);
 

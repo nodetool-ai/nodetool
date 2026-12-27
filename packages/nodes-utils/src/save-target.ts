@@ -192,6 +192,19 @@ export function saveFilename(opts: SaveFilenameOptions): string {
   return hasExtension ? name : `${name}${ext}`;
 }
 
+/** Expand %Y/%m/%d/%H/%M/%S date tokens in a filename. */
+export function dateName(name: string): string {
+  const now = new Date();
+  const pad = (v: number): string => String(v).padStart(2, "0");
+  return name
+    .replaceAll("%Y", String(now.getFullYear()))
+    .replaceAll("%m", pad(now.getMonth() + 1))
+    .replaceAll("%d", pad(now.getDate()))
+    .replaceAll("%H", pad(now.getHours()))
+    .replaceAll("%M", pad(now.getMinutes()))
+    .replaceAll("%S", pad(now.getSeconds()));
+}
+
 /**
  * Return a path nothing occupies: `target` itself when free, otherwise
  * `name_1.ext`, `name_2.ext`, … in the same directory. A dangling link
