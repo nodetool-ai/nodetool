@@ -5178,7 +5178,7 @@
           "user_id": "1",
           "key": "BLENDER_PATH",
           "value": "/blender",
-          "description": "",
+          "description": null,
           "kept": true,
           "touched": true
         },
