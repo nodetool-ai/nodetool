@@ -104,7 +104,11 @@ const PuckAgentBinder: React.FC<PuckAgentBinderProps> = ({
     const rand = () => Math.random().toString(36).slice(2, 8);
     const apply = (next: Data) => {
       working.current = next;
-      puckRef.current.dispatch({ type: "setData", data: next });
+      puckRef.current.dispatch({
+        type: "setData",
+        data: next,
+        recordHistory: true
+      });
     };
     const applyMeta = (next: AppDocMeta) => {
       metaRef.current = next;

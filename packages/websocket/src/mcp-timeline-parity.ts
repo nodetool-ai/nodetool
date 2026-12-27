@@ -55,6 +55,10 @@ import {
 } from "@nodetool-ai/protocol";
 import { getServerDocumentBackend } from "./lib/document-backend.js";
 import {
+  applyLiveDocumentOp,
+  getLiveDocumentSnapshot
+} from "./lib/model3d-live-sync.js";
+import {
   invokeHeadlessTimelineRender,
   type TimelineRenderOptions
 } from "./lib/timeline-render-binary.js";
@@ -2457,7 +2461,7 @@ export function registerPhase6McpParityTools(
         return { ok: false, error: resolved.error, message: resolved.message };
       }
       return serializeDocumentSnapshot(
-        await backendFor(options).getSnapshot({
+        await getLiveDocumentSnapshot(backendFor(options), {
           userId: options.userId,
           kind,
           id: resolved.id
@@ -2502,7 +2506,7 @@ export function registerPhase6McpParityTools(
       const mutationId = isString(args["mutation_id"])
         ? args["mutation_id"]
         : newHex32Id();
-      const outcome = await backend.applyOp({
+      const outcome = await applyLiveDocumentOp(backend, {
         userId: options.userId,
         kind,
         id,

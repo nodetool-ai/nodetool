@@ -594,6 +594,15 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
   if (resource_type === "model3d" && event === "updated") {
     if (!dispatchExtraLiveResourceChange("model3d", update)) {
       void reconcileExtraLiveSession("model3d", resource.id);
+      if (resource.id) {
+        invalidateQueryKey(["asset", resource.id]);
+      }
+      handleDocumentResourceChange("asset", {
+        event,
+        id: resource.id,
+        updatedAt: isString(resource.updated_at) ? resource.updated_at : null,
+        ops: update.ops
+      });
     }
     return;
   }
@@ -601,6 +610,16 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
   if (resource_type === "text-document" && event === "updated") {
     if (!dispatchExtraLiveResourceChange("text-document", update)) {
       void reconcileExtraLiveSession("text-document", resource.id);
+      if (resource.id) {
+        invalidateQueryKey(["asset", resource.id]);
+        invalidateQueryKey(["textAsset", resource.id]);
+      }
+      handleDocumentResourceChange("asset", {
+        event,
+        id: resource.id,
+        updatedAt: isString(resource.updated_at) ? resource.updated_at : null,
+        ops: update.ops
+      });
     }
     return;
   }

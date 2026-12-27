@@ -17,6 +17,11 @@ import {
   documentBackendErrorToHttpResponse,
   getServerDocumentBackend
 } from "./document-backend.js";
+import {
+  applyLiveDocumentBatch,
+  applyLiveDocumentOp,
+  getLiveDocumentSnapshot
+} from "./model3d-live-sync.js";
 import { getUserId } from "./http-user-id.js";
 import { isJsonContentType } from "./json-body.js";
 import {
@@ -169,7 +174,7 @@ export async function handleDocumentsLiveRequest(
       if (!scope.ok) {
         return restError(400, ApiErrorCode.INVALID_INPUT, "Invalid scope query parameter");
       }
-      const result = await backend.getSnapshot({
+      const result = await getLiveDocumentSnapshot(backend, {
         userId,
         kind,
         id,
@@ -218,14 +223,14 @@ export async function handleDocumentsLiveRequest(
         const parsed = restApplyOpBodySchema.safeParse(body);
         if (!parsed.success) return validationError(parsed.error);
         return jsonResponse(
-          await backend.applyOp({ ...parsed.data, userId, kind, id })
+          await applyLiveDocumentOp(backend, { ...parsed.data, userId, kind, id })
         );
       }
       case "batch": {
         const parsed = restApplyBatchBodySchema.safeParse(body);
         if (!parsed.success) return validationError(parsed.error);
         return jsonResponse(
-          await backend.applyBatch({ ...parsed.data, userId, kind, id })
+          await applyLiveDocumentBatch(backend, { ...parsed.data, userId, kind, id })
         );
       }
       case "patch": {

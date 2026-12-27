@@ -195,6 +195,7 @@ const MODEL_RESOURCE_TYPE_TO_DAEMON_KIND: Readonly<Record<string, string>> = {
   script: "script",
   jsscript: "jsscript",
   application: "application",
+  game: "game",
   project: "project",
   asset: "asset",
   entity: "entity",

@@ -27,6 +27,11 @@ import {
   getServerDocumentBackend,
   rethrowDocumentBackendTrpcError
 } from "../../lib/document-backend.js";
+import {
+  applyLiveDocumentBatch,
+  applyLiveDocumentOp,
+  getLiveDocumentSnapshot
+} from "../../lib/model3d-live-sync.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 
@@ -90,7 +95,7 @@ export const documentsLiveRouter = router({
     .query(async ({ ctx, input }) => {
       try {
         const backend = getServerDocumentBackend(ctx.userId);
-        return await backend.getSnapshot({
+        return await getLiveDocumentSnapshot(backend, {
           userId: ctx.userId,
           kind: normalizeLiveDocumentKind(input.kind),
           id: input.id,
@@ -126,7 +131,7 @@ export const documentsLiveRouter = router({
     .mutation(async ({ ctx, input }) => {
       try {
         const backend = getServerDocumentBackend(ctx.userId);
-        return await backend.applyOp({
+        return await applyLiveDocumentOp(backend, {
           ...input,
           userId: ctx.userId,
           kind: normalizeLiveDocumentKind(input.kind)
@@ -142,7 +147,7 @@ export const documentsLiveRouter = router({
     .mutation(async ({ ctx, input }) => {
       try {
         const backend = getServerDocumentBackend(ctx.userId);
-        return await backend.applyBatch({
+        return await applyLiveDocumentBatch(backend, {
           ...input,
           userId: ctx.userId,
           kind: normalizeLiveDocumentKind(input.kind)

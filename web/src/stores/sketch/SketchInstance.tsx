@@ -63,6 +63,12 @@ export interface SketchInstance {
    * document sync sets and clears it. The cloud window's drafts read it.
    */
   unsavedEdits: { current: boolean };
+  /**
+   * True while the editor store is being hydrated from the loaded server row
+   * or applying an external merge. Store subscriptions suppress autosave
+   * scheduling while this is set.
+   */
+  hydrating: { current: boolean };
 }
 
 /**
@@ -76,7 +82,8 @@ export const createSketchInstance = (): SketchInstance => ({
   session: createSketchSessionStore(),
   canvasRef: createSketchCanvasRefStore(),
   documentSync: { current: null },
-  unsavedEdits: { current: false }
+  unsavedEdits: { current: false },
+  hydrating: { current: false }
 });
 
 // A lazily-built default instance backs hooks used outside any provider

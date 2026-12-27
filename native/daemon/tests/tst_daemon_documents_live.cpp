@@ -2863,6 +2863,154 @@ void undoBlobToctouAndDanglingRef() {
     finish(f);
 }
 
+// F1 + F2 + F3 (daemon): fresh game initial revision fallback, 64-char sha256 draft_version_id format
+// compatible with packages/models/src/game.ts `parseGameDraftVersionInfo`, and model3d binary commitPatch
+// atomic metadata.scene persistence + undo clear.
+void gameRevisionFallbackAndModel3dCommitSceneSync() {
+    const Fixture f = makeFixture("doclive-f1-f2-f3", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string now = "2026-12-27T16:30:00.000Z";
+
+    // --- F1 + F2: Fresh game with ONLY <source_root>/revisions/<current_revision>/game.json ---
+    const std::string gameId = hex32();
+    const std::string revId = hex32();
+    const fs::path revPath = f.folder("1") / "Games" / "Fresh" / "revisions" / revId / "game.json";
+    fs::create_directories(revPath.parent_path());
+    const std::string initialGame =
+        R"({"id":")" + gameId + R"(","revision":")" + revId +
+        R"(","schemaVersion":1,"entrySceneId":"room","scenes":[{"id":"room","name":"Room","entities":[]}],"assets":{}})";
+    { std::ofstream(revPath, std::ios::binary) << initialGame; }
+    execSql(f.database,
+            "INSERT INTO games (id, user_id, project_id, workspace_id, name, source_root, current_revision, "
+            "draft_updated_at, draft_base_revision, draft_version_id, revision, created_at, updated_at) VALUES ('" +
+                gameId + "', '1', '" + projId + "', '', 'Fresh', 'Games/Fresh', '" + revId + "', '" + now +
+                "', '" + revId + "', '', 0, '" + now + "', '" + now + "');");
+
+    // Traversal guard fixture: malicious current_revision must NEVER escape <source_root>/revisions/.
+    const std::string badGameId = hex32();
+    const fs::path outsideSecret = f.folder("1") / "Games" / "secret" / "game.json";
+    fs::create_directories(outsideSecret.parent_path());
+    { std::ofstream(outsideSecret, std::ios::binary) << R"({"scenes":[{"id":"stolen","entities":[]}]})"; }
+    execSql(f.database,
+            "INSERT INTO games (id, user_id, project_id, workspace_id, name, source_root, current_revision, "
+            "draft_updated_at, draft_base_revision, draft_version_id, revision, created_at, updated_at) VALUES ('" +
+                badGameId + "', '1', '" + projId + "', '', 'BadRev', 'Games/BadRev', '../../secret', '" + now +
+                "', 'r0', '', 0, '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+
+    // 1. F1: getSnapshot reads initial revision file (not empty scenes []).
+    const Json snap = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "game"}, {"id", gameId}}).wait(),
+                                          "fresh game snapshot"));
+    require(snap.at("revision") == 0 && snap.at("document").at("scenes").size() == 1 &&
+                snap.at("document").at("scenes")[0].at("id") == "room",
+            "F1: fresh game getSnapshot fell back to revisions/<current_revision>/game.json");
+
+    // Traversal current_revision must NOT load outsideSecret.
+    const Json badSnap = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "game"}, {"id", badGameId}}).wait(),
+                                             "traversal game snapshot"));
+    require(!badSnap.at("document").contains("scenes"),
+            "F1: traversal current_revision blocked from escaping source_root/revisions");
+
+    // 2. F1 + F2: applyOp add_entity succeeds on the initial revision scene and writes a valid draft_version_id.
+    const std::string mut1 = hex32();
+    const Json op1 = decodeReply(okValue(client->call("documents.applyOp",
+                                                      {{"kind", "game"},
+                                                       {"id", gameId},
+                                                       {"op",
+                                                        {{"op", "add_entity"},
+                                                         {"scene_id", "room"},
+                                                         {"entity", {{"name", "Table"}, {"x", 1}, {"y", 2}}}}},
+                                                       {"expectedRevision", 0},
+                                                       {"mutationId", mut1},
+                                                       {"idSeed", mut1}}).wait(),
+                                         "fresh game add_entity"));
+    require(op1.at("revision") == 1 && op1.at("idMap").contains("entity"),
+            "F1: fresh game applyOp add_entity succeeded on room scene");
+
+    const std::string draftVersionId =
+        querySqlText(f.database, "SELECT draft_version_id FROM games WHERE id = '" + gameId + "'");
+    const fs::path versionFile = f.folder("1") / "Games" / "Fresh" / "drafts" / (draftVersionId + ".json");
+    const fs::path mirrorFile = f.folder("1") / "Games" / "Fresh" / "draft.json";
+    require(fs::exists(versionFile) && fs::exists(mirrorFile),
+            "F2: versioned draft file and draft.json mirror both written");
+    const std::string writtenBytes = readFile(versionFile);
+    require(writtenBytes == readFile(mirrorFile), "F2: versioned draft file matches draft.json mirror");
+
+    // Validate exact `parseGameDraftVersionInfo` grammar: /^([a-f0-9]{64})\.([A-Za-z0-9_-]+)\.([a-f0-9]{32})$/
+    const std::size_t dot1 = draftVersionId.find('.');
+    const std::size_t dot2 = (dot1 != std::string::npos) ? draftVersionId.find('.', dot1 + 1) : std::string::npos;
+    require(dot1 == 64 && dot2 != std::string::npos && draftVersionId.find('.', dot2 + 1) == std::string::npos,
+            "F2: draft_version_id has 3 dot-separated segments starting with 64-char sha256");
+    const std::string digestPart = draftVersionId.substr(0, dot1);
+    const std::string b64Part = draftVersionId.substr(dot1 + 1, dot2 - dot1 - 1);
+    const std::string randPart = draftVersionId.substr(dot2 + 1);
+    const auto isLowerHex = [](std::string_view s, std::size_t len) {
+        return s.size() == len && std::all_of(s.begin(), s.end(), [](char c) {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        });
+    };
+    const auto isBase64Url = [](std::string_view s) {
+        return !s.empty() && std::all_of(s.begin(), s.end(), [](char c) {
+            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+        });
+    };
+    require(isLowerHex(digestPart, 64) && digestPart == wire::sha256Hex(writtenBytes),
+            "F2: draft_version_id digest is exact 64-char lowercase sha256 of draft bytes");
+    require(isBase64Url(b64Part), "F2: draft_version_id baseUpdatedAt segment is valid non-empty base64url");
+    require(isLowerHex(randPart, 32), "F2: draft_version_id random suffix is 32 lowercase hex chars");
+
+    // --- F3 (daemon): model3d binary snapshot_ref commitPatch atomically persists metadata.scene ---
+    const std::string glbId = hex32();
+    const fs::path glbPath = f.folder("1") / "Models" / "sync.glb";
+    fs::create_directories(glbPath.parent_path());
+    const std::string glbV0 = "glTF_BINARY_SEED_V0";
+    const std::string glbV1 = "glTF_BINARY_UPDATED_V1";
+    { std::ofstream(glbPath, std::ios::binary) << glbV0; }
+    execSql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, size, workspace_path, content_hash, revision, created_at, updated_at) VALUES ('" +
+                glbId + "', '1', '" + projId + "', 'sync.glb', 'model/gltf-binary', " + std::to_string(glbV0.size()) +
+                ", 'Models/sync.glb', '" + wire::sha256Hex(glbV0) + "', 0, '" + now + "', '" + now + "');");
+
+    const std::string sceneJson =
+        R"({"scene":{"version":1,"objects":[{"id":"obj1","uuid":"obj1","kind":"box","name":"McpBox"}],"selectedTarget":null}})";
+    const Json patchRes = decodeReply(okValue(client->call("documents.commitPatch",
+                                                           {{"kind", "model3d"},
+                                                            {"id", glbId},
+                                                            {"expectedRevision", 0},
+                                                            {"mutationId", hex32()},
+                                                            {"payloadFormat", "snapshot_ref"},
+                                                            {"forwardPayload", wire::sha256Hex(glbV1)},
+                                                            {"inversePayload", wire::sha256Hex(glbV0)},
+                                                            {"nextDocumentJson", sceneJson}},
+                                                           bytes(glbV1)).wait(),
+                                              "model3d binary commitPatch with scene metadata"));
+    require(patchRes.at("revision") == 1 && readFile(glbPath) == glbV1,
+            "F3: model3d binary commitPatch wrote .glb bytes");
+    const Json metaAfterPatch =
+        Json::parse(querySqlText(f.database, "SELECT metadata FROM nodetool_assets WHERE id = '" + glbId + "'"));
+    require(metaAfterPatch.contains("scene") && metaAfterPatch.at("scene").at("objects").size() == 1 &&
+                metaAfterPatch.at("scene").at("objects")[0].at("name") == "McpBox",
+            "F3: model3d binary commitPatch atomically persisted metadata.scene");
+
+    // Undo restores prior .glb bytes and clears stale metadata.scene so readers hydrate fresh scene from .glb.
+    const Json undoGlb = decodeReply(okValue(client->call("documents.undo",
+                                                          {{"kind", "model3d"},
+                                                           {"id", glbId},
+                                                           {"expectedRevision", 1},
+                                                           {"mutationId", hex32()}}).wait(),
+                                             "model3d binary snapshot_ref undo"));
+    require(undoGlb.at("revision") == 2 && readFile(glbPath) == glbV0,
+            "F3: model3d undo restored v0 .glb bytes");
+    const Json metaAfterUndo =
+        Json::parse(querySqlText(f.database, "SELECT metadata FROM nodetool_assets WHERE id = '" + glbId + "'"));
+    require(!metaAfterUndo.contains("scene") && !metaAfterUndo.contains("model3d_scene"),
+            "F3: model3d binary undo cleared stale metadata.scene");
+
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -2883,7 +3031,8 @@ int main(int argc, char** argv) try {
                                  {"jsscript-live-e2e", jsscriptLiveEndToEnd},
                                  {"astra-r1-regressions", astraR1Regressions},
                                  {"carbon-critical-regressions", carbonCriticalRegressions},
-                                 {"undo-blob-toctou-and-dangling-ref", undoBlobToctouAndDanglingRef}});
+                                 {"undo-blob-toctou-and-dangling-ref", undoBlobToctouAndDanglingRef},
+                                 {"game-revision-fallback-and-model3d-commit-scene-sync", gameRevisionFallbackAndModel3dCommitSceneSync}});
 } catch (...) {
     return EXIT_FAILURE;
 }

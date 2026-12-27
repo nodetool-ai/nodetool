@@ -349,23 +349,58 @@ std::string fileRelPathForAuthoritative(std::string_view canonicalKind, const Ro
     return savesql::textOf(row, "workspace_path");
 }
 
-// CPP-58: reads authoritative game draft bytes in priority order:
+bool isSafePathSegment(std::string_view segment) noexcept {
+    if (segment.empty() || segment == "." || segment == "..") return false;
+    for (const char c : segment) {
+        if (c == '/' || c == '\\' || c == '\0') return false;
+    }
+    return true;
+}
+
+std::string base64UrlEncode(std::string_view bytes) {
+    static constexpr std::string_view kAlphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    std::string out;
+    out.reserve((bytes.size() * 4U + 2U) / 3U);
+    std::uint32_t buffer = 0;
+    int bits = 0;
+    for (const char c : bytes) {
+        buffer = (buffer << 8U) | static_cast<unsigned char>(c);
+        bits += 8;
+        while (bits >= 6) {
+            bits -= 6;
+            out.push_back(kAlphabet[(buffer >> static_cast<unsigned>(bits)) & 0x3FU]);
+        }
+    }
+    if (bits > 0) {
+        out.push_back(kAlphabet[(buffer << static_cast<unsigned>(6 - bits)) & 0x3FU]);
+    }
+    return out;
+}
+
+// CPP-58 / F1: reads authoritative game draft bytes in priority order:
 //   1. <source_root>/drafts/<draft_version_id>.json
 //   2. <source_root>/draft.json
-//   3. <source_root>/native/<draft_version_id|initial>.json
+//   3. <source_root>/revisions/<current_revision>/game.json
+//   4. <source_root>/native/<draft_version_id|initial>.json
 std::optional<std::string> readGameDraftBytes(const fs::path& folder, const Row& row, std::string* resolvedRelOut = nullptr) {
     const std::string root = gameSourceRootOf(row);
     if (root.empty()) return std::nullopt;
     const std::string draftVer = savesql::textOf(row, "draft_version_id");
+    const std::string currentRev = savesql::textOf(row, "current_revision");
     std::vector<std::string> candidates;
-    if (!draftVer.empty()) {
+    if (isSafePathSegment(draftVer)) {
         candidates.push_back(root + "/drafts/" + draftVer + ".json");
         if (const auto dot = draftVer.find('.'); dot != std::string::npos && dot > 0) {
             candidates.push_back(root + "/drafts/" + draftVer.substr(0, dot) + ".json");
         }
     }
     candidates.push_back(root + "/draft.json");
-    candidates.push_back(root + "/native/" + (draftVer.empty() ? std::string("initial") : draftVer) + ".json");
+    if (isSafePathSegment(currentRev)) {
+        candidates.push_back(root + "/revisions/" + currentRev + "/game.json");
+    }
+    const std::string nativeName = isSafePathSegment(draftVer) ? draftVer : std::string("initial");
+    candidates.push_back(root + "/native/" + nativeName + ".json");
     for (const std::string& rel : candidates) {
         if (auto bytes = readFileInFolder(folder, rel)) {
             if (resolvedRelOut != nullptr) *resolvedRelOut = rel;
@@ -375,9 +410,14 @@ std::optional<std::string> readGameDraftBytes(const fs::path& folder, const Row&
     return std::nullopt;
 }
 
-// CPP-58: matches packages/models/src/game.ts draft version naming (`<sha16>.<rand8>`).
-std::string newGameDraftVersionId(std::string_view bytes) {
-    return wire::sha256Hex(bytes).substr(0, 16) + "." + transport::randomHex32().substr(0, 8);
+// CPP-58 / F2: matches packages/models/src/game.ts `newGameDraftVersionId` / `parseGameDraftVersionInfo`
+// (`<64-char sha256>.<base64url(baseUpdatedAt)>.<32-char hex>`, or `<64-char sha256>` when baseUpdatedAt is empty).
+std::string newGameDraftVersionId(std::string_view bytes, std::string_view baseUpdatedAt) {
+    const std::string digest = wire::sha256Hex(bytes);
+    if (baseUpdatedAt.empty()) {
+        return digest;
+    }
+    return digest + "." + base64UrlEncode(baseUpdatedAt) + "." + transport::randomHex32();
 }
 
 Ordered unwrapInnerDocument(std::string_view kind, const Ordered& parsed) {
@@ -1936,6 +1976,21 @@ void clearModel3dMetadataSceneIfPresent(sqlite3* db, const Row& priorRow, const 
     }
 }
 
+void updateModel3dMetadataSceneOnly(sqlite3* db, const Row& priorRow, const std::string& userId,
+                                    const std::string& docId, const Ordered& sceneDoc) {
+    Ordered meta = Ordered::object();
+    if (const auto priorMeta = savesql::optionalText(priorRow, "metadata"); priorMeta && !priorMeta->empty()) {
+        Ordered parsed = Ordered::parse(*priorMeta, nullptr, false);
+        if (!parsed.is_discarded() && parsed.is_object()) meta = std::move(parsed);
+    }
+    meta["scene"] = sceneDoc;
+    meta.erase("model3d_scene");
+    Statement upd(db, "UPDATE nodetool_assets SET metadata = ? WHERE id = ? AND user_id = ?");
+    if (!upd.text(savejson::stringify(meta, 0)).text(docId).text(userId).done()) {
+        throw store::refuse(ErrorCode::Internal, std::string("failed updating model3d metadata scene: ") + sqlite3_errmsg(db));
+    }
+}
+
 void persistModel3dMetadataScene(sqlite3* db, const Row& priorRow, const std::string& userId, const std::string& docId,
                                  const Ordered& sceneDoc, std::int64_t nextRev, const std::string& nextUpdatedAt) {
     Ordered meta = Ordered::object();
@@ -1994,7 +2049,9 @@ PublishedBlobs publishAuthoritativeFile(sqlite3* db, const fs::path& database, c
 
     if (loaded.kind == "game") {
         const std::string root = gameSourceRootOf(loaded.row);
-        const std::string newVer = newGameDraftVersionId(bytesToWrite);
+        const std::string draftBaseUpdatedAt = savesql::textOf(loaded.row, "draft_updated_at");
+        const std::string baseUpdatedAt = draftBaseUpdatedAt.empty() ? loaded.updatedAt : draftBaseUpdatedAt;
+        const std::string newVer = newGameDraftVersionId(bytesToWrite, baseUpdatedAt);
         result.newGameDraftVersionId = newVer;
         const std::string verRel = root + "/drafts/" + newVer + ".json";
         const fs::path verTarget = folder->folder / wire::pathFromUtf8(verRel);
@@ -3298,8 +3355,18 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
                     if (pub.newBlobHash) effectiveForwardPayload = formatSnapshotPayload(forwardPayload, *pub.newBlobHash);
                 }
                 updateAuthoritativeRow(db, loaded, request.userId, bytesToWrite, nextRev, nextUpdatedAt, pub.newGameDraftVersionId);
-                if (kind == "model3d" && looksLikeJsonObjectBytes(bytesToWrite)) {
-                    clearModel3dMetadataSceneIfPresent(db, loaded.row, request.userId, loaded.id);
+                if (kind == "model3d") {
+                    if (looksLikeJsonObjectBytes(bytesToWrite)) {
+                        clearModel3dMetadataSceneIfPresent(db, loaded.row, request.userId, loaded.id);
+                    } else if (nextDocJson) {
+                        const Ordered parsed = parseOrderedStrictOrCorrupt(*nextDocJson, "model3d nextDocumentJson");
+                        if (!parsed.is_object()) {
+                            throw store::refuse(ErrorCode::Validation, "nextDocumentJson must be a JSON object");
+                        }
+                        const Ordered& sceneDoc =
+                            (parsed.contains("scene") && parsed["scene"].is_object()) ? parsed["scene"] : parsed;
+                        updateModel3dMetadataSceneOnly(db, loaded.row, request.userId, loaded.id, sceneDoc);
+                    }
                 }
             }
         } else {
@@ -3663,6 +3730,9 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
                                                           baseFileHash, true,
                                                           preparedFiles, std::move(stagedRegistry), hooks);
                 updateAuthoritativeRow(db, loaded, request.userId, *blobBytes, nextRev, nextUpdatedAt, pub.newGameDraftVersionId);
+                if (kind == "model3d") {
+                    clearModel3dMetadataSceneIfPresent(db, loaded.row, request.userId, loaded.id);
+                }
             } else {
                 const Ordered restored = parseOrderedStrictOrCorrupt(*blobBytes, "undo snapshot blob");
                 if (!restored.is_object()) {

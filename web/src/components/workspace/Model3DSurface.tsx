@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { FlexColumn, LoadingSpinner } from "../ui_primitives";
@@ -9,6 +9,7 @@ import { useAssetStore } from "../../stores/AssetStore";
 import { useAssetRevisionStore } from "../../stores/AssetRevisionStore";
 import { useModel3DViewRequestStore } from "../../stores/Model3DViewRequestStore";
 import { useDocumentDraftStore } from "../../stores/DocumentDraftStore";
+import { registerDocumentSync } from "../../stores/documentSync";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import {
   tabId,
@@ -100,6 +101,28 @@ const withVersion = (url: string, version: string): string =>
   url.includes("?") ? url : `${url}?v=${encodeURIComponent(version)}`;
 
 /**
+ * Version key for detecting external file writes on the same asset id.
+ * Combines `updated_at` with `content_hash` or `size` when present so rapid
+ * saves within the same timestamp tick still trigger a reload.
+ */
+const assetVersion = (asset: {
+  updated_at?: string | null;
+  content_hash?: string | null;
+  size?: number | null;
+}): string | null => {
+  if (!asset.updated_at) {
+    return null;
+  }
+  if (asset.content_hash) {
+    return `${asset.updated_at}:${asset.content_hash}`;
+  }
+  if (typeof asset.size === "number") {
+    return `${asset.updated_at}:${asset.size}`;
+  }
+  return asset.updated_at;
+};
+
+/**
  * Workspace surface for a 3D model asset tab. `refId` is the Asset id.
  *
  * In "edit" mode it mounts the real Model3DEditor (lazily) when the asset is an
@@ -127,10 +150,11 @@ const Model3DSurface = ({ refId, mode, active, tab }: Model3DSurfaceProps) => {
   }, [asset]);
   // Bumped to reopen the editor on a file written from elsewhere.
   const [reloadCount, setReloadCount] = useState(0);
+  const version = asset ? assetVersion(asset) : null;
   const pinnedEditorUrl = usePinnedUrl(
     mode === "edit" && asset ? `${asset.id}:${reloadCount}` : null,
-    editorUrl && asset?.updated_at && reloadCount > 0
-      ? withVersion(editorUrl, asset.updated_at)
+    editorUrl && version && reloadCount > 0
+      ? withVersion(editorUrl, version)
       : editorUrl
   );
 
@@ -145,14 +169,13 @@ const Model3DSurface = ({ refId, mode, active, tab }: Model3DSurfaceProps) => {
     [documentTabId]
   );
 
-  // The asset's `updated_at` as of the file the editor holds. Another writer
+  // The asset's version as of the file the editor holds. Another writer
   // (the agent's edit_model3d, another tab) moves it. A clean editor reloads,
   // and a dirty one shows a warning, so a save does not silently replace the
   // other change. Tracked during render, as `usePinnedUrl` does.
   const [saving, setSaving] = useState(false);
   const [externallyChanged, setExternallyChanged] = useState(false);
   const [known, setKnown] = useState<{ id: string; version: string } | null>(null);
-  const version = asset?.updated_at ?? null;
   const watchedId = mode === "edit" && asset && version !== null ? asset.id : null;
   if (watchedId === null || version === null) {
     if (known !== null) {
@@ -169,6 +192,36 @@ const Model3DSurface = ({ refId, mode, active, tab }: Model3DSurfaceProps) => {
       setReloadCount((count) => count + 1);
     }
   }
+
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const savingRef = useRef(saving);
+  savingRef.current = saving;
+  const knownUpdatedAtRef = useRef<string | null>(asset?.updated_at ?? null);
+  if (asset?.updated_at && !saving) {
+    knownUpdatedAtRef.current = asset.updated_at;
+  }
+  const refetchRef = useRef(refetch);
+  refetchRef.current = refetch;
+
+  useEffect(() => {
+    if (mode !== "edit") {
+      return;
+    }
+    const triggerRefetch = () => {
+      if (savingRef.current) {
+        return;
+      }
+      void refetchRef.current?.();
+    };
+    return registerDocumentSync("asset", refId, {
+      localRevision: () => knownUpdatedAtRef.current,
+      isDirty: () => dirtyRef.current,
+      reload: triggerRefetch,
+      merge: triggerRefetch,
+      onExternalChange: triggerRefetch
+    });
+  }, [mode, refId]);
 
   const reloadExternal = useCallback(() => {
     setExternallyChanged(false);
@@ -193,9 +246,12 @@ const Model3DSurface = ({ refId, mode, active, tab }: Model3DSurfaceProps) => {
           content_type: "model/gltf-binary"
         });
         // This write is the editor's own, not an external change.
-        const savedVersion = saved?.updated_at;
+        const savedVersion = saved ? assetVersion(saved) : null;
         if (savedVersion) {
           setKnown({ id: asset.id, version: savedVersion });
+        }
+        if (saved?.updated_at) {
+          knownUpdatedAtRef.current = saved.updated_at;
         }
         setExternallyChanged(false);
       } finally {

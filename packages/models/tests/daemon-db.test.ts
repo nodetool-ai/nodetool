@@ -170,12 +170,15 @@ function createFakeDaemonClient(): FakeDaemonHandle {
       const extended = typeof rec.errcode === "number" ? rec.errcode : 1;
       const primary = extended & 0xff;
       const closedBySqlite = hadTx && !sqlite.isTransaction;
-      throw new FakeDaemonError("sql_error", rec.message ?? "SQLite error", {
+      const errData: Record<string, unknown> = {
         errcode: primary,
         extendedErrcode: extended,
-        message: rec.message ?? "SQLite error",
-        ...(closedBySqlite ? { transactionClosed: true } : {})
-      });
+        message: rec.message ?? "SQLite error"
+      };
+      if (closedBySqlite) {
+        errData.transactionClosed = true;
+      }
+      throw new FakeDaemonError("sql_error", rec.message ?? "SQLite error", errData);
     }
     throw error;
   }
@@ -278,11 +281,14 @@ function createFakeDaemonClient(): FakeDaemonHandle {
       txId: string,
       options?: { events?: readonly DaemonWriteEvent[] }
     ): Promise<void> {
-      calls.push({
+      const commitCall: (typeof calls)[number] = {
         method: "sql.tx.commit",
-        txId,
-        ...(options?.events ? { events: [...options.events] } : {})
-      });
+        txId
+      };
+      if (options?.events) {
+        commitCall.events = [...options.events];
+      }
+      calls.push(commitCall);
       if (txId !== activeTxId) {
         throw new FakeDaemonError("validation", "unknown txId");
       }
@@ -305,7 +311,11 @@ function createFakeDaemonClient(): FakeDaemonHandle {
       method: string,
       params?: Record<string, unknown>
     ): Promise<{ result: unknown; payload?: Uint8Array }> {
-      calls.push({ method, ...(params ? { params: { ...params } } : {}) });
+      const rpcCall: (typeof calls)[number] = { method };
+      if (params) {
+        rpcCall.params = { ...params };
+      }
+      calls.push(rpcCall);
       if (method === "secrets.list") {
         const list = [...secretsStore.keys()]
           .sort()
@@ -1309,5 +1319,39 @@ describe("initDaemonDb", () => {
     expect(fake.calls.some((c) => c.sql && /\bdocument_mutations\b/i.test(c.sql))).toBe(false);
     expect(fake.calls.some((c) => c.method === "mutations.prune")).toBe(true);
     expect(fake.calls.some((c) => c.method === "mutations.removeDocument")).toBe(true);
+  });
+
+  it("F7: modelChangeToDaemonWriteEvent emits a game WriteEvent for Game notifications", () => {
+    const updatedAt = "2026-12-27T17:40:00.000Z";
+    const game = new Game({
+      id: "g".repeat(32),
+      user_id: "1",
+      project_id: "p".repeat(32),
+      workspace_id: "w".repeat(32),
+      name: "Quest",
+      current_revision: "rev1",
+      draft_updated_at: updatedAt,
+      updated_at: updatedAt
+    });
+
+    const updated = modelChangeToDaemonWriteEvent(game, ModelChangeEvent.UPDATED, {
+      ops: [{ tool: "add_entity", input: { op: "add_entity" } }]
+    });
+    expect(updated).toEqual({
+      kind: "game",
+      id: game.id,
+      change: ModelChangeEvent.UPDATED,
+      projectId: game.project_id,
+      revision: { updatedAt },
+      ops: [{ tool: "add_entity", input: { op: "add_entity" } }]
+    });
+
+    const deleted = modelChangeToDaemonWriteEvent(game, ModelChangeEvent.DELETED);
+    expect(deleted).toEqual({
+      kind: "game",
+      id: game.id,
+      change: ModelChangeEvent.DELETED,
+      projectId: game.project_id
+    });
   });
 });

@@ -185,6 +185,7 @@ import {
   type ResourceChange,
   type ResourceChangeBus
 } from "./resource-change-bus.js";
+import { extractModel3dSceneFromBytes } from "./model3d-live-sync.js";
 import { syncTriggerRegistrations } from "./workflow-service.js";
 
 const log = createLogger("nodetool.websocket.document-backend");
@@ -1919,6 +1920,7 @@ export class DrizzleDocumentPersistence
           doc["content"] = content;
         } else if (kind === "model3d") {
           let fileIsJson = false;
+          let gltfSceneHydrated = false;
           if (row.workspace_path) {
             const workspace = await this.resolveWorkspaceFor({
               kind: "model3d",
@@ -1927,16 +1929,22 @@ export class DrizzleDocumentPersistence
             });
             if (workspace) {
               const rawBytes = await workspace.read(row.workspace_path);
-              if (rawBytes && looksLikeJsonObjectBytes(rawBytes)) {
-                const parsed = parseJsonSafe(utf8Decoder.decode(rawBytes), null);
-                if (isRecord(parsed)) {
-                  doc["scene"] = parsed;
-                  fileIsJson = true;
+              if (rawBytes) {
+                const gltfScene = extractModel3dSceneFromBytes(rawBytes);
+                if (gltfScene !== null) {
+                  doc["scene"] = gltfScene;
+                  gltfSceneHydrated = true;
+                } else if (looksLikeJsonObjectBytes(rawBytes)) {
+                  const parsed = parseJsonSafe(utf8Decoder.decode(rawBytes), null);
+                  if (isRecord(parsed)) {
+                    doc["scene"] = parsed;
+                    fileIsJson = true;
+                  }
                 }
               }
             }
           }
-          if (!fileIsJson) {
+          if (!fileIsJson && !gltfSceneHydrated) {
             const metaScene = readCanonicalModel3dScene(row.metadata);
             if (metaScene !== null) {
               doc["scene"] = metaScene;

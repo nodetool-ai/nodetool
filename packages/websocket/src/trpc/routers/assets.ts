@@ -53,6 +53,10 @@ import {
 } from "@nodetool-ai/asset-services/thumbnail";
 import { withProjectFolderCache } from "@nodetool-ai/asset-services/project-folder-cache";
 import {
+  isModel3dAssetPayload,
+  mergeModel3dSceneMetadata
+} from "../../lib/model3d-live-sync.js";
+import {
   listInput,
   getInput,
   updateInput,
@@ -802,6 +806,18 @@ export const assetsRouter = router({
       }
       const bytes = updateBytes(input);
       const backend = getServerAssetBackend(ctx.userId);
+      let nextMetadata = input.metadata;
+      if (
+        bytes !== null &&
+        nextMetadata === undefined &&
+        isModel3dAssetPayload(input.content_type, bytes)
+      ) {
+        const current = await backend.get({
+          userId: ctx.userId,
+          id: input.id
+        });
+        nextMetadata = mergeModel3dSceneMetadata(current?.metadata, bytes);
+      }
       try {
         const updated = await backend.update({
           userId: ctx.userId,
@@ -810,7 +826,7 @@ export const assetsRouter = router({
           ...(input.parent_id !== undefined && { parentId: input.parent_id }),
           ...(input.favorite !== undefined && { favorite: input.favorite }),
           ...(input.tags !== undefined && { tags: input.tags }),
-          ...(input.metadata !== undefined && { metadata: input.metadata }),
+          ...(nextMetadata !== undefined && { metadata: nextMetadata }),
           ...(input.expected_metadata !== undefined && {
             expectedMetadata: input.expected_metadata
           }),
