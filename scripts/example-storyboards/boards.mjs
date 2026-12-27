@@ -19,6 +19,7 @@
 //
 // `motion` is the director's camera move for a clip rendered after install.
 
+import { FILM_STORYBOARDS } from "./film-boards.mjs";
 import { SEEDANCE_STORYBOARDS } from "./seedance-boards.mjs";
 
 const NIGHT = "#050a12";
@@ -310,6 +311,10 @@ const CURATED_STORYBOARDS = [
   }
 ];
 
-/** The curated boards plus the Seedance boards, whose stills are generated. */
-export const EXAMPLE_STORYBOARDS = [...CURATED_STORYBOARDS, ...SEEDANCE_STORYBOARDS];
+/** The curated boards plus the Seedance and film boards, whose stills are generated. */
+export const EXAMPLE_STORYBOARDS = [
+  ...CURATED_STORYBOARDS,
+  ...SEEDANCE_STORYBOARDS,
+  ...FILM_STORYBOARDS
+];
 export { CURATED_STORYBOARDS };
