@@ -31,7 +31,7 @@ def main():
     gpu = replace_exact(gpu, "std::this_thread::yield();", "emscripten_sleep(0);", 3)
     (output / "offline_gpu.cpp").write_text(gpu, encoding="utf-8")
     driver = (root / "src/offline.cpp").read_text(encoding="utf-8")
-    driver = replace_exact(driver, "std::this_thread::sleep_for(std::chrono::milliseconds(1));",
+    driver = replace_exact(driver, "std::this_thread::sleep_for(std::chrono::microseconds(100));",
                            "emscripten_sleep(1);", 1)
     (output / "offline.cpp").write_text("#include <emscripten.h>\n" + driver, encoding="utf-8")
     command = [sys.executable, str(sdk / "upstream/emscripten/em++.py"),
