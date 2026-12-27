@@ -13,6 +13,7 @@ import { missingPackDetailsOf } from "@nodetool-ai/protocol";
 import { Tool } from "../tools/base-tool.js";
 import {
   decidePermission,
+  isApprovingDecision,
   recordStandingApproval,
   isPreapproved,
   type ApprovalRequest,
@@ -134,7 +135,7 @@ async function invokeCapabilityImpl(
     run.gate.requestApproval(request)
   );
 
-  if (answer === "deny") {
+  if (!isApprovingDecision(answer)) {
     return {
       error: "permission_denied",
       message:

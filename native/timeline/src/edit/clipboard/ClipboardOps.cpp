@@ -3,6 +3,7 @@
 #include "scene/ParamCurves.h"
 #include "app/EditRegistry.h"
 #include "edit/StructureEdits.h"
+#include "edit/TimingEdits.h"
 #include <QHash>
 #include <algorithm>
 #include <cmath>
@@ -29,6 +30,9 @@ bool hasClipboardClips() {
 }
 int clipboardClipCount() {
     return static_cast<int>(clipboard.size());
+}
+QJsonArray clipboardSnapshot() {
+    return structure::clipsToJson(clipboard);
 }
 std::optional<QJsonObject> firstClipboardClip() {
     return clipboard.empty() ? std::nullopt : std::optional<QJsonObject>(clipboard.front());
@@ -276,21 +280,22 @@ nt::schema::Root appended(const nt::schema::Root &root, const std::vector<st::Cl
 }
 
 // The clipboard holds clip JSON: a boundary. Its clips enter the typed rows here, by the generated decode.
-std::vector<st::Clip> clipboardClips() {
+std::vector<st::Clip> clipboardClips(const ClipList& source) {
     std::vector<st::Clip> clips;
-    clips.reserve(clipboard.size());
-    for (const auto &clip : clipboard) {
+    clips.reserve(source.size());
+    for (const auto &clip : source) {
         clips.push_back(st::Clip::fromJson(clip));  // json-boundary: the clipboard
     }
     return clips;
 }
 
 // buildPastedClips over typed rows: the clipboard clips, placed on writable tracks and cloned.
-std::vector<st::Clip> pastedClips(const nt::schema::Root &root, double atMs, const IdSet &targeted) {
-    if (clipboard.empty()) {
+std::vector<st::Clip> pastedClips(const nt::schema::Root &root, double atMs, const IdSet &targeted,
+                                 const ClipList& contents) {
+    if (contents.empty()) {
         return {};
     }
-    const auto source = clipboardClips();
+    const auto source = clipboardClips(contents);
     double minStart = std::numeric_limits<double>::infinity();
     for (const auto &clip : source) {
         minStart = std::min(minStart, clip.startMsOr());
@@ -422,12 +427,12 @@ nt::app::EditResult applyClipboardEditTyped(const QString &name, const nt::schem
         const auto next = st::settleDrop(base, p, requested, mode);
         return nt::app::EditResult{next ? next : base, {}};
     };
-    if (name == u"copy" || name == u"cut") {
+    if (name == u"copy" || name == u"cut" || name == u"copyForCut") {
         if (ids.empty()) {
             return {};
         }
         auto copiedIds = withDescendantsOf(index, ids);
-        if (name == u"cut") {
+        if (name != u"copy") {
             for (const auto &id : index.lockedTargetIds()) {
                 copiedIds.erase(id);
             }
@@ -453,7 +458,8 @@ nt::app::EditResult applyClipboardEditTyped(const QString &name, const nt::schem
                 targets.insert(track->idOr());
             }
         }
-        const auto pasted = pastedClips(root, p.value("atMs").toDouble(), targets);
+        const auto& contents = p.contains(u"clips") ? structure::clipsFromJson(p.value(u"clips").toArray()) : clipboard;
+        const auto pasted = pastedClips(root, p.value("atMs").toDouble(), targets, contents);
         if (pasted.empty()) {
             return {};
         }
@@ -547,17 +553,14 @@ nt::app::EditResult applyClipboardEditTyped(const QString &name, const nt::schem
         auto current = st::rootOf(root, work);
         // D3 supplies the store's retiming path. Keep the whole action in this call for one undo entry.
         if (groups.count("speed")) {
-            const auto speedEdit = nt::app::findEdit("setClipSpeed");
-            if (speedEdit) {
-                for (const auto &id : selection) {
-                    const auto base = current ? current : root;
-                    const auto *target = nt::app::findClip(base, id);
-                    if (target && groupApplies("speed", target->mediaTypeOr())) {
-                        const auto result = speedEdit(base, {{"clipId", id}, {"speedMultiplier", sourceRate(source)}});
-                        if (result.root) {
-                            current = result.root;
-                        }
-                    }
+            for (const auto& id : selection) {
+                if (!editable.count(id) || id == sourceId) { continue; }
+                const auto base = current ? current : root;
+                const auto* target = nt::app::findClip(base, id);
+                if (target && groupApplies("speed", target->mediaTypeOr())) {
+                    const auto result = nt::edit::timing::setClipSpeed(
+                        base, {{"clipId", id}, {"speedMultiplier", sourceRate(source)}});
+                    if (result.root) { current = result.root; }
                 }
             }
         }

@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { goldenOutputBase, psnr, psnrYuv, requireFrames, requireFixtureCoverage, root, run, scratchBase, shardOf } from './check-export.mjs';
+import { fileURLToPath } from 'node:url';
+import { goldenOutputBase, psnr, psnrYuv, requireFrames, requireFixtureCoverage, resolveVideoExportFormat, root, run, scratchBase, shardOf } from './check-export.mjs';
 const dir = fs.mkdtempSync(path.join(scratchBase, 'nt-export-checks-'));
 try {
   const build = path.join(root, 'build');
@@ -97,5 +98,110 @@ try {
   assert.throws(() => requireFrames([{ fixture: 'yuv shifted frame', frame: 1, psnr: shifted }]), /PSNR .* < 40 dB/);
   assert.throws(() => psnrYuv(pictures[0], movie, 5, 64, 64), /Missing frame 5/);
   console.log(`4:2:0 measure: same frame ${own} dB, shifted frame ${shifted} dB rejected, missing frame rejected`);
+
+  // OP56-1 guards: macOS/Windows stay strict on MP4; Linux falls back to WebM only when
+  // the binary reports "Requested export encoder is unavailable", across all export checks.
+  let probeCalls = 0;
+  for (const platform of ['darwin', 'win32']) {
+    assert.equal(resolveVideoExportFormat({
+      platform,
+      probe: () => { probeCalls += 1; return { status: 1, stderr: 'Requested export encoder is unavailable' }; }
+    }), 'mp4', `${platform} must stay strict on mp4 without probing`);
+  }
+  assert.equal(probeCalls, 0, 'Non-Linux platforms must not probe');
+  assert.equal(resolveVideoExportFormat({
+    platform: 'linux',
+    probe: () => ({ status: 0, stderr: '' })
+  }), 'mp4', 'Linux with H.264 encoder keeps mp4');
+  assert.equal(resolveVideoExportFormat({
+    platform: 'linux',
+    probe: () => ({ status: 1, stderr: 'Export failed: Requested export encoder is unavailable\n' })
+  }), 'webm', 'Clean LGPL Linux falls back to webm');
+  assert.throws(() => resolveVideoExportFormat({
+    platform: 'linux',
+    probe: () => ({ status: 1, stderr: 'Export failed: Cannot create Vulkan instance\n' })
+  }), /MP4 export capability probe failed/, 'Unexpected Linux probe failure must throw');
+
+  const exportDir = path.dirname(fileURLToPath(import.meta.url));
+  const audioSrc = fs.readFileSync(path.join(exportDir, 'check-audio.mjs'), 'utf8');
+  const timingSrc = fs.readFileSync(path.join(exportDir, 'check-timing.mjs'), 'utf8');
+  const cancelSrc = fs.readFileSync(path.join(exportDir, 'check-cancel.mjs'), 'utf8');
+  const precisionSrc = fs.readFileSync(path.join(exportDir, 'check-precision.py'), 'utf8');
+
+  assert.match(audioSrc, /\bresolveVideoExportFormat\b/, 'check-audio.mjs must use resolveVideoExportFormat');
+  assert.doesNotMatch(audioSrc, /\['mp4',\s*'wav'\]/, 'check-audio.mjs must not hardcode [mp4, wav]');
+  assert.match(timingSrc, /\bresolveVideoExportFormat\b/, 'check-timing.mjs must use resolveVideoExportFormat');
+  assert.doesNotMatch(timingSrc, /exportFile\(fixture,\s*out,\s*'mp4'/, 'check-timing.mjs must not hardcode mp4 in ranged export');
+  assert.doesNotMatch(timingSrc, /exportFile\(fixture,\s*out\)/, 'check-timing.mjs must pass resolved format to exportFile');
+  assert.match(cancelSrc, /\bresolveVideoExportFormat\b/, 'check-cancel.mjs must use resolveVideoExportFormat');
+  assert.doesNotMatch(cancelSrc, /bounded\.mp4/, 'check-cancel.mjs must not hardcode bounded.mp4');
+  assert.match(precisionSrc, /\bdef resolve_video_export_format\b/, 'check-precision.py must define resolve_video_export_format');
+  assert.doesNotMatch(precisionSrc, /for fmt in \('png_sequence',\s*'mp4'\):/, 'check-precision.py must not hardcode mp4 loop');
+
+  const [audioMod, timingMod, cancelMod] = await Promise.all([
+    import('./check-audio.mjs'),
+    import('./check-timing.mjs'),
+    import('./check-cancel.mjs')
+  ]);
+  let audioProbeCalls = 0;
+  assert.deepEqual(audioMod.audioFormatsForRun({
+    wavOnly: true,
+    platform: 'linux',
+    probe: () => { audioProbeCalls += 1; return { status: 1, stderr: 'Requested export encoder is unavailable' }; }
+  }), ['wav']);
+  assert.equal(audioProbeCalls, 0, '--wav-only must skip MP4 probe');
+  assert.deepEqual(audioMod.audioFormatsForRun({
+    wavOnly: false,
+    platform: 'linux',
+    probe: () => ({ status: 1, stderr: 'Requested export encoder is unavailable' })
+  }), ['webm', 'wav']);
+  assert.deepEqual(audioMod.audioFormatsForRun({
+    wavOnly: false,
+    platform: 'darwin',
+    probe: () => { throw new Error('darwin must not probe'); }
+  }), ['mp4', 'wav']);
+
+  assert.equal(cancelMod.cleanupErrorPattern('mp4', 'cancel', 'webm').test('Requested export encoder is unavailable'), true);
+  assert.equal(cancelMod.cleanupErrorPattern('mp4', 'cancel', 'mp4').test('Export cancelled'), true);
+  assert.equal(cancelMod.cleanupErrorPattern('webm', 'cancel', 'webm').test('Export cancelled'), true);
+  assert.equal(cancelMod.cleanupErrorPattern('mp4', 'alpha', 'webm').test('Export with transparency is unavailable'), true);
+
+  // Verify WebM (VP9 + Opus) audio decode and timing checks work without stream.duration_ts.
+  const webmFile = path.join(dir, 'probe.webm');
+  run('ffmpeg', ['-v', 'error', '-y',
+    '-f', 'lavfi', '-i', 'color=c=red:size=64x48:rate=30:duration=0.5',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=0.5',
+    '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p',
+    '-c:a', 'libopus', '-b:a', '192k', '-ar', '48000', '-ac', '2',
+    webmFile]);
+  const decodedWebmAudio = path.join(dir, 'probe-webm.f32');
+  audioMod.decodeExportAudio(webmFile, decodedWebmAudio, 'webm');
+  assert.equal(fs.statSync(decodedWebmAudio).size / 8, 24000, 'WebM Opus audio decodes exact sample count');
+  const webmProbe = JSON.parse(run('ffprobe', ['-v', 'error', '-count_frames', '-show_streams', '-show_format', '-of', 'json', webmFile]).stdout);
+  const webmVideo = webmProbe.streams.find(s => s.codec_type === 'video');
+  timingMod.assertVideoDuration(webmVideo, 15, 30, 'webm', webmProbe.format);
+  assert.throws(() => timingMod.assertVideoDuration(webmVideo, 30, 30, 'webm', webmProbe.format), /duration/i);
+
+  run('python3', ['-c', `
+import importlib.util, types
+spec = importlib.util.spec_from_file_location('check_precision', ${JSON.stringify(path.join(exportDir, 'check-precision.py'))})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+calls = [0]
+def fail_probe(_):
+    calls[0] += 1
+    return types.SimpleNamespace(returncode=1, stderr='Requested export encoder is unavailable')
+for plat in ('darwin', 'win32'):
+    assert mod.resolve_video_export_format('/bin/false', platform=plat, probe=fail_probe) == 'mp4'
+assert calls[0] == 0
+assert mod.resolve_video_export_format('/bin/false', platform='linux', probe=lambda _: types.SimpleNamespace(returncode=0, stderr='')) == 'mp4'
+assert mod.resolve_video_export_format('/bin/false', platform='linux', probe=fail_probe) == 'webm'
+try:
+    mod.resolve_video_export_format('/bin/false', platform='linux', probe=lambda _: types.SimpleNamespace(returncode=1, stderr='boom'))
+    raise AssertionError('Expected RuntimeError')
+except RuntimeError as err:
+    assert 'MP4 export capability probe failed' in str(err)
+`]);
+  console.log('OP56-1 Linux MP4->WebM fallback guards: PASS (check-audio, check-timing, check-cancel, check-precision)');
   console.log('export_check_guards: PASS (shifted, missing, empty rejected; identical accepted)');
 } finally { fs.rmSync(dir, { recursive: true, force: true }); }

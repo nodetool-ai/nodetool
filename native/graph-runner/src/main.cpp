@@ -3,7 +3,7 @@
 //
 //   nodetool-graph-runner run [--bundle <guest.js|guest.bin>] --graph <graph.json> [--params '<json>'] [--trigger-event '<json>']
 //                             [--job-id <id>] [--workflow-id <id>] [--project-id <id>] [--repeat <n>] [--job-summary]
-//                             [--data-dir <dir>] [--user <id>] [--no-daemon]
+//                             [--data-dir <dir>] [--user <id>] [--no-daemon] [--no-daemon-start]
 //                             [--sqlite-dir <dir> [--models-db <file>]]
 //                             [--workspace <dir>] [--read-root <dir>]... [--asset-dir <dir>]
 //                             [--secrets <file.json>] [--allow-http] [--allow-media | --no-media]
@@ -17,7 +17,8 @@
 // - daemon: connects to the daemon of <data-dir>/nodetool.sqlite3 as --user ("1" by default),
 //   starting nodetool-daemon when none runs (NODETOOL_DAEMON_PATH, beside this executable, or
 //   ../Helpers/nodetool-daemon). Pass --no-daemon, set NODETOOL_DAEMON=0, or pass --models-db
-//   to run without the daemon.
+//   to run without the daemon. Pass --no-daemon-start or set NODETOOL_DAEMON_NO_START=1 to
+//   connect only to an already-running daemon without cold-starting one.
 // - workspace: --workspace, NODETOOL_WORKSPACES_DIR/<user>, or <data-dir>/workspaces/<user>
 // - asset dir: --asset-dir, ASSET_FOLDER, STORAGE_PATH, or <data-dir>/assets
 // - GPU enabled (--no-gpu disables), media enabled (--no-media disables) with default encoders
@@ -114,7 +115,7 @@ int usage(const char* message) {
                "  nodetool-graph-runner run [--bundle <guest.js|guest.bin>] --graph "
                "<graph.json> [--params '<json>'] [--trigger-event '<json>']\n"
                "      [--job-id <id>] [--workflow-id <id>] [--project-id <id>] [--repeat <n>] [--job-summary]\n"
-               "      [--data-dir <dir>] [--user <id>] [--no-daemon]\n"
+               "      [--data-dir <dir>] [--user <id>] [--no-daemon] [--no-daemon-start]\n"
                "      [--sqlite-dir <dir> [--models-db <file>]]\n"
                "      [--workspace <dir>] [--read-root <dir>]... [--asset-dir <dir>]\n"
                "      [--secrets <file.json>] [--allow-http] [--allow-media | --no-media]\n"
@@ -197,6 +198,15 @@ std::string envVar(const char* name) {
 #else
   const char* raw = std::getenv(name);
   return raw ? trimAscii(std::string(raw)) : std::string();
+#endif
+}
+
+void unsetEnvVar(const char* name) {
+#if defined(_WIN32)
+  (void)::_putenv_s(name, "");
+  (void)::SetEnvironmentVariableW(utf8ToWide(name).c_str(), nullptr);
+#else
+  (void)::unsetenv(name);
 #endif
 }
 
@@ -645,6 +655,14 @@ std::string runOnce(gr::GraphRunner& runner, const std::string& jobId, const std
 }  // namespace
 
 int main(int argc, char** argv) {
+  // Capture sidecar config at startup and strip it from the process environment
+  // before connecting to or launching a detached daemon or spawning __host.exec
+  // child processes.
+  const std::string envSidecarUrl = envVar("NODETOOL_SIDECAR_URL");
+  const std::string envSidecarToken = envVar("NODETOOL_SIDECAR_TOKEN");
+  unsetEnvVar("NODETOOL_SIDECAR_TOKEN");
+  unsetEnvVar("NODETOOL_SIDECAR_URL");
+
   std::vector<std::string> cliArgs;
 #if defined(_WIN32)
   (void)argc;
@@ -687,6 +705,7 @@ int main(int argc, char** argv) {
   bool printSummary = false;
   bool benchLoad = false;
   bool noDaemon = false;
+  bool noDaemonStart = false;
   bool explicitMedia = false;
   bool explicitMediaEncoders = false;
 
@@ -705,6 +724,7 @@ int main(int argc, char** argv) {
     }
     if (a == "--bench-load") { benchLoad = true; continue; }
     if (a == "--no-daemon") { noDaemon = true; continue; }
+    if (a == "--no-daemon-start") { noDaemonStart = true; continue; }
     if (a == "--no-gpu") { host.gpu.enabled = false; continue; }
     if (a == "--gpu-readback-intermediate") { host.gpu.readbackIntermediate = true; continue; }
     if (a == "--allow-http") {
@@ -973,12 +993,19 @@ int main(int argc, char** argv) {
                    dirEc.message().c_str());
       return 1;
     }
+    const std::string daemonNoStartEnv = envVar("NODETOOL_DAEMON_NO_START");
+    const bool disableDaemonStart =
+        noDaemonStart ||
+        daemonNoStartEnv == "1" ||
+        daemonNoStartEnv == "true" ||
+        daemonNoStartEnv == "TRUE";
     nodetool::daemon::ConnectOptions connect;
     connect.database = dataDir / "nodetool.sqlite3";
     connect.userId = userId;
     if (!projectId.empty()) connect.projectId = projectId;
     connect.appName = "nodetool-graph-runner";
     connect.want = {"rows.read.v1", "store.generic.v1"};
+    connect.startOnDemand = !disableDaemonStart;
     auto connected = nodetool::daemon::Client::connect(std::move(connect));
     if (!connected) {
       std::fprintf(stderr, "error: cannot reach the daemon of %s: %s\n", dataDir.string().c_str(),
@@ -1005,25 +1032,26 @@ int main(int argc, char** argv) {
       sidecarOpts.dataDir = dataDir;
       if (flags.count("sidecar-url")) {
         sidecarOpts.endpointUrl = flags["sidecar-url"];
-      } else if (const std::string envUrl = envVar("NODETOOL_SIDECAR_URL"); !envUrl.empty()) {
-        sidecarOpts.endpointUrl = envUrl;
+      } else if (!envSidecarUrl.empty()) {
+        sidecarOpts.endpointUrl = envSidecarUrl;
       }
       if (flags.count("sidecar-token")) {
         sidecarOpts.token = flags["sidecar-token"];
-      } else if (const std::string envTok = envVar("NODETOOL_SIDECAR_TOKEN"); !envTok.empty()) {
-        sidecarOpts.token = envTok;
+      } else if (!envSidecarToken.empty()) {
+        sidecarOpts.token = envSidecarToken;
       }
       sidecar = std::make_unique<gr::cli::SidecarSupervisor>(std::move(sidecarOpts));
       (void)gr::installSidecarProviderBridge(host, sidecar->resolver());
     }
 #endif
 #else
+    (void)noDaemonStart;
     if (explicitDataDir) return usage("--data-dir needs a build with NODETOOL_GRAPH_RUNNER_DAEMON");
 #endif
   } else if (!host.fakeProviders) {
-    const std::string url = flags.count("sidecar-url") ? flags["sidecar-url"] : envVar("NODETOOL_SIDECAR_URL");
+    const std::string url = flags.count("sidecar-url") ? flags["sidecar-url"] : envSidecarUrl;
     if (!url.empty()) {
-      const std::string token = flags.count("sidecar-token") ? flags["sidecar-token"] : envVar("NODETOOL_SIDECAR_TOKEN");
+      const std::string token = flags.count("sidecar-token") ? flags["sidecar-token"] : envSidecarToken;
       (void)gr::installSidecarProviderBridge(host, staticEndpointResolver(url, token));
     }
   }

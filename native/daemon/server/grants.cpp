@@ -95,6 +95,8 @@ constexpr std::array kRules{
     MethodRule{"secrets.get", UserScoped, GrantRule::SecretsRead, {}, ScopeRule::None},
     MethodRule{"secrets.set", UserScoped, GrantRule::SecretsWrite, {}, ScopeRule::None},
     MethodRule{"secrets.remove", UserScoped, GrantRule::SecretsWrite, {}, ScopeRule::None},
+    MethodRule{"documents.draft.register", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"documents.draft.release", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
     // 7.5 Assets
     MethodRule{"assets.updateMetadata", ProjectScoped, GrantRule::AssetsWrite, "metadata", ScopeRule::OperationInput},
     MethodRule{"assets.stage", ProjectScoped, GrantRule::AssetsWrite, "import|bytes", ScopeRule::OperationInput},

@@ -86,12 +86,24 @@ RpcResult TargetClient::query(const QString& procedure, const QJsonObject& input
     if (m_server) return m_server->query(procedure, input);
     if (procedure == u"assets.get") return getAsset(input.value(QStringLiteral("id")).toString());
     if (procedure == u"scripts.get" || procedure == u"storyboards.get") return loadDocument(procedure, input);
+    if (procedure == u"scripts.list" || procedure == u"storyboards.list") {
+        const auto rows = m_host->rows();
+        if (!rows) { return unsupported(); }
+        const auto kind = procedure == u"scripts.list" ? nodetool::rows::Kind::Script : nodetool::rows::Kind::Storyboard;
+        const auto query = QJsonDocument(input).toJson(QJsonDocument::Compact);
+        auto result = rows->list(kind, query.toStdString(), nodetool::Priority::Interactive).wait();
+        if (!result) { return detail::rpcFromError(result.error()); }
+        const auto bytes = result.value().view();
+        const auto decoded = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char*>(bytes.data()),
+                                                               static_cast<qsizetype>(bytes.size())));
+        return RpcResult{decoded.array(), {}};
+    }
     return unsupported();
 }
 
-RpcResult TargetClient::mutate(const QString& procedure, const QJsonObject& input) {
+RpcResult TargetClient::mutate(const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration) {
     if (m_server) return m_server->mutate(procedure, input);
-    if (procedure == u"scripts.update" || procedure == u"storyboards.update") return saveDocument(procedure, input);
+    if (procedure == u"scripts.update" || procedure == u"storyboards.update") return saveDocument(procedure, input, draftGeneration);
     return unsupported();
 }
 
@@ -114,7 +126,7 @@ RpcResult TargetClient::loadDocument(const QString& procedure, const QJsonObject
 // `input` is the server's update input: {id, baseUpdatedAt, document}. The
 // save goes against the revision just loaded, and only when that revision is
 // the one the caller read, so a newer save is never overwritten.
-RpcResult TargetClient::saveDocument(const QString& procedure, const QJsonObject& input) {
+RpcResult TargetClient::saveDocument(const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration) {
     const auto kind = documentKindOf(procedure);
     const auto documents = m_host->documents();
     if (!kind || !documents) return unsupported();
@@ -132,9 +144,12 @@ RpcResult TargetClient::saveDocument(const QString& procedure, const QJsonObject
     request.id = id.toStdString();
     request.mutationId = QUuid::createUuid().toString(QUuid::Id128).toStdString();
     request.base = current.value().revision;
-    const QByteArray body =
-        QJsonDocument(QJsonObject{{QStringLiteral("document"), input.value(QStringLiteral("document"))}})
-            .toJson(QJsonDocument::Compact);
+    request.draftConnectionGeneration = draftGeneration;
+    QJsonObject fields;
+    for (const auto& field : {QStringLiteral("document"), QStringLiteral("name"), QStringLiteral("timelineId")}) {
+        if (input.contains(field)) { fields.insert(field, input.value(field)); }
+    }
+    const QByteArray body = QJsonDocument(fields).toJson(QJsonDocument::Compact);
     std::vector<std::byte> bytes(static_cast<std::size_t>(body.size()));
     std::memcpy(bytes.data(), body.constData(), bytes.size());
     request.body = nodetool::Bytes(std::move(bytes));

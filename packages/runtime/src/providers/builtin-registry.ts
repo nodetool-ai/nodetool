@@ -275,6 +275,13 @@ registerBuiltinProvider(
   { TOAPIS_API_KEY: "" }
 );
 registerBuiltinProvider(
+  "kling_mcp",
+  () => import("./kling-mcp-provider.js").then((m) => m.KlingMcpProvider),
+  {},
+  {},
+  { displayName: "Kling AI MCP" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.KLING,
   () => import("./kling-provider.js").then((m) => m.KlingProvider),
   { KLING_API_KEY: "" },
@@ -365,6 +372,11 @@ registerBuiltinProvider(
   PROVIDER_IDS.BF16,
   () => import("./bf16-provider.js").then((m) => m.BF16Provider),
   { BF16_API_KEY: "" }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.KUNAVO,
+  () => import("./kunavo-provider.js").then((m) => m.KunavoProvider),
+  { KUNAVO_API_KEY: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.SIDEHOP,

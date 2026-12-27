@@ -78,9 +78,19 @@ Error unsupported(std::string message, std::string method) {
 // continuations run on the thread that completes each step.
 class ServerAssets final : public Assets {
 public:
-    ServerAssets(assets::Call call, assets::Post post) : m_call(std::move(call)), m_post(std::move(post)) {}
+    ServerAssets(assets::Call call, assets::Post post, std::weak_ptr<rows::Rows> rows, assets::Post replace)
+        : Assets(std::move(rows)), m_call(std::move(call)), m_post(std::move(post)), m_replace(std::move(replace)) {}
 
-    bool supports(AssetWrite) const override { return true; }
+    bool supports(AssetWrite write) const override { return write != AssetWrite::Replace || bool(m_replace); }
+
+    Op<std::string> replaceFile(std::string id, AssetImport request) override {
+        if (!m_replace) return Assets::replaceFile(std::move(id), std::move(request));
+        auto checked = prepared(std::move(request));
+        if (!checked) return failed<std::string>(checked.error());
+        const auto& file = checked.value().file;
+        return m_replace(Json{{"replace_id", std::move(id)}, {"name", file.name}, {"content_type", file.contentType}}.dump(),
+                      file.file, file.contentType);
+    }
 
     Op<ImportedAsset> importFile(AssetImport request) override {
         auto checked = prepared(std::move(request));
@@ -159,6 +169,7 @@ private:
 
     const assets::Call m_call;
     const assets::Post m_post;
+    const assets::Post m_replace;
 };
 
 // ---- Local ---------------------------------------------------------------
@@ -174,10 +185,12 @@ Error stageError(const Error& error) {
 // continuations run on the daemon client's IO thread and never block.
 class LocalAssets final : public Assets {
 public:
-    LocalAssets(assets::DaemonCall call, assets::Serves serves) : m_call(std::move(call)), m_serves(std::move(serves)) {}
+    LocalAssets(assets::DaemonCall call, assets::Serves serves, std::weak_ptr<rows::Rows> rows)
+        : Assets(std::move(rows)), m_call(std::move(call)), m_serves(std::move(serves)) {}
 
     bool supports(AssetWrite write) const override {
         switch (write) {
+        case AssetWrite::Replace: return m_serves("assets.stage") && m_serves("assets.replaceBytes");
         case AssetWrite::Import: return m_serves("assets.stage") && m_serves("assets.import");
         case AssetWrite::Metadata: return m_serves("assets.updateMetadata");
         case AssetWrite::Rename:
@@ -224,6 +237,32 @@ public:
                           error.message = "Could not import " + name + ": " + error.message;
                           link(call("assets.discard", Json{{"handle", handle}}.dump()), next,
                                [error = std::move(error)](Result<Bytes>, const Completion<ImportedAsset>& last) { last.complete(error); });
+                      });
+             });
+        return result;
+    }
+
+    Op<std::string> replaceFile(std::string id, AssetImport request) override {
+        if (!supports(AssetWrite::Replace)) return Assets::replaceFile(std::move(id), std::move(request));
+        auto checked = prepared(std::move(request));
+        if (!checked) return failed<std::string>(checked.error());
+        AssetImport file = std::move(checked).value().file;
+        const Json stage = {{"replaceAssetId", id}, {"name", file.name}, {"contentType", file.contentType}};
+        Completion<std::string> out;
+        auto result = out.operation();
+        link(m_call("assets.stage", stage.dump()), out,
+             [call = m_call, id = std::move(id), source = std::move(file.file)]
+             (Result<Bytes> staged, const Completion<std::string>& to) {
+                 if (!staged) { to.complete(stageError(staged.error())); return; }
+                 const auto answer = objectOf(textOf(staged.value()));
+                 const std::string handle = answer ? answer->value("handle", std::string()) : std::string();
+                 if (handle.empty()) { to.complete(Error{Errc::Corrupt, "The daemon answered no staging handle.", {}}); return; }
+                 const Json params = {{"id", id}, {"handle", handle}, {"source", source}};
+                 link(call("assets.replaceBytes", params.dump()), to,
+                      [call, handle](Result<Bytes> replaced, const Completion<std::string>& next) {
+                          if (replaced) { next.complete(textOf(replaced.value())); return; }
+                          link(call("assets.discard", Json{{"handle", handle}}.dump()), next,
+                               [error = replaced.error()](Result<Bytes>, const Completion<std::string>& done) { done.complete(error); });
                       });
              });
         return result;
@@ -316,14 +355,48 @@ private:
 
 }  // namespace
 
-namespace assets {
-
-std::shared_ptr<Assets> server(Call call, Post post) {
-    return std::make_shared<ServerAssets>(std::move(call), std::move(post));
+Op<rows::RowPage> Assets::list(rows::ListOptions options, Priority priority) {
+    if (!options.limit) options.limit = 50;
+    if (const auto rows = m_rows.lock()) return rows->listPage(rows::Kind::Asset, std::move(options), priority);
+    return failed<rows::RowPage>(unsupported("Asset reads are unavailable.", "assets.list"));
 }
 
-std::shared_ptr<Assets> local(DaemonCall call, Serves serves) {
-    return std::make_shared<LocalAssets>(std::move(call), std::move(serves));
+Op<rows::RowPage> Assets::search(std::string text, rows::ListOptions options, Priority priority) {
+    if (text.empty()) return list(std::move(options), priority);
+    if (!options.limit) options.limit = 50;
+    auto query = objectOf(rows::serializeListOptions(rows::Kind::Asset, options));
+    if (!query) return failed<rows::RowPage>(Error{Errc::Invalid, "The asset list query must be a JSON object.", "query"});
+    (*query)["search"] = std::move(text);
+    options.rawQueryJson = query->dump();
+    return list(std::move(options), priority);
+}
+
+Subscription Assets::watch(std::shared_ptr<Receiver> on, std::function<void(const rows::RowEvent&)> fn) {
+    if (const auto rows = m_rows.lock()) return rows->watch(rows::Kind::Asset, std::move(on), std::move(fn));
+    return {};
+}
+
+Op<std::string> Assets::removeEntityMarker(std::string id, std::string expectedMetadata) {
+    auto metadata = objectOf(expectedMetadata);
+    if (!metadata || !metadata->contains("nodetool_entity")) {
+        return failed<std::string>(Error{Errc::Invalid, "The asset has no entity marker.", "metadata"});
+    }
+    metadata->erase("nodetool_entity");
+    return updateMetadata(std::move(id), std::move(expectedMetadata), metadata->dump());
+}
+
+Op<std::string> Assets::replaceFile(std::string, AssetImport) {
+    return failed<std::string>(unsupported("Replacing asset bytes is unavailable.", "assets.replaceBytes"));
+}
+
+namespace assets {
+
+std::shared_ptr<Assets> server(Call call, Post post, std::weak_ptr<rows::Rows> rows, Post replace) {
+    return std::make_shared<ServerAssets>(std::move(call), std::move(post), std::move(rows), std::move(replace));
+}
+
+std::shared_ptr<Assets> local(DaemonCall call, Serves serves, std::weak_ptr<rows::Rows> rows) {
+    return std::make_shared<LocalAssets>(std::move(call), std::move(serves), std::move(rows));
 }
 
 std::string contentTypeOf(const std::string& file) {

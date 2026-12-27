@@ -71,6 +71,7 @@ struct SaveRequest {
     Bytes body;                   // the kind's save input, a JSON object
     std::string editingInstance;  // optional override, defaults to Documents::instanceId()
     SaveOptions options;
+    std::uint64_t draftConnectionGeneration = 0; // pin the commit to its draft asset lease
 };
 
 using DocumentSave = SaveRequest;

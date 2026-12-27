@@ -21,6 +21,7 @@
   "dependencies": {
     "@nodetool-ai/config": "*",
     "@nodetool-ai/daemon-client": "*",
+    "@nodetool-ai/native-services": "*",
     "commander": "^12.1.0",
     "@nodetool-ai/server-minimal": "*",
     "@nodetool-ai/nodes-core": "*",

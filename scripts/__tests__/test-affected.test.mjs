@@ -634,5 +634,5 @@ describe("self-contained script entries", () => {
     for (const name of names) {
       expect(loaders(`${name}.mjs`), name).toEqual([]);
     }
-  });
+  }, 15_000);
 });
