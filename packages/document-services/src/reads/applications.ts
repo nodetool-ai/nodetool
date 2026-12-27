@@ -9,7 +9,7 @@ import {
   applicationResponse,
   type ApplicationListItem
 } from "@nodetool-ai/protocol/api-schemas/applications.js";
-import { hasDocumentRole } from "../access.js";
+import { hasDocumentRole, loadSharedDocument } from "../access.js";
 import { inIdOrder } from "./scope.js";
 
 type ApplicationResponse = ReturnType<typeof applicationResponse.parse>;
@@ -37,7 +37,7 @@ export async function getApplication(
   userId: string,
   id: string
 ): Promise<ApplicationResponse | null> {
-  const app = await Application.findById(id);
+  const app = await loadSharedDocument("application", id, userId);
   if (!app || !(await hasDocumentRole("application", app, userId, "viewer"))) return null;
   return applicationResponse.parse(app.toResponse());
 }

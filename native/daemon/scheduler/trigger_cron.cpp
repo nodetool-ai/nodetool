@@ -15,6 +15,13 @@
 #include <sstream>
 #include <unordered_map>
 #include <vector>
+#include <version>
+
+#if defined(_WIN32) && (defined(_MSC_VER) || (defined(__cpp_lib_chrono) && __cpp_lib_chrono >= 201907L))
+#define NODETOOL_CRON_USE_CHRONO_TZDB 1
+#else
+#define NODETOOL_CRON_USE_CHRONO_TZDB 0
+#endif
 
 namespace nodetool::daemon::server::triggers {
 namespace {
@@ -23,6 +30,7 @@ constexpr std::int64_t kMinuteMs = 60'000;
 constexpr std::int64_t kDayMs = std::int64_t{24} * 60 * kMinuteMs;
 constexpr int kMaxWalkMinutes = 4 * 366 * 24 * 60;  // 4 years covers leap years (Feb 29)
 constexpr int kMaxSlotWalk = 100'000;
+constexpr std::size_t kMaxCachedTimeZones = 1024;
 
 std::string trim(std::string_view value) {
     std::size_t start = 0;
@@ -134,6 +142,7 @@ std::int64_t utcEpochSeconds(int year, int month, int day, int hour, int minute,
 
 // --- RFC 8536 TZif + POSIX TZ footer reader (POSIX) / chrono::tzdb (Windows) ---
 
+#if !NODETOOL_CRON_USE_CHRONO_TZDB
 struct PosixTransitionRule {
     enum class Kind { None, MmWd, Julian1, Julian0 };
     Kind kind = Kind::None;
@@ -303,8 +312,22 @@ int posixOffsetAt(const PosixTz& tz, std::int64_t utcSec) {
     // Southern hemisphere: DST spans year boundary.
     return (utcSec >= end && utcSec < start) ? tz.stdOffsetSec : tz.dstOffsetSec;
 }
+#endif
 
 struct TimeZoneData {
+#if NODETOOL_CRON_USE_CHRONO_TZDB
+    const std::chrono::time_zone* chronoZone = nullptr;
+
+    int offsetSecAt(std::int64_t utcSec) const {
+        if (chronoZone == nullptr) return 0;
+        try {
+            const auto tp = std::chrono::sys_seconds{std::chrono::seconds{utcSec}};
+            return static_cast<int>(chronoZone->get_info(tp).offset.count());
+        } catch (const std::exception&) {
+            return 0;
+        }
+    }
+#else
     std::vector<std::int64_t> transitions;
     std::vector<std::uint8_t> typeIndices;
     std::vector<int> offsetsSec;
@@ -324,8 +347,10 @@ struct TimeZoneData {
         const std::size_t idx = static_cast<std::size_t>(std::distance(transitions.begin(), it) - 1);
         return offsetsSec[typeIndices[idx]];
     }
+#endif
 };
 
+#if !NODETOOL_CRON_USE_CHRONO_TZDB
 std::uint32_t readBe32(const unsigned char* p) noexcept {
     return (static_cast<std::uint32_t>(p[0]) << 24U) | (static_cast<std::uint32_t>(p[1]) << 16U) |
            (static_cast<std::uint32_t>(p[2]) << 8U) | static_cast<std::uint32_t>(p[3]);
@@ -384,6 +409,7 @@ bool parseTzifBlock(const unsigned char* data, std::size_t size, bool is64, std:
     consumed = needed;
     return true;
 }
+#endif
 
 bool validZoneName(std::string_view name) {
     if (name.empty() || name.size() > 128 || name.front() == '/' || name.back() == '/') return false;
@@ -395,22 +421,41 @@ bool validZoneName(std::string_view name) {
     return true;
 }
 
+struct ZoneCache {
+    std::mutex mutex;
+    std::unordered_map<std::string, TimeZoneData> entries;
+};
+
+ZoneCache& zoneCache() {
+    static ZoneCache cache;
+    return cache;
+}
+
 std::optional<TimeZoneData> loadTimeZone(std::string_view zoneName) {
     const std::string name = trim(zoneName);
     if (!validZoneName(name)) return std::nullopt;
     if (name == "UTC" || name == "Etc/UTC" || name == "GMT" || name == "Etc/GMT" || name == "Z") {
         TimeZoneData utc;
-        utc.initialOffsetSec = 0;
         return utc;
     }
-    static std::mutex cacheMutex;
-    static std::unordered_map<std::string, std::optional<TimeZoneData>> cache;
     {
-        std::lock_guard lock(cacheMutex);
-        if (const auto it = cache.find(name); it != cache.end()) return it->second;
+        auto& cache = zoneCache();
+        std::lock_guard lock(cache.mutex);
+        if (const auto it = cache.entries.find(name); it != cache.entries.end()) return it->second;
     }
 
     std::optional<TimeZoneData> loaded;
+#if NODETOOL_CRON_USE_CHRONO_TZDB
+    try {
+        if (const std::chrono::time_zone* zone = std::chrono::locate_zone(name); zone != nullptr) {
+            TimeZoneData winTz;
+            winTz.chronoZone = zone;
+            loaded = std::move(winTz);
+        }
+    } catch (const std::exception&) {
+        // Unknown timezone name or tzdb lookup failure.
+    }
+#else
     namespace fs = std::filesystem;
     for (const char* root : {"/usr/share/zoneinfo", "/var/db/timezone/zoneinfo", "/etc/zoneinfo"}) {
         std::error_code ec;
@@ -441,9 +486,15 @@ std::optional<TimeZoneData> loadTimeZone(std::string_view zoneName) {
         loaded = std::move(v1);
         break;
     }
+#endif
 
-    std::lock_guard lock(cacheMutex);
-    cache.emplace(name, loaded);
+    if (!loaded) return std::nullopt;
+    auto& cache = zoneCache();
+    std::lock_guard lock(cache.mutex);
+    if (cache.entries.size() >= kMaxCachedTimeZones && cache.entries.find(name) == cache.entries.end()) {
+        cache.entries.clear();
+    }
+    cache.entries.emplace(name, *loaded);
     return loaded;
 }
 
@@ -924,5 +975,15 @@ std::optional<double> scheduleIntervalSeconds(const ScheduleRowView& row) {
     if (scheduleCronSettings(row)) return std::nullopt;
     return readNumber(row.config, "interval_seconds", kDefaultIntervalSeconds);
 }
+
+namespace detail {
+
+std::size_t cachedTimeZoneCountForTest() {
+    auto& cache = zoneCache();
+    std::lock_guard lock(cache.mutex);
+    return cache.entries.size();
+}
+
+} // namespace detail
 
 } // namespace nodetool::daemon::server::triggers

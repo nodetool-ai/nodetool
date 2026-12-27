@@ -413,7 +413,7 @@ jobs:
               "mobile-deps": "false",
               "is-test": "true",
               "fetch-depth": "0",
-              "timeout": 30,
+              "timeout": 35,
               "when": "packages_core",
               "jest-cache": ""
             },

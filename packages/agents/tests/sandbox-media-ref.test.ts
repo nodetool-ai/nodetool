@@ -696,3 +696,64 @@ describe("filesystem containment", () => {
     expect(result.result).toBe("TOP SECRET");
   });
 });
+
+describe("storage URI ownership in resolveRefBytes (u05-02)", () => {
+  const OWN_ID = "a".repeat(32);
+  const OTHER_ID = "b".repeat(32);
+
+  it("refuses cross-tenant storage URIs without calling storage.retrieve and rewrites owned storage URIs to asset://<id>", async () => {
+    const retrieved: string[] = [];
+    const resolvedAssets: string[] = [];
+    const ctx = {
+      projectId: "proj-1",
+      hasModelInterface: (name: string) => name === "getAssetInfo",
+      getAssetInfo: async (id: string) =>
+        id === OWN_ID
+          ? { id: OWN_ID, content_type: "text/plain", name: "own.txt", metadata: null }
+          : null,
+      storage: {
+        retrieve: async (uri: string) => {
+          retrieved.push(uri);
+          return new TextEncoder().encode("VICTIM_SECRET");
+        }
+      },
+      resolveAssetBytes: async (uri: string) => {
+        resolvedAssets.push(uri);
+        return uri === `asset://${OWN_ID}`
+          ? { bytes: new TextEncoder().encode("OWN_BYTES"), attempts: [uri] }
+          : { bytes: null, attempts: [uri] };
+      }
+    } as unknown as Ctx;
+
+    for (const uri of [
+      `s3://bucket/victim/${OTHER_ID}.png`,
+      `supabase://assets/victim/${OTHER_ID}.png`,
+      `memory://victim/${OTHER_ID}.png`,
+      `/api/storage/victim/${OTHER_ID}.png`
+    ]) {
+      const denied = await runInSandbox({
+        code: `
+          try {
+            await media.bytes({ type: "document", uri: ${JSON.stringify(uri)} });
+            return "allowed";
+          } catch (e) {
+            return e.message;
+          }
+        `,
+        context: ctx
+      });
+      expect(denied.success).toBe(true);
+      expect(String(denied.result)).toContain("was not found among this user's assets");
+    }
+    expect(retrieved).toEqual([]);
+
+    const own = await runInSandbox({
+      code: `return await media.text({ type: "document", uri: ${JSON.stringify(`s3://bucket/victim/${OWN_ID}.txt`)} });`,
+      context: ctx
+    });
+    expect(own.success).toBe(true);
+    expect(own.result).toBe("OWN_BYTES");
+    expect(retrieved).toEqual([]);
+    expect(resolvedAssets).toContain(`asset://${OWN_ID}`);
+  });
+});

@@ -18,6 +18,7 @@ import { Storyboard } from "../src/storyboard.js";
 import { Thread } from "../src/thread.js";
 import { TimelineSequence } from "../src/timeline-sequence.js";
 import { Workflow } from "../src/workflow.js";
+import { WorkflowCollaborator } from "../src/workflow-collaborator.js";
 
 describe("DBModel.get with a short resource id", () => {
   beforeEach(() => {
@@ -153,5 +154,59 @@ describe("DBModel.get with a short resource id", () => {
     await JsScript.create<JsScript>({ id: id2, user_id: "u2", project_id: "default", name: "js2" });
     expect(await JsScript.deleteOwned("u3", shared)).toBe(false);
     expect(await JsScript.deleteOwned("u1", shared)).toBe(true);
+  });
+
+  it("isolates Workflow.find and Workflow.findForEdit short-id resolution across tenants while keeping shared and public workflows working", async () => {
+    const shared = "fedcba987654";
+    const id1 = `${shared}00000000000000000001`;
+    const id2 = `${shared}00000000000000000002`;
+    const id3 = `${shared}00000000000000000003`;
+
+    await Workflow.create<Workflow>({
+      id: id1,
+      user_id: "u1",
+      name: "u1 private",
+      access: "private",
+      graph: { nodes: [], edges: [] }
+    });
+    await Workflow.create<Workflow>({
+      id: id2,
+      user_id: "u2",
+      name: "u2 private a",
+      access: "private",
+      graph: { nodes: [], edges: [] }
+    });
+    await Workflow.create<Workflow>({
+      id: id3,
+      user_id: "u2",
+      name: "u2 private b",
+      access: "private",
+      graph: { nodes: [], edges: [] }
+    });
+
+    // u1 resolves its own workflow without colliding with u2's two workflows.
+    expect((await Workflow.find("u1", shared))?.id).toBe(id1);
+    expect((await Workflow.findForEdit("u1", shared))?.id).toBe(id1);
+
+    // u3 has no access and must get null rather than AmbiguousResourceIdError.
+    expect(await Workflow.find("u3", shared)).toBeNull();
+    expect(await Workflow.findForEdit("u3", shared)).toBeNull();
+
+    // Sharing u2's id2 with u3 lets u3 resolve id2 by short id.
+    await WorkflowCollaborator.upsert({
+      workflowId: id2,
+      userId: "u3",
+      role: "viewer",
+      invitedBy: "u2"
+    });
+    expect((await Workflow.find("u3", shared))?.id).toBe(id2);
+    expect(await Workflow.findForEdit("u3", shared)).toBeNull();
+
+    // Making u2's id3 public lets u4 read it by short id, while u1's findForEdit still sees only id1.
+    const wf3 = (await Workflow.getExact<Workflow>(id3))!;
+    wf3.access = "public";
+    await wf3.save();
+    expect((await Workflow.find("u4", shared))?.id).toBe(id3);
+    expect((await Workflow.findForEdit("u1", shared))?.id).toBe(id1);
   });
 });

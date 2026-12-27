@@ -103,17 +103,28 @@ async function ensureThread(
     scope.require(existing.project_id, "the thread");
     return existing;
   }
-  if (!isFullResourceId(id) || (await Thread.get<Thread>(id))) {
+  if (!isFullResourceId(id)) {
     throw new ChatWriteRefusal("Thread not found");
   }
   scope.require("default", "the new thread");
-  return Thread.create<Thread>({
+  const candidate = new Thread({
     id,
     user_id: userId,
     workflow_id: workflowId,
     project_id: "default",
     title: ""
   });
+  if (await candidate.insertIfAbsent()) {
+    return candidate;
+  }
+  // Another writer took this id before our insert landed; only return it if
+  // it belongs to the caller.
+  const raced = await Thread.find(userId, id);
+  if (!raced) {
+    throw new ChatWriteRefusal("Thread not found");
+  }
+  scope.require(raced.project_id, "the thread");
+  return raced;
 }
 
 async function createThread(
@@ -158,12 +169,9 @@ async function createMessage(
     });
   }
   const threadId = thread.id;
-  // A user message keeps the id its client made, so the client can name the
-  // turn later. An id that is not a full unused id is replaced.
-  const keepId =
-    input.id !== undefined && isFullResourceId(input.id) && !(await Message.find(input.id));
-  const message = await Message.create<Message>({
-    ...(keepId && { id: input.id }),
+  // A user message keeps the id its client made when unused, via insertIfAbsent
+  // so a concurrent or foreign row with that id can never be overwritten.
+  const messageData = {
     user_id: userId,
     thread_id: threadId,
     role: input.role,
@@ -174,7 +182,17 @@ async function createMessage(
     workflow_id: input.workflow_id ?? null,
     provider: input.provider ?? null,
     model: input.model ?? null
-  });
+  };
+  let message: Message | null = null;
+  if (input.id !== undefined && isFullResourceId(input.id)) {
+    const candidate = new Message({ id: input.id, ...messageData });
+    if (await candidate.insertIfAbsent()) {
+      message = candidate;
+    }
+  }
+  if (!message) {
+    message = await Message.create<Message>(messageData);
+  }
   // A message has no project column: its project is the project of its thread.
   return { ...toMessageRow(message), project_id: scope.projectOf(thread.project_id) };
 }

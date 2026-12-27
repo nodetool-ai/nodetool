@@ -30,6 +30,7 @@ import {
   nextUpdatedAtAfter
 } from "./base-model.js";
 import {
+  allowLegacyProjectWritesForTests,
   getPortableDb,
   getDbType,
   isDaemonDb,
@@ -42,6 +43,7 @@ import {
   applications,
   applicationVersions
 } from "./schema/applications.js";
+import { projects } from "./schema/projects.js";
 import { appInstances } from "./schema/app-instances.js";
 import { applicationDeployments } from "./schema/application-deployments.js";
 import { documentMutations } from "./schema/document-mutations.js";
@@ -369,12 +371,27 @@ export class Application extends DBModel {
     app.id = normalizeApplicationId(app.id);
     app.beforeSave();
     const db = getPortableDb();
+    if (
+      app.project_id !== "default" &&
+      typeof app.user_id === "string" &&
+      !allowLegacyProjectWritesForTests()
+    ) {
+      const [project] = await db
+        .select({ deletedAt: projects.deleted_at })
+        .from(projects)
+        .where(
+          and(eq(projects.id, app.project_id), eq(projects.user_id, app.user_id))
+        )
+        .limit(1);
+      if (!project) throw new Error("Project not found");
+      if (project.deletedAt) throw new Error("Project has been deleted");
+    }
     try {
       await db
         .insert(applications)
         .values(app.toRow() as typeof applications.$inferInsert);
     } catch (error) {
-      if (await Application.findById(app.id)) {
+      if (await Application.existsExactly(app.id)) {
         throw new ApplicationIdInUseError(app.id);
       }
       throw error;

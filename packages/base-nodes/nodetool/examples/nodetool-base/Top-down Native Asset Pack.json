@@ -21,7 +21,7 @@
         "id": "intro-comment",
         "type": "nodetool.workflows.base_node.Comment",
         "data": {
-          "comment": "# Top-down Native Asset Pack\n\nGenerates sprite sheets, tilesets, images, sound effects and music for a top-down game. Checked assets are staged so you can install them into a game revision.\n\n**How it works:** \"1 Template slots\" streams every slot. Five filters split them by kind, and each branch builds a \"Prompt\" from the slot, \"2 Style entity\" and \"3 Cast entity\", runs \"Generate\", then checks the result. \"27 Every checked fill\" and \"28 One list of fills\" gather everything for \"29 Stage game assets\".\n\nSet \"Game ID\" on \"29 Stage game assets\" to the game that should receive the assets before you run it.\n\n**Try this:** Fill in \"2 Style entity\" and \"3 Cast entity\", and swap the model on any \"Generate\" node."
+          "comment": "# Top-down Native Asset Pack\n\nGenerates sprite sheets, tilesets, images, sound effects and music for a top-down game. Checked assets are staged so you can install them into a game revision.\n\n**How it works:** \"1 Template slots\" streams every slot. Five filters split them by kind, and each branch builds a \"Prompt\" from the slot, \"2 Style entity\" and \"3 Cast entity\", runs \"Generate\", then checks the result. \"27 Every checked fill\", \"28 Unwrap slot fill\" and \"29 One list of fills\" gather everything for \"30 Stage game assets\".\n\nSet \"Game ID\" on \"30 Stage game assets\" to the game that should receive the assets before you run it.\n\n**Try this:** Fill in \"2 Style entity\" and \"3 Cast entity\", and swap the model on any \"Generate\" node."
         },
         "ui_properties": {
           "position": {
@@ -577,8 +577,8 @@
         "dynamic_outputs": {}
       },
       {
-        "id": "fills",
-        "type": "nodetool.control.Collect",
+        "id": "one_fill",
+        "type": "nodetool.control.Last",
         "data": {},
         "ui_properties": {
           "position": {
@@ -588,7 +588,24 @@
           "zIndex": 0,
           "width": 220,
           "selectable": true,
-          "title": "28  One list of fills"
+          "title": "28  Unwrap slot fill"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "fills",
+        "type": "nodetool.control.Collect",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 2600,
+            "y": 985
+          },
+          "zIndex": 0,
+          "width": 220,
+          "selectable": true,
+          "title": "29  One list of fills"
         },
         "dynamic_properties": {},
         "dynamic_outputs": {}
@@ -602,13 +619,13 @@
         },
         "ui_properties": {
           "position": {
-            "x": 2600,
+            "x": 2920,
             "y": 860
           },
           "zIndex": 0,
           "width": 240,
           "selectable": true,
-          "title": "29  Stage game assets"
+          "title": "30  Stage game assets"
         },
         "dynamic_properties": {},
         "dynamic_outputs": {}
@@ -891,6 +908,13 @@
       {
         "id": "x6",
         "source": "each_fill",
+        "sourceHandle": "output",
+        "target": "one_fill",
+        "targetHandle": "input_item"
+      },
+      {
+        "id": "x6b",
+        "source": "one_fill",
         "sourceHandle": "output",
         "target": "fills",
         "targetHandle": "input_item"

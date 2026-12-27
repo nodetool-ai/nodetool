@@ -382,6 +382,14 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
   },
   {
     ...guardedMedia(
+      "packages/higgsfield-nodes/src/higgsfield-base.ts",
+      "Higgsfield media input upload",
+      "Screens pass-through https URLs with isSafePublicHttpsUrl and loads all other media refs through loadMediaRefBytes."
+    ),
+    guardedBy: ["isSafePublicHttpsUrl", "loadMediaRefBytes"]
+  },
+  {
+    ...guardedMedia(
       "packages/websocket/src/websocket-client-session.ts",
       "chat source images",
       "Held a third copy of the address table and screened only the first URL; both sites now take the shared policy."
@@ -420,6 +428,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     policy: "guarded",
     guardedBy: ["safeFetch"],
     note: "An image answer that returns a URL instead of b64_json. A URL on MartLLM's own origin is downloaded with the provider transport; any other host goes through safeFetch."
+  },
+  {
+    file: "packages/runtime/src/providers/openrouter-provider.ts",
+    owner: "OpenRouter generated image downloads",
+    inputSource: "provider-response",
+    schemes: ["https"],
+    authScope: "none",
+    redirects: "checked-per-hop",
+    dnsRebinding: "deployment-egress",
+    policy: "guarded",
+    guardedBy: ["safeFetch"],
+    note: "Downloads provider-returned image URLs when generateImage returns a URL instead of b64_json, using safeFetch and readBoundedResponseBytes."
   },
   {
     file: "packages/runtime/src/providers/custom-openai-provider.ts",

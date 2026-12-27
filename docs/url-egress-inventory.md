@@ -119,6 +119,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | OpenAI media input | `packages/llm-nodes/src/nodes/openai.ts` | workflow |
 | Together image and endpoint result downloads | `packages/runtime/src/providers/together-provider.ts` | provider response |
 | MartLLM generated image downloads | `packages/runtime/src/providers/uberllm-provider.ts` | provider response |
+| OpenRouter generated image downloads | `packages/runtime/src/providers/openrouter-provider.ts` | provider response |
 | OpenAI provider image URI fetch | `packages/runtime/src/providers/openai-provider.ts` | workflow |
 | Ollama provider image URI fetch | `packages/runtime/src/providers/ollama-provider.ts` | workflow |
 | Local headless Chrome screenshot capture | `packages/agents/src/capabilities/local-browser.ts` | model |
@@ -127,6 +128,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | AtlasCloud media pass-through | `packages/atlascloud-nodes/src/atlascloud-factory.ts` | workflow |
 | AtlasCloud prediction downloads | `packages/runtime/src/providers/atlascloud-transport.ts` | provider response |
 | Higgsfield uploads and prediction downloads | `packages/runtime/src/providers/higgsfield-transport.ts` | provider response |
+| Higgsfield media input upload | `packages/higgsfield-nodes/src/higgsfield-base.ts` | workflow |
 | useapi.net Google Flow and Dreamina result downloads | `packages/runtime/src/providers/useapi-provider.ts` | provider response |
 | vgenv MiniMax H3 result downloads | `packages/runtime/src/providers/vgenv-provider.ts` | provider response |
 | ToAPIs GPT Image and Seedance 2 result downloads | `packages/runtime/src/providers/toapis-provider.ts` | provider response |

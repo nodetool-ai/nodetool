@@ -9,7 +9,7 @@ import {
   jsScriptResponse,
   type JsScriptListItem
 } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
-import { hasDocumentRole } from "../access.js";
+import { hasDocumentRole, loadSharedDocument } from "../access.js";
 import { inIdOrder } from "./scope.js";
 
 type JsScriptResponse = ReturnType<typeof jsScriptResponse.parse>;
@@ -29,7 +29,7 @@ export function toJsScriptListItem(script: JsScript): JsScriptListItem {
 
 /** A JS script the caller may view: the owner's, or one shared with them. */
 export async function getJsScript(userId: string, id: string): Promise<JsScriptResponse | null> {
-  const script = await JsScript.findById(id);
+  const script = await loadSharedDocument("jsscript", id, userId);
   if (!script || !(await hasDocumentRole("jsscript", script, userId, "viewer"))) return null;
   return jsScriptResponse.parse(script.toResponse());
 }
