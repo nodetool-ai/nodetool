@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createLogger } from "@nodetool-ai/config";
 import {
   documentHistorySummarySchema,
+  documentTransitionTypeSchema,
   documentUiHintTypeSchema
 } from "@nodetool-ai/protocol";
 import {
@@ -38,6 +39,8 @@ export const resourceChangePayloadSchema = z.object({
   base_revision: z.number().int().nonnegative().optional(),
   // Originating 32-hex mutation id for optimistic self-echo settlement.
   mutation_id: z.string().optional(),
+  // Transition type that produced this revision (apply | undo | redo | legacy_save).
+  transition_type: documentTransitionTypeSchema.optional(),
   // Structured incremental document delta emitted on live transitions.
   delta: z.record(z.string(), z.unknown()).optional(),
   // True when delta exceeded cap and clients must catch up via getDeltasSince / getSnapshot.

@@ -33,14 +33,79 @@ constexpr std::string_view kSubgraphType = "nodetool.workflows.subgraph.Subgraph
 constexpr std::string_view kWorkflowNodeType = "nodetool.workflows.workflow_node.Workflow";
 constexpr std::string_view kAppNodeType = "nodetool.workflows.app_node.App";
 
-struct Point {
-    double x = 0.0;
-    double y = 0.0;
+// Max accepted incoming revision so `revision_ + 1` can never overflow int64_t (ASTRA-DOC-CPP-12).
+constexpr std::int64_t kMaxAcceptedRevision = std::numeric_limits<std::int64_t>::max() - 1;
+
+constexpr const char* kWorkflowMetaFields[] = {
+    "name", "description", "tags", "settings", "access"
 };
+
+bool isAllowedWorkflowMetaField(std::string_view key) noexcept {
+    for (const char* f : kWorkflowMetaFields) {
+        if (key == f) {
+            return true;
+        }
+    }
+    return false;
+}
 
 struct OpError {
     std::string code;
     std::string message;
+};
+
+std::optional<OpError> validateWorkflowMetaValue(
+    std::string_view key,
+    const Ordered& val,
+    std::string_view errCode = "invalid_op") {
+    if (key == "name") {
+        if (val.is_null() || !val.is_string()) {
+            return OpError{std::string(errCode), "Meta field 'name' must be a non-null string"};
+        }
+        return std::nullopt;
+    }
+    if (key == "description") {
+        if (!val.is_null() && !val.is_string()) {
+            return OpError{std::string(errCode), "Meta field 'description' must be a string or null"};
+        }
+        return std::nullopt;
+    }
+    if (key == "tags") {
+        if (val.is_null()) {
+            return std::nullopt;
+        }
+        if (!val.is_array()) {
+            return OpError{std::string(errCode), "Meta field 'tags' must be an array of strings or null"};
+        }
+        for (const auto& item : val) {
+            if (!item.is_string()) {
+                return OpError{std::string(errCode), "Meta field 'tags' entries must be strings"};
+            }
+        }
+        return std::nullopt;
+    }
+    if (key == "settings") {
+        if (!val.is_null() && !val.is_object()) {
+            return OpError{std::string(errCode), "Meta field 'settings' must be an object or null"};
+        }
+        return std::nullopt;
+    }
+    if (key == "access") {
+        if (val.is_null() || !val.is_string()) {
+            return OpError{std::string(errCode), "Meta field 'access' must be 'public' or 'private'"};
+        }
+        const std::string& s = val.get_ref<const std::string&>();
+        if (s != "public" && s != "private") {
+            return OpError{std::string(errCode), "Meta field 'access' must be 'public' or 'private'"};
+        }
+        return std::nullopt;
+    }
+    return OpError{std::string(errCode), "Disallowed metadata field: " + std::string(key)};
+}
+
+struct Point {
+    double x = 0.0;
+    double y = 0.0;
 };
 
 struct OpExecResult {
@@ -138,7 +203,7 @@ bool isHexColor6(std::string_view s) {
     return true;
 }
 
-bool isLowerHexPrefix12(std::string_view s) {
+bool isLowerHexPrefix12(std::string_view s) noexcept {
     if (s.size() != 12U) {
         return false;
     }
@@ -148,6 +213,50 @@ bool isLowerHexPrefix12(std::string_view s) {
         }
     }
     return true;
+}
+
+bool isLowerHex32(std::string_view s) noexcept {
+    if (s.size() != 32U) {
+        return false;
+    }
+    for (const char c : s) {
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Effective node property container helpers (ASTRA-DOC-CPP-96):
+// when `data.properties` is an object, reads/writes/removals target it instead of flat `data`.
+const Ordered* getEffectiveDataContainer(const Ordered& node) noexcept {
+    const auto dataIt = node.find("data");
+    if (dataIt == node.end() || !dataIt->is_object()) {
+        return nullptr;
+    }
+    const auto propsIt = dataIt->find("properties");
+    if (propsIt != dataIt->end() && propsIt->is_object()) {
+        return &(*propsIt);
+    }
+    return &(*dataIt);
+}
+
+Ordered* getEffectiveDataContainerMutable(Ordered& node, bool createIfMissing) {
+    if (!node.contains("data") || node["data"].is_null()) {
+        if (!createIfMissing) {
+            return nullptr;
+        }
+        node["data"] = Ordered::object();
+    }
+    if (!node["data"].is_object()) {
+        return nullptr;
+    }
+    Ordered& data = node["data"];
+    const auto propsIt = data.find("properties");
+    if (propsIt != data.end() && propsIt->is_object()) {
+        return &(*propsIt);
+    }
+    return &data;
 }
 
 bool isValidPortName(std::string_view name) {
@@ -575,6 +684,55 @@ int findLinkIndex(const Ordered& links, std::string_view id) {
     return -1;
 }
 
+struct ResolveIdResult {
+    int index = -1;
+    std::string canonicalId;
+    OpError error;
+};
+
+// Shared resource ID resolver (ASTRA-DOC-CPP-92):
+// exact match first; unique 12-char lowercase hex prefix ONLY against 32-char lowercase hex IDs.
+ResolveIdResult resolveEntityById(
+    const Ordered& arr,
+    std::string_view id,
+    std::string_view kindLabel) {
+    ResolveIdResult res;
+    if (id.empty() || !arr.is_array()) {
+        res.error = OpError{"not_found", "Unknown " + std::string(kindLabel) + " ID: " + std::string(id)};
+        return res;
+    }
+    for (std::size_t i = 0; i < arr.size(); ++i) {
+        const std::string itemId = getStringOr(arr[i], "id");
+        if (itemId == id) {
+            res.index = static_cast<int>(i);
+            res.canonicalId = itemId;
+            return res;
+        }
+    }
+    if (isLowerHexPrefix12(id)) {
+        int matchIdx = -1;
+        std::string matchId;
+        for (std::size_t i = 0; i < arr.size(); ++i) {
+            const std::string itemId = getStringOr(arr[i], "id");
+            if (isLowerHex32(itemId) && itemId.starts_with(id)) {
+                if (matchIdx >= 0) {
+                    res.error = OpError{"ambiguous_id", "Ambiguous " + std::string(kindLabel) + " ID prefix: " + std::string(id)};
+                    return res;
+                }
+                matchIdx = static_cast<int>(i);
+                matchId = itemId;
+            }
+        }
+        if (matchIdx >= 0) {
+            res.index = matchIdx;
+            res.canonicalId = std::move(matchId);
+            return res;
+        }
+    }
+    res.error = OpError{"not_found", "Unknown " + std::string(kindLabel) + " ID: " + std::string(id)};
+    return res;
+}
+
 bool isControlEdge(const Ordered& edge) {
     if (getStringOr(edge, "edge_type") == "control" ||
         getStringOr(edge, "sourceHandle") == "__control__" ||
@@ -681,21 +839,42 @@ bool isLoopFeedbackPort(std::string_view nodeType, std::string_view handle, cons
 }
 
 std::string nodeCodeSource(const Ordered& node) {
-    const auto dataIt = node.find("data");
-    if (dataIt == node.end() || !dataIt->is_object()) {
+    const Ordered* container = getEffectiveDataContainer(node);
+    if (container == nullptr) {
         return {};
     }
-    const auto propsIt = dataIt->find("properties");
-    if (propsIt != dataIt->end() && propsIt->is_object()) {
-        const auto codeIt = propsIt->find("code");
-        if (codeIt != propsIt->end() && codeIt->is_string()) {
-            return codeIt->get<std::string>();
-        }
-    }
-    return getStringOr(*dataIt, "code");
+    return getStringOr(*container, "code");
 }
 
 // ── Code node port inference (D4 §1) ────────────────────────────────────────
+
+// Unions every currently connected outgoing handle of `node` into `node["dynamic_outputs"]`,
+// preserving previous types from `previousOutputs` when present (ASTRA-DOC-CPP-97).
+void preserveConnectedDynamicOutputs(
+    Ordered& node,
+    const Ordered& edges,
+    const Ordered& previousOutputs) {
+    if (!node.contains("dynamic_outputs") || !node["dynamic_outputs"].is_object()) {
+        node["dynamic_outputs"] = Ordered::object();
+    }
+    Ordered& nextOutputs = node["dynamic_outputs"];
+    const std::string nodeId = getStringOr(node, "id");
+    if (!edges.is_array() || nodeId.empty()) {
+        return;
+    }
+    for (const auto& edge : edges) {
+        if (getStringOr(edge, "source") == nodeId) {
+            const std::string handle = getStringOr(edge, "sourceHandle");
+            if (!handle.empty() && handle != "__control__" && !nextOutputs.contains(handle)) {
+                if (previousOutputs.is_object() && previousOutputs.contains(handle)) {
+                    nextOutputs[handle] = previousOutputs[handle];
+                } else {
+                    nextOutputs[handle] = makeAnyTypeMeta();
+                }
+            }
+        }
+    }
+}
 
 void applyCodePortInference(Ordered& node, const Ordered& edges, bool replaceOutputs) {
     if (getStringOr(node, "type") != kCodeType) {
@@ -715,18 +894,17 @@ void applyCodePortInference(Ordered& node, const Ordered& edges, bool replaceOut
         }
     }
 
-    if (!replaceOutputs) {
-        if (!node.contains("dynamic_outputs") || !node["dynamic_outputs"].is_object()) {
-            node["dynamic_outputs"] = Ordered::object();
-        }
-        return;
-    }
-
-    // Replace dynamic_outputs with inferred outputs PLUS any currently connected outgoing handles.
     const Ordered existingOutputs =
         (node.contains("dynamic_outputs") && node["dynamic_outputs"].is_object())
             ? node["dynamic_outputs"]
             : Ordered::object();
+
+    if (!replaceOutputs) {
+        preserveConnectedDynamicOutputs(node, edges, existingOutputs);
+        return;
+    }
+
+    // Replace dynamic_outputs with inferred outputs PLUS any currently connected outgoing handles.
     Ordered nextOutputs = Ordered::object();
     for (const auto& outName : analysis.inferredOutputs) {
         if (existingOutputs.contains(outName)) {
@@ -735,22 +913,8 @@ void applyCodePortInference(Ordered& node, const Ordered& edges, bool replaceOut
             nextOutputs[outName] = makeAnyTypeMeta();
         }
     }
-    const std::string nodeId = getStringOr(node, "id");
-    if (edges.is_array()) {
-        for (const auto& edge : edges) {
-            if (getStringOr(edge, "source") == nodeId) {
-                const std::string handle = getStringOr(edge, "sourceHandle");
-                if (!handle.empty() && handle != "__control__" && !nextOutputs.contains(handle)) {
-                    if (existingOutputs.contains(handle)) {
-                        nextOutputs[handle] = existingOutputs[handle];
-                    } else {
-                        nextOutputs[handle] = makeAnyTypeMeta();
-                    }
-                }
-            }
-        }
-    }
     node["dynamic_outputs"] = std::move(nextOutputs);
+    preserveConnectedDynamicOutputs(node, edges, existingOutputs);
 }
 
 // ── Subgraph / Child node port derivation & stale edge pruning ──────────────
@@ -1017,20 +1181,19 @@ Ordered exposeComfyInterface(const Ordered& graph) {
 }
 
 Ordered extractChildGraph(const Ordered& node) {
-    Ordered data = (node.contains("data") && node["data"].is_object()) ? node["data"] : Ordered::object();
-    if (data.contains("properties") && data["properties"].is_object()) {
-        data = data["properties"];
-    }
+    const Ordered* data = getEffectiveDataContainer(node);
     const std::string key = childGraphKey(node);
     Ordered rawGraph = Ordered::object();
-    if (key == "graph") {
-        if (data.contains("graph") && data["graph"].is_object()) {
-            rawGraph = data["graph"];
-        }
-    } else if (!key.empty()) {
-        if (data.contains(key) && data[key].is_object() &&
-            data[key].contains("graph") && data[key]["graph"].is_object()) {
-            rawGraph = data[key]["graph"];
+    if (data != nullptr) {
+        if (key == "graph") {
+            if (data->contains("graph") && (*data)["graph"].is_object()) {
+                rawGraph = (*data)["graph"];
+            }
+        } else if (!key.empty()) {
+            if (data->contains(key) && (*data)[key].is_object() &&
+                (*data)[key].contains("graph") && (*data)[key]["graph"].is_object()) {
+                rawGraph = (*data)[key]["graph"];
+            }
         }
     }
     if (key == "workflow_json" && rawGraph.contains("nodes") && rawGraph["nodes"].is_object()) {
@@ -1084,6 +1247,70 @@ Ordered withChildPorts(const Ordered& rawNode, const Ordered& contracts) {
     const Ordered previous = (n.contains("dynamic_properties") && n["dynamic_properties"].is_object())
                                  ? n["dynamic_properties"]
                                  : Ordered::object();
+
+    // Compute streaming nodes for app_json dynamic_output_correlation (ASTRA-DOC-CPP-98),
+    // matching native/node-editor/src/document/ChildPorts.cpp.
+    std::unordered_set<std::string> streaming;
+    if (app && graph.contains("nodes") && graph["nodes"].is_array() &&
+        graph.contains("edges") && graph["edges"].is_array()) {
+        std::unordered_map<std::string, const Ordered*> byId;
+        for (const auto& child : graph["nodes"]) {
+            byId.emplace(getStringOr(child, "id"), &child);
+        }
+        std::unordered_map<std::string, std::vector<std::string>> downstream;
+        std::vector<std::string> pending;
+        for (const auto& edge : graph["edges"]) {
+            if (isControlEdge(edge)) {
+                continue;
+            }
+            const std::string srcId = getStringOr(edge, "source");
+            const std::string srcHandle = getStringOr(edge, "sourceHandle");
+            const std::string tgtId = getStringOr(edge, "target");
+            std::string kind;
+            const auto srcIt = byId.find(srcId);
+            if (srcIt != byId.end()) {
+                const Ordered& source = *srcIt->second;
+                const Ordered* srcContract = findContract(contracts, getStringOr(source, "type"));
+                if (srcContract != nullptr) {
+                    const auto corrIt = srcContract->find("output_correlation");
+                    if (corrIt != srcContract->end() && corrIt->is_object()) {
+                        const auto handleIt = corrIt->find(srcHandle);
+                        if (handleIt != corrIt->end() && handleIt->is_object()) {
+                            kind = getStringOr(*handleIt, "kind");
+                        }
+                    }
+                }
+                if (kind.empty()) {
+                    const auto dynCorrIt = source.find("dynamic_output_correlation");
+                    if (dynCorrIt != source.end() && dynCorrIt->is_object()) {
+                        const auto handleIt = dynCorrIt->find(srcHandle);
+                        if (handleIt != dynCorrIt->end() && handleIt->is_object()) {
+                            kind = getStringOr(*handleIt, "kind");
+                        }
+                    }
+                }
+            }
+            if (kind == "iteration" || kind == "chunk") {
+                if (streaming.insert(tgtId).second) {
+                    pending.push_back(tgtId);
+                }
+            } else if (kind != "aggregate") {
+                downstream[srcId].push_back(tgtId);
+            }
+        }
+        for (std::size_t qi = 0; qi < pending.size(); ++qi) {
+            const auto dIt = downstream.find(pending[qi]);
+            if (dIt == downstream.end()) {
+                continue;
+            }
+            for (const auto& tgt : dIt->second) {
+                if (streaming.insert(tgt).second) {
+                    pending.push_back(tgt);
+                }
+            }
+        }
+    }
+    Ordered outputCorrelation = Ordered::object();
 
     if (graph.contains("nodes") && graph["nodes"].is_array()) {
         for (const auto& child : graph["nodes"]) {
@@ -1174,6 +1401,12 @@ Ordered withChildPorts(const Ordered& rawNode, const Ordered& contracts) {
                 }
             } else {
                 outputs[name] = std::move(port);
+                if (app && streaming.contains(childId)) {
+                    Ordered corr = Ordered::object();
+                    corr["kind"] = "chunk";
+                    corr["source"] = "__execution__";
+                    outputCorrelation[name] = std::move(corr);
+                }
             }
         }
     }
@@ -1183,6 +1416,7 @@ Ordered withChildPorts(const Ordered& rawNode, const Ordered& contracts) {
         Ordered nextData = data;
         nextData["app_json"] = std::move(snapshot);
         n["data"] = std::move(nextData);
+        n["dynamic_output_correlation"] = std::move(outputCorrelation);
     }
     n["dynamic_inputs"] = std::move(inputs);
     n["dynamic_outputs"] = std::move(outputs);
@@ -1376,8 +1610,8 @@ void declareDynamicInput(Ordered& targetNode, std::string_view handle, const Ord
     if (!targetNode.contains("dynamic_properties") || !targetNode["dynamic_properties"].is_object()) {
         targetNode["dynamic_properties"] = Ordered::object();
     }
-    targetNode["dynamic_properties"][std::string(handle)] = std::string{};
     const Ordered normSrc = normalizeTypeMeta(sourceType);
+    targetNode["dynamic_properties"][std::string(handle)] = seedValueForType(normSrc);
     if (getStringOr(normSrc, "type") != "any") {
         if (!targetNode.contains("dynamic_inputs") || !targetNode["dynamic_inputs"].is_object()) {
             targetNode["dynamic_inputs"] = Ordered::object();
@@ -1593,30 +1827,76 @@ std::optional<OpError> validateGraph(const Ordered& graph) {
 
 // ── Incremental Delta computation ───────────────────────────────────────────
 
+bool hasStableUniqueIds(const Ordered& arr) {
+    if (!arr.is_array()) {
+        return true;
+    }
+    std::unordered_set<std::string> seen;
+    seen.reserve(arr.size());
+    for (const auto& item : arr) {
+        if (!item.is_object()) {
+            return false;
+        }
+        const auto idIt = item.find("id");
+        if (idIt == item.end() || !idIt->is_string() || idIt->get_ref<const std::string&>().empty()) {
+            return false;
+        }
+        if (!seen.insert(idIt->get_ref<const std::string&>()).second) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool diffEntityArrays(
     const Ordered& beforeArr,
     const Ordered& afterArr,
     Ordered& fwdOut,
     Ordered& invOut) {
+    fwdOut = Ordered::object();
+    invOut = Ordered::object();
+
+    // If either side lacks stable unique IDs (e.g. ID-less edges), emit an ordered
+    // replacement delta so rows never collide under "" (ASTRA-DOC-CPP-14).
+    if (!hasStableUniqueIds(beforeArr) || !hasStableUniqueIds(afterArr)) {
+        const Ordered normBefore = beforeArr.is_array() ? beforeArr : Ordered::array();
+        const Ordered normAfter = afterArr.is_array() ? afterArr : Ordered::array();
+        const bool changed = (savejson::stringify(normBefore, 0) != savejson::stringify(normAfter, 0));
+        fwdOut["removed"] = Ordered::array();
+        fwdOut["upserted"] = Ordered::array();
+        fwdOut["replace"] = normAfter;
+        invOut["removed"] = Ordered::array();
+        invOut["upserted"] = Ordered::array();
+        invOut["replace"] = normBefore;
+        return changed;
+    }
+
     std::unordered_map<std::string, const Ordered*> beforeById;
     std::unordered_map<std::string, std::string> beforeSerialized;
+    std::vector<std::string> beforeOrder;
     if (beforeArr.is_array()) {
+        beforeOrder.reserve(beforeArr.size());
         for (const auto& item : beforeArr) {
             const std::string id = getStringOr(item, "id");
             beforeById[id] = &item;
             beforeSerialized[id] = savejson::stringify(item, 0);
+            beforeOrder.push_back(id);
         }
     }
+
     std::unordered_set<std::string> afterIds;
+    std::vector<std::string> afterOrder;
     Ordered fwdRemoved = Ordered::array();
     Ordered fwdUpserted = Ordered::array();
     Ordered invRemoved = Ordered::array();
     Ordered invUpserted = Ordered::array();
 
     if (afterArr.is_array()) {
+        afterOrder.reserve(afterArr.size());
         for (const auto& item : afterArr) {
             const std::string id = getStringOr(item, "id");
             afterIds.insert(id);
+            afterOrder.push_back(id);
             const auto found = beforeById.find(id);
             if (found == beforeById.end()) {
                 fwdUpserted.push_back(item);
@@ -1637,13 +1917,25 @@ bool diffEntityArrays(
         }
     }
 
-    const bool changed = !fwdRemoved.empty() || !fwdUpserted.empty();
-    fwdOut = Ordered::object();
+    const bool orderChanged = (beforeOrder != afterOrder);
+    const bool changed = !fwdRemoved.empty() || !fwdUpserted.empty() || orderChanged;
     fwdOut["removed"] = std::move(fwdRemoved);
     fwdOut["upserted"] = std::move(fwdUpserted);
-    invOut = Ordered::object();
     invOut["removed"] = std::move(invRemoved);
     invOut["upserted"] = std::move(invUpserted);
+    // Encode row order whenever the array changed so forward and inverse replay preserve exact order (ASTRA-DOC-CPP-15).
+    if (changed) {
+        Ordered fwdOrderJson = Ordered::array();
+        for (const auto& id : afterOrder) {
+            fwdOrderJson.push_back(id);
+        }
+        Ordered invOrderJson = Ordered::array();
+        for (const auto& id : beforeOrder) {
+            invOrderJson.push_back(id);
+        }
+        fwdOut["order"] = std::move(fwdOrderJson);
+        invOut["order"] = std::move(invOrderJson);
+    }
     return changed;
 }
 
@@ -1663,6 +1955,14 @@ bool computeWorkflowDelta(
         }
         return emptyArr;
     };
+    const auto hasGraphField = [](const Ordered& doc, std::string_view key) -> bool {
+        const auto gIt = doc.find("graph");
+        if (gIt == doc.end() || !gIt->is_object()) {
+            return false;
+        }
+        const auto aIt = gIt->find(std::string(key));
+        return aIt != gIt->end() && aIt->is_array();
+    };
 
     Ordered fwdNodes;
     Ordered invNodes;
@@ -1675,8 +1975,17 @@ bool computeWorkflowDelta(
         getGraphArr(beforeDoc, "nodes"), getGraphArr(afterDoc, "nodes"), fwdNodes, invNodes);
     const bool edgesChanged = diffEntityArrays(
         getGraphArr(beforeDoc, "edges"), getGraphArr(afterDoc, "edges"), fwdEdges, invEdges);
-    const bool linksChanged = diffEntityArrays(
+    bool linksChanged = diffEntityArrays(
         getGraphArr(beforeDoc, "links"), getGraphArr(afterDoc, "links"), fwdLinks, invLinks);
+
+    // Encode optional `links` array presence so undo removes `links` when originally omitted (ASTRA-DOC-CPP-15).
+    const bool hadBeforeLinks = hasGraphField(beforeDoc, "links");
+    const bool hasAfterLinks = hasGraphField(afterDoc, "links");
+    if (hadBeforeLinks != hasAfterLinks) {
+        linksChanged = true;
+    }
+    fwdLinks["present"] = hasAfterLinks;
+    invLinks["present"] = hadBeforeLinks;
 
     Ordered fwdMetaSet = Ordered::object();
     Ordered fwdMetaUnset = Ordered::array();
@@ -1684,7 +1993,7 @@ bool computeWorkflowDelta(
     Ordered invMetaUnset = Ordered::array();
     bool metaChanged = false;
 
-    for (const char* key : {"name", "description", "tags", "settings", "access"}) {
+    for (const char* key : kWorkflowMetaFields) {
         const bool hadBefore = beforeDoc.contains(key);
         const bool hasAfter = afterDoc.contains(key);
         if (!hadBefore && hasAfter) {
@@ -1752,51 +2061,20 @@ OpExecResult applySingleOp(
     // ── Metadata op ─────────────────────────────────────────────────────────
     if (op == "setWorkflowMeta") {
         bool anyChange = false;
-        const auto applyField = [&](const char* key, bool allowNull, auto&& validator) -> std::optional<OpError> {
-            const auto it = opObj.find(key);
-            if (it == opObj.end()) {
-                return std::nullopt;
+        for (const auto& [k, v] : opObj.items()) {
+            if (k == "op") {
+                continue;
             }
-            if (it->is_null()) {
-                if (!allowNull) {
-                    return OpError{"invalid_op", std::string("Meta field '") + key + "' cannot be null"};
-                }
-            } else if (!validator(*it)) {
-                return OpError{"invalid_op", std::string("Invalid type for meta field '") + key + "'"};
+            if (!isAllowedWorkflowMetaField(k)) {
+                return makeOpError("invalid_op", "Disallowed metadata field: " + k);
             }
-            if (!doc.contains(key) || savejson::stringify(doc[key], 0) != savejson::stringify(*it, 0)) {
-                doc[key] = *it;
+            if (auto err = validateWorkflowMetaValue(k, v, "invalid_op")) {
+                return makeOpError(err->code, err->message);
+            }
+            if (!doc.contains(k) || savejson::stringify(doc[k], 0) != savejson::stringify(v, 0)) {
+                doc[k] = v;
                 anyChange = true;
             }
-            return std::nullopt;
-        };
-        if (auto err = applyField("name", false, [](const Ordered& v) { return v.is_string(); })) {
-            return makeOpError(err->code, err->message);
-        }
-        if (auto err = applyField("description", true, [](const Ordered& v) { return v.is_string(); })) {
-            return makeOpError(err->code, err->message);
-        }
-        if (auto err = applyField("tags", true, [](const Ordered& v) {
-                if (!v.is_array()) {
-                    return false;
-                }
-                for (const auto& item : v) {
-                    if (!item.is_string()) {
-                        return false;
-                    }
-                }
-                return true;
-            })) {
-            return makeOpError(err->code, err->message);
-        }
-        if (auto err = applyField("settings", true, [](const Ordered& v) { return v.is_object(); })) {
-            return makeOpError(err->code, err->message);
-        }
-        if (auto err = applyField("access", false, [](const Ordered& v) {
-                return v.is_string() && (v.get_ref<const std::string&>() == "public" ||
-                                         v.get_ref<const std::string&>() == "private");
-            })) {
-            return makeOpError(err->code, err->message);
         }
         OpExecResult res;
         res.ok = true;
@@ -1912,10 +2190,14 @@ OpExecResult applySingleOp(
         }
         std::unordered_set<std::string> selected;
         for (const auto& idVal : opObj["ids"]) {
-            if (!idVal.is_string() || findNodeIndex(nodes, idVal.get_ref<const std::string&>()) < 0) {
+            if (!idVal.is_string()) {
                 return makeOpError("not_found", "Unknown node ID in removeNodes");
             }
-            selected.insert(idVal.get<std::string>());
+            const ResolveIdResult r = resolveEntityById(nodes, idVal.get_ref<const std::string&>(), "node");
+            if (r.index < 0) {
+                return makeOpError(r.error.code, r.error.message);
+            }
+            selected.insert(r.canonicalId);
         }
 
         if (cascadeChildren) {
@@ -1976,7 +2258,12 @@ OpExecResult applySingleOp(
                     }
                     const Point childAbs = absPos.at(nid);
                     const Point parentAbs = newParent.empty() ? Point{} : absPos.at(newParent);
-                    setPosition(promoted, Point{childAbs.x - parentAbs.x, childAbs.y - parentAbs.y});
+                    const double relX = childAbs.x - parentAbs.x;
+                    const double relY = childAbs.y - parentAbs.y;
+                    if (!std::isfinite(relX) || !std::isfinite(relY)) {
+                        return makeOpError("invalid_op", "Computed relative node position is not finite");
+                    }
+                    setPosition(promoted, Point{relX, relY});
                     keptNodes.push_back(std::move(promoted));
                 } else {
                     keptNodes.push_back(n);
@@ -2013,14 +2300,15 @@ OpExecResult applySingleOp(
         }
         std::unordered_map<std::string, Point> targets;
         for (const auto& [nid, posVal] : opObj["positions"].items()) {
-            if (findNodeIndex(nodes, nid) < 0) {
-                return makeOpError("not_found", "Unknown node ID in moveNodes: " + nid);
+            const ResolveIdResult r = resolveEntityById(nodes, nid, "node");
+            if (r.index < 0) {
+                return makeOpError(r.error.code, r.error.message);
             }
             if (!posVal.is_object() || !posVal.contains("x") || !posVal.contains("y") ||
                 !isFiniteNumber(posVal["x"]) || !isFiniteNumber(posVal["y"])) {
-                return makeOpError("invalid_op", "Invalid node position for: " + nid);
+                return makeOpError("invalid_op", "Invalid node position for: " + r.canonicalId);
             }
-            targets[nid] = Point{posVal["x"].get<double>(), posVal["y"].get<double>()};
+            targets[r.canonicalId] = Point{posVal["x"].get<double>(), posVal["y"].get<double>()};
         }
         const auto absPos = (space == "absolute")
                                 ? computeAbsolutePositions(nodes, targets)
@@ -2045,6 +2333,9 @@ OpExecResult applySingleOp(
                     }
                 }
             }
+            if (!std::isfinite(target.x) || !std::isfinite(target.y)) {
+                return makeOpError("invalid_op", "Computed relative node position is not finite for: " + nid);
+            }
             setPosition(n, target);
         }
     }
@@ -2052,11 +2343,11 @@ OpExecResult applySingleOp(
     // ── renameNode / setComment / setCommentColor / setGroupColor ───────────
     else if (op == "renameNode" || op == "setComment" || op == "setCommentColor" || op == "setGroupColor") {
         const std::string id = getStringOr(opObj, "id");
-        const int idx = findNodeIndex(nodes, id);
-        if (idx < 0) {
-            return makeOpError("not_found", "Unknown node ID: " + id);
+        const ResolveIdResult r = resolveEntityById(nodes, id, "node");
+        if (r.index < 0) {
+            return makeOpError(r.error.code, r.error.message);
         }
-        Ordered& node = nodes[static_cast<std::size_t>(idx)];
+        Ordered& node = nodes[static_cast<std::size_t>(r.index)];
         if (op == "renameNode") {
             if (!opObj.contains("title") || !opObj["title"].is_string()) {
                 return makeOpError("invalid_op", "renameNode requires string 'title'");
@@ -2117,9 +2408,9 @@ OpExecResult applySingleOp(
     // ── setProperty / removeProperty ────────────────────────────────────────
     else if (op == "setProperty" || op == "removeProperty") {
         const std::string id = getStringOr(opObj, "id");
-        const int idx = findNodeIndex(nodes, id);
-        if (idx < 0) {
-            return makeOpError("not_found", "Unknown node ID: " + id);
+        const ResolveIdResult r = resolveEntityById(nodes, id, "node");
+        if (r.index < 0) {
+            return makeOpError(r.error.code, r.error.message);
         }
         const std::string propName = getStringOr(opObj, "name");
         if (propName.empty()) {
@@ -2128,7 +2419,7 @@ OpExecResult applySingleOp(
         if (op == "setProperty" && !opObj.contains("value")) {
             return makeOpError("invalid_op", "setProperty requires 'value'");
         }
-        Ordered& node = nodes[static_cast<std::size_t>(idx)];
+        Ordered& node = nodes[static_cast<std::size_t>(r.index)];
         std::string storage = getStringOr(opObj, "storage");
         if (!storage.empty() && storage != "data" && storage != "dynamic_properties") {
             return makeOpError("invalid_op", "Invalid property storage: " + storage);
@@ -2145,25 +2436,64 @@ OpExecResult applySingleOp(
         if (node.contains(storage) && !node[storage].is_null() && !node[storage].is_object()) {
             return makeOpError("invalid_op", "Unsupported property container: " + storage);
         }
-        if (!node.contains(storage) || !node[storage].is_object()) {
-            node[storage] = Ordered::object();
-        }
-        if (op == "setProperty") {
-            node[storage][propName] = opObj["value"];
-            if (storage == "data" && propName == "code" && getStringOr(node, "type") == kCodeType) {
-                applyCodePortInference(node, edges, true);
+        if (op == "removeProperty") {
+            // Do not create an empty container when removing a nonexistent property (ASTRA-DOC-CPP-165).
+            if (storage == "data") {
+                Ordered* container = getEffectiveDataContainerMutable(node, false);
+                if (container == nullptr || !container->contains(propName)) {
+                    result.changed = false;
+                    return result;
+                }
+                container->erase(propName);
+                if (propName == "code" && getStringOr(node, "type") == kCodeType) {
+                    applyCodePortInference(node, edges, true);
+                } else {
+                    const std::string cKey = childGraphKey(node);
+                    if (!cKey.empty() && propName == cKey) {
+                        const Ordered prev = node;
+                        node = withChildPorts(node, contracts);
+                        removeStaleChildEdges(prev, node, edges);
+                    }
+                }
+            } else {
+                if (!node.contains(storage) || !node[storage].is_object() || !node[storage].contains(propName)) {
+                    result.changed = false;
+                    return result;
+                }
+                node[storage].erase(propName);
             }
         } else {
-            node[storage].erase(propName);
+            // setProperty: update nested data.properties container in place when present (ASTRA-DOC-CPP-96).
+            if (storage == "data") {
+                const std::string cKey = childGraphKey(node);
+                const bool isChildGraphProp = !cKey.empty() && propName == cKey;
+                const Ordered prevChild = isChildGraphProp ? withChildPorts(node, contracts) : Ordered{};
+                Ordered* container = getEffectiveDataContainerMutable(node, true);
+                if (container == nullptr) {
+                    return makeOpError("invalid_op", "Unsupported property container: data");
+                }
+                (*container)[propName] = opObj["value"];
+                if (propName == "code" && getStringOr(node, "type") == kCodeType) {
+                    applyCodePortInference(node, edges, true);
+                } else if (isChildGraphProp) {
+                    node = withChildPorts(node, contracts);
+                    removeStaleChildEdges(prevChild, node, edges);
+                }
+            } else {
+                if (!node.contains(storage) || !node[storage].is_object()) {
+                    node[storage] = Ordered::object();
+                }
+                node[storage][propName] = opObj["value"];
+            }
         }
     }
 
     // ── setNodeField ────────────────────────────────────────────────────────
     else if (op == "setNodeField") {
         const std::string id = getStringOr(opObj, "id");
-        const int idx = findNodeIndex(nodes, id);
-        if (idx < 0) {
-            return makeOpError("not_found", "Unknown node ID: " + id);
+        const ResolveIdResult r = resolveEntityById(nodes, id, "node");
+        if (r.index < 0) {
+            return makeOpError(r.error.code, r.error.message);
         }
         const std::string field = getStringOr(opObj, "field");
         const bool allowed = (field == "dynamic_properties" || field == "dynamic_inputs" ||
@@ -2180,7 +2510,7 @@ OpExecResult applySingleOp(
         } else if (!val.is_object()) {
             return makeOpError("invalid_op", "Node field '" + field + "' must be an object");
         }
-        nodes[static_cast<std::size_t>(idx)][field] = val;
+        nodes[static_cast<std::size_t>(r.index)][field] = val;
     }
 
     // ── setDisabled ─────────────────────────────────────────────────────────
@@ -2203,13 +2533,16 @@ OpExecResult applySingleOp(
         std::unordered_set<std::string> selected;
         std::vector<std::string> groupQueue;
         for (const auto& idVal : opObj["ids"]) {
-            if (!idVal.is_string() || !byId.contains(idVal.get_ref<const std::string&>())) {
+            if (!idVal.is_string()) {
                 return makeOpError("not_found", "Unknown node ID in setDisabled");
             }
-            const std::string& nid = idVal.get_ref<const std::string&>();
-            selected.insert(nid);
-            if (isGroupNode(*byId[nid])) {
-                groupQueue.push_back(nid);
+            const ResolveIdResult r = resolveEntityById(nodes, idVal.get_ref<const std::string&>(), "node");
+            if (r.index < 0) {
+                return makeOpError(r.error.code, r.error.message);
+            }
+            selected.insert(r.canonicalId);
+            if (isGroupNode(*byId[r.canonicalId])) {
+                groupQueue.push_back(r.canonicalId);
             }
         }
         std::unordered_set<std::string> expanded;
@@ -2299,7 +2632,8 @@ OpExecResult applySingleOp(
                 return makeOpError("duplicate_id", "Pasted node ID already exists: " + freshId);
             }
             mappedNodeIds[oldId] = freshId;
-            result.idMap[oldId] = freshId;
+            // Use separate namespaces for pasted nodes/edges/links so keys never collide (ASTRA-DOC-CPP-17).
+            result.idMap["node:" + oldId] = freshId;
         }
 
         for (const auto& rawNode : fragment["nodes"]) {
@@ -2314,12 +2648,18 @@ OpExecResult applySingleOp(
                     return makeOpError("invalid_op", "Unsupported pasted geometry");
                 }
                 const Point pos = positionOf(n);
-                setPosition(n, Point{pos.x + dx, pos.y + dy});
+                const double nx = pos.x + dx;
+                const double ny = pos.y + dy;
+                if (!std::isfinite(nx) || !std::isfinite(ny)) {
+                    return makeOpError("invalid_op", "Computed pasted node position is not finite");
+                }
+                setPosition(n, Point{nx, ny});
             }
             nodes.push_back(std::move(n));
         }
 
         std::unordered_set<std::string> usedEdgeIds;
+        Ordered combinedEdges = edges;
         for (const auto& e : edges) {
             const std::string eid = getStringOr(e, "id");
             if (!eid.empty()) {
@@ -2343,18 +2683,45 @@ OpExecResult applySingleOp(
             if (!usedEdgeIds.insert(freshEdgeId).second) {
                 return makeOpError("duplicate_id", "Pasted edge ID already exists: " + freshEdgeId);
             }
+            const std::string src = mappedNodeIds[getStringOr(e, "source")];
+            const std::string tgt = mappedNodeIds[getStringOr(e, "target")];
+            const std::string srcHandle = getStringOr(e, "sourceHandle");
+            const std::string tgtHandle = getStringOr(e, "targetHandle");
             e["id"] = freshEdgeId;
-            e["source"] = mappedNodeIds[getStringOr(e, "source")];
-            e["target"] = mappedNodeIds[getStringOr(e, "target")];
-            if (wouldCreateCycle(
-                    nodes, pastedEdges, getStringOr(e, "source"), getStringOr(e, "target"),
-                    getStringOr(e, "targetHandle"), isControlEdge(e), contracts)) {
+            e["source"] = src;
+            e["target"] = tgt;
+            const bool control = isControlEdge(e);
+
+            // Validate remapped connection tuple against surviving + already-staged pasted edges (ASTRA-DOC-CPP-95).
+            const int tgtIdx = findNodeIndex(nodes, tgt);
+            const bool collects = (tgtIdx >= 0) &&
+                                  portCollectsEdges(nodes[static_cast<std::size_t>(tgtIdx)], tgtHandle, control, contracts);
+            for (const auto& existing : combinedEdges) {
+                if (getStringOr(existing, "source") == src &&
+                    getStringOr(existing, "sourceHandle") == srcHandle &&
+                    getStringOr(existing, "target") == tgt &&
+                    getStringOr(existing, "targetHandle") == tgtHandle) {
+                    return makeOpError("duplicate_edge", "Pasted connection duplicates an existing edge");
+                }
+                if (!collects &&
+                    getStringOr(existing, "target") == tgt &&
+                    getStringOr(existing, "targetHandle") == tgtHandle) {
+                    return makeOpError("duplicate_edge", "Pasted connection conflicts with an existing scalar input edge");
+                }
+            }
+
+            if (wouldCreateCycle(nodes, combinedEdges, src, tgt, tgtHandle, control, contracts)) {
                 return makeOpError("cycle_detected", "Pasted connection creates a cycle");
             }
-            const std::string mapKey = (!oldEdgeId.empty() && !result.idMap.contains(oldEdgeId))
-                                           ? oldEdgeId
-                                           : ("edge:" + std::to_string(edgeIdx));
+            std::string mapKey = !oldEdgeId.empty()
+                                     ? ("edge:" + oldEdgeId)
+                                     : ("edge:#" + std::to_string(edgeIdx));
+            std::size_t suffix = 0;
+            while (result.idMap.contains(mapKey)) {
+                mapKey = "edge:#" + std::to_string(edgeIdx) + ":" + std::to_string(++suffix);
+            }
             result.idMap[mapKey] = freshEdgeId;
+            combinedEdges.push_back(e);
             pastedEdges.push_back(std::move(e));
             ++edgeIdx;
         }
@@ -2386,9 +2753,13 @@ OpExecResult applySingleOp(
                 l["id"] = freshLinkId;
                 l["source"] = mappedNodeIds[getStringOr(l, "source")];
                 l["target"] = mappedNodeIds[getStringOr(l, "target")];
-                const std::string mapKey = (!oldLinkId.empty() && !result.idMap.contains(oldLinkId))
-                                               ? oldLinkId
-                                               : ("link:" + std::to_string(linkIdx));
+                std::string mapKey = !oldLinkId.empty()
+                                         ? ("link:" + oldLinkId)
+                                         : ("link:#" + std::to_string(linkIdx));
+                std::size_t suffix = 0;
+                while (result.idMap.contains(mapKey)) {
+                    mapKey = "link:#" + std::to_string(linkIdx) + ":" + std::to_string(++suffix);
+                }
                 result.idMap[mapKey] = freshLinkId;
                 links.push_back(std::move(l));
                 ++linkIdx;
@@ -2413,17 +2784,27 @@ OpExecResult applySingleOp(
         if (source == target) {
             return makeOpError("self_connection", "Self connections are unsupported");
         }
-        const int srcIdx = findNodeIndex(nodes, source);
-        const int tgtIdx = findNodeIndex(nodes, target);
-        if (srcIdx < 0 || tgtIdx < 0) {
-            return makeOpError("not_found", "Unknown connection endpoint");
+        const ResolveIdResult srcRes = resolveEntityById(nodes, source, "node");
+        if (srcRes.index < 0) {
+            return makeOpError(srcRes.error.code, srcRes.error.message);
         }
+        const ResolveIdResult tgtRes = resolveEntityById(nodes, target, "node");
+        if (tgtRes.index < 0) {
+            return makeOpError(tgtRes.error.code, tgtRes.error.message);
+        }
+        const std::string srcId = srcRes.canonicalId;
+        const std::string tgtId = tgtRes.canonicalId;
+        if (srcId == tgtId) {
+            return makeOpError("self_connection", "Self connections are unsupported");
+        }
+        edge["source"] = srcId;
+        edge["target"] = tgtId;
 
         // Exact duplicate edge is an idempotent no-op (changed: false).
         for (const auto& existing : edges) {
-            if (getStringOr(existing, "source") == source &&
+            if (getStringOr(existing, "source") == srcId &&
                 getStringOr(existing, "sourceHandle") == sourceHandle &&
-                getStringOr(existing, "target") == target &&
+                getStringOr(existing, "target") == tgtId &&
                 getStringOr(existing, "targetHandle") == targetHandle) {
                 result.changed = false;
                 const std::string existingId = getStringOr(existing, "id");
@@ -2434,8 +2815,8 @@ OpExecResult applySingleOp(
             }
         }
 
-        const Ordered& srcNode = nodes[static_cast<std::size_t>(srcIdx)];
-        Ordered& tgtNode = nodes[static_cast<std::size_t>(tgtIdx)];
+        const Ordered& srcNode = nodes[static_cast<std::size_t>(srcRes.index)];
+        Ordered& tgtNode = nodes[static_cast<std::size_t>(tgtRes.index)];
         const std::string srcType = getStringOr(srcNode, "type");
         const std::string tgtType = getStringOr(tgtNode, "type");
         const Ordered* srcContract = findContract(contracts, srcType);
@@ -2468,6 +2849,9 @@ OpExecResult applySingleOp(
             auto inType = resolvePortType(tgtNode, targetHandle, false, contracts);
             if (!inType.has_value()) {
                 if (canDeclareDynamicInput(tgtNode, *tgtContract, targetHandle)) {
+                    if (!contractAllowsDynamicSlotType(*tgtContract, *outType)) {
+                        return makeOpError("disallowed_slot_type", "Dynamic input type is not allowed by node metadata");
+                    }
                     willDeclareDynamic = true;
                     declaredSourceType = *outType;
                     inType = makeAnyTypeMeta();
@@ -2485,7 +2869,7 @@ OpExecResult applySingleOp(
         Ordered nextEdges = Ordered::array();
         if (!collects) {
             for (const auto& existing : edges) {
-                if (getStringOr(existing, "target") == target &&
+                if (getStringOr(existing, "target") == tgtId &&
                     getStringOr(existing, "targetHandle") == targetHandle) {
                     continue;
                 }
@@ -2495,7 +2879,7 @@ OpExecResult applySingleOp(
             nextEdges = edges;
         }
 
-        if (wouldCreateCycle(nodes, nextEdges, source, target, targetHandle, control, contracts)) {
+        if (wouldCreateCycle(nodes, nextEdges, srcId, tgtId, targetHandle, control, contracts)) {
             return makeOpError("cycle_detected", "Connection creates a cycle");
         }
 
@@ -2524,13 +2908,13 @@ OpExecResult applySingleOp(
     // ── removeEdge ──────────────────────────────────────────────────────────
     else if (op == "removeEdge") {
         const std::string id = getStringOr(opObj, "id");
-        const int idx = findEdgeIndex(edges, id);
-        if (id.empty() || idx < 0) {
-            return makeOpError("not_found", "Unknown edge ID: " + id);
+        const ResolveIdResult r = resolveEntityById(edges, id, "edge");
+        if (r.index < 0) {
+            return makeOpError(r.error.code, r.error.message);
         }
         Ordered kept = Ordered::array();
         for (std::size_t i = 0; i < edges.size(); ++i) {
-            if (static_cast<int>(i) != idx) {
+            if (static_cast<int>(i) != r.index) {
                 kept.push_back(edges[i]);
             }
         }
@@ -2540,10 +2924,11 @@ OpExecResult applySingleOp(
     // ── reconnectEdge ───────────────────────────────────────────────────────
     else if (op == "reconnectEdge") {
         const std::string id = getStringOr(opObj, "id");
-        const int idx = findEdgeIndex(edges, id);
-        if (id.empty() || idx < 0) {
-            return makeOpError("not_found", "Unknown edge ID: " + id);
+        const ResolveIdResult edgeRes = resolveEntityById(edges, id, "edge");
+        if (edgeRes.index < 0) {
+            return makeOpError(edgeRes.error.code, edgeRes.error.message);
         }
+        const int idx = edgeRes.index;
         if (!opObj.contains("connection") || !opObj["connection"].is_object()) {
             return makeOpError("invalid_op", "reconnectEdge requires object 'connection'");
         }
@@ -2555,24 +2940,49 @@ OpExecResult applySingleOp(
         if (source.empty() || target.empty() || sourceHandle.empty() || targetHandle.empty()) {
             return makeOpError("invalid_op", "reconnectEdge requires source, sourceHandle, target, targetHandle");
         }
+        const ResolveIdResult srcRes = resolveEntityById(nodes, source, "node");
+        if (srcRes.index < 0) {
+            return makeOpError(srcRes.error.code, srcRes.error.message);
+        }
+        const ResolveIdResult tgtRes = resolveEntityById(nodes, target, "node");
+        if (tgtRes.index < 0) {
+            return makeOpError(tgtRes.error.code, tgtRes.error.message);
+        }
+        const std::string srcId = srcRes.canonicalId;
+        const std::string tgtId = tgtRes.canonicalId;
         Ordered updatedEdge = edges[static_cast<std::size_t>(idx)];
-        if (getStringOr(updatedEdge, "source") == source &&
-            getStringOr(updatedEdge, "target") == target &&
+        if (getStringOr(updatedEdge, "source") == srcId &&
+            getStringOr(updatedEdge, "target") == tgtId &&
             getStringOr(updatedEdge, "sourceHandle") == sourceHandle &&
             getStringOr(updatedEdge, "targetHandle") == targetHandle) {
             result.changed = false;
             return result;
         }
-        if (source == target) {
+        if (srcId == tgtId) {
             return makeOpError("self_connection", "Self connections are unsupported");
         }
-        const int srcIdx = findNodeIndex(nodes, source);
-        const int tgtIdx = findNodeIndex(nodes, target);
-        if (srcIdx < 0 || tgtIdx < 0) {
-            return makeOpError("not_found", "Unknown connection endpoint");
+
+        // Detect an existing exact connection tuple BEFORE scalar replacement (ASTRA-DOC-CPP-94).
+        for (std::size_t i = 0; i < edges.size(); ++i) {
+            if (static_cast<int>(i) == idx) {
+                continue;
+            }
+            const Ordered& existing = edges[i];
+            if (getStringOr(existing, "source") == srcId &&
+                getStringOr(existing, "target") == tgtId &&
+                getStringOr(existing, "sourceHandle") == sourceHandle &&
+                getStringOr(existing, "targetHandle") == targetHandle) {
+                result.changed = false;
+                const std::string existingId = getStringOr(existing, "id");
+                if (!existingId.empty()) {
+                    result.idMap["edge"] = existingId;
+                }
+                return result;
+            }
         }
-        const Ordered& srcNode = nodes[static_cast<std::size_t>(srcIdx)];
-        Ordered& tgtNode = nodes[static_cast<std::size_t>(tgtIdx)];
+
+        const Ordered& srcNode = nodes[static_cast<std::size_t>(srcRes.index)];
+        Ordered& tgtNode = nodes[static_cast<std::size_t>(tgtRes.index)];
         const std::string srcType = getStringOr(srcNode, "type");
         const std::string tgtType = getStringOr(tgtNode, "type");
         const Ordered* srcContract = findContract(contracts, srcType);
@@ -2584,8 +2994,8 @@ OpExecResult applySingleOp(
             return makeOpError("missing_node_type_contract", "Missing NodeTypeContract for target type: " + tgtType);
         }
 
-        updatedEdge["source"] = source;
-        updatedEdge["target"] = target;
+        updatedEdge["source"] = srcId;
+        updatedEdge["target"] = tgtId;
         updatedEdge["sourceHandle"] = sourceHandle;
         updatedEdge["targetHandle"] = targetHandle;
 
@@ -2606,6 +3016,9 @@ OpExecResult applySingleOp(
             auto inType = resolvePortType(tgtNode, targetHandle, false, contracts);
             if (!inType.has_value()) {
                 if (canDeclareDynamicInput(tgtNode, *tgtContract, targetHandle)) {
+                    if (!contractAllowsDynamicSlotType(*tgtContract, *outType)) {
+                        return makeOpError("disallowed_slot_type", "Dynamic input type is not allowed by node metadata");
+                    }
                     willDeclareDynamic = true;
                     declaredSourceType = *outType;
                     inType = makeAnyTypeMeta();
@@ -2626,21 +3039,15 @@ OpExecResult applySingleOp(
                 continue;
             }
             const Ordered& existing = edges[i];
-            if (!collects && getStringOr(existing, "target") == target &&
+            if (!collects && getStringOr(existing, "target") == tgtId &&
                 getStringOr(existing, "targetHandle") == targetHandle) {
                 replaced.insert(i);
                 continue;
             }
-            if (getStringOr(existing, "source") == source &&
-                getStringOr(existing, "target") == target &&
-                getStringOr(existing, "sourceHandle") == sourceHandle &&
-                getStringOr(existing, "targetHandle") == targetHandle) {
-                return makeOpError("duplicate_edge", "Connection already exists");
-            }
             remaining.push_back(existing);
         }
 
-        if (wouldCreateCycle(nodes, remaining, source, target, targetHandle, control, contracts)) {
+        if (wouldCreateCycle(nodes, remaining, srcId, tgtId, targetHandle, control, contracts)) {
             return makeOpError("cycle_detected", "Connection creates a cycle");
         }
 
@@ -2665,10 +3072,11 @@ OpExecResult applySingleOp(
     // ── insertReroute ───────────────────────────────────────────────────────
     else if (op == "insertReroute") {
         const std::string id = getStringOr(opObj, "id");
-        const int edgeIdx = findEdgeIndex(edges, id);
-        if (id.empty() || edgeIdx < 0) {
-            return makeOpError("not_found", "Unknown data edge ID: " + id);
+        const ResolveIdResult edgeRes = resolveEntityById(edges, id, "edge");
+        if (edgeRes.index < 0) {
+            return makeOpError(edgeRes.error.code, edgeRes.error.message);
         }
+        const int edgeIdx = edgeRes.index;
         if (!opObj.contains("position") || !opObj["position"].is_object() ||
             !opObj["position"].contains("x") || !opObj["position"].contains("y") ||
             !isFiniteNumber(opObj["position"]["x"]) || !isFiniteNumber(opObj["position"]["y"])) {
@@ -2800,13 +3208,21 @@ OpExecResult applySingleOp(
             if (firstId == secondId) {
                 return makeOpError("invalid_op", "linkNodes requires two different nodes");
             }
-            const int firstIdx = findNodeIndex(nodes, firstId);
-            const int secondIdx = findNodeIndex(nodes, secondId);
-            if (firstIdx < 0 || secondIdx < 0) {
-                return makeOpError("not_found", "Unknown node ID in linkNodes");
+            const ResolveIdResult r1 = resolveEntityById(nodes, firstId, "node");
+            if (r1.index < 0) {
+                return makeOpError(r1.error.code, r1.error.message);
             }
-            const Point a = positionOf(nodes[static_cast<std::size_t>(firstIdx)]);
-            const Point b = positionOf(nodes[static_cast<std::size_t>(secondIdx)]);
+            const ResolveIdResult r2 = resolveEntityById(nodes, secondId, "node");
+            if (r2.index < 0) {
+                return makeOpError(r2.error.code, r2.error.message);
+            }
+            firstId = r1.canonicalId;
+            secondId = r2.canonicalId;
+            if (firstId == secondId) {
+                return makeOpError("invalid_op", "linkNodes requires two different nodes");
+            }
+            const Point a = positionOf(nodes[static_cast<std::size_t>(r1.index)]);
+            const Point b = positionOf(nodes[static_cast<std::size_t>(r2.index)]);
             if (a.x > b.x || (a.x == b.x && (a.y > b.y || (a.y == b.y && firstId > secondId)))) {
                 std::swap(firstId, secondId);
             }
@@ -2874,26 +3290,13 @@ OpExecResult applySingleOp(
     // ── removeLink ──────────────────────────────────────────────────────────
     else if (op == "removeLink") {
         const std::string id = getStringOr(opObj, "id");
-        if (id.empty()) {
-            return makeOpError("not_found", "Unknown link ID");
-        }
-        int idx = findLinkIndex(links, id);
-        if (idx < 0 && isLowerHexPrefix12(id)) {
-            for (std::size_t i = 0; i < links.size(); ++i) {
-                if (getStringOr(links[i], "id").starts_with(id)) {
-                    if (idx >= 0) {
-                        return makeOpError("ambiguous_id", "Ambiguous link ID prefix: " + id);
-                    }
-                    idx = static_cast<int>(i);
-                }
-            }
-        }
-        if (idx < 0) {
-            return makeOpError("not_found", "Unknown link ID: " + id);
+        const ResolveIdResult r = resolveEntityById(links, id, "link");
+        if (r.index < 0) {
+            return makeOpError(r.error.code, r.error.message);
         }
         Ordered kept = Ordered::array();
         for (std::size_t i = 0; i < links.size(); ++i) {
-            if (static_cast<int>(i) != idx) {
+            if (static_cast<int>(i) != r.index) {
                 kept.push_back(links[i]);
             }
         }
@@ -2911,27 +3314,36 @@ OpExecResult applySingleOp(
         }
         std::unordered_set<std::string> selected;
         for (const auto& idVal : opObj["ids"]) {
-            if (!idVal.is_string() || !indexById.contains(idVal.get_ref<const std::string&>())) {
+            if (!idVal.is_string()) {
                 return makeOpError("not_found", "Unknown node ID in " + op);
             }
-            selected.insert(idVal.get<std::string>());
+            const ResolveIdResult r = resolveEntityById(nodes, idVal.get_ref<const std::string&>(), "node");
+            if (r.index < 0) {
+                return makeOpError(r.error.code, r.error.message);
+            }
+            selected.insert(r.canonicalId);
         }
         const auto absPos = computeAbsolutePositions(nodes);
 
         if (op == "groupNodes") {
+            // Resolve `sizes` keys through the shared ID resolver so 12-char hex prefixes match canonical IDs.
             std::unordered_map<std::string, std::pair<double, double>> measuredSizes;
             if (opObj.contains("sizes")) {
                 if (!opObj["sizes"].is_object()) {
                     return makeOpError("invalid_op", "groupNodes sizes must be an object");
                 }
                 for (const auto& [nid, sz] : opObj["sizes"].items()) {
-                    if (!indexById.contains(nid) || !sz.is_object() ||
+                    const ResolveIdResult r = resolveEntityById(nodes, nid, "node");
+                    if (r.index < 0) {
+                        return makeOpError(r.error.code, r.error.message);
+                    }
+                    if (!sz.is_object() ||
                         !sz.contains("width") || !sz.contains("height") ||
                         !isFiniteNumber(sz["width"]) || !isFiniteNumber(sz["height"]) ||
                         sz["width"].get<double>() <= 0.0 || sz["height"].get<double>() <= 0.0) {
-                        return makeOpError("invalid_op", "Invalid groupNodes size for: " + nid);
+                        return makeOpError("invalid_op", "Invalid groupNodes size for: " + r.canonicalId);
                     }
-                    measuredSizes[nid] = {sz["width"].get<double>(), sz["height"].get<double>()};
+                    measuredSizes[r.canonicalId] = {sz["width"].get<double>(), sz["height"].get<double>()};
                 }
             }
 
@@ -3025,7 +3437,12 @@ OpExecResult applySingleOp(
                     Ordered moved = existing;
                     moved["parent_id"] = groupId;
                     const Point childAbs = absPos.at(eid);
-                    setPosition(moved, Point{childAbs.x - origin.x, childAbs.y - origin.y});
+                    const double relX = childAbs.x - origin.x;
+                    const double relY = childAbs.y - origin.y;
+                    if (!std::isfinite(relX) || !std::isfinite(relY)) {
+                        return makeOpError("invalid_op", "Computed relative node position is not finite");
+                    }
+                    setPosition(moved, Point{relX, relY});
                     nextNodes.push_back(std::move(moved));
                 } else {
                     nextNodes.push_back(existing);
@@ -3085,7 +3502,12 @@ OpExecResult applySingleOp(
                     }
                     const Point childAbs = absPos.at(eid);
                     const Point parentAbs = newParent.empty() ? Point{} : absPos.at(newParent);
-                    setPosition(promoted, Point{childAbs.x - parentAbs.x, childAbs.y - parentAbs.y});
+                    const double relX = childAbs.x - parentAbs.x;
+                    const double relY = childAbs.y - parentAbs.y;
+                    if (!std::isfinite(relX) || !std::isfinite(relY)) {
+                        return makeOpError("invalid_op", "Computed relative node position is not finite");
+                    }
+                    setPosition(promoted, Point{relX, relY});
                     nextNodes.push_back(std::move(promoted));
                 } else {
                     nextNodes.push_back(existing);
@@ -3114,12 +3536,13 @@ OpExecResult applySingleOp(
     // ── Dynamic input/output port ops ───────────────────────────────────────
     else if (op == "addDynamicInput" || op == "renameDynamicInput" || op == "removeDynamicInput" ||
              op == "addDynamicOutput" || op == "renameDynamicOutput" || op == "removeDynamicOutput") {
-        const std::string id = getStringOr(opObj, "id");
-        const int idx = findNodeIndex(nodes, id);
-        if (idx < 0) {
-            return makeOpError("not_found", "Unknown node ID: " + id);
+        const std::string rawId = getStringOr(opObj, "id");
+        const ResolveIdResult r = resolveEntityById(nodes, rawId, "node");
+        if (r.index < 0) {
+            return makeOpError(r.error.code, r.error.message);
         }
-        Ordered& node = nodes[static_cast<std::size_t>(idx)];
+        const std::string& id = r.canonicalId;
+        Ordered& node = nodes[static_cast<std::size_t>(r.index)];
         const std::string nodeType = getStringOr(node, "type");
         const Ordered* contract = findContract(contracts, nodeType);
         if (contract == nullptr) {
@@ -3263,12 +3686,13 @@ OpExecResult applySingleOp(
 
     // ── setDynamicInputType ─────────────────────────────────────────────────
     else if (op == "setDynamicInputType") {
-        const std::string id = getStringOr(opObj, "id");
-        const int idx = findNodeIndex(nodes, id);
-        if (idx < 0) {
-            return makeOpError("not_found", "Unknown node ID: " + id);
+        const std::string rawId = getStringOr(opObj, "id");
+        const ResolveIdResult r = resolveEntityById(nodes, rawId, "node");
+        if (r.index < 0) {
+            return makeOpError(r.error.code, r.error.message);
         }
-        Ordered& node = nodes[static_cast<std::size_t>(idx)];
+        const std::string& id = r.canonicalId;
+        Ordered& node = nodes[static_cast<std::size_t>(r.index)];
         const std::string nodeType = getStringOr(node, "type");
         const Ordered* contract = findContract(contracts, nodeType);
         if (contract == nullptr) {
@@ -3318,12 +3742,12 @@ OpExecResult applySingleOp(
 
     // ── setChildGraph / setChildSnapshot ────────────────────────────────────
     else if (op == "setChildGraph" || op == "setChildSnapshot") {
-        const std::string id = getStringOr(opObj, "id");
-        const int idx = findNodeIndex(nodes, id);
-        if (idx < 0) {
-            return makeOpError("not_found", "Child owner no longer exists: " + id);
+        const std::string rawId = getStringOr(opObj, "id");
+        const ResolveIdResult r = resolveEntityById(nodes, rawId, "node");
+        if (r.index < 0) {
+            return makeOpError(r.error.code, r.error.message);
         }
-        Ordered& node = nodes[static_cast<std::size_t>(idx)];
+        Ordered& node = nodes[static_cast<std::size_t>(r.index)];
         const std::string nodeType = getStringOr(node, "type");
         if (findContract(contracts, nodeType) == nullptr) {
             return makeOpError("missing_node_type_contract", "Missing NodeTypeContract for node type: " + nodeType);
@@ -3340,22 +3764,23 @@ OpExecResult applySingleOp(
         }
 
         const Ordered previous = withChildPorts(node, contracts);
-        if (!node.contains("data") || !node["data"].is_object()) {
-            node["data"] = Ordered::object();
+        Ordered* dataContainer = getEffectiveDataContainerMutable(node, true);
+        if (dataContainer == nullptr) {
+            return makeOpError("invalid_op", "Unsupported node data container");
         }
         if (op == "setChildSnapshot") {
             Ordered snap = opObj["snapshot"];
             if (opObj.contains("graph") && opObj["graph"].is_object() && key != "graph") {
                 snap["graph"] = opObj["graph"];
             }
-            node["data"][key] = std::move(snap);
+            (*dataContainer)[key] = std::move(snap);
         } else if (key == "graph") {
-            node["data"][key] = opObj["graph"];
+            (*dataContainer)[key] = opObj["graph"];
         } else {
-            if (!node["data"].contains(key) || !node["data"][key].is_object()) {
-                node["data"][key] = Ordered::object();
+            if (!dataContainer->contains(key) || !(*dataContainer)[key].is_object()) {
+                (*dataContainer)[key] = Ordered::object();
             }
-            node["data"][key]["graph"] = opObj["graph"];
+            (*dataContainer)[key]["graph"] = opObj["graph"];
         }
         node = withChildPorts(node, contracts);
         removeStaleChildEdges(previous, node, edges);
@@ -3363,18 +3788,22 @@ OpExecResult applySingleOp(
 
     // ── patchChatData ───────────────────────────────────────────────────────
     else if (op == "patchChatData") {
-        const std::string id = getStringOr(opObj, "id");
-        const int idx = findNodeIndex(nodes, id);
-        if (idx < 0) {
-            return makeOpError("not_found", "Unknown node ID: " + id);
+        const std::string rawId = getStringOr(opObj, "id");
+        const ResolveIdResult r = resolveEntityById(nodes, rawId, "node");
+        if (r.index < 0) {
+            return makeOpError(r.error.code, r.error.message);
         }
         if (!opObj.contains("data") || !opObj["data"].is_object()) {
             return makeOpError("invalid_op", "patchChatData requires object field 'data'");
         }
-        Ordered& node = nodes[static_cast<std::size_t>(idx)];
+        Ordered& node = nodes[static_cast<std::size_t>(r.index)];
+        const Ordered prevDynOutputs =
+            (node.contains("dynamic_outputs") && node["dynamic_outputs"].is_object())
+                ? node["dynamic_outputs"]
+                : Ordered::object();
         const Ordered& patch = opObj["data"];
-        if (!node.contains("data") || !node["data"].is_object()) {
-            node["data"] = Ordered::object();
+        if (getEffectiveDataContainerMutable(node, true) == nullptr) {
+            return makeOpError("invalid_op", "Unsupported node data container");
         }
         if (!node.contains("ui_properties") || !node["ui_properties"].is_object()) {
             node["ui_properties"] = Ordered::object();
@@ -3397,8 +3826,13 @@ OpExecResult applySingleOp(
                 if (!v.is_object()) {
                     return makeOpError("invalid_op", "patchChatData data.properties must be an object");
                 }
+                // Re-resolve after any mutation to `node` because ordered_json may reallocate its map vector.
+                Ordered* propContainer = getEffectiveDataContainerMutable(node, true);
+                if (propContainer == nullptr) {
+                    return makeOpError("invalid_op", "Unsupported node data container");
+                }
                 for (const auto& [pk, pv] : v.items()) {
-                    node["data"][pk] = pv;
+                    (*propContainer)[pk] = pv;
                     if (pk == "code") {
                         codeModified = true;
                     }
@@ -3421,6 +3855,10 @@ OpExecResult applySingleOp(
         }
         if (overlayModified || !overlay.empty()) {
             node["chat_data"] = std::move(overlay);
+        }
+        if (explicitDynOutputs) {
+            // Always preserve connected outgoing handles even when explicit dynamic_outputs omits them (ASTRA-DOC-CPP-97).
+            preserveConnectedDynamicOutputs(node, edges, prevDynOutputs);
         }
         if (getStringOr(node, "type") == kCodeType) {
             const bool shouldReplace = codeModified || (!explicitDynOutputs && !nodeCodeSource(node).empty());
@@ -3457,12 +3895,22 @@ Ordered WorkflowDocumentCore::makeDefaultDocument() {
     return doc;
 }
 
-WorkflowOpOutcome WorkflowDocumentCore::init(std::string_view initialJson) {
+WorkflowOpOutcome WorkflowDocumentCore::init(
+    std::string_view initialJson,
+    bool includeDocument,
+    const std::function<void(const WorkflowOpOutcome&)>& beforeCommit) {
+    Ordered stagedDoc;
+    std::int64_t nextRevision = 0;
+
     if (initialJson.empty()) {
-        doc_ = makeDefaultDocument();
-        revision_ = 0;
+        stagedDoc = makeDefaultDocument();
+        nextRevision = 0;
     } else {
-        Ordered parsed = Ordered::parse(initialJson);
+        Ordered parsed;
+        std::string parseErr;
+        if (!savejson::parseStrict(initialJson, parsed, parseErr, savejson::kMaxJsonDepth)) {
+            return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+        }
         if (!parsed.is_object()) {
             return makeOutcomeError("invalid_document", "Initial workflow document must be a JSON object", revision_);
         }
@@ -3474,22 +3922,52 @@ WorkflowOpOutcome WorkflowDocumentCore::init(std::string_view initialJson) {
         } else if (auto err = validateGraph(parsed["graph"])) {
             return makeOutcomeError(err->code, err->message, revision_);
         }
-        std::int64_t rev = 0;
-        if (parsed.contains("revision") && parsed["revision"].is_number_integer()) {
-            rev = parsed["revision"].get<std::int64_t>();
+        if (parsed.contains("revision") && !parsed["revision"].is_null()) {
+            const Ordered& revVal = parsed["revision"];
+            if (revVal.is_number_unsigned()) {
+                const std::uint64_t u = revVal.get<std::uint64_t>();
+                if (u > static_cast<std::uint64_t>(kMaxAcceptedRevision)) {
+                    return makeOutcomeError(
+                        "invalid_revision",
+                        "Workflow revision must be <= INT64_MAX - 1 to prevent overflow",
+                        revision_);
+                }
+                nextRevision = static_cast<std::int64_t>(u);
+            } else if (revVal.is_number_integer()) {
+                nextRevision = revVal.get<std::int64_t>();
+                if (nextRevision < 0 || nextRevision > kMaxAcceptedRevision) {
+                    return makeOutcomeError(
+                        "invalid_revision",
+                        "Workflow revision must be a non-negative integer <= INT64_MAX - 1",
+                        revision_);
+                }
+            } else {
+                return makeOutcomeError(
+                    "invalid_revision",
+                    "Workflow revision must be a non-negative integer",
+                    revision_);
+            }
         }
-        doc_ = std::move(parsed);
-        revision_ = rev;
+        stagedDoc = std::move(parsed);
     }
 
+    // Prepare outcome completely against staged state BEFORE committing (ASTRA-DOC-CPP-6).
     WorkflowOpOutcome out;
     out.ok = true;
     out.changed = false;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    out.document = includeDocument ? stagedDoc : Ordered::object();
     out.delta = Ordered::object();
     out.inverseDelta = Ordered::object();
     out.idMap = Ordered::object();
+
+    if (beforeCommit) {
+        beforeCommit(out);
+    }
+
+    // Non-throwing commit.
+    doc_.swap(stagedDoc);
+    revision_ = nextRevision;
     return out;
 }
 
@@ -3497,12 +3975,22 @@ WorkflowOpOutcome WorkflowDocumentCore::applyOp(
     std::string_view opJson,
     std::string_view idSeed,
     std::uint64_t batchOpIndex,
-    std::string_view contractsJson) {
+    std::string_view contractsJson,
+    bool includeDocument,
+    const std::function<void(const WorkflowOpOutcome&)>& beforeCommit) {
     if (opJson.empty()) {
         return makeOutcomeError("invalid_op", "Operation JSON must not be empty", revision_);
     }
-    const Ordered opObj = Ordered::parse(opJson);
-    const Ordered contracts = contractsJson.empty() ? Ordered::object() : Ordered::parse(contractsJson);
+    Ordered opObj;
+    std::string parseErr;
+    if (!savejson::parseStrict(opJson, opObj, parseErr, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+    }
+    Ordered contracts = Ordered::object();
+    if (!contractsJson.empty() &&
+        !savejson::parseStrict(contractsJson, contracts, parseErr, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+    }
     if (!contracts.is_object()) {
         return makeOutcomeError("invalid_argument", "nodeTypeContracts must be a JSON object", revision_);
     }
@@ -3518,34 +4006,62 @@ WorkflowOpOutcome WorkflowDocumentCore::applyOp(
     const bool deltaChanged = computeWorkflowDelta(doc_, workingDoc, forwardDelta, inverseDelta);
     const bool effectiveChanged = exec.changed && deltaChanged;
 
+    std::int64_t nextRevision = revision_;
     if (effectiveChanged) {
-        ++revision_;
-        doc_ = std::move(workingDoc);
+        if (revision_ >= std::numeric_limits<std::int64_t>::max()) {
+            return makeOutcomeError("revision_overflow", "Workflow revision overflow", revision_);
+        }
+        nextRevision = revision_ + 1;
+        // Synchronize existing embedded revision on every changing transition (ASTRA-DOC-CPP-12).
+        if (workingDoc.contains("revision")) {
+            workingDoc["revision"] = nextRevision;
+        }
     }
 
+    // Prepare outcome against staged state BEFORE swapping into live doc_ (ASTRA-DOC-CPP-6, CPP-123).
     WorkflowOpOutcome out;
     out.ok = true;
     out.changed = effectiveChanged;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    out.document = includeDocument ? (effectiveChanged ? workingDoc : doc_) : Ordered::object();
     out.delta = std::move(forwardDelta);
     out.inverseDelta = std::move(inverseDelta);
     out.idMap = std::move(exec.idMap);
+
+    if (beforeCommit) {
+        beforeCommit(out);
+    }
+
+    // Non-throwing commit.
+    if (effectiveChanged) {
+        doc_.swap(workingDoc);
+        revision_ = nextRevision;
+    }
     return out;
 }
 
 WorkflowOpOutcome WorkflowDocumentCore::applyBatch(
     std::string_view opsJson,
     std::string_view idSeed,
-    std::string_view contractsJson) {
+    std::string_view contractsJson,
+    bool includeDocument,
+    const std::function<void(const WorkflowOpOutcome&)>& beforeCommit) {
     if (opsJson.empty()) {
         return makeOutcomeError("invalid_op", "Batch ops JSON must not be empty", revision_);
     }
-    const Ordered opsArr = Ordered::parse(opsJson);
+    Ordered opsArr;
+    std::string parseErr;
+    if (!savejson::parseStrict(opsJson, opsArr, parseErr, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+    }
     if (!opsArr.is_array() || opsArr.empty() || opsArr.size() > kMaxWorkflowBatchOps) {
         return makeOutcomeError("invalid_op", "applyBatch requires between 1 and 64 operations", revision_);
     }
-    const Ordered contracts = contractsJson.empty() ? Ordered::object() : Ordered::parse(contractsJson);
+    Ordered contracts = Ordered::object();
+    if (!contractsJson.empty() &&
+        !savejson::parseStrict(contractsJson, contracts, parseErr, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+    }
     if (!contracts.is_object()) {
         return makeOutcomeError("invalid_argument", "nodeTypeContracts must be a JSON object", revision_);
     }
@@ -3562,9 +4078,11 @@ WorkflowOpOutcome WorkflowDocumentCore::applyBatch(
         if (exec.changed) {
             anyOpChanged = true;
         }
+        // Preserve operation-qualified mappings so earlier ops' IDs are never overwritten (ASTRA-DOC-CPP-17).
         if (exec.idMap.is_object()) {
+            const std::string prefix = std::to_string(i) + ".";
             for (const auto& [k, v] : exec.idMap.items()) {
-                mergedIdMap[k] = v;
+                mergedIdMap[prefix + k] = v;
             }
         }
     }
@@ -3574,23 +4092,41 @@ WorkflowOpOutcome WorkflowDocumentCore::applyBatch(
     const bool deltaChanged = computeWorkflowDelta(doc_, workingDoc, forwardDelta, inverseDelta);
     const bool effectiveChanged = anyOpChanged && deltaChanged;
 
+    std::int64_t nextRevision = revision_;
     if (effectiveChanged) {
-        ++revision_;
-        doc_ = std::move(workingDoc);
+        if (revision_ >= std::numeric_limits<std::int64_t>::max()) {
+            return makeOutcomeError("revision_overflow", "Workflow revision overflow", revision_);
+        }
+        nextRevision = revision_ + 1;
+        if (workingDoc.contains("revision")) {
+            workingDoc["revision"] = nextRevision;
+        }
     }
 
     WorkflowOpOutcome out;
     out.ok = true;
     out.changed = effectiveChanged;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    out.document = includeDocument ? (effectiveChanged ? workingDoc : doc_) : Ordered::object();
     out.delta = std::move(forwardDelta);
     out.inverseDelta = std::move(inverseDelta);
     out.idMap = std::move(mergedIdMap);
+
+    if (beforeCommit) {
+        beforeCommit(out);
+    }
+
+    if (effectiveChanged) {
+        doc_.swap(workingDoc);
+        revision_ = nextRevision;
+    }
     return out;
 }
 
-WorkflowApplyDeltaOutcome WorkflowDocumentCore::applyDelta(std::string_view deltaJson) {
+WorkflowApplyDeltaOutcome WorkflowDocumentCore::applyDelta(
+    std::string_view deltaJson,
+    bool includeDocument,
+    const std::function<void(const WorkflowApplyDeltaOutcome&)>& beforeCommit) {
     WorkflowApplyDeltaOutcome out;
     if (deltaJson.empty()) {
         out.ok = false;
@@ -3599,7 +4135,15 @@ WorkflowApplyDeltaOutcome WorkflowDocumentCore::applyDelta(std::string_view delt
         out.revision = revision_;
         return out;
     }
-    const Ordered delta = Ordered::parse(deltaJson);
+    Ordered delta;
+    std::string parseErr;
+    if (!savejson::parseStrict(deltaJson, delta, parseErr, savejson::kMaxJsonDepth)) {
+        out.ok = false;
+        out.errorCode = "invalid_json";
+        out.errorMessage = std::move(parseErr);
+        out.revision = revision_;
+        return out;
+    }
     if (!delta.is_object() || getStringOr(delta, "kind") != "workflow") {
         out.ok = false;
         out.errorCode = "invalid_delta";
@@ -3612,12 +4156,27 @@ WorkflowApplyDeltaOutcome WorkflowDocumentCore::applyDelta(std::string_view delt
     if (!workingDoc.contains("graph") || !workingDoc["graph"].is_object()) {
         workingDoc["graph"] = Ordered::object();
     }
-    const auto applyArrayPatch = [](Ordered& arr, const Ordered& patch, bool orderParentsFirst) {
+
+    const auto applyArrayPatch = [](Ordered& arr, const Ordered& patch, bool orderParentsFirst, std::string& errOut) -> bool {
         if (!patch.is_object()) {
-            return;
+            errOut = "Array delta patch must be an object";
+            return false;
+        }
+        // Full ordered replacement for ID-less / duplicate-ID collections (ASTRA-DOC-CPP-14).
+        if (patch.contains("replace")) {
+            if (!patch["replace"].is_array()) {
+                errOut = "Array delta 'replace' must be an array";
+                return false;
+            }
+            arr = patch["replace"];
+            return true;
         }
         std::unordered_set<std::string> removed;
-        if (patch.contains("removed") && patch["removed"].is_array()) {
+        if (patch.contains("removed")) {
+            if (!patch["removed"].is_array()) {
+                errOut = "Array delta 'removed' must be an array";
+                return false;
+            }
             for (const auto& r : patch["removed"]) {
                 if (r.is_string()) {
                     removed.insert(r.get<std::string>());
@@ -3633,7 +4192,11 @@ WorkflowApplyDeltaOutcome WorkflowDocumentCore::applyDelta(std::string_view delt
             }
             arr = std::move(kept);
         }
-        if (patch.contains("upserted") && patch["upserted"].is_array()) {
+        if (patch.contains("upserted")) {
+            if (!patch["upserted"].is_array()) {
+                errOut = "Array delta 'upserted' must be an array";
+                return false;
+            }
             std::vector<Ordered> newlyAdded;
             for (const auto& item : patch["upserted"]) {
                 const std::string id = getStringOr(item, "id");
@@ -3657,8 +4220,6 @@ WorkflowApplyDeltaOutcome WorkflowDocumentCore::applyDelta(std::string_view delt
                 } else {
                     for (auto& item : newlyAdded) {
                         const std::string newId = getStringOr(item, "id");
-                        // If any existing node has parent_id == newId, insert before the first such child
-                        // so parent-before-child ordering matches groupNodes byte-for-byte.
                         std::size_t insertPos = arr.size();
                         for (std::size_t i = 0; i < arr.size(); ++i) {
                             if (parentIdOf(arr[i]) == newId) {
@@ -3682,6 +4243,45 @@ WorkflowApplyDeltaOutcome WorkflowDocumentCore::applyDelta(std::string_view delt
                 }
             }
         }
+        // Reconstruct explicit row order when encoded in the delta (ASTRA-DOC-CPP-15).
+        if (patch.contains("order")) {
+            if (!patch["order"].is_array()) {
+                errOut = "Array delta 'order' must be an array";
+                return false;
+            }
+            const Ordered& orderArr = patch["order"];
+            if (orderArr.size() != arr.size()) {
+                errOut = "Array delta 'order' length does not match resulting rows";
+                return false;
+            }
+            std::unordered_map<std::string, std::size_t> indexById;
+            indexById.reserve(arr.size());
+            for (std::size_t i = 0; i < arr.size(); ++i) {
+                const std::string id = getStringOr(arr[i], "id");
+                if (id.empty() || !indexById.emplace(id, i).second) {
+                    errOut = "Array delta 'order' requires unique non-empty row IDs";
+                    return false;
+                }
+            }
+            Ordered reordered = Ordered::array();
+            std::unordered_set<std::string> seen;
+            seen.reserve(orderArr.size());
+            for (const auto& idVal : orderArr) {
+                if (!idVal.is_string()) {
+                    errOut = "Array delta 'order' entries must be strings";
+                    return false;
+                }
+                const std::string& id = idVal.get_ref<const std::string&>();
+                const auto it = indexById.find(id);
+                if (it == indexById.end() || !seen.insert(id).second) {
+                    errOut = "Array delta 'order' is not a valid permutation of resulting rows";
+                    return false;
+                }
+                reordered.push_back(arr[it->second]);
+            }
+            arr = std::move(reordered);
+        }
+        return true;
     };
 
     {
@@ -3692,35 +4292,124 @@ WorkflowApplyDeltaOutcome WorkflowDocumentCore::applyDelta(std::string_view delt
         if (!graph.contains("edges") || !graph["edges"].is_array()) {
             graph["edges"] = Ordered::array();
         }
-        if (delta.contains("nodes")) {
-            applyArrayPatch(graph["nodes"], delta["nodes"], true);
+        std::string patchErr;
+        if (delta.contains("nodes") && !applyArrayPatch(graph["nodes"], delta["nodes"], true, patchErr)) {
+            out.ok = false;
+            out.errorCode = "invalid_delta";
+            out.errorMessage = std::move(patchErr);
+            out.revision = revision_;
+            return out;
         }
-        if (delta.contains("edges")) {
-            applyArrayPatch(graph["edges"], delta["edges"], false);
+        if (delta.contains("edges") && !applyArrayPatch(graph["edges"], delta["edges"], false, patchErr)) {
+            out.ok = false;
+            out.errorCode = "invalid_delta";
+            out.errorMessage = std::move(patchErr);
+            out.revision = revision_;
+            return out;
         }
-        if (delta.contains("links") && delta["links"].is_object()) {
-            const bool hasLinksPatch =
-                (delta["links"].contains("removed") && delta["links"]["removed"].is_array() && !delta["links"]["removed"].empty()) ||
-                (delta["links"].contains("upserted") && delta["links"]["upserted"].is_array() && !delta["links"]["upserted"].empty());
-            if (hasLinksPatch) {
+        if (delta.contains("links")) {
+            if (!delta["links"].is_object()) {
+                out.ok = false;
+                out.errorCode = "invalid_delta";
+                out.errorMessage = "Links delta patch must be an object";
+                out.revision = revision_;
+                return out;
+            }
+            const Ordered& linksPatch = delta["links"];
+            const bool hasExplicitPresent = linksPatch.contains("present") && linksPatch["present"].is_boolean();
+            const bool shouldBePresent = hasExplicitPresent ? linksPatch["present"].get<bool>() : false;
+            const bool hasReplaceNonEmpty = linksPatch.contains("replace") && linksPatch["replace"].is_array() && !linksPatch["replace"].empty();
+            const bool hasAddingLinksChanges =
+                hasReplaceNonEmpty ||
+                (linksPatch.contains("upserted") && linksPatch["upserted"].is_array() && !linksPatch["upserted"].empty()) ||
+                (linksPatch.contains("order") && linksPatch["order"].is_array() && !linksPatch["order"].empty());
+            const bool hasLinksChanges =
+                hasAddingLinksChanges ||
+                (linksPatch.contains("removed") && linksPatch["removed"].is_array() && !linksPatch["removed"].empty());
+
+            if (hasExplicitPresent && !shouldBePresent) {
+                if (hasAddingLinksChanges) {
+                    out.ok = false;
+                    out.errorCode = "invalid_delta";
+                    out.errorMessage = "Links delta cannot set present=false with non-empty upserts/order/replace";
+                    out.revision = revision_;
+                    return out;
+                }
+                graph.erase("links");
+            } else if (shouldBePresent || hasLinksChanges) {
                 if (!graph.contains("links") || !graph["links"].is_array()) {
                     graph["links"] = Ordered::array();
                 }
-                applyArrayPatch(graph["links"], delta["links"], false);
-            }
-        }
-    }
-    if (delta.contains("meta") && delta["meta"].is_object()) {
-        const Ordered& meta = delta["meta"];
-        if (meta.contains("unset") && meta["unset"].is_array()) {
-            for (const auto& k : meta["unset"]) {
-                if (k.is_string()) {
-                    workingDoc.erase(k.get_ref<const std::string&>());
+                if (!applyArrayPatch(graph["links"], linksPatch, false, patchErr)) {
+                    out.ok = false;
+                    out.errorCode = "invalid_delta";
+                    out.errorMessage = std::move(patchErr);
+                    out.revision = revision_;
+                    return out;
                 }
             }
         }
-        if (meta.contains("set") && meta["set"].is_object()) {
+    }
+    if (delta.contains("meta")) {
+        if (!delta["meta"].is_object()) {
+            out.ok = false;
+            out.errorCode = "invalid_delta";
+            out.errorMessage = "Meta delta must be an object";
+            out.revision = revision_;
+            return out;
+        }
+        const Ordered& meta = delta["meta"];
+        // Enforce shared metadata allowlist and validators in both unset and set (ASTRA-DOC-CPP-16).
+        if (meta.contains("unset")) {
+            if (!meta["unset"].is_array()) {
+                out.ok = false;
+                out.errorCode = "invalid_delta";
+                out.errorMessage = "Meta delta 'unset' must be an array";
+                out.revision = revision_;
+                return out;
+            }
+            for (const auto& k : meta["unset"]) {
+                if (!k.is_string()) {
+                    out.ok = false;
+                    out.errorCode = "invalid_delta";
+                    out.errorMessage = "Meta delta 'unset' entries must be strings";
+                    out.revision = revision_;
+                    return out;
+                }
+                const std::string& field = k.get_ref<const std::string&>();
+                if (!isAllowedWorkflowMetaField(field)) {
+                    out.ok = false;
+                    out.errorCode = "invalid_delta";
+                    out.errorMessage = "Disallowed metadata field in unset: " + field;
+                    out.revision = revision_;
+                    return out;
+                }
+                workingDoc.erase(field);
+            }
+        }
+        if (meta.contains("set")) {
+            if (!meta["set"].is_object()) {
+                out.ok = false;
+                out.errorCode = "invalid_delta";
+                out.errorMessage = "Meta delta 'set' must be an object";
+                out.revision = revision_;
+                return out;
+            }
             for (const auto& [k, v] : meta["set"].items()) {
+                if (!isAllowedWorkflowMetaField(k)) {
+                    out.ok = false;
+                    out.errorCode = "invalid_delta";
+                    out.errorMessage = "Disallowed metadata field in set: " + k;
+                    out.revision = revision_;
+                    return out;
+                }
+                if (auto err = validateWorkflowMetaValue(k, v, "invalid_delta")) {
+                    out.ok = false;
+                    out.errorCode = err->code;
+                    out.errorMessage = err->message;
+                    out.revision = revision_;
+                    return out;
+                }
                 workingDoc[k] = v;
             }
         }
@@ -3737,16 +4426,35 @@ WorkflowApplyDeltaOutcome WorkflowDocumentCore::applyDelta(std::string_view delt
     Ordered forwardDelta;
     Ordered inverseDelta;
     const bool changed = computeWorkflowDelta(doc_, workingDoc, forwardDelta, inverseDelta);
+    std::int64_t nextRevision = revision_;
     if (changed) {
-        ++revision_;
-        doc_ = std::move(workingDoc);
+        if (revision_ >= std::numeric_limits<std::int64_t>::max()) {
+            out.ok = false;
+            out.errorCode = "revision_overflow";
+            out.errorMessage = "Workflow revision overflow";
+            out.revision = revision_;
+            return out;
+        }
+        nextRevision = revision_ + 1;
+        if (workingDoc.contains("revision")) {
+            workingDoc["revision"] = nextRevision;
+        }
     }
 
     out.ok = true;
     out.changed = changed;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    out.document = includeDocument ? (changed ? workingDoc : doc_) : Ordered::object();
     out.inverseDelta = std::move(inverseDelta);
+
+    if (beforeCommit) {
+        beforeCommit(out);
+    }
+
+    if (changed) {
+        doc_.swap(workingDoc);
+        revision_ = nextRevision;
+    }
     return out;
 }
 

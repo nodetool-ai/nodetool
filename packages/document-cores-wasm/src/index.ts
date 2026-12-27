@@ -1223,20 +1223,72 @@ async function instantiateWasm<T>(
   return factory({ wasmBinary });
 }
 
+function runStatelessCore<TInstance extends EmscriptenMemoryRuntime>(
+  instance: TInstance,
+  create: (inst: TInstance) => number,
+  init: (inst: TInstance, ptr: number, jsonPtr: number, jsonLen: number) => number,
+  readOutput: (inst: TInstance, ptr: number) => string,
+  destroy: (inst: TInstance, ptr: number) => void,
+  initialJson: string,
+  fn: (ptr: number) => DocumentCoreCallResult,
+  allocErrorMessage: string
+): DocumentCoreCallResult {
+  const ptr = create(instance);
+  if (ptr === 0) {
+    throw new Error(allocErrorMessage);
+  }
+  try {
+    if (initialJson.length > 0) {
+      const initStatus = withUtf8Buffer(instance, initialJson, (jPtr, jLen) =>
+        init(instance, ptr, jPtr, jLen)
+      );
+      if (initStatus !== NT_DOC_STATUS.OK) {
+        return { status: initStatus, json: readOutput(instance, ptr) };
+      }
+    }
+    return fn(ptr);
+  } finally {
+    destroy(instance, ptr);
+  }
+}
+
+function loadCachedWasmInstance<T>(
+  coreName: WasmCoreName,
+  getCached: () => Promise<T> | null,
+  setCached: (next: Promise<T> | null) => void,
+  options?: LoadWasmCoreOptions
+): Promise<T> {
+  if (options?.wasmBinary) {
+    return instantiateWasm<T>(coreName, options);
+  }
+  const existing = getCached();
+  if (existing !== null) {
+    return existing;
+  }
+  const created = instantiateWasm<T>(coreName).catch((error) => {
+    if (getCached() === created) {
+      setCached(null);
+    }
+    throw error;
+  });
+  setCached(created);
+  return created;
+}
+
 /**
  * Loads the Phase 0 smoke WebAssembly document core module.
  */
 export async function loadSmokeWasmCore(
   options?: LoadWasmCoreOptions
 ): Promise<DocumentCoreModule> {
-  let instancePromise: Promise<EmscriptenSmokeInstance>;
-  if (options?.wasmBinary) {
-    instancePromise = instantiateWasm<EmscriptenSmokeInstance>("smoke", options);
-  } else {
-    cachedSmokeInstancePromise ??= instantiateWasm<EmscriptenSmokeInstance>("smoke");
-    instancePromise = cachedSmokeInstancePromise;
-  }
-  const instance = await instancePromise;
+  const instance = await loadCachedWasmInstance(
+    "smoke",
+    () => cachedSmokeInstancePromise,
+    (next) => {
+      cachedSmokeInstancePromise = next;
+    },
+    options
+  );
 
   return {
     backend: "wasm",
@@ -1279,12 +1331,30 @@ export async function loadSmokeWasmCore(
       idSeed: string,
       batchOpIndex = 0
     ): SmokeCallResult {
-      const handle = createSmokeWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
-      try {
-        return handle.applyOp(opJson, idSeed, batchOpIndex);
-      } finally {
-        handle.dispose();
-      }
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return runStatelessCore(
+        instance,
+        (inst) => inst._nt_doc_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_doc_smoke_init(ptr, jsonPtr, jsonLen),
+        readSmokeOutput,
+        (inst, ptr) => inst._nt_doc_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+            withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+              const status = instance._nt_doc_smoke_apply_op(
+                ptr,
+                opPtr,
+                opLen,
+                seedPtr,
+                seedLen,
+                batchBig
+              );
+              return { status, json: readSmokeOutput(instance, ptr) };
+            })
+          ),
+        "Failed to allocate WASM document handle"
+      );
     },
   };
 }
@@ -1297,14 +1367,14 @@ export async function loadSmokeWasmCore(
 export async function loadWorkflowWasmCore(
   options?: LoadWasmCoreOptions
 ): Promise<WorkflowCoreModule> {
-  let instancePromise: Promise<EmscriptenWorkflowInstance>;
-  if (options?.wasmBinary) {
-    instancePromise = instantiateWasm<EmscriptenWorkflowInstance>("workflow", options);
-  } else {
-    cachedWorkflowInstancePromise ??= instantiateWasm<EmscriptenWorkflowInstance>("workflow");
-    instancePromise = cachedWorkflowInstancePromise;
-  }
-  const instance = await instancePromise;
+  const instance = await loadCachedWasmInstance(
+    "workflow",
+    () => cachedWorkflowInstancePromise,
+    (next) => {
+      cachedWorkflowInstancePromise = next;
+    },
+    options
+  );
 
   return {
     backend: "wasm",
@@ -1321,12 +1391,34 @@ export async function loadWorkflowWasmCore(
       batchOpIndex = 0,
       contractsJson = ""
     ): DocumentCoreCallResult {
-      const handle = createWorkflowWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
-      try {
-        return handle.applyOp(opJson, idSeed, batchOpIndex, contractsJson);
-      } finally {
-        handle.dispose();
-      }
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return runStatelessCore(
+        instance,
+        (inst) => inst._nt_wf_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_wf_init(ptr, jsonPtr, jsonLen),
+        readWorkflowOutput,
+        (inst, ptr) => inst._nt_wf_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+            withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) =>
+              withUtf8Buffer(instance, contractsJson, (cPtr, cLen) => {
+                const status = instance._nt_wf_apply_op(
+                  ptr,
+                  opPtr,
+                  opLen,
+                  seedPtr,
+                  seedLen,
+                  batchBig,
+                  cPtr,
+                  cLen
+                );
+                return { status, json: readWorkflowOutput(instance, ptr) };
+              })
+            )
+          ),
+        "Failed to allocate WASM workflow handle"
+      );
     },
 
     evaluateWorkflowBatch(
@@ -1335,21 +1427,49 @@ export async function loadWorkflowWasmCore(
       idSeed: string,
       contractsJson = ""
     ): DocumentCoreCallResult {
-      const handle = createWorkflowWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
-      try {
-        return handle.applyBatch(opsJson, idSeed, contractsJson);
-      } finally {
-        handle.dispose();
-      }
+      return runStatelessCore(
+        instance,
+        (inst) => inst._nt_wf_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_wf_init(ptr, jsonPtr, jsonLen),
+        readWorkflowOutput,
+        (inst, ptr) => inst._nt_wf_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+            withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) =>
+              withUtf8Buffer(instance, contractsJson, (cPtr, cLen) => {
+                const status = instance._nt_wf_apply_batch(
+                  ptr,
+                  opsPtr,
+                  opsLen,
+                  seedPtr,
+                  seedLen,
+                  cPtr,
+                  cLen
+                );
+                return { status, json: readWorkflowOutput(instance, ptr) };
+              })
+            )
+          ),
+        "Failed to allocate WASM workflow handle"
+      );
     },
 
     applyWorkflowDelta(initialJson: string, deltaJson: string): DocumentCoreCallResult {
-      const handle = createWorkflowWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
-      try {
-        return handle.applyDelta(deltaJson);
-      } finally {
-        handle.dispose();
-      }
+      return runStatelessCore(
+        instance,
+        (inst) => inst._nt_wf_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_wf_init(ptr, jsonPtr, jsonLen),
+        readWorkflowOutput,
+        (inst, ptr) => inst._nt_wf_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+            const status = instance._nt_wf_apply_delta(ptr, dPtr, dLen);
+            return { status, json: readWorkflowOutput(instance, ptr) };
+          }),
+        "Failed to allocate WASM workflow handle"
+      );
     },
 
     analyzeCode(code: string): DocumentCoreCallResult {
@@ -1417,14 +1537,14 @@ export async function applyWorkflowDelta(
 export async function loadScriptWasmCore(
   options?: LoadWasmCoreOptions
 ): Promise<ScriptCoreModule> {
-  let instancePromise: Promise<EmscriptenScriptInstance>;
-  if (options?.wasmBinary) {
-    instancePromise = instantiateWasm<EmscriptenScriptInstance>("script", options);
-  } else {
-    cachedScriptInstancePromise ??= instantiateWasm<EmscriptenScriptInstance>("script");
-    instancePromise = cachedScriptInstancePromise;
-  }
-  const instance = await instancePromise;
+  const instance = await loadCachedWasmInstance(
+    "script",
+    () => cachedScriptInstancePromise,
+    (next) => {
+      cachedScriptInstancePromise = next;
+    },
+    options
+  );
 
   return {
     backend: "wasm",
@@ -1440,12 +1560,30 @@ export async function loadScriptWasmCore(
       idSeed: string,
       batchOpIndex = 0
     ): DocumentCoreCallResult {
-      const handle = createScriptWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
-      try {
-        return handle.applyOp(opJson, idSeed, batchOpIndex);
-      } finally {
-        handle.dispose();
-      }
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return runStatelessCore(
+        instance,
+        (inst) => inst._nt_script_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_script_init(ptr, jsonPtr, jsonLen),
+        readScriptOutput,
+        (inst, ptr) => inst._nt_script_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+            withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+              const status = instance._nt_script_apply_op(
+                ptr,
+                opPtr,
+                opLen,
+                seedPtr,
+                seedLen,
+                batchBig
+              );
+              return { status, json: readScriptOutput(instance, ptr) };
+            })
+          ),
+        "Failed to allocate WASM script handle"
+      );
     },
 
     evaluateScriptBatch(
@@ -1453,21 +1591,45 @@ export async function loadScriptWasmCore(
       opsJson: string,
       idSeed: string
     ): DocumentCoreCallResult {
-      const handle = createScriptWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
-      try {
-        return handle.applyBatch(opsJson, idSeed);
-      } finally {
-        handle.dispose();
-      }
+      return runStatelessCore(
+        instance,
+        (inst) => inst._nt_script_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_script_init(ptr, jsonPtr, jsonLen),
+        readScriptOutput,
+        (inst, ptr) => inst._nt_script_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+            withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+              const status = instance._nt_script_apply_batch(
+                ptr,
+                opsPtr,
+                opsLen,
+                seedPtr,
+                seedLen
+              );
+              return { status, json: readScriptOutput(instance, ptr) };
+            })
+          ),
+        "Failed to allocate WASM script handle"
+      );
     },
 
     applyScriptDelta(initialJson: string, deltaJson: string): DocumentCoreCallResult {
-      const handle = createScriptWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
-      try {
-        return handle.applyDelta(deltaJson);
-      } finally {
-        handle.dispose();
-      }
+      return runStatelessCore(
+        instance,
+        (inst) => inst._nt_script_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_script_init(ptr, jsonPtr, jsonLen),
+        readScriptOutput,
+        (inst, ptr) => inst._nt_script_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+            const status = instance._nt_script_apply_delta(ptr, dPtr, dLen);
+            return { status, json: readScriptOutput(instance, ptr) };
+          }),
+        "Failed to allocate WASM script handle"
+      );
     },
   };
 }
@@ -1524,19 +1686,14 @@ export async function applyScriptDelta(
 export async function loadStoryboardWasmCore(
   options?: LoadWasmCoreOptions
 ): Promise<StoryboardCoreModule> {
-  let instancePromise: Promise<EmscriptenStoryboardInstance>;
-  if (options?.wasmBinary) {
-    instancePromise = instantiateWasm<EmscriptenStoryboardInstance>(
-      "storyboard",
-      options
-    );
-  } else {
-    cachedStoryboardInstancePromise ??= instantiateWasm<EmscriptenStoryboardInstance>(
-      "storyboard"
-    );
-    instancePromise = cachedStoryboardInstancePromise;
-  }
-  const instance = await instancePromise;
+  const instance = await loadCachedWasmInstance(
+    "storyboard",
+    () => cachedStoryboardInstancePromise,
+    (next) => {
+      cachedStoryboardInstancePromise = next;
+    },
+    options
+  );
 
   return {
     backend: "wasm",
@@ -1552,15 +1709,30 @@ export async function loadStoryboardWasmCore(
       idSeed: string,
       batchOpIndex = 0
     ): DocumentCoreCallResult {
-      const handle = createStoryboardWasmHandle(
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return runStatelessCore(
         instance,
-        initialJson.length > 0 ? initialJson : undefined
+        (inst) => inst._nt_sb_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_sb_init(ptr, jsonPtr, jsonLen),
+        readStoryboardOutput,
+        (inst, ptr) => inst._nt_sb_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+            withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+              const status = instance._nt_sb_apply_op(
+                ptr,
+                opPtr,
+                opLen,
+                seedPtr,
+                seedLen,
+                batchBig
+              );
+              return { status, json: readStoryboardOutput(instance, ptr) };
+            })
+          ),
+        "Failed to allocate WASM storyboard handle"
       );
-      try {
-        return handle.applyOp(opJson, idSeed, batchOpIndex);
-      } finally {
-        handle.dispose();
-      }
     },
 
     evaluateStoryboardBatch(
@@ -1568,27 +1740,45 @@ export async function loadStoryboardWasmCore(
       opsJson: string,
       idSeed: string
     ): DocumentCoreCallResult {
-      const handle = createStoryboardWasmHandle(
+      return runStatelessCore(
         instance,
-        initialJson.length > 0 ? initialJson : undefined
+        (inst) => inst._nt_sb_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_sb_init(ptr, jsonPtr, jsonLen),
+        readStoryboardOutput,
+        (inst, ptr) => inst._nt_sb_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+            withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+              const status = instance._nt_sb_apply_batch(
+                ptr,
+                opsPtr,
+                opsLen,
+                seedPtr,
+                seedLen
+              );
+              return { status, json: readStoryboardOutput(instance, ptr) };
+            })
+          ),
+        "Failed to allocate WASM storyboard handle"
       );
-      try {
-        return handle.applyBatch(opsJson, idSeed);
-      } finally {
-        handle.dispose();
-      }
     },
 
     applyStoryboardDelta(initialJson: string, deltaJson: string): DocumentCoreCallResult {
-      const handle = createStoryboardWasmHandle(
+      return runStatelessCore(
         instance,
-        initialJson.length > 0 ? initialJson : undefined
+        (inst) => inst._nt_sb_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_sb_init(ptr, jsonPtr, jsonLen),
+        readStoryboardOutput,
+        (inst, ptr) => inst._nt_sb_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+            const status = instance._nt_sb_apply_delta(ptr, dPtr, dLen);
+            return { status, json: readStoryboardOutput(instance, ptr) };
+          }),
+        "Failed to allocate WASM storyboard handle"
       );
-      try {
-        return handle.applyDelta(deltaJson);
-      } finally {
-        handle.dispose();
-      }
     },
   };
 }
@@ -1645,19 +1835,14 @@ export async function applyStoryboardDelta(
 export async function loadTimelineWasmCore(
   options?: LoadWasmCoreOptions
 ): Promise<TimelineCoreModule> {
-  let instancePromise: Promise<EmscriptenTimelineInstance>;
-  if (options?.wasmBinary) {
-    instancePromise = instantiateWasm<EmscriptenTimelineInstance>(
-      "timeline",
-      options
-    );
-  } else {
-    cachedTimelineInstancePromise ??= instantiateWasm<EmscriptenTimelineInstance>(
-      "timeline"
-    );
-    instancePromise = cachedTimelineInstancePromise;
-  }
-  const instance = await instancePromise;
+  const instance = await loadCachedWasmInstance(
+    "timeline",
+    () => cachedTimelineInstancePromise,
+    (next) => {
+      cachedTimelineInstancePromise = next;
+    },
+    options
+  );
 
   return {
     backend: "wasm",
@@ -1673,15 +1858,30 @@ export async function loadTimelineWasmCore(
       idSeed: string,
       batchOpIndex = 0
     ): DocumentCoreCallResult {
-      const handle = createTimelineWasmHandle(
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return runStatelessCore(
         instance,
-        initialJson.length > 0 ? initialJson : undefined
+        (inst) => inst._nt_tl_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_tl_init(ptr, jsonPtr, jsonLen),
+        readTimelineOutput,
+        (inst, ptr) => inst._nt_tl_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+            withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+              const status = instance._nt_tl_apply_op(
+                ptr,
+                opPtr,
+                opLen,
+                seedPtr,
+                seedLen,
+                batchBig
+              );
+              return { status, json: readTimelineOutput(instance, ptr) };
+            })
+          ),
+        "Failed to allocate WASM timeline handle"
       );
-      try {
-        return handle.applyOp(opJson, idSeed, batchOpIndex);
-      } finally {
-        handle.dispose();
-      }
     },
 
     evaluateTimelineBatch(
@@ -1689,27 +1889,45 @@ export async function loadTimelineWasmCore(
       opsJson: string,
       idSeed: string
     ): DocumentCoreCallResult {
-      const handle = createTimelineWasmHandle(
+      return runStatelessCore(
         instance,
-        initialJson.length > 0 ? initialJson : undefined
+        (inst) => inst._nt_tl_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_tl_init(ptr, jsonPtr, jsonLen),
+        readTimelineOutput,
+        (inst, ptr) => inst._nt_tl_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+            withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+              const status = instance._nt_tl_apply_batch(
+                ptr,
+                opsPtr,
+                opsLen,
+                seedPtr,
+                seedLen
+              );
+              return { status, json: readTimelineOutput(instance, ptr) };
+            })
+          ),
+        "Failed to allocate WASM timeline handle"
       );
-      try {
-        return handle.applyBatch(opsJson, idSeed);
-      } finally {
-        handle.dispose();
-      }
     },
 
     applyTimelineDelta(initialJson: string, deltaJson: string): DocumentCoreCallResult {
-      const handle = createTimelineWasmHandle(
+      return runStatelessCore(
         instance,
-        initialJson.length > 0 ? initialJson : undefined
+        (inst) => inst._nt_tl_create(),
+        (inst, ptr, jsonPtr, jsonLen) => inst._nt_tl_init(ptr, jsonPtr, jsonLen),
+        readTimelineOutput,
+        (inst, ptr) => inst._nt_tl_destroy(ptr),
+        initialJson,
+        (ptr) =>
+          withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+            const status = instance._nt_tl_apply_delta(ptr, dPtr, dLen);
+            return { status, json: readTimelineOutput(instance, ptr) };
+          }),
+        "Failed to allocate WASM timeline handle"
       );
-      try {
-        return handle.applyDelta(deltaJson);
-      } finally {
-        handle.dispose();
-      }
     },
 
     areTimelineOpsIndependent(opA: string, opB: string): DocumentCoreCallResult {
@@ -1926,19 +2144,14 @@ function runStatelessExtra(
 export async function loadExtraWasmCore(
   options?: LoadWasmCoreOptions
 ): Promise<ExtraCoreModule> {
-  let instancePromise: Promise<EmscriptenExtraInstance>;
-  if (options?.wasmBinary) {
-    instancePromise = instantiateWasm<EmscriptenExtraInstance>(
-      "extras",
-      options
-    );
-  } else {
-    cachedExtraInstancePromise ??= instantiateWasm<EmscriptenExtraInstance>(
-      "extras"
-    );
-    instancePromise = cachedExtraInstancePromise;
-  }
-  const instance = await instancePromise;
+  const instance = await loadCachedWasmInstance(
+    "extras",
+    () => cachedExtraInstancePromise,
+    (next) => {
+      cachedExtraInstancePromise = next;
+    },
+    options
+  );
 
   return {
     backend: "wasm",

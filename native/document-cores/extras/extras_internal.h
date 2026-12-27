@@ -9,9 +9,12 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace nodetool::document_cores::extras::detail {
@@ -77,15 +80,27 @@ inline bool isFiniteJsonNumber(const Ordered& v) noexcept {
     return std::isfinite(d);
 }
 
+// Shared representable index upper bound across 64-bit native and 32-bit WASM
+// so oversized offsets (such as 4294967296) fail identically on every target.
+constexpr std::uint64_t kMaxExtraIndex =
+    static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max());
+
 inline bool isNonNegativeIntJson(const Ordered& v, std::size_t& out) noexcept {
+    constexpr std::uint64_t kLimit =
+        (static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()) < kMaxExtraIndex)
+            ? static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())
+            : kMaxExtraIndex;
     if (v.is_number_unsigned()) {
         const auto raw = v.get<std::uint64_t>();
+        if (raw > kLimit) {
+            return false;
+        }
         out = static_cast<std::size_t>(raw);
         return true;
     }
     if (v.is_number_integer()) {
         const auto raw = v.get<std::int64_t>();
-        if (raw < 0) {
+        if (raw < 0 || static_cast<std::uint64_t>(raw) > kLimit) {
             return false;
         }
         out = static_cast<std::size_t>(raw);
@@ -94,13 +109,82 @@ inline bool isNonNegativeIntJson(const Ordered& v, std::size_t& out) noexcept {
     if (v.is_number_float()) {
         const double d = v.get<double>();
         if (!std::isfinite(d) || d < 0.0 || std::floor(d) != d ||
-            d > static_cast<double>(std::numeric_limits<std::size_t>::max())) {
+            d > static_cast<double>(kLimit)) {
             return false;
         }
         out = static_cast<std::size_t>(d);
         return true;
     }
     return false;
+}
+
+inline Ordered makeNoOpDelta(ExtraDocumentKind kind) {
+    Ordered delta = Ordered::object();
+    delta["kind"] = std::string(extraDocumentKindName(kind));
+    return delta;
+}
+
+// Reorders `arr` deterministically using an ordered list of keys and a lookup map
+// (never iterating unordered_map). Rejects non-string or duplicate entries in
+// `orderArr`. Unspecified rows are appended in their original document order.
+template <typename KeyFn>
+inline bool reorderArrayDeterministically(
+    Ordered& arr,
+    const Ordered& orderArr,
+    KeyFn&& keyOf,
+    OpError& err,
+    std::string_view label) {
+    if (!orderArr.is_array()) {
+        err = OpError{"invalid_delta", std::string(label) + " order must be an array"};
+        return false;
+    }
+    std::vector<std::string> origOrder;
+    origOrder.reserve(arr.size());
+    std::unordered_map<std::string, Ordered> byId;
+    byId.reserve(arr.size());
+    std::unordered_set<std::string> seenOrig;
+    Ordered unkeyed = Ordered::array();
+    for (auto& item : arr) {
+        std::string key = keyOf(item);
+        if (key.empty() || !seenOrig.insert(key).second) {
+            unkeyed.push_back(std::move(item));
+            continue;
+        }
+        origOrder.push_back(key);
+        byId.emplace(std::move(key), std::move(item));
+    }
+
+    std::unordered_set<std::string> seenOrder;
+    Ordered reordered = Ordered::array();
+    for (const auto& idVal : orderArr) {
+        if (!idVal.is_string()) {
+            err = OpError{"invalid_delta", std::string(label) + " order entries must be strings"};
+            return false;
+        }
+        const std::string id = idVal.get<std::string>();
+        if (!seenOrder.insert(id).second) {
+            err = OpError{"invalid_delta", std::string(label) + " order contains duplicate id: " + id};
+            return false;
+        }
+        auto it = byId.find(id);
+        if (it != byId.end()) {
+            reordered.push_back(std::move(it->second));
+            byId.erase(it);
+        }
+    }
+
+    for (const auto& id : origOrder) {
+        auto it = byId.find(id);
+        if (it != byId.end()) {
+            reordered.push_back(std::move(it->second));
+            byId.erase(it);
+        }
+    }
+    for (auto& item : unkeyed) {
+        reordered.push_back(std::move(item));
+    }
+    arr = std::move(reordered);
+    return true;
 }
 
 inline bool isReservedJsKey(std::string_view key) noexcept {

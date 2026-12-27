@@ -30,6 +30,7 @@ import {
 import { projects } from "./schema/projects.js";
 import {
   DocumentMutations,
+  recordLegacySaveInTx,
   removeDocumentLiveHistory
 } from "./document-mutations.js";
 import { timelineSequences } from "./schema/timeline-sequences.js";
@@ -805,41 +806,72 @@ export class TimelineSequence extends DBModel {
     if (keep) {
       // The replaced revision becomes a version in the same transaction as
       // the compare-and-set, so a lost race or a crash writes neither.
-      row = await saveKeepingRevision<
-        typeof timelineSequences.$inferSelect,
-        typeof timelineSequences.$inferSelect
-      >({
-        stored: (tx) =>
-          tx.select().from(timelineSequences).where(unchanged).limit(1),
-        highestVersion: (tx) =>
-          tx
-            .select({ value: max(timelineSequenceVersions.version) })
-            .from(timelineSequenceVersions)
-            .where(eq(timelineSequenceVersions.timeline_id, id)),
-        keep: (tx, stored, version) =>
-          tx.insert(timelineSequenceVersions).values({
-            id: createTimeOrderedUuid(),
-            timeline_id: id,
-            user_id: stored.user_id,
-            name: keep.name,
-            save_type: keep.saveType,
-            version,
-            fps: stored.fps,
-            width: stored.width,
-            height: stored.height,
-            duration_ms: stored.duration_ms,
-            document: stored.document,
-            created_at: new Date().toISOString()
-          }),
-        write: (tx) =>
-          tx.update(timelineSequences).set(set).where(unchanged).returning()
+      row = await withTransaction(async () => {
+        const writtenRow = await saveKeepingRevision<
+          typeof timelineSequences.$inferSelect,
+          typeof timelineSequences.$inferSelect
+        >({
+          stored: (tx) =>
+            tx.select().from(timelineSequences).where(unchanged).limit(1),
+          highestVersion: (tx) =>
+            tx
+              .select({ value: max(timelineSequenceVersions.version) })
+              .from(timelineSequenceVersions)
+              .where(eq(timelineSequenceVersions.timeline_id, id)),
+          keep: (tx, stored, version) =>
+            tx.insert(timelineSequenceVersions).values({
+              id: createTimeOrderedUuid(),
+              timeline_id: id,
+              user_id: stored.user_id,
+              name: keep.name,
+              save_type: keep.saveType,
+              version,
+              fps: stored.fps,
+              width: stored.width,
+              height: stored.height,
+              duration_ms: stored.duration_ms,
+              document: stored.document,
+              created_at: new Date().toISOString()
+            }),
+          write: (tx) =>
+            tx.update(timelineSequences).set(set).where(unchanged).returning()
+        });
+        if (writtenRow) {
+          const nextRev = writtenRow.revision ?? 1;
+          await recordLegacySaveInTx({
+            kind: "timeline",
+            documentId: id,
+            ownerUserId: writtenRow.user_id,
+            projectId: writtenRow.project_id,
+            beforeRevision: Math.max(0, nextRev - 1),
+            nextRevision: nextRev,
+            actorInstance: meta?.writerInstance ?? "",
+            updatedAt: writtenRow.updated_at
+          });
+        }
+        return writtenRow;
       });
     } else {
-      [row] = await db
-        .update(timelineSequences)
-        .set(set)
-        .where(unchanged)
-        .returning();
+      row = await withTransaction(async () => {
+        const [writtenRow] = await db
+          .update(timelineSequences)
+          .set(set)
+          .where(unchanged)
+          .returning();
+        if (!writtenRow) return null;
+        const nextRev = writtenRow.revision ?? 1;
+        await recordLegacySaveInTx({
+          kind: "timeline",
+          documentId: id,
+          ownerUserId: writtenRow.user_id,
+          projectId: writtenRow.project_id,
+          beforeRevision: Math.max(0, nextRev - 1),
+          nextRevision: nextRev,
+          actorInstance: meta?.writerInstance ?? "",
+          updatedAt: writtenRow.updated_at
+        });
+        return writtenRow;
+      });
     }
     if (!row) return null;
 

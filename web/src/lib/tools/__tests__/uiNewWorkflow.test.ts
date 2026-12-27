@@ -15,10 +15,20 @@ const openDocumentMock = openDocument as jest.MockedFunction<typeof openDocument
 describe("ui_new_workflow", () => {
   it("saves an empty named workflow, opens it, and returns its id", async () => {
     const order: string[] = [];
-    const draft = { id: "draft-1", name: "New Workflow", graph: { nodes: [], edges: [] } };
+    const draft = {
+      id: "draft-1",
+      name: "Spiral",
+      description: "",
+      access: "private" as const,
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+      graph: { nodes: [], edges: [] }
+    };
     const state = makeFrontendToolState({
-      newWorkflow: jest.fn().mockReturnValue(draft),
-      addWorkflow: jest.fn(() => order.push("add")),
+      createNew: jest.fn(async () => {
+        order.push("createNew");
+        return draft;
+      }),
       saveWorkflow: jest.fn(async () => {
         order.push("save");
       })
@@ -36,15 +46,24 @@ describe("ui_new_workflow", () => {
     );
 
     expect(result).toEqual({ ok: true, workflow_id: "draft-1", url: "workflow://draft-1" });
-    expect(state.saveWorkflow).toHaveBeenCalledWith({ ...draft, name: "Spiral" });
+    expect(state.createNew).toHaveBeenCalledWith(undefined, { name: "Spiral" });
+    expect(state.saveWorkflow).toHaveBeenCalledWith(draft);
     expect(openDocumentMock).toHaveBeenCalledWith("workflow", "draft-1", expect.anything());
-    expect(order).toEqual(["add", "save", "open"]);
+    expect(order).toEqual(["createNew", "save", "open"]);
   });
 
   it("does not open a tab when the save fails", async () => {
     openDocumentMock.mockReset();
     const state = makeFrontendToolState({
-      newWorkflow: jest.fn().mockReturnValue({ id: "draft-2", name: "", graph: { nodes: [], edges: [] } }),
+      createNew: jest.fn(async () => ({
+        id: "draft-2",
+        name: "New Workflow",
+        description: "",
+        access: "private" as const,
+        created_at: "2026-01-01T00:00:00.000Z",
+        updated_at: "2026-01-01T00:00:00.000Z",
+        graph: { nodes: [], edges: [] }
+      })),
       saveWorkflow: jest.fn().mockRejectedValue(new Error("offline"))
     });
 

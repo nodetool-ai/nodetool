@@ -23,8 +23,8 @@ import {
   type DocumentFileFields
 } from "./document-file-binding.js";
 import {
-  DocumentMutations,
-  removeDocumentLiveHistory
+  recordLegacySaveInTx,
+  removeDocumentLiveState
 } from "./document-mutations.js";
 import type {
   DocumentFileLocation,
@@ -166,8 +166,10 @@ export class ImageDocument extends DBModel {
         await getPortableDb()
           .delete(imageDocuments)
           .where(eq(imageDocuments.id, this.id));
-        await DocumentMutations.removeDocument("sketch", this.id);
-        await removeDocumentLiveHistory("image_document", this.id);
+        await removeDocumentLiveState("image_document", this.id, {
+          userId: this.user_id,
+          projectId: this.project_id ?? undefined
+        });
       });
       ModelObserver.notify(this, ModelChangeEvent.DELETED);
       return this;
@@ -418,18 +420,32 @@ export class ImageDocument extends DBModel {
     }
     const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
-    const rows = await db
-      .update(imageDocuments)
-      .set({ ...fields, revision: sql`${imageDocuments.revision} + 1`, updated_at: now })
-      .where(
-        and(
-          eq(imageDocuments.id, id),
-          eq(imageDocuments.updated_at, expectedUpdatedAt)
+    const row = await withTransaction(async () => {
+      const rows = await db
+        .update(imageDocuments)
+        .set({ ...fields, revision: sql`${imageDocuments.revision} + 1`, updated_at: now })
+        .where(
+          and(
+            eq(imageDocuments.id, id),
+            eq(imageDocuments.updated_at, expectedUpdatedAt)
+          )
         )
-      )
-      .returning();
-
-    const row = rows[0];
+        .returning();
+      const writtenRow = rows[0];
+      if (!writtenRow) return null;
+      const nextRev = writtenRow.revision ?? 1;
+      await recordLegacySaveInTx({
+        kind: "image_document",
+        documentId: id,
+        ownerUserId: writtenRow.user_id,
+        projectId: writtenRow.project_id,
+        beforeRevision: Math.max(0, nextRev - 1),
+        nextRevision: nextRev,
+        actorInstance: meta?.writerInstance ?? "",
+        updatedAt: writtenRow.updated_at
+      });
+      return writtenRow;
+    });
     if (!row) return null;
 
     const updated = new ImageDocument(row);

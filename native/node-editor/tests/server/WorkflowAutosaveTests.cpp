@@ -120,7 +120,7 @@ private slots:
     qInfo() << "Live proof: versioned CAS autosave persisted; authenticated resource_change reloaded clean workflow and retained dirty draft on external conflict";
   }
   void unsafeGraphAndUnsupportedWorkflowMetadataStayDirty() {
-    Http http; WorkflowSession session; session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
+    Http http; WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
     session.openWorkflow("bound"); QTRY_VERIFY(session.serverBound());
     auto draft = session.workflow(); auto graph = draft["graph"].toObject(); graph["future"] = 42; draft["graph"] = graph;
     session.setSnapshot(draft); session.flushAutosave(); QTest::qWait(20);
@@ -131,7 +131,7 @@ private slots:
     QCOMPARE(session.workflow()["graph"], draft["graph"]);
   }
   void accountChangeCancelsOutstandingSave() {
-    Http http; WorkflowSession session; session.setAutosaveDelay(60000); session.connectToServer(http.url(), "account-one", "one");
+    Http http; WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(60000); session.connectToServer(http.url(), "account-one", "one");
     session.openWorkflow("bound"); QTRY_VERIFY(session.serverBound());
     auto draft = session.workflow(); draft["graph"] = graphValue("draft"); session.setSnapshot(draft);
     http.delay = true; session.flushAutosave(); QTRY_VERIFY(http.pending);
@@ -143,12 +143,12 @@ private slots:
     session.flushAutosave(); QTest::qWait(20); QCOMPARE(http.writes.size(), 1);
   }
   void unboundNeverWrites() {
-    Http http; WorkflowSession session; session.setAutosaveDelay(5); session.connectToServer(http.url(), {});
+    Http http; WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(5); session.connectToServer(http.url(), {});
     session.setSnapshot(http.remote); session.flushAutosave(); QTest::qWait(30);
     QVERIFY(http.writes.isEmpty()); QVERIFY(session.dirty()); QVERIFY(!session.serverBound());
   }
   void debounceAndConcurrentEdit() {
-    Http http; WorkflowSession session; session.setAutosaveDelay(15); session.connectToServer(http.url(), {});
+    Http http; WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(15); session.connectToServer(http.url(), {});
     session.openWorkflow("bound"); QTRY_VERIFY(session.serverBound());
     auto draft = session.workflow(); draft["graph"] = graphValue(1);
     session.setSnapshot(draft); draft["graph"] = graphValue(2); session.setSnapshot(draft);
@@ -163,7 +163,7 @@ private slots:
     QCOMPARE(session.workflow()["graph"].toObject()["nodes"].toArray()[0].toObject()["data"].toObject()["value"].toInt(), 3);
   }
   void skipFailureAndConflictKeepDraft() {
-    Http http; WorkflowSession session; session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
+    Http http; WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
     session.openWorkflow("bound"); QTRY_VERIFY(session.serverBound());
     auto draft = session.workflow(); draft["graph"] = graphValue("local"); session.setSnapshot(draft);
     http.skip = true; session.flushAutosave(); QTRY_COMPARE(http.writes.size(), 1); QTRY_VERIFY(!session.saving());
@@ -179,7 +179,7 @@ private slots:
     QCOMPARE(session.workflow()["graph"], draft["graph"]);
   }
   void websocketChangesAndDeletion() {
-    Http http; WorkflowSession session; session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
+    Http http; WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
     QTRY_VERIFY(session.connected()); QTRY_VERIFY(http.peer);
     session.openWorkflow("bound"); QTRY_VERIFY(session.serverBound());
     const auto notify = [&](const QString &kind, const QString &revision, const QString &id = "bound") {
@@ -199,7 +199,7 @@ private slots:
   }
   void keepLocalWaitsForRemoteComparison() {
     for (const bool newerRemote : {false, true}) {
-      Http http; WorkflowSession session; session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
+      Http http; WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
       session.openWorkflow("bound"); QTRY_VERIFY(session.serverBound()); QTRY_VERIFY(http.peer);
       QTest::qWait(50);
       auto draft = session.workflow(); draft["graph"] = graphValue("local"); session.setSnapshot(draft);
@@ -221,7 +221,7 @@ private slots:
     }
   }
   void flushWaitsForRemoteComparison() {
-    Http http; WorkflowSession session; session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
+    Http http; WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
     session.openWorkflow("bound"); QTRY_VERIFY(session.serverBound()); QTRY_VERIFY(http.peer);
     QTest::qWait(50);
     auto draft = session.workflow(); draft["graph"] = graphValue("local"); session.setSnapshot(draft);
@@ -250,7 +250,7 @@ private slots:
   }
   void operationScopedRemoteChangeMerges() {
     Http http; http.remote["graph"] = twoNodes(1, 1);
-    WorkflowSession session; session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
+    WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
     QTRY_VERIFY(session.connected()); QTRY_VERIFY(http.peer);
     session.openWorkflow("bound"); QTRY_VERIFY(session.serverBound());
     auto draft = session.workflow(); draft["graph"] = twoNodes(2, 1); session.setSnapshot(draft);
@@ -266,7 +266,7 @@ private slots:
   }
   void operationConflictUsesExistingConflictReview() {
     Http http; http.remote["graph"] = twoNodes(1, 1);
-    WorkflowSession session; session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
+    WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
     QTRY_VERIFY(session.connected()); QTRY_VERIFY(http.peer);
     session.openWorkflow("bound"); QTRY_VERIFY(session.serverBound());
     auto draft = session.workflow(); draft["graph"] = twoNodes(2, 1); session.setSnapshot(draft);
@@ -288,7 +288,7 @@ private slots:
   void hostAppliesMergeAsOneEditOrKeepsTheWholeConflict() {
     for (const bool accept : {true, false}) {
       Http http; http.remote["graph"] = twoNodes(1, 1);
-      WorkflowSession session; session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
+      WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
       QJsonObject document; int applied = 0;
       session.setSnapshotProvider([&] { return document; });
       connect(&session, &WorkflowSession::workflowOpened, &session, [&] { document = session.workflow(); });
@@ -317,7 +317,7 @@ private slots:
   }
   void staleSaveDuringOperationNoticeMergesInsteadOfConflicting() {
     Http http; http.remote["graph"] = twoNodes(1, 1);
-    WorkflowSession session; session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
+    WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
     QTRY_VERIFY(session.connected()); QTRY_VERIFY(http.peer);
     session.openWorkflow("bound"); QTRY_VERIFY(session.serverBound());
     auto draft = session.workflow(); draft["graph"] = twoNodes(2, 1); session.setSnapshot(draft);
@@ -330,7 +330,7 @@ private slots:
     QCOMPARE(session.workflow()["updated_at"].toString(), QString("r2"));
   }
   void remoteReloadAndScopeDiscards() {
-    Http http; WorkflowSession session; session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
+    Http http; WorkflowSession session; session.setLiveOpsEnabled(false); session.setAutosaveDelay(60000); session.connectToServer(http.url(), {});
     session.openWorkflow("bound"); QTRY_VERIFY(session.serverBound());
     http.remote["updated_at"] = "remote2"; http.remote["graph"] = graphValue("remote2");
     session.refreshRemoteWorkflow(); QTRY_COMPARE(session.workflow(), http.remote); QVERIFY(!session.dirty());

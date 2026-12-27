@@ -220,6 +220,11 @@ std::string nextIsoAfter(const std::string& previous) {
     return candidate;
 }
 
+std::optional<std::int64_t> tryNextRevision(std::int64_t current) noexcept {
+    if (current < 0 || current >= std::numeric_limits<std::int64_t>::max()) return std::nullopt;
+    return current + 1;
+}
+
 Db openDb(const fs::path& database, bool readOnly, std::string* error, const char* vfsName,
           bool createIfMissing, bool enableSqliteVec) {
     sqlite3* raw = nullptr;
@@ -305,6 +310,38 @@ Found findOwned(sqlite3* db, const std::string& table, const std::string& userId
     Statement prefix(db, "SELECT * FROM " + table + " WHERE user_id = ? AND substr(id, 1, 12) = ? LIMIT 2");
     if (!prefix.text(userId).text(id).row()) {
         requireOk(db, prefix, "the read of " + table);
+        return {};
+    }
+    Row first = prefix.all();
+    if (prefix.row()) {
+        return {std::nullopt, refuse(wire::ErrorCode::Validation, "short id \"" + id + "\" matches more than one row; use the full id")};
+    }
+    return {std::move(first), std::nullopt};
+}
+
+Found findOwnedScoped(sqlite3* db, const std::string& table, const std::string& userId, const std::string& id,
+                      const Scope& scope) {
+    if (!scope.valid) return {std::nullopt, invalidScope()};
+    {
+        Statement exact(db, "SELECT * FROM " + table + " WHERE id = ? AND user_id = ? LIMIT 1");
+        if (exact.text(id).text(userId).row()) return {exact.all(), std::nullopt};
+        requireOk(db, exact, "the read of " + table);
+    }
+    if (!isShortId(id)) return {};
+    if (scope.all) return findOwned(db, table, userId, id);
+    if (scope.projects.empty()) return {};
+
+    std::string projSql;
+    std::vector<std::string> projVals;
+    for (const std::string& pid : scope.projects) {
+        if (!projSql.empty()) projSql += " OR ";
+        projSql += projectCondition("project_id", userId, pid, projVals);
+    }
+    Statement prefix(db, "SELECT * FROM " + table + " WHERE user_id = ? AND substr(id, 1, 12) = ? AND (" + projSql + ") LIMIT 2");
+    prefix.text(userId).text(id);
+    for (const std::string& v : projVals) prefix.text(v);
+    if (!prefix.row()) {
+        requireOk(db, prefix, "the scoped read of " + table);
         return {};
     }
     Row first = prefix.all();

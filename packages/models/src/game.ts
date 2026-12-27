@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, inArray, like } from "drizzle-orm";
+import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
 import { z } from "zod";
 import { createLogger } from "@nodetool-ai/config";
 import { isShortResourceId, parseGameDocument, type GameDiagnostic } from "@nodetool-ai/protocol";
@@ -16,6 +16,7 @@ import { lockAssetReferencesShared } from "./committed-document.js";
 import { getPortableDb, withTransaction } from "./db-runtime.js";
 import {
   DocumentMutations,
+  recordLegacySaveInTx,
   removeDocumentLiveHistory
 } from "./document-mutations.js";
 import { games } from "./schema/games.js";
@@ -51,17 +52,29 @@ export interface GameDraftWriteContext {
   messageId?: string;
 }
 
-function draftVersionPath(game: Game, versionId: string): string {
-  return `${game.source_root}/drafts/${versionId}.json`;
+export function gameDraftVersionPath(sourceRoot: string, versionId: string): string {
+  return `${sourceRoot}/drafts/${versionId}.json`;
 }
 
-function newDraftVersionId(digest: string, baseUpdatedAt: string): string {
+export function newGameDraftVersionId(digest: string, baseUpdatedAt: string): string {
   return `${digest}.${Buffer.from(baseUpdatedAt).toString("base64url")}.${createTimeOrderedUuid()}`;
 }
 
-function draftVersionInfo(versionId: string): { digest: string; baseUpdatedAt: string | null } | null {
+export function parseGameDraftVersionInfo(versionId: string): { digest: string; baseUpdatedAt: string | null } | null {
   const match = /^([a-f0-9]{64})(?:\.([A-Za-z0-9_-]+)\.([a-f0-9]{32}))?$/.exec(versionId);
   return match ? { digest: match[1], baseUpdatedAt: match[2] ? Buffer.from(match[2], "base64url").toString("utf8") : null } : null;
+}
+
+function draftVersionPath(game: Game, versionId: string): string {
+  return gameDraftVersionPath(game.source_root, versionId);
+}
+
+function newDraftVersionId(digest: string, baseUpdatedAt: string): string {
+  return newGameDraftVersionId(digest, baseUpdatedAt);
+}
+
+function draftVersionInfo(versionId: string): { digest: string; baseUpdatedAt: string | null } | null {
+  return parseGameDraftVersionInfo(versionId);
 }
 
 function summarizeOps(ops: readonly GameDocumentOp[]): string {
@@ -492,9 +505,28 @@ export class Game extends DBModel {
     const row = await withTransaction(async () => {
       await lockAssetReferencesShared(userId);
       const tx = getPortableDb();
-      const rows = await tx.update(games).set({ draft_updated_at: now, draft_version_id: versionId, updated_at: now }).where(condition).returning();
+      const rows = await tx
+        .update(games)
+        .set({
+          draft_updated_at: now,
+          draft_version_id: versionId,
+          updated_at: now,
+          revision: sql`${games.revision} + 1`
+        })
+        .where(condition)
+        .returning();
       if (!rows[0]) return null;
       await tx.insert(gameDraftChanges).values(values);
+      const nextRev = rows[0].revision ?? 1;
+      await recordLegacySaveInTx({
+        kind: "game",
+        documentId: game.id,
+        ownerUserId: userId,
+        projectId: rows[0].project_id,
+        beforeRevision: Math.max(0, nextRev - 1),
+        nextRevision: nextRev,
+        updatedAt: now
+      });
       return rows[0];
     });
     return row ? new Game(row) : null;

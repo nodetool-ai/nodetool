@@ -4540,12 +4540,7 @@
     {
       "kind": "document_revision_delta",
       "table": "document_revision_deltas",
-      "operations": [
-        "get",
-        "list",
-        "put",
-        "delete"
-      ],
+      "operations": [],
       "legacyGeneric": false,
       "child": false,
       "link": null,

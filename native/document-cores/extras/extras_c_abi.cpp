@@ -60,8 +60,8 @@ void writeErrorEnvelope(
         savejson::Ordered env = savejson::Ordered::object();
         env["ok"] = false;
         savejson::Ordered err = savejson::Ordered::object();
-        err["code"] = std::string(code);
-        err["message"] = std::string(message);
+        err["code"] = savejson::sanitizeUtf8(code);
+        err["message"] = savejson::sanitizeUtf8(message);
         if (failedIndex.has_value()) {
             err["failedIndex"] = static_cast<std::uint64_t>(*failedIndex);
         }
@@ -89,10 +89,10 @@ nt_doc_status_t trapBoundary(nt_extra_handle_t* handle, bool requireLiveCore, Fn
         handle->setOutputStatic(kOomJson);
         return NT_DOC_ERR_OUT_OF_MEMORY;
     } catch (const nlohmann::json::exception& ex) {
-        writeErrorEnvelope(*handle, "invalid_json", ex.what());
+        writeErrorEnvelope(*handle, "invalid_json", savejson::sanitizeUtf8(ex.what()));
         return NT_DOC_ERR_INVALID_ARGUMENT;
     } catch (const std::exception& ex) {
-        writeErrorEnvelope(*handle, "internal_error", ex.what());
+        writeErrorEnvelope(*handle, "internal_error", savejson::sanitizeUtf8(ex.what()));
         return NT_DOC_ERR_INTERNAL;
     } catch (...) {
         handle->setOutputStatic(kUnknownErrorJson);
@@ -100,7 +100,42 @@ nt_doc_status_t trapBoundary(nt_extra_handle_t* handle, bool requireLiveCore, Fn
     }
 }
 
-nt_doc_status_t writeExtraOutcome(nt_extra_handle& handle, const ExtraOpOutcome& outcome) {
+struct PreparedEnvelope {
+    std::string json;
+};
+
+void prepareOpEnvelopeCallback(void* ctx, const ExtraOpOutcome& outcome, bool includeDocument) {
+    auto* prepared = static_cast<PreparedEnvelope*>(ctx);
+    savejson::Ordered env = savejson::Ordered::object();
+    env["ok"] = true;
+    env["changed"] = outcome.changed;
+    env["revision"] = outcome.revision;
+    if (includeDocument) {
+        env["document"] = outcome.document;
+    }
+    env["delta"] = outcome.delta;
+    env["inverseDelta"] = outcome.inverseDelta;
+    env["idMap"] = outcome.idMap;
+    prepared->json = savejson::stringify(env, 0);
+}
+
+void prepareDeltaEnvelopeCallback(void* ctx, const ExtraApplyDeltaOutcome& outcome, bool includeDocument) {
+    auto* prepared = static_cast<PreparedEnvelope*>(ctx);
+    savejson::Ordered env = savejson::Ordered::object();
+    env["ok"] = true;
+    env["changed"] = outcome.changed;
+    env["revision"] = outcome.revision;
+    if (includeDocument) {
+        env["document"] = outcome.document;
+    }
+    env["inverseDelta"] = outcome.inverseDelta;
+    prepared->json = savejson::stringify(env, 0);
+}
+
+nt_doc_status_t finalizeOpOutcome(
+    nt_extra_handle& handle,
+    const ExtraOpOutcome& outcome,
+    PreparedEnvelope& prepared) noexcept {
     if (!outcome.ok) {
         writeErrorEnvelope(handle, outcome.errorCode, outcome.errorMessage, outcome.failedIndex);
         if (outcome.errorCode == "not_found") {
@@ -108,16 +143,94 @@ nt_doc_status_t writeExtraOutcome(nt_extra_handle& handle, const ExtraOpOutcome&
         }
         return NT_DOC_ERR_INVALID_ARGUMENT;
     }
-    savejson::Ordered env = savejson::Ordered::object();
-    env["ok"] = true;
-    env["changed"] = outcome.changed;
-    env["revision"] = outcome.revision;
-    env["document"] = outcome.document;
-    env["delta"] = outcome.delta;
-    env["inverseDelta"] = outcome.inverseDelta;
-    env["idMap"] = outcome.idMap;
-    handle.setOutputOwned(savejson::stringify(env, 0));
+    handle.setOutputOwned(std::move(prepared.json));
     return NT_DOC_OK;
+}
+
+nt_doc_status_t finalizeDeltaOutcome(
+    nt_extra_handle& handle,
+    const ExtraApplyDeltaOutcome& outcome,
+    PreparedEnvelope& prepared) noexcept {
+    if (!outcome.ok) {
+        writeErrorEnvelope(handle, outcome.errorCode, outcome.errorMessage);
+        if (outcome.errorCode == "not_found") {
+            return NT_DOC_ERR_NOT_FOUND;
+        }
+        return NT_DOC_ERR_INVALID_ARGUMENT;
+    }
+    handle.setOutputOwned(std::move(prepared.json));
+    return NT_DOC_OK;
+}
+
+nt_doc_status_t runApplyOp(
+    nt_extra_handle_t* handle,
+    const char* op_json,
+    size_t op_json_len,
+    const char* id_seed,
+    size_t id_seed_len,
+    uint64_t batch_op_index,
+    bool includeDocument) noexcept {
+    return trapBoundary(handle, true, [&](nt_extra_handle& h) -> nt_doc_status_t {
+        if (op_json == nullptr && op_json_len > 0U) {
+            writeErrorEnvelope(h, "invalid_argument", "op_json is null with non-zero length");
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
+        if (id_seed == nullptr && id_seed_len > 0U) {
+            writeErrorEnvelope(h, "invalid_argument", "id_seed is null with non-zero length");
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
+        const std::string_view opView = op_json != nullptr ? std::string_view(op_json, op_json_len) : std::string_view{};
+        const std::string_view seedView = id_seed != nullptr ? std::string_view(id_seed, id_seed_len) : std::string_view{};
+        PreparedEnvelope prepared;
+        const ExtraOpOutcome outcome = h.core->applyOpWithPrepare(
+            opView, seedView, batch_op_index, includeDocument, &prepareOpEnvelopeCallback, &prepared);
+        return finalizeOpOutcome(h, outcome, prepared);
+    });
+}
+
+nt_doc_status_t runApplyBatch(
+    nt_extra_handle_t* handle,
+    const char* ops_json,
+    size_t ops_json_len,
+    const char* id_seed,
+    size_t id_seed_len,
+    bool includeDocument) noexcept {
+    return trapBoundary(handle, true, [&](nt_extra_handle& h) -> nt_doc_status_t {
+        if (ops_json == nullptr && ops_json_len > 0U) {
+            writeErrorEnvelope(h, "invalid_argument", "ops_json is null with non-zero length");
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
+        if (id_seed == nullptr && id_seed_len > 0U) {
+            writeErrorEnvelope(h, "invalid_argument", "id_seed is null with non-zero length");
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
+        const std::string_view opsView = ops_json != nullptr ? std::string_view(ops_json, ops_json_len) : std::string_view{};
+        const std::string_view seedView = id_seed != nullptr ? std::string_view(id_seed, id_seed_len) : std::string_view{};
+        PreparedEnvelope prepared;
+        const ExtraOpOutcome outcome = h.core->applyBatchWithPrepare(
+            opsView, seedView, includeDocument, &prepareOpEnvelopeCallback, &prepared);
+        return finalizeOpOutcome(h, outcome, prepared);
+    });
+}
+
+nt_doc_status_t runApplyDelta(
+    nt_extra_handle_t* handle,
+    const char* delta_json,
+    size_t delta_json_len,
+    bool includeDocument) noexcept {
+    return trapBoundary(handle, true, [&](nt_extra_handle& h) -> nt_doc_status_t {
+        if (delta_json == nullptr && delta_json_len > 0U) {
+            writeErrorEnvelope(h, "invalid_argument", "delta_json is null with non-zero length");
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
+        const std::string_view deltaView = delta_json != nullptr
+                                               ? std::string_view(delta_json, delta_json_len)
+                                               : std::string_view{};
+        PreparedEnvelope prepared;
+        const ExtraApplyDeltaOutcome outcome = h.core->applyDeltaWithPrepare(
+            deltaView, includeDocument, &prepareDeltaEnvelopeCallback, &prepared);
+        return finalizeDeltaOutcome(h, outcome, prepared);
+    });
 }
 
 } // namespace
@@ -178,7 +291,10 @@ nt_doc_status_t nt_extra_init(
         const std::string_view input = initial_json != nullptr
                                            ? std::string_view(initial_json, initial_json_len)
                                            : std::string_view{};
-        return writeExtraOutcome(h, h.core->init(input));
+        PreparedEnvelope prepared;
+        const ExtraOpOutcome outcome = h.core->initWithPrepare(
+            input, &prepareOpEnvelopeCallback, &prepared);
+        return finalizeOpOutcome(h, outcome, prepared);
     });
 }
 
@@ -189,19 +305,7 @@ nt_doc_status_t nt_extra_apply_op(
     const char* id_seed,
     size_t id_seed_len,
     uint64_t batch_op_index) {
-    return trapBoundary(handle, true, [&](nt_extra_handle& h) -> nt_doc_status_t {
-        if (op_json == nullptr && op_json_len > 0U) {
-            writeErrorEnvelope(h, "invalid_argument", "op_json is null with non-zero length");
-            return NT_DOC_ERR_INVALID_ARGUMENT;
-        }
-        if (id_seed == nullptr && id_seed_len > 0U) {
-            writeErrorEnvelope(h, "invalid_argument", "id_seed is null with non-zero length");
-            return NT_DOC_ERR_INVALID_ARGUMENT;
-        }
-        const std::string_view opView = op_json != nullptr ? std::string_view(op_json, op_json_len) : std::string_view{};
-        const std::string_view seedView = id_seed != nullptr ? std::string_view(id_seed, id_seed_len) : std::string_view{};
-        return writeExtraOutcome(h, h.core->applyOp(opView, seedView, batch_op_index));
-    });
+    return runApplyOp(handle, op_json, op_json_len, id_seed, id_seed_len, batch_op_index, true);
 }
 
 nt_doc_status_t nt_extra_apply_batch(
@@ -210,47 +314,40 @@ nt_doc_status_t nt_extra_apply_batch(
     size_t ops_json_len,
     const char* id_seed,
     size_t id_seed_len) {
-    return trapBoundary(handle, true, [&](nt_extra_handle& h) -> nt_doc_status_t {
-        if (ops_json == nullptr && ops_json_len > 0U) {
-            writeErrorEnvelope(h, "invalid_argument", "ops_json is null with non-zero length");
-            return NT_DOC_ERR_INVALID_ARGUMENT;
-        }
-        if (id_seed == nullptr && id_seed_len > 0U) {
-            writeErrorEnvelope(h, "invalid_argument", "id_seed is null with non-zero length");
-            return NT_DOC_ERR_INVALID_ARGUMENT;
-        }
-        const std::string_view opsView = ops_json != nullptr ? std::string_view(ops_json, ops_json_len) : std::string_view{};
-        const std::string_view seedView = id_seed != nullptr ? std::string_view(id_seed, id_seed_len) : std::string_view{};
-        return writeExtraOutcome(h, h.core->applyBatch(opsView, seedView));
-    });
+    return runApplyBatch(handle, ops_json, ops_json_len, id_seed, id_seed_len, true);
 }
 
 nt_doc_status_t nt_extra_apply_delta(
     nt_extra_handle_t* handle,
     const char* delta_json,
     size_t delta_json_len) {
-    return trapBoundary(handle, true, [&](nt_extra_handle& h) -> nt_doc_status_t {
-        if (delta_json == nullptr && delta_json_len > 0U) {
-            writeErrorEnvelope(h, "invalid_argument", "delta_json is null with non-zero length");
-            return NT_DOC_ERR_INVALID_ARGUMENT;
-        }
-        const std::string_view deltaView = delta_json != nullptr
-                                               ? std::string_view(delta_json, delta_json_len)
-                                               : std::string_view{};
-        const ExtraApplyDeltaOutcome outcome = h.core->applyDelta(deltaView);
-        if (!outcome.ok) {
-            writeErrorEnvelope(h, outcome.errorCode, outcome.errorMessage);
-            return NT_DOC_ERR_INVALID_ARGUMENT;
-        }
-        savejson::Ordered env = savejson::Ordered::object();
-        env["ok"] = true;
-        env["changed"] = outcome.changed;
-        env["revision"] = outcome.revision;
-        env["document"] = outcome.document;
-        env["inverseDelta"] = outcome.inverseDelta;
-        h.setOutputOwned(savejson::stringify(env, 0));
-        return NT_DOC_OK;
-    });
+    return runApplyDelta(handle, delta_json, delta_json_len, true);
+}
+
+nt_doc_status_t nt_extra_apply_op_compact(
+    nt_extra_handle_t* handle,
+    const char* op_json,
+    size_t op_json_len,
+    const char* id_seed,
+    size_t id_seed_len,
+    uint64_t batch_op_index) {
+    return runApplyOp(handle, op_json, op_json_len, id_seed, id_seed_len, batch_op_index, false);
+}
+
+nt_doc_status_t nt_extra_apply_batch_compact(
+    nt_extra_handle_t* handle,
+    const char* ops_json,
+    size_t ops_json_len,
+    const char* id_seed,
+    size_t id_seed_len) {
+    return runApplyBatch(handle, ops_json, ops_json_len, id_seed, id_seed_len, false);
+}
+
+nt_doc_status_t nt_extra_apply_delta_compact(
+    nt_extra_handle_t* handle,
+    const char* delta_json,
+    size_t delta_json_len) {
+    return runApplyDelta(handle, delta_json, delta_json_len, false);
 }
 
 nt_doc_status_t nt_extra_get_snapshot(
@@ -282,8 +379,16 @@ nt_doc_status_t nt_extra_apply_json_patch(
             writeErrorEnvelope(h, "invalid_argument", "Null pointer with non-zero length");
             return NT_DOC_ERR_INVALID_ARGUMENT;
         }
-        const auto doc = savejson::Ordered::parse(
-            doc_json != nullptr ? std::string_view(doc_json, doc_json_len) : std::string_view{"{}"});
+        savejson::Ordered doc;
+        std::string parseErr;
+        if (!savejson::parseStrict(
+                doc_json != nullptr ? std::string_view(doc_json, doc_json_len) : std::string_view{"{}"},
+                doc,
+                parseErr,
+                savejson::kMaxJsonDepth)) {
+            writeErrorEnvelope(h, "invalid_json", parseErr);
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
         const std::string_view patchView =
             patch_json != nullptr ? std::string_view(patch_json, patch_json_len) : std::string_view{"[]"};
         const patch::JsonPatchOutcome res = patch::applyStoredJsonPatchPayload(doc, patchView);
@@ -313,10 +418,22 @@ nt_doc_status_t nt_extra_compute_json_patch(
             writeErrorEnvelope(h, "invalid_argument", "Null pointer with non-zero length");
             return NT_DOC_ERR_INVALID_ARGUMENT;
         }
-        const auto before = savejson::Ordered::parse(
-            before_json != nullptr ? std::string_view(before_json, before_json_len) : std::string_view{"{}"});
-        const auto after = savejson::Ordered::parse(
-            after_json != nullptr ? std::string_view(after_json, after_json_len) : std::string_view{"{}"});
+        savejson::Ordered before;
+        savejson::Ordered after;
+        std::string parseErr;
+        if (!savejson::parseStrict(
+                before_json != nullptr ? std::string_view(before_json, before_json_len) : std::string_view{"{}"},
+                before,
+                parseErr,
+                savejson::kMaxJsonDepth) ||
+            !savejson::parseStrict(
+                after_json != nullptr ? std::string_view(after_json, after_json_len) : std::string_view{"{}"},
+                after,
+                parseErr,
+                savejson::kMaxJsonDepth)) {
+            writeErrorEnvelope(h, "invalid_json", parseErr);
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
         savejson::Ordered env = savejson::Ordered::object();
         env["ok"] = true;
         env["patch"] = patch::computeJsonPatch(before, after);

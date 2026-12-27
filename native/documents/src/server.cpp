@@ -731,6 +731,10 @@ public:
         Completion<LiveSnapshotResult> completion;
         auto op = completion.operation();
         m_state->track(completion);
+        if (auto error = deniedLive(*m_state, kind, false)) {
+            completion.complete(*error);
+            return op;
+        }
         const std::string url = liveBasePath(m_state->baseUrl, kind, id, "snapshot");
         m_state->request(
             Request{url, {}, Priority::Interactive, false, false, {}, {}},
@@ -772,6 +776,10 @@ public:
         Completion<LiveDeltasSinceResult> completion;
         auto op = completion.operation();
         m_state->track(completion);
+        if (auto error = deniedLive(*m_state, kind, false)) {
+            completion.complete(*error);
+            return op;
+        }
         const std::string url = liveBasePath(m_state->baseUrl, kind, id, "deltas") +
                                 "?fromRevision=" + std::to_string(std::max<std::int64_t>(0, fromRevision));
         m_state->request(
@@ -818,6 +826,10 @@ public:
         Completion<LiveMutationOutcome> completion;
         auto op = completion.operation();
         m_state->track(completion);
+        if (auto error = deniedLive(*m_state, request.kind, true)) {
+            completion.complete(*error);
+            return op;
+        }
         if (!detail::mutationIdValid(request.mutationId)) {
             completion.complete(Error{Errc::Invalid, "applyOp requires a 32-hex mutationId", "mutationId"});
             return op;
@@ -855,6 +867,10 @@ public:
         Completion<LiveMutationOutcome> completion;
         auto op = completion.operation();
         m_state->track(completion);
+        if (auto error = deniedLive(*m_state, request.kind, true)) {
+            completion.complete(*error);
+            return op;
+        }
         if (!detail::mutationIdValid(request.mutationId)) {
             completion.complete(Error{Errc::Invalid, "applyBatch requires a 32-hex mutationId", "mutationId"});
             return op;
@@ -890,6 +906,10 @@ public:
         Completion<LiveMutationOutcome> completion;
         auto op = completion.operation();
         m_state->track(completion);
+        if (auto error = deniedLive(*m_state, request.kind, true)) {
+            completion.complete(*error);
+            return op;
+        }
         if (!detail::mutationIdValid(request.mutationId)) {
             completion.complete(Error{Errc::Invalid, "commitPatch requires a 32-hex mutationId", "mutationId"});
             return op;
@@ -928,6 +948,10 @@ public:
         Completion<LiveCheckpointOutcome> completion;
         auto op = completion.operation();
         m_state->track(completion);
+        if (auto error = deniedLive(*m_state, request.kind, true)) {
+            completion.complete(*error);
+            return op;
+        }
         Json body = Json::object();
         if (request.expectedRevision) body["expectedRevision"] = *request.expectedRevision;
         if (!request.name.empty()) body["name"] = request.name;
@@ -970,6 +994,10 @@ public:
         Completion<void> completion;
         auto op = completion.operation();
         m_state->track(completion);
+        if (auto error = deniedLive(*m_state, request.kind, false)) {
+            completion.complete(*error);
+            return op;
+        }
         Result<void> ok;
         Json payload = parseOptionalObjectJson(request.payloadJson, "payload", ok);
         if (!ok || payload.is_null()) {
@@ -1099,6 +1127,10 @@ private:
         Completion<LiveMutationOutcome> completion;
         auto op = completion.operation();
         m_state->track(completion);
+        if (auto error = deniedLive(*m_state, request.kind, true)) {
+            completion.complete(*error);
+            return op;
+        }
         if (!detail::mutationIdValid(request.mutationId)) {
             completion.complete(Error{Errc::Invalid, "undo/redo requires a 32-hex mutationId", "mutationId"});
             return op;
@@ -1126,6 +1158,25 @@ private:
                                    state.grants.readDocuments.end() ||
                                std::find(state.grants.writeDocuments.begin(), state.grants.writeDocuments.end(), kind) !=
                                    state.grants.writeDocuments.end());
+        if (!ok) {
+            return Error{Errc::NotGranted, "document grant denied", write ? "writeDocuments" : "readDocuments"};
+        }
+        return {};
+    }
+
+    static std::optional<Error> deniedLive(State& state, std::string_view rawKind, bool write) {
+        const std::string_view norm = normalizeLiveDocumentKind(rawKind);
+        if (norm.empty()) {
+            return Error{Errc::Invalid, "unknown live document kind", std::string(rawKind)};
+        }
+        if (const auto docKind = documentKindFromName(norm)) {
+            return denied(state, *docKind, write);
+        }
+        // Live-only kinds (model3d, game, text-document) have no DocumentKind enum
+        // value yet; require the caller to hold at least one matching read/write grant.
+        std::lock_guard lock(state.mutex);
+        const bool ok = write ? !state.grants.writeDocuments.empty()
+                              : (!state.grants.readDocuments.empty() || !state.grants.writeDocuments.empty());
         if (!ok) {
             return Error{Errc::NotGranted, "document grant denied", write ? "writeDocuments" : "readDocuments"};
         }

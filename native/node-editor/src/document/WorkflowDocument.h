@@ -7,6 +7,7 @@
 #include <QPointF>
 #include <QStringList>
 #include <QUndoStack>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -83,9 +84,14 @@ public:
     // Live-op mode (D4 §3): binds an in-process OptimisticWorkflowSession when
     // the active Documents backend advertises supportsLiveOps(). Offline --file
     // scratch mode and NODETOOL_DAEMON=0 hosts leave this null and keep QUndoStack.
-    void setLiveSession(OptimisticWorkflowSession* session) noexcept { liveSession_ = session; }
-    [[nodiscard]] OptimisticWorkflowSession* liveSession() const noexcept { return liveSession_; }
+    // Guarded by a weak lifetime token so a destroyed session is never dereferenced (CPP-156).
+    void setLiveSession(OptimisticWorkflowSession* session) noexcept;
+    [[nodiscard]] OptimisticWorkflowSession* liveSession() const noexcept;
     [[nodiscard]] bool isLiveMode() const noexcept;
+    [[nodiscard]] bool canUndo() const noexcept;
+    [[nodiscard]] bool canRedo() const noexcept;
+    [[nodiscard]] int undoDepth() const noexcept;
+    [[nodiscard]] int redoDepth() const noexcept;
     [[nodiscard]] EditResult applyDeltaJson(std::string_view deltaJson);
     [[nodiscard]] std::string buildNodeTypeContractsJson(const QStringList& nodeTypes = {}) const;
 public slots:
@@ -117,8 +123,9 @@ private:
     std::optional<QJsonObject> readOnlySnapshot_; // json-boundary: preserves malformed read-only import verbatim
     QString readOnlyReason_;
     QUndoStack undo_;
-    // Non-owning pointer; UI thread only. Owned by WorkflowStore or host controller.
+    // Non-owning pointer guarded by liveSessionAlive_; UI thread only (CPP-156).
     OptimisticWorkflowSession* liveSession_ = nullptr;
+    std::weak_ptr<const void> liveSessionAlive_;
     bool applyingLiveDelta_ = false;
 };
 }

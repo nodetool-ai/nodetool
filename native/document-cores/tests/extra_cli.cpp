@@ -121,6 +121,17 @@ savejson::Ordered runCommand(UniqueExtraHandle& handle, const savejson::Ordered&
     } else if (action == "invertUnifiedDiff") {
         const std::string diffText = cmd.value("diffText", std::string{});
         status = nt_extra_invert_unified_diff(handle.get(), diffText.data(), diffText.size());
+    } else {
+        savejson::Ordered errEnv = savejson::Ordered::object();
+        errEnv["ok"] = false;
+        savejson::Ordered errObj = savejson::Ordered::object();
+        errObj["code"] = "unknown_command";
+        errObj["message"] = "Unknown CLI command: " + action;
+        errEnv["error"] = std::move(errObj);
+        savejson::Ordered out = savejson::Ordered::object();
+        out["status"] = static_cast<int>(NT_DOC_ERR_INVALID_ARGUMENT);
+        out["json"] = savejson::stringify(errEnv, 0);
+        return out;
     }
 
     const std::string_view jsonOut(nt_extra_last_output_ptr(handle.get()), nt_extra_last_output_len(handle.get()));

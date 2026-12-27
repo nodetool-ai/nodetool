@@ -16,6 +16,7 @@
  *   not referenced by remaining `document_undo_entries` rows or active
  *   `image_documents` `ntlayer:<sha256>` references.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -31,6 +32,7 @@ import {
   documentUndoEntries,
   getPortableDb,
   imageDocuments,
+  imageDocumentVersions,
   stageProjectBlob
 } from "@nodetool-ai/models";
 import {
@@ -60,8 +62,119 @@ const undoProjectBlobsTable = sqliteTable("project_blobs", {
   created_at: text("created_at").notNull()
 });
 
+const deletedDocumentsTable = sqliteTable("nodetool_deleted_documents", {
+  id: text("id").primaryKey(),
+  kind: text("kind").notNull(),
+  document_id: text("document_id").notNull(),
+  user_id: text("user_id").notNull(),
+  project_id: text("project_id"),
+  payload: text("payload").notNull(),
+  purging_since: text("purging_since")
+});
+
 const RASTER_DATA_URL_PATTERN = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=\s]+)$/;
+const ANY_INLINE_IMAGE_DATA_URL_PATTERN = /data:image\/[a-zA-Z0-9.+-]+;base64,/;
 const NTLAYER_HASH_GLOBAL_PATTERN = /ntlayer:([0-9a-f]{64})/g;
+
+// ── Project-Level Async Lock & In-Flight Blob Pins (BE-14) ──────────────────
+
+const undoBlobProjectLockStorage = new AsyncLocalStorage<Set<string>>();
+const undoBlobProjectLocks = new Map<string, Promise<void>>();
+const undoBlobProjectPins = new Map<string, Map<string, number>>();
+
+function undoBlobProjectKey(userId: string, projectId: string): string {
+  return `${userId}\0${projectId}`;
+}
+
+/**
+ * Serialize undo-blob creation, DB reference commits, and garbage collection
+ * for a `(userId, projectId)` scope. Re-entrant within the same async call
+ * chain via `AsyncLocalStorage` so nested helpers cannot deadlock.
+ */
+export async function withUndoBlobProjectLock<T>(
+  userId: string,
+  projectId: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const key = undoBlobProjectKey(userId, projectId);
+  const held = undoBlobProjectLockStorage.getStore();
+  if (held?.has(key)) {
+    return fn();
+  }
+  const previous = undoBlobProjectLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => current);
+  undoBlobProjectLocks.set(key, tail);
+
+  await previous;
+  const nextHeld = new Set(held);
+  nextHeld.add(key);
+  try {
+    return await undoBlobProjectLockStorage.run(nextHeld, fn);
+  } finally {
+    release();
+    if (undoBlobProjectLocks.get(key) === tail) {
+      undoBlobProjectLocks.delete(key);
+    }
+  }
+}
+
+/**
+ * Pin one or more SHA-256 hashes in `(userId, projectId)` while a writer
+ * stages blobs prior to committing database references. Returns an idempotent
+ * release function.
+ */
+export function pinUndoBlobHashes(
+  userId: string,
+  projectId: string,
+  hashes: Iterable<string>
+): () => void {
+  const validHashes = [...new Set(hashes)].filter((h) =>
+    UNDO_BLOB_SHA256_PATTERN.test(h)
+  );
+  if (validHashes.length === 0) {
+    return () => undefined;
+  }
+  const key = undoBlobProjectKey(userId, projectId);
+  let pins = undoBlobProjectPins.get(key);
+  if (!pins) {
+    pins = new Map<string, number>();
+    undoBlobProjectPins.set(key, pins);
+  }
+  for (const hash of validHashes) {
+    pins.set(hash, (pins.get(hash) ?? 0) + 1);
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const current = undoBlobProjectPins.get(key);
+    if (!current) return;
+    for (const hash of validHashes) {
+      const count = current.get(hash) ?? 0;
+      if (count <= 1) {
+        current.delete(hash);
+      } else {
+        current.set(hash, count - 1);
+      }
+    }
+    if (current.size === 0) {
+      undoBlobProjectPins.delete(key);
+    }
+  };
+}
+
+/** Snapshot of currently pinned undo-blob hashes for `(userId, projectId)`. */
+export function getPinnedUndoBlobHashes(
+  userId: string,
+  projectId: string
+): ReadonlySet<string> {
+  const pins = undoBlobProjectPins.get(undoBlobProjectKey(userId, projectId));
+  return pins ? new Set(pins.keys()) : new Set();
+}
 
 export interface UndoBlobStore {
   writeUndoBlob(bytes: Uint8Array): Promise<string>;
@@ -528,10 +641,48 @@ const BLOB_HASH_KEYS = new Set([
   "draftSha256"
 ]);
 
+export function containsInlineRasterDataUrl(value: string): boolean {
+  return ANY_INLINE_IMAGE_DATA_URL_PATTERN.test(value);
+}
+
+/**
+ * Externalize a single raster value (`data:image/(png|jpeg|webp);base64,...` or
+ * legacy base64 `ntlayer:` envelope) to `store`, returning the content-addressed
+ * `ntlayer:<sha256>` reference.
+ */
+export async function externalizeInlineRasterValue(
+  value: unknown,
+  store: UndoBlobStore
+): Promise<{
+  readonly changed: boolean;
+  readonly ref?: string;
+  readonly hash?: string;
+  readonly bounds?: unknown;
+}> {
+  const hashes = new Set<string>();
+  const res = await externalizeRasterValue(value, store, hashes);
+  const hash = hashes.size > 0 ? [...hashes][0] : undefined;
+  return {
+    changed: res.changed,
+    ...(res.ref !== undefined && { ref: res.ref }),
+    ...(hash !== undefined && { hash }),
+    ...(res.bounds !== undefined && { bounds: res.bounds })
+  };
+}
+
 function collectHashesFromParsed(value: unknown, out: Set<string>): void {
   if (typeof value === "string") {
     for (const match of value.matchAll(NTLAYER_HASH_GLOBAL_PATTERN)) {
       if (match[1]) out.add(match[1]);
+    }
+    const trimmed = value.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        const nested: unknown = JSON.parse(trimmed);
+        collectHashesFromParsed(nested, out);
+      } catch {
+        // Ignore non-JSON strings that merely start with `{` or `[`.
+      }
     }
     return;
   }
@@ -557,74 +708,39 @@ function collectHashesFromParsed(value: unknown, out: Set<string>): void {
   }
 }
 
-/**
- * Extract every content-addressed undo-blob SHA-256 referenced by a serialized
- * undo payload (`forward_payload` / `inverse_payload`) or sketch document text.
- */
-export function extractReferencedUndoBlobHashes(
-  rawText: string,
-  payloadFormat?: string
-): Set<string> {
-  const refs = new Set<string>();
-  const trimmed = rawText.trim();
-  if (trimmed.length === 0) {
-    return refs;
+function looksLikeJsonBytes(bytes: Uint8Array): boolean {
+  let i = 0;
+  while (i < bytes.byteLength && i < 64) {
+    const b = bytes[i]!;
+    if (b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d) {
+      i += 1;
+      continue;
+    }
+    return b === 0x7b /* { */ || b === 0x5b /* [ */;
   }
-  if (
-    payloadFormat === "snapshot_ref" &&
-    UNDO_BLOB_SHA256_PATTERN.test(trimmed)
-  ) {
-    refs.add(trimmed);
-    return refs;
-  }
-  for (const match of trimmed.matchAll(NTLAYER_HASH_GLOBAL_PATTERN)) {
-    if (match[1]) refs.add(match[1]);
-  }
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    collectHashesFromParsed(parsed, refs);
-  } catch {
-    // Non-JSON payload (e.g. raw unified text diff); regex scan above suffices.
-  }
-  return refs;
+  return false;
 }
 
-export interface GcUnreferencedUndoBlobsOptions
-  extends ResolveUndoBlobStoreOptions {
-  /** Explicit store instance (bypasses project resolver). */
-  readonly store?: UndoBlobStore;
-}
+const utf8Decoder = new TextDecoder("utf-8");
 
-export interface GcUnreferencedUndoBlobsResult {
-  readonly scanned: number;
-  readonly kept: number;
-  readonly deleted: readonly string[];
-}
-
-/**
- * Sweep any undo-blob in `(userId, projectId)` not referenced by remaining
- * `document_undo_entries` rows or active `image_documents` `ntlayer:<sha256>`
- * references (D5 §2).
- */
-export async function gcUnreferencedUndoBlobs(
+async function collectDbReferencedUndoBlobHashes(
   userId: string,
   projectId: string,
-  options: GcUnreferencedUndoBlobsOptions = {}
-): Promise<GcUnreferencedUndoBlobsResult> {
-  const store =
-    options.store ??
-    (await resolveUndoBlobStoreForProject(userId, projectId, options));
-  if (!store) {
-    return { scanned: 0, kept: 0, deleted: [] };
-  }
-
-  const storedHashes = await store.listUndoBlobHashes();
-  if (storedHashes.length === 0) {
-    return { scanned: 0, kept: 0, deleted: [] };
-  }
-
+  protectedHashes?: Iterable<string>
+): Promise<Set<string>> {
   const db = getPortableDb();
   const referenced = new Set<string>();
+
+  for (const hash of getPinnedUndoBlobHashes(userId, projectId)) {
+    referenced.add(hash);
+  }
+  if (protectedHashes) {
+    for (const hash of protectedHashes) {
+      if (UNDO_BLOB_SHA256_PATTERN.test(hash)) {
+        referenced.add(hash);
+      }
+    }
+  }
 
   // 1. Scan all remaining `document_undo_entries` rows owned by `userId`.
   const undoRows = await db
@@ -663,22 +779,194 @@ export async function gcUnreferencedUndoBlobs(
     }
   }
 
-  const deleted: string[] = [];
-  let kept = 0;
-  for (const hash of storedHashes) {
-    if (referenced.has(hash)) {
-      kept += 1;
-      continue;
-    }
-    const removed = await store.deleteUndoBlob(hash);
-    if (removed) {
-      deleted.push(hash);
+  // 3. Scan retained `image_document_versions` rows owned by `userId` (BE-13).
+  const versionRows = await db
+    .select({ document: imageDocumentVersions.document })
+    .from(imageDocumentVersions)
+    .where(eq(imageDocumentVersions.user_id, userId));
+
+  for (const row of versionRows) {
+    for (const h of extractReferencedUndoBlobHashes(row.document)) {
+      referenced.add(h);
     }
   }
 
-  return {
-    scanned: storedHashes.length,
-    kept,
-    deleted
-  };
+  // 4. Scan restorable `nodetool_deleted_documents` snapshots owned by `userId` (BE-13).
+  const deletedRows = await db
+    .select({ payload: deletedDocumentsTable.payload })
+    .from(deletedDocumentsTable)
+    .where(eq(deletedDocumentsTable.user_id, userId));
+
+  for (const row of deletedRows) {
+    for (const h of extractReferencedUndoBlobHashes(row.payload)) {
+      referenced.add(h);
+    }
+  }
+
+  return referenced;
+}
+
+async function expandTransitiveBlobReferences(
+  roots: Set<string>,
+  storedSet: ReadonlySet<string>,
+  store: UndoBlobStore
+): Promise<Set<string>> {
+  const expanded = new Set<string>(roots);
+  const visited = new Set<string>();
+  const queue = [...roots];
+
+  while (queue.length > 0) {
+    const hash = queue.pop()!;
+    if (visited.has(hash)) {
+      continue;
+    }
+    visited.add(hash);
+    if (!storedSet.has(hash)) {
+      continue;
+    }
+    const bytes = await store.readUndoBlob(hash);
+    if (!bytes || !looksLikeJsonBytes(bytes)) {
+      continue;
+    }
+    const text = utf8Decoder.decode(bytes);
+    for (const nested of extractReferencedUndoBlobHashes(text)) {
+      if (!expanded.has(nested)) {
+        expanded.add(nested);
+        queue.push(nested);
+      }
+    }
+  }
+
+  return expanded;
+}
+
+/**
+ * Extract every content-addressed undo-blob SHA-256 referenced by a serialized
+ * undo payload (`forward_payload` / `inverse_payload`) or sketch document text.
+ */
+export function extractReferencedUndoBlobHashes(
+  rawText: string,
+  payloadFormat?: string
+): Set<string> {
+  const refs = new Set<string>();
+  const trimmed = rawText.trim();
+  if (trimmed.length === 0) {
+    return refs;
+  }
+  if (
+    payloadFormat === "snapshot_ref" &&
+    UNDO_BLOB_SHA256_PATTERN.test(trimmed)
+  ) {
+    refs.add(trimmed);
+    return refs;
+  }
+  for (const match of trimmed.matchAll(NTLAYER_HASH_GLOBAL_PATTERN)) {
+    if (match[1]) refs.add(match[1]);
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    collectHashesFromParsed(parsed, refs);
+  } catch {
+    // Non-JSON payload (e.g. raw unified text diff); regex scan above suffices.
+  }
+  return refs;
+}
+
+export interface GcUnreferencedUndoBlobsOptions
+  extends ResolveUndoBlobStoreOptions {
+  /** Explicit store instance (bypasses project resolver). */
+  readonly store?: UndoBlobStore;
+  /** Additional SHA-256 hashes protected from deletion during this sweep (BE-14). */
+  readonly protectedHashes?: Iterable<string>;
+  /** Optional durable pin check invoked immediately before deleting each candidate (BE-14). */
+  readonly isBlobPinned?: (sha256: string) => Promise<boolean> | boolean;
+}
+
+export interface GcUnreferencedUndoBlobsResult {
+  readonly scanned: number;
+  readonly kept: number;
+  readonly deleted: readonly string[];
+}
+
+/**
+ * Sweep any undo-blob in `(userId, projectId)` not referenced by remaining
+ * `document_undo_entries` rows, active `image_documents`, retained
+ * `image_document_versions`, restorable `nodetool_deleted_documents` snapshots
+ * (including transitive references inside retained JSON snapshot blobs), or
+ * active/durable pins (BE-13, BE-14).
+ */
+export async function gcUnreferencedUndoBlobs(
+  userId: string,
+  projectId: string,
+  options: GcUnreferencedUndoBlobsOptions = {}
+): Promise<GcUnreferencedUndoBlobsResult> {
+  return withUndoBlobProjectLock(userId, projectId, async () => {
+    const store =
+      options.store ??
+      (await resolveUndoBlobStoreForProject(userId, projectId, options));
+    if (!store) {
+      return { scanned: 0, kept: 0, deleted: [] };
+    }
+
+    const storedHashes = await store.listUndoBlobHashes();
+    if (storedHashes.length === 0) {
+      return { scanned: 0, kept: 0, deleted: [] };
+    }
+    const storedSet = new Set(storedHashes);
+
+    const initialRoots = await collectDbReferencedUndoBlobHashes(
+      userId,
+      projectId,
+      options.protectedHashes
+    );
+    const referenced = await expandTransitiveBlobReferences(
+      initialRoots,
+      storedSet,
+      store
+    );
+
+    const candidates = storedHashes.filter((hash) => !referenced.has(hash));
+    let kept = storedHashes.length - candidates.length;
+    if (candidates.length === 0) {
+      return { scanned: storedHashes.length, kept, deleted: [] };
+    }
+
+    // Revalidate against DB roots + pins immediately before sweeping (BE-14).
+    const revalidatedRoots = await collectDbReferencedUndoBlobHashes(
+      userId,
+      projectId,
+      options.protectedHashes
+    );
+    const revalidatedReferenced = await expandTransitiveBlobReferences(
+      revalidatedRoots,
+      storedSet,
+      store
+    );
+
+    const deleted: string[] = [];
+    for (const hash of candidates) {
+      if (revalidatedReferenced.has(hash)) {
+        kept += 1;
+        continue;
+      }
+      if (getPinnedUndoBlobHashes(userId, projectId).has(hash)) {
+        kept += 1;
+        continue;
+      }
+      if (options.isBlobPinned && (await options.isBlobPinned(hash))) {
+        kept += 1;
+        continue;
+      }
+      const removed = await store.deleteUndoBlob(hash);
+      if (removed) {
+        deleted.push(hash);
+      }
+    }
+
+    return {
+      scanned: storedHashes.length,
+      kept,
+      deleted
+    };
+  });
 }

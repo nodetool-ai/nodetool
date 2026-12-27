@@ -8,8 +8,6 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Test)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/CodeInference.cmake)
 set(CMAKE_AUTOMOC ON)
 add_library(node_editor_properties STATIC
-    ../../src/document/OptimisticWorkflowSession.cpp
-    ../../src/document/OptimisticWorkflowSession.h
     ../../src/document/WorkflowDocument.cpp
     ../../src/document/WorkflowDocument.h)
 node_editor_use_code_inference(node_editor_properties)

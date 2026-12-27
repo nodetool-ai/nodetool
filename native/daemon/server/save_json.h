@@ -8,8 +8,12 @@
 namespace nodetool::daemon::server::savejson {
 
 using nodetool::document_cores::savejson::inOrderOf;
+using nodetool::document_cores::savejson::isValidUtf8;
 using nodetool::document_cores::savejson::jsNumber;
+using nodetool::document_cores::savejson::kMaxJsonDepth;
 using nodetool::document_cores::savejson::Ordered;
+using nodetool::document_cores::savejson::parseStrict;
+using nodetool::document_cores::savejson::sanitizeUtf8;
 using nodetool::document_cores::savejson::stringify;
 
 } // namespace nodetool::daemon::server::savejson

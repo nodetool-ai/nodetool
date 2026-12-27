@@ -11,14 +11,7 @@
 namespace {
 
 namespace savejson = nodetool::document_cores::savejson;
-
-struct ScriptHandleDeleter {
-    void operator()(nt_script_handle_t* handle) const noexcept {
-        nt_script_destroy(handle);
-    }
-};
-
-using UniqueScriptHandle = std::unique_ptr<nt_script_handle_t, ScriptHandleDeleter>;
+using nodetool::document_cores::script::makeNtScriptHandle;
 
 savejson::Ordered runCommand(nt_script_handle_t* handle, const savejson::Ordered& cmd) {
     const std::string action = cmd.value("action", std::string{});
@@ -36,6 +29,15 @@ savejson::Ordered runCommand(nt_script_handle_t* handle, const savejson::Ordered
             opJson.data(), opJson.size(),
             idSeed.data(), idSeed.size(),
             batchOpIndex);
+    } else if (action == "applyOpCompact") {
+        const std::string opJson = cmd.value("opJson", std::string{});
+        const std::string idSeed = cmd.value("idSeed", std::string{});
+        const auto batchOpIndex = cmd.value("batchOpIndex", static_cast<std::uint64_t>(0));
+        status = nt_script_apply_op_compact(
+            handle,
+            opJson.data(), opJson.size(),
+            idSeed.data(), idSeed.size(),
+            batchOpIndex);
     } else if (action == "applyBatch") {
         const std::string opsJson = cmd.value("opsJson", std::string{});
         const std::string idSeed = cmd.value("idSeed", std::string{});
@@ -43,9 +45,19 @@ savejson::Ordered runCommand(nt_script_handle_t* handle, const savejson::Ordered
             handle,
             opsJson.data(), opsJson.size(),
             idSeed.data(), idSeed.size());
+    } else if (action == "applyBatchCompact") {
+        const std::string opsJson = cmd.value("opsJson", std::string{});
+        const std::string idSeed = cmd.value("idSeed", std::string{});
+        status = nt_script_apply_batch_compact(
+            handle,
+            opsJson.data(), opsJson.size(),
+            idSeed.data(), idSeed.size());
     } else if (action == "applyDelta") {
         const std::string deltaJson = cmd.value("deltaJson", std::string{});
         status = nt_script_apply_delta(handle, deltaJson.data(), deltaJson.size());
+    } else if (action == "applyDeltaCompact") {
+        const std::string deltaJson = cmd.value("deltaJson", std::string{});
+        status = nt_script_apply_delta_compact(handle, deltaJson.data(), deltaJson.size());
     } else if (action == "getSnapshot") {
         const int indent = cmd.value("indent", 0);
         status = nt_script_get_snapshot(handle, indent);
@@ -63,6 +75,17 @@ savejson::Ordered runCommand(nt_script_handle_t* handle, const savejson::Ordered
         out["status"] = static_cast<int>(NT_DOC_OK);
         out["applied"] = applied != nullptr ? std::string(applied) : std::string{};
         return out;
+    } else {
+        savejson::Ordered err = savejson::Ordered::object();
+        err["ok"] = false;
+        savejson::Ordered details = savejson::Ordered::object();
+        details["code"] = "unknown_action";
+        details["message"] = "Unknown script CLI action: " + savejson::sanitizeUtf8(action);
+        err["error"] = std::move(details);
+        savejson::Ordered out = savejson::Ordered::object();
+        out["status"] = static_cast<int>(NT_DOC_ERR_INVALID_ARGUMENT);
+        out["json"] = savejson::stringify(err, 0);
+        return out;
     }
 
     const std::string_view jsonOut(nt_script_last_output_ptr(handle), nt_script_last_output_len(handle));
@@ -78,13 +101,14 @@ savejson::Ordered runCommand(nt_script_handle_t* handle, const savejson::Ordered
 // {status, json} results to stdout for cross-target equivalence tests.
 int main() {
     std::string input((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
-    const auto commands = savejson::Ordered::parse(input);
-    if (!commands.is_array()) {
+    savejson::Ordered commands;
+    std::string parseErr;
+    if (!savejson::parseStrict(input, commands, parseErr) || !commands.is_array()) {
         std::cerr << "Expected JSON array of commands on stdin\n";
         return 2;
     }
 
-    UniqueScriptHandle handle(nt_script_create());
+    auto handle = makeNtScriptHandle();
     if (!handle) {
         std::cerr << "Failed to create script handle\n";
         return 1;

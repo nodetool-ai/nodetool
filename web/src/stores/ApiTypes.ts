@@ -374,6 +374,8 @@ export interface ResourceChangeUpdate {
   revision?: number;
   /** Document revision immediately preceding this live transition. */
   base_revision?: number;
+  /** Authoritative transition kind for remote undo/redo mirror classification. */
+  transition_type?: "apply" | "undo" | "redo" | "legacy_save";
   /** Originating 32-hex mutation id for optimistic self-echo settlement. */
   mutation_id?: string;
   /** Structured incremental document delta emitted on live transitions. */

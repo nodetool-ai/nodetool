@@ -11,7 +11,16 @@ import {
   useTimelineStoreApi,
   timelineTemporalOf
 } from "../../stores/timeline/TimelineStore";
-import { markTimelineLoadMigrated } from "./useTimelineAutosave";
+import {
+  createTimelineLiveSession,
+  timelineStateToLiveDocument
+} from "../../stores/timeline/timelineLiveSession";
+import type { DocumentsLiveTrpcClient } from "../../stores/workflowLiveSession";
+import { trpcClient } from "../../trpc/client";
+import {
+  isTimelineDocumentDirty,
+  markTimelineLoadMigrated
+} from "./useTimelineAutosave";
 import {
   rebaseTimelineSnapshots,
   timelineMergeDocumentOf,
@@ -29,6 +38,15 @@ import type { RouterOutputs } from "../../trpc/client";
  */
 export type WireSequence = RouterOutputs["timeline"]["get"];
 
+export interface UseLoadTimelineIntoStoreOptions {
+  /**
+   * Attach a live optimistic WASM session when `documents.live` is available.
+   * Read-only viewers (e.g. `TimelinePlayer`) pass `false` so they never
+   * replace an open editor's live session registration.
+   */
+  readonly live?: boolean;
+}
+
 type TimelineStoreApi = ReturnType<typeof useTimelineStoreApi>;
 
 /** The wire sequence as the store loads it. */
@@ -36,6 +54,95 @@ const storeSequenceOf = (sequence: WireSequence): TimelineSequence =>
   // SAFETY: `timeline.get` returns the JSON form of the stored sequence, which
   // the store loads. The wire type only marks its collections optional.
   sequence as TimelineSequence;
+
+function attachTimelineLiveSessionIfEligible(
+  store: TimelineStoreApi,
+  sequenceId: string
+): () => void {
+  const liveTrpcClient = (
+    trpcClient as unknown as {
+      documents?: { live?: DocumentsLiveTrpcClient };
+    }
+  ).documents?.live;
+  const state = store.getState();
+  if (
+    sequenceId.length === 0 ||
+    state.sequenceId !== sequenceId ||
+    !liveTrpcClient ||
+    typeof state.attachLiveSession !== "function"
+  ) {
+    return () => {};
+  }
+  const existing = state.liveSession;
+  if (existing && !existing.isDisposed() && existing.sequenceId === sequenceId) {
+    return () => {};
+  }
+  let cancelled = false;
+  const session = createTimelineLiveSession({
+    sequenceId,
+    initialDocument: timelineStateToLiveDocument(state),
+    trpcLiveClient: liveTrpcClient,
+    fetchInitialSnapshot: true,
+    onDelta: (delta) => {
+      const cur = store.getState();
+      if (cur.liveSession === session && cur.sequenceId === sequenceId) {
+        cur.applyLiveDelta(delta);
+      }
+    },
+    onSnapshotReset: (doc, revision) => {
+      const cur = store.getState();
+      if (
+        cur.liveSession === session &&
+        cur.sequenceId === sequenceId &&
+        !isTimelineDocumentDirty(sequenceId)
+      ) {
+        cur.applyLiveSnapshot(doc, revision);
+      }
+    },
+    onHistoryChange: (history) => {
+      const cur = store.getState();
+      if (cur.liveSession === session && cur.sequenceId === sequenceId) {
+        cur.setLiveHistory(history);
+      }
+    },
+    onRevisionChange: (revision) => {
+      const cur = store.getState();
+      if (cur.liveSession === session && cur.sequenceId === sequenceId) {
+        cur.setLiveRevision(revision);
+      }
+    }
+  });
+  // Attach once WASM + initial snapshot are ready so transient load failures
+  // never clear temporal history or block immediate offline editing.
+  void session.ready.then(
+    () => {
+      const cur = store.getState();
+      if (
+        cancelled ||
+        session.isDisposed() ||
+        cur.sequenceId !== sequenceId ||
+        isTimelineDocumentDirty(sequenceId)
+      ) {
+        session.dispose();
+        return;
+      }
+      cur.attachLiveSession(session);
+      const snapshot = session.getConfirmedDoc();
+      if (snapshot) {
+        cur.applyLiveSnapshot(snapshot, session.getConfirmedRevision());
+      }
+    },
+    () => {
+      session.dispose();
+    }
+  );
+  return () => {
+    cancelled = true;
+    if (store.getState().liveSession !== session) {
+      session.dispose();
+    }
+  };
+}
 
 /**
  * Replace the store's contents with `sequence` and clear undo history.
@@ -88,9 +195,13 @@ export function adoptExternalTimelineSequence(
 }
 
 export function useLoadTimelineIntoStore(
-  sequence: WireSequence | undefined | null
+  sequence: WireSequence | undefined | null,
+  options: UseLoadTimelineIntoStoreOptions = {}
 ): void {
   const store = useTimelineStoreApi();
+  const enableLive = options.live !== false;
+
+  const sequenceId = sequence?.id ?? null;
 
   useEffect(() => {
     if (!sequence) {
@@ -99,11 +210,17 @@ export function useLoadTimelineIntoStore(
     // Background refetches (e.g. on window focus) produce a fresh `sequence`
     // object for the same id; reloading would clobber local edits and wipe
     // the undo history. Only (re)load when a different sequence arrives.
-    if (store.getState().sequenceId === sequence.id) {
+    if (store.getState().sequenceId !== sequence.id) {
+      applyTimelineSequenceToStore(store, sequence);
+    }
+  }, [sequence, store]);
+
+  useEffect(() => {
+    if (!sequenceId || !enableLive) {
       return;
     }
-    applyTimelineSequenceToStore(store, sequence);
-  }, [sequence, store]);
+    return attachTimelineLiveSessionIfEligible(store, sequenceId);
+  }, [sequenceId, store, enableLive]);
 
   useEffect(() => {
     return () => {

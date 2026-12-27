@@ -51,8 +51,8 @@ void writeErrorEnvelope(nt_doc_handle& handle, std::string_view code, std::strin
         savejson::Ordered env = savejson::Ordered::object();
         env["ok"] = false;
         savejson::Ordered err = savejson::Ordered::object();
-        err["code"] = std::string(code);
-        err["message"] = std::string(message);
+        err["code"] = savejson::sanitizeUtf8(code);
+        err["message"] = savejson::sanitizeUtf8(message);
         env["error"] = std::move(err);
         handle.setOutputOwned(savejson::stringify(env, 0));
     } catch (const std::bad_alloc&) {
@@ -77,10 +77,10 @@ nt_doc_status_t trapBoundary(nt_doc_handle_t* handle, bool requireLiveCore, Fn&&
         handle->setOutputStatic(kOomJson);
         return NT_DOC_ERR_OUT_OF_MEMORY;
     } catch (const nlohmann::json::exception& ex) {
-        writeErrorEnvelope(*handle, "invalid_json", ex.what());
+        writeErrorEnvelope(*handle, "invalid_json", savejson::sanitizeUtf8(ex.what()));
         return NT_DOC_ERR_INVALID_ARGUMENT;
     } catch (const std::exception& ex) {
-        writeErrorEnvelope(*handle, "internal_error", ex.what());
+        writeErrorEnvelope(*handle, "internal_error", savejson::sanitizeUtf8(ex.what()));
         return NT_DOC_ERR_INTERNAL;
     } catch (...) {
         handle->setOutputStatic(kUnknownErrorJson);
@@ -88,7 +88,20 @@ nt_doc_status_t trapBoundary(nt_doc_handle_t* handle, bool requireLiveCore, Fn&&
     }
 }
 
-nt_doc_status_t writeOutcomeEnvelope(nt_doc_handle& handle, const SmokeOpOutcome& outcome) {
+std::string serializeOutcomeEnvelope(const SmokeOpOutcome& outcome) {
+    savejson::Ordered env = savejson::Ordered::object();
+    env["ok"] = true;
+    env["revision"] = outcome.revision;
+    env["document"] = outcome.document;
+    env["delta"] = outcome.delta;
+    env["idMap"] = outcome.idMap;
+    return savejson::stringify(env, 0);
+}
+
+nt_doc_status_t commitStagedOutcome(
+    nt_doc_handle& handle,
+    std::unique_ptr<SmokeDocumentCore> staged,
+    const SmokeOpOutcome& outcome) {
     if (!outcome.ok) {
         writeErrorEnvelope(handle, outcome.errorCode, outcome.errorMessage);
         if (outcome.errorCode == "not_found") {
@@ -96,13 +109,11 @@ nt_doc_status_t writeOutcomeEnvelope(nt_doc_handle& handle, const SmokeOpOutcome
         }
         return NT_DOC_ERR_INVALID_ARGUMENT;
     }
-    savejson::Ordered env = savejson::Ordered::object();
-    env["ok"] = true;
-    env["revision"] = outcome.revision;
-    env["document"] = outcome.document;
-    env["delta"] = outcome.delta;
-    env["idMap"] = outcome.idMap;
-    handle.setOutputOwned(savejson::stringify(env, 0));
+    // Prepare the complete serialized response before committing live state so
+    // an allocation failure can never leave a committed edit reported as failed.
+    std::string serialized = serializeOutcomeEnvelope(outcome);
+    handle.core.swap(staged);
+    handle.setOutputOwned(std::move(serialized));
     return NT_DOC_OK;
 }
 
@@ -157,7 +168,9 @@ nt_doc_status_t nt_doc_smoke_init(
         const std::string_view input = initial_json != nullptr
                                            ? std::string_view(initial_json, initial_json_len)
                                            : std::string_view{};
-        return writeOutcomeEnvelope(h, h.core->init(input));
+        auto staged = std::make_unique<SmokeDocumentCore>();
+        const SmokeOpOutcome outcome = staged->init(input);
+        return commitStagedOutcome(h, std::move(staged), outcome);
     });
 }
 
@@ -183,7 +196,9 @@ nt_doc_status_t nt_doc_smoke_apply_op(
         const std::string_view seedView = id_seed != nullptr
                                               ? std::string_view(id_seed, id_seed_len)
                                               : std::string_view{};
-        return writeOutcomeEnvelope(h, h.core->applyOp(opView, seedView, batch_op_index));
+        auto staged = std::make_unique<SmokeDocumentCore>(*h.core);
+        const SmokeOpOutcome outcome = staged->applyOp(opView, seedView, batch_op_index);
+        return commitStagedOutcome(h, std::move(staged), outcome);
     });
 }
 
@@ -241,9 +256,13 @@ nt_doc_status_t nt_doc_smoke_format_json(
             writeErrorEnvelope(h, "invalid_argument", "indent must be between 0 and 16");
             return NT_DOC_ERR_INVALID_ARGUMENT;
         }
-        const std::string formatted = SmokeDocumentCore::formatJson(
-            std::string_view(json_text, json_text_len),
-            indent);
+        savejson::Ordered parsed;
+        std::string parseErr;
+        if (!savejson::parseStrict(std::string_view(json_text, json_text_len), parsed, parseErr)) {
+            writeErrorEnvelope(h, "invalid_json", parseErr);
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
+        const std::string formatted = savejson::stringify(parsed, indent);
         savejson::Ordered env = savejson::Ordered::object();
         env["ok"] = true;
         env["formatted"] = formatted;

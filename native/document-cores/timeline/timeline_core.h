@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -71,20 +72,35 @@ struct CommandSpec {
 };
 
 // Immutable command dispatch table (zero static mutable state, Rule 14).
+// Static-lifetime default tables retain their static span without allocation.
+// Custom registries constructed from a span own immutable copies of the specs
+// and their name strings so the registry can safely outlive caller storage.
 // Thread affinity: immutable value type, safe to read concurrently from any thread.
 class CommandRegistry {
 public:
-    constexpr explicit CommandRegistry(std::span<const CommandSpec> specs) noexcept
-        : specs_(specs) {}
+    struct StaticTag {};
+
+    // Constructs a registry referencing static-lifetime CommandSpec storage.
+    constexpr CommandRegistry(StaticTag, std::span<const CommandSpec> specs) noexcept
+        : staticSpecs_(specs) {}
+
+    // Constructs an owning immutable registry copying `specs` and their names.
+    explicit CommandRegistry(std::span<const CommandSpec> specs);
 
     const CommandSpec* find(std::string_view opName) const noexcept;
 
-    constexpr std::size_t size() const noexcept { return specs_.size(); }
+    std::size_t size() const noexcept;
 
-    constexpr std::span<const CommandSpec> entries() const noexcept { return specs_; }
+    std::span<const CommandSpec> entries() const noexcept;
 
 private:
-    std::span<const CommandSpec> specs_;
+    struct OwnedStorage {
+        std::vector<std::string> names;
+        std::vector<CommandSpec> specs;
+    };
+
+    std::span<const CommandSpec> staticSpecs_{};
+    std::shared_ptr<const OwnedStorage> owned_{};
 };
 
 // Returns a const reference to the immutable default canonical timeline registry.
@@ -124,23 +140,37 @@ public:
     // Resets document state from `initialJson` (or default empty timeline if empty).
     // Accepts either a bare TimelineDocument ({fps, width, height, tracks, clips, markers, ...})
     // or a wrapped resource envelope ({id?, name?, document: {...}}), preserving the caller's shape.
-    TimelineOpOutcome init(std::string_view initialJson);
+    // When `preSerializedEnvelope` is non-null, serializes the full JSON outcome envelope
+    // against staged state before committing `doc_` and `revision_`.
+    TimelineOpOutcome init(
+        std::string_view initialJson,
+        bool includeDocument = true,
+        std::string* preSerializedEnvelope = nullptr);
 
     // Applies one canonical timeline op with deterministic `idSeed` and `batchOpIndex`.
+    // When `includeDocument` is false, omits copying/serializing the full document.
+    // When `preSerializedEnvelope` is non-null, serializes before commit.
     TimelineOpOutcome applyOp(
         std::string_view opJson,
         std::string_view idSeed,
-        std::uint64_t batchOpIndex);
+        std::uint64_t batchOpIndex,
+        bool includeDocument = true,
+        std::string* preSerializedEnvelope = nullptr);
 
     // Applies 1..64 ops atomically with deterministic (idSeed, batchOpIndex = 0..n-1).
     // On failure, state is unchanged and `failedIndex` identifies the failing op.
     TimelineOpOutcome applyBatch(
         std::string_view opsJson,
-        std::string_view idSeed);
+        std::string_view idSeed,
+        bool includeDocument = true,
+        std::string* preSerializedEnvelope = nullptr);
 
     // Applies a TimelineDocumentDelta (e.g. remote ChangeEvent or undo/redo payload)
     // and returns the computed `inverseDelta`.
-    TimelineApplyDeltaOutcome applyDelta(std::string_view deltaJson);
+    TimelineApplyDeltaOutcome applyDelta(
+        std::string_view deltaJson,
+        bool includeDocument = true,
+        std::string* preSerializedEnvelope = nullptr);
 
     // Current timeline document serialized via savejson::stringify.
     std::string getSnapshot(int indent = 0) const;
@@ -160,7 +190,7 @@ public:
 private:
     static savejson::Ordered makeDefaultDocument();
 
-    const CommandRegistry& registry_;
+    CommandRegistry registry_;
     savejson::Ordered doc_;
     bool wrapped_ = false;
     std::int64_t revision_ = 0;

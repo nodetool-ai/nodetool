@@ -12,9 +12,13 @@ extern "C" {
 
 // Opaque handle to a single-threaded C++20 extra document core instance
 // (image_document/sketch, application, jsscript, game, model3d, text-document).
-// Ownership: created by nt_extra_create(), released idempotently by
-// nt_extra_dispose(), and freed by nt_extra_destroy(). Callers must serialize
-// access to a handle externally.
+// Ownership:
+//   - nt_extra_create() allocates a new owning handle; C callers must pass it
+//     to nt_extra_destroy() to release both the core and the handle allocation.
+//   - nt_extra_dispose() only releases the inner core state and marks the
+//     handle disposed (idempotent); it does NOT free the handle allocation.
+//   - C++ callers should prefer makeNtExtraHandle() / UniqueNtExtraHandle below.
+// Callers must serialize access to a handle externally.
 typedef struct nt_extra_handle nt_extra_handle_t;
 
 // Creates a new extra core handle for `kind` ("image_document", "sketch",
@@ -23,9 +27,10 @@ typedef struct nt_extra_handle nt_extra_handle_t;
 nt_extra_handle_t* nt_extra_create(const char* kind, size_t kind_len);
 
 // Idempotently releases internal document state and marks the handle disposed.
+// Does NOT free the handle allocation itself; call nt_extra_destroy() to free it.
 void nt_extra_dispose(nt_extra_handle_t* handle);
 
-// Releases internal state if not yet disposed and destroys the handle allocation.
+// Releases internal state if not yet disposed and frees the handle allocation.
 void nt_extra_destroy(nt_extra_handle_t* handle);
 
 // Returns 1 if handle is NULL or disposed, 0 otherwise.
@@ -52,6 +57,28 @@ nt_doc_status_t nt_extra_apply_batch(
     size_t id_seed_len);
 
 nt_doc_status_t nt_extra_apply_delta(
+    nt_extra_handle_t* handle,
+    const char* delta_json,
+    size_t delta_json_len);
+
+// Compact stateful mutation entry points: omit `document` from the returned JSON
+// envelope and skip copying the full document state.
+nt_doc_status_t nt_extra_apply_op_compact(
+    nt_extra_handle_t* handle,
+    const char* op_json,
+    size_t op_json_len,
+    const char* id_seed,
+    size_t id_seed_len,
+    uint64_t batch_op_index);
+
+nt_doc_status_t nt_extra_apply_batch_compact(
+    nt_extra_handle_t* handle,
+    const char* ops_json,
+    size_t ops_json_len,
+    const char* id_seed,
+    size_t id_seed_len);
+
+nt_doc_status_t nt_extra_apply_delta_compact(
     nt_extra_handle_t* handle,
     const char* delta_json,
     size_t delta_json_len);
@@ -101,6 +128,26 @@ size_t nt_extra_last_output_len(const nt_extra_handle_t* handle);
 
 #ifdef __cplusplus
 }
+#endif
+
+#ifdef __cplusplus
+#include <memory>
+
+namespace nodetool::document_cores::extras {
+
+struct NtExtraHandleDeleter {
+    void operator()(nt_extra_handle_t* handle) const noexcept {
+        nt_extra_destroy(handle);
+    }
+};
+
+using UniqueNtExtraHandle = std::unique_ptr<nt_extra_handle_t, NtExtraHandleDeleter>;
+
+inline UniqueNtExtraHandle makeNtExtraHandle(const char* kind, size_t kind_len) noexcept {
+    return UniqueNtExtraHandle(nt_extra_create(kind, kind_len));
+}
+
+} // namespace nodetool::document_cores::extras
 #endif
 
 #endif // NODETOOL_DOCUMENT_CORES_EXTRAS_C_ABI_H

@@ -235,15 +235,54 @@ bool applyTextDocumentDelta(Ordered& doc, bool wrapped, const Ordered& delta, Op
         err = OpError{"invalid_delta", "Expected text-document delta with kind 'text-document'"};
         return false;
     }
+    if (delta.contains("replaced") && !delta["replaced"].is_boolean()) {
+        err = OpError{"invalid_delta", "text-document delta 'replaced' must be boolean"};
+        return false;
+    }
+    const bool replaced = delta.value("replaced", false);
+    const bool hasUnifiedDiff = delta.contains("unifiedDiff");
+    const bool hasEdits = delta.contains("edits");
+    const bool hasText = delta.contains("text");
+    if (!hasUnifiedDiff && !hasEdits && !hasText) {
+        if (replaced) {
+            err = OpError{"invalid_delta", "Replacement text-document delta requires unifiedDiff, edits, or text"};
+            return false;
+        }
+        // Check metadata invariants even if no text edit payload is present.
+        const std::string curText = readText(doc, wrapped);
+        if (delta.contains("byteLength")) {
+            std::size_t expectedBytes = 0;
+            if (!isNonNegativeIntJson(delta["byteLength"], expectedBytes) || expectedBytes != curText.size()) {
+                err = OpError{"delta_mismatch", "text-document delta byteLength does not match current document"};
+                return false;
+            }
+        }
+        if (delta.contains("contentHash")) {
+            if (!delta["contentHash"].is_string() || delta["contentHash"].get<std::string>() != sha256Hex(curText)) {
+                err = OpError{"delta_mismatch", "text-document delta contentHash does not match current document"};
+                return false;
+            }
+        }
+        return true;
+    }
+
     std::string curText = readText(doc, wrapped);
-    if (delta.contains("unifiedDiff") && delta["unifiedDiff"].is_string()) {
+    if (hasUnifiedDiff) {
+        if (!delta["unifiedDiff"].is_string()) {
+            err = OpError{"invalid_delta", "text-document delta unifiedDiff must be a string"};
+            return false;
+        }
         const auto applied = patch::applyUnifiedDiff(curText, delta["unifiedDiff"].get<std::string>());
         if (!applied.ok) {
             err = OpError{applied.errorCode, applied.errorMessage};
             return false;
         }
         curText = applied.text;
-    } else if (delta.contains("edits") && delta["edits"].is_array()) {
+    } else if (hasEdits) {
+        if (!delta["edits"].is_array()) {
+            err = OpError{"invalid_delta", "text-document delta edits must be an array"};
+            return false;
+        }
         for (const auto& edit : delta["edits"]) {
             if (!edit.is_object() || !edit.contains("startOffset") ||
                 !edit.contains("endOffset") || !edit.contains("insertText") ||
@@ -254,7 +293,8 @@ bool applyTextDocumentDelta(Ordered& doc, bool wrapped, const Ordered& delta, Op
             std::size_t s = 0;
             std::size_t e = 0;
             if (!isNonNegativeIntJson(edit["startOffset"], s) ||
-                !isNonNegativeIntJson(edit["endOffset"], e)) {
+                !isNonNegativeIntJson(edit["endOffset"], e) ||
+                e < s) {
                 err = OpError{"invalid_delta", "Invalid text-document edit offsets"};
                 return false;
             }
@@ -266,9 +306,28 @@ bool applyTextDocumentDelta(Ordered& doc, bool wrapped, const Ordered& delta, Op
             }
             curText = applied.text;
         }
-    } else if (delta.contains("text") && delta["text"].is_string()) {
+    } else if (hasText) {
+        if (!delta["text"].is_string()) {
+            err = OpError{"invalid_delta", "text-document delta text must be a string"};
+            return false;
+        }
         curText = delta["text"].get<std::string>();
     }
+
+    if (delta.contains("byteLength")) {
+        std::size_t expectedBytes = 0;
+        if (!isNonNegativeIntJson(delta["byteLength"], expectedBytes) || expectedBytes != curText.size()) {
+            err = OpError{"delta_mismatch", "Resulting text byteLength does not match delta byteLength"};
+            return false;
+        }
+    }
+    if (delta.contains("contentHash")) {
+        if (!delta["contentHash"].is_string() || delta["contentHash"].get<std::string>() != sha256Hex(curText)) {
+            err = OpError{"delta_mismatch", "Resulting text contentHash does not match delta contentHash"};
+            return false;
+        }
+    }
+
     writeText(doc, wrapped, std::move(curText));
     return true;
 }

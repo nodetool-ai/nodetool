@@ -63,6 +63,7 @@ import {
   findSavedAssetReferences,
   findSavedDbAssetReferences,
   formatAssetInUseMessage,
+  notifyUndoEntriesRemoved,
   pruneDocumentUndoReferences,
   scanSavedFilesystemAssetReferences,
   undoHitsToAssetReferenceHits,
@@ -565,6 +566,136 @@ async function runInDbTransaction<T>(body: () => Promise<T>): Promise<T> {
     return body();
   }
   return withTransaction(body);
+}
+
+const ASSET_LIVE_KINDS = ["model3d", "text-document"] as const;
+type AssetLiveDocumentKind = (typeof ASSET_LIVE_KINDS)[number];
+
+const TEXT_DOCUMENT_EXTENSIONS =
+  /\.(md|markdown|txt|json|yaml|yml|toml|csv|xml|html|htm|js|mjs|cjs|ts|tsx|jsx|css|sql|py|sh|rs|cpp|h)$/i;
+
+function inferredLiveKindForAsset(
+  asset: Pick<Asset, "content_type" | "name">
+): AssetLiveDocumentKind | null {
+  const ct = asset.content_type.toLowerCase();
+  if (
+    ct === "model/gltf-binary" ||
+    ct === "model/gltf+json" ||
+    /\.(glb|gltf)$/i.test(asset.name)
+  ) {
+    return "model3d";
+  }
+  if (
+    ct.startsWith("text/") ||
+    ct === "application/json" ||
+    ct === "application/xml" ||
+    ct === "application/yaml" ||
+    ct === "application/x-yaml" ||
+    ct === "application/javascript" ||
+    TEXT_DOCUMENT_EXTENSIONS.test(asset.name)
+  ) {
+    return "text-document";
+  }
+  return null;
+}
+
+function sqlParam(index: number): string {
+  return getDbType() === "postgres" ? `$${index}` : "?";
+}
+
+async function liveTableExists(tableName: string): Promise<boolean> {
+  const query =
+    getDbType() === "postgres"
+      ? "SELECT 1 AS found FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1 LIMIT 1"
+      : "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1";
+  const { rows } = await executeRawQuery(query, [tableName]);
+  return rows.length > 0;
+}
+
+/**
+ * Inside the guarded asset byte-replacement write transaction, invalidate
+ * incompatible `document_undo_entries` and append a `legacy_save` row to
+ * `document_revision_deltas` (`ASTRA-DOC-BE-1`).
+ */
+async function recordAssetByteReplacementLiveRevision(args: {
+  readonly asset: Asset;
+  readonly beforeRevision: number;
+  readonly nextRevision: number;
+}): Promise<Array<{ kind: string; documentId: string }>> {
+  if (!isDatabaseInitialized()) {
+    return [];
+  }
+  const p1 = sqlParam(1);
+  const p2 = sqlParam(2);
+  const p3 = sqlParam(3);
+  await executeRawQuery(
+    `UPDATE nodetool_assets SET revision = ${p1} WHERE user_id = ${p2} AND id = ${p3}`,
+    [args.nextRevision, args.asset.user_id, args.asset.id]
+  );
+  const trackedKinds = new Set<AssetLiveDocumentKind>();
+  const removedUndoDocs: Array<{ kind: string; documentId: string }> = [];
+
+  if (await liveTableExists("document_undo_entries")) {
+    const { rows: undoKinds } = await executeRawQuery(
+      `SELECT DISTINCT kind FROM document_undo_entries WHERE user_id = ${p1} AND kind IN ('model3d', 'text-document') AND document_id = ${p2}`,
+      [args.asset.user_id, args.asset.id]
+    );
+    if (undoKinds.length > 0) {
+      for (const row of undoKinds) {
+        const rawKind = row["kind"];
+        if (rawKind === "model3d" || rawKind === "text-document") {
+          trackedKinds.add(rawKind);
+          removedUndoDocs.push({ kind: rawKind, documentId: args.asset.id });
+        }
+      }
+      await executeRawQuery(
+        `DELETE FROM document_undo_entries WHERE user_id = ${p1} AND kind IN ('model3d', 'text-document') AND document_id = ${p2}`,
+        [args.asset.user_id, args.asset.id]
+      );
+    }
+  }
+
+  const hasDeltasTable = await liveTableExists("document_revision_deltas");
+  if (hasDeltasTable) {
+    const { rows: deltaKinds } = await executeRawQuery(
+      `SELECT DISTINCT kind FROM document_revision_deltas WHERE user_id = ${p1} AND kind IN ('model3d', 'text-document') AND document_id = ${p2}`,
+      [args.asset.user_id, args.asset.id]
+    );
+    for (const row of deltaKinds) {
+      const rawKind = row["kind"];
+      if (rawKind === "model3d" || rawKind === "text-document") {
+        trackedKinds.add(rawKind);
+      }
+    }
+  }
+
+  if (trackedKinds.size === 0) {
+    const inferred = inferredLiveKindForAsset(args.asset);
+    if (inferred) {
+      trackedKinds.add(inferred);
+    }
+  }
+
+  if (hasDeltasTable && trackedKinds.size > 0) {
+    const p4 = sqlParam(4);
+    const p5 = sqlParam(5);
+    const p6 = sqlParam(6);
+    for (const kind of trackedKinds) {
+      await executeRawQuery(
+        `INSERT INTO document_revision_deltas (kind, document_id, user_id, revision, base_revision, transition_type, mutation_id, actor_instance, delta_json, delta_omitted, delta_bytes, created_at) VALUES (${p1}, ${p2}, ${p3}, ${p4}, ${p5}, 'legacy_save', NULL, 'asset-backend', NULL, 1, 0, ${p6}) ON CONFLICT DO NOTHING`,
+        [
+          kind,
+          args.asset.id,
+          args.asset.user_id,
+          args.nextRevision,
+          args.beforeRevision,
+          args.asset.updated_at
+        ]
+      );
+    }
+  }
+
+  return removedUndoDocs;
 }
 
 // ── WorkspaceAssetBackend ───────────────────────────────────────────────────
@@ -1581,6 +1712,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
       // Legacy asset without project file or external path.
       if (!hasProjectFile && !isExternal) {
         if (bytes !== null) {
+          let removedUndoDocs: Array<{ kind: string; documentId: string }> = [];
           const outcome = await storeLegacyAssetBytes(asset, async () => {
             const adapter = this.getAdapter();
             const key = getAssetStorageKey(
@@ -1596,8 +1728,46 @@ export class WorkspaceAssetBackend implements AssetBackend {
               : null;
             await adapter.store(key, bytes, asset.content_type);
             asset.size = bytes.byteLength;
+            await waitForNextMillisecond(previousUpdatedAt);
             try {
-              await saveRow();
+              removedUndoDocs = await runInDbTransaction(async () => {
+                const locked = isDatabaseInitialized()
+                  ? getDbType() === "postgres"
+                    ? await lockAssetRowForUpdate(asset.user_id, asset.id)
+                    : await Asset.find(asset.user_id, asset.id)
+                  : null;
+                if (isDatabaseInitialized() && !locked) {
+                  throw new AssetNotFoundError("Asset not found");
+                }
+                if (
+                  locked &&
+                  input.expectedUpdatedAt !== undefined &&
+                  locked.updated_at !== input.expectedUpdatedAt
+                ) {
+                  throw new AssetConflictError(
+                    "Asset was modified since last read (optimistic concurrency conflict)"
+                  );
+                }
+                if (
+                  locked &&
+                  input.expectedMetadata !== undefined &&
+                  !isDeepStrictEqual(locked.metadata, input.expectedMetadata)
+                ) {
+                  throw new AssetConflictError(
+                    "Asset metadata changed. Reload it and try again."
+                  );
+                }
+                const beforeRevision = isDatabaseInitialized()
+                  ? ((await Asset.find(asset.user_id, asset.id))?.revision ?? 0)
+                  : (asset.revision ?? 0);
+                asset.revision = beforeRevision + 1;
+                await saveRow();
+                return recordAssetByteReplacementLiveRevision({
+                  asset,
+                  beforeRevision,
+                  nextRevision: asset.revision
+                });
+              });
             } catch (error) {
               if (previousBytes) {
                 await adapter
@@ -1608,6 +1778,10 @@ export class WorkspaceAssetBackend implements AssetBackend {
             }
           });
           if (outcome === "stored") {
+            await notifyUndoEntriesRemoved({
+              userId: asset.user_id,
+              removed: removedUndoDocs
+            });
             await this.deleteDerivedObjects(asset);
             return asset;
           }
@@ -1621,6 +1795,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
       const fileChanges: ProjectAssetFileChange[] = [];
       const isPostgres = isDatabaseInitialized() && getDbType() === "postgres";
       let committedInTx = false;
+      let removedUndoDocs: Array<{ kind: string; documentId: string }> = [];
       try {
         if (bytes !== null) {
           const replaced = await replaceProjectAssetBytes(asset, bytes, {
@@ -1670,13 +1845,19 @@ export class WorkspaceAssetBackend implements AssetBackend {
           }
         };
 
-        if (isPostgres && bytes !== null) {
-          await runInDbTransaction(async () => {
-            const locked = await lockAssetRowForUpdate(asset.user_id, asset.id);
-            if (!locked) {
+        if (bytes !== null) {
+          await waitForNextMillisecond(previousUpdatedAt);
+          removedUndoDocs = await runInDbTransaction(async () => {
+            const locked = isDatabaseInitialized()
+              ? isPostgres
+                ? await lockAssetRowForUpdate(asset.user_id, asset.id)
+                : await Asset.find(asset.user_id, asset.id)
+              : null;
+            if (isDatabaseInitialized() && !locked) {
               throw new AssetNotFoundError("Asset not found");
             }
             if (
+              locked &&
               input.expectedUpdatedAt !== undefined &&
               locked.updated_at !== input.expectedUpdatedAt
             ) {
@@ -1685,6 +1866,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
               );
             }
             if (
+              locked &&
               input.expectedMetadata !== undefined &&
               !isDeepStrictEqual(locked.metadata, input.expectedMetadata)
             ) {
@@ -1692,11 +1874,23 @@ export class WorkspaceAssetBackend implements AssetBackend {
                 "Asset metadata changed. Reload it and try again."
               );
             }
+            const beforeRevision = isDatabaseInitialized()
+              ? ((await Asset.find(asset.user_id, asset.id))?.revision ?? 0)
+              : (asset.revision ?? 0);
+            asset.revision = beforeRevision + 1;
             await persistRow();
-            for (const change of fileChanges) {
-              await change.commit();
+            const removed = await recordAssetByteReplacementLiveRevision({
+              asset,
+              beforeRevision,
+              nextRevision: asset.revision
+            });
+            if (isPostgres) {
+              for (const change of fileChanges) {
+                await change.commit();
+              }
+              committedInTx = true;
             }
-            committedInTx = true;
+            return removed;
           });
         } else {
           await persistRow();
@@ -1715,6 +1909,10 @@ export class WorkspaceAssetBackend implements AssetBackend {
         }
       }
       if (bytes !== null) {
+        await notifyUndoEntriesRemoved({
+          userId: asset.user_id,
+          removed: removedUndoDocs
+        });
         await this.deleteDerivedObjects(asset);
       }
       return asset;
@@ -2400,6 +2598,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
       const stagedFile = file
         ? await this.stageReversibleFileDelete(file)
         : null;
+      const prunedUndoDocs: Array<{ kind: string; documentId: string }> = [];
       try {
         await runInDbTransaction(async () => {
           if (!force && isDatabaseInitialized()) {
@@ -2426,7 +2625,12 @@ export class WorkspaceAssetBackend implements AssetBackend {
               }
               await pruneDocumentUndoReferences(
                 txCurrent.user_id,
-                txDb.undoHits
+                txDb.undoHits,
+                {
+                  onUndoEntriesRemoved: (event) => {
+                    prunedUndoDocs.push(...event.removed);
+                  }
+                }
               );
             }
           }
@@ -2439,6 +2643,10 @@ export class WorkspaceAssetBackend implements AssetBackend {
         throw error;
       }
       await stagedFile?.commit();
+      await notifyUndoEntriesRemoved({
+        userId: current.user_id,
+        removed: prunedUndoDocs
+      });
       committedRow = current;
     });
 
@@ -2491,6 +2699,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
           commit(): Promise<void>;
           undo(): Promise<void>;
         }> = [];
+        const prunedUndoDocs: Array<{ kind: string; documentId: string }> = [];
         try {
           for (const asset of assets) {
             const file = await requireProjectAssetFile(asset);
@@ -2512,7 +2721,11 @@ export class WorkspaceAssetBackend implements AssetBackend {
                 if (!clearUndoReferences) {
                   throw createUndoOnlyAssetInUseError(txDb.undoHits);
                 }
-                await pruneDocumentUndoReferences(userId, txDb.undoHits);
+                await pruneDocumentUndoReferences(userId, txDb.undoHits, {
+                  onUndoEntriesRemoved: (event) => {
+                    prunedUndoDocs.push(...event.removed);
+                  }
+                });
               }
             }
             if (assets.length > 0) {
@@ -2535,6 +2748,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
           throw error;
         }
         await this.commitStagedDeletes(stagedFiles);
+        await notifyUndoEntriesRemoved({ userId, removed: prunedUndoDocs });
         return {
           deleted: deletingIds,
           deletedAssets: assets,
@@ -2604,6 +2818,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
       commit(): Promise<void>;
       undo(): Promise<void>;
     }> = [];
+    const prunedUndoDocs: Array<{ kind: string; documentId: string }> = [];
     try {
       for (const member of tree) {
         if (member.content_type !== "folder") {
@@ -2627,7 +2842,11 @@ export class WorkspaceAssetBackend implements AssetBackend {
             if (!clearUndoReferences) {
               throw createUndoOnlyAssetInUseError(txDb.undoHits);
             }
-            await pruneDocumentUndoReferences(userId, txDb.undoHits);
+            await pruneDocumentUndoReferences(userId, txDb.undoHits, {
+              onUndoEntriesRemoved: (event) => {
+                prunedUndoDocs.push(...event.removed);
+              }
+            });
           }
         }
         const nonFolderIds = tree
@@ -2650,6 +2869,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
       throw error;
     }
     await this.commitStagedDeletes(stagedFiles);
+    await notifyUndoEntriesRemoved({ userId, removed: prunedUndoDocs });
     for (const member of tree) {
       if (member.content_type !== "folder") {
         await this.deleteAssetObjects(member);

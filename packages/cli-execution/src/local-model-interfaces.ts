@@ -49,6 +49,7 @@ export async function localModelInterfaces(): Promise<ProcessingContextModelInte
     DaemonDocumentBackend,
     DocumentUnsupportedError,
     hasDocumentBackendResolver,
+    resolveDocumentBackend,
     setDocumentBackendResolver
   } = await import("@nodetool-ai/document-services/backend");
   const { DOCUMENT_LIVE_CAPABILITY } = await import("@nodetool-ai/protocol");
@@ -133,7 +134,13 @@ export async function localModelInterfaces(): Promise<ProcessingContextModelInte
     return cliDaemonDocumentBackends.get(client) ?? null;
   };
 
-  setDocumentBackendPortResolver(resolveCliDaemonDocumentBackend);
+  setDocumentBackendPortResolver((userId) => {
+    const daemon = resolveCliDaemonDocumentBackend(userId);
+    if (daemon) {
+      return daemon;
+    }
+    return hasDocumentBackendResolver() ? resolveDocumentBackend(userId) : null;
+  });
 
   if (!hasDocumentBackendResolver()) {
     const initialDaemonDocs = resolveCliDaemonDocumentBackend(

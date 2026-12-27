@@ -15,9 +15,11 @@ import {
   encodeFrame,
   encodeFrameParts,
   FrameDecoder,
+  FrameError,
   FrameType,
   headerText,
   isWellFormed,
+  MAX_HEADER_BYTES,
   type Frame
 } from "./frame.js";
 import {
@@ -587,6 +589,21 @@ export class DaemonClient {
     }
     if (payload !== undefined && !(payload instanceof Uint8Array)) {
       return Promise.reject(new DaemonError(ClientErrorCode.validation, "the payload must be a Uint8Array"));
+    }
+    // Check encoded request header size before queueing so requests exceeding
+    // the 1 MiB frame header bound fail deterministically with `too_large`
+    // (`ASTRA-DOC-BE-46`). Reserve 9 digits for `id` so queued wire-id growth
+    // cannot pass here and fail later inside `pump()`.
+    const idForHeaderCheck = Math.max(this.nextWireId, 999_999_999);
+    const headerBytes = Buffer.byteLength(requestText(idForHeaderCheck, method, priority, paramsText), "utf8");
+    if (headerBytes > MAX_HEADER_BYTES) {
+      return Promise.reject(
+        new DaemonError(
+          ClientErrorCode.tooLarge,
+          `the request header is ${headerBytes} bytes, above the daemon's limit of ${MAX_HEADER_BYTES} bytes`,
+          { limit: MAX_HEADER_BYTES, headerBytes }
+        )
+      );
     }
     const body = payload ?? new Uint8Array();
     const limit = this.welcomeValue.limits.maxPayloadBytes;
@@ -1830,7 +1847,24 @@ export class DaemonClient {
         } catch (error) {
           this.pending.delete(best.localId);
           rejectedLocally = true;
-          this.settle(best, new DaemonError(ClientErrorCode.validation, `the request does not fit a frame: ${(error as Error).message}`));
+          const isTooLarge =
+            error instanceof FrameError &&
+            (error.code === "header_too_long" || error.code === "frame_too_long");
+          this.settle(
+            best,
+            new DaemonError(
+              isTooLarge ? ClientErrorCode.tooLarge : ClientErrorCode.validation,
+              `the request does not fit a frame: ${(error as Error).message}`,
+              isTooLarge
+                ? {
+                    limit:
+                      error.code === "header_too_long"
+                        ? MAX_HEADER_BYTES
+                        : bounds.maxFrameLen
+                  }
+                : undefined
+            )
+          );
           continue;
         }
         this.nextWireId += 1;

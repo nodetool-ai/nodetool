@@ -67,6 +67,24 @@ export const NATIVE_SERVICES = Object.freeze([
     description: target => `The native NodeTool graph runner binary for ${target}`,
     readmeBody: "the `nodetool-graph-runner` executable and its runtime library directory. `@nodetool-ai/native-runtime` installs this package on a matching host.",
     manifestExtras: Object.freeze({})
+  }),
+  Object.freeze({
+    id: "document-cores",
+    packagePrefix: "document-cores",
+    bundlePrefix: "nodetool-document-cores",
+    hostPackage: "@nodetool-ai/document-cores",
+    hostDir: "packages/document-cores",
+    platformsFile: "packages/document-cores/platforms.json",
+    repoDirectory: "native/document-cores",
+    executables: Object.freeze([
+      "nodetool_document_cores_napi.node"
+    ]),
+    dataFiles: Object.freeze([NOTICES_FILE]),
+    description: target => `The native NodeTool N-API v8 document core addon for ${target}`,
+    readmeBody: "the `nodetool_document_cores_napi.node` N-API v8 addon. `@nodetool-ai/document-cores` installs this package on a matching host and falls back to `@nodetool-ai/document-cores-wasm` when absent.",
+    manifestExtras: Object.freeze({
+      main: "bin/nodetool_document_cores_napi.node"
+    })
   })
 ]);
 
@@ -98,7 +116,7 @@ export function serviceBundleDirName(serviceOrId, target) {
 export function executablesForTarget(serviceOrId, target) {
   const service = typeof serviceOrId === "string" ? nativeServiceById(serviceOrId) : serviceOrId;
   return target.startsWith("win32-")
-    ? service.executables.map(name => `${name}.exe`)
+    ? service.executables.map(name => (name.endsWith(".node") ? name : `${name}.exe`))
     : [...service.executables];
 }
 

@@ -27,7 +27,116 @@ import {
 import { mergeByUnits, type MergeConflict } from "../../stores/documentMerge";
 import { useConflictStore } from "../../stores/ConflictStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
+import {
+  createStoryboardLiveSession,
+  storyboardBoardToLiveDocument,
+  type StoryboardBufferedAction,
+  type StoryboardLiveSession
+} from "../../stores/storyboard/storyboardLiveSession";
+import type { DocumentsLiveTrpcClient } from "../../stores/workflowLiveSession";
 import { storyboardMergeAdapter } from "../../stores/storyboard/merge";
+
+function getDocumentsLiveClient(): DocumentsLiveTrpcClient | undefined {
+  return (
+    trpcClient as unknown as { documents?: { live?: DocumentsLiveTrpcClient } }
+  ).documents?.live;
+}
+
+const retainedStoryboardLiveSessions = new Map<
+  string,
+  { session: StoryboardLiveSession; refs: number }
+>();
+
+function retainStoryboardLiveSession(boardId: string): () => void {
+  const existing = retainedStoryboardLiveSessions.get(boardId);
+  if (existing && !existing.session.isDisposed()) {
+    existing.refs += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      releaseStoryboardLiveSession(boardId, existing.session);
+    };
+  }
+  const liveClient = getDocumentsLiveClient();
+  const initialBoard = useStoryboardStore.getState().boards[boardId];
+  if (!liveClient || !initialBoard) {
+    return () => {};
+  }
+  const session = createStoryboardLiveSession({
+    storyboardId: boardId,
+    initialDocument: storyboardBoardToLiveDocument(initialBoard),
+    trpcLiveClient: liveClient,
+    fetchInitialSnapshot: true,
+    onDelta: (delta) => {
+      useStoryboardStore.getState().applyLiveDelta(boardId, delta);
+    },
+    onSnapshotReset: (doc, revision) => {
+      useStoryboardStore.getState().applyLiveSnapshot(boardId, doc, revision);
+    },
+    onHistoryChange: (history) => {
+      useStoryboardStore.getState().setLiveHistory(boardId, history);
+    },
+    onRevisionChange: (revision) => {
+      useStoryboardStore.getState().setLiveRevision(boardId, revision);
+    },
+    onConflict: (notice) => {
+      useNotificationStore.getState().addNotification({
+        type: "warning",
+        alert: true,
+        dismissable: true,
+        dedupeKey: `storyboard-live-conflict:${boardId}`,
+        replaceExisting: true,
+        content: notice.message
+      });
+    },
+    onInitError: (_error, buffered: readonly StoryboardBufferedAction[]) => {
+      const entry = retainedStoryboardLiveSessions.get(boardId);
+      if (entry?.session === session) {
+        retainedStoryboardLiveSessions.delete(boardId);
+      }
+      if (useStoryboardStore.getState().liveSessions[boardId] === session) {
+        useStoryboardStore.getState().detachLiveSession(boardId);
+      }
+      if (buffered.length > 0) {
+        useStoryboardSaveStatusStore.getState().setStatus(boardId, "unsaved");
+      }
+    }
+  });
+  retainedStoryboardLiveSessions.set(boardId, { session, refs: 1 });
+  useStoryboardStore.getState().attachLiveSession(boardId, session);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    releaseStoryboardLiveSession(boardId, session);
+  };
+}
+
+function releaseStoryboardLiveSession(
+  boardId: string,
+  session: StoryboardLiveSession
+): void {
+  const entry = retainedStoryboardLiveSessions.get(boardId);
+  if (!entry || entry.session !== session) {
+    return;
+  }
+  entry.refs -= 1;
+  if (entry.refs > 0) {
+    return;
+  }
+  retainedStoryboardLiveSessions.delete(boardId);
+  if (useStoryboardStore.getState().liveSessions[boardId] === session) {
+    useStoryboardStore.getState().detachLiveSession(boardId);
+  } else {
+    session.dispose();
+  }
+}
+
+function hasActiveStoryboardLiveSession(boardId: string): boolean {
+  const session = useStoryboardStore.getState().liveSessions[boardId];
+  return Boolean(session && !session.isDisposed());
+}
 import { useStoryboardSaveStatusStore } from "../../stores/storyboard/StoryboardSaveStatusStore";
 import { isPermanentSaveError } from "../../utils/saveErrors";
 import {
@@ -428,8 +537,23 @@ export const useStoryboardServerSync = (
       initialLoadReady
         ? (store.getState().serverRevisions[boardId] ?? null)
         : null;
+    let releaseLiveSession: (() => void) | null = null;
+    const ensureLiveSession = (): void => {
+      if (disposed || readOnly || releaseLiveSession) return;
+      if (!getDocumentsLiveClient()) return;
+      if (!store.getState().serverRevisions[boardId]) return;
+      if (!store.getState().boards[boardId]) return;
+      releaseLiveSession = retainStoryboardLiveSession(boardId);
+      syncedRef.current = store.getState().boards[boardId] ?? null;
+    };
+
     const flushNow = async (): Promise<StoryboardSaveResult> => {
       await loadPromiseRef.current;
+      const live = store.getState().liveSessions[boardId];
+      if (live && !live.isDisposed()) {
+        await live.flush();
+        return { ok: true, updatedAt: currentRevision() };
+      }
       return controller
         ? controller.flush()
         : { ok: true, updatedAt: currentRevision() };
@@ -439,6 +563,10 @@ export const useStoryboardServerSync = (
       ? () => {}
       : store.subscribe((state, prev) => {
           if (sameContent(state.boards[boardId], prev.boards[boardId])) return;
+          if (hasActiveStoryboardLiveSession(boardId)) {
+            syncedRef.current = state.boards[boardId] ?? null;
+            return;
+          }
           if (sameContent(state.boards[boardId], syncedRef.current)) return;
           if (!state.serverRevisions[boardId]) return;
           controller?.markDirty();
@@ -446,8 +574,13 @@ export const useStoryboardServerSync = (
 
     const unwatch = registerDocumentSync("storyboard", boardId, {
       localRevision: currentRevision,
-      isDirty,
+      isDirty: () => !hasActiveStoryboardLiveSession(boardId) && isDirty(),
       reload: () => {
+        const live = store.getState().liveSessions[boardId];
+        if (live && !live.isDisposed()) {
+          void live.reconcile();
+          return;
+        }
         void load();
       },
       // A read-only view that sees a dirty board is sharing the store with an
@@ -455,6 +588,11 @@ export const useStoryboardServerSync = (
       merge: readOnly
         ? undefined
         : (notice) => {
+            const live = store.getState().liveSessions[boardId];
+            if (live && !live.isDisposed()) {
+              void live.reconcile();
+              return;
+            }
             if (controller?.isSaving()) {
               pendingNotices.push(notice);
               return;
@@ -468,8 +606,11 @@ export const useStoryboardServerSync = (
       retryDelayMs: RETRY_DELAY_MS,
       getDraft: () => store.getState().boards[boardId] ?? null,
       getRevision: currentRevision,
-      isDirty,
+      isDirty: () => !hasActiveStoryboardLiveSession(boardId) && isDirty(),
       save: async (board, revision) => {
+        if (hasActiveStoryboardLiveSession(boardId)) {
+          return { updatedAt: revision };
+        }
         const updated = await trpcClient.storyboards.update.mutate({
           id: boardId,
           baseUpdatedAt: revision,
@@ -518,6 +659,9 @@ export const useStoryboardServerSync = (
     if (!readOnly) registerStoryboardSaver(boardId, flushNow);
     loadPromiseRef.current = load().then((loaded) => {
       if (disposed) return;
+      if (loaded) {
+        ensureLiveSession();
+      }
       setLoadState(loaded ? "ready" : "error");
     });
     void loadPromiseRef.current;
@@ -529,6 +673,11 @@ export const useStoryboardServerSync = (
       unsubscribe();
       useConflictStore.getState().clear(`storyboard:${boardId}`);
       controller?.dispose();
+      const release = releaseLiveSession;
+      releaseLiveSession = null;
+      if (release) {
+        release();
+      }
     };
   }, [boardId, retryToken, readOnly]);
 

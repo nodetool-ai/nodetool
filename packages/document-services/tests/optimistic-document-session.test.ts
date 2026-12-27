@@ -1330,7 +1330,7 @@ describe("OptimisticDocumentSession (D2 §3 & Testing Decisions §3)", () => {
       initialRevision: 1,
       initialHistory: EMPTY_DOCUMENT_HISTORY_SUMMARY,
       maxPendingOps: 2,
-      maxQueueBytes: 512,
+      maxQueueBytes: 4096,
       onDelta
     });
 
@@ -1383,5 +1383,835 @@ describe("OptimisticDocumentSession (D2 §3 & Testing Decisions §3)", () => {
     await delay(10);
     expect(onDelta.mock.calls.length).toBe(deltaCountBeforeDispose);
     byteSession.dispose();
+  });
+
+  // ── Astra R1 regression tests (BE-19..23, BE-42..45) ────────────────────
+
+  it("BE-19: catch-up invalidates server mirrors when multiple deltas lack per-entry history and keeps distinct entries when per-entry history is present", async () => {
+    const h = createHarness({ autoBroadcastWs: false });
+
+    const r1 = await h.innerBackend.applyOp({
+      userId: "bob",
+      kind: "workflow",
+      id: "wf-live",
+      op: { op: "renameNode", id: "n1", label: "Edit1" },
+      expectedRevision: 0,
+      mutationId: "1".repeat(32),
+      label: "Edit 1"
+    });
+    const r2 = await h.innerBackend.applyOp({
+      userId: "bob",
+      kind: "workflow",
+      id: "wf-live",
+      op: { op: "renameNode", id: "n2", label: "Edit2" },
+      expectedRevision: 1,
+      mutationId: "2".repeat(32),
+      label: "Edit 2"
+    });
+
+    // Deliver rev 2 (gap 0 -> 2) without per-entry history on deltas -> mirrors must invalidate, not merge.
+    h.session.handleChangeEvent({
+      kind: "workflow",
+      id: "wf-live",
+      baseRevision: 1,
+      revision: 2,
+      mutationId: "2".repeat(32),
+      delta: r2.delta,
+      history: r2.history
+    });
+    await h.session.flush();
+    expect(h.session.getConfirmedRevision()).toBe(2);
+    expect(h.session.getStateSnapshot().confirmedUndoMirrorDepth).toBe(0);
+    expect(h.session.getHistorySummary().undoDepth).toBe(2);
+
+    // Server undo removes only Edit 2, retaining Edit 1.
+    const u = h.session.undo({ allowCrossUserUndo: true });
+    expect(u.mode).toBe("server_undo");
+    await h.session.flush();
+    expect(h.session.getConfirmedDoc().nodes["n1"].label).toBe("Edit1");
+    expect(h.session.getConfirmedDoc().nodes["n2"].label).toBe("Second");
+
+    // Now test catch-up WITH per-entry history attached to each delta -> entries stay separate!
+    const h2 = createHarness({
+      autoBroadcastWs: false,
+      wrapBackend: (inner) => ({
+        getSnapshot: (req) => inner.getSnapshot(req),
+        async getDeltasSince(req) {
+          const res = await inner.getDeltasSince(req);
+          return {
+            ...res,
+            deltas: res.deltas.map((d) => ({
+              ...d,
+              history: d.revision === 1 ? e1.history : e2.history
+            }))
+          };
+        },
+        applyOp: (req) => inner.applyOp(req),
+        applyBatch: (req) => inner.applyBatch(req),
+        commitPatch: (req) => inner.commitPatch(req),
+        undo: (req) => inner.undo(req),
+        redo: (req) => inner.redo(req),
+        checkpoint: (req) => inner.checkpoint(req),
+        emitUiHint: (req) => inner.emitUiHint(req),
+        saveLegacy: (req) => inner.saveLegacy(req)
+      })
+    });
+    const e1 = await h2.innerBackend.applyOp({
+      userId: "bob",
+      kind: "workflow",
+      id: "wf-live",
+      op: { op: "renameNode", id: "n1", label: "PerEntry1" },
+      expectedRevision: 0,
+      mutationId: "3".repeat(32),
+      label: "PerEntry 1"
+    });
+    const e2 = await h2.innerBackend.applyOp({
+      userId: "bob",
+      kind: "workflow",
+      id: "wf-live",
+      op: { op: "renameNode", id: "n2", label: "PerEntry2" },
+      expectedRevision: 1,
+      mutationId: "4".repeat(32),
+      label: "PerEntry 2"
+    });
+    h2.session.handleChangeEvent({
+      kind: "workflow",
+      id: "wf-live",
+      baseRevision: 1,
+      revision: 2,
+      mutationId: "4".repeat(32),
+      delta: e2.delta,
+      history: e2.history
+    });
+    await h2.session.flush();
+    expect(h2.session.getStateSnapshot().confirmedUndoMirrorDepth).toBe(2);
+
+    const u2 = h2.session.undo({ allowCrossUserUndo: true });
+    expect(u2.mode).toBe("optimistic_undo_mirror");
+    expect(h2.session.getOptimisticDoc().nodes["n1"].label).toBe("PerEntry1");
+    expect(h2.session.getOptimisticDoc().nodes["n2"].label).toBe("Second");
+    await h2.session.flush();
+    expect(h2.session.getConfirmedDoc().nodes["n1"].label).toBe("PerEntry1");
+    expect(h2.session.getConfirmedDoc().nodes["n2"].label).toBe("Second");
+    // Ensure r1 was used.
+    expect(r1.revision).toBe(1);
+  });
+
+  it("BE-20: blind undo/redo returning deltaOmitted triggers snapshot recovery and emits corrective UI delta", async () => {
+    const h = createHarness({ autoBroadcastWs: false });
+    const largeLabel = "L".repeat(2000);
+    await h.innerBackend.applyOp({
+      userId: "alice",
+      kind: "workflow",
+      id: "wf-live",
+      op: { op: "renameNode", id: "n1", label: largeLabel },
+      expectedRevision: 0,
+      mutationId: "a".repeat(32),
+      label: "Large edit"
+    });
+    const snap = await h.innerBackend.getSnapshot<GraphDoc>({
+      userId: "alice",
+      kind: "workflow",
+      id: "wf-live"
+    });
+
+    let getSnapshotCalls = 0;
+    const deltas: DocumentDelta[] = [];
+    const freshHandle = new TestGraphHandle(snap.document);
+    const freshSession = new OptimisticDocumentSession<GraphDoc>({
+      backend: {
+        ...h.innerBackend,
+        async getSnapshot(req) {
+          getSnapshotCalls += 1;
+          return h.innerBackend.getSnapshot(req);
+        },
+        async undo(req) {
+          const outcome = await h.innerBackend.undo(req);
+          return { ...outcome, delta: undefined, deltaOmitted: true };
+        },
+        async redo(req) {
+          const outcome = await h.innerBackend.redo(req);
+          return { ...outcome, delta: undefined, deltaOmitted: true };
+        }
+      },
+      handle: freshHandle,
+      kind: "workflow",
+      id: "wf-live",
+      userId: "alice",
+      editingInstance: "tab-blind",
+      initialRevision: snap.revision,
+      initialHistory: snap.history,
+      generateId: makeHexIdGenerator("b"),
+      onDelta: (d) => deltas.push(d)
+    });
+
+    const u = freshSession.undo();
+    expect(u.mode).toBe("server_undo");
+    await freshSession.flush();
+    expect(getSnapshotCalls).toBe(1);
+    expect(freshHandle.promoteCount).toBe(0);
+    expect(freshSession.getConfirmedRevision()).toBe(2);
+    expect(freshSession.getConfirmedDoc().nodes["n1"].label).toBe("Start");
+    expect(freshSession.getOptimisticDoc().nodes["n1"].label).toBe("Start");
+    expect(deltas).toHaveLength(1);
+    expect((deltas[0] as GraphDelta).upserted[0].label).toBe("Start");
+
+    // Blind redo with deltaOmitted also triggers snapshot recovery and emits corrective UI delta.
+    const r = freshSession.redo();
+    expect(r.mode).toBe("server_redo");
+    await freshSession.flush();
+    expect(getSnapshotCalls).toBe(2);
+    expect(freshSession.getConfirmedRevision()).toBe(3);
+    expect(freshSession.getConfirmedDoc().nodes["n1"].label).toBe(largeLabel);
+    expect(freshSession.getOptimisticDoc().nodes["n1"].label).toBe(largeLabel);
+    expect(deltas).toHaveLength(2);
+    expect((deltas[1] as GraphDelta).upserted[0].label).toBe(largeLabel);
+  });
+
+  it("BE-21: preserves cancelled split-group tail through confirmation and replays committed redo before older local edits", async () => {
+    let releaseHold!: () => void;
+    let holdGate = new Promise<void>((resolve) => {
+      releaseHold = resolve;
+    });
+    let holdNext = true;
+
+    const h = createHarness({
+      autoBroadcastWs: false,
+      wrapBackend: (inner) => ({
+        getSnapshot: (req) => inner.getSnapshot(req),
+        getDeltasSince: (req) => inner.getDeltasSince(req),
+        async applyOp(req) {
+          if (holdNext) {
+            holdNext = false;
+            await holdGate;
+          }
+          return inner.applyOp(req);
+        },
+        applyBatch: (req) => inner.applyBatch(req),
+        commitPatch: (req) => inner.commitPatch(req),
+        undo: (req) => inner.undo(req),
+        redo: (req) => inner.redo(req),
+        checkpoint: (req) => inner.checkpoint(req),
+        emitUiHint: (req) => inner.emitUiHint(req),
+        saveLegacy: (req) => inner.saveLegacy(req)
+      })
+    });
+
+    // Scenario A: Type A (inFlight), then AB (pending) in same groupId. Undo before confirmation.
+    h.session.applyOp({
+      op: { op: "renameNode", id: "n1", label: "A" },
+      groupId: "typing",
+      label: "Type A"
+    });
+    h.advanceClock(50);
+    h.session.applyOp({
+      op: { op: "renameNode", id: "n1", label: "AB" },
+      groupId: "typing",
+      label: "Type AB"
+    });
+    const splitUndo = h.session.undo();
+    expect(splitUndo.mode).toBe("split_group_undo");
+    expect(h.session.getOptimisticDoc().nodes["n1"].label).toBe("Start");
+
+    // Let A and undo(A) confirm on server, then redo once -> must restore AB!
+    releaseHold();
+    await h.session.flush();
+    expect(h.session.getConfirmedDoc().nodes["n1"].label).toBe("Start");
+
+    const redoRes = h.session.redo();
+    expect(redoRes.mode).toBe("optimistic_redo_mirror");
+    expect(h.session.getOptimisticDoc().nodes["n1"].label).toBe("AB");
+    await h.session.flush();
+    expect(h.session.getConfirmedDoc().nodes["n1"].label).toBe("AB");
+    expect(h.session.getOptimisticDoc().nodes["n1"].label).toBe("AB");
+
+    // Scenario B: E1 confirmed, E2 pending. Undo E2 (local), undo E1 (server).
+    // Redo #1 must restore E1 (via server redo) before E2 (local apply)!
+    const methodOrder: string[] = [];
+    const h2 = createHarness({
+      autoBroadcastWs: false,
+      wrapBackend: (inner) => ({
+        getSnapshot: (req) => inner.getSnapshot(req),
+        getDeltasSince: (req) => inner.getDeltasSince(req),
+        async applyOp(req) {
+          methodOrder.push(`applyOp:${String(req.op["label"])}`);
+          if (req.op["hold"] === true) {
+            await holdGate;
+          }
+          return inner.applyOp(req);
+        },
+        applyBatch: (req) => inner.applyBatch(req),
+        commitPatch: (req) => inner.commitPatch(req),
+        undo: (req) => {
+          methodOrder.push("undo");
+          return inner.undo(req);
+        },
+        redo: (req) => {
+          methodOrder.push("redo");
+          return inner.redo(req);
+        },
+        checkpoint: (req) => inner.checkpoint(req),
+        emitUiHint: (req) => inner.emitUiHint(req),
+        saveLegacy: (req) => inner.saveLegacy(req)
+      })
+    });
+
+    holdGate = new Promise<void>((resolve) => {
+      releaseHold = resolve;
+    });
+    h2.session.applyOp({ op: { op: "renameNode", id: "n1", label: "E1", hold: true }, label: "E1" });
+    h2.session.applyOp({ op: { op: "renameNode", id: "n2", label: "E2" }, label: "E2" });
+    // Undo #1 cancels E2 locally (0 RPCs).
+    const u1 = h2.session.undo();
+    expect(u1.mode).toBe("cancelled_pending");
+    // Undo #2 queues undo of E1.
+    const u2 = h2.session.undo();
+    expect(u2.mode).toBe("optimistic_undo_in_flight");
+
+    releaseHold();
+    await h2.session.flush();
+    expect(h2.session.getConfirmedDoc().nodes["n1"].label).toBe("Start");
+    expect(h2.session.getConfirmedDoc().nodes["n2"].label).toBe("Second");
+
+    methodOrder.length = 0;
+    const rd1 = h2.session.redo();
+    expect(rd1.mode).toBe("optimistic_redo_mirror");
+    await h2.session.flush();
+    expect(h2.session.getConfirmedDoc().nodes["n1"].label).toBe("E1");
+    expect(h2.session.getConfirmedDoc().nodes["n2"].label).toBe("Second");
+
+    const rd2 = h2.session.redo();
+    expect(rd2.mode).toBe("restored_local_redo");
+    await h2.session.flush();
+    expect(h2.session.getConfirmedDoc().nodes["n1"].label).toBe("E1");
+    expect(h2.session.getConfirmedDoc().nodes["n2"].label).toBe("E2");
+    expect(methodOrder).toEqual(["redo", "applyOp:E2"]);
+  });
+
+  it("BE-22: bounds recovery retries when getDeltasSince fails after revision_conflict so flush() never hangs", async () => {
+    let getDeltasAttempts = 0;
+    const h = createHarness({
+      autoBroadcastWs: false,
+      wrapBackend: (inner) => ({
+        getSnapshot: (req) => inner.getSnapshot(req),
+        async getDeltasSince() {
+          getDeltasAttempts += 1;
+          throw new DocumentUnavailableError("Simulated catch-up failure");
+        },
+        async applyOp(req) {
+          throw new DocumentConflictError("revision_conflict", "Stale revision", {
+            currentRevision: 1
+          });
+        },
+        applyBatch: (req) => inner.applyBatch(req),
+        commitPatch: (req) => inner.commitPatch(req),
+        undo: (req) => inner.undo(req),
+        redo: (req) => inner.redo(req),
+        checkpoint: (req) => inner.checkpoint(req),
+        emitUiHint: (req) => inner.emitUiHint(req),
+        saveLegacy: (req) => inner.saveLegacy(req)
+      })
+    });
+
+    const r1 = h.session.applyOp({ op: { op: "renameNode", id: "n1", label: "ConflictEdit" }, label: "Conflict" });
+    expect(r1.ok).toBe(true);
+    await h.session.flush();
+    const outcome = r1.ok ? await r1.settled : undefined;
+
+    expect(outcome).toBeNull();
+    // Initial attempt + maxTransientRetries (default 4) = 5 bounded attempts.
+    expect(getDeltasAttempts).toBe(5);
+    expect(h.session.getStateSnapshot().hasInFlight).toBe(false);
+    expect(h.session.getStateSnapshot().catchUpActive).toBe(false);
+    expect(h.session.getOptimisticDoc().nodes["n1"].label).toBe("Start");
+    expect(h.conflicts.some((c) => c.reason === "transient_failed")).toBe(true);
+  });
+
+  it("BE-23: cross-user undo prompt confirm() binds to captured seq/mutationId and surfaces undo_target_changed when top entry changes", async () => {
+    const h = createHarness({ autoBroadcastWs: false });
+    await h.innerBackend.applyOp({
+      userId: "bob",
+      kind: "workflow",
+      id: "wf-live",
+      op: { op: "renameNode", id: "n1", label: "BobEdit" },
+      expectedRevision: 0,
+      mutationId: "7".repeat(32),
+      label: "Bob edit"
+    });
+    const snap = await h.innerBackend.getSnapshot<GraphDoc>({
+      userId: "alice",
+      kind: "workflow",
+      id: "wf-live"
+    });
+    const prompts: CrossUserUndoPrompt[] = [];
+    const conflicts: OptimisticConflictNotice[] = [];
+    const freshSession = new OptimisticDocumentSession<GraphDoc>({
+      backend: h.innerBackend,
+      handle: new TestGraphHandle(snap.document),
+      kind: "workflow",
+      id: "wf-live",
+      userId: "alice",
+      editingInstance: "tab-23",
+      initialRevision: snap.revision,
+      initialHistory: snap.history,
+      generateId: makeHexIdGenerator("c"),
+      onCrossUserUndoRequired: (p) => prompts.push(p),
+      onConflict: (c) => conflicts.push(c)
+    });
+
+    freshSession.undo();
+    await freshSession.flush();
+    expect(prompts).toHaveLength(1);
+
+    // Edit B lands on server BEFORE Alice clicks confirm (Alice hasn't received WS event yet).
+    const editB = await h.innerBackend.applyOp({
+      userId: "alice",
+      kind: "workflow",
+      id: "wf-live",
+      op: { op: "renameNode", id: "n2", label: "EditB" },
+      expectedRevision: 1,
+      mutationId: "8".repeat(32),
+      label: "Edit B"
+    });
+
+    const confirmRes = prompts[0].confirm();
+    expect(confirmRes.mode).toBe("server_undo");
+    await freshSession.flush();
+
+    // Edit B MUST NOT have been reverted; conflict reason must be undo_target_changed.
+    const afterSnap = await h.innerBackend.getSnapshot<GraphDoc>({
+      userId: "alice",
+      kind: "workflow",
+      id: "wf-live"
+    });
+    expect(afterSnap.document.nodes["n1"].label).toBe("BobEdit");
+    expect(afterSnap.document.nodes["n2"].label).toBe("EditB");
+    expect(conflicts.some((c) => c.reason === "undo_target_changed")).toBe(true);
+
+    // Also verify immediate local rejection when client already knows top entry changed.
+    const localReject = prompts[0].confirm();
+    expect(localReject.mode).toBe("noop");
+    expect(localReject.rpcsQueued).toBe(0);
+    expect(editB.revision).toBe(2);
+  });
+
+  it("BE-42: respects transitionType checkpoint/undo/redo and invalidates server mirrors when legacy event omits transitionType", async () => {
+    const h = createHarness({ autoBroadcastWs: false });
+
+    // Commit edit 1, undo it -> redo depth = 1.
+    h.session.applyOp({ op: { op: "renameNode", id: "n1", label: "V1" }, label: "V1" });
+    await h.session.flush();
+    h.session.undo();
+    await h.session.flush();
+    expect(h.session.getStateSnapshot().confirmedRedoMirrorDepth).toBe(1);
+
+    // Checkpoint event preserves redo mirror.
+    h.session.handleChangeEvent({
+      kind: "workflow",
+      id: "wf-live",
+      baseRevision: 2,
+      revision: 3,
+      transitionType: "checkpoint" as unknown as DocumentChangeEvent["transitionType"],
+      delta: { kind: "workflow", upserted: [], removed: [] }
+    });
+    expect(h.session.getStateSnapshot().confirmedRedoMirrorDepth).toBe(1);
+
+    // Legacy event omitting transitionType invalidates mirrors rather than treating as apply.
+    h.session.handleChangeEvent({
+      kind: "workflow",
+      id: "wf-live",
+      baseRevision: 3,
+      revision: 4,
+      delta: { kind: "workflow", upserted: [{ id: "n1", label: "Legacy", x: 0, y: 0 }], removed: [] }
+    });
+    expect(h.session.getStateSnapshot().confirmedUndoMirrorDepth).toBe(0);
+    expect(h.session.getStateSnapshot().confirmedRedoMirrorDepth).toBe(0);
+  });
+
+  it("BE-43: reconciles mirror depth against authoritative history, clears obsolete mirrors on undo_target_changed, and supports external reconcileHistory()", async () => {
+    const h = createHarness({
+      autoBroadcastWs: false,
+      wrapBackend: (inner) => ({
+        getSnapshot: (req) => inner.getSnapshot(req),
+        getDeltasSince: (req) => inner.getDeltasSince(req),
+        async applyOp(req) {
+          const outcome = await inner.applyOp(req);
+          // Simulate server retention cap permitting only 1 undo entry.
+          return {
+            ...outcome,
+            history: { ...outcome.history, undoDepth: Math.min(outcome.history.undoDepth, 1) }
+          };
+        },
+        applyBatch: (req) => inner.applyBatch(req),
+        commitPatch: (req) => inner.commitPatch(req),
+        undo: (req) => inner.undo(req),
+        redo: (req) => inner.redo(req),
+        checkpoint: (req) => inner.checkpoint(req),
+        emitUiHint: (req) => inner.emitUiHint(req),
+        saveLegacy: (req) => inner.saveLegacy(req)
+      })
+    });
+
+    h.session.applyOp({ op: { op: "renameNode", id: "n1", label: "First" }, label: "First" });
+    await h.session.flush();
+    h.session.applyOp({ op: { op: "renameNode", id: "n2", label: "Second" }, label: "Second" });
+    await h.session.flush();
+
+    expect(h.session.getStateSnapshot().confirmedUndoMirrorDepth).toBe(1);
+    expect(h.session.getHistorySummary().undoDepth).toBe(1);
+
+    // External prune notification clears the remaining mirror entry without changing revision.
+    h.session.reconcileHistory({
+      ...EMPTY_DOCUMENT_HISTORY_SUMMARY,
+      undoDepth: 0,
+      canUndo: false
+    });
+    expect(h.session.getStateSnapshot().confirmedUndoMirrorDepth).toBe(0);
+    expect(h.session.getHistorySummary().canUndo).toBe(false);
+
+    // Same-revision history-only change event also reconciles.
+    h.session.applyOp({ op: { op: "renameNode", id: "n1", label: "Third" }, label: "Third" });
+    await h.session.flush();
+    expect(h.session.getStateSnapshot().confirmedUndoMirrorDepth).toBe(1);
+    h.session.handleChangeEvent({
+      kind: "workflow",
+      id: "wf-live",
+      baseRevision: h.session.getConfirmedRevision(),
+      revision: h.session.getConfirmedRevision(),
+      history: {
+        ...EMPTY_DOCUMENT_HISTORY_SUMMARY,
+        undoDepth: 0,
+        canUndo: false
+      }
+    });
+    expect(h.session.getStateSnapshot().confirmedUndoMirrorDepth).toBe(0);
+  });
+
+  it("BE-44: rolls back provisional optimistic apply and preserves redo/UI when queue_full or queue_bytes_exceeded rejects", async () => {
+    let releaseHold!: () => void;
+    const holdGate = new Promise<void>((resolve) => {
+      releaseHold = resolve;
+    });
+    const deltas: DocumentDelta[] = [];
+    const h = createHarness({
+      autoBroadcastWs: false,
+      wrapBackend: (inner) => ({
+        getSnapshot: (req) => inner.getSnapshot(req),
+        getDeltasSince: (req) => inner.getDeltasSince(req),
+        async applyOp(req) {
+          await holdGate;
+          return inner.applyOp(req);
+        },
+        applyBatch: (req) => inner.applyBatch(req),
+        commitPatch: (req) => inner.commitPatch(req),
+        undo: (req) => inner.undo(req),
+        redo: (req) => inner.redo(req),
+        checkpoint: (req) => inner.checkpoint(req),
+        emitUiHint: (req) => inner.emitUiHint(req),
+        saveLegacy: (req) => inner.saveLegacy(req)
+      })
+    });
+
+    // Build a capped session: 1 inFlight + 1 pending (maxPendingOps: 1).
+    const capSession = new OptimisticDocumentSession<GraphDoc>({
+      backend: {
+        ...h.innerBackend,
+        async applyOp(req) {
+          await holdGate;
+          return h.innerBackend.applyOp(req);
+        }
+      },
+      handle: new TestGraphHandle({ nodes: { n1: { id: "n1", label: "A", x: 0, y: 0 } } }),
+      kind: "workflow",
+      id: "wf-live",
+      userId: "alice",
+      editingInstance: "tab-44",
+      initialRevision: 0,
+      initialHistory: EMPTY_DOCUMENT_HISTORY_SUMMARY,
+      maxPendingOps: 1,
+      maxQueueBytes: 4096,
+      onDelta: (d) => deltas.push(d)
+    });
+
+    capSession.applyOp({ op: { op: "renameNode", id: "n1", label: "InFlight" }, groupId: "g" });
+    capSession.applyOp({ op: { op: "renameNode", id: "n1", label: "Pending" }, groupId: "g" });
+    const deltasBefore = deltas.length;
+    const nodesBefore = Object.keys(capSession.getOptimisticDoc().nodes).length;
+
+    // Op shares groupId "g" so canPotentiallyCoalesce is true, BUT addNode mints an ID -> cannot coalesce!
+    expect(() =>
+      capSession.applyOp({ op: { op: "addNode", label: "MintedReject" }, groupId: "g" })
+    ).toThrow(DocumentQueueLimitError);
+    // Provisional mutation must have been rolled back with NO UI delta emitted.
+    expect(deltas.length).toBe(deltasBefore);
+    expect(Object.keys(capSession.getOptimisticDoc().nodes).length).toBe(nodesBefore);
+    expect(capSession.getOptimisticDoc().nodes["n1"].label).toBe("Pending");
+
+    // Byte cap counts delta + inverseDelta too!
+    const byteDeltas: DocumentDelta[] = [];
+    const byteSession = new OptimisticDocumentSession<GraphDoc>({
+      backend: {
+        ...h.innerBackend,
+        async applyOp(req) {
+          await holdGate;
+          return h.innerBackend.applyOp(req);
+        }
+      },
+      handle: new TestGraphHandle({ nodes: { n1: { id: "n1", label: "S".repeat(60), x: 0, y: 0 } } }),
+      kind: "workflow",
+      id: "wf-live",
+      userId: "alice",
+      editingInstance: "tab-44b",
+      initialRevision: 0,
+      initialHistory: EMPTY_DOCUMENT_HISTORY_SUMMARY,
+      maxQueueBytes: 120,
+      onDelta: (d) => byteDeltas.push(d)
+    });
+    // op payload alone is ~45 bytes (< 120), but op + delta + inverseDelta exceeds 120 bytes!
+    expect(() =>
+      byteSession.applyOp({ op: { op: "renameNode", id: "n1", label: "X" } })
+    ).toThrow(DocumentQueueLimitError);
+    expect(byteDeltas).toHaveLength(0);
+    expect(byteSession.getOptimisticDoc().nodes["n1"].label).toBe("S".repeat(60));
+
+    releaseHold();
+    capSession.dispose();
+    byteSession.dispose();
+  });
+
+  it("BE-45: updates dependent queued requiresMutationId on conflict retry rotation and preserves alias resolution and immutable idSeed", async () => {
+    let conflictCount = 0;
+    const sentOps: Array<{ mutationId: string; idSeed?: string; requiresMutationId?: string; op: DocumentOperation }> = [];
+    const h = createHarness({
+      autoBroadcastWs: false,
+      wrapBackend: (inner) => ({
+        getSnapshot: (req) => inner.getSnapshot(req),
+        getDeltasSince: (req) => inner.getDeltasSince(req),
+        async applyOp(req) {
+          sentOps.push({
+            mutationId: req.mutationId,
+            idSeed: req.idSeed,
+            requiresMutationId: req.requiresMutationId,
+            op: req.op
+          });
+          await delay(20);
+          if (conflictCount < 2 && req.op.op === "addNode") {
+            conflictCount += 1;
+            const rev = await inner.getSnapshot<GraphDoc>({ userId: "bob", kind: "workflow", id: "wf-live" });
+            await inner.applyOp({
+              userId: "bob",
+              kind: "workflow",
+              id: "wf-live",
+              op: { op: "moveNode", id: "n2", x: 100 + conflictCount * 10, y: 0 },
+              expectedRevision: rev.revision,
+              mutationId: conflictCount.toString(16).repeat(32).slice(0, 32),
+              editingInstance: "tab-bob"
+            });
+          }
+          return inner.applyOp(req);
+        },
+        applyBatch: (req) => inner.applyBatch(req),
+        commitPatch: (req) => inner.commitPatch(req),
+        undo: (req) => inner.undo(req),
+        redo: (req) => inner.redo(req),
+        checkpoint: (req) => inner.checkpoint(req),
+        emitUiHint: (req) => inner.emitUiHint(req),
+        saveLegacy: (req) => inner.saveLegacy(req)
+      })
+    });
+
+    const a = h.session.applyOp({ op: { op: "addNode", label: "NodeA" }, label: "Add A" });
+    expect(a.ok).toBe(true);
+    if (!a.ok) return;
+    const b = h.session.applyOp({
+      op: { op: "renameNode", id: "n1", label: "DependsOnA" },
+      requiresMutationId: a.mutationId,
+      label: "Rename n1"
+    });
+    expect(b.ok).toBe(true);
+
+    await h.session.flush();
+
+    const addAttempts = sentOps.filter((s) => s.op.op === "addNode");
+    expect(addAttempts).toHaveLength(3);
+    const committedAId = addAttempts[2].mutationId;
+    expect(committedAId).not.toBe(a.mutationId);
+    expect(addAttempts[2].idSeed).toBe(a.idSeed);
+    expect(h.session.resolveMutationId(a.mutationId)).toBe(committedAId);
+
+    const renameAttempt = sentOps.find((s) => s.op.op === "renameNode");
+    expect(renameAttempt?.requiresMutationId).toBe(committedAId);
+    expect(h.conflicts).toHaveLength(0);
+    expect(h.session.getConfirmedDoc().nodes["n1"].label).toBe("DependsOnA");
+  });
+
+  it("BE-20/BE-22/BE-43/BE-44 edge cases: WS omitted blind undo recovery, non-contiguous recovery failure, undo_target_changed clears mirror, and queue_full preserves redo stack", async () => {
+    // 1. BE-20: WS self-echo with deltaOmitted on blind undo triggers snapshot recovery.
+    const h = createHarness({ autoBroadcastWs: false });
+    await h.innerBackend.applyOp({
+      userId: "alice",
+      kind: "workflow",
+      id: "wf-live",
+      op: { op: "renameNode", id: "n1", label: "BigRemote" },
+      expectedRevision: 0,
+      mutationId: "a".repeat(32),
+      label: "Big edit"
+    });
+    const snap = await h.innerBackend.getSnapshot<GraphDoc>({
+      userId: "alice",
+      kind: "workflow",
+      id: "wf-live"
+    });
+    let releaseUndo!: () => void;
+    const undoGate = new Promise<void>((resolve) => {
+      releaseUndo = resolve;
+    });
+    let snapshotCalls = 0;
+    let undoOutcome!: DocumentMutationOutcome;
+    const wsDeltas: DocumentDelta[] = [];
+    const wsSession = new OptimisticDocumentSession<GraphDoc>({
+      backend: {
+        ...h.innerBackend,
+        async getSnapshot(req) {
+          snapshotCalls += 1;
+          return h.innerBackend.getSnapshot(req);
+        },
+        async undo(req) {
+          undoOutcome = await h.innerBackend.undo(req);
+          await undoGate;
+          return { ...undoOutcome, delta: undefined, deltaOmitted: true };
+        }
+      },
+      handle: new TestGraphHandle(snap.document),
+      kind: "workflow",
+      id: "wf-live",
+      userId: "alice",
+      editingInstance: "tab-ws-blind",
+      initialRevision: snap.revision,
+      initialHistory: snap.history,
+      generateId: makeHexIdGenerator("d"),
+      onDelta: (d) => wsDeltas.push(d)
+    });
+    const blindUndo = wsSession.undo();
+    expect(blindUndo.mode).toBe("server_undo");
+    await delay(10);
+    wsSession.handleChangeEvent({
+      kind: "workflow",
+      id: "wf-live",
+      baseRevision: 1,
+      revision: 2,
+      transitionType: "undo",
+      mutationId: blindUndo.mutationId,
+      deltaOmitted: true,
+      history: undoOutcome.history
+    });
+    releaseUndo();
+    await wsSession.flush();
+    expect(snapshotCalls).toBe(1);
+    expect(wsSession.getConfirmedRevision()).toBe(2);
+    expect(wsSession.getConfirmedDoc().nodes["n1"].label).toBe("Start");
+    expect(wsDeltas).toHaveLength(1);
+
+    // 2. BE-22: undo_target_changed + rejecting getDeltasSince still settles and never hangs.
+    const h2 = createHarness({
+      autoBroadcastWs: false,
+      wrapBackend: (inner) => ({
+        getSnapshot: (req) => inner.getSnapshot(req),
+        async getDeltasSince() {
+          throw new DocumentUnavailableError("catch-up down");
+        },
+        applyOp: (req) => inner.applyOp(req),
+        applyBatch: (req) => inner.applyBatch(req),
+        commitPatch: (req) => inner.commitPatch(req),
+        async undo() {
+          throw new DocumentConflictError("undo_target_changed", "Target pruned");
+        },
+        redo: (req) => inner.redo(req),
+        checkpoint: (req) => inner.checkpoint(req),
+        emitUiHint: (req) => inner.emitUiHint(req),
+        saveLegacy: (req) => inner.saveLegacy(req)
+      })
+    });
+    h2.session.applyOp({ op: { op: "renameNode", id: "n1", label: "WillPrune" }, label: "Prune" });
+    await h2.session.flush();
+    expect(h2.session.getStateSnapshot().confirmedUndoMirrorDepth).toBe(1);
+    const staleUndo = h2.session.undo();
+    await h2.session.flush();
+    expect(staleUndo.settled ? await staleUndo.settled : undefined).toBeNull();
+    // BE-43: undo_target_changed cleared obsolete mirror entry!
+    expect(h2.session.getStateSnapshot().confirmedUndoMirrorDepth).toBe(0);
+    expect(h2.conflicts.some((c) => c.reason === "undo_target_changed")).toBe(true);
+    expect(h2.conflicts.some((c) => c.reason === "transient_failed")).toBe(true);
+
+    // 3. BE-44: queue_full rollback leaves redo stack and optimistic doc intact.
+    let releaseHold!: () => void;
+    const holdGate = new Promise<void>((resolve) => {
+      releaseHold = resolve;
+    });
+    const h3 = createHarness({
+      autoBroadcastWs: false,
+      wrapBackend: (inner) => ({
+        getSnapshot: (req) => inner.getSnapshot(req),
+        getDeltasSince: (req) => inner.getDeltasSince(req),
+        applyOp: (req) => inner.applyOp(req),
+        applyBatch: (req) => inner.applyBatch(req),
+        commitPatch: (req) => inner.commitPatch(req),
+        async undo(req) {
+          await holdGate;
+          return inner.undo(req);
+        },
+        redo: (req) => inner.redo(req),
+        checkpoint: (req) => inner.checkpoint(req),
+        emitUiHint: (req) => inner.emitUiHint(req),
+        saveLegacy: (req) => inner.saveLegacy(req)
+      })
+    });
+    const redoSession = new OptimisticDocumentSession<GraphDoc>({
+      backend: {
+        getSnapshot: (req) => h3.innerBackend.getSnapshot(req),
+        getDeltasSince: (req) => h3.innerBackend.getDeltasSince(req),
+        applyOp: (req) => h3.innerBackend.applyOp(req),
+        applyBatch: (req) => h3.innerBackend.applyBatch(req),
+        commitPatch: (req) => h3.innerBackend.commitPatch(req),
+        async undo(req) {
+          await holdGate;
+          return h3.innerBackend.undo(req);
+        },
+        redo: (req) => h3.innerBackend.redo(req),
+        checkpoint: (req) => h3.innerBackend.checkpoint(req),
+        emitUiHint: (req) => h3.innerBackend.emitUiHint(req),
+        saveLegacy: (req) => h3.innerBackend.saveLegacy(req)
+      },
+      handle: new TestGraphHandle({
+        nodes: {
+          n1: { id: "n1", label: "Start", x: 0, y: 0 },
+          n2: { id: "n2", label: "Second", x: 100, y: 0 }
+        }
+      }),
+      kind: "workflow",
+      id: "wf-live",
+      userId: "alice",
+      editingInstance: "tab-redo-cap",
+      initialRevision: 0,
+      initialHistory: EMPTY_DOCUMENT_HISTORY_SUMMARY,
+      maxPendingOps: 1,
+      maxQueueBytes: 4096,
+      retryBaseDelayMs: 5
+    });
+    redoSession.applyOp({ op: { op: "renameNode", id: "n1", label: "E1" }, label: "E1" });
+    redoSession.applyOp({ op: { op: "renameNode", id: "n2", label: "E2" }, label: "E2" });
+    await redoSession.flush();
+    // Hold undo of E2 inFlight (moves E2 onto redoStack), then fill pending with undo of E1.
+    redoSession.undo();
+    redoSession.undo();
+    expect(redoSession.getStateSnapshot().confirmedRedoMirrorDepth).toBe(1);
+    expect(redoSession.getStateSnapshot().pendingCount).toBe(1);
+    expect(() =>
+      redoSession.applyOp({ op: { op: "addNode", label: "Rejected" } })
+    ).toThrow(DocumentQueueLimitError);
+    expect(redoSession.getStateSnapshot().confirmedRedoMirrorDepth).toBe(1);
+    expect(Object.keys(redoSession.getOptimisticDoc().nodes)).toHaveLength(2);
+    releaseHold();
+    redoSession.dispose();
   });
 });

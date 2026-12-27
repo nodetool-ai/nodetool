@@ -324,4 +324,35 @@ describe("DaemonClient.documents (documents.live.v1)", () => {
       await client.close();
     }
   });
+
+  it("ASTRA-DOC-BE-46: rejects >1 MiB document request headers synchronously with too_large", async () => {
+    const daemon = await startFakeDaemon({
+      capabilities: [DaemonCapability.documentsLive, DaemonCapability.rowsRead, DaemonCapability.changes]
+    });
+    activeDaemons.push(daemon);
+
+    const client = await DaemonClient.connect({
+      dataDir: daemon.dataDir,
+      identity: IDENTITY,
+      start: false
+    });
+    try {
+      const largeText = "a".repeat(1024 * 1024);
+      await expect(
+        client.documents.applyOp({
+          kind: "text-document",
+          id: "doc_large",
+          op: { op: "replaceText", text: largeText },
+          expectedRevision: 0,
+          mutationId: "9".repeat(32)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DaemonError && err.code === ClientErrorCode.tooLarge
+      );
+      expect(daemon.frames()).toHaveLength(0);
+    } finally {
+      await client.close();
+    }
+  });
 });

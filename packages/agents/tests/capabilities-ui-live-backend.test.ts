@@ -371,6 +371,117 @@ describe("ui_* headless DocumentBackend wiring", () => {
         delete_edge_ids: [EDGE_ID],
         delete_node_ids: ["99999999999999999999999999999999"]
       })
-    ).rejects.toThrow(/delete_node_ids\[1\]: Node not found No change was applied\./);
+    ).rejects.toThrow(/delete_node_ids\[0\]: Node not found No change was applied\./);
+  });
+
+  it("translates later graph patch steps against prior staged mutations (ASTRA-DOC-BE-48)", async () => {
+    const newNodeId = "88888888888888888888888888888888";
+    let captured: ApplyDocumentBatchRequest | undefined;
+    const backend: WorkflowDocumentBackendPort = {
+      getSnapshot: vi.fn().mockResolvedValue(makeSnapshot(2)),
+      applyOp: vi.fn(),
+      applyBatch: vi.fn(async (req: ApplyDocumentBatchRequest) => {
+        captured = req;
+        return makeOutcome(2);
+      })
+    };
+
+    const res = (await workflowDocumentCapability("ui_apply_graph_patch").impl(
+      makeRun(backend),
+      {
+        workflow_id: WF_ID,
+        add_nodes: [
+          {
+            id: newNodeId,
+            type: "nodetool.text.Text",
+            position: { x: 20, y: 30 }
+          }
+        ],
+        update_nodes: [
+          {
+            node_id: newNodeId,
+            data: { color: "#ff0000" }
+          },
+          {
+            node_id: newNodeId,
+            data: { collapsed: true }
+          }
+        ]
+      }
+    )) as Record<string, unknown>;
+
+    expect(res["ok"]).toBe(true);
+    expect(captured?.ops).toEqual([
+      expect.objectContaining({ op: "addNode" }),
+      expect.objectContaining({
+        op: "setNodeField",
+        id: newNodeId,
+        field: "ui_properties",
+        value: expect.objectContaining({ color: "#ff0000" })
+      }),
+      expect.objectContaining({
+        op: "setNodeField",
+        id: newNodeId,
+        field: "ui_properties",
+        value: expect.objectContaining({ color: "#ff0000", collapsed: true })
+      })
+    ]);
+  });
+
+  it("uses absolute coordinates for ui_move_node standalone and inside patches (ASTRA-DOC-BE-49)", async () => {
+    const opsCaptured: unknown[] = [];
+    const backend: WorkflowDocumentBackendPort = {
+      getSnapshot: vi.fn().mockResolvedValue(makeSnapshot(1)),
+      applyOp: vi.fn(async (req) => {
+        opsCaptured.push(req.op);
+        return makeOutcome(1);
+      }),
+      applyBatch: vi.fn(async (req) => {
+        opsCaptured.push(...req.ops);
+        return makeOutcome(1);
+      })
+    };
+
+    await workflowDocumentCapability("ui_move_node").impl(makeRun(backend), {
+      workflow_id: WF_ID,
+      node_id: NODE_A,
+      position: { x: 170, y: 100 }
+    });
+    await workflowDocumentCapability("ui_apply_graph_patch").impl(makeRun(backend), {
+      workflow_id: WF_ID,
+      move_nodes: [{ node_id: NODE_B, position: { x: 300, y: 200 } }]
+    });
+
+    expect(opsCaptured).toEqual([
+      { op: "moveNodes", positions: { [NODE_A]: { x: 170, y: 100 } }, space: "absolute" },
+      { op: "moveNodes", positions: { [NODE_B]: { x: 300, y: 200 } }, space: "absolute" }
+    ]);
+  });
+
+  it("resolves exact 12-char compact workflow IDs before calling DocumentBackend (ASTRA-DOC-BE-50)", async () => {
+    const shortId = WF_ID.slice(0, 12);
+    const getSnapshot = vi.fn().mockResolvedValue(makeSnapshot(1));
+    const backend: WorkflowDocumentBackendPort = {
+      getSnapshot,
+      applyOp: vi.fn(),
+      applyBatch: vi.fn()
+    };
+    const run = makeRun(backend);
+    (run as { store: unknown }).store = {
+      getWorkflow: vi.fn(async ({ id }: { id: string }) =>
+        id === shortId ? { id: WF_ID } : null
+      )
+    };
+
+    const res = (await workflowDocumentCapability("ui_get_graph").impl(run, {
+      workflow_id: shortId
+    })) as Record<string, unknown>;
+
+    expect(getSnapshot).toHaveBeenCalledWith({
+      userId: USER_ID,
+      kind: "workflow",
+      id: WF_ID
+    });
+    expect(res["error"]).toBeUndefined();
   });
 });

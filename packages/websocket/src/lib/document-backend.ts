@@ -21,8 +21,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { basename, dirname } from "node:path";
-import { and, asc, desc, eq, gt, inArray, max } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, max, or } from "drizzle-orm";
 import { setDocumentBackendPortResolver } from "@nodetool-ai/agents";
+import { setUndoEntriesRemovedHook } from "@nodetool-ai/asset-services";
 import { createLogger } from "@nodetool-ai/config";
 import {
   DaemonCapability,
@@ -95,18 +96,25 @@ import {
   answeredProjectId,
   applications,
   assets,
+  canonicalLiveDocumentKind,
   createTimeOrderedUuid,
   documentMutations,
   documentRevisionDeltas,
   documentUndoEntries,
+  gameDraftVersionPath,
   games,
   getDbType,
   getPortableDb,
   imageDocuments,
+  isDaemonDb,
   jsScripts,
   lockAccessEpochs,
   lockDocumentRow as modelsLockDocumentRow,
+  newGameDraftVersionId,
+  nextUpdatedAtAfter,
+  removeDocumentLiveState,
   scripts,
+  setLiveHistoryRemovedListener,
   storyboards,
   syncCommittedDocumentFile,
   timelineSequences,
@@ -124,6 +132,7 @@ import {
   SKETCH_DOCUMENT_UNDO_LIMIT,
   isDraftVersionedKind,
   isRecord,
+  isShortResourceId,
   isString,
   normalizeLiveDocumentKind,
   toRefDocumentKind,
@@ -158,7 +167,9 @@ import { documentSaveHost } from "./document-save-host.js";
 import {
   externalizeSketchLayerBlobs,
   gcUnreferencedUndoBlobs,
+  pinUndoBlobHashes,
   resolveUndoBlobStoreForProject,
+  withUndoBlobProjectLock,
   type GcUnreferencedUndoBlobsResult,
   type UndoBlobStore
 } from "./document-undo-blobs.js";
@@ -253,9 +264,11 @@ function extractApplicationRowUpdate(
   return {
     documentJson: nextDocumentJson,
     ...(typeof parsed["name"] === "string" && { name: parsed["name"] }),
-    ...(typeof parsed["description"] === "string" && {
-      description: parsed["description"]
-    })
+    ...(typeof parsed["description"] === "string"
+      ? { description: parsed["description"] }
+      : parsed["description"] === null
+        ? { description: "" }
+        : {})
   };
 }
 
@@ -466,7 +479,15 @@ function extractTimelineRowUpdate(
 
   if (isRecord(parsed["document"]) && !Array.isArray(parsed["clips"])) {
     const innerDoc = parsed["document"];
-    out.documentJson = JSON.stringify(innerDoc);
+    // Preserve fractional fps inside document JSON because the SQL fps column is integer.
+    const nextInner =
+      typeof parsed["fps"] === "number" &&
+      Number.isFinite(parsed["fps"]) &&
+      parsed["fps"] > 0 &&
+      !Number.isInteger(parsed["fps"])
+        ? { ...innerDoc, fps: parsed["fps"] }
+        : innerDoc;
+    out.documentJson = JSON.stringify(nextInner);
     const computed = computeTimelineClipsDurationMs(innerDoc["clips"]);
     if (
       computed !== undefined &&
@@ -497,12 +518,15 @@ function extractTimelineRowUpdate(
     for (const [key, value] of Object.entries(parsed)) {
       if (
         key === "name" ||
-        key === "fps" ||
         key === "width" ||
         key === "height" ||
         key === "durationMs" ||
         key === "duration_ms"
       ) {
+        continue;
+      }
+      // Keep fractional fps in document JSON so reload preserves e.g. 23.976.
+      if (key === "fps" && typeof value === "number" && Number.isInteger(value)) {
         continue;
       }
       inner[key] = value;
@@ -542,11 +566,17 @@ function extractScriptRowUpdate(
   if (typeof parsed["name"] === "string") {
     out.name = parsed["name"];
   }
-  if (typeof parsed["timelineId"] === "string" || parsed["timelineId"] === null) {
+  const hasHydratedMeta =
+    "name" in parsed || "timelineId" in parsed || "storyboardId" in parsed;
+  if (typeof parsed["timelineId"] === "string") {
     out.timeline_id = parsed["timelineId"];
+  } else if (parsed["timelineId"] === null || (hasHydratedMeta && !("timelineId" in parsed))) {
+    out.timeline_id = null;
   }
-  if (typeof parsed["storyboardId"] === "string" || parsed["storyboardId"] === null) {
+  if (typeof parsed["storyboardId"] === "string") {
     out.storyboard_id = parsed["storyboardId"];
+  } else if (parsed["storyboardId"] === null || (hasHydratedMeta && !("storyboardId" in parsed))) {
+    out.storyboard_id = null;
   }
 
   if (isRecord(parsed["document"]) && !Array.isArray(parsed["sections"])) {
@@ -599,8 +629,11 @@ function extractStoryboardRowUpdate(
   if (typeof parsed["name"] === "string") {
     out.name = parsed["name"];
   }
-  if (typeof parsed["timelineId"] === "string" || parsed["timelineId"] === null) {
+  const hasHydratedMeta = "name" in parsed || "timelineId" in parsed;
+  if (typeof parsed["timelineId"] === "string") {
     out.timeline_id = parsed["timelineId"];
+  } else if (parsed["timelineId"] === null || (hasHydratedMeta && !("timelineId" in parsed))) {
+    out.timeline_id = null;
   }
 
   if (isRecord(parsed["document"]) && !Array.isArray(parsed["shots"])) {
@@ -728,7 +761,127 @@ export class DrizzleDocumentPersistence
   private readonly txPostCommit = new AsyncLocalStorage<
     Array<() => Promise<void>>
   >();
+  private readonly txRollback = new AsyncLocalStorage<
+    Array<() => Promise<void>>
+  >();
   private readonly activeOwner = new AsyncLocalStorage<ActiveLiveOwnerContext>();
+  private readonly suppressAutoGc = new AsyncLocalStorage<boolean>();
+  private readonly fileLocks = new Map<string, Promise<void>>();
+  private readonly dirtyMaterializeTimers = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout>; revision: number; kind: LiveDocumentKind; id: string }
+  >();
+  private readonly dirtyMaterializeInFlight = new Set<Promise<void>>();
+
+  private async withDocumentFileLock<T>(
+    kind: LiveDocumentKind,
+    id: string,
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const key = `${kind}:${id}`;
+    const prev = this.fileLocks.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chained = prev.catch(() => undefined).then(() => gate);
+    this.fileLocks.set(key, chained);
+    await prev.catch(() => undefined);
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.fileLocks.get(key) === chained) {
+        this.fileLocks.delete(key);
+      }
+    }
+  }
+
+  private scheduleDirtyMaterialization(
+    kind: LiveDocumentKind,
+    id: string,
+    revision: number
+  ): void {
+    const refKind = toRefDocumentKind(kind);
+    if (refKind === null) {
+      return;
+    }
+    const key = `${kind}:${id}`;
+    const existing = this.dirtyMaterializeTimers.get(key);
+    if (existing) {
+      if (existing.revision >= revision) {
+        return;
+      }
+      clearTimeout(existing.timer);
+    }
+    const timer = setTimeout(() => {
+      this.dirtyMaterializeTimers.delete(key);
+      const task = this.materializeDirtyDocument(kind, id, revision).catch(
+        (error) => {
+          log.warn("Background document materialization failed", {
+            kind,
+            id,
+            revision,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        }
+      );
+      this.dirtyMaterializeInFlight.add(task);
+      void task.finally(() => {
+        this.dirtyMaterializeInFlight.delete(task);
+      });
+    }, 250);
+    if (typeof timer.unref === "function") {
+      timer.unref();
+    }
+    this.dirtyMaterializeTimers.set(key, { timer, revision, kind, id });
+  }
+
+  private async materializeDirtyDocument(
+    kind: LiveDocumentKind,
+    id: string,
+    expectedRevision: number
+  ): Promise<void> {
+    const refKind = toRefDocumentKind(kind);
+    if (refKind === null) {
+      return;
+    }
+    await this.withDocumentFileLock(kind, id, async () => {
+      const latest = await this.loadRow(kind, id);
+      if (!latest || latest.revision !== expectedRevision) {
+        return;
+      }
+      await syncCommittedDocumentFile(refKind, id, null, this.folderLockOps);
+    });
+  }
+
+  /** Flush all pending debounced dirty-document file materializations. */
+  async flushPendingMaterializations(): Promise<void> {
+    const pending = [...this.dirtyMaterializeTimers.values()];
+    this.dirtyMaterializeTimers.clear();
+    for (const entry of pending) {
+      clearTimeout(entry.timer);
+      const task = this.materializeDirtyDocument(
+        entry.kind,
+        entry.id,
+        entry.revision
+      ).catch((error) => {
+        log.warn("Document materialization flush failed", {
+          kind: entry.kind,
+          id: entry.id,
+          revision: entry.revision,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+      this.dirtyMaterializeInFlight.add(task);
+      void task.finally(() => {
+        this.dirtyMaterializeInFlight.delete(task);
+      });
+    }
+    while (this.dirtyMaterializeInFlight.size > 0) {
+      await Promise.allSettled([...this.dirtyMaterializeInFlight]);
+    }
+  }
 
   constructor(options: DrizzleDocumentPersistenceOptions = {}) {
     this.now = options.now ?? (() => Date.now());
@@ -790,11 +943,18 @@ export class DrizzleDocumentPersistence
     userId: string,
     projectId: string
   ): Promise<GcUnreferencedUndoBlobsResult> {
-    const store = await this.resolveUndoBlobStoreFor(userId, projectId);
-    if (!store) {
-      return { scanned: 0, kept: 0, deleted: [] };
-    }
-    return gcUnreferencedUndoBlobs(userId, projectId, { store });
+    return withUndoBlobProjectLock(userId, projectId, async () => {
+      const store = await this.resolveUndoBlobStoreFor(userId, projectId);
+      if (!store) {
+        return { scanned: 0, kept: 0, deleted: [] };
+      }
+      return gcUnreferencedUndoBlobs(userId, projectId, { store });
+    });
+  }
+
+  /** Check whether an explicit synchronous GC caller is currently active. */
+  isAutoGcSuppressed(): boolean {
+    return this.suppressAutoGc.getStore() === true;
   }
 
   /**
@@ -807,32 +967,20 @@ export class DrizzleDocumentPersistence
     userId: string,
     projectId: string
   ): Promise<GcUnreferencedUndoBlobsResult> {
-    const db = getPortableDb();
-    await db
-      .delete(documentUndoEntries)
-      .where(
-        and(
-          eq(documentUndoEntries.kind, kind),
-          eq(documentUndoEntries.document_id, documentId)
-        )
-      );
-    await db
-      .delete(documentRevisionDeltas)
-      .where(
-        and(
-          eq(documentRevisionDeltas.kind, kind),
-          eq(documentRevisionDeltas.document_id, documentId)
-        )
-      );
-    await db
-      .delete(documentMutations)
-      .where(
-        and(
-          eq(documentMutations.kind, kind),
-          eq(documentMutations.document_id, documentId)
-        )
-      );
-    return this.runUndoBlobGc(userId, projectId);
+    const canonical = canonicalLiveDocumentKind(kind) as LiveDocumentKind;
+    await suppressGlobalAutoGc.run(true, () =>
+      removeDocumentLiveState(canonical, documentId, { userId, projectId })
+    );
+    try {
+      return await this.runUndoBlobGc(userId, projectId);
+    } catch (error) {
+      log.warn("Undo blob GC failed after deleting document live state", {
+        kind: canonical,
+        documentId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return { scanned: 0, kept: 0, deleted: [] };
+    }
   }
 
   /** Retrieve metadata captured on the latest commit for `ResourceChangeBus` fanout. */
@@ -848,20 +996,139 @@ export class DrizzleDocumentPersistence
 
   async withTransaction<T>(run: () => Promise<T>): Promise<T> {
     const postCommit: Array<() => Promise<void>> = [];
+    const rollbackActions: Array<() => Promise<void>> = [];
     const ownerCtx: ActiveLiveOwnerContext = {};
-    const { result } = await this.activeOwner.run(ownerCtx, () =>
-      this.txPostCommit.run(postCommit, () => withHeldEffects(run))
-    );
+    let result: T;
+    try {
+      ({ result } = await this.activeOwner.run(ownerCtx, () =>
+        this.txRollback.run(rollbackActions, () =>
+          this.txPostCommit.run(postCommit, () => withHeldEffects(run))
+        )
+      ));
+    } catch (error) {
+      for (let i = rollbackActions.length - 1; i >= 0; i -= 1) {
+        try {
+          await rollbackActions[i]();
+        } catch (rollbackError) {
+          log.error("File rollback failed after DB transaction error", {
+            error:
+              rollbackError instanceof Error
+                ? rollbackError.message
+                : String(rollbackError)
+          });
+        }
+      }
+      throw error;
+    }
     for (const task of postCommit) {
-      await task();
+      try {
+        await task();
+      } catch (postError) {
+        log.warn("Post-commit persistence task failed", {
+          error:
+            postError instanceof Error ? postError.message : String(postError)
+        });
+      }
     }
     return result;
   }
 
-  async loadRow(
+  private async resolveIdForKind(
     kind: LiveDocumentKind,
     id: string
+  ): Promise<string | null> {
+    if (!isShortResourceId(id)) {
+      return id;
+    }
+    const db = getPortableDb();
+    const pattern = `${id}%`;
+    let rows: Array<{ id: string }>;
+    switch (kind) {
+      case "workflow":
+        rows = await db
+          .select({ id: workflows.id })
+          .from(workflows)
+          .where(like(workflows.id, pattern))
+          .limit(2);
+        break;
+      case "timeline":
+        rows = await db
+          .select({ id: timelineSequences.id })
+          .from(timelineSequences)
+          .where(like(timelineSequences.id, pattern))
+          .limit(2);
+        break;
+      case "script":
+        rows = await db
+          .select({ id: scripts.id })
+          .from(scripts)
+          .where(like(scripts.id, pattern))
+          .limit(2);
+        break;
+      case "storyboard":
+        rows = await db
+          .select({ id: storyboards.id })
+          .from(storyboards)
+          .where(like(storyboards.id, pattern))
+          .limit(2);
+        break;
+      case "image_document":
+        rows = await db
+          .select({ id: imageDocuments.id })
+          .from(imageDocuments)
+          .where(like(imageDocuments.id, pattern))
+          .limit(2);
+        break;
+      case "application":
+        rows = await db
+          .select({ id: applications.id })
+          .from(applications)
+          .where(like(applications.id, pattern))
+          .limit(2);
+        break;
+      case "jsscript":
+        rows = await db
+          .select({ id: jsScripts.id })
+          .from(jsScripts)
+          .where(like(jsScripts.id, pattern))
+          .limit(2);
+        break;
+      case "game":
+        rows = await db
+          .select({ id: games.id })
+          .from(games)
+          .where(like(games.id, pattern))
+          .limit(2);
+        break;
+      case "model3d":
+      case "text-document":
+        rows = await db
+          .select({ id: assets.id })
+          .from(assets)
+          .where(like(assets.id, pattern))
+          .limit(2);
+        break;
+    }
+    if (rows.length === 0) {
+      return null;
+    }
+    if (rows.length > 1) {
+      throw new DocumentValidationError(
+        `Compact resource id "${id}" is ambiguous for kind "${kind}"`,
+        { details: { id, kind } }
+      );
+    }
+    return rows[0].id;
+  }
+
+  async loadRow(
+    kind: LiveDocumentKind,
+    rawId: string
   ): Promise<LiveDocumentRow | null> {
+    const id = await this.resolveIdForKind(kind, rawId);
+    if (id === null) {
+      return null;
+    }
     const db = getPortableDb();
     switch (kind) {
       case "workflow": {
@@ -930,6 +1197,15 @@ export class DrizzleDocumentPersistence
           .where(eq(scripts.id, id))
           .limit(1);
         if (!row) return null;
+        const parsedScript = parseJsonSafe(row.document, { cast: [], sections: [] });
+        const hydratedScript = isRecord(parsedScript)
+          ? {
+              ...parsedScript,
+              name: row.name,
+              timelineId: row.timeline_id ?? null,
+              storyboardId: row.storyboard_id ?? null
+            }
+          : parsedScript;
         return {
           id: row.id,
           kind,
@@ -938,7 +1214,7 @@ export class DrizzleDocumentPersistence
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: 1,
-          document: parseJsonSafe(row.document, { cast: [], sections: [] }),
+          document: hydratedScript,
           rawRow: new Script(row as Record<string, unknown>)
         };
       }
@@ -949,6 +1225,14 @@ export class DrizzleDocumentPersistence
           .where(eq(storyboards.id, id))
           .limit(1);
         if (!row) return null;
+        const parsedBoard = parseJsonSafe(row.document, { shots: [] });
+        const hydratedBoard = isRecord(parsedBoard)
+          ? {
+              ...parsedBoard,
+              name: row.name,
+              timelineId: row.timeline_id ?? null
+            }
+          : parsedBoard;
         return {
           id: row.id,
           kind,
@@ -957,7 +1241,7 @@ export class DrizzleDocumentPersistence
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: 1,
-          document: parseJsonSafe(row.document, { shots: [] }),
+          document: hydratedBoard,
           rawRow: new Storyboard(row as Record<string, unknown>)
         };
       }
@@ -991,6 +1275,14 @@ export class DrizzleDocumentPersistence
         if (!row) return null;
         const projectId = answeredProjectId(row.user_id, row.project_id);
         this.recordActiveOwner(row.user_id, projectId);
+        const parsedApp = parseJsonSafe(row.document, {});
+        const hydratedApp = isRecord(parsedApp)
+          ? {
+              ...parsedApp,
+              name: row.name,
+              description: row.description ?? ""
+            }
+          : parsedApp;
         return {
           id: row.id,
           kind,
@@ -999,7 +1291,7 @@ export class DrizzleDocumentPersistence
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: 1,
-          document: parseJsonSafe(row.document, {}),
+          document: hydratedApp,
           rawRow: new Application(row as Record<string, unknown>)
         };
       }
@@ -1012,6 +1304,13 @@ export class DrizzleDocumentPersistence
         if (!row) return null;
         const projectId = answeredProjectId(row.user_id, row.project_id);
         this.recordActiveOwner(row.user_id, projectId);
+        const parsedJs = parseJsonSafe(row.document, {});
+        const hydratedJs = isRecord(parsedJs)
+          ? {
+              ...parsedJs,
+              name: row.name
+            }
+          : parsedJs;
         return {
           id: row.id,
           kind,
@@ -1020,7 +1319,7 @@ export class DrizzleDocumentPersistence
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: 1,
-          document: parseJsonSafe(row.document, {}),
+          document: hydratedJs,
           rawRow: new JsScript(row as Record<string, unknown>)
         };
       }
@@ -1033,20 +1332,30 @@ export class DrizzleDocumentPersistence
         if (!row) return null;
         const projectId = answeredProjectId(row.user_id, row.project_id);
         this.recordActiveOwner(row.user_id, projectId);
-        let draftDoc: unknown = { scenes: [] };
         const workspace = await this.resolveWorkspaceFor({
           kind: "game",
           userId: row.user_id,
           projectId,
           workspaceId: row.workspace_id
         });
-        if (workspace) {
-          const draftText = await workspace.readText(
-            joinGameDraftPath(row.source_root)
+        if (!workspace) {
+          throw new DocumentUnavailableError(
+            `Workspace storage is unavailable for game "${row.id}"`
           );
-          if (draftText !== null) {
-            draftDoc = parseJsonSafe(draftText, { scenes: [] });
-          }
+        }
+        const versionedPath = row.draft_version_id
+          ? gameDraftVersionPath(row.source_root, row.draft_version_id)
+          : null;
+        const draftText =
+          (versionedPath ? await workspace.readText(versionedPath) : null) ??
+          (await workspace.readText(joinGameDraftPath(row.source_root))) ??
+          (await workspace.readText(
+            `${row.source_root}/revisions/${row.current_revision}/game.json`
+          ));
+        if (draftText === null) {
+          throw new DocumentUnavailableError(
+            `Authoritative draft source is missing for game "${row.id}"`
+          );
         }
         return {
           id: row.id,
@@ -1056,7 +1365,7 @@ export class DrizzleDocumentPersistence
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: 1,
-          document: draftDoc,
+          document: parseJsonSafe(draftText, { scenes: [] }),
           rawRow: row
         };
       }
@@ -1081,22 +1390,29 @@ export class DrizzleDocumentPersistence
           content_hash: row.content_hash
         };
         if (kind === "text-document") {
-          let text = "";
-          if (row.workspace_path) {
-            const workspace = await this.resolveWorkspaceFor({
-              kind: "text-document",
-              userId: row.user_id,
-              projectId
-            });
-            if (workspace) {
-              const content = await workspace.readText(row.workspace_path);
-              if (content !== null) {
-                text = content;
-              }
-            }
+          if (!row.workspace_path) {
+            throw new DocumentValidationError(
+              `Text document asset "${row.id}" has no workspace_path`
+            );
           }
-          doc["text"] = text;
-          doc["content"] = text;
+          const workspace = await this.resolveWorkspaceFor({
+            kind: "text-document",
+            userId: row.user_id,
+            projectId
+          });
+          if (!workspace) {
+            throw new DocumentUnavailableError(
+              `Workspace storage is unavailable for text document "${row.id}"`
+            );
+          }
+          const content = await workspace.readText(row.workspace_path);
+          if (content === null) {
+            throw new DocumentUnavailableError(
+              `Backing file "${row.workspace_path}" is missing for text document "${row.id}"`
+            );
+          }
+          doc["text"] = content;
+          doc["content"] = content;
         } else if (isRecord(row.metadata) && isRecord(row.metadata["scene"])) {
           doc["scene"] = row.metadata["scene"];
         }
@@ -1120,6 +1436,11 @@ export class DrizzleDocumentPersistence
     documentId: string,
     mutationId: string
   ): Promise<StoredDocumentMutation | null> {
+    if (isDaemonDb()) {
+      throw new DocumentUnavailableError(
+        "WorkspaceDocumentBackend cannot query document_mutations directly while daemon SQL is active"
+      );
+    }
     const db = getPortableDb();
     const [row] = await db
       .select()
@@ -1132,8 +1453,15 @@ export class DrizzleDocumentPersistence
         )
       )
       .limit(1);
-    if (!row || row.request_hash === null || row.outcome_json === null) {
+    if (!row) {
       return null;
+    }
+    if (row.request_hash === null || row.outcome_json === null) {
+      throw new DocumentConflictError(
+        "mutation_id_reused",
+        `Mutation id "${mutationId}" was already used by a legacy save`,
+        { details: { mutationId } }
+      );
     }
     try {
       const outcome = JSON.parse(row.outcome_json) as DocumentMutationOutcome;
@@ -1320,9 +1648,22 @@ export class DrizzleDocumentPersistence
   async commitMutation(
     args: CommitLiveMutationArgs
   ): Promise<CommitLiveMutationResult> {
+    if (isDaemonDb()) {
+      throw new DocumentUnavailableError(
+        "WorkspaceDocumentBackend cannot commit live mutations directly while daemon SQL is active"
+      );
+    }
     const db = getPortableDb();
     const nowMs = this.now();
-    const updatedAt = new Date(nowMs).toISOString();
+    const prevRow = await this.loadRow(args.kind, args.id);
+    const coalesceCreatedAt = new Date(nowMs).toISOString();
+    const wallIso = coalesceCreatedAt;
+    const updatedAt = prevRow?.updatedAt
+      ? (() => {
+          const minAfterPrev = nextUpdatedAtAfter(prevRow.updatedAt);
+          return minAfterPrev > wallIso ? minAfterPrev : wallIso;
+        })()
+      : wallIso;
     const nextRevision = args.baseRevision + 1;
 
     // 1. Update the authoritative document row (marking file_hash = NULL for column-backed JSON + sketch kinds).
@@ -1349,6 +1690,7 @@ export class DrizzleDocumentPersistence
       const topApplied = await this.getTopUndoEntry(args.kind, args.id);
       const canCoalesce =
         topApplied !== null &&
+        topApplied.payloadFormat === args.undoEntry.payloadFormat &&
         args.undoEntry.groupId !== undefined &&
         args.undoEntry.groupId.length > 0 &&
         topApplied.groupId === args.undoEntry.groupId &&
@@ -1356,24 +1698,36 @@ export class DrizzleDocumentPersistence
         topApplied.actorInstance === args.actorInstance &&
         nowMs - Date.parse(topApplied.createdAt) <= DOCUMENT_COALESCE_WINDOW_MS;
 
-      if (canCoalesce && topApplied) {
-        const nextForward = args.undoEntry.composeForward
+      const composedForward =
+        canCoalesce && topApplied && args.undoEntry.composeForward
           ? args.undoEntry.composeForward(topApplied.forwardPayload)
-          : args.undoEntry.forwardPayload;
+          : null;
+      const composedInverse =
+        canCoalesce && topApplied && args.undoEntry.composeInverse
+          ? args.undoEntry.composeInverse(topApplied.inversePayload)
+          : null;
+
+      if (
+        canCoalesce &&
+        topApplied &&
+        composedForward !== null &&
+        composedInverse !== null
+      ) {
         const payloadBytes =
-          utf8ByteLength(nextForward) +
-          utf8ByteLength(topApplied.inversePayload);
+          utf8ByteLength(composedForward) + utf8ByteLength(composedInverse);
         await db
           .update(documentUndoEntries)
           .set({
             mutation_id: args.mutationId,
             result_revision: nextRevision,
             label: args.undoEntry.label || topApplied.label,
-            forward_payload: nextForward,
+            forward_payload: composedForward,
+            inverse_payload: composedInverse,
             payload_bytes: payloadBytes,
-            created_at: updatedAt
+            created_at: coalesceCreatedAt
           })
           .where(eq(documentUndoEntries.id, topApplied.id));
+        shouldGcUndoBlobs = true;
       } else {
         const [maxRow] = await db
           .select({ maxSeq: max(documentUndoEntries.seq) })
@@ -1407,7 +1761,7 @@ export class DrizzleDocumentPersistence
           forward_payload: args.undoEntry.forwardPayload,
           inverse_payload: args.undoEntry.inversePayload,
           payload_bytes: payloadBytes,
-          created_at: updatedAt
+          created_at: coalesceCreatedAt
         });
       }
 
@@ -1500,13 +1854,35 @@ export class DrizzleDocumentPersistence
 
     if (shouldGcUndoBlobs) {
       const gcTask = async (): Promise<void> => {
-        await this.runUndoBlobGc(updatedRow.userId, updatedRow.projectId);
+        try {
+          await this.runUndoBlobGc(updatedRow.userId, updatedRow.projectId);
+        } catch (gcError) {
+          log.warn("Post-commit undo blob GC failed; will retry on future sweep", {
+            kind: args.kind,
+            id: args.id,
+            error: gcError instanceof Error ? gcError.message : String(gcError)
+          });
+        }
       };
       const postCommit = this.txPostCommit.getStore();
       if (postCommit) {
         postCommit.push(gcTask);
       } else {
         await gcTask();
+      }
+    }
+
+    if (toRefDocumentKind(args.kind) !== null) {
+      const schedule = () => {
+        this.scheduleDirtyMaterialization(args.kind, args.id, nextRevision);
+      };
+      const postCommit = this.txPostCommit.getStore();
+      if (postCommit) {
+        postCommit.push(async () => {
+          schedule();
+        });
+      } else {
+        schedule();
       }
     }
 
@@ -1537,11 +1913,18 @@ export class DrizzleDocumentPersistence
     }
 
     const expectedRevAtStart = row.revision;
+    const isAssetKind = args.kind === "text-document" || args.kind === "model3d";
+    const existingAssetHash =
+      isAssetKind && row.rawRow instanceof Asset
+        ? row.rawRow.content_hash
+        : null;
     const fallbackHash =
       args.materializedFileHash ??
       (args.materializedFileBytes
         ? sha256HexBytes(args.materializedFileBytes)
-        : sha256HexBytes(JSON.stringify(row.document)));
+        : isAssetKind && existingAssetHash
+          ? existingAssetHash
+          : sha256HexBytes(JSON.stringify(row.document)));
 
     let versionId: string | undefined;
     if (isDraftVersionedKind(args.kind)) {
@@ -1565,84 +1948,119 @@ export class DrizzleDocumentPersistence
     };
 
     const flushFile = async (): Promise<void> => {
-      if (args.materializedFileBytes !== undefined) {
-        // Re-verify revision before writing materialized bytes or clearing `file_hash = NULL` (`CARBON-WASM-DOC-R2-1`).
-        const latest = await this.loadRow(args.kind, args.id);
-        if (!latest || latest.revision !== expectedRevAtStart) {
-          throw new DocumentConflictError(
-            "revision_conflict",
-            `Stale materialized checkpoint at revision ${expectedRevAtStart} (current revision ${latest?.revision ?? -1})`,
-            {
-              currentRevision: latest?.revision ?? expectedRevAtStart,
-              currentUpdatedAt: latest?.updatedAt ?? row.updatedAt
-            }
-          );
-        }
-        const workspace = await this.resolveWorkspaceFor({
-          kind: args.kind,
-          userId: row.userId,
-          projectId: row.projectId
-        });
-        let writtenFilePath: string | undefined;
-        if (workspace) {
-          if (args.kind === "image_document") {
-            const img = row.rawRow as ImageDocument | undefined;
-            writtenFilePath = sketchOraPathForRow({
-              id: row.id,
-              name: img?.name ?? row.id,
-              filePath: img?.file_path ?? null
-            });
-            await workspace.write(
-              writtenFilePath,
-              args.materializedFileBytes,
-              "image/openraster"
+      await this.withDocumentFileLock(args.kind, args.id, async () => {
+        if (args.materializedFileBytes !== undefined) {
+          // Re-verify revision before writing materialized bytes or clearing `file_hash = NULL`.
+          const latest = await this.loadRow(args.kind, args.id);
+          if (!latest || latest.revision !== expectedRevAtStart) {
+            throw new DocumentConflictError(
+              "revision_conflict",
+              `Stale materialized checkpoint at revision ${expectedRevAtStart} (current revision ${latest?.revision ?? -1})`,
+              {
+                currentRevision: latest?.revision ?? expectedRevAtStart,
+                currentUpdatedAt: latest?.updatedAt ?? row.updatedAt
+              }
             );
-          } else if (args.kind === "text-document" || args.kind === "model3d") {
-            const asset = row.rawRow as Asset | undefined;
-            if (asset?.workspace_path) {
+          }
+          const workspace = await this.resolveWorkspaceFor({
+            kind: args.kind,
+            userId: row.userId,
+            projectId: row.projectId
+          });
+          let writtenFilePath: string | undefined;
+          if (workspace) {
+            if (args.kind === "image_document") {
+              const img = row.rawRow as ImageDocument | undefined;
+              writtenFilePath = sketchOraPathForRow({
+                id: row.id,
+                name: img?.name ?? row.id,
+                filePath: img?.file_path ?? null
+              });
+              await workspace.write(
+                writtenFilePath,
+                args.materializedFileBytes,
+                "image/openraster"
+              );
+            } else if (args.kind === "text-document" || args.kind === "model3d") {
+              const asset = row.rawRow as Asset | undefined;
+              if (!asset?.workspace_path) {
+                throw new DocumentValidationError(
+                  `Asset "${row.id}" has no workspace_path for checkpoint`
+                );
+              }
               await workspace.write(
                 asset.workspace_path,
                 args.materializedFileBytes,
                 asset.content_type
               );
             }
+          } else if (isAssetKind || args.kind === "image_document") {
+            throw new DocumentUnavailableError(
+              `Workspace storage is unavailable for checkpoint of ${args.kind}:${row.id}`
+            );
+          }
+          const updatedCount = await this.updateDocumentFileHash(
+            args.kind,
+            args.id,
+            fallbackHash,
+            expectedRevAtStart,
+            writtenFilePath
+          );
+          if (updatedCount === 0) {
+            throw new DocumentConflictError(
+              "revision_conflict",
+              `Checkpoint at revision ${expectedRevAtStart} lost race to a newer revision`,
+              {
+                currentRevision: expectedRevAtStart,
+                currentUpdatedAt: row.updatedAt
+              }
+            );
+          }
+          outcome.fileHash = fallbackHash;
+          return;
+        }
+
+        const refKind = toRefDocumentKind(args.kind);
+        if (refKind !== null && args.materializedFileHash === undefined) {
+          await syncCommittedDocumentFile(
+            refKind,
+            args.id,
+            null,
+            this.folderLockOps
+          );
+          const syncedHash = await this.readDocumentFileHash(args.kind, args.id);
+          if (syncedHash !== null) {
+            outcome.fileHash = syncedHash;
+            return;
           }
         }
-        await this.updateDocumentFileHash(
+        // Preserve existing asset content_hash when no new bytes were supplied.
+        if (
+          isAssetKind &&
+          args.materializedFileHash === undefined &&
+          existingAssetHash !== null
+        ) {
+          outcome.fileHash = existingAssetHash;
+          return;
+        }
+        const updatedCount = await this.updateDocumentFileHash(
           args.kind,
           args.id,
           fallbackHash,
-          expectedRevAtStart,
-          writtenFilePath
+          expectedRevAtStart
         );
-        outcome.fileHash = fallbackHash;
-        return;
-      }
-
-      const refKind = toRefDocumentKind(args.kind);
-      if (
-        refKind !== null &&
-        args.materializedFileHash === undefined
-      ) {
-        await syncCommittedDocumentFile(
-          refKind,
-          args.id,
-          null,
-          this.folderLockOps
-        );
-        const syncedHash = await this.readDocumentFileHash(args.kind, args.id);
-        if (syncedHash !== null) {
-          outcome.fileHash = syncedHash;
-          return;
+        if (updatedCount === 0) {
+          throw new DocumentConflictError(
+            "revision_conflict",
+            `Checkpoint at revision ${expectedRevAtStart} lost race to a newer revision`,
+            {
+              currentRevision: expectedRevAtStart,
+              currentUpdatedAt: row.updatedAt
+            }
+          );
         }
-      }
-      await this.updateDocumentFileHash(
-        args.kind,
-        args.id,
-        fallbackHash,
-        expectedRevAtStart
-      );
-      outcome.fileHash = fallbackHash;
+        outcome.fileHash = fallbackHash;
+      });
     };
 
     const postCommit = this.txPostCommit.getStore();
@@ -1897,11 +2315,28 @@ export class DrizzleDocumentPersistence
             projectId
           );
           if (store && isRecord(nextDoc)) {
-            const ext = await externalizeSketchLayerBlobs(nextDoc, store);
-            if (ext.externalizedCount > 0) {
-              nextDoc = ext.document;
-              nextJson = JSON.stringify(ext.document);
-            }
+            await withUndoBlobProjectLock(
+              existingRow.user_id,
+              projectId,
+              async () => {
+                const ext = await externalizeSketchLayerBlobs(nextDoc, store);
+                if (ext.externalizedCount > 0) {
+                  const unpin = pinUndoBlobHashes(
+                    existingRow.user_id,
+                    projectId,
+                    ext.hashes
+                  );
+                  this.txPostCommit.getStore()?.push(async () => {
+                    unpin();
+                  });
+                  this.txRollback.getStore()?.push(async () => {
+                    unpin();
+                  });
+                  nextDoc = ext.document;
+                  nextJson = JSON.stringify(ext.document);
+                }
+              }
+            );
           }
         }
         const update = extractImageDocumentRowUpdate(nextDoc, nextJson);
@@ -1965,35 +2400,72 @@ export class DrizzleDocumentPersistence
           .from(games)
           .where(eq(games.id, args.id))
           .limit(1);
-        if (existingRow) {
-          const projectId = answeredProjectId(
-            existingRow.user_id,
-            existingRow.project_id
-          );
-          const workspace = await this.resolveWorkspaceFor({
-            kind: "game",
-            userId: existingRow.user_id,
-            projectId,
-            workspaceId: existingRow.workspace_id
-          });
-          if (workspace) {
-            const bytes =
-              args.fileBytes ?? utf8Encoder.encode(args.nextDocumentJson);
-            await workspace.write(
-              joinGameDraftPath(existingRow.source_root),
-              bytes,
-              "application/json"
-            );
-          }
+        if (!existingRow) {
+          throw new DocumentNotFoundError(`Game "${args.id}" not found`);
         }
+        const projectId = answeredProjectId(
+          existingRow.user_id,
+          existingRow.project_id
+        );
+        const workspace = await this.resolveWorkspaceFor({
+          kind: "game",
+          userId: existingRow.user_id,
+          projectId,
+          workspaceId: existingRow.workspace_id
+        });
+        if (!workspace) {
+          throw new DocumentUnavailableError(
+            `Workspace storage is unavailable for game "${existingRow.id}"`
+          );
+        }
+        const bytes =
+          args.fileBytes ?? utf8Encoder.encode(args.nextDocumentJson);
+        const versionId = newGameDraftVersionId(
+          sha256HexBytes(bytes),
+          existingRow.draft_updated_at
+        );
+        const versionPath = gameDraftVersionPath(
+          existingRow.source_root,
+          versionId
+        );
+        await this.withDocumentFileLock("game", existingRow.id, async () => {
+          await workspace.write(versionPath, bytes, "application/json");
+          this.txRollback.getStore()?.push(async () => {
+            await workspace.delete(versionPath);
+          });
+        });
         await db
           .update(games)
           .set({
+            draft_version_id: versionId,
             revision: nextRevision,
             draft_updated_at: updatedAt,
             updated_at: updatedAt
           })
           .where(eq(games.id, args.id));
+        const mirrorRefresh = async (): Promise<void> => {
+          await this.withDocumentFileLock("game", existingRow.id, async () => {
+            const [latest] = await getPortableDb()
+              .select({ revision: games.revision })
+              .from(games)
+              .where(eq(games.id, args.id))
+              .limit(1);
+            if (!latest || latest.revision !== nextRevision) {
+              return;
+            }
+            await workspace.write(
+              joinGameDraftPath(existingRow.source_root),
+              bytes,
+              "application/json"
+            );
+          });
+        };
+        const postCommit = this.txPostCommit.getStore();
+        if (postCommit) {
+          postCommit.push(mirrorRefresh);
+        } else {
+          await mirrorRefresh();
+        }
         return;
       }
       case "model3d": {
@@ -2002,14 +2474,23 @@ export class DrizzleDocumentPersistence
           .from(assets)
           .where(eq(assets.id, args.id))
           .limit(1);
+        if (!existingRow) {
+          throw new DocumentNotFoundError(`Model3D asset "${args.id}" not found`);
+        }
         let nextHash = args.fileBytes ? sha256HexBytes(args.fileBytes) : undefined;
-        let nextMetadata = existingRow?.metadata ?? null;
+        let nextSize: number | undefined = args.fileBytes?.byteLength;
+        let nextMetadata = existingRow.metadata ?? null;
         if (isRecord(args.nextDocument) && isRecord(args.nextDocument["scene"])) {
           const baseMeta = isRecord(nextMetadata) ? { ...nextMetadata } : {};
           baseMeta["scene"] = args.nextDocument["scene"];
           nextMetadata = baseMeta;
         }
-        if (existingRow) {
+        if (args.fileBytes) {
+          if (!existingRow.workspace_path) {
+            throw new DocumentValidationError(
+              `Model3D asset "${existingRow.id}" has no workspace_path`
+            );
+          }
           const projectId = answeredProjectId(
             existingRow.user_id,
             existingRow.project_id
@@ -2022,24 +2503,51 @@ export class DrizzleDocumentPersistence
             }),
             this.resolveUndoBlobStoreFor(existingRow.user_id, projectId)
           ]);
-          if (workspace && existingRow.workspace_path) {
-            // Preserve prior `.glb` bytes in the undo-blob store BEFORE overwriting live bytes (D5 §2).
-            if (args.transitionType === "apply" && undoBlobStore && args.fileBytes) {
-              const priorBytes = await workspace.read(existingRow.workspace_path);
-              if (priorBytes && priorBytes.byteLength > 0) {
-                await undoBlobStore.writeUndoBlob(priorBytes);
-              }
-              await undoBlobStore.writeUndoBlob(args.fileBytes);
-            }
-            if (args.fileBytes) {
-              await workspace.write(
-                existingRow.workspace_path,
-                args.fileBytes,
-                existingRow.content_type || "model/gltf-binary"
-              );
-              nextHash = sha256HexBytes(args.fileBytes);
-            }
+          if (!workspace) {
+            throw new DocumentUnavailableError(
+              `Workspace storage is unavailable for model3d "${existingRow.id}"`
+            );
           }
+          const targetPath = existingRow.workspace_path;
+          const contentType = existingRow.content_type || "model/gltf-binary";
+          await this.withDocumentFileLock("model3d", existingRow.id, async () => {
+            const priorBytes = await workspace.read(targetPath);
+            // Preserve prior `.glb` bytes in the undo-blob store BEFORE overwriting live bytes (D5 §2).
+            if (args.transitionType === "apply" && undoBlobStore) {
+              await withUndoBlobProjectLock(
+                existingRow.user_id,
+                projectId,
+                async () => {
+                  const hashesToPin: string[] = [];
+                  if (priorBytes && priorBytes.byteLength > 0) {
+                    hashesToPin.push(await undoBlobStore.writeUndoBlob(priorBytes));
+                  }
+                  hashesToPin.push(await undoBlobStore.writeUndoBlob(args.fileBytes!));
+                  const unpin = pinUndoBlobHashes(
+                    existingRow.user_id,
+                    projectId,
+                    hashesToPin
+                  );
+                  this.txPostCommit.getStore()?.push(async () => {
+                    unpin();
+                  });
+                  this.txRollback.getStore()?.push(async () => {
+                    unpin();
+                  });
+                }
+              );
+            }
+            await workspace.write(targetPath, args.fileBytes!, contentType);
+            this.txRollback.getStore()?.push(async () => {
+              if (priorBytes !== null) {
+                await workspace.write(targetPath, priorBytes, contentType);
+              } else {
+                await workspace.delete(targetPath);
+              }
+            });
+          });
+          nextHash = sha256HexBytes(args.fileBytes);
+          nextSize = args.fileBytes.byteLength;
         }
         await db
           .update(assets)
@@ -2047,7 +2555,8 @@ export class DrizzleDocumentPersistence
             revision: nextRevision,
             updated_at: updatedAt,
             ...(nextHash !== undefined && { content_hash: nextHash }),
-            ...(nextMetadata !== existingRow?.metadata && {
+            ...(nextSize !== undefined && { size: nextSize }),
+            ...(nextMetadata !== existingRow.metadata && {
               metadata: nextMetadata
             })
           })
@@ -2060,34 +2569,58 @@ export class DrizzleDocumentPersistence
           .from(assets)
           .where(eq(assets.id, args.id))
           .limit(1);
+        if (!existingRow) {
+          throw new DocumentNotFoundError(
+            `Text document asset "${args.id}" not found`
+          );
+        }
+        if (!existingRow.workspace_path) {
+          throw new DocumentValidationError(
+            `Text document asset "${existingRow.id}" has no workspace_path`
+          );
+        }
+        const projectId = answeredProjectId(
+          existingRow.user_id,
+          existingRow.project_id
+        );
+        const workspace = await this.resolveWorkspaceFor({
+          kind: "text-document",
+          userId: existingRow.user_id,
+          projectId
+        });
+        if (!workspace) {
+          throw new DocumentUnavailableError(
+            `Workspace storage is unavailable for text document "${existingRow.id}"`
+          );
+        }
         const bytes =
           args.fileBytes ??
           utf8Encoder.encode(extractTextContent(args.nextDocument));
         const nextHash = sha256HexBytes(bytes);
-        if (existingRow && existingRow.workspace_path) {
-          const projectId = answeredProjectId(
-            existingRow.user_id,
-            existingRow.project_id
-          );
-          const workspace = await this.resolveWorkspaceFor({
-            kind: "text-document",
-            userId: existingRow.user_id,
-            projectId
-          });
-          if (workspace) {
-            await workspace.write(
-              existingRow.workspace_path,
-              bytes,
-              existingRow.content_type || "text/plain"
-            );
+        const targetPath = existingRow.workspace_path;
+        const contentType = existingRow.content_type || "text/plain";
+        await this.withDocumentFileLock(
+          "text-document",
+          existingRow.id,
+          async () => {
+            const priorBytes = await workspace.read(targetPath);
+            await workspace.write(targetPath, bytes, contentType);
+            this.txRollback.getStore()?.push(async () => {
+              if (priorBytes !== null) {
+                await workspace.write(targetPath, priorBytes, contentType);
+              } else {
+                await workspace.delete(targetPath);
+              }
+            });
           }
-        }
+        );
         await db
           .update(assets)
           .set({
             revision: nextRevision,
             updated_at: updatedAt,
-            content_hash: nextHash
+            content_hash: nextHash,
+            size: bytes.byteLength
           })
           .where(eq(assets.id, args.id));
       }
@@ -2184,21 +2717,23 @@ export class DrizzleDocumentPersistence
     fileHash: string,
     expectedRevision?: number,
     filePath?: string
-  ): Promise<void> {
+  ): Promise<number> {
     const db = getPortableDb();
     switch (kind) {
-      case "workflow":
-        await db
+      case "workflow": {
+        const rows = await db
           .update(workflows)
           .set({ file_hash: fileHash })
           .where(
             expectedRevision !== undefined
               ? and(eq(workflows.id, id), eq(workflows.revision, expectedRevision))
               : eq(workflows.id, id)
-          );
-        return;
-      case "timeline":
-        await db
+          )
+          .returning({ id: workflows.id });
+        return rows.length;
+      }
+      case "timeline": {
+        const rows = await db
           .update(timelineSequences)
           .set({ file_hash: fileHash })
           .where(
@@ -2208,20 +2743,24 @@ export class DrizzleDocumentPersistence
                   eq(timelineSequences.revision, expectedRevision)
                 )
               : eq(timelineSequences.id, id)
-          );
-        return;
-      case "script":
-        await db
+          )
+          .returning({ id: timelineSequences.id });
+        return rows.length;
+      }
+      case "script": {
+        const rows = await db
           .update(scripts)
           .set({ file_hash: fileHash })
           .where(
             expectedRevision !== undefined
               ? and(eq(scripts.id, id), eq(scripts.revision, expectedRevision))
               : eq(scripts.id, id)
-          );
-        return;
-      case "storyboard":
-        await db
+          )
+          .returning({ id: scripts.id });
+        return rows.length;
+      }
+      case "storyboard": {
+        const rows = await db
           .update(storyboards)
           .set({ file_hash: fileHash })
           .where(
@@ -2231,10 +2770,12 @@ export class DrizzleDocumentPersistence
                   eq(storyboards.revision, expectedRevision)
                 )
               : eq(storyboards.id, id)
-          );
-        return;
-      case "image_document":
-        await db
+          )
+          .returning({ id: storyboards.id });
+        return rows.length;
+      }
+      case "image_document": {
+        const rows = await db
           .update(imageDocuments)
           .set({
             file_hash: fileHash,
@@ -2247,10 +2788,12 @@ export class DrizzleDocumentPersistence
                   eq(imageDocuments.revision, expectedRevision)
                 )
               : eq(imageDocuments.id, id)
-          );
-        return;
-      case "application":
-        await db
+          )
+          .returning({ id: imageDocuments.id });
+        return rows.length;
+      }
+      case "application": {
+        const rows = await db
           .update(applications)
           .set({ file_hash: fileHash })
           .where(
@@ -2260,31 +2803,37 @@ export class DrizzleDocumentPersistence
                   eq(applications.revision, expectedRevision)
                 )
               : eq(applications.id, id)
-          );
-        return;
-      case "jsscript":
-        await db
+          )
+          .returning({ id: applications.id });
+        return rows.length;
+      }
+      case "jsscript": {
+        const rows = await db
           .update(jsScripts)
           .set({ file_hash: fileHash })
           .where(
             expectedRevision !== undefined
               ? and(eq(jsScripts.id, id), eq(jsScripts.revision, expectedRevision))
               : eq(jsScripts.id, id)
-          );
-        return;
+          )
+          .returning({ id: jsScripts.id });
+        return rows.length;
+      }
       case "model3d":
-      case "text-document":
-        await db
+      case "text-document": {
+        const rows = await db
           .update(assets)
           .set({ content_hash: fileHash })
           .where(
             expectedRevision !== undefined
               ? and(eq(assets.id, id), eq(assets.revision, expectedRevision))
               : eq(assets.id, id)
-          );
-        return;
+          )
+          .returning({ id: assets.id });
+        return rows.length;
+      }
       case "game":
-        return;
+        return 1;
     }
   }
 
@@ -2440,25 +2989,52 @@ export class DrizzleDocumentPersistence
     documentId: string
   ): Promise<void> {
     const db = getPortableDb();
-    const rows = await db
+    const liveRows = await db
       .select({ id: documentMutations.id })
       .from(documentMutations)
       .where(
         and(
           eq(documentMutations.kind, kind),
-          eq(documentMutations.document_id, documentId)
+          eq(documentMutations.document_id, documentId),
+          or(
+            isNotNull(documentMutations.request_hash),
+            isNotNull(documentMutations.outcome_json)
+          )
         )
       )
       .orderBy(desc(documentMutations.created_at), desc(documentMutations.id));
 
-    if (rows.length <= this.mutationRecordLimit) {
-      return;
+    if (liveRows.length > this.mutationRecordLimit) {
+      const excessIds = liveRows
+        .slice(this.mutationRecordLimit)
+        .map((row) => row.id);
+      if (excessIds.length > 0) {
+        await db
+          .delete(documentMutations)
+          .where(inArray(documentMutations.id, excessIds));
+      }
     }
-    const excessIds = rows.slice(this.mutationRecordLimit).map((row) => row.id);
-    if (excessIds.length > 0) {
-      await db
-        .delete(documentMutations)
-        .where(inArray(documentMutations.id, excessIds));
+
+    const legacyRows = await db
+      .select({ id: documentMutations.id })
+      .from(documentMutations)
+      .where(
+        and(
+          eq(documentMutations.kind, kind),
+          eq(documentMutations.document_id, documentId),
+          isNull(documentMutations.request_hash),
+          isNull(documentMutations.outcome_json)
+        )
+      )
+      .orderBy(desc(documentMutations.created_at), desc(documentMutations.id));
+
+    if (legacyRows.length > 32) {
+      const excessLegacyIds = legacyRows.slice(32).map((row) => row.id);
+      if (excessLegacyIds.length > 0) {
+        await db
+          .delete(documentMutations)
+          .where(inArray(documentMutations.id, excessLegacyIds));
+      }
     }
   }
 }
@@ -2539,12 +3115,71 @@ export interface CreateServerWorkspaceDocumentBackendOptions
  * `TriggerService` (`syncTriggerRegistrations`), and `ResourceChangeBus` delta
  * + `ui_hint` broadcasting.
  */
+const suppressGlobalAutoGc = new AsyncLocalStorage<boolean>();
+
+const activePersistenceInstances = new Set<DrizzleDocumentPersistence>();
+
+/** Flush all pending debounced dirty-document file materializations across active server backends. */
+export async function flushPendingDocumentMaterializations(): Promise<void> {
+  await Promise.allSettled(
+    [...activePersistenceInstances].map((instance) =>
+      instance.flushPendingMaterializations()
+    )
+  );
+}
+
 export function createServerWorkspaceDocumentBackend(
   options: CreateServerWorkspaceDocumentBackendOptions = {}
 ): WorkspaceDocumentBackend {
   const persistence = new DrizzleDocumentPersistence({
     ...options,
     folderLockOps: options.folderLockOps ?? documentSaveHost.folderLockOps
+  });
+  activePersistenceInstances.add(persistence);
+  setLiveHistoryRemovedListener((info) => {
+    if (suppressGlobalAutoGc.getStore() === true) {
+      return;
+    }
+    if (info.userId && info.projectId) {
+      void persistence
+        .runUndoBlobGc(info.userId, info.projectId)
+        .catch((error) => {
+          log.warn("Undo blob GC failed after history removal", {
+            kind: info.kind,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        });
+    }
+  });
+  setUndoEntriesRemovedHook((event) => {
+    void (async () => {
+      const projectIds = new Set<string>();
+      for (const item of event.removed) {
+        try {
+          const liveKind = normalizeLiveDocumentKind(item.kind);
+          const row = await persistence.loadRow(liveKind, item.documentId);
+          if (row?.projectId) {
+            projectIds.add(row.projectId);
+          }
+        } catch {
+          // Document may already be deleted or backing file unavailable.
+        }
+      }
+      if (projectIds.size === 0) {
+        projectIds.add("default");
+      }
+      for (const projectId of projectIds) {
+        await persistence
+          .runUndoBlobGc(event.userId, projectId)
+          .catch((error) => {
+            log.warn("Undo blob GC failed after asset-reference pruning", {
+              userId: event.userId,
+              projectId,
+              error: error instanceof Error ? error.message : String(error)
+            });
+          });
+      }
+    })();
   });
   const bus = options.bus ?? resourceChangeBus;
 
@@ -2571,6 +3206,9 @@ export function createServerWorkspaceDocumentBackend(
       revision: event.revision,
       base_revision: event.baseRevision,
       ...(event.mutationId !== undefined && { mutation_id: event.mutationId }),
+      ...(event.transitionType !== undefined && {
+        transition_type: event.transitionType
+      }),
       ...(event.writerInstance !== undefined &&
         event.writerInstance.length > 0 && {
           writer_instance: event.writerInstance
@@ -2796,6 +3434,7 @@ export async function connectServerDocumentBackend(
     throw error;
   }
 
+  let activeClient: DocumentDaemonClient = initialClient;
   const resolved = await connectDaemonDocumentBackendWithFallback({
     client: initialClient,
     retireAndReconnect: async (staleClient) => {
@@ -2814,13 +3453,19 @@ export async function connectServerDocumentBackend(
       } finally {
         await staleClient.close?.().catch(() => undefined);
       }
-      return openClient();
+      const nextClient = await openClient();
+      activeClient = nextClient;
+      return nextClient;
     },
     fallbackBackend: () => workspaceBackend
   });
 
   if (resolved.mode === "workspace-fallback") {
-    await initialClient.close?.().catch(() => undefined);
+    // Close both original and replacement clients if still open to prevent leaking sockets.
+    await activeClient.close?.().catch(() => undefined);
+    if (activeClient !== initialClient) {
+      await initialClient.close?.().catch(() => undefined);
+    }
     log.warn(
       "nodetool-daemon lacks required live document capabilities after upgrade check; falling back to WorkspaceDocumentBackend",
       {

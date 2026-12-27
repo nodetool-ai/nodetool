@@ -60,6 +60,62 @@ bool isValidResourceKind(std::string_view k) noexcept {
     return k == "asset" || k == "timeline" || k == "storyboard" || k == "sketch";
 }
 
+bool isValidResourceOperation(std::string_view o) noexcept {
+    return o == "read" || o == "create" || o == "update" || o == "delete";
+}
+
+bool validateResourceBinding(const Ordered& item, OpError& err) {
+    if (!item.is_object()) {
+        err = OpError{"invalid_argument", "resource must be an object"};
+        return false;
+    }
+    if (!item.contains("kind") || !item["kind"].is_string() ||
+        !isValidResourceKind(item["kind"].get<std::string>())) {
+        err = OpError{"invalid_argument", "resource.kind must be asset|timeline|storyboard|sketch"};
+        return false;
+    }
+    if (!item.contains("scope") || !item["scope"].is_object()) {
+        err = OpError{"invalid_argument", "resource.scope must be an object"};
+        return false;
+    }
+    const Ordered& scope = item["scope"];
+    bool hasProjectId = false;
+    if (scope.contains("projectId") && !scope["projectId"].is_null()) {
+        if (!scope["projectId"].is_string()) {
+            err = OpError{"invalid_argument", "resource.scope.projectId must be a string"};
+            return false;
+        }
+        hasProjectId = !scope["projectId"].get<std::string>().empty();
+    }
+    bool hasFixedId = false;
+    if (scope.contains("fixedId") && !scope["fixedId"].is_null()) {
+        if (!scope["fixedId"].is_string()) {
+            err = OpError{"invalid_argument", "resource.scope.fixedId must be a string"};
+            return false;
+        }
+        hasFixedId = !scope["fixedId"].get<std::string>().empty();
+    }
+    if (!hasProjectId && !hasFixedId) {
+        err = OpError{
+            "invalid_argument",
+            "resource.scope requires a non-empty projectId or fixedId"};
+        return false;
+    }
+    if (item.contains("operations")) {
+        if (!item["operations"].is_array() || item["operations"].empty()) {
+            err = OpError{"invalid_argument", "resource.operations must be a non-empty array"};
+            return false;
+        }
+        for (const auto& opVal : item["operations"]) {
+            if (!opVal.is_string() || !isValidResourceOperation(opVal.get<std::string>())) {
+                err = OpError{"invalid_argument", "resource.operations entries must be read|create|update|delete"};
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 Ordered* getZoneArray(Ordered& ui, const std::optional<std::string>& zone, bool createIfMissing) {
     if (!zone.has_value() || zone->empty()) {
         return &ui["content"];
@@ -97,22 +153,28 @@ void diffIdArray(
         return;
     }
     std::unordered_map<std::string, const Ordered*> bMap;
+    std::vector<std::string> bOrder;
+    bOrder.reserve(beforeArr.size());
     for (const auto& item : beforeArr) {
-        bMap[item.value("id", std::string{})] = &item;
+        const std::string id = item.value("id", std::string{});
+        bMap[id] = &item;
+        bOrder.push_back(id);
     }
     std::unordered_set<std::string> aIds;
+    std::vector<std::string> aOrder;
+    aOrder.reserve(afterArr.size());
     Ordered removed = Ordered::array();
     Ordered upserted = Ordered::array();
     for (const auto& item : afterArr) {
         const std::string id = item.value("id", std::string{});
         aIds.insert(id);
+        aOrder.push_back(id);
         auto it = bMap.find(id);
         if (it == bMap.end() || *(it->second) != item) {
             upserted.push_back(item);
         }
     }
-    for (const auto& item : beforeArr) {
-        const std::string id = item.value("id", std::string{});
+    for (const auto& id : bOrder) {
         if (!aIds.contains(id)) {
             removed.push_back(id);
         }
@@ -124,16 +186,29 @@ void diffIdArray(
     if (!upserted.empty()) {
         section["upserted"] = std::move(upserted);
     }
+    if (bOrder != aOrder) {
+        Ordered orderArr = Ordered::array();
+        for (const auto& id : aOrder) {
+            orderArr.push_back(id);
+        }
+        section["order"] = std::move(orderArr);
+    }
     delta[std::string(fieldName)] = std::move(section);
 }
 
-void applyIdArrayDelta(Ordered& arr, const Ordered& section) {
-    if (section.contains("removed") && section["removed"].is_array()) {
+bool applyIdArrayDelta(Ordered& arr, const Ordered& section, OpError& err, std::string_view label) {
+    if (section.contains("removed")) {
+        if (!section["removed"].is_array()) {
+            err = OpError{"invalid_delta", std::string(label) + " removed must be an array"};
+            return false;
+        }
         std::unordered_set<std::string> rm;
         for (const auto& id : section["removed"]) {
-            if (id.is_string()) {
-                rm.insert(id.get<std::string>());
+            if (!id.is_string()) {
+                err = OpError{"invalid_delta", std::string(label) + " removed entries must be strings"};
+                return false;
             }
+            rm.insert(id.get<std::string>());
         }
         Ordered kept = Ordered::array();
         for (auto& item : arr) {
@@ -143,10 +218,16 @@ void applyIdArrayDelta(Ordered& arr, const Ordered& section) {
         }
         arr = std::move(kept);
     }
-    if (section.contains("upserted") && section["upserted"].is_array()) {
+    if (section.contains("upserted")) {
+        if (!section["upserted"].is_array()) {
+            err = OpError{"invalid_delta", std::string(label) + " upserted must be an array"};
+            return false;
+        }
         for (const auto& u : section["upserted"]) {
-            if (!u.is_object() || !u.contains("id") || !u["id"].is_string()) {
-                continue;
+            if (!u.is_object() || !u.contains("id") || !u["id"].is_string() ||
+                u["id"].get<std::string>().empty()) {
+                err = OpError{"invalid_delta", std::string(label) + " upserted entries must have non-empty string 'id'"};
+                return false;
             }
             const std::string id = u["id"].get<std::string>();
             bool found = false;
@@ -162,6 +243,17 @@ void applyIdArrayDelta(Ordered& arr, const Ordered& section) {
             }
         }
     }
+    if (section.contains("order")) {
+        if (!reorderArrayDeterministically(
+                arr,
+                section["order"],
+                [](const Ordered& item) { return item.is_object() ? item.value("id", std::string{}) : std::string{}; },
+                err,
+                label)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -378,13 +470,7 @@ SingleOpResult executeApplicationOp(
             return res;
         }
         Ordered item = op["resource"];
-        if (!item.contains("kind") || !item["kind"].is_string() ||
-            !isValidResourceKind(item["kind"].get<std::string>())) {
-            res.error = OpError{"invalid_argument", "resource.kind must be asset|timeline|storyboard|sketch"};
-            return res;
-        }
-        if (!item.contains("scope") || !item["scope"].is_object()) {
-            res.error = OpError{"invalid_argument", "resource.scope must be an object"};
+        if (!validateResourceBinding(item, res.error)) {
             return res;
         }
         if (!item.contains("name")) {
@@ -426,14 +512,19 @@ SingleOpResult executeApplicationOp(
             return res;
         }
         Ordered& target = doc["resources"][*idx];
-        const Ordered before = target;
+        Ordered candidate = target;
         for (const auto& [k, v] : op["patch"].items()) {
             if (k != "id") {
-                target[k] = v;
+                candidate[k] = v;
             }
         }
+        if (!validateResourceBinding(candidate, res.error)) {
+            return res;
+        }
+        const bool changed = (candidate != target);
+        target = std::move(candidate);
         res.ok = true;
-        res.changed = (target != before);
+        res.changed = changed;
         return res;
     }
 
@@ -731,20 +822,29 @@ Ordered computeApplicationDelta(const Ordered& before, const Ordered& after, boo
         delta,
         "resources");
 
-    if (before.contains("ui") && after.contains("ui") && before["ui"] != after["ui"]) {
+    if ((before.contains("ui") != after.contains("ui")) ||
+        (before.contains("ui") && after.contains("ui") && before["ui"] != after["ui"])) {
         Ordered uiDelta = Ordered::object();
-        const bool onlyRootPropsChanged =
-            before["ui"].contains("content") && after["ui"].contains("content") &&
-            before["ui"]["content"] == after["ui"]["content"] &&
-            (before["ui"].contains("zones") ? before["ui"]["zones"] : Ordered::object()) ==
-                (after["ui"].contains("zones") ? after["ui"]["zones"] : Ordered::object());
-        if (onlyRootPropsChanged && after["ui"].contains("root") && after["ui"]["root"].contains("props")) {
-            uiDelta["rootProps"] = after["ui"]["root"]["props"];
-        } else {
+        bool emittedRootProps = false;
+        if (before.contains("ui") && before["ui"].is_object() &&
+            after.contains("ui") && after["ui"].is_object() &&
+            before["ui"].contains("root") && before["ui"]["root"].is_object() &&
+            after["ui"].contains("root") && after["ui"]["root"].is_object() &&
+            after["ui"]["root"].contains("props") && after["ui"]["root"]["props"].is_object()) {
+            Ordered candidate = before["ui"];
+            candidate["root"]["props"] = after["ui"]["root"]["props"];
+            if (savejson::stringify(candidate, 0) == savejson::stringify(after["ui"], 0)) {
+                uiDelta["rootProps"] = after["ui"]["root"]["props"];
+                emittedRootProps = true;
+            }
+        }
+        if (!emittedRootProps && after.contains("ui")) {
             uiDelta["replaced"] = true;
             uiDelta["ui"] = after["ui"];
         }
-        delta["ui"] = std::move(uiDelta);
+        if (!uiDelta.empty()) {
+            delta["ui"] = std::move(uiDelta);
+        }
     }
 
     Ordered metaSet = Ordered::object();
@@ -782,21 +882,57 @@ bool applyApplicationDelta(Ordered& doc, bool /*wrapped*/, const Ordered& delta,
     }
     ensureApplicationStructure(doc);
 
-    if (delta.contains("operations") && delta["operations"].is_object()) {
-        applyIdArrayDelta(doc["operations"], delta["operations"]);
+    if (delta.contains("operations")) {
+        if (!delta["operations"].is_object()) {
+            err = OpError{"invalid_delta", "application operations delta must be an object"};
+            return false;
+        }
+        if (!applyIdArrayDelta(doc["operations"], delta["operations"], err, "operations")) {
+            return false;
+        }
     }
-    if (delta.contains("variables") && delta["variables"].is_object()) {
-        applyIdArrayDelta(doc["variables"], delta["variables"]);
+    if (delta.contains("variables")) {
+        if (!delta["variables"].is_object()) {
+            err = OpError{"invalid_delta", "application variables delta must be an object"};
+            return false;
+        }
+        if (!applyIdArrayDelta(doc["variables"], delta["variables"], err, "variables")) {
+            return false;
+        }
     }
-    if (delta.contains("resources") && delta["resources"].is_object()) {
-        applyIdArrayDelta(doc["resources"], delta["resources"]);
+    if (delta.contains("resources")) {
+        if (!delta["resources"].is_object()) {
+            err = OpError{"invalid_delta", "application resources delta must be an object"};
+            return false;
+        }
+        if (!applyIdArrayDelta(doc["resources"], delta["resources"], err, "resources")) {
+            return false;
+        }
     }
-    if (delta.contains("ui") && delta["ui"].is_object()) {
+    if (delta.contains("ui")) {
+        if (!delta["ui"].is_object()) {
+            err = OpError{"invalid_delta", "application ui delta must be an object"};
+            return false;
+        }
         const Ordered& uiDelta = delta["ui"];
-        if (uiDelta.value("replaced", false) && uiDelta.contains("ui") && uiDelta["ui"].is_object()) {
+        if (uiDelta.contains("replaced") && !uiDelta["replaced"].is_boolean()) {
+            err = OpError{"invalid_delta", "application ui delta 'replaced' must be boolean"};
+            return false;
+        }
+        if (uiDelta.value("replaced", false)) {
+            if (!uiDelta.contains("ui") || !uiDelta["ui"].is_object() ||
+                !uiDelta["ui"].contains("root") || !uiDelta["ui"]["root"].is_object() ||
+                !uiDelta["ui"].contains("content") || !uiDelta["ui"]["content"].is_array()) {
+                err = OpError{"invalid_delta", "Replacement application ui delta requires ui object with root and content array"};
+                return false;
+            }
             doc["ui"] = uiDelta["ui"];
         } else {
-            if (uiDelta.contains("rootProps") && uiDelta["rootProps"].is_object()) {
+            if (uiDelta.contains("rootProps")) {
+                if (!uiDelta["rootProps"].is_object()) {
+                    err = OpError{"invalid_delta", "application ui delta rootProps must be an object"};
+                    return false;
+                }
                 doc["ui"]["root"]["props"] = uiDelta["rootProps"];
             }
             if (uiDelta.contains("nodesRemoved") && uiDelta["nodesRemoved"].is_array()) {

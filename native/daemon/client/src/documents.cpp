@@ -1656,12 +1656,26 @@ LiveHistorySummary parseLiveHistory(const Json& obj) {
     return out;
 }
 
-LiveMutationOutcome parseLiveMutation(const Json& obj) {
+void applyProjectScope(Json& params, const std::string& projectId) {
+    if (!projectId.empty()) {
+        params["scope"] = Json{{"projects", Json::array({projectId})}};
+    }
+}
+
+Result<LiveMutationOutcome> parseLiveMutation(const Json& obj) {
+    if (!obj.is_object()) {
+        return Error{Errc::Corrupt, "daemon live mutation reply is not a JSON object", {}};
+    }
     LiveMutationOutcome out;
     out.kind = jsonString(obj, "kind");
     out.id = jsonString(obj, "id");
-    out.baseRevision = jsonInt64(obj, "baseRevision").value_or(0);
-    out.revision = jsonInt64(obj, "revision").value_or(0);
+    const auto baseRev = jsonInt64(obj, "baseRevision");
+    const auto rev = jsonInt64(obj, "revision");
+    if (out.kind.empty() || out.id.empty() || !baseRev || *baseRev < 0 || !rev || *rev < 0) {
+        return Error{Errc::Corrupt, "daemon live mutation reply is missing required kind, id, or revision fields", {}};
+    }
+    out.baseRevision = *baseRev;
+    out.revision = *rev;
     out.rebasedFrom = jsonInt64(obj, "rebasedFrom");
     out.updatedAt = jsonString(obj, "updatedAt");
     if (const auto it = obj.find("delta"); it != obj.end() && !it->is_null()) {
@@ -1669,6 +1683,9 @@ LiveMutationOutcome parseLiveMutation(const Json& obj) {
     }
     out.deltaOmitted = obj.value("deltaOmitted", false);
     if (const auto it = obj.find("history"); it != obj.end()) {
+        if (!it->is_object()) {
+            return Error{Errc::Corrupt, "daemon live mutation history must be an object", {}};
+        }
         out.history = parseLiveHistory(*it);
     }
     if (const auto it = obj.find("idMap"); it != obj.end() && it->is_object()) {
@@ -1682,7 +1699,10 @@ Result<Json> parseLiveReplyObject(const Reply& reply) {
     const std::string text = daemon::detail::textOf(reply.payload);
     if (!text.empty()) {
         Json parsed = Json::parse(text, nullptr, false);
-        if (parsed.is_object()) return parsed;
+        if (parsed.is_discarded() || !parsed.is_object()) {
+            return Error{Errc::Corrupt, "daemon live document reply payload is not a valid JSON object", {}};
+        }
+        return parsed;
     }
     if (reply.result.is_object()) return reply.result;
     return Error{Errc::Corrupt, "daemon live document reply is not a JSON object", {}};
@@ -2017,7 +2037,6 @@ public:
     }
 
     Op<LiveSnapshotResult> getSnapshot(std::string kind, std::string id, std::string projectId) override {
-        (void)projectId;
         if (!supportsLiveOps()) {
             return detail::failedOp<LiveSnapshotResult>(
                 Error{Errc::Unsupported, "daemon does not advertise documents.live.v1",
@@ -2027,6 +2046,7 @@ public:
         opts.priority = Priority::Interactive;
         opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
         Json params{{"kind", std::move(kind)}, {"id", std::move(id)}};
+        applyProjectScope(params, projectId);
         return detail::mapReply<LiveSnapshotResult>(
             m_client->call("documents.getSnapshot", std::move(params), {}, std::move(opts)),
             [](Reply reply) -> Result<LiveSnapshotResult> {
@@ -2037,13 +2057,21 @@ public:
                 out.kind = jsonString(v, "kind");
                 out.id = jsonString(v, "id");
                 out.projectId = jsonString(v, "projectId");
-                if (const auto it = v.find("document"); it != v.end()) {
-                    out.documentJson = it->is_string() ? it->get<std::string>() : it->dump();
+                const auto rev = jsonInt64(v, "revision");
+                if (out.kind.empty() || out.id.empty() || !rev || *rev < 0 || !v.contains("document")) {
+                    return Error{Errc::Corrupt, "daemon live snapshot reply is missing required fields", {}};
                 }
-                out.revision = jsonInt64(v, "revision").value_or(0);
+                const auto& docIt = v.at("document");
+                out.documentJson = docIt.is_string() ? docIt.get<std::string>() : docIt.dump();
+                out.revision = *rev;
                 out.updatedAt = jsonString(v, "updatedAt");
                 out.schemaVersion = static_cast<int>(jsonInt64(v, "schemaVersion").value_or(0));
-                if (const auto it = v.find("history"); it != v.end()) out.history = parseLiveHistory(*it);
+                if (const auto it = v.find("history"); it != v.end()) {
+                    if (!it->is_object()) {
+                        return Error{Errc::Corrupt, "daemon live snapshot history must be an object", {}};
+                    }
+                    out.history = parseLiveHistory(*it);
+                }
                 if (const auto it = v.find("cursor"); it != v.end() && it->is_object()) {
                     out.cursorEpoch = jsonString(*it, "epoch");
                     if (const auto seqIt = it->find("seq"); seqIt != it->end() && seqIt->is_number_unsigned()) {
@@ -2056,7 +2084,6 @@ public:
 
     Op<LiveDeltasSinceResult> getDeltasSince(std::string kind, std::string id, std::int64_t fromRevision,
                                              std::string projectId) override {
-        (void)projectId;
         if (!supportsLiveOps()) {
             return detail::failedOp<LiveDeltasSinceResult>(
                 Error{Errc::Unsupported, "daemon does not advertise documents.live.v1",
@@ -2067,6 +2094,7 @@ public:
         opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
         Json params{{"kind", std::move(kind)}, {"id", std::move(id)},
                     {"fromRevision", std::max<std::int64_t>(0, fromRevision)}};
+        applyProjectScope(params, projectId);
         return detail::mapReply<LiveDeltasSinceResult>(
             m_client->call("documents.getDeltasSince", std::move(params), {}, std::move(opts)),
             [](Reply reply) -> Result<LiveDeltasSinceResult> {
@@ -2076,15 +2104,29 @@ public:
                 LiveDeltasSinceResult out;
                 out.kind = jsonString(v, "kind");
                 out.id = jsonString(v, "id");
-                out.currentRevision = jsonInt64(v, "currentRevision").value_or(0);
+                const auto curRev = jsonInt64(v, "currentRevision");
+                if (out.kind.empty() || out.id.empty() || !curRev || *curRev < 0) {
+                    return Error{Errc::Corrupt, "daemon getDeltasSince reply is missing required fields", {}};
+                }
+                out.currentRevision = *curRev;
                 out.updatedAt = jsonString(v, "updatedAt");
                 out.fullReloadRequired = v.value("fullReloadRequired", false);
-                if (const auto it = v.find("deltas"); it != v.end() && it->is_array()) {
+                if (const auto it = v.find("deltas"); it != v.end()) {
+                    if (!it->is_array()) {
+                        return Error{Errc::Corrupt, "daemon getDeltasSince deltas field must be an array", {}};
+                    }
                     for (const auto& item : *it) {
-                        if (!item.is_object()) continue;
+                        if (!item.is_object()) {
+                            return Error{Errc::Corrupt, "daemon getDeltasSince contains a non-object delta entry", {}};
+                        }
+                        const auto baseRev = jsonInt64(item, "baseRevision");
+                        const auto rev = jsonInt64(item, "revision");
+                        if (!baseRev || *baseRev < 0 || !rev || *rev < 0) {
+                            return Error{Errc::Corrupt, "daemon getDeltasSince delta entry has invalid revisions", {}};
+                        }
                         LiveDeltaEntry entry;
-                        entry.baseRevision = jsonInt64(item, "baseRevision").value_or(0);
-                        entry.revision = jsonInt64(item, "revision").value_or(0);
+                        entry.baseRevision = *baseRev;
+                        entry.revision = *rev;
                         entry.transitionType = jsonString(item, "transitionType");
                         entry.mutationId = jsonString(item, "mutationId");
                         entry.actorInstance = jsonString(item, "actorInstance");
@@ -2095,7 +2137,12 @@ public:
                         out.deltas.push_back(std::move(entry));
                     }
                 }
-                if (const auto it = v.find("history"); it != v.end()) out.history = parseLiveHistory(*it);
+                if (const auto it = v.find("history"); it != v.end()) {
+                    if (!it->is_object()) {
+                        return Error{Errc::Corrupt, "daemon getDeltasSince history must be an object", {}};
+                    }
+                    out.history = parseLiveHistory(*it);
+                }
                 return out;
             });
     }
@@ -2106,19 +2153,19 @@ public:
                 Error{Errc::Unsupported, "daemon does not advertise documents.live.v1",
                       std::string(wire::capability::kDocumentsLive)});
         }
-        Json opJson = Json::parse(request.opJson, nullptr, false);
-        if (opJson.is_discarded() || !opJson.is_object()) {
+        const nlohmann::ordered_json opOrdered = nlohmann::ordered_json::parse(request.opJson, nullptr, false);
+        if (opOrdered.is_discarded() || !opOrdered.is_object()) {
             return detail::failedOp<LiveMutationOutcome>(Error{Errc::Invalid, "opJson must be a JSON object", "op"});
         }
         Json params{
             {"kind", std::move(request.kind)},
             {"id", std::move(request.id)},
-            {"op", std::move(opJson)},
             {"expectedRevision", request.expectedRevision},
             {"mutationId", std::move(request.mutationId)},
             {"editingInstance", request.editingInstance.empty() ? std::string(m_client->instanceId())
                                                                 : std::move(request.editingInstance)},
         };
+        applyProjectScope(params, request.projectId);
         if (!request.idSeed.empty()) params["idSeed"] = std::move(request.idSeed);
         if (!request.label.empty()) params["label"] = std::move(request.label);
         if (!request.groupId.empty()) params["groupId"] = std::move(request.groupId);
@@ -2128,11 +2175,13 @@ public:
             Json contracts = Json::parse(request.nodeTypeContractsJson, nullptr, false);
             if (!contracts.is_discarded() && contracts.is_object()) params["nodeTypeContracts"] = std::move(contracts);
         }
+        // CPP-143 / BE-46: send raw UTF-8 op JSON in frame.payload to preserve key order and bypass 1 MiB header cap.
+        Bytes opPayload = detail::bytesOf(request.opJson);
         CallOptions opts;
         opts.priority = Priority::Interactive;
         opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
         return detail::mapReply<LiveMutationOutcome>(
-            m_client->call("documents.applyOp", std::move(params), {}, std::move(opts)),
+            m_client->call("documents.applyOp", std::move(params), std::move(opPayload), std::move(opts)),
             [](Reply reply) -> Result<LiveMutationOutcome> {
                 auto obj = parseLiveReplyObject(reply);
                 if (!obj) return obj.error();
@@ -2146,20 +2195,20 @@ public:
                 Error{Errc::Unsupported, "daemon does not advertise documents.live.v1",
                       std::string(wire::capability::kDocumentsLive)});
         }
-        Json opsJson = Json::parse(request.opsJson, nullptr, false);
-        if (opsJson.is_discarded() || !opsJson.is_array() || opsJson.empty()) {
+        const nlohmann::ordered_json opsOrdered = nlohmann::ordered_json::parse(request.opsJson, nullptr, false);
+        if (opsOrdered.is_discarded() || !opsOrdered.is_array() || opsOrdered.empty()) {
             return detail::failedOp<LiveMutationOutcome>(
                 Error{Errc::Invalid, "opsJson must be a non-empty JSON array", "ops"});
         }
         Json params{
             {"kind", std::move(request.kind)},
             {"id", std::move(request.id)},
-            {"ops", std::move(opsJson)},
             {"expectedRevision", request.expectedRevision},
             {"mutationId", std::move(request.mutationId)},
             {"editingInstance", request.editingInstance.empty() ? std::string(m_client->instanceId())
                                                                 : std::move(request.editingInstance)},
         };
+        applyProjectScope(params, request.projectId);
         if (!request.idSeed.empty()) params["idSeed"] = std::move(request.idSeed);
         if (!request.label.empty()) params["label"] = std::move(request.label);
         if (!request.groupId.empty()) params["groupId"] = std::move(request.groupId);
@@ -2167,11 +2216,13 @@ public:
             Json contracts = Json::parse(request.nodeTypeContractsJson, nullptr, false);
             if (!contracts.is_discarded() && contracts.is_object()) params["nodeTypeContracts"] = std::move(contracts);
         }
+        // CPP-143 / BE-46: send raw UTF-8 ops JSON in frame.payload to preserve key order and bypass 1 MiB header cap.
+        Bytes opsPayload = detail::bytesOf(request.opsJson);
         CallOptions opts;
         opts.priority = Priority::Interactive;
         opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
         return detail::mapReply<LiveMutationOutcome>(
-            m_client->call("documents.applyBatch", std::move(params), {}, std::move(opts)),
+            m_client->call("documents.applyBatch", std::move(params), std::move(opsPayload), std::move(opts)),
             [](Reply reply) -> Result<LiveMutationOutcome> {
                 auto obj = parseLiveReplyObject(reply);
                 if (!obj) return obj.error();
@@ -2196,6 +2247,7 @@ public:
             {"editingInstance", request.editingInstance.empty() ? std::string(m_client->instanceId())
                                                                 : std::move(request.editingInstance)},
         };
+        applyProjectScope(params, request.projectId);
         if (!request.nextDocumentJson.empty()) params["nextDocumentJson"] = std::move(request.nextDocumentJson);
         if (!request.deltaJson.empty()) {
             Json delta = Json::parse(request.deltaJson, nullptr, false);
@@ -2230,6 +2282,7 @@ public:
                       std::string(wire::capability::kDocumentsLive)});
         }
         Json params{{"kind", std::move(request.kind)}, {"id", std::move(request.id)}};
+        applyProjectScope(params, request.projectId);
         if (request.expectedRevision) params["expectedRevision"] = *request.expectedRevision;
         if (!request.name.empty()) params["name"] = std::move(request.name);
         if (!request.saveType.empty()) params["saveType"] = std::move(request.saveType);
@@ -2247,7 +2300,11 @@ public:
                 LiveCheckpointOutcome out;
                 out.kind = jsonString(v, "kind");
                 out.id = jsonString(v, "id");
-                out.revision = jsonInt64(v, "revision").value_or(0);
+                const auto rev = jsonInt64(v, "revision");
+                if (out.kind.empty() || out.id.empty() || !rev || *rev < 0) {
+                    return Error{Errc::Corrupt, "daemon checkpoint reply is missing required fields", {}};
+                }
+                out.revision = *rev;
                 out.updatedAt = jsonString(v, "updatedAt");
                 out.fileHash = jsonString(v, "fileHash");
                 out.versionId = jsonString(v, "versionId");
@@ -2273,6 +2330,7 @@ public:
             {"editingInstance", request.editingInstance.empty() ? std::string(m_client->instanceId())
                                                                 : std::move(request.editingInstance)},
         };
+        applyProjectScope(params, request.projectId);
         CallOptions opts;
         opts.priority = Priority::Interactive;
         opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
@@ -2317,6 +2375,7 @@ private:
             {"editingInstance", request.editingInstance.empty() ? std::string(m_client->instanceId())
                                                                 : std::move(request.editingInstance)},
         };
+        applyProjectScope(params, request.projectId);
         if (request.targetSeq) params["targetSeq"] = *request.targetSeq;
         if (!request.targetMutationId.empty()) params["targetMutationId"] = std::move(request.targetMutationId);
         if (request.allowCrossUserUndo) params["allowCrossUserUndo"] = true;

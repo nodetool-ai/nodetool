@@ -1003,6 +1003,12 @@ void run(const std::string& name) {
     grants.ownerId = "u1";
     grants.readDocuments = grants.writeDocuments = {DocumentKind::Timeline};
     if (name == "autosave" || name == "versions") grants.writeDocuments.push_back(DocumentKind::Workflow);
+    if (name == "live-ops") {
+        grants.readDocuments.push_back(DocumentKind::Workflow);
+        grants.readDocuments.push_back(DocumentKind::ImageDocument);
+        grants.writeDocuments.push_back(DocumentKind::Workflow);
+        grants.writeDocuments.push_back(DocumentKind::ImageDocument);
+    }
     auto opened = server::open(std::move(options), grants);
     CHECK(opened);
     auto docs = std::move(opened).value();
@@ -1374,6 +1380,29 @@ void run(const std::string& name) {
         hintReq.payloadJson = R"({"nodeIds":["n1"]})";
         auto hintRes = docs->emitUiHint(std::move(hintReq)).wait();
         CHECK(hintRes);
+
+        // Grant enforcement (CPP-85): a timeline-only session cannot access workflow/sketch live ops.
+        server::ServerOptions deniedOpts;
+        deniedOpts.baseUrl = router.base();
+        DocumentGrants timelineOnly;
+        timelineOnly.ownerId = "u1";
+        timelineOnly.readDocuments = timelineOnly.writeDocuments = {DocumentKind::Timeline};
+        auto openedDenied = server::open(std::move(deniedOpts), timelineOnly);
+        CHECK(openedDenied);
+        auto deniedDocs = std::move(openedDenied).value();
+        CHECK(deniedDocs->getSnapshot("workflow", "wf1").wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->getDeltasSince("workflow", "wf1", 0).wait().error().code == Errc::NotGranted);
+        LiveApplyOpRequest deniedOp = opReq;
+        deniedOp.kind = "sketch";
+        CHECK(deniedDocs->applyOp(deniedOp).wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->applyBatch(batchReq).wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->undo(undoReq).wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->redo(undoReq).wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->checkpoint({"workflow", "wf1"}).wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->emitUiHint({"workflow", "wf1", "focus", R"({})", {}, {}}).wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->getSnapshot("unknown_kind", "x").wait().error().code == Errc::Invalid);
+        CHECK(deniedDocs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+              ShutdownStatus::Complete);
     } else {
         throw std::runtime_error("unknown case");
     }

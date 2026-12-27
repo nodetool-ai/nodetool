@@ -17,9 +17,11 @@ target_include_directories(node_editor_generation_history_rows_tests PRIVATE ../
 target_link_libraries(node_editor_generation_history_rows_tests PRIVATE node_editor_host nodetool_rows_fake node_editor_schema Qt6::Core Qt6::Network Qt6::Test)
 add_test(NAME node_editor_generation_history_rows COMMAND node_editor_generation_history_rows_tests)
 
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/CodeInference.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/GraphRunner.cmake)
+node_editor_ensure_optimistic_session()
 add_executable(node_editor_generation_history_live_tests GenerationHistoryLiveTest.cpp ../../src/server/WorkflowSession.cpp ../../src/server/WorkflowSession.h ../../src/server/WorkflowStore.cpp ../../src/server/WorkflowStore.h ../../src/document/WorkflowMerge.cpp ../../src/run/GenerationHistory.cpp ../../src/run/GenerationHistory.h ../../src/run/PartialRunPlanner.cpp)
-target_link_libraries(node_editor_generation_history_live_tests PRIVATE node_editor_run)
+target_link_libraries(node_editor_generation_history_live_tests PRIVATE node_editor_run node_editor_optimistic_session)
 target_include_directories(node_editor_generation_history_live_tests PRIVATE ../../src)
 target_include_directories(node_editor_generation_history_live_tests PRIVATE ../../../account/qt/include)
 target_link_libraries(node_editor_generation_history_live_tests PRIVATE node_editor_schema nodetool_graph_runner Qt6::Core Qt6::Gui Qt6::Network Qt6::WebSockets Qt6::Test)

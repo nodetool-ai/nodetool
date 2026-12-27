@@ -5,6 +5,7 @@
 #include "feed.h"
 #include "grants.h"
 #include "nodetool/daemon/wire/messages.h"
+#include "save_sql.h"
 
 #include <algorithm>
 #include <chrono>
@@ -29,29 +30,35 @@ Json decodeReply(const Reply& reply) {
 }
 
 void execSql(const fs::path& database, const std::string& stmt) {
-    sqlite3* db = nullptr;
-    require(sqlite3_open(database.string().c_str(), &db) == SQLITE_OK, "sqlite3_open failed");
-    char* err = nullptr;
-    const int rc = sqlite3_exec(db, stmt.c_str(), nullptr, nullptr, &err);
-    std::string msg = err != nullptr ? err : "";
-    if (err != nullptr) sqlite3_free(err);
-    sqlite3_close(db);
+    sqlite3* raw = nullptr;
+    const int openRc = sqlite3_open(database.string().c_str(), &raw);
+    server::savesql::Db db(raw);
+    require(openRc == SQLITE_OK && db, "sqlite3_open failed");
+    char* rawErr = nullptr;
+    const int rc = sqlite3_exec(db.get(), stmt.c_str(), nullptr, nullptr, &rawErr);
+    std::unique_ptr<char, decltype(&sqlite3_free)> err(rawErr, &sqlite3_free);
+    const std::string msg = err ? err.get() : "";
     require(rc == SQLITE_OK, "sqlite3_exec failed: " + msg + " SQL=" + stmt);
 }
 
 std::string querySqlText(const fs::path& database, const std::string& query) {
-    sqlite3* db = nullptr;
-    require(sqlite3_open(database.string().c_str(), &db) == SQLITE_OK, "sqlite3_open failed");
-    sqlite3_stmt* stmt = nullptr;
-    require(sqlite3_prepare_v2(db, query.c_str(), -1, &stmt, nullptr) == SQLITE_OK,
-            std::string("sqlite3_prepare_v2 failed: ") + sqlite3_errmsg(db));
+    sqlite3* raw = nullptr;
+    const int openRc = sqlite3_open(database.string().c_str(), &raw);
+    server::savesql::Db db(raw);
+    require(openRc == SQLITE_OK && db, "sqlite3_open failed");
+    server::savesql::Statement stmt(db.get(), query);
+    require(!stmt.failed(), std::string("sqlite3_prepare_v2 failed: ") + sqlite3_errmsg(db.get()));
     std::string out;
-    if (sqlite3_step(stmt) == SQLITE_ROW) {
-        const unsigned char* col = sqlite3_column_text(stmt, 0);
-        if (col != nullptr) out = reinterpret_cast<const char*>(col); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sqlite3 UTF-8 text
+    if (stmt.row()) {
+        const auto row = stmt.all();
+        if (!row.empty()) {
+            const auto& val = row.begin()->second;
+            if (const auto* s = std::get_if<std::string>(&val)) out = *s;
+            else if (const auto* i = std::get_if<std::int64_t>(&val)) out = std::to_string(*i);
+            else if (const auto* d = std::get_if<double>(&val)) out = std::to_string(*d);
+        }
     }
-    sqlite3_finalize(stmt);
-    sqlite3_close(db);
+    require(!stmt.failed(), std::string("sqlite3_step failed: ") + sqlite3_errmsg(db.get()));
     return out;
 }
 
@@ -521,7 +528,11 @@ void workflowLiveEndToEnd() {
                                            "workflow checkpoint"));
     require(cpRes.at("revision") == 6 && cpRes.contains("fileHash") && cpRes.contains("versionId"),
             "workflow checkpoint flushed file and wrote draft version");
-    const std::string flushedText = readFile(wfDiskPath);
+    const std::string flushedRel = querySqlText(f.database, "SELECT file_path FROM nodetool_workflows WHERE id = '" + wfId + "'");
+    const fs::path flushedPath = f.folder("1") / wire::pathFromUtf8(flushedRel);
+    require(flushedRel == "Workflows/ScheduledFlow.workflow.json" && !fs::exists(wfDiskPath),
+            "CPP-141: workflow rename moved project file on checkpoint");
+    const std::string flushedText = readFile(flushedPath);
     require(flushedText.find("nodetool.triggers.ScheduleTrigger") != std::string::npos,
             "checkpoint wrote latest workflow graph to project folder");
     require(querySqlText(f.database, "SELECT file_hash FROM nodetool_workflows WHERE id = '" + wfId + "'") ==
@@ -1035,7 +1046,11 @@ void scriptLiveEndToEnd() {
                                         "script checkpoint"));
     require(cp.at("revision") == 8 && cp.contains("fileHash") && !cp.contains("versionId"),
             "script checkpoint flushed file and omitted versionId");
-    const std::string diskText = readFile(diskPath);
+    const std::string scriptRel = querySqlText(f.database, "SELECT file_path FROM scripts WHERE id = '" + scriptId + "'");
+    const fs::path scriptFlushedPath = f.folder("1") / wire::pathFromUtf8(scriptRel);
+    require(fs::exists(scriptFlushedPath) && (scriptRel == "Scripts/Demo.script.json" || !fs::exists(diskPath)),
+            "CPP-141: script rename moved project file on checkpoint");
+    const std::string diskText = readFile(scriptFlushedPath);
     require(diskText.find("Hello world") != std::string::npos && diskText.find(audioAssetId) != std::string::npos,
             "script checkpoint wrote latest document to disk");
     require(querySqlText(f.database, "SELECT file_hash FROM scripts WHERE id = '" + scriptId + "'") ==
@@ -1250,7 +1265,11 @@ void storyboardLiveEndToEnd() {
                                         "storyboard checkpoint"));
     require(cp.at("revision") == 8 && cp.contains("fileHash") && !cp.contains("versionId"),
             "storyboard checkpoint flushed file and omitted versionId");
-    const std::string diskText = readFile(diskPath);
+    const std::string sbRel = querySqlText(f.database, "SELECT file_path FROM storyboards WHERE id = '" + sbId + "'");
+    const fs::path sbFlushedPath = f.folder("1") / wire::pathFromUtf8(sbRel);
+    require(sbRel == "Storyboards/Director Cut.storyboard.json" && !fs::exists(diskPath),
+            "CPP-141: storyboard rename moved project file on checkpoint");
+    const std::string diskText = readFile(sbFlushedPath);
     require(diskText.find("Camera glides in") != std::string::npos && diskText.find(keyframeAssetId) != std::string::npos,
             "storyboard checkpoint wrote latest document to disk");
     require(querySqlText(f.database, "SELECT file_hash FROM storyboards WHERE id = '" + sbId + "'") ==
@@ -1577,7 +1596,11 @@ void timelineLiveEndToEnd() {
     require(querySqlText(f.database, "SELECT COUNT(*) FROM timeline_sequence_versions WHERE id = '" + verId +
                                          "' AND timeline_id = '" + tlId + "' AND name = 'Cut v1' AND fps = 24 AND duration_ms = 4000") == "1",
             "timeline checkpoint inserted timeline_sequence_versions draft row");
-    const std::string diskText = readFile(diskPath);
+    const std::string tlRel = querySqlText(f.database, "SELECT file_path FROM timeline_sequences WHERE id = '" + tlId + "'");
+    const fs::path tlFlushedPath = f.folder("1") / wire::pathFromUtf8(tlRel);
+    require(fs::exists(tlFlushedPath) && (tlRel == "Timelines/Demo.timeline.json" || !fs::exists(diskPath)),
+            "CPP-141: timeline rename moved project file on checkpoint");
+    const std::string diskText = readFile(tlFlushedPath);
     require(diskText.find("Shot 1 Final") != std::string::npos && diskText.find(clipAssetId) != std::string::npos,
             "timeline checkpoint wrote latest document to disk");
     require(querySqlText(f.database, "SELECT file_hash FROM timeline_sequences WHERE id = '" + tlId + "'") ==
@@ -2209,6 +2232,197 @@ void jsscriptLiveEndToEnd() {
     finish(f);
 }
 
+// 14. Astra R1 regression suite covering CPP-54..72, 124..143, 169..170, BE-42, BE-46.
+void astraR1Regressions() {
+    const Fixture f = makeFixture("doclive-astra-r1", 1);
+    const std::string now = "2026-12-26T12:00:00.000Z";
+    const std::string projA = f.users.at("1").at("projectId").get<std::string>();
+    const std::string projB = hex32();
+    const std::string wsB = hex32();
+    const fs::path folderB = f.folder("1").parent_path() / ("proj-b-" + projB.substr(0, 8));
+    fs::create_directories(folderB);
+    execSql(f.database, "INSERT INTO nodetool_workspaces (id, user_id, name, path, created_at, updated_at) VALUES ('" +
+                            wsB + "', '1', 'ProjB', '" + folderB.string() + "', '" + now + "', '" + now + "');");
+    execSql(f.database, "INSERT INTO projects (id, user_id, name, kind, workspace_id, created_at, updated_at) VALUES ('" +
+                            projB + "', '1', 'ProjB', 'standard', '" + wsB + "', '" + now + "', '" + now + "');");
+
+    // Workflow with metadata for CPP-71, CPP-127, CPP-132, CPP-143/BE-46, CPP-169, BE-42.
+    const std::string wfId = hex32();
+    execSql(f.database,
+            "INSERT INTO nodetool_workflows (id, user_id, project_id, name, description, tags, settings, access, graph, "
+            "schema_version, revision, created_at, updated_at) VALUES ('" +
+                wfId + "', '1', '" + projA + "', 'Alpha', 'Initial desc', '[\"t1\"]', '{\"k\":1}', 'private', "
+                "'{\"nodes\":[],\"edges\":[]}', 1, 0, '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+    Raw sub = Raw::open(f.database);
+    (void)sub.call("changes.subscribe", {{"kinds", {"workflow"}}, {"id", wfId}});
+
+    // CPP-143 / BE-46: binary payload applyOp preserves key order ("z" before "a").
+    const std::string mutOrder = hex32();
+    const std::string opOrdered = R"({"op":"setWorkflowMeta","settings":{"z":1,"a":2}})";
+    const Json orderRes = decodeReply(okValue(client->call("documents.applyOp",
+                                                           {{"kind", "workflow"},
+                                                            {"id", wfId},
+                                                            {"expectedRevision", 0},
+                                                            {"mutationId", mutOrder}},
+                                                           bytes(opOrdered))
+                                                  .wait(),
+                                              "applyOp payload ordered settings"));
+    require(orderRes.at("revision") == 1, "CPP-143/BE-46 ordered settings committed");
+    const std::string storedSettings = querySqlText(f.database, "SELECT settings FROM nodetool_workflows WHERE id = '" + wfId + "'");
+    require(storedSettings.find("\"z\"") < storedSettings.find("\"a\""),
+            "CPP-143: key order preserved across wire payload");
+
+    // BE-42: live ChangeEvent carries transitionType = "apply".
+    const wire::Frame ev1Frame = need(sub.read(milliseconds(5000)), "BE-42 apply event");
+    const auto ev1 = okValue(wire::parseEventFrame(ev1Frame.header), "parse apply event");
+    require(ev1.event && ev1.event->transitionType == "apply", "BE-42: apply event carries transitionType");
+
+    // CPP-127: no-op mutation does not advance revision or emit unreachable ChangeEvent.
+    const Json noopRes = decodeReply(okValue(client->call("documents.applyOp",
+                                                          {{"kind", "workflow"},
+                                                           {"id", wfId},
+                                                           {"op", {{"op", "setWorkflowMeta"}, {"name", "Alpha"}}},
+                                                           {"expectedRevision", 1},
+                                                           {"mutationId", hex32()}})
+                                                 .wait(),
+                                             "no-op setWorkflowMeta"));
+    require(noopRes.at("revision") == 1 && noopRes.value("changed", true) == false,
+            "CPP-127: no-op preserved revision");
+    require(!sub.read(milliseconds(120)).has_value(), "CPP-127: no-op emitted no event");
+
+    // CPP-71: explicit null clears nullable workflow description/tags/settings.
+    const Json clearRes = decodeReply(okValue(client->call("documents.applyOp",
+                                                           {{"kind", "workflow"},
+                                                            {"id", wfId},
+                                                            {"op", {{"op", "setWorkflowMeta"}, {"description", nullptr}}},
+                                                            {"expectedRevision", 1},
+                                                            {"mutationId", hex32()}})
+                                                  .wait(),
+                                              "clear description null"));
+    require(clearRes.at("revision") == 2, "CPP-71 clear committed");
+    require(querySqlText(f.database, "SELECT CASE WHEN description IS NULL THEN 'NULL' ELSE description END FROM nodetool_workflows WHERE id = '" + wfId + "'") == "NULL",
+            "CPP-71: explicit null persisted as SQL NULL");
+
+    // CPP-169: 127 ASCII bytes + 2-byte UTF-8 'é' undo label truncates cleanly on codepoint boundary.
+    const std::string utf8Label = std::string(127, 'a') + "\xc3\xa9";
+    const Json lblRes = decodeReply(okValue(client->call("documents.applyOp",
+                                                         {{"kind", "workflow"},
+                                                          {"id", wfId},
+                                                          {"op", {{"op", "setWorkflowMeta"}, {"name", "Beta"}}},
+                                                          {"label", utf8Label},
+                                                          {"expectedRevision", 2},
+                                                          {"mutationId", hex32()}})
+                                                .wait(),
+                                            "utf8 label truncation"));
+    require(lblRes.at("revision") == 3 && lblRes.at("history").at("undoLabel").get<std::string>().size() == 127,
+            "CPP-169: UTF-8 undo label truncated cleanly without splitting multibyte char");
+
+    // CPP-132: workflow mutation replay rejects same mutationId with different nodeTypeContracts.
+    const std::string mutContract = hex32();
+    const Json contractA = {{"nodetool.constant.String", {{"properties", Json::array({{{"name", "value"}, {"type", {{"type", "str"}}}, {"default", "A"}}})}, {"outputs", Json::array()}, {"inline_fields", Json::array({"value"})}, {"input_fields", Json::array()}, {"supports_dynamic_inputs", false}, {"supports_dynamic_outputs", false}}}};
+    const Json contractB = {{"nodetool.constant.String", {{"properties", Json::array({{{"name", "value"}, {"type", {{"type", "str"}}}, {"default", "B"}}})}, {"outputs", Json::array()}, {"inline_fields", Json::array({"value"})}, {"input_fields", Json::array()}, {"supports_dynamic_inputs", false}, {"supports_dynamic_outputs", false}}}};
+    const Json addNodeOp = {{"op", "addNode"}, {"node", {{"type", "nodetool.constant.String"}, {"position", {{"x", 0}, {"y", 0}}}}}};
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "workflow"}, {"id", wfId}, {"op", addNodeOp}, {"nodeTypeContracts", contractA},
+                                {"expectedRevision", 3}, {"mutationId", mutContract}, {"idSeed", mutContract}}).wait(),
+                  "CPP-132 addNode contract A");
+    const auto reuseContract = client->call("documents.applyOp",
+                                            {{"kind", "workflow"}, {"id", wfId}, {"op", addNodeOp}, {"nodeTypeContracts", contractB},
+                                             {"expectedRevision", 4}, {"mutationId", mutContract}, {"idSeed", mutContract}}).wait();
+    require(!reuseContract && reuseContract.error().code == Errc::Conflict,
+            "CPP-132: differing nodeTypeContracts rejected as mutation_id_reused");
+
+    // CPP-69: coalescing JSON patch envelopes composes both edits cleanly.
+    const std::string appId = hex32();
+    execSql(f.database, "INSERT INTO applications (id, user_id, project_id, name, description, document, revision, created_at, updated_at) VALUES ('" +
+                            appId + "', '1', '" + projA + "', 'PatchApp', 'd0', '{\"name\":\"PatchApp\",\"description\":\"d0\",\"schemaVersion\":5}', 0, '" + now + "', '" + now + "');");
+    const std::string grp = "app-env:" + appId;
+    (void)okValue(client->call("documents.commitPatch",
+                               {{"kind", "application"}, {"id", appId}, {"expectedRevision", 0}, {"mutationId", hex32()},
+                                {"groupId", grp}, {"payloadFormat", "patch"},
+                                {"forwardPayload", R"({"format":"json_patch","ops":[{"op":"replace","path":"/name","value":"PatchApp2"}]})"},
+                                {"inversePayload", R"({"format":"json_patch","ops":[{"op":"replace","path":"/name","value":"PatchApp"}]})"}}).wait(),
+                  "CPP-69 patch 1");
+    (void)okValue(client->call("documents.commitPatch",
+                               {{"kind", "application"}, {"id", appId}, {"expectedRevision", 1}, {"mutationId", hex32()},
+                                {"groupId", grp}, {"payloadFormat", "patch"},
+                                {"forwardPayload", R"({"format":"json_patch","ops":[{"op":"replace","path":"/description","value":"d1"}]})"},
+                                {"inversePayload", R"({"format":"json_patch","ops":[{"op":"replace","path":"/description","value":"d0"}]})"}}).wait(),
+                  "CPP-69 patch 2");
+    // CPP-68: undo of patch returns deltaOmitted=true (never unapplicable patch object).
+    const Json patchUndo = decodeReply(okValue(client->call("documents.undo",
+                                                            {{"kind", "application"}, {"id", appId}, {"expectedRevision", 2}, {"mutationId", hex32()}}).wait(),
+                                               "CPP-68/69 undo"));
+    require(patchUndo.value("deltaOmitted", false) == true && !patchUndo.contains("delta"),
+            "CPP-68: patch undo sets deltaOmitted=true and omits delta");
+    const Json appAfterUndo = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "application"}, {"id", appId}}).wait(), "app snap"));
+    require(appAfterUndo.at("document").at("name") == "PatchApp" && appAfterUndo.at("document").at("description") == "d0",
+            "CPP-69: coalesced envelope undo reverted both name and description");
+
+    // CPP-134: scoped short-id lookup resolves uniquely inside project scope even when prefix collides across projects.
+    const std::string sharedPrefix = "deadbeefcafe";
+    const std::string docA = sharedPrefix + hex32().substr(12);
+    const std::string docB = sharedPrefix + hex32().substr(12);
+    execSql(f.database, "INSERT INTO nodetool_workflows (id, user_id, project_id, name, graph, schema_version, revision, created_at, updated_at) VALUES ('" +
+                            docA + "', '1', '" + projA + "', 'DocA', '{\"nodes\":[],\"edges\":[]}', 1, 0, '" + now + "', '" + now + "');");
+    execSql(f.database, "INSERT INTO nodetool_workflows (id, user_id, project_id, name, graph, schema_version, revision, created_at, updated_at) VALUES ('" +
+                            docB + "', '1', '" + projB + "', 'DocB', '{\"nodes\":[],\"edges\":[]}', 1, 0, '" + now + "', '" + now + "');");
+    const Json scopedSnap = decodeReply(okValue(client->call("documents.getSnapshot",
+                                                             {{"kind", "workflow"}, {"id", sharedPrefix},
+                                                              {"scope", {{"projects", Json::array({projA})}}}}).wait(),
+                                                "CPP-134 scoped prefix"));
+    require(scopedSnap.at("id") == docA, "CPP-134: scoped short prefix resolved docA without ambiguity");
+
+    // CPP-131: non-unit revision delta gap forces fullReloadRequired=true.
+    const std::string gapWf = hex32();
+    execSql(f.database, "INSERT INTO nodetool_workflows (id, user_id, project_id, name, graph, schema_version, revision, created_at, updated_at) VALUES ('" +
+                            gapWf + "', '1', '" + projA + "', 'GapWf', '{\"nodes\":[],\"edges\":[]}', 1, 7, '" + now + "', '" + now + "');");
+    execSql(f.database, "INSERT INTO document_revision_deltas (kind, document_id, user_id, revision, base_revision, transition_type, actor_instance, delta_json, delta_omitted, delta_bytes, created_at) VALUES ("
+                        "'workflow', '" + gapWf + "', '1', 7, 2, 'apply', 'inst', '{\"kind\":\"workflow\"}', 0, 19, '" + now + "');");
+    const Json gapRes = decodeReply(okValue(client->call("documents.getDeltasSince",
+                                                         {{"kind", "workflow"}, {"id", gapWf}, {"fromRevision", 2}}).wait(),
+                                            "CPP-131 gap check"));
+    require(gapRes.at("fullReloadRequired") == true, "CPP-131: non-unit revision delta forced fullReloadRequired");
+
+    // CPP-128: generic delete cleans up document_mutations for workflow.
+    const std::string delMut = hex32();
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "workflow"}, {"id", docA},
+                                {"op", {{"op", "setWorkflowMeta"}, {"name", "DocA2"}}},
+                                {"expectedRevision", 0}, {"mutationId", delMut}}).wait(),
+                  "CPP-128 commit before delete");
+    require(querySqlText(f.database, "SELECT COUNT(*) FROM document_mutations WHERE kind = 'workflow' AND document_id = '" + docA + "'") == "1",
+            "CPP-128 mutation recorded");
+    const std::string docAUpdated = querySqlText(f.database, "SELECT updated_at FROM nodetool_workflows WHERE id = '" + docA + "'");
+    (void)okValue(client->call("rows.write",
+                               {{"ops", Json::array({{{"delete", "workflow"}, {"id", docA}, {"expect", {{"updated_at", docAUpdated}}}}})}}).wait(),
+                  "CPP-128 generic delete");
+    require(querySqlText(f.database, "SELECT COUNT(*) FROM document_mutations WHERE kind = 'workflow' AND document_id = '" + docA + "'") == "0",
+            "CPP-128: generic delete cleared document_mutations");
+
+    // CPP-142: text-document autosaves prune to 20 while preserving manual/checkpoint versions.
+    const std::string txtId = hex32();
+    const fs::path txtPath = f.folder("1") / "Docs" / "notes.md";
+    fs::create_directories(txtPath.parent_path());
+    { std::ofstream o(txtPath, std::ios::binary); o << "hello"; }
+    execSql(f.database, "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, size, workspace_path, content_hash, revision, created_at, updated_at) VALUES ('" +
+                            txtId + "', '1', '" + projA + "', 'notes.md', 'text/markdown', 5, 'Docs/notes.md', '" +
+                            wire::sha256Hex("hello") + "', 0, '" + now + "', '" + now + "');");
+    (void)okValue(client->call("documents.checkpoint", {{"kind", "text-document"}, {"id", txtId}, {"saveType", "manual"}}).wait(), "txt manual");
+    for (int i = 0; i < 25; ++i) {
+        (void)okValue(client->call("documents.checkpoint", {{"kind", "text-document"}, {"id", txtId}, {"saveType", "autosave"}}).wait(), "txt autosave");
+    }
+    require(querySqlText(f.database, "SELECT COUNT(*) FROM text_document_versions WHERE asset_id = '" + txtId + "' AND save_type = 'autosave'") == "20",
+            "CPP-142: text autosaves pruned to 20");
+    require(querySqlText(f.database, "SELECT COUNT(*) FROM text_document_versions WHERE asset_id = '" + txtId + "' AND save_type = 'manual'") == "1",
+            "CPP-142: manual text version preserved");
+
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -2226,7 +2440,8 @@ int main(int argc, char** argv) try {
                                  {"game-live-e2e", gameLiveEndToEnd},
                                  {"sketch-live-e2e", sketchLiveEndToEnd},
                                  {"application-live-e2e", applicationLiveEndToEnd},
-                                 {"jsscript-live-e2e", jsscriptLiveEndToEnd}});
+                                 {"jsscript-live-e2e", jsscriptLiveEndToEnd},
+                                 {"astra-r1-regressions", astraR1Regressions}});
 } catch (...) {
     return EXIT_FAILURE;
 }

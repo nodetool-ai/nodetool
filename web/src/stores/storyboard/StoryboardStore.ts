@@ -1360,6 +1360,11 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => {
         },
         history: clearHistory(state.history, boardId)
       }));
+      void session.ready.catch(() => {
+        if (get().liveSessions[boardId] === session) {
+          get().detachLiveSession(boardId);
+        }
+      });
     },
 
     detachLiveSession: (boardId) => {
@@ -1509,94 +1514,174 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => {
     }
   },
 
-  loadBoard: (id, board, options) =>
+  loadBoard: (id, board, options) => {
+    const prev = get().boards[id];
+    const merged = { ...emptyBoard(id), ...board };
+    const next: StoryboardBoard = {
+      ...merged,
+      id,
+      screenplay: merged.screenplay
+        ? sanitizeScreenplayModelRefs(merged.screenplay)
+        : null,
+      // A shot can carry an entity the board was never cast with — agents
+      // write shots one at a time and forget the board. Widen the cast on
+      // load so the chips, the pickers and the prompts agree.
+      entityIds: [...boardEntityIdsWithShots(merged.entityIds, merged.shots)],
+      shots: (() => {
+        const restoredShots = board.shots.map((s) => {
+          // Older boards stored the first completed still only as a take.
+          // A sole take on a finished board has an unambiguous shot match.
+          const firstStill =
+            merged.setupStage === "done" &&
+            !s.keyframe &&
+            s.keyframe_versions?.length === 1
+              ? s.keyframe_versions[0]
+              : undefined;
+          // Older boards also left a sole finished clip unselected. Restrict
+          // this fallback strictly to legacy records: never auto-select
+          // covered shots, inactive takes (`waits_for_pick` / `take`), scene
+          // candidates (`covers`), composed clips, or media-edit revisions.
+          const firstClip =
+            merged.setupStage === "done" &&
+            !s.clip &&
+            !s.covered_by?.shot_id &&
+            s.clip_versions?.length === 1 &&
+            isLegacyUnselectedClip(s.clip_versions[0])
+              ? s.clip_versions[0]
+              : undefined;
+          const restored: Shot = {
+            ...s,
+            status:
+              firstClip
+                ? ("rendered" as const)
+                : s.status === "keyframe_generating"
+                  ? firstStill
+                    ? ("keyframe_ready" as const)
+                    : ("planned" as const)
+                  : s.status === "clip_generating"
+                    ? ("keyframe_ready" as const)
+                    : firstStill && s.status === "planned"
+                      ? ("keyframe_ready" as const)
+                      : s.status
+          };
+          if (firstStill) {
+            restored.keyframe = firstStill;
+          }
+          if (firstClip) {
+            restored.clip = firstClip;
+          }
+          return sanitizeShotModelRefs(restored);
+        });
+        // Backfill `covers` on active legacy scene clips that predate the
+        // field so later take switches can restore their coverage windows.
+        return restoredShots.map((s) => {
+          if (!s.clip || s.clip.covers) {
+            return s;
+          }
+          const inferred = inferLegacyCovers(restoredShots, s);
+          if (!inferred) {
+            return s;
+          }
+          const migratedClip: ClipVersion = { ...s.clip, covers: inferred };
+          const versions = s.clip_versions?.map((version) =>
+            !version.covers && sameMediaRef(version, migratedClip)
+              ? { ...version, covers: inferred }
+              : version
+          );
+          return versions
+            ? { ...s, clip: migratedClip, clip_versions: versions }
+            : { ...s, clip: migratedClip };
+        });
+      })(),
+      updatedAt: Date.now()
+    };
+    if (merged.oneTake) {
+      next.oneTake = sanitizeOneTakeDirection(merged.oneTake);
+    }
+    if (merged.sceneClips) {
+      next.sceneClips = merged.sceneClips.map(sanitizeSceneClipDirection);
+    }
+
+    const session = getActiveSession(id);
+    if (session) {
+      if (options?.checkpoint) {
+        const replaceDoc: Record<string, unknown> = {
+          screenplay: next.screenplay,
+          shots: next.shots,
+          brief: next.brief,
+          style: next.style,
+          entityIds: next.entityIds,
+          aspectRatio: next.aspectRatio,
+          setupStage: next.setupStage,
+          genre: next.genre,
+          directorModel: next.directorModel,
+          imageModel: next.imageModel,
+          videoModel: next.videoModel
+        };
+        if (next.look_preset_ids !== undefined) {
+          replaceDoc["look_preset_ids"] = next.look_preset_ids;
+        }
+        if (next.creativeContext !== undefined) {
+          replaceDoc["creative_context"] = next.creativeContext;
+        }
+        if (next.importSource !== undefined) {
+          replaceDoc["importSource"] = next.importSource;
+        }
+        if (next.setupShotCount !== undefined) {
+          replaceDoc["setupShotCount"] = next.setupShotCount;
+        }
+        if (next.setupDirectedFrom !== undefined) {
+          replaceDoc["setupDirectedFrom"] = next.setupDirectedFrom;
+        }
+        if (next.beats !== undefined) {
+          replaceDoc["beats"] = next.beats;
+        }
+        if (next.oneTake !== undefined) {
+          replaceDoc["one_take"] = next.oneTake;
+        }
+        if (next.sceneClips !== undefined) {
+          replaceDoc["scene_clips"] = next.sceneClips;
+        }
+        const replaceOp: StoryboardOperation = {
+          op: "replaceStoryboard",
+          document: replaceDoc as unknown as Extract<
+            StoryboardOperation,
+            { op: "replaceStoryboard" }
+          >["document"],
+          ...(next.title.length > 0 && { name: next.title }),
+          timelineId: next.timelineId
+        };
+        if (session.isReady()) {
+          const res = session.applyOp(replaceOp, {
+            label: "Restore storyboard"
+          });
+          if (res && !res.ok) {
+            return;
+          }
+          const optDoc = session.getOptimisticDoc();
+          if (optDoc) {
+            set((state) => ({
+              boards: {
+                ...state.boards,
+                [id]: liveDocumentToStoryboardBoard(id, optDoc, next)
+              }
+            }));
+          }
+          return;
+        }
+        session.applyOp(replaceOp, { label: "Restore storyboard" });
+        set((state) => ({
+          boards: { ...state.boards, [id]: next }
+        }));
+        return;
+      }
+      if (session.isReady()) {
+        void session.reconcile();
+        return;
+      }
+    }
+
     set((state) => {
-      const prev = state.boards[id];
-      const merged = { ...emptyBoard(id), ...board };
-      const next = {
-        ...merged,
-        id,
-        screenplay: merged.screenplay
-          ? sanitizeScreenplayModelRefs(merged.screenplay)
-          : null,
-        // A shot can carry an entity the board was never cast with — agents
-        // write shots one at a time and forget the board. Widen the cast on
-        // load so the chips, the pickers and the prompts agree.
-        entityIds: [...boardEntityIdsWithShots(merged.entityIds, merged.shots)],
-        shots: (() => {
-          const restoredShots = board.shots.map((s) => {
-            // Older boards stored the first completed still only as a take.
-            // A sole take on a finished board has an unambiguous shot match.
-            const firstStill =
-              merged.setupStage === "done" &&
-              !s.keyframe &&
-              s.keyframe_versions?.length === 1
-                ? s.keyframe_versions[0]
-                : undefined;
-            // Older boards also left a sole finished clip unselected. Restrict
-            // this fallback strictly to legacy records: never auto-select
-            // covered shots, inactive takes (`waits_for_pick` / `take`), scene
-            // candidates (`covers`), composed clips, or media-edit revisions.
-            const firstClip =
-              merged.setupStage === "done" &&
-              !s.clip &&
-              !s.covered_by?.shot_id &&
-              s.clip_versions?.length === 1 &&
-              isLegacyUnselectedClip(s.clip_versions[0])
-                ? s.clip_versions[0]
-                : undefined;
-            const restored: Shot = {
-              ...s,
-              status:
-                firstClip
-                  ? ("rendered" as const)
-                  : s.status === "keyframe_generating"
-                    ? firstStill
-                      ? ("keyframe_ready" as const)
-                      : ("planned" as const)
-                    : s.status === "clip_generating"
-                      ? ("keyframe_ready" as const)
-                      : firstStill && s.status === "planned"
-                        ? ("keyframe_ready" as const)
-                        : s.status
-            };
-            if (firstStill) {
-              restored.keyframe = firstStill;
-            }
-            if (firstClip) {
-              restored.clip = firstClip;
-            }
-            return sanitizeShotModelRefs(restored);
-          });
-          // Backfill `covers` on active legacy scene clips that predate the
-          // field so later take switches can restore their coverage windows.
-          return restoredShots.map((s) => {
-            if (!s.clip || s.clip.covers) {
-              return s;
-            }
-            const inferred = inferLegacyCovers(restoredShots, s);
-            if (!inferred) {
-              return s;
-            }
-            const migratedClip: ClipVersion = { ...s.clip, covers: inferred };
-            const versions = s.clip_versions?.map((version) =>
-              !version.covers && sameMediaRef(version, migratedClip)
-                ? { ...version, covers: inferred }
-                : version
-            );
-            return versions
-              ? { ...s, clip: migratedClip, clip_versions: versions }
-              : { ...s, clip: migratedClip };
-          });
-        })(),
-        updatedAt: Date.now()
-      };
-      if (merged.oneTake) {
-        next.oneTake = sanitizeOneTakeDirection(merged.oneTake);
-      }
-      if (merged.sceneClips) {
-        next.sceneClips = merged.sceneClips.map(sanitizeSceneClipDirection);
-      }
       const patch: Partial<StoryboardStoreState> = {
         boards: { ...state.boards, [id]: next }
       };
@@ -1609,7 +1694,8 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => {
         patch.history = pushHistory(state.history, id, prev, null, Date.now());
       }
       return patch;
-    }),
+    });
+  },
 
   ensureBoard: (id) =>
     set((state) =>
@@ -1700,20 +1786,41 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => {
 
   setScreenplay: (boardId, rawScreenplay) => {
     const screenplay = sanitizeScreenplayModelRefs(rawScreenplay);
-    if (
-      dispatchLiveOp(
-        boardId,
-        {
-          op: "setScreenplay",
-          screenplay: screenplay as unknown as Extract<
-            StoryboardOperation,
-            { op: "setScreenplay" }
-          >["screenplay"]
-        },
-        { label: "Set screenplay" }
-      ).handled
-    ) {
+    const session = getActiveSession(boardId);
+    if (session && session.isReady()) {
+      const setScreenplayOp: StoryboardOperation = {
+        op: "setScreenplay",
+        screenplay: screenplay as unknown as Extract<
+          StoryboardOperation,
+          { op: "setScreenplay" }
+        >["screenplay"]
+      };
+      if (typeof screenplay.title === "string" && screenplay.title.trim().length > 0) {
+        session.applyBatch(
+          [setScreenplayOp, { op: "setBoardMeta", name: screenplay.title }],
+          { label: "Set screenplay" }
+        );
+      } else {
+        session.applyOp(setScreenplayOp, { label: "Set screenplay" });
+      }
       return;
+    }
+    if (session && !session.isReady()) {
+      const setScreenplayOp: StoryboardOperation = {
+        op: "setScreenplay",
+        screenplay: screenplay as unknown as Extract<
+          StoryboardOperation,
+          { op: "setScreenplay" }
+        >["screenplay"]
+      };
+      if (typeof screenplay.title === "string" && screenplay.title.trim().length > 0) {
+        session.applyBatch(
+          [setScreenplayOp, { op: "setBoardMeta", name: screenplay.title }],
+          { label: "Set screenplay" }
+        );
+      } else {
+        session.applyOp(setScreenplayOp, { label: "Set screenplay" });
+      }
     }
     set((state) => {
       const prev = state.boards[boardId];
@@ -2668,25 +2775,69 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => {
     const cleanPatch = sanitizeShotModelPatch(patch);
     const keys = Object.keys(cleanPatch).sort();
     const groupId = `shot:${shotId}:${keys.join(",")}`;
-    const singleKey = keys.length === 1 ? keys[0] : null;
-    const liveOp: StoryboardOperation =
-      singleKey !== null && DIRECT_SHOT_PATCH_FIELDS.has(singleKey)
-        ? {
-            op: "patchShotField",
-            shotId,
-            field: singleKey as StoryboardShotFieldName,
-            value:
-              (cleanPatch as Record<string, unknown>)[singleKey] === undefined
-                ? null
-                : (cleanPatch as Record<string, unknown>)[singleKey]
-          }
-        : {
-            op: "updateShot",
-            shotId,
-            patch: normalizeUndefinedToNull(
-              cleanPatch as Record<string, unknown>
-            )
-          };
+    const hasUndefinedRemoval = keys.some(
+      (k) => (cleanPatch as Record<string, unknown>)[k] === undefined
+    );
+    const existingShot = get().boards[boardId]?.shots.find(
+      (s) => s.id === shotId
+    );
+    let liveOp: StoryboardOperation;
+    if (hasUndefinedRemoval && existingShot) {
+      // Encode explicit field removals by replacing the shot with undefined
+      // keys deleted rather than coercing optional non-nullable fields to null.
+      const nextShotRecord: Record<string, unknown> = { ...existingShot };
+      for (const k of keys) {
+        const val = (cleanPatch as Record<string, unknown>)[k];
+        if (val === undefined) {
+          delete nextShotRecord[k];
+        } else {
+          nextShotRecord[k] = val;
+        }
+      }
+      if (
+        cleanPatch.status !== undefined &&
+        cleanPatch.status !== "failed" &&
+        "failure_reason" in nextShotRecord
+      ) {
+        delete nextShotRecord["failure_reason"];
+      }
+      const nextShot = sanitizeShotModelRefs(nextShotRecord as unknown as Shot);
+      liveOp = {
+        op: "upsertShot",
+        shot: nextShot as unknown as Extract<
+          StoryboardOperation,
+          { op: "upsertShot" }
+        >["shot"]
+      };
+    } else {
+      const definedPatch: Record<string, unknown> = {};
+      for (const k of keys) {
+        const val = (cleanPatch as Record<string, unknown>)[k];
+        if (val !== undefined) {
+          definedPatch[k] = val;
+        }
+      }
+      if (Object.keys(definedPatch).length === 0) {
+        return;
+      }
+      const singleKey =
+        Object.keys(definedPatch).length === 1
+          ? Object.keys(definedPatch)[0]!
+          : null;
+      liveOp =
+        singleKey !== null && DIRECT_SHOT_PATCH_FIELDS.has(singleKey)
+          ? {
+              op: "patchShotField",
+              shotId,
+              field: singleKey as StoryboardShotFieldName,
+              value: definedPatch[singleKey]
+            }
+          : {
+              op: "updateShot",
+              shotId,
+              patch: definedPatch
+            };
+    }
     if (
       dispatchLiveOp(boardId, liveOp, {
         groupId,
@@ -2705,15 +2856,28 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => {
   },
 
   applyShotDraft: (boardId, shotId, commit) => {
+    const cleanDraftPatch = sanitizeShotModelPatch(commit.shot) as Record<
+      string,
+      unknown
+    >;
+    const hasUndefinedDraftRemoval = Object.values(cleanDraftPatch).some(
+      (v) => v === undefined
+    );
+    const definedDraftPatch: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(cleanDraftPatch)) {
+      if (v !== undefined) {
+        definedDraftPatch[k] = v;
+      }
+    }
     if (
       dispatchLiveOp(
         boardId,
         {
           op: "applyShotDraft",
           shotId,
-          patch: normalizeUndefinedToNull(
-            sanitizeShotModelPatch(commit.shot) as Record<string, unknown>
-          ),
+          patch: hasUndefinedDraftRemoval
+            ? definedDraftPatch
+            : normalizeUndefinedToNull(cleanDraftPatch),
           sceneId: commit.sceneId,
           ...(commit.lighting !== undefined && { lighting: commit.lighting })
         },

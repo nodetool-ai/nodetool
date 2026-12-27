@@ -74,20 +74,58 @@ public:
     ExtraOpOutcome init(std::string_view initialJson);
 
     // Applies one canonical op for `kind_` with deterministic `idSeed` and `batchOpIndex`.
+    // When `includeDocument` is false, `outcome.document` is omitted and not copied.
     ExtraOpOutcome applyOp(
         std::string_view opJson,
         std::string_view idSeed,
-        std::uint64_t batchOpIndex);
+        std::uint64_t batchOpIndex,
+        bool includeDocument = true);
 
     // Applies 1..64 ops atomically with deterministic (idSeed, batchOpIndex = 0..n-1).
     // On failure, state is unchanged and `failedIndex` identifies the failing op.
     ExtraOpOutcome applyBatch(
         std::string_view opsJson,
-        std::string_view idSeed);
+        std::string_view idSeed,
+        bool includeDocument = true);
 
     // Applies a kind-specific delta (e.g. remote ChangeEvent or undo/redo payload)
     // and returns the computed `inverseDelta`.
-    ExtraApplyDeltaOutcome applyDelta(std::string_view deltaJson);
+    ExtraApplyDeltaOutcome applyDelta(
+        std::string_view deltaJson,
+        bool includeDocument = true);
+
+    // Transactional preparation helpers for C ABI boundaries: `prepareFn` runs
+    // against staged state before live `doc_` and `revision_` are committed via
+    // noexcept swaps. `prepareFn` may throw (e.g. bad_alloc during JSON stringify)
+    // without leaving a committed mutation behind.
+    using PrepareOpCallback = void (*)(void* ctx, const ExtraOpOutcome& stagedOutcome, bool includeDocument);
+    using PrepareDeltaCallback = void (*)(void* ctx, const ExtraApplyDeltaOutcome& stagedOutcome, bool includeDocument);
+
+    ExtraOpOutcome initWithPrepare(
+        std::string_view initialJson,
+        PrepareOpCallback prepareFn,
+        void* ctx);
+
+    ExtraOpOutcome applyOpWithPrepare(
+        std::string_view opJson,
+        std::string_view idSeed,
+        std::uint64_t batchOpIndex,
+        bool includeDocument,
+        PrepareOpCallback prepareFn,
+        void* ctx);
+
+    ExtraOpOutcome applyBatchWithPrepare(
+        std::string_view opsJson,
+        std::string_view idSeed,
+        bool includeDocument,
+        PrepareOpCallback prepareFn,
+        void* ctx);
+
+    ExtraApplyDeltaOutcome applyDeltaWithPrepare(
+        std::string_view deltaJson,
+        bool includeDocument,
+        PrepareDeltaCallback prepareFn,
+        void* ctx);
 
     // Current document serialized via savejson::stringify.
     std::string getSnapshot(int indent = 0) const;
@@ -98,8 +136,8 @@ public:
 
 private:
     ExtraDocumentKind kind_;
-    savejson::Ordered doc_;
     bool wrapped_ = false;
+    savejson::Ordered doc_;
     std::int64_t revision_ = 0;
 };
 

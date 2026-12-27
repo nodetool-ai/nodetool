@@ -2227,8 +2227,10 @@ EditResult WorkflowDocument::applyCommand(const QJsonObject& command, const QStr
     if (isReadOnly()) { return failure(readOnlyReason_); }
     const auto op = command.value("op").toString();
     const auto title = label.isEmpty() ? op : label;
-    if (isLiveMode() && !applyingLiveDelta_) {
-        QStringList touchedTypes;
+        if (isLiveMode() && !applyingLiveDelta_) {
+            OptimisticWorkflowSession* session = liveSession();
+            if (!session) { return failure(QStringLiteral("Live session unavailable")); }
+            QStringList touchedTypes;
         auto collectType = [&](const QJsonObject& nodeObj) {
             const QString t = nodeObj.value(QLatin1String("type")).toString();
             if (!t.isEmpty() && !touchedTypes.contains(t)) { touchedTypes.append(t); }
@@ -2263,12 +2265,12 @@ EditResult WorkflowDocument::applyCommand(const QJsonObject& command, const QStr
             }
             const std::string batchContracts = buildNodeTypeContractsJson(touchedTypes);
             const QByteArray opsUtf8 = QJsonDocument(cmds).toJson(QJsonDocument::Compact); // json-boundary: live batch payload
-            liveRes = liveSession_->submitBatch(
+            liveRes = session->submitBatch(
                 std::string(opsUtf8.constData(), static_cast<std::size_t>(opsUtf8.size())),
                 batchContracts, title.toStdString(), groupId);
         } else {
             const QByteArray opUtf8 = QJsonDocument(command).toJson(QJsonDocument::Compact); // json-boundary: live op payload
-            liveRes = liveSession_->submitOp(
+            liveRes = session->submitOp(
                 std::string(opUtf8.constData(), static_cast<std::size_t>(opUtf8.size())),
                 contractsJson, title.toStdString(), groupId);
         }
@@ -2403,21 +2405,62 @@ EditResult WorkflowDocument::duplicate(const QStringList& ids) {
     return applyCommand(QJsonObject{{"op", "paste"}, {"fragment", copy(ids)}}, QStringLiteral("Duplicate nodes")); // json-boundary: delegates to paste command
 }
 
+void WorkflowDocument::setLiveSession(OptimisticWorkflowSession* session) noexcept {
+    liveSession_ = session;
+    liveSessionAlive_ = session ? session->lifetimeToken() : std::weak_ptr<const void>{};
+}
+
+OptimisticWorkflowSession* WorkflowDocument::liveSession() const noexcept {
+    if (liveSession_ == nullptr || liveSessionAlive_.expired()) {
+        return nullptr;
+    }
+    return liveSession_;
+}
+
 bool WorkflowDocument::isLiveMode() const noexcept {
-    return liveSession_ != nullptr && liveSession_->isOpen();
+    OptimisticWorkflowSession* session = liveSession();
+    return session != nullptr && session->isOpen();
+}
+
+bool WorkflowDocument::canUndo() const noexcept {
+    if (OptimisticWorkflowSession* session = liveSession(); session && session->isOpen()) {
+        return session->canUndo();
+    }
+    return undo_.canUndo();
+}
+
+bool WorkflowDocument::canRedo() const noexcept {
+    if (OptimisticWorkflowSession* session = liveSession(); session && session->isOpen()) {
+        return session->canRedo();
+    }
+    return undo_.canRedo();
+}
+
+int WorkflowDocument::undoDepth() const noexcept {
+    if (OptimisticWorkflowSession* session = liveSession(); session && session->isOpen()) {
+        return session->undoDepth();
+    }
+    return undo_.index();
+}
+
+int WorkflowDocument::redoDepth() const noexcept {
+    if (OptimisticWorkflowSession* session = liveSession(); session && session->isOpen()) {
+        return session->redoDepth();
+    }
+    return undo_.count() - undo_.index();
 }
 
 void WorkflowDocument::undo() {
-    if (isLiveMode()) {
-        (void)liveSession_->undo();
+    if (OptimisticWorkflowSession* session = liveSession(); session && session->isOpen()) {
+        (void)session->undo();
         return;
     }
     undo_.undo();
 }
 
 void WorkflowDocument::redo() {
-    if (isLiveMode()) {
-        (void)liveSession_->redo();
+    if (OptimisticWorkflowSession* session = liveSession(); session && session->isOpen()) {
+        (void)session->redo();
         return;
     }
     undo_.redo();
@@ -2598,29 +2641,31 @@ EditResult WorkflowDocument::applyDeltaJson(std::string_view deltaJson) {
         }
     }
 
-    // Patch workflow metadata.
+    // Patch workflow metadata through serialized root so typed fields (tags, settings,
+    // etc.) and unsets stay consistent without re-encoding the graph (CPP-155).
     if (const auto metaVal = delta.value(QLatin1String("meta")); metaVal.isObject()) {
         const auto metaObj = metaVal.toObject();
         const auto setObj = metaObj.value(QLatin1String("set")).toObject();
-        for (auto it = setObj.begin(); it != setObj.end(); ++it) {
-            if (it.key() == QLatin1String("name")) { workflow_.name = it.value().toString(); anyChanged = true; }
-            else if (it.key() == QLatin1String("description")) {
-                workflow_.editCold([&](auto& cold) { cold.description = schema::Nullable<QString>{it.value().toString()}; });
+        const auto unsetArr = metaObj.value(QLatin1String("unset")).toArray();
+        if (!setObj.isEmpty() || !unsetArr.isEmpty()) {
+            auto savedGraph = std::exchange(workflow_.graph, std::nullopt);
+            const bool savedGraphDirty = graphDirty_;
+            QJsonObject root = workflow_.toJson();
+            root.remove(QStringLiteral("graph"));
+            for (auto it = setObj.begin(); it != setObj.end(); ++it) {
+                root.insert(it.key(), it.value());
                 anyChanged = true;
             }
-            else if (it.key() == QLatin1String("access")) {
-                workflow_.editCold([&](auto& cold) { cold.access = it.value().toString(); });
-                anyChanged = true;
+            for (const auto& unsetVal : unsetArr) {
+                const QString key = unsetVal.toString();
+                if (!key.isEmpty()) {
+                    root.remove(key);
+                    anyChanged = true;
+                }
             }
-            else { workflow_.extras.insert(it.key(), it.value()); anyChanged = true; }
-        }
-        for (const auto& unsetVal : metaObj.value(QLatin1String("unset")).toArray()) {
-            const QString key = unsetVal.toString();
-            if (key == QLatin1String("description")) {
-                workflow_.editCold([&](auto& cold) { cold.description.reset(); });
-                anyChanged = true;
-            }
-            else { workflow_.extras.remove(key); anyChanged = true; }
+            workflow_ = schema::WorkflowResponse::fromJson(root);
+            workflow_.graph = std::move(savedGraph);
+            graphDirty_ = savedGraphDirty;
         }
     }
 

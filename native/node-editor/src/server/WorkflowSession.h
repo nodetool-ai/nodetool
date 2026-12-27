@@ -205,6 +205,7 @@ public:
   int reconnectAttempt() const { return m_reconnectAttempt; }
   RunController *runController() { return &m_runs; }
   bool isLiveMode() const noexcept { return m_store.isLiveMode(); }
+  void setLiveOpsEnabled(bool enabled) noexcept { m_store.setLiveOpsEnabled(enabled); }
   OptimisticWorkflowSession *liveSession() noexcept { return m_store.liveSession(); }
   // True once the policy's limit or a close code that retrying cannot fix ended the retries.
   bool gaveUp() const { return m_gaveUp; }

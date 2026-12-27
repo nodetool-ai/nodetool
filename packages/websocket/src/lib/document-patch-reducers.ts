@@ -39,12 +39,15 @@ import {
   type DocumentUndoPayloadFormat,
   type GameOperation,
   type JsScriptOperation,
+  type LiveDocumentKind,
   type Model3dOperation,
   type SketchOperation,
   type TextDocumentOperation
 } from "@nodetool-ai/protocol";
 import {
   UNDO_BLOB_SHA256_PATTERN,
+  containsInlineRasterDataUrl,
+  externalizeInlineRasterValue,
   externalizeSketchLayerBlobs,
   sha256HexOfBytes,
   type UndoBlobStore
@@ -203,7 +206,15 @@ export function applyJsonPatch(
         throw new Error(`JSON Patch forbids prototype key "${leaf}"`);
       }
       if (step.op === "remove") {
+        if (!Object.hasOwn(parent, leaf)) {
+          throw new Error(`JSON Patch remove target "${step.path}" does not exist`);
+        }
         delete parent[leaf];
+      } else if (step.op === "replace") {
+        if (!Object.hasOwn(parent, leaf)) {
+          throw new Error(`JSON Patch replace target "${step.path}" does not exist`);
+        }
+        parent[leaf] = structuredClone(step.value);
       } else {
         parent[leaf] = structuredClone(step.value);
       }
@@ -281,14 +292,16 @@ export function createUnifiedDiff(prevText: string, nextText: string): string {
     suffix += 1;
   }
 
-  // If only trailing-newline changed, include the final line in the hunk.
-  if (
-    prefix + suffix === prev.lines.length &&
-    prefix + suffix === next.lines.length &&
-    prev.trailingNewline !== next.trailingNewline &&
-    suffix > 0
-  ) {
-    suffix -= 1;
+  // If trailing-newline status changed at EOF, the final line is part of the
+  // change so "\ No newline at end of file" attaches unambiguously to one side.
+  if (prev.trailingNewline !== next.trailingNewline) {
+    suffix = 0;
+    if (
+      (prefix === prev.lines.length || prefix === next.lines.length) &&
+      prefix > 0
+    ) {
+      prefix -= 1;
+    }
   }
 
   const context = 2;
@@ -360,12 +373,18 @@ const HUNK_HEADER_PATTERN = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
  * to `baseText`, validating context and removed lines.
  */
 export function applyUnifiedDiff(baseText: string, diffText: string): string {
-  const trimmed = diffText.trimEnd();
-  if (trimmed.length === 0) {
+  if (diffText.length === 0) {
+    return baseText;
+  }
+  // Strip only the single transport newline terminating the diff payload.
+  // Never call trimEnd(), which strips significant trailing spaces on hunk
+  // lines (e.g. "+foo  \n" or an empty context line " \n").
+  const normalized = diffText.endsWith("\n") ? diffText.slice(0, -1) : diffText;
+  if (normalized.length === 0) {
     return baseText;
   }
   const base = splitTextLines(baseText);
-  const diffLines = trimmed.split("\n");
+  const diffLines = normalized.split("\n");
   const result: string[] = [];
   let cursor = 0;
   let resultTrailingNewline = base.trailingNewline;
@@ -501,6 +520,395 @@ export function parseSnapshotRefPayload(payload: string): SnapshotRefEnvelope {
   };
 }
 
+// ── Patch Format Support, Normalization & Composition (BE-8, BE-10, BE-39) ──
+
+/**
+ * Allowed `commitPatch` payload formats per live document kind.
+ * Core-delta kinds (`workflow`, `script`, `storyboard`, `timeline`) do not
+ * accept `commitPatch` payloads.
+ */
+export const SUPPORTED_PATCH_PAYLOAD_FORMATS: Readonly<
+  Record<LiveDocumentKind, readonly DocumentUndoPayloadFormat[]>
+> = {
+  workflow: [],
+  script: [],
+  storyboard: [],
+  timeline: [],
+  image_document: ["patch", "snapshot_ref"],
+  application: ["patch"],
+  jsscript: ["patch"],
+  game: ["patch", "snapshot_ref"],
+  model3d: ["patch", "snapshot_ref"],
+  "text-document": ["patch"]
+};
+
+export function isSupportedPatchFormat(
+  kind: LiveDocumentKind,
+  payloadFormat: DocumentUndoPayloadFormat
+): boolean {
+  const allowed = SUPPORTED_PATCH_PAYLOAD_FORMATS[kind];
+  return Array.isArray(allowed) && allowed.includes(payloadFormat);
+}
+
+function normalizeForJsonComparison(value: unknown): unknown {
+  if (value === undefined) {
+    return null;
+  }
+  const serialized = JSON.stringify(value);
+  return serialized === undefined ? null : (JSON.parse(serialized) as unknown);
+}
+
+function jsonValuesEqual(a: unknown, b: unknown): boolean {
+  return deepEqual(
+    normalizeForJsonComparison(a),
+    normalizeForJsonComparison(b)
+  );
+}
+
+export interface NormalizeSketchPatchPayloadsArgs {
+  readonly payloadFormat: DocumentUndoPayloadFormat;
+  readonly forwardPayload: string;
+  readonly inversePayload: string;
+  readonly store?: UndoBlobStore | null;
+}
+
+export type NormalizeSketchPatchPayloadsResult =
+  | {
+      readonly ok: true;
+      readonly forwardPayload: string;
+      readonly inversePayload: string;
+      readonly externalizedCount: number;
+      readonly blobRefs: readonly string[];
+      readonly hashes: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly message: string;
+    };
+
+async function normalizeSketchPatchValue(
+  value: unknown,
+  store: UndoBlobStore | null | undefined,
+  hashes: Set<string>,
+  counter: { count: number }
+): Promise<{ ok: true; value: unknown } | { ok: false; message: string }> {
+  if (typeof value === "string") {
+    if (SKETCH_LAYER_BLOB_REF_PATTERN.test(value)) {
+      hashes.add(value.slice("ntlayer:".length));
+      return { ok: true, value };
+    }
+    if (store) {
+      const ext = await externalizeInlineRasterValue(value, store);
+      if (ext.changed && ext.ref) {
+        if (ext.hash) {
+          hashes.add(ext.hash);
+        }
+        counter.count += 1;
+        return { ok: true, value: ext.ref };
+      }
+    }
+    if (containsInlineRasterDataUrl(value)) {
+      return {
+        ok: false,
+        message:
+          "Inline raster data URL is not allowed in sketch patch history without an externalizable UndoBlobStore"
+      };
+    }
+    return { ok: true, value };
+  }
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (const item of value) {
+      const res = await normalizeSketchPatchValue(item, store, hashes, counter);
+      if (!res.ok) return res;
+      out.push(res.value);
+    }
+    return { ok: true, value: out };
+  }
+  if (isRecord(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      const res = await normalizeSketchPatchValue(v, store, hashes, counter);
+      if (!res.ok) return res;
+      out[k] = res.value;
+    }
+    return { ok: true, value: out };
+  }
+  return { ok: true, value };
+}
+
+async function normalizeSketchPatchOps(
+  payload: string,
+  store: UndoBlobStore | null | undefined,
+  hashes: Set<string>,
+  counter: { count: number }
+): Promise<
+  | { ok: true; payload: string }
+  | { ok: false; message: string }
+> {
+  let ops: JsonPatchOperation[];
+  try {
+    ops = parseJsonPatchPayload(payload);
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : String(error)
+    };
+  }
+  const normalizedOps: JsonPatchOperation[] = [];
+  for (const op of ops) {
+    if (op.op === "remove") {
+      normalizedOps.push(op);
+      continue;
+    }
+    const res = await normalizeSketchPatchValue(op.value, store, hashes, counter);
+    if (!res.ok) {
+      return res;
+    }
+    normalizedOps.push({ ...op, value: res.value });
+  }
+  return { ok: true, payload: JSON.stringify(normalizedOps) };
+}
+
+/**
+ * Normalize both `forwardPayload` and `inversePayload` of a sketch patch entry:
+ * externalize inline `data:image/(png|jpeg|webp);base64,...` and legacy base64
+ * `ntlayer:` envelopes to content-addressed `ntlayer:<sha256>` refs when `store`
+ * is provided, or reject any remaining inline raster data URLs (BE-39).
+ */
+export async function normalizeSketchPatchPayloads(
+  args: NormalizeSketchPatchPayloadsArgs
+): Promise<NormalizeSketchPatchPayloadsResult> {
+  if (args.payloadFormat === "snapshot_ref") {
+    try {
+      const fwd = parseSnapshotRefPayload(args.forwardPayload);
+      const inv = parseSnapshotRefPayload(args.inversePayload);
+      const hashes = [...new Set([fwd.sha256, inv.sha256])];
+      return {
+        ok: true,
+        forwardPayload: args.forwardPayload,
+        inversePayload: args.inversePayload,
+        externalizedCount: 0,
+        blobRefs: hashes.map((h) => `ntlayer:${h}`),
+        hashes
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : String(error)
+      };
+    }
+  }
+  if (args.payloadFormat !== "patch") {
+    return {
+      ok: false,
+      message: `Unsupported sketch patch payload format "${args.payloadFormat}"`
+    };
+  }
+  const hashes = new Set<string>();
+  const counter = { count: 0 };
+  const fwdRes = await normalizeSketchPatchOps(
+    args.forwardPayload,
+    args.store,
+    hashes,
+    counter
+  );
+  if (!fwdRes.ok) return fwdRes;
+  const invRes = await normalizeSketchPatchOps(
+    args.inversePayload,
+    args.store,
+    hashes,
+    counter
+  );
+  if (!invRes.ok) return invRes;
+  const hashList = [...hashes];
+  return {
+    ok: true,
+    forwardPayload: fwdRes.payload,
+    inversePayload: invRes.payload,
+    externalizedCount: counter.count,
+    blobRefs: hashList.map((h) => `ntlayer:${h}`),
+    hashes: hashList
+  };
+}
+
+function validateJsonPatchTransition(
+  kind: LiveDocumentKind,
+  document: unknown,
+  request: CommitDocumentPatchRequest,
+  options: {
+    readonly prettyJson?: boolean;
+    readonly transformNext?: (doc: unknown) => Promise<unknown> | unknown;
+    readonly transformRestored?: (doc: unknown) => Promise<unknown> | unknown;
+  } = {}
+):
+  | Promise<
+      | { readonly ok: true; readonly nextDocument: unknown; readonly nextDocumentJson: string }
+      | { readonly ok: false; readonly message: string }
+    >
+  | { readonly ok: true; readonly nextDocument: unknown; readonly nextDocumentJson: string }
+  | { readonly ok: false; readonly message: string } {
+  if (!isSupportedPatchFormat(kind, request.payloadFormat)) {
+    return {
+      ok: false,
+      message: `Unsupported payload format "${request.payloadFormat}" for ${kind} commitPatch`
+    };
+  }
+  const run = async (): Promise<
+    | { readonly ok: true; readonly nextDocument: unknown; readonly nextDocumentJson: string }
+    | { readonly ok: false; readonly message: string }
+  > => {
+    try {
+      const normalizedDoc = normalizeForJsonComparison(document);
+      const forwardOps = parseJsonPatchPayload(request.forwardPayload);
+      const inverseOps = parseJsonPatchPayload(request.inversePayload);
+
+      const rawAppliedNext = applyJsonPatch(normalizedDoc, forwardOps);
+      const appliedNext = options.transformNext
+        ? await options.transformNext(rawAppliedNext)
+        : rawAppliedNext;
+
+      if (request.nextDocumentJson !== undefined) {
+        let suppliedParsed: unknown;
+        try {
+          suppliedParsed = JSON.parse(request.nextDocumentJson);
+        } catch {
+          return { ok: false, message: "nextDocumentJson is not valid JSON" };
+        }
+        const suppliedNormalized = options.transformNext
+          ? await options.transformNext(suppliedParsed)
+          : suppliedParsed;
+        if (!jsonValuesEqual(suppliedNormalized, appliedNext)) {
+          return {
+            ok: false,
+            message:
+              "nextDocumentJson does not match the result of applying forwardPayload"
+          };
+        }
+      }
+
+      const rawRestored = applyJsonPatch(appliedNext, inverseOps);
+      const restored = options.transformRestored
+        ? await options.transformRestored(rawRestored)
+        : rawRestored;
+      const expectedOriginal = options.transformRestored
+        ? await options.transformRestored(normalizedDoc)
+        : normalizedDoc;
+      if (!jsonValuesEqual(restored, expectedOriginal)) {
+        return {
+          ok: false,
+          message: "inversePayload does not restore the original document"
+        };
+      }
+
+      const nextDocumentJson = options.prettyJson
+        ? JSON.stringify(appliedNext, null, 2)
+        : JSON.stringify(appliedNext);
+      return {
+        ok: true,
+        nextDocument: appliedNext,
+        nextDocumentJson
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : String(error)
+      };
+    }
+  };
+  return run();
+}
+
+export interface ComposePatchTransitionPayloadsArgs {
+  readonly kind: LiveDocumentKind;
+  readonly earlierPayloadFormat: DocumentUndoPayloadFormat;
+  readonly nextPayloadFormat: DocumentUndoPayloadFormat;
+  readonly earlierForwardPayload: string;
+  readonly earlierInversePayload: string;
+  readonly nextForwardPayload: string;
+  readonly nextInversePayload: string;
+  readonly beforeDocument?: unknown;
+  readonly afterDocument?: unknown;
+}
+
+export interface ComposedTransitionPayloads {
+  readonly payloadFormat: DocumentUndoPayloadFormat;
+  readonly forwardPayload: string;
+  readonly inversePayload: string;
+}
+
+/**
+ * Compose two sequential patch/snapshot_ref transitions `(S0->S1, S1->S2)`
+ * into a single reversible transition `(S0->S2, S2->S0)`. Returns `null` when
+ * the format or kind cannot be reversibly composed (BE-10).
+ */
+export function composePatchTransitionPayloads(
+  args: ComposePatchTransitionPayloadsArgs
+): ComposedTransitionPayloads | null {
+  if (args.earlierPayloadFormat !== args.nextPayloadFormat) {
+    return null;
+  }
+  const format = args.nextPayloadFormat;
+  if (!isSupportedPatchFormat(args.kind, format)) {
+    return null;
+  }
+  if (format === "snapshot_ref") {
+    try {
+      parseSnapshotRefPayload(args.earlierInversePayload);
+      parseSnapshotRefPayload(args.nextForwardPayload);
+      return {
+        payloadFormat: "snapshot_ref",
+        forwardPayload: args.nextForwardPayload,
+        inversePayload: args.earlierInversePayload
+      };
+    } catch {
+      return null;
+    }
+  }
+  if (args.kind === "text-document") {
+    if (args.beforeDocument === undefined || args.afterDocument === undefined) {
+      return null;
+    }
+    const prevText = extractTextContent(args.beforeDocument);
+    const nextText = extractTextContent(args.afterDocument);
+    return {
+      payloadFormat: "patch",
+      forwardPayload: JSON.stringify({
+        format: "unified_diff",
+        diff: createUnifiedDiff(prevText, nextText)
+      }),
+      inversePayload: JSON.stringify({
+        format: "unified_diff",
+        diff: createUnifiedDiff(nextText, prevText)
+      })
+    };
+  }
+  if (args.beforeDocument !== undefined && args.afterDocument !== undefined) {
+    return {
+      payloadFormat: "patch",
+      forwardPayload: JSON.stringify(
+        diffJsonPatch(args.beforeDocument, args.afterDocument)
+      ),
+      inversePayload: JSON.stringify(
+        diffJsonPatch(args.afterDocument, args.beforeDocument)
+      )
+    };
+  }
+  try {
+    const earlierFwd = parseJsonPatchPayload(args.earlierForwardPayload);
+    const nextFwd = parseJsonPatchPayload(args.nextForwardPayload);
+    const earlierInv = parseJsonPatchPayload(args.earlierInversePayload);
+    const nextInv = parseJsonPatchPayload(args.nextInversePayload);
+    return {
+      payloadFormat: "patch",
+      forwardPayload: JSON.stringify([...earlierFwd, ...nextFwd]),
+      inversePayload: JSON.stringify([...nextInv, ...earlierInv])
+    };
+  } catch {
+    return null;
+  }
+}
+
 // ── Shared Batch Runner Helper ──────────────────────────────────────────────
 
 async function runBatchTransition(
@@ -514,7 +922,6 @@ async function runBatchTransition(
   ) => Promise<DocumentCoreTransitionResult>
 ): Promise<DocumentCoreTransitionResult> {
   let working = structuredClone(initialDoc);
-  let anyChanged = false;
   let lastDelta: DocumentDelta | undefined;
   let lastFileBytes: Uint8Array | undefined;
   const mergedIdMap: Record<string, string> = {};
@@ -530,9 +937,6 @@ async function runBatchTransition(
         failedIndex: i,
         details: step.details
       };
-    }
-    if (step.changed) {
-      anyChanged = true;
     }
     working = step.nextDocument;
     payloadFormat = step.payloadFormat;
@@ -552,7 +956,7 @@ async function runBatchTransition(
     const bytes = utf8Encoder.encode(nextText);
     return {
       ok: true,
-      changed: anyChanged,
+      changed: nextText !== prevText,
       nextDocument: working,
       nextDocumentJson,
       payloadFormat: "patch",
@@ -573,7 +977,7 @@ async function runBatchTransition(
   const inversePatch = diffJsonPatch(working, initialDoc);
   return {
     ok: true,
-    changed: anyChanged,
+    changed: forwardPatch.length > 0,
     nextDocument: working,
     nextDocumentJson,
     payloadFormat,
@@ -961,18 +1365,37 @@ function createSketchPatchReducer(
       finalDoc = ext.document;
     }
 
-    const forwardPatch = diffJsonPatch(prev, finalDoc);
-    const inversePatch = diffJsonPatch(finalDoc, prev);
+    const rawForwardPatch = diffJsonPatch(prev, finalDoc);
+    const rawInversePatch = diffJsonPatch(finalDoc, prev);
+    let forwardPayload = JSON.stringify(rawForwardPatch);
+    let inversePayload = JSON.stringify(rawInversePatch);
+    if (store) {
+      const normalizedPayloads = await normalizeSketchPatchPayloads({
+        payloadFormat: "patch",
+        forwardPayload,
+        inversePayload,
+        store
+      });
+      if (!normalizedPayloads.ok) {
+        return {
+          ok: false,
+          errorCode: "validation",
+          message: normalizedPayloads.message
+        };
+      }
+      forwardPayload = normalizedPayloads.forwardPayload;
+      inversePayload = normalizedPayloads.inversePayload;
+    }
     const nextDocumentJson = JSON.stringify(finalDoc);
 
     return {
       ok: true,
-      changed: forwardPatch.length > 0,
+      changed: rawForwardPatch.length > 0,
       nextDocument: finalDoc,
       nextDocumentJson,
       payloadFormat: "patch",
-      forwardPayload: JSON.stringify(forwardPatch),
-      inversePayload: JSON.stringify(inversePatch),
+      forwardPayload,
+      inversePayload,
       delta,
       ...(Object.keys(idMap).length > 0 && { idMap })
     };
@@ -1032,23 +1455,91 @@ function createSketchPatchReducer(
       }
     },
     async validatePatch({ document, request }) {
-      const baseJson = request.nextDocumentJson ?? JSON.stringify(document);
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(baseJson);
-      } catch {
-        return { ok: false, message: "nextDocumentJson is not valid JSON" };
-      }
-      const store = await getStoreForDoc(options, document);
-      if (store && isRecord(parsed)) {
-        const ext = await externalizeSketchLayerBlobs(parsed, store);
+      if (!isSupportedPatchFormat("image_document", request.payloadFormat)) {
         return {
-          ok: true,
-          nextDocument: ext.document,
-          nextDocumentJson: JSON.stringify(ext.document)
+          ok: false,
+          message: `Unsupported payload format "${request.payloadFormat}" for image_document commitPatch`
         };
       }
-      return { ok: true, nextDocument: parsed, nextDocumentJson: baseJson };
+      const store = await getStoreForDoc(options, document);
+      if (request.payloadFormat === "snapshot_ref") {
+        try {
+          const forwardRef = parseSnapshotRefPayload(request.forwardPayload);
+          const inverseRef = parseSnapshotRefPayload(request.inversePayload);
+          if (!store) {
+            return {
+              ok: false,
+              message:
+                "UndoBlobStore is required to validate image_document snapshot_ref"
+            };
+          }
+          const forwardBytes = await store.readUndoBlob(forwardRef.sha256);
+          if (!forwardBytes) {
+            return {
+              ok: false,
+              message: `Missing sketch undo blob "${forwardRef.sha256}"`
+            };
+          }
+          const inverseBytes = await store.readUndoBlob(inverseRef.sha256);
+          if (!inverseBytes) {
+            return {
+              ok: false,
+              message: `Missing sketch inverse undo blob "${inverseRef.sha256}"`
+            };
+          }
+          const nextJson = utf8Decoder.decode(forwardBytes);
+          const nextDoc: unknown = JSON.parse(nextJson);
+          if (request.nextDocumentJson !== undefined) {
+            const supplied: unknown = JSON.parse(request.nextDocumentJson);
+            if (!jsonValuesEqual(supplied, nextDoc)) {
+              return {
+                ok: false,
+                message:
+                  "nextDocumentJson does not match forward snapshot_ref blob"
+              };
+            }
+          }
+          JSON.parse(utf8Decoder.decode(inverseBytes));
+          return { ok: true, nextDocument: nextDoc, nextDocumentJson: nextJson };
+        } catch (error) {
+          return {
+            ok: false,
+            message: error instanceof Error ? error.message : String(error)
+          };
+        }
+      }
+
+      const normalizedPayloads = await normalizeSketchPatchPayloads({
+        payloadFormat: request.payloadFormat,
+        forwardPayload: request.forwardPayload,
+        inversePayload: request.inversePayload,
+        store
+      });
+      if (!normalizedPayloads.ok) {
+        return { ok: false, message: normalizedPayloads.message };
+      }
+
+      const normalizedRequest: CommitDocumentPatchRequest = {
+        ...request,
+        forwardPayload: normalizedPayloads.forwardPayload,
+        inversePayload: normalizedPayloads.inversePayload
+      };
+      const externalizeIfNeeded = async (doc: unknown): Promise<unknown> => {
+        if (store && isRecord(doc)) {
+          const ext = await externalizeSketchLayerBlobs(doc, store);
+          return ext.document;
+        }
+        return doc;
+      };
+      return validateJsonPatchTransition(
+        "image_document",
+        document,
+        normalizedRequest,
+        {
+          transformNext: externalizeIfNeeded,
+          transformRestored: externalizeIfNeeded
+        }
+      );
     }
   };
 }
@@ -1365,6 +1856,9 @@ function createApplicationPatchReducer(): DocumentPatchReducer {
           message: error instanceof Error ? error.message : String(error)
         };
       }
+    },
+    validatePatch({ document, request }) {
+      return validateJsonPatchTransition("application", document, request);
     }
   };
 }
@@ -1592,6 +2086,9 @@ function createJsScriptPatchReducer(): DocumentPatchReducer {
           message: error instanceof Error ? error.message : String(error)
         };
       }
+    },
+    validatePatch({ document, request }) {
+      return validateJsonPatchTransition("jsscript", document, request);
     }
   };
 }
@@ -2088,6 +2585,70 @@ function createGamePatchReducer(
           message: error instanceof Error ? error.message : String(error)
         };
       }
+    },
+    async validatePatch({ document, request }) {
+      if (!isSupportedPatchFormat("game", request.payloadFormat)) {
+        return {
+          ok: false,
+          message: `Unsupported payload format "${request.payloadFormat}" for game commitPatch`
+        };
+      }
+      if (request.payloadFormat === "snapshot_ref") {
+        try {
+          const forwardRef = parseSnapshotRefPayload(request.forwardPayload);
+          const inverseRef = parseSnapshotRefPayload(request.inversePayload);
+          const store = await getStoreForDoc(options, document);
+          if (!store) {
+            return {
+              ok: false,
+              message: "UndoBlobStore is required to validate game snapshot_ref"
+            };
+          }
+          const forwardBytes =
+            request.fileBytes ?? (await store.readUndoBlob(forwardRef.sha256));
+          if (!forwardBytes) {
+            return {
+              ok: false,
+              message: `Missing game draft undo blob "${forwardRef.sha256}"`
+            };
+          }
+          if (sha256HexOfBytes(forwardBytes) !== forwardRef.sha256) {
+            return {
+              ok: false,
+              message: "game snapshot_ref sha256 does not match fileBytes"
+            };
+          }
+          const inverseBytes = await store.readUndoBlob(inverseRef.sha256);
+          if (!inverseBytes) {
+            return {
+              ok: false,
+              message: `Missing game inverse undo blob "${inverseRef.sha256}"`
+            };
+          }
+          const nextJson = utf8Decoder.decode(forwardBytes);
+          const nextDoc: unknown = JSON.parse(nextJson);
+          if (request.nextDocumentJson !== undefined) {
+            const supplied: unknown = JSON.parse(request.nextDocumentJson);
+            if (!jsonValuesEqual(supplied, nextDoc)) {
+              return {
+                ok: false,
+                message:
+                  "nextDocumentJson does not match forward game snapshot_ref"
+              };
+            }
+          }
+          JSON.parse(utf8Decoder.decode(inverseBytes));
+          return { ok: true, nextDocument: nextDoc, nextDocumentJson: nextJson };
+        } catch (error) {
+          return {
+            ok: false,
+            message: error instanceof Error ? error.message : String(error)
+          };
+        }
+      }
+      return validateJsonPatchTransition("game", document, request, {
+        prettyJson: true
+      });
     }
   };
 }
@@ -2337,11 +2898,37 @@ function createModel3dPatchReducer(
       }
     },
     validatePatch({ document, request }) {
+      if (!isSupportedPatchFormat("model3d", request.payloadFormat)) {
+        return {
+          ok: false,
+          message: `Unsupported payload format "${request.payloadFormat}" for model3d commitPatch`
+        };
+      }
       if (request.payloadFormat === "snapshot_ref") {
         try {
           const forwardRef = parseSnapshotRefPayload(request.forwardPayload);
-          parseSnapshotRefPayload(request.inversePayload);
+          const inverseRef = parseSnapshotRefPayload(request.inversePayload);
+          if (
+            request.fileBytes &&
+            sha256HexOfBytes(request.fileBytes) !== forwardRef.sha256
+          ) {
+            return {
+              ok: false,
+              message: "model3d snapshot_ref sha256 does not match fileBytes"
+            };
+          }
           const base = isRecord(document) ? structuredClone(document) : {};
+          const currentHash =
+            typeof base["content_hash"] === "string"
+              ? base["content_hash"]
+              : undefined;
+          if (currentHash && inverseRef.sha256 !== currentHash) {
+            return {
+              ok: false,
+              message:
+                "model3d inverse snapshot_ref does not match current content_hash"
+            };
+          }
           if (request.nextDocumentJson !== undefined) {
             const parsed: unknown = JSON.parse(request.nextDocumentJson);
             if (isRecord(parsed)) {
@@ -2363,13 +2950,7 @@ function createModel3dPatchReducer(
           };
         }
       }
-      const nextJson = request.nextDocumentJson ?? JSON.stringify(document);
-      try {
-        const parsed: unknown = JSON.parse(nextJson);
-        return { ok: true, nextDocument: parsed, nextDocumentJson: nextJson };
-      } catch {
-        return { ok: false, message: "nextDocumentJson is not valid JSON" };
-      }
+      return validateJsonPatchTransition("model3d", document, request);
     }
   };
 }
@@ -2582,15 +3163,47 @@ function createTextDocumentPatchReducer(): DocumentPatchReducer {
       }
     },
     validatePatch({ document, request }: { document: unknown; request: CommitDocumentPatchRequest }) {
+      if (!isSupportedPatchFormat("text-document", request.payloadFormat)) {
+        return {
+          ok: false,
+          message: `Unsupported payload format "${request.payloadFormat}" for text-document commitPatch`
+        };
+      }
       try {
-        const nextText = request.fileBytes
-          ? utf8Decoder.decode(request.fileBytes)
-          : request.nextDocumentJson !== undefined
-            ? extractTextContent(JSON.parse(request.nextDocumentJson))
-            : applyUnifiedDiff(
-                extractTextContent(document),
-                parseUnifiedDiffPayload(request.forwardPayload)
-              );
+        const prevText = extractTextContent(document);
+        const forwardDiff = parseUnifiedDiffPayload(request.forwardPayload);
+        const inverseDiff = parseUnifiedDiffPayload(request.inversePayload);
+        const nextText = applyUnifiedDiff(prevText, forwardDiff);
+
+        if (request.fileBytes !== undefined) {
+          const suppliedBytesText = utf8Decoder.decode(request.fileBytes);
+          if (suppliedBytesText !== nextText) {
+            return {
+              ok: false,
+              message:
+                "fileBytes does not match the result of applying forwardPayload"
+            };
+          }
+        }
+        if (request.nextDocumentJson !== undefined) {
+          const suppliedJsonText = extractTextContent(
+            JSON.parse(request.nextDocumentJson)
+          );
+          if (suppliedJsonText !== nextText) {
+            return {
+              ok: false,
+              message:
+                "nextDocumentJson does not match the result of applying forwardPayload"
+            };
+          }
+        }
+        const restoredText = applyUnifiedDiff(nextText, inverseDiff);
+        if (restoredText !== prevText) {
+          return {
+            ok: false,
+            message: "inversePayload does not restore the original text"
+          };
+        }
         const bytes = request.fileBytes ?? utf8Encoder.encode(nextText);
         const contentHash = sha256HexOfBytes(bytes);
         const nextDoc = buildUpdatedTextDocument(document, nextText, contentHash);

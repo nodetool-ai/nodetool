@@ -118,6 +118,7 @@ export type DocumentCoreApplyPayloadResult =
       readonly nextDocument: unknown;
       readonly nextDocumentJson: string;
       readonly delta?: DocumentDelta;
+      readonly deltaOmitted?: boolean;
       readonly fileBytes?: Uint8Array;
     }
   | {
@@ -156,6 +157,8 @@ export interface DocumentCoreApplyPayloadArgs {
   readonly document: unknown;
   readonly payloadFormat: DocumentUndoPayloadFormat;
   readonly payload: string;
+  readonly userId?: string;
+  readonly projectId?: string;
 }
 
 export interface DocumentCoreComposeForwardArgs {
@@ -164,6 +167,14 @@ export interface DocumentCoreComposeForwardArgs {
   readonly earlierForwardPayload: string;
   readonly nextForwardPayload: string;
   readonly nextDocument: unknown;
+}
+
+export interface DocumentCoreComposeInverseArgs {
+  readonly kind: LiveDocumentKind;
+  readonly payloadFormat: DocumentUndoPayloadFormat;
+  readonly earlierInversePayload: string;
+  readonly nextInversePayload: string;
+  readonly previousDocument?: unknown;
 }
 
 /**
@@ -186,8 +197,16 @@ export interface DocumentCoreEvaluator {
   tryRebaseIndependentOp?(
     args: DocumentCoreRebaseOpArgs
   ): Promise<DocumentCoreTransitionResult | null> | DocumentCoreTransitionResult | null;
-  /** Optional forward-payload composition when coalescing matching `groupId` entries. */
-  composeForwardPayload?(args: DocumentCoreComposeForwardArgs): string;
+  /**
+   * Optional forward-payload composition when coalescing matching `groupId` entries.
+   * Return `null` when the transition cannot be reversibly coalesced.
+   */
+  composeForwardPayload?(args: DocumentCoreComposeForwardArgs): string | null;
+  /**
+   * Optional inverse-payload composition when coalescing matching `groupId` entries.
+   * Return `null` when the transition cannot be reversibly coalesced.
+   */
+  composeInversePayload?(args: DocumentCoreComposeInverseArgs): string | null;
 }
 
 /**
@@ -209,9 +228,26 @@ export interface DocumentPatchReducer {
   validatePatch?(args: {
     readonly document: unknown;
     readonly request: CommitDocumentPatchRequest;
+    readonly userId?: string;
+    readonly projectId?: string;
   }):
-    | Promise<{ readonly ok: true; readonly nextDocument: unknown; readonly nextDocumentJson: string } | { readonly ok: false; readonly message: string }>
-    | { readonly ok: true; readonly nextDocument: unknown; readonly nextDocumentJson: string }
+    | Promise<
+        | {
+            readonly ok: true;
+            readonly nextDocument: unknown;
+            readonly nextDocumentJson: string;
+            readonly forwardPayload?: string;
+            readonly inversePayload?: string;
+          }
+        | { readonly ok: false; readonly message: string }
+      >
+    | {
+        readonly ok: true;
+        readonly nextDocument: unknown;
+        readonly nextDocumentJson: string;
+        readonly forwardPayload?: string;
+        readonly inversePayload?: string;
+      }
     | { readonly ok: false; readonly message: string };
 }
 

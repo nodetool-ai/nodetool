@@ -3,12 +3,15 @@
 #include "storyboard/storyboard_core.h"
 
 #include <QJsonArray>
+#include <QMetaType>
 #include <QStringList>
 #include <QUuid>
+#include <QVariant>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 
 namespace nt::storyworkspace {
@@ -28,6 +31,19 @@ Ordered toOrdered(const QJsonValue& value) {
     case QJsonValue::Bool:
         return value.toBool();
     case QJsonValue::Double: {
+        // Qt preserves exact signed 64-bit integers inside QJsonValue::Double; read
+        // via QVariant/toInteger before falling back to IEEE-754 double (CPP-172).
+        const QVariant var = value.toVariant();
+        if (var.metaType().id() == QMetaType::LongLong || var.metaType().id() == QMetaType::Int) {
+            return static_cast<std::int64_t>(value.toInteger());
+        }
+        if (var.metaType().id() == QMetaType::ULongLong || var.metaType().id() == QMetaType::UInt) {
+            const qulonglong u = var.toULongLong();
+            if (u <= static_cast<qulonglong>(std::numeric_limits<std::int64_t>::max())) {
+                return static_cast<std::int64_t>(u);
+            }
+            return static_cast<std::uint64_t>(u);
+        }
         const double d = value.toDouble();
         if (std::isfinite(d) && std::trunc(d) == d &&
             d >= -9007199254740991.0 && d <= 9007199254740991.0) {

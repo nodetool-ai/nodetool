@@ -1973,7 +1973,7 @@ Op<DocumentEnvelope> createDocumentGenericOrLegacy(const std::shared_ptr<Client>
         }
         state->values["name"] = state->name;
         state->values["document"] = docStr;
-        state->values["revision"] = 1;
+        state->values["revision"] = 0;
         if (body.contains("timelineId") && body["timelineId"].is_string()) state->values["timeline_id"] = body["timelineId"];
         state->fileData.documentJson = docStr;
         state->refSourceJson = docStr;
@@ -2038,7 +2038,7 @@ Op<DocumentEnvelope> createDocumentGenericOrLegacy(const std::shared_ptr<Client>
         state->values["height"] = height;
         state->values["duration_ms"] = dur;
         state->values["document"] = doc.dump();
-        state->values["revision"] = 1;
+        state->values["revision"] = 0;
         state->values["schema_version"] = 1;
         if (body.contains("workflowId") && body["workflowId"].is_string()) state->values["workflow_id"] = body["workflowId"];
         state->fileData.fps = fps;
@@ -2071,7 +2071,7 @@ Op<DocumentEnvelope> createDocumentGenericOrLegacy(const std::shared_ptr<Client>
         state->values["height"] = height;
         state->values["background_color"] = bg;
         state->values["document"] = docStr;
-        state->values["revision"] = 1;
+        state->values["revision"] = 0;
         if (body.contains("workflowId") && body["workflowId"].is_string()) {
             state->values["workflow_id"] = body["workflowId"];
             state->fileData.workflowId = body["workflowId"].get<std::string>();

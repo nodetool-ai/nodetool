@@ -60,7 +60,7 @@ export function useNodeContextMenu(): UseNodeContextMenuReturn {
 
   const {
     updateNodeData,
-    updateNode,
+    convertNodeType,
     selectNodesByType,
     deleteNodes,
     getSelectedNodes,
@@ -69,7 +69,7 @@ export function useNodeContextMenu(): UseNodeContextMenuReturn {
     setSelectedNodes
   } = useNodes((state) => ({
     updateNodeData: state.updateNodeData,
-    updateNode: state.updateNode,
+    convertNodeType: state.convertNodeType,
     selectNodesByType: state.selectNodesByType,
     deleteNodes: state.deleteNodes,
     getSelectedNodes: state.getSelectedNodes,
@@ -158,25 +158,28 @@ export function useNodeContextMenu(): UseNodeContextMenuReturn {
     if (targetType) {
       const match = targetType.match(/nodetool\.input\.(\w+)Input$/);
       const name = match ? match[1].toLowerCase() : "input";
-      updateNodeData(nodeId, { properties: { ...nodeData?.properties, name } });
-      updateNode(nodeId, { type: targetType });
-      console.info("Converted constant node to input node", {
-        from: node.type,
-        to: targetType
+      const converted = convertNodeType(nodeId, targetType, {
+        ...nodeData?.properties,
+        name
       });
-      addNotification({
-        type: "info",
-        alert: false,
-        content: `Converted to ${targetType.split(".").pop()}`
-      });
+      if (converted) {
+        console.info("Converted constant node to input node", {
+          from: node.type,
+          to: targetType
+        });
+        addNotification({
+          type: "info",
+          alert: false,
+          content: `Converted to ${targetType.split(".").pop()}`
+        });
+      }
     }
     closeContextMenu();
   }, [
     node,
     nodeId,
     nodeData,
-    updateNodeData,
-    updateNode,
+    convertNodeType,
     addNotification,
     closeContextMenu
   ]);
@@ -187,25 +190,27 @@ export function useNodeContextMenu(): UseNodeContextMenuReturn {
     }
     const targetType = inputToConstantType(node?.type ?? "");
     if (targetType) {
-      updateNodeData(nodeId, { properties: { ...nodeData?.properties } });
-      updateNode(nodeId, { type: targetType });
-      console.info("Converted input node to constant node", {
-        from: node.type,
-        to: targetType
+      const converted = convertNodeType(nodeId, targetType, {
+        ...nodeData?.properties
       });
-      addNotification({
-        type: "info",
-        alert: false,
-        content: `Converted to ${targetType.split(".").pop()}`
-      });
+      if (converted) {
+        console.info("Converted input node to constant node", {
+          from: node.type,
+          to: targetType
+        });
+        addNotification({
+          type: "info",
+          alert: false,
+          content: `Converted to ${targetType.split(".").pop()}`
+        });
+      }
     }
     closeContextMenu();
   }, [
     node,
     nodeId,
     nodeData,
-    updateNodeData,
-    updateNode,
+    convertNodeType,
     addNotification,
     closeContextMenu
   ]);

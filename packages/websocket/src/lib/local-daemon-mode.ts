@@ -15,6 +15,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { createLogger } from "@nodetool-ai/config";
 import {
   documentHistorySummarySchema,
+  documentTransitionTypeSchema,
   documentUiHintTypeSchema
 } from "@nodetool-ai/protocol";
 import {
@@ -64,6 +65,9 @@ export const DAEMON_SUBSCRIBE_KINDS = [
   "script",
   "jsscript",
   "application",
+  "game",
+  "model3d",
+  "text-document",
   "project",
   "asset",
   "entity",
@@ -81,6 +85,9 @@ const DAEMON_KIND_TO_RESOURCE_TYPE: Readonly<Record<string, string>> = {
   script: "script",
   jsscript: "jsscript",
   application: "application",
+  game: "game",
+  model3d: "model3d",
+  "text-document": "text-document",
   project: "project",
   asset: "asset",
   entity: "entity",
@@ -98,6 +105,10 @@ const RESOURCE_TYPE_TO_DAEMON_KIND: Readonly<Record<string, string>> = {
   script: "script",
   jsscript: "jsscript",
   application: "application",
+  game: "game",
+  model3d: "model3d",
+  "text-document": "text-document",
+  textdocument: "text-document",
   project: "project",
   asset: "asset",
   entity: "entity",
@@ -359,6 +370,14 @@ export function daemonChangeEventToResourceBusSignal(
   }
   if (typeof event.mutationId === "string" && event.mutationId.length > 0) {
     payload.mutation_id = event.mutationId;
+  }
+  if (event.transitionType !== undefined) {
+    const parsedTransition = documentTransitionTypeSchema.safeParse(
+      event.transitionType
+    );
+    if (parsedTransition.success) {
+      payload.transition_type = parsedTransition.data;
+    }
   }
   if (typeof event.deltaOmitted === "boolean") {
     payload.delta_omitted = event.deltaOmitted;

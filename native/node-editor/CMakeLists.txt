@@ -297,7 +297,6 @@ add_library(node_editor_core STATIC
  src/layout/AutoLayout.cpp src/layout/AutoLayout.h
  src/layout/SelectionLayout.cpp src/layout/SelectionLayout.h
  src/document/GroupIntoSubgraph.cpp src/document/GroupIntoSubgraph.h
- src/document/OptimisticWorkflowSession.cpp src/document/OptimisticWorkflowSession.h
  src/document/WorkflowDocument.cpp src/document/WorkflowDocument.h
  src/document/WorkflowMerge.cpp src/document/WorkflowMerge.h
  src/server/WorkflowVersions.cpp src/server/WorkflowVersions.h
@@ -375,7 +374,9 @@ if(APPLE)
     set_source_files_properties(src/ui/LiveSurfaceMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(node_editor_core PRIVATE "-framework AppKit" "-framework QuartzCore")
 endif()
-target_link_libraries(node_editor_core PUBLIC node_editor_run node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host nodetool_workflow_core)
+include(cmake/CodeInference.cmake)
+node_editor_ensure_optimistic_session()
+target_link_libraries(node_editor_core PUBLIC node_editor_run node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host nodetool_workflow_core node_editor_optimistic_session)
 target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_picker_host nodetool_model_pickerplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_run_trace nodetool_run_traceplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin nodetool_output_views nodetool_output_viewsplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Multimedia)
 qt_add_executable(nodetool-node-editor src/main.cpp)
 option(NT_MACOS_BUNDLE "macOS: build nodetool-node-editor as an .app bundle" OFF)

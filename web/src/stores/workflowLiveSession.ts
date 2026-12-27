@@ -17,7 +17,9 @@ import type {
 import {
   EMPTY_DOCUMENT_HISTORY_SUMMARY,
   documentConflictCodeSchema,
+  documentTransitionTypeSchema,
   isLoopFeedbackHandle,
+  migrateGraphNodeTypes,
   pruneGraphLinks,
   type ApplyDocumentBatchRequest,
   type ApplyDocumentOpRequest,
@@ -32,6 +34,7 @@ import {
   type DocumentMutationOutcome,
   type DocumentOperation,
   type DocumentSnapshotResult,
+  type DocumentTransitionType,
   type DocumentUiHintEvent,
   type DocumentUiHintRequest,
   type DocumentUiHintType,
@@ -48,11 +51,13 @@ import {
   DocumentForbiddenError,
   DocumentNotFoundError,
   DocumentPayloadTooLargeError,
+  DocumentQueueLimitError,
   DocumentUnavailableError,
   DocumentUnsupportedError,
   DocumentValidationError,
   OptimisticDocumentSession,
   isDocumentBackendError,
+  isDocumentConflictError,
   type CrossUserUndoPrompt,
   type DocumentErrorDetails,
   type OptimisticApplyResult,
@@ -82,6 +87,16 @@ import { editingInstanceFor } from "../lib/editingInstance";
 import useMetadataStore from "./MetadataStore";
 import { isCollectType } from "../utils/TypeHandler";
 import { isRecord, isString } from "../utils/typePredicates";
+import {
+  COMMENT_NODE_METADATA,
+  GROUP_NODE_METADATA
+} from "../utils/nodeUtils";
+import { COMMENT_NODE_TYPE, GROUP_NODE_TYPE } from "../constants/nodeTypes";
+
+const BUILTIN_NODE_METADATA: Readonly<Record<string, NodeMetadata>> = {
+  [COMMENT_NODE_TYPE]: COMMENT_NODE_METADATA,
+  [GROUP_NODE_TYPE]: GROUP_NODE_METADATA
+};
 
 const NT_DOC_STATUS_OK = 0;
 const NT_DOC_STATUS_OUT_OF_MEMORY = 2;
@@ -92,15 +107,142 @@ let cachedWorkflowWasmPromise: Promise<WorkflowCoreModule> | null = null;
 
 /**
  * Dynamically imports `@nodetool-ai/document-cores-wasm` and instantiates the
- * code-split `workflow.wasm` module once per page.
+ * code-split `workflow.wasm` module once per page. Failed downloads clear the
+ * cache so subsequent opens can retry without reloading the page.
  */
 export async function loadWorkflowWasmModule(): Promise<WorkflowCoreModule> {
   if (!cachedWorkflowWasmPromise) {
-    cachedWorkflowWasmPromise = import("@nodetool-ai/document-cores-wasm").then(
-      (mod) => mod.loadWorkflowWasmCore()
-    );
+    const promise = import("@nodetool-ai/document-cores-wasm")
+      .then((mod) => mod.loadWorkflowWasmCore())
+      .catch((error: unknown) => {
+        if (cachedWorkflowWasmPromise === promise) {
+          cachedWorkflowWasmPromise = null;
+        }
+        throw error;
+      });
+    cachedWorkflowWasmPromise = promise;
   }
   return cachedWorkflowWasmPromise;
+}
+
+/** Formats a `PropertyTypeMetadata` (or string) into canonical contract type syntax. */
+export function formatContractTypeMetadata(meta: unknown): string {
+  if (isString(meta)) {
+    return meta;
+  }
+  if (!isRecord(meta)) {
+    return "any";
+  }
+  const base = isString(meta["type"]) && meta["type"].length > 0 ? meta["type"] : "any";
+  const typeArgs = meta["type_args"];
+  if (!Array.isArray(typeArgs) || typeArgs.length === 0) {
+    return base;
+  }
+  return `${base}[${typeArgs.map(formatContractTypeMetadata).join(", ")}]`;
+}
+
+function stableEdgeIdForLegacyEdge(edge: GraphEdge, index: number): string {
+  const key = `${edge.source}:${edge.sourceHandle ?? ""}=>${edge.target}:${edge.targetHandle ?? ""}:${index}`;
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `legacy-edge-${(hash >>> 0).toString(16).padStart(8, "0")}-${index}`;
+}
+
+/**
+ * Normalizes a workflow graph consistently for canvas, WASM, and persistence:
+ * 1. Migrates legacy node types via `migrateGraphNodeTypes`.
+ * 2. Assigns deterministic stable IDs to edges missing an `id`.
+ */
+export function normalizeWorkflowForLive(workflow: Workflow): {
+  workflow: Workflow;
+  migrated: boolean;
+} {
+  if (!workflow.graph) {
+    return { workflow, migrated: false };
+  }
+  const migratedGraph = migrateGraphNodeTypes(workflow.graph);
+  const originalNodesJson = JSON.stringify(workflow.graph.nodes ?? []);
+  const migratedNodesJson = JSON.stringify(migratedGraph.nodes ?? []);
+  let migrated = originalNodesJson !== migratedNodesJson;
+
+  const rawEdges = migratedGraph.edges ?? [];
+  const usedIds = new Set<string>();
+  let edgesChanged = false;
+  const normalizedEdges: GraphEdge[] = rawEdges.map((edge, index) => {
+    if (isString(edge.id) && edge.id.length > 0 && !usedIds.has(edge.id)) {
+      usedIds.add(edge.id);
+      return edge;
+    }
+    let nextId = stableEdgeIdForLegacyEdge(edge, index);
+    let attempt = 1;
+    while (usedIds.has(nextId)) {
+      nextId = `${stableEdgeIdForLegacyEdge(edge, index)}-${attempt}`;
+      attempt += 1;
+    }
+    usedIds.add(nextId);
+    edgesChanged = true;
+    return { ...edge, id: nextId };
+  });
+
+  if (edgesChanged) {
+    migrated = true;
+  }
+
+  if (!migrated && !edgesChanged) {
+    return { workflow, migrated: false };
+  }
+
+  return {
+    workflow: {
+      ...workflow,
+      graph: {
+        ...migratedGraph,
+        edges: normalizedEdges
+      }
+    },
+    migrated
+  };
+}
+
+/**
+ * Merges an authoritative live document snapshot into an existing workflow
+ * envelope so attributes outside the live contract (`project_id`, `run_mode`,
+ * `html_app`, `app_doc`, `tool_name`, `package_name`, `updated_at`, `etag`)
+ * are preserved.
+ */
+export function mergeWorkflowSnapshot(
+  existing: Workflow,
+  snapshotDoc: Workflow
+): Workflow {
+  const merged: Workflow = {
+    ...existing,
+    ...snapshotDoc
+  };
+  const existingRecord = existing as unknown as Record<string, unknown>;
+  const snapshotRecord = snapshotDoc as unknown as Record<string, unknown>;
+  const mergedRecord = merged as unknown as Record<string, unknown>;
+  const preserveKeys = [
+    "project_id",
+    "run_mode",
+    "html_app",
+    "app_doc",
+    "tool_name",
+    "package_name",
+    "thumbnail",
+    "thumbnail_url",
+    "created_at",
+    "updated_at",
+    "etag"
+  ];
+  for (const key of preserveKeys) {
+    if (snapshotRecord[key] === undefined && existingRecord[key] !== undefined) {
+      mergedRecord[key] = existingRecord[key];
+    }
+  }
+  return merged;
 }
 
 // ── NodeTypeContract Construction from MetadataStore ────────────────────────
@@ -187,7 +329,9 @@ export function buildNodeTypeContract(meta: NodeMetadata): NodeTypeContract {
 
   const extra = meta as unknown as Record<string, unknown>;
   const allowedDynamic = Array.isArray(extra["allowed_dynamic_slot_types"])
-    ? extra["allowed_dynamic_slot_types"].filter(isString)
+    ? extra["allowed_dynamic_slot_types"]
+        .map(formatContractTypeMetadata)
+        .filter((s) => s.length > 0)
     : undefined;
 
   return {
@@ -306,7 +450,7 @@ export function collectNodeTypeContracts(
   const contracts: Record<string, NodeTypeContract> = {};
   let count = 0;
   for (const nodeType of touchedTypes) {
-    const meta = metadata[nodeType];
+    const meta = metadata[nodeType] ?? BUILTIN_NODE_METADATA[nodeType];
     if (meta) {
       contracts[nodeType] = buildNodeTypeContract(meta);
       count += 1;
@@ -489,6 +633,7 @@ export class WasmWorkflowOptimisticHandle
   private confirmedHandle: WorkflowDocumentHandle;
   private optimisticHandle: WorkflowDocumentHandle;
   private replayPrevDoc: Workflow | null = null;
+  private pendingResetPrevDoc: Workflow | null = null;
   private postInFlightSnapshotJson: string | null = null;
   private _disposed = false;
 
@@ -538,6 +683,9 @@ export class WasmWorkflowOptimisticHandle
 
   resetConfirmed(doc: Workflow): void {
     this.assertNotDisposed();
+    if (this.pendingResetPrevDoc === null) {
+      this.pendingResetPrevDoc = this.readSnapshot(this.optimisticHandle);
+    }
     const json = JSON.stringify(doc);
     const nextConfirmed = this.core.createWorkflowHandle(json);
     let nextOptimistic: WorkflowDocumentHandle;
@@ -693,7 +841,9 @@ export class WasmWorkflowOptimisticHandle
 
   beginReplayFromConfirmed(): void {
     this.assertNotDisposed();
-    this.replayPrevDoc = this.readSnapshot(this.optimisticHandle);
+    this.replayPrevDoc =
+      this.pendingResetPrevDoc ?? this.readSnapshot(this.optimisticHandle);
+    this.pendingResetPrevDoc = null;
     const confirmedDoc = this.readSnapshot(this.confirmedHandle);
     const nextOptimistic = this.core.createWorkflowHandle(
       JSON.stringify(confirmedDoc)
@@ -727,6 +877,7 @@ export class WasmWorkflowOptimisticHandle
     }
     this._disposed = true;
     this.replayPrevDoc = null;
+    this.pendingResetPrevDoc = null;
     this.postInFlightSnapshotJson = null;
     this.confirmedHandle.dispose();
     this.optimisticHandle.dispose();
@@ -1075,6 +1226,7 @@ export interface WorkflowPatchableState {
   readonly edges: Edge[];
   readonly links: GraphLink[];
   readonly draftPositions?: Readonly<Record<string, XYPosition>>;
+  readonly draftParentIds?: Readonly<Record<string, string | null>>;
 }
 
 export interface WorkflowPatchedState {
@@ -1146,13 +1298,25 @@ export function applyWorkflowDeltaToState(
       }
       const converted = graphNodeToReactFlowNode(workflowRef, incoming);
       const draftPos = state.draftPositions?.[existing.id];
+      const existingParentId = existing.parentId ?? null;
+      const incomingParentId = converted.parentId ?? null;
+      const draftParentId =
+        state.draftParentIds && existing.id in state.draftParentIds
+          ? state.draftParentIds[existing.id]
+          : existingParentId;
+      // Only reuse the active drag draft when its parent coordinate space
+      // still matches the incoming node's parent.
+      const keepDraft =
+        draftPos !== undefined &&
+        draftParentId === incomingParentId &&
+        existingParentId === incomingParentId;
       const patched: Node<NodeData> = {
         ...converted,
         selected: existing.selected,
         dragging: existing.dragging,
         resizing: existing.resizing,
         measured: existing.measured,
-        position: draftPos ?? converted.position
+        position: keepDraft ? draftPos : converted.position
       };
       updatedNodes.push(patched);
       seenIds.add(existing.id);
@@ -1301,12 +1465,18 @@ export function resourceChangeToDocumentChangeEvent(
     typeof update.base_revision === "number"
       ? update.base_revision
       : Math.max(0, revision - 1);
+  const parsedTransition = documentTransitionTypeSchema.safeParse(
+    update.transition_type
+  );
 
   return {
     kind: "workflow",
     id: update.resource.id,
     revision,
     baseRevision,
+    ...(parsedTransition.success && {
+      transitionType: parsedTransition.data
+    }),
     ...(isString(update.mutation_id) && { mutationId: update.mutation_id }),
     ...(isString(update.writer_instance) && {
       writerInstance: update.writer_instance
@@ -1351,6 +1521,14 @@ export interface WorkflowLiveSessionOptions {
   readonly onConflict?: (notice: OptimisticConflictNotice) => void;
   readonly onCrossUserUndoRequired?: (prompt: CrossUserUndoPrompt) => void;
   readonly onUiHint?: (hint: DocumentUiHintEvent) => void;
+  readonly onInitError?: (error: Error, bufferedActions: readonly BufferedAction[]) => void;
+  readonly onStateChange?: (state: {
+    readonly hasPendingMutations: boolean;
+    readonly failedCount: number;
+    readonly recoveryError: string | null;
+  }) => void;
+  readonly onRecoveryError?: (error: Error) => void;
+  readonly onQueueLimit?: (error: DocumentQueueLimitError) => void;
 }
 
 type BufferedAction =
@@ -1393,13 +1571,31 @@ export class WorkflowLiveSession {
   private readonly onConflict?: (notice: OptimisticConflictNotice) => void;
   private readonly onCrossUserUndoRequired?: (prompt: CrossUserUndoPrompt) => void;
   private readonly onUiHint?: (hint: DocumentUiHintEvent) => void;
+  private readonly onInitError?: (
+    error: Error,
+    bufferedActions: readonly BufferedAction[]
+  ) => void;
+  private readonly onStateChange?: (state: {
+    readonly hasPendingMutations: boolean;
+    readonly failedCount: number;
+    readonly recoveryError: string | null;
+  }) => void;
+  private readonly onRecoveryError?: (error: Error) => void;
+  private readonly onQueueLimit?: (error: DocumentQueueLimitError) => void;
 
   private handle: WasmWorkflowOptimisticHandle | null = null;
   private session: OptimisticDocumentSession<Workflow> | null = null;
   private bufferedActions: BufferedAction[] = [];
   private latestHistory: DocumentHistorySummary;
   private latestRevision: number;
+  private latestWorkflowEnvelope: Workflow;
   private unregisterRegistry: (() => void) | null = null;
+  private initError: Error | null = null;
+  private recoveryError: Error | null = null;
+  private undoMirrorInvalidated = false;
+  private failedMutations: OptimisticConflictNotice[] = [];
+  private reconcileInFlight: Promise<void> | null = null;
+  private pendingSettleWaiters = 0;
   private disposed = false;
 
   constructor(options: WorkflowLiveSessionOptions) {
@@ -1426,6 +1622,11 @@ export class WorkflowLiveSession {
     this.onConflict = options.onConflict;
     this.onCrossUserUndoRequired = options.onCrossUserUndoRequired;
     this.onUiHint = options.onUiHint;
+    this.onInitError = options.onInitError;
+    this.onStateChange = options.onStateChange;
+    this.onRecoveryError = options.onRecoveryError;
+    this.onQueueLimit = options.onQueueLimit;
+    this.latestWorkflowEnvelope = options.initialWorkflow;
 
     const initialRevFromDoc = (
       options.initialWorkflow as unknown as { revision?: unknown }
@@ -1450,27 +1651,150 @@ export class WorkflowLiveSession {
     );
   }
 
+  private emitStateChange(): void {
+    if (this.disposed) return;
+    this.onStateChange?.({
+      hasPendingMutations: this.hasPendingMutations(),
+      failedCount: this.failedMutations.length,
+      recoveryError: this.recoveryError ? this.recoveryError.message : null
+    });
+  }
+
+  private wrapBackend(raw: DocumentBackend): DocumentBackend {
+    const recoverAuthoritativeSnapshot = async (): Promise<void> => {
+      try {
+        await this.applyAuthoritativeSnapshotFromBackend(raw);
+        this.recoveryError = null;
+        this.emitStateChange();
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        this.recoveryError = error;
+        this.onRecoveryError?.(error);
+        this.emitStateChange();
+      }
+    };
+
+    return {
+      getSnapshot: (req) => raw.getSnapshot(req),
+      getDeltasSince: async (req) => {
+        try {
+          const result = await raw.getDeltasSince(req);
+          if (this.recoveryError) {
+            this.recoveryError = null;
+            this.emitStateChange();
+          }
+          // When multiple deltas are caught up without per-entry history,
+          // invalidate the local undo mirror so subsequent Undo uses the
+          // authoritative server stack instead of merging independent entries.
+          if (
+            !result.fullReloadRequired &&
+            result.deltas.length > 1
+          ) {
+            this.undoMirrorInvalidated = true;
+          }
+          return result;
+        } catch (err) {
+          const error = err instanceof Error ? err : new Error(String(err));
+          this.recoveryError = error;
+          this.onRecoveryError?.(error);
+          this.emitStateChange();
+          throw error;
+        }
+      },
+      applyOp: (req) => raw.applyOp(req),
+      applyBatch: (req) => raw.applyBatch(req),
+      commitPatch: (req) => raw.commitPatch(req),
+      undo: async (req) => {
+        const outcome = await raw.undo(req);
+        if (outcome.deltaOmitted && !outcome.delta) {
+          await recoverAuthoritativeSnapshot();
+        }
+        return outcome;
+      },
+      redo: async (req) => {
+        const outcome = await raw.redo(req);
+        if (outcome.deltaOmitted && !outcome.delta) {
+          await recoverAuthoritativeSnapshot();
+        }
+        return outcome;
+      },
+      checkpoint: (req) => raw.checkpoint(req),
+      emitUiHint: (req) => raw.emitUiHint(req),
+      saveLegacy: (req) => raw.saveLegacy(req)
+    };
+  }
+
+  private async applyAuthoritativeSnapshotFromBackend(
+    backend: DocumentBackend = this.backend
+  ): Promise<void> {
+    const snap = await backend.getSnapshot<Workflow>({
+      userId: this.userId,
+      kind: "workflow",
+      id: this.workflowId
+    });
+    if (this.disposed) {
+      return;
+    }
+    const mergedRaw = mergeWorkflowSnapshot(
+      this.latestWorkflowEnvelope,
+      snap.document
+    );
+    const { workflow: normalized } = normalizeWorkflowForLive(mergedRaw);
+    this.latestWorkflowEnvelope = normalized;
+    this.latestRevision = snap.revision;
+    this.latestHistory = snap.history
+      ? { ...snap.history }
+      : { ...EMPTY_DOCUMENT_HISTORY_SUMMARY };
+    this.undoMirrorInvalidated = false;
+    this.nodeTypeCache.clear();
+    for (const node of normalized.graph?.nodes ?? []) {
+      if (isString(node.id) && isString(node.type)) {
+        this.nodeTypeCache.set(node.id, node.type);
+      }
+    }
+    if (this.handle) {
+      this.handle.resetConfirmed(normalized);
+    }
+    this.onSnapshotReset?.(normalized, snap.revision);
+    this.onRevisionChange?.(snap.revision);
+    this.onHistoryChange?.(this.latestHistory);
+  }
+
   private async initialize(
     loadCore: () => Promise<WorkflowCoreModule>,
     initialWorkflow: Workflow,
     fetchInitialSnapshot: boolean
   ): Promise<void> {
-    let baseDoc = initialWorkflow;
+    let baseDoc = normalizeWorkflowForLive(initialWorkflow).workflow;
     let baseRevision = this.latestRevision;
     let baseHistory = this.latestHistory;
 
-    const [core, snapshot] = await Promise.all([
-      loadCore(),
-      fetchInitialSnapshot
-        ? this.backend
-            .getSnapshot<Workflow>({
-              userId: this.userId,
-              kind: "workflow",
-              id: this.workflowId
-            })
-            .catch(() => null)
-        : Promise.resolve(null)
-    ]);
+    let core: WorkflowCoreModule;
+    let snapshot: DocumentSnapshotResult<Workflow> | null;
+    try {
+      [core, snapshot] = await Promise.all([
+        loadCore(),
+        fetchInitialSnapshot
+          ? this.backend
+              .getSnapshot<Workflow>({
+                userId: this.userId,
+                kind: "workflow",
+                id: this.workflowId
+              })
+              .catch(() => null)
+          : Promise.resolve(null)
+      ]);
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.initError = error;
+      const buffered = this.bufferedActions.splice(0, this.bufferedActions.length);
+      this.disposed = true;
+      this.unregisterRegistry?.();
+      this.unregisterRegistry = null;
+      this.onInitError?.(error, buffered);
+      this.emitStateChange();
+      return;
+    }
 
     if (this.disposed) {
       return;
@@ -1481,7 +1805,12 @@ export class WorkflowLiveSession {
       isRecord(snapshot.document) &&
       typeof snapshot.revision === "number"
     ) {
-      baseDoc = snapshot.document;
+      const merged = mergeWorkflowSnapshot(
+        this.latestWorkflowEnvelope,
+        snapshot.document
+      );
+      baseDoc = normalizeWorkflowForLive(merged).workflow;
+      this.latestWorkflowEnvelope = baseDoc;
       baseRevision = snapshot.revision;
       baseHistory = snapshot.history
         ? { ...snapshot.history }
@@ -1497,16 +1826,32 @@ export class WorkflowLiveSession {
       this.onSnapshotReset?.(baseDoc, baseRevision);
       this.onRevisionChange?.(baseRevision);
       this.onHistoryChange?.(baseHistory);
+    } else {
+      this.latestWorkflowEnvelope = baseDoc;
     }
 
-    const handle = new WasmWorkflowOptimisticHandle(core, baseDoc);
+    let handle: WasmWorkflowOptimisticHandle;
+    try {
+      handle = new WasmWorkflowOptimisticHandle(core, baseDoc);
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.initError = error;
+      const buffered = this.bufferedActions.splice(0, this.bufferedActions.length);
+      this.disposed = true;
+      this.unregisterRegistry?.();
+      this.unregisterRegistry = null;
+      this.onInitError?.(error, buffered);
+      this.emitStateChange();
+      return;
+    }
     if (this.disposed) {
       handle.dispose();
       return;
     }
 
+    const wrappedBackend = this.wrapBackend(this.backend);
     const session = new OptimisticDocumentSession<Workflow>({
-      backend: this.backend,
+      backend: wrappedBackend,
       handle,
       kind: "workflow",
       id: this.workflowId,
@@ -1526,6 +1871,7 @@ export class WorkflowLiveSession {
           this.updateNodeTypeCacheFromDelta(wfDelta);
           this.onDelta?.(wfDelta);
         }
+        this.emitStateChange();
       },
       onHistoryChange: (history) => {
         if (this.disposed) return;
@@ -1536,10 +1882,13 @@ export class WorkflowLiveSession {
           this.onRevisionChange?.(rev);
         }
         this.onHistoryChange?.(history);
+        this.emitStateChange();
       },
       onConflict: (notice) => {
         if (!this.disposed) {
+          this.failedMutations.push(notice);
           this.onConflict?.(notice);
+          this.emitStateChange();
         }
       },
       onCrossUserUndoRequired: (prompt) => {
@@ -1578,10 +1927,54 @@ export class WorkflowLiveSession {
           break;
       }
     }
+    this.emitStateChange();
   }
 
   isReady(): boolean {
     return this.session !== null && !this.disposed;
+  }
+
+  isFailed(): boolean {
+    return this.initError !== null;
+  }
+
+  getInitError(): Error | null {
+    return this.initError;
+  }
+
+  getRecoveryError(): Error | null {
+    return this.recoveryError;
+  }
+
+  getFailedMutations(): readonly OptimisticConflictNotice[] {
+    return this.failedMutations;
+  }
+
+  clearFailedMutations(): void {
+    if (this.failedMutations.length === 0) {
+      return;
+    }
+    this.failedMutations = [];
+    this.emitStateChange();
+  }
+
+  hasPendingMutations(): boolean {
+    if (this.bufferedActions.length > 0 || this.pendingSettleWaiters > 0) {
+      return true;
+    }
+    const snap = this.session?.getStateSnapshot();
+    if (!snap) {
+      return false;
+    }
+    return snap.hasInFlight || snap.pendingCount > 0 || snap.catchUpActive;
+  }
+
+  hasUnsavedChanges(): boolean {
+    return (
+      this.hasPendingMutations() ||
+      this.failedMutations.length > 0 ||
+      this.recoveryError !== null
+    );
   }
 
   isDisposed(): boolean {
@@ -1637,6 +2030,44 @@ export class WorkflowLiveSession {
     return collectNodeTypeContracts(ops, currentNodes, this.getMetadata());
   }
 
+  private trackSettled(result: OptimisticApplyResult): void {
+    if (!result.ok) {
+      return;
+    }
+    this.pendingSettleWaiters += 1;
+    this.emitStateChange();
+    void result.settled.then(
+      () => {
+        this.pendingSettleWaiters = Math.max(0, this.pendingSettleWaiters - 1);
+        this.emitStateChange();
+      },
+      () => {
+        this.pendingSettleWaiters = Math.max(0, this.pendingSettleWaiters - 1);
+        this.emitStateChange();
+      }
+    );
+  }
+
+  private handleQueueLimitError(
+    error: DocumentQueueLimitError,
+    label: string
+  ): OptimisticApplyResult {
+    this.onQueueLimit?.(error);
+    const notice: OptimisticConflictNotice = {
+      mutationId: "",
+      label,
+      reason: "validation",
+      message: error.message
+    };
+    this.onConflict?.(notice);
+    this.emitStateChange();
+    return {
+      ok: false,
+      code: "validation",
+      message: error.message
+    };
+  }
+
   /** Apply a single canonical workflow op optimistically in 0 ms. */
   applyOp(
     op: WorkflowOperation,
@@ -1647,20 +2078,30 @@ export class WorkflowLiveSession {
     }
     if (!this.session) {
       this.bufferedActions.push({ kind: "op", op, options });
+      this.emitStateChange();
       return null;
     }
     const nodeTypeContracts = this.resolveContracts(
       [op],
       options?.nodeTypeContracts
     );
-    return this.session.applyOp({
-      op,
-      label: options?.label,
-      groupId: options?.groupId,
-      allowIndependent: options?.allowIndependent,
-      requiresMutationId: options?.requiresMutationId,
-      nodeTypeContracts
-    });
+    try {
+      const result = this.session.applyOp({
+        op,
+        label: options?.label,
+        groupId: options?.groupId,
+        allowIndependent: options?.allowIndependent,
+        requiresMutationId: options?.requiresMutationId,
+        nodeTypeContracts
+      });
+      this.trackSettled(result);
+      return result;
+    } catch (error) {
+      if (error instanceof DocumentQueueLimitError) {
+        return this.handleQueueLimitError(error, options?.label ?? op.op);
+      }
+      throw error;
+    }
   }
 
   /** Apply an atomic batch of canonical workflow ops optimistically in 0 ms. */
@@ -1673,18 +2114,31 @@ export class WorkflowLiveSession {
     }
     if (!this.session) {
       this.bufferedActions.push({ kind: "batch", ops: [...ops], options });
+      this.emitStateChange();
       return null;
     }
     const nodeTypeContracts = this.resolveContracts(
       ops,
       options?.nodeTypeContracts
     );
-    return this.session.applyBatch({
-      ops,
-      label: options?.label,
-      groupId: options?.groupId,
-      nodeTypeContracts
-    });
+    try {
+      const result = this.session.applyBatch({
+        ops,
+        label: options?.label,
+        groupId: options?.groupId,
+        nodeTypeContracts
+      });
+      this.trackSettled(result);
+      return result;
+    } catch (error) {
+      if (error instanceof DocumentQueueLimitError) {
+        return this.handleQueueLimitError(
+          error,
+          options?.label ?? "Batch edit"
+        );
+      }
+      throw error;
+    }
   }
 
   /** Optimistic Cmd+Z undo routed through `OptimisticDocumentSession`. */
@@ -1699,9 +2153,74 @@ export class WorkflowLiveSession {
         kind: "undo",
         allowCrossUserUndo: options.allowCrossUserUndo
       });
+      this.emitStateChange();
       return null;
     }
-    return this.session.undo(options);
+    if (this.undoMirrorInvalidated) {
+      void this.performAuthoritativeUndo(options);
+      return { mode: "server_undo", rpcsQueued: 1 };
+    }
+    const res = this.session.undo(options);
+    this.emitStateChange();
+    return res;
+  }
+
+  private async performAuthoritativeUndo(
+    options: { readonly allowCrossUserUndo?: boolean } = {}
+  ): Promise<void> {
+    try {
+      await this.flush();
+      if (this.disposed) return;
+      const history = this.getHistorySummary();
+      await this.backend.undo({
+        userId: this.userId,
+        kind: "workflow",
+        id: this.workflowId,
+        expectedRevision: this.getConfirmedRevision(),
+        mutationId:
+          typeof crypto !== "undefined" && crypto.randomUUID
+            ? crypto.randomUUID().replace(/-/g, "")
+            : `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`.padEnd(32, "0").slice(0, 32),
+        targetSeq: history.topUndoSeq,
+        targetMutationId: history.topUndoMutationId,
+        allowCrossUserUndo: options.allowCrossUserUndo,
+        editingInstance: this.editingInstance
+      });
+      await this.applyAuthoritativeSnapshotFromBackend();
+    } catch (err) {
+      if (
+        isDocumentConflictError(err) &&
+        err.conflictCode === "cross_user_undo_confirmation_required"
+      ) {
+        const details = err.details as Record<string, unknown> | undefined;
+        this.onCrossUserUndoRequired?.({
+          actorUserId: isString(details?.["actorUserId"])
+            ? details["actorUserId"]
+            : undefined,
+          topUndoSeq:
+            typeof details?.["topUndoSeq"] === "number"
+              ? details["topUndoSeq"]
+              : undefined,
+          topUndoMutationId: isString(details?.["topUndoMutationId"])
+            ? details["topUndoMutationId"]
+            : undefined,
+          message: err.message,
+          confirm: () =>
+            this.undo({ allowCrossUserUndo: true }) ?? {
+              mode: "noop",
+              rpcsQueued: 0
+            }
+        });
+        return;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      this.onConflict?.({
+        mutationId: "",
+        label: "Undo",
+        reason: "validation",
+        message
+      });
+    }
   }
 
   /** Optimistic Cmd+Shift+Z redo routed through `OptimisticDocumentSession`. */
@@ -1711,9 +2230,12 @@ export class WorkflowLiveSession {
     }
     if (!this.session) {
       this.bufferedActions.push({ kind: "redo" });
+      this.emitStateChange();
       return null;
     }
-    return this.session.redo();
+    const res = this.session.redo();
+    this.emitStateChange();
+    return res;
   }
 
   /** Route a remote `DocumentChangeEvent` into `OptimisticDocumentSession`. */
@@ -1725,22 +2247,130 @@ export class WorkflowLiveSession {
       this.bufferedActions.push({ kind: "remote", event });
       return;
     }
+    // If a remote mutation lacks transitionType and was not emitted by us,
+    // invalidate the local undo mirror so a remote Undo cannot be mistaken
+    // for a forward edit.
+    if (
+      event.uiHint === undefined &&
+      event.transitionType === undefined &&
+      event.writerInstance !== this.editingInstance &&
+      event.delta !== undefined
+    ) {
+      this.undoMirrorInvalidated = true;
+    }
     this.session.handleChangeEvent(event);
     const rev = this.session.getConfirmedRevision();
     if (rev !== this.latestRevision) {
       this.latestRevision = rev;
       this.onRevisionChange?.(rev);
     }
+    this.emitStateChange();
   }
 
   /** Route a WebSocket `ResourceChangeUpdate` into `onRemoteEvent`. */
   handleResourceChange(update: ResourceChangeUpdate): boolean {
+    if (update.event === "ui_hint") {
+      if (!this.onUiHint) {
+        return false;
+      }
+    }
     const event = resourceChangeToDocumentChangeEvent(update);
     if (!event || event.id !== this.workflowId) {
       return false;
     }
     this.onRemoteEvent(event);
     return true;
+  }
+
+  /**
+   * Reconcile the live session against the server (used on reconnect and when
+   * legacy unversioned resource updates arrive without revision/delta fields).
+   */
+  reconcile(): Promise<void> {
+    if (this.disposed) {
+      return Promise.resolve();
+    }
+    if (this.reconcileInFlight) {
+      return this.reconcileInFlight;
+    }
+    const task = this.executeReconcile().finally(() => {
+      if (this.reconcileInFlight === task) {
+        this.reconcileInFlight = null;
+      }
+    });
+    this.reconcileInFlight = task;
+    return task;
+  }
+
+  private async executeReconcile(): Promise<void> {
+    await this.ready;
+    if (this.disposed || !this.session) {
+      return;
+    }
+    try {
+      const fromRevision = this.getConfirmedRevision();
+      const since = await this.backend.getDeltasSince({
+        userId: this.userId,
+        kind: "workflow",
+        id: this.workflowId,
+        fromRevision
+      });
+      if (this.disposed || !this.session) {
+        return;
+      }
+      if (since.fullReloadRequired) {
+        await this.applyAuthoritativeSnapshotFromBackend();
+      } else if (since.deltas.length > 0) {
+        let needsSnapshot = false;
+        let expectedBase = fromRevision;
+        for (const entry of since.deltas) {
+          if (entry.revision <= fromRevision) {
+            continue;
+          }
+          if (
+            entry.deltaOmitted ||
+            !entry.delta ||
+            entry.baseRevision !== expectedBase
+          ) {
+            needsSnapshot = true;
+            break;
+          }
+          expectedBase = entry.revision;
+        }
+        if (needsSnapshot) {
+          await this.applyAuthoritativeSnapshotFromBackend();
+        } else {
+          if (since.deltas.length > 1) {
+            this.undoMirrorInvalidated = true;
+          }
+          for (const entry of since.deltas) {
+            if (entry.revision <= this.getConfirmedRevision()) {
+              continue;
+            }
+            this.onRemoteEvent({
+              kind: "workflow",
+              id: this.workflowId,
+              baseRevision: entry.baseRevision,
+              revision: entry.revision,
+              transitionType: entry.transitionType,
+              mutationId: entry.mutationId,
+              writerInstance: entry.actorInstance,
+              delta: entry.delta,
+              history: since.history
+            });
+          }
+        }
+      }
+      if (this.recoveryError) {
+        this.recoveryError = null;
+      }
+      this.emitStateChange();
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.recoveryError = error;
+      this.onRecoveryError?.(error);
+      this.emitStateChange();
+    }
   }
 
   /** Flush queued edits and create a server checkpoint via `documents.live.checkpoint`. */
@@ -1751,6 +2381,9 @@ export class WorkflowLiveSession {
     } = {}
   ): Promise<DocumentCheckpointOutcome> {
     await this.ready;
+    if (this.initError) {
+      throw this.initError;
+    }
     if (this.disposed) {
       throw new Error("WorkflowLiveSession has been disposed");
     }
@@ -1786,10 +2419,19 @@ export class WorkflowLiveSession {
   /** Wait until initialization and all queued RPCs / catch-up requests settle. */
   async flush(): Promise<void> {
     await this.ready;
+    if (this.initError) {
+      throw this.initError;
+    }
     if (this.disposed || !this.session) {
       return;
     }
+    if (this.recoveryError) {
+      throw this.recoveryError;
+    }
     await this.session.flush();
+    if (this.recoveryError) {
+      throw this.recoveryError;
+    }
   }
 
   /** Idempotent disposal safe across React StrictMode mount/unmount cycles. */
@@ -1834,6 +2476,27 @@ export function getWorkflowLiveSession(
   workflowId: string
 ): WorkflowLiveSession | undefined {
   return activeWorkflowLiveSessions.get(workflowId);
+}
+
+/**
+ * Triggers authoritative catch-up reconciliation on an active live workflow
+ * session (used for unversioned `resource_change` updates).
+ */
+export function reconcileWorkflowLiveSession(workflowId: string): boolean {
+  const session = activeWorkflowLiveSessions.get(workflowId);
+  if (!session || session.isDisposed()) {
+    return false;
+  }
+  void session.reconcile();
+  return true;
+}
+
+/** Reconciles every active workflow live session (used after WS reconnect). */
+export async function reconcileAllWorkflowLiveSessions(): Promise<void> {
+  const sessions = Array.from(activeWorkflowLiveSessions.values()).filter(
+    (s) => !s.isDisposed()
+  );
+  await Promise.allSettled(sessions.map((s) => s.reconcile()));
 }
 
 /**

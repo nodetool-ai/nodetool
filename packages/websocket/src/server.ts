@@ -228,6 +228,7 @@ import {
   clearServerDocumentBackendResolver,
   connectServerDocumentBackend,
   createServerWorkspaceDocumentBackend,
+  flushPendingDocumentMaterializations,
   installServerDocumentBackendResolver,
   type ServerDocumentBackendHandle
 } from "./lib/document-backend.js";
@@ -1108,6 +1109,7 @@ const closeParentDb = (): Promise<void> => {
     setExternalAssetsSingleUserLocal(null);
     setLocalSqliteLockLocality(null);
     await assets?.close().catch(() => undefined);
+    await flushPendingDocumentMaterializations().catch(() => undefined);
     await documents?.close().catch(() => undefined);
     await closeDaemonBridgesIfAny();
     await closeResourceChangeChannelIfAny();
@@ -1674,6 +1676,12 @@ async function initializeDatabaseAndServices(
       start: true,
       daemonArgs: ["--vector-db", expectedVectorDbPath]
     });
+    if (connectedDocuments.mode === "workspace_fallback") {
+      await connectedDocuments.close().catch(() => undefined);
+      throw new Error(
+        "nodetool-daemon lacks required documents.live.v1 capability after upgrade check; cannot run WorkspaceDocumentBackend over daemon SQL. Upgrade nodetool-daemon or set NODETOOL_DAEMON=0."
+      );
+    }
     if (isTeardownActive()) {
       await connectedDocuments.close().catch(() => undefined);
       throw new Error("Server shutting down after connecting document backend");

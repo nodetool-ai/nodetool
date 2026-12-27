@@ -20,7 +20,6 @@
 #include "model/TimelineJson.h"
 #include "model/DocumentJsonView.h"
 #include "model/TimelineModel.h"
-#include "../../document-client/documentservice/SharedDocumentLauncher.h"
 #include <QEventLoop>
 #include "edit/ClipGestureController.h"
 #include "export/FrameCapture.h"
@@ -930,10 +929,6 @@ int main(int argc, char** argv) {
         QStringLiteral("Open the local timeline document service; set NODETOOL_TIMELINE_DOCUMENT_SERVICE_TOKEN"),
         QStringLiteral("PORT"));
     parser.addOption(servicePortOpt);
-    const QCommandLineOption sharedStateOpt(QStringLiteral("shared-state"),
-        QStringLiteral("Open one local JSON seed with a shared recoverable checkpoint"),
-        QStringLiteral("CHECKPOINT"));
-    parser.addOption(sharedStateOpt);
     parser.process(app);
     const QStringList previewResolutions{QStringLiteral("full"), QStringLiteral("half"),
                                          QStringLiteral("quarter"), QStringLiteral("eighth")};
@@ -962,42 +957,16 @@ int main(int argc, char** argv) {
         return 0;
     }
     auto sources = parser.positionalArguments();
-    const bool sharedMode = parser.isSet(sharedStateOpt);
-    const bool serviceMode = sharedMode || parser.isSet(servicePortOpt);
+    const bool serviceMode = parser.isSet(servicePortOpt);
     bool validServicePort = false;
     auto servicePort = parser.value(servicePortOpt).toUShort(&validServicePort);
     auto serviceToken = serviceMode ? qEnvironmentVariable("NODETOOL_TIMELINE_DOCUMENT_SERVICE_TOKEN") : QString{};
-    const bool invalidEndpoint = sharedMode
-        ? parser.isSet(servicePortOpt) || sources.size() != 1 || parser.value(sharedStateOpt).isEmpty()
-        : !validServicePort || servicePort == 0 || serviceToken.isEmpty() || serviceToken.size() > 128 || !sources.isEmpty();
+    const bool invalidEndpoint =
+        !validServicePort || servicePort == 0 || serviceToken.isEmpty() || serviceToken.size() > 128 || !sources.isEmpty();
     if (serviceMode && (invalidEndpoint || localDatastoreConfig.enabled || nt::server::cloudTimelineSource() ||
                         background || parser.isSet(realtimeOpt) || parser.isSet(chatOpt))) {
-        qCritical("Supply one seed with --shared-state or a document service port and token in an interactive window.");
+        qCritical("Supply a document service port and token in an interactive window.");
         return 2;
-    }
-    if (sharedMode) {
-        auto executable = QStringLiteral("timeline-document-service");
-#ifdef Q_OS_WIN
-        executable += QStringLiteral(".exe");
-#endif
-        const auto binary = qEnvironmentVariable("NODETOOL_DOCUMENT_SERVICE_BINARY",
-            QDir(QCoreApplication::applicationDirPath()).filePath(executable));
-        // Resolve the owner before constructing any editable model or window.
-        QEventLoop startup;
-        bool resolved = false;
-        nt::documentservice::launchSharedDocument(binary, sources.front(), parser.value(sharedStateOpt),
-            QStringLiteral("timeline"), &startup, [&](quint16 port, const QString& token) {
-                resolved = true;
-                servicePort = port;
-                serviceToken = token;
-                startup.quit();
-            });
-        if (!resolved) { startup.exec(); }
-        if (!servicePort || serviceToken.isEmpty()) {
-            qCritical("Could not start or join the shared timeline.");
-            return 2;
-        }
-        sources.clear();
     }
     if (!serviceMode && !localDatastoreConfig.enabled && localDatastoreConfig.defaultToDaemon && sources.isEmpty()) {
         localDatastoreConfig.enabled = true;

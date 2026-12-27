@@ -33,6 +33,11 @@ constexpr double kDefaultTextDurationMs = 3000.0;
 constexpr double kDefaultFps = 30.0;
 constexpr double kDefaultBpm = 120.0;
 constexpr double kTicksPerBeat = 960.0;
+constexpr double kDefaultTextFontSizePx = 96.0;
+constexpr double kDuplicateGapMs = 1000.0;
+constexpr double kMinSafeJsInt = -9007199254740991.0;
+constexpr double kMaxSafeJsInt = 9007199254740991.0;
+constexpr std::int64_t kMaxSafeIndex = std::numeric_limits<std::int32_t>::max();
 
 OpExecResult makeOpError(std::string code, std::string message) {
     OpExecResult res;
@@ -91,6 +96,18 @@ bool isPositiveNumber(const Ordered& val) {
     return isFiniteNumber(val) && val.get<double>() > 0.0;
 }
 
+bool doubleToInt64Checked(double d, std::int64_t& out) noexcept {
+    if (!std::isfinite(d) || d < kMinSafeJsInt || d > kMaxSafeJsInt) {
+        return false;
+    }
+    const double rounded = std::round(d);
+    if (!std::isfinite(rounded) || rounded < kMinSafeJsInt || rounded > kMaxSafeJsInt) {
+        return false;
+    }
+    out = static_cast<std::int64_t>(rounded);
+    return true;
+}
+
 bool isSignedInt(const Ordered& val, std::int64_t& out) {
     if (val.is_number_integer()) {
         out = val.get<std::int64_t>();
@@ -107,9 +124,42 @@ bool isSignedInt(const Ordered& val, std::int64_t& out) {
     if (val.is_number_float()) {
         const double d = val.get<double>();
         if (std::isfinite(d) && std::floor(d) == d &&
-            d >= -9007199254740991.0 && d <= 9007199254740991.0) {
+            d >= kMinSafeJsInt && d <= kMaxSafeJsInt) {
             out = static_cast<std::int64_t>(d);
             return true;
+        }
+    }
+    return false;
+}
+
+bool parseNonNegativeIndex(const Ordered& val, std::size_t& out) {
+    std::int64_t raw = 0;
+    if (!isSignedInt(val, raw) || raw < 0 || raw > kMaxSafeIndex) {
+        return false;
+    }
+    if (static_cast<std::uint64_t>(raw) > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
+        return false;
+    }
+    out = static_cast<std::size_t>(raw);
+    return true;
+}
+
+bool isEnvelopeField(std::string_view key) noexcept {
+    return key == "id" || key == "projectId" || key == "name" ||
+           key == "createdAt" || key == "updatedAt" ||
+           key == "workflowId" || key == "schemaVersion";
+}
+
+bool idExistsInArray(const Ordered& arr, std::string_view id) {
+    if (!arr.is_array()) {
+        return false;
+    }
+    for (const auto& row : arr) {
+        if (row.is_object()) {
+            const auto it = row.find("id");
+            if (it != row.end() && it->is_string() && it->get<std::string>() == id) {
+                return true;
+            }
         }
     }
     return false;
@@ -179,30 +229,54 @@ bool isLowerHexOfLength(std::string_view s, std::size_t len) {
     return true;
 }
 
-std::optional<std::string> resolveIdInList(
+enum class IdResolveStatus {
+    Ok,
+    NotFound,
+    Ambiguous,
+};
+
+struct IdResolveResult {
+    IdResolveStatus status = IdResolveStatus::NotFound;
+    std::string id;
+};
+
+IdResolveResult resolveIdInListStatus(
     std::string_view input,
     const std::vector<std::string>& authorized) {
     if (input.empty()) {
-        return std::nullopt;
+        return {IdResolveStatus::NotFound, {}};
     }
     for (const auto& id : authorized) {
         if (id == input) {
-            return id;
+            return {IdResolveStatus::Ok, id};
         }
     }
     if (!isLowerHexOfLength(input, 12U)) {
-        return std::nullopt;
+        return {IdResolveStatus::NotFound, {}};
     }
     std::optional<std::string> match;
     for (const auto& id : authorized) {
         if (isLowerHexOfLength(id, 32U) && std::string_view(id).starts_with(input)) {
             if (match.has_value()) {
-                return std::nullopt;
+                return {IdResolveStatus::Ambiguous, {}};
             }
             match = id;
         }
     }
-    return match;
+    if (!match.has_value()) {
+        return {IdResolveStatus::NotFound, {}};
+    }
+    return {IdResolveStatus::Ok, std::move(*match)};
+}
+
+std::optional<std::string> resolveIdInList(
+    std::string_view input,
+    const std::vector<std::string>& authorized) {
+    const auto res = resolveIdInListStatus(input, authorized);
+    if (res.status != IdResolveStatus::Ok) {
+        return std::nullopt;
+    }
+    return res.id;
 }
 
 bool readUniqueStringArray(const Ordered& val, std::vector<std::string>& out, bool allowEmpty) {
@@ -277,6 +351,166 @@ std::vector<std::string> collectRowIds(const Ordered& arr) {
         }
     }
     return ids;
+}
+
+bool resolveOptionalTrackIdSet(
+    const Ordered& doc,
+    const Ordered& op,
+    std::string_view key,
+    std::unordered_set<std::string>& out,
+    std::string& errCodeOut,
+    std::string& errMsgOut) {
+    out.clear();
+    const Ordered* val = findField(op, key);
+    if (val == nullptr) {
+        return true;
+    }
+    std::vector<std::string> raw;
+    if (!readUniqueStringArray(*val, raw, true)) {
+        errCodeOut = "invalid_argument";
+        errMsgOut = std::string(key) + " must contain unique non-empty strings";
+        return false;
+    }
+    const Ordered* tracks = findField(doc, "tracks");
+    const std::vector<std::string> allTrackIds = tracks != nullptr ? collectRowIds(*tracks) : std::vector<std::string>{};
+    for (const auto& entry : raw) {
+        const auto resolved = resolveIdInListStatus(entry, allTrackIds);
+        if (resolved.status == IdResolveStatus::NotFound) {
+            errCodeOut = "not_found";
+            errMsgOut = "Track not found in " + std::string(key) + ": " + entry;
+            return false;
+        }
+        if (resolved.status == IdResolveStatus::Ambiguous) {
+            errCodeOut = "ambiguous_id";
+            errMsgOut = "Ambiguous track ID prefix in " + std::string(key) + ": " + entry;
+            return false;
+        }
+        if (!out.insert(resolved.id).second) {
+            errCodeOut = "invalid_argument";
+            errMsgOut = "Duplicate track ID after resolution in " + std::string(key) + ": " + resolved.id;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isValidClipMediaType(std::string_view mt) noexcept {
+    return mt == "image" || mt == "video" || mt == "audio" || mt == "overlay" ||
+           mt == "text" || mt == "shape" || mt == "model3d" || mt == "group" ||
+           mt == "adjustment" || mt == "midi";
+}
+
+bool isValidClipStatus(std::string_view st) noexcept {
+    return st == "draft" || st == "queued" || st == "generating" || st == "generated" ||
+           st == "stale" || st == "failed" || st == "locked" || st == "missing";
+}
+
+bool isValidClipSourceType(std::string_view st) noexcept {
+    return st == "imported" || st == "generated";
+}
+
+Ordered makeCanonicalClip(
+    std::string id,
+    std::string trackId,
+    std::string name,
+    std::string mediaType,
+    double startMs,
+    double durationMs,
+    std::string sourceType = "generated",
+    std::string status = "draft") {
+    Ordered clip = Ordered::object();
+    clip["id"] = std::move(id);
+    clip["trackId"] = std::move(trackId);
+    clip["name"] = std::move(name);
+    clip["startMs"] = startMs;
+    clip["durationMs"] = durationMs;
+    clip["mediaType"] = std::move(mediaType);
+    clip["sourceType"] = std::move(sourceType);
+    clip["status"] = std::move(status);
+    clip["locked"] = false;
+    clip["versions"] = Ordered::array();
+    return clip;
+}
+
+bool validateClipRow(const Ordered& clip, std::string& errOut) {
+    if (!clip.is_object()) {
+        errOut = "Clip must be an object";
+        return false;
+    }
+    if (!hasKey(clip, "id") || !isNonEmptyString(clip.at("id"))) {
+        errOut = "Clip requires a non-empty string id";
+        return false;
+    }
+    if (!hasKey(clip, "trackId") || !isNonEmptyString(clip.at("trackId"))) {
+        errOut = "Clip requires a non-empty string trackId";
+        return false;
+    }
+    if (!hasKey(clip, "name") || !clip.at("name").is_string()) {
+        errOut = "Clip requires a string name";
+        return false;
+    }
+    if (!hasKey(clip, "startMs") || !isNonNegativeNumber(clip.at("startMs"))) {
+        errOut = "Clip requires a finite non-negative startMs";
+        return false;
+    }
+    if (!hasKey(clip, "durationMs") || !isNonNegativeNumber(clip.at("durationMs"))) {
+        errOut = "Clip requires a finite non-negative durationMs";
+        return false;
+    }
+    if (!hasKey(clip, "mediaType") || !clip.at("mediaType").is_string() ||
+        !isValidClipMediaType(clip.at("mediaType").get<std::string>())) {
+        errOut = "Clip requires a valid mediaType";
+        return false;
+    }
+    if (!hasKey(clip, "sourceType") || !clip.at("sourceType").is_string() ||
+        !isValidClipSourceType(clip.at("sourceType").get<std::string>())) {
+        errOut = "Clip requires a valid sourceType ('imported'|'generated')";
+        return false;
+    }
+    if (!hasKey(clip, "status") || !clip.at("status").is_string() ||
+        !isValidClipStatus(clip.at("status").get<std::string>())) {
+        errOut = "Clip requires a valid status";
+        return false;
+    }
+    if (!hasKey(clip, "locked") || !clip.at("locked").is_boolean()) {
+        errOut = "Clip requires a boolean locked field";
+        return false;
+    }
+    if (!hasKey(clip, "versions") || !clip.at("versions").is_array()) {
+        errOut = "Clip requires a versions array";
+        return false;
+    }
+    if (const Ordered* fadeIn = findField(clip, "fadeInMs")) {
+        if (!isNonNegativeNumber(*fadeIn)) {
+            errOut = "Clip fadeInMs must be a finite non-negative number";
+            return false;
+        }
+    }
+    if (const Ordered* fadeOut = findField(clip, "fadeOutMs")) {
+        if (!isNonNegativeNumber(*fadeOut)) {
+            errOut = "Clip fadeOutMs must be a finite non-negative number";
+            return false;
+        }
+    }
+    if (const Ordered* speed = findField(clip, "speedMultiplier")) {
+        if (!isPositiveNumber(*speed)) {
+            errOut = "Clip speedMultiplier must be a finite positive number";
+            return false;
+        }
+    }
+    if (const Ordered* vol = findField(clip, "volumeDb")) {
+        if (!isFiniteNumber(*vol) || vol->get<double>() < -120.0 || vol->get<double>() > 24.0) {
+            errOut = "Clip volumeDb must be a finite number in [-120, 24]";
+            return false;
+        }
+    }
+    if (const Ordered* opacity = findField(clip, "opacity")) {
+        if (!isFiniteNumber(*opacity) || opacity->get<double>() < 0.0 || opacity->get<double>() > 1.0) {
+            errOut = "Clip opacity must be a finite number in [0, 1]";
+            return false;
+        }
+    }
+    return true;
 }
 
 Ordered& innerDocRef(Ordered& root, bool wrapped) {
@@ -698,9 +932,19 @@ std::optional<Ordered> trimSingleClip(
 
     std::optional<std::int64_t> nextPatternPhase;
     if (isPatternHead) {
-        const double basePhase = getDoubleOr(clip, "patternPhaseTicks", 0.0) +
-                                 std::round(msToTicks(inPointMs, bpm));
-        nextPatternPhase = static_cast<std::int64_t>(basePhase + std::round(msToTicks(-deltaMs, bpm)));
+        const double rawBasePhase = getDoubleOr(clip, "patternPhaseTicks", 0.0);
+        const double inTicks = std::round(msToTicks(inPointMs, bpm));
+        const double deltaTicks = std::round(msToTicks(-deltaMs, bpm));
+        if (!std::isfinite(rawBasePhase) || !std::isfinite(inTicks) || !std::isfinite(deltaTicks)) {
+            errOut = "trimClip phase tick calculation overflowed";
+            return std::nullopt;
+        }
+        std::int64_t phaseInt = 0;
+        if (!doubleToInt64Checked(rawBasePhase + inTicks + deltaTicks, phaseInt)) {
+            errOut = "trimClip phase tick calculation is out of representable range";
+            return std::nullopt;
+        }
+        nextPatternPhase = phaseInt;
     }
 
     const double rawInPointMs = isPatternHead
@@ -715,6 +959,12 @@ std::optional<Ordered> trimSingleClip(
         isPatternHead
             ? nextDurationMs
             : (((edge == "end") ? (outPointMs + sourceDeltaMs) : outPointMs) + headOverhangMs);
+
+    if (!std::isfinite(nextStartMs) || !std::isfinite(nextDurationMs) ||
+        !std::isfinite(nextInPointMs) || !std::isfinite(calcOutPointMs)) {
+        errOut = "trimClip timing calculation is not finite";
+        return std::nullopt;
+    }
 
     double nextOutPointMs = calcOutPointMs;
     if (maxSourceDurationMs.has_value() &&
@@ -768,13 +1018,466 @@ std::optional<Ordered> trimSingleClip(
     return next;
 }
 
+// ── Canonical Curves, Keyframes & Animation Partition Helpers ───────────────
+
+constexpr double kKeyTimeToleranceMs = 0.5;
+constexpr double kSourceCurveEpsilonMs = 1e-6;
+
+double keyTimeTolerance(double durationMs) noexcept {
+    return durationMs > 0.0 ? kKeyTimeToleranceMs / durationMs : 1e-4;
+}
+
+double toNormalizedT(double durationMs, double atMs) noexcept {
+    if (durationMs <= 0.0 || !std::isfinite(atMs)) {
+        return 0.0;
+    }
+    return std::clamp(atMs / durationMs, 0.0, 1.0);
+}
+
+bool isParamCurveProperty(std::string_view prop) noexcept {
+    return prop == "volumeDb" || prop == "cropLeft" || prop == "cropRight" ||
+           prop == "cropTop" || prop == "cropBottom" || prop == "borderRadius" ||
+           prop == "perspective" || prop == "depthPx" || prop.starts_with("effect:");
+}
+
+bool isKeyframeAnimationObj(const Ordered& anim) {
+    if (!anim.is_object()) {
+        return false;
+    }
+    if (getStringOr(anim, "preset") != "custom" || getStringOr(anim, "role") != "emphasis") {
+        return false;
+    }
+    if (std::abs(getDoubleOr(anim, "delayMs", 0.0)) > 1e-9) {
+        return false;
+    }
+    const Ordered* params = findField(anim, "params");
+    return params != nullptr && params->is_object() && getBoolOr(*params, "keyframed", false);
+}
+
+bool isSourceAnchoredAnimationObj(const Ordered& anim) {
+    if (!anim.is_object() || getStringOr(anim, "preset") != "custom") {
+        return false;
+    }
+    const Ordered* custom = findField(anim, "custom");
+    if (custom == nullptr || !custom->is_object()) {
+        return false;
+    }
+    if (getStringOr(*custom, "timeBase") != "source") {
+        return false;
+    }
+    const Ordered* curves = findField(*custom, "curves");
+    return curves != nullptr && curves->is_array() && !curves->empty();
+}
+
+std::optional<std::size_t> findKeyframeAnimationIndex(const Ordered& animations) {
+    if (!animations.is_array()) {
+        return std::nullopt;
+    }
+    for (std::size_t i = 0; i < animations.size(); ++i) {
+        if (isKeyframeAnimationObj(animations[i])) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+double evalCurveEasing(std::string_view easingName, double t) noexcept {
+    t = std::clamp(t, 0.0, 1.0);
+    if (easingName == "step") {
+        return t < 1.0 ? 0.0 : 1.0;
+    }
+    if (easingName == "easeIn" || easingName == "ease-in") {
+        return t * t;
+    }
+    if (easingName == "easeOut" || easingName == "ease-out") {
+        return t * (2.0 - t);
+    }
+    if (easingName == "easeInOut" || easingName == "ease-in-out") {
+        return t < 0.5 ? 2.0 * t * t : 1.0 - std::pow(-2.0 * t + 2.0, 2.0) / 2.0;
+    }
+    return t;
+}
+
+double curveValueAtT(const std::vector<Ordered>& sortedKfs, double t) {
+    if (sortedKfs.empty()) {
+        return 0.0;
+    }
+    const double t0 = getDoubleOr(sortedKfs.front(), "t", 0.0);
+    if (t <= t0) {
+        return getDoubleOr(sortedKfs.front(), "value", 0.0);
+    }
+    const double tLast = getDoubleOr(sortedKfs.back(), "t", 0.0);
+    if (t >= tLast) {
+        return getDoubleOr(sortedKfs.back(), "value", 0.0);
+    }
+    for (std::size_t i = 1; i < sortedKfs.size(); ++i) {
+        const double ti = getDoubleOr(sortedKfs[i], "t", 0.0);
+        if (t > ti) {
+            continue;
+        }
+        const double tPrev = getDoubleOr(sortedKfs[i - 1], "t", 0.0);
+        const double vPrev = getDoubleOr(sortedKfs[i - 1], "value", 0.0);
+        const double vCurr = getDoubleOr(sortedKfs[i], "value", 0.0);
+        const double span = ti - tPrev;
+        const std::string easing = getStringOr(sortedKfs[i], "easing", "linear");
+        const double f = span > 0.0 ? evalCurveEasing(easing, (t - tPrev) / span) : 1.0;
+        return vPrev + (vCurr - vPrev) * f;
+    }
+    return getDoubleOr(sortedKfs.back(), "value", 0.0);
+}
+
+std::vector<Ordered> sortedKeyframesOf(const Ordered& kfsJson, std::string_view overrideEasing = {}) {
+    std::vector<Ordered> sorted;
+    if (!kfsJson.is_array()) {
+        return sorted;
+    }
+    sorted.reserve(kfsJson.size());
+    for (const auto& kf : kfsJson) {
+        if (!kf.is_object() || !hasKey(kf, "t") || !hasKey(kf, "value") ||
+            !isFiniteNumber(kf.at("t")) || !isFiniteNumber(kf.at("value"))) {
+            continue;
+        }
+        Ordered copy = kf;
+        if (!overrideEasing.empty()) {
+            copy["easing"] = std::string(overrideEasing);
+        }
+        sorted.push_back(std::move(copy));
+    }
+    std::stable_sort(sorted.begin(), sorted.end(), [](const Ordered& a, const Ordered& b) {
+        return getDoubleOr(a, "t", 0.0) < getDoubleOr(b, "t", 0.0);
+    });
+    return sorted;
+}
+
+Ordered sliceCurveObj(const Ordered& curve, double fromT, double toT, double tolerance) {
+    const Ordered* kfsVal = findField(curve, "keyframes");
+    if (kfsVal == nullptr || !kfsVal->is_array() || kfsVal->empty()) {
+        return curve;
+    }
+    const double span = toT - fromT;
+    if (span <= 0.0) {
+        return curve;
+    }
+    const auto sorted = sortedKeyframesOf(*kfsVal);
+    if (sorted.empty()) {
+        return curve;
+    }
+
+    Ordered outKfs = Ordered::array();
+    Ordered head = Ordered::object();
+    head["t"] = 0.0;
+    head["value"] = curveValueAtT(sorted, fromT);
+    outKfs.push_back(std::move(head));
+
+    for (const auto& kf : sorted) {
+        const double kt = getDoubleOr(kf, "t", 0.0);
+        if (kt > fromT + tolerance && kt < toT - tolerance) {
+            Ordered mid = kf;
+            mid["t"] = std::clamp((kt - fromT) / span, 0.0, 1.0);
+            outKfs.push_back(std::move(mid));
+        }
+    }
+
+    Ordered tail = Ordered::object();
+    tail["t"] = 1.0;
+    tail["value"] = curveValueAtT(sorted, toT);
+    for (const auto& kf : sorted) {
+        if (getDoubleOr(kf, "t", 0.0) >= toT - tolerance) {
+            if (const Ordered* easing = findField(kf, "easing"); easing != nullptr && easing->is_string()) {
+                tail["easing"] = *easing;
+            }
+            break;
+        }
+    }
+    outKfs.push_back(std::move(tail));
+
+    Ordered out = curve;
+    out["keyframes"] = std::move(outKfs);
+    return out;
+}
+
+Ordered sliceParamCurvesArr(const Ordered& paramCurves, double fromT, double toT, double clipDurationMs) {
+    const double tolerance = clipDurationMs > 0.0 ? 0.5 / clipDurationMs : 0.0;
+    Ordered out = Ordered::array();
+    for (const auto& curve : paramCurves) {
+        if (curve.is_object()) {
+            out.push_back(sliceCurveObj(curve, fromT, toT, tolerance));
+        }
+    }
+    return out;
+}
+
+Ordered sliceSourceCurveObj(const Ordered& curve, double fromMs, double toMs) {
+    const Ordered* kfsVal = findField(curve, "keyframes");
+    if (kfsVal == nullptr || !kfsVal->is_array() || kfsVal->empty()) {
+        return curve;
+    }
+    std::vector<Ordered> kfs;
+    std::vector<double> times;
+    kfs.reserve(kfsVal->size());
+    times.reserve(kfsVal->size());
+    for (const auto& kf : *kfsVal) {
+        const Ordered* sms = findField(kf, "sourceMs");
+        if (sms == nullptr || !isFiniteNumber(*sms)) {
+            return curve;
+        }
+        kfs.push_back(kf);
+        times.push_back(sms->get<double>());
+    }
+
+    const auto valueAtSourceMs = [&](double atMs) -> double {
+        if (atMs <= times.front()) {
+            return getDoubleOr(kfs.front(), "value", 0.0);
+        }
+        if (atMs >= times.back()) {
+            return getDoubleOr(kfs.back(), "value", 0.0);
+        }
+        for (std::size_t i = 1; i < times.size(); ++i) {
+            if (atMs > times[i]) {
+                continue;
+            }
+            const double span = times[i] - times[i - 1];
+            const double segT = span > 0.0 ? (atMs - times[i - 1]) / span : 0.0;
+            const double f = evalCurveEasing(getStringOr(kfs[i], "easing", "linear"), segT);
+            const double v0 = getDoubleOr(kfs[i - 1], "value", 0.0);
+            const double v1 = getDoubleOr(kfs[i], "value", 0.0);
+            return v0 + (v1 - v0) * f;
+        }
+        return getDoubleOr(kfs.back(), "value", 0.0);
+    };
+
+    std::vector<Ordered> kept;
+    for (std::size_t i = 0; i < kfs.size(); ++i) {
+        if (times[i] >= fromMs - kSourceCurveEpsilonMs && times[i] <= toMs + kSourceCurveEpsilonMs) {
+            Ordered c = kfs[i];
+            c["sourceMs"] = times[i];
+            kept.push_back(std::move(c));
+        }
+    }
+
+    std::vector<Ordered> sliced;
+    if (kept.empty() || getDoubleOr(kept.front(), "sourceMs", 0.0) > fromMs + kSourceCurveEpsilonMs) {
+        Ordered head = Ordered::object();
+        head["t"] = 0.0;
+        head["value"] = valueAtSourceMs(fromMs);
+        head["sourceMs"] = fromMs;
+        sliced.push_back(std::move(head));
+    }
+    for (auto& k : kept) {
+        sliced.push_back(std::move(k));
+    }
+    if (kept.empty() || getDoubleOr(sliced.back(), "sourceMs", 0.0) < toMs - kSourceCurveEpsilonMs) {
+        Ordered tail = Ordered::object();
+        tail["t"] = 1.0;
+        tail["value"] = valueAtSourceMs(toMs);
+        tail["sourceMs"] = toMs;
+        for (std::size_t i = 0; i < times.size(); ++i) {
+            if (times[i] >= toMs) {
+                if (const Ordered* easing = findField(kfs[i], "easing"); easing != nullptr && easing->is_string()) {
+                    tail["easing"] = *easing;
+                }
+                break;
+            }
+        }
+        sliced.push_back(std::move(tail));
+    }
+
+    const double firstMs = getDoubleOr(sliced.front(), "sourceMs", 0.0);
+    const double span = getDoubleOr(sliced.back(), "sourceMs", 0.0) - firstMs;
+    Ordered outKfs = Ordered::array();
+    for (auto& kf : sliced) {
+        kf["t"] = span > 0.0 ? (getDoubleOr(kf, "sourceMs", 0.0) - firstMs) / span : 0.0;
+        outKfs.push_back(std::move(kf));
+    }
+    Ordered out = curve;
+    out["keyframes"] = std::move(outKfs);
+    return out;
+}
+
+Ordered sliceSourceAnimationObj(const Ordered& anim, double fromMs, double toMs, double clipDurationMs) {
+    const Ordered* custom = findField(anim, "custom");
+    if (custom == nullptr || !custom->is_object()) {
+        return anim;
+    }
+    Ordered next = anim;
+    next["delayMs"] = 0.0;
+    Ordered nextCustom = *custom;
+    Ordered nextCurves = Ordered::array();
+    if (const Ordered* curves = findField(*custom, "curves"); curves != nullptr && curves->is_array()) {
+        for (const auto& c : *curves) {
+            nextCurves.push_back(c.is_object() ? sliceSourceCurveObj(c, fromMs, toMs) : c);
+        }
+    }
+    nextCustom["curves"] = std::move(nextCurves);
+    next["custom"] = std::move(nextCustom);
+    if (getStringOr(anim, "role") != "loop") {
+        next["durationMs"] = std::max(1.0, clipDurationMs);
+    }
+    return next;
+}
+
+Ordered sliceKeyframeAnimationObj(const Ordered& anim, double fromT, double toT, double durationMs) {
+    const double span = toT - fromT;
+    Ordered next = anim;
+    next["durationMs"] = std::max(1.0, durationMs);
+    const Ordered* custom = findField(anim, "custom");
+    if (custom == nullptr || !custom->is_object() || span <= 0.0) {
+        return next;
+    }
+    const double tolerance = keyTimeTolerance(durationMs / span);
+    Ordered nextCustom = *custom;
+    Ordered nextCurves = Ordered::array();
+    if (const Ordered* curves = findField(*custom, "curves"); curves != nullptr && curves->is_array()) {
+        for (const auto& c : *curves) {
+            nextCurves.push_back(c.is_object() ? sliceCurveObj(c, fromT, toT, tolerance) : c);
+        }
+    }
+    nextCustom["curves"] = std::move(nextCurves);
+    next["custom"] = std::move(nextCustom);
+    return next;
+}
+
+Ordered joinCurvesArr(
+    const Ordered* leftArr,
+    const Ordered* rightArr,
+    double leftDurationMs,
+    double rightDurationMs) {
+    const bool hasLeft = leftArr != nullptr && leftArr->is_array() && !leftArr->empty();
+    const bool hasRight = rightArr != nullptr && rightArr->is_array() && !rightArr->empty();
+    if (!hasLeft && !hasRight) {
+        return Ordered::array();
+    }
+    const double total = leftDurationMs + rightDurationMs;
+    const double cut = total > 0.0 ? leftDurationMs / total : 0.0;
+
+    std::vector<std::string> names;
+    std::unordered_set<std::string> seen;
+    const auto collectNames = [&](const Ordered* arr) {
+        if (arr == nullptr || !arr->is_array()) {
+            return;
+        }
+        for (const auto& c : *arr) {
+            const std::string p = getStringOr(c, "property");
+            if (!p.empty() && seen.insert(p).second) {
+                names.push_back(p);
+            }
+        }
+    };
+    collectNames(leftArr);
+    collectNames(rightArr);
+
+    const auto findCurve = [](const Ordered* arr, std::string_view prop) -> const Ordered* {
+        if (arr == nullptr || !arr->is_array()) {
+            return nullptr;
+        }
+        for (const auto& c : *arr) {
+            if (getStringOr(c, "property") == prop) {
+                return &c;
+            }
+        }
+        return nullptr;
+    };
+
+    Ordered out = Ordered::array();
+    for (const auto& prop : names) {
+        std::vector<Ordered> placed;
+        if (const Ordered* lc = findCurve(leftArr, prop)) {
+            if (const Ordered* kfs = findField(*lc, "keyframes"); kfs != nullptr && kfs->is_array()) {
+                for (const auto& kf : *kfs) {
+                    Ordered copy = kf;
+                    copy["t"] = getDoubleOr(kf, "t", 0.0) * cut;
+                    placed.push_back(std::move(copy));
+                }
+            }
+        }
+        if (const Ordered* rc = findCurve(rightArr, prop)) {
+            if (const Ordered* kfs = findField(*rc, "keyframes"); kfs != nullptr && kfs->is_array()) {
+                for (const auto& kf : *kfs) {
+                    Ordered copy = kf;
+                    copy["t"] = cut + getDoubleOr(kf, "t", 0.0) * (1.0 - cut);
+                    placed.push_back(std::move(copy));
+                }
+            }
+        }
+        Ordered dedup = Ordered::array();
+        for (std::size_t i = 0; i < placed.size(); ++i) {
+            if (i > 0 &&
+                getDoubleOr(placed[i], "t", 0.0) == getDoubleOr(placed[i - 1], "t", 0.0) &&
+                getDoubleOr(placed[i], "value", 0.0) == getDoubleOr(placed[i - 1], "value", 0.0)) {
+                continue;
+            }
+            dedup.push_back(std::move(placed[i]));
+        }
+        Ordered curve = Ordered::object();
+        curve["property"] = prop;
+        curve["keyframes"] = std::move(dedup);
+        out.push_back(std::move(curve));
+    }
+    return out;
+}
+
+double midiCurveValueAt(const Ordered& points, std::int64_t tick, bool step) {
+    if (!points.is_array() || points.empty()) {
+        return 0.0;
+    }
+    std::vector<std::pair<double, double>> pts;
+    pts.reserve(points.size());
+    for (const auto& p : points) {
+        if (p.is_object()) {
+            pts.emplace_back(getDoubleOr(p, "tick", 0.0), getDoubleOr(p, "value", 0.0));
+        }
+    }
+    if (pts.empty()) {
+        return 0.0;
+    }
+    std::stable_sort(pts.begin(), pts.end(), [](const auto& a, const auto& b) {
+        return a.first < b.first;
+    });
+    const double t = static_cast<double>(tick);
+    if (t <= pts.front().first) {
+        return pts.front().second;
+    }
+    if (t >= pts.back().first) {
+        return pts.back().second;
+    }
+    for (std::size_t i = 1; i < pts.size(); ++i) {
+        if (t > pts[i].first) {
+            continue;
+        }
+        if (step) {
+            return pts[i - 1].second;
+        }
+        const double span = pts[i].first - pts[i - 1].first;
+        if (span <= 0.0) {
+            return pts[i].second;
+        }
+        return pts[i - 1].second + (pts[i].second - pts[i - 1].second) * ((t - pts[i - 1].first) / span);
+    }
+    return pts.back().second;
+}
+
+std::int64_t noteDurationTickOf(const Ordered& note) {
+    if (const Ordered* d = findField(note, "durationTick"); d != nullptr && isFiniteNumber(*d)) {
+        return std::max<std::int64_t>(1, static_cast<std::int64_t>(std::llround(d->get<double>())));
+    }
+    return 1;
+}
+
+std::int64_t noteStartTickOf(const Ordered& note) {
+    if (const Ordered* s = findField(note, "startTick"); s != nullptr && isFiniteNumber(*s)) {
+        return std::max<std::int64_t>(0, static_cast<std::int64_t>(std::llround(s->get<double>())));
+    }
+    return 0;
+}
+
 // Splits a single clip at `atMs`. Caller verifies startMs < atMs < endMs.
 std::pair<Ordered, Ordered> splitSingleClip(
     const Ordered& clip,
     double atMs,
     double bpm,
     std::string_view crossing,
-    std::string rightId) {
+    std::string rightId,
+    MintContext& mint) {
     const double startMs = clipStartMs(clip);
     const double durationMs = clipDurationMs(clip);
     const double leftDuration = atMs - startMs;
@@ -785,10 +1488,11 @@ std::pair<Ordered, Ordered> splitSingleClip(
     const double outPointMs = hasKey(clip, "outPointMs")
                                   ? getDoubleOr(clip, "outPointMs", 0.0)
                                   : inPointMs + durationMs * rate;
+    const bool hold = isHoldRemap(clip);
 
     Ordered left = clip;
     left["durationMs"] = leftDuration;
-    if (!isHoldRemap(clip)) {
+    if (!hold) {
         left["inPointMs"] = inPointMs;
         left["outPointMs"] = splitSourceMs;
     }
@@ -799,7 +1503,7 @@ std::pair<Ordered, Ordered> splitSingleClip(
     right["id"] = std::move(rightId);
     right["startMs"] = atMs;
     right["durationMs"] = rightDuration;
-    if (!isHoldRemap(clip)) {
+    if (!hold) {
         right["inPointMs"] = splitSourceMs;
         right["outPointMs"] = outPointMs;
     }
@@ -807,7 +1511,7 @@ std::pair<Ordered, Ordered> splitSingleClip(
     right.erase("fadeInMs");
     right.erase("fadeInShape");
 
-    // Split caption words
+    // Split caption words: each word owned by start time only (matching splitClip.ts).
     if (hasKey(clip, "caption") && clip.at("caption").is_object() &&
         hasKey(clip.at("caption"), "words") && clip.at("caption").at("words").is_array()) {
         Ordered leftWords = Ordered::array();
@@ -820,15 +1524,12 @@ std::pair<Ordered, Ordered> splitSingleClip(
             const double we = getDoubleOr(w, "endMs", 0.0);
             if (ws < leftDuration) {
                 Ordered lw = w;
-                if (we > leftDuration) {
-                    lw["endMs"] = leftDuration;
-                }
+                lw["endMs"] = std::min(we, leftDuration);
                 leftWords.push_back(std::move(lw));
-            }
-            if (we > leftDuration) {
+            } else {
                 Ordered rw = w;
                 rw["startMs"] = std::max(0.0, ws - leftDuration);
-                rw["endMs"] = std::max(0.0, we - leftDuration);
+                rw["endMs"] = std::min(we - leftDuration, rightDuration);
                 rightWords.push_back(std::move(rw));
             }
         }
@@ -836,76 +1537,305 @@ std::pair<Ordered, Ordered> splitSingleClip(
         right["caption"]["words"] = std::move(rightWords);
     }
 
-    // Split MIDI notes
-    if (hasKey(clip, "notes") && clip.at("notes").is_array()) {
-        const double splitTick = msToTicks(leftDuration, bpm);
-        Ordered leftNotes = Ordered::array();
-        Ordered rightNotes = Ordered::array();
-        for (const auto& n : clip.at("notes")) {
-            if (!n.is_object()) {
+    // Slice paramCurves over each half (matching splitClip.ts & paramCurves.ts).
+    if (hasKey(clip, "paramCurves") && clip.at("paramCurves").is_array()) {
+        const double cutT = durationMs > 0.0 ? leftDuration / durationMs : 0.0;
+        left["paramCurves"] = sliceParamCurvesArr(clip.at("paramCurves"), 0.0, cutT, durationMs);
+        right["paramCurves"] = sliceParamCurvesArr(clip.at("paramCurves"), cutT, 1.0, durationMs);
+    }
+
+    // Partition animations by role & timeBase with deterministic IDs (matching splitClip.ts).
+    if (hasKey(clip, "animations") && clip.at("animations").is_array()) {
+        const double leftOutMs = hold ? outPointMs : splitSourceMs;
+        const double rightInMs = hold ? inPointMs : splitSourceMs;
+        const double cutT = durationMs > 0.0 ? leftDuration / durationMs : 0.0;
+        Ordered leftAnims = Ordered::array();
+        Ordered rightAnims = Ordered::array();
+        for (const auto& anim : clip.at("animations")) {
+            if (!anim.is_object()) {
                 continue;
             }
-            const double ns = getDoubleOr(n, "startTick", 0.0);
-            const double nd = getDoubleOr(n, "durationTicks", 0.0);
-            const double ne = ns + nd;
-            if (ne <= splitTick) {
-                leftNotes.push_back(n);
-            } else if (ns >= splitTick) {
-                Ordered rn = n;
-                rn["startTick"] = ns - splitTick;
-                rightNotes.push_back(std::move(rn));
+            if (isSourceAnchoredAnimationObj(anim)) {
+                leftAnims.push_back(sliceSourceAnimationObj(anim, inPointMs, leftOutMs, leftDuration));
+                Ordered ra = sliceSourceAnimationObj(anim, rightInMs, outPointMs, rightDuration);
+                ra["id"] = mint.nextId();
+                rightAnims.push_back(std::move(ra));
+            } else if (isKeyframeAnimationObj(anim)) {
+                leftAnims.push_back(sliceKeyframeAnimationObj(anim, 0.0, cutT, leftDuration));
+                Ordered ra = sliceKeyframeAnimationObj(anim, cutT, 1.0, rightDuration);
+                ra["id"] = mint.nextId();
+                rightAnims.push_back(std::move(ra));
             } else {
-                // Crossing note
-                Ordered ln = n;
-                ln["durationTicks"] = std::max(1.0, splitTick - ns);
-                leftNotes.push_back(std::move(ln));
-                if (crossing == "split") {
-                    Ordered rn = n;
-                    rn["startTick"] = 0.0;
-                    rn["durationTicks"] = std::max(1.0, ne - splitTick);
-                    rightNotes.push_back(std::move(rn));
+                const std::string role = getStringOr(anim, "role");
+                if (role == "in") {
+                    leftAnims.push_back(anim);
+                } else if (role == "out") {
+                    Ordered ra = anim;
+                    ra["id"] = mint.nextId();
+                    rightAnims.push_back(std::move(ra));
+                } else if (role == "emphasis") {
+                    const double delayMs = std::max(0.0, getDoubleOr(anim, "delayMs", 0.0));
+                    if (delayMs < leftDuration) {
+                        leftAnims.push_back(anim);
+                    } else {
+                        Ordered ra = anim;
+                        ra["id"] = mint.nextId();
+                        ra["delayMs"] = delayMs - leftDuration;
+                        rightAnims.push_back(std::move(ra));
+                    }
+                } else {
+                    leftAnims.push_back(anim);
+                    Ordered ra = anim;
+                    ra["id"] = mint.nextId();
+                    const double delayMs = getDoubleOr(anim, "delayMs", 0.0);
+                    const std::string preset = getStringOr(anim, "preset");
+                    ra["delayMs"] = (preset == "kenBurns") ? std::max(0.0, delayMs) : (delayMs - leftDuration);
+                    rightAnims.push_back(std::move(ra));
                 }
             }
         }
-        left["notes"] = std::move(leftNotes);
-        right["notes"] = std::move(rightNotes);
+        left["animations"] = std::move(leftAnims);
+        right["animations"] = std::move(rightAnims);
+    }
+
+    // Split MIDI pattern or notes/controllers (matching splitClip.ts, CPP-32).
+    if (getStringOr(clip, "mediaType") == "midi" && hasKey(clip, "pattern")) {
+        const std::int64_t basePhase =
+            static_cast<std::int64_t>(std::llround(getDoubleOr(clip, "patternPhaseTicks", 0.0))) +
+            static_cast<std::int64_t>(std::llround(msToTicks(inPointMs, bpm)));
+        const std::int64_t cutOffsetTicks = static_cast<std::int64_t>(std::llround(msToTicks(leftDuration, bpm)));
+        left.erase("notes");
+        left.erase("controllers");
+        right.erase("notes");
+        right.erase("controllers");
+        left["inPointMs"] = 0.0;
+        right["inPointMs"] = 0.0;
+        if (basePhase > 0) {
+            left["patternPhaseTicks"] = basePhase;
+        } else {
+            left.erase("patternPhaseTicks");
+        }
+        right["patternPhaseTicks"] = std::max<std::int64_t>(0, basePhase + cutOffsetTicks);
+        if (hasKey(clip, "outPointMs")) {
+            left["outPointMs"] = leftDuration;
+            right["outPointMs"] = rightDuration;
+        } else {
+            left.erase("outPointMs");
+            right.erase("outPointMs");
+        }
+    } else if (getStringOr(clip, "mediaType") == "midi" || hasKey(clip, "notes") || hasKey(clip, "controllers")) {
+        const std::int64_t windowStartTick = static_cast<std::int64_t>(std::llround(msToTicks(inPointMs, bpm)));
+        const std::int64_t windowEndTick = static_cast<std::int64_t>(std::llround(msToTicks(inPointMs + durationMs, bpm)));
+        const std::int64_t cutTick = static_cast<std::int64_t>(std::llround(msToTicks(inPointMs + leftDuration, bpm)));
+
+        if (hasKey(clip, "notes") && clip.at("notes").is_array()) {
+            Ordered leftNotes = Ordered::array();
+            std::vector<Ordered> rightPrepended;
+            std::vector<Ordered> rightNormal;
+            for (const auto& n : clip.at("notes")) {
+                if (!n.is_object()) {
+                    continue;
+                }
+                const std::int64_t ns = noteStartTickOf(n);
+                if (ns < windowStartTick || ns >= windowEndTick) {
+                    continue;
+                }
+                if (ns >= cutTick) {
+                    Ordered rn = n;
+                    rn["id"] = mint.nextId();
+                    rn["startTick"] = ns - cutTick;
+                    rightNormal.push_back(std::move(rn));
+                    continue;
+                }
+                const std::int64_t nd = noteDurationTickOf(n);
+                const std::int64_t ne = ns + nd;
+                if (ne <= cutTick) {
+                    leftNotes.push_back(n);
+                    continue;
+                }
+                const std::int64_t keptLen = std::max<std::int64_t>(1, cutTick - ns);
+                Ordered ln = n;
+                ln["durationTick"] = keptLen;
+                ln.erase("durationTicks");
+                leftNotes.push_back(std::move(ln));
+                if (crossing == "split") {
+                    Ordered rn = n;
+                    rn["id"] = mint.nextId();
+                    rn["startTick"] = static_cast<std::int64_t>(0);
+                    rn["durationTick"] = std::max<std::int64_t>(1, ne - cutTick);
+                    rn.erase("durationTicks");
+                    rightPrepended.push_back(std::move(rn));
+                }
+            }
+            Ordered rightNotes = Ordered::array();
+            for (auto& rn : rightPrepended) {
+                rightNotes.push_back(std::move(rn));
+            }
+            for (auto& rn : rightNormal) {
+                rightNotes.push_back(std::move(rn));
+            }
+            left["notes"] = std::move(leftNotes);
+            right["notes"] = std::move(rightNotes);
+        }
+
+        if (hasKey(clip, "controllers") && clip.at("controllers").is_array()) {
+            Ordered leftLanes = Ordered::array();
+            Ordered rightLanes = Ordered::array();
+            for (const auto& lane : clip.at("controllers")) {
+                if (!lane.is_object() || !hasKey(lane, "points") || !lane.at("points").is_array()) {
+                    continue;
+                }
+                const Ordered& rawPts = lane.at("points");
+                const bool step = getStringOr(lane, "interpolation") == "step";
+                std::vector<Ordered> visible;
+                bool anyBeforeWindow = false;
+                bool anyAfterWindow = false;
+                for (const auto& p : rawPts) {
+                    if (!p.is_object()) {
+                        continue;
+                    }
+                    const auto pt = static_cast<std::int64_t>(std::llround(getDoubleOr(p, "tick", 0.0)));
+                    if (pt < windowStartTick) {
+                        anyBeforeWindow = true;
+                    } else if (pt >= windowEndTick) {
+                        anyAfterWindow = true;
+                    } else {
+                        visible.push_back(p);
+                    }
+                }
+                if (anyBeforeWindow &&
+                    (visible.empty() || static_cast<std::int64_t>(std::llround(getDoubleOr(visible.front(), "tick", 0.0))) > windowStartTick)) {
+                    Ordered held = Ordered::object();
+                    held["id"] = mint.nextId();
+                    held["tick"] = windowStartTick;
+                    held["value"] = static_cast<std::int64_t>(std::llround(midiCurveValueAt(rawPts, windowStartTick, step)));
+                    visible.insert(visible.begin(), std::move(held));
+                }
+                if (!step && !visible.empty() && anyAfterWindow &&
+                    static_cast<std::int64_t>(std::llround(getDoubleOr(visible.back(), "tick", 0.0))) < windowEndTick - 1) {
+                    Ordered edge = Ordered::object();
+                    edge["id"] = mint.nextId();
+                    edge["tick"] = windowEndTick - 1;
+                    edge["value"] = static_cast<std::int64_t>(std::llround(midiCurveValueAt(rawPts, windowEndTick - 1, false)));
+                    visible.push_back(std::move(edge));
+                }
+                Ordered before = Ordered::array();
+                std::vector<Ordered> after;
+                for (const auto& p : visible) {
+                    const auto pt = static_cast<std::int64_t>(std::llround(getDoubleOr(p, "tick", 0.0)));
+                    if (pt < cutTick) {
+                        before.push_back(p);
+                    } else {
+                        after.push_back(p);
+                    }
+                }
+                if (!step && !before.empty() && !after.empty() &&
+                    static_cast<std::int64_t>(std::llround(getDoubleOr(before.back(), "tick", 0.0))) < cutTick - 1) {
+                    Ordered edge = Ordered::object();
+                    edge["id"] = mint.nextId();
+                    edge["tick"] = cutTick - 1;
+                    edge["value"] = static_cast<std::int64_t>(std::llround(midiCurveValueAt(rawPts, cutTick - 1, false)));
+                    before.push_back(std::move(edge));
+                }
+                if (!before.empty()) {
+                    Ordered lLane = lane;
+                    lLane["points"] = std::move(before);
+                    leftLanes.push_back(std::move(lLane));
+                }
+                if (after.empty() && leftLanes.empty()) {
+                    continue;
+                }
+                Ordered rPts = Ordered::array();
+                for (auto& p : after) {
+                    Ordered rp = p;
+                    rp["id"] = mint.nextId();
+                    rp["tick"] = static_cast<std::int64_t>(std::llround(getDoubleOr(p, "tick", 0.0))) - cutTick;
+                    rPts.push_back(std::move(rp));
+                }
+                if (visible.size() != after.size() &&
+                    (rPts.empty() || static_cast<std::int64_t>(std::llround(getDoubleOr(rPts.front(), "tick", 0.0))) > 0)) {
+                    Ordered carried = Ordered::object();
+                    carried["id"] = mint.nextId();
+                    carried["tick"] = static_cast<std::int64_t>(0);
+                    carried["value"] = static_cast<std::int64_t>(std::llround(midiCurveValueAt(rawPts, cutTick, step)));
+                    Ordered prep = Ordered::array();
+                    prep.push_back(std::move(carried));
+                    for (auto& rp : rPts) {
+                        prep.push_back(std::move(rp));
+                    }
+                    rPts = std::move(prep);
+                }
+                if (!rPts.empty()) {
+                    Ordered rLane = lane;
+                    rLane["id"] = mint.nextId();
+                    rLane["points"] = std::move(rPts);
+                    rightLanes.push_back(std::move(rLane));
+                }
+            }
+            left["controllers"] = std::move(leftLanes);
+            right["controllers"] = std::move(rightLanes);
+        }
+
+        if (getStringOr(clip, "mediaType") == "midi") {
+            right["inPointMs"] = 0.0;
+            if (hasKey(clip, "outPointMs")) {
+                right["outPointMs"] = rightDuration;
+            } else {
+                right.erase("outPointMs");
+            }
+        }
     }
 
     return {std::move(left), std::move(right)};
 }
 
-std::vector<Ordered> clearClipWindow(
+bool clearClipWindow(
     const Ordered& source,
     double startMs,
     double endMs,
     double bpm,
-    MintContext& mint) {
+    MintContext& mint,
+    std::vector<Ordered>& outPieces,
+    std::string& errOut) {
+    outPieces.clear();
     const double cStart = clipStartMs(source);
     const double cEnd = clipEndMs(source);
     if (cEnd <= startMs || cStart >= endMs) {
-        return {source};
+        outPieces.push_back(source);
+        return true;
     }
     if (cStart >= startMs && cEnd <= endMs) {
-        return {};
+        return true;
     }
-    std::string err;
     if (cStart < startMs && cEnd > endMs) {
-        auto [head, rest] = splitSingleClip(source, startMs, bpm, "shorten", mint.nextId());
-        auto tailPair = splitSingleClip(rest, endMs, bpm, "shorten", mint.nextId(getStringOr(source, "id") + ".tail"));
-        return {std::move(head), std::move(tailPair.second)};
+        if (hasNonConstantTimeRemap(source)) {
+            errOut = "Cannot split a time-remapped clip";
+            return false;
+        }
+        if (isGroupClip(source)) {
+            errOut = "Cannot split a group clip";
+            return false;
+        }
+        auto [head, rest] = splitSingleClip(source, startMs, bpm, "shorten", mint.nextId(), mint);
+        auto tailPair = splitSingleClip(rest, endMs, bpm, "shorten", mint.nextId(getStringOr(source, "id") + ".tail"), mint);
+        outPieces.push_back(std::move(head));
+        outPieces.push_back(std::move(tailPair.second));
+        return true;
     }
     if (cStart < startMs) {
-        auto trimmed = trimSingleClip(source, "end", startMs - cEnd, std::nullopt, bpm, err);
-        if (trimmed.has_value()) {
-            return {std::move(*trimmed)};
+        auto trimmed = trimSingleClip(source, "end", startMs - cEnd, std::nullopt, bpm, errOut);
+        if (!trimmed.has_value()) {
+            return false;
         }
-        return {source};
+        outPieces.push_back(std::move(*trimmed));
+        return true;
     }
-    auto trimmed = trimSingleClip(source, "start", -(endMs - cStart), std::nullopt, bpm, err);
-    if (trimmed.has_value()) {
-        return {std::move(*trimmed)};
+    auto trimmed = trimSingleClip(source, "start", -(endMs - cStart), std::nullopt, bpm, errOut);
+    if (!trimmed.has_value()) {
+        return false;
     }
-    return {source};
+    outPieces.push_back(std::move(*trimmed));
+    return true;
 }
 
 void sortMidiNotes(Ordered& notes) {
@@ -943,15 +1873,18 @@ void reindexTracks(Ordered& tracks) {
     }
 }
 
-Ordered resolveDropOnClips(
+bool resolveDropOnClips(
     const Ordered& doc,
     const Ordered& clipsIn,
     const std::unordered_set<std::string>& movedIds,
     std::string_view mode,
     const std::unordered_set<std::string>& syncLockOff,
-    MintContext& mint) {
+    MintContext& mint,
+    Ordered& outClips,
+    std::string& errOut) {
     if (mode == "overlap") {
-        return clipsIn;
+        outClips = clipsIn;
+        return true;
     }
     const double bpm = docBpm(doc);
     const auto lockedTracks = lockedTrackIdSet(doc);
@@ -965,7 +1898,8 @@ Ordered resolveDropOnClips(
         }
     }
     if (movers.empty()) {
-        return clipsIn;
+        outClips = clipsIn;
+        return true;
     }
 
     if (mode == "overwrite") {
@@ -984,7 +1918,10 @@ Ordered resolveDropOnClips(
                     lockedTracks.find(getStringOr(c, "trackId")) == lockedTracks.end();
                 if (canVictim && getStringOr(c, "trackId") == mTrack &&
                     clipEndMs(c) > mStart && clipStartMs(c) < mEnd) {
-                    auto pieces = clearClipWindow(c, mStart, mEnd, bpm, mint);
+                    std::vector<Ordered> pieces;
+                    if (!clearClipWindow(c, mStart, mEnd, bpm, mint, pieces, errOut)) {
+                        return false;
+                    }
                     for (auto& piece : pieces) {
                         next.push_back(std::move(piece));
                     }
@@ -995,7 +1932,8 @@ Ordered resolveDropOnClips(
             current = std::move(next);
         }
         cleanupOrphanLinks(current);
-        return current;
+        outClips = std::move(current);
+        return true;
     }
 
     // mode == "insert"
@@ -1009,7 +1947,8 @@ Ordered resolveDropOnClips(
     }
     const double spanMs = maxEnd - insertMs;
     if (spanMs <= 0.0) {
-        return clipsIn;
+        outClips = clipsIn;
+        return true;
     }
 
     Ordered next = Ordered::array();
@@ -1027,7 +1966,11 @@ Ordered resolveDropOnClips(
         const double cs = clipStartMs(c);
         const double ce = clipEndMs(c);
         if (moverTracks.find(tid) != moverTracks.end() && cs < insertMs && ce > insertMs && !isGroupClip(c)) {
-            auto [left, right] = splitSingleClip(c, insertMs, bpm, "shorten", mint.nextId(cid + ".right"));
+            if (hasNonConstantTimeRemap(c)) {
+                errOut = "Cannot split a time-remapped clip during insert";
+                return false;
+            }
+            auto [left, right] = splitSingleClip(c, insertMs, bpm, "shorten", mint.nextId(cid + ".right"), mint);
             right["startMs"] = clipStartMs(right) + spanMs;
             next.push_back(std::move(left));
             next.push_back(std::move(right));
@@ -1039,7 +1982,8 @@ Ordered resolveDropOnClips(
             next.push_back(c);
         }
     }
-    return next;
+    outClips = std::move(next);
+    return true;
 }
 
 // ── 1. Clip Timing, Trim, Split, Ripple, Slide, Slip, Drop & Range Handlers ─
@@ -1047,9 +1991,11 @@ Ordered resolveDropOnClips(
 OpExecResult opMoveClips(Ordered& doc, const Ordered& op, std::string_view /*idSeed*/, std::uint64_t /*batchOpIndex*/) {
     std::unordered_set<std::string> untargeted;
     std::unordered_set<std::string> syncLockOff;
-    if (!readOptionalUniqueSet(op, "untargetedTrackIds", untargeted) ||
-        !readOptionalUniqueSet(op, "syncLockOffTrackIds", syncLockOff)) {
-        return makeOpError("invalid_argument", "moveClips targeting track lists must contain unique non-empty strings");
+    std::string trErrCode;
+    std::string trErrMsg;
+    if (!resolveOptionalTrackIdSet(doc, op, "untargetedTrackIds", untargeted, trErrCode, trErrMsg) ||
+        !resolveOptionalTrackIdSet(doc, op, "syncLockOffTrackIds", syncLockOff, trErrCode, trErrMsg)) {
+        return makeOpError(std::move(trErrCode), std::move(trErrMsg));
     }
 
     const Ordered* deltaVal = findField(op, "deltaMs");
@@ -1180,8 +2126,10 @@ OpExecResult opTrimClipImpl(Ordered& doc, const Ordered& op, bool ripple) {
         maxSource = maxVal->get<double>();
     }
     std::unordered_set<std::string> syncLockOff;
-    if (!readOptionalUniqueSet(op, "syncLockOffTrackIds", syncLockOff)) {
-        return makeOpError("invalid_argument", "syncLockOffTrackIds must be unique non-empty strings");
+    std::string trErrCode;
+    std::string trErrMsg;
+    if (!resolveOptionalTrackIdSet(doc, op, "syncLockOffTrackIds", syncLockOff, trErrCode, trErrMsg)) {
+        return makeOpError(std::move(trErrCode), std::move(trErrMsg));
     }
 
     Ordered& clips = ensureArrayField(doc, "clips");
@@ -1223,19 +2171,30 @@ OpExecResult opTrimClipImpl(Ordered& doc, const Ordered& op, bool ripple) {
             if (i == *idx || descendants.find(cid) == descendants.end()) {
                 continue;
             }
+            const bool needStartTrim = clipStartMs(workingClips[i]) < gStart;
+            const bool needEndTrim = clipEndMs(workingClips[i]) > gEnd;
+            if (!needStartTrim && !needEndTrim) {
+                touchedIds.insert(cid);
+                continue;
+            }
+            if (isClipLocked(doc, workingClips[i])) {
+                return makeOpError("conflict", "Group contains locked child clip that would be trimmed");
+            }
             Ordered child = workingClips[i];
             std::string childErr;
-            if (clipStartMs(child) < gStart) {
+            if (needStartTrim) {
                 auto t = trimSingleClip(child, "start", clipStartMs(child) - gStart, std::nullopt, bpm, childErr);
-                if (t.has_value()) {
-                    child = std::move(*t);
+                if (!t.has_value()) {
+                    return makeOpError("invalid_argument", childErr);
                 }
+                child = std::move(*t);
             }
             if (clipEndMs(child) > gEnd) {
                 auto t = trimSingleClip(child, "end", gEnd - clipEndMs(child), std::nullopt, bpm, childErr);
-                if (t.has_value()) {
-                    child = std::move(*t);
+                if (!t.has_value()) {
+                    return makeOpError("invalid_argument", childErr);
                 }
+                child = std::move(*t);
             }
             workingClips[i] = std::move(child);
             touchedIds.insert(cid);
@@ -1324,8 +2283,10 @@ OpExecResult opSplitClips(Ordered& doc, const Ordered& op, std::string_view idSe
         crossing = crossVal->get<std::string>();
     }
     std::unordered_set<std::string> untargeted;
-    if (!readOptionalUniqueSet(op, "untargetedTrackIds", untargeted)) {
-        return makeOpError("invalid_argument", "splitClips.untargetedTrackIds must be unique non-empty strings");
+    std::string trErrCode;
+    std::string trErrMsg;
+    if (!resolveOptionalTrackIdSet(doc, op, "untargetedTrackIds", untargeted, trErrCode, trErrMsg)) {
+        return makeOpError(std::move(trErrCode), std::move(trErrMsg));
     }
 
     Ordered& clips = ensureArrayField(doc, "clips");
@@ -1391,11 +2352,14 @@ OpExecResult opSplitClips(Ordered& doc, const Ordered& op, std::string_view idSe
             cs < atMs && atMs < ce) {
             const std::string mapKey = (splitCount == 0U) ? std::string("clip") : (cid + ".right");
             std::string rightId = mint.nextId(mapKey);
+            if (idExistsInArray(clips, rightId) || idExistsInArray(nextClips, rightId)) {
+                return makeOpError("duplicate_id", "Minted clip ID already exists: " + rightId);
+            }
             if (splitCount == 0U) {
                 mint.idMap[cid + ".right"] = rightId;
             }
             ++splitCount;
-            auto [left, right] = splitSingleClip(c, atMs, bpm, crossing, std::move(rightId));
+            auto [left, right] = splitSingleClip(c, atMs, bpm, crossing, std::move(rightId), mint);
 
             const std::string lid = getStringOr(c, "linkId");
             if (!lid.empty()) {
@@ -1425,8 +2389,10 @@ OpExecResult opSplitClips(Ordered& doc, const Ordered& op, std::string_view idSe
 
 OpExecResult opDeleteClipsImpl(Ordered& doc, const Ordered& op, bool ripple) {
     std::unordered_set<std::string> syncLockOff;
-    if (!readOptionalUniqueSet(op, "syncLockOffTrackIds", syncLockOff)) {
-        return makeOpError("invalid_argument", "syncLockOffTrackIds must be unique non-empty strings");
+    std::string trErrCode;
+    std::string trErrMsg;
+    if (!resolveOptionalTrackIdSet(doc, op, "syncLockOffTrackIds", syncLockOff, trErrCode, trErrMsg)) {
+        return makeOpError(std::move(trErrCode), std::move(trErrMsg));
     }
     std::string primaryId;
     std::vector<std::string> selectedIds;
@@ -1438,18 +2404,82 @@ OpExecResult opDeleteClipsImpl(Ordered& doc, const Ordered& op, bool ripple) {
     const bool linked = getBoolOr(op, "linked", true);
     Ordered& clips = ensureArrayField(doc, "clips");
 
-    std::vector<std::string> roots;
+    // Collect explicit roots (without expanding groups into children!).
+    std::unordered_set<std::string> explicitTargets;
     for (const auto& sid : selectedIds) {
         const auto idx = findClipIndex(clips, sid);
-        if (idx.has_value() && !isClipLocked(doc, clips[*idx])) {
-            roots.push_back(getStringOr(clips[*idx], "id"));
+        if (idx.has_value()) {
+            explicitTargets.insert(getStringOr(clips[*idx], "id"));
         }
     }
-    if (roots.empty()) {
+    if (explicitTargets.empty()) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
 
-    const auto toRemove = expandMoveUnitIds(clips, roots, linked);
+    // Expand linked siblings ONLY (never descend into group children).
+    std::unordered_set<std::string> toRemove = explicitTargets;
+    if (linked) {
+        std::unordered_set<std::string> linkIds;
+        for (const auto& c : clips) {
+            if (explicitTargets.find(getStringOr(c, "id")) != explicitTargets.end()) {
+                const std::string lid = getStringOr(c, "linkId");
+                if (!lid.empty()) {
+                    linkIds.insert(lid);
+                }
+            }
+        }
+        if (!linkIds.empty()) {
+            for (const auto& c : clips) {
+                const std::string lid = getStringOr(c, "linkId");
+                if (!lid.empty() && linkIds.find(lid) != linkIds.end()) {
+                    toRemove.insert(getStringOr(c, "id"));
+                }
+            }
+        }
+    }
+
+    // Preflight locks on all clips to be deleted and record deleted group parents.
+    std::unordered_map<std::string, std::string> deletedGroupParent;
+    for (const auto& c : clips) {
+        const std::string cid = getStringOr(c, "id");
+        if (toRemove.find(cid) != toRemove.end()) {
+            if (isClipLocked(doc, c)) {
+                return makeOpError("conflict", "Cannot delete locked clip: " + cid);
+            }
+            if (isGroupClip(c)) {
+                deletedGroupParent.emplace(cid, getStringOr(c, "parentId"));
+            }
+        }
+    }
+
+    // Preflight direct children of deleted groups that are NOT being deleted:
+    // they must be ungrouped/reparented, so reject if any such child is locked.
+    for (const auto& c : clips) {
+        const std::string cid = getStringOr(c, "id");
+        if (toRemove.find(cid) != toRemove.end()) {
+            continue;
+        }
+        const std::string pid = getStringOr(c, "parentId");
+        if (!pid.empty() && deletedGroupParent.find(pid) != deletedGroupParent.end()) {
+            if (isClipLocked(doc, c)) {
+                return makeOpError("conflict", "Cannot delete group with locked child clip: " + cid);
+            }
+        }
+    }
+
+    // Resolve surviving parentId walking through any chain of deleted groups.
+    const auto resolveSurvivingParent = [&](std::string pid) -> std::string {
+        std::unordered_set<std::string> visited;
+        while (!pid.empty() && visited.insert(pid).second) {
+            const auto it = deletedGroupParent.find(pid);
+            if (it == deletedGroupParent.end()) {
+                return pid;
+            }
+            pid = it->second;
+        }
+        return {};
+    };
+
     struct Span {
         double startMs;
         double endMs;
@@ -1460,11 +2490,21 @@ OpExecResult opDeleteClipsImpl(Ordered& doc, const Ordered& op, bool ripple) {
 
     for (const auto& c : clips) {
         const std::string cid = getStringOr(c, "id");
-        if (toRemove.find(cid) != toRemove.end() && !isClipLocked(doc, c)) {
+        if (toRemove.find(cid) != toRemove.end()) {
             removedSpans.push_back({clipStartMs(c), clipEndMs(c)});
             affectedTracks.insert(getStringOr(c, "trackId"));
         } else {
-            remaining.push_back(c);
+            Ordered copy = c;
+            const std::string pid = getStringOr(copy, "parentId");
+            if (!pid.empty() && deletedGroupParent.find(pid) != deletedGroupParent.end()) {
+                const std::string nextPid = resolveSurvivingParent(pid);
+                if (nextPid.empty()) {
+                    copy.erase("parentId");
+                } else {
+                    copy["parentId"] = nextPid;
+                }
+            }
+            remaining.push_back(std::move(copy));
         }
     }
 
@@ -1527,8 +2567,10 @@ OpExecResult opResolveDropAction(Ordered& doc, const Ordered& op, std::string_vi
         return makeOpError("invalid_argument", "resolveDropAction.mode must be 'overwrite', 'insert', or 'overlap'");
     }
     std::unordered_set<std::string> syncLockOff;
-    if (!readOptionalUniqueSet(op, "syncLockOffTrackIds", syncLockOff)) {
-        return makeOpError("invalid_argument", "syncLockOffTrackIds must be unique non-empty strings");
+    std::string trErrCode;
+    std::string trErrMsg;
+    if (!resolveOptionalTrackIdSet(doc, op, "syncLockOffTrackIds", syncLockOff, trErrCode, trErrMsg)) {
+        return makeOpError(std::move(trErrCode), std::move(trErrMsg));
     }
     std::string primaryId;
     std::vector<std::string> selectedIds;
@@ -1540,7 +2582,11 @@ OpExecResult opResolveDropAction(Ordered& doc, const Ordered& op, std::string_vi
     Ordered& clips = ensureArrayField(doc, "clips");
     std::unordered_set<std::string> moved(selectedIds.begin(), selectedIds.end());
     MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
-    Ordered next = resolveDropOnClips(doc, clips, moved, mode, syncLockOff, mint);
+    Ordered next;
+    std::string dropErr;
+    if (!resolveDropOnClips(doc, clips, moved, mode, syncLockOff, mint, next, dropErr)) {
+        return makeOpError("invalid_argument", dropErr);
+    }
     const bool changed = (next != clips);
     if (changed) {
         clips = std::move(next);
@@ -1679,7 +2725,7 @@ OpExecResult opRateStretchClip(Ordered& doc, const Ordered& op, std::string_view
     const double ratioCap = std::min(maxRatio, primarySpeed / kRateStretchMinSpeed);
     const double wantedRatio = durVal->get<double>() / std::max(1e-9, clipDurationMs(clips[*idx]));
     const double ratio = std::min(ratioCap, std::max(minRatio, wantedRatio));
-    if (std::abs(ratio - 1.0) < 1e-9) {
+    if (!std::isfinite(ratio) || std::abs(ratio - 1.0) < 1e-9) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
 
@@ -1692,6 +2738,9 @@ OpExecResult opRateStretchClip(Ordered& doc, const Ordered& op, std::string_view
         const double oldDur = clipDurationMs(m);
         const double nextDur = std::max(1.0, oldDur * ratio);
         const double oldStart = clipStartMs(m);
+        if (!std::isfinite(newSpeed) || newSpeed <= 0.0 || !std::isfinite(nextDur)) {
+            return makeOpError("invalid_argument", "rateStretchClip produced non-finite timing");
+        }
         m["speedMultiplier"] = newSpeed;
         m["durationMs"] = nextDur;
         if (edge == "start") {
@@ -1701,7 +2750,11 @@ OpExecResult opRateStretchClip(Ordered& doc, const Ordered& op, std::string_view
             m["speedBaked"] = false;
         }
         if (hasKey(m, "loopLengthMs") && isPositiveNumber(m.at("loopLengthMs"))) {
-            m["loopLengthMs"] = m.at("loopLengthMs").get<double>() * ratio;
+            const double nextLoop = m.at("loopLengthMs").get<double>() * ratio;
+            if (!std::isfinite(nextLoop)) {
+                return makeOpError("invalid_argument", "rateStretchClip produced non-finite loopLengthMs");
+            }
+            m["loopLengthMs"] = nextLoop;
         }
         retimeCaptionInPlace(m, 0.0, oldRate / newSpeed);
     }
@@ -1922,8 +2975,10 @@ OpExecResult opCloseGapAt(Ordered& doc, const Ordered& op, std::string_view, std
         return makeOpError("invalid_argument", "closeGapAt requires trackId and non-negative timeMs");
     }
     std::unordered_set<std::string> syncLockOff;
-    if (!readOptionalUniqueSet(op, "syncLockOffTrackIds", syncLockOff)) {
-        return makeOpError("invalid_argument", "syncLockOffTrackIds must be unique non-empty strings");
+    std::string trErrCode;
+    std::string trErrMsg;
+    if (!resolveOptionalTrackIdSet(doc, op, "syncLockOffTrackIds", syncLockOff, trErrCode, trErrMsg)) {
+        return makeOpError(std::move(trErrCode), std::move(trErrMsg));
     }
 
     const Ordered& tracks = ensureArrayField(doc, "tracks");
@@ -1995,10 +3050,12 @@ OpExecResult opRemoveRange(Ordered& doc, const Ordered& op, std::string_view idS
     std::unordered_set<std::string> untargeted;
     std::unordered_set<std::string> syncLockOff;
     std::unordered_set<std::string> joinFadeTracks;
-    if (!readOptionalUniqueSet(op, "untargetedTrackIds", untargeted) ||
-        !readOptionalUniqueSet(op, "syncLockOffTrackIds", syncLockOff) ||
-        !readOptionalUniqueSet(op, "joinFadeTrackIds", joinFadeTracks)) {
-        return makeOpError("invalid_argument", "removeRange track ID arrays must contain unique non-empty strings");
+    std::string trErrCode;
+    std::string trErrMsg;
+    if (!resolveOptionalTrackIdSet(doc, op, "untargetedTrackIds", untargeted, trErrCode, trErrMsg) ||
+        !resolveOptionalTrackIdSet(doc, op, "syncLockOffTrackIds", syncLockOff, trErrCode, trErrMsg) ||
+        !resolveOptionalTrackIdSet(doc, op, "joinFadeTrackIds", joinFadeTracks, trErrCode, trErrMsg)) {
+        return makeOpError(std::move(trErrCode), std::move(trErrMsg));
     }
     double joinFadeMs = 0.0;
     if (const Ordered* jfVal = findField(op, "joinFadeMs")) {
@@ -2027,7 +3084,11 @@ OpExecResult opRemoveRange(Ordered& doc, const Ordered& op, std::string_view idS
             next.push_back(c);
             continue;
         }
-        auto pieces = clearClipWindow(c, startMs, endMs, bpm, mint);
+        std::vector<Ordered> pieces;
+        std::string clearErr;
+        if (!clearClipWindow(c, startMs, endMs, bpm, mint, pieces, clearErr)) {
+            return makeOpError("invalid_argument", clearErr);
+        }
         for (auto& piece : pieces) {
             next.push_back(std::move(piece));
         }
@@ -2052,6 +3113,9 @@ OpExecResult opRemoveRange(Ordered& doc, const Ordered& op, std::string_view idS
         if (joinFadeMs > 0.0) {
             for (auto& c : next) {
                 const std::string tid = getStringOr(c, "trackId");
+                if (lockedTracks.find(tid) != lockedTracks.end() || getBoolOr(c, "locked", false)) {
+                    continue;
+                }
                 if (!joinFadeTracks.empty() && joinFadeTracks.find(tid) == joinFadeTracks.end()) {
                     continue;
                 }
@@ -2111,19 +3175,27 @@ OpExecResult opGroupClips(Ordered& doc, const Ordered& op, std::string_view idSe
 
     MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
     const std::string groupId = mint.nextId("group");
+    if (idExistsInArray(clips, groupId)) {
+        return makeOpError("duplicate_id", "Minted group ID already exists: " + groupId);
+    }
 
     for (const auto idx : memberIndices) {
         clips[idx]["parentId"] = groupId;
     }
 
-    Ordered groupClip = Ordered::object();
-    groupClip["id"] = groupId;
-    groupClip["trackId"] = firstTrackId;
-    groupClip["name"] = "Group";
-    groupClip["mediaType"] = "group";
-    groupClip["startMs"] = minStart;
-    groupClip["durationMs"] = std::max(0.0, maxEnd - minStart);
-    groupClip["versions"] = Ordered::array();
+    Ordered groupClip = makeCanonicalClip(
+        groupId,
+        firstTrackId,
+        "Group",
+        "group",
+        minStart,
+        std::max(0.0, maxEnd - minStart),
+        "generated",
+        "draft");
+    std::string valErr;
+    if (!validateClipRow(groupClip, valErr)) {
+        return makeOpError("invalid_argument", valErr);
+    }
     clips.push_back(std::move(groupClip));
 
     return OpExecResult{true, true, {}, {}, std::move(mint.idMap)};
@@ -2144,7 +3216,10 @@ OpExecResult opUngroupClips(Ordered& doc, const Ordered& op, std::string_view, s
         if (!idx.has_value()) {
             continue;
         }
-        if (isGroupClip(clips[*idx]) && !isClipLocked(doc, clips[*idx])) {
+        if (isGroupClip(clips[*idx])) {
+            if (isClipLocked(doc, clips[*idx])) {
+                return makeOpError("conflict", "Cannot ungroup locked group clip");
+            }
             groupIds.insert(getStringOr(clips[*idx], "id"));
         } else {
             const std::string pid = getStringOr(clips[*idx], "parentId");
@@ -2155,6 +3230,18 @@ OpExecResult opUngroupClips(Ordered& doc, const Ordered& op, std::string_view, s
     }
     if (groupIds.empty()) {
         return OpExecResult{true, false, {}, {}, Ordered::object()};
+    }
+
+    // Preflight locks on all groups to remove and all children to reparent.
+    for (const auto& c : clips) {
+        const std::string cid = getStringOr(c, "id");
+        if (groupIds.find(cid) != groupIds.end() && isGroupClip(c) && isClipLocked(doc, c)) {
+            return makeOpError("conflict", "Cannot ungroup locked group clip: " + cid);
+        }
+        const std::string pid = getStringOr(c, "parentId");
+        if (!pid.empty() && groupIds.find(pid) != groupIds.end() && isClipLocked(doc, c)) {
+            return makeOpError("conflict", "Cannot ungroup group containing locked child clip: " + cid);
+        }
     }
 
     Ordered next = Ordered::array();
@@ -2190,6 +3277,9 @@ OpExecResult opLinkClips(Ordered& doc, const Ordered& op, std::string_view idSee
         const auto idx = findClipIndex(clips, rid);
         if (!idx.has_value()) {
             return makeOpError("not_found", "Clip not found: " + rid);
+        }
+        if (isClipLocked(doc, clips[*idx])) {
+            return makeOpError("conflict", "Cannot link locked clip: " + getStringOr(clips[*idx], "id"));
         }
         indices.push_back(*idx);
     }
@@ -2266,11 +3356,11 @@ OpExecResult opCreateTrack(Ordered& doc, const Ordered& op, std::string_view idS
     }
     std::optional<std::size_t> atIndex;
     if (const Ordered* idxVal = findField(op, "atIndex")) {
-        std::int64_t idxInt = 0;
-        if (!isSignedInt(*idxVal, idxInt) || idxInt < 0) {
-            return makeOpError("invalid_argument", "createTrack.atIndex must be a non-negative integer");
+        std::size_t parsedIdx = 0;
+        if (!parseNonNegativeIndex(*idxVal, parsedIdx)) {
+            return makeOpError("invalid_argument", "createTrack.atIndex must be a representable non-negative integer");
         }
-        atIndex = static_cast<std::size_t>(idxInt);
+        atIndex = parsedIdx;
     }
 
     Ordered& tracks = ensureArrayField(doc, "tracks");
@@ -2281,14 +3371,12 @@ OpExecResult opCreateTrack(Ordered& doc, const Ordered& op, std::string_view idS
             return makeOpError("invalid_argument", "createTrack.trackId must be a non-empty string");
         }
         trackId = explicitId->get<std::string>();
-        for (const auto& t : tracks) {
-            if (getStringOr(t, "id") == trackId) {
-                return makeOpError("conflict", "Track ID already exists: " + trackId);
-            }
-        }
         mint.idMap["track"] = trackId;
     } else {
         trackId = mint.nextId("track");
+    }
+    if (idExistsInArray(tracks, trackId)) {
+        return makeOpError("duplicate_id", "Track ID already exists: " + trackId);
     }
 
     Ordered track = Ordered::object();
@@ -2446,7 +3534,23 @@ OpExecResult opRemoveTrack(Ordered& doc, const Ordered& op, std::string_view, st
     if (!idx.has_value()) {
         return makeOpError("not_found", "Track not found: " + rawId);
     }
+    if (getBoolOr(tracks[*idx], "locked", false)) {
+        return makeOpError("conflict", "Cannot remove locked track: " + getStringOr(tracks[*idx], "id"));
+    }
     const std::string trackId = getStringOr(tracks[*idx], "id");
+
+    // Preflight clip locks on the track being removed.
+    std::unordered_set<std::string> deletedClipIds;
+    if (const Ordered* clipsPtr = findField(doc, "clips"); clipsPtr != nullptr && clipsPtr->is_array()) {
+        for (const auto& c : *clipsPtr) {
+            if (getStringOr(c, "trackId") == trackId) {
+                if (getBoolOr(c, "locked", false)) {
+                    return makeOpError("conflict", "Cannot remove track containing locked clip: " + getStringOr(c, "id"));
+                }
+                deletedClipIds.insert(getStringOr(c, "id"));
+            }
+        }
+    }
 
     Ordered nextTracks = Ordered::array();
     for (std::size_t i = 0; i < tracks.size(); ++i) {
@@ -2457,12 +3561,49 @@ OpExecResult opRemoveTrack(Ordered& doc, const Ordered& op, std::string_view, st
     reindexTracks(nextTracks);
     tracks = std::move(nextTracks);
 
+    // Remove mediaTracks owned by deleted clips.
+    std::unordered_set<std::string> removedMediaTrackIds;
+    if (auto mtIt = doc.find("mediaTracks"); mtIt != doc.end() && mtIt->is_array()) {
+        Ordered nextMt = Ordered::array();
+        for (const auto& mt : *mtIt) {
+            const std::string ownerId = getStringOr(mt, "clipId");
+            if (!ownerId.empty() && deletedClipIds.find(ownerId) != deletedClipIds.end()) {
+                const std::string mtId = getStringOr(mt, "id");
+                if (!mtId.empty()) {
+                    removedMediaTrackIds.insert(mtId);
+                }
+                continue;
+            }
+            nextMt.push_back(mt);
+        }
+        *mtIt = std::move(nextMt);
+    }
+
     Ordered& clips = ensureArrayField(doc, "clips");
     Ordered nextClips = Ordered::array();
     for (const auto& c : clips) {
-        if (getStringOr(c, "trackId") != trackId) {
-            nextClips.push_back(c);
+        if (deletedClipIds.find(getStringOr(c, "id")) != deletedClipIds.end() ||
+            getStringOr(c, "trackId") == trackId) {
+            continue;
         }
+        Ordered copy = c;
+        if (!removedMediaTrackIds.empty()) {
+            if (auto tbIt = copy.find("trackBinding"); tbIt != copy.end() && tbIt->is_object()) {
+                if (removedMediaTrackIds.find(getStringOr(*tbIt, "trackId")) != removedMediaTrackIds.end()) {
+                    copy.erase("trackBinding");
+                }
+            }
+            if (auto rfIt = copy.find("reframe"); rfIt != copy.end() && rfIt->is_object()) {
+                if (removedMediaTrackIds.find(getStringOr(*rfIt, "trackId")) != removedMediaTrackIds.end()) {
+                    rfIt->erase("trackId");
+                }
+            }
+        }
+        const std::string pid = getStringOr(copy, "parentId");
+        if (!pid.empty() && deletedClipIds.find(pid) != deletedClipIds.end()) {
+            copy.erase("parentId");
+        }
+        nextClips.push_back(std::move(copy));
     }
     cleanupOrphanLinks(nextClips);
     clips = std::move(nextClips);
@@ -2503,6 +3644,9 @@ OpExecResult opAddTextOnTop(Ordered& doc, const Ordered& op, std::string_view id
 
     if (targetTrackId.empty()) {
         targetTrackId = mint.nextId("track");
+        if (idExistsInArray(tracks, targetTrackId)) {
+            return makeOpError("duplicate_id", "Minted track ID already exists: " + targetTrackId);
+        }
         Ordered newTrack = Ordered::object();
         newTrack["id"] = targetTrackId;
         newTrack["name"] = "Text";
@@ -2519,18 +3663,29 @@ OpExecResult opAddTextOnTop(Ordered& doc, const Ordered& op, std::string_view id
         tracks = std::move(nextTracks);
     }
 
-    const std::string clipId = mint.nextId("clip");
-    Ordered clip = Ordered::object();
-    clip["id"] = clipId;
-    clip["trackId"] = targetTrackId;
-    clip["name"] = text.empty() ? "Text" : text;
-    clip["mediaType"] = "text";
-    clip["startMs"] = atVal->get<double>();
-    clip["durationMs"] = durationMs;
-    clip["text"] = text;
-    clip["versions"] = Ordered::array();
-
     Ordered& clips = ensureArrayField(doc, "clips");
+    const std::string clipId = mint.nextId("clip");
+    if (idExistsInArray(clips, clipId)) {
+        return makeOpError("duplicate_id", "Minted clip ID already exists: " + clipId);
+    }
+    Ordered clip = makeCanonicalClip(
+        clipId,
+        targetTrackId,
+        text.empty() ? "Text" : text,
+        "text",
+        atVal->get<double>(),
+        durationMs,
+        "generated",
+        "draft");
+    Ordered textStyle = Ordered::object();
+    textStyle["text"] = text;
+    textStyle["fontSizePx"] = kDefaultTextFontSizePx;
+    textStyle["color"] = "#FFFFFF";
+    clip["textStyle"] = std::move(textStyle);
+    std::string valErr;
+    if (!validateClipRow(clip, valErr)) {
+        return makeOpError("invalid_argument", valErr);
+    }
     clips.push_back(std::move(clip));
     return OpExecResult{true, true, {}, {}, std::move(mint.idMap)};
 }
@@ -2762,19 +3917,21 @@ OpExecResult opApplyFades(Ordered& doc, const Ordered& op, std::string_view, std
         double fo = (outVal != nullptr) ? outVal->get<double>() : ((inVal == nullptr) ? defaultDur : getDoubleOr(clip, "fadeOutMs", 0.0));
         fi = std::min(span, std::max(0.0, fi));
         fo = std::min(span, std::max(0.0, fo));
+        bool adjustedBoth = false;
         if (fi + fo > span) {
             const double half = span / 2.0;
             fi = std::min(fi, half);
             fo = std::min(fo, half);
+            adjustedBoth = true;
         }
-        if (inVal != nullptr || outVal == nullptr) {
+        if (inVal != nullptr || outVal == nullptr || adjustedBoth) {
             if (fi > 0.0) {
                 clip["fadeInMs"] = fi;
             } else {
                 clip.erase("fadeInMs");
             }
         }
-        if (outVal != nullptr || inVal == nullptr) {
+        if (outVal != nullptr || inVal == nullptr || adjustedBoth) {
             if (fo > 0.0) {
                 clip["fadeOutMs"] = fo;
             } else {
@@ -2940,6 +4097,51 @@ OpExecResult opApplyAudioCrossfades(Ordered& doc, const Ordered& op, std::string
 
 // ── 5. Frame Hold Handlers ──────────────────────────────────────────────────
 
+double evalTimeRemapMs(const Ordered& tr, double t) {
+    const Ordered* kfs = findField(tr, "keyframes");
+    if (kfs == nullptr || !kfs->is_array() || kfs->empty()) {
+        return 0.0;
+    }
+    std::vector<Ordered> sorted;
+    sorted.reserve(kfs->size());
+    for (const auto& k : *kfs) {
+        if (k.is_object() && hasKey(k, "t") && hasKey(k, "sourceMs")) {
+            Ordered entry = Ordered::object();
+            entry["t"] = getDoubleOr(k, "t", 0.0);
+            entry["value"] = getDoubleOr(k, "sourceMs", 0.0);
+            if (const Ordered* e = findField(k, "easing"); e != nullptr && e->is_string()) {
+                entry["easing"] = *e;
+            }
+            sorted.push_back(std::move(entry));
+        }
+    }
+    std::stable_sort(sorted.begin(), sorted.end(), [](const Ordered& a, const Ordered& b) {
+        return getDoubleOr(a, "t", 0.0) < getDoubleOr(b, "t", 0.0);
+    });
+    return std::max(0.0, curveValueAtT(sorted, t));
+}
+
+double sourceMsAt(const Ordered& clip, double requestedMs) {
+    double timelineMs = requestedMs;
+    const double start = clipStartMs(clip);
+    if (const Ordered* st = findField(clip, "steppedTime"); st != nullptr && st->is_object()) {
+        const double sfps = getDoubleOr(*st, "fps", 0.0);
+        if (std::isfinite(sfps) && sfps > 0.0) {
+            const double step = 1000.0 / sfps;
+            timelineMs = start + std::floor((requestedMs - start) / step) * step;
+        }
+    }
+    if (const Ordered* tr = findField(clip, "timeRemap"); tr != nullptr && tr->is_object()) {
+        const double dur = clipDurationMs(clip);
+        const double t = dur > 0.0 ? (timelineMs - start) / dur : 0.0;
+        const Ordered* kfs = findField(*tr, "keyframes");
+        if (kfs != nullptr && kfs->is_array() && !kfs->empty()) {
+            return evalTimeRemapMs(*tr, t);
+        }
+    }
+    return std::max(0.0, getDoubleOr(clip, "inPointMs", 0.0) + (timelineMs - start) * sourceRate(clip));
+}
+
 Ordered makeHoldTimeRemap(double sourceMs, std::string_view holdOn) {
     Ordered tr = Ordered::object();
     tr["enabled"] = true;
@@ -2959,7 +4161,78 @@ Ordered makeHoldTimeRemap(double sourceMs, std::string_view holdOn) {
     return tr;
 }
 
-OpExecResult opFrameHoldAdd(Ordered& doc, const Ordered& op, std::string_view, std::uint64_t) {
+bool splitLinkAwareForHold(
+    const Ordered& doc,
+    Ordered& clipsInOut,
+    const std::unordered_set<std::string>& requestedIds,
+    double atMs,
+    MintContext& mint,
+    std::unordered_map<std::string, std::string>& rightIdsOut,
+    std::string& errCodeOut,
+    std::string& errMsgOut) {
+    rightIdsOut.clear();
+    const double bpm = docBpm(doc);
+    std::vector<std::string> rootVec(requestedIds.begin(), requestedIds.end());
+    const auto targets = expandMoveUnitIds(clipsInOut, rootVec, true);
+
+    for (const auto& c : clipsInOut) {
+        const std::string cid = getStringOr(c, "id");
+        if (targets.find(cid) == targets.end()) {
+            continue;
+        }
+        const double cs = clipStartMs(c);
+        const double ce = clipEndMs(c);
+        if (cs < atMs && atMs < ce) {
+            if (isClipLocked(doc, c)) {
+                errCodeOut = "conflict";
+                errMsgOut = "Unlock the clip and its linked clips before adding a frame hold.";
+                return false;
+            }
+            if (hasNonConstantTimeRemap(c) || isGroupClip(c)) {
+                errCodeOut = "invalid_argument";
+                errMsgOut = "This clip and its linked clips could not be split here.";
+                return false;
+            }
+        }
+    }
+
+    std::unordered_map<std::string, std::pair<std::string, std::string>> splitLinkPairs;
+    Ordered nextClips = Ordered::array();
+    for (const auto& c : clipsInOut) {
+        const std::string cid = getStringOr(c, "id");
+        const double cs = clipStartMs(c);
+        const double ce = clipEndMs(c);
+        if (targets.find(cid) != targets.end() && cs < atMs && atMs < ce) {
+            std::string rightId = mint.nextId(cid + ".right");
+            if (idExistsInArray(clipsInOut, rightId) || idExistsInArray(nextClips, rightId)) {
+                errCodeOut = "duplicate_id";
+                errMsgOut = "Minted clip ID already exists: " + rightId;
+                return false;
+            }
+            rightIdsOut.emplace(cid, rightId);
+            auto [left, right] = splitSingleClip(c, atMs, bpm, "shorten", std::move(rightId), mint);
+            const std::string lid = getStringOr(c, "linkId");
+            if (!lid.empty()) {
+                auto it = splitLinkPairs.find(lid);
+                if (it == splitLinkPairs.end()) {
+                    std::string leftLink = mint.nextId("link." + lid + ".left");
+                    std::string rightLink = mint.nextId("link." + lid + ".right");
+                    it = splitLinkPairs.emplace(lid, std::make_pair(std::move(leftLink), std::move(rightLink))).first;
+                }
+                left["linkId"] = it->second.first;
+                right["linkId"] = it->second.second;
+            }
+            nextClips.push_back(std::move(left));
+            nextClips.push_back(std::move(right));
+        } else {
+            nextClips.push_back(c);
+        }
+    }
+    clipsInOut = std::move(nextClips);
+    return true;
+}
+
+OpExecResult opFrameHoldAdd(Ordered& doc, const Ordered& op, std::string_view idSeed, std::uint64_t batchOpIndex) {
     std::vector<std::string> clipIds;
     const Ordered* atVal = findField(op, "atMs");
     if (!hasKey(op, "clipIds") || !readUniqueStringArray(op.at("clipIds"), clipIds, false) ||
@@ -2968,26 +4241,70 @@ OpExecResult opFrameHoldAdd(Ordered& doc, const Ordered& op, std::string_view, s
     }
     const double atMs = atVal->get<double>();
     Ordered& clips = ensureArrayField(doc, "clips");
-    bool changed = false;
 
+    std::unordered_map<std::string, double> heldSourcesByOrigId;
+    std::unordered_set<std::string> selectedToSplit;
     for (const auto& rid : clipIds) {
         const auto idx = findClipIndex(clips, rid);
         if (!idx.has_value()) {
             return makeOpError("not_found", "Clip not found: " + rid);
         }
-        Ordered& c = clips[*idx];
-        if (isClipLocked(doc, c)) {
+        const Ordered& c = clips[*idx];
+        if (getStringOr(c, "mediaType") != "video" || !(clipStartMs(c) <= atMs && atMs < clipEndMs(c))) {
             continue;
         }
-        const double localMs = std::clamp(atMs - clipStartMs(c), 0.0, clipDurationMs(c));
-        const double srcMs = getDoubleOr(c, "inPointMs", 0.0) + localMs * sourceRate(c);
-        Ordered tr = makeHoldTimeRemap(srcMs, "playhead");
-        if (!hasKey(c, "timeRemap") || c.at("timeRemap") != tr) {
-            c["timeRemap"] = std::move(tr);
-            changed = true;
+        if (isClipLocked(doc, c)) {
+            return makeOpError("conflict", "Unlock the clip and its track before adding a frame hold.");
+        }
+        if (hasNonConstantTimeRemap(c)) {
+            return makeOpError("invalid_argument", "Clear the time remap on this clip first.");
+        }
+        const std::string cid = getStringOr(c, "id");
+        heldSourcesByOrigId.emplace(cid, sourceMsAt(c, atMs));
+        if (clipStartMs(c) < atMs) {
+            selectedToSplit.insert(cid);
         }
     }
-    return OpExecResult{true, changed, {}, {}, Ordered::object()};
+    if (heldSourcesByOrigId.empty()) {
+        return makeOpError("invalid_argument", "Place the playhead over a video clip.");
+    }
+
+    MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
+    Ordered working = clips;
+    std::unordered_map<std::string, std::string> rightIds;
+    if (!selectedToSplit.empty()) {
+        std::string errCode;
+        std::string errMsg;
+        if (!splitLinkAwareForHold(doc, working, selectedToSplit, atMs, mint, rightIds, errCode, errMsg)) {
+            return makeOpError(std::move(errCode), std::move(errMsg));
+        }
+    }
+
+    std::unordered_map<std::string, double> targetSources;
+    for (const auto& [origId, srcMs] : heldSourcesByOrigId) {
+        const auto it = rightIds.find(origId);
+        const std::string targetId = (it != rightIds.end()) ? it->second : origId;
+        targetSources.emplace(targetId, srcMs);
+    }
+
+    for (auto& c : working) {
+        const auto it = targetSources.find(getStringOr(c, "id"));
+        if (it == targetSources.end()) {
+            continue;
+        }
+        const double rate = sourceRate(c);
+        const double inMs = getDoubleOr(c, "inPointMs", 0.0);
+        const double outMs = hasKey(c, "outPointMs") ? getDoubleOr(c, "outPointMs", 0.0) : inMs + clipDurationMs(c) * rate;
+        c["inPointMs"] = inMs;
+        c["outPointMs"] = outMs;
+        c["timeRemap"] = makeHoldTimeRemap(it->second, "playhead");
+    }
+
+    const bool changed = (working != clips);
+    if (changed) {
+        clips = std::move(working);
+    }
+    return OpExecResult{true, changed, {}, {}, std::move(mint.idMap)};
 }
 
 OpExecResult opFrameHoldInsertSegment(Ordered& doc, const Ordered& op, std::string_view idSeed, std::uint64_t batchOpIndex) {
@@ -2999,8 +4316,10 @@ OpExecResult opFrameHoldInsertSegment(Ordered& doc, const Ordered& op, std::stri
         return makeOpError("invalid_argument", "frameHold.insertSegment requires clipId, non-negative atMs, positive durationMs");
     }
     std::unordered_set<std::string> syncLockOff;
-    if (!readOptionalUniqueSet(op, "syncLockOffTrackIds", syncLockOff)) {
-        return makeOpError("invalid_argument", "syncLockOffTrackIds must be unique non-empty strings");
+    std::string trErrCode;
+    std::string trErrMsg;
+    if (!resolveOptionalTrackIdSet(doc, op, "syncLockOffTrackIds", syncLockOff, trErrCode, trErrMsg)) {
+        return makeOpError(std::move(trErrCode), std::move(trErrMsg));
     }
 
     Ordered& clips = ensureArrayField(doc, "clips");
@@ -3008,63 +4327,99 @@ OpExecResult opFrameHoldInsertSegment(Ordered& doc, const Ordered& op, std::stri
     if (!idx.has_value()) {
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
-    if (isClipLocked(doc, clips[*idx]) || isGroupClip(clips[*idx])) {
-        return makeOpError("conflict", "Clip cannot insert frame hold segment");
-    }
-
     const Ordered target = clips[*idx];
     const double atMs = atVal->get<double>();
-    const double holdDur = durVal->get<double>();
     const double cs = clipStartMs(target);
     const double ce = clipEndMs(target);
-    if (atMs < cs || atMs > ce) {
-        return makeOpError("invalid_argument", "frameHold.insertSegment atMs must lie within clip bounds");
+    if (getStringOr(target, "mediaType") != "video" || !(cs <= atMs && atMs < ce)) {
+        return makeOpError("invalid_argument", "Place the playhead over a video clip.");
+    }
+    if (isClipLocked(doc, target) || isGroupClip(target)) {
+        return makeOpError("conflict", "Unlock the clip and its track before adding a frame hold.");
+    }
+    if (hasNonConstantTimeRemap(target)) {
+        return makeOpError("invalid_argument", "Clear the time remap on this clip first.");
     }
 
-    const double bpm = docBpm(doc);
+    const double fps = docFps(doc);
+    const double holdDur = std::max(durVal->get<double>(), 1000.0 / fps);
+    const double rate = sourceRate(target);
+    const double origIn = getDoubleOr(target, "inPointMs", 0.0);
+    const double origOut = hasKey(target, "outPointMs") ? getDoubleOr(target, "outPointMs", 0.0) : origIn + clipDurationMs(target) * rate;
+    const double holdSrcMs = sourceMsAt(target, atMs);
+    const std::string targetId = getStringOr(target, "id");
     const std::string targetTrackId = getStringOr(target, "trackId");
-    const double holdSrcMs = getDoubleOr(target, "inPointMs", 0.0) + (atMs - cs) * sourceRate(target);
+    const std::string targetLinkId = getStringOr(target, "linkId");
+
     MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
+    Ordered working = clips;
+    std::unordered_map<std::string, std::string> rightIds;
+    std::string splitErrCode;
+    std::string splitErrMsg;
+    if (!splitLinkAwareForHold(doc, working, {targetId}, atMs, mint, rightIds, splitErrCode, splitErrMsg)) {
+        return makeOpError(std::move(splitErrCode), std::move(splitErrMsg));
+    }
+
+    // Matching FrameHold.cpp: at video's first frame, split any linked audio that started earlier.
+    if (atMs == cs && !targetLinkId.empty()) {
+        const double bpm = docBpm(doc);
+        Ordered cut = Ordered::array();
+        for (const auto& c : working) {
+            if (getStringOr(c, "id") != targetId &&
+                getStringOr(c, "linkId") == targetLinkId &&
+                clipStartMs(c) < atMs && atMs < clipEndMs(c)) {
+                if (isClipLocked(doc, c)) {
+                    return makeOpError("conflict", "A linked clip is locked.");
+                }
+                std::string rightId = mint.nextId(getStringOr(c, "id") + ".right");
+                auto [head, tail] = splitSingleClip(c, atMs, bpm, "shorten", std::move(rightId), mint);
+                head.erase("linkId");
+                cut.push_back(std::move(head));
+                cut.push_back(std::move(tail));
+            } else {
+                cut.push_back(c);
+            }
+        }
+        working = std::move(cut);
+    }
 
     const std::string holdId = mint.nextId("holdClip");
+    if (idExistsInArray(clips, holdId) || idExistsInArray(working, holdId)) {
+        return makeOpError("duplicate_id", "Minted hold clip ID already exists: " + holdId);
+    }
     Ordered holdClip = target;
     holdClip["id"] = holdId;
     holdClip["startMs"] = atMs;
     holdClip["durationMs"] = holdDur;
+    const bool inside = holdSrcMs < origOut;
+    holdClip["inPointMs"] = inside ? holdSrcMs : origIn;
+    holdClip["outPointMs"] = inside ? std::min(holdSrcMs + holdDur * rate, origOut) : origOut;
     holdClip["timeRemap"] = makeHoldTimeRemap(holdSrcMs, "playhead");
-    holdClip.erase("transitionIn");
-    holdClip.erase("linkId");
+    // Clear inherited timed content & link state (matching FrameHold.cpp).
+    for (const char* key : {"linkId", "caption", "animations", "paramCurves",
+                            "transitionIn", "transitionOut", "transitions",
+                            "fadeInMs", "fadeOutMs", "fadeInShape", "fadeOutShape", "markers"}) {
+        holdClip.erase(key);
+    }
 
     const auto lockedTracks = lockedTrackIdSet(doc);
     Ordered nextClips = Ordered::array();
-    for (std::size_t i = 0; i < clips.size(); ++i) {
-        if (i == *idx) {
-            if (atMs > cs && atMs < ce) {
-                std::string rightId = mint.nextId("rightClip");
-                auto [left, right] = splitSingleClip(target, atMs, bpm, "shorten", std::move(rightId));
-                right["startMs"] = atMs + holdDur;
-                nextClips.push_back(std::move(left));
-                nextClips.push_back(std::move(holdClip));
-                nextClips.push_back(std::move(right));
-            } else if (atMs <= cs) {
-                Ordered shifted = target;
-                shifted["startMs"] = cs + holdDur;
-                nextClips.push_back(std::move(holdClip));
-                nextClips.push_back(std::move(shifted));
-            } else {
-                nextClips.push_back(target);
-                nextClips.push_back(std::move(holdClip));
-            }
-            continue;
-        }
-        Ordered other = clips[i];
+    bool inserted = false;
+    for (auto& other : working) {
         const std::string tid = getStringOr(other, "trackId");
         const bool locked = getBoolOr(other, "locked", false) || lockedTracks.find(tid) != lockedTracks.end();
         const bool synced = (tid == targetTrackId) || (syncLockOff.find(tid) == syncLockOff.end());
         if (!locked && synced && clipStartMs(other) >= atMs - kTouchMs) {
             other["startMs"] = clipStartMs(other) + holdDur;
         }
+        if (!inserted && tid == targetTrackId && clipStartMs(other) >= atMs) {
+            nextClips.push_back(std::move(holdClip));
+            inserted = true;
+        }
         nextClips.push_back(std::move(other));
+    }
+    if (!inserted) {
+        nextClips.push_back(std::move(holdClip));
     }
 
     clips = std::move(nextClips);
@@ -3093,6 +4448,8 @@ OpExecResult opFrameHoldOptions(Ordered& doc, const Ordered& op, std::string_vie
         }
     }
 
+    const double fps = docFps(doc);
+    const double frameMs = 1000.0 / fps;
     Ordered& clips = ensureArrayField(doc, "clips");
     bool changed = false;
     for (const auto& rid : clipIds) {
@@ -3101,30 +4458,67 @@ OpExecResult opFrameHoldOptions(Ordered& doc, const Ordered& op, std::string_vie
             return makeOpError("not_found", "Clip not found: " + rid);
         }
         Ordered& c = clips[*idx];
-        if (isClipLocked(doc, c)) {
+        if (getStringOr(c, "mediaType") != "video") {
             continue;
+        }
+        if (isClipLocked(doc, c)) {
+            return makeOpError("conflict", "Unlock the clip and its track before updating frame hold.");
         }
         if (!enabled) {
-            if (hasKey(c, "timeRemap")) {
-                c.erase("timeRemap");
-                changed = true;
+            // Only remove timeRemap when it is actually a hold remap (CPP-114).
+            if (!isHoldRemap(c)) {
+                continue;
             }
+            c.erase("timeRemap");
+            const double inMs = getDoubleOr(c, "inPointMs", 0.0);
+            const double rate = sourceRate(c);
+            const double outMs = hasKey(c, "outPointMs") ? getDoubleOr(c, "outPointMs", inMs) : inMs + clipDurationMs(c) * rate;
+            const double window = (outMs - inMs) / rate;
+            if (window > 0.0 && clipDurationMs(c) > window) {
+                c["durationMs"] = window;
+                if (hasKey(c, "animations") && c["animations"].is_array()) {
+                    Ordered nextAnims = Ordered::array();
+                    for (const auto& anim : c["animations"]) {
+                        if (isSourceAnchoredAnimationObj(anim)) {
+                            nextAnims.push_back(sliceSourceAnimationObj(anim, inMs, inMs + window * rate, window));
+                        } else {
+                            nextAnims.push_back(anim);
+                        }
+                    }
+                    c["animations"] = std::move(nextAnims);
+                }
+            }
+            changed = true;
             continue;
         }
-        const double inMs = getDoubleOr(c, "inPointMs", 0.0);
-        const double rate = sourceRate(c);
-        double srcMs = inMs;
+        Ordered moving = c;
+        if (isHoldRemap(moving)) {
+            moving.erase("timeRemap");
+        }
+        const double start = clipStartMs(moving);
+        const double end = clipEndMs(moving);
+        const double inMs = getDoubleOr(moving, "inPointMs", 0.0);
+        const double rate = sourceRate(moving);
+        const double outMs = hasKey(moving, "outPointMs") ? getDoubleOr(moving, "outPointMs", inMs) : inMs + clipDurationMs(moving) * rate;
+        const double lastSource = std::max(inMs, outMs - frameMs * rate);
+        const bool hasNonHoldRemap = hasNonConstantTimeRemap(moving);
+        const auto mappedAt = [&](double time) -> double {
+            const double clamped = std::clamp(time, start, std::max(start, std::nextafter(end, start)));
+            const double mapped = sourceMsAt(moving, clamped);
+            return hasNonHoldRemap ? mapped : std::min(mapped, lastSource);
+        };
+        double srcMs = mappedAt(start);
         if (holdOn == "out") {
-            srcMs = hasKey(c, "outPointMs") ? getDoubleOr(c, "outPointMs", inMs) : inMs + clipDurationMs(c) * rate;
+            srcMs = mappedAt(std::max(start, end - frameMs));
         } else if (holdOn == "playhead") {
-            const double local = std::clamp(playheadVal->get<double>() - clipStartMs(c), 0.0, clipDurationMs(c));
-            srcMs = inMs + local * rate;
+            srcMs = mappedAt(playheadVal->get<double>());
         } else if (holdOn == "sequenceTime") {
-            const double local = std::clamp(timeVal->get<double>() - clipStartMs(c), 0.0, clipDurationMs(c));
-            srcMs = inMs + local * rate;
+            srcMs = mappedAt(timeVal->get<double>());
         } else if (holdOn == "sourceTime") {
             srcMs = std::max(0.0, timeVal->get<double>());
         }
+        c["inPointMs"] = inMs;
+        c["outPointMs"] = outMs;
         Ordered tr = makeHoldTimeRemap(srcMs, holdOn);
         if (!hasKey(c, "timeRemap") || c.at("timeRemap") != tr) {
             c["timeRemap"] = std::move(tr);
@@ -3150,14 +4544,12 @@ OpExecResult opMarkersAdd(Ordered& doc, const Ordered& op, std::string_view idSe
             return makeOpError("invalid_argument", "markers.add.id must be a non-empty string");
         }
         id = idVal->get<std::string>();
-        for (const auto& m : markers) {
-            if (getStringOr(m, "id") == id) {
-                return makeOpError("conflict", "Marker ID already exists: " + id);
-            }
-        }
         mint.idMap["marker"] = id;
     } else {
         id = mint.nextId("marker");
+    }
+    if (idExistsInArray(markers, id)) {
+        return makeOpError("duplicate_id", "Marker ID already exists: " + id);
     }
 
     std::string label;
@@ -3333,7 +4725,7 @@ OpExecResult opSetTrackAutomationMode(Ordered& doc, const Ordered& op, std::stri
     return OpExecResult{true, true, {}, {}, Ordered::object()};
 }
 
-OpExecResult opWriteTrackAutomationPass(Ordered& doc, const Ordered& op, std::string_view, std::uint64_t) {
+OpExecResult opWriteTrackAutomationPass(Ordered& doc, const Ordered& op, std::string_view idSeed, std::uint64_t batchOpIndex) {
     const std::string rawId = getStringOr(op, "trackId");
     const std::string param = getStringOr(op, "param");
     const Ordered* passVal = findField(op, "pass");
@@ -3416,7 +4808,7 @@ OpExecResult opWriteTrackAutomationPass(Ordered& doc, const Ordered& op, std::st
         if (!lanes[i].is_object()) {
             continue;
         }
-        const bool sameTarget = hasKey(lanes[i], "target") && lanes[i].at("target") == resolvedTarget;
+        const bool sameTarget = hasKey(lanes[i], "target") && savejson::jsonSemanticEqual(lanes[i].at("target"), resolvedTarget);
         const bool sameParam = !hasKey(lanes[i], "target") && getStringOr(lanes[i], "param") == param;
         if (sameTarget || sameParam) {
             laneIdx = i;
@@ -3424,11 +4816,23 @@ OpExecResult opWriteTrackAutomationPass(Ordered& doc, const Ordered& op, std::st
         }
     }
 
+    MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
     Ordered lane = laneIdx.has_value() ? lanes[*laneIdx] : Ordered::object();
     if (!laneIdx.has_value()) {
+        const std::string laneId = mint.nextId("lane");
+        if (idExistsInArray(lanes, laneId)) {
+            return makeOpError("duplicate_id", "Minted automation lane ID already exists: " + laneId);
+        }
+        lane["id"] = laneId;
         lane["param"] = param;
         lane["target"] = resolvedTarget;
         lane["points"] = Ordered::array();
+    } else if (getStringOr(lane, "id").empty()) {
+        const std::string laneId = mint.nextId("lane");
+        if (idExistsInArray(lanes, laneId)) {
+            return makeOpError("duplicate_id", "Minted automation lane ID already exists: " + laneId);
+        }
+        lane["id"] = laneId;
     }
 
     std::vector<Ordered> mergedPoints;
@@ -3464,7 +4868,7 @@ OpExecResult opWriteTrackAutomationPass(Ordered& doc, const Ordered& op, std::st
     } else {
         lanes.push_back(std::move(lane));
     }
-    return OpExecResult{true, true, {}, {}, Ordered::object()};
+    return OpExecResult{true, true, {}, {}, std::move(mint.idMap)};
 }
 
 OpExecResult opSetTrackAutomation(Ordered& doc, const Ordered& op, std::string_view, std::uint64_t) {
@@ -3485,27 +4889,15 @@ OpExecResult opSetTrackAutomation(Ordered& doc, const Ordered& op, std::string_v
     return OpExecResult{true, true, {}, {}, Ordered::object()};
 }
 
-// ── 8. Keyframe Handlers (13) ───────────────────────────────────────────────
+// ── 8. Keyframe Handlers (13) — Canonical custom.curves & paramCurves ───────
 
-std::optional<std::size_t> findKeyframeLane(Ordered& animations, std::string_view row) {
-    if (!animations.is_array()) {
-        return std::nullopt;
-    }
-    for (std::size_t i = 0; i < animations.size(); ++i) {
-        if (animations[i].is_object() && getStringOr(animations[i], "property") == row) {
-            return i;
-        }
-    }
-    return std::nullopt;
-}
-
-void sortLaneKeyframes(Ordered& kfs) {
+void sortCanonicalKeyframes(Ordered& kfs) {
     if (!kfs.is_array()) {
         return;
     }
     std::vector<Ordered> vec(kfs.begin(), kfs.end());
     std::stable_sort(vec.begin(), vec.end(), [](const Ordered& a, const Ordered& b) {
-        return getDoubleOr(a, "timeMs", 0.0) < getDoubleOr(b, "timeMs", 0.0);
+        return getDoubleOr(a, "t", 0.0) < getDoubleOr(b, "t", 0.0);
     });
     kfs = Ordered::array();
     for (auto& k : vec) {
@@ -3513,28 +4905,314 @@ void sortLaneKeyframes(Ordered& kfs) {
     }
 }
 
-void upsertLaneKeyframe(Ordered& clip, std::string_view row, double timeMs, double value) {
-    Ordered& anims = ensureArrayField(clip, "animations");
-    auto laneIdx = findKeyframeLane(anims, row);
-    if (!laneIdx.has_value()) {
-        Ordered lane = Ordered::object();
-        lane["property"] = std::string(row);
-        lane["keyframes"] = Ordered::array();
-        anims.push_back(std::move(lane));
-        laneIdx = anims.size() - 1U;
+bool isEditableNumericClipField(std::string_view field) noexcept {
+    return field == "opacity" || field == "volumeDb" || field == "borderRadius" ||
+           field == "fadeInMs" || field == "fadeOutMs" || field == "speedMultiplier";
+}
+
+bool validateEditableNumericClipField(std::string_view field, double val, std::string& errOut) {
+    if (!std::isfinite(val)) {
+        errOut = "Field value must be finite: " + std::string(field);
+        return false;
     }
-    Ordered& kfs = ensureArrayField(anims[*laneIdx], "keyframes");
+    if (field == "opacity" && (val < 0.0 || val > 1.0)) {
+        errOut = "opacity must be within [0, 1]";
+        return false;
+    }
+    if (field == "volumeDb" && (val < -120.0 || val > 24.0)) {
+        errOut = "volumeDb must be within [-120, 24]";
+        return false;
+    }
+    if ((field == "borderRadius" || field == "fadeInMs" || field == "fadeOutMs") && val < 0.0) {
+        errOut = std::string(field) + " must be non-negative";
+        return false;
+    }
+    if (field == "speedMultiplier" && val <= 0.0) {
+        errOut = "speedMultiplier must be positive";
+        return false;
+    }
+    return true;
+}
+
+bool isValidAnimationObject(const Ordered& anim, std::string& errOut) {
+    if (!anim.is_object()) {
+        errOut = "Animation entry must be an object";
+        return false;
+    }
+    if (!hasKey(anim, "id") || !isNonEmptyString(anim.at("id"))) {
+        errOut = "Animation requires a non-empty string id";
+        return false;
+    }
+    const std::string role = getStringOr(anim, "role");
+    if (role != "in" && role != "out" && role != "emphasis" && role != "loop") {
+        errOut = "Animation requires role 'in'|'out'|'emphasis'|'loop'";
+        return false;
+    }
+    if (!hasKey(anim, "preset") || !isNonEmptyString(anim.at("preset"))) {
+        errOut = "Animation requires a non-empty string preset";
+        return false;
+    }
+    if (!hasKey(anim, "durationMs") || !isPositiveNumber(anim.at("durationMs"))) {
+        errOut = "Animation requires a positive finite durationMs";
+        return false;
+    }
+    return true;
+}
+
+Ordered* findCanonicalCurve(Ordered& clip, std::string_view prop) {
+    if (isParamCurveProperty(prop)) {
+        auto pcIt = clip.find("paramCurves");
+        if (pcIt == clip.end() || !pcIt->is_array()) {
+            return nullptr;
+        }
+        for (auto& c : *pcIt) {
+            if (c.is_object() && getStringOr(c, "property") == prop) {
+                return &c;
+            }
+        }
+        return nullptr;
+    }
+    auto animIt = clip.find("animations");
+    if (animIt == clip.end() || !animIt->is_array()) {
+        return nullptr;
+    }
+    const auto kfIdx = findKeyframeAnimationIndex(*animIt);
+    if (!kfIdx.has_value()) {
+        return nullptr;
+    }
+    auto customIt = (*animIt)[*kfIdx].find("custom");
+    if (customIt == (*animIt)[*kfIdx].end() || !customIt->is_object()) {
+        return nullptr;
+    }
+    auto curvesIt = customIt->find("curves");
+    if (curvesIt == customIt->end() || !curvesIt->is_array()) {
+        return nullptr;
+    }
+    for (auto& c : *curvesIt) {
+        if (c.is_object() && getStringOr(c, "property") == prop) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
+void pruneEmptyKeyframeContainers(Ordered& clip) {
+    if (auto pcIt = clip.find("paramCurves"); pcIt != clip.end() && pcIt->is_array()) {
+        Ordered kept = Ordered::array();
+        for (auto& c : *pcIt) {
+            if (c.is_object() && hasKey(c, "keyframes") && c["keyframes"].is_array() && !c["keyframes"].empty()) {
+                kept.push_back(std::move(c));
+            }
+        }
+        if (kept.empty()) {
+            clip.erase("paramCurves");
+        } else {
+            *pcIt = std::move(kept);
+        }
+    }
+    if (auto animIt = clip.find("animations"); animIt != clip.end() && animIt->is_array()) {
+        const auto kfIdx = findKeyframeAnimationIndex(*animIt);
+        if (kfIdx.has_value()) {
+            Ordered& anim = (*animIt)[*kfIdx];
+            Ordered keptCurves = Ordered::array();
+            if (hasKey(anim, "custom") && anim["custom"].is_object() &&
+                hasKey(anim["custom"], "curves") && anim["custom"]["curves"].is_array()) {
+                for (auto& c : anim["custom"]["curves"]) {
+                    if (c.is_object() && hasKey(c, "keyframes") && c["keyframes"].is_array() && !c["keyframes"].empty()) {
+                        keptCurves.push_back(std::move(c));
+                    }
+                }
+            }
+            if (keptCurves.empty()) {
+                Ordered nextAnims = Ordered::array();
+                for (std::size_t i = 0; i < animIt->size(); ++i) {
+                    if (i != *kfIdx) {
+                        nextAnims.push_back(std::move((*animIt)[i]));
+                    }
+                }
+                if (nextAnims.empty()) {
+                    clip.erase("animations");
+                } else {
+                    *animIt = std::move(nextAnims);
+                }
+            } else {
+                anim["custom"]["curves"] = std::move(keptCurves);
+            }
+        }
+    }
+}
+
+bool removeCanonicalCurve(Ordered& clip, std::string_view prop) {
+    if (isParamCurveProperty(prop)) {
+        auto pcIt = clip.find("paramCurves");
+        if (pcIt == clip.end() || !pcIt->is_array()) {
+            return false;
+        }
+        Ordered kept = Ordered::array();
+        bool removed = false;
+        for (auto& c : *pcIt) {
+            if (c.is_object() && getStringOr(c, "property") == prop) {
+                removed = true;
+            } else {
+                kept.push_back(std::move(c));
+            }
+        }
+        if (!removed) {
+            return false;
+        }
+        if (kept.empty()) {
+            clip.erase("paramCurves");
+        } else {
+            *pcIt = std::move(kept);
+        }
+        return true;
+    }
+    auto animIt = clip.find("animations");
+    if (animIt == clip.end() || !animIt->is_array()) {
+        return false;
+    }
+    const auto kfIdx = findKeyframeAnimationIndex(*animIt);
+    if (!kfIdx.has_value()) {
+        return false;
+    }
+    Ordered& anim = (*animIt)[*kfIdx];
+    if (!hasKey(anim, "custom") || !anim["custom"].is_object() ||
+        !hasKey(anim["custom"], "curves") || !anim["custom"]["curves"].is_array()) {
+        return false;
+    }
+    Ordered keptCurves = Ordered::array();
+    bool removed = false;
+    for (auto& c : anim["custom"]["curves"]) {
+        if (c.is_object() && getStringOr(c, "property") == prop) {
+            removed = true;
+        } else {
+            keptCurves.push_back(std::move(c));
+        }
+    }
+    if (!removed) {
+        return false;
+    }
+    if (keptCurves.empty()) {
+        Ordered nextAnims = Ordered::array();
+        for (std::size_t i = 0; i < animIt->size(); ++i) {
+            if (i != *kfIdx) {
+                nextAnims.push_back(std::move((*animIt)[i]));
+            }
+        }
+        if (nextAnims.empty()) {
+            clip.erase("animations");
+        } else {
+            *animIt = std::move(nextAnims);
+        }
+    } else {
+        anim["custom"]["curves"] = std::move(keptCurves);
+    }
+    return true;
+}
+
+bool upsertCanonicalKeyframe(
+    Ordered& clip,
+    std::string_view prop,
+    double atMs,
+    double value,
+    MintContext& mint,
+    std::string& errOut) {
+    const double dur = clipDurationMs(clip);
+    const double t = toNormalizedT(dur, atMs);
+    const double tol = keyTimeTolerance(dur);
+
+    Ordered* curve = findCanonicalCurve(clip, prop);
+    if (curve == nullptr) {
+        Ordered newCurve = Ordered::object();
+        newCurve["property"] = std::string(prop);
+        newCurve["keyframes"] = Ordered::array();
+        if (isParamCurveProperty(prop)) {
+            Ordered& pcs = ensureArrayField(clip, "paramCurves");
+            pcs.push_back(std::move(newCurve));
+            curve = &pcs.back();
+        } else {
+            Ordered& anims = ensureArrayField(clip, "animations");
+            auto kfIdx = findKeyframeAnimationIndex(anims);
+            if (!kfIdx.has_value()) {
+                const std::string animId = mint.nextId("anim");
+                if (idExistsInArray(anims, animId)) {
+                    errOut = "Minted animation ID already exists: " + animId;
+                    return false;
+                }
+                Ordered anim = Ordered::object();
+                anim["id"] = animId;
+                anim["role"] = "emphasis";
+                anim["preset"] = "custom";
+                anim["durationMs"] = dur > 0.0 ? dur : 1.0;
+                anim["delayMs"] = 0.0;
+                anim["enabled"] = true;
+                Ordered params = Ordered::object();
+                params["keyframed"] = true;
+                anim["params"] = std::move(params);
+                Ordered custom = Ordered::object();
+                custom["curves"] = Ordered::array();
+                anim["custom"] = std::move(custom);
+                anims.push_back(std::move(anim));
+                kfIdx = anims.size() - 1U;
+            }
+            Ordered& kfAnim = anims[*kfIdx];
+            if (!hasKey(kfAnim, "custom") || !kfAnim["custom"].is_object()) {
+                kfAnim["custom"] = Ordered::object();
+            }
+            Ordered& curves = ensureArrayField(kfAnim["custom"], "curves");
+            curves.push_back(std::move(newCurve));
+            curve = &curves.back();
+        }
+    }
+
+    Ordered& kfs = ensureArrayField(*curve, "keyframes");
     for (auto& kf : kfs) {
-        if (std::abs(getDoubleOr(kf, "timeMs", -1.0) - timeMs) <= 1e-6) {
+        if (kf.is_object() && std::abs(getDoubleOr(kf, "t", -10.0) - t) < tol) {
             kf["value"] = value;
-            return;
+            return true;
         }
     }
     Ordered kf = Ordered::object();
-    kf["timeMs"] = timeMs;
+    kf["t"] = t;
     kf["value"] = value;
     kfs.push_back(std::move(kf));
-    sortLaneKeyframes(kfs);
+    sortCanonicalKeyframes(kfs);
+    return true;
+}
+
+template <typename Fn>
+void forEachCanonicalCurve(Ordered& clip, std::string_view rowFilter, Fn&& fn) {
+    if (auto pcIt = clip.find("paramCurves"); pcIt != clip.end() && pcIt->is_array()) {
+        for (auto& curve : *pcIt) {
+            if (!curve.is_object()) {
+                continue;
+            }
+            const std::string prop = getStringOr(curve, "property");
+            if (!rowFilter.empty() && prop != rowFilter) {
+                continue;
+            }
+            fn(curve, prop, nullptr);
+        }
+    }
+    if (auto animIt = clip.find("animations"); animIt != clip.end() && animIt->is_array()) {
+        const auto kfIdx = findKeyframeAnimationIndex(*animIt);
+        if (kfIdx.has_value()) {
+            Ordered& anim = (*animIt)[*kfIdx];
+            if (hasKey(anim, "custom") && anim["custom"].is_object() &&
+                hasKey(anim["custom"], "curves") && anim["custom"]["curves"].is_array()) {
+                for (auto& curve : anim["custom"]["curves"]) {
+                    if (!curve.is_object()) {
+                        continue;
+                    }
+                    const std::string prop = getStringOr(curve, "property");
+                    if (!rowFilter.empty() && prop != rowFilter) {
+                        continue;
+                    }
+                    fn(curve, prop, &anim);
+                }
+            }
+        }
+    }
 }
 
 bool checkOptionalAtMs(const Ordered& op, double& outAtMs, bool& hasAtMs) {
@@ -3552,7 +5230,7 @@ bool checkOptionalAtMs(const Ordered& op, double& outAtMs, bool& hasAtMs) {
     return true;
 }
 
-OpExecResult opKeyframesInput(Ordered& doc, const Ordered& op, std::string_view, std::uint64_t) {
+OpExecResult opKeyframesInput(Ordered& doc, const Ordered& op, std::string_view idSeed, std::uint64_t batchOpIndex) {
     const std::string rawId = getStringOr(op, "clipId");
     const std::string row = getStringOr(op, "row");
     const Ordered* inputVal = findField(op, "input");
@@ -3570,13 +5248,20 @@ OpExecResult opKeyframesInput(Ordered& doc, const Ordered& op, std::string_view,
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
+    if (isClipLocked(doc, clip)) {
+        return makeOpError("conflict", "Clip is locked");
+    }
     const Ordered before = clip;
+    MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
     const std::string prop = row + "." + std::to_string(inputIdx);
-    upsertLaneKeyframe(clip, prop, hasAtMs ? atMs : 0.0, val->get<double>());
-    return OpExecResult{true, clip != before, {}, {}, Ordered::object()};
+    std::string err;
+    if (!upsertCanonicalKeyframe(clip, prop, hasAtMs ? atMs : 0.0, val->get<double>(), mint, err)) {
+        return makeOpError("duplicate_id", err);
+    }
+    return OpExecResult{true, clip != before, {}, {}, std::move(mint.idMap)};
 }
 
-OpExecResult opKeyframesField(Ordered& doc, const Ordered& op, std::string_view, std::uint64_t) {
+OpExecResult opKeyframesField(Ordered& doc, const Ordered& op, std::string_view idSeed, std::uint64_t batchOpIndex) {
     const std::string rawId = getStringOr(op, "clipId");
     const std::string field = getStringOr(op, "field");
     const Ordered* val = findField(op, "value");
@@ -3592,16 +5277,30 @@ OpExecResult opKeyframesField(Ordered& doc, const Ordered& op, std::string_view,
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
+    if (isClipLocked(doc, clip)) {
+        return makeOpError("conflict", "Clip is locked");
+    }
     const Ordered before = clip;
+    MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
     if (hasAtMs) {
-        upsertLaneKeyframe(clip, field, atMs, val->get<double>());
+        std::string err;
+        if (!upsertCanonicalKeyframe(clip, field, atMs, val->get<double>(), mint, err)) {
+            return makeOpError("duplicate_id", err);
+        }
     } else {
+        if (!isEditableNumericClipField(field)) {
+            return makeOpError("invalid_argument", "keyframes.field cannot modify non-editable field: " + field);
+        }
+        std::string valErr;
+        if (!validateEditableNumericClipField(field, val->get<double>(), valErr)) {
+            return makeOpError("invalid_argument", valErr);
+        }
         clip[field] = *val;
     }
-    return OpExecResult{true, clip != before, {}, {}, Ordered::object()};
+    return OpExecResult{true, clip != before, {}, {}, std::move(mint.idMap)};
 }
 
-OpExecResult opKeyframesStopwatch(Ordered& doc, const Ordered& op, std::string_view, std::uint64_t) {
+OpExecResult opKeyframesStopwatch(Ordered& doc, const Ordered& op, std::string_view idSeed, std::uint64_t batchOpIndex) {
     const std::string rawId = getStringOr(op, "clipId");
     const std::string row = getStringOr(op, "row");
     double atMs = 0.0;
@@ -3615,24 +5314,22 @@ OpExecResult opKeyframesStopwatch(Ordered& doc, const Ordered& op, std::string_v
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
-    Ordered& anims = ensureArrayField(clip, "animations");
-    const auto laneIdx = findKeyframeLane(anims, row);
-    if (laneIdx.has_value()) {
-        Ordered next = Ordered::array();
-        for (std::size_t i = 0; i < anims.size(); ++i) {
-            if (i != *laneIdx) {
-                next.push_back(anims[i]);
-            }
-        }
-        anims = std::move(next);
+    if (isClipLocked(doc, clip)) {
+        return makeOpError("conflict", "Clip is locked");
+    }
+    if (removeCanonicalCurve(clip, row)) {
         return OpExecResult{true, true, {}, {}, Ordered::object()};
     }
+    MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
     const double initialVal = getDoubleOr(clip, row, 0.0);
-    upsertLaneKeyframe(clip, row, hasAtMs ? atMs : 0.0, initialVal);
-    return OpExecResult{true, true, {}, {}, Ordered::object()};
+    std::string err;
+    if (!upsertCanonicalKeyframe(clip, row, hasAtMs ? atMs : 0.0, initialVal, mint, err)) {
+        return makeOpError("duplicate_id", err);
+    }
+    return OpExecResult{true, true, {}, {}, std::move(mint.idMap)};
 }
 
-OpExecResult opKeyframesToggle(Ordered& doc, const Ordered& op, std::string_view, std::uint64_t) {
+OpExecResult opKeyframesToggle(Ordered& doc, const Ordered& op, std::string_view idSeed, std::uint64_t batchOpIndex) {
     const std::string rawId = getStringOr(op, "clipId");
     const std::string row = getStringOr(op, "row");
     double atMs = 0.0;
@@ -3646,15 +5343,19 @@ OpExecResult opKeyframesToggle(Ordered& doc, const Ordered& op, std::string_view
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
-    const double t = hasAtMs ? atMs : 0.0;
-    Ordered& anims = ensureArrayField(clip, "animations");
-    const auto laneIdx = findKeyframeLane(anims, row);
-    if (laneIdx.has_value() && hasKey(anims[*laneIdx], "keyframes") && anims[*laneIdx]["keyframes"].is_array()) {
-        Ordered& kfs = anims[*laneIdx]["keyframes"];
+    if (isClipLocked(doc, clip)) {
+        return makeOpError("conflict", "Clip is locked");
+    }
+    const double at = hasAtMs ? atMs : 0.0;
+    const double dur = clipDurationMs(clip);
+    const double t = toNormalizedT(dur, at);
+    const double tol = keyTimeTolerance(dur);
+    if (Ordered* curve = findCanonicalCurve(clip, row)) {
+        Ordered& kfs = ensureArrayField(*curve, "keyframes");
         Ordered nextKfs = Ordered::array();
         bool removed = false;
         for (const auto& kf : kfs) {
-            if (std::abs(getDoubleOr(kf, "timeMs", -1.0) - t) <= 1e-6) {
+            if (kf.is_object() && std::abs(getDoubleOr(kf, "t", -10.0) - t) < tol) {
                 removed = true;
             } else {
                 nextKfs.push_back(kf);
@@ -3662,11 +5363,16 @@ OpExecResult opKeyframesToggle(Ordered& doc, const Ordered& op, std::string_view
         }
         if (removed) {
             kfs = std::move(nextKfs);
+            pruneEmptyKeyframeContainers(clip);
             return OpExecResult{true, true, {}, {}, Ordered::object()};
         }
     }
-    upsertLaneKeyframe(clip, row, t, getDoubleOr(clip, row, 0.0));
-    return OpExecResult{true, true, {}, {}, Ordered::object()};
+    MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
+    std::string err;
+    if (!upsertCanonicalKeyframe(clip, row, at, getDoubleOr(clip, row, 0.0), mint, err)) {
+        return makeOpError("duplicate_id", err);
+    }
+    return OpExecResult{true, true, {}, {}, std::move(mint.idMap)};
 }
 
 OpExecResult opKeyframesDelete(Ordered& doc, const Ordered& op, std::string_view, std::uint64_t) {
@@ -3683,39 +5389,35 @@ OpExecResult opKeyframesDelete(Ordered& doc, const Ordered& op, std::string_view
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
-    if (!hasKey(clip, "animations") || !clip["animations"].is_array()) {
-        return OpExecResult{true, false, {}, {}, Ordered::object()};
-    }
-    Ordered& anims = clip["animations"];
-    const auto laneIdx = findKeyframeLane(anims, row);
-    if (!laneIdx.has_value()) {
-        return OpExecResult{true, false, {}, {}, Ordered::object()};
+    if (isClipLocked(doc, clip)) {
+        return makeOpError("conflict", "Clip is locked");
     }
     if (!hasAtMs) {
-        Ordered next = Ordered::array();
-        for (std::size_t i = 0; i < anims.size(); ++i) {
-            if (i != *laneIdx) {
-                next.push_back(anims[i]);
-            }
-        }
-        anims = std::move(next);
-        return OpExecResult{true, true, {}, {}, Ordered::object()};
+        return OpExecResult{true, removeCanonicalCurve(clip, row), {}, {}, Ordered::object()};
     }
-    Ordered& kfs = ensureArrayField(anims[*laneIdx], "keyframes");
+    Ordered* curve = findCanonicalCurve(clip, row);
+    if (curve == nullptr) {
+        return OpExecResult{true, false, {}, {}, Ordered::object()};
+    }
+    const double dur = clipDurationMs(clip);
+    const double t = toNormalizedT(dur, atMs);
+    const double tol = keyTimeTolerance(dur);
+    Ordered& kfs = ensureArrayField(*curve, "keyframes");
     Ordered nextKfs = Ordered::array();
     for (const auto& kf : kfs) {
-        if (std::abs(getDoubleOr(kf, "timeMs", -1.0) - atMs) > 1e-6) {
+        if (!kf.is_object() || std::abs(getDoubleOr(kf, "t", -10.0) - t) >= tol) {
             nextKfs.push_back(kf);
         }
     }
     const bool changed = (nextKfs.size() != kfs.size());
     if (changed) {
         kfs = std::move(nextKfs);
+        pruneEmptyKeyframeContainers(clip);
     }
     return OpExecResult{true, changed, {}, {}, Ordered::object()};
 }
 
-OpExecResult opKeyframesKey(Ordered& doc, const Ordered& op, std::string_view, std::uint64_t) {
+OpExecResult opKeyframesKey(Ordered& doc, const Ordered& op, std::string_view idSeed, std::uint64_t batchOpIndex) {
     const std::string rawId = getStringOr(op, "clipId");
     std::vector<std::string> rows;
     const Ordered* atVal = findField(op, "atMs");
@@ -3729,11 +5431,18 @@ OpExecResult opKeyframesKey(Ordered& doc, const Ordered& op, std::string_view, s
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
-    const Ordered before = clip;
-    for (const auto& r : rows) {
-        upsertLaneKeyframe(clip, r, atVal->get<double>(), getDoubleOr(clip, r, 0.0));
+    if (isClipLocked(doc, clip)) {
+        return makeOpError("conflict", "Clip is locked");
     }
-    return OpExecResult{true, clip != before, {}, {}, Ordered::object()};
+    const Ordered before = clip;
+    MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
+    for (const auto& r : rows) {
+        std::string err;
+        if (!upsertCanonicalKeyframe(clip, r, atVal->get<double>(), getDoubleOr(clip, r, 0.0), mint, err)) {
+            return makeOpError("duplicate_id", err);
+        }
+    }
+    return OpExecResult{true, clip != before, {}, {}, std::move(mint.idMap)};
 }
 
 OpExecResult opKeyframesMove(Ordered& doc, const Ordered& op, std::string_view, std::uint64_t) {
@@ -3751,31 +5460,49 @@ OpExecResult opKeyframesMove(Ordered& doc, const Ordered& op, std::string_view, 
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
-    if (!hasKey(clip, "animations") || !clip["animations"].is_array()) {
-        return OpExecResult{true, false, {}, {}, Ordered::object()};
+    if (isClipLocked(doc, clip)) {
+        return makeOpError("conflict", "Clip is locked");
     }
-    const double fromMs = fromVal->get<double>();
-    const double toMs = toVal->get<double>();
+    const double dur = clipDurationMs(clip);
+    const double fromT = toNormalizedT(dur, fromVal->get<double>());
+    const double toT = toNormalizedT(dur, toVal->get<double>());
+    const double tol = keyTimeTolerance(dur);
     bool changed = false;
-    for (auto& lane : clip["animations"]) {
-        if (!lane.is_object() || (!rowFilter.empty() && getStringOr(lane, "property") != rowFilter)) {
-            continue;
+
+    forEachCanonicalCurve(clip, rowFilter, [&](Ordered& curve, std::string_view, Ordered*) {
+        if (!hasKey(curve, "keyframes") || !curve["keyframes"].is_array()) {
+            return;
         }
-        if (!hasKey(lane, "keyframes") || !lane["keyframes"].is_array()) {
-            continue;
-        }
-        bool laneChanged = false;
-        for (auto& kf : lane["keyframes"]) {
-            if (std::abs(getDoubleOr(kf, "timeMs", -1.0) - fromMs) <= 1e-6) {
-                kf["timeMs"] = toMs;
-                laneChanged = true;
-                changed = true;
+        Ordered& kfs = curve["keyframes"];
+        std::optional<Ordered> moving;
+        for (const auto& kf : kfs) {
+            if (kf.is_object() && std::abs(getDoubleOr(kf, "t", -10.0) - fromT) < tol) {
+                moving = kf;
+                break;
             }
         }
-        if (laneChanged) {
-            sortLaneKeyframes(lane["keyframes"]);
+        if (!moving.has_value()) {
+            return;
         }
-    }
+        Ordered nextKfs = Ordered::array();
+        for (const auto& kf : kfs) {
+            if (!kf.is_object()) {
+                continue;
+            }
+            const double kt = getDoubleOr(kf, "t", -10.0);
+            if (std::abs(kt - fromT) < tol || std::abs(kt - toT) < tol) {
+                continue;
+            }
+            nextKfs.push_back(kf);
+        }
+        (*moving)["t"] = toT;
+        nextKfs.push_back(std::move(*moving));
+        sortCanonicalKeyframes(nextKfs);
+        if (nextKfs != kfs) {
+            kfs = std::move(nextKfs);
+            changed = true;
+        }
+    });
     return OpExecResult{true, changed, {}, {}, Ordered::object()};
 }
 
@@ -3793,26 +5520,38 @@ OpExecResult opKeyframesEasing(Ordered& doc, const Ordered& op, std::string_view
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
-    if (!hasKey(clip, "animations") || !clip["animations"].is_array()) {
-        return OpExecResult{true, false, {}, {}, Ordered::object()};
+    if (isClipLocked(doc, clip)) {
+        return makeOpError("conflict", "Clip is locked");
     }
-    const double atMs = atVal->get<double>();
+    const double dur = clipDurationMs(clip);
+    const double t = toNormalizedT(dur, atVal->get<double>());
+    const double tol = keyTimeTolerance(dur);
     bool changed = false;
-    for (auto& lane : clip["animations"]) {
-        if (!lane.is_object() || (!rowFilter.empty() && getStringOr(lane, "property") != rowFilter)) {
-            continue;
+
+    forEachCanonicalCurve(clip, rowFilter, [&](Ordered& curve, std::string_view, Ordered* ownerAnim) {
+        if (!hasKey(curve, "keyframes") || !curve["keyframes"].is_array()) {
+            return;
         }
-        if (!hasKey(lane, "keyframes") || !lane["keyframes"].is_array()) {
-            continue;
-        }
-        for (auto& kf : lane["keyframes"]) {
-            if (std::abs(getDoubleOr(kf, "timeMs", -1.0) - atMs) <= 1e-6 &&
-                getStringOr(kf, "easing") != easing) {
-                kf["easing"] = easing;
+        const std::string animOverride = (ownerAnim != nullptr) ? getStringOr(*ownerAnim, "easing") : std::string{};
+        for (auto& kf : curve["keyframes"]) {
+            if (!kf.is_object()) {
+                continue;
+            }
+            if (std::abs(getDoubleOr(kf, "t", -10.0) - t) < tol) {
+                if (getStringOr(kf, "easing") != easing) {
+                    kf["easing"] = easing;
+                    changed = true;
+                }
+            } else if (!animOverride.empty() && !hasKey(kf, "easing")) {
+                kf["easing"] = animOverride;
                 changed = true;
             }
         }
-    }
+        if (ownerAnim != nullptr && hasKey(*ownerAnim, "easing")) {
+            ownerAnim->erase("easing");
+            changed = true;
+        }
+    });
     return OpExecResult{true, changed, {}, {}, Ordered::object()};
 }
 
@@ -3822,12 +5561,28 @@ OpExecResult opKeyframesAnimations(Ordered& doc, const Ordered& op, std::string_
     if (rawId.empty() || animsVal == nullptr || (!animsVal->is_null() && !animsVal->is_array())) {
         return makeOpError("invalid_argument", "keyframes.animations requires clipId and animations (array or null)");
     }
+    if (animsVal->is_array()) {
+        std::unordered_set<std::string> seenIds;
+        for (const auto& anim : *animsVal) {
+            std::string valErr;
+            if (!isValidAnimationObject(anim, valErr)) {
+                return makeOpError("invalid_argument", valErr);
+            }
+            const std::string aid = getStringOr(anim, "id");
+            if (!seenIds.insert(aid).second) {
+                return makeOpError("duplicate_id", "Duplicate animation ID: " + aid);
+            }
+        }
+    }
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
+    if (isClipLocked(doc, clip)) {
+        return makeOpError("conflict", "Clip is locked");
+    }
     const Ordered before = clip;
     if (animsVal->is_null()) {
         clip.erase("animations");
@@ -3851,35 +5606,79 @@ OpExecResult opKeyframesMoveMany(Ordered& doc, const Ordered& op, std::string_vi
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
-    if (!hasKey(clip, "animations") || !clip["animations"].is_array()) {
-        return OpExecResult{true, false, {}, {}, Ordered::object()};
+    if (isClipLocked(doc, clip)) {
+        return makeOpError("conflict", "Clip is locked");
     }
+    const double dur = clipDurationMs(clip);
+    const double tol = keyTimeTolerance(dur);
     const double delta = deltaVal->get<double>();
-    bool changed = false;
+
+    struct KeyReq {
+        std::string row;
+        double origT;
+    };
+    std::vector<KeyReq> reqs;
+    reqs.reserve(keysVal->size());
     for (const auto& k : *keysVal) {
         if (!k.is_object()) {
             continue;
         }
         const std::string row = hasKey(k, "row") ? getStringOr(k, "row") : getStringOr(k, "property");
-        const double t = getDoubleOr(k, "timeMs", getDoubleOr(k, "atMs", -1.0));
-        for (auto& lane : clip["animations"]) {
-            if (!lane.is_object() || (!row.empty() && getStringOr(lane, "property") != row) ||
-                !hasKey(lane, "keyframes") || !lane["keyframes"].is_array()) {
+        const double atMs = hasKey(k, "timeMs") ? getDoubleOr(k, "timeMs", -1.0) : getDoubleOr(k, "atMs", -1.0);
+        if (atMs < 0.0 || !std::isfinite(atMs)) {
+            continue;
+        }
+        reqs.push_back({row, toNormalizedT(dur, atMs)});
+    }
+    if (reqs.empty()) {
+        return OpExecResult{true, false, {}, {}, Ordered::object()};
+    }
+
+    bool changed = false;
+    // Resolve every key against immutable original positions first, update each at most once, then sort (CPP-111).
+    forEachCanonicalCurve(clip, {}, [&](Ordered& curve, std::string_view prop, Ordered*) {
+        if (!hasKey(curve, "keyframes") || !curve["keyframes"].is_array()) {
+            return;
+        }
+        Ordered& kfs = curve["keyframes"];
+        const Ordered origKfs = kfs;
+        std::vector<bool> matched(origKfs.size(), false);
+        bool anyMatched = false;
+        for (std::size_t i = 0; i < origKfs.size(); ++i) {
+            if (!origKfs[i].is_object()) {
                 continue;
             }
-            bool laneChanged = false;
-            for (auto& kf : lane["keyframes"]) {
-                if (std::abs(getDoubleOr(kf, "timeMs", -1.0) - t) <= 1e-6) {
-                    kf["timeMs"] = std::max(0.0, t + delta);
-                    laneChanged = true;
-                    changed = true;
+            const double origT = getDoubleOr(origKfs[i], "t", -10.0);
+            for (const auto& req : reqs) {
+                if ((req.row.empty() || req.row == prop) && std::abs(origT - req.origT) < tol) {
+                    matched[i] = true;
+                    anyMatched = true;
+                    break;
                 }
             }
-            if (laneChanged) {
-                sortLaneKeyframes(lane["keyframes"]);
-            }
         }
-    }
+        if (!anyMatched) {
+            return;
+        }
+        Ordered nextKfs = Ordered::array();
+        for (std::size_t i = 0; i < origKfs.size(); ++i) {
+            if (!origKfs[i].is_object()) {
+                continue;
+            }
+            Ordered copy = origKfs[i];
+            if (matched[i]) {
+                const double origMs = getDoubleOr(origKfs[i], "t", 0.0) * dur;
+                const double destT = toNormalizedT(dur, std::max(0.0, origMs + delta));
+                copy["t"] = destT;
+            }
+            nextKfs.push_back(std::move(copy));
+        }
+        sortCanonicalKeyframes(nextKfs);
+        if (nextKfs != kfs) {
+            kfs = std::move(nextKfs);
+            changed = true;
+        }
+    });
     return OpExecResult{true, changed, {}, {}, Ordered::object()};
 }
 
@@ -3896,29 +5695,34 @@ OpExecResult opKeyframesEasingMany(Ordered& doc, const Ordered& op, std::string_
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
-    if (!hasKey(clip, "animations") || !clip["animations"].is_array()) {
-        return OpExecResult{true, false, {}, {}, Ordered::object()};
+    if (isClipLocked(doc, clip)) {
+        return makeOpError("conflict", "Clip is locked");
     }
+    const double dur = clipDurationMs(clip);
+    const double tol = keyTimeTolerance(dur);
     bool changed = false;
     for (const auto& k : *keysVal) {
         if (!k.is_object()) {
             continue;
         }
         const std::string row = hasKey(k, "row") ? getStringOr(k, "row") : getStringOr(k, "property");
-        const double t = getDoubleOr(k, "timeMs", getDoubleOr(k, "atMs", -1.0));
-        for (auto& lane : clip["animations"]) {
-            if (!lane.is_object() || (!row.empty() && getStringOr(lane, "property") != row) ||
-                !hasKey(lane, "keyframes") || !lane["keyframes"].is_array()) {
-                continue;
+        const double atMs = hasKey(k, "timeMs") ? getDoubleOr(k, "timeMs", -1.0) : getDoubleOr(k, "atMs", -1.0);
+        if (atMs < 0.0 || !std::isfinite(atMs)) {
+            continue;
+        }
+        const double t = toNormalizedT(dur, atMs);
+        forEachCanonicalCurve(clip, row, [&](Ordered& curve, std::string_view, Ordered*) {
+            if (!hasKey(curve, "keyframes") || !curve["keyframes"].is_array()) {
+                return;
             }
-            for (auto& kf : lane["keyframes"]) {
-                if (std::abs(getDoubleOr(kf, "timeMs", -1.0) - t) <= 1e-6 &&
+            for (auto& kf : curve["keyframes"]) {
+                if (kf.is_object() && std::abs(getDoubleOr(kf, "t", -10.0) - t) < tol &&
                     getStringOr(kf, "easing") != easing) {
                     kf["easing"] = easing;
                     changed = true;
                 }
             }
-        }
+        });
     }
     return OpExecResult{true, changed, {}, {}, Ordered::object()};
 }
@@ -3935,32 +5739,40 @@ OpExecResult opKeyframesDeleteMany(Ordered& doc, const Ordered& op, std::string_
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
-    if (!hasKey(clip, "animations") || !clip["animations"].is_array()) {
-        return OpExecResult{true, false, {}, {}, Ordered::object()};
+    if (isClipLocked(doc, clip)) {
+        return makeOpError("conflict", "Clip is locked");
     }
+    const double dur = clipDurationMs(clip);
+    const double tol = keyTimeTolerance(dur);
     bool changed = false;
     for (const auto& k : *keysVal) {
         if (!k.is_object()) {
             continue;
         }
         const std::string row = hasKey(k, "row") ? getStringOr(k, "row") : getStringOr(k, "property");
-        const double t = getDoubleOr(k, "timeMs", getDoubleOr(k, "atMs", -1.0));
-        for (auto& lane : clip["animations"]) {
-            if (!lane.is_object() || (!row.empty() && getStringOr(lane, "property") != row) ||
-                !hasKey(lane, "keyframes") || !lane["keyframes"].is_array()) {
-                continue;
+        const double atMs = hasKey(k, "timeMs") ? getDoubleOr(k, "timeMs", -1.0) : getDoubleOr(k, "atMs", -1.0);
+        if (atMs < 0.0 || !std::isfinite(atMs)) {
+            continue;
+        }
+        const double t = toNormalizedT(dur, atMs);
+        forEachCanonicalCurve(clip, row, [&](Ordered& curve, std::string_view, Ordered*) {
+            if (!hasKey(curve, "keyframes") || !curve["keyframes"].is_array()) {
+                return;
             }
-            Ordered& kfs = lane["keyframes"];
+            Ordered& kfs = curve["keyframes"];
             Ordered nextKfs = Ordered::array();
             for (const auto& kf : kfs) {
-                if (std::abs(getDoubleOr(kf, "timeMs", -1.0) - t) <= 1e-6) {
+                if (kf.is_object() && std::abs(getDoubleOr(kf, "t", -10.0) - t) < tol) {
                     changed = true;
                 } else {
                     nextKfs.push_back(kf);
                 }
             }
             kfs = std::move(nextKfs);
-        }
+        });
+    }
+    if (changed) {
+        pruneEmptyKeyframeContainers(clip);
     }
     return OpExecResult{true, changed, {}, {}, Ordered::object()};
 }
@@ -4145,14 +5957,23 @@ OpExecResult opMidiResizeNotes(Ordered& doc, const Ordered& op, std::string_view
     Ordered& clip = clips[*idx];
     Ordered& notes = ensureArrayField(clip, "notes");
     std::unordered_set<std::string> targetSet(noteIds.begin(), noteIds.end());
-    const double dt = dtVal->get<double>();
-    const double minTick = minVal->get<double>();
+    std::int64_t dtInt = 0;
+    std::int64_t minTickInt = 1;
+    if (!doubleToInt64Checked(dtVal->get<double>(), dtInt) ||
+        !doubleToInt64Checked(minVal->get<double>(), minTickInt) || minTickInt < 1) {
+        return makeOpError("invalid_argument", "midi.resizeNotes deltaTick/minTick out of representable range");
+    }
     const Ordered before = notes;
     for (auto& n : notes) {
         if (targetSet.find(getStringOr(n, "id")) == targetSet.end()) {
             continue;
         }
-        n["durationTicks"] = std::max(minTick, getDoubleOr(n, "durationTicks", minTick) + dt);
+        const std::int64_t curDur = hasKey(n, "durationTick") ? noteDurationTickOf(n) : minTickInt;
+        const std::int64_t nextDur = (dtInt > 0 && curDur > std::numeric_limits<std::int64_t>::max() - dtInt)
+                                         ? std::numeric_limits<std::int64_t>::max()
+                                         : std::max(minTickInt, curDur + dtInt);
+        n["durationTick"] = nextDur;
+        n.erase("durationTicks");
     }
     return OpExecResult{true, notes != before, {}, {}, Ordered::object()};
 }
@@ -4338,27 +6159,67 @@ OpExecResult opPasteImpl(
     if (mode != "overwrite" && mode != "insert" && mode != "overlap") {
         return makeOpError("invalid_argument", "paste.mode must be overwrite|insert|overlap");
     }
+    std::unordered_set<std::string> untargeted;
     std::unordered_set<std::string> syncLockOff;
-    if (!readOptionalUniqueSet(op, "syncLockOffTrackIds", syncLockOff)) {
-        return makeOpError("invalid_argument", "syncLockOffTrackIds must be unique non-empty strings");
+    std::string trErrCode;
+    std::string trErrMsg;
+    if (!resolveOptionalTrackIdSet(doc, op, "untargetedTrackIds", untargeted, trErrCode, trErrMsg) ||
+        !resolveOptionalTrackIdSet(doc, op, "syncLockOffTrackIds", syncLockOff, trErrCode, trErrMsg)) {
+        return makeOpError(std::move(trErrCode), std::move(trErrMsg));
+    }
+
+    const Ordered* tracksPtr = findField(doc, "tracks");
+    const Ordered emptyTracks = Ordered::array();
+    const Ordered& tracksRef = (tracksPtr != nullptr && tracksPtr->is_array()) ? *tracksPtr : emptyTracks;
+    const std::vector<std::string> allTrackIds = collectRowIds(tracksRef);
+
+    // Pre-build eligible destination track info (exists, unlocked, not excluded).
+    std::unordered_map<std::string, std::string> eligibleTrackTypes;
+    for (const auto& t : tracksRef) {
+        if (!t.is_object()) {
+            continue;
+        }
+        const std::string tid = getStringOr(t, "id");
+        if (tid.empty() || getBoolOr(t, "locked", false) || untargeted.find(tid) != untargeted.end()) {
+            continue;
+        }
+        eligibleTrackTypes.emplace(tid, getStringOr(t, "type"));
     }
 
     std::unordered_set<std::string> seenSrcIds;
+    std::vector<std::pair<const Ordered*, std::string>> eligibleSrcClips;
     double minStart = std::numeric_limits<double>::infinity();
     for (const auto& c : *clipsVal) {
         if (!c.is_object()) {
             return makeOpError("invalid_argument", "Clipboard clip must be an object");
         }
         const std::string id = getStringOr(c, "id");
-        const std::string tid = getStringOr(c, "trackId");
+        const std::string rawTid = getStringOr(c, "trackId");
         const Ordered* sVal = findField(c, "startMs");
         const Ordered* dVal = findField(c, "durationMs");
-        if (id.empty() || !seenSrcIds.insert(id).second || tid.empty() ||
+        if (id.empty() || !seenSrcIds.insert(id).second || rawTid.empty() ||
             sVal == nullptr || !isNonNegativeNumber(*sVal) ||
             dVal == nullptr || !isNonNegativeNumber(*dVal)) {
             return makeOpError("invalid_argument", "Clipboard clips must have unique id, trackId, non-negative startMs/durationMs");
         }
+        const auto resolvedTrack = resolveIdInListStatus(rawTid, allTrackIds);
+        if (resolvedTrack.status != IdResolveStatus::Ok) {
+            continue;
+        }
+        const auto eligibleIt = eligibleTrackTypes.find(resolvedTrack.id);
+        if (eligibleIt == eligibleTrackTypes.end()) {
+            continue;
+        }
+        const std::string mt = getStringOr(c, "mediaType");
+        if (!mt.empty() && !clipFitsTrack(mt, eligibleIt->second)) {
+            continue;
+        }
         minStart = std::min(minStart, sVal->get<double>());
+        eligibleSrcClips.emplace_back(&c, resolvedTrack.id);
+    }
+
+    if (eligibleSrcClips.empty()) {
+        return makeOpError("conflict", "No eligible destination track for paste");
     }
 
     const double shiftMs = atVal->get<double>() - minStart;
@@ -4367,15 +6228,36 @@ OpExecResult opPasteImpl(
     std::unordered_map<std::string, std::string> linkRemap;
     std::vector<Ordered> pasted;
     std::unordered_set<std::string> pastedIds;
+    Ordered& clips = ensureArrayField(doc, "clips");
 
-    for (const auto& src : *clipsVal) {
+    for (const auto& [srcPtr, resolvedTid] : eligibleSrcClips) {
+        const Ordered& src = *srcPtr;
         Ordered copy = src;
         const std::string oldId = getStringOr(src, "id");
         const std::string newId = mint.nextId(oldId);
+        if (idExistsInArray(clips, newId) || pastedIds.find(newId) != pastedIds.end()) {
+            return makeOpError("duplicate_id", "Minted clip ID already exists: " + newId);
+        }
         idRemap[oldId] = newId;
         pastedIds.insert(newId);
         copy["id"] = newId;
+        copy["trackId"] = resolvedTid;
         copy["startMs"] = std::max(0.0, clipStartMs(src) + shiftMs);
+        if (!hasKey(copy, "name")) {
+            copy["name"] = "";
+        }
+        if (!hasKey(copy, "sourceType")) {
+            copy["sourceType"] = "generated";
+        }
+        if (!hasKey(copy, "status")) {
+            copy["status"] = "draft";
+        }
+        if (!hasKey(copy, "locked")) {
+            copy["locked"] = false;
+        }
+        if (!hasKey(copy, "versions")) {
+            copy["versions"] = Ordered::array();
+        }
         pasted.push_back(std::move(copy));
     }
     for (auto& c : pasted) {
@@ -4398,12 +6280,16 @@ OpExecResult opPasteImpl(
         }
     }
 
-    Ordered& clips = ensureArrayField(doc, "clips");
     Ordered combined = clips;
     for (auto& p : pasted) {
         combined.push_back(std::move(p));
     }
-    clips = resolveDropOnClips(doc, combined, pastedIds, mode, syncLockOff, mint);
+    Ordered resolvedClips;
+    std::string dropErr;
+    if (!resolveDropOnClips(doc, combined, pastedIds, mode, syncLockOff, mint, resolvedClips, dropErr)) {
+        return makeOpError("invalid_argument", dropErr);
+    }
+    clips = std::move(resolvedClips);
     return OpExecResult{true, true, {}, {}, std::move(mint.idMap)};
 }
 
@@ -4475,8 +6361,12 @@ OpExecResult opPasteAttributes(Ordered& doc, const Ordered& op, std::string_view
             } else if (g == "caption") {
                 copyField(dst, "caption");
             } else {
-                copyField(dst, g);
+                return makeOpError("invalid_argument", "Unknown or non-editable pasteAttributes group: " + g);
             }
+        }
+        std::string valErr;
+        if (!validateClipRow(dst, valErr)) {
+            return makeOpError("invalid_argument", valErr);
         }
         if (dst != before) {
             changed = true;
@@ -4502,8 +6392,10 @@ OpExecResult opDuplicateImpl(
         return makeOpError("invalid_argument", "duplicate.mode must be overwrite|insert|overlap");
     }
     std::unordered_set<std::string> syncLockOff;
-    if (!readOptionalUniqueSet(op, "syncLockOffTrackIds", syncLockOff)) {
-        return makeOpError("invalid_argument", "syncLockOffTrackIds must be unique non-empty strings");
+    std::string trErrCode;
+    std::string trErrMsg;
+    if (!resolveOptionalTrackIdSet(doc, op, "syncLockOffTrackIds", syncLockOff, trErrCode, trErrMsg)) {
+        return makeOpError(std::move(trErrCode), std::move(trErrMsg));
     }
 
     const bool linked = getBoolOr(op, "linked", true);
@@ -4524,14 +6416,18 @@ OpExecResult opDuplicateImpl(
         return OpExecResult{true, false, {}, {}, Ordered::object()};
     }
 
-    double shiftMs = maxEnd - minStart;
+    const double spanMs = maxEnd - minStart;
+    double shiftMs = spanMs;
     if (withGap) {
-        shiftMs = (maxEnd - minStart) * 2.0;
+        shiftMs = spanMs + kDuplicateGapMs;
     } else if (const Ordered* offVal = findField(op, "offsetMs")) {
         if (!isFiniteNumber(*offVal)) {
             return makeOpError("invalid_argument", "duplicate.offsetMs must be finite");
         }
-        shiftMs = offVal->get<double>();
+        shiftMs = spanMs + offVal->get<double>();
+    }
+    if (!std::isfinite(shiftMs)) {
+        return makeOpError("invalid_argument", "duplicate shift is not finite");
     }
 
     MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
@@ -4544,10 +6440,17 @@ OpExecResult opDuplicateImpl(
         Ordered copy = src;
         const std::string oldId = getStringOr(src, "id");
         const std::string newId = mint.nextId(oldId);
+        if (idExistsInArray(clips, newId) || copyIds.find(newId) != copyIds.end()) {
+            return makeOpError("duplicate_id", "Minted clip ID already exists: " + newId);
+        }
         idRemap[oldId] = newId;
         copyIds.insert(newId);
         copy["id"] = newId;
-        copy["startMs"] = std::max(0.0, clipStartMs(src) + shiftMs);
+        const double nextStart = std::max(0.0, clipStartMs(src) + shiftMs);
+        if (!std::isfinite(nextStart)) {
+            return makeOpError("invalid_argument", "duplicate startMs is not finite");
+        }
+        copy["startMs"] = nextStart;
         copies.push_back(std::move(copy));
     }
     for (auto& c : copies) {
@@ -4574,7 +6477,12 @@ OpExecResult opDuplicateImpl(
     for (auto& c : copies) {
         combined.push_back(std::move(c));
     }
-    clips = resolveDropOnClips(doc, combined, copyIds, mode, syncLockOff, mint);
+    Ordered resolvedClips;
+    std::string dropErr;
+    if (!resolveDropOnClips(doc, combined, copyIds, mode, syncLockOff, mint, resolvedClips, dropErr)) {
+        return makeOpError("invalid_argument", dropErr);
+    }
+    clips = std::move(resolvedClips);
     return OpExecResult{true, true, {}, {}, std::move(mint.idMap)};
 }
 
@@ -4597,8 +6505,10 @@ OpExecResult opAltDragCopy(Ordered& doc, const Ordered& op, std::string_view idS
         return makeOpError("invalid_argument", "altDragCopy.mode must be overwrite|insert|overlap");
     }
     std::unordered_set<std::string> syncLockOff;
-    if (!readOptionalUniqueSet(op, "syncLockOffTrackIds", syncLockOff)) {
-        return makeOpError("invalid_argument", "syncLockOffTrackIds must be unique non-empty strings");
+    std::string trErrCode;
+    std::string trErrMsg;
+    if (!resolveOptionalTrackIdSet(doc, op, "syncLockOffTrackIds", syncLockOff, trErrCode, trErrMsg)) {
+        return makeOpError(std::move(trErrCode), std::move(trErrMsg));
     }
     std::string primaryId;
     std::vector<std::string> selectedIds;
@@ -4631,6 +6541,9 @@ OpExecResult opAltDragCopy(Ordered& doc, const Ordered& op, std::string_view idS
     std::vector<Ordered> sources;
     for (const auto& c : clips) {
         if (unitIds.find(getStringOr(c, "id")) != unitIds.end()) {
+            if (isClipLocked(doc, c)) {
+                return makeOpError("conflict", "Cannot alt-drag locked clip: " + getStringOr(c, "id"));
+            }
             sources.push_back(c);
             minStart = std::min(minStart, clipStartMs(c));
         }
@@ -4640,6 +6553,7 @@ OpExecResult opAltDragCopy(Ordered& doc, const Ordered& op, std::string_view idS
     }
     const double appliedDelta = std::max(deltaVal->get<double>(), -minStart);
 
+    // Mint copies left at the ORIGINAL positions; move the ORIGINAL clip IDs to the destination (CPP-113).
     MintContext mint{idSeed, batchOpIndex, 0, Ordered::object()};
     std::unordered_map<std::string, std::string> idRemap;
     std::unordered_map<std::string, std::string> linkRemap;
@@ -4650,13 +6564,13 @@ OpExecResult opAltDragCopy(Ordered& doc, const Ordered& op, std::string_view idS
         Ordered copy = src;
         const std::string oldId = getStringOr(src, "id");
         const std::string newId = mint.nextId(oldId);
+        if (idExistsInArray(clips, newId) || copyIds.find(newId) != copyIds.end()) {
+            return makeOpError("duplicate_id", "Minted clip ID already exists: " + newId);
+        }
         idRemap[oldId] = newId;
         copyIds.insert(newId);
         copy["id"] = newId;
-        copy["startMs"] = std::max(0.0, clipStartMs(src) + appliedDelta);
-        if (oldId == primaryId && !toTrackId.empty()) {
-            copy["trackId"] = toTrackId;
-        }
+        // Copy stays at original position and track.
         copies.push_back(std::move(copy));
     }
     for (auto& c : copies) {
@@ -4679,11 +6593,29 @@ OpExecResult opAltDragCopy(Ordered& doc, const Ordered& op, std::string_view idS
         }
     }
 
+    // Move the original clip IDs to the destination.
     Ordered combined = clips;
-    for (auto& c : copies) {
-        combined.push_back(std::move(c));
+    for (auto& c : combined) {
+        const std::string cid = getStringOr(c, "id");
+        if (unitIds.find(cid) == unitIds.end()) {
+            continue;
+        }
+        c["startMs"] = std::max(0.0, clipStartMs(c) + appliedDelta);
+        if (cid == primaryId && !toTrackId.empty()) {
+            c["trackId"] = toTrackId;
+        }
     }
-    clips = resolveDropOnClips(doc, combined, copyIds, mode, syncLockOff, mint);
+    for (auto& copy : copies) {
+        combined.push_back(std::move(copy));
+    }
+
+    // Resolve drop against the moved ORIGINAL clip IDs (not the stationary copies).
+    Ordered resolvedClips;
+    std::string dropErr;
+    if (!resolveDropOnClips(doc, combined, unitIds, mode, syncLockOff, mint, resolvedClips, dropErr)) {
+        return makeOpError("invalid_argument", dropErr);
+    }
+    clips = std::move(resolvedClips);
     return OpExecResult{true, true, {}, {}, std::move(mint.idMap)};
 }
 
@@ -4715,8 +6647,18 @@ OpExecResult opApplyTranscription(Ordered& doc, const Ordered& op, std::string_v
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
     Ordered& clip = clips[*idx];
-    if (getStringOr(clip, "currentAssetId") != getStringOr(*expectedVal, "currentAssetId")) {
-        return makeOpError("conflict", "Clip currentAssetId no longer matches expectedClip");
+    Ordered normalizedExpected = *expectedVal;
+    normalizedExpected["id"] = getStringOr(clip, "id");
+    if (hasKey(normalizedExpected, "trackId") && normalizedExpected.at("trackId").is_string()) {
+        if (const Ordered* tracks = findField(doc, "tracks"); tracks != nullptr && tracks->is_array()) {
+            const std::vector<std::string> trackIds = collectRowIds(*tracks);
+            if (auto resolvedTid = resolveIdInList(normalizedExpected.at("trackId").get<std::string>(), trackIds)) {
+                normalizedExpected["trackId"] = *resolvedTid;
+            }
+        }
+    }
+    if (!savejson::jsonSemanticEqual(normalizedExpected, clip)) {
+        return makeOpError("conflict", "Clip no longer matches expectedClip");
     }
 
     Ordered caption = (hasKey(clip, "caption") && clip.at("caption").is_object())
@@ -4783,30 +6725,72 @@ OpExecResult addOneClipToDoc(Ordered& doc, const Ordered& clipObj, MintContext& 
         durVal == nullptr || !isNonNegativeNumber(*durVal)) {
         return makeOpError("invalid_argument", "Clip requires trackId and non-negative startMs/durationMs");
     }
+    // Copy resolved track fields BEFORE calling ensureArrayField(doc, "clips"),
+    // which may insert "clips" and reallocate doc's ordered object storage (CPP-2).
     const Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto tidx = findTrackIndex(tracks, rawTrackId);
     if (!tidx.has_value()) {
         return makeOpError("not_found", "Track not found for clip: " + rawTrackId);
     }
+    const std::string resolvedTrackId = getStringOr(tracks[*tidx], "id");
+    const std::string resolvedTrackType = getStringOr(tracks[*tidx], "type");
+    if (getBoolOr(tracks[*tidx], "locked", false)) {
+        return makeOpError("conflict", "Cannot add clip to locked track: " + resolvedTrackId);
+    }
 
     Ordered& clips = ensureArrayField(doc, "clips");
-    Ordered copy = clipObj;
-    copy["trackId"] = getStringOr(tracks[*tidx], "id");
-
-    std::string clipId = getStringOr(copy, "id");
+    std::string clipId = getStringOr(clipObj, "id");
     if (clipId.empty()) {
         clipId = mint.nextId(mapKey);
-        copy["id"] = clipId;
     } else {
-        for (const auto& existing : clips) {
-            if (getStringOr(existing, "id") == clipId) {
-                return makeOpError("conflict", "Clip ID already exists: " + clipId);
-            }
-        }
         mint.idMap[std::string(mapKey)] = clipId;
     }
-    if (!hasKey(copy, "versions")) {
-        copy["versions"] = Ordered::array();
+    if (idExistsInArray(clips, clipId)) {
+        return makeOpError("duplicate_id", "Clip ID already exists: " + clipId);
+    }
+
+    std::string mediaType = getStringOr(clipObj, "mediaType");
+    if (mediaType.empty()) {
+        if (resolvedTrackType == "audio") {
+            mediaType = "audio";
+        } else if (resolvedTrackType == "midi") {
+            mediaType = "midi";
+        } else {
+            mediaType = "video";
+        }
+    }
+    if (!isValidClipMediaType(mediaType)) {
+        return makeOpError("invalid_argument", "Invalid clip mediaType: " + mediaType);
+    }
+    if (!clipFitsTrack(mediaType, resolvedTrackType)) {
+        return makeOpError("invalid_argument", "Clip mediaType does not fit target track");
+    }
+
+    Ordered copy = makeCanonicalClip(
+        clipId,
+        resolvedTrackId,
+        getStringOr(clipObj, "name"),
+        mediaType,
+        startVal->get<double>(),
+        durVal->get<double>(),
+        getStringOr(clipObj, "sourceType", "generated"),
+        getStringOr(clipObj, "status", "draft"));
+    for (const auto& [k, v] : clipObj.items()) {
+        if (k == "id" || k == "trackId" || k == "name" || k == "mediaType" ||
+            k == "startMs" || k == "durationMs" || k == "sourceType" ||
+            k == "status" || k == "locked" || k == "versions") {
+            copy[k] = (k == "id") ? Ordered(clipId) : ((k == "trackId") ? Ordered(resolvedTrackId) : v);
+        } else {
+            copy[k] = v;
+        }
+    }
+    copy["id"] = clipId;
+    copy["trackId"] = resolvedTrackId;
+    copy["mediaType"] = mediaType;
+
+    std::string valErr;
+    if (!validateClipRow(copy, valErr)) {
+        return makeOpError("invalid_argument", valErr);
     }
     clips.push_back(std::move(copy));
     return OpExecResult{true, true, {}, {}, Ordered::object()};
@@ -4849,27 +6833,66 @@ OpExecResult opPatchClip(Ordered& doc, const Ordered& op, std::string_view, std:
     if (rawId.empty() || patchVal == nullptr || !patchVal->is_object() || patchVal->empty()) {
         return makeOpError("invalid_argument", "patchClip requires clipId and non-empty patch object");
     }
-    if (hasKey(*patchVal, "id")) {
-        return makeOpError("invalid_argument", "patchClip cannot change clip id");
+    for (const char* immutable : {"id", "mediaType", "sourceType"}) {
+        if (hasKey(*patchVal, immutable)) {
+            return makeOpError("invalid_argument", std::string("patchClip cannot change ") + immutable);
+        }
     }
+    for (const char* mandatory : {"trackId", "name", "startMs", "durationMs", "locked", "status", "versions"}) {
+        if (const Ordered* v = findField(*patchVal, mandatory); v != nullptr && v->is_null()) {
+            return makeOpError("invalid_argument", std::string("patchClip cannot remove mandatory field: ") + mandatory);
+        }
+    }
+
+    std::optional<std::string> resolvedPatchTrackId;
+    std::string resolvedPatchTrackType;
+    if (const Ordered* tv = findField(*patchVal, "trackId")) {
+        if (!isNonEmptyString(*tv)) {
+            return makeOpError("invalid_argument", "patchClip.trackId must be a non-empty string");
+        }
+        const Ordered& tracks = ensureArrayField(doc, "tracks");
+        const auto tidx = findTrackIndex(tracks, tv->get<std::string>());
+        if (!tidx.has_value()) {
+            return makeOpError("not_found", "Track not found: " + tv->get<std::string>());
+        }
+        if (getBoolOr(tracks[*tidx], "locked", false)) {
+            return makeOpError("conflict", "Target track is locked");
+        }
+        resolvedPatchTrackId = getStringOr(tracks[*tidx], "id");
+        resolvedPatchTrackType = getStringOr(tracks[*tidx], "type");
+    }
+
     Ordered& clips = ensureArrayField(doc, "clips");
     const auto idx = findClipIndex(clips, rawId);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Clip not found: " + rawId);
     }
-    Ordered& clip = clips[*idx];
-    if (isClipLocked(doc, clip)) {
+    const Ordered before = clips[*idx];
+    if (isClipLocked(doc, before)) {
         return makeOpError("conflict", "Clip is locked");
     }
-    const Ordered before = clip;
+    Ordered staged = before;
     for (const auto& [k, v] : patchVal->items()) {
         if (v.is_null()) {
-            clip.erase(k);
+            staged.erase(k);
+        } else if (k == "trackId" && resolvedPatchTrackId.has_value()) {
+            staged[k] = *resolvedPatchTrackId;
         } else {
-            clip[k] = v;
+            staged[k] = v;
         }
     }
-    return OpExecResult{true, clip != before, {}, {}, Ordered::object()};
+    if (resolvedPatchTrackId.has_value() && !clipFitsTrack(getStringOr(staged, "mediaType"), resolvedPatchTrackType)) {
+        return makeOpError("invalid_argument", "Clip mediaType does not fit target track");
+    }
+    std::string valErr;
+    if (!validateClipRow(staged, valErr)) {
+        return makeOpError("invalid_argument", valErr);
+    }
+    const bool changed = (staged != before);
+    if (changed) {
+        clips[*idx] = std::move(staged);
+    }
+    return OpExecResult{true, changed, {}, {}, Ordered::object()};
 }
 
 OpExecResult opMergeClipsAt(Ordered& doc, const Ordered& op, std::string_view, std::uint64_t) {
@@ -4878,6 +6901,7 @@ OpExecResult opMergeClipsAt(Ordered& doc, const Ordered& op, std::string_view, s
         return makeOpError("invalid_argument", "mergeClipsAt requires non-negative timeMs");
     }
     const double timeMs = timeVal->get<double>();
+    const double bpm = docBpm(doc);
     Ordered& clips = ensureArrayField(doc, "clips");
 
     std::unordered_set<std::size_t> toRemove;
@@ -4896,20 +6920,168 @@ OpExecResult opMergeClipsAt(Ordered& doc, const Ordered& op, std::string_view, s
                 isGroupClip(working[j]) || isClipLocked(doc, working[j])) {
                 continue;
             }
-            if (getStringOr(working[i], "trackId") != getStringOr(working[j], "trackId")) {
+            Ordered& left = working[i];
+            const Ordered& right = working[j];
+            const std::string mt = getStringOr(left, "mediaType");
+            if (getStringOr(left, "trackId") != getStringOr(right, "trackId") ||
+                std::abs(clipStartMs(right) - timeMs) > kTouchMs ||
+                mt != getStringOr(right, "mediaType") ||
+                getStringOr(left, "currentAssetId") != getStringOr(right, "currentAssetId")) {
                 continue;
             }
-            if (std::abs(clipStartMs(working[j]) - timeMs) > kTouchMs) {
+            // Reject incompatible remap, loop, pattern, speed, or non-contiguous source windows (CPP-31).
+            if (hasNonConstantTimeRemap(left) || hasNonConstantTimeRemap(right) ||
+                isHoldRemap(left) || isHoldRemap(right) ||
+                activeLoopMs(left).has_value() || activeLoopMs(right).has_value() ||
+                hasKey(left, "pattern") || hasKey(right, "pattern")) {
                 continue;
             }
-            if (getStringOr(working[i], "mediaType") != getStringOr(working[j], "mediaType") ||
-                getStringOr(working[i], "currentAssetId") != getStringOr(working[j], "currentAssetId")) {
+            const double leftRate = sourceRate(left);
+            const double rightRate = sourceRate(right);
+            if (std::abs(leftRate - rightRate) > 1e-6 ||
+                getBoolOr(left, "speedBaked", false) != getBoolOr(right, "speedBaked", false)) {
                 continue;
             }
-            working[i]["durationMs"] = clipDurationMs(working[i]) + clipDurationMs(working[j]);
-            if (hasKey(working[j], "outPointMs")) {
-                working[i]["outPointMs"] = working[j].at("outPointMs");
+            const double leftDur = clipDurationMs(left);
+            const double rightDur = clipDurationMs(right);
+            const double leftIn = getDoubleOr(left, "inPointMs", 0.0);
+            const double leftOut = hasKey(left, "outPointMs") ? getDoubleOr(left, "outPointMs", 0.0) : leftIn + leftDur * leftRate;
+            const double rightIn = getDoubleOr(right, "inPointMs", 0.0);
+            const double rightOut = hasKey(right, "outPointMs") ? getDoubleOr(right, "outPointMs", 0.0) : rightIn + rightDur * rightRate;
+            if (!isNoSourceClock(mt) && mt != "midi" && std::abs(leftOut - rightIn) > kTouchMs) {
+                continue;
             }
+
+            const double totalDur = leftDur + rightDur;
+            left["durationMs"] = totalDur;
+            if (hasKey(left, "outPointMs") || hasKey(right, "outPointMs")) {
+                left["outPointMs"] = (mt == "midi") ? (leftIn + totalDur * leftRate) : rightOut;
+            }
+
+            // Transfer right-edge fades from right clip.
+            if (const Ordered* fo = findField(right, "fadeOutMs")) {
+                left["fadeOutMs"] = *fo;
+            } else {
+                left.erase("fadeOutMs");
+            }
+            if (const Ordered* fos = findField(right, "fadeOutShape")) {
+                left["fadeOutShape"] = *fos;
+            } else {
+                left.erase("fadeOutShape");
+            }
+
+            // Merge caption words (right words shifted by +leftDur).
+            const Ordered* leftCap = findField(left, "caption");
+            const Ordered* rightCap = findField(right, "caption");
+            if ((leftCap != nullptr && leftCap->is_object()) || (rightCap != nullptr && rightCap->is_object())) {
+                Ordered mergedCap = (leftCap != nullptr && leftCap->is_object()) ? *leftCap : *rightCap;
+                Ordered mergedWords = Ordered::array();
+                if (leftCap != nullptr && hasKey(*leftCap, "words") && leftCap->at("words").is_array()) {
+                    for (const auto& w : leftCap->at("words")) {
+                        mergedWords.push_back(w);
+                    }
+                }
+                if (rightCap != nullptr && hasKey(*rightCap, "words") && rightCap->at("words").is_array()) {
+                    for (const auto& w : rightCap->at("words")) {
+                        if (!w.is_object()) {
+                            continue;
+                        }
+                        Ordered rw = w;
+                        rw["startMs"] = getDoubleOr(w, "startMs", 0.0) + leftDur;
+                        rw["endMs"] = getDoubleOr(w, "endMs", 0.0) + leftDur;
+                        mergedWords.push_back(std::move(rw));
+                    }
+                }
+                mergedCap["words"] = std::move(mergedWords);
+                left["caption"] = std::move(mergedCap);
+            }
+
+            // Merge paramCurves.
+            const Ordered* leftPc = findField(left, "paramCurves");
+            const Ordered* rightPc = findField(right, "paramCurves");
+            if ((leftPc != nullptr && leftPc->is_array()) || (rightPc != nullptr && rightPc->is_array())) {
+                Ordered joined = joinCurvesArr(leftPc, rightPc, leftDur, rightDur);
+                if (!joined.empty()) {
+                    left["paramCurves"] = std::move(joined);
+                }
+            }
+
+            // Merge animations (keep left, add right 'out' & offset 'emphasis', join keyframe animation).
+            const Ordered* leftAnims = findField(left, "animations");
+            const Ordered* rightAnims = findField(right, "animations");
+            if ((leftAnims != nullptr && leftAnims->is_array()) || (rightAnims != nullptr && rightAnims->is_array())) {
+                Ordered mergedAnims = Ordered::array();
+                std::optional<std::size_t> leftKfIdx;
+                if (leftAnims != nullptr && leftAnims->is_array()) {
+                    for (const auto& a : *leftAnims) {
+                        if (isKeyframeAnimationObj(a)) {
+                            leftKfIdx = mergedAnims.size();
+                        }
+                        mergedAnims.push_back(a);
+                    }
+                }
+                if (rightAnims != nullptr && rightAnims->is_array()) {
+                    for (const auto& a : *rightAnims) {
+                        if (!a.is_object()) {
+                            continue;
+                        }
+                        if (isKeyframeAnimationObj(a)) {
+                            const Ordered* rCurves = (hasKey(a, "custom") && a.at("custom").is_object())
+                                                         ? findField(a.at("custom"), "curves")
+                                                         : nullptr;
+                            if (leftKfIdx.has_value()) {
+                                const Ordered* lCurves = (hasKey(mergedAnims[*leftKfIdx], "custom") &&
+                                                          mergedAnims[*leftKfIdx].at("custom").is_object())
+                                                             ? findField(mergedAnims[*leftKfIdx].at("custom"), "curves")
+                                                             : nullptr;
+                                mergedAnims[*leftKfIdx]["durationMs"] = totalDur;
+                                mergedAnims[*leftKfIdx]["custom"]["curves"] = joinCurvesArr(lCurves, rCurves, leftDur, rightDur);
+                            } else {
+                                Ordered na = a;
+                                na["durationMs"] = totalDur;
+                                if (rCurves != nullptr) {
+                                    na["custom"]["curves"] = joinCurvesArr(nullptr, rCurves, leftDur, rightDur);
+                                }
+                                leftKfIdx = mergedAnims.size();
+                                mergedAnims.push_back(std::move(na));
+                            }
+                        } else if (getStringOr(a, "role") == "out") {
+                            mergedAnims.push_back(a);
+                        } else if (getStringOr(a, "role") == "emphasis") {
+                            Ordered ea = a;
+                            ea["delayMs"] = std::max(0.0, getDoubleOr(a, "delayMs", 0.0)) + leftDur;
+                            mergedAnims.push_back(std::move(ea));
+                        }
+                    }
+                }
+                left["animations"] = std::move(mergedAnims);
+            }
+
+            // Merge MIDI notes (offset right notes by cut tick).
+            if (mt == "midi") {
+                const auto offsetTick = static_cast<std::int64_t>(std::llround(msToTicks(leftDur, bpm)));
+                if (hasKey(left, "notes") || hasKey(right, "notes")) {
+                    Ordered mergedNotes = Ordered::array();
+                    if (hasKey(left, "notes") && left.at("notes").is_array()) {
+                        for (const auto& n : left.at("notes")) {
+                            mergedNotes.push_back(n);
+                        }
+                    }
+                    if (hasKey(right, "notes") && right.at("notes").is_array()) {
+                        for (const auto& n : right.at("notes")) {
+                            if (!n.is_object()) {
+                                continue;
+                            }
+                            Ordered rn = n;
+                            rn["startTick"] = noteStartTickOf(n) + offsetTick;
+                            mergedNotes.push_back(std::move(rn));
+                        }
+                    }
+                    sortMidiNotes(mergedNotes);
+                    left["notes"] = std::move(mergedNotes);
+                }
+            }
+
             toRemove.insert(j);
             changed = true;
             break;
@@ -4937,8 +7109,10 @@ OpExecResult opSetClipSpeed(Ordered& doc, const Ordered& op, std::string_view, s
         return makeOpError("invalid_argument", "setClipSpeed requires clipId and positive speedMultiplier");
     }
     std::unordered_set<std::string> syncLockOff;
-    if (!readOptionalUniqueSet(op, "syncLockOffTrackIds", syncLockOff)) {
-        return makeOpError("invalid_argument", "syncLockOffTrackIds must be unique non-empty strings");
+    std::string trErrCode;
+    std::string trErrMsg;
+    if (!resolveOptionalTrackIdSet(doc, op, "syncLockOffTrackIds", syncLockOff, trErrCode, trErrMsg)) {
+        return makeOpError(std::move(trErrCode), std::move(trErrMsg));
     }
 
     Ordered& clips = ensureArrayField(doc, "clips");
@@ -4996,19 +7170,30 @@ OpExecResult opSetClipSpeed(Ordered& doc, const Ordered& op, std::string_view, s
         const double oldDur = clipDurationMs(m);
         const double targetMs = (oldDur * oldRate) / newSpeed;
         const double nextDur = std::max(1.0, targetMs - overflowMs);
+        if (!std::isfinite(targetMs) || !std::isfinite(nextDur) || !std::isfinite(oldRate / newSpeed)) {
+            return makeOpError("invalid_argument", "setClipSpeed computed non-finite duration");
+        }
         m["speedMultiplier"] = newSpeed;
         m["durationMs"] = nextDur;
         if (getBoolOr(m, "speedBaked", false)) {
             m["speedBaked"] = false;
         }
         if (hasKey(m, "loopLengthMs") && isPositiveNumber(m.at("loopLengthMs"))) {
-            m["loopLengthMs"] = (m.at("loopLengthMs").get<double>() * oldRate) / newSpeed;
+            const double nextLoop = (m.at("loopLengthMs").get<double>() * oldRate) / newSpeed;
+            if (!std::isfinite(nextLoop)) {
+                return makeOpError("invalid_argument", "setClipSpeed computed non-finite loopLengthMs");
+            }
+            m["loopLengthMs"] = nextLoop;
             if (!activeLoopMs(m).has_value()) {
                 m.erase("loopLengthMs");
             }
         }
         if (overflowMs > 0.0 && hasKey(m, "outPointMs") && !activeLoopMs(m).has_value()) {
-            m["outPointMs"] = getDoubleOr(m, "inPointMs", 0.0) + nextDur * newSpeed;
+            const double nextOut = getDoubleOr(m, "inPointMs", 0.0) + nextDur * newSpeed;
+            if (!std::isfinite(nextOut)) {
+                return makeOpError("invalid_argument", "setClipSpeed computed non-finite outPointMs");
+            }
+            m["outPointMs"] = nextOut;
         }
         retimeCaptionInPlace(m, 0.0, oldRate / newSpeed);
         affectedTracks.insert(getStringOr(m, "trackId"));
@@ -5031,7 +7216,11 @@ OpExecResult opSetClipSpeed(Ordered& doc, const Ordered& op, std::string_view, s
             const bool synced = affectedTracks.find(tid) != affectedTracks.end() ||
                                 syncLockOff.find(tid) == syncLockOff.end();
             if (synced && clipStartMs(c) >= primaryOldEnd - kTouchMs) {
-                c["startMs"] = std::max(0.0, clipStartMs(c) + primaryDelta);
+                const double nextStart = std::max(0.0, clipStartMs(c) + primaryDelta);
+                if (!std::isfinite(nextStart)) {
+                    return makeOpError("invalid_argument", "setClipSpeed ripple produced non-finite startMs");
+                }
+                c["startMs"] = nextStart;
             }
         }
     }
@@ -5129,6 +7318,18 @@ OpExecResult opSetTrackMixer(Ordered& doc, const Ordered& op, std::string_view, 
         (volVal != nullptr && !isFiniteNumber(*volVal)) ||
         (panVal != nullptr && !isFiniteNumber(*panVal))) {
         return makeOpError("invalid_argument", "setTrackMixer requires trackId and finite volumeDb and/or pan");
+    }
+    if (volVal != nullptr) {
+        const double v = volVal->get<double>();
+        if (v < -120.0 || v > 24.0) {
+            return makeOpError("invalid_argument", "setTrackMixer.volumeDb must be within [-120, 24]");
+        }
+    }
+    if (panVal != nullptr) {
+        const double p = panVal->get<double>();
+        if (p < -1.0 || p > 1.0) {
+            return makeOpError("invalid_argument", "setTrackMixer.pan must be within [-1, 1]");
+        }
     }
     Ordered& tracks = ensureArrayField(doc, "tracks");
     const auto idx = findTrackIndex(tracks, rawId);
@@ -5540,7 +7741,7 @@ constexpr std::array<CommandSpec, 90> kDefaultCommands{{
     {"replaceTimeline", MutationDomain::Global, &opReplaceTimeline},
 }};
 
-constexpr CommandRegistry kDefaultRegistry(kDefaultCommands);
+const CommandRegistry kDefaultRegistry(CommandRegistry::StaticTag{}, kDefaultCommands);
 
 // ── Row Delta Computation & Application (matching Delta.h & ApplyDelta.h) ───
 
@@ -5746,7 +7947,11 @@ bool applyRowDiff(
         }
         const std::string id = getStringOr(*rowVal, "id");
         const bool existed = oldIndices.find(id) != oldIndices.end();
-        if (at <= lastIndex || static_cast<std::size_t>(at) > working.size() ||
+        const std::int64_t maxAllowed = static_cast<std::int64_t>(
+            std::min<std::uint64_t>(
+                static_cast<std::uint64_t>(working.size()),
+                static_cast<std::uint64_t>(kMaxSafeIndex)));
+        if (at < 0 || at > maxAllowed || at <= lastIndex ||
             id.empty() || !insertedIds.insert(id).second ||
             (existed && removedIds.find(id) == removedIds.end())) {
             errOut = "Invalid row delta insertion index or duplicate ID: " + id;
@@ -5798,8 +8003,27 @@ bool areDomainsIndependent(MutationDomain a, MutationDomain b) noexcept {
            (a == MutationDomain::Clips && b == MutationDomain::Markers);
 }
 
+CommandRegistry::CommandRegistry(std::span<const CommandSpec> specs) {
+    auto storage = std::make_shared<OwnedStorage>();
+    storage->names.reserve(specs.size());
+    storage->specs.reserve(specs.size());
+    for (const auto& spec : specs) {
+        storage->names.emplace_back(spec.name);
+        storage->specs.push_back(CommandSpec{storage->names.back(), spec.domain, spec.handler});
+    }
+    owned_ = std::move(storage);
+}
+
+std::size_t CommandRegistry::size() const noexcept {
+    return owned_ ? owned_->specs.size() : staticSpecs_.size();
+}
+
+std::span<const CommandSpec> CommandRegistry::entries() const noexcept {
+    return owned_ ? std::span<const CommandSpec>(owned_->specs) : staticSpecs_;
+}
+
 const CommandSpec* CommandRegistry::find(std::string_view opName) const noexcept {
-    for (const auto& spec : specs_) {
+    for (const auto& spec : entries()) {
         if (spec.name == opName) {
             return &spec;
         }
@@ -5887,7 +8111,11 @@ std::optional<MutationDomain> classifyOpSpecDomain(std::string_view opOrJson) {
     }
 
     if (trimmed.front() == '{' || trimmed.front() == '[') {
-        const Ordered parsed = Ordered::parse(trimmed);
+        Ordered parsed;
+        std::string parseErr;
+        if (!savejson::parseStrict(trimmed, parsed, parseErr, savejson::kMaxJsonDepth)) {
+            return std::nullopt;
+        }
         if (parsed.is_object()) {
             const std::string opName = getStringOr(parsed, "op");
             if (opName.empty()) {
@@ -5923,6 +8151,85 @@ std::optional<MutationDomain> classifyOpSpecDomain(std::string_view opOrJson) {
     }
 
     return classifyOpDomain(trimmed);
+}
+
+// ── Outcome Serialization Helper ────────────────────────────────────────────
+
+std::string serializeOpOutcomeEnvelope(const TimelineOpOutcome& out, bool includeDocument) {
+    Ordered env = Ordered::object();
+    env["ok"] = true;
+    env["changed"] = out.changed;
+    env["revision"] = out.revision;
+    if (!out.domain.empty()) {
+        env["domain"] = out.domain;
+    }
+    if (includeDocument) {
+        env["document"] = out.document;
+    }
+    env["delta"] = out.delta;
+    env["inverseDelta"] = out.inverseDelta;
+    env["idMap"] = out.idMap;
+    return savejson::stringify(env, 0);
+}
+
+std::string serializeDeltaOutcomeEnvelope(const TimelineApplyDeltaOutcome& out, bool includeDocument) {
+    Ordered env = Ordered::object();
+    env["ok"] = true;
+    env["changed"] = out.changed;
+    env["revision"] = out.revision;
+    if (!out.domain.empty()) {
+        env["domain"] = out.domain;
+    }
+    if (includeDocument) {
+        env["document"] = out.document;
+    }
+    env["inverseDelta"] = out.inverseDelta;
+    return savejson::stringify(env, 0);
+}
+
+// Applies one op to `working` (outer root when wrapped, doc itself when bare),
+// routing envelope metadata writes cleanly so each field is written exactly once (CPP-22).
+OpExecResult executeOpOnWorking(
+    const CommandSpec& spec,
+    std::string_view opName,
+    Ordered& working,
+    bool wrapped,
+    const Ordered& op,
+    std::string_view idSeed,
+    std::uint64_t batchOpIndex) {
+    const bool touchesEnvelopeName =
+        wrapped && (opName == "setTimelineMeta" || opName == "replaceTimeline") && hasKey(op, "name");
+
+    if (touchesEnvelopeName) {
+        const Ordered& nameVal = op.at("name");
+        if (!nameVal.is_string()) {
+            return makeOpError("invalid_argument", std::string(opName) + ".name must be string");
+        }
+        Ordered innerOp = op;
+        innerOp.erase("name");
+        // Write inner fields first (without "name"), then update envelope working["name"].
+        // Never retain an inner reference across structural edits to `working` (CPP-1).
+        OpExecResult res;
+        if (opName == "setTimelineMeta" && innerOp.size() == 1U) {
+            // Only "name" was supplied: inner doc untouched.
+            res = OpExecResult{true, false, {}, {}, Ordered::object()};
+        } else {
+            Ordered& inner = innerDocRef(working, wrapped);
+            res = spec.handler(inner, innerOp, idSeed, batchOpIndex);
+            if (!res.ok) {
+                return res;
+            }
+        }
+        const bool hadEnvName = hasKey(working, "name");
+        if (!hadEnvName || working.at("name") != nameVal) {
+            working["name"] = nameVal;
+            res.changed = true;
+        }
+        return res;
+    }
+
+    Ordered& inner = innerDocRef(working, wrapped);
+    return spec.handler(inner, op, idSeed, batchOpIndex);
 }
 
 // ── TimelineDocumentCore Implementation ─────────────────────────────────────
@@ -6018,45 +8325,67 @@ savejson::Ordered TimelineDocumentCore::computeDelta(
         }
     }
 
-    // 5. Metadata (all other keys)
+    // 5. Metadata (partitioned cleanly between envelope and inner doc so set & unset are strictly disjoint, CPP-22).
     Ordered setObj = Ordered::object();
     Ordered unsetArr = Ordered::array();
-    for (const auto& [k, v] : after.items()) {
-        if (isTopLevelRowKey(k) && (k != "mediaTracks" || canDiffMt)) {
-            continue;
-        }
-        const auto prevIt = before.find(k);
-        if (prevIt == before.end() || *prevIt != v) {
-            setObj[k] = v;
-        }
-    }
-    for (const auto& [k, v] : before.items()) {
-        if (isTopLevelRowKey(k) && (k != "mediaTracks" || canDiffMt)) {
-            continue;
-        }
-        if (after.find(k) == after.end()) {
-            unsetArr.push_back(k);
-        }
-    }
+    std::unordered_set<std::string> envelopeHandled;
+    std::unordered_set<std::string> setKeys;
+    std::unordered_set<std::string> unsetKeys;
+
     if (wrapped) {
         for (const auto& [k, v] : afterRoot.items()) {
             if (k == "document") {
                 continue;
             }
+            envelopeHandled.insert(k);
             const auto prevIt = beforeRoot.find(k);
             if (prevIt == beforeRoot.end() || *prevIt != v) {
-                setObj[k] = v;
+                if (setKeys.insert(k).second) {
+                    setObj[k] = v;
+                }
             }
         }
         for (const auto& [k, v] : beforeRoot.items()) {
             if (k == "document") {
                 continue;
             }
+            envelopeHandled.insert(k);
             if (afterRoot.find(k) == afterRoot.end()) {
+                if (setKeys.find(k) == setKeys.end() && unsetKeys.insert(k).second) {
+                    unsetArr.push_back(k);
+                }
+            }
+        }
+    }
+
+    for (const auto& [k, v] : after.items()) {
+        if (isTopLevelRowKey(k) && (k != "mediaTracks" || canDiffMt)) {
+            continue;
+        }
+        if (envelopeHandled.find(k) != envelopeHandled.end()) {
+            continue;
+        }
+        const auto prevIt = before.find(k);
+        if (prevIt == before.end() || *prevIt != v) {
+            if (unsetKeys.find(k) == unsetKeys.end() && setKeys.insert(k).second) {
+                setObj[k] = v;
+            }
+        }
+    }
+    for (const auto& [k, v] : before.items()) {
+        if (isTopLevelRowKey(k) && (k != "mediaTracks" || canDiffMt)) {
+            continue;
+        }
+        if (envelopeHandled.find(k) != envelopeHandled.end()) {
+            continue;
+        }
+        if (after.find(k) == after.end()) {
+            if (setKeys.find(k) == setKeys.end() && unsetKeys.insert(k).second) {
                 unsetArr.push_back(k);
             }
         }
     }
+
     if (!setObj.empty() || !unsetArr.empty()) {
         Ordered meta = Ordered::object();
         meta["set"] = std::move(setObj);
@@ -6067,66 +8396,76 @@ savejson::Ordered TimelineDocumentCore::computeDelta(
     return delta;
 }
 
-TimelineOpOutcome TimelineDocumentCore::init(std::string_view initialJson) {
-    if (initialJson.empty()) {
-        doc_ = makeDefaultDocument();
-        wrapped_ = false;
-        revision_ = 0;
-
-        TimelineOpOutcome out;
-        out.ok = true;
-        out.changed = true;
-        out.revision = revision_;
-        out.domain = "global";
-        out.document = doc_;
-        out.delta = Ordered::object();
-        out.inverseDelta = Ordered::object();
-        out.idMap = Ordered::object();
-        return out;
-    }
-
-    Ordered parsed = Ordered::parse(initialJson);
-    if (!parsed.is_object()) {
-        return makeOutcomeError("invalid_argument", "Initial timeline document must be a JSON object", revision_);
-    }
-
+TimelineOpOutcome TimelineDocumentCore::init(
+    std::string_view initialJson,
+    bool includeDocument,
+    std::string* preSerializedEnvelope) {
+    Ordered parsed;
     bool wrapped = false;
-    if (!hasKey(parsed, "clips") && !hasKey(parsed, "tracks") &&
-        hasKey(parsed, "document") && parsed.at("document").is_object()) {
-        wrapped = true;
-    }
-    Ordered& inner = innerDocRef(parsed, wrapped);
-    if (const Ordered* t = findField(inner, "tracks"); t != nullptr && !hasUniqueRowIds(*t)) {
-        return makeOutcomeError("invalid_argument", "Timeline tracks must have unique non-empty IDs", revision_);
-    }
-    if (const Ordered* c = findField(inner, "clips"); c != nullptr && !hasUniqueRowIds(*c)) {
-        return makeOutcomeError("invalid_argument", "Timeline clips must have unique non-empty IDs", revision_);
-    }
-    if (const Ordered* m = findField(inner, "markers"); m != nullptr && !hasUniqueRowIds(*m)) {
-        return makeOutcomeError("invalid_argument", "Timeline markers must have unique non-empty IDs", revision_);
+
+    if (initialJson.empty()) {
+        parsed = makeDefaultDocument();
+    } else {
+        std::string parseErr;
+        if (!savejson::parseStrict(initialJson, parsed, parseErr, savejson::kMaxJsonDepth)) {
+            return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+        }
+        if (!parsed.is_object()) {
+            return makeOutcomeError("invalid_argument", "Initial timeline document must be a JSON object", revision_);
+        }
+        if (!hasKey(parsed, "clips") && !hasKey(parsed, "tracks") &&
+            hasKey(parsed, "document") && parsed.at("document").is_object()) {
+            wrapped = true;
+        }
+        const Ordered& inner = innerDocConstRef(parsed, wrapped);
+        if (const Ordered* t = findField(inner, "tracks"); t != nullptr && !hasUniqueRowIds(*t)) {
+            return makeOutcomeError("invalid_argument", "Timeline tracks must have unique non-empty IDs", revision_);
+        }
+        if (const Ordered* c = findField(inner, "clips"); c != nullptr && !hasUniqueRowIds(*c)) {
+            return makeOutcomeError("invalid_argument", "Timeline clips must have unique non-empty IDs", revision_);
+        }
+        if (const Ordered* m = findField(inner, "markers"); m != nullptr && !hasUniqueRowIds(*m)) {
+            return makeOutcomeError("invalid_argument", "Timeline markers must have unique non-empty IDs", revision_);
+        }
     }
 
-    doc_ = std::move(parsed);
-    wrapped_ = wrapped;
-    revision_ = 0;
-
+    // Prepare outcome and optional serialization BEFORE committing live state (CPP-6).
     TimelineOpOutcome out;
     out.ok = true;
     out.changed = true;
-    out.revision = revision_;
+    out.revision = 0;
     out.domain = "global";
-    out.document = doc_;
+    out.document = includeDocument ? parsed : Ordered::object();
     out.delta = Ordered::object();
     out.inverseDelta = Ordered::object();
     out.idMap = Ordered::object();
+
+    std::string serialized;
+    if (preSerializedEnvelope != nullptr) {
+        serialized = serializeOpOutcomeEnvelope(out, includeDocument);
+    }
+
+    // Nonthrowing commit.
+    doc_.swap(parsed);
+    wrapped_ = wrapped;
+    revision_ = 0;
+    if (preSerializedEnvelope != nullptr) {
+        *preSerializedEnvelope = std::move(serialized);
+    }
     return out;
 }
 
 TimelineOpOutcome TimelineDocumentCore::applyOp(
     std::string_view opJson,
     std::string_view idSeed,
-    std::uint64_t batchOpIndex) {
-    const Ordered op = Ordered::parse(opJson);
+    std::uint64_t batchOpIndex,
+    bool includeDocument,
+    std::string* preSerializedEnvelope) {
+    Ordered op;
+    std::string parseErr;
+    if (!savejson::parseStrict(opJson, op, parseErr, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+    }
     if (!op.is_object()) {
         return makeOutcomeError("invalid_argument", "Timeline op must be a JSON object", revision_);
     }
@@ -6140,43 +8479,64 @@ TimelineOpOutcome TimelineDocumentCore::applyOp(
     }
 
     Ordered working = doc_;
-    Ordered& inner = innerDocRef(working, wrapped_);
-    OpExecResult res = spec->handler(inner, op, idSeed, batchOpIndex);
+    OpExecResult res = executeOpOnWorking(*spec, opName, working, wrapped_, op, idSeed, batchOpIndex);
     if (!res.ok) {
         return makeOutcomeError(std::move(res.errorCode), std::move(res.errorMessage), revision_);
     }
 
-    // Propagate envelope name if wrapped and op updated name.
-    if (wrapped_ && (opName == "setTimelineMeta" || opName == "replaceTimeline") && hasKey(op, "name")) {
-        working["name"] = op.at("name");
+    const bool netChanged = (working != doc_);
+    if (netChanged && revision_ == std::numeric_limits<std::int64_t>::max()) {
+        return makeOutcomeError("revision_overflow", "Document revision overflow", revision_);
+    }
+    if (netChanged && !savejson::checkDepth(working, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_argument", "Resulting document exceeds maximum JSON nesting depth", revision_);
     }
 
+    const std::int64_t nextRevision = netChanged ? (revision_ + 1) : revision_;
     Ordered delta = Ordered::object();
     Ordered inverseDelta = Ordered::object();
-    const bool netChanged = res.changed && (working != doc_);
     if (netChanged) {
         delta = computeDelta(doc_, working, wrapped_);
         inverseDelta = computeDelta(working, doc_, wrapped_);
-        doc_ = std::move(working);
-        ++revision_;
     }
 
+    // Prepare entire outcome and optional serialization BEFORE committing live state (CPP-6).
     TimelineOpOutcome out;
     out.ok = true;
     out.changed = netChanged;
-    out.revision = revision_;
+    out.revision = nextRevision;
     out.domain = std::string(domainToString(spec->domain));
-    out.document = doc_;
+    out.document = includeDocument ? (netChanged ? working : doc_) : Ordered::object();
     out.delta = std::move(delta);
     out.inverseDelta = std::move(inverseDelta);
     out.idMap = std::move(res.idMap);
+
+    std::string serialized;
+    if (preSerializedEnvelope != nullptr) {
+        serialized = serializeOpOutcomeEnvelope(out, includeDocument);
+    }
+
+    // Nonthrowing commit.
+    if (netChanged) {
+        doc_.swap(working);
+        revision_ = nextRevision;
+    }
+    if (preSerializedEnvelope != nullptr) {
+        *preSerializedEnvelope = std::move(serialized);
+    }
     return out;
 }
 
 TimelineOpOutcome TimelineDocumentCore::applyBatch(
     std::string_view opsJson,
-    std::string_view idSeed) {
-    const Ordered ops = Ordered::parse(opsJson);
+    std::string_view idSeed,
+    bool includeDocument,
+    std::string* preSerializedEnvelope) {
+    Ordered ops;
+    std::string parseErr;
+    if (!savejson::parseStrict(opsJson, ops, parseErr, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+    }
     if (!ops.is_array()) {
         return makeOutcomeError("invalid_argument", "Timeline applyBatch requires a JSON array of ops", revision_);
     }
@@ -6185,7 +8545,6 @@ TimelineOpOutcome TimelineDocumentCore::applyBatch(
     }
 
     Ordered working = doc_;
-    bool anyChanged = false;
     Ordered mergedIdMap = Ordered::object();
     std::optional<MutationDomain> batchDomain;
 
@@ -6205,16 +8564,10 @@ TimelineOpOutcome TimelineDocumentCore::applyBatch(
             batchDomain = MutationDomain::Global;
         }
 
-        Ordered& inner = innerDocRef(working, wrapped_);
-        OpExecResult res = spec->handler(inner, ops[i], idSeed, static_cast<std::uint64_t>(i));
+        OpExecResult res = executeOpOnWorking(
+            *spec, opName, working, wrapped_, ops[i], idSeed, static_cast<std::uint64_t>(i));
         if (!res.ok) {
             return makeOutcomeError(std::move(res.errorCode), std::move(res.errorMessage), revision_, i);
-        }
-        if (wrapped_ && (opName == "setTimelineMeta" || opName == "replaceTimeline") && hasKey(ops[i], "name")) {
-            working["name"] = ops[i].at("name");
-        }
-        if (res.changed) {
-            anyChanged = true;
         }
         if (res.idMap.is_object()) {
             for (const auto& [k, v] : res.idMap.items()) {
@@ -6224,31 +8577,62 @@ TimelineOpOutcome TimelineDocumentCore::applyBatch(
         }
     }
 
+    const bool netChanged = (working != doc_);
+    if (netChanged && revision_ == std::numeric_limits<std::int64_t>::max()) {
+        return makeOutcomeError("revision_overflow", "Document revision overflow", revision_);
+    }
+    if (netChanged && !savejson::checkDepth(working, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_argument", "Resulting document exceeds maximum JSON nesting depth", revision_);
+    }
+
+    const std::int64_t nextRevision = netChanged ? (revision_ + 1) : revision_;
     Ordered delta = Ordered::object();
     Ordered inverseDelta = Ordered::object();
-    const bool netChanged = anyChanged && (working != doc_);
     if (netChanged) {
         delta = computeDelta(doc_, working, wrapped_);
         inverseDelta = computeDelta(working, doc_, wrapped_);
-        doc_ = std::move(working);
-        ++revision_;
     }
 
+    // Prepare entire outcome and optional serialization BEFORE committing live state (CPP-6).
     TimelineOpOutcome out;
     out.ok = true;
     out.changed = netChanged;
-    out.revision = revision_;
+    out.revision = nextRevision;
     out.domain = std::string(domainToString(batchDomain.value_or(MutationDomain::Global)));
-    out.document = doc_;
+    out.document = includeDocument ? (netChanged ? working : doc_) : Ordered::object();
     out.delta = std::move(delta);
     out.inverseDelta = std::move(inverseDelta);
     out.idMap = std::move(mergedIdMap);
+
+    std::string serialized;
+    if (preSerializedEnvelope != nullptr) {
+        serialized = serializeOpOutcomeEnvelope(out, includeDocument);
+    }
+
+    // Nonthrowing commit.
+    if (netChanged) {
+        doc_.swap(working);
+        revision_ = nextRevision;
+    }
+    if (preSerializedEnvelope != nullptr) {
+        *preSerializedEnvelope = std::move(serialized);
+    }
     return out;
 }
 
-TimelineApplyDeltaOutcome TimelineDocumentCore::applyDelta(std::string_view deltaJson) {
+TimelineApplyDeltaOutcome TimelineDocumentCore::applyDelta(
+    std::string_view deltaJson,
+    bool includeDocument,
+    std::string* preSerializedEnvelope) {
     TimelineApplyDeltaOutcome out;
-    const Ordered delta = Ordered::parse(deltaJson);
+    Ordered delta;
+    std::string parseErr;
+    if (!savejson::parseStrict(deltaJson, delta, parseErr, savejson::kMaxJsonDepth)) {
+        out.errorCode = "invalid_json";
+        out.errorMessage = std::move(parseErr);
+        out.revision = revision_;
+        return out;
+    }
     if (!delta.is_object()) {
         out.errorCode = "invalid_argument";
         out.errorMessage = "Timeline delta must be a JSON object";
@@ -6260,8 +8644,11 @@ TimelineApplyDeltaOutcome TimelineDocumentCore::applyDelta(std::string_view delt
         out.changed = false;
         out.revision = revision_;
         out.domain = "meta";
-        out.document = doc_;
+        out.document = includeDocument ? doc_ : Ordered::object();
         out.inverseDelta = Ordered::object();
+        if (preSerializedEnvelope != nullptr) {
+            *preSerializedEnvelope = serializeDeltaOutcomeEnvelope(out, includeDocument);
+        }
         return out;
     }
     if (getStringOr(delta, "kind") != "timeline") {
@@ -6272,7 +8659,6 @@ TimelineApplyDeltaOutcome TimelineDocumentCore::applyDelta(std::string_view delt
     }
 
     Ordered working = doc_;
-    Ordered& inner = innerDocRef(working, wrapped_);
     std::string err;
 
     // 1. Clips
@@ -6291,6 +8677,7 @@ TimelineApplyDeltaOutcome TimelineDocumentCore::applyDelta(std::string_view delt
         if (const Ordered* v = findField(delta, "clipsPresent")) {
             clipPatch["present"] = *v;
         }
+        Ordered& inner = innerDocRef(working, wrapped_);
         bool present = hasKey(inner, "clips") && inner.at("clips").is_array();
         Ordered rows = present ? inner.at("clips") : Ordered::array();
         if (!applyRowDiff(rows, present, "clip", clipPatch, err)) {
@@ -6308,6 +8695,7 @@ TimelineApplyDeltaOutcome TimelineDocumentCore::applyDelta(std::string_view delt
 
     // 2. Tracks
     if (const Ordered* trackPatch = findField(delta, "tracks")) {
+        Ordered& inner = innerDocRef(working, wrapped_);
         bool present = hasKey(inner, "tracks") && inner.at("tracks").is_array();
         Ordered rows = present ? inner.at("tracks") : Ordered::array();
         if (!applyRowDiff(rows, present, "track", *trackPatch, err)) {
@@ -6325,6 +8713,7 @@ TimelineApplyDeltaOutcome TimelineDocumentCore::applyDelta(std::string_view delt
 
     // 3. Markers
     if (const Ordered* markerPatch = findField(delta, "markers")) {
+        Ordered& inner = innerDocRef(working, wrapped_);
         bool present = hasKey(inner, "markers") && inner.at("markers").is_array();
         Ordered rows = present ? inner.at("markers") : Ordered::array();
         if (!applyRowDiff(rows, present, "marker", *markerPatch, err)) {
@@ -6342,6 +8731,7 @@ TimelineApplyDeltaOutcome TimelineDocumentCore::applyDelta(std::string_view delt
 
     // 4. MediaTracks
     if (const Ordered* mtPatch = findField(delta, "mediaTracks")) {
+        Ordered& inner = innerDocRef(working, wrapped_);
         bool present = hasKey(inner, "mediaTracks") && inner.at("mediaTracks").is_array();
         Ordered rows = present ? inner.at("mediaTracks") : Ordered::array();
         if (!applyRowDiff(rows, present, "mediaTrack", *mtPatch, err)) {
@@ -6357,7 +8747,8 @@ TimelineApplyDeltaOutcome TimelineDocumentCore::applyDelta(std::string_view delt
         }
     }
 
-    // 5. Metadata
+    // 5. Metadata — process envelope changes FIRST and NEVER hold an inner ref
+    // across structural edits to `working` (CPP-1, CPP-22).
     if (const Ordered* meta = findField(delta, "metadata")) {
         if (!meta->is_object()) {
             out.errorCode = "invalid_argument";
@@ -6374,19 +8765,25 @@ TimelineApplyDeltaOutcome TimelineDocumentCore::applyDelta(std::string_view delt
             out.revision = revision_;
             return out;
         }
+
+        // Validate keys and separate envelope vs inner edits before mutating `working`.
+        std::vector<std::pair<std::string, Ordered>> envSets;
+        std::vector<std::pair<std::string, Ordered>> innerSets;
+        std::vector<std::string> envUnsets;
+        std::vector<std::string> innerUnsets;
+
         if (setVal != nullptr) {
             for (const auto& [k, v] : setVal->items()) {
-                if (k == "clips" || k == "tracks" || k == "markers") {
+                if (k == "clips" || k == "tracks" || k == "markers" || k == "document") {
                     out.errorCode = "invalid_argument";
-                    out.errorMessage = "metadata delta cannot set row arrays";
+                    out.errorMessage = "metadata delta cannot set row arrays or document";
                     out.revision = revision_;
                     return out;
                 }
-                if (wrapped_ && (k == "id" || k == "projectId" || k == "name" ||
-                                 k == "createdAt" || k == "updatedAt")) {
-                    working[k] = v;
+                if (wrapped_ && (isEnvelopeField(k) || hasKey(working, k))) {
+                    envSets.emplace_back(k, v);
                 } else {
-                    inner[k] = v;
+                    innerSets.emplace_back(k, v);
                 }
             }
         }
@@ -6399,34 +8796,83 @@ TimelineApplyDeltaOutcome TimelineDocumentCore::applyDelta(std::string_view delt
                     return out;
                 }
                 const std::string k = kVal.get<std::string>();
-                if (k == "clips" || k == "tracks" || k == "markers") {
+                if (k == "clips" || k == "tracks" || k == "markers" || k == "document") {
                     out.errorCode = "invalid_argument";
-                    out.errorMessage = "metadata delta cannot unset row arrays";
+                    out.errorMessage = "metadata delta cannot unset row arrays or document";
                     out.revision = revision_;
                     return out;
                 }
-                if (wrapped_ && working.find(k) != working.end() && k != "document") {
-                    working.erase(k);
+                if (wrapped_ && hasKey(working, k)) {
+                    envUnsets.push_back(k);
+                } else if (wrapped_ && isEnvelopeField(k) && !hasKey(innerDocConstRef(working, wrapped_), k)) {
+                    envUnsets.push_back(k);
+                } else {
+                    innerUnsets.push_back(k);
                 }
+            }
+        }
+
+        // Apply envelope edits first (may reallocate `working`).
+        for (const auto& [k, v] : envSets) {
+            working[k] = v;
+        }
+        for (const auto& k : envUnsets) {
+            working.erase(k);
+        }
+
+        // Reacquire inner reference AFTER all envelope structural edits (CPP-1).
+        if (!innerSets.empty() || !innerUnsets.empty()) {
+            Ordered& inner = innerDocRef(working, wrapped_);
+            for (const auto& [k, v] : innerSets) {
+                inner[k] = v;
+            }
+            for (const auto& k : innerUnsets) {
                 inner.erase(k);
             }
         }
     }
 
     const bool changed = (working != doc_);
+    if (changed && revision_ == std::numeric_limits<std::int64_t>::max()) {
+        out.errorCode = "revision_overflow";
+        out.errorMessage = "Document revision overflow";
+        out.revision = revision_;
+        return out;
+    }
+    if (changed && !savejson::checkDepth(working, savejson::kMaxJsonDepth)) {
+        out.errorCode = "invalid_argument";
+        out.errorMessage = "Resulting document exceeds maximum JSON nesting depth";
+        out.revision = revision_;
+        return out;
+    }
+
+    const std::int64_t nextRevision = changed ? (revision_ + 1) : revision_;
     Ordered inverseDelta = Ordered::object();
     if (changed) {
         inverseDelta = computeDelta(working, doc_, wrapped_);
-        doc_ = std::move(working);
-        ++revision_;
     }
 
+    // Prepare entire outcome and optional serialization BEFORE committing live state (CPP-6).
     out.ok = true;
     out.changed = changed;
-    out.revision = revision_;
+    out.revision = nextRevision;
     out.domain = std::string(domainToString(classifyDeltaDomain(delta)));
-    out.document = doc_;
+    out.document = includeDocument ? (changed ? working : doc_) : Ordered::object();
     out.inverseDelta = std::move(inverseDelta);
+
+    std::string serialized;
+    if (preSerializedEnvelope != nullptr) {
+        serialized = serializeDeltaOutcomeEnvelope(out, includeDocument);
+    }
+
+    // Nonthrowing commit.
+    if (changed) {
+        doc_.swap(working);
+        revision_ = nextRevision;
+    }
+    if (preSerializedEnvelope != nullptr) {
+        *preSerializedEnvelope = std::move(serialized);
+    }
     return out;
 }
 

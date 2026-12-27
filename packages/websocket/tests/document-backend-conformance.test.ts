@@ -2699,6 +2699,39 @@ describe.each([
       });
     });
 
+    it("model3d: rejects bare model asset without hydrated scene (ASTRA-DOC-BE-7)", async () => {
+      const bareAssetId = hexId(8510);
+      await Asset.create({
+        id: bareAssetId,
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: "bare.glb",
+        content_type: "model/gltf-binary",
+        workspace_path: "Models/bare.glb",
+        revision: 0
+      });
+
+      await expect(
+        backend.applyOp({
+          userId: OWNER_ID,
+          kind: "model3d",
+          id: bareAssetId,
+          op: {
+            op: "add_object",
+            kind: "box",
+            name: "Crate"
+          },
+          expectedRevision: 0,
+          mutationId: hexId(8511)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError &&
+          err.details?.["code"] === "model3d_codec_unavailable" &&
+          err.details?.["reason"] === "missing_scene"
+      );
+    });
+
     it("model3d: applyOp, idSeed, applyBatch + failedIndex rollback, undo/redo + getDeltasSince contiguity, checkpoint (no version table), and emitUiHint", async () => {
       const assetId = hexId(8500);
       await Asset.create({
@@ -2708,6 +2741,7 @@ describe.each([
         name: "scene.glb",
         content_type: "model/gltf-binary",
         workspace_path: "Models/scene.glb",
+        metadata: { scene: { version: 1, objects: [], selectedTarget: null } },
         revision: 0
       });
 

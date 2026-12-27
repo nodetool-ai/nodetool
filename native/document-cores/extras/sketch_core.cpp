@@ -114,6 +114,109 @@ bool isValidLayerType(std::string_view type) noexcept {
     return type == "raster" || type == "mask" || type == "group" || type == "vector";
 }
 
+bool validateCanvasObject(const Ordered& canvas, OpError& err) {
+    if (!canvas.is_object()) {
+        err = OpError{"invalid_argument", "canvas must be an object"};
+        return false;
+    }
+    if (!validateNoInlineBase64Value(canvas, err)) {
+        return false;
+    }
+    if (canvas.contains("width") && (!isFiniteJsonNumber(canvas["width"]) || canvas["width"].get<double>() <= 0.0)) {
+        err = OpError{"invalid_argument", "canvas.width must be a positive finite number"};
+        return false;
+    }
+    if (canvas.contains("height") && (!isFiniteJsonNumber(canvas["height"]) || canvas["height"].get<double>() <= 0.0)) {
+        err = OpError{"invalid_argument", "canvas.height must be a positive finite number"};
+        return false;
+    }
+    if (canvas.contains("backgroundColor") && !canvas["backgroundColor"].is_string()) {
+        err = OpError{"invalid_argument", "canvas.backgroundColor must be a string"};
+        return false;
+    }
+    return true;
+}
+
+bool validateLayerFields(const Ordered& layer, bool isPatch, OpError& err) {
+    if (!layer.is_object()) {
+        err = OpError{"invalid_argument", isPatch ? "patch must be an object" : "layer must be an object"};
+        return false;
+    }
+    if (!validateNoInlineBase64Value(layer, err)) {
+        return false;
+    }
+    if (layer.contains("name") && !layer["name"].is_string()) {
+        err = OpError{"invalid_argument", "layer.name must be a string"};
+        return false;
+    }
+    if (layer.contains("type") && (!layer["type"].is_string() || !isValidLayerType(layer["type"].get<std::string>()))) {
+        err = OpError{"invalid_argument", "layer.type must be raster|mask|group|vector"};
+        return false;
+    }
+    if (layer.contains("visible") && !layer["visible"].is_boolean()) {
+        err = OpError{"invalid_argument", "layer.visible must be boolean"};
+        return false;
+    }
+    if (layer.contains("locked") && !layer["locked"].is_boolean()) {
+        err = OpError{"invalid_argument", "layer.locked must be boolean"};
+        return false;
+    }
+    if (layer.contains("opacity") &&
+        (!isFiniteJsonNumber(layer["opacity"]) ||
+         layer["opacity"].get<double>() < 0.0 ||
+         layer["opacity"].get<double>() > 1.0)) {
+        err = OpError{"invalid_argument", "layer.opacity must be a finite number in [0, 1]"};
+        return false;
+    }
+    if (layer.contains("blendMode") &&
+        (!layer["blendMode"].is_string() || layer["blendMode"].get<std::string>().empty())) {
+        err = OpError{"invalid_argument", "layer.blendMode must be a non-empty string"};
+        return false;
+    }
+    if (layer.contains("parentId") && !layer["parentId"].is_null() && !layer["parentId"].is_string()) {
+        err = OpError{"invalid_argument", "layer.parentId must be string or null"};
+        return false;
+    }
+    if (layer.contains("exposedAsInput") && !layer["exposedAsInput"].is_boolean()) {
+        err = OpError{"invalid_argument", "layer.exposedAsInput must be boolean"};
+        return false;
+    }
+    if (layer.contains("exposedAsOutput") && !layer["exposedAsOutput"].is_boolean()) {
+        err = OpError{"invalid_argument", "layer.exposedAsOutput must be boolean"};
+        return false;
+    }
+    if (layer.contains("transform") && !validateTransformObject(layer["transform"], err)) {
+        return false;
+    }
+    if (layer.contains("contentBounds") && !layer["contentBounds"].is_null() &&
+        !validateBoundsObject(layer["contentBounds"], err)) {
+        return false;
+    }
+    if (!isPatch) {
+        if (!layer.contains("name") || !layer["name"].is_string()) {
+            err = OpError{"invalid_argument", "layer requires string 'name'"};
+            return false;
+        }
+        if (!layer.contains("type") || !layer["type"].is_string() ||
+            !isValidLayerType(layer["type"].get<std::string>())) {
+            err = OpError{"invalid_argument", "layer requires valid 'type'"};
+            return false;
+        }
+    }
+    return true;
+}
+
+bool validateSketchSetup(const Ordered& setup, OpError& err) {
+    if (setup.is_null()) {
+        return true;
+    }
+    if (!setup.is_object()) {
+        err = OpError{"invalid_argument", "sketch setup must be an object or null"};
+        return false;
+    }
+    return validateNoInlineBase64Value(setup, err);
+}
+
 std::vector<std::string> collectLayerIds(const Ordered& layers) {
     std::vector<std::string> ids;
     ids.reserve(layers.size());
@@ -212,6 +315,18 @@ bool initSketchDocument(const Ordered& parsed, Ordered& outDoc, bool& outWrapped
     } else {
         outWrapped = false;
         ensureSketchStructure(outDoc);
+    }
+    Ordered& root = sketchRoot(outDoc, outWrapped);
+    if (!validateCanvasObject(root["canvas"], err)) {
+        return false;
+    }
+    if (root.contains("setup") && !validateSketchSetup(root["setup"], err)) {
+        return false;
+    }
+    for (const auto& layer : root["layers"]) {
+        if (!validateLayerFields(layer, false, err)) {
+            return false;
+        }
     }
     return true;
 }
@@ -340,7 +455,14 @@ SingleOpResult executeSketchOp(
         if (!targetIdx.has_value()) {
             return res;
         }
-        const bool cascade = op.value("cascadeChildren", true);
+        bool cascade = true;
+        if (op.contains("cascadeChildren")) {
+            if (!op["cascadeChildren"].is_boolean()) {
+                res.error = OpError{"invalid_argument", "removeLayer cascadeChildren must be a boolean"};
+                return res;
+            }
+            cascade = op["cascadeChildren"].get<bool>();
+        }
         const std::string targetId = ids[*targetIdx];
 
         std::unordered_set<std::string> removed;
@@ -404,27 +526,12 @@ SingleOpResult executeSketchOp(
             return res;
         }
         const Ordered& patchObj = op["patch"];
-        if (!validateNoInlineBase64Value(patchObj, res.error)) {
+        if (!validateLayerFields(patchObj, true, res.error)) {
             return res;
         }
         const auto ids = collectLayerIds(layers);
         const auto idx = resolveIdIndex(ids, op["layerId"].get<std::string>(), res.error, "Layer");
         if (!idx.has_value()) {
-            return res;
-        }
-        if (patchObj.contains("opacity")) {
-            if (!isFiniteJsonNumber(patchObj["opacity"]) ||
-                patchObj["opacity"].get<double>() < 0.0 ||
-                patchObj["opacity"].get<double>() > 1.0) {
-                res.error = OpError{"invalid_argument", "patch.opacity must be in [0, 1]"};
-                return res;
-            }
-        }
-        if (patchObj.contains("transform") && !validateTransformObject(patchObj["transform"], res.error)) {
-            return res;
-        }
-        if (patchObj.contains("contentBounds") && !patchObj["contentBounds"].is_null() &&
-            !validateBoundsObject(patchObj["contentBounds"], res.error)) {
             return res;
         }
 
@@ -766,9 +873,12 @@ SingleOpResult executeSketchOp(
         }
         const auto layerIds = collectLayerIds(layers);
         OpError resolveErr;
-        if (const auto resolved = resolveIdIndex(layerIds, binding["layerId"].get<std::string>(), resolveErr, "Layer")) {
-            binding["layerId"] = layerIds[*resolved];
+        const auto resolved = resolveIdIndex(layerIds, binding["layerId"].get<std::string>(), resolveErr, "Layer");
+        if (!resolved.has_value()) {
+            res.error = std::move(resolveErr);
+            return res;
         }
+        binding["layerId"] = layerIds[*resolved];
         const std::string targetLayerId = binding["layerId"].get<std::string>();
         Ordered& bindings = bindingsArray(doc, wrapped);
         const Ordered before = bindings;
@@ -824,6 +934,9 @@ SingleOpResult executeSketchOp(
         }
         if (!op["setup"].is_object()) {
             res.error = OpError{"invalid_argument", "setSketchSetup setup must be an object or null"};
+            return res;
+        }
+        if (!validateSketchSetup(op["setup"], res.error)) {
             return res;
         }
         root["setup"] = op["setup"];
@@ -931,22 +1044,28 @@ Ordered computeSketchDelta(const Ordered& before, const Ordered& after, bool wra
     const Ordered& aBinds = aBindPtr != nullptr ? *aBindPtr : emptyArr;
     if (bBinds != aBinds) {
         std::unordered_map<std::string, const Ordered*> bBMap;
+        std::vector<std::string> bBOrder;
+        bBOrder.reserve(bBinds.size());
         for (const auto& b : bBinds) {
-            bBMap[b.value("layerId", std::string{})] = &b;
+            const std::string id = b.value("layerId", std::string{});
+            bBMap[id] = &b;
+            bBOrder.push_back(id);
         }
         std::unordered_set<std::string> aBIds;
+        std::vector<std::string> aBOrder;
+        aBOrder.reserve(aBinds.size());
         Ordered bRemoved = Ordered::array();
         Ordered bUpserted = Ordered::array();
         for (const auto& b : aBinds) {
             const std::string id = b.value("layerId", std::string{});
             aBIds.insert(id);
+            aBOrder.push_back(id);
             auto it = bBMap.find(id);
             if (it == bBMap.end() || *(it->second) != b) {
                 bUpserted.push_back(b);
             }
         }
-        for (const auto& b : bBinds) {
-            const std::string id = b.value("layerId", std::string{});
+        for (const auto& id : bBOrder) {
             if (!aBIds.contains(id)) {
                 bRemoved.push_back(id);
             }
@@ -958,20 +1077,49 @@ Ordered computeSketchDelta(const Ordered& before, const Ordered& after, bool wra
         if (!bUpserted.empty()) {
             bindsDelta["upserted"] = std::move(bUpserted);
         }
+        if (bBOrder != aBOrder) {
+            Ordered orderArr = Ordered::array();
+            for (const auto& id : aBOrder) {
+                orderArr.push_back(id);
+            }
+            bindsDelta["order"] = std::move(orderArr);
+        }
         delta["bindings"] = std::move(bindsDelta);
     }
 
-    // Canvas diff
-    if (bRoot.contains("canvas") && aRoot.contains("canvas") && bRoot["canvas"] != aRoot["canvas"]) {
+    // Canvas diff (encodes added/changed fields, removed fields via unset, and presence changes)
+    const bool bHasCanvas = bRoot.contains("canvas");
+    const bool aHasCanvas = aRoot.contains("canvas");
+    if (bHasCanvas != aHasCanvas) {
         Ordered cDelta = Ordered::object();
-        for (const char* k : {"width", "height", "backgroundColor"}) {
-            if (aRoot["canvas"].contains(k) &&
-                (!bRoot["canvas"].contains(k) || bRoot["canvas"][k] != aRoot["canvas"][k])) {
-                cDelta[k] = aRoot["canvas"][k];
-            }
-        }
-        if (!cDelta.empty()) {
+        cDelta["replaced"] = true;
+        cDelta["canvas"] = aHasCanvas ? aRoot["canvas"] : Ordered(nullptr);
+        delta["canvas"] = std::move(cDelta);
+    } else if (bHasCanvas && aHasCanvas && bRoot["canvas"] != aRoot["canvas"]) {
+        if (!bRoot["canvas"].is_object() || !aRoot["canvas"].is_object()) {
+            Ordered cDelta = Ordered::object();
+            cDelta["replaced"] = true;
+            cDelta["canvas"] = aRoot["canvas"];
             delta["canvas"] = std::move(cDelta);
+        } else {
+            Ordered cDelta = Ordered::object();
+            for (const auto& [k, v] : aRoot["canvas"].items()) {
+                if (!bRoot["canvas"].contains(k) || bRoot["canvas"][k] != v) {
+                    cDelta[k] = v;
+                }
+            }
+            Ordered unset = Ordered::array();
+            for (const auto& [k, v] : bRoot["canvas"].items()) {
+                if (!aRoot["canvas"].contains(k)) {
+                    unset.push_back(k);
+                }
+            }
+            if (!unset.empty()) {
+                cDelta["unset"] = std::move(unset);
+            }
+            if (!cDelta.empty()) {
+                delta["canvas"] = std::move(cDelta);
+            }
         }
     }
 
@@ -1015,15 +1163,25 @@ bool applySketchDelta(Ordered& doc, bool wrapped, const Ordered& delta, OpError&
     Ordered& root = sketchRoot(doc, wrapped);
     ensureSketchStructure(root);
 
-    if (delta.contains("layers") && delta["layers"].is_object()) {
+    if (delta.contains("layers")) {
+        if (!delta["layers"].is_object()) {
+            err = OpError{"invalid_delta", "sketch layers delta must be an object"};
+            return false;
+        }
         const Ordered& ld = delta["layers"];
         Ordered& layers = root["layers"];
-        if (ld.contains("removed") && ld["removed"].is_array()) {
+        if (ld.contains("removed")) {
+            if (!ld["removed"].is_array()) {
+                err = OpError{"invalid_delta", "sketch layers.removed must be an array"};
+                return false;
+            }
             std::unordered_set<std::string> rm;
             for (const auto& id : ld["removed"]) {
-                if (id.is_string()) {
-                    rm.insert(id.get<std::string>());
+                if (!id.is_string()) {
+                    err = OpError{"invalid_delta", "sketch layers.removed entries must be strings"};
+                    return false;
                 }
+                rm.insert(id.get<std::string>());
             }
             Ordered kept = Ordered::array();
             for (auto& l : layers) {
@@ -1033,10 +1191,19 @@ bool applySketchDelta(Ordered& doc, bool wrapped, const Ordered& delta, OpError&
             }
             layers = std::move(kept);
         }
-        if (ld.contains("upserted") && ld["upserted"].is_array()) {
+        if (ld.contains("upserted")) {
+            if (!ld["upserted"].is_array()) {
+                err = OpError{"invalid_delta", "sketch layers.upserted must be an array"};
+                return false;
+            }
             for (const auto& u : ld["upserted"]) {
-                if (!u.is_object() || !u.contains("id") || !u["id"].is_string()) {
-                    continue;
+                if (!u.is_object() || !u.contains("id") || !u["id"].is_string() ||
+                    u["id"].get<std::string>().empty()) {
+                    err = OpError{"invalid_delta", "sketch layers.upserted entries must have non-empty string 'id'"};
+                    return false;
+                }
+                if (!validateLayerFields(u, false, err)) {
+                    return false;
                 }
                 const std::string id = u["id"].get<std::string>();
                 bool found = false;
@@ -1052,39 +1219,37 @@ bool applySketchDelta(Ordered& doc, bool wrapped, const Ordered& delta, OpError&
                 }
             }
         }
-        if (ld.contains("order") && ld["order"].is_array()) {
-            std::unordered_map<std::string, Ordered> byId;
-            for (auto& l : layers) {
-                std::string lid = l.value("id", std::string{});
-                byId[std::move(lid)] = std::move(l);
+        if (ld.contains("order")) {
+            if (!reorderArrayDeterministically(
+                    layers,
+                    ld["order"],
+                    [](const Ordered& l) { return l.is_object() ? l.value("id", std::string{}) : std::string{}; },
+                    err,
+                    "sketch layers")) {
+                return false;
             }
-            Ordered reordered = Ordered::array();
-            for (const auto& idVal : ld["order"]) {
-                if (!idVal.is_string()) {
-                    continue;
-                }
-                auto it = byId.find(idVal.get<std::string>());
-                if (it != byId.end()) {
-                    reordered.push_back(std::move(it->second));
-                    byId.erase(it);
-                }
-            }
-            for (auto& [k, rem] : byId) {
-                reordered.push_back(std::move(rem));
-            }
-            layers = std::move(reordered);
         }
     }
 
-    if (delta.contains("bindings") && delta["bindings"].is_object()) {
+    if (delta.contains("bindings")) {
+        if (!delta["bindings"].is_object()) {
+            err = OpError{"invalid_delta", "sketch bindings delta must be an object"};
+            return false;
+        }
         const Ordered& bd = delta["bindings"];
         Ordered& binds = bindingsArray(doc, wrapped);
-        if (bd.contains("removed") && bd["removed"].is_array()) {
+        if (bd.contains("removed")) {
+            if (!bd["removed"].is_array()) {
+                err = OpError{"invalid_delta", "sketch bindings.removed must be an array"};
+                return false;
+            }
             std::unordered_set<std::string> rm;
             for (const auto& id : bd["removed"]) {
-                if (id.is_string()) {
-                    rm.insert(id.get<std::string>());
+                if (!id.is_string()) {
+                    err = OpError{"invalid_delta", "sketch bindings.removed entries must be strings"};
+                    return false;
                 }
+                rm.insert(id.get<std::string>());
             }
             Ordered kept = Ordered::array();
             for (auto& b : binds) {
@@ -1094,10 +1259,16 @@ bool applySketchDelta(Ordered& doc, bool wrapped, const Ordered& delta, OpError&
             }
             binds = std::move(kept);
         }
-        if (bd.contains("upserted") && bd["upserted"].is_array()) {
+        if (bd.contains("upserted")) {
+            if (!bd["upserted"].is_array()) {
+                err = OpError{"invalid_delta", "sketch bindings.upserted must be an array"};
+                return false;
+            }
             for (const auto& u : bd["upserted"]) {
-                if (!u.is_object() || !u.contains("layerId") || !u["layerId"].is_string()) {
-                    continue;
+                if (!u.is_object() || !u.contains("layerId") || !u["layerId"].is_string() ||
+                    u["layerId"].get<std::string>().empty()) {
+                    err = OpError{"invalid_delta", "sketch bindings.upserted entries must have non-empty string 'layerId'"};
+                    return false;
                 }
                 const std::string id = u["layerId"].get<std::string>();
                 bool found = false;
@@ -1113,11 +1284,69 @@ bool applySketchDelta(Ordered& doc, bool wrapped, const Ordered& delta, OpError&
                 }
             }
         }
+        if (bd.contains("order")) {
+            if (!reorderArrayDeterministically(
+                    binds,
+                    bd["order"],
+                    [](const Ordered& b) { return b.is_object() ? b.value("layerId", std::string{}) : std::string{}; },
+                    err,
+                    "sketch bindings")) {
+                return false;
+            }
+        }
     }
 
-    if (delta.contains("canvas") && delta["canvas"].is_object()) {
-        for (const auto& [k, v] : delta["canvas"].items()) {
-            root["canvas"][k] = v;
+    if (delta.contains("canvas")) {
+        if (!delta["canvas"].is_object()) {
+            err = OpError{"invalid_delta", "sketch canvas delta must be an object"};
+            return false;
+        }
+        const Ordered& cd = delta["canvas"];
+        if (cd.contains("replaced") && !cd["replaced"].is_boolean()) {
+            err = OpError{"invalid_delta", "sketch canvas delta 'replaced' must be boolean"};
+            return false;
+        }
+        if (cd.value("replaced", false)) {
+            if (!cd.contains("canvas")) {
+                err = OpError{"invalid_delta", "Replacement sketch canvas delta requires 'canvas'"};
+                return false;
+            }
+            if (cd["canvas"].is_null()) {
+                root.erase("canvas");
+            } else {
+                if (!validateCanvasObject(cd["canvas"], err)) {
+                    return false;
+                }
+                root["canvas"] = cd["canvas"];
+            }
+        } else {
+            if (!root.contains("canvas") || !root["canvas"].is_object()) {
+                root["canvas"] = Ordered::object();
+            }
+            Ordered nextCanvas = root["canvas"];
+            if (cd.contains("unset")) {
+                if (!cd["unset"].is_array()) {
+                    err = OpError{"invalid_delta", "sketch canvas.unset must be an array"};
+                    return false;
+                }
+                for (const auto& k : cd["unset"]) {
+                    if (!k.is_string()) {
+                        err = OpError{"invalid_delta", "sketch canvas.unset entries must be strings"};
+                        return false;
+                    }
+                    nextCanvas.erase(k.get<std::string>());
+                }
+            }
+            for (const auto& [k, v] : cd.items()) {
+                if (k == "unset" || k == "replaced") {
+                    continue;
+                }
+                nextCanvas[k] = v;
+            }
+            if (!validateCanvasObject(nextCanvas, err)) {
+                return false;
+            }
+            root["canvas"] = std::move(nextCanvas);
         }
     }
 
@@ -1125,6 +1354,9 @@ bool applySketchDelta(Ordered& doc, bool wrapped, const Ordered& delta, OpError&
         const Ordered& meta = delta["meta"];
         if (meta.contains("set") && meta["set"].is_object()) {
             for (const auto& [k, v] : meta["set"].items()) {
+                if (k == "setup" && !validateSketchSetup(v, err)) {
+                    return false;
+                }
                 root[k] = v;
             }
         }

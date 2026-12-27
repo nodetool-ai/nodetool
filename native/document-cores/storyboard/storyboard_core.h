@@ -3,6 +3,7 @@
 #include "common/save_json.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -48,11 +49,27 @@ public:
     // envelope ({name, document: {shots, ...}, ...}), preserving the caller's shape.
     StoryboardOpOutcome init(std::string_view initialJson);
 
+    // Transactional variant allowing callers to prepare serialized outputs from
+    // staged state before live state is swapped in.
+    using BeforeCommitFn = std::function<void(const StoryboardOpOutcome&)>;
+
+    StoryboardOpOutcome initWithOptions(
+        std::string_view initialJson,
+        bool includeDocument = true,
+        const BeforeCommitFn& beforeCommit = {});
+
     // Applies one canonical storyboard op with deterministic `idSeed` and `batchOpIndex`.
     StoryboardOpOutcome applyOp(
         std::string_view opJson,
         std::string_view idSeed,
         std::uint64_t batchOpIndex);
+
+    StoryboardOpOutcome applyOpWithOptions(
+        std::string_view opJson,
+        std::string_view idSeed,
+        std::uint64_t batchOpIndex,
+        bool includeDocument = true,
+        const BeforeCommitFn& beforeCommit = {});
 
     // Applies 1..64 ops atomically with deterministic (idSeed, batchOpIndex = 0..n-1).
     // On failure, state is unchanged and `failedIndex` identifies the failing op.
@@ -60,9 +77,22 @@ public:
         std::string_view opsJson,
         std::string_view idSeed);
 
+    StoryboardOpOutcome applyBatchWithOptions(
+        std::string_view opsJson,
+        std::string_view idSeed,
+        bool includeDocument = true,
+        const BeforeCommitFn& beforeCommit = {});
+
     // Applies a StoryboardDocumentDelta (e.g. remote ChangeEvent or undo/redo payload)
     // and returns the computed `inverseDelta`.
     StoryboardApplyDeltaOutcome applyDelta(std::string_view deltaJson);
+
+    using BeforeDeltaCommitFn = std::function<void(const StoryboardApplyDeltaOutcome&)>;
+
+    StoryboardApplyDeltaOutcome applyDeltaWithOptions(
+        std::string_view deltaJson,
+        bool includeDocument = true,
+        const BeforeDeltaCommitFn& beforeCommit = {});
 
     // Current storyboard document serialized via savejson::stringify.
     std::string getSnapshot(int indent = 0) const;

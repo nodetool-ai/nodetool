@@ -22,6 +22,7 @@
  */
 
 import {
+  isShortResourceId,
   workflowDocumentRevision,
   type DocumentDelta,
   type DocumentOperation,
@@ -47,7 +48,10 @@ import type {
   CapabilityRun,
   WorkflowDocumentBackendPort
 } from "./types.js";
-import { requireCapabilityMethod } from "./store-port.js";
+import {
+  requireCapabilityMethod,
+  resolveCapabilityMethod
+} from "./store-port.js";
 import { isRecord, isString } from "../utils/type-guards.js";
 
 export type DocumentBackendPortResolver = (
@@ -468,7 +472,7 @@ function translateSingleTool(
         {
           op: "moveNodes",
           positions: { [nodeId]: position },
-          space: "relative"
+          space: "absolute"
         }
       ],
       summary: { node_id: nodeId, position: params["position"] }
@@ -495,6 +499,116 @@ function translateSingleTool(
   }
 
   throw new Error(`Unsupported workflow document tool: ${name}`);
+}
+
+function applyTranslatedOpsToWorkingGraph(
+  graph: Graph,
+  ops: readonly WorkflowOperation[]
+): void {
+  for (const op of ops) {
+    if (op.op === "addNode") {
+      const node = op.node as unknown as Graph["nodes"][number];
+      const idx = graph.nodes.findIndex((n) => n.id === node.id);
+      if (idx >= 0) {
+        graph.nodes[idx] = structuredClone(node);
+      } else {
+        graph.nodes.push(structuredClone(node));
+      }
+      continue;
+    }
+    if (op.op === "removeNodes") {
+      const removeSet = new Set(op.ids);
+      graph.nodes = graph.nodes.filter((n) => !removeSet.has(n.id));
+      graph.edges = graph.edges.filter(
+        (e) => !removeSet.has(e.source) && !removeSet.has(e.target)
+      );
+      continue;
+    }
+    if (op.op === "removeEdge") {
+      graph.edges = graph.edges.filter((e) => e.id !== op.id);
+      continue;
+    }
+    if (op.op === "addEdge") {
+      const edge = op.edge as unknown as Graph["edges"][number];
+      const exists = graph.edges.some(
+        (e) =>
+          e.source === edge.source &&
+          e.sourceHandle === edge.sourceHandle &&
+          e.target === edge.target &&
+          e.targetHandle === edge.targetHandle
+      );
+      if (!exists) {
+        graph.edges.push(structuredClone(edge));
+      }
+      continue;
+    }
+    if (op.op === "setProperty") {
+      const node = graph.nodes.find((n) => n.id === op.id);
+      if (node) {
+        const data = isRecord(node.data) ? { ...node.data } : {};
+        data[op.name] = structuredClone(op.value);
+        node.data = data;
+      }
+      continue;
+    }
+    if (op.op === "setNodeField") {
+      const node = graph.nodes.find((n) => n.id === op.id);
+      if (node) {
+        (node as unknown as Record<string, unknown>)[op.field] = structuredClone(
+          op.value
+        );
+      }
+      continue;
+    }
+    if (op.op === "renameNode") {
+      const node = graph.nodes.find((n) => n.id === op.id);
+      if (node) {
+        const uiProps = isRecord(node.ui_properties)
+          ? { ...node.ui_properties }
+          : {};
+        uiProps["title"] = op.title;
+        node.ui_properties = uiProps;
+      }
+      continue;
+    }
+    if (op.op === "moveNodes") {
+      for (const [nodeId, position] of Object.entries(op.positions)) {
+        const node = graph.nodes.find((n) => n.id === nodeId);
+        if (!node) continue;
+        const uiProps = isRecord(node.ui_properties)
+          ? { ...node.ui_properties }
+          : {};
+        uiProps["position"] = { x: position.x, y: position.y };
+        node.ui_properties = uiProps;
+      }
+    }
+  }
+}
+
+async function resolveWorkflowIdForLiveBackend(
+  run: CapabilityRun,
+  userId: string,
+  workflowId: string
+): Promise<string | { error: string }> {
+  if (!isShortResourceId(workflowId)) {
+    return workflowId;
+  }
+  const getWorkflowFn = await resolveCapabilityMethod(run, "getWorkflow");
+  if (getWorkflowFn) {
+    try {
+      const stored = await getWorkflowFn({ userId, id: workflowId });
+      if (stored?.id) {
+        return stored.id;
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/ambiguous|multiple/i.test(message)) {
+        return { error: message };
+      }
+      throw error;
+    }
+  }
+  return workflowId;
 }
 
 const PATCH_STEPS = [
@@ -622,6 +736,7 @@ async function executeViaDocumentBackend(
   const ops: WorkflowOperation[] = [];
   const stepMeta: Array<{
     opKey?: string;
+    sourceIndex?: number;
     opIndex: number;
     summary: Record<string, unknown>;
     isEdgeAdd?: boolean;
@@ -630,7 +745,8 @@ async function executeViaDocumentBackend(
   let warnings: string[] = [];
 
   if (name === "ui_apply_graph_patch") {
-    let simulatedCount = parsedGraph.data.nodes.length;
+    const workingGraph: Graph = structuredClone(parsedGraph.data);
+    let simulatedCount = workingGraph.nodes.length;
     for (const [key, toolName, toArgs] of PATCH_STEPS) {
       const entries = params[key];
       if (entries === undefined) continue;
@@ -647,18 +763,22 @@ async function executeViaDocumentBackend(
             run,
             toolName,
             entryArgs,
-            parsedGraph.data,
+            workingGraph,
             nodeTypes,
             contracts,
             simulatedCount
           );
+          applyTranslatedOpsToWorkingGraph(workingGraph, translated.ops);
           if (toolName === "ui_add_node") {
             simulatedCount += 1;
+          } else if (toolName === "ui_delete_node") {
+            nodeTypes.delete(String(entryArgs["node_id"]));
           }
           const opIndex = ops.length;
           ops.push(...translated.ops);
           stepMeta.push({
             opKey: key,
+            sourceIndex: index,
             opIndex,
             summary: { ...translated.summary },
             ...(translated.isEdgeAdd && { isEdgeAdd: true }),
@@ -788,9 +908,10 @@ async function executeViaDocumentBackend(
         }
       }
       const prefix = failedStep?.opKey ?? "patch";
+      const reportedIndex = failedStep?.sourceIndex ?? err.failedIndex;
       const message = typeof err.message === "string" ? err.message : String(error);
       throw new Error(
-        `${prefix}[${err.failedIndex}]: ${message} No change was applied.`
+        `${prefix}[${reportedIndex}]: ${message} No change was applied.`
       );
     }
     throw error;
@@ -897,12 +1018,20 @@ function documentCore(name: WorkflowDocumentToolName): CapabilityImpl {
     const userId = userIdOf(run.context);
     const backend = run.documentBackend ?? getDocumentBackendPort(userId);
     if (backend) {
+      const resolvedId = await resolveWorkflowIdForLiveBackend(
+        run,
+        userId,
+        workflowId
+      );
+      if (typeof resolvedId !== "string") {
+        return resolvedId;
+      }
       return executeViaDocumentBackend(
         backend,
         run,
         name,
         params,
-        workflowId,
+        resolvedId,
         userId
       );
     }

@@ -54,6 +54,9 @@ import {
   createWorkflowLiveSession,
   type DocumentsLiveTrpcClient
 } from "./workflowLiveSession";
+import { useNotificationStore } from "./NotificationStore";
+import { requestConfirm } from "./ConfirmStore";
+import { requestFitNode } from "../hooks/useFitNodeEvent";
 import { graphNodeToReactFlowNode } from "./graphNodeToReactFlowNode";
 import { graphEdgeToReactFlowEdge } from "./graphEdgeToReactFlowEdge";
 import { orderParentsFirst } from "../core/workflow/graphMapping";
@@ -490,6 +493,14 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
    */
   const pendingSaves = new Map<string, PendingSave>();
 
+  /** Per-workflow load generation invalidated when removed/deleted (ASTRA-DOC-WEB-28). */
+  const loadGenerations = new Map<string, number>();
+  const bumpLoadGeneration = (workflowId: string): number => {
+    const next = (loadGenerations.get(workflowId) ?? 0) + 1;
+    loadGenerations.set(workflowId, next);
+    return next;
+  };
+
   const store = create<WorkflowManagerState>()((set, get) => {
     const runQueuedSave = (
       workflowId: string,
@@ -599,6 +610,131 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
         },
         onRevisionChange: (revision) => {
           storeForWorkflow.getState().setLiveRevision(revision);
+        },
+        onStateChange: (runtime) => {
+          storeForWorkflow.getState().setLiveRuntimeState?.(runtime);
+        },
+        onConflict: (notice) => {
+          reportDocumentConflicts(
+            `workflow:${workflowId}`,
+            [
+              {
+                unit: {
+                  kind: "document",
+                  id: notice.mutationId || workflowId,
+                  label: notice.label || "Live edit"
+                },
+                external: { reason: notice.reason, message: notice.message },
+                reason: "replaced"
+              }
+            ],
+            {
+              onAccept: () => {
+                void liveSession.reconcile();
+              },
+              onDiscard: () => {
+                liveSession.clearFailedMutations();
+              }
+            }
+          );
+          useNotificationStore.getState().addNotification({
+            type: "error",
+            alert: true,
+            content: notice.message || `Failed to save "${notice.label}"`
+          });
+        },
+        onRecoveryError: (error) => {
+          useNotificationStore.getState().addNotification({
+            type: "error",
+            alert: true,
+            content: `Sync paused for workflow: ${error.message}`
+          });
+        },
+        onQueueLimit: (error) => {
+          useNotificationStore.getState().addNotification({
+            type: "warning",
+            alert: true,
+            content: error.message
+          });
+        },
+        onInitError: (error, bufferedActions) => {
+          // Detach the failed session so legacy persistence/history resumes,
+          // preserve dirty state if the user edited during initialization,
+          // and notify the user (ASTRA-DOC-WEB-14).
+          const state = storeForWorkflow.getState();
+          if (state.liveSession === liveSession) {
+            state.detachLiveSession();
+          }
+          if (bufferedActions.length > 0) {
+            storeForWorkflow.getState().setWorkflowDirty(true);
+          }
+          useNotificationStore.getState().addNotification({
+            type: "error",
+            alert: true,
+            content: `Live sync unavailable (${error.message}). Falling back to local save.`
+          });
+        },
+        onCrossUserUndoRequired: (prompt) => {
+          const capturedHistory = liveSession.getHistorySummary();
+          void requestConfirm({
+            title: "Undo another user's edit?",
+            content: prompt.message,
+            confirmText: "Undo edit",
+            cancelText: "Cancel",
+            destructive: true
+          }).then((confirmed) => {
+            if (!confirmed || liveSession.isDisposed()) {
+              return;
+            }
+            const currentStore = get().nodeStores[workflowId];
+            if (currentStore?.getState().liveSession !== liveSession) {
+              return;
+            }
+            const latest = liveSession.getHistorySummary();
+            if (
+              (prompt.topUndoSeq !== undefined &&
+                latest.topUndoSeq !== prompt.topUndoSeq) ||
+              (prompt.topUndoMutationId !== undefined &&
+                latest.topUndoMutationId !== prompt.topUndoMutationId) ||
+              (capturedHistory.topUndoSeq !== undefined &&
+                latest.topUndoSeq !== capturedHistory.topUndoSeq)
+            ) {
+              useNotificationStore.getState().addNotification({
+                type: "info",
+                alert: false,
+                content:
+                  "The edit history changed before confirmation; undo was cancelled."
+              });
+              return;
+            }
+            prompt.confirm();
+          });
+        },
+        onUiHint: (hint) => {
+          if (hint.hintType === "focus_nodes") {
+            const rawIds = hint.payload["node_ids"] ?? hint.payload["nodeIds"];
+            if (Array.isArray(rawIds)) {
+              const ids = rawIds.filter(isString);
+              if (ids.length > 0) {
+                const nodeState = storeForWorkflow.getState();
+                const found = ids.flatMap((id) => {
+                  const n = nodeState.findNode(id);
+                  return n ? [n] : [];
+                });
+                if (found.length > 0) {
+                  nodeState.setSelectedNodes(found);
+                  const foundIds = found.map((n) => n.id);
+                  requestFitNode({
+                    nodeId: foundIds[0],
+                    nodeIds: foundIds,
+                    workflowId
+                  });
+                }
+              }
+            }
+          } else if (hint.hintType === "switch_tab") {
+            get().setCurrentWorkflowId(workflowId);
+          }
         }
       });
       storeForWorkflow.getState().attachLiveSession(liveSession);
@@ -634,17 +770,159 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
       const liveStore = get().nodeStores[workflow.id];
       const activeLiveSession = liveStore?.getState().liveSession;
       if (!neverPersisted && activeLiveSession && !activeLiveSession.isDisposed()) {
+        // Persist changed live-supported workflow metadata via `setWorkflowMeta`
+        // before checkpointing (ASTRA-DOC-WEB-3).
+        const currentWorkflow = liveStore.getState().workflow;
+        const optimisticDoc = activeLiveSession.getOptimisticDoc();
+        const baseForMeta = optimisticDoc ?? mergeBases.get(workflow.id);
+        const metaPatch: {
+          name?: string;
+          description?: string | null;
+          tags?: string[] | null;
+          settings?: Record<string, unknown> | null;
+          access?: "public" | "private";
+        } = {};
+        let hasMetaChange = false;
+        const nextName = currentWorkflow.name ?? workflow.name;
+        if (baseForMeta && nextName !== baseForMeta.name) {
+          metaPatch.name = nextName;
+          hasMetaChange = true;
+        }
+        const nextDescription =
+          currentWorkflow.description ?? workflow.description;
+        if (
+          baseForMeta &&
+          (nextDescription ?? null) !== (baseForMeta.description ?? null)
+        ) {
+          metaPatch.description = nextDescription ?? null;
+          hasMetaChange = true;
+        }
+        const nextTags = currentWorkflow.tags ?? workflow.tags;
+        if (
+          baseForMeta &&
+          JSON.stringify(nextTags ?? null) !==
+            JSON.stringify(baseForMeta.tags ?? null)
+        ) {
+          metaPatch.tags = nextTags ?? null;
+          hasMetaChange = true;
+        }
+        const nextSettings = currentWorkflow.settings ?? workflow.settings;
+        if (
+          baseForMeta &&
+          JSON.stringify(nextSettings ?? null) !==
+            JSON.stringify(baseForMeta.settings ?? null)
+        ) {
+          metaPatch.settings = (nextSettings ?? null) as Record<
+            string,
+            unknown
+          > | null;
+          hasMetaChange = true;
+        }
+        const nextAccess = currentWorkflow.access ?? workflow.access;
+        if (
+          baseForMeta &&
+          (nextAccess === "public" || nextAccess === "private") &&
+          nextAccess !== baseForMeta.access
+        ) {
+          metaPatch.access = nextAccess;
+          hasMetaChange = true;
+        }
+        if (hasMetaChange) {
+          const metaResult = activeLiveSession.applyOp(
+            { op: "setWorkflowMeta", ...metaPatch },
+            { label: "Update workflow settings" }
+          );
+          if (metaResult && !metaResult.ok) {
+            throw new Error(metaResult.message);
+          }
+        }
+
+        // Refuse to mask unresolved failed mutations behind a checkpoint
+        // (ASTRA-DOC-WEB-13).
+        const failed = activeLiveSession.getFailedMutations();
+        if (failed.length > 0) {
+          throw new Error(
+            failed[failed.length - 1]?.message ||
+              "Some edits were rejected and could not be saved."
+          );
+        }
+
         const outcome = await activeLiveSession.checkpoint({
-          name: workflow.name,
+          name: nextName,
           saveType: snapshot ? "manual" : "autosave"
         });
-        liveStore.getState().setWorkflowUpdatedAt(outcome.updatedAt);
+
+        // Check for failures that occurred during the flush before checkpointing.
+        const postFlushFailed = activeLiveSession.getFailedMutations();
+        if (postFlushFailed.length > 0) {
+          throw new Error(
+            postFlushFailed[postFlushFailed.length - 1]?.message ||
+              "Some edits were rejected and could not be saved."
+          );
+        }
+
+        // Persist attributes outside the `setWorkflowMeta` contract via a
+        // revision-aware update when they changed.
+        const priorBase = mergeBases.get(workflow.id) ?? optimisticDoc;
+        const extraKeysChanged =
+          priorBase &&
+          ((currentWorkflow.thumbnail ?? workflow.thumbnail) !==
+            priorBase.thumbnail ||
+            (currentWorkflow.thumbnail_url ?? workflow.thumbnail_url) !==
+              priorBase.thumbnail_url ||
+            (currentWorkflow.run_mode ?? workflow.run_mode) !==
+              priorBase.run_mode ||
+            (currentWorkflow.tool_name ?? workflow.tool_name) !==
+              priorBase.tool_name ||
+            (currentWorkflow.package_name ?? workflow.package_name) !==
+              priorBase.package_name ||
+            JSON.stringify(currentWorkflow.html_app ?? workflow.html_app) !==
+              JSON.stringify(priorBase.html_app) ||
+            (currentWorkflow.project_id ?? workflow.project_id) !==
+              priorBase.project_id);
+
+        let finalUpdatedAt = outcome.updatedAt;
+        let finalEtag: string | undefined;
+        if (extraKeysChanged) {
+          const updatedRow = (await trpcClient.workflows.update.mutate({
+            id: workflow.id,
+            name: nextName,
+            access: currentWorkflow.access ?? workflow.access ?? "private",
+            thumbnail: currentWorkflow.thumbnail ?? workflow.thumbnail,
+            thumbnail_url:
+              currentWorkflow.thumbnail_url ?? workflow.thumbnail_url,
+            run_mode: currentWorkflow.run_mode ?? workflow.run_mode,
+            tool_name: currentWorkflow.tool_name ?? workflow.tool_name,
+            package_name: currentWorkflow.package_name ?? workflow.package_name,
+            html_app: currentWorkflow.html_app ?? workflow.html_app,
+            ...(currentWorkflow.project_id || workflow.project_id
+              ? { project_id: currentWorkflow.project_id ?? workflow.project_id }
+              : {}),
+            expected_updated_at: outcome.updatedAt,
+            editing_instance: editingInstanceFor("workflow", workflow.id)
+          })) as Workflow;
+          finalUpdatedAt = updatedRow.updated_at ?? finalUpdatedAt;
+          finalEtag = updatedRow.etag ?? undefined;
+          mergeBases.set(workflow.id, {
+            ...currentWorkflow,
+            ...updatedRow,
+            graph: updatedRow.graph ?? liveStore.getState().getWorkflow().graph
+          });
+        } else {
+          mergeBases.set(workflow.id, {
+            ...currentWorkflow,
+            updated_at: finalUpdatedAt,
+            graph: liveStore.getState().getWorkflow().graph
+          });
+        }
+
+        liveStore.getState().setWorkflowUpdatedAt(finalUpdatedAt, finalEtag);
         liveStore.getState().setLiveRevision(outcome.revision);
         liveStore.getState().setWorkflowDirty(false);
         get().queryClient?.invalidateQueries({
           queryKey: ["workflow", workflow.id, "versions"]
         });
-        return undefined;
+        return finalEtag;
       }
 
       let data: Workflow;
@@ -783,6 +1061,36 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
             graph: persistedWorkflow.graph ?? workflow.graph
           });
         }
+      } else if (neverPersisted) {
+        // An edit occurred during first persistence: attach after saving the
+        // remaining draft changes on the follow-up pass so persisted workflows
+        // never stay permanently unattached (ASTRA-DOC-WEB-26).
+        const persistedStore = get().nodeStores[persistedWorkflow.id];
+        if (
+          persistedStore &&
+          (!persistedStore.getState().liveSession ||
+            persistedStore.getState().liveSession?.isDisposed())
+        ) {
+          const latestDraft = persistedStore.getState().getWorkflow();
+          attachLiveSessionIfEligible(persistedWorkflow.id, persistedStore, {
+            ...persistedWorkflow,
+            graph: persistedWorkflow.graph ?? workflow.graph
+          });
+          // Replay any difference between persistedWorkflow and latestDraft.
+          const liveNow = persistedStore.getState().liveSession;
+          if (liveNow && !liveNow.isDisposed()) {
+            const persistedGraph = persistedWorkflow.graph ?? workflow.graph;
+            if (
+              JSON.stringify(latestDraft.graph) !==
+              JSON.stringify(persistedGraph)
+            ) {
+              liveNow.applyOp(
+                { op: "replaceGraph", graph: latestDraft.graph ?? { nodes: [], edges: [] } },
+                { label: "Apply edits from initial save" }
+              );
+            }
+          }
+        }
       }
 
       get().queryClient?.setQueryData(
@@ -834,6 +1142,15 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
         if (projectId) {
           data.project_id = projectId;
         }
+        // Centralize unsaved registration so callers using newWorkflow() +
+        // addWorkflow() (e.g. ui_new_workflow) do not attach a live session
+        // against a nonexistent server row (ASTRA-DOC-WEB-15).
+        set((state) => ({
+          unsavedWorkflowIds: {
+            ...state.unsavedWorkflowIds,
+            [data.id]: true
+          }
+        }));
         return data;
       },
 
@@ -1042,6 +1359,15 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
           window.api.onDeleteWorkflow(workflow);
         }
 
+        // Drop any registered store and live session for the deleted workflow
+        // so direct close-and-delete callers never leak orphaned sessions
+        // (ASTRA-DOC-WEB-28).
+        if (get().nodeStores[workflow.id]) {
+          get().removeWorkflow(workflow.id);
+        } else {
+          bumpLoadGeneration(workflow.id);
+        }
+
         // Drop the favorite entry so the deleted workflow doesn't keep
         // appearing in the favorites UI as a stale id.
         useFavoriteWorkflowsStore.getState().removeFavorite(workflow.id);
@@ -1088,6 +1414,7 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
         // directly through `OptimisticDocumentSession` without `workflowMerge.ts`.
         const activeSession = storeBefore.getState().liveSession;
         if (activeSession && !activeSession.isDisposed()) {
+          await activeSession.reconcile();
           return;
         }
 
@@ -1376,6 +1703,7 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
        * @param {string} workflowId The ID of the workflow to remove
        */
       removeWorkflow: (workflowId: string) => {
+        bumpLoadGeneration(workflowId);
         mergeBases.delete(workflowId);
         savesInFlight.delete(workflowId);
         stopRunReconciliation(workflowId);
@@ -1545,6 +1873,7 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
           return existing;
         }
 
+        const loadGen = bumpLoadGeneration(workflowId);
         // fetchQuery returns fresh cached data and refetches stale or
         // invalidated entries, so a deleted workflow is not loaded from cache.
         // It also deduplicates in-flight requests.
@@ -1556,14 +1885,17 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
             staleTime: 60 * 1000,
             retry: false
           });
-          if (!data) {
+          if (!data || loadGenerations.get(workflowId) !== loadGen) {
             return undefined;
           }
           get().addWorkflow(data);
-          if (makeCurrent) {
+          if (makeCurrent && loadGenerations.get(workflowId) === loadGen) {
             get().setCurrentWorkflowId(data.id);
           }
           await loadAssetsNonFatal(data.id);
+          if (loadGenerations.get(workflowId) !== loadGen) {
+            return undefined;
+          }
           return data;
         } catch (e: unknown) {
           if (isWorkflowNotFoundError(e)) {

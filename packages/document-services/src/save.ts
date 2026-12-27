@@ -131,7 +131,17 @@ export async function saveDocument<K extends RefDocumentKind>(
     mutationId === undefined
       ? null
       : await DocumentMutations.find(request.kind, id, mutationId);
-  if (before) return replay(kind, request, id, before, folderLockOps);
+  if (before) {
+    if (before.isLive) {
+      throw new DocumentSaveRefusal(
+        ApiErrorCode.ALREADY_EXISTS,
+        "Mutation id was already committed by a live mutation",
+        409,
+        row.updated_at
+      );
+    }
+    return replay(kind, request, id, before, folderLockOps);
+  }
   // A workflow save answers the other refusals first, as it always has. The
   // write compares the base of every kind.
   if (
@@ -171,7 +181,17 @@ export async function saveDocument<K extends RefDocumentKind>(
     ]);
     if (mutationId !== undefined) {
       const stored = await DocumentMutations.find(request.kind, id, mutationId);
-      if (stored) return { outcome: "replayed", stored };
+      if (stored) {
+        if (stored.isLive) {
+          throw new DocumentSaveRefusal(
+            ApiErrorCode.ALREADY_EXISTS,
+            "Mutation id was already committed by a live mutation",
+            409,
+            row.updated_at
+          );
+        }
+        return { outcome: "replayed", stored };
+      }
     }
     const now = await loadExactly(kind, id);
     if (!now || !(await kind.mayEdit(now, userId))) {
@@ -373,7 +393,7 @@ async function afterCommit<K extends RefDocumentKind>(
   if (stored) {
     const current = stored.updated_at === save.updatedAt;
     const row = current && save.written ? save.written : stored;
-    if (save.publish) {
+    if (save.publish && current) {
       // The refs of the save's own content apply only to the row it wrote.
       const refs = row === save.written ? save.refs : undefined;
       await attempt("reference set", () => publishSave(request.kind, row, [], refs));
@@ -386,7 +406,7 @@ async function afterCommit<K extends RefDocumentKind>(
     if (current && (!isDaemonDb() || save.written !== null)) {
       ModelObserver.notify(row, ModelChangeEvent.UPDATED, changeMeta(kind, request, row));
     }
-    if (request.kind === "workflow") {
+    if (current && request.kind === "workflow") {
       // SAFETY: the request kind is workflow, so its row is a workflow row.
       const saved = row as DocumentRows["workflow"];
       await attempt("workflow saved", () => request.host?.workflowSaved?.(saved));

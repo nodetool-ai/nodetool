@@ -21,6 +21,7 @@ import {
   rmSync,
   writeFileSync
 } from "node:fs";
+import { deflateSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -499,6 +500,15 @@ describe("Phase 6 headless nodetool-timeline-render frame capture", () => {
   it("delegates capture_frame (stills) and preview_timeline_frame (frame-server) headlessly", async () => {
     const calls: Array<{ binary: string; args: readonly string[]; stdin?: string }> = [];
     const exec = vi.fn(async (binary, args, options) => {
+      if (args[0] === "capabilities") {
+        return {
+          stdout: JSON.stringify({
+            commands: ["capabilities", "probe-rhi", "stills", "frame-server"],
+            features: ["sheet", "passes", "motion_blur"]
+          }),
+          stderr: ""
+        };
+      }
       calls.push({ binary, args, stdin: options.stdin });
       return {
         stdout: JSON.stringify({
@@ -559,14 +569,13 @@ describe("Phase 6 headless nodetool-timeline-render frame capture", () => {
 });
 
 describe("Phase 6 bundled desktop stdio launcher & stale config cleanup", () => {
-  it("lists both retired native relay MCP entries in STALE_MCP_SERVER_NAMES", () => {
+  it("keeps nodetool-timeline installed until headless capture ships and retires nodetool-node-editor", () => {
     expect(STALE_MCP_SERVER_NAMES).toEqual([
-      "nodetool-node-editor",
-      "nodetool-timeline"
+      "nodetool-node-editor"
     ]);
   });
 
-  it("removes both nodetool-node-editor and nodetool-timeline across all four clients", () => {
+  it("removes nodetool-node-editor while preserving nodetool and nodetool-timeline across all four clients", () => {
     const home = mkdtempSync(join(tmpdir(), "mcp-stale-cleanup-"));
     try {
       const keep: McpLaunch = {
@@ -590,22 +599,22 @@ describe("Phase 6 bundled desktop stdio launcher & stale config cleanup", () => 
         writeMcpClientEntry(client, tl, home, "nodetool-timeline");
 
         const removed = removeStaleMcpClientEntries(client, home);
-        expect(removed).toEqual(["nodetool-node-editor", "nodetool-timeline"]);
+        expect(removed).toEqual(["nodetool-node-editor"]);
         expect(readMcpClientEntry(client, home)).toEqual(keep);
         expect(readMcpClientEntry(client, home, "nodetool-node-editor")).toBeNull();
-        expect(readMcpClientEntry(client, home, "nodetool-timeline")).toBeNull();
+        expect(readMcpClientEntry(client, home, "nodetool-timeline")).toEqual(tl);
       }
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
   });
 
-  it("discovers bundled macOS .app stdio launcher with empty PATH and avoids npx", () => {
+  it("discovers bundled macOS .app stdio launcher (mcp-stdio.mjs) with empty PATH and avoids npx", () => {
     const root = mkdtempSync(join(tmpdir(), "nodetool-mac-app-"));
     try {
       const resources = join(root, "NodeTool.app", "Contents", "Resources");
       const nodePath = join(resources, "backend", "runtime", "node");
-      const entryPath = join(resources, "backend", "mcp-server.mjs");
+      const entryPath = join(resources, "backend", "mcp-stdio.mjs");
       mkdirSync(join(resources, "backend", "runtime"), { recursive: true });
       writeFileSync(nodePath, "#!/bin/sh\n");
       chmodSync(nodePath, 0o755);
@@ -627,10 +636,11 @@ describe("Phase 6 bundled desktop stdio launcher & stale config cleanup", () => 
     }
   });
 
-  it("discovers bundled Windows desktop stdio launcher with empty PATH and avoids npx", () => {
+  it("discovers bundled Windows desktop stdio launcher (cli-mcp dist/nodetool.js) with empty PATH and avoids dist/index.js", () => {
     const winInstall = "C:\\Program Files\\NodeTool";
     const winNode = `${winInstall}\\resources\\backend\\runtime\\node.exe`;
-    const winEntry = `${winInstall}\\resources\\backend\\mcp-server.mjs`;
+    const winEntry = `${winInstall}\\resources\\backend\\node_modules\\@nodetool-ai\\cli-mcp\\dist\\nodetool.js`;
+    const nonExecIndex = `${winInstall}\\resources\\backend\\node_modules\\@nodetool-ai\\cli-mcp\\dist\\index.js`;
     const launch = stdioLaunch({
       npx: true,
       platform: "win32",
@@ -648,8 +658,253 @@ describe("Phase 6 bundled desktop stdio launcher & stale config cleanup", () => 
         platform: "win32",
         env: { PATH: "" },
         execPath: `${winInstall}\\NodeTool.exe`,
-        exists: () => false
+        exists: (path) => path === winNode || path === nonExecIndex
       })
     ).toBeNull();
+  });
+});
+
+function crc32(buf: Buffer): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    crc ^= buf[i]!;
+    for (let j = 0; j < 8; j += 1) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, "ascii");
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+function makeTestPngBase64(r: number, g: number, b: number): string {
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(2, 0);
+  ihdr.writeUInt32BE(2, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const raw = Buffer.from([
+    0, r, g, b, r, g, b,
+    0, r, g, b, r, g, b
+  ]);
+  return Buffer.concat([
+    sig,
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", deflateSync(raw)),
+    pngChunk("IEND", Buffer.alloc(0))
+  ]).toString("base64");
+}
+
+describe("Astra R1 MCP timeline parity regressions (BE-26, BE-27, BE-28, BE-52, BE-53)", () => {
+  it("routes ui_timeline_add_marker through DocumentBackend with flattened canonical args (BE-26)", async () => {
+    const spy = createSpyDocumentBackend();
+    const server = createMcpServer({
+      agentToolsScope: scope,
+      documentBackend: spy.backend
+    });
+
+    const response = await callTool(server, "ui_timeline_add_marker", {
+      timeline_id: "tl-marker",
+      timeMs: 1200,
+      label: "Cut here"
+    });
+    expect(response.isError).not.toBe(true);
+    const body = parseJsonBody(response);
+    expect(body["ok"]).toBe(true);
+    expect(body["time_ms"]).toBe(1200);
+    expect(spy.ops).toContainEqual({
+      kind: "timeline",
+      id: "tl-marker",
+      method: "applyOp"
+    });
+  });
+
+  it("handles generate_clip directly via DocumentBackend without hitting excluded edit_timeline op (BE-27)", async () => {
+    const spy = createSpyDocumentBackend();
+    const server = createMcpServer({
+      agentToolsScope: scope,
+      documentBackend: spy.backend
+    });
+
+    const response = await callTool(server, "generate_clip", {
+      timeline_id: "tl-gen",
+      kind: "text-to-image",
+      prompt: "A lighthouse at dusk",
+      autoGenerate: false
+    });
+    expect(response.isError).not.toBe(true);
+    const body = parseJsonBody(response);
+    expect(body["ok"]).toBe(true);
+    expect(typeof body["clip_id"]).toBe("string");
+    expect(typeof body["track_id"]).toBe("string");
+    expect(spy.ops).toContainEqual({
+      kind: "timeline",
+      id: "tl-gen",
+      method: "applyBatch"
+    });
+  });
+
+  it("rejects renderer binaries that do not advertise stills/frame-server commands (BE-28)", async () => {
+    const exec = vi.fn(async () => ({
+      stdout: JSON.stringify({ commands: ["capabilities", "probe-rhi"] }),
+      stderr: ""
+    }));
+    const res = await invokeHeadlessTimelineRender(
+      { timesMs: [0], mode: "stills" },
+      { explicitPath: "/opt/bin/nodetool-timeline-render", exec }
+    );
+    expect(res).toMatchObject({
+      ok: false,
+      error: "timeline_render_unsupported_command",
+      supported_commands: ["capabilities", "probe-rhi"]
+    });
+  });
+
+  it("enforces preview sampling defaults, feature checks, empty output errors, and real PNG scopes (BE-52)", async () => {
+    const pngBase64 = makeTestPngBase64(255, 0, 0);
+    const capturedCalls: Array<{ args: readonly string[]; stdin?: string }> = [];
+    const exec = vi.fn(async (_binary, args, options) => {
+      if (args[0] === "capabilities") {
+        return {
+          stdout: JSON.stringify({
+            commands: ["capabilities", "stills", "frame-server"],
+            features: []
+          }),
+          stderr: ""
+        };
+      }
+      capturedCalls.push({ args, stdin: options.stdin });
+      return {
+        stdout: JSON.stringify({
+          frames: [{ time_ms: 0, mime_type: "image/png", data_base64: pngBase64 }]
+        }),
+        stderr: ""
+      };
+    });
+
+    const spy = createSpyDocumentBackend();
+    const baseGetSnapshot = spy.backend.getSnapshot.bind(spy.backend);
+    spy.backend.getSnapshot = async (req) => {
+      const snap = await baseGetSnapshot(req);
+      return {
+        ...snap,
+        document: {
+          tracks: [],
+          clips: [{ id: "c1", trackId: "t1", startMs: 0, durationMs: 6000 }],
+          markers: [],
+          durationMs: 6000
+        }
+      } as typeof snap;
+    };
+
+    const server = createMcpServer({
+      agentToolsScope: scope,
+      documentBackend: spy.backend,
+      timelineRenderOptions: {
+        explicitPath: "/opt/bin/nodetool-timeline-render",
+        defaultMode: "frame-server",
+        exec
+      }
+    });
+
+    // Rejects times_ms + range together
+    const conflict = await callTool(server, "preview_timeline_frame", {
+      timeline_id: "tl-preview",
+      times_ms: [0],
+      range: { from_ms: 0, to_ms: 1000, count: 2 }
+    });
+    expect(conflict.isError).toBe(true);
+
+    // Defaults to 3 evenly spaced samples across durationMs
+    const preview = parseJsonBody(
+      await callTool(server, "preview_timeline_frame", {
+        timeline_id: "tl-preview"
+      })
+    );
+    expect(preview["ok"]).toBe(true);
+    const reqPayload = JSON.parse(capturedCalls[0]?.stdin ?? "{}") as { times_ms: number[] };
+    expect(reqPayload.times_ms).toHaveLength(3);
+
+    // Rejects unsupported sheet / pass / motion_blur_samples
+    const unsupported = await callTool(server, "preview_timeline_frame", {
+      timeline_id: "tl-preview",
+      sheet: true
+    });
+    expect(unsupported.isError).toBe(true);
+    expect(parseJsonBody(unsupported)["error"]).toBe("timeline_render_unsupported_feature");
+
+    // Computes real PNG scope measurements
+    const scopesRes = await callTool(server, "ui_timeline_read_scopes", {
+      timeline_id: "tl-preview",
+      time_ms: 1000
+    });
+    expect(scopesRes.isError).not.toBe(true);
+    const scopesBody = parseJsonBody(scopesRes);
+    expect(scopesBody["ok"]).toBe(true);
+    expect(scopesBody["scopes"]).toMatchObject({
+      width: 2,
+      height: 2,
+      pixel_count: 4,
+      rgb_mean: { r: 1, g: 0, b: 0 }
+    });
+
+    // Rejects empty renderer output
+    const emptyRes = await invokeHeadlessTimelineRender(
+      { timesMs: [0], mode: "frame-server" },
+      {
+        explicitPath: "/opt/bin/nodetool-timeline-render",
+        exec: vi.fn(async (_bin, args) => ({
+          stdout:
+            args[0] === "capabilities"
+              ? JSON.stringify({ commands: ["capabilities", "frame-server"] })
+              : JSON.stringify({ frames: [] }),
+          stderr: ""
+        }))
+      }
+    );
+    expect(emptyRes).toMatchObject({
+      ok: false,
+      error: "timeline_render_empty_output"
+    });
+  });
+
+  it("assigns requested instrument and settings atomically in music_add_instrument (BE-53)", async () => {
+    const spy = createSpyDocumentBackend();
+    let capturedOps: unknown[] = [];
+    const origBatch = spy.backend.applyBatch.bind(spy.backend);
+    spy.backend.applyBatch = async (req) => {
+      capturedOps = [...req.ops];
+      return origBatch(req);
+    };
+
+    const server = createMcpServer({
+      agentToolsScope: scope,
+      documentBackend: spy.backend
+    });
+
+    const response = await callTool(server, "music_add_instrument", {
+      timeline_id: "tl-music",
+      name: "Warm Keys",
+      instrument: "rhodex",
+      settings: { type: "juce", reverb: 0.3 }
+    });
+    expect(response.isError).not.toBe(true);
+    const body = parseJsonBody(response);
+    expect(body["ok"]).toBe(true);
+    expect(capturedOps).toEqual([
+      expect.objectContaining({ op: "createTrack", type: "midi", name: "Warm Keys" }),
+      expect.objectContaining({
+        op: "setTrackInstrument",
+        instrument: { type: "juce", device: "rhodex", reverb: 0.3 }
+      })
+    ]);
   });
 });

@@ -233,27 +233,92 @@ void appendInt64(std::string& out, std::int64_t value) {
     }
 }
 
+// Returns the valid RFC 3629 UTF-8 sequence length starting at `pos`, or 0 if invalid.
+std::size_t utf8SeqLength(std::string_view s, std::size_t pos) noexcept {
+    if (pos >= s.size()) {
+        return 0U;
+    }
+    const auto b0 = static_cast<unsigned char>(s[pos]);
+    const std::size_t rem = s.size() - pos;
+    if (b0 < 0x80U) {
+        return 1U;
+    }
+    if (b0 >= 0xC2U && b0 <= 0xDFU) {
+        if (rem >= 2U) {
+            const auto b1 = static_cast<unsigned char>(s[pos + 1U]);
+            if (b1 >= 0x80U && b1 <= 0xBFU) {
+                return 2U;
+            }
+        }
+        return 0U;
+    }
+    if (b0 >= 0xE0U && b0 <= 0xEFU) {
+        if (rem >= 3U) {
+            const auto b1 = static_cast<unsigned char>(s[pos + 1U]);
+            const auto b2 = static_cast<unsigned char>(s[pos + 2U]);
+            const bool b1Ok = (b0 == 0xE0U) ? (b1 >= 0xA0U && b1 <= 0xBFU)
+                            : (b0 == 0xEDU) ? (b1 >= 0x80U && b1 <= 0x9FU)
+                                            : (b1 >= 0x80U && b1 <= 0xBFU);
+            if (b1Ok && b2 >= 0x80U && b2 <= 0xBFU) {
+                return 3U;
+            }
+        }
+        return 0U;
+    }
+    if (b0 >= 0xF0U && b0 <= 0xF4U) {
+        if (rem >= 4U) {
+            const auto b1 = static_cast<unsigned char>(s[pos + 1U]);
+            const auto b2 = static_cast<unsigned char>(s[pos + 2U]);
+            const auto b3 = static_cast<unsigned char>(s[pos + 3U]);
+            const bool b1Ok = (b0 == 0xF0U) ? (b1 >= 0x90U && b1 <= 0xBFU)
+                            : (b0 == 0xF4U) ? (b1 >= 0x80U && b1 <= 0x8FU)
+                                            : (b1 >= 0x80U && b1 <= 0xBFU);
+            if (b1Ok && b2 >= 0x80U && b2 <= 0xBFU && b3 >= 0x80U && b3 <= 0xBFU) {
+                return 4U;
+            }
+        }
+        return 0U;
+    }
+    return 0U;
+}
+
 void appendEscaped(std::string& out, std::string_view text) {
     static constexpr std::string_view kHex = "0123456789abcdef";
+    static constexpr std::string_view kReplacementChar = "\xEF\xBF\xBD";
     out.push_back('"');
-    for (const char c : text) {
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        const char c = text[pos];
         const auto byte = static_cast<unsigned char>(c);
-        switch (c) {
-        case '"': out += "\\\""; break;
-        case '\\': out += "\\\\"; break;
-        case '\b': out += "\\b"; break;
-        case '\f': out += "\\f"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        case '\t': out += "\\t"; break;
-        default:
-            if (byte < 0x20U) {
-                out += "\\u00";
-                out.push_back(kHex.at(byte >> 4U));
-                out.push_back(kHex.at(byte & 0xFU));
-            } else {
-                out.push_back(c);
+        if (byte < 0x80U) {
+            switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (byte < 0x20U) {
+                    out += "\\u00";
+                    out.push_back(kHex.at(byte >> 4U));
+                    out.push_back(kHex.at(byte & 0xFU));
+                } else {
+                    out.push_back(c);
+                }
+                break;
             }
+            ++pos;
+            continue;
+        }
+        const std::size_t seqLen = utf8SeqLength(text, pos);
+        if (seqLen > 0U) {
+            out.append(text.data() + pos, seqLen);
+            pos += seqLen;
+        } else {
+            out.append(kReplacementChar);
+            ++pos;
         }
     }
     out.push_back('"');
@@ -287,8 +352,7 @@ void newline(std::string& out, int indent, int depth) {
     out.append(static_cast<std::size_t>(indent) * static_cast<std::size_t>(depth), ' ');
 }
 
-// NOLINTNEXTLINE(misc-no-recursion): the depth is the depth of the document, which the parser bounds
-void write(std::string& out, const Ordered& value, int indent, int depth) {
+void writeScalar(std::string& out, const Ordered& value) {
     switch (value.type()) {
     case Ordered::value_t::null:
     case Ordered::value_t::discarded:
@@ -323,70 +387,312 @@ void write(std::string& out, const Ordered& value, int indent, int depth) {
     case Ordered::value_t::number_float:
         out += jsNumber(value.get<double>());
         return;
-    case Ordered::value_t::array: {
-        if (value.empty()) {
-            out += "[]";
-            return;
-        }
-        out.push_back('[');
-        bool first = true;
-        for (const auto& item : value) {
-            if (!first) {
-                out.push_back(',');
-            }
-            first = false;
-            newline(out, indent, depth + 1);
-            write(out, item, indent, depth + 1);
-        }
-        newline(out, indent, depth);
-        out.push_back(']');
+    case Ordered::value_t::array:
+    case Ordered::value_t::object:
         return;
     }
-    case Ordered::value_t::object: {
-        if (value.empty()) {
-            out += "{}";
+}
+
+struct WriteFrame {
+    const Ordered* value = nullptr;
+    int depth = 0;
+    bool isObject = false;
+    std::size_t nextIndex = 0;
+    std::vector<const Ordered::object_t::value_type*> sortedEntries;
+};
+
+WriteFrame makeObjectFrame(const Ordered& value, int depth) {
+    // Index keys first in numeric order, then the rest as stored.
+    std::vector<std::pair<std::uint64_t, const Ordered::object_t::value_type*>> indexed;
+    std::vector<const Ordered::object_t::value_type*> named;
+    const auto& obj = value.get_ref<const Ordered::object_t&>();
+    indexed.reserve(obj.size());
+    named.reserve(obj.size());
+    for (const auto& entry : obj) {
+        std::uint64_t index = 0;
+        if (arrayIndex(entry.first, index)) {
+            indexed.emplace_back(index, &entry);
+        } else {
+            named.push_back(&entry);
+        }
+    }
+    std::stable_sort(indexed.begin(), indexed.end(), [](const auto& a, const auto& b) {
+        return a.first < b.first;
+    });
+    WriteFrame frame;
+    frame.value = &value;
+    frame.depth = depth;
+    frame.isObject = true;
+    frame.sortedEntries.reserve(indexed.size() + named.size());
+    for (const auto& [index, entry] : indexed) {
+        (void)index;
+        frame.sortedEntries.push_back(entry);
+    }
+    for (const auto* entry : named) {
+        frame.sortedEntries.push_back(entry);
+    }
+    return frame;
+}
+
+void write(std::string& out, const Ordered& root, int indent) {
+    std::vector<WriteFrame> stack;
+
+    const auto emitValue = [&](const Ordered& value, int depth) {
+        if (value.is_array()) {
+            if (value.empty()) {
+                out += "[]";
+                return;
+            }
+            out.push_back('[');
+            stack.push_back(WriteFrame{&value, depth, false, 0U, {}});
             return;
         }
-        // Index keys first in numeric order, then the rest as stored.
-        std::vector<std::pair<std::uint64_t, const Ordered::object_t::value_type*>> indexed;
-        std::vector<const Ordered::object_t::value_type*> named;
-        for (const auto& entry : value.get_ref<const Ordered::object_t&>()) {
-            std::uint64_t index = 0;
-            if (arrayIndex(entry.first, index)) {
-                indexed.emplace_back(index, &entry);
+        if (value.is_object()) {
+            if (value.empty()) {
+                out += "{}";
+                return;
+            }
+            out.push_back('{');
+            stack.push_back(makeObjectFrame(value, depth));
+            return;
+        }
+        writeScalar(out, value);
+    };
+
+    emitValue(root, 0);
+    while (!stack.empty()) {
+        WriteFrame& top = stack.back();
+        if (!top.isObject) {
+            if (top.nextIndex < top.value->size()) {
+                const std::size_t idx = top.nextIndex++;
+                const int childDepth = top.depth + 1;
+                const Ordered& child = (*top.value)[idx];
+                if (idx > 0U) {
+                    out.push_back(',');
+                }
+                newline(out, indent, childDepth);
+                // Safe to push onto `stack` because `top` is not referenced again.
+                emitValue(child, childDepth);
             } else {
-                named.push_back(&entry);
+                const int closeDepth = top.depth;
+                newline(out, indent, closeDepth);
+                out.push_back(']');
+                stack.pop_back();
+            }
+        } else {
+            if (top.nextIndex < top.sortedEntries.size()) {
+                const std::size_t idx = top.nextIndex++;
+                const int childDepth = top.depth + 1;
+                const Ordered::object_t::value_type* entry = top.sortedEntries[idx];
+                if (idx > 0U) {
+                    out.push_back(',');
+                }
+                newline(out, indent, childDepth);
+                appendEscaped(out, entry->first);
+                out += indent > 0 ? ": " : ":";
+                // Safe to push onto `stack` because `top` is not referenced again.
+                emitValue(entry->second, childDepth);
+            } else {
+                const int closeDepth = top.depth;
+                newline(out, indent, closeDepth);
+                out.push_back('}');
+                stack.pop_back();
             }
         }
-        std::stable_sort(indexed.begin(), indexed.end(), [](const auto& a, const auto& b) {
-            return a.first < b.first;
-        });
-        out.push_back('{');
-        bool first = true;
-        const auto member = [&](const Ordered::object_t::value_type& entry) {
-            if (!first) {
-                out.push_back(',');
-            }
-            first = false;
-            newline(out, indent, depth + 1);
-            appendEscaped(out, entry.first);
-            out += indent > 0 ? ": " : ":";
-            write(out, entry.second, indent, depth + 1);
-        };
-        for (const auto& [index, entry] : indexed) {
-            member(*entry);
-        }
-        for (const auto* entry : named) {
-            member(*entry);
-        }
-        newline(out, indent, depth);
-        out.push_back('}');
-        return;
-    }
     }
 }
 
 } // namespace
+
+bool isValidUtf8(std::string_view s) noexcept {
+    std::size_t pos = 0;
+    while (pos < s.size()) {
+        const std::size_t len = utf8SeqLength(s, pos);
+        if (len == 0U) {
+            return false;
+        }
+        pos += len;
+    }
+    return true;
+}
+
+std::string sanitizeUtf8(std::string_view s) {
+    if (isValidUtf8(s)) {
+        return std::string(s);
+    }
+    static constexpr std::string_view kReplacementChar = "\xEF\xBF\xBD";
+    std::string out;
+    out.reserve(s.size());
+    std::size_t pos = 0;
+    while (pos < s.size()) {
+        const std::size_t len = utf8SeqLength(s, pos);
+        if (len > 0U) {
+            out.append(s.data() + pos, len);
+            pos += len;
+        } else {
+            out.append(kReplacementChar);
+            ++pos;
+        }
+    }
+    return out;
+}
+
+bool checkDepth(const Ordered& value, std::size_t maxDepth) noexcept {
+    try {
+        if (!value.is_array() && !value.is_object()) {
+            return true;
+        }
+        if (maxDepth == 0U) {
+            return false;
+        }
+        std::vector<std::pair<const Ordered*, std::size_t>> stack;
+        stack.emplace_back(&value, 1U);
+        while (!stack.empty()) {
+            const auto [cur, depth] = stack.back();
+            stack.pop_back();
+            if (cur->is_array()) {
+                for (const auto& child : *cur) {
+                    if (child.is_array() || child.is_object()) {
+                        if (depth >= maxDepth) {
+                            return false;
+                        }
+                        stack.emplace_back(&child, depth + 1U);
+                    }
+                }
+            } else if (cur->is_object()) {
+                for (const auto& [key, child] : cur->items()) {
+                    (void)key;
+                    if (child.is_array() || child.is_object()) {
+                        if (depth >= maxDepth) {
+                            return false;
+                        }
+                        stack.emplace_back(&child, depth + 1U);
+                    }
+                }
+            }
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool parseStrict(
+    std::string_view input,
+    Ordered& out,
+    std::string& errorMessage,
+    std::size_t maxDepth) noexcept {
+    try {
+        errorMessage.clear();
+        if (input.find('\0') != std::string_view::npos) {
+            errorMessage = "JSON input contains embedded NUL byte";
+            return false;
+        }
+        if (!isValidUtf8(input)) {
+            errorMessage = "JSON input contains invalid UTF-8";
+            return false;
+        }
+        // Lexical depth pre-scan rejects deeply nested payloads in O(1) stack
+        // before nlohmann::json parses or builds DOM nodes.
+        bool inString = false;
+        bool escaped = false;
+        std::size_t depth = 0;
+        for (const char c : input) {
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inString = true;
+            } else if (c == '{' || c == '[') {
+                if (depth >= maxDepth) {
+                    errorMessage = "JSON nesting depth exceeds maximum";
+                    return false;
+                }
+                ++depth;
+            } else if (c == '}' || c == ']') {
+                if (depth > 0U) {
+                    --depth;
+                }
+            }
+        }
+        Ordered parsed = Ordered::parse(input.begin(), input.end());
+        if (parsed.is_discarded()) {
+            errorMessage = "Invalid JSON";
+            return false;
+        }
+        if (!checkDepth(parsed, maxDepth)) {
+            errorMessage = "JSON nesting depth exceeds maximum";
+            return false;
+        }
+        out = std::move(parsed);
+        return true;
+    } catch (const std::exception& ex) {
+        try {
+            errorMessage = sanitizeUtf8(ex.what());
+        } catch (...) {
+            errorMessage.clear();
+        }
+        return false;
+    } catch (...) {
+        try {
+            errorMessage = "Unknown JSON parse error";
+        } catch (...) {
+            errorMessage.clear();
+        }
+        return false;
+    }
+}
+
+bool jsonSemanticEqual(const Ordered& a, const Ordered& b) noexcept {
+    try {
+        std::vector<std::pair<const Ordered*, const Ordered*>> stack;
+        stack.emplace_back(&a, &b);
+        while (!stack.empty()) {
+            const auto [lhs, rhs] = stack.back();
+            stack.pop_back();
+            if (lhs->is_number() && rhs->is_number()) {
+                if (*lhs != *rhs) {
+                    return false;
+                }
+                continue;
+            }
+            if (lhs->type() != rhs->type()) {
+                return false;
+            }
+            if (lhs->is_object()) {
+                if (lhs->size() != rhs->size()) {
+                    return false;
+                }
+                for (const auto& [key, lval] : lhs->items()) {
+                    const auto it = rhs->find(key);
+                    if (it == rhs->end()) {
+                        return false;
+                    }
+                    stack.emplace_back(&lval, &(*it));
+                }
+            } else if (lhs->is_array()) {
+                if (lhs->size() != rhs->size()) {
+                    return false;
+                }
+                for (std::size_t i = 0; i < lhs->size(); ++i) {
+                    stack.emplace_back(&(*lhs)[i], &(*rhs)[i]);
+                }
+            } else if (*lhs != *rhs) {
+                return false;
+            }
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
 
 std::string jsNumber(double value) {
     if (!std::isfinite(value)) {
@@ -449,36 +755,90 @@ std::string jsNumber(double value) {
 }
 
 std::string stringify(const Ordered& value, int indent) {
+    const int clampedIndent = std::clamp(indent, 0, 10);
     std::string out;
-    write(out, value, indent, 0);
+    write(out, value, clampedIndent);
     return out;
 }
 
-// NOLINTNEXTLINE(misc-no-recursion): the depth is the depth of the document, which the parser bounds
 Ordered inOrderOf(const Json& value, const Ordered& preferred) {
-    if (value.is_object() && preferred.is_object()) {
-        Ordered out = Ordered::object();
-        for (const auto& [key, wanted] : preferred.items()) {
-            const auto it = value.find(key);
-            if (it != value.end()) {
-                out[key] = inOrderOf(*it, wanted);
+    struct Frame {
+        const Json* value = nullptr;
+        const Ordered* preferred = nullptr;
+        bool exit = false;
+        bool isObject = false;
+        std::vector<std::string> keys;
+        std::size_t childCount = 0;
+    };
+
+    std::vector<Frame> stack;
+    std::vector<Ordered> results;
+    stack.push_back(Frame{&value, &preferred, false, false, {}, 0U});
+
+    while (!stack.empty()) {
+        Frame frame = std::move(stack.back());
+        stack.pop_back();
+
+        if (!frame.exit) {
+            if (frame.preferred == nullptr) {
+                results.push_back(Ordered(*frame.value));
+                continue;
+            }
+            if (frame.value->is_object() && frame.preferred->is_object()) {
+                std::vector<std::string> keys;
+                std::vector<std::pair<const Json*, const Ordered*>> children;
+                keys.reserve(frame.value->size());
+                children.reserve(frame.value->size());
+                for (const auto& [key, wanted] : frame.preferred->items()) {
+                    const auto it = frame.value->find(key);
+                    if (it != frame.value->end()) {
+                        keys.push_back(key);
+                        children.emplace_back(&(*it), &wanted);
+                    }
+                }
+                for (const auto& [key, member] : frame.value->items()) {
+                    if (!frame.preferred->contains(key)) {
+                        keys.push_back(key);
+                        children.emplace_back(&member, nullptr);
+                    }
+                }
+                const std::size_t count = children.size();
+                stack.push_back(Frame{frame.value, frame.preferred, true, true, std::move(keys), count});
+                for (std::size_t i = count; i > 0U; --i) {
+                    const auto [childVal, childPref] = children[i - 1U];
+                    stack.push_back(Frame{childVal, childPref, false, false, {}, 0U});
+                }
+            } else if (frame.value->is_array() && frame.preferred->is_array() &&
+                       frame.value->size() == frame.preferred->size()) {
+                const std::size_t count = frame.value->size();
+                stack.push_back(Frame{frame.value, frame.preferred, true, false, {}, count});
+                for (std::size_t i = count; i > 0U; --i) {
+                    stack.push_back(Frame{&frame.value->at(i - 1U), &frame.preferred->at(i - 1U), false, false, {}, 0U});
+                }
+            } else {
+                results.push_back(Ordered(*frame.value));
+            }
+        } else {
+            const std::size_t base = results.size() - frame.childCount;
+            if (frame.isObject) {
+                Ordered obj = Ordered::object();
+                for (std::size_t i = 0; i < frame.childCount; ++i) {
+                    obj[frame.keys[i]] = std::move(results[base + i]);
+                }
+                results.erase(results.begin() + static_cast<std::ptrdiff_t>(base), results.end());
+                results.push_back(std::move(obj));
+            } else {
+                Ordered arr = Ordered::array();
+                for (std::size_t i = 0; i < frame.childCount; ++i) {
+                    arr.push_back(std::move(results[base + i]));
+                }
+                results.erase(results.begin() + static_cast<std::ptrdiff_t>(base), results.end());
+                results.push_back(std::move(arr));
             }
         }
-        for (const auto& [key, member] : value.items()) {
-            if (!out.contains(key)) {
-                out[key] = Ordered(member);
-            }
-        }
-        return out;
     }
-    if (value.is_array() && preferred.is_array() && value.size() == preferred.size()) {
-        Ordered out = Ordered::array();
-        for (std::size_t i = 0; i < value.size(); ++i) {
-            out.push_back(inOrderOf(value.at(i), preferred.at(i)));
-        }
-        return out;
-    }
-    return Ordered(value);
+
+    return results.empty() ? Ordered(nullptr) : std::move(results.back());
 }
 
 } // namespace nodetool::document_cores::savejson

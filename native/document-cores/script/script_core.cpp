@@ -85,28 +85,49 @@ bool isLowerHexOfLength(std::string_view s, std::size_t len) {
     return true;
 }
 
-std::optional<std::string> resolveId(std::string_view input, const std::vector<std::string>& authorized) {
+enum class ResolveStatus {
+    Found,
+    NotFound,
+    Ambiguous,
+};
+
+struct ResolveResult {
+    ResolveStatus status = ResolveStatus::NotFound;
+    std::string id;
+};
+
+ResolveResult resolveIdDetailed(std::string_view input, const std::vector<std::string>& authorized) {
     if (input.empty()) {
-        return std::nullopt;
+        return {ResolveStatus::NotFound, {}};
     }
     for (const auto& id : authorized) {
         if (id == input) {
-            return id;
+            return {ResolveStatus::Found, id};
         }
     }
     if (!isLowerHexOfLength(input, 12U)) {
-        return std::nullopt;
+        return {ResolveStatus::NotFound, {}};
     }
     std::optional<std::string> match;
     for (const auto& id : authorized) {
         if (isLowerHexOfLength(id, 32U) && std::string_view(id).starts_with(input)) {
             if (match.has_value()) {
-                return std::nullopt;
+                return {ResolveStatus::Ambiguous, {}};
             }
             match = id;
         }
     }
-    return match;
+    if (match.has_value()) {
+        return {ResolveStatus::Found, std::move(*match)};
+    }
+    return {ResolveStatus::NotFound, {}};
+}
+
+OpExecResult makeResolveError(ResolveStatus status, std::string_view label) {
+    if (status == ResolveStatus::Ambiguous) {
+        return makeOpError("ambiguous_id", std::string(label) + " id prefix is ambiguous");
+    }
+    return makeOpError("not_found", std::string(label) + " not found");
 }
 
 bool isFiniteNumber(const Ordered& val) {
@@ -260,6 +281,26 @@ bool validateScriptInnerDocument(const Ordered& doc, std::string& errorOut) {
                 errorOut = "Each script line requires a unique non-empty id";
                 return false;
             }
+            const auto takesIt = line.find("takes");
+            if (takesIt != line.end()) {
+                if (!takesIt->is_array()) {
+                    errorOut = "Script line takes must be an array";
+                    return false;
+                }
+                std::unordered_set<std::string> takeIds;
+                for (const auto& take : *takesIt) {
+                    if (!take.is_object()) {
+                        errorOut = "Each script take must be an object";
+                        return false;
+                    }
+                    const auto tidIt = take.find("id");
+                    if (tidIt == take.end() || !tidIt->is_string() || trimCopy(tidIt->get<std::string>()).empty() ||
+                        !takeIds.insert(tidIt->get<std::string>()).second) {
+                        errorOut = "Each script take requires a unique non-empty id";
+                        return false;
+                    }
+                }
+            }
         }
     }
     if (castIt != doc.end()) {
@@ -314,6 +355,18 @@ std::vector<std::string> collectSpeakerIds(const Ordered& innerDoc) {
         ids.reserve(it->size());
         for (const auto& sp : *it) {
             ids.push_back(getStringOr(sp, "id"));
+        }
+    }
+    return ids;
+}
+
+std::vector<std::string> collectTakeIds(const Ordered& line) {
+    std::vector<std::string> ids;
+    const auto it = line.find("takes");
+    if (it != line.end() && it->is_array()) {
+        ids.reserve(it->size());
+        for (const auto& take : *it) {
+            ids.push_back(getStringOr(take, "id"));
         }
     }
     return ids;
@@ -619,85 +672,165 @@ Ordered computeScriptDelta(const Ordered& before, const Ordered& after, bool wra
     return Ordered::object();
 }
 
-void applyRowDeltaToIndexed(IndexedRows& rows, const Ordered& rowDelta) {
+bool applyCollectionDeltaInPlace(
+    std::vector<std::string>& order,
+    std::unordered_map<std::string, Ordered>& byId,
+    const Ordered& rowDelta,
+    std::string_view label,
+    bool forbidLinesField,
+    bool allowPresent,
+    std::unordered_set<std::string>* removedOut,
+    std::string& errorCode,
+    std::string& errorMessage) {
     if (!rowDelta.is_object()) {
-        return;
+        errorCode = "invalid_argument";
+        errorMessage = std::string(label) + " delta must be an object";
+        return false;
     }
+
     const auto remIt = rowDelta.find("removed");
-    if (remIt != rowDelta.end() && remIt->is_array()) {
+    if (remIt != rowDelta.end()) {
+        if (!remIt->is_array()) {
+            errorCode = "invalid_argument";
+            errorMessage = std::string(label) + ".removed must be an array";
+            return false;
+        }
         std::unordered_set<std::string> remSet;
         for (const auto& v : *remIt) {
-            if (v.is_string()) {
-                const std::string id = v.get<std::string>();
-                remSet.insert(id);
-                rows.byId.erase(id);
+            if (!v.is_string() || trimCopy(v.get<std::string>()).empty()) {
+                errorCode = "invalid_argument";
+                errorMessage = std::string(label) + ".removed entries must be non-empty strings";
+                return false;
+            }
+            const std::string id = v.get<std::string>();
+            remSet.insert(id);
+            byId.erase(id);
+            if (removedOut != nullptr) {
+                removedOut->insert(id);
             }
         }
         std::vector<std::string> keptIds;
-        keptIds.reserve(rows.ids.size());
-        for (const auto& id : rows.ids) {
+        keptIds.reserve(order.size());
+        for (const auto& id : order) {
             if (remSet.find(id) == remSet.end()) {
                 keptIds.push_back(id);
             }
         }
-        rows.ids = std::move(keptIds);
+        order = std::move(keptIds);
     }
 
     const auto fieldsIt = rowDelta.find("fields");
-    if (fieldsIt != rowDelta.end() && fieldsIt->is_array()) {
+    if (fieldsIt != rowDelta.end()) {
+        if (!fieldsIt->is_array()) {
+            errorCode = "invalid_argument";
+            errorMessage = std::string(label) + ".fields must be an array";
+            return false;
+        }
         for (const auto& entry : *fieldsIt) {
             if (!entry.is_object()) {
-                continue;
+                errorCode = "invalid_argument";
+                errorMessage = std::string(label) + ".fields entries must be objects";
+                return false;
             }
-            const std::string id = getStringOr(entry, "id");
-            if (id.empty()) {
-                continue;
+            const auto idIt = entry.find("id");
+            if (idIt == entry.end() || !idIt->is_string() || trimCopy(idIt->get<std::string>()).empty()) {
+                errorCode = "invalid_argument";
+                errorMessage = std::string(label) + ".fields entry requires a non-empty string id";
+                return false;
             }
-            auto existing = rows.byId.find(id);
-            if (existing == rows.byId.end()) {
-                rows.ids.push_back(id);
-                existing = rows.byId.emplace(id, Ordered::object()).first;
+            const std::string id = idIt->get<std::string>();
+            auto existing = byId.find(id);
+            if (existing == byId.end()) {
+                Ordered fresh = Ordered::object();
+                fresh["id"] = id;
+                order.push_back(id);
+                existing = byId.emplace(id, std::move(fresh)).first;
             }
             const auto setIt = entry.find("set");
-            if (setIt != entry.end() && setIt->is_object()) {
+            if (setIt != entry.end()) {
+                if (!setIt->is_object()) {
+                    errorCode = "invalid_argument";
+                    errorMessage = std::string(label) + ".fields.set must be an object";
+                    return false;
+                }
                 for (const auto& [k, v] : setIt->items()) {
+                    if (k == "id" || (forbidLinesField && k == "lines")) {
+                        errorCode = "invalid_argument";
+                        errorMessage = std::string(label) + ".fields.set cannot overwrite " + k;
+                        return false;
+                    }
                     existing->second[k] = v;
                 }
             }
             const auto unsetIt = entry.find("unset");
-            if (unsetIt != entry.end() && unsetIt->is_array()) {
+            if (unsetIt != entry.end()) {
+                if (!unsetIt->is_array()) {
+                    errorCode = "invalid_argument";
+                    errorMessage = std::string(label) + ".fields.unset must be an array";
+                    return false;
+                }
                 for (const auto& k : *unsetIt) {
-                    if (k.is_string()) {
-                        existing->second.erase(k.get<std::string>());
+                    if (!k.is_string()) {
+                        errorCode = "invalid_argument";
+                        errorMessage = std::string(label) + ".fields.unset entries must be strings";
+                        return false;
                     }
+                    const std::string key = k.get<std::string>();
+                    if (key == "id" || (forbidLinesField && key == "lines")) {
+                        errorCode = "invalid_argument";
+                        errorMessage = std::string(label) + ".fields.unset cannot remove " + key;
+                        return false;
+                    }
+                    existing->second.erase(key);
                 }
             }
         }
     }
 
     const auto orderIt = rowDelta.find("order");
-    if (orderIt != rowDelta.end() && orderIt->is_array()) {
+    if (orderIt != rowDelta.end()) {
+        if (!orderIt->is_array()) {
+            errorCode = "invalid_argument";
+            errorMessage = std::string(label) + ".order must be an array";
+            return false;
+        }
         std::vector<std::string> nextIds;
         nextIds.reserve(orderIt->size());
+        std::unordered_set<std::string> seen;
         for (const auto& idVal : *orderIt) {
-            if (idVal.is_string()) {
-                const std::string id = idVal.get<std::string>();
-                if (rows.byId.find(id) != rows.byId.end()) {
-                    nextIds.push_back(id);
-                }
+            if (!idVal.is_string() || trimCopy(idVal.get<std::string>()).empty()) {
+                errorCode = "invalid_argument";
+                errorMessage = std::string(label) + ".order entries must be non-empty strings";
+                return false;
             }
+            const std::string id = idVal.get<std::string>();
+            if (!seen.insert(id).second) {
+                errorCode = "invalid_argument";
+                errorMessage = std::string(label) + ".order contains duplicate id: " + id;
+                return false;
+            }
+            if (byId.find(id) == byId.end()) {
+                errorCode = "invalid_argument";
+                errorMessage = std::string(label) + ".order references unknown or removed id: " + id;
+                return false;
+            }
+            nextIds.push_back(id);
         }
-        rows.ids = std::move(nextIds);
+        if (nextIds.size() != byId.size()) {
+            errorCode = "invalid_argument";
+            errorMessage = std::string(label) + ".order must be an exact permutation of surviving and inserted ids";
+            return false;
+        }
+        order = std::move(nextIds);
     }
-}
 
-Ordered rebuildRowWithId(const std::string& id, const Ordered& fields) {
-    Ordered out = Ordered::object();
-    out["id"] = id;
-    for (const auto& [k, v] : fields.items()) {
-        out[k] = v;
+    const auto presentIt = rowDelta.find("present");
+    if (presentIt != rowDelta.end() && !allowPresent) {
+        errorCode = "invalid_argument";
+        errorMessage = std::string(label) + ".present is not supported";
+        return false;
     }
-    return out;
+    return true;
 }
 
 // ── Individual Script Op Reducers (27 canonical ops) ────────────────────────
@@ -719,12 +852,12 @@ OpExecResult execAddScriptLine(
             return makeOpError("invalid_argument", "addScriptLine.lineId must be a non-empty string");
         }
         lineId = lidIt->get<std::string>();
-        if (findLinePosition(inner, lineId).found) {
-            return makeOpError("duplicate_id", "Script line id already exists: " + lineId);
-        }
     } else {
         lineId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
         res.idMap["line"] = lineId;
+    }
+    if (findLinePosition(inner, lineId).found) {
+        return makeOpError("duplicate_id", "Script line id already exists: " + lineId);
     }
 
     Ordered line = Ordered::object();
@@ -738,11 +871,11 @@ OpExecResult execAddScriptLine(
         if (!secIdIt->is_string() || trimCopy(secIdIt->get<std::string>()).empty()) {
             return makeOpError("invalid_argument", "addScriptLine.sectionId must be a non-empty string");
         }
-        const auto resolvedSec = resolveId(secIdIt->get<std::string>(), collectSectionIds(inner));
-        if (!resolvedSec.has_value()) {
-            return makeOpError("not_found", "Script section not found");
+        const auto resolvedSec = resolveIdDetailed(secIdIt->get<std::string>(), collectSectionIds(inner));
+        if (resolvedSec.status != ResolveStatus::Found) {
+            return makeResolveError(resolvedSec.status, "Script section");
         }
-        const auto secIdx = findSectionIndex(inner, *resolvedSec);
+        const auto secIdx = findSectionIndex(inner, resolvedSec.id);
         if (!secIdx.has_value()) {
             return makeOpError("not_found", "Script section not found");
         }
@@ -762,6 +895,9 @@ OpExecResult execAddScriptLine(
         } else {
             sectionId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
             res.idMap["section"] = sectionId;
+        }
+        if (findSectionIndex(inner, sectionId).has_value()) {
+            return makeOpError("duplicate_id", "Script section id already exists: " + sectionId);
         }
         Ordered sec = Ordered::object();
         sec["id"] = sectionId;
@@ -786,11 +922,11 @@ OpExecResult execPatchScriptLineText(Ordered& doc, bool wrapped, const Ordered& 
         return makeOpError("invalid_argument", "patchScriptLineText.text must be a string");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(lidIt->get<std::string>(), collectLineIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script line not found");
+    const auto resolved = resolveIdDetailed(lidIt->get<std::string>(), collectLineIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script line");
     }
-    const auto pos = findLinePosition(inner, *resolved);
+    const auto pos = findLinePosition(inner, resolved.id);
     if (!pos.found) {
         return makeOpError("not_found", "Script line not found");
     }
@@ -815,24 +951,50 @@ OpExecResult execPatchScriptLine(Ordered& doc, bool wrapped, const Ordered& op) 
         return makeOpError("invalid_argument", "patchScriptLine.patch must be an object");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(lidIt->get<std::string>(), collectLineIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script line not found");
+    const auto resolved = resolveIdDetailed(lidIt->get<std::string>(), collectLineIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script line");
     }
-    const auto pos = findLinePosition(inner, *resolved);
+    const auto pos = findLinePosition(inner, resolved.id);
     if (!pos.found) {
         return makeOpError("not_found", "Script line not found");
     }
 
-    // Validate all patch fields before mutating
+    auto& line = inner["sections"][pos.sectionIndex]["lines"][pos.lineIndex];
+    const auto speakerIds = collectSpeakerIds(inner);
+    const auto takeIds = collectTakeIds(line);
+    std::optional<Ordered> resolvedSpeaker;
+    std::optional<Ordered> resolvedTake;
+
+    // Validate and canonicalize all patch fields before mutating
     for (const auto& [k, v] : patchIt->items()) {
         if (k == "text") {
             if (!v.is_string()) {
                 return makeOpError("invalid_argument", "patchScriptLine.patch.text must be a string");
             }
-        } else if (k == "speakerId" || k == "currentTakeId") {
-            if (!v.is_null() && !v.is_string()) {
-                return makeOpError("invalid_argument", "patchScriptLine.patch." + k + " must be string or null");
+        } else if (k == "speakerId") {
+            if (v.is_null()) {
+                resolvedSpeaker = Ordered(nullptr);
+            } else if (v.is_string() && !trimCopy(v.get<std::string>()).empty()) {
+                const auto spRes = resolveIdDetailed(v.get<std::string>(), speakerIds);
+                if (spRes.status != ResolveStatus::Found) {
+                    return makeResolveError(spRes.status, "Script speaker");
+                }
+                resolvedSpeaker = Ordered(spRes.id);
+            } else {
+                return makeOpError("invalid_argument", "patchScriptLine.patch.speakerId must be non-empty string or null");
+            }
+        } else if (k == "currentTakeId") {
+            if (v.is_null()) {
+                resolvedTake = Ordered(nullptr);
+            } else if (v.is_string() && !trimCopy(v.get<std::string>()).empty()) {
+                const auto tRes = resolveIdDetailed(v.get<std::string>(), takeIds);
+                if (tRes.status != ResolveStatus::Found) {
+                    return makeResolveError(tRes.status, "Script take");
+                }
+                resolvedTake = Ordered(tRes.id);
+            } else {
+                return makeOpError("invalid_argument", "patchScriptLine.patch.currentTakeId must be non-empty string or null");
             }
         } else if (k == "direction") {
             if (!v.is_null() && !v.is_string()) {
@@ -851,11 +1013,14 @@ OpExecResult execPatchScriptLine(Ordered& doc, bool wrapped, const Ordered& op) 
         }
     }
 
-    auto& line = inner["sections"][pos.sectionIndex]["lines"][pos.lineIndex];
     const Ordered before = line;
     for (const auto& [k, v] : patchIt->items()) {
         if ((k == "direction" || k == "pauseAfterMs" || k == "targetDurationMs") && v.is_null()) {
             line.erase(k);
+        } else if (k == "speakerId" && resolvedSpeaker.has_value()) {
+            line[k] = *resolvedSpeaker;
+        } else if (k == "currentTakeId" && resolvedTake.has_value()) {
+            line[k] = *resolvedTake;
         } else {
             line[k] = v;
         }
@@ -871,11 +1036,11 @@ OpExecResult execRemoveEmptyScriptLine(Ordered& doc, bool wrapped, const Ordered
         return makeOpError("invalid_argument", "removeEmptyScriptLine.lineId must be a non-empty string");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(lidIt->get<std::string>(), collectLineIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script line not found");
+    const auto resolved = resolveIdDetailed(lidIt->get<std::string>(), collectLineIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script line");
     }
-    const auto pos = findLinePosition(inner, *resolved);
+    const auto pos = findLinePosition(inner, resolved.id);
     if (!pos.found) {
         return makeOpError("not_found", "Script line not found");
     }
@@ -898,11 +1063,11 @@ OpExecResult execRemoveScriptLine(Ordered& doc, bool wrapped, const Ordered& op)
         return makeOpError("invalid_argument", "removeScriptLine.lineId must be a non-empty string");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(lidIt->get<std::string>(), collectLineIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script line not found");
+    const auto resolved = resolveIdDetailed(lidIt->get<std::string>(), collectLineIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script line");
     }
-    const auto pos = findLinePosition(inner, *resolved);
+    const auto pos = findLinePosition(inner, resolved.id);
     if (!pos.found) {
         return makeOpError("not_found", "Script line not found");
     }
@@ -943,12 +1108,12 @@ OpExecResult execInsertScriptLine(
             return makeOpError("invalid_argument", "insertScriptLine.lineId must be a non-empty string");
         }
         lineId = lidIt->get<std::string>();
-        if (findLinePosition(inner, lineId).found) {
-            return makeOpError("duplicate_id", "Script line id already exists: " + lineId);
-        }
     } else {
         lineId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
         res.idMap["line"] = lineId;
+    }
+    if (findLinePosition(inner, lineId).found) {
+        return makeOpError("duplicate_id", "Script line id already exists: " + lineId);
     }
 
     std::size_t targetSection = 0;
@@ -963,11 +1128,11 @@ OpExecResult execInsertScriptLine(
             (placementVal.get<std::string>() != "above" && placementVal.get<std::string>() != "below")) {
             return makeOpError("invalid_argument", "insertScriptLine.placement must be 'above' or 'below'");
         }
-        const auto resolvedAnchor = resolveId(anchorVal.get<std::string>(), collectLineIds(inner));
-        if (!resolvedAnchor.has_value()) {
-            return makeOpError("not_found", "Anchor script line not found");
+        const auto resolvedAnchor = resolveIdDetailed(anchorVal.get<std::string>(), collectLineIds(inner));
+        if (resolvedAnchor.status != ResolveStatus::Found) {
+            return makeResolveError(resolvedAnchor.status, "Anchor script line");
         }
-        const auto pos = findLinePosition(inner, *resolvedAnchor);
+        const auto pos = findLinePosition(inner, resolvedAnchor.id);
         if (!pos.found) {
             return makeOpError("not_found", "Anchor script line not found");
         }
@@ -983,11 +1148,11 @@ OpExecResult execInsertScriptLine(
         if (!isNonNegativeInt(idxVal, idx) || idx > std::numeric_limits<int>::max()) {
             return makeOpError("invalid_argument", "insertScriptLine.index must be a non-negative integer");
         }
-        const auto resolvedSec = resolveId(secVal.get<std::string>(), collectSectionIds(inner));
-        if (!resolvedSec.has_value()) {
-            return makeOpError("not_found", "Script section not found");
+        const auto resolvedSec = resolveIdDetailed(secVal.get<std::string>(), collectSectionIds(inner));
+        if (resolvedSec.status != ResolveStatus::Found) {
+            return makeResolveError(resolvedSec.status, "Script section");
         }
-        const auto secIdx = findSectionIndex(inner, *resolvedSec);
+        const auto secIdx = findSectionIndex(inner, resolvedSec.id);
         if (!secIdx.has_value()) {
             return makeOpError("not_found", "Script section not found");
         }
@@ -1006,7 +1171,11 @@ OpExecResult execInsertScriptLine(
             if (trimCopy(spIt->get<std::string>()).empty()) {
                 return makeOpError("invalid_argument", "insertScriptLine.speakerId must be non-empty string or null");
             }
-            line["speakerId"] = *spIt;
+            const auto spRes = resolveIdDetailed(spIt->get<std::string>(), collectSpeakerIds(inner));
+            if (spRes.status != ResolveStatus::Found) {
+                return makeResolveError(spRes.status, "Script speaker");
+            }
+            line["speakerId"] = spRes.id;
         } else if (spIt->is_null()) {
             line["speakerId"] = nullptr;
         } else {
@@ -1032,11 +1201,11 @@ OpExecResult execDuplicateScriptLine(
         return makeOpError("invalid_argument", "duplicateScriptLine.lineId must be a non-empty string");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(lidIt->get<std::string>(), collectLineIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script line not found");
+    const auto resolved = resolveIdDetailed(lidIt->get<std::string>(), collectLineIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script line");
     }
-    const auto pos = findLinePosition(inner, *resolved);
+    const auto pos = findLinePosition(inner, resolved.id);
     if (!pos.found) {
         return makeOpError("not_found", "Script line not found");
     }
@@ -1049,12 +1218,12 @@ OpExecResult execDuplicateScriptLine(
             return makeOpError("invalid_argument", "duplicateScriptLine.newLineId must be a non-empty string");
         }
         newLineId = newIdIt->get<std::string>();
-        if (findLinePosition(inner, newLineId).found) {
-            return makeOpError("duplicate_id", "Script line id already exists: " + newLineId);
-        }
     } else {
         newLineId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
         res.idMap["line"] = newLineId;
+    }
+    if (findLinePosition(inner, newLineId).found) {
+        return makeOpError("duplicate_id", "Script line id already exists: " + newLineId);
     }
 
     auto& lines = inner["sections"][pos.sectionIndex]["lines"];
@@ -1086,11 +1255,11 @@ OpExecResult execSplitScriptLine(
         return makeOpError("invalid_argument", "splitScriptLine.before and after must be strings");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(lidIt->get<std::string>(), collectLineIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script line not found");
+    const auto resolved = resolveIdDetailed(lidIt->get<std::string>(), collectLineIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script line");
     }
-    const auto pos = findLinePosition(inner, *resolved);
+    const auto pos = findLinePosition(inner, resolved.id);
     if (!pos.found) {
         return makeOpError("not_found", "Script line not found");
     }
@@ -1103,12 +1272,12 @@ OpExecResult execSplitScriptLine(
             return makeOpError("invalid_argument", "splitScriptLine.newLineId must be a non-empty string");
         }
         newLineId = newIdIt->get<std::string>();
-        if (findLinePosition(inner, newLineId).found) {
-            return makeOpError("duplicate_id", "Script line id already exists: " + newLineId);
-        }
     } else {
         newLineId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
         res.idMap["line"] = newLineId;
+    }
+    if (findLinePosition(inner, newLineId).found) {
+        return makeOpError("duplicate_id", "Script line id already exists: " + newLineId);
     }
 
     auto& lines = inner["sections"][pos.sectionIndex]["lines"];
@@ -1134,30 +1303,45 @@ OpExecResult execMoveScriptLineImpl(
     const std::optional<std::string>& rawBeforeLineId) {
     Ordered& inner = innerDocRef(doc, wrapped);
     const auto lineIds = collectLineIds(inner);
-    const auto resolvedLine = resolveId(rawLineId, lineIds);
-    if (!resolvedLine.has_value()) {
-        return makeOpError("not_found", "Script line not found");
+    const auto resolvedLine = resolveIdDetailed(rawLineId, lineIds);
+    if (resolvedLine.status != ResolveStatus::Found) {
+        return makeResolveError(resolvedLine.status, "Script line");
     }
-    const auto resolvedSec = resolveId(rawTargetSectionId, collectSectionIds(inner));
-    if (!resolvedSec.has_value()) {
-        return makeOpError("not_found", "Target script section not found");
+    const auto resolvedSec = resolveIdDetailed(rawTargetSectionId, collectSectionIds(inner));
+    if (resolvedSec.status != ResolveStatus::Found) {
+        return makeResolveError(resolvedSec.status, "Target script section");
     }
     std::string beforeId;
     if (rawBeforeLineId.has_value()) {
-        const auto resolvedBefore = resolveId(*rawBeforeLineId, lineIds);
-        if (resolvedBefore.has_value()) {
-            beforeId = *resolvedBefore;
+        const auto resolvedBefore = resolveIdDetailed(*rawBeforeLineId, lineIds);
+        if (resolvedBefore.status != ResolveStatus::Found) {
+            return makeResolveError(resolvedBefore.status, "Target beforeLineId");
         }
+        beforeId = resolvedBefore.id;
     }
     OpExecResult res;
-    if (!beforeId.empty() && *resolvedLine == beforeId) {
+    if (!beforeId.empty() && resolvedLine.id == beforeId) {
         res.changed = false;
         return res;
     }
-    const auto from = findLinePosition(inner, *resolvedLine);
-    const auto targetSecIdx = findSectionIndex(inner, *resolvedSec);
+    const auto from = findLinePosition(inner, resolvedLine.id);
+    const auto targetSecIdx = findSectionIndex(inner, resolvedSec.id);
     if (!from.found || !targetSecIdx.has_value()) {
         return makeOpError("not_found", "Script line or target section not found");
+    }
+
+    if (!beforeId.empty()) {
+        const auto& checkTargetLines = inner["sections"][*targetSecIdx]["lines"];
+        bool foundBefore = false;
+        for (std::size_t j = 0; j < checkTargetLines.size(); ++j) {
+            if (getStringOr(checkTargetLines[j], "id") == beforeId) {
+                foundBefore = true;
+                break;
+            }
+        }
+        if (!foundBefore) {
+            return makeOpError("not_found", "Target beforeLineId is not in target section");
+        }
     }
 
     const Ordered beforeSnapshot = inner["sections"];
@@ -1211,11 +1395,11 @@ OpExecResult execStepScriptLine(Ordered& doc, bool wrapped, const Ordered& op) {
         return makeOpError("invalid_argument", "stepScriptLine.delta must be -1 or 1");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(lidIt->get<std::string>(), collectLineIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script line not found");
+    const auto resolved = resolveIdDetailed(lidIt->get<std::string>(), collectLineIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script line");
     }
-    const auto at = findLinePosition(inner, *resolved);
+    const auto at = findLinePosition(inner, resolved.id);
     if (!at.found) {
         return makeOpError("not_found", "Script line not found");
     }
@@ -1226,21 +1410,21 @@ OpExecResult execStepScriptLine(Ordered& doc, bool wrapped, const Ordered& op) {
 
     if (delta < 0) {
         if (at.lineIndex > 0U) {
-            return execMoveScriptLineImpl(doc, wrapped, *resolved, secIdAt(at.sectionIndex), lineIdAt(lines, at.lineIndex - 1U));
+            return execMoveScriptLineImpl(doc, wrapped, resolved.id, secIdAt(at.sectionIndex), lineIdAt(lines, at.lineIndex - 1U));
         }
         if (at.sectionIndex == 0U) {
             OpExecResult noop;
             noop.changed = false;
             return noop;
         }
-        return execMoveScriptLineImpl(doc, wrapped, *resolved, secIdAt(at.sectionIndex - 1U), std::nullopt);
+        return execMoveScriptLineImpl(doc, wrapped, resolved.id, secIdAt(at.sectionIndex - 1U), std::nullopt);
     }
 
     if (at.lineIndex + 2U < lines.size()) {
-        return execMoveScriptLineImpl(doc, wrapped, *resolved, secIdAt(at.sectionIndex), lineIdAt(lines, at.lineIndex + 2U));
+        return execMoveScriptLineImpl(doc, wrapped, resolved.id, secIdAt(at.sectionIndex), lineIdAt(lines, at.lineIndex + 2U));
     }
     if (at.lineIndex + 1U < lines.size()) {
-        return execMoveScriptLineImpl(doc, wrapped, *resolved, secIdAt(at.sectionIndex), std::nullopt);
+        return execMoveScriptLineImpl(doc, wrapped, resolved.id, secIdAt(at.sectionIndex), std::nullopt);
     }
     if (at.sectionIndex + 1U >= sections.size()) {
         OpExecResult noop;
@@ -1252,7 +1436,7 @@ OpExecResult execStepScriptLine(Ordered& doc, bool wrapped, const Ordered& op) {
     if (!nextLines.empty()) {
         nextFirst = lineIdAt(nextLines, 0U);
     }
-    return execMoveScriptLineImpl(doc, wrapped, *resolved, secIdAt(at.sectionIndex + 1U), nextFirst);
+    return execMoveScriptLineImpl(doc, wrapped, resolved.id, secIdAt(at.sectionIndex + 1U), nextFirst);
 }
 
 OpExecResult execReorderScriptLines(Ordered& doc, bool wrapped, const Ordered& op) {
@@ -1265,11 +1449,11 @@ OpExecResult execReorderScriptLines(Ordered& doc, bool wrapped, const Ordered& o
         return makeOpError("invalid_argument", "reorderScriptLines.orderedLineIds must be an array");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolvedSec = resolveId(secIt->get<std::string>(), collectSectionIds(inner));
-    if (!resolvedSec.has_value()) {
-        return makeOpError("not_found", "Script section not found");
+    const auto resolvedSec = resolveIdDetailed(secIt->get<std::string>(), collectSectionIds(inner));
+    if (resolvedSec.status != ResolveStatus::Found) {
+        return makeResolveError(resolvedSec.status, "Script section");
     }
-    const auto secIdx = findSectionIndex(inner, *resolvedSec);
+    const auto secIdx = findSectionIndex(inner, resolvedSec.id);
     if (!secIdx.has_value()) {
         return makeOpError("not_found", "Script section not found");
     }
@@ -1289,9 +1473,12 @@ OpExecResult execReorderScriptLines(Ordered& doc, bool wrapped, const Ordered& o
         if (!idVal.is_string() || trimCopy(idVal.get<std::string>()).empty()) {
             return makeOpError("invalid_argument", "reorderScriptLines.orderedLineIds entries must be non-empty strings");
         }
-        const auto resolvedLine = resolveId(idVal.get<std::string>(), sectionLineIds);
-        if (resolvedLine.has_value() && placed.insert(*resolvedLine).second) {
-            reordered.push_back(byId.at(*resolvedLine));
+        const auto resolvedLine = resolveIdDetailed(idVal.get<std::string>(), sectionLineIds);
+        if (resolvedLine.status == ResolveStatus::Ambiguous) {
+            return makeResolveError(resolvedLine.status, "Script line");
+        }
+        if (resolvedLine.status == ResolveStatus::Found && placed.insert(resolvedLine.id).second) {
+            reordered.push_back(byId.at(resolvedLine.id));
         }
     }
     for (const auto& id : sectionLineIds) {
@@ -1326,12 +1513,12 @@ OpExecResult execAddScriptSection(
             return makeOpError("invalid_argument", "addScriptSection.sectionId must be a non-empty string");
         }
         sectionId = sidIt->get<std::string>();
-        if (findSectionIndex(inner, sectionId).has_value()) {
-            return makeOpError("duplicate_id", "Script section id already exists: " + sectionId);
-        }
     } else {
         sectionId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
         res.idMap["section"] = sectionId;
+    }
+    if (findSectionIndex(inner, sectionId).has_value()) {
+        return makeOpError("duplicate_id", "Script section id already exists: " + sectionId);
     }
 
     Ordered linesArr = Ordered::array();
@@ -1387,13 +1574,15 @@ OpExecResult execAddScriptSection(
         if (!afterIt->is_string() || trimCopy(afterIt->get<std::string>()).empty()) {
             return makeOpError("invalid_argument", "addScriptSection.afterSectionId must be a non-empty string");
         }
-        const auto resolvedAfter = resolveId(afterIt->get<std::string>(), collectSectionIds(inner));
-        if (resolvedAfter.has_value()) {
-            const auto afterIdx = findSectionIndex(inner, *resolvedAfter);
-            if (afterIdx.has_value()) {
-                insertAt = *afterIdx + 1U;
-            }
+        const auto resolvedAfter = resolveIdDetailed(afterIt->get<std::string>(), collectSectionIds(inner));
+        if (resolvedAfter.status != ResolveStatus::Found) {
+            return makeResolveError(resolvedAfter.status, "Target afterSectionId");
         }
+        const auto afterIdx = findSectionIndex(inner, resolvedAfter.id);
+        if (!afterIdx.has_value()) {
+            return makeOpError("not_found", "Target afterSectionId not found");
+        }
+        insertAt = *afterIdx + 1U;
     }
     sections.insert(sections.begin() + static_cast<std::ptrdiff_t>(insertAt), std::move(section));
     res.changed = true;
@@ -1410,11 +1599,11 @@ OpExecResult execSetScriptSectionTitle(Ordered& doc, bool wrapped, const Ordered
         return makeOpError("invalid_argument", "setScriptSectionTitle.title must be a string");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(sidIt->get<std::string>(), collectSectionIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script section not found");
+    const auto resolved = resolveIdDetailed(sidIt->get<std::string>(), collectSectionIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script section");
     }
-    const auto idx = findSectionIndex(inner, *resolved);
+    const auto idx = findSectionIndex(inner, resolved.id);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Script section not found");
     }
@@ -1439,11 +1628,11 @@ OpExecResult execPatchScriptSection(Ordered& doc, bool wrapped, const Ordered& o
         return makeOpError("invalid_argument", "patchScriptSection.patch must be an object");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(sidIt->get<std::string>(), collectSectionIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script section not found");
+    const auto resolved = resolveIdDetailed(sidIt->get<std::string>(), collectSectionIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script section");
     }
-    const auto idx = findSectionIndex(inner, *resolved);
+    const auto idx = findSectionIndex(inner, resolved.id);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Script section not found");
     }
@@ -1484,11 +1673,11 @@ OpExecResult execSetScriptSectionLines(Ordered& doc, bool wrapped, const Ordered
         return makeOpError("invalid_argument", "setScriptSectionLines.lines must be an array");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(sidIt->get<std::string>(), collectSectionIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script section not found");
+    const auto resolved = resolveIdDetailed(sidIt->get<std::string>(), collectSectionIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script section");
     }
-    const auto idx = findSectionIndex(inner, *resolved);
+    const auto idx = findSectionIndex(inner, resolved.id);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Script section not found");
     }
@@ -1532,11 +1721,11 @@ OpExecResult execRemoveScriptSection(Ordered& doc, bool wrapped, const Ordered& 
         return makeOpError("invalid_argument", "removeScriptSection.sectionId must be a non-empty string");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(sidIt->get<std::string>(), collectSectionIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script section not found");
+    const auto resolved = resolveIdDetailed(sidIt->get<std::string>(), collectSectionIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script section");
     }
-    const auto idx = findSectionIndex(inner, *resolved);
+    const auto idx = findSectionIndex(inner, resolved.id);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Script section not found");
     }
@@ -1571,12 +1760,12 @@ OpExecResult execAddScriptSpeaker(
             return makeOpError("invalid_argument", "addScriptSpeaker.speakerId must be a non-empty string");
         }
         speakerId = spIdIt->get<std::string>();
-        if (findSpeakerIndex(inner, speakerId).has_value()) {
-            return makeOpError("duplicate_id", "Script speaker id already exists: " + speakerId);
-        }
     } else {
         speakerId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
         res.idMap["speaker"] = speakerId;
+    }
+    if (findSpeakerIndex(inner, speakerId).has_value()) {
+        return makeOpError("duplicate_id", "Script speaker id already exists: " + speakerId);
     }
 
     const auto voiceIt = op.find("voice");
@@ -1590,6 +1779,23 @@ OpExecResult execAddScriptSpeaker(
     const auto entityIt = op.find("entityId");
     if (entityIt != op.end() && !entityIt->is_null() && !entityIt->is_string()) {
         return makeOpError("invalid_argument", "addScriptSpeaker.entityId must be string or null");
+    }
+
+    std::optional<LinePosition> targetLinePos;
+    const auto lineIdIt = op.find("lineId");
+    if (lineIdIt != op.end()) {
+        if (!lineIdIt->is_string() || trimCopy(lineIdIt->get<std::string>()).empty()) {
+            return makeOpError("invalid_argument", "addScriptSpeaker.lineId must be a non-empty string");
+        }
+        const auto resolvedLine = resolveIdDetailed(lineIdIt->get<std::string>(), collectLineIds(inner));
+        if (resolvedLine.status != ResolveStatus::Found) {
+            return makeResolveError(resolvedLine.status, "Script line");
+        }
+        const auto pos = findLinePosition(inner, resolvedLine.id);
+        if (!pos.found) {
+            return makeOpError("not_found", "Script line not found");
+        }
+        targetLinePos = pos;
     }
 
     auto& cast = inner["cast"];
@@ -1608,18 +1814,8 @@ OpExecResult execAddScriptSpeaker(
     }
     cast.push_back(std::move(speaker));
 
-    const auto lineIdIt = op.find("lineId");
-    if (lineIdIt != op.end()) {
-        if (!lineIdIt->is_string() || trimCopy(lineIdIt->get<std::string>()).empty()) {
-            return makeOpError("invalid_argument", "addScriptSpeaker.lineId must be a non-empty string");
-        }
-        const auto resolvedLine = resolveId(lineIdIt->get<std::string>(), collectLineIds(inner));
-        if (resolvedLine.has_value()) {
-            const auto pos = findLinePosition(inner, *resolvedLine);
-            if (pos.found) {
-                inner["sections"][pos.sectionIndex]["lines"][pos.lineIndex]["speakerId"] = speakerId;
-            }
-        }
+    if (targetLinePos.has_value()) {
+        inner["sections"][targetLinePos->sectionIndex]["lines"][targetLinePos->lineIndex]["speakerId"] = speakerId;
     }
 
     res.changed = true;
@@ -1636,11 +1832,11 @@ OpExecResult execUpdateScriptSpeaker(Ordered& doc, bool wrapped, const Ordered& 
         return makeOpError("invalid_argument", "updateScriptSpeaker.patch must be an object");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(spIdIt->get<std::string>(), collectSpeakerIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script speaker not found");
+    const auto resolved = resolveIdDetailed(spIdIt->get<std::string>(), collectSpeakerIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script speaker");
     }
-    const auto idx = findSpeakerIndex(inner, *resolved);
+    const auto idx = findSpeakerIndex(inner, resolved.id);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Script speaker not found");
     }
@@ -1688,11 +1884,11 @@ OpExecResult execRemoveScriptSpeaker(Ordered& doc, bool wrapped, const Ordered& 
         return makeOpError("invalid_argument", "removeScriptSpeaker.speakerId must be a non-empty string");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(spIdIt->get<std::string>(), collectSpeakerIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script speaker not found");
+    const auto resolved = resolveIdDetailed(spIdIt->get<std::string>(), collectSpeakerIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script speaker");
     }
-    const auto idx = findSpeakerIndex(inner, *resolved);
+    const auto idx = findSpeakerIndex(inner, resolved.id);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Script speaker not found");
     }
@@ -1703,7 +1899,7 @@ OpExecResult execRemoveScriptSpeaker(Ordered& doc, bool wrapped, const Ordered& 
     for (auto& sec : sections) {
         auto& lines = sec["lines"];
         for (auto& line : lines) {
-            if (getStringOr(line, "speakerId") == *resolved) {
+            if (getStringOr(line, "speakerId") == resolved.id) {
                 line["speakerId"] = nullptr;
             }
         }
@@ -1719,15 +1915,21 @@ OpExecResult execAppendScriptTake(Ordered& doc, bool wrapped, const Ordered& op)
     if (lidIt == op.end() || !lidIt->is_string() || trimCopy(lidIt->get<std::string>()).empty()) {
         return makeOpError("invalid_argument", "appendScriptTake.lineId must be a non-empty string");
     }
-    if (takeIt == op.end() || !takeIt->is_object() || trimCopy(getStringOr(*takeIt, "id")).empty()) {
+    if (takeIt == op.end() || !takeIt->is_object()) {
         return makeOpError("invalid_argument", "appendScriptTake.take must be an object with a non-empty id");
     }
-    Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(lidIt->get<std::string>(), collectLineIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script line not found");
+    const auto takeIdIt = takeIt->find("id");
+    if (takeIdIt == takeIt->end() || !takeIdIt->is_string() || trimCopy(takeIdIt->get<std::string>()).empty()) {
+        return makeOpError("invalid_argument", "appendScriptTake.take must be an object with a non-empty id");
     }
-    const auto pos = findLinePosition(inner, *resolved);
+    const std::string takeId = takeIdIt->get<std::string>();
+
+    Ordered& inner = innerDocRef(doc, wrapped);
+    const auto resolved = resolveIdDetailed(lidIt->get<std::string>(), collectLineIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script line");
+    }
+    const auto pos = findLinePosition(inner, resolved.id);
     if (!pos.found) {
         return makeOpError("not_found", "Script line not found");
     }
@@ -1735,8 +1937,13 @@ OpExecResult execAppendScriptTake(Ordered& doc, bool wrapped, const Ordered& op)
     if (!line.contains("takes") || !line["takes"].is_array()) {
         line["takes"] = Ordered::array();
     }
+    for (const auto& existingTake : line["takes"]) {
+        if (getStringOr(existingTake, "id") == takeId) {
+            return makeOpError("duplicate_id", "Script take id already exists: " + takeId);
+        }
+    }
     line["takes"].push_back(*takeIt);
-    line["currentTakeId"] = getStringOr(*takeIt, "id");
+    line["currentTakeId"] = takeId;
     OpExecResult res;
     res.changed = true;
     return res;
@@ -1752,21 +1959,29 @@ OpExecResult execSetScriptCurrentTake(Ordered& doc, bool wrapped, const Ordered&
         return makeOpError("invalid_argument", "setScriptCurrentTake.takeId must be a non-empty string or null");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(lidIt->get<std::string>(), collectLineIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script line not found");
+    const auto resolved = resolveIdDetailed(lidIt->get<std::string>(), collectLineIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script line");
     }
-    const auto pos = findLinePosition(inner, *resolved);
+    const auto pos = findLinePosition(inner, resolved.id);
     if (!pos.found) {
         return makeOpError("not_found", "Script line not found");
     }
     auto& line = inner["sections"][pos.sectionIndex]["lines"][pos.lineIndex];
+    Ordered nextTakeVal = Ordered(nullptr);
+    if (tidIt->is_string()) {
+        const auto takeRes = resolveIdDetailed(tidIt->get<std::string>(), collectTakeIds(line));
+        if (takeRes.status != ResolveStatus::Found) {
+            return makeResolveError(takeRes.status, "Script take");
+        }
+        nextTakeVal = Ordered(takeRes.id);
+    }
     OpExecResult res;
-    if (line.contains("currentTakeId") && line["currentTakeId"] == *tidIt) {
+    if (line.contains("currentTakeId") && line["currentTakeId"] == nextTakeVal) {
         res.changed = false;
         return res;
     }
-    line["currentTakeId"] = *tidIt;
+    line["currentTakeId"] = std::move(nextTakeVal);
     res.changed = true;
     return res;
 }
@@ -1781,11 +1996,11 @@ OpExecResult execToggleScriptTakeFavorite(Ordered& doc, bool wrapped, const Orde
         return makeOpError("invalid_argument", "toggleScriptTakeFavorite.takeId must be a non-empty string");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(lidIt->get<std::string>(), collectLineIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script line not found");
+    const auto resolved = resolveIdDetailed(lidIt->get<std::string>(), collectLineIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script line");
     }
-    const auto pos = findLinePosition(inner, *resolved);
+    const auto pos = findLinePosition(inner, resolved.id);
     if (!pos.found) {
         return makeOpError("not_found", "Script line not found");
     }
@@ -1793,9 +2008,12 @@ OpExecResult execToggleScriptTakeFavorite(Ordered& doc, bool wrapped, const Orde
     if (!line.contains("takes") || !line["takes"].is_array()) {
         return makeOpError("not_found", "Script take not found");
     }
-    const std::string targetTakeId = tidIt->get<std::string>();
+    const auto takeRes = resolveIdDetailed(tidIt->get<std::string>(), collectTakeIds(line));
+    if (takeRes.status != ResolveStatus::Found) {
+        return makeResolveError(takeRes.status, "Script take");
+    }
     for (auto& take : line["takes"]) {
-        if (getStringOr(take, "id") == targetTakeId) {
+        if (getStringOr(take, "id") == takeRes.id) {
             const bool cur = take.contains("favorite") && take["favorite"].is_boolean() && take["favorite"].get<bool>();
             take["favorite"] = !cur;
             OpExecResult res;
@@ -1816,11 +2034,11 @@ OpExecResult execRemoveScriptTake(Ordered& doc, bool wrapped, const Ordered& op)
         return makeOpError("invalid_argument", "removeScriptTake.takeId must be a non-empty string");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(lidIt->get<std::string>(), collectLineIds(inner));
-    if (!resolved.has_value()) {
-        return makeOpError("not_found", "Script line not found");
+    const auto resolved = resolveIdDetailed(lidIt->get<std::string>(), collectLineIds(inner));
+    if (resolved.status != ResolveStatus::Found) {
+        return makeResolveError(resolved.status, "Script line");
     }
-    const auto pos = findLinePosition(inner, *resolved);
+    const auto pos = findLinePosition(inner, resolved.id);
     if (!pos.found) {
         return makeOpError("not_found", "Script line not found");
     }
@@ -1828,11 +2046,14 @@ OpExecResult execRemoveScriptTake(Ordered& doc, bool wrapped, const Ordered& op)
     if (!line.contains("takes") || !line["takes"].is_array()) {
         return makeOpError("not_found", "Script take not found");
     }
+    const auto takeRes = resolveIdDetailed(tidIt->get<std::string>(), collectTakeIds(line));
+    if (takeRes.status != ResolveStatus::Found) {
+        return makeResolveError(takeRes.status, "Script take");
+    }
     auto& takes = line["takes"];
-    const std::string targetTakeId = tidIt->get<std::string>();
     std::optional<std::size_t> removeIdx;
     for (std::size_t i = 0; i < takes.size(); ++i) {
-        if (getStringOr(takes[i], "id") == targetTakeId) {
+        if (getStringOr(takes[i], "id") == takeRes.id) {
             removeIdx = i;
             break;
         }
@@ -1841,7 +2062,7 @@ OpExecResult execRemoveScriptTake(Ordered& doc, bool wrapped, const Ordered& op)
         return makeOpError("not_found", "Script take not found");
     }
     takes.erase(takes.begin() + static_cast<std::ptrdiff_t>(*removeIdx));
-    if (getStringOr(line, "currentTakeId") == targetTakeId) {
+    if (getStringOr(line, "currentTakeId") == takeRes.id) {
         if (takes.empty()) {
             line["currentTakeId"] = nullptr;
         } else {
@@ -1854,9 +2075,8 @@ OpExecResult execRemoveScriptTake(Ordered& doc, bool wrapped, const Ordered& op)
 }
 
 OpExecResult execSetScriptMeta(Ordered& doc, bool wrapped, const Ordered& op) {
-    const Ordered before = doc;
-    Ordered& inner = innerDocRef(doc, wrapped);
-
+    // Validate all fields before mutating, and never retain an inner reference
+    // across structural edits to `doc` (ASTRA-DOC-CPP-1).
     for (const auto& [k, v] : op.items()) {
         if (k == "op") {
             continue;
@@ -1865,27 +2085,41 @@ OpExecResult execSetScriptMeta(Ordered& doc, bool wrapped, const Ordered& op) {
             if (!v.is_string()) {
                 return makeOpError("invalid_argument", "setScriptMeta.name must be a string");
             }
-            doc["name"] = v;
         } else if (k == "timelineId" || k == "storyboardId") {
             if (!v.is_null() && !v.is_string()) {
                 return makeOpError("invalid_argument", "setScriptMeta." + k + " must be string or null");
             }
-            doc[k] = v;
         } else if (k == "templateId") {
             if (!v.is_null() && !v.is_string()) {
                 return makeOpError("invalid_argument", "setScriptMeta.templateId must be string or null");
             }
-            inner["templateId"] = v;
         } else if (k == "creative_context") {
-            if (v.is_null()) {
-                inner.erase("creative_context");
-            } else if (v.is_object()) {
-                inner["creative_context"] = v;
-            } else {
+            if (!v.is_null() && !v.is_object()) {
                 return makeOpError("invalid_argument", "setScriptMeta.creative_context must be object or null");
             }
         } else {
             return makeOpError("invalid_argument", "Unsupported setScriptMeta field: " + k);
+        }
+    }
+
+    const Ordered before = doc;
+    // Pass 1: apply envelope fields directly on `doc`.
+    for (const auto& [k, v] : op.items()) {
+        if (k == "name" || k == "timelineId" || k == "storyboardId") {
+            doc[k] = v;
+        }
+    }
+    // Pass 2: reacquire inner reference after all envelope insertions complete.
+    Ordered& inner = innerDocRef(doc, wrapped);
+    for (const auto& [k, v] : op.items()) {
+        if (k == "templateId") {
+            inner["templateId"] = v;
+        } else if (k == "creative_context") {
+            if (v.is_null()) {
+                inner.erase("creative_context");
+            } else {
+                inner["creative_context"] = v;
+            }
         }
     }
     OpExecResult res;
@@ -2249,99 +2483,238 @@ Ordered ScriptDocumentCore::makeDefaultDocument() {
     return doc;
 }
 
-ScriptOpOutcome ScriptDocumentCore::init(std::string_view initialJson) {
+ScriptOpOutcome ScriptDocumentCore::init(std::string_view initialJson, bool includeDocument) {
+    ScriptOpOutcome out;
+    initPrepared(
+        initialJson,
+        includeDocument,
+        [](const ScriptOpOutcome& staged, void* ctx) {
+            *static_cast<ScriptOpOutcome*>(ctx) = staged;
+        },
+        &out);
+    return out;
+}
+
+bool ScriptDocumentCore::initPrepared(
+    std::string_view initialJson,
+    bool includeDocument,
+    PrepareOpFn prepare,
+    void* ctx) {
     if (initialJson.empty()) {
-        doc_ = makeDefaultDocument();
-        wrapped_ = false;
-        revision_ = 0;
+        Ordered nextDoc = makeDefaultDocument();
         ScriptOpOutcome out;
         out.ok = true;
         out.changed = true;
-        out.revision = revision_;
-        out.document = doc_;
+        out.revision = 0;
+        if (includeDocument) {
+            out.document = nextDoc;
+        }
         out.delta = Ordered::object();
         out.inverseDelta = Ordered::object();
         out.idMap = Ordered::object();
-        return out;
+        if (prepare != nullptr) {
+            prepare(out, ctx);
+        }
+        doc_.swap(nextDoc);
+        wrapped_ = false;
+        revision_ = 0;
+        return true;
     }
 
-    Ordered parsed = Ordered::parse(initialJson);
+    Ordered parsed;
+    std::string parseErr;
+    if (!savejson::parseStrict(initialJson, parsed, parseErr)) {
+        const ScriptOpOutcome err = makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+        if (prepare != nullptr) {
+            prepare(err, ctx);
+        }
+        return false;
+    }
     if (!parsed.is_object()) {
-        return makeOutcomeError("invalid_document", "Script initialJson must be a JSON object", revision_);
+        const ScriptOpOutcome err = makeOutcomeError("invalid_document", "Script initialJson must be a JSON object", revision_);
+        if (prepare != nullptr) {
+            prepare(err, ctx);
+        }
+        return false;
     }
 
-    const bool wrapped = !(parsed.contains("sections") && parsed["sections"].is_array());
-    if (wrapped) {
+    const bool nextWrapped = !(parsed.contains("sections") && parsed["sections"].is_array());
+    if (nextWrapped) {
         const auto docIt = parsed.find("document");
         if (docIt == parsed.end() || !docIt->is_object()) {
-            return makeOutcomeError("invalid_document", "Wrapped script resource requires a document object", revision_);
+            const ScriptOpOutcome err = makeOutcomeError("invalid_document", "Wrapped script resource requires a document object", revision_);
+            if (prepare != nullptr) {
+                prepare(err, ctx);
+            }
+            return false;
         }
         std::string errMsg;
         if (!validateScriptInnerDocument(*docIt, errMsg)) {
-            return makeOutcomeError("invalid_document", errMsg, revision_);
+            const ScriptOpOutcome err = makeOutcomeError("invalid_document", std::move(errMsg), revision_);
+            if (prepare != nullptr) {
+                prepare(err, ctx);
+            }
+            return false;
         }
     } else {
         std::string errMsg;
         if (!validateScriptInnerDocument(parsed, errMsg)) {
-            return makeOutcomeError("invalid_document", errMsg, revision_);
+            const ScriptOpOutcome err = makeOutcomeError("invalid_document", std::move(errMsg), revision_);
+            if (prepare != nullptr) {
+                prepare(err, ctx);
+            }
+            return false;
         }
     }
-
-    doc_ = std::move(parsed);
-    wrapped_ = wrapped;
-    revision_ = 0;
 
     ScriptOpOutcome out;
     out.ok = true;
     out.changed = true;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = 0;
+    if (includeDocument) {
+        out.document = parsed;
+    }
     out.delta = Ordered::object();
     out.inverseDelta = Ordered::object();
     out.idMap = Ordered::object();
-    return out;
+    if (prepare != nullptr) {
+        prepare(out, ctx);
+    }
+
+    doc_.swap(parsed);
+    wrapped_ = nextWrapped;
+    revision_ = 0;
+    return true;
 }
 
 ScriptOpOutcome ScriptDocumentCore::applyOp(
     std::string_view opJson,
     std::string_view idSeed,
-    std::uint64_t batchOpIndex) {
-    const Ordered op = Ordered::parse(opJson);
+    std::uint64_t batchOpIndex,
+    bool includeDocument) {
+    ScriptOpOutcome out;
+    applyOpPrepared(
+        opJson,
+        idSeed,
+        batchOpIndex,
+        includeDocument,
+        [](const ScriptOpOutcome& staged, void* ctx) {
+            *static_cast<ScriptOpOutcome*>(ctx) = staged;
+        },
+        &out);
+    return out;
+}
+
+bool ScriptDocumentCore::applyOpPrepared(
+    std::string_view opJson,
+    std::string_view idSeed,
+    std::uint64_t batchOpIndex,
+    bool includeDocument,
+    PrepareOpFn prepare,
+    void* ctx) {
+    Ordered op;
+    std::string parseErr;
+    if (!savejson::parseStrict(opJson, op, parseErr)) {
+        const ScriptOpOutcome err = makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+        if (prepare != nullptr) {
+            prepare(err, ctx);
+        }
+        return false;
+    }
+
     Ordered working = doc_;
     OpExecResult res = executeSingleOp(working, wrapped_, op, idSeed, batchOpIndex);
     if (!res.ok) {
-        return makeOutcomeError(std::move(res.error.code), std::move(res.error.message), revision_);
+        const ScriptOpOutcome err = makeOutcomeError(std::move(res.error.code), std::move(res.error.message), revision_);
+        if (prepare != nullptr) {
+            prepare(err, ctx);
+        }
+        return false;
     }
 
     Ordered delta = Ordered::object();
     Ordered inverseDelta = Ordered::object();
+    std::int64_t nextRevision = revision_;
     if (res.changed) {
+        if (revision_ == std::numeric_limits<std::int64_t>::max()) {
+            const ScriptOpOutcome err = makeOutcomeError("invalid_argument", "Script revision overflow", revision_);
+            if (prepare != nullptr) {
+                prepare(err, ctx);
+            }
+            return false;
+        }
         delta = computeScriptDelta(doc_, working, wrapped_);
         inverseDelta = computeScriptDelta(working, doc_, wrapped_);
-        doc_ = std::move(working);
-        ++revision_;
+        nextRevision = revision_ + 1;
     }
 
     ScriptOpOutcome out;
     out.ok = true;
     out.changed = res.changed;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    if (includeDocument) {
+        out.document = res.changed ? working : doc_;
+    }
     out.delta = std::move(delta);
     out.inverseDelta = std::move(inverseDelta);
     out.idMap = std::move(res.idMap);
-    return out;
+
+    // Prepare outcome and caller serialization BEFORE committing live state (ASTRA-DOC-CPP-6).
+    if (prepare != nullptr) {
+        prepare(out, ctx);
+    }
+
+    if (res.changed) {
+        doc_.swap(working);
+        revision_ = nextRevision;
+    }
+    return true;
 }
 
 ScriptOpOutcome ScriptDocumentCore::applyBatch(
     std::string_view opsJson,
-    std::string_view idSeed) {
-    const Ordered ops = Ordered::parse(opsJson);
+    std::string_view idSeed,
+    bool includeDocument) {
+    ScriptOpOutcome out;
+    applyBatchPrepared(
+        opsJson,
+        idSeed,
+        includeDocument,
+        [](const ScriptOpOutcome& staged, void* ctx) {
+            *static_cast<ScriptOpOutcome*>(ctx) = staged;
+        },
+        &out);
+    return out;
+}
+
+bool ScriptDocumentCore::applyBatchPrepared(
+    std::string_view opsJson,
+    std::string_view idSeed,
+    bool includeDocument,
+    PrepareOpFn prepare,
+    void* ctx) {
+    Ordered ops;
+    std::string parseErr;
+    if (!savejson::parseStrict(opsJson, ops, parseErr)) {
+        const ScriptOpOutcome err = makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+        if (prepare != nullptr) {
+            prepare(err, ctx);
+        }
+        return false;
+    }
     if (!ops.is_array()) {
-        return makeOutcomeError("invalid_argument", "Script applyBatch requires a JSON array of ops", revision_);
+        const ScriptOpOutcome err = makeOutcomeError("invalid_argument", "Script applyBatch requires a JSON array of ops", revision_);
+        if (prepare != nullptr) {
+            prepare(err, ctx);
+        }
+        return false;
     }
     if (ops.empty() || ops.size() > kMaxScriptBatchOps) {
-        return makeOutcomeError("invalid_argument", "Script applyBatch requires between 1 and 64 ops", revision_);
+        const ScriptOpOutcome err = makeOutcomeError("invalid_argument", "Script applyBatch requires between 1 and 64 ops", revision_);
+        if (prepare != nullptr) {
+            prepare(err, ctx);
+        }
+        return false;
     }
 
     Ordered working = doc_;
@@ -2351,7 +2724,11 @@ ScriptOpOutcome ScriptDocumentCore::applyBatch(
     for (std::size_t i = 0; i < ops.size(); ++i) {
         OpExecResult res = executeSingleOp(working, wrapped_, ops[i], idSeed, static_cast<std::uint64_t>(i));
         if (!res.ok) {
-            return makeOutcomeError(std::move(res.error.code), std::move(res.error.message), revision_, i);
+            const ScriptOpOutcome err = makeOutcomeError(std::move(res.error.code), std::move(res.error.message), revision_, i);
+            if (prepare != nullptr) {
+                prepare(err, ctx);
+            }
+            return false;
         }
         if (res.changed) {
             anyChanged = true;
@@ -2367,175 +2744,434 @@ ScriptOpOutcome ScriptDocumentCore::applyBatch(
     Ordered delta = Ordered::object();
     Ordered inverseDelta = Ordered::object();
     const bool netChanged = anyChanged && (working != doc_);
+    std::int64_t nextRevision = revision_;
     if (netChanged) {
+        if (revision_ == std::numeric_limits<std::int64_t>::max()) {
+            const ScriptOpOutcome err = makeOutcomeError("invalid_argument", "Script revision overflow", revision_);
+            if (prepare != nullptr) {
+                prepare(err, ctx);
+            }
+            return false;
+        }
         delta = computeScriptDelta(doc_, working, wrapped_);
         inverseDelta = computeScriptDelta(working, doc_, wrapped_);
-        doc_ = std::move(working);
-        ++revision_;
+        nextRevision = revision_ + 1;
     }
 
     ScriptOpOutcome out;
     out.ok = true;
     out.changed = netChanged;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    if (includeDocument) {
+        out.document = netChanged ? working : doc_;
+    }
     out.delta = std::move(delta);
     out.inverseDelta = std::move(inverseDelta);
     out.idMap = std::move(mergedIdMap);
+
+    if (prepare != nullptr) {
+        prepare(out, ctx);
+    }
+
+    if (netChanged) {
+        doc_.swap(working);
+        revision_ = nextRevision;
+    }
+    return true;
+}
+
+ScriptApplyDeltaOutcome ScriptDocumentCore::applyDelta(
+    std::string_view deltaJson,
+    bool includeDocument) {
+    ScriptApplyDeltaOutcome out;
+    applyDeltaPrepared(
+        deltaJson,
+        includeDocument,
+        [](const ScriptApplyDeltaOutcome& staged, void* ctx) {
+            *static_cast<ScriptApplyDeltaOutcome*>(ctx) = staged;
+        },
+        &out);
     return out;
 }
 
-ScriptApplyDeltaOutcome ScriptDocumentCore::applyDelta(std::string_view deltaJson) {
-    ScriptApplyDeltaOutcome out;
-    const Ordered delta = Ordered::parse(deltaJson);
+bool ScriptDocumentCore::applyDeltaPrepared(
+    std::string_view deltaJson,
+    bool includeDocument,
+    PrepareDeltaFn prepare,
+    void* ctx) {
+    auto failDelta = [&](std::string code, std::string message) -> bool {
+        ScriptApplyDeltaOutcome err;
+        err.ok = false;
+        err.changed = false;
+        err.errorCode = std::move(code);
+        err.errorMessage = std::move(message);
+        err.revision = revision_;
+        if (prepare != nullptr) {
+            prepare(err, ctx);
+        }
+        return false;
+    };
+
+    Ordered delta;
+    std::string parseErr;
+    if (!savejson::parseStrict(deltaJson, delta, parseErr)) {
+        return failDelta("invalid_json", std::move(parseErr));
+    }
     if (!delta.is_object()) {
-        out.errorCode = "invalid_argument";
-        out.errorMessage = "Script delta must be a JSON object";
-        out.revision = revision_;
-        return out;
+        return failDelta("invalid_argument", "Script delta must be a JSON object");
     }
     if (delta.empty()) {
+        ScriptApplyDeltaOutcome out;
         out.ok = true;
         out.changed = false;
         out.revision = revision_;
-        out.document = doc_;
+        if (includeDocument) {
+            out.document = doc_;
+        }
         out.inverseDelta = Ordered::object();
-        return out;
+        if (prepare != nullptr) {
+            prepare(out, ctx);
+        }
+        return true;
     }
     if (getStringOr(delta, "kind") != "script") {
-        out.errorCode = "invalid_argument";
-        out.errorMessage = "Script delta requires kind == 'script'";
+        return failDelta("invalid_argument", "Script delta requires kind == 'script'");
+    }
+    // Kind-only delta is an immediate no-op (ASTRA-DOC-CPP-100).
+    if (delta.size() == 1U) {
+        ScriptApplyDeltaOutcome out;
+        out.ok = true;
+        out.changed = false;
         out.revision = revision_;
-        return out;
+        if (includeDocument) {
+            out.document = doc_;
+        }
+        out.inverseDelta = Ordered::object();
+        if (prepare != nullptr) {
+            prepare(out, ctx);
+        }
+        return true;
     }
 
     Ordered working = doc_;
-    Ordered& inner = innerDocRef(working, wrapped_);
 
-    IndexedSections idx = indexSections(inner.at("sections"));
-    const bool hadCast = inner.contains("cast");
-    const Ordered emptyArr = Ordered::array();
-    IndexedRows castIdx = indexSimpleRows(hadCast ? inner.at("cast") : emptyArr);
+    // Snapshot existing rows preserving their exact member positions (ASTRA-DOC-CPP-100).
+    std::vector<std::string> secOrder;
+    std::unordered_map<std::string, Ordered> secById;
+    std::unordered_map<std::string, std::vector<std::string>> lineOrderBySec;
+    std::vector<std::string> lineOrderDummy;
+    std::unordered_map<std::string, Ordered> lineById;
+    std::vector<std::string> castOrder;
+    std::unordered_map<std::string, Ordered> castById;
+    bool hadCast = false;
+
+    {
+        const Ordered& origInner = innerDocConstRef(working, wrapped_);
+        for (const auto& secVal : origInner.at("sections")) {
+            if (!secVal.is_object()) {
+                continue;
+            }
+            const std::string sid = getStringOr(secVal, "id");
+            std::vector<std::string> lids;
+            const auto linesIt = secVal.find("lines");
+            if (linesIt != secVal.end() && linesIt->is_array()) {
+                lids.reserve(linesIt->size());
+                for (const auto& lineVal : *linesIt) {
+                    if (lineVal.is_object()) {
+                        const std::string lid = getStringOr(lineVal, "id");
+                        lids.push_back(lid);
+                        lineOrderDummy.push_back(lid);
+                        lineById.insert_or_assign(lid, lineVal);
+                    }
+                }
+            }
+            lineOrderBySec.insert_or_assign(sid, std::move(lids));
+            secOrder.push_back(sid);
+            secById.insert_or_assign(sid, secVal);
+        }
+        hadCast = origInner.contains("cast");
+        if (hadCast && origInner.at("cast").is_array()) {
+            for (const auto& spVal : origInner.at("cast")) {
+                if (spVal.is_object()) {
+                    const std::string spId = getStringOr(spVal, "id");
+                    castOrder.push_back(spId);
+                    castById.insert_or_assign(spId, spVal);
+                }
+            }
+        }
+    }
+
+    std::string errCode;
+    std::string errMsg;
 
     bool nextHasCast = hadCast;
     const auto castIt = delta.find("cast");
-    if (castIt != delta.end() && castIt->is_object()) {
-        applyRowDeltaToIndexed(castIdx, *castIt);
+    if (castIt != delta.end()) {
+        if (!applyCollectionDeltaInPlace(
+                castOrder, castById, *castIt, "cast",
+                /*forbidLinesField=*/false, /*allowPresent=*/true,
+                nullptr, errCode, errMsg)) {
+            return failDelta(std::move(errCode), std::move(errMsg));
+        }
         const auto presIt = castIt->find("present");
-        if (presIt != castIt->end() && presIt->is_boolean()) {
+        if (presIt != castIt->end()) {
+            if (!presIt->is_boolean()) {
+                return failDelta("invalid_argument", "cast.present must be a boolean");
+            }
             nextHasCast = presIt->get<bool>();
         }
+        if (!nextHasCast && !castById.empty()) {
+            return failDelta("invalid_argument", "Script delta cannot have cast rows when cast.present is false");
+        }
     }
 
+    std::unordered_set<std::string> removedLineIds;
     const auto linesIt = delta.find("lines");
-    if (linesIt != delta.end() && linesIt->is_object()) {
-        applyRowDeltaToIndexed(idx.lines, *linesIt);
+    if (linesIt != delta.end()) {
+        if (!applyCollectionDeltaInPlace(
+                lineOrderDummy, lineById, *linesIt, "lines",
+                /*forbidLinesField=*/false, /*allowPresent=*/false,
+                &removedLineIds, errCode, errMsg)) {
+            return failDelta(std::move(errCode), std::move(errMsg));
+        }
     }
 
+    std::unordered_set<std::string> removedSectionIds;
     const auto secDeltaIt = delta.find("sections");
-    if (secDeltaIt != delta.end() && secDeltaIt->is_object()) {
-        applyRowDeltaToIndexed(idx.sections, *secDeltaIt);
+    if (secDeltaIt != delta.end()) {
+        if (!applyCollectionDeltaInPlace(
+                secOrder, secById, *secDeltaIt, "sections",
+                /*forbidLinesField=*/true, /*allowPresent=*/false,
+                &removedSectionIds, errCode, errMsg)) {
+            return failDelta(std::move(errCode), std::move(errMsg));
+        }
+        for (const auto& removedSid : removedSectionIds) {
+            lineOrderBySec.erase(removedSid);
+        }
     }
 
+    std::unordered_set<std::string> explicitLineOrderSections;
     const auto lineOrderIt = delta.find("lineOrder");
-    if (lineOrderIt != delta.end() && lineOrderIt->is_array()) {
+    if (lineOrderIt != delta.end()) {
+        if (!lineOrderIt->is_array()) {
+            return failDelta("invalid_argument", "Script delta lineOrder must be an array");
+        }
         for (const auto& entry : *lineOrderIt) {
             if (!entry.is_object()) {
-                continue;
+                return failDelta("invalid_argument", "Script delta lineOrder entries must be objects");
             }
-            const std::string sid = getStringOr(entry, "sectionId");
+            const auto sidIt = entry.find("sectionId");
             const auto idsIt = entry.find("ids");
-            if (sid.empty() || idsIt == entry.end() || !idsIt->is_array()) {
-                continue;
+            if (sidIt == entry.end() || !sidIt->is_string() || trimCopy(sidIt->get<std::string>()).empty() ||
+                idsIt == entry.end() || !idsIt->is_array()) {
+                return failDelta("invalid_argument", "Script delta lineOrder entry requires string sectionId and array ids");
             }
-            std::vector<std::string> lineIds;
-            lineIds.reserve(idsIt->size());
-            for (const auto& lid : *idsIt) {
-                if (lid.is_string()) {
-                    lineIds.push_back(lid.get<std::string>());
+            const std::string sid = sidIt->get<std::string>();
+            if (!explicitLineOrderSections.insert(sid).second) {
+                return failDelta("invalid_argument", "Duplicate sectionId in lineOrder: " + sid);
+            }
+            if (secById.find(sid) == secById.end()) {
+                return failDelta("invalid_argument", "lineOrder references unknown or removed section: " + sid);
+            }
+            std::vector<std::string> nextLineIds;
+            nextLineIds.reserve(idsIt->size());
+            std::unordered_set<std::string> seenInSection;
+            for (const auto& lidVal : *idsIt) {
+                if (!lidVal.is_string() || trimCopy(lidVal.get<std::string>()).empty()) {
+                    return failDelta("invalid_argument", "lineOrder.ids entries must be non-empty strings");
                 }
+                const std::string lid = lidVal.get<std::string>();
+                if (!seenInSection.insert(lid).second) {
+                    return failDelta("invalid_argument", "Duplicate line id in lineOrder: " + lid);
+                }
+                nextLineIds.push_back(lid);
             }
-            idx.lineOrder.insert_or_assign(sid, std::move(lineIds));
+            lineOrderBySec.insert_or_assign(sid, std::move(nextLineIds));
         }
     }
 
-    // Rebuild sections array
-    Ordered rebuiltSections = Ordered::array();
-    for (const auto& sid : idx.sections.ids) {
-        const auto rowIt = idx.sections.byId.find(sid);
-        if (rowIt == idx.sections.byId.end()) {
+    // For untouched sections, drop lines that were explicitly deleted in lines.removed.
+    if (!removedLineIds.empty()) {
+        for (const auto& sid : secOrder) {
+            if (explicitLineOrderSections.find(sid) != explicitLineOrderSections.end()) {
+                continue;
+            }
+            auto orderIt = lineOrderBySec.find(sid);
+            if (orderIt == lineOrderBySec.end()) {
+                continue;
+            }
+            std::vector<std::string> kept;
+            kept.reserve(orderIt->second.size());
+            for (const auto& lid : orderIt->second) {
+                if (removedLineIds.find(lid) == removedLineIds.end()) {
+                    kept.push_back(lid);
+                }
+            }
+            orderIt->second = std::move(kept);
+        }
+    }
+
+    // Validate global line membership: every surviving/inserted line belongs to
+    // exactly one surviving section, with no dangling or duplicate references (ASTRA-DOC-CPP-18).
+    std::unordered_set<std::string> placedLines;
+    placedLines.reserve(lineById.size());
+    for (const auto& sid : secOrder) {
+        const auto orderIt = lineOrderBySec.find(sid);
+        if (orderIt == lineOrderBySec.end()) {
             continue;
         }
-        Ordered secObj = rebuildRowWithId(sid, rowIt->second);
-        Ordered linesArr = Ordered::array();
-        const auto orderIt = idx.lineOrder.find(sid);
-        if (orderIt != idx.lineOrder.end()) {
-            for (const auto& lid : orderIt->second) {
-                const auto lineIt = idx.lines.byId.find(lid);
-                if (lineIt != idx.lines.byId.end()) {
-                    linesArr.push_back(rebuildRowWithId(lid, lineIt->second));
+        for (const auto& lid : orderIt->second) {
+            if (lineById.find(lid) == lineById.end()) {
+                return failDelta("invalid_argument", "lineOrder references unknown or removed line: " + lid);
+            }
+            if (!placedLines.insert(lid).second) {
+                return failDelta("invalid_argument", "line appears in more than one place in lineOrder: " + lid);
+            }
+        }
+    }
+    if (placedLines.size() != lineById.size()) {
+        return failDelta("invalid_argument", "Every script line must belong to exactly one section");
+    }
+
+    // Rebuild sections and cast in place without altering member key order (ASTRA-DOC-CPP-100).
+    {
+        Ordered rebuiltSections = Ordered::array();
+        for (const auto& sid : secOrder) {
+            Ordered& secObj = secById.at(sid);
+            Ordered linesArr = Ordered::array();
+            const auto orderIt = lineOrderBySec.find(sid);
+            if (orderIt != lineOrderBySec.end()) {
+                for (const auto& lid : orderIt->second) {
+                    linesArr.push_back(std::move(lineById.at(lid)));
                 }
             }
+            secObj["lines"] = std::move(linesArr);
+            rebuiltSections.push_back(std::move(secObj));
         }
-        secObj["lines"] = std::move(linesArr);
-        rebuiltSections.push_back(std::move(secObj));
-    }
-    inner["sections"] = std::move(rebuiltSections);
 
-    if (nextHasCast) {
-        Ordered rebuiltCast = Ordered::array();
-        for (const auto& spId : castIdx.ids) {
-            const auto spIt = castIdx.byId.find(spId);
-            if (spIt != castIdx.byId.end()) {
-                rebuiltCast.push_back(rebuildRowWithId(spId, spIt->second));
+        Ordered& inner = innerDocRef(working, wrapped_);
+        inner["sections"] = std::move(rebuiltSections);
+
+        if (nextHasCast) {
+            Ordered rebuiltCast = Ordered::array();
+            for (const auto& spId : castOrder) {
+                rebuiltCast.push_back(std::move(castById.at(spId)));
             }
+            inner["cast"] = std::move(rebuiltCast);
+        } else {
+            inner.erase("cast");
         }
-        inner["cast"] = std::move(rebuiltCast);
-    } else {
-        inner.erase("cast");
     }
 
+    // Apply metadata in two passes so no inner reference survives structural
+    // edits to `working` (ASTRA-DOC-CPP-1).
     const auto metaIt = delta.find("meta");
-    if (metaIt != delta.end() && metaIt->is_object()) {
+    if (metaIt != delta.end()) {
+        if (!metaIt->is_object()) {
+            return failDelta("invalid_argument", "Script delta meta must be an object");
+        }
         const auto setIt = metaIt->find("set");
-        if (setIt != metaIt->end() && setIt->is_object()) {
+        if (setIt != metaIt->end()) {
+            if (!setIt->is_object()) {
+                return failDelta("invalid_argument", "Script delta meta.set must be an object");
+            }
             for (const auto& [k, v] : setIt->items()) {
-                if (wrapped_ && isEnvelopeKey(k)) {
-                    working[k] = v;
-                } else {
-                    inner[k] = v;
+                (void)v;
+                if (k == "sections" || k == "cast" || (wrapped_ && k == "document")) {
+                    return failDelta("invalid_argument", "Script delta meta.set cannot overwrite " + k);
                 }
             }
         }
         const auto unsetIt = metaIt->find("unset");
-        if (unsetIt != metaIt->end() && unsetIt->is_array()) {
+        if (unsetIt != metaIt->end()) {
+            if (!unsetIt->is_array()) {
+                return failDelta("invalid_argument", "Script delta meta.unset must be an array");
+            }
             for (const auto& kVal : *unsetIt) {
                 if (!kVal.is_string()) {
-                    continue;
+                    return failDelta("invalid_argument", "Script delta meta.unset entries must be strings");
                 }
                 const std::string key = kVal.get<std::string>();
-                if (wrapped_ && isEnvelopeKey(key)) {
-                    working.erase(key);
-                } else {
-                    inner.erase(key);
+                if (key == "sections" || key == "cast" || (wrapped_ && key == "document")) {
+                    return failDelta("invalid_argument", "Script delta meta.unset cannot remove " + key);
+                }
+            }
+        }
+
+        // Pass 1: envelope edits on `working` (wrapped documents only).
+        if (wrapped_) {
+            if (setIt != metaIt->end()) {
+                for (const auto& [k, v] : setIt->items()) {
+                    if (isEnvelopeKey(k)) {
+                        working[k] = v;
+                    }
+                }
+            }
+            if (unsetIt != metaIt->end()) {
+                for (const auto& kVal : *unsetIt) {
+                    const std::string key = kVal.get<std::string>();
+                    if (isEnvelopeKey(key)) {
+                        working.erase(key);
+                    }
+                }
+            }
+        }
+
+        // Pass 2: reacquire inner reference after all envelope changes complete.
+        Ordered& metaInner = innerDocRef(working, wrapped_);
+        if (setIt != metaIt->end()) {
+            for (const auto& [k, v] : setIt->items()) {
+                if (!(wrapped_ && isEnvelopeKey(k))) {
+                    metaInner[k] = v;
+                }
+            }
+        }
+        if (unsetIt != metaIt->end()) {
+            for (const auto& kVal : *unsetIt) {
+                const std::string key = kVal.get<std::string>();
+                if (!(wrapped_ && isEnvelopeKey(key))) {
+                    metaInner.erase(key);
                 }
             }
         }
     }
 
-    const bool changed = (working != doc_);
-    Ordered inverseDelta = changed ? computeScriptDelta(working, doc_, wrapped_) : Ordered::object();
-    if (changed) {
-        doc_ = std::move(working);
-        ++revision_;
+    // Validate full staged document before committing (ASTRA-DOC-CPP-18).
+    std::string validationErr;
+    if (!validateScriptInnerDocument(innerDocConstRef(working, wrapped_), validationErr)) {
+        return failDelta("invalid_document", std::move(validationErr));
     }
 
+    const bool changed = (working != doc_);
+    std::int64_t nextRevision = revision_;
+    Ordered inverseDelta = Ordered::object();
+    if (changed) {
+        if (revision_ == std::numeric_limits<std::int64_t>::max()) {
+            return failDelta("invalid_argument", "Script revision overflow");
+        }
+        inverseDelta = computeScriptDelta(working, doc_, wrapped_);
+        nextRevision = revision_ + 1;
+    }
+
+    ScriptApplyDeltaOutcome out;
     out.ok = true;
     out.changed = changed;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    if (includeDocument) {
+        out.document = changed ? working : doc_;
+    }
     out.inverseDelta = std::move(inverseDelta);
-    return out;
+
+    // Prepare outcome and caller serialization BEFORE committing live state (ASTRA-DOC-CPP-6).
+    if (prepare != nullptr) {
+        prepare(out, ctx);
+    }
+
+    if (changed) {
+        doc_.swap(working);
+        revision_ = nextRevision;
+    }
+    return true;
 }
 
 std::string ScriptDocumentCore::getSnapshot(int indent) const {

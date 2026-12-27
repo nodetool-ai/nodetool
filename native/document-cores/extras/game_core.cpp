@@ -132,6 +132,371 @@ Ordered* lightsArrayOf(Ordered& scene, OpError& err) {
     return &lighting["points"];
 }
 
+bool isGame3d(const Ordered& doc) {
+    if (!doc.is_object()) {
+        return false;
+    }
+    if (doc.contains("schemaVersion") && doc["schemaVersion"].is_number_integer() &&
+        doc["schemaVersion"].get<int>() == 3) {
+        return true;
+    }
+    if (doc.contains("version") && doc["version"].is_number_integer() &&
+        doc["version"].get<int>() == 3) {
+        return true;
+    }
+    if (doc.contains("mode") && doc["mode"].is_string() &&
+        doc["mode"].get<std::string>() == "3d") {
+        return true;
+    }
+    if (doc.contains("presentation") || doc.contains("inputAxes") ||
+        doc.contains("collisionMatrix") || doc.contains("physicsMaterials")) {
+        return true;
+    }
+    if (doc.contains("scenes") && doc["scenes"].is_array()) {
+        for (const auto& s : doc["scenes"]) {
+            if (!s.is_object() || !s.contains("entities") || !s["entities"].is_array()) {
+                continue;
+            }
+            for (const auto& e : s["entities"]) {
+                if (e.is_object() && e.contains("transform3d") && !e.contains("transform2d")) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool validateFiniteVecObj(const Ordered& obj, bool requireZ, OpError& err, std::string_view label) {
+    if (!obj.is_object()) {
+        err = OpError{"invalid_argument", std::string(label) + " must be an object"};
+        return false;
+    }
+    for (const char* axis : {"x", "y"}) {
+        if (obj.contains(axis) && !isFiniteJsonNumber(obj[axis])) {
+            err = OpError{"invalid_argument", std::string(label) + "." + axis + " must be a finite number"};
+            return false;
+        }
+    }
+    if (requireZ && obj.contains("z") && !isFiniteJsonNumber(obj["z"])) {
+        err = OpError{"invalid_argument", std::string(label) + ".z must be a finite number"};
+        return false;
+    }
+    return true;
+}
+
+bool applyEntityDefaultsAndValidate(Ordered& entity, bool is3d, OpError& err) {
+    if (!entity.is_object()) {
+        err = OpError{"invalid_argument", "Entity must be an object"};
+        return false;
+    }
+    if (!entity.contains("id") || !entity["id"].is_string() || entity["id"].get<std::string>().empty()) {
+        err = OpError{"invalid_argument", "Entity requires non-empty string 'id'"};
+        return false;
+    }
+    if (!entity.contains("name")) {
+        entity["name"] = "";
+    } else if (!entity["name"].is_string()) {
+        err = OpError{"invalid_argument", "Entity 'name' must be a string"};
+        return false;
+    }
+    if (!entity.contains("behaviors")) {
+        entity["behaviors"] = Ordered::array();
+    } else if (!entity["behaviors"].is_array()) {
+        err = OpError{"invalid_argument", "Entity 'behaviors' must be an array"};
+        return false;
+    } else {
+        for (const auto& b : entity["behaviors"]) {
+            if (!b.is_object()) {
+                err = OpError{"invalid_argument", "Entity behavior entries must be objects"};
+                return false;
+            }
+        }
+    }
+    if (entity.contains("templateOnly") && !entity["templateOnly"].is_boolean()) {
+        err = OpError{"invalid_argument", "Entity 'templateOnly' must be a boolean"};
+        return false;
+    }
+    if (entity.contains("parentId") && !entity["parentId"].is_null() && !entity["parentId"].is_string()) {
+        err = OpError{"invalid_argument", "Entity 'parentId' must be a string or null"};
+        return false;
+    }
+
+    const bool entityIs3d = is3d || (entity.contains("transform3d") && !entity.contains("transform2d"));
+    if (entityIs3d) {
+        if (!entity.contains("transform3d")) {
+            Ordered t3 = Ordered::object();
+            Ordered pos = Ordered::object();
+            pos["x"] = 0;
+            pos["y"] = 0;
+            pos["z"] = 0;
+            t3["position"] = std::move(pos);
+            entity["transform3d"] = std::move(t3);
+        } else {
+            if (!entity["transform3d"].is_object()) {
+                err = OpError{"invalid_argument", "Entity 'transform3d' must be an object"};
+                return false;
+            }
+            Ordered& t3 = entity["transform3d"];
+            if (!t3.contains("position")) {
+                Ordered pos = Ordered::object();
+                pos["x"] = 0;
+                pos["y"] = 0;
+                pos["z"] = 0;
+                t3["position"] = std::move(pos);
+            } else if (t3["position"].is_object()) {
+                if (!validateFiniteVecObj(t3["position"], true, err, "transform3d.position")) {
+                    return false;
+                }
+            } else if (t3["position"].is_array() && t3["position"].size() == 3U) {
+                for (const auto& elem : t3["position"]) {
+                    if (!isFiniteJsonNumber(elem)) {
+                        err = OpError{"invalid_argument", "transform3d.position elements must be finite numbers"};
+                        return false;
+                    }
+                }
+            } else {
+                err = OpError{"invalid_argument", "transform3d.position must be {x,y,z} or a 3-element numeric array"};
+                return false;
+            }
+        }
+    } else {
+        if (!entity.contains("templateOnly")) {
+            entity["templateOnly"] = false;
+        }
+        if (!entity.contains("transform2d")) {
+            Ordered t2 = Ordered::object();
+            t2["x"] = 0;
+            t2["y"] = 0;
+            entity["transform2d"] = std::move(t2);
+        } else {
+            if (!validateFiniteVecObj(entity["transform2d"], false, err, "transform2d")) {
+                return false;
+            }
+            if (!entity["transform2d"].contains("x")) {
+                entity["transform2d"]["x"] = 0;
+            }
+            if (!entity["transform2d"].contains("y")) {
+                entity["transform2d"]["y"] = 0;
+            }
+        }
+    }
+    return true;
+}
+
+bool validateGameDocumentStructure(const Ordered& doc, OpError& err) {
+    if (!doc.is_object()) {
+        err = OpError{"invalid_document", "Game document must be a JSON object"};
+        return false;
+    }
+    if (!doc.contains("scenes") || !doc["scenes"].is_array() || doc["scenes"].empty()) {
+        err = OpError{"invalid_document", "Game document requires a non-empty 'scenes' array"};
+        return false;
+    }
+    std::unordered_set<std::string> sceneIds;
+    for (const auto& s : doc["scenes"]) {
+        if (!s.is_object() || !s.contains("id") || !s["id"].is_string() || s["id"].get<std::string>().empty()) {
+            err = OpError{"invalid_document", "Each scene must be an object with non-empty string 'id'"};
+            return false;
+        }
+        const std::string sid = s["id"].get<std::string>();
+        if (!sceneIds.insert(sid).second) {
+            err = OpError{"duplicate_id", "Duplicate scene id: " + sid};
+            return false;
+        }
+        if (s.contains("entities")) {
+            if (!s["entities"].is_array()) {
+                err = OpError{"invalid_document", "Scene 'entities' must be an array"};
+                return false;
+            }
+            std::unordered_set<std::string> entIds;
+            for (const auto& e : s["entities"]) {
+                if (!e.is_object() || !e.contains("id") || !e["id"].is_string() || e["id"].get<std::string>().empty()) {
+                    err = OpError{"invalid_document", "Each entity must be an object with non-empty string 'id'"};
+                    return false;
+                }
+                const std::string eid = e["id"].get<std::string>();
+                if (!entIds.insert(eid).second) {
+                    err = OpError{"duplicate_id", "Duplicate entity id in scene " + sid + ": " + eid};
+                    return false;
+                }
+            }
+        }
+    }
+    if (doc.contains("entrySceneId")) {
+        if (!doc["entrySceneId"].is_string() || !sceneIds.contains(doc["entrySceneId"].get<std::string>())) {
+            err = OpError{"invalid_document", "entrySceneId must reference an existing scene"};
+            return false;
+        }
+    }
+    if (doc.contains("assets") && !doc["assets"].is_object()) {
+        err = OpError{"invalid_document", "Game 'assets' must be an object"};
+        return false;
+    }
+    return true;
+}
+
+bool sceneReferencesRemovedEntities(
+    const Ordered& entities,
+    const std::unordered_set<std::string>& removed,
+    OpError& err) {
+    for (const auto& candidate : entities) {
+        if (!candidate.is_object()) {
+            continue;
+        }
+        const std::string cid = candidate.value("id", std::string{});
+        if (removed.contains(cid)) {
+            continue;
+        }
+        if (candidate.contains("behaviors") && candidate["behaviors"].is_array()) {
+            for (const auto& b : candidate["behaviors"]) {
+                if (!b.is_object()) {
+                    continue;
+                }
+                if (b.value("kind", std::string{}) == "spawn" &&
+                    b.contains("prefabId") && b["prefabId"].is_string() &&
+                    removed.contains(b["prefabId"].get<std::string>())) {
+                    err = OpError{"conflict", "Behavior on " + cid + " still references " + b["prefabId"].get<std::string>()};
+                    return true;
+                }
+            }
+        }
+        if (candidate.contains("decal3d") && candidate["decal3d"].is_object() &&
+            candidate["decal3d"].contains("receiverId") && candidate["decal3d"]["receiverId"].is_string() &&
+            removed.contains(candidate["decal3d"]["receiverId"].get<std::string>())) {
+            err = OpError{"conflict", "decal3d on " + cid + " still references " + candidate["decal3d"]["receiverId"].get<std::string>()};
+            return true;
+        }
+        if (candidate.contains("camera3d") && candidate["camera3d"].is_object() &&
+            candidate["camera3d"].contains("behavior") && candidate["camera3d"]["behavior"].is_object() &&
+            candidate["camera3d"]["behavior"].value("kind", std::string{}) == "follow" &&
+            candidate["camera3d"]["behavior"].contains("targetId") && candidate["camera3d"]["behavior"]["targetId"].is_string() &&
+            removed.contains(candidate["camera3d"]["behavior"]["targetId"].get<std::string>())) {
+            err = OpError{"conflict", "camera3d on " + cid + " still references " + candidate["camera3d"]["behavior"]["targetId"].get<std::string>()};
+            return true;
+        }
+    }
+    return false;
+}
+
+bool documentReferencesAsset(const Ordered& doc, const std::string& slot, std::string& consumerDesc) {
+    if (doc.contains("renderEffects") && doc["renderEffects"].is_array()) {
+        for (const auto& eff : doc["renderEffects"]) {
+            if (eff.is_object() && eff.value("kind", std::string{}) == "lut" &&
+                eff.value("assetId", std::string{}) == slot) {
+                consumerDesc = "renderEffects";
+                return true;
+            }
+        }
+    }
+    if (doc.contains("audio") && doc["audio"].is_object() &&
+        doc["audio"].contains("mixer") && doc["audio"]["mixer"].is_object() &&
+        doc["audio"]["mixer"].contains("assetBuses") && doc["audio"]["mixer"]["assetBuses"].is_object() &&
+        doc["audio"]["mixer"]["assetBuses"].contains(slot)) {
+        consumerDesc = "audio.mixer.assetBuses";
+        return true;
+    }
+    if (doc.contains("scenes") && doc["scenes"].is_array()) {
+        for (const auto& s : doc["scenes"]) {
+            if (!s.is_object()) {
+                continue;
+            }
+            if (s.contains("music") && s["music"].is_object() &&
+                s["music"].value("assetId", std::string{}) == slot) {
+                consumerDesc = "scene " + s.value("id", std::string{}) + " music";
+                return true;
+            }
+            if (s.contains("backgrounds") && s["backgrounds"].is_array()) {
+                for (const auto& bg : s["backgrounds"]) {
+                    if (bg.is_object() && bg.value("assetId", std::string{}) == slot) {
+                        consumerDesc = "background " + bg.value("id", std::string{});
+                        return true;
+                    }
+                }
+            }
+            if (s.contains("entities") && s["entities"].is_array()) {
+                for (const auto& e : s["entities"]) {
+                    if (!e.is_object()) {
+                        continue;
+                    }
+                    const std::string eid = e.value("id", std::string{});
+                    for (const char* comp : {"sprite", "tilemap", "audioSource", "model3d", "mesh"}) {
+                        if (e.contains(comp) && e[comp].is_object() &&
+                            e[comp].value("assetId", std::string{}) == slot) {
+                            consumerDesc = std::string(comp) + " on entity " + eid;
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+void remapInternalEntityRefs(Ordered& entity, const std::unordered_map<std::string, std::string>& mapping) {
+    if (entity.contains("parentId") && entity["parentId"].is_string()) {
+        auto it = mapping.find(entity["parentId"].get<std::string>());
+        if (it != mapping.end()) {
+            entity["parentId"] = it->second;
+        }
+    }
+    if (entity.contains("behaviors") && entity["behaviors"].is_array()) {
+        for (auto& b : entity["behaviors"]) {
+            if (b.is_object() && b.value("kind", std::string{}) == "spawn" &&
+                b.contains("prefabId") && b["prefabId"].is_string()) {
+                auto it = mapping.find(b["prefabId"].get<std::string>());
+                if (it != mapping.end()) {
+                    b["prefabId"] = it->second;
+                }
+            }
+        }
+    }
+    if (entity.contains("decal3d") && entity["decal3d"].is_object() &&
+        entity["decal3d"].contains("receiverId") && entity["decal3d"]["receiverId"].is_string()) {
+        auto it = mapping.find(entity["decal3d"]["receiverId"].get<std::string>());
+        if (it != mapping.end()) {
+            entity["decal3d"]["receiverId"] = it->second;
+        }
+    }
+    if (entity.contains("camera3d") && entity["camera3d"].is_object() &&
+        entity["camera3d"].contains("behavior") && entity["camera3d"]["behavior"].is_object() &&
+        entity["camera3d"]["behavior"].value("kind", std::string{}) == "follow" &&
+        entity["camera3d"]["behavior"].contains("targetId") && entity["camera3d"]["behavior"]["targetId"].is_string()) {
+        auto it = mapping.find(entity["camera3d"]["behavior"]["targetId"].get<std::string>());
+        if (it != mapping.end()) {
+            entity["camera3d"]["behavior"]["targetId"] = it->second;
+        }
+    }
+}
+
+void applyOffsetToEntity(Ordered& entity, const Ordered& offset) {
+    const double dx = offset.value("x", 0.0);
+    const double dy = offset.value("y", 0.0);
+    const double dz = offset.value("z", 0.0);
+    if (entity.contains("transform2d") && entity["transform2d"].is_object()) {
+        entity["transform2d"]["x"] = entity["transform2d"].value("x", 0.0) + dx;
+        entity["transform2d"]["y"] = entity["transform2d"].value("y", 0.0) + dy;
+    } else if (entity.contains("transform3d") && entity["transform3d"].is_object()) {
+        Ordered& t3 = entity["transform3d"];
+        if (t3.contains("position") && t3["position"].is_object()) {
+            t3["position"]["x"] = t3["position"].value("x", 0.0) + dx;
+            t3["position"]["y"] = t3["position"].value("y", 0.0) + dy;
+            t3["position"]["z"] = t3["position"].value("z", 0.0) + dz;
+        } else if (t3.contains("position") && t3["position"].is_array() && t3["position"].size() == 3U) {
+            t3["position"][0] = t3["position"][0].get<double>() + dx;
+            t3["position"][1] = t3["position"][1].get<double>() + dy;
+            t3["position"][2] = t3["position"][2].get<double>() + dz;
+        } else {
+            Ordered pos = Ordered::object();
+            pos["x"] = dx;
+            pos["y"] = dy;
+            pos["z"] = dz;
+            t3["position"] = std::move(pos);
+        }
+    }
+}
+
 } // namespace
 
 Ordered makeDefaultGameDocument() {
@@ -178,7 +543,20 @@ SingleOpResult executeGameOp(
             return res;
         }
         Ordered nextDoc = op["document"];
+        if (!validateGameDocumentStructure(nextDoc, res.error)) {
+            return res;
+        }
         ensureGameStructure(nextDoc);
+        if (doc.contains("id")) {
+            nextDoc["id"] = doc["id"];
+        } else {
+            nextDoc.erase("id");
+        }
+        if (doc.contains("revision")) {
+            nextDoc["revision"] = doc["revision"];
+        } else {
+            nextDoc.erase("revision");
+        }
         const bool changed = (nextDoc != doc);
         doc = std::move(nextDoc);
         res.ok = true;
@@ -261,6 +639,26 @@ SingleOpResult executeGameOp(
             return res;
         }
         const std::string removedId = doc["scenes"][*sIdx].value("id", std::string{});
+        for (const auto& scene : doc["scenes"]) {
+            if (!scene.is_object() || !scene.contains("entities") || !scene["entities"].is_array()) {
+                continue;
+            }
+            for (const auto& entity : scene["entities"]) {
+                if (!entity.is_object() || !entity.contains("behaviors") || !entity["behaviors"].is_array()) {
+                    continue;
+                }
+                for (const auto& b : entity["behaviors"]) {
+                    if (b.is_object() && b.value("kind", std::string{}) == "sceneTransition" &&
+                        (b.value("sceneId", std::string{}) == removedId ||
+                         b.value("scene_id", std::string{}) == removedId)) {
+                        res.error = OpError{
+                            "conflict",
+                            "Transition on " + entity.value("id", std::string{}) + " still references scene " + removedId};
+                        return res;
+                    }
+                }
+            }
+        }
         doc["scenes"].erase(doc["scenes"].begin() + static_cast<std::ptrdiff_t>(*sIdx));
         if (doc["entrySceneId"].is_string() && doc["entrySceneId"].get<std::string>() == removedId) {
             doc["entrySceneId"] = doc["scenes"][0].value("id", std::string{});
@@ -286,12 +684,17 @@ SingleOpResult executeGameOp(
         }
         Ordered entity = op["entity"];
         std::string eid;
-        if (entity.contains("id") && entity["id"].is_string() && !entity["id"].get<std::string>().empty()) {
+        bool minted = false;
+        if (entity.contains("id")) {
+            if (!entity["id"].is_string() || entity["id"].get<std::string>().empty()) {
+                res.error = OpError{"invalid_argument", "entity.id must be a non-empty string"};
+                return res;
+            }
             eid = entity["id"].get<std::string>();
         } else {
             eid = mintDeterministicId(idSeed, batchOpIndex, 0U);
             entity["id"] = eid;
-            res.idMap["entity"] = eid;
+            minted = true;
         }
         const auto existingIds = collectEntityIds(scene["entities"]);
         for (const auto& existing : existingIds) {
@@ -300,11 +703,8 @@ SingleOpResult executeGameOp(
                 return res;
             }
         }
-        if (!entity.contains("name")) {
-            entity["name"] = "";
-        }
-        if (!entity.contains("behaviors") || !entity["behaviors"].is_array()) {
-            entity["behaviors"] = Ordered::array();
+        if (!applyEntityDefaultsAndValidate(entity, isGame3d(doc), res.error)) {
+            return res;
         }
         std::size_t idx = scene["entities"].size();
         if (op.contains("index")) {
@@ -314,6 +714,9 @@ SingleOpResult executeGameOp(
             }
         }
         scene["entities"].insert(scene["entities"].begin() + static_cast<std::ptrdiff_t>(idx), std::move(entity));
+        if (minted) {
+            res.idMap["entity"] = eid;
+        }
         res.ok = true;
         res.changed = true;
         return res;
@@ -333,21 +736,33 @@ SingleOpResult executeGameOp(
         Ordered& entity = entities[loc->entityIdx];
         const Ordered before = entity;
         const std::string oldId = entity.value("id", std::string{});
-        Ordered merged = deepMergeObjects(entity, op["set"]);
-        for (const auto& [k, v] : op["set"].items()) {
-            if (v.is_null()) {
-                merged.erase(k);
+        const Ordered& patchSet = op["set"];
+        if (patchSet.contains("id")) {
+            if (!patchSet["id"].is_string() || patchSet["id"].get<std::string>() != oldId) {
+                res.error = OpError{"invalid_argument", "Entity id is immutable and cannot be changed or removed"};
+                return res;
             }
         }
-        const std::string newId = merged.value("id", oldId);
-        if (newId != oldId) {
-            const auto ids = collectEntityIds(entities);
-            for (const auto& existing : ids) {
-                if (existing == newId) {
-                    res.error = OpError{"duplicate_id", "Entity already exists: " + newId};
-                    return res;
+        Ordered merged = deepMergeObjects(entity, patchSet);
+        for (const char* replaceKey : {"tags", "props"}) {
+            if (patchSet.contains(replaceKey)) {
+                if (patchSet[replaceKey].is_null()) {
+                    merged.erase(replaceKey);
+                } else {
+                    merged[replaceKey] = patchSet[replaceKey];
                 }
             }
+        }
+        for (const char* nullableKey : {"sprite", "tilemap", "camera2d", "body2d", "collider2d",
+                                        "animator", "visualAnimation", "audioSource", "light2d",
+                                        "particles", "parentId"}) {
+            if (merged.contains(nullableKey) && merged[nullableKey].is_null()) {
+                merged.erase(nullableKey);
+            }
+        }
+        merged["id"] = oldId;
+        if (!applyEntityDefaultsAndValidate(merged, isGame3d(doc), res.error)) {
+            return res;
         }
         entity = std::move(merged);
         res.ok = true;
@@ -394,6 +809,10 @@ SingleOpResult executeGameOp(
             }
         }
 
+        if (sceneReferencesRemovedEntities(entities, removed, res.error)) {
+            return res;
+        }
+
         Ordered kept = Ordered::array();
         for (auto& e : entities) {
             const std::string eid = e.value("id", std::string{});
@@ -426,38 +845,78 @@ SingleOpResult executeGameOp(
             return res;
         }
         Ordered& entities = doc["scenes"][loc->sceneIdx]["entities"];
+        const Ordered rootEntity = entities[loc->entityIdx];
+        const std::string rootOrigId = rootEntity.value("id", std::string{});
         std::string newId;
+        bool minted = false;
         if (op.contains("new_id") && op["new_id"].is_string() && !op["new_id"].get<std::string>().empty()) {
             newId = op["new_id"].get<std::string>();
         } else {
             newId = mintDeterministicId(idSeed, batchOpIndex, 0U);
-            res.idMap["entity"] = newId;
+            minted = true;
         }
-        const auto ids = collectEntityIds(entities);
-        for (const auto& existing : ids) {
-            if (existing == newId) {
-                res.error = OpError{"duplicate_id", "Entity already exists: " + newId};
+        if (op.contains("offset")) {
+            if (!op["offset"].is_object() || !validateFiniteVecObj(op["offset"], true, res.error, "offset")) {
                 return res;
             }
         }
-        Ordered copy = entities[loc->entityIdx];
-        copy["id"] = newId;
-        if (op.contains("offset") && op["offset"].is_object()) {
-            const double dx = op["offset"].value("x", 0.0);
-            const double dy = op["offset"].value("y", 0.0);
-            const double dz = op["offset"].value("z", 0.0);
-            if (copy.contains("transform2d") && copy["transform2d"].is_object()) {
-                copy["transform2d"]["x"] = copy["transform2d"].value("x", 0.0) + dx;
-                copy["transform2d"]["y"] = copy["transform2d"].value("y", 0.0) + dy;
-            } else if (copy.contains("transform3d") && copy["transform3d"].is_object() &&
-                       copy["transform3d"].contains("position") && copy["transform3d"]["position"].is_array() &&
-                       copy["transform3d"]["position"].size() == 3U) {
-                copy["transform3d"]["position"][0] = copy["transform3d"]["position"][0].get<double>() + dx;
-                copy["transform3d"]["position"][1] = copy["transform3d"]["position"][1].get<double>() + dy;
-                copy["transform3d"]["position"][2] = copy["transform3d"]["position"][2].get<double>() + dz;
+
+        std::unordered_set<std::string> subtreeIds;
+        subtreeIds.insert(rootOrigId);
+        bool grew = true;
+        while (grew) {
+            grew = false;
+            for (const auto& e : entities) {
+                if (e.is_object() && e.contains("parentId") && e["parentId"].is_string() &&
+                    subtreeIds.contains(e["parentId"].get<std::string>())) {
+                    const std::string eid = e.value("id", std::string{});
+                    if (!eid.empty() && subtreeIds.insert(eid).second) {
+                        grew = true;
+                    }
+                }
             }
         }
-        entities.insert(entities.begin() + static_cast<std::ptrdiff_t>(loc->entityIdx + 1U), std::move(copy));
+
+        std::unordered_set<std::string> existingIdSet;
+        for (const auto& existing : collectEntityIds(entities)) {
+            existingIdSet.insert(existing);
+        }
+        std::unordered_map<std::string, std::string> idMapping;
+        std::unordered_set<std::string> generatedSet;
+        std::vector<Ordered> clones;
+        for (const auto& e : entities) {
+            const std::string eid = e.value("id", std::string{});
+            if (!subtreeIds.contains(eid)) {
+                continue;
+            }
+            const std::string mapped = (eid == rootOrigId) ? newId : (newId + "/" + eid);
+            if (existingIdSet.contains(mapped) || !generatedSet.insert(mapped).second) {
+                res.error = OpError{"duplicate_id", "Entity already exists: " + mapped};
+                return res;
+            }
+            idMapping[eid] = mapped;
+            clones.push_back(e);
+        }
+
+        for (auto& clone : clones) {
+            const std::string origId = clone.value("id", std::string{});
+            clone["id"] = idMapping[origId];
+            remapInternalEntityRefs(clone, idMapping);
+            if (origId == rootOrigId && op.contains("offset")) {
+                applyOffsetToEntity(clone, op["offset"]);
+            }
+        }
+
+        if (clones.size() == 1U) {
+            entities.insert(entities.begin() + static_cast<std::ptrdiff_t>(loc->entityIdx + 1U), std::move(clones[0]));
+        } else {
+            for (auto& clone : clones) {
+                entities.push_back(std::move(clone));
+            }
+        }
+        if (minted) {
+            res.idMap["entity"] = newId;
+        }
         res.ok = true;
         res.changed = true;
         return res;
@@ -665,21 +1124,69 @@ SingleOpResult executeGameOp(
             return res;
         }
         const Ordered before = behavior;
-        if (op.contains("params")) {
+        const bool hasParamsEdit = op.contains("params");
+        const bool hasValuesEdit = op.contains("values");
+        if (hasParamsEdit && !op["params"].is_null() && !op["params"].is_object()) {
+            res.error = OpError{"invalid_argument", "set_script_params params must be an object or null"};
+            return res;
+        }
+        if (hasValuesEdit && !op["values"].is_object()) {
+            res.error = OpError{"invalid_argument", "set_script_params values must be an object"};
+            return res;
+        }
+
+        const bool hadPrevParams = behavior.contains("params") && behavior["params"].is_object();
+        const Ordered prevParams = hadPrevParams ? behavior["params"] : Ordered(nullptr);
+        const bool hadPrevValues = behavior.contains("values") && behavior["values"].is_object();
+        const Ordered prevValues = hadPrevValues ? behavior["values"] : Ordered::object();
+
+        bool nextHasParams = hadPrevParams;
+        Ordered nextParams = prevParams;
+        if (hasParamsEdit) {
             if (op["params"].is_null()) {
-                behavior.erase("params");
-            } else if (op["params"].is_object()) {
-                behavior["params"] = op["params"];
+                nextHasParams = false;
+                nextParams = nullptr;
+            } else {
+                nextHasParams = true;
+                nextParams = op["params"];
             }
         }
-        if (op.contains("values") && op["values"].is_object()) {
-            Ordered base = (behavior.contains("params") && behavior["params"].is_object())
-                               ? behavior["params"]
-                               : Ordered::object();
-            for (const auto& [k, v] : op["values"].items()) {
-                base[k] = v;
+
+        Ordered nextValues = Ordered::object();
+        if (!nextHasParams) {
+            if (hasValuesEdit) {
+                for (const auto& [k, v] : op["values"].items()) {
+                    if (!v.is_null()) {
+                        nextValues[k] = v;
+                    }
+                }
             }
-            behavior["params"] = std::move(base);
+        } else {
+            for (const auto& [k, v] : prevValues.items()) {
+                if (nextParams.contains(k)) {
+                    nextValues[k] = v;
+                }
+            }
+            if (hasValuesEdit) {
+                for (const auto& [k, v] : op["values"].items()) {
+                    if (v.is_null()) {
+                        nextValues.erase(k);
+                    } else if (nextParams.contains(k)) {
+                        nextValues[k] = v;
+                    }
+                }
+            }
+        }
+
+        if (nextHasParams) {
+            behavior["params"] = std::move(nextParams);
+        } else {
+            behavior.erase("params");
+        }
+        if (!nextValues.empty()) {
+            behavior["values"] = std::move(nextValues);
+        } else {
+            behavior.erase("values");
         }
         res.ok = true;
         res.changed = (behavior != before);
@@ -961,6 +1468,15 @@ SingleOpResult executeGameOp(
     }
 
     if (opName == "set_game") {
+        for (const auto& [k, v] : op.items()) {
+            if (k != "op" && k != "entry_scene_id" && k != "pixels_per_unit" &&
+                k != "input_actions" && k != "input_axes" && k != "input_bindings" &&
+                k != "collision_layers" && k != "collision_matrix" &&
+                k != "physics_materials" && k != "materials" && k != "presentation") {
+                res.error = OpError{"invalid_argument", "Unsupported set_game field: " + k};
+                return res;
+            }
+        }
         const Ordered before = doc;
         if (op.contains("entry_scene_id")) {
             if (!op["entry_scene_id"].is_string() || op["entry_scene_id"].get<std::string>().empty()) {
@@ -981,13 +1497,27 @@ SingleOpResult executeGameOp(
             doc["pixelsPerUnit"] = op["pixels_per_unit"];
         }
         if (op.contains("input_actions")) {
+            if (!op["input_actions"].is_object()) {
+                res.error = OpError{"invalid_argument", "input_actions must be an object"};
+                return res;
+            }
             doc["inputActions"] = op["input_actions"];
+        }
+        if (op.contains("input_axes")) {
+            if (!op["input_axes"].is_array() && !op["input_axes"].is_object()) {
+                res.error = OpError{"invalid_argument", "input_axes must be an array or object"};
+                return res;
+            }
+            doc["inputAxes"] = op["input_axes"];
         }
         if (op.contains("input_bindings")) {
             if (op["input_bindings"].is_null()) {
                 doc.erase("inputBindings");
-            } else {
+            } else if (op["input_bindings"].is_object()) {
                 doc["inputBindings"] = op["input_bindings"];
+            } else {
+                res.error = OpError{"invalid_argument", "input_bindings must be an object or null"};
+                return res;
             }
         }
         if (op.contains("collision_layers")) {
@@ -997,17 +1527,45 @@ SingleOpResult executeGameOp(
                 doc["collisionLayers"] = op["collision_layers"];
             }
         }
-        // Forward-compatible extra fields (e.g. 3D presentation, physics_materials, materials).
-        for (const auto& [k, v] : op.items()) {
-            if (k == "op" || k == "entry_scene_id" || k == "pixels_per_unit" ||
-                k == "input_actions" || k == "input_bindings" || k == "collision_layers") {
-                continue;
-            }
-            if (v.is_null()) {
-                doc.erase(k);
+        if (op.contains("collision_matrix")) {
+            if (op["collision_matrix"].is_null()) {
+                doc.erase("collisionMatrix");
+            } else if (op["collision_matrix"].is_object()) {
+                doc["collisionMatrix"] = op["collision_matrix"];
             } else {
-                doc[k] = v;
+                res.error = OpError{"invalid_argument", "collision_matrix must be an object or null"};
+                return res;
             }
+        }
+        if (op.contains("physics_materials")) {
+            if (op["physics_materials"].is_null()) {
+                doc.erase("physicsMaterials");
+            } else if (op["physics_materials"].is_object()) {
+                doc["physicsMaterials"] = op["physics_materials"];
+            } else {
+                res.error = OpError{"invalid_argument", "physics_materials must be an object or null"};
+                return res;
+            }
+        }
+        if (op.contains("materials")) {
+            if (op["materials"].is_null()) {
+                doc.erase("materials");
+            } else if (op["materials"].is_object()) {
+                doc["materials"] = op["materials"];
+            } else {
+                res.error = OpError{"invalid_argument", "materials must be an object or null"};
+                return res;
+            }
+        }
+        if (op.contains("presentation")) {
+            if (!op["presentation"].is_object()) {
+                res.error = OpError{"invalid_argument", "presentation must be an object"};
+                return res;
+            }
+            const Ordered base = (doc.contains("presentation") && doc["presentation"].is_object())
+                                     ? doc["presentation"]
+                                     : Ordered::object();
+            doc["presentation"] = deepMergeObjects(base, op["presentation"]);
         }
         res.ok = true;
         res.changed = (doc != before);
@@ -1091,6 +1649,11 @@ SingleOpResult executeGameOp(
             res.error = OpError{"not_found", "Asset slot not found: " + slot};
             return res;
         }
+        std::string consumer;
+        if (documentReferencesAsset(doc, slot, consumer)) {
+            res.error = OpError{"conflict", "Asset slot " + slot + " is still referenced by " + consumer};
+            return res;
+        }
         doc["assets"].erase(slot);
         res.ok = true;
         res.changed = true;
@@ -1154,25 +1717,87 @@ SingleOpResult executeGameOp(
             scene["entities"] = Ordered::array();
         }
         std::string instanceId;
+        bool minted = false;
         if (op.contains("instance_id") && op["instance_id"].is_string() && !op["instance_id"].get<std::string>().empty()) {
             instanceId = op["instance_id"].get<std::string>();
         } else {
             instanceId = mintDeterministicId(idSeed, batchOpIndex, 0U);
-            res.idMap["instance"] = instanceId;
+            minted = true;
         }
-        const auto ids = collectEntityIds(scene["entities"]);
-        for (const auto& existing : ids) {
-            if (existing == instanceId) {
-                res.error = OpError{"duplicate_id", "Entity already exists: " + instanceId};
+        const Ordered& prefab = doc["prefabs"][pid];
+        if (!prefab.is_object()) {
+            res.error = OpError{"invalid_state", "Prefab must be an object: " + pid};
+            return res;
+        }
+        std::unordered_set<std::string> existingIdSet;
+        for (const auto& existing : collectEntityIds(scene["entities"])) {
+            existingIdSet.insert(existing);
+        }
+
+        if (prefab.contains("rootId") && prefab["rootId"].is_string() &&
+            prefab.contains("entities") && prefab["entities"].is_array()) {
+            const std::string rootDefId = prefab["rootId"].get<std::string>();
+            std::unordered_map<std::string, std::string> idMapping;
+            std::unordered_set<std::string> generatedSet;
+            for (const auto& def : prefab["entities"]) {
+                if (!def.is_object() || !def.contains("id") || !def["id"].is_string() ||
+                    def["id"].get<std::string>().empty()) {
+                    res.error = OpError{"invalid_state", "Prefab entity missing valid id"};
+                    return res;
+                }
+                const std::string defId = def["id"].get<std::string>();
+                const std::string mapped = (defId == rootDefId) ? instanceId : (instanceId + "/" + defId);
+                if (existingIdSet.contains(mapped) || !generatedSet.insert(mapped).second) {
+                    res.error = OpError{"duplicate_id", "Entity already exists: " + mapped};
+                    return res;
+                }
+                idMapping[defId] = mapped;
+            }
+            if (!idMapping.contains(rootDefId)) {
+                res.error = OpError{"invalid_state", "Prefab rootId not found in prefab entities: " + rootDefId};
                 return res;
             }
+            Ordered instantiated = Ordered::array();
+            for (const auto& def : prefab["entities"]) {
+                Ordered entity = def;
+                const std::string defId = def["id"].get<std::string>();
+                entity["id"] = idMapping[defId];
+                remapInternalEntityRefs(entity, idMapping);
+                if (defId == rootDefId && op.contains("transform") && op["transform"].is_object()) {
+                    if (entity.contains("transform3d") && entity["transform3d"].is_object()) {
+                        entity["transform3d"] = deepMergeObjects(entity["transform3d"], op["transform"]);
+                    } else if (isGame3d(doc)) {
+                        entity["transform3d"] = op["transform"];
+                    } else {
+                        const Ordered base = (entity.contains("transform2d") && entity["transform2d"].is_object())
+                                                 ? entity["transform2d"]
+                                                 : Ordered::object();
+                        entity["transform2d"] = deepMergeObjects(base, op["transform"]);
+                    }
+                }
+                if (!applyEntityDefaultsAndValidate(entity, isGame3d(doc), res.error)) {
+                    return res;
+                }
+                instantiated.push_back(std::move(entity));
+            }
+            for (auto& entity : instantiated) {
+                scene["entities"].push_back(std::move(entity));
+            }
+            if (minted) {
+                res.idMap["instance"] = instanceId;
+            }
+            res.ok = true;
+            res.changed = true;
+            return res;
         }
-        Ordered entity = doc["prefabs"][pid];
+
+        if (existingIdSet.contains(instanceId)) {
+            res.error = OpError{"duplicate_id", "Entity already exists: " + instanceId};
+            return res;
+        }
+        Ordered entity = prefab;
         entity["id"] = instanceId;
         entity["prefabId"] = pid;
-        if (!entity.contains("behaviors") || !entity["behaviors"].is_array()) {
-            entity["behaviors"] = Ordered::array();
-        }
         if (op.contains("transform") && op["transform"].is_object()) {
             if (entity.contains("transform3d") && entity["transform3d"].is_object()) {
                 entity["transform3d"] = deepMergeObjects(entity["transform3d"], op["transform"]);
@@ -1183,7 +1808,13 @@ SingleOpResult executeGameOp(
                 entity["transform2d"] = deepMergeObjects(base, op["transform"]);
             }
         }
+        if (!applyEntityDefaultsAndValidate(entity, isGame3d(doc), res.error)) {
+            return res;
+        }
         scene["entities"].push_back(std::move(entity));
+        if (minted) {
+            res.idMap["instance"] = instanceId;
+        }
         res.ok = true;
         res.changed = true;
         return res;
@@ -1327,17 +1958,34 @@ bool applyGameDelta(Ordered& doc, bool /*wrapped*/, const Ordered& delta, OpErro
         err = OpError{"invalid_delta", "Expected game delta with kind 'game'"};
         return false;
     }
+    for (const auto& [k, v] : delta.items()) {
+        if (k != "kind" && k != "replaced" && k != "scenes" && k != "entities" &&
+            k != "assets" && k != "draftSha256" && k != "meta") {
+            err = OpError{"invalid_delta", "Unsupported game delta section: " + k};
+            return false;
+        }
+    }
     ensureGameStructure(doc);
 
-    if (delta.contains("scenes") && delta["scenes"].is_object()) {
+    if (delta.contains("scenes")) {
+        if (!delta["scenes"].is_object()) {
+            err = OpError{"invalid_delta", "game scenes delta must be an object"};
+            return false;
+        }
         const Ordered& sd = delta["scenes"];
         Ordered& scenes = doc["scenes"];
-        if (sd.contains("removed") && sd["removed"].is_array()) {
+        if (sd.contains("removed")) {
+            if (!sd["removed"].is_array()) {
+                err = OpError{"invalid_delta", "game scenes.removed must be an array"};
+                return false;
+            }
             std::unordered_set<std::string> rm;
             for (const auto& id : sd["removed"]) {
-                if (id.is_string()) {
-                    rm.insert(id.get<std::string>());
+                if (!id.is_string()) {
+                    err = OpError{"invalid_delta", "game scenes.removed entries must be strings"};
+                    return false;
                 }
+                rm.insert(id.get<std::string>());
             }
             Ordered kept = Ordered::array();
             for (auto& s : scenes) {
@@ -1347,10 +1995,16 @@ bool applyGameDelta(Ordered& doc, bool /*wrapped*/, const Ordered& delta, OpErro
             }
             scenes = std::move(kept);
         }
-        if (sd.contains("upserted") && sd["upserted"].is_array()) {
+        if (sd.contains("upserted")) {
+            if (!sd["upserted"].is_array()) {
+                err = OpError{"invalid_delta", "game scenes.upserted must be an array"};
+                return false;
+            }
             for (const auto& u : sd["upserted"]) {
-                if (!u.is_object() || !u.contains("id") || !u["id"].is_string()) {
-                    continue;
+                if (!u.is_object() || !u.contains("id") || !u["id"].is_string() ||
+                    u["id"].get<std::string>().empty()) {
+                    err = OpError{"invalid_delta", "game scenes.upserted entries must have non-empty string 'id'"};
+                    return false;
                 }
                 const std::string id = u["id"].get<std::string>();
                 bool found = false;
@@ -1366,40 +2020,135 @@ bool applyGameDelta(Ordered& doc, bool /*wrapped*/, const Ordered& delta, OpErro
                 }
             }
         }
-        if (sd.contains("order") && sd["order"].is_array()) {
-            std::unordered_map<std::string, Ordered> byId;
-            for (auto& s : scenes) {
-                std::string sid = s.value("id", std::string{});
-                byId[std::move(sid)] = std::move(s);
+        if (sd.contains("order")) {
+            if (!reorderArrayDeterministically(
+                    scenes,
+                    sd["order"],
+                    [](const Ordered& s) { return s.is_object() ? s.value("id", std::string{}) : std::string{}; },
+                    err,
+                    "game scenes")) {
+                return false;
             }
-            Ordered reordered = Ordered::array();
-            for (const auto& idVal : sd["order"]) {
-                if (!idVal.is_string()) {
-                    continue;
-                }
-                auto it = byId.find(idVal.get<std::string>());
-                if (it != byId.end()) {
-                    reordered.push_back(std::move(it->second));
-                    byId.erase(it);
-                }
-            }
-            for (auto& [k, rem] : byId) {
-                reordered.push_back(std::move(rem));
-            }
-            scenes = std::move(reordered);
         }
     }
 
-    if (delta.contains("assets") && delta["assets"].is_object()) {
-        const Ordered& ad = delta["assets"];
-        if (ad.contains("removed") && ad["removed"].is_array()) {
-            for (const auto& k : ad["removed"]) {
-                if (k.is_string()) {
-                    doc["assets"].erase(k.get<std::string>());
+    if (delta.contains("entities")) {
+        if (!delta["entities"].is_object()) {
+            err = OpError{"invalid_delta", "game entities delta must be an object"};
+            return false;
+        }
+        const Ordered& ed = delta["entities"];
+        std::size_t sceneIdx = 0;
+        if (ed.contains("sceneId")) {
+            if (!ed["sceneId"].is_string() || ed["sceneId"].get<std::string>().empty()) {
+                err = OpError{"invalid_delta", "game entities.sceneId must be a non-empty string"};
+                return false;
+            }
+            const auto sIdx = findSceneIndex(doc, ed["sceneId"].get<std::string>(), err);
+            if (!sIdx.has_value()) {
+                return false;
+            }
+            sceneIdx = *sIdx;
+        } else if (doc["scenes"].size() != 1U) {
+            err = OpError{"invalid_delta", "game entities delta requires sceneId when multiple scenes exist"};
+            return false;
+        }
+
+        Ordered& scene = doc["scenes"][sceneIdx];
+        if (!scene.contains("entities") || !scene["entities"].is_array()) {
+            scene["entities"] = Ordered::array();
+        }
+        Ordered& entities = scene["entities"];
+
+        std::unordered_set<std::string> removed;
+        if (ed.contains("removed")) {
+            if (!ed["removed"].is_array()) {
+                err = OpError{"invalid_delta", "game entities.removed must be an array"};
+                return false;
+            }
+            for (const auto& id : ed["removed"]) {
+                if (!id.is_string()) {
+                    err = OpError{"invalid_delta", "game entities.removed entries must be strings"};
+                    return false;
+                }
+                removed.insert(id.get<std::string>());
+            }
+            Ordered kept = Ordered::array();
+            for (auto& e : entities) {
+                if (!removed.contains(e.value("id", std::string{}))) {
+                    kept.push_back(std::move(e));
+                }
+            }
+            entities = std::move(kept);
+        }
+
+        if (ed.contains("upserted")) {
+            if (!ed["upserted"].is_array()) {
+                err = OpError{"invalid_delta", "game entities.upserted must be an array"};
+                return false;
+            }
+            for (const auto& u : ed["upserted"]) {
+                if (!u.is_object() || !u.contains("id") || !u["id"].is_string() ||
+                    u["id"].get<std::string>().empty()) {
+                    err = OpError{"invalid_delta", "game entities.upserted entries must have non-empty string 'id'"};
+                    return false;
+                }
+                const std::string id = u["id"].get<std::string>();
+                removed.erase(id);
+                bool found = false;
+                for (auto& existing : entities) {
+                    if (existing.value("id", std::string{}) == id) {
+                        existing = u;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    entities.push_back(u);
                 }
             }
         }
-        if (ad.contains("upserted") && ad["upserted"].is_object()) {
+
+        if (ed.contains("order")) {
+            if (!reorderArrayDeterministically(
+                    entities,
+                    ed["order"],
+                    [](const Ordered& e) { return e.is_object() ? e.value("id", std::string{}) : std::string{}; },
+                    err,
+                    "game entities")) {
+                return false;
+            }
+        }
+
+        if (!removed.empty() && sceneReferencesRemovedEntities(entities, removed, err)) {
+            return false;
+        }
+    }
+
+    if (delta.contains("assets")) {
+        if (!delta["assets"].is_object()) {
+            err = OpError{"invalid_delta", "game assets delta must be an object"};
+            return false;
+        }
+        const Ordered& ad = delta["assets"];
+        if (ad.contains("removed")) {
+            if (!ad["removed"].is_array()) {
+                err = OpError{"invalid_delta", "game assets.removed must be an array"};
+                return false;
+            }
+            for (const auto& k : ad["removed"]) {
+                if (!k.is_string()) {
+                    err = OpError{"invalid_delta", "game assets.removed entries must be strings"};
+                    return false;
+                }
+                doc["assets"].erase(k.get<std::string>());
+            }
+        }
+        if (ad.contains("upserted")) {
+            if (!ad["upserted"].is_object()) {
+                err = OpError{"invalid_delta", "game assets.upserted must be an object"};
+                return false;
+            }
             for (const auto& [k, v] : ad["upserted"].items()) {
                 doc["assets"][k] = v;
             }

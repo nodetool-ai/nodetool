@@ -68,8 +68,15 @@ FrontendToolRegistry.register({
   parameters: z.object(uiNewWorkflowParams),
   async execute({ name }, ctx) {
     const state = ctx.getState();
-    const draft = { ...state.newWorkflow(), name: name?.trim() || "New Workflow" };
-    state.addWorkflow(draft);
+    const desiredName = name?.trim() || "New Workflow";
+    const draft =
+      typeof state.createNew === "function"
+        ? await state.createNew(undefined, { name: desiredName })
+        : (() => {
+            const created = { ...state.newWorkflow(), name: desiredName };
+            state.addWorkflow(created);
+            return created;
+          })();
     // The server creates the row on this first save: the update route upserts
     // when no expected_updated_at is sent.
     await state.saveWorkflow(draft);

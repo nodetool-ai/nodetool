@@ -32,6 +32,7 @@ import {
   WasmScriptOptimisticHandle,
   createScriptLiveSession,
   dispatchScriptLiveResourceChange,
+  getScriptLiveSession,
   scriptDraftToLiveDocument,
   type ScriptLiveDocument,
   type ScriptLiveSession
@@ -579,5 +580,152 @@ describe("scriptLiveSession + ScriptStore (real script.wasm)", () => {
     expect(useScriptStore.getState().scripts[SCRIPT_ID]?.title).toBe(
       "Pilot Episode"
     );
+  });
+
+  it("ASTRA-DOC-WEB-8: resetConfirmed + beginReplayFromConfirmed + finishReplay emits corrective delta for replacement snapshot", async () => {
+    const core = await loadScriptWasmCore();
+    const initialDoc: ScriptLiveDocument = {
+      name: "Pilot",
+      cast: [],
+      sections: [
+        {
+          id: "sec_1",
+          title: "Act 1",
+          lines: [{ id: "line_1", text: "Old line", speakerId: null, takes: [] }]
+        }
+      ]
+    };
+    const replacementDoc: ScriptLiveDocument = {
+      name: "Pilot",
+      cast: [],
+      sections: [
+        {
+          id: "sec_1",
+          title: "Act 1",
+          lines: [
+            { id: "line_1", text: "Server line", speakerId: null, takes: [] },
+            { id: "line_2", text: "Added remotely", speakerId: null, takes: [] }
+          ]
+        }
+      ]
+    };
+    const handle = new WasmScriptOptimisticHandle(core, initialDoc);
+    handle.resetConfirmed(replacementDoc);
+    handle.beginReplayFromConfirmed();
+    const delta = handle.finishReplay();
+    expect(delta).toBeDefined();
+    expect(delta?.kind).toBe("script");
+    expect(handle.getOptimisticDoc().sections[0]?.lines).toHaveLength(2);
+    expect(handle.getOptimisticDoc().sections[0]?.lines[0]?.text).toBe(
+      "Server line"
+    );
+    handle.dispose();
+  });
+
+  it("ASTRA-DOC-WEB-14: failed initialization disposes/unregisters session, notifies onInitError, and allows retry", async () => {
+    const onInitError = jest.fn();
+    const failed = createScriptLiveSession({
+      scriptId: SCRIPT_ID,
+      initialDocument: { name: "Pilot", cast: [], sections: [] },
+      backend,
+      loadScriptCore: async () => {
+        throw new Error("WASM download failed");
+      },
+      onInitError
+    });
+    // Buffer an edit before ready settles.
+    failed.applyOp({ op: "setScriptMeta", name: "Buffered" });
+    await expect(failed.ready).rejects.toThrow("WASM download failed");
+    expect(failed.isDisposed()).toBe(true);
+    expect(getScriptLiveSession(SCRIPT_ID)).toBeUndefined();
+    expect(onInitError).toHaveBeenCalledTimes(1);
+    expect(onInitError.mock.calls[0]?.[1]).toHaveLength(1);
+
+    // Retry succeeds and registers a live session again.
+    const retried = await mountLiveScript(backend);
+    expect(getScriptLiveSession(SCRIPT_ID)).toBe(retried);
+    retried.dispose();
+  });
+
+  it("ASTRA-DOC-WEB-22: loadScript with checkpoint:true routes restore through replaceScript live op", async () => {
+    session = await mountLiveScript(backend);
+    useScriptStore.getState().loadScript(
+      SCRIPT_ID,
+      {
+        title: "Restored Script",
+        cast: [],
+        sections: [
+          {
+            id: "sec_restored",
+            title: "Restored Act",
+            lines: [
+              { id: "line_r1", text: "Restored line", speakerId: null, takes: [] }
+            ]
+          }
+        ],
+        timelineId: null,
+        storyboardId: null,
+        setup: null
+      },
+      { checkpoint: true }
+    );
+    await session.flush();
+    expect(backend.applyOpCalls.at(-1)?.op.op).toBe("replaceScript");
+    expect(session.getOptimisticDoc()?.sections[0]?.lines[0]?.text).toBe(
+      "Restored line"
+    );
+    // Subsequent edit must keep restored content.
+    useScriptStore.getState().setTitle(SCRIPT_ID, "Restored Script v2");
+    await session.flush();
+    expect(session.getOptimisticDoc()?.sections[0]?.lines[0]?.text).toBe(
+      "Restored line"
+    );
+    expect(useScriptStore.getState().scripts[SCRIPT_ID]?.title).toBe(
+      "Restored Script v2"
+    );
+  });
+
+  it("ASTRA-DOC-WEB-48: preserves existing title when initial snapshot omits column-backed name", async () => {
+    const bareBackend = new MockLiveScriptBackend();
+    bareBackend.init({ cast: [], sections: [] });
+    useScriptStore.getState().loadScript(SCRIPT_ID, {
+      title: "Pilot",
+      cast: [],
+      sections: [],
+      timelineId: null,
+      storyboardId: null,
+      setup: null
+    });
+    const s = createScriptLiveSession({
+      scriptId: SCRIPT_ID,
+      initialDocument: { name: "Pilot", cast: [], sections: [] },
+      backend: bareBackend,
+      fetchInitialSnapshot: true,
+      onDelta: (delta) => {
+        useScriptStore.getState().applyLiveDelta(SCRIPT_ID, delta);
+      },
+      onSnapshotReset: (doc, rev) => {
+        useScriptStore.getState().applyLiveSnapshot(SCRIPT_ID, doc, rev);
+      },
+      onHistoryChange: (history) => {
+        useScriptStore.getState().setLiveHistory(SCRIPT_ID, history);
+      },
+      onRevisionChange: (rev) => {
+        useScriptStore.getState().setLiveRevision(SCRIPT_ID, rev);
+      }
+    });
+    await s.ready;
+    useScriptStore.getState().attachLiveSession(SCRIPT_ID, s);
+
+    expect(s.getConfirmedDoc()?.name).toBe("Pilot");
+    useScriptStore.getState().setTitle(SCRIPT_ID, "Pilot Renamed");
+    await s.flush();
+    expect(useScriptStore.getState().scripts[SCRIPT_ID]?.title).toBe(
+      "Pilot Renamed"
+    );
+    useScriptStore.getState().undo(SCRIPT_ID);
+    await s.flush();
+    expect(useScriptStore.getState().scripts[SCRIPT_ID]?.title).toBe("Pilot");
+    s.dispose();
   });
 });

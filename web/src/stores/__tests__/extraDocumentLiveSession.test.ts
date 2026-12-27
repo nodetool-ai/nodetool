@@ -28,8 +28,13 @@ import {
 import type { DocumentBackend } from "@nodetool-ai/document-services/backend";
 import type { ExtraCoreModule } from "@nodetool-ai/document-cores-wasm";
 import {
+  DocumentConflictError
+} from "@nodetool-ai/document-services/optimistic";
+import {
   ExtraDocumentLiveSession,
+  WasmExtraOptimisticHandle,
   createExtraDocumentLiveSession,
+  diffExtraDocuments,
   dispatchExtraLiveResourceChange,
   getExtraLiveSession,
   loadExtraWasmModule,
@@ -839,5 +844,377 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
     expect(useJsScriptStore.getState().history[scriptId]?.past.length).toBe(1);
     store().undo(scriptId);
     expect(store().getScript(scriptId)?.document.code).toBe("emit('out', 0);");
+  });
+
+  it("ASTRA-DOC-WEB-8: resetConfirmed + beginReplayFromConfirmed + finishReplay emits corrective delta", () => {
+    const handle = new WasmExtraOptimisticHandle("jsscript", core, {
+      ...emptyJsScriptDocument(),
+      code: "old();"
+    });
+    handle.resetConfirmed({
+      ...emptyJsScriptDocument(),
+      code: "new();"
+    });
+    handle.beginReplayFromConfirmed();
+    const delta = handle.finishReplay();
+    expect(delta).toBeDefined();
+    expect(delta?.kind).toBe("jsscript");
+    expect((handle.getOptimisticDoc() as { code: string }).code).toBe("new();");
+    handle.dispose();
+  });
+
+  it("ASTRA-DOC-WEB-14: failed initialization disposes/unregisters session, notifies onInitError, and allows retry", async () => {
+    const onInitError = jest.fn();
+    const docId = "js-init-fail-1";
+    const failed = createExtraDocumentLiveSession({
+      kind: "jsscript",
+      documentId: docId,
+      initialDocument: emptyJsScriptDocument(),
+      backend: createRealWasmFakeBackend(
+        "jsscript",
+        core,
+        emptyJsScriptDocument(),
+        () => 1
+      ).backend,
+      loadExtraCore: async () => {
+        throw new Error("Extras WASM failed");
+      },
+      onInitError
+    });
+    failed.applyOp({ op: "setDescription", description: "buffered" });
+    await expect(failed.ready).rejects.toThrow("Extras WASM failed");
+    expect(failed.isDisposed()).toBe(true);
+    expect(getExtraLiveSession("jsscript", docId)).toBeUndefined();
+    expect(onInitError).toHaveBeenCalledTimes(1);
+    expect(onInitError.mock.calls[0]?.[1]).toHaveLength(1);
+
+    const retried = createExtraDocumentLiveSession({
+      kind: "jsscript",
+      documentId: docId,
+      initialDocument: emptyJsScriptDocument(),
+      backend: createRealWasmFakeBackend(
+        "jsscript",
+        core,
+        emptyJsScriptDocument(),
+        () => 1
+      ).backend,
+      loadExtraCore: async () => core
+    });
+    await retried.ready;
+    expect(getExtraLiveSession("jsscript", docId)).toBe(retried);
+    retried.dispose();
+  });
+
+  it("ASTRA-DOC-WEB-22: JsScriptStore.loadScript with checkpoint:true routes restore through replaceJsScript", async () => {
+    const scriptId = "js-restore-1";
+    const store = useJsScriptStore.getState;
+    store().loadScript(scriptId, {
+      name: "Initial",
+      document: { ...emptyJsScriptDocument(), code: "return 1;" }
+    });
+    const initialLiveDoc = jsScriptEntryToLiveDocument(store().getScript(scriptId)!);
+    const { backend, state } = createRealWasmFakeBackend(
+      "jsscript",
+      core,
+      initialLiveDoc,
+      () => 1
+    );
+    const session = new ExtraDocumentLiveSession<JsScriptLiveDocument>({
+      kind: "jsscript",
+      documentId: scriptId,
+      initialDocument: initialLiveDoc,
+      backend,
+      loadExtraCore: async () => core,
+      onDelta: (_d, doc) => store().applyLiveSnapshot(scriptId, doc)
+    });
+    await session.ready;
+    store().attachLiveSession(scriptId, session);
+
+    store().loadScript(
+      scriptId,
+      {
+        name: "Restored",
+        document: { ...emptyJsScriptDocument(), code: "return 2;" }
+      },
+      { checkpoint: true }
+    );
+    await session.flush();
+    expect(state.applyOpCalls.at(-1)?.op.op).toBe("replaceJsScript");
+
+    store().setTimeoutSeconds(scriptId, 60);
+    await session.flush();
+    expect(store().getScript(scriptId)?.document.code).toBe("return 2;");
+    expect(store().getScript(scriptId)?.document.timeoutSeconds).toBe(60);
+    session.dispose();
+  });
+
+  it("ASTRA-DOC-WEB-23: setCode emits patchCodeRange, rebases disjoint edits on conflict, and rejects overlapping edits", async () => {
+    const scriptId = "js-rebase-1";
+    const store = useJsScriptStore.getState;
+    const baseCode = "const a = 1;\nconst b = 2;\nconst c = 3;\n";
+    store().loadScript(scriptId, {
+      name: "Rebase Test",
+      document: { ...emptyJsScriptDocument(), code: baseCode }
+    });
+    const initialLiveDoc = jsScriptEntryToLiveDocument(store().getScript(scriptId)!);
+    const { backend, state } = createRealWasmFakeBackend(
+      "jsscript",
+      core,
+      initialLiveDoc,
+      () => 1
+    );
+    let injectDisjointConflict = true;
+    const baseApplyOp = backend.applyOp.bind(backend);
+    backend.applyOp = async (req) => {
+      if (injectDisjointConflict) {
+        injectDisjointConflict = false;
+        // Remote collaborator changes line 1 with different length!
+        const nextDoc = {
+          ...state.doc,
+          code: "const alpha = 100;\nconst b = 2;\nconst c = 3;\n"
+        };
+        state.doc = nextDoc;
+        state.revision += 1;
+        throw new DocumentConflictError("revision_conflict", "Stale revision", {
+          currentRevision: state.revision
+        });
+      }
+      return baseApplyOp(req);
+    };
+    const conflicts: unknown[] = [];
+    const session = new ExtraDocumentLiveSession<JsScriptLiveDocument>({
+      kind: "jsscript",
+      documentId: scriptId,
+      initialDocument: initialLiveDoc,
+      backend,
+      loadExtraCore: async () => core,
+      onDelta: (_d, doc) => store().applyLiveSnapshot(scriptId, doc),
+      onConflict: (notice) => conflicts.push(notice)
+    });
+    await session.ready;
+    store().attachLiveSession(scriptId, session);
+
+    // Local edits line 2 (disjoint from remote line 1 edit!)
+    store().setCode(scriptId, "const a = 1;\nconst b = 99;\nconst c = 3;\n");
+    await session.flush();
+    expect(state.applyOpCalls.at(-1)?.op.op).toBe("patchCodeRange");
+    expect(conflicts).toHaveLength(0);
+    expect(state.doc["code"]).toBe(
+      "const alpha = 100;\nconst b = 99;\nconst c = 3;\n"
+    );
+
+    // Now test overlapping conflict on line 1.
+    let injectOverlapConflict = true;
+    backend.applyOp = async (req) => {
+      if (injectOverlapConflict) {
+        injectOverlapConflict = false;
+        state.doc = {
+          ...state.doc,
+          code: "const alpha = 200;\nconst b = 99;\nconst c = 3;\n"
+        };
+        state.revision += 1;
+        throw new DocumentConflictError("revision_conflict", "Stale revision", {
+          currentRevision: state.revision
+        });
+      }
+      return baseApplyOp(req);
+    };
+    store().setCode(scriptId, "const alpha = 300;\nconst b = 99;\nconst c = 3;\n");
+    await session.flush();
+    expect(state.doc["code"]).toBe(
+      "const alpha = 200;\nconst b = 99;\nconst c = 3;\n"
+    );
+    expect(conflicts.length).toBeGreaterThanOrEqual(1);
+    session.dispose();
+  });
+
+  it("ASTRA-DOC-WEB-48: jsscript preserves existing title on undo when snapshot omits name", async () => {
+    const scriptId = "js-title-48";
+    const store = useJsScriptStore.getState;
+    const bareDoc = emptyJsScriptDocument();
+    const { backend } = createRealWasmFakeBackend(
+      "jsscript",
+      core,
+      bareDoc,
+      () => 1
+    );
+    store().loadScript(scriptId, { name: "Pilot", document: bareDoc });
+    const session = new ExtraDocumentLiveSession<JsScriptLiveDocument>({
+      kind: "jsscript",
+      documentId: scriptId,
+      initialDocument: { ...bareDoc, name: "Pilot" },
+      backend,
+      loadExtraCore: async () => core,
+      fetchInitialSnapshot: true,
+      onDelta: (_d, doc) => store().applyLiveSnapshot(scriptId, doc),
+      onSnapshotReset: (doc, rev) => store().applyLiveSnapshot(scriptId, doc, rev)
+    });
+    await session.ready;
+    store().attachLiveSession(scriptId, session);
+
+    expect(session.getConfirmedDoc()?.name).toBe("Pilot");
+    store().setName(scriptId, "Pilot Renamed");
+    await session.flush();
+    expect(store().getScript(scriptId)?.name).toBe("Pilot Renamed");
+    store().undo(scriptId);
+    await session.flush();
+    expect(store().getScript(scriptId)?.name).toBe("Pilot");
+    session.dispose();
+  });
+
+  it("ASTRA-DOC-WEB-51 & ASTRA-DOC-WEB-52: preserves port order across remote edits, diffs minimally, and falls back to replaceJsScript above 64 ops", async () => {
+    const scriptId = "js-ports-51-52";
+    const store = useJsScriptStore.getState;
+    const portA = { name: "a", type: "str" };
+    const portB = { name: "b", type: "str" };
+    store().loadScript(scriptId, {
+      name: "Ports",
+      document: { ...emptyJsScriptDocument(), inputs: [portA, portB] }
+    });
+    const initialLiveDoc = jsScriptEntryToLiveDocument(store().getScript(scriptId)!);
+    const { backend, state } = createRealWasmFakeBackend(
+      "jsscript",
+      core,
+      initialLiveDoc,
+      () => 1
+    );
+    const session = new ExtraDocumentLiveSession<JsScriptLiveDocument>({
+      kind: "jsscript",
+      documentId: scriptId,
+      initialDocument: initialLiveDoc,
+      backend,
+      loadExtraCore: async () => core,
+      onDelta: (_d, doc) => store().applyLiveSnapshot(scriptId, doc)
+    });
+    await session.ready;
+    store().attachLiveSession(scriptId, session);
+
+    // Reorder [a, b] -> [b, a]: emits 1 minimal op and preserves order in confirmedHandle.
+    const opsBefore = state.applyOpCalls.length;
+    const batchesBefore = state.applyBatchCalls.length;
+    store().setPorts(scriptId, { inputs: [portB, portA] });
+    await session.flush();
+    const sentAsSingleOp = state.applyOpCalls.length === opsBefore + 1;
+    const sentAsSingleBatch =
+      state.applyBatchCalls.length === batchesBefore + 1 &&
+      state.applyBatchCalls.at(-1)?.ops.length === 1;
+    expect(sentAsSingleOp || sentAsSingleBatch).toBe(true);
+    expect(
+      (session.getConfirmedDoc()?.inputs ?? []).map((p) => p.name)
+    ).toEqual(["b", "a"]);
+
+    // Remote description edit must NOT revert port order (advance mock server too).
+    state.doc = { ...state.doc, description: "Remote desc" };
+    state.revision += 1;
+    handleResourceChange({
+      type: "resource_change",
+      event: "updated",
+      resource_type: "jsscript",
+      resource: { id: scriptId },
+      revision: state.revision,
+      base_revision: state.revision - 1,
+      writer_instance: "remote-peer",
+      delta: {
+        kind: "jsscript",
+        meta: { set: { description: "Remote desc" }, unset: [] }
+      }
+    });
+    expect(
+      (store().getScript(scriptId)?.document.inputs ?? []).map((p) => p.name)
+    ).toEqual(["b", "a"]);
+
+    // 65 brand-new ports exceed the 64-op batch limit -> atomic replaceJsScript.
+    const manyPorts = Array.from({ length: 65 }, (_, i) => ({
+      name: `p${i}`,
+      type: "str"
+    }));
+    store().setPorts(scriptId, { inputs: manyPorts });
+    await session.flush();
+    expect(state.applyOpCalls.at(-1)?.op.op).toBe("replaceJsScript");
+    expect(store().getScript(scriptId)?.document.inputs).toHaveLength(65);
+
+    // Adding 1 more port to 65 existing ports sends only 1 minimal op.
+    const opsBeforeAdd = state.applyOpCalls.length;
+    const batchesBeforeAdd = state.applyBatchCalls.length;
+    store().setPorts(scriptId, {
+      inputs: [...manyPorts, { name: "p65", type: "str" }]
+    });
+    await session.flush();
+    const addedAsSingleOp = state.applyOpCalls.length === opsBeforeAdd + 1;
+    const addedAsSingleBatch =
+      state.applyBatchCalls.length === batchesBeforeAdd + 1 &&
+      state.applyBatchCalls.at(-1)?.ops.length === 1;
+    expect(addedAsSingleOp || addedAsSingleBatch).toBe(true);
+    session.dispose();
+  });
+
+  it("ASTRA-DOC-WEB-53: model3d unwraps asset envelope scene and preserves enclosing metadata", async () => {
+    const modelId = "model-env-53";
+    const envelopeDoc = {
+      content_type: "model/gltf+json",
+      workspace_path: "models/chair.glb",
+      scene: {
+        version: 1,
+        objects: [
+          {
+            id: "cube",
+            kind: "box",
+            name: "Cube",
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            color: "#ffffff",
+            visible: true
+          }
+        ],
+        selectedTarget: null
+      }
+    };
+    const { backend } = createRealWasmFakeBackend(
+      "model3d",
+      core,
+      envelopeDoc.scene,
+      () => 1
+    );
+    const session = createExtraDocumentLiveSession({
+      kind: "model3d",
+      documentId: modelId,
+      initialDocument: envelopeDoc,
+      backend,
+      loadExtraCore: async () => core
+    });
+    await session.ready;
+
+    const applyRes = session.applyOp({
+      op: "rename_object",
+      target: "cube",
+      name: "Renamed Cube"
+    });
+    expect(applyRes?.ok).toBe(true);
+    const optDoc = session.getOptimisticDoc() as typeof envelopeDoc;
+    expect(optDoc.content_type).toBe("model/gltf+json");
+    expect(optDoc.workspace_path).toBe("models/chair.glb");
+    expect(optDoc.scene.objects[0]?.name).toBe("Renamed Cube");
+    session.dispose();
+  });
+
+  it("ASTRA-DOC-WEB-56: diffExtraDocuments for game emits assets upserted/removed", () => {
+    const delta = diffExtraDocuments(
+      "game",
+      {
+        scenes: [],
+        assets: { old_sprite: { assetId: "a1" }, shared: { assetId: "a2" } }
+      },
+      {
+        scenes: [],
+        assets: { hero: { assetId: "a3" }, shared: { assetId: "a2" } }
+      },
+      core
+    ) as { kind: "game"; assets?: { removed?: string[]; upserted?: Record<string, unknown> } };
+    expect(delta).toBeDefined();
+    expect(delta.assets).toEqual({
+      removed: ["old_sprite"],
+      upserted: { hero: { assetId: "a3" } }
+    });
   });
 });

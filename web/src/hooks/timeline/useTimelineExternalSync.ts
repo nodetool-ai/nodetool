@@ -76,6 +76,16 @@ export function useTimelineExternalSync(sequenceId: string | null): void {
       },
       isDirty: () => isTimelineDocumentDirty(sequenceId),
       reload: () => {
+        const live = store.getState().liveSession;
+        if (
+          live &&
+          !live.isDisposed() &&
+          store.getState().sequenceId === sequenceId &&
+          live.sequenceId === sequenceId
+        ) {
+          void live.reconcile();
+          return;
+        }
         void (async () => {
           const sequence = await trpcClient.timeline.get.query({
             id: sequenceId
@@ -95,6 +105,16 @@ export function useTimelineExternalSync(sequenceId: string | null): void {
         })();
       },
       merge: (notice) => {
+        const live = store.getState().liveSession;
+        if (
+          live &&
+          !live.isDisposed() &&
+          store.getState().sequenceId === sequenceId &&
+          live.sequenceId === sequenceId
+        ) {
+          void live.reconcile();
+          return;
+        }
         void (async () => {
           let sequence: Awaited<
             ReturnType<typeof trpcClient.timeline.get.query>

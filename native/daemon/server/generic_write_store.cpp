@@ -159,6 +159,26 @@ void GenericWriteStore::submit(RowWriteRequest request, std::function<void(RowWr
 #endif
         };
 
+        if (request.method == genericstore::kLiveSnapshotSerialized) {
+            RowWriteOutcome out;
+            const bool txOpen = savesql::exec(db, "BEGIN");
+            if (!txOpen) {
+                out.error = wire::WireError::make(wire::ErrorCode::Busy, "the read did not start");
+            } else {
+                const auto readRes = documentlive::runRead(
+                    db, ReadRequest{request.userId, "documents.getSnapshot", request.input, request.maxReplyBytes, {}},
+                    registry.get());
+                (void)savesql::exec(db, "COMMIT");
+                if (readRes.error) {
+                    out.error = readRes.error;
+                } else {
+                    out.result = readRes.resultJson.empty() ? "{}" : readRes.resultJson;
+                    out.payload = readRes.body;
+                }
+            }
+            done(std::move(out));
+            return;
+        }
         if (request.method == genericstore::kFlushDirtyJson) {
             RowWriteOutcome out;
             const auto parsed = nlohmann::json::parse(request.input, nullptr, false);

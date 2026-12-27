@@ -123,9 +123,15 @@ let cachedStoryboardWasmPromise: Promise<StoryboardCoreModule> | null = null;
  */
 export async function loadStoryboardWasmModule(): Promise<StoryboardCoreModule> {
   if (!cachedStoryboardWasmPromise) {
-    cachedStoryboardWasmPromise = import("@nodetool-ai/document-cores-wasm").then(
-      (mod) => mod.loadStoryboardWasmCore()
+    const promise = import("@nodetool-ai/document-cores-wasm").then((mod) =>
+      mod.loadStoryboardWasmCore()
     );
+    promise.catch(() => {
+      if (cachedStoryboardWasmPromise === promise) {
+        cachedStoryboardWasmPromise = null;
+      }
+    });
+    cachedStoryboardWasmPromise = promise;
   }
   return cachedStoryboardWasmPromise;
 }
@@ -871,6 +877,33 @@ export function applyStoryboardDeltaToBoard(
         case "timelineId":
           nextBoard.timelineId = null;
           break;
+        case "brief":
+          nextBoard.brief = "";
+          break;
+        case "style":
+          nextBoard.style = "";
+          break;
+        case "aspectRatio":
+          nextBoard.aspectRatio = "16:9";
+          break;
+        case "genre":
+          nextBoard.genre = "";
+          break;
+        case "entityIds":
+          nextBoard.entityIds = [];
+          break;
+        case "setupStage":
+          nextBoard.setupStage = "done";
+          break;
+        case "directorModel":
+          nextBoard.directorModel = null;
+          break;
+        case "imageModel":
+          nextBoard.imageModel = null;
+          break;
+        case "videoModel":
+          nextBoard.videoModel = null;
+          break;
         case "creative_context":
           delete nextBoard.creativeContext;
           break;
@@ -969,19 +1002,18 @@ export class WasmStoryboardOptimisticHandle
 
   resetConfirmed(doc: StoryboardLiveDocument): void {
     this.assertNotDisposed();
-    const json = JSON.stringify(doc);
-    const nextConfirmed = this.core.createStoryboardHandle(json);
-    let nextOptimistic: StoryboardDocumentHandle;
-    try {
-      nextOptimistic = this.core.createStoryboardHandle(json);
-    } catch (error) {
-      nextConfirmed.dispose();
-      throw error;
+    const prevDoc = this.readSnapshot(this.confirmedHandle);
+    const mergedDoc: StoryboardLiveDocument = { ...doc };
+    if (!("name" in mergedDoc) && isString(prevDoc["name"]) && prevDoc["name"].length > 0) {
+      mergedDoc.name = prevDoc["name"];
     }
+    if (!("timelineId" in mergedDoc) && "timelineId" in prevDoc) {
+      mergedDoc.timelineId = prevDoc["timelineId"];
+    }
+    const json = JSON.stringify(mergedDoc);
+    const nextConfirmed = this.core.createStoryboardHandle(json);
     this.confirmedHandle.dispose();
-    this.optimisticHandle.dispose();
     this.confirmedHandle = nextConfirmed;
-    this.optimisticHandle = nextOptimistic;
     this.postInFlightSnapshotJson = null;
   }
 
@@ -1240,9 +1272,13 @@ export interface StoryboardLiveSessionOptions {
   readonly onConflict?: (notice: OptimisticConflictNotice) => void;
   readonly onCrossUserUndoRequired?: (prompt: CrossUserUndoPrompt) => void;
   readonly onUiHint?: (hint: DocumentUiHintEvent) => void;
+  readonly onInitError?: (
+    error: unknown,
+    bufferedActions: readonly StoryboardBufferedAction[]
+  ) => void;
 }
 
-type BufferedAction =
+export type StoryboardBufferedAction =
   | {
       readonly kind: "op";
       readonly op: StoryboardOperation;
@@ -1285,14 +1321,19 @@ export class StoryboardLiveSession {
     prompt: CrossUserUndoPrompt
   ) => void;
   private readonly onUiHint?: (hint: DocumentUiHintEvent) => void;
+  private readonly onInitError?: (
+    error: unknown,
+    bufferedActions: readonly StoryboardBufferedAction[]
+  ) => void;
 
   private handle: WasmStoryboardOptimisticHandle | null = null;
   private session: OptimisticDocumentSession<StoryboardLiveDocument> | null =
     null;
-  private bufferedActions: BufferedAction[] = [];
+  private bufferedActions: StoryboardBufferedAction[] = [];
   private latestHistory: DocumentHistorySummary;
   private latestRevision: number;
   private unregisterRegistry: (() => void) | null = null;
+  private initError: unknown = null;
   private disposed = false;
 
   constructor(options: StoryboardLiveSessionOptions) {
@@ -1312,6 +1353,7 @@ export class StoryboardLiveSession {
     this.onConflict = options.onConflict;
     this.onCrossUserUndoRequired = options.onCrossUserUndoRequired;
     this.onUiHint = options.onUiHint;
+    this.onInitError = options.onInitError;
 
     this.latestRevision = options.initialRevision ?? 0;
     this.latestHistory = options.initialHistory
@@ -1328,7 +1370,19 @@ export class StoryboardLiveSession {
       loadCore,
       options.initialDocument,
       options.fetchInitialSnapshot ?? false
-    );
+    ).catch((error: unknown) => {
+      if (this.disposed) {
+        throw error;
+      }
+      this.initError = error;
+      const buffered = this.bufferedActions.splice(
+        0,
+        this.bufferedActions.length
+      );
+      this.dispose();
+      this.onInitError?.(error, buffered);
+      throw error;
+    });
   }
 
   private async initialize(
@@ -1362,7 +1416,17 @@ export class StoryboardLiveSession {
       isRecord(snapshot.document) &&
       typeof snapshot.revision === "number"
     ) {
-      baseDoc = snapshot.document;
+      baseDoc = { ...snapshot.document };
+      if (
+        !("name" in baseDoc) &&
+        isString(initialDocument.name) &&
+        initialDocument.name.length > 0
+      ) {
+        baseDoc.name = initialDocument.name;
+      }
+      if (!("timelineId" in baseDoc) && "timelineId" in initialDocument) {
+        baseDoc.timelineId = initialDocument.timelineId;
+      }
       baseRevision = snapshot.revision;
       baseHistory = snapshot.history
         ? { ...snapshot.history }
@@ -1460,6 +1524,32 @@ export class StoryboardLiveSession {
 
   isDisposed(): boolean {
     return this.disposed;
+  }
+
+  getInitError(): unknown {
+    return this.initError;
+  }
+
+  /** Reconcile confirmed and optimistic handles against the backend snapshot/deltas. */
+  async reconcile(): Promise<void> {
+    await this.ready;
+    if (this.disposed || !this.session) {
+      return;
+    }
+    const nextRev = this.session.getConfirmedRevision() + 1;
+    this.session.handleChangeEvent({
+      kind: "storyboard",
+      id: this.storyboardId,
+      revision: nextRev,
+      baseRevision: nextRev,
+      deltaOmitted: true
+    });
+    await this.session.flush();
+    const rev = this.session.getConfirmedRevision();
+    if (rev !== this.latestRevision) {
+      this.latestRevision = rev;
+      this.onRevisionChange?.(rev);
+    }
   }
 
   getConfirmedRevision(): number {
@@ -1686,4 +1776,12 @@ export function dispatchStoryboardLiveResourceChange(
     return false;
   }
   return session.handleResourceChange(update);
+}
+
+/** Reconcile every active `StoryboardLiveSession` after reconnect or unversioned update. */
+export async function reconcileAllStoryboardLiveSessions(): Promise<void> {
+  const sessions = Array.from(activeStoryboardLiveSessions.values()).filter(
+    (s) => !s.isDisposed()
+  );
+  await Promise.allSettled(sessions.map((s) => s.reconcile()));
 }

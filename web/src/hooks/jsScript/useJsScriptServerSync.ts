@@ -22,10 +22,122 @@ import {
 import type { DocumentOp } from "@nodetool-ai/protocol";
 import { trpc, trpcClient } from "../../trpc/client";
 import {
+  jsScriptEntryToLiveDocument,
   useJsScriptStore,
   type JsScriptEntry,
+  type JsScriptLiveDocument,
   type JsScriptSaveStatus
 } from "../../stores/jsScript/JsScriptStore";
+import {
+  createExtraDocumentLiveSession,
+  type BufferedExtraAction,
+  type ExtraDocumentLiveSession
+} from "../../stores/extraDocumentLiveSession";
+import type { DocumentsLiveTrpcClient } from "../../stores/workflowLiveSession";
+import { useNotificationStore } from "../../stores/NotificationStore";
+
+function getDocumentsLiveClient(): DocumentsLiveTrpcClient | undefined {
+  return (
+    trpcClient as unknown as { documents?: { live?: DocumentsLiveTrpcClient } }
+  ).documents?.live;
+}
+
+const retainedJsScriptLiveSessions = new Map<
+  string,
+  { session: ExtraDocumentLiveSession<JsScriptLiveDocument>; refs: number }
+>();
+
+function retainJsScriptLiveSession(scriptId: string): () => void {
+  const existing = retainedJsScriptLiveSessions.get(scriptId);
+  if (existing && !existing.session.isDisposed()) {
+    existing.refs += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      releaseJsScriptLiveSession(scriptId, existing.session);
+    };
+  }
+  const liveClient = getDocumentsLiveClient();
+  const initialEntry = useJsScriptStore.getState().scripts[scriptId];
+  if (!liveClient || !initialEntry) {
+    return () => {};
+  }
+  const session = createExtraDocumentLiveSession<JsScriptLiveDocument>({
+    kind: "jsscript",
+    documentId: scriptId,
+    initialDocument: jsScriptEntryToLiveDocument(initialEntry),
+    trpcLiveClient: liveClient,
+    fetchInitialSnapshot: true,
+    onDelta: (_delta, doc) => {
+      useJsScriptStore.getState().applyLiveSnapshot(scriptId, doc);
+    },
+    onSnapshotReset: (doc, revision) => {
+      useJsScriptStore.getState().applyLiveSnapshot(scriptId, doc, revision);
+    },
+    onHistoryChange: (history) => {
+      useJsScriptStore.getState().setLiveHistory(scriptId, history);
+    },
+    onRevisionChange: (revision) => {
+      useJsScriptStore.getState().setLiveRevision(scriptId, revision);
+    },
+    onConflict: (notice) => {
+      useNotificationStore.getState().addNotification({
+        type: "warning",
+        alert: true,
+        dismissable: true,
+        dedupeKey: `jsscript-live-conflict:${scriptId}`,
+        replaceExisting: true,
+        content: notice.message
+      });
+    },
+    onInitError: (_error, buffered: readonly BufferedExtraAction[]) => {
+      const entry = retainedJsScriptLiveSessions.get(scriptId);
+      if (entry?.session === session) {
+        retainedJsScriptLiveSessions.delete(scriptId);
+      }
+      if (useJsScriptStore.getState().liveSessions[scriptId] === session) {
+        useJsScriptStore.getState().detachLiveSession(scriptId);
+      }
+      if (buffered.length > 0) {
+        useJsScriptStore.getState().setSaveStatus(scriptId, "unsaved");
+      }
+    }
+  });
+  retainedJsScriptLiveSessions.set(scriptId, { session, refs: 1 });
+  useJsScriptStore.getState().attachLiveSession(scriptId, session);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    releaseJsScriptLiveSession(scriptId, session);
+  };
+}
+
+function releaseJsScriptLiveSession(
+  scriptId: string,
+  session: ExtraDocumentLiveSession<JsScriptLiveDocument>
+): void {
+  const entry = retainedJsScriptLiveSessions.get(scriptId);
+  if (!entry || entry.session !== session) {
+    return;
+  }
+  entry.refs -= 1;
+  if (entry.refs > 0) {
+    return;
+  }
+  retainedJsScriptLiveSessions.delete(scriptId);
+  if (useJsScriptStore.getState().liveSessions[scriptId] === session) {
+    useJsScriptStore.getState().detachLiveSession(scriptId);
+  } else {
+    session.dispose();
+  }
+}
+
+function hasActiveJsScriptLiveSession(scriptId: string): boolean {
+  const session = useJsScriptStore.getState().liveSessions[scriptId];
+  return Boolean(session && !session.isDisposed());
+}
 import {
   mergeJsScriptDocuments,
   type JsScriptMergeDoc
@@ -164,13 +276,31 @@ export const useJsScriptServerSync = (
       store.getState().serverRevisions[scriptId] ?? null;
 
     let controller: DocumentSyncController;
+    let releaseLiveSession: (() => void) | null = null;
+    const ensureLiveSession = (): void => {
+      if (disposed || releaseLiveSession) return;
+      if (!getDocumentsLiveClient()) return;
+      if (!store.getState().serverRevisions[scriptId]) return;
+      if (!store.getState().scripts[scriptId]) return;
+      releaseLiveSession = retainJsScriptLiveSession(scriptId);
+      syncedRef.current = store.getState().scripts[scriptId] ?? null;
+    };
     const flushNow = async (): Promise<JsScriptSaveResult> => {
       await loadPromiseRef.current;
+      const live = store.getState().liveSessions[scriptId];
+      if (live && !live.isDisposed()) {
+        await live.flush();
+        return { ok: true, updatedAt: currentRevision() };
+      }
       return controller.flush();
     };
 
     const unsubscribe = store.subscribe((state, prev) => {
       if (state.scripts[scriptId] === prev.scripts[scriptId]) return;
+      if (hasActiveJsScriptLiveSession(scriptId)) {
+        syncedRef.current = state.scripts[scriptId] ?? null;
+        return;
+      }
       if (state.scripts[scriptId] === syncedRef.current) return;
       if (!state.serverRevisions[scriptId]) return;
       store.getState().setSaveStatus(scriptId, "unsaved");
@@ -336,11 +466,22 @@ export const useJsScriptServerSync = (
     const unwatch = registerDocumentSync("jsscript", scriptId, {
       localRevision: () => revisionRef.current,
       isDirty: () =>
+        !hasActiveJsScriptLiveSession(scriptId) &&
         (store.getState().scripts[scriptId] ?? null) !== syncedRef.current,
       reload: () => {
+        const live = store.getState().liveSessions[scriptId];
+        if (live && !live.isDisposed()) {
+          void live.reconcile();
+          return;
+        }
         void load("reloaded");
       },
       merge: (notice) => {
+        const live = store.getState().liveSessions[scriptId];
+        if (live && !live.isDisposed()) {
+          void live.reconcile();
+          return;
+        }
         if (controller.isSaving()) {
           pendingNotices.push(notice);
           return;
@@ -353,8 +494,12 @@ export const useJsScriptServerSync = (
       getDraft: () => store.getState().scripts[scriptId] ?? null,
       getRevision: currentRevision,
       isDirty: () =>
+        !hasActiveJsScriptLiveSession(scriptId) &&
         (store.getState().scripts[scriptId] ?? null) !== syncedRef.current,
       save: async (entry, revision) => {
+        if (hasActiveJsScriptLiveSession(scriptId)) {
+          return { updatedAt: revision };
+        }
         const updated = await trpcClient.jsScripts.update.mutate({
           id: scriptId,
           baseUpdatedAt: revision,
@@ -398,6 +543,7 @@ export const useJsScriptServerSync = (
     // document to show.
     loadPromiseRef.current = load().finally(() => {
       if (disposed) return;
+      ensureLiveSession();
       setLoadState(
         store.getState().serverRevisions[scriptId] ? "ready" : "error"
       );
@@ -410,6 +556,11 @@ export const useJsScriptServerSync = (
       unwatch();
       unsubscribe();
       controller.dispose();
+      const release = releaseLiveSession;
+      releaseLiveSession = null;
+      if (release) {
+        release();
+      }
     };
   }, [scriptId]);
 

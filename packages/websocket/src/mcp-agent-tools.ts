@@ -1371,9 +1371,7 @@ export function registerAgentMcpTools(
           // writes). Other editor tools only exist in a connected renderer.
           if (isFrontendTool && !isWorkflowDocumentTool) {
             if (MCP_UI_HINT_TOOL_NAMES.has(tool.name)) {
-              const backend =
-                options.documentBackend ?? getServerDocumentBackend(scope.userId);
-              return emitAdvisoryUiHint(backend, {
+              return emitAdvisoryUiHint(resolvedDocumentBackend, {
                 userId: scope.userId,
                 toolName: tool.name as
                   | "ui_focus_nodes"
@@ -1391,7 +1389,7 @@ export function registerAgentMcpTools(
           return handleHeadlessTimelineFrameCapture(
             {
               userId: scope.userId,
-              documentBackend: options.documentBackend,
+              documentBackend: resolvedDocumentBackend,
               timelineRenderOptions: options.timelineRenderOptions,
               executeFrontend: (name, frontendArgs) =>
                 executeFrontendTool(options, scope.userId, name, frontendArgs)
@@ -1405,11 +1403,14 @@ export function registerAgentMcpTools(
       }
     });
   }
+  const resolvedDocumentBackend =
+    options.documentBackend ?? getServerDocumentBackend(scope.userId);
   const runOptions = {
     capabilities: hostCapabilities,
     context,
     gate,
     store: resolveSessionModelInterfaces(scope.userId),
+    documentBackend: resolvedDocumentBackend,
     availableSecrets: contextSecretAvailability(context),
     nodeRegistry: options.registry,
     ...hostDeps,
@@ -1581,7 +1582,7 @@ export function registerAgentMcpTools(
     server,
     userId: scope.userId,
     capabilityRun,
-    documentBackend: options.documentBackend,
+    documentBackend: resolvedDocumentBackend,
     timelineRenderOptions: options.timelineRenderOptions,
     executeFrontend: (toolName, args) =>
       executeFrontendTool(options, scope.userId, toolName, args),

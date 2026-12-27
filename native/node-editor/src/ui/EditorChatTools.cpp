@@ -1020,7 +1020,7 @@ void EditorWindow::dispatchAgentTool(const QString &name, const QJsonObject &arg
                     return;
                 }
                 const auto undone = std::min(std::clamp(input["steps"].toInt(1), 1, 20),
-                                             document.undoStack()->index());
+                                             document.undoDepth());
                 if (undone == 0) {
                     fail("There is no edit to undo.");
                     return;
@@ -1081,7 +1081,8 @@ void EditorWindow::dispatchAgentTool(const QString &name, const QJsonObject &arg
                 QJsonObject result; // json-boundary: chat tool JSON protocol
                 QString error;
             };
-            const auto mutate = [&](const QString &name, const QJsonObject &input) -> Mutation { // json-boundary: chat tool JSON protocol
+            const auto mutateOn = [&](node_editor::WorkflowDocument &targetDoc, QJsonArray *collectedCommands,
+                                      const QString &name, const QJsonObject &input) -> Mutation { // json-boundary: chat tool JSON protocol
                 QJsonObject command; // json-boundary: document command dispatch
                 QJsonObject result{{"ok", true}}; // json-boundary: chat tool JSON protocol
                 const auto id = input["node_id"].toString();
@@ -1113,7 +1114,7 @@ void EditorWindow::dispatchAgentTool(const QString &name, const QJsonObject &arg
                         }
                     }
                     if (!position["x"].isDouble() || !position["y"].isDouble()) {
-                        const auto count = document.nodeCount();
+                        const auto count = targetDoc.nodeCount();
                         position = {{"x", 120 + (count % 6) * 240}, {"y", 120 + (count / 6) * 160}};
                     }
                     QJsonArray warnings; // json-boundary: chat tool JSON protocol
@@ -1145,8 +1146,8 @@ void EditorWindow::dispatchAgentTool(const QString &name, const QJsonObject &arg
                     node = node_editor::withInferredCodePorts(node);
                     command = {{"op", "addNode"}, {"node", node.toJson()}};
                 } else if (name == "ui_connect_nodes") {
-                    const auto source = document.typedNode(input["source_node_id"].toString());
-                    const auto targetNode = document.typedNode(input["target_node_id"].toString());
+                    const auto source = targetDoc.typedNode(input["source_node_id"].toString());
+                    const auto targetNode = targetDoc.typedNode(input["target_node_id"].toString());
                     if (!source || !targetNode) {
                         return Mutation{{}, "Connection endpoint not found"};
                     }
@@ -1174,7 +1175,7 @@ void EditorWindow::dispatchAgentTool(const QString &name, const QJsonObject &arg
                                                     {"type", sourceType->toJson()}});
                         result["declared_input"] = targetHandle;
                     }
-                    for (const auto &box : document.typedEdges()) {
+                    for (const auto &box : targetDoc.typedEdges()) {
                         const auto &edge = box.get();
                         if (edge.source == source->id && edge.target == targetNode->id &&
                             edge.sourceHandle == sourceHandle && edge.targetHandle == targetHandle) {
@@ -1209,7 +1210,7 @@ void EditorWindow::dispatchAgentTool(const QString &name, const QJsonObject &arg
                     result["edge_id"] = input["edge_id"];
                 } else if (name == "ui_update_node_data") {
                     const auto properties = input["data"].toObject()["properties"].toObject();
-                    const auto existing = document.typedNode(id);
+                    const auto existing = targetDoc.typedNode(id);
                     const auto *meta = existing ? metaPtr(existing->type) : nullptr;
                     const QSet<QString> models{"language_model", "image_model",     "tts_model",
                                                "asr_model",      "embedding_model", "video_model"};
@@ -1228,19 +1229,85 @@ void EditorWindow::dispatchAgentTool(const QString &name, const QJsonObject &arg
                 if (!id.isEmpty()) {
                     result["node_id"] = id;
                 }
-                const auto edited = document.applyCommand(command, name);
+                const auto edited = targetDoc.applyCommand(command, name);
                 if (!edited) {
                     return Mutation{{}, edited.error};
                 }
+                if (collectedCommands) {
+                    if (command.value(QLatin1String("op")).toString() == QLatin1String("batch")) {
+                        for (const auto &sub : command.value(QLatin1String("commands")).toArray()) {
+                            collectedCommands->append(sub);
+                        }
+                    } else {
+                        collectedCommands->append(command);
+                    }
+                }
                 return Mutation{result, {}};
+            };
+            const auto mutate = [&](const QString &name, const QJsonObject &input) -> Mutation { // json-boundary: chat tool JSON protocol
+                return mutateOn(document, nullptr, name, input);
             };
             if (name == "ui_apply_graph_patch") {
                 QJsonArray applied; // json-boundary: chat tool JSON protocol
+                QString failure;
+                const auto asObject = [](const QJsonValue &value) { return value.toObject(); }; // json-boundary: chat tool JSON protocol
+                if (document.isLiveMode()) {
+                    // Stage and validate the entire patch against a temporary non-live
+                    // document before submitting one atomic live batch (CPP-75).
+                    node_editor::WorkflowDocument staging;
+                    staging.setTypedNodeMetadata(document.typedMetadata());
+                    const auto loaded = staging.loadTyped(document.typedSnapshot());
+                    if (!loaded) {
+                        fail(loaded.error + " No change was applied.");
+                        return;
+                    }
+                    QJsonArray batchCommands; // json-boundary: live batch payload
+                    const auto runStaged = [&](const char *key, const QString &tool, const auto &toInput) {
+                        if (!failure.isEmpty()) { return; }
+                        const auto entries = input[QLatin1String(key)].toArray();
+                        for (qsizetype index = 0; index < entries.size() && failure.isEmpty(); ++index) {
+                            const auto edit = mutateOn(staging, &batchCommands, tool, toInput(entries[index]));
+                            if (!edit.error.isEmpty()) {
+                                failure = QStringLiteral("%1[%2]: %3").arg(QLatin1String(key)).arg(index).arg(edit.error);
+                                return;
+                            }
+                            auto entry = edit.result;
+                            entry.remove("ok");
+                            entry["op"] = QLatin1String(key);
+                            applied.append(entry);
+                        }
+                    };
+                    runStaged("delete_edge_ids", "ui_delete_edge",
+                              [](const QJsonValue &value) { return QJsonObject{{"edge_id", value}}; }); // json-boundary: chat tool JSON protocol
+                    runStaged("delete_node_ids", "ui_delete_node",
+                              [](const QJsonValue &value) { return QJsonObject{{"node_id", value}}; }); // json-boundary: chat tool JSON protocol
+                    runStaged("add_nodes", "ui_add_node", asObject);
+                    runStaged("update_nodes", "ui_update_node_data", asObject);
+                    runStaged("move_nodes", "ui_move_node", asObject);
+                    runStaged("add_edges", "ui_connect_nodes", asObject);
+                    if (!failure.isEmpty()) {
+                        fail(failure + " No change was applied.");
+                        return;
+                    }
+                    if (!batchCommands.isEmpty()) {
+                        const auto committed = document.applyCommand(
+                            QJsonObject{{"op", "batch"}, {"commands", batchCommands}}, // json-boundary: atomic live batch
+                            QStringLiteral("Agent graph patch"));
+                        if (!committed) {
+                            fail(committed.error + " No change was applied.");
+                            return;
+                        }
+                    }
+                    complete({{"ok", true},
+                              {"applied", applied},
+                              {"source", "editor"},
+                              {"document_revision", documentRevision(document)}});
+                    return;
+                }
                 // One undo step for the whole patch. A failed operation undoes the
                 // operations before it, so the patch applies whole or not at all.
                 const auto undoIndex = document.undoStack()->index();
                 document.undoStack()->beginMacro(QStringLiteral("Agent graph patch"));
-                QString failure;
                 const auto run = [&](const char *key, const QString &tool, const auto &toInput) {
                     if (!failure.isEmpty()) {
                         return;
@@ -1258,7 +1325,6 @@ void EditorWindow::dispatchAgentTool(const QString &name, const QJsonObject &arg
                         applied.append(entry);
                     }
                 };
-                const auto asObject = [](const QJsonValue &value) { return value.toObject(); }; // json-boundary: chat tool JSON protocol
                 run("delete_edge_ids", "ui_delete_edge",
                     [](const QJsonValue &value) { return QJsonObject{{"edge_id", value}}; }); // json-boundary: chat tool JSON protocol
                 run("delete_node_ids", "ui_delete_node",

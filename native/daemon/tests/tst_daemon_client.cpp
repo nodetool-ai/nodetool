@@ -2556,9 +2556,9 @@ void sketchRowsWriteAndOraRecovery() {
                 "save sketch via rows.write");
     require(!saved1.replayed && saved1.revision.updatedAt != created.revision.updatedAt, "sketch save committed");
 
-    // Verify revision incremented (1 -> 2), keepWritten created a version row, and replaceRefs recorded BOTH refs.
+    // Verify revision incremented (0 -> 1), keepWritten created a version row, and replaceRefs recorded BOTH refs.
     const auto row1 = readSketchFilePath();
-    require(row1[2].get<std::int64_t>() == 2, "sketch revision incremented to 2");
+    require(row1[2].get<std::int64_t>() == 1, "sketch revision incremented to 1");
     {
         const auto verQ = okValue(
             client->sqlQuery({"SELECT COUNT(*) FROM image_document_versions WHERE image_document_id = ?",

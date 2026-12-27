@@ -29,9 +29,119 @@ import {
 import { mergeScriptDocuments } from "../../stores/script/merge";
 import type { MergeConflict } from "../../stores/documentMerge";
 import { useConflictStore } from "../../stores/ConflictStore";
+import { useNotificationStore } from "../../stores/NotificationStore";
+import {
+  createScriptLiveSession,
+  scriptDraftToLiveDocument,
+  type ScriptBufferedAction,
+  type ScriptLiveSession
+} from "../../stores/script/scriptLiveSession";
+import type { DocumentsLiveTrpcClient } from "../../stores/workflowLiveSession";
 import {
   isPermanentSaveError
 } from "../../utils/saveErrors";
+
+function getDocumentsLiveClient(): DocumentsLiveTrpcClient | undefined {
+  return (
+    trpcClient as unknown as { documents?: { live?: DocumentsLiveTrpcClient } }
+  ).documents?.live;
+}
+
+const retainedScriptLiveSessions = new Map<
+  string,
+  { session: ScriptLiveSession; refs: number }
+>();
+
+function retainScriptLiveSession(scriptId: string): () => void {
+  const existing = retainedScriptLiveSessions.get(scriptId);
+  if (existing && !existing.session.isDisposed()) {
+    existing.refs += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      releaseScriptLiveSession(scriptId, existing.session);
+    };
+  }
+  const liveClient = getDocumentsLiveClient();
+  const initialDraft = useScriptStore.getState().scripts[scriptId];
+  if (!liveClient || !initialDraft) {
+    return () => {};
+  }
+  const session = createScriptLiveSession({
+    scriptId,
+    initialDocument: scriptDraftToLiveDocument(initialDraft),
+    trpcLiveClient: liveClient,
+    fetchInitialSnapshot: true,
+    onDelta: (delta) => {
+      useScriptStore.getState().applyLiveDelta(scriptId, delta);
+    },
+    onSnapshotReset: (doc, revision) => {
+      useScriptStore.getState().applyLiveSnapshot(scriptId, doc, revision);
+    },
+    onHistoryChange: (history) => {
+      useScriptStore.getState().setLiveHistory(scriptId, history);
+    },
+    onRevisionChange: (revision) => {
+      useScriptStore.getState().setLiveRevision(scriptId, revision);
+    },
+    onConflict: (notice) => {
+      useNotificationStore.getState().addNotification({
+        type: "warning",
+        alert: true,
+        dismissable: true,
+        dedupeKey: `script-live-conflict:${scriptId}`,
+        replaceExisting: true,
+        content: notice.message
+      });
+    },
+    onInitError: (_error, buffered: readonly ScriptBufferedAction[]) => {
+      const entry = retainedScriptLiveSessions.get(scriptId);
+      if (entry?.session === session) {
+        retainedScriptLiveSessions.delete(scriptId);
+      }
+      if (useScriptStore.getState().liveSessions[scriptId] === session) {
+        useScriptStore.getState().detachLiveSession(scriptId);
+      }
+      if (buffered.length > 0) {
+        useScriptStore.getState().setSaveStatus(scriptId, "unsaved");
+      }
+    }
+  });
+  retainedScriptLiveSessions.set(scriptId, { session, refs: 1 });
+  useScriptStore.getState().attachLiveSession(scriptId, session);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    releaseScriptLiveSession(scriptId, session);
+  };
+}
+
+function releaseScriptLiveSession(
+  scriptId: string,
+  session: ScriptLiveSession
+): void {
+  const entry = retainedScriptLiveSessions.get(scriptId);
+  if (!entry || entry.session !== session) {
+    return;
+  }
+  entry.refs -= 1;
+  if (entry.refs > 0) {
+    return;
+  }
+  retainedScriptLiveSessions.delete(scriptId);
+  if (useScriptStore.getState().liveSessions[scriptId] === session) {
+    useScriptStore.getState().detachLiveSession(scriptId);
+  } else {
+    session.dispose();
+  }
+}
+
+function hasActiveScriptLiveSession(scriptId: string): boolean {
+  const session = useScriptStore.getState().liveSessions[scriptId];
+  return Boolean(session && !session.isDisposed());
+}
 
 type ScriptResponse = Awaited<ReturnType<typeof trpcClient.scripts.get.query>>;
 
@@ -41,6 +151,7 @@ type ScriptResponse = Awaited<ReturnType<typeof trpcClient.scripts.get.query>>;
  */
 interface ScriptSyncHandover {
   base: ScriptDraft | null;
+  releaseLiveSession?: (() => void) | null;
 }
 
 type StartScriptSync = (
@@ -108,7 +219,10 @@ function claimScriptSync(
     if (!claim.leading || !stopped) return;
     void stopped.then((handover) => {
       const next = queue[0];
-      if (!next || next.leading) return;
+      if (!next || next.leading) {
+        handover.releaseLiveSession?.();
+        return;
+      }
       next.leading = true;
       next.stop = next.start(handover);
     });
@@ -404,8 +518,24 @@ export const useScriptServerSync = (
       };
 
       let controller: DocumentSyncController;
+      let releaseLiveSession: (() => void) | null =
+        handover?.releaseLiveSession ?? null;
+      const ensureLiveSession = (): void => {
+        if (disposed || releaseLiveSession) return;
+        if (!getDocumentsLiveClient()) return;
+        if (!store.getState().serverRevisions[scriptId]) return;
+        if (!store.getState().scripts[scriptId]) return;
+        releaseLiveSession = retainScriptLiveSession(scriptId);
+        // Live session owns persistence now; keep syncedRef current so legacy
+        // autosave never writes over incremental live ops.
+        syncedRef.current = store.getState().scripts[scriptId] ?? null;
+      };
       const unsubscribe = store.subscribe((state, prev) => {
         if (state.scripts[scriptId] === prev.scripts[scriptId]) return;
+        if (hasActiveScriptLiveSession(scriptId)) {
+          syncedRef.current = state.scripts[scriptId] ?? null;
+          return;
+        }
         if (state.scripts[scriptId] === syncedRef.current) return;
         if (!state.serverRevisions[scriptId]) return;
         // Edits landed; the debounced save hasn't fired yet. Reflect the pending
@@ -593,8 +723,14 @@ export const useScriptServerSync = (
       const unwatch = registerDocumentSync("script", scriptId, {
         localRevision: () => revisionRef.current,
         isDirty: () =>
+          !hasActiveScriptLiveSession(scriptId) &&
           (store.getState().scripts[scriptId] ?? null) !== syncedRef.current,
         reload: () => {
+          const live = store.getState().liveSessions[scriptId];
+          if (live && !live.isDisposed()) {
+            void live.reconcile();
+            return;
+          }
           void (async () => {
             try {
               const response = await trpcClient.scripts.get.query({ id: scriptId });
@@ -614,6 +750,11 @@ export const useScriptServerSync = (
           })();
         },
         merge: (notice) => {
+          const live = store.getState().liveSessions[scriptId];
+          if (live && !live.isDisposed()) {
+            void live.reconcile();
+            return;
+          }
           // A save in flight makes the notice ambiguous: it may be that save's
           // own echo, and only the save's response token says so. Hold it until
           // then rather than guessing — guessing hides another tab's write and
@@ -629,8 +770,11 @@ export const useScriptServerSync = (
       controller = createDocumentSyncController<ScriptDraft>({
         getDraft: () => store.getState().scripts[scriptId] ?? null,
         getRevision: currentRevision,
-        isDirty,
+        isDirty: () => !hasActiveScriptLiveSession(scriptId) && isDirty(),
         save: async (script, revision) => {
+          if (hasActiveScriptLiveSession(scriptId)) {
+            return { updatedAt: revision };
+          }
           const updated = await trpcClient.scripts.update.mutate({
             id: scriptId,
             baseUpdatedAt: revision,
@@ -676,7 +820,10 @@ export const useScriptServerSync = (
         // while it was in flight, or a draft whose last save failed.
         revisionRef.current = currentRevision();
         syncedRef.current = handover.base;
-        if (isDirty()) controller.markDirty();
+        ensureLiveSession();
+        if (!hasActiveScriptLiveSession(scriptId) && isDirty()) {
+          controller.markDirty();
+        }
       } else {
         // The initial load gates rendering: a script with no server revision
         // once it has settled is one that failed to load. Later reloads (CAS
@@ -685,6 +832,7 @@ export const useScriptServerSync = (
         reportScriptLoadState(scriptId, "loading");
         void load().finally(() => {
           if (disposed) return;
+          ensureLiveSession();
           reportScriptLoadState(
             scriptId,
             store.getState().serverRevisions[scriptId] ? "ready" : "error"
@@ -692,7 +840,14 @@ export const useScriptServerSync = (
         });
       }
 
-      const flush = (): Promise<unknown> => controller.flush();
+      const flush = async (): Promise<unknown> => {
+        const live = store.getState().liveSessions[scriptId];
+        if (live && !live.isDisposed()) {
+          await live.flush();
+          return;
+        }
+        return controller.flush();
+      };
       const registered = flushers.get(scriptId) ?? new Set();
       registered.add(flush);
       flushers.set(scriptId, registered);
@@ -706,9 +861,30 @@ export const useScriptServerSync = (
         unwatch();
         unsubscribe();
         controller.dispose();
+        const handOverRelease = releaseLiveSession;
+        releaseLiveSession = null;
+        // If another mount of the same script is already queued, hand the
+        // retained live session directly to it without disposing.
+        const hasSuccessor = (groups.get(scriptId)?.queue.length ?? 0) > 0;
+        if (hasSuccessor) {
+          const handOver = (): ScriptSyncHandover => ({
+            base: syncedRef.current,
+            releaseLiveSession: handOverRelease
+          });
+          if (hasActiveScriptLiveSession(scriptId)) {
+            return Promise.resolve(handOver());
+          }
+          return controller.flush().then(handOver, handOver);
+        }
+        if (handOverRelease) {
+          handOverRelease();
+        }
         // Disposing starts the last save; a following sync of this script
         // takes over once it has settled, from the base that save left.
         const handOver = (): ScriptSyncHandover => ({ base: syncedRef.current });
+        if (hasActiveScriptLiveSession(scriptId)) {
+          return Promise.resolve(handOver());
+        }
         return controller.flush().then(handOver, handOver);
       };
     };

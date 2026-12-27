@@ -1,7 +1,9 @@
-import { describe, expect, it, beforeEach } from "@jest/globals";
-import { renderHook } from "@testing-library/react";
+import { describe, expect, it, beforeEach, jest } from "@jest/globals";
+import { renderHook, waitFor } from "@testing-library/react";
 
 import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { getTimelineLiveSession } from "../../../stores/timeline/timelineLiveSession";
+import { trpcClient } from "../../../trpc/client";
 import { useLoadTimelineIntoStore } from "../useLoadTimelineIntoStore";
 
 import type { TimelineSequence } from "@nodetool-ai/timeline";
@@ -84,5 +86,76 @@ describe("useLoadTimelineIntoStore", () => {
     unmount();
     expect(useTimelineStore.getState().sequenceId).toBeNull();
     expect(useTimelineStore.getState().clips).toEqual([]);
+  });
+
+  it("ASTRA-DOC-WEB-16: attaches a live session when documents.live is available, detaches on sequence change, disposes on unmount, and respects { live: false }", async () => {
+    const seqA = makeSeq({ id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" });
+    const seqB = makeSeq({ id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" });
+    const originalDocuments = (trpcClient as unknown as Record<string, unknown>)[
+      "documents"
+    ];
+    const getSnapshot = jest.fn(async (input: { id: string }) => ({
+      kind: "timeline",
+      id: input.id,
+      revision: 1,
+      updatedAt: "2026-01-01T00:00:00Z",
+      document: {
+        fps: 30,
+        width: 1920,
+        height: 1080,
+        durationMs: 5000,
+        tracks: [],
+        clips: [],
+        markers: []
+      },
+      history: {
+        undoDepth: 0,
+        redoDepth: 0
+      }
+    }));
+    Object.defineProperty(trpcClient, "documents", {
+      configurable: true,
+      value: { live: { getSnapshot: { query: getSnapshot } } }
+    });
+    try {
+      // live: false skips attachment
+      const viewer = renderHook(() =>
+        useLoadTimelineIntoStore(seqA, { live: false })
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(useTimelineStore.getState().liveSession).toBeNull();
+      viewer.unmount();
+
+      // Default attaches once ready
+      const { rerender, unmount } = renderHook(
+        ({ seq }: { seq: TimelineSequence }) => useLoadTimelineIntoStore(seq),
+        { initialProps: { seq: seqA } }
+      );
+      await waitFor(() => {
+        expect(useTimelineStore.getState().liveSession?.sequenceId).toBe(
+          seqA.id
+        );
+      });
+      const sessionA = useTimelineStore.getState().liveSession;
+      expect(getTimelineLiveSession(seqA.id)).toBe(sessionA);
+
+      // Sequence switch detaches session A and attaches session B
+      rerender({ seq: seqB });
+      expect(sessionA?.isDisposed()).toBe(true);
+      await waitFor(() => {
+        expect(useTimelineStore.getState().liveSession?.sequenceId).toBe(
+          seqB.id
+        );
+      });
+      const sessionB = useTimelineStore.getState().liveSession;
+      unmount();
+      expect(sessionB?.isDisposed()).toBe(true);
+      expect(getTimelineLiveSession(seqB.id)).toBeUndefined();
+    } finally {
+      Object.defineProperty(trpcClient, "documents", {
+        configurable: true,
+        value: originalDocuments
+      });
+    }
   });
 });

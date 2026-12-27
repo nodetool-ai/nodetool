@@ -186,82 +186,148 @@ std::string_view extraDocumentKindName(ExtraDocumentKind kind) noexcept {
 
 ExtraDocumentCore::ExtraDocumentCore(ExtraDocumentKind kind)
     : kind_(kind),
-      doc_(makeDefaultForKind(kind, wrapped_)),
-      revision_(0) {}
+      wrapped_(false),
+      doc_(Ordered::object()),
+      revision_(0) {
+    doc_ = makeDefaultForKind(kind_, wrapped_);
+}
 
 ExtraOpOutcome ExtraDocumentCore::init(std::string_view initialJson) {
-    if (initialJson.empty()) {
-        doc_ = makeDefaultForKind(kind_, wrapped_);
-        revision_ = 0;
-        ExtraOpOutcome out;
-        out.ok = true;
-        out.changed = false;
-        out.revision = revision_;
-        out.document = doc_;
-        out.delta = Ordered::object();
-        out.inverseDelta = Ordered::object();
-        out.idMap = Ordered::object();
-        return out;
-    }
+    return initWithPrepare(initialJson, nullptr, nullptr);
+}
 
-    const Ordered parsed = Ordered::parse(initialJson);
+ExtraOpOutcome ExtraDocumentCore::initWithPrepare(
+    std::string_view initialJson,
+    PrepareOpCallback prepareFn,
+    void* ctx) {
     Ordered nextDoc;
     bool nextWrapped = false;
-    detail::OpError err;
-    if (!initForKind(kind_, parsed, nextDoc, nextWrapped, err)) {
-        return makeOutcomeError(std::move(err.code), std::move(err.message), revision_);
+    if (initialJson.empty()) {
+        nextDoc = makeDefaultForKind(kind_, nextWrapped);
+    } else {
+        Ordered parsed;
+        std::string parseErr;
+        if (!savejson::parseStrict(initialJson, parsed, parseErr, savejson::kMaxJsonDepth)) {
+            return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+        }
+        detail::OpError err;
+        if (!initForKind(kind_, parsed, nextDoc, nextWrapped, err)) {
+            return makeOutcomeError(std::move(err.code), std::move(err.message), revision_);
+        }
     }
-    doc_ = std::move(nextDoc);
-    wrapped_ = nextWrapped;
-    revision_ = 0;
+    if (!savejson::checkDepth(nextDoc, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_document", "Document nesting depth exceeds maximum limit", revision_);
+    }
 
     ExtraOpOutcome out;
     out.ok = true;
     out.changed = false;
-    out.revision = revision_;
-    out.document = doc_;
-    out.delta = Ordered::object();
-    out.inverseDelta = Ordered::object();
+    out.revision = 0;
+    out.document = nextDoc;
+    out.delta = detail::makeNoOpDelta(kind_);
+    out.inverseDelta = detail::makeNoOpDelta(kind_);
     out.idMap = Ordered::object();
+
+    if (prepareFn != nullptr) {
+        prepareFn(ctx, out, true);
+    }
+
+    // Nonthrowing commit step.
+    doc_.swap(nextDoc);
+    wrapped_ = nextWrapped;
+    revision_ = 0;
     return out;
 }
 
 ExtraOpOutcome ExtraDocumentCore::applyOp(
     std::string_view opJson,
     std::string_view idSeed,
-    std::uint64_t batchOpIndex) {
-    const Ordered op = Ordered::parse(opJson);
+    std::uint64_t batchOpIndex,
+    bool includeDocument) {
+    return applyOpWithPrepare(opJson, idSeed, batchOpIndex, includeDocument, nullptr, nullptr);
+}
+
+ExtraOpOutcome ExtraDocumentCore::applyOpWithPrepare(
+    std::string_view opJson,
+    std::string_view idSeed,
+    std::uint64_t batchOpIndex,
+    bool includeDocument,
+    PrepareOpCallback prepareFn,
+    void* ctx) {
+    Ordered op;
+    std::string parseErr;
+    if (!savejson::parseStrict(opJson, op, parseErr, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+    }
+
     Ordered working = doc_;
-    detail::SingleOpResult res = executeOpForKind(kind_, working, wrapped_, op, idSeed, batchOpIndex);
+    detail::SingleOpResult res;
+    try {
+        res = executeOpForKind(kind_, working, wrapped_, op, idSeed, batchOpIndex);
+    } catch (const nlohmann::json::exception& ex) {
+        return makeOutcomeError("invalid_argument", ex.what(), revision_);
+    }
     if (!res.ok) {
         return makeOutcomeError(std::move(res.error.code), std::move(res.error.message), revision_);
     }
+    if (!savejson::checkDepth(working, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_document", "Resulting document nesting depth exceeds maximum limit", revision_);
+    }
 
     const bool netChanged = res.changed && (working != doc_);
-    Ordered delta = Ordered::object();
-    Ordered inverseDelta = Ordered::object();
+    if (netChanged && revision_ == std::numeric_limits<std::int64_t>::max()) {
+        return makeOutcomeError("revision_overflow", "Document revision limit reached", revision_);
+    }
+
+    const std::int64_t nextRevision = netChanged ? (revision_ + 1) : revision_;
+    Ordered delta = detail::makeNoOpDelta(kind_);
+    Ordered inverseDelta = detail::makeNoOpDelta(kind_);
     if (netChanged) {
         delta = computeDeltaForKind(kind_, doc_, working, wrapped_);
         inverseDelta = computeDeltaForKind(kind_, working, doc_, wrapped_);
-        doc_ = std::move(working);
-        ++revision_;
     }
 
     ExtraOpOutcome out;
     out.ok = true;
     out.changed = netChanged;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    if (includeDocument) {
+        out.document = netChanged ? working : doc_;
+    }
     out.delta = std::move(delta);
     out.inverseDelta = std::move(inverseDelta);
     out.idMap = std::move(res.idMap);
+
+    if (prepareFn != nullptr) {
+        prepareFn(ctx, out, includeDocument);
+    }
+
+    // Nonthrowing commit step.
+    if (netChanged) {
+        doc_.swap(working);
+        revision_ = nextRevision;
+    }
     return out;
 }
 
 ExtraOpOutcome ExtraDocumentCore::applyBatch(
     std::string_view opsJson,
-    std::string_view idSeed) {
-    const Ordered ops = Ordered::parse(opsJson);
+    std::string_view idSeed,
+    bool includeDocument) {
+    return applyBatchWithPrepare(opsJson, idSeed, includeDocument, nullptr, nullptr);
+}
+
+ExtraOpOutcome ExtraDocumentCore::applyBatchWithPrepare(
+    std::string_view opsJson,
+    std::string_view idSeed,
+    bool includeDocument,
+    PrepareOpCallback prepareFn,
+    void* ctx) {
+    Ordered ops;
+    std::string parseErr;
+    if (!savejson::parseStrict(opsJson, ops, parseErr, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+    }
     if (!ops.is_array()) {
         return makeOutcomeError("invalid_argument", "applyBatch requires a JSON array of ops", revision_);
     }
@@ -274,8 +340,13 @@ ExtraOpOutcome ExtraDocumentCore::applyBatch(
     Ordered mergedIdMap = Ordered::object();
 
     for (std::size_t i = 0; i < ops.size(); ++i) {
-        detail::SingleOpResult res = executeOpForKind(
-            kind_, working, wrapped_, ops[i], idSeed, static_cast<std::uint64_t>(i));
+        detail::SingleOpResult res;
+        try {
+            res = executeOpForKind(
+                kind_, working, wrapped_, ops[i], idSeed, static_cast<std::uint64_t>(i));
+        } catch (const nlohmann::json::exception& ex) {
+            return makeOutcomeError("invalid_argument", ex.what(), revision_, i);
+        }
         if (!res.ok) {
             return makeOutcomeError(
                 std::move(res.error.code),
@@ -294,32 +365,99 @@ ExtraOpOutcome ExtraDocumentCore::applyBatch(
         }
     }
 
+    if (!savejson::checkDepth(working, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_document", "Resulting document nesting depth exceeds maximum limit", revision_);
+    }
+
     const bool netChanged = anyChanged && (working != doc_);
-    Ordered delta = Ordered::object();
-    Ordered inverseDelta = Ordered::object();
+    if (netChanged && revision_ == std::numeric_limits<std::int64_t>::max()) {
+        return makeOutcomeError("revision_overflow", "Document revision limit reached", revision_);
+    }
+
+    const std::int64_t nextRevision = netChanged ? (revision_ + 1) : revision_;
+    Ordered delta = detail::makeNoOpDelta(kind_);
+    Ordered inverseDelta = detail::makeNoOpDelta(kind_);
     if (netChanged) {
         delta = computeDeltaForKind(kind_, doc_, working, wrapped_);
         inverseDelta = computeDeltaForKind(kind_, working, doc_, wrapped_);
-        doc_ = std::move(working);
-        ++revision_;
     }
 
     ExtraOpOutcome out;
     out.ok = true;
     out.changed = netChanged;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    if (includeDocument) {
+        out.document = netChanged ? working : doc_;
+    }
     out.delta = std::move(delta);
     out.inverseDelta = std::move(inverseDelta);
     out.idMap = std::move(mergedIdMap);
+
+    if (prepareFn != nullptr) {
+        prepareFn(ctx, out, includeDocument);
+    }
+
+    // Nonthrowing commit step.
+    if (netChanged) {
+        doc_.swap(working);
+        revision_ = nextRevision;
+    }
     return out;
 }
 
-ExtraApplyDeltaOutcome ExtraDocumentCore::applyDelta(std::string_view deltaJson) {
-    const Ordered delta = Ordered::parse(deltaJson);
+ExtraApplyDeltaOutcome ExtraDocumentCore::applyDelta(
+    std::string_view deltaJson,
+    bool includeDocument) {
+    return applyDeltaWithPrepare(deltaJson, includeDocument, nullptr, nullptr);
+}
+
+ExtraApplyDeltaOutcome ExtraDocumentCore::applyDeltaWithPrepare(
+    std::string_view deltaJson,
+    bool includeDocument,
+    PrepareDeltaCallback prepareFn,
+    void* ctx) {
+    Ordered delta;
+    std::string parseErr;
+    if (!savejson::parseStrict(deltaJson, delta, parseErr, savejson::kMaxJsonDepth)) {
+        ExtraApplyDeltaOutcome out;
+        out.ok = false;
+        out.errorCode = "invalid_json";
+        out.errorMessage = std::move(parseErr);
+        out.revision = revision_;
+        return out;
+    }
+
+    // Accept legacy empty `{}` and kind-only no-op deltas as unchanged before dispatching.
+    const bool isLegacyEmptyNoOp = delta.is_object() && delta.empty();
+    const bool isKindOnlyNoOp =
+        delta.is_object() && delta.size() == 1U &&
+        delta.contains("kind") && delta["kind"].is_string() &&
+        delta["kind"].get<std::string>() == extraDocumentKindName(kind_);
+    if (isLegacyEmptyNoOp || isKindOnlyNoOp) {
+        ExtraApplyDeltaOutcome out;
+        out.ok = true;
+        out.changed = false;
+        out.revision = revision_;
+        if (includeDocument) {
+            out.document = doc_;
+        }
+        out.inverseDelta = detail::makeNoOpDelta(kind_);
+        if (prepareFn != nullptr) {
+            prepareFn(ctx, out, includeDocument);
+        }
+        return out;
+    }
+
     Ordered working = doc_;
     detail::OpError err;
-    if (!applyDeltaForKind(kind_, working, wrapped_, delta, err)) {
+    bool appliedOk = false;
+    try {
+        appliedOk = applyDeltaForKind(kind_, working, wrapped_, delta, err);
+    } catch (const nlohmann::json::exception& ex) {
+        err = detail::OpError{"invalid_delta", ex.what()};
+        appliedOk = false;
+    }
+    if (!appliedOk) {
         ExtraApplyDeltaOutcome out;
         out.ok = false;
         out.errorCode = std::move(err.code);
@@ -327,21 +465,49 @@ ExtraApplyDeltaOutcome ExtraDocumentCore::applyDelta(std::string_view deltaJson)
         out.revision = revision_;
         return out;
     }
+    if (!savejson::checkDepth(working, savejson::kMaxJsonDepth)) {
+        ExtraApplyDeltaOutcome out;
+        out.ok = false;
+        out.errorCode = "invalid_document";
+        out.errorMessage = "Resulting document nesting depth exceeds maximum limit";
+        out.revision = revision_;
+        return out;
+    }
 
     const bool netChanged = (working != doc_);
-    Ordered inverseDelta = Ordered::object();
+    if (netChanged && revision_ == std::numeric_limits<std::int64_t>::max()) {
+        ExtraApplyDeltaOutcome out;
+        out.ok = false;
+        out.errorCode = "revision_overflow";
+        out.errorMessage = "Document revision limit reached";
+        out.revision = revision_;
+        return out;
+    }
+
+    const std::int64_t nextRevision = netChanged ? (revision_ + 1) : revision_;
+    Ordered inverseDelta = detail::makeNoOpDelta(kind_);
     if (netChanged) {
         inverseDelta = computeDeltaForKind(kind_, working, doc_, wrapped_);
-        doc_ = std::move(working);
-        ++revision_;
     }
 
     ExtraApplyDeltaOutcome out;
     out.ok = true;
     out.changed = netChanged;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    if (includeDocument) {
+        out.document = netChanged ? working : doc_;
+    }
     out.inverseDelta = std::move(inverseDelta);
+
+    if (prepareFn != nullptr) {
+        prepareFn(ctx, out, includeDocument);
+    }
+
+    // Nonthrowing commit step.
+    if (netChanged) {
+        doc_.swap(working);
+        revision_ = nextRevision;
+    }
     return out;
 }
 

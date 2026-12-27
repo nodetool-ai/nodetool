@@ -236,6 +236,7 @@ export class InMemoryDocumentPersistence
       const topApplied = this.findTopApplied(state);
       const canCoalesce =
         topApplied !== null &&
+        topApplied.payloadFormat === args.undoEntry.payloadFormat &&
         args.undoEntry.groupId !== undefined &&
         args.undoEntry.groupId.length > 0 &&
         topApplied.groupId === args.undoEntry.groupId &&
@@ -243,19 +244,31 @@ export class InMemoryDocumentPersistence
         topApplied.actorInstance === args.actorInstance &&
         nowMs - Date.parse(topApplied.createdAt) <= DOCUMENT_COALESCE_WINDOW_MS;
 
-      if (canCoalesce && topApplied) {
-        const nextForward = args.undoEntry.composeForward
+      const composedForward =
+        canCoalesce && topApplied && args.undoEntry.composeForward
           ? args.undoEntry.composeForward(topApplied.forwardPayload)
-          : args.undoEntry.forwardPayload;
+          : null;
+      const composedInverse =
+        canCoalesce && topApplied && args.undoEntry.composeInverse
+          ? args.undoEntry.composeInverse(topApplied.inversePayload)
+          : null;
+
+      if (
+        canCoalesce &&
+        topApplied &&
+        composedForward !== null &&
+        composedInverse !== null
+      ) {
         const payloadBytes =
-          byteLength(nextForward) + byteLength(topApplied.inversePayload);
+          byteLength(composedForward) + byteLength(composedInverse);
         const index = state.undoEntries.indexOf(topApplied);
         state.undoEntries[index] = {
           ...topApplied,
           mutationId: args.mutationId,
           resultRevision: nextRevision,
           label: args.undoEntry.label || topApplied.label,
-          forwardPayload: nextForward,
+          forwardPayload: composedForward,
+          inversePayload: composedInverse,
           payloadBytes,
           createdAt: updatedAt
         };

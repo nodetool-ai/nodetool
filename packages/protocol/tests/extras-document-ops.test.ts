@@ -96,9 +96,22 @@ describe("Phase 5 extra document op & delta schemas", () => {
       const delta = sketchDocumentDeltaSchema.parse({
         kind: "image_document",
         layers: { removed: ["l0"], upserted: [{ id: "l1" }], order: ["l1"] },
-        canvas: { width: 512, height: 512 }
+        bindings: { removed: ["l0"], upserted: [{ layerId: "l1" }], order: ["l1"] },
+        canvas: { width: 512, height: 512, unset: ["backgroundColor"] }
       });
       expect(extraDocumentDeltaSchema.parse(delta)).toEqual(delta);
+
+      const replacedCanvasDelta = sketchDocumentDeltaSchema.parse({
+        kind: "image_document",
+        canvas: { replaced: true, canvas: { width: 800, height: 600 } }
+      });
+      expect(extraDocumentDeltaSchema.parse(replacedCanvasDelta)).toEqual(replacedCanvasDelta);
+
+      const removedCanvasDelta = sketchDocumentDeltaSchema.parse({
+        kind: "image_document",
+        canvas: { replaced: true, canvas: null }
+      });
+      expect(extraDocumentDeltaSchema.parse(removedCanvasDelta)).toEqual(removedCanvasDelta);
     });
   });
 
@@ -130,8 +143,14 @@ describe("Phase 5 extra document op & delta schemas", () => {
     it("parses applicationDocumentDeltaSchema", () => {
       const delta = applicationDocumentDeltaSchema.parse({
         kind: "application",
-        operations: { removed: ["op1"], upserted: [{ id: "op2" }] },
-        ui: { nodesUpserted: [{ type: "Button", props: { id: "btn1" } }] }
+        operations: { removed: ["op1"], upserted: [{ id: "op2" }], order: ["op2"] },
+        variables: { order: ["v1"] },
+        resources: { order: ["r1"] },
+        ui: {
+          replaced: true,
+          ui: { root: { props: { title: "App" } }, content: [] },
+          nodesUpserted: [{ type: "Button", props: { id: "btn1" } }]
+        }
       });
       expect(extraDocumentDeltaSchema.parse(delta)).toEqual(delta);
     });
@@ -180,8 +199,19 @@ describe("Phase 5 extra document op & delta schemas", () => {
     it("parses jsScriptDocumentDeltaSchema", () => {
       const delta = jsScriptDocumentDeltaSchema.parse({
         kind: "jsscript",
-        code: { startOffset: 0, endOffset: 2, insertText: "ok", byteLength: 2 },
-        inputs: { upserted: [{ name: "x", type: "str" }] }
+        code: {
+          replaced: true,
+          unifiedDiff: "@@ -1,1 +1,1 @@\n-a\n+b\n",
+          startOffset: 0,
+          endOffset: 2,
+          insertText: "ok",
+          code: "ok",
+          byteLength: 2,
+          contentHash: VALID_SHA
+        },
+        inputs: { upserted: [{ name: "x", type: "str" }], order: ["x"] },
+        outputs: { order: ["out"] },
+        tests: { order: ["basic"] }
       });
       expect(extraDocumentDeltaSchema.parse(delta)).toEqual(delta);
     });
@@ -261,10 +291,58 @@ describe("Phase 5 extra document op & delta schemas", () => {
       expect(parsedOps).toEqual([...MODEL3D_OP_NAMES]);
     });
 
+    it("parses canonical bones, lookAt, aim on pose_figure and key_figure_pose", () => {
+      expect(
+        model3dOperationSchema.parse({
+          op: "pose_figure",
+          target: "Hero",
+          bones: { rightUpperArm: [0, 90, 0] },
+          lookAt: [3, 1.7, 5],
+          aim: { leftArm: [0, 1.2, 2], rightArm: [1, 1.4, 3] }
+        }).op
+      ).toBe("pose_figure");
+
+      expect(
+        model3dOperationSchema.parse({
+          op: "key_figure_pose",
+          target: "Hero",
+          atMs: 500,
+          pose: "wave",
+          bones: { neck: [0, 15, 0] },
+          lookAt: [2, 1.6, 3],
+          aim: { rightArm: [0, 1.4, 4] }
+        }).op
+      ).toBe("key_figure_pose");
+
+      expect(
+        model3dOperationSchema.parse({
+          op: "key_figure_pose",
+          target: "Hero",
+          clear: true
+        }).op
+      ).toBe("key_figure_pose");
+
+      expect(
+        model3dOperationSchema.safeParse({
+          op: "pose_figure",
+          target: "Hero",
+          aim: { leftHand: [0, 0, 0] }
+        }).success
+      ).toBe(false);
+
+      expect(
+        model3dOperationSchema.safeParse({
+          op: "pose_figure",
+          target: "Hero",
+          bones: { "": [0, 0, 0] }
+        }).success
+      ).toBe(false);
+    });
+
     it("parses model3dDocumentDeltaSchema", () => {
       const delta = model3dDocumentDeltaSchema.parse({
         kind: "model3d",
-        objects: { upserted: [{ id: "o1" }] },
+        objects: { upserted: [{ id: "o1" }], order: ["o1"] },
         blobSha256: VALID_SHA
       });
       expect(extraDocumentDeltaSchema.parse(delta)).toEqual(delta);

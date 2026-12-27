@@ -53,29 +53,118 @@ std::string objectIdOf(const Ordered& obj) {
     return obj.value("uuid", std::string{});
 }
 
-// Resolves a model3d target by exact id/uuid, exact 12-hex prefix, or
-// case-insensitive object name (matching packages/model3d/src/scene.ts).
+bool validateBoneMap(const Ordered& mapVal, OpError& err, std::string_view label) {
+    if (!mapVal.is_object()) {
+        err = OpError{"invalid_argument", std::string(label) + " must be an object mapping bone names to [x,y,z]"};
+        return false;
+    }
+    for (const auto& [bk, bv] : mapVal.items()) {
+        if (bk.empty()) {
+            err = OpError{"invalid_argument", std::string(label) + " bone name must be non-empty"};
+            return false;
+        }
+        if (!validateVec3(bv, err, std::string(label) + "." + bk)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool validateAimObject(const Ordered& aimVal, OpError& err) {
+    if (!aimVal.is_object()) {
+        err = OpError{"invalid_argument", "aim must be an object with optional leftArm/rightArm vec3"};
+        return false;
+    }
+    for (const auto& [ak, av] : aimVal.items()) {
+        if (ak != "leftArm" && ak != "rightArm") {
+            err = OpError{"invalid_argument", "aim supports only 'leftArm' and 'rightArm', got: " + ak};
+            return false;
+        }
+        if (!validateVec3(av, err, "aim." + ak)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Collects distinct alias strings (both `id` and `uuid`) for an object.
+std::vector<std::string> objectAliasesOf(const Ordered& obj) {
+    std::vector<std::string> aliases;
+    if (!obj.is_object()) {
+        return aliases;
+    }
+    if (obj.contains("id") && obj["id"].is_string()) {
+        const std::string id = obj["id"].get<std::string>();
+        if (!id.empty()) {
+            aliases.push_back(id);
+        }
+    }
+    if (obj.contains("uuid") && obj["uuid"].is_string()) {
+        const std::string uuid = obj["uuid"].get<std::string>();
+        if (!uuid.empty() && (aliases.empty() || aliases[0] != uuid)) {
+            aliases.push_back(uuid);
+        }
+    }
+    return aliases;
+}
+
+// Resolves a model3d target by:
+//   1. exact id or uuid alias match across all objects
+//   2. exact 12-hex prefix match against 32-hex id or uuid (deduped per object)
+//   3. unambiguous case-insensitive object name match
 std::optional<std::size_t> resolveModel3dTarget(
     const Ordered& objects,
     std::string_view target,
     OpError& err) {
-    std::vector<std::string> ids;
-    ids.reserve(objects.size());
-    for (const auto& obj : objects) {
-        ids.push_back(objectIdOf(obj));
+    // 1. Exact id or uuid match.
+    std::optional<std::size_t> exactMatch;
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+        const auto aliases = objectAliasesOf(objects[i]);
+        bool matchedThis = false;
+        for (const auto& alias : aliases) {
+            if (alias == target) {
+                matchedThis = true;
+                break;
+            }
+        }
+        if (matchedThis) {
+            if (exactMatch.has_value()) {
+                err = OpError{"ambiguous_id", "Object identifier is ambiguous: " + std::string(target)};
+                return std::nullopt;
+            }
+            exactMatch = i;
+        }
+    }
+    if (exactMatch.has_value()) {
+        return exactMatch;
     }
 
-    // 1. Exact ID or 12-hex prefix match.
-    OpError idErr;
-    if (const auto idx = resolveIdIndex(ids, target, idErr, "Object")) {
-        return idx;
-    }
-    if (idErr.code == "ambiguous_id") {
-        err = idErr;
-        return std::nullopt;
+    // 2. Exact 12-char lowercase hex prefix match against 32-char lowercase hex id/uuid.
+    if (isLowerHexString(target, 12U)) {
+        std::optional<std::size_t> prefixMatch;
+        for (std::size_t i = 0; i < objects.size(); ++i) {
+            const auto aliases = objectAliasesOf(objects[i]);
+            bool matchedThis = false;
+            for (const auto& alias : aliases) {
+                if (isLowerHexString(alias, 32U) && alias.starts_with(target)) {
+                    matchedThis = true;
+                    break;
+                }
+            }
+            if (matchedThis) {
+                if (prefixMatch.has_value()) {
+                    err = OpError{"ambiguous_id", "Object prefix is ambiguous: " + std::string(target)};
+                    return std::nullopt;
+                }
+                prefixMatch = i;
+            }
+        }
+        if (prefixMatch.has_value()) {
+            return prefixMatch;
+        }
     }
 
-    // 2. Case-insensitive name match.
+    // 3. Case-insensitive name match.
     const std::string needle = toLowerAscii(target);
     std::optional<std::size_t> nameMatch;
     for (std::size_t i = 0; i < objects.size(); ++i) {
@@ -397,6 +486,31 @@ SingleOpResult executeModel3dOp(
             res.error = OpError{"invalid_argument", "pose_figure requires string 'target'"};
             return res;
         }
+        if (op.contains("reset") && !op["reset"].is_boolean()) {
+            res.error = OpError{"invalid_argument", "pose_figure.reset must be boolean"};
+            return res;
+        }
+        const bool reset = op.value("reset", false);
+        const bool hasBones = op.contains("bones");
+        const bool hasLookAt = op.contains("lookAt");
+        const bool hasAim = op.contains("aim");
+        const bool hasJoints = op.contains("joints");
+        if (hasBones && !validateBoneMap(op["bones"], res.error, "bones")) {
+            return res;
+        }
+        if (hasLookAt && !validateVec3(op["lookAt"], res.error, "lookAt")) {
+            return res;
+        }
+        if (hasAim && !validateAimObject(op["aim"], res.error)) {
+            return res;
+        }
+        if (hasJoints && !validateBoneMap(op["joints"], res.error, "joints")) {
+            return res;
+        }
+        if (!reset && !hasBones && !hasLookAt && !hasAim && !hasJoints) {
+            res.error = OpError{"invalid_argument", "pose_figure requires at least one of bones, lookAt, aim, or reset: true"};
+            return res;
+        }
         const auto idx = resolveModel3dTarget(objects, op["target"].get<std::string>(), res.error);
         if (!idx.has_value()) {
             return res;
@@ -406,10 +520,35 @@ SingleOpResult executeModel3dOp(
         if (!obj.contains("figure") || !obj["figure"].is_object()) {
             obj["figure"] = Ordered::object();
         }
-        if (op.value("reset", false)) {
-            obj["figure"]["joints"] = Ordered::object();
+        if (reset) {
+            obj["figure"].erase("bones");
+            obj["figure"].erase("lookAt");
+            obj["figure"].erase("aim");
+            obj["figure"].erase("joints");
         }
-        if (op.contains("joints") && op["joints"].is_object()) {
+        if (hasBones) {
+            if (!obj["figure"].contains("bones") || !obj["figure"]["bones"].is_object()) {
+                obj["figure"]["bones"] = Ordered::object();
+            }
+            for (const auto& [bk, bv] : op["bones"].items()) {
+                obj["figure"]["bones"][bk] = bv;
+            }
+            if (obj["figure"]["bones"].empty()) {
+                obj["figure"].erase("bones");
+            }
+        }
+        if (hasLookAt) {
+            obj["figure"]["lookAt"] = op["lookAt"];
+        }
+        if (hasAim) {
+            if (!obj["figure"].contains("aim") || !obj["figure"]["aim"].is_object()) {
+                obj["figure"]["aim"] = Ordered::object();
+            }
+            for (const auto& [ak, av] : op["aim"].items()) {
+                obj["figure"]["aim"][ak] = av;
+            }
+        }
+        if (hasJoints) {
             if (!obj["figure"].contains("joints") || !obj["figure"]["joints"].is_object()) {
                 obj["figure"]["joints"] = Ordered::object();
             }
@@ -427,9 +566,32 @@ SingleOpResult executeModel3dOp(
             res.error = OpError{"invalid_argument", "key_figure_pose requires string 'target'"};
             return res;
         }
-        if (op.contains("atMs") && (!isFiniteJsonNumber(op["atMs"]) || op["atMs"].get<double>() < 0.0)) {
-            res.error = OpError{"invalid_argument", "key_figure_pose atMs must be non-negative finite number"};
+        if (op.contains("clear") && !op["clear"].is_boolean()) {
+            res.error = OpError{"invalid_argument", "key_figure_pose.clear must be boolean"};
             return res;
+        }
+        const bool clear = op.value("clear", false);
+        if (!clear) {
+            if (!op.contains("atMs") || !isFiniteJsonNumber(op["atMs"]) || op["atMs"].get<double>() < 0.0) {
+                res.error = OpError{"invalid_argument", "key_figure_pose requires non-negative finite 'atMs' or clear: true"};
+                return res;
+            }
+            if (op.contains("pose") && (!op["pose"].is_string() || op["pose"].get<std::string>().empty())) {
+                res.error = OpError{"invalid_argument", "key_figure_pose.pose must be a non-empty string"};
+                return res;
+            }
+            if (op.contains("bones") && !validateBoneMap(op["bones"], res.error, "bones")) {
+                return res;
+            }
+            if (op.contains("lookAt") && !validateVec3(op["lookAt"], res.error, "lookAt")) {
+                return res;
+            }
+            if (op.contains("aim") && !validateAimObject(op["aim"], res.error)) {
+                return res;
+            }
+            if (op.contains("joints") && !validateBoneMap(op["joints"], res.error, "joints")) {
+                return res;
+            }
         }
         const auto idx = resolveModel3dTarget(objects, op["target"].get<std::string>(), res.error);
         if (!idx.has_value()) {
@@ -440,31 +602,50 @@ SingleOpResult executeModel3dOp(
         if (!obj.contains("figure") || !obj["figure"].is_object()) {
             obj["figure"] = Ordered::object();
         }
-        if (op.value("clear", false)) {
+        if (clear) {
             obj["figure"]["keyframes"] = Ordered::array();
+            obj["figure"].erase("keys");
         } else {
             if (!obj["figure"].contains("keyframes") || !obj["figure"]["keyframes"].is_array()) {
                 obj["figure"]["keyframes"] = Ordered::array();
             }
+            const double atMsVal = op["atMs"].get<double>();
             Ordered kf = Ordered::object();
-            kf["atMs"] = op.contains("atMs") ? op["atMs"] : Ordered(0);
-            if (op.contains("pose") && op["pose"].is_string()) {
+            kf["atMs"] = op["atMs"];
+            if (op.contains("pose")) {
                 kf["pose"] = op["pose"];
             }
-            if (op.contains("joints") && op["joints"].is_object()) {
+            if (op.contains("bones") && !op["bones"].empty()) {
+                kf["bones"] = op["bones"];
+            }
+            if (op.contains("lookAt")) {
+                kf["lookAt"] = op["lookAt"];
+            }
+            if (op.contains("aim") && !op["aim"].empty()) {
+                kf["aim"] = op["aim"];
+            }
+            if (op.contains("joints") && !op["joints"].empty()) {
                 kf["joints"] = op["joints"];
             }
-            bool replaced = false;
+            Ordered nextKfs = Ordered::array();
+            bool inserted = false;
             for (auto& existing : obj["figure"]["keyframes"]) {
-                if (existing.is_object() && existing.contains("atMs") && existing["atMs"] == kf["atMs"]) {
-                    existing = kf;
-                    replaced = true;
-                    break;
+                if (existing.is_object() && existing.contains("atMs") && isFiniteJsonNumber(existing["atMs"])) {
+                    const double existingTime = existing["atMs"].get<double>();
+                    if (existingTime == atMsVal) {
+                        continue;
+                    }
+                    if (!inserted && existingTime > atMsVal) {
+                        nextKfs.push_back(kf);
+                        inserted = true;
+                    }
                 }
+                nextKfs.push_back(std::move(existing));
             }
-            if (!replaced) {
-                obj["figure"]["keyframes"].push_back(std::move(kf));
+            if (!inserted) {
+                nextKfs.push_back(std::move(kf));
             }
+            obj["figure"]["keyframes"] = std::move(nextKfs);
         }
         res.ok = true;
         res.changed = (obj != before);
@@ -542,22 +723,28 @@ Ordered computeModel3dDelta(const Ordered& before, const Ordered& after, bool /*
     const Ordered& aObjs = (after.contains("objects") && after["objects"].is_array()) ? after["objects"] : emptyArr;
     if (bObjs != aObjs) {
         std::unordered_map<std::string, const Ordered*> bMap;
+        std::vector<std::string> bOrder;
+        bOrder.reserve(bObjs.size());
         for (const auto& o : bObjs) {
-            bMap[objectIdOf(o)] = &o;
+            const std::string id = objectIdOf(o);
+            bMap[id] = &o;
+            bOrder.push_back(id);
         }
         std::unordered_set<std::string> aIds;
+        std::vector<std::string> aOrder;
+        aOrder.reserve(aObjs.size());
         Ordered removed = Ordered::array();
         Ordered upserted = Ordered::array();
         for (const auto& o : aObjs) {
             const std::string id = objectIdOf(o);
             aIds.insert(id);
+            aOrder.push_back(id);
             auto it = bMap.find(id);
             if (it == bMap.end() || *(it->second) != o) {
                 upserted.push_back(o);
             }
         }
-        for (const auto& o : bObjs) {
-            const std::string id = objectIdOf(o);
+        for (const auto& id : bOrder) {
             if (!aIds.contains(id)) {
                 removed.push_back(id);
             }
@@ -568,6 +755,13 @@ Ordered computeModel3dDelta(const Ordered& before, const Ordered& after, bool /*
         }
         if (!upserted.empty()) {
             objsDelta["upserted"] = std::move(upserted);
+        }
+        if (bOrder != aOrder) {
+            Ordered orderArr = Ordered::array();
+            for (const auto& id : aOrder) {
+                orderArr.push_back(id);
+            }
+            objsDelta["order"] = std::move(orderArr);
         }
         delta["objects"] = std::move(objsDelta);
     }
@@ -614,15 +808,25 @@ bool applyModel3dDelta(Ordered& doc, bool /*wrapped*/, const Ordered& delta, OpE
     }
     ensureModel3dStructure(doc);
 
-    if (delta.contains("objects") && delta["objects"].is_object()) {
+    if (delta.contains("objects")) {
+        if (!delta["objects"].is_object()) {
+            err = OpError{"invalid_delta", "model3d objects delta must be an object"};
+            return false;
+        }
         const Ordered& od = delta["objects"];
         Ordered& objects = doc["objects"];
-        if (od.contains("removed") && od["removed"].is_array()) {
+        if (od.contains("removed")) {
+            if (!od["removed"].is_array()) {
+                err = OpError{"invalid_delta", "model3d objects.removed must be an array"};
+                return false;
+            }
             std::unordered_set<std::string> rm;
             for (const auto& id : od["removed"]) {
-                if (id.is_string()) {
-                    rm.insert(id.get<std::string>());
+                if (!id.is_string()) {
+                    err = OpError{"invalid_delta", "model3d objects.removed entries must be strings"};
+                    return false;
                 }
+                rm.insert(id.get<std::string>());
             }
             Ordered kept = Ordered::array();
             for (auto& o : objects) {
@@ -632,11 +836,16 @@ bool applyModel3dDelta(Ordered& doc, bool /*wrapped*/, const Ordered& delta, OpE
             }
             objects = std::move(kept);
         }
-        if (od.contains("upserted") && od["upserted"].is_array()) {
+        if (od.contains("upserted")) {
+            if (!od["upserted"].is_array()) {
+                err = OpError{"invalid_delta", "model3d objects.upserted must be an array"};
+                return false;
+            }
             for (const auto& u : od["upserted"]) {
                 const std::string id = objectIdOf(u);
                 if (id.empty()) {
-                    continue;
+                    err = OpError{"invalid_delta", "model3d objects.upserted entries must have non-empty id or uuid"};
+                    return false;
                 }
                 bool found = false;
                 for (auto& existing : objects) {
@@ -649,6 +858,16 @@ bool applyModel3dDelta(Ordered& doc, bool /*wrapped*/, const Ordered& delta, OpE
                 if (!found) {
                     objects.push_back(u);
                 }
+            }
+        }
+        if (od.contains("order")) {
+            if (!reorderArrayDeterministically(
+                    objects,
+                    od["order"],
+                    [](const Ordered& o) { return objectIdOf(o); },
+                    err,
+                    "model3d objects")) {
+                return false;
             }
         }
     }

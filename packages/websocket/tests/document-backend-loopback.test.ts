@@ -1644,14 +1644,19 @@ async function createPhase5DaemonLoopbackHarness(): Promise<Phase5DaemonLoopback
       async seedModel3d(explicitId?: string): Promise<string> {
         const id = explicitId ?? makeHexId("3d000000", phase5Seq++);
         const now = new Date().toISOString();
+        const modelsDir = join(projectRoot, "Models");
+        await mkdir(modelsDir, { recursive: true });
+        const relPath = `Models/loopback_${id.slice(0, 6)}.glb`;
+        await writeFile(join(projectRoot, relPath), Buffer.from("glTF\x02\x00\x00\x00", "latin1"));
         await adminClient!.sqlExec(
-          `INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, metadata, revision, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 'loopback.glb', 'model/gltf-binary', ?, 0, ?, ?)`,
+          `INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, metadata, revision, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'loopback.glb', 'model/gltf-binary', ?, ?, 0, ?, ?)`,
           [
             id,
             LOCAL_USER_ID,
             projectId,
             LOCAL_USER_ID,
+            relPath,
             JSON.stringify({ scene: { version: 1, objects: [], selectedTarget: null } }),
             now,
             now

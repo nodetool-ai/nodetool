@@ -115,13 +115,31 @@ const useTimelineSaveStatus = (
   return dirty ? "dirty" : "saved";
 };
 
-/** Undo and Redo on the timeline document's history. */
+/** Undo and Redo on the timeline document's live-aware history. */
 const TimelineHistory = memo(function TimelineHistory() {
   const docStore = useTimelineStoreApi();
-  const canUndo = useStore(docStore.temporal, (s) => s.pastStates.length > 0);
-  const canRedo = useStore(docStore.temporal, (s) => s.futureStates.length > 0);
-  const undo = useCallback(() => docStore.temporal.getState().undo(), [docStore]);
-  const redo = useCallback(() => docStore.temporal.getState().redo(), [docStore]);
+  const hasLiveHistory = useStore(
+    docStore,
+    (s) =>
+      s.liveSession !== null &&
+      !s.liveSession.isDisposed() &&
+      s.sequenceId !== null &&
+      s.liveSession.sequenceId === s.sequenceId
+  );
+  const liveCanUndo = useStore(docStore, (s) => s.liveHistory.undoDepth > 0);
+  const liveCanRedo = useStore(docStore, (s) => s.liveHistory.redoDepth > 0);
+  const temporalCanUndo = useStore(
+    docStore.temporal,
+    (s) => s.pastStates.length > 0
+  );
+  const temporalCanRedo = useStore(
+    docStore.temporal,
+    (s) => s.futureStates.length > 0
+  );
+  const canUndo = hasLiveHistory ? liveCanUndo : temporalCanUndo;
+  const canRedo = hasLiveHistory ? liveCanRedo : temporalCanRedo;
+  const undo = useCallback(() => docStore.getState().undo(), [docStore]);
+  const redo = useCallback(() => docStore.getState().redo(), [docStore]);
   return (
     <UndoRedoButtons
       canUndo={canUndo}

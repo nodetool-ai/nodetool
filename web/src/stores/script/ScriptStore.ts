@@ -45,6 +45,7 @@ import { scriptMergeAdapter, type ScriptMergeDoc } from "./merge";
 import {
   applyScriptDeltaToDraft,
   liveDocumentToScriptDraft,
+  scriptDraftToLiveDocument,
   type ScriptLiveDocument,
   type ScriptLiveOpOptions,
   type ScriptLiveSession
@@ -534,6 +535,11 @@ export const useScriptStore = create<ScriptStoreState>((set, get) => {
         },
         history: clearHistory(state.history, scriptId)
       }));
+      void session.ready.catch(() => {
+        if (get().liveSessions[scriptId] === session) {
+          get().detachLiveSession(scriptId);
+        }
+      });
     },
 
     detachLiveSession: (scriptId) => {
@@ -721,15 +727,70 @@ export const useScriptStore = create<ScriptStoreState>((set, get) => {
       );
     },
 
-    loadScript: (id, script, options) =>
+    loadScript: (id, script, options) => {
+      const session = getActiveSession(id);
+      const prev = get().scripts[id];
+      const next: ScriptDraft = {
+        ...emptyScript(id),
+        ...script,
+        id,
+        updatedAt: Date.now()
+      };
+      if (session) {
+        if (options?.checkpoint) {
+          const liveDoc = scriptDraftToLiveDocument(next);
+          const replaceOp: ScriptOperation = {
+            op: "replaceScript",
+            document: {
+              cast: liveDoc.cast ?? [],
+              sections: liveDoc.sections,
+              ...(liveDoc.setup !== null &&
+                liveDoc.setup !== undefined && { setup: liveDoc.setup }),
+              ...(liveDoc.creative_context !== undefined && {
+                creative_context: liveDoc.creative_context
+              }),
+              ...(liveDoc.templateId !== undefined && {
+                templateId: liveDoc.templateId
+              })
+            } as Extract<ScriptOperation, { op: "replaceScript" }>["document"],
+            ...(next.title.length > 0 && { name: next.title }),
+            timelineId: next.timelineId,
+            storyboardId: next.storyboardId
+          };
+          if (session.isReady()) {
+            const res = session.applyOp(replaceOp, { label: "Restore script" });
+            if (res && !res.ok) {
+              set((state) => ({
+                saveStatus: { ...state.saveStatus, [id]: "error" }
+              }));
+              return;
+            }
+            const optDoc = session.getOptimisticDoc();
+            if (optDoc) {
+              set((state) => ({
+                scripts: {
+                  ...state.scripts,
+                  [id]: liveDocumentToScriptDraft(id, optDoc, next)
+                }
+              }));
+            }
+            return;
+          }
+          // Session initializing: buffer the restore op AND show it locally.
+          session.applyOp(replaceOp, { label: "Restore script" });
+          set((state) => ({
+            scripts: { ...state.scripts, [id]: next }
+          }));
+          return;
+        }
+        // External load/restore while live session is attached: reconcile
+        // the session instead of letting Zustand diverge from WASM.
+        if (session.isReady()) {
+          void session.reconcile();
+          return;
+        }
+      }
       set((state) => {
-        const prev = state.scripts[id];
-        const next = {
-          ...emptyScript(id),
-          ...script,
-          id,
-          updatedAt: Date.now()
-        };
         const patch: Partial<ScriptStoreState> = {
           scripts: { ...state.scripts, [id]: next }
         };
@@ -748,7 +809,8 @@ export const useScriptStore = create<ScriptStoreState>((set, get) => {
           );
         }
         return patch;
-      }),
+      });
+    },
 
     applyMerged: (id, script) =>
       set((state) => {

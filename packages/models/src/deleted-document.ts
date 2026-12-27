@@ -14,7 +14,7 @@
  * {@link setDocumentRetentionDays}. A server for many accounts turns it on;
  * a desktop server leaves it off and deletes at once, as before.
  */
-import { and, asc, desc, eq, gt, isNull, like, lte, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, like, lte, or, type SQL } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { createLogger } from "@nodetool-ai/config";
 import { changingAccess } from "./access-epoch.js";
@@ -30,7 +30,8 @@ import {
 } from "./db-runtime.js";
 import {
   DocumentMutations,
-  canonicalLiveDocumentKind
+  canonicalLiveDocumentKind,
+  notifyLiveHistoryRemoved
 } from "./document-mutations.js";
 import { deletedDocuments } from "./schema/deleted-documents.js";
 import { projects } from "./schema/projects.js";
@@ -289,8 +290,15 @@ export async function deleteDocumentKeeping(
     }
     // Save results and live undo/delta history are never kept: a restored
     // document starts without them.
-    const docId = spec.describe(row).documentId;
+    const docInfo = spec.describe(row);
+    const docId = docInfo.documentId;
     const liveKind = canonicalLiveDocumentKind(spec.kind);
+    const mutationKinds =
+      liveKind === "image_document"
+        ? ["image_document", "sketch"]
+        : liveKind === spec.kind
+          ? [spec.kind]
+          : [spec.kind, liveKind];
     if (isDaemonDb()) {
       yield runOf(DocumentMutations.removeDocument(spec.kind, docId));
     } else {
@@ -299,13 +307,13 @@ export async function deleteDocumentKeeping(
           .delete(documentMutations)
           .where(
             and(
-              eq(documentMutations.kind, spec.kind),
+              inArray(documentMutations.kind, mutationKinds),
               eq(documentMutations.document_id, docId)
             )
           )
       );
     }
-    yield runOf(
+    const removedUndo = yield runOf(
       tx
         .delete(documentUndoEntries)
         .where(
@@ -314,6 +322,7 @@ export async function deleteDocumentKeeping(
             eq(documentUndoEntries.document_id, docId)
           )
         )
+        .returning({ id: documentUndoEntries.id })
     );
     yield runOf(
       tx
@@ -325,6 +334,18 @@ export async function deleteDocumentKeeping(
           )
         )
     );
+    if (Array.isArray(removedUndo) && removedUndo.length > 0) {
+      const ownerUserId =
+        typeof (row as { user_id?: unknown }).user_id === "string"
+          ? (row as { user_id: string }).user_id
+          : undefined;
+      notifyLiveHistoryRemoved({
+        kind: liveKind,
+        documentIds: [docId],
+        ...(ownerUserId !== undefined && { userId: ownerUserId }),
+        ...(docInfo.projectId !== null && { projectId: docInfo.projectId })
+      });
+    }
     yield runOf(tx.delete(spec.table).where(spec.where));
     return { row, sharedWith };
   });

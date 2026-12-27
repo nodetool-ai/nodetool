@@ -105,22 +105,28 @@ void diffNamedArray(
         return;
     }
     std::unordered_map<std::string, const Ordered*> bMap;
+    std::vector<std::string> bOrder;
+    bOrder.reserve(beforeArr.size());
     for (const auto& item : beforeArr) {
-        bMap[item.value("name", std::string{})] = &item;
+        const std::string name = item.value("name", std::string{});
+        bMap[name] = &item;
+        bOrder.push_back(name);
     }
     std::unordered_set<std::string> aNames;
+    std::vector<std::string> aOrder;
+    aOrder.reserve(afterArr.size());
     Ordered removed = Ordered::array();
     Ordered upserted = Ordered::array();
     for (const auto& item : afterArr) {
         const std::string name = item.value("name", std::string{});
         aNames.insert(name);
+        aOrder.push_back(name);
         auto it = bMap.find(name);
         if (it == bMap.end() || *(it->second) != item) {
             upserted.push_back(item);
         }
     }
-    for (const auto& item : beforeArr) {
-        const std::string name = item.value("name", std::string{});
+    for (const auto& name : bOrder) {
         if (!aNames.contains(name)) {
             removed.push_back(name);
         }
@@ -132,16 +138,29 @@ void diffNamedArray(
     if (!upserted.empty()) {
         section["upserted"] = std::move(upserted);
     }
+    if (bOrder != aOrder) {
+        Ordered orderArr = Ordered::array();
+        for (const auto& name : aOrder) {
+            orderArr.push_back(name);
+        }
+        section["order"] = std::move(orderArr);
+    }
     delta[std::string(fieldName)] = std::move(section);
 }
 
-void applyNamedArrayDelta(Ordered& arr, const Ordered& section) {
-    if (section.contains("removed") && section["removed"].is_array()) {
+bool applyNamedArrayDelta(Ordered& arr, const Ordered& section, OpError& err, std::string_view label) {
+    if (section.contains("removed")) {
+        if (!section["removed"].is_array()) {
+            err = OpError{"invalid_delta", std::string(label) + " removed must be an array"};
+            return false;
+        }
         std::unordered_set<std::string> rm;
         for (const auto& n : section["removed"]) {
-            if (n.is_string()) {
-                rm.insert(n.get<std::string>());
+            if (!n.is_string()) {
+                err = OpError{"invalid_delta", std::string(label) + " removed entries must be strings"};
+                return false;
             }
+            rm.insert(n.get<std::string>());
         }
         Ordered kept = Ordered::array();
         for (auto& item : arr) {
@@ -151,10 +170,16 @@ void applyNamedArrayDelta(Ordered& arr, const Ordered& section) {
         }
         arr = std::move(kept);
     }
-    if (section.contains("upserted") && section["upserted"].is_array()) {
+    if (section.contains("upserted")) {
+        if (!section["upserted"].is_array()) {
+            err = OpError{"invalid_delta", std::string(label) + " upserted must be an array"};
+            return false;
+        }
         for (const auto& u : section["upserted"]) {
-            if (!u.is_object() || !u.contains("name") || !u["name"].is_string()) {
-                continue;
+            if (!u.is_object() || !u.contains("name") || !u["name"].is_string() ||
+                u["name"].get<std::string>().empty()) {
+                err = OpError{"invalid_delta", std::string(label) + " upserted entries must be objects with non-empty string 'name'"};
+                return false;
             }
             const std::string name = u["name"].get<std::string>();
             bool found = false;
@@ -170,6 +195,17 @@ void applyNamedArrayDelta(Ordered& arr, const Ordered& section) {
             }
         }
     }
+    if (section.contains("order")) {
+        if (!reorderArrayDeterministically(
+                arr,
+                section["order"],
+                [](const Ordered& item) { return item.is_object() ? item.value("name", std::string{}) : std::string{}; },
+                err,
+                label)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -492,6 +528,7 @@ Ordered computeJsScriptDelta(const Ordered& before, const Ordered& after, bool /
         codeDelta["replaced"] = true;
         codeDelta["unifiedDiff"] = patch::computeUnifiedDiff(bCode, aCode);
         codeDelta["byteLength"] = static_cast<std::uint64_t>(aCode.size());
+        codeDelta["contentHash"] = sha256Hex(aCode);
         delta["code"] = std::move(codeDelta);
     }
 
@@ -547,21 +584,44 @@ bool applyJsScriptDelta(Ordered& doc, bool /*wrapped*/, const Ordered& delta, Op
     }
     ensureJsScriptStructure(doc);
 
-    if (delta.contains("code") && delta["code"].is_object()) {
+    if (delta.contains("code")) {
+        if (!delta["code"].is_object()) {
+            err = OpError{"invalid_delta", "jsscript code delta must be an object"};
+            return false;
+        }
         const Ordered& cd = delta["code"];
+        if (cd.contains("replaced") && !cd["replaced"].is_boolean()) {
+            err = OpError{"invalid_delta", "jsscript code delta 'replaced' must be boolean"};
+            return false;
+        }
+        const bool replaced = cd.value("replaced", false);
         const std::string curCode = doc["code"].get<std::string>();
-        if (cd.contains("unifiedDiff") && cd["unifiedDiff"].is_string()) {
+        std::string nextCode = curCode;
+        bool appliedPayload = false;
+
+        if (cd.contains("unifiedDiff")) {
+            if (!cd["unifiedDiff"].is_string()) {
+                err = OpError{"invalid_delta", "jsscript code delta unifiedDiff must be a string"};
+                return false;
+            }
             const auto applied = patch::applyUnifiedDiff(curCode, cd["unifiedDiff"].get<std::string>());
             if (!applied.ok) {
                 err = OpError{applied.errorCode, applied.errorMessage};
                 return false;
             }
-            doc["code"] = applied.text;
-        } else if (cd.contains("startOffset") && cd.contains("endOffset") &&
-                   cd.contains("insertText") && cd["insertText"].is_string()) {
+            nextCode = applied.text;
+            appliedPayload = true;
+        } else if (cd.contains("startOffset") || cd.contains("endOffset") || cd.contains("insertText")) {
+            if (!cd.contains("startOffset") || !cd.contains("endOffset") ||
+                !cd.contains("insertText") || !cd["insertText"].is_string()) {
+                err = OpError{"invalid_delta", "Incomplete jsscript code range delta"};
+                return false;
+            }
             std::size_t s = 0;
             std::size_t e = 0;
-            if (!isNonNegativeIntJson(cd["startOffset"], s) || !isNonNegativeIntJson(cd["endOffset"], e)) {
+            if (!isNonNegativeIntJson(cd["startOffset"], s) ||
+                !isNonNegativeIntJson(cd["endOffset"], e) ||
+                e < s) {
                 err = OpError{"invalid_delta", "Invalid jsscript code delta offsets"};
                 return false;
             }
@@ -570,20 +630,66 @@ bool applyJsScriptDelta(Ordered& doc, bool /*wrapped*/, const Ordered& delta, Op
                 err = OpError{applied.errorCode, applied.errorMessage};
                 return false;
             }
-            doc["code"] = applied.text;
-        } else if (cd.contains("code") && cd["code"].is_string()) {
-            doc["code"] = cd["code"];
+            nextCode = applied.text;
+            appliedPayload = true;
+        } else if (cd.contains("code")) {
+            if (!cd["code"].is_string()) {
+                err = OpError{"invalid_delta", "jsscript code delta 'code' must be a string"};
+                return false;
+            }
+            nextCode = cd["code"].get<std::string>();
+            appliedPayload = true;
+        }
+
+        if (replaced && !appliedPayload) {
+            err = OpError{"invalid_delta", "Replacement jsscript code delta requires unifiedDiff, splice range, or code"};
+            return false;
+        }
+
+        if (cd.contains("byteLength")) {
+            std::size_t expectedBytes = 0;
+            if (!isNonNegativeIntJson(cd["byteLength"], expectedBytes) || expectedBytes != nextCode.size()) {
+                err = OpError{"delta_mismatch", "Resulting jsscript code byteLength does not match delta byteLength"};
+                return false;
+            }
+        }
+        if (cd.contains("contentHash")) {
+            if (!cd["contentHash"].is_string() || cd["contentHash"].get<std::string>() != sha256Hex(nextCode)) {
+                err = OpError{"delta_mismatch", "Resulting jsscript code contentHash does not match delta contentHash"};
+                return false;
+            }
+        }
+        if (appliedPayload) {
+            doc["code"] = std::move(nextCode);
         }
     }
 
-    if (delta.contains("inputs") && delta["inputs"].is_object()) {
-        applyNamedArrayDelta(doc["inputs"], delta["inputs"]);
+    if (delta.contains("inputs")) {
+        if (!delta["inputs"].is_object()) {
+            err = OpError{"invalid_delta", "jsscript inputs delta must be an object"};
+            return false;
+        }
+        if (!applyNamedArrayDelta(doc["inputs"], delta["inputs"], err, "inputs")) {
+            return false;
+        }
     }
-    if (delta.contains("outputs") && delta["outputs"].is_object()) {
-        applyNamedArrayDelta(doc["outputs"], delta["outputs"]);
+    if (delta.contains("outputs")) {
+        if (!delta["outputs"].is_object()) {
+            err = OpError{"invalid_delta", "jsscript outputs delta must be an object"};
+            return false;
+        }
+        if (!applyNamedArrayDelta(doc["outputs"], delta["outputs"], err, "outputs")) {
+            return false;
+        }
     }
-    if (delta.contains("tests") && delta["tests"].is_object()) {
-        applyNamedArrayDelta(doc["tests"], delta["tests"]);
+    if (delta.contains("tests")) {
+        if (!delta["tests"].is_object()) {
+            err = OpError{"invalid_delta", "jsscript tests delta must be an object"};
+            return false;
+        }
+        if (!applyNamedArrayDelta(doc["tests"], delta["tests"], err, "tests")) {
+            return false;
+        }
     }
     if (delta.contains("meta") && delta["meta"].is_object()) {
         const Ordered& meta = delta["meta"];

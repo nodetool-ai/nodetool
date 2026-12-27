@@ -99,9 +99,15 @@ let cachedScriptWasmPromise: Promise<ScriptCoreModule> | null = null;
  */
 export async function loadScriptWasmModule(): Promise<ScriptCoreModule> {
   if (!cachedScriptWasmPromise) {
-    cachedScriptWasmPromise = import("@nodetool-ai/document-cores-wasm").then(
-      (mod) => mod.loadScriptWasmCore()
+    const promise = import("@nodetool-ai/document-cores-wasm").then((mod) =>
+      mod.loadScriptWasmCore()
     );
+    promise.catch(() => {
+      if (cachedScriptWasmPromise === promise) {
+        cachedScriptWasmPromise = null;
+      }
+    });
+    cachedScriptWasmPromise = promise;
   }
   return cachedScriptWasmPromise;
 }
@@ -723,19 +729,21 @@ export class WasmScriptOptimisticHandle
 
   resetConfirmed(doc: ScriptLiveDocument): void {
     this.assertNotDisposed();
-    const json = JSON.stringify(doc);
-    const nextConfirmed = this.core.createScriptHandle(json);
-    let nextOptimistic: ScriptDocumentHandle;
-    try {
-      nextOptimistic = this.core.createScriptHandle(json);
-    } catch (error) {
-      nextConfirmed.dispose();
-      throw error;
+    const prevDoc = this.readSnapshot(this.confirmedHandle);
+    const mergedDoc: ScriptLiveDocument = { ...doc };
+    if (!("name" in mergedDoc) && isString(prevDoc["name"]) && prevDoc["name"].length > 0) {
+      mergedDoc.name = prevDoc["name"];
     }
+    if (!("timelineId" in mergedDoc) && "timelineId" in prevDoc) {
+      mergedDoc.timelineId = prevDoc["timelineId"];
+    }
+    if (!("storyboardId" in mergedDoc) && "storyboardId" in prevDoc) {
+      mergedDoc.storyboardId = prevDoc["storyboardId"];
+    }
+    const json = JSON.stringify(mergedDoc);
+    const nextConfirmed = this.core.createScriptHandle(json);
     this.confirmedHandle.dispose();
-    this.optimisticHandle.dispose();
     this.confirmedHandle = nextConfirmed;
-    this.optimisticHandle = nextOptimistic;
     this.postInFlightSnapshotJson = null;
   }
 
@@ -989,9 +997,13 @@ export interface ScriptLiveSessionOptions {
   readonly onConflict?: (notice: OptimisticConflictNotice) => void;
   readonly onCrossUserUndoRequired?: (prompt: CrossUserUndoPrompt) => void;
   readonly onUiHint?: (hint: DocumentUiHintEvent) => void;
+  readonly onInitError?: (
+    error: unknown,
+    bufferedActions: readonly ScriptBufferedAction[]
+  ) => void;
 }
 
-type BufferedAction =
+export type ScriptBufferedAction =
   | {
       readonly kind: "op";
       readonly op: ScriptOperation;
@@ -1034,13 +1046,18 @@ export class ScriptLiveSession {
     prompt: CrossUserUndoPrompt
   ) => void;
   private readonly onUiHint?: (hint: DocumentUiHintEvent) => void;
+  private readonly onInitError?: (
+    error: unknown,
+    bufferedActions: readonly ScriptBufferedAction[]
+  ) => void;
 
   private handle: WasmScriptOptimisticHandle | null = null;
   private session: OptimisticDocumentSession<ScriptLiveDocument> | null = null;
-  private bufferedActions: BufferedAction[] = [];
+  private bufferedActions: ScriptBufferedAction[] = [];
   private latestHistory: DocumentHistorySummary;
   private latestRevision: number;
   private unregisterRegistry: (() => void) | null = null;
+  private initError: unknown = null;
   private disposed = false;
 
   constructor(options: ScriptLiveSessionOptions) {
@@ -1059,6 +1076,7 @@ export class ScriptLiveSession {
     this.onConflict = options.onConflict;
     this.onCrossUserUndoRequired = options.onCrossUserUndoRequired;
     this.onUiHint = options.onUiHint;
+    this.onInitError = options.onInitError;
 
     this.latestRevision = options.initialRevision ?? 0;
     this.latestHistory = options.initialHistory
@@ -1072,7 +1090,19 @@ export class ScriptLiveSession {
       loadCore,
       options.initialDocument,
       options.fetchInitialSnapshot ?? false
-    );
+    ).catch((error: unknown) => {
+      if (this.disposed) {
+        throw error;
+      }
+      this.initError = error;
+      const buffered = this.bufferedActions.splice(
+        0,
+        this.bufferedActions.length
+      );
+      this.dispose();
+      this.onInitError?.(error, buffered);
+      throw error;
+    });
   }
 
   private async initialize(
@@ -1106,7 +1136,20 @@ export class ScriptLiveSession {
       isRecord(snapshot.document) &&
       typeof snapshot.revision === "number"
     ) {
-      baseDoc = snapshot.document;
+      baseDoc = { ...snapshot.document };
+      if (
+        !("name" in baseDoc) &&
+        isString(initialDocument.name) &&
+        initialDocument.name.length > 0
+      ) {
+        baseDoc.name = initialDocument.name;
+      }
+      if (!("timelineId" in baseDoc) && "timelineId" in initialDocument) {
+        baseDoc.timelineId = initialDocument.timelineId;
+      }
+      if (!("storyboardId" in baseDoc) && "storyboardId" in initialDocument) {
+        baseDoc.storyboardId = initialDocument.storyboardId;
+      }
       baseRevision = snapshot.revision;
       baseHistory = snapshot.history
         ? { ...snapshot.history }
@@ -1204,6 +1247,32 @@ export class ScriptLiveSession {
 
   isDisposed(): boolean {
     return this.disposed;
+  }
+
+  getInitError(): unknown {
+    return this.initError;
+  }
+
+  /** Reconcile confirmed and optimistic handles against the backend snapshot/deltas. */
+  async reconcile(): Promise<void> {
+    await this.ready;
+    if (this.disposed || !this.session) {
+      return;
+    }
+    const nextRev = this.session.getConfirmedRevision() + 1;
+    this.session.handleChangeEvent({
+      kind: "script",
+      id: this.scriptId,
+      revision: nextRev,
+      baseRevision: nextRev,
+      deltaOmitted: true
+    });
+    await this.session.flush();
+    const rev = this.session.getConfirmedRevision();
+    if (rev !== this.latestRevision) {
+      this.latestRevision = rev;
+      this.onRevisionChange?.(rev);
+    }
   }
 
   getConfirmedRevision(): number {
@@ -1430,4 +1499,12 @@ export function dispatchScriptLiveResourceChange(
     return false;
   }
   return session.handleResourceChange(update);
+}
+
+/** Reconcile every active `ScriptLiveSession` after reconnect or unversioned update. */
+export async function reconcileAllScriptLiveSessions(): Promise<void> {
+  const sessions = Array.from(activeScriptLiveSessions.values()).filter(
+    (s) => !s.isDisposed()
+  );
+  await Promise.allSettled(sessions.map((s) => s.reconcile()));
 }

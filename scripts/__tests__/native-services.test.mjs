@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { daemonPlatformPackageName } from "../../packages/daemon-client/src/launch.ts";
+import { resolvePlatformPackageName as documentCoresPlatformPackageName } from "../../packages/document-cores/src/index.ts";
 import { nativeRuntimePlatformPackageName } from "../../packages/native-runtime/src/index.ts";
 import { realtimePlatformPackageName } from "../../packages/realtime-compiler/src/native.ts";
 import { binaryName as documentServiceBinaryName } from "../../packages/service-runtime/index.js";
@@ -45,7 +46,8 @@ import { resolveVideoExportFormat } from "../../native/timeline/src/export/check
 const REPO = resolve(import.meta.dirname, "../..");
 const LOCATORS = {
   daemon: [daemonPlatformPackageName, realtimePlatformPackageName],
-  "native-runtime": [nativeRuntimePlatformPackageName, documentServiceBinaryName]
+  "native-runtime": [nativeRuntimePlatformPackageName, documentServiceBinaryName],
+  "document-cores": [documentCoresPlatformPackageName]
 };
 
 const roots = [];
@@ -82,7 +84,7 @@ const manifestAt = (root, relDir) => JSON.parse(readFileSync(join(root, relDir, 
 
 describe("native services npm platform packages (O2)", () => {
   it("matches the platform package name every host and companion locator resolves", () => {
-    expect(NATIVE_SERVICES.map(s => s.id).sort()).toEqual(["daemon", "native-runtime"]);
+    expect(NATIVE_SERVICES.map(s => s.id).sort()).toEqual(["daemon", "document-cores", "native-runtime"]);
     for (const service of NATIVE_SERVICES) {
       const targets = supportedTargets(service, REPO);
       expect(targets.length, service.id).toBeGreaterThan(0);
@@ -104,7 +106,7 @@ describe("native services npm platform packages (O2)", () => {
     const written = writeAllNativeServicePackages({ bundles, root });
     const expectedCount = NATIVE_SERVICES.reduce((sum, s) => sum + supportedTargets(s, root).length, 0);
     expect(written).toHaveLength(expectedCount);
-    expect(expectedCount).toBe(9);
+    expect(expectedCount).toBe(14);
 
     const allManifests = [];
     for (const service of NATIVE_SERVICES) {

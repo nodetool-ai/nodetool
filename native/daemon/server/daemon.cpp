@@ -92,6 +92,7 @@ constexpr std::string_view kGenericWriteProcedure = "\x01generic";
 constexpr std::string_view kPersonalProcedure = "\x01personal";
 // The procedure name of a debounced dirty column-backed JSON row flush.
 constexpr std::string_view kFlushDirtyJsonProcedure = "\x01flushdirty";
+constexpr std::string_view kLiveSnapshotProcedure = "\x01livesnapshot";
 // The procedure names of sql.v1 and mutations.v1 write-lane jobs (T8, NEW1).
 constexpr std::string_view kSqlExecProcedure = "\x01sqlexec";
 constexpr std::string_view kSqlBatchProcedure = "\x01sqlbatch";
@@ -753,6 +754,9 @@ private:
     struct DirtyJsonPending {
         std::string userId;
         Clock::time_point due;
+        std::uint64_t generation = 0;
+        std::uint32_t attempts = 0;
+        bool inFlight = false;
     };
     std::map<std::pair<std::string, std::string>, DirtyJsonPending> m_dirtyJsonDocs;
 
@@ -1293,6 +1297,7 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         }
     }
     const bool takesPayload = rowgeneric::serves(method) || method == "rows.write" ||
+                              method == "documents.applyOp" || method == "documents.applyBatch" ||
                               method == "documents.commitPatch" || method == "documents.checkpoint";
     if (!takesPayload && !payload.empty()) {
         refuse(conn.id, request.id, WireError::make(ErrorCode::TooLarge, method + " takes no payload", {{"limit", 0}}));
@@ -1596,6 +1601,26 @@ void Daemon::acceptDocumentLiveRead(Connection& conn, const wire::Request& reque
     if (request.method == "documents.getSnapshot") {
         input["__cursor"] = wire::toJson(cursor);
     }
+    const std::string rawKind = stringOf(request.params, "kind");
+    const auto canonical = documentlive::normalizeKind(rawKind);
+    // CPP-56: serialize file-authoritative snapshots through the write lane so file bytes and SQLite row
+    // always reflect the same committed revision.
+    if (request.method == "documents.getSnapshot" && canonical && documentlive::isFileAuthoritativeKind(*canonical)) {
+        WriteJob job;
+        job.connection = conn.id;
+        job.requestId = request.id;
+        job.key = std::string(*canonical) + ":" + stringOf(request.params, "id");
+        job.priority = request.priority;
+        job.payloadOperation = true;
+        job.method = request.method;
+        job.procedure = std::string(kLiveSnapshotProcedure);
+        job.userId = conn.hello.userId;
+        job.input = input.dump();
+        job.writerInstance = conn.hello.instance;
+        job.refreshRoots = true;
+        (void)m_scheduler.enqueue(std::move(job));
+        return;
+    }
     ReadJob job;
     job.connection = conn.id;
     job.requestId = request.id;
@@ -1652,24 +1677,21 @@ void Daemon::acceptDocumentLiveWrite(Connection& conn, const wire::Request& requ
 void Daemon::enqueueDueDirtyFlushes() {
     if (m_draining || m_dirtyJsonDocs.empty()) return;
     const auto now = Clock::now();
-    for (auto it = m_dirtyJsonDocs.begin(); it != m_dirtyJsonDocs.end();) {
-        if (now < it->second.due) {
-            ++it;
-            continue;
-        }
+    for (auto& [docKey, pending] : m_dirtyJsonDocs) {
+        if (pending.inFlight || now < pending.due) continue;
+        pending.inFlight = true;
         WriteJob job;
         job.connection = 0;
         job.requestId = 0;
-        job.key = "flush:" + it->first.first + ":" + it->first.second;
+        job.key = "flush:" + docKey.first + ":" + docKey.second;
         job.priority = Priority::Background;
         job.payloadOperation = false;
         job.method = std::string(genericstore::kFlushDirtyJson);
         job.procedure = std::string(kFlushDirtyJsonProcedure);
-        job.userId = it->second.userId;
-        job.input = Json{{"kind", it->first.first}, {"id", it->first.second}}.dump();
+        job.userId = pending.userId;
+        job.input = Json{{"kind", docKey.first}, {"id", docKey.second}, {"generation", pending.generation}}.dump();
         job.refreshRoots = true;
         (void)m_scheduler.enqueue(std::move(job));
-        it = m_dirtyJsonDocs.erase(it);
     }
 }
 
@@ -2740,6 +2762,14 @@ void Daemon::startWrite() {
         });
         return;
     }
+    if (m_running->procedure == kLiveSnapshotProcedure) {
+        RowWriteRequest request{std::string(genericstore::kLiveSnapshotSerialized), m_running->userId, m_running->input,
+                                m_options.limits.maxPayloadBytes, m_running->writerInstance, {}};
+        m_genericWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
+            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onRowWriteDone(std::move(outcome)); });
+        });
+        return;
+    }
     if (m_running->procedure == kFlushDirtyJsonProcedure) {
         RowWriteRequest request{std::string(genericstore::kFlushDirtyJson), m_running->userId, m_running->input,
                                 m_options.limits.maxPayloadBytes, m_running->writerInstance, {}};
@@ -2855,8 +2885,34 @@ void Daemon::onRowWriteDone(RowWriteOutcome outcome) {
     WriteJob job = std::move(*m_running);
     m_running.reset();
     if (job.procedure == kFlushDirtyJsonProcedure) {
+        const Json parsed = Json::parse(job.input, nullptr, false);
+        const std::string kind = store::stringOf(parsed, "kind");
+        const std::string id = store::stringOf(parsed, "id");
+        const std::uint64_t flushedGen = parsed.value("generation", std::uint64_t{0});
+        const auto it = m_dirtyJsonDocs.find({kind, id});
         if (!outcome.fileFailure.empty()) {
             m_log.line("warn", "debounced dirty row flush " + job.key + ": " + outcome.fileFailure);
+            if (it != m_dirtyJsonDocs.end()) {
+                it->second.inFlight = false;
+                if (it->second.generation == flushedGen) {
+                    ++it->second.attempts;
+                    constexpr std::uint32_t kMaxFlushAttempts = 12;
+                    if (it->second.attempts < kMaxFlushAttempts) {
+                        const std::uint32_t shift = std::min<std::uint32_t>(it->second.attempts, 6U);
+                        const auto delay = std::min(std::chrono::milliseconds(30000),
+                                                    std::chrono::milliseconds(500) * (1LL << shift));
+                        it->second.due = Clock::now() + delay;
+                    } else {
+                        // Stop active retry loop; row stays dirty in SQLite for next edit or drain flush.
+                        m_dirtyJsonDocs.erase(it);
+                    }
+                }
+            }
+        } else if (it != m_dirtyJsonDocs.end()) {
+            it->second.inFlight = false;
+            if (it->second.generation == flushedGen) {
+                m_dirtyJsonDocs.erase(it);
+            }
         }
         m_scheduler.settled();
         return;
@@ -2876,7 +2932,11 @@ void Daemon::onRowWriteDone(RowWriteOutcome outcome) {
                 publish(event);
             }
             if (outcome.dirtyJsonDoc && !m_draining) {
-                m_dirtyJsonDocs[*outcome.dirtyJsonDoc] = {job.userId, Clock::now() + std::chrono::milliseconds(500)};
+                auto& pending = m_dirtyJsonDocs[*outcome.dirtyJsonDoc];
+                pending.userId = job.userId;
+                pending.due = Clock::now() + std::chrono::milliseconds(500);
+                ++pending.generation;
+                pending.attempts = 0;
             }
         }
         if (outcome.flushedJsonDoc) {
@@ -3164,6 +3224,7 @@ int Daemon::run() {
         if (!m_draining && !m_dirtyJsonDocs.empty()) {
             const auto now = Clock::now();
             for (const auto& [_, entry] : m_dirtyJsonDocs) {
+                if (entry.inFlight) continue;
                 const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(entry.due - now).count();
                 waitMs = static_cast<int>(std::clamp<long long>(left, 0, waitMs));
             }

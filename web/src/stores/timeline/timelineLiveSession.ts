@@ -134,9 +134,15 @@ let cachedTimelineWasmPromise: Promise<TimelineCoreModule> | null = null;
  */
 export async function loadTimelineWasmModule(): Promise<TimelineCoreModule> {
   if (!cachedTimelineWasmPromise) {
-    cachedTimelineWasmPromise = import("@nodetool-ai/document-cores-wasm").then(
-      (mod) => mod.loadTimelineWasmCore()
-    );
+    const pending = import("@nodetool-ai/document-cores-wasm")
+      .then((mod) => mod.loadTimelineWasmCore())
+      .catch((error) => {
+        if (cachedTimelineWasmPromise === pending) {
+          cachedTimelineWasmPromise = null;
+        }
+        throw error;
+      });
+    cachedTimelineWasmPromise = pending;
   }
   return cachedTimelineWasmPromise;
 }
@@ -774,6 +780,7 @@ export class WasmTimelineOptimisticHandle
   private confirmedHandle: TimelineDocumentHandle;
   private optimisticHandle: TimelineDocumentHandle;
   private replayPrevDoc: TimelineLiveDocument | null = null;
+  private pendingResetPrevDoc: TimelineLiveDocument | null = null;
   private postInFlightSnapshotJson: string | null = null;
   private _disposed = false;
 
@@ -836,6 +843,12 @@ export class WasmTimelineOptimisticHandle
     } catch (error) {
       nextConfirmed.dispose();
       throw error;
+    }
+    // Preserve the pre-recovery optimistic document until replay finishes so
+    // `finishReplay()` diffs the replacement snapshot against what the UI
+    // currently displays instead of diffing the replacement against itself.
+    if (this.pendingResetPrevDoc === null) {
+      this.pendingResetPrevDoc = this.readSnapshot(this.optimisticHandle);
     }
     this.confirmedHandle.dispose();
     this.optimisticHandle.dispose();
@@ -968,7 +981,9 @@ export class WasmTimelineOptimisticHandle
 
   beginReplayFromConfirmed(): void {
     this.assertNotDisposed();
-    this.replayPrevDoc = this.readSnapshot(this.optimisticHandle);
+    this.replayPrevDoc =
+      this.pendingResetPrevDoc ?? this.readSnapshot(this.optimisticHandle);
+    this.pendingResetPrevDoc = null;
     const confirmedDoc = this.readSnapshot(this.confirmedHandle);
     const nextOptimistic = this.core.createTimelineHandle(
       JSON.stringify(confirmedDoc)
@@ -986,6 +1001,7 @@ export class WasmTimelineOptimisticHandle
     this.assertNotDisposed();
     const prevDoc = this.replayPrevDoc;
     this.replayPrevDoc = null;
+    this.pendingResetPrevDoc = null;
     if (!prevDoc) {
       return undefined;
     }
@@ -1000,6 +1016,7 @@ export class WasmTimelineOptimisticHandle
     }
     this._disposed = true;
     this.replayPrevDoc = null;
+    this.pendingResetPrevDoc = null;
     this.postInFlightSnapshotJson = null;
     this.confirmedHandle.dispose();
     this.optimisticHandle.dispose();
@@ -1101,6 +1118,7 @@ export interface TimelineLiveSessionOptions {
   readonly onConflict?: (notice: OptimisticConflictNotice) => void;
   readonly onCrossUserUndoRequired?: (prompt: CrossUserUndoPrompt) => void;
   readonly onUiHint?: (hint: DocumentUiHintEvent) => void;
+  readonly onInitError?: (error: unknown) => void;
 }
 
 type BufferedAction =
@@ -1146,6 +1164,7 @@ export class TimelineLiveSession {
     prompt: CrossUserUndoPrompt
   ) => void;
   private readonly onUiHint?: (hint: DocumentUiHintEvent) => void;
+  private readonly onInitError?: (error: unknown) => void;
 
   private handle: WasmTimelineOptimisticHandle | null = null;
   private session: OptimisticDocumentSession<TimelineLiveDocument> | null =
@@ -1154,6 +1173,7 @@ export class TimelineLiveSession {
   private latestHistory: DocumentHistorySummary;
   private latestRevision: number;
   private unregisterRegistry: (() => void) | null = null;
+  private initFailed = false;
   private disposed = false;
 
   constructor(options: TimelineLiveSessionOptions) {
@@ -1172,6 +1192,7 @@ export class TimelineLiveSession {
     this.onConflict = options.onConflict;
     this.onCrossUserUndoRequired = options.onCrossUserUndoRequired;
     this.onUiHint = options.onUiHint;
+    this.onInitError = options.onInitError;
 
     this.latestRevision = options.initialRevision ?? 0;
     this.latestHistory = options.initialHistory
@@ -1188,7 +1209,18 @@ export class TimelineLiveSession {
       loadCore,
       options.initialDocument,
       options.fetchInitialSnapshot ?? false
-    );
+    ).catch((error) => {
+      if (!this.disposed) {
+        this.initFailed = true;
+        this.dispose();
+        try {
+          this.onInitError?.(error);
+        } catch {
+          // Never mask the original initialization failure.
+        }
+      }
+      throw error;
+    });
   }
 
   private async initialize(
@@ -1320,6 +1352,27 @@ export class TimelineLiveSession {
 
   isDisposed(): boolean {
     return this.disposed;
+  }
+
+  hasInitFailed(): boolean {
+    return this.initFailed;
+  }
+
+  hasPendingMutations(): boolean {
+    if (this.disposed) {
+      return false;
+    }
+    if (!this.session) {
+      return this.bufferedActions.some(
+        (action) =>
+          action.kind === "op" ||
+          action.kind === "batch" ||
+          action.kind === "undo" ||
+          action.kind === "redo"
+      );
+    }
+    const snap = this.session.getStateSnapshot();
+    return snap.hasInFlight || snap.pendingCount > 0;
   }
 
   getConfirmedRevision(): number {
@@ -1478,6 +1531,69 @@ export class TimelineLiveSession {
     });
   }
 
+  /**
+   * Reconcile this session against the backend after reconnect or an
+   * unversioned resource update. Fetches deltas from `confirmedRevision` and
+   * falls back to authoritative snapshot recovery when a full reload or
+   * omitted delta is required.
+   */
+  async reconcile(): Promise<void> {
+    await this.ready;
+    if (this.disposed || !this.session) {
+      return;
+    }
+    const confirmedRev = this.session.getConfirmedRevision();
+    let since;
+    try {
+      since = await this.backend.getDeltasSince({
+        userId: this.userId,
+        kind: "timeline",
+        id: this.sequenceId,
+        fromRevision: confirmedRev
+      });
+    } catch {
+      return;
+    }
+    if (this.disposed || !this.session) {
+      return;
+    }
+    if (since.fullReloadRequired) {
+      this.session.handleChangeEvent({
+        kind: "timeline",
+        id: this.sequenceId,
+        revision: Math.max(since.currentRevision, confirmedRev + 1),
+        baseRevision: confirmedRev,
+        deltaOmitted: true
+      });
+      await this.session.flush();
+      return;
+    }
+    for (const entry of since.deltas) {
+      if (this.disposed || !this.session) {
+        return;
+      }
+      if (entry.revision <= this.session.getConfirmedRevision()) {
+        continue;
+      }
+      this.session.handleChangeEvent({
+        kind: "timeline",
+        id: this.sequenceId,
+        revision: entry.revision,
+        baseRevision: entry.baseRevision,
+        writerInstance: entry.actorInstance,
+        ...(entry.mutationId !== undefined && { mutationId: entry.mutationId }),
+        ...(entry.delta !== undefined && { delta: entry.delta }),
+        ...(entry.deltaOmitted === true && { deltaOmitted: true })
+      });
+    }
+    const nextRev = this.session.getConfirmedRevision();
+    if (nextRev !== this.latestRevision) {
+      this.latestRevision = nextRev;
+      this.onRevisionChange?.(nextRev);
+    }
+    await this.session.flush();
+  }
+
   /** Wait until initialization and all queued RPCs / catch-up requests settle. */
   async flush(): Promise<void> {
     await this.ready;
@@ -1550,4 +1666,33 @@ export function dispatchTimelineLiveResourceChange(
     return false;
   }
   return session.handleResourceChange(update);
+}
+
+/**
+ * Reconciles a single active `TimelineLiveSession` by `sequenceId`.
+ * Returns `true` when an active non-disposed session was found and reconciled.
+ */
+export async function reconcileTimelineLiveSession(
+  sequenceId: string
+): Promise<boolean> {
+  const session = activeTimelineLiveSessions.get(sequenceId);
+  if (!session || session.isDisposed()) {
+    return false;
+  }
+  await session.reconcile();
+  return true;
+}
+
+/**
+ * Reconciles every active non-disposed `TimelineLiveSession` after a reconnect
+ * or broad resource invalidation.
+ */
+export async function reconcileAllTimelineLiveSessions(): Promise<void> {
+  const sessions = [...activeTimelineLiveSessions.values()].filter(
+    (s) => !s.isDisposed()
+  );
+  if (sessions.length === 0) {
+    return;
+  }
+  await Promise.allSettled(sessions.map((session) => session.reconcile()));
 }

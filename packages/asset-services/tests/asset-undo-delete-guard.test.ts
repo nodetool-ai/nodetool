@@ -20,7 +20,12 @@ import {
   initTestDb
 } from "@nodetool-ai/models";
 import { initPgliteDb } from "../../project-services/tests/_helpers/pglite-db.js";
-import { findSavedAssetReferences } from "../src/asset-references.js";
+import {
+  findSavedAssetReferences,
+  findUndoPayloadAssetReferences,
+  pruneDocumentUndoReferences,
+  setUndoEntriesRemovedHook
+} from "../src/asset-references.js";
 import {
   AssetInUseError,
   DAEMON_ASSET_BACKEND_CAPABILITIES,
@@ -38,6 +43,7 @@ async function insertUndoEntry(args: {
   userId?: string;
   seq: number;
   state: "applied" | "undone";
+  payloadFormat?: string;
   forwardPayload: string;
   inversePayload: string;
 }): Promise<void> {
@@ -57,7 +63,7 @@ async function insertUndoEntry(args: {
     result_revision: args.seq,
     label: `Step ${args.seq}`,
     actor_instance: "tab-1",
-    payload_format: "delta",
+    payload_format: args.payloadFormat ?? "delta",
     forward_payload: args.forwardPayload,
     inverse_payload: args.inversePayload,
     payload_bytes:
@@ -503,5 +509,173 @@ describe("DaemonAssetBackend clearUndoReferences forwarding & error mapping", ()
       undefined,
       expect.any(Object)
     );
+  });
+
+  it("ASTRA-DOC-BE-17: extracts bare asset ids from JSON patch paths and asset:// URIs from unified diffs", async () => {
+    const patchAssetId = "a".repeat(32);
+    const arrayPatchAssetId = "b".repeat(32);
+    const diffAddId = "c".repeat(32);
+    const diffDelId = "d".repeat(32);
+    const mapKeyAssetId = "e".repeat(32);
+
+    const jsonPatch = JSON.stringify([
+      { op: "replace", path: "/layers/0/asset_id", value: patchAssetId },
+      { op: "add", path: "/layers/0/asset_ids/-", value: arrayPatchAssetId },
+      { op: "replace", path: `/by_asset_id/${mapKeyAssetId}/label`, value: "Hero" }
+    ]);
+    const patchRefs = findUndoPayloadAssetReferences(jsonPatch, {
+      documentKind: "image_document",
+      payloadFormat: "patch"
+    });
+    expect(patchRefs.has(patchAssetId)).toBe(true);
+    expect(patchRefs.has(arrayPatchAssetId)).toBe(true);
+    expect(patchRefs.has(mapKeyAssetId)).toBe(true);
+
+    const unifiedDiff = [
+      "@@ -1,2 +1,2 @@",
+      `-asset://${diffDelId}.png`,
+      `+asset://${diffAddId}.png`
+    ].join("\n");
+    const diffRefs = findUndoPayloadAssetReferences(unifiedDiff, {
+      documentKind: "text-document",
+      payloadFormat: "patch"
+    });
+    expect(diffRefs.has(diffAddId)).toBe(true);
+    expect(diffRefs.has(diffDelId)).toBe(true);
+
+    // End-to-end DB guard blocks deleting assets referenced only in patch / diff undo entries.
+    await initTestDb();
+    try {
+      await Project.create<Project>({
+        id: PROJECT_ID,
+        user_id: USER_ID,
+        name: "Patch Guard"
+      });
+      const patchAsset = await Asset.create<Asset>({
+        id: patchAssetId,
+        user_id: USER_ID,
+        project_id: PROJECT_ID,
+        name: "layer.png",
+        content_type: "image/png"
+      });
+      const diffAsset = await Asset.create<Asset>({
+        id: diffAddId,
+        user_id: USER_ID,
+        project_id: PROJECT_ID,
+        name: "inline.png",
+        content_type: "image/png"
+      });
+      await insertUndoEntry({
+        kind: "image_document",
+        documentId: "sk_patch_1",
+        seq: 1,
+        state: "applied",
+        payloadFormat: "patch",
+        forwardPayload: jsonPatch,
+        inversePayload: "[]"
+      });
+      await insertUndoEntry({
+        kind: "text-document",
+        documentId: "txt_diff_1",
+        seq: 1,
+        state: "applied",
+        payloadFormat: "patch",
+        forwardPayload: unifiedDiff,
+        inversePayload: ""
+      });
+
+      const patchHits = await findSavedAssetReferences(USER_ID, [patchAsset.id]);
+      expect(patchHits).toHaveLength(1);
+      expect(patchHits[0]?.kind).toBe("document_undo_entry");
+
+      const diffHits = await findSavedAssetReferences(USER_ID, [diffAsset.id]);
+      expect(diffHits).toHaveLength(1);
+      expect(diffHits[0]?.kind).toBe("document_undo_entry");
+    } finally {
+      await closeDb();
+    }
+  });
+
+  it("ASTRA-DOC-BE-35: invokes onUndoEntriesRemoved and module hook when pruning undo references", async () => {
+    await initTestDb();
+    const removedEvents: Array<{
+      userId: string;
+      removed: ReadonlyArray<{ kind: string; documentId: string }>;
+    }> = [];
+    const globalEvents: Array<{
+      userId: string;
+      removed: ReadonlyArray<{ kind: string; documentId: string }>;
+    }> = [];
+    setUndoEntriesRemovedHook((ev) => {
+      globalEvents.push(ev);
+    });
+    try {
+      await Project.create<Project>({
+        id: PROJECT_ID,
+        user_id: USER_ID,
+        name: "Prune Hook"
+      });
+      await insertUndoEntry({
+        kind: "timeline",
+        documentId: "tl_hook_1",
+        seq: 2,
+        state: "applied",
+        forwardPayload: JSON.stringify({ asset_id: "f".repeat(32) }),
+        inversePayload: "{}"
+      });
+
+      const hits = [
+        {
+          kind: "timeline",
+          documentId: "tl_hook_1",
+          documentName: "Seq",
+          assetIds: ["f".repeat(32)],
+          maxReferencingAppliedSeq: 2,
+          minReferencingUndoneSeq: null
+        }
+      ];
+
+      await pruneDocumentUndoReferences(USER_ID, hits, {
+        onUndoEntriesRemoved: (ev) => {
+          removedEvents.push(ev);
+        }
+      });
+      expect(removedEvents).toEqual([
+        {
+          userId: USER_ID,
+          removed: [{ kind: "timeline", documentId: "tl_hook_1" }]
+        }
+      ]);
+      // Per-call override suppresses module hook.
+      expect(globalEvents).toEqual([]);
+
+      await insertUndoEntry({
+        kind: "workflow",
+        documentId: "wf_hook_2",
+        seq: 1,
+        state: "undone",
+        forwardPayload: "{}",
+        inversePayload: "{}"
+      });
+      await pruneDocumentUndoReferences(USER_ID, [
+        {
+          kind: "workflow",
+          documentId: "wf_hook_2",
+          documentName: "WF",
+          assetIds: ["f".repeat(32)],
+          maxReferencingAppliedSeq: null,
+          minReferencingUndoneSeq: 1
+        }
+      ]);
+      expect(globalEvents).toEqual([
+        {
+          userId: USER_ID,
+          removed: [{ kind: "workflow", documentId: "wf_hook_2" }]
+        }
+      ]);
+    } finally {
+      setUndoEntriesRemovedHook(null);
+      await closeDb();
+    }
   });
 });

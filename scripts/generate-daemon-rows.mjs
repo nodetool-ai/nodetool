@@ -454,7 +454,7 @@ export const RUNTIME_POLICY = [
   {
     kind: "document_revision_delta",
     table: documentRevisionDeltas,
-    operations: ["get", "list", "put", "delete"],
+    operations: [],
     fixed: ["kind", "document_id", "user_id", "revision"],
     shortText: [
       "kind",
@@ -677,8 +677,8 @@ export function describeRuntime(entry) {
     throw new Error(`${entry.kind}: table ${table} is reserved and cannot be exposed`);
   }
   const ops = entry.operations ?? [];
-  if (!Array.isArray(ops) || ops.length === 0) {
-    throw new Error(`${entry.kind}: operations must be a non-empty array`);
+  if (!Array.isArray(ops)) {
+    throw new Error(`${entry.kind}: operations must be an array`);
   }
   for (const op of ops) {
     if (!ALLOWED_OPERATIONS.has(op)) throw new Error(`${entry.kind}: unknown operation ${op}`);

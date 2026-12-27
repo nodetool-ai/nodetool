@@ -39,6 +39,7 @@ import {
 } from "./db-runtime.js";
 import {
   DocumentMutations,
+  recordLegacySaveInTx,
   removeDocumentLiveHistory
 } from "./document-mutations.js";
 import {
@@ -518,18 +519,36 @@ export class Application extends DBModel {
     if (fields.document !== undefined) parseDocumentOrThrow(fields.document);
     const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
-    const rows = await db
-      .update(applications)
-      .set({ ...fields, updated_at: now })
-      .where(
-        and(
-          eq(applications.id, id),
-          eq(applications.updated_at, expectedUpdatedAt)
+    const row = await withTransaction(async () => {
+      const rows = await db
+        .update(applications)
+        .set({
+          ...fields,
+          revision: sql`${applications.revision} + 1`,
+          updated_at: now
+        })
+        .where(
+          and(
+            eq(applications.id, id),
+            eq(applications.updated_at, expectedUpdatedAt)
+          )
         )
-      )
-      .returning();
-
-    const row = rows[0];
+        .returning();
+      const writtenRow = rows[0];
+      if (!writtenRow) return null;
+      const nextRev = writtenRow.revision ?? 1;
+      await recordLegacySaveInTx({
+        kind: "application",
+        documentId: id,
+        ownerUserId: writtenRow.user_id,
+        projectId: writtenRow.project_id,
+        beforeRevision: Math.max(0, nextRev - 1),
+        nextRevision: nextRev,
+        actorInstance: meta?.writerInstance ?? "",
+        updatedAt: writtenRow.updated_at
+      });
+      return writtenRow;
+    });
     if (!row) return null;
 
     const updated = new Application(row);

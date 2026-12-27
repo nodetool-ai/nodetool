@@ -8,6 +8,40 @@
 namespace nodetool::document_cores {
 namespace {
 
+// Largest integer exactly representable across C++, SQLite, N-API, and JS (2^53 - 1).
+constexpr std::int64_t kMaxSafeRevision = 9007199254740991LL;
+
+bool parseRevisionField(
+    const savejson::Ordered& doc,
+    std::int64_t& outRev,
+    std::string& errorMessage) {
+    if (!doc.contains("revision")) {
+        outRev = 0;
+        return true;
+    }
+    const auto& revVal = doc["revision"];
+    if (revVal.is_number_unsigned()) {
+        const auto uval = revVal.get<std::uint64_t>();
+        if (uval > static_cast<std::uint64_t>(kMaxSafeRevision)) {
+            errorMessage = "Initial revision exceeds maximum interoperable revision";
+            return false;
+        }
+        outRev = static_cast<std::int64_t>(uval);
+        return true;
+    }
+    if (revVal.is_number_integer()) {
+        const auto sval = revVal.get<std::int64_t>();
+        if (sval < 0 || sval > kMaxSafeRevision) {
+            errorMessage = "Initial revision must be between 0 and 9007199254740991";
+            return false;
+        }
+        outRev = sval;
+        return true;
+    }
+    errorMessage = "Initial revision must be a non-negative integer";
+    return false;
+}
+
 SmokeOpOutcome makeError(std::string code, std::string message, std::int64_t revision) {
     SmokeOpOutcome outcome;
     outcome.ok = false;
@@ -35,11 +69,18 @@ savejson::Ordered SmokeDocumentCore::makeDefaultDocument() {
 }
 
 SmokeOpOutcome SmokeDocumentCore::init(std::string_view initialJson) {
+    savejson::Ordered nextDoc;
+    std::int64_t nextRev = 0;
+
     if (initialJson.empty()) {
-        doc_ = makeDefaultDocument();
-        revision_ = 0;
+        nextDoc = makeDefaultDocument();
+        nextRev = 0;
     } else {
-        auto parsed = savejson::Ordered::parse(initialJson);
+        savejson::Ordered parsed;
+        std::string parseErr;
+        if (!savejson::parseStrict(initialJson, parsed, parseErr)) {
+            return makeError("invalid_json", std::move(parseErr), revision_);
+        }
         if (!parsed.is_object()) {
             return makeError("invalid_document", "Initial smoke document must be a JSON object", revision_);
         }
@@ -52,22 +93,24 @@ SmokeOpOutcome SmokeDocumentCore::init(std::string_view initialJson) {
         if (!parsed.contains("meta") || !parsed["meta"].is_object()) {
             parsed["meta"] = savejson::Ordered::object();
         }
-        std::int64_t rev = 0;
-        if (parsed.contains("revision") && parsed["revision"].is_number_integer()) {
-            rev = parsed["revision"].get<std::int64_t>();
-        } else {
-            parsed["revision"] = 0;
+        std::string revErr;
+        if (!parseRevisionField(parsed, nextRev, revErr)) {
+            return makeError("invalid_revision", std::move(revErr), revision_);
         }
-        doc_ = std::move(parsed);
-        revision_ = rev;
+        parsed["revision"] = nextRev;
+        nextDoc = std::move(parsed);
     }
 
     SmokeOpOutcome outcome;
     outcome.ok = true;
-    outcome.revision = revision_;
-    outcome.document = doc_;
+    outcome.revision = nextRev;
+    outcome.document = nextDoc;
     outcome.delta = savejson::Ordered::object();
     outcome.idMap = savejson::Ordered::object();
+
+    // Non-throwing commit after all allocating outcome fields are prepared.
+    doc_.swap(nextDoc);
+    revision_ = nextRev;
     return outcome;
 }
 
@@ -79,7 +122,11 @@ SmokeOpOutcome SmokeDocumentCore::applyOp(
         return makeError("invalid_op", "Operation JSON must not be empty", revision_);
     }
 
-    const auto op = savejson::Ordered::parse(opJson);
+    savejson::Ordered op;
+    std::string parseErr;
+    if (!savejson::parseStrict(opJson, op, parseErr)) {
+        return makeError("invalid_json", std::move(parseErr), revision_);
+    }
     if (!op.is_object() || !op.contains("type") || !op["type"].is_string()) {
         return makeError("invalid_op", "Operation must be a JSON object with string field 'type'", revision_);
     }
@@ -102,6 +149,10 @@ SmokeOpOutcome SmokeDocumentCore::applyOp(
             throw 42;
         }
         return makeError("invalid_op", "Unsupported triggerError mode", revision_);
+    }
+
+    if (revision_ < 0 || revision_ >= kMaxSafeRevision) {
+        return makeError("revision_overflow", "Document revision would overflow interoperable range", revision_);
     }
 
     savejson::Ordered nextDoc = doc_;
@@ -174,16 +225,26 @@ SmokeOpOutcome SmokeDocumentCore::applyOp(
         return makeError("unknown_op", "Unsupported smoke op type: " + type, revision_);
     }
 
-    ++revision_;
-    nextDoc["revision"] = revision_;
-    doc_ = std::move(nextDoc);
+    if (!savejson::checkDepth(nextDoc)) {
+        return makeError("max_depth_exceeded", "Document nesting depth exceeds maximum", revision_);
+    }
+
+    const std::int64_t nextRev = revision_ + 1;
+    // Synchronize the embedded revision on every transition while keeping it out of `delta`.
+    if (nextDoc.contains("revision")) {
+        nextDoc["revision"] = nextRev;
+    }
 
     SmokeOpOutcome outcome;
     outcome.ok = true;
-    outcome.revision = revision_;
-    outcome.document = doc_;
+    outcome.revision = nextRev;
+    outcome.document = nextDoc;
     outcome.delta = std::move(delta);
     outcome.idMap = std::move(idMap);
+
+    // Non-throwing commit after all allocating outcome fields are prepared.
+    doc_.swap(nextDoc);
+    revision_ = nextRev;
     return outcome;
 }
 
@@ -199,7 +260,11 @@ std::string SmokeDocumentCore::mintId(
 }
 
 std::string SmokeDocumentCore::formatJson(std::string_view jsonText, int indent) {
-    const auto parsed = savejson::Ordered::parse(jsonText);
+    savejson::Ordered parsed;
+    std::string parseErr;
+    if (!savejson::parseStrict(jsonText, parsed, parseErr)) {
+        throw std::invalid_argument(parseErr);
+    }
     return savejson::stringify(parsed, indent);
 }
 

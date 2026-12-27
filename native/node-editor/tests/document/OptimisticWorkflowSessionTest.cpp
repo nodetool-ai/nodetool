@@ -361,6 +361,139 @@ private slots:
         QVERIFY(outputs.contains(QStringLiteral("out")));
         QVERIFY(outputs.contains(QStringLiteral("other")));
     }
+
+    void offlineRetriesRetainEditAndIdSeed() {
+        // CPP-80: exhausted network retries keep inFlight_ and optimistic edit intact.
+        auto receiver = std::make_shared<InlineReceiver>();
+        auto docs = std::make_shared<ScriptedLiveDocuments>();
+        std::string lastConflict;
+        OptimisticWorkflowSession session(receiver, {
+            .onConflict = [&](std::string_view code, std::string_view) { lastConflict = std::string(code); },
+        });
+        session.setDocuments(docs);
+        session.open(makeSnapshot());
+        const std::string seed = "33333333333333333333333333333333";
+        const auto r1 = session.submitOp(addNodeOp("keepMe"), textContractJson(), "Add", {}, seed);
+        QVERIFY(r1.ok);
+        for (int i = 0; i <= OptimisticWorkflowSession::kMaxNetworkRetries; ++i) {
+            auto m = std::move(docs->pendingMutations.front());
+            docs->pendingMutations.pop_front();
+            m.complete(Error{Errc::Offline, "offline", {}, /*retryable=*/true});
+        }
+        QCOMPARE(lastConflict, std::string("network_error"));
+        QVERIFY(session.hasInFlight());
+        QVERIFY(session.hasSyncError());
+        QVERIFY(session.optimisticSnapshotJson().find("keepMe") != std::string::npos);
+        // Same mutationId and idSeed across retries.
+        for (const auto& c : docs->calls) {
+            QCOMPARE(c.mutationId, r1.mutationId);
+            QCOMPARE(c.idSeed, seed);
+        }
+    }
+
+    void failedCatchUpPreservesRetryAndRejectsStaleSnapshot() {
+        // CPP-81 & CPP-82: failed snapshot recovery preserves retryInFlightAfterCatchUp_,
+        // and delayed snapshots older than confirmedRevision are rejected.
+        auto receiver = std::make_shared<InlineReceiver>();
+        auto docs = std::make_shared<ScriptedLiveDocuments>();
+        OptimisticWorkflowSession session(receiver);
+        session.setDocuments(docs);
+        session.open(makeSnapshot(R"({"id":"wf1","name":"Initial","graph":{"nodes":[],"edges":[]}})", 10));
+
+        const auto r1 = session.submitOp(addNodeOp("n1"), textContractJson(), "Add n1");
+        QVERIFY(r1.ok);
+        auto m = std::move(docs->pendingMutations.front());
+        docs->pendingMutations.pop_front();
+        m.complete(Error{Errc::Conflict, "stale", R"({"conflictCode":"revision_conflict","currentRevision":11})"});
+        QCOMPARE(docs->pendingDeltas.size(), std::size_t{1});
+        auto d1 = std::move(docs->pendingDeltas.front());
+        docs->pendingDeltas.pop_front();
+        d1.complete(Error{Errc::Offline, "down", {}, true});
+        QCOMPARE(docs->pendingSnapshots.size(), std::size_t{1});
+        auto s1 = std::move(docs->pendingSnapshots.front());
+        docs->pendingSnapshots.pop_front();
+        s1.complete(Error{Errc::Offline, "down", {}, true});
+        QVERIFY(session.hasInFlight());
+        QVERIFY(session.hasSyncError());
+
+        // Subsequent retry recovers and rotates mutationId.
+        session.retryNow();
+        QCOMPARE(docs->pendingDeltas.size(), std::size_t{1});
+        LiveDeltasSinceResult empty;
+        empty.currentRevision = 10;
+        auto d2 = std::move(docs->pendingDeltas.front());
+        docs->pendingDeltas.pop_front();
+        d2.complete(std::move(empty));
+        QCOMPARE(docs->calls.size(), std::size_t{2});
+        QVERIFY(docs->calls[1].mutationId != r1.mutationId);
+        QCOMPARE(docs->calls[1].idSeed, r1.idSeed);
+    }
+
+    void remoteDeleteStopsFurtherEdits() {
+        // CPP-147: ChangeEvent::Deleted marks session deleted and refuses new mutations.
+        auto receiver = std::make_shared<InlineReceiver>();
+        auto docs = std::make_shared<ScriptedLiveDocuments>();
+        std::string conflictCode;
+        OptimisticWorkflowSession session(receiver, {
+            .onConflict = [&](std::string_view code, std::string_view) { conflictCode = std::string(code); },
+        });
+        session.setDocuments(docs);
+        session.open(makeSnapshot());
+        DocumentEvent del;
+        del.kind = DocumentKind::Workflow;
+        del.id = "wf1";
+        del.event = ChangeEvent::Deleted;
+        session.onRemoteEvent(del);
+        QVERIFY(session.isDeleted());
+        QCOMPARE(conflictCode, std::string("deleted"));
+        const auto after = session.submitOp(addNodeOp("nope"), textContractJson(), "Add");
+        QVERIFY(!after.ok);
+        QCOMPARE(after.errorCode, std::string("deleted"));
+    }
+
+    void workflowDocumentWeakSessionAndMetaDelta() {
+        // CPP-155 & CPP-156: metadata deltas update typed fields, and destroyed session
+        // never leaves a dangling pointer on WorkflowDocument.
+        WorkflowDocument doc;
+        QVERIFY(doc.load(QJsonObject{
+            {"id", "wf1"}, {"name", "Old"}, {"tags", QJsonArray{"a"}},
+            {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}
+        }).ok);
+        const auto res = doc.applyDeltaJson(
+            R"({"kind":"workflow","meta":{"set":{"tags":["b","c"]},"unset":["description"]}})");
+        QVERIFY(res.ok);
+        QCOMPARE(doc.snapshot().value("tags").toArray(), (QJsonArray{"b", "c"}));
+
+        {
+            auto receiver = std::make_shared<InlineReceiver>();
+            auto docs = std::make_shared<ScriptedLiveDocuments>();
+            OptimisticWorkflowSession ephemeral(receiver);
+            ephemeral.setDocuments(docs);
+            ephemeral.open(makeSnapshot());
+            doc.setLiveSession(&ephemeral);
+            QVERIFY(doc.isLiveMode());
+        }
+        QVERIFY(!doc.isLiveMode());
+        QVERIFY(doc.liveSession() == nullptr);
+    }
+
+    void redoPreservesRemainingLocalRedoBuffer() {
+        // CPP-154: redoing B after undoing C and B keeps C redoable.
+        auto receiver = std::make_shared<InlineReceiver>();
+        auto docs = std::make_shared<ScriptedLiveDocuments>();
+        OptimisticWorkflowSession session(receiver);
+        session.setDocuments(docs);
+        session.open(makeSnapshot());
+        QVERIFY(session.submitOp(addNodeOp("a"), textContractJson(), "A").ok);
+        QVERIFY(session.submitOp(addNodeOp("b"), textContractJson(), "B").ok);
+        QVERIFY(session.submitOp(addNodeOp("c"), textContractJson(), "C").ok);
+        QVERIFY(session.undo().ok); // undo C
+        QVERIFY(session.undo().ok); // undo B
+        QVERIFY(session.redo().ok); // redo B
+        QVERIFY(session.canRedo()); // C must remain redoable!
+        QVERIFY(session.redo().ok); // redo C
+        QVERIFY(session.optimisticSnapshotJson().find("\"c\"") != std::string::npos);
+    }
 };
 
 QTEST_MAIN(OptimisticWorkflowSessionTest)

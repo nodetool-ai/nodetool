@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -182,10 +183,20 @@ bool applyRemove(
             errorMessage = "JSON patch remove key not found: " + leaf;
             return false;
         }
+        const bool isLast = (std::next(it) == parent->end());
         removedOut = *it;
-        Ordered invVal = *it;
-        parent->erase(it);
-        inverseOps.push_back(makePatchOp("add", path, std::move(invVal)));
+        if (isLast) {
+            Ordered invVal = *it;
+            parent->erase(it);
+            inverseOps.push_back(makePatchOp("add", path, std::move(invVal)));
+        } else {
+            // Re-adding a non-last object key appends it at the end, so restore
+            // the original serialized key order by replacing the parent object.
+            Ordered oldParent = *parent;
+            std::vector<std::string> parentTokens(tokens.begin(), tokens.end() - 1);
+            parent->erase(it);
+            inverseOps.push_back(makePatchOp("replace", formatJsonPointer(parentTokens), std::move(oldParent)));
+        }
         return true;
     }
     if (parent->is_array()) {
@@ -272,8 +283,42 @@ void diffJsonRecursive(
         return;
     }
     if (before.is_object() && after.is_object()) {
+        // Check whether removing absent keys and appending new keys in `after`
+        // order yields the exact serialized key order of `after`.
+        std::vector<std::string_view> simulatedOrder;
+        simulatedOrder.reserve(after.size());
+        for (const auto& [key, val] : before.items()) {
+            (void)val;
+            if (after.contains(key)) {
+                simulatedOrder.push_back(key);
+            }
+        }
+        for (const auto& [key, val] : after.items()) {
+            (void)val;
+            if (!before.contains(key)) {
+                simulatedOrder.push_back(key);
+            }
+        }
+        bool orderMatches = (simulatedOrder.size() == after.size());
+        if (orderMatches) {
+            std::size_t idx = 0;
+            for (const auto& [key, val] : after.items()) {
+                (void)val;
+                if (simulatedOrder[idx] != key) {
+                    orderMatches = false;
+                    break;
+                }
+                ++idx;
+            }
+        }
+        if (!orderMatches) {
+            ops.push_back(makePatchOp("replace", formatJsonPointer(pathTokens), after));
+            return;
+        }
+
         // 1. Remove keys absent in `after`.
         for (const auto& [key, val] : before.items()) {
+            (void)val;
             if (!after.contains(key)) {
                 pathTokens.push_back(key);
                 ops.push_back(makePatchOp("remove", formatJsonPointer(pathTokens)));
@@ -581,6 +626,18 @@ struct ParsedHunk {
     std::vector<RawDiffLine> lines;
 };
 
+bool normalizeHunkStart(std::size_t start, std::size_t count, std::size_t& outIdx) noexcept {
+    if (count == 0U) {
+        outIdx = start;
+        return true;
+    }
+    if (start == 0U) {
+        return false;
+    }
+    outIdx = start - 1U;
+    return true;
+}
+
 bool parseUnifiedDiffText(
     std::string_view diffText,
     std::vector<ParsedHunk>& outHunks,
@@ -609,6 +666,12 @@ bool parseUnifiedDiffText(
         ++idx;
     }
 
+    bool seenNoNewlineOld = false;
+    bool seenNoNewlineNew = false;
+    std::size_t prevOldEnd = 0;
+    std::size_t prevNewEnd = 0;
+    bool hasPrevHunk = false;
+
     while (idx < rawLines.size()) {
         if (rawLines[idx].empty() && idx + 1U == rawLines.size()) {
             break;
@@ -618,6 +681,33 @@ bool parseUnifiedDiffText(
             errorMessage = "Malformed unified diff hunk header";
             return false;
         }
+        std::size_t oldIdx = 0;
+        std::size_t newIdx = 0;
+        if (!normalizeHunkStart(hunk.oldStart, hunk.oldCount, oldIdx) ||
+            !normalizeHunkStart(hunk.newStart, hunk.newCount, newIdx)) {
+            errorMessage = "Invalid unified diff hunk coordinates";
+            return false;
+        }
+        if (!hasPrevHunk) {
+            if (oldIdx != newIdx) {
+                errorMessage = "Inconsistent unified diff destination coordinates";
+                return false;
+            }
+        } else {
+            if (oldIdx < prevOldEnd || newIdx < prevNewEnd ||
+                (oldIdx - prevOldEnd) != (newIdx - prevNewEnd)) {
+                errorMessage = "Inconsistent unified diff destination coordinates";
+                return false;
+            }
+        }
+        constexpr std::size_t kMaxSize = std::numeric_limits<std::size_t>::max();
+        if (oldIdx > kMaxSize - hunk.oldCount || newIdx > kMaxSize - hunk.newCount) {
+            errorMessage = "Unified diff hunk coordinate overflow";
+            return false;
+        }
+        prevOldEnd = oldIdx + hunk.oldCount;
+        prevNewEnd = newIdx + hunk.newCount;
+        hasPrevHunk = true;
         ++idx;
 
         std::size_t seenOld = 0;
@@ -632,7 +722,18 @@ bool parseUnifiedDiffText(
                     errorMessage = "Unexpected no-newline marker at start of hunk";
                     return false;
                 }
-                hunk.lines.back().hasNewline = false;
+                RawDiffLine& prev = hunk.lines.back();
+                if (!prev.hasNewline) {
+                    errorMessage = "Duplicate no-newline marker in unified diff hunk";
+                    return false;
+                }
+                prev.hasNewline = false;
+                if (prev.tag == ' ' || prev.tag == '-') {
+                    seenNoNewlineOld = true;
+                }
+                if (prev.tag == ' ' || prev.tag == '+') {
+                    seenNoNewlineNew = true;
+                }
                 ++idx;
                 continue;
             }
@@ -643,6 +744,14 @@ bool parseUnifiedDiffText(
             const char tag = line[0];
             if (tag != ' ' && tag != '-' && tag != '+') {
                 errorMessage = "Invalid unified diff line prefix";
+                return false;
+            }
+            if ((tag == ' ' || tag == '-') && seenNoNewlineOld) {
+                errorMessage = "Unified diff has old-side line after no-newline marker";
+                return false;
+            }
+            if ((tag == ' ' || tag == '+') && seenNoNewlineNew) {
+                errorMessage = "Unified diff has new-side line after no-newline marker";
                 return false;
             }
             hunk.lines.push_back(RawDiffLine{tag, std::string(line.substr(1U)), true});
@@ -894,7 +1003,7 @@ JsonPatchOutcome applyJsonPatch(
                 out.failedIndex = i;
                 return out;
             }
-            if (*target != opObj["value"]) {
+            if (!savejson::jsonSemanticEqual(*target, opObj["value"])) {
                 out.errorCode = "test_failed";
                 out.errorMessage = "JSON patch 'test' value mismatch at " + path;
                 out.failedIndex = i;
@@ -903,6 +1012,13 @@ JsonPatchOutcome applyJsonPatch(
         } else {
             out.errorCode = "invalid_patch_op";
             out.errorMessage = "Unsupported RFC 6902 op: " + opName;
+            out.failedIndex = i;
+            return out;
+        }
+
+        if (!savejson::checkDepth(working, savejson::kMaxJsonDepth)) {
+            out.errorCode = "max_depth_exceeded";
+            out.errorMessage = "JSON patch result exceeds maximum nesting depth";
             out.failedIndex = i;
             return out;
         }
@@ -933,11 +1049,10 @@ JsonPatchOutcome applyStoredJsonPatchPayload(
     std::string_view payload) {
     JsonPatchOutcome out;
     Ordered parsed;
-    try {
-        parsed = Ordered::parse(payload);
-    } catch (const nlohmann::json::exception& ex) {
+    std::string parseErr;
+    if (!savejson::parseStrict(payload, parsed, parseErr)) {
         out.errorCode = "invalid_json";
-        out.errorMessage = ex.what();
+        out.errorMessage = std::move(parseErr);
         return out;
     }
 
@@ -1011,10 +1126,15 @@ std::string computeUnifiedDiff(
     if (before == after) {
         return {};
     }
-    const int ctx = std::max(0, contextLines);
     const std::vector<TextLine> a = splitTextLines(before);
     const std::vector<TextLine> b = splitTextLines(after);
     const std::vector<EditStep> steps = computeLineDiffSteps(a, b);
+    const std::size_t ctx = contextLines > 0
+                                ? std::min(static_cast<std::size_t>(contextLines), steps.size())
+                                : 0U;
+    const std::size_t maxMergeEq = (ctx > (std::numeric_limits<std::size_t>::max() / 2U))
+                                       ? std::numeric_limits<std::size_t>::max()
+                                       : (ctx * 2U);
 
     // Group non-equal edit indices into hunks separated by more than 2*ctx equal steps.
     struct HunkSpan {
@@ -1038,16 +1158,14 @@ std::string computeUnifiedDiff(
                 ++scan;
                 ++eqRun;
             }
-            if (scan < steps.size() && eqRun <= static_cast<std::size_t>(2 * ctx)) {
+            if (scan < steps.size() && eqRun <= maxMergeEq) {
                 editEnd = scan + 1U;
             } else {
                 break;
             }
         }
-        const std::size_t hStart = (editStart > static_cast<std::size_t>(ctx))
-                                       ? (editStart - static_cast<std::size_t>(ctx))
-                                       : 0U;
-        const std::size_t hEnd = std::min(steps.size(), editEnd + static_cast<std::size_t>(ctx));
+        const std::size_t hStart = (editStart > ctx) ? (editStart - ctx) : 0U;
+        const std::size_t hEnd = (steps.size() - editEnd > ctx) ? (editEnd + ctx) : steps.size();
         spans.push_back(HunkSpan{hStart, hEnd});
         i = editEnd;
     }
@@ -1227,9 +1345,14 @@ TextPatchOutcome applyUnifiedDiff(
 
     std::size_t cursor = 0;
     for (const auto& hunk : hunks) {
-        const std::size_t targetOldIdx = (hunk.oldCount == 0U)
-                                             ? hunk.oldStart
-                                             : (hunk.oldStart > 0U ? hunk.oldStart - 1U : 0U);
+        std::size_t targetOldIdx = 0;
+        std::size_t targetNewIdx = 0;
+        if (!normalizeHunkStart(hunk.oldStart, hunk.oldCount, targetOldIdx) ||
+            !normalizeHunkStart(hunk.newStart, hunk.newCount, targetNewIdx)) {
+            out.errorCode = "invalid_diff";
+            out.errorMessage = "Invalid unified diff hunk coordinates";
+            return out;
+        }
         if (targetOldIdx < cursor || targetOldIdx > beforeLines.size()) {
             out.errorCode = "diff_hunk_out_of_range";
             out.errorMessage = "Unified diff hunk start out of range";
@@ -1238,6 +1361,11 @@ TextPatchOutcome applyUnifiedDiff(
         while (cursor < targetOldIdx) {
             afterLines.push_back(beforeLines[cursor]);
             ++cursor;
+        }
+        if (afterLines.size() != targetNewIdx) {
+            out.errorCode = "invalid_diff";
+            out.errorMessage = "Unified diff destination coordinate does not match output line count";
+            return out;
         }
 
         for (const auto& line : hunk.lines) {
@@ -1271,6 +1399,14 @@ TextPatchOutcome applyUnifiedDiff(
         ++cursor;
     }
 
+    for (std::size_t i = 0; i + 1U < afterLines.size(); ++i) {
+        if (!afterLines[i].hasNewline) {
+            out.errorCode = "diff_unterminated_line";
+            out.errorMessage = "Unified diff result contains an unterminated non-final line";
+            return out;
+        }
+    }
+
     std::string nextText = joinTextLines(afterLines);
     out.ok = true;
     out.changed = (nextText != before);
@@ -1285,9 +1421,37 @@ TextPatchOutcome applyLineSplice(
     std::size_t startLine,
     std::size_t deleteCount,
     const std::vector<std::string>& insertLines) {
+    struct SpliceLine {
+        std::string content;
+        std::string eol;
+    };
+
     TextPatchOutcome out;
-    std::vector<TextLine> lines = splitTextLines(before);
-    const bool hadTrailingNewline = lines.empty() ? false : lines.back().hasNewline;
+    std::vector<SpliceLine> lines;
+    std::string docEol;
+    if (!before.empty()) {
+        std::size_t pos = 0;
+        while (pos < before.size()) {
+            const std::size_t nl = before.find('\n', pos);
+            if (nl == std::string_view::npos) {
+                lines.push_back(SpliceLine{std::string(before.substr(pos)), {}});
+                break;
+            }
+            const bool isCrlf = (nl > pos && before[nl - 1U] == '\r');
+            std::string eol = isCrlf ? std::string("\r\n") : std::string("\n");
+            if (docEol.empty()) {
+                docEol = eol;
+            }
+            const std::size_t contentLen = isCrlf ? (nl - 1U - pos) : (nl - pos);
+            lines.push_back(SpliceLine{std::string(before.substr(pos, contentLen)), std::move(eol)});
+            pos = nl + 1U;
+        }
+    }
+    if (docEol.empty()) {
+        docEol = "\n";
+    }
+    const bool hadTrailingNewline = lines.empty() ? false : !lines.back().eol.empty();
+    const std::string tailEol = hadTrailingNewline ? lines.back().eol : std::string{};
 
     if (startLine > lines.size() || deleteCount > lines.size() - startLine) {
         out.errorCode = "line_range_out_of_bounds";
@@ -1295,30 +1459,52 @@ TextPatchOutcome applyLineSplice(
         return out;
     }
 
-    std::vector<TextLine> nextLines;
+    // Prefer the replaced line's terminator when non-empty; otherwise fall back
+    // to the document's established line-ending convention.
+    std::string insertEol = docEol;
+    if (deleteCount > 0U && !lines[startLine].eol.empty()) {
+        insertEol = lines[startLine].eol;
+    }
+
+    std::vector<SpliceLine> nextLines;
     nextLines.reserve(lines.size() - deleteCount + insertLines.size());
     for (std::size_t i = 0; i < startLine; ++i) {
         nextLines.push_back(lines[i]);
     }
     for (const std::string& inserted : insertLines) {
-        nextLines.push_back(TextLine{inserted, true});
+        std::string lineEol = insertEol;
+        if (!inserted.empty() && inserted.back() == '\r' && lineEol == "\r\n") {
+            lineEol = "\n";
+        }
+        nextLines.push_back(SpliceLine{inserted, std::move(lineEol)});
     }
     for (std::size_t i = startLine + deleteCount; i < lines.size(); ++i) {
         nextLines.push_back(lines[i]);
     }
 
-    // Normalize line endings: all non-final lines have '\n'; preserve original
-    // trailing newline state for non-empty result (default false for empty->non-empty
-    // unless before was non-empty with trailing newline).
+    std::size_t total = 0;
     for (std::size_t i = 0; i < nextLines.size(); ++i) {
         if (i + 1U < nextLines.size()) {
-            nextLines[i].hasNewline = true;
+            if (nextLines[i].eol.empty()) {
+                nextLines[i].eol = docEol;
+            }
         } else {
-            nextLines[i].hasNewline = lines.empty() ? false : hadTrailingNewline;
+            if (lines.empty() || !hadTrailingNewline) {
+                nextLines[i].eol.clear();
+            } else if (nextLines[i].eol.empty()) {
+                nextLines[i].eol = tailEol;
+            }
         }
+        total += nextLines[i].content.size() + nextLines[i].eol.size();
     }
 
-    std::string nextText = joinTextLines(nextLines);
+    std::string nextText;
+    nextText.reserve(total);
+    for (const auto& line : nextLines) {
+        nextText.append(line.content);
+        nextText.append(line.eol);
+    }
+
     std::string fwd = computeUnifiedDiff(before, nextText);
     std::string inv = computeUnifiedDiff(nextText, before);
     out.ok = true;
@@ -1370,26 +1556,23 @@ TextPatchOutcome applyStoredTextPatchPayload(
     // JSON envelope check first when payload starts with '{'.
     std::size_t firstNonWs = payload.find_first_not_of(" \t\r\n");
     if (firstNonWs != std::string_view::npos && payload[firstNonWs] == '{') {
-        try {
-            const Ordered parsed = Ordered::parse(payload);
-            if (parsed.is_object()) {
-                const std::string format = parsed.value("format", std::string{});
-                if (format == "unified_diff" && parsed.contains("diff") && parsed["diff"].is_string()) {
-                    return applyUnifiedDiff(text, parsed["diff"].get<std::string>());
-                }
-                if (format == "replace" && parsed.contains("text") && parsed["text"].is_string()) {
-                    const std::string nextText = parsed["text"].get<std::string>();
-                    TextPatchOutcome out;
-                    out.ok = true;
-                    out.changed = (nextText != text);
-                    out.text = nextText;
-                    out.unifiedDiff = computeUnifiedDiff(text, nextText);
-                    out.inverseDiff = computeUnifiedDiff(nextText, text);
-                    return out;
-                }
+        Ordered parsed;
+        std::string parseErr;
+        if (savejson::parseStrict(payload, parsed, parseErr) && parsed.is_object()) {
+            const std::string format = parsed.value("format", std::string{});
+            if (format == "unified_diff" && parsed.contains("diff") && parsed["diff"].is_string()) {
+                return applyUnifiedDiff(text, parsed["diff"].get<std::string>());
             }
-        } catch (const nlohmann::json::exception&) {
-            // Fall through to unified diff parser if not valid JSON.
+            if (format == "replace" && parsed.contains("text") && parsed["text"].is_string()) {
+                const std::string nextText = parsed["text"].get<std::string>();
+                TextPatchOutcome out;
+                out.ok = true;
+                out.changed = (nextText != text);
+                out.text = nextText;
+                out.unifiedDiff = computeUnifiedDiff(text, nextText);
+                out.inverseDiff = computeUnifiedDiff(nextText, text);
+                return out;
+            }
         }
     }
     return applyUnifiedDiff(text, payload);

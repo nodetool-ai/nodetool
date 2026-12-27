@@ -21,6 +21,12 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFileCallback);
 
 export const TIMELINE_RENDER_ERROR_CODE = "timeline_render_binary_not_installed";
+export const TIMELINE_RENDER_UNSUPPORTED_COMMAND_CODE =
+  "timeline_render_unsupported_command";
+export const TIMELINE_RENDER_UNSUPPORTED_FEATURE_CODE =
+  "timeline_render_unsupported_feature";
+export const TIMELINE_RENDER_EMPTY_OUTPUT_CODE =
+  "timeline_render_empty_output";
 export const DEFAULT_TIMELINE_RENDER_TIMEOUT_MS = 60_000;
 
 export type TimelineRenderMode = "stills" | "frame-server";
@@ -59,6 +65,10 @@ export interface HeadlessTimelineRenderRequest {
   readonly width?: number;
   readonly height?: number;
   readonly mode?: TimelineRenderMode;
+  readonly sheet?: boolean;
+  readonly pass?: string;
+  readonly motionBlurSamples?: number;
+  readonly shutterAngle?: number;
 }
 
 export interface TimelineRenderUnavailableError {
@@ -87,10 +97,15 @@ export interface TimelineRenderSuccessResult {
 
 export interface TimelineRenderFailedResult {
   readonly ok: false;
-  readonly error: "timeline_render_failed";
+  readonly error:
+    | "timeline_render_failed"
+    | typeof TIMELINE_RENDER_UNSUPPORTED_COMMAND_CODE
+    | typeof TIMELINE_RENDER_UNSUPPORTED_FEATURE_CODE
+    | typeof TIMELINE_RENDER_EMPTY_OUTPUT_CODE;
   readonly mode: TimelineRenderMode;
   readonly binary: string;
   readonly message: string;
+  readonly supported_commands?: string[];
 }
 
 export type HeadlessTimelineRenderResult =
@@ -304,9 +319,70 @@ function parseFrameEntries(
   return frames;
 }
 
+function extractSupportedCommands(parsed: unknown): string[] | null {
+  if (typeof parsed !== "object" || parsed === null) {
+    return null;
+  }
+  const record = parsed as Record<string, unknown>;
+  const direct = record["commands"];
+  if (Array.isArray(direct)) {
+    return direct.filter((entry): entry is string => typeof entry === "string");
+  }
+  const nested =
+    typeof record["capabilities"] === "object" && record["capabilities"] !== null
+      ? (record["capabilities"] as Record<string, unknown>)["commands"]
+      : undefined;
+  if (Array.isArray(nested)) {
+    return nested.filter((entry): entry is string => typeof entry === "string");
+  }
+  return null;
+}
+
+function extractSupportedFeatures(parsed: unknown): Set<string> {
+  const features = new Set<string>();
+  if (typeof parsed !== "object" || parsed === null) {
+    return features;
+  }
+  const record = parsed as Record<string, unknown>;
+  const candidates = [
+    record["features"],
+    typeof record["capabilities"] === "object" && record["capabilities"] !== null
+      ? (record["capabilities"] as Record<string, unknown>)["features"]
+      : undefined
+  ];
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) {
+      for (const entry of candidate) {
+        if (typeof entry === "string") {
+          features.add(entry);
+        }
+      }
+    } else if (typeof candidate === "object" && candidate !== null) {
+      for (const [key, value] of Object.entries(candidate)) {
+        if (value === true) {
+          features.add(key);
+        }
+      }
+    }
+  }
+  return features;
+}
+
+function isInsideDir(filePath: string, dir: string): boolean {
+  const normalizedFile = filePath.replaceAll("\\", "/");
+  const normalizedDir = dir.replaceAll("\\", "/").replace(/\/+$/, "");
+  return normalizedFile === normalizedDir || normalizedFile.startsWith(`${normalizedDir}/`);
+}
+
 /**
  * Invoke headless `nodetool-timeline-render` (`stills` or `frame-server`).
  * Never requires an open Qt window.
+ *
+ * Probes `<binary> capabilities` first so binaries that do not implement the
+ * requested capture command (or requested render features like `sheet`,
+ * non-beauty `pass`, or `motion_blur_samples > 1`) fail with a structured
+ * unsupported error rather than silently ignoring arguments or invoking an
+ * unimplemented subcommand.
  */
 export async function invokeHeadlessTimelineRender(
   request: HeadlessTimelineRenderRequest,
@@ -322,6 +398,70 @@ export async function invokeHeadlessTimelineRender(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMELINE_RENDER_TIMEOUT_MS;
   const exec = options.exec ?? defaultExec;
 
+  // Probe capabilities before invoking capture commands.
+  let supportedCommands: string[] | null = null;
+  let supportedFeatures = new Set<string>();
+  try {
+    const capResult = await exec(binary, ["capabilities"], { timeoutMs });
+    const capJson = parseJsonOrNull(capResult.stdout);
+    supportedCommands = extractSupportedCommands(capJson);
+    supportedFeatures = extractSupportedFeatures(capJson);
+  } catch (error) {
+    return {
+      ok: false,
+      error: TIMELINE_RENDER_UNSUPPORTED_COMMAND_CODE,
+      mode,
+      binary,
+      message:
+        `nodetool-timeline-render failed capability probe before invoking "${mode}": ` +
+        (error instanceof Error ? error.message : String(error))
+    };
+  }
+
+  if (supportedCommands === null || !supportedCommands.includes(mode)) {
+    return {
+      ok: false,
+      error: TIMELINE_RENDER_UNSUPPORTED_COMMAND_CODE,
+      mode,
+      binary,
+      ...(supportedCommands !== null && { supported_commands: supportedCommands }),
+      message:
+        `nodetool-timeline-render does not advertise "${mode}" command support ` +
+        `(available: ${supportedCommands?.join(", ") || "none"}).`
+    };
+  }
+
+  const unsupportedFeatures: string[] = [];
+  if (request.sheet === true && !supportedFeatures.has("sheet")) {
+    unsupportedFeatures.push("sheet");
+  }
+  if (
+    request.pass !== undefined &&
+    request.pass !== "beauty" &&
+    !supportedFeatures.has(`pass:${request.pass}`) &&
+    !supportedFeatures.has("passes")
+  ) {
+    unsupportedFeatures.push(`pass=${request.pass}`);
+  }
+  if (
+    request.motionBlurSamples !== undefined &&
+    request.motionBlurSamples > 1 &&
+    !supportedFeatures.has("motion_blur")
+  ) {
+    unsupportedFeatures.push("motion_blur_samples");
+  }
+  if (unsupportedFeatures.length > 0) {
+    return {
+      ok: false,
+      error: TIMELINE_RENDER_UNSUPPORTED_FEATURE_CODE,
+      mode,
+      binary,
+      message:
+        `nodetool-timeline-render does not support requested feature(s): ` +
+        unsupportedFeatures.join(", ")
+    };
+  }
+
   if (mode === "frame-server") {
     const payload = JSON.stringify({
       command: "capture_frames",
@@ -329,7 +469,15 @@ export async function invokeHeadlessTimelineRender(
       ...(request.document !== undefined && { document: request.document }),
       times_ms: times,
       ...(request.width !== undefined && { width: request.width }),
-      ...(request.height !== undefined && { height: request.height })
+      ...(request.height !== undefined && { height: request.height }),
+      ...(request.sheet !== undefined && { sheet: request.sheet }),
+      ...(request.pass !== undefined && { pass: request.pass }),
+      ...(request.motionBlurSamples !== undefined && {
+        motion_blur_samples: request.motionBlurSamples
+      }),
+      ...(request.shutterAngle !== undefined && {
+        shutter_angle: request.shutterAngle
+      })
     });
     try {
       const result = await exec(binary, ["frame-server", "--stdio"], {
@@ -338,6 +486,15 @@ export async function invokeHeadlessTimelineRender(
       });
       const parsed = parseJsonOrNull(result.stdout);
       const frames = parseFrameEntries(parsed, times);
+      if (frames.length === 0) {
+        return {
+          ok: false,
+          error: TIMELINE_RENDER_EMPTY_OUTPUT_CODE,
+          mode,
+          binary,
+          message: "nodetool-timeline-render frame-server returned zero frames."
+        };
+      }
       return {
         ok: true,
         mode,
@@ -371,12 +528,41 @@ export async function invokeHeadlessTimelineRender(
       "--times",
       times.join(","),
       ...(request.width !== undefined ? ["--width", String(request.width)] : []),
-      ...(request.height !== undefined ? ["--height", String(request.height)] : [])
+      ...(request.height !== undefined ? ["--height", String(request.height)] : []),
+      ...(request.sheet === true ? ["--sheet"] : []),
+      ...(request.pass !== undefined && request.pass !== "beauty"
+        ? ["--pass", request.pass]
+        : []),
+      ...(request.motionBlurSamples !== undefined && request.motionBlurSamples > 1
+        ? ["--motion-blur-samples", String(request.motionBlurSamples)]
+        : []),
+      ...(request.shutterAngle !== undefined && request.motionBlurSamples !== undefined && request.motionBlurSamples > 1
+        ? ["--shutter-angle", String(request.shutterAngle)]
+        : [])
     ];
     const result = await exec(binary, args, { timeoutMs });
     const parsed = parseJsonOrNull(result.stdout);
-    let frames = parseFrameEntries(parsed, times);
-    if (frames.length === 0) {
+    const parsedFrames = parseFrameEntries(parsed, times);
+    let frames: TimelineRenderFrameEntry[];
+    if (parsedFrames.length > 0) {
+      frames = await Promise.all(
+        parsedFrames.map(async (frame) => {
+          if (
+            frame.path &&
+            !frame.data_base64 &&
+            isInsideDir(frame.path, workDir)
+          ) {
+            const bytes = await readFile(frame.path);
+            const { path: _tempPath, ...rest } = frame;
+            return {
+              ...rest,
+              data_base64: bytes.toString("base64")
+            };
+          }
+          return frame;
+        })
+      );
+    } else {
       const files = await readdir(outDir).catch(() => [] as string[]);
       const pngs = files.filter((file) => file.endsWith(".png")).sort();
       frames = await Promise.all(
@@ -389,6 +575,15 @@ export async function invokeHeadlessTimelineRender(
           };
         })
       );
+    }
+    if (frames.length === 0) {
+      return {
+        ok: false,
+        error: TIMELINE_RENDER_EMPTY_OUTPUT_CODE,
+        mode,
+        binary,
+        message: "nodetool-timeline-render stills returned zero frames."
+      };
     }
     return {
       ok: true,

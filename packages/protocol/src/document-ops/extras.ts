@@ -246,14 +246,18 @@ export const sketchDocumentDeltaSchema = z.object({
   bindings: z
     .object({
       removed: z.array(z.string()).optional(),
-      upserted: z.array(z.record(z.string(), z.unknown())).optional()
+      upserted: z.array(z.record(z.string(), z.unknown())).optional(),
+      order: z.array(z.string()).optional()
     })
     .optional(),
   canvas: z
     .object({
       width: finiteNumber.positive().optional(),
       height: finiteNumber.positive().optional(),
-      backgroundColor: z.string().optional()
+      backgroundColor: z.string().optional(),
+      unset: z.array(z.string()).optional(),
+      replaced: z.boolean().optional(),
+      canvas: z.record(z.string(), z.unknown()).nullable().optional()
     })
     .optional(),
   meta: metaPatchDeltaSchema.optional()
@@ -436,24 +440,28 @@ export const applicationDocumentDeltaSchema = z.object({
   operations: z
     .object({
       removed: z.array(z.string()).optional(),
-      upserted: z.array(z.record(z.string(), z.unknown())).optional()
+      upserted: z.array(z.record(z.string(), z.unknown())).optional(),
+      order: z.array(z.string()).optional()
     })
     .optional(),
   variables: z
     .object({
       removed: z.array(z.string()).optional(),
-      upserted: z.array(z.record(z.string(), z.unknown())).optional()
+      upserted: z.array(z.record(z.string(), z.unknown())).optional(),
+      order: z.array(z.string()).optional()
     })
     .optional(),
   resources: z
     .object({
       removed: z.array(z.string()).optional(),
-      upserted: z.array(z.record(z.string(), z.unknown())).optional()
+      upserted: z.array(z.record(z.string(), z.unknown())).optional(),
+      order: z.array(z.string()).optional()
     })
     .optional(),
   ui: z
     .object({
       replaced: z.boolean().optional(),
+      ui: z.record(z.string(), z.unknown()).optional(),
       nodesRemoved: z.array(z.string()).optional(),
       nodesUpserted: z.array(z.record(z.string(), z.unknown())).optional(),
       rootProps: z.record(z.string(), z.unknown()).optional()
@@ -580,28 +588,34 @@ export const jsScriptDocumentDeltaSchema = z.object({
   code: z
     .object({
       replaced: z.boolean().optional(),
+      unifiedDiff: z.string().optional(),
       startOffset: nonNegInt.optional(),
       endOffset: nonNegInt.optional(),
       insertText: z.string().optional(),
-      byteLength: nonNegInt.optional()
+      code: z.string().optional(),
+      byteLength: nonNegInt.optional(),
+      contentHash: sha256HexSchema.optional()
     })
     .optional(),
   inputs: z
     .object({
       removed: z.array(z.string()).optional(),
-      upserted: z.array(jsScriptPort).optional()
+      upserted: z.array(jsScriptPort).optional(),
+      order: z.array(z.string()).optional()
     })
     .optional(),
   outputs: z
     .object({
       removed: z.array(z.string()).optional(),
-      upserted: z.array(jsScriptPort).optional()
+      upserted: z.array(jsScriptPort).optional(),
+      order: z.array(z.string()).optional()
     })
     .optional(),
   tests: z
     .object({
       removed: z.array(z.string()).optional(),
-      upserted: z.array(z.record(z.string(), z.unknown())).optional()
+      upserted: z.array(z.record(z.string(), z.unknown())).optional(),
+      order: z.array(z.string()).optional()
     })
     .optional(),
   meta: metaPatchDeltaSchema.optional()
@@ -967,10 +981,20 @@ export const model3dSetFigureOpSchema = z.looseObject({
   pose: z.string().optional(),
   height: finiteNumber.positive().optional()
 });
+export const model3dPoseFigureAimSchema = z
+  .object({
+    leftArm: vec3Schema.optional(),
+    rightArm: vec3Schema.optional()
+  })
+  .strict();
+
 export const model3dPoseFigureOpSchema = z.looseObject({
   op: z.literal("pose_figure"),
   target: nonEmptyId,
   reset: z.boolean().optional(),
+  bones: z.record(nonEmptyId, vec3Schema).optional(),
+  lookAt: vec3Schema.optional(),
+  aim: model3dPoseFigureAimSchema.optional(),
   joints: z.record(z.string(), z.unknown()).optional()
 });
 export const model3dKeyFigurePoseOpSchema = z.looseObject({
@@ -979,6 +1003,9 @@ export const model3dKeyFigurePoseOpSchema = z.looseObject({
   atMs: finiteNumber.nonnegative().optional(),
   pose: z.string().optional(),
   clear: z.boolean().optional(),
+  bones: z.record(nonEmptyId, vec3Schema).optional(),
+  lookAt: vec3Schema.optional(),
+  aim: model3dPoseFigureAimSchema.optional(),
   joints: z.record(z.string(), z.unknown()).optional()
 });
 export const model3dSetCameraOpSchema = z.looseObject({
@@ -1032,7 +1059,8 @@ export const model3dDocumentDeltaSchema = z.object({
   objects: z
     .object({
       removed: z.array(z.string()).optional(),
-      upserted: z.array(z.record(z.string(), z.unknown())).optional()
+      upserted: z.array(z.record(z.string(), z.unknown())).optional(),
+      order: z.array(z.string()).optional()
     })
     .optional(),
   selectedTarget: z.string().nullable().optional(),

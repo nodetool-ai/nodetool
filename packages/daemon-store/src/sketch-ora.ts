@@ -557,6 +557,20 @@ function parseContentAddressedLayerRef(value: unknown): string | null {
   return value.slice(SKETCH_LAYER_BLOB_REF_PREFIX.length);
 }
 
+async function reconcileBlobRefForBytes(
+  holder: Record<string, unknown>,
+  key: string,
+  bytes: Uint8Array
+): Promise<void> {
+  if (key !== "data" || !("blobRef" in holder)) return;
+  if (globalThis.crypto?.subtle) {
+    const sha = await sha256HexBytesPortable(bytes);
+    holder["blobRef"] = `${SKETCH_LAYER_BLOB_REF_PREFIX}${sha}`;
+  } else {
+    delete holder["blobRef"];
+  }
+}
+
 async function externalizeLayerData(
   holder: Record<string, unknown>,
   key: string,
@@ -565,25 +579,26 @@ async function externalizeLayerData(
   readLayerBlob?: SketchLayerBlobReader
 ): Promise<{ path: string; envelope: Record<string, unknown> | null } | null> {
   const value = holder[key];
-  const blobHash =
-    parseContentAddressedLayerRef(value) ??
-    (key === "data" ? parseContentAddressedLayerRef(holder["blobRef"]) : null);
-  if (blobHash !== null) {
+  const directHash = parseContentAddressedLayerRef(value);
+  if (directHash !== null) {
     if (!readLayerBlob) {
       throw new Error(
-        `Sketch layer references content-addressed blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${blobHash}" but no readLayerBlob callback was provided`
+        `Sketch layer references content-addressed blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${directHash}" but no readLayerBlob callback was provided`
       );
     }
-    const blobBytes = await readLayerBlob(blobHash);
+    const blobBytes = await readLayerBlob(directHash);
     if (!blobBytes) {
       throw new Error(
-        `Missing content-addressed sketch layer blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${blobHash}"`
+        `Missing content-addressed sketch layer blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${directHash}"`
       );
     }
     const ext = detectImageExtension(blobBytes);
     const path = `${basePath}.${ext}`;
     images.set(path, blobBytes);
     holder[key] = path;
+    if (key === "data" && "blobRef" in holder) {
+      holder["blobRef"] = `${SKETCH_LAYER_BLOB_REF_PREFIX}${directHash}`;
+    }
     return { path, envelope: null };
   }
   const bare = parseRasterDataUrl(value);
@@ -591,37 +606,66 @@ async function externalizeLayerData(
     const path = `${basePath}.${bare.ext}`;
     images.set(path, bare.bytes);
     holder[key] = path;
+    await reconcileBlobRefForBytes(holder, key, bare.bytes);
     return { path, envelope: null };
   }
   const envelope = parseLayerEnvelope(value);
-  if (!envelope) return null;
-  const innerHash = parseContentAddressedLayerRef(envelope.image);
-  if (innerHash !== null) {
+  if (envelope) {
+    const innerHash = parseContentAddressedLayerRef(envelope.image);
+    if (innerHash !== null) {
+      if (!readLayerBlob) {
+        throw new Error(
+          `Sketch layer envelope references blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${innerHash}" without readLayerBlob`
+        );
+      }
+      const blobBytes = await readLayerBlob(innerHash);
+      if (!blobBytes) {
+        throw new Error(
+          `Missing content-addressed sketch layer blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${innerHash}"`
+        );
+      }
+      const ext = detectImageExtension(blobBytes);
+      const path = `${basePath}.${ext}`;
+      images.set(path, blobBytes);
+      envelope.image = path;
+      holder[key] = { ntlayer: envelope };
+      if (key === "data" && "blobRef" in holder) {
+        holder["blobRef"] = `${SKETCH_LAYER_BLOB_REF_PREFIX}${innerHash}`;
+      }
+      return { path, envelope };
+    }
+    const inner = parseRasterDataUrl(envelope.image);
+    if (!inner) return null;
+    const path = `${basePath}.${inner.ext}`;
+    images.set(path, inner.bytes);
+    envelope.image = path;
+    holder[key] = { ntlayer: envelope };
+    await reconcileBlobRefForBytes(holder, key, inner.bytes);
+    return { path, envelope };
+  }
+  const sidecarHash =
+    key === "data" && (value === undefined || value === null || value === "")
+      ? parseContentAddressedLayerRef(holder["blobRef"])
+      : null;
+  if (sidecarHash !== null) {
     if (!readLayerBlob) {
       throw new Error(
-        `Sketch layer envelope references blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${innerHash}" without readLayerBlob`
+        `Sketch layer references content-addressed blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${sidecarHash}" but no readLayerBlob callback was provided`
       );
     }
-    const blobBytes = await readLayerBlob(innerHash);
+    const blobBytes = await readLayerBlob(sidecarHash);
     if (!blobBytes) {
       throw new Error(
-        `Missing content-addressed sketch layer blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${innerHash}"`
+        `Missing content-addressed sketch layer blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${sidecarHash}"`
       );
     }
     const ext = detectImageExtension(blobBytes);
     const path = `${basePath}.${ext}`;
     images.set(path, blobBytes);
-    envelope.image = path;
-    holder[key] = { ntlayer: envelope };
-    return { path, envelope };
+    holder[key] = path;
+    return { path, envelope: null };
   }
-  const inner = parseRasterDataUrl(envelope.image);
-  if (!inner) return null;
-  const path = `${basePath}.${inner.ext}`;
-  images.set(path, inner.bytes);
-  envelope.image = path;
-  holder[key] = { ntlayer: envelope };
-  return { path, envelope };
+  return null;
 }
 
 function isImageArchivePath(path: string): boolean {
@@ -927,28 +971,37 @@ function internalizeLayerData(
   key: string,
   archive: ReadonlyMap<string, Uint8Array>,
   budget: DecodeBudget
-): void {
+): boolean {
   const value = holder[key];
   if (typeof value === "string") {
-    if (!isImageArchivePath(value)) return;
+    if (!isImageArchivePath(value)) return false;
     const bytes = archive.get(value);
-    if (!bytes) return;
+    if (!bytes) return false;
     budget.charge(32 + base64Length(bytes.byteLength));
     holder[key] = dataUrlForPath(value, bytes);
-    return;
+    if (key === "data") {
+      delete holder["blobRef"];
+    }
+    return true;
   }
-  if (!isRecord(value) || !isRecord(value.ntlayer)) return;
+  if (!isRecord(value) || !isRecord(value.ntlayer)) return false;
   const envelope = { ...value.ntlayer };
+  let internalized = false;
   if (typeof envelope.image === "string" && isImageArchivePath(envelope.image)) {
     const bytes = archive.get(envelope.image);
-    if (!bytes) return;
+    if (!bytes) return false;
     budget.charge(32 + base64Length(bytes.byteLength));
     envelope.image = dataUrlForPath(envelope.image, bytes);
+    internalized = true;
   }
   const serialized = JSON.stringify(envelope);
   const encodedBytes = utf8Encoder.encode(serialized);
   budget.charge(ENVELOPE_PREFIX.length + base64Length(encodedBytes.byteLength));
   holder[key] = `${ENVELOPE_PREFIX}${encodeBase64(encodedBytes)}`;
+  if (internalized && key === "data") {
+    delete holder["blobRef"];
+  }
+  return internalized;
 }
 
 export async function decodeSketchOra(

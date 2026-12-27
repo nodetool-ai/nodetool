@@ -1,4 +1,4 @@
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, sql } from "drizzle-orm";
 import {
   assertValidJsScriptDocument,
   emptyJsScriptDocument,
@@ -23,6 +23,7 @@ import {
 } from "./document-file-binding.js";
 import {
   DocumentMutations,
+  recordLegacySaveInTx,
   removeDocumentLiveHistory
 } from "./document-mutations.js";
 import type {
@@ -257,15 +258,33 @@ export class JsScript extends DBModel {
     }
     const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
-    const rows = await db
-      .update(jsScripts)
-      .set({ ...fields, updated_at: now })
-      .where(
-        and(eq(jsScripts.id, id), eq(jsScripts.updated_at, expectedUpdatedAt))
-      )
-      .returning();
-
-    const row = rows[0];
+    const row = await withTransaction(async () => {
+      const rows = await db
+        .update(jsScripts)
+        .set({
+          ...fields,
+          revision: sql`${jsScripts.revision} + 1`,
+          updated_at: now
+        })
+        .where(
+          and(eq(jsScripts.id, id), eq(jsScripts.updated_at, expectedUpdatedAt))
+        )
+        .returning();
+      const writtenRow = rows[0];
+      if (!writtenRow) return null;
+      const nextRev = writtenRow.revision ?? 1;
+      await recordLegacySaveInTx({
+        kind: "jsscript",
+        documentId: id,
+        ownerUserId: writtenRow.user_id,
+        projectId: writtenRow.project_id,
+        beforeRevision: Math.max(0, nextRev - 1),
+        nextRevision: nextRev,
+        actorInstance: meta?.writerInstance ?? "",
+        updatedAt: writtenRow.updated_at
+      });
+      return writtenRow;
+    });
     if (!row) return null;
 
     const updated = new JsScript(row);

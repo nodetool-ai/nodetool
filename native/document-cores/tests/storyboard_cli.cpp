@@ -12,14 +12,6 @@ namespace {
 
 namespace savejson = nodetool::document_cores::savejson;
 
-struct StoryboardHandleDeleter {
-    void operator()(nt_sb_handle_t* handle) const noexcept {
-        nt_sb_destroy(handle);
-    }
-};
-
-using UniqueStoryboardHandle = std::unique_ptr<nt_sb_handle_t, StoryboardHandleDeleter>;
-
 savejson::Ordered runCommand(nt_sb_handle_t* handle, const savejson::Ordered& cmd) {
     const std::string action = cmd.value("action", std::string{});
     nt_doc_status_t status = NT_DOC_ERR_INVALID_ARGUMENT;
@@ -63,6 +55,18 @@ savejson::Ordered runCommand(nt_sb_handle_t* handle, const savejson::Ordered& cm
         out["status"] = static_cast<int>(NT_DOC_OK);
         out["applied"] = applied != nullptr ? std::string(applied) : std::string{};
         return out;
+    } else {
+        savejson::Ordered err = savejson::Ordered::object();
+        err["ok"] = false;
+        savejson::Ordered errObj = savejson::Ordered::object();
+        errObj["code"] = "unknown_command";
+        errObj["message"] = "Unknown storyboard CLI action: " + savejson::sanitizeUtf8(action);
+        err["error"] = std::move(errObj);
+
+        savejson::Ordered out = savejson::Ordered::object();
+        out["status"] = static_cast<int>(NT_DOC_ERR_INVALID_ARGUMENT);
+        out["json"] = savejson::stringify(err, 0);
+        return out;
     }
 
     const std::string_view jsonOut(nt_sb_last_output_ptr(handle), nt_sb_last_output_len(handle));
@@ -78,13 +82,14 @@ savejson::Ordered runCommand(nt_sb_handle_t* handle, const savejson::Ordered& cm
 // {status, json} results to stdout for cross-target equivalence tests.
 int main() {
     std::string input((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
-    const auto commands = savejson::Ordered::parse(input);
-    if (!commands.is_array()) {
+    savejson::Ordered commands;
+    std::string parseErr;
+    if (!savejson::parseStrict(input, commands, parseErr) || !commands.is_array()) {
         std::cerr << "Expected JSON array of commands on stdin\n";
         return 2;
     }
 
-    UniqueStoryboardHandle handle(nt_sb_create());
+    auto handle = nodetool::document_cores::storyboard::makeNtStoryboardHandle();
     if (!handle) {
         std::cerr << "Failed to create storyboard handle\n";
         return 1;

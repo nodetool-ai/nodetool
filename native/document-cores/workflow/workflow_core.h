@@ -3,6 +3,7 @@
 #include "common/save_json.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -45,7 +46,13 @@ public:
     WorkflowDocumentCore();
 
     // Resets document state from `initialJson` (or empty workflow if empty).
-    WorkflowOpOutcome init(std::string_view initialJson);
+    // When `includeDocument` is false, `outcome.document` is left empty to avoid copying.
+    // When `beforeCommit` is provided, it runs against the staged outcome BEFORE
+    // committing `doc_` and `revision_`; if it throws, live state is unchanged.
+    WorkflowOpOutcome init(
+        std::string_view initialJson,
+        bool includeDocument = true,
+        const std::function<void(const WorkflowOpOutcome&)>& beforeCommit = {});
 
     // Applies one canonical workflow op with deterministic `idSeed` and `batchOpIndex`.
     // `contractsJson` may be empty or a JSON object mapping nodeType -> NodeTypeContract.
@@ -53,18 +60,25 @@ public:
         std::string_view opJson,
         std::string_view idSeed,
         std::uint64_t batchOpIndex,
-        std::string_view contractsJson = {});
+        std::string_view contractsJson = {},
+        bool includeDocument = true,
+        const std::function<void(const WorkflowOpOutcome&)>& beforeCommit = {});
 
     // Applies 1..64 ops atomically with deterministic (idSeed, batchOpIndex = 0..n-1).
     // On failure, state is unchanged and `failedIndex` identifies the failing op.
     WorkflowOpOutcome applyBatch(
         std::string_view opsJson,
         std::string_view idSeed,
-        std::string_view contractsJson = {});
+        std::string_view contractsJson = {},
+        bool includeDocument = true,
+        const std::function<void(const WorkflowOpOutcome&)>& beforeCommit = {});
 
     // Applies a WorkflowDocumentDelta (e.g. remote ChangeEvent or undo/redo payload)
     // and returns the computed `inverseDelta`.
-    WorkflowApplyDeltaOutcome applyDelta(std::string_view deltaJson);
+    WorkflowApplyDeltaOutcome applyDelta(
+        std::string_view deltaJson,
+        bool includeDocument = true,
+        const std::function<void(const WorkflowApplyDeltaOutcome&)>& beforeCommit = {});
 
     // Current workflow document serialized via savejson::stringify.
     std::string getSnapshot(int indent = 0) const;

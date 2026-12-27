@@ -91,6 +91,7 @@ ChangeEvent readChangeEvent(const json& j) {
     if (const json* br = find(j, "baseRev"); br && !br->is_null()) e.baseRev = i64(*br, "event.baseRev");
     if (const json* mut = find(j, "mutationId"); mut && !mut->is_null()) e.mutationId = str(*mut, "event.mutationId");
     if (const json* dj = find(j, "deltaJson"); dj && !dj->is_null()) e.deltaJson = str(*dj, "event.deltaJson");
+    if (const json* tt = find(j, "transitionType"); tt && !tt->is_null()) e.transitionType = str(*tt, "event.transitionType");
     if (const json* hist = find(j, "history"); hist && !hist->is_null()) e.history = object(*hist, "event.history");
     if (const json* dom = find(j, "deltaOmitted"); dom && !dom->is_null()) e.deltaOmitted = boolean(*dom, "event.deltaOmitted");
     if (const json* hint = find(j, "uiHint"); hint && !hint->is_null()) {
@@ -259,6 +260,7 @@ json toJson(const ChangeEvent& v) {
     if (v.baseRev) out["baseRev"] = *v.baseRev;
     if (!v.mutationId.empty()) out["mutationId"] = v.mutationId;
     if (v.deltaJson) out["deltaJson"] = *v.deltaJson;
+    if (!v.transitionType.empty()) out["transitionType"] = v.transitionType;
     if (v.history.is_object()) out["history"] = v.history;
     if (v.deltaOmitted) out["deltaOmitted"] = true;
     if (v.uiHint.is_object()) out["uiHint"] = v.uiHint;

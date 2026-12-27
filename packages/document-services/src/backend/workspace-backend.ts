@@ -260,7 +260,8 @@ export interface CommitLiveMutationArgs {
     readonly inversePayload: string;
     readonly label: string;
     readonly groupId?: string;
-    readonly composeForward?: (earlierForwardPayload: string) => string;
+    readonly composeForward?: (earlierForwardPayload: string) => string | null;
+    readonly composeInverse?: (earlierInversePayload: string) => string | null;
   };
   /** Present on `undo` / `redo` transitions (flips entry state in place). */
   readonly flipUndoEntrySeq?: number;
@@ -423,6 +424,7 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
   private readonly hooks: WorkspaceDocumentSecurityHooks;
   private readonly host?: WorkspaceDocumentBackendOptions["host"];
   private readonly saveLegacyImpl?: WorkspaceDocumentBackendOptions["saveLegacy"];
+  private readonly postCommitQueues = new Map<string, Promise<void>>();
 
   constructor(options: WorkspaceDocumentBackendOptions) {
     this.persistence = options.persistence;
@@ -586,44 +588,80 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
     readonly refs?: readonly string[];
     readonly changeEvent: DocumentChangeEvent;
   }): Promise<void> {
-    const attempt = async (step: string, work: () => Promise<void> | void): Promise<void> => {
-      try {
-        await work();
-      } catch (error) {
-        this.host?.afterCommitFailed?.(step, args.row.id, error);
-      }
-    };
+    const key = `${args.kind}:${args.row.id}`;
+    const prev = this.postCommitQueues.get(key) ?? Promise.resolve();
+    const run = prev
+      .catch(() => undefined)
+      .then(async () => {
+        const attempt = async (
+          step: string,
+          work: () => Promise<void> | void
+        ): Promise<void> => {
+          try {
+            await work();
+          } catch (error) {
+            this.host?.afterCommitFailed?.(step, args.row.id, error);
+          }
+        };
 
-    await attempt("reference set", async () => {
-      if (this.hooks.publishSave) {
-        await this.hooks.publishSave({
-          kind: args.kind,
-          row: args.row,
-          nextDocument: args.nextDocument,
-          refs: args.refs
+        let latestRow: LiveDocumentRow | null = args.row;
+        try {
+          latestRow = await this.persistence.loadRow(args.kind, args.row.id);
+        } catch {
+          latestRow = args.row;
+        }
+        if (!latestRow) {
+          return;
+        }
+        if (latestRow.revision !== args.changeEvent.revision) {
+          // A newer revision already committed; skip obsolete trigger/ref
+          // publication and do not emit an out-of-order stale change event.
+          return;
+        }
+
+        await attempt("reference set", async () => {
+          if (this.hooks.publishSave) {
+            await this.hooks.publishSave({
+              kind: args.kind,
+              row: latestRow,
+              nextDocument: args.nextDocument,
+              refs: args.refs
+            });
+            return;
+          }
+          const refKind = toRefDocumentKind(args.kind);
+          if (refKind !== null && latestRow.rawRow !== undefined) {
+            // SAFETY: Persistence adapters populate row.rawRow with a model row carrying id and user_id.
+            const rawRowWithOwner = latestRow.rawRow as {
+              id: string;
+              user_id: string;
+            };
+            await refsPublishSave(refKind, rawRowWithOwner, [], args.refs);
+          }
         });
-        return;
-      }
-      const refKind = toRefDocumentKind(args.kind);
-      if (refKind !== null && args.row.rawRow !== undefined) {
-        // SAFETY: Persistence adapters populate row.rawRow with a model row carrying id and user_id.
-        const rawRowWithOwner = args.row.rawRow as { id: string; user_id: string };
-        await refsPublishSave(refKind, rawRowWithOwner, [], args.refs);
-      }
-    });
 
-    if (args.kind === "workflow" && this.host?.workflowSaved) {
-      await attempt("workflow saved", async () => {
-        // SAFETY: Guarded by args.kind === "workflow", so rawRow (or fallback row) targets the workflow saved hook.
-        const workflowTarget = (args.row.rawRow ?? args.row) as DocumentRows["workflow"];
-        await this.host?.workflowSaved?.(workflowTarget);
+        if (args.kind === "workflow" && this.host?.workflowSaved) {
+          await attempt("workflow saved", async () => {
+            // SAFETY: Guarded by args.kind === "workflow", so rawRow (or fallback row) targets the workflow saved hook.
+            const workflowTarget = (latestRow.rawRow ?? latestRow) as DocumentRows["workflow"];
+            await this.host?.workflowSaved?.(workflowTarget);
+          });
+        }
+
+        if (this.hooks.publishChangeEvent) {
+          await attempt("change event", () =>
+            this.hooks.publishChangeEvent?.(args.changeEvent)
+          );
+        }
       });
-    }
 
-    if (this.hooks.publishChangeEvent) {
-      await attempt("change event", () =>
-        this.hooks.publishChangeEvent?.(args.changeEvent)
-      );
+    this.postCommitQueues.set(key, run);
+    try {
+      await run;
+    } finally {
+      if (this.postCommitQueues.get(key) === run) {
+        this.postCommitQueues.delete(key);
+      }
     }
   }
 
@@ -755,7 +793,9 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
         kind,
         document: row.document,
         payloadFormat,
-        payload
+        payload,
+        userId: row.userId,
+        projectId: row.projectId
       });
     }
     const reducer = this.reducers?.get(kind);
@@ -763,7 +803,9 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       return reducer.applyPayload({
         document: row.document,
         payloadFormat,
-        payload
+        payload,
+        userId: row.userId,
+        projectId: row.projectId
       });
     }
     throw new DocumentUnsupportedError(
@@ -780,28 +822,37 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
     scope?: ProjectScope;
   }): Promise<DocumentSnapshotResult<TDoc>> {
     const kind = this.normalizeKind(req.kind);
-    const row = await this.persistence.loadRow(kind, req.id);
-    if (!row || !(await this.canReadRow(row, req.userId))) {
-      throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const row = await this.persistence.loadRow(kind, req.id);
+      if (!row || !(await this.canReadRow(row, req.userId))) {
+        throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+      }
+      this.checkScope(req.scope, row);
+      const [history, cursor] = await Promise.all([
+        this.persistence.getHistorySummary(kind, row.id),
+        this.persistence.getFeedCursor?.()
+      ]);
+      const check = await this.persistence.loadRow(kind, row.id);
+      if (check && check.revision === row.revision) {
+        // SAFETY: Caller supplies TDoc matching the requested document kind loaded from persistence.
+        const typedDocument = row.document as TDoc;
+        return {
+          kind,
+          id: row.id,
+          projectId: row.projectId,
+          document: typedDocument,
+          revision: row.revision,
+          updatedAt: row.updatedAt,
+          schemaVersion: row.schemaVersion,
+          history,
+          ...(cursor !== undefined && { cursor })
+        };
+      }
     }
-    this.checkScope(req.scope, row);
-    const [history, cursor] = await Promise.all([
-      this.persistence.getHistorySummary(kind, row.id),
-      this.persistence.getFeedCursor?.()
-    ]);
-    // SAFETY: Caller supplies TDoc matching the requested document kind loaded from persistence.
-    const typedDocument = row.document as TDoc;
-    return {
-      kind,
-      id: row.id,
-      projectId: row.projectId,
-      document: typedDocument,
-      revision: row.revision,
-      updatedAt: row.updatedAt,
-      schemaVersion: row.schemaVersion,
-      history,
-      ...(cursor !== undefined && { cursor })
-    };
+    throw new DocumentConflictError(
+      "revision_conflict",
+      `Document ${kind}:${req.id} changed concurrently during snapshot read`
+    );
   }
 
   async getDeltasSince(req: {
@@ -815,24 +866,33 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
     if (!Number.isInteger(req.fromRevision) || req.fromRevision < 0) {
       throw new DocumentValidationError("fromRevision must be a non-negative integer");
     }
-    const row = await this.persistence.loadRow(kind, req.id);
-    if (!row || !(await this.canReadRow(row, req.userId))) {
-      throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const row = await this.persistence.loadRow(kind, req.id);
+      if (!row || !(await this.canReadRow(row, req.userId))) {
+        throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+      }
+      this.checkScope(req.scope, row);
+      const [deltaLog, history] = await Promise.all([
+        this.persistence.listRevisionDeltasSince(kind, row.id, req.fromRevision),
+        this.persistence.getHistorySummary(kind, row.id)
+      ]);
+      const check = await this.persistence.loadRow(kind, row.id);
+      if (check && check.revision === row.revision) {
+        return {
+          kind,
+          id: row.id,
+          currentRevision: row.revision,
+          updatedAt: row.updatedAt,
+          fullReloadRequired: deltaLog.fullReloadRequired,
+          deltas: deltaLog.fullReloadRequired ? [] : deltaLog.deltas,
+          history
+        };
+      }
     }
-    this.checkScope(req.scope, row);
-    const [deltaLog, history] = await Promise.all([
-      this.persistence.listRevisionDeltasSince(kind, row.id, req.fromRevision),
-      this.persistence.getHistorySummary(kind, row.id)
-    ]);
-    return {
-      kind,
-      id: row.id,
-      currentRevision: row.revision,
-      updatedAt: row.updatedAt,
-      fullReloadRequired: deltaLog.fullReloadRequired,
-      deltas: deltaLog.fullReloadRequired ? [] : deltaLog.deltas,
-      history
-    };
+    throw new DocumentConflictError(
+      "revision_conflict",
+      `Document ${kind}:${req.id} changed concurrently during delta catch-up`
+    );
   }
 
   // ── Live Mutations ───────────────────────────────────────────────────────
@@ -973,6 +1033,23 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       if (!transition.ok) {
         throwEvaluatorFailure(transition);
       }
+      if (!transition.changed) {
+        const history = await this.persistence.getHistorySummary(kind, now.id);
+        return {
+          kind: "replayed" as const,
+          outcome: {
+            kind,
+            id: now.id,
+            baseRevision: now.revision,
+            revision: now.revision,
+            ...(rebasedFrom !== undefined && { rebasedFrom }),
+            updatedAt: now.updatedAt,
+            history,
+            ...(transition.idMap !== undefined && { idMap: transition.idMap }),
+            replayed: false
+          }
+        };
+      }
 
       const attach = await this.runCheckSaveAttach({
         kind,
@@ -1017,6 +1094,16 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
                   earlierForwardPayload,
                   nextForwardPayload: transition.forwardPayload,
                   nextDocument: transition.nextDocument
+                })
+            : undefined,
+          composeInverse: this.evaluator?.composeInversePayload
+            ? (earlierInversePayload) =>
+                this.evaluator!.composeInversePayload!({
+                  kind,
+                  payloadFormat: transition.payloadFormat,
+                  earlierInversePayload,
+                  nextInversePayload: transition.inversePayload,
+                  previousDocument: now.document
                 })
             : undefined
         }
@@ -1137,6 +1224,22 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       if (!transition.ok) {
         throwEvaluatorFailure(transition);
       }
+      if (!transition.changed) {
+        const history = await this.persistence.getHistorySummary(kind, now.id);
+        return {
+          kind: "replayed" as const,
+          outcome: {
+            kind,
+            id: now.id,
+            baseRevision: now.revision,
+            revision: now.revision,
+            updatedAt: now.updatedAt,
+            history,
+            ...(transition.idMap !== undefined && { idMap: transition.idMap }),
+            replayed: false
+          }
+        };
+      }
 
       const attach = await this.runCheckSaveAttach({
         kind,
@@ -1180,6 +1283,16 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
                   earlierForwardPayload,
                   nextForwardPayload: transition.forwardPayload,
                   nextDocument: transition.nextDocument
+                })
+            : undefined,
+          composeInverse: this.evaluator?.composeInversePayload
+            ? (earlierInversePayload) =>
+                this.evaluator!.composeInversePayload!({
+                  kind,
+                  payloadFormat: transition.payloadFormat,
+                  earlierInversePayload,
+                  nextInversePayload: transition.inversePayload,
+                  previousDocument: now.document
                 })
             : undefined
         }
@@ -1298,29 +1411,27 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
 
       let nextDocument: unknown = now.document;
       let nextDocumentJson: string;
+      let forwardPayload = req.forwardPayload;
+      let inversePayload = req.inversePayload;
       const reducer = this.reducers?.get(kind);
-      if (reducer?.validatePatch) {
-        const validated = await reducer.validatePatch({
-          document: now.document,
-          request: req
-        });
-        if (!validated.ok) {
-          throw new DocumentValidationError(validated.message);
-        }
-        nextDocument = validated.nextDocument;
-        nextDocumentJson = validated.nextDocumentJson;
-      } else if (req.nextDocumentJson !== undefined) {
-        try {
-          nextDocument = JSON.parse(req.nextDocumentJson);
-        } catch (error) {
-          throw new DocumentValidationError("nextDocumentJson is not valid JSON", {
-            cause: error
-          });
-        }
-        nextDocumentJson = req.nextDocumentJson;
-      } else {
-        nextDocumentJson = JSON.stringify(now.document);
+      if (!reducer?.validatePatch) {
+        throw new DocumentUnsupportedError(
+          `commitPatch with payloadFormat "${req.payloadFormat}" is not supported for document kind "${kind}"`
+        );
       }
+      const validated = await reducer.validatePatch({
+        document: now.document,
+        request: req,
+        userId: now.userId,
+        projectId: now.projectId
+      });
+      if (!validated.ok) {
+        throw new DocumentValidationError(validated.message);
+      }
+      nextDocument = validated.nextDocument;
+      nextDocumentJson = validated.nextDocumentJson;
+      forwardPayload = validated.forwardPayload ?? req.forwardPayload;
+      inversePayload = validated.inversePayload ?? req.inversePayload;
 
       const attach = await this.runCheckSaveAttach({
         kind,
@@ -1351,8 +1462,8 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
         replayDeltaOmitted: deltaEnv.replayDeltaOmitted,
         undoEntry: {
           payloadFormat: req.payloadFormat,
-          forwardPayload: req.forwardPayload,
-          inversePayload: req.inversePayload,
+          forwardPayload,
+          inversePayload,
           label: req.label ?? "",
           groupId: req.groupId
         }
@@ -1550,7 +1661,14 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       });
       await this.runAdmitRefs(kind, now.id, attach.toAdmit);
 
-      const deltaEnv = this.prepareDeltaEnvelope(applied.delta);
+      const deltaEnv = applied.deltaOmitted
+        ? {
+            outcomeDelta: undefined,
+            deltaOmitted: true,
+            deltaBytes: 0,
+            replayDeltaOmitted: true
+          }
+        : this.prepareDeltaEnvelope(applied.delta);
       const committed = await this.persistence.commitMutation({
         kind,
         id: now.id,

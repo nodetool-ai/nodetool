@@ -17,6 +17,6 @@
     "timeline/timeline_core.cpp",
     "timeline/timeline_c_abi.cpp"
   ],
-  "wasmBytes": 892309,
-  "jsBytes": 17446
+  "wasmBytes": 1139537,
+  "jsBytes": 19886
 }

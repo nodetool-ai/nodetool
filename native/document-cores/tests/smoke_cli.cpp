@@ -5,21 +5,12 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
-#include <memory>
 #include <string>
 #include <string_view>
 
 namespace {
 
 namespace savejson = nodetool::document_cores::savejson;
-
-struct DocHandleDeleter {
-    void operator()(nt_doc_handle_t* handle) const noexcept {
-        nt_doc_destroy(handle);
-    }
-};
-
-using UniqueDocHandle = std::unique_ptr<nt_doc_handle_t, DocHandleDeleter>;
 
 savejson::Ordered runCommand(nt_doc_handle_t* handle, const savejson::Ordered& cmd) {
     const std::string action = cmd.value("action", std::string{});
@@ -77,6 +68,18 @@ savejson::Ordered runCommand(nt_doc_handle_t* handle, const savejson::Ordered& c
         out["status"] = static_cast<int>(NT_DOC_OK);
         out["applied"] = applied != nullptr ? std::string(applied) : std::string{};
         return out;
+    } else {
+        savejson::Ordered errObj = savejson::Ordered::object();
+        errObj["code"] = "unknown_action";
+        errObj["message"] = "Unknown action: " + savejson::sanitizeUtf8(action);
+        savejson::Ordered env = savejson::Ordered::object();
+        env["ok"] = false;
+        env["error"] = std::move(errObj);
+
+        savejson::Ordered out = savejson::Ordered::object();
+        out["status"] = static_cast<int>(NT_DOC_ERR_INVALID_ARGUMENT);
+        out["json"] = savejson::stringify(env, 0);
+        return out;
     }
 
     const std::string_view jsonOut(nt_doc_last_output_ptr(handle), nt_doc_last_output_len(handle));
@@ -92,13 +95,14 @@ savejson::Ordered runCommand(nt_doc_handle_t* handle, const savejson::Ordered& c
 // {status, json} results to stdout for cross-target equivalence tests.
 int main() {
     std::string input((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
-    const auto commands = savejson::Ordered::parse(input);
-    if (!commands.is_array()) {
+    savejson::Ordered commands;
+    std::string parseErr;
+    if (!savejson::parseStrict(input, commands, parseErr) || !commands.is_array()) {
         std::cerr << "Expected JSON array of commands on stdin\n";
         return 2;
     }
 
-    UniqueDocHandle handle(nt_doc_create());
+    auto handle = nodetool::document_cores::makeNtDocHandle();
     if (!handle) {
         std::cerr << "Failed to create handle\n";
         return 1;

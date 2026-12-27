@@ -36,6 +36,7 @@ import {
   DocumentConflictError,
   DocumentForbiddenError,
   DocumentNotFoundError,
+  DocumentPayloadTooLargeError,
   DocumentUnsupportedError,
   DocumentValidationError,
   InMemoryDocumentPatchReducerRegistry,
@@ -336,6 +337,13 @@ function createWorkflowEvaluator(): DocumentCoreEvaluator {
       const aSteps = Array.isArray(a["steps"]) ? (a["steps"] as DocumentDelta[]) : [a];
       const bSteps = Array.isArray(b["steps"]) ? (b["steps"] as DocumentDelta[]) : [b];
       return JSON.stringify({ kind: "workflow", steps: [...aSteps, ...bSteps] });
+    },
+    composeInversePayload({ earlierInversePayload, nextInversePayload }) {
+      const a = JSON.parse(earlierInversePayload) as DocumentDelta;
+      const b = JSON.parse(nextInversePayload) as DocumentDelta;
+      const bSteps = Array.isArray(b["steps"]) ? (b["steps"] as DocumentDelta[]) : [b];
+      const aSteps = Array.isArray(a["steps"]) ? (a["steps"] as DocumentDelta[]) : [a];
+      return JSON.stringify({ kind: "workflow", steps: [...bSteps, ...aSteps] });
     }
   };
 }
@@ -1018,6 +1026,15 @@ describe("WorkspaceDocumentBackend security, locking, idempotency, undo/redo, an
     const reducers = new InMemoryDocumentPatchReducerRegistry([
       {
         kind: "application",
+        validatePatch({ request }) {
+          const nextJson = request.nextDocumentJson ?? request.forwardPayload;
+          const parsed = JSON.parse(nextJson) as { title: string };
+          return {
+            ok: true,
+            nextDocument: parsed,
+            nextDocumentJson: nextJson
+          };
+        },
         applyPayload({ payload }) {
           const parsed = JSON.parse(payload) as { title: string };
           return {
@@ -1322,5 +1339,24 @@ describe("DaemonDocumentBackend capability checks, retire fallback, RPC delegati
     });
     setDocumentBackendResolver(() => ws);
     expect(resolveDocumentBackend("any")).toBe(ws);
+  });
+
+  it("ASTRA-DOC-BE-46: rejects live document RPCs exceeding 1 MiB header limit before calling daemon client", async () => {
+    const call = vi.fn();
+    const client = makeMockClient(DAEMON_DOCUMENT_BACKEND_CAPABILITIES, call);
+    const backend = new DaemonDocumentBackend(client);
+
+    await expect(
+      backend.applyOp({
+        userId: "1",
+        kind: "text-document",
+        id: "doc_large",
+        op: { op: "replaceText", text: "x".repeat(1024 * 1024) },
+        expectedRevision: 0,
+        mutationId: MUT_6
+      })
+    ).rejects.toBeInstanceOf(DocumentPayloadTooLargeError);
+
+    expect(call).not.toHaveBeenCalled();
   });
 });

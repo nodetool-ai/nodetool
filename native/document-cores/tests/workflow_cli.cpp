@@ -12,13 +12,8 @@ namespace {
 
 namespace savejson = nodetool::document_cores::savejson;
 
-struct WorkflowHandleDeleter {
-    void operator()(nt_wf_handle_t* handle) const noexcept {
-        nt_wf_destroy(handle);
-    }
-};
-
-using UniqueWorkflowHandle = std::unique_ptr<nt_wf_handle_t, WorkflowHandleDeleter>;
+using nodetool::document_cores::workflow::UniqueNtWorkflowHandle;
+using nodetool::document_cores::workflow::makeNtWorkflowHandle;
 
 savejson::Ordered runCommand(nt_wf_handle_t* handle, const savejson::Ordered& cmd) {
     const std::string action = cmd.value("action", std::string{});
@@ -70,6 +65,18 @@ savejson::Ordered runCommand(nt_wf_handle_t* handle, const savejson::Ordered& cm
         out["status"] = static_cast<int>(NT_DOC_OK);
         out["applied"] = applied != nullptr ? std::string(applied) : std::string{};
         return out;
+    } else {
+        // Return a fresh structured error immediately instead of leaking stale handle output (ASTRA-DOC-CPP-166).
+        savejson::Ordered errEnv = savejson::Ordered::object();
+        errEnv["ok"] = false;
+        savejson::Ordered err = savejson::Ordered::object();
+        err["code"] = "unknown_action";
+        err["message"] = "Unknown command action: " + savejson::sanitizeUtf8(action);
+        errEnv["error"] = std::move(err);
+        savejson::Ordered out = savejson::Ordered::object();
+        out["status"] = static_cast<int>(NT_DOC_ERR_INVALID_ARGUMENT);
+        out["json"] = savejson::stringify(errEnv, 0);
+        return out;
     }
 
     const std::string_view jsonOut(nt_wf_last_output_ptr(handle), nt_wf_last_output_len(handle));
@@ -85,13 +92,14 @@ savejson::Ordered runCommand(nt_wf_handle_t* handle, const savejson::Ordered& cm
 // {status, json} results to stdout for cross-target equivalence tests.
 int main() {
     std::string input((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
-    const auto commands = savejson::Ordered::parse(input);
-    if (!commands.is_array()) {
+    savejson::Ordered commands;
+    std::string parseErr;
+    if (!savejson::parseStrict(input, commands, parseErr, savejson::kMaxJsonDepth) || !commands.is_array()) {
         std::cerr << "Expected JSON array of commands on stdin\n";
         return 2;
     }
 
-    UniqueWorkflowHandle handle(nt_wf_create());
+    UniqueNtWorkflowHandle handle = makeNtWorkflowHandle();
     if (!handle) {
         std::cerr << "Failed to create workflow handle\n";
         return 1;

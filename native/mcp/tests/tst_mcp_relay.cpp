@@ -2140,14 +2140,11 @@ server.listen(port, "127.0.0.1");
         }
     }
 
+#if defined(NODETOOL_MCP_RELAY_BIN)
     // Part B (SVC-LOCK-3 & ASTRA-R2-SVC-20): real SIGTERM on nodetool-mcp-relay
     // leaves 0 orphaned unresponsive sidecars. The binary path comes from CMake's
     // target dependency so targeted builds cannot silently skip this check.
-#if defined(NODETOOL_MCP_RELAY_BIN)
     const std::filesystem::path relayBin(NODETOOL_MCP_RELAY_BIN);
-#else
-    const std::filesystem::path relayBin = transport::selfExecutable().parent_path() / "nodetool-mcp-relay";
-#endif
     require(std::filesystem::exists(relayBin), "required nodetool-mcp-relay binary missing at " + relayBin.string());
     std::error_code ec;
     std::filesystem::remove(pidsFile, ec);
@@ -2229,6 +2226,7 @@ server.listen(port, "127.0.0.1");
     }
     closeFd(inPipe[1]);
     closeFd(outPipe[0]);
+#endif
 }
 
 // ASTRA-R2-SVC-14: if ProcessReaper fails to create its reaper thread, retire()

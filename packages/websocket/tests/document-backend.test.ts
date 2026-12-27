@@ -476,6 +476,9 @@ function createTestCoreEvaluator(): DocumentCoreEvaluator {
     },
     composeForwardPayload({ nextForwardPayload }) {
       return nextForwardPayload;
+    },
+    composeInversePayload({ earlierInversePayload }) {
+      return earlierInversePayload;
     }
   };
 }

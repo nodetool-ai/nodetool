@@ -1,5 +1,6 @@
 #include "asset_reference_store.h"
 
+#include "document_live_store.h"
 #include "gap_files.h"
 #include "gap_names.h"
 #include "store_common.h"
@@ -263,8 +264,32 @@ std::vector<UndoReferenceHit> requireAssetsUnreferenced(
             };
             std::map<std::pair<std::string, std::string>, UndoAgg> byDoc;
 
-            Statement undoRows(db, "SELECT kind, document_id, seq, state, forward_payload, inverse_payload "
-                                   "FROM document_undo_entries WHERE user_id = ?");
+            const bool hasPayloadFormat = undoCols.contains("payload_format");
+            std::map<std::pair<std::string, std::string>, std::optional<fs::path>> blobBaseCache;
+            const char* dbFilename = sqlite3_db_filename(db, "main");
+            const fs::path dbParentDir = (dbFilename != nullptr && dbFilename[0] != '\0')
+                                             ? wire::pathFromUtf8(dbFilename).parent_path()
+                                             : fs::path();
+            const auto blobBaseFor = [&](const std::string& docKind, const std::string& docId) -> std::optional<fs::path> {
+                auto [it, inserted] = blobBaseCache.try_emplace({docKind, docId});
+                if (inserted) {
+                    auto resolved = documentlive::resolveUndoBlobBaseForDoc(db, userId, docKind, docId);
+                    if (resolved) {
+                        it->second = std::move(*resolved);
+                    } else if (!dbParentDir.empty()) {
+                        it->second = dbParentDir;
+                    }
+                }
+                return it->second;
+            };
+
+            const std::string undoSql =
+                hasPayloadFormat
+                    ? "SELECT kind, document_id, seq, state, payload_format, forward_payload, inverse_payload "
+                      "FROM document_undo_entries WHERE user_id = ?"
+                    : "SELECT kind, document_id, seq, state, forward_payload, inverse_payload "
+                      "FROM document_undo_entries WHERE user_id = ?";
+            Statement undoRows(db, undoSql);
             undoRows.text(userId);
             while (undoRows.row()) {
                 const auto row = undoRows.all();
@@ -275,6 +300,7 @@ std::vector<UndoReferenceHit> requireAssetsUnreferenced(
                 const std::string state = savesql::textOf(row, "state");
                 if (state != "applied" && state != "undone") continue;
                 const std::int64_t seq = savesql::integerOf(row, "seq");
+                const std::string payloadFormat = hasPayloadFormat ? savesql::textOf(row, "payload_format") : std::string();
                 const bool isStoryboard = docKind == "storyboard";
 
                 std::set<std::string> matched;
@@ -283,6 +309,24 @@ std::vector<UndoReferenceHit> requireAssetsUnreferenced(
                     if (payload.empty()) continue;
                     for (std::string& id : references.matchedAssets(payload, isStoryboard)) {
                         matched.insert(std::move(id));
+                    }
+                    // CPP-66: scan retained undo snapshot blobs referenced by snapshot_ref entries.
+                    if (payloadFormat == "snapshot_ref") {
+                        const auto hash = documentlive::extractSnapshotBlobHash(payload);
+                        if (!hash) continue;
+                        const auto baseDir = blobBaseFor(docKind, docId);
+                        if (!baseDir) {
+                            throw refuse(ErrorCode::Unavailable,
+                                         "Cannot resolve undo snapshot storage for " + docKind + " " + docId);
+                        }
+                        const auto blobBytes = documentlive::loadUndoBlob(*baseDir, *hash);
+                        if (!blobBytes) {
+                            throw refuse(ErrorCode::Unavailable,
+                                         "Cannot verify asset references in missing or corrupt undo snapshot blob " + *hash);
+                        }
+                        for (std::string& id : references.matchedAssets(*blobBytes, isStoryboard)) {
+                            matched.insert(std::move(id));
+                        }
                     }
                 }
                 if (matched.empty()) continue;

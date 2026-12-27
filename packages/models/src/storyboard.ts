@@ -25,6 +25,7 @@ import {
 } from "./document-file-binding.js";
 import {
   DocumentMutations,
+  recordLegacySaveInTx,
   removeDocumentLiveHistory
 } from "./document-mutations.js";
 import type {
@@ -458,18 +459,32 @@ export class Storyboard extends DBModel {
     }
     const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
-    const rows = await db
-      .update(storyboards)
-      .set({ ...fields, revision: sql`${storyboards.revision} + 1`, updated_at: now })
-      .where(
-        and(
-          eq(storyboards.id, id),
-          eq(storyboards.updated_at, expectedUpdatedAt)
+    const row = await withTransaction(async () => {
+      const rows = await db
+        .update(storyboards)
+        .set({ ...fields, revision: sql`${storyboards.revision} + 1`, updated_at: now })
+        .where(
+          and(
+            eq(storyboards.id, id),
+            eq(storyboards.updated_at, expectedUpdatedAt)
+          )
         )
-      )
-      .returning();
-
-    const row = rows[0];
+        .returning();
+      const writtenRow = rows[0];
+      if (!writtenRow) return null;
+      const nextRev = writtenRow.revision ?? 1;
+      await recordLegacySaveInTx({
+        kind: "storyboard",
+        documentId: id,
+        ownerUserId: writtenRow.user_id,
+        projectId: writtenRow.project_id,
+        beforeRevision: Math.max(0, nextRev - 1),
+        nextRevision: nextRev,
+        actorInstance: meta?.writerInstance ?? "",
+        updatedAt: writtenRow.updated_at
+      });
+      return writtenRow;
+    });
     if (!row) return null;
 
     const updated = new Storyboard(row);

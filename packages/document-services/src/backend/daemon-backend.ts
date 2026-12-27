@@ -54,15 +54,33 @@ import type { DocumentBackend } from "./types.js";
 /** Canonical local single-user daemon owner id (rule R8). */
 export const LOCAL_DAEMON_OWNER_ID = "1";
 
+/**
+ * Maximum serialized request header byte length accepted by `nodetool-daemon`
+ * (`native/daemon/wire/src/frame.cpp` / `@nodetool-ai/daemon-client` `MAX_HEADER_BYTES`).
+ * Until a negotiated large-payload envelope capability is supported by both
+ * endpoints, live document RPCs must enforce this bound before sending
+ * (`ASTRA-DOC-BE-46`).
+ */
+export const MAX_DAEMON_DOCUMENT_HEADER_BYTES = 1024 * 1024;
+
+/** Conservative decimal digit width reserved for the wire request `id` field. */
+const HEADER_ID_SIZE_RESERVE = 999_999_999;
+
 /** Required capabilities for `DaemonDocumentBackend` (D2 §1). */
 export const DAEMON_DOCUMENT_BACKEND_CAPABILITIES =
   DOCUMENT_LIVE_REQUIRED_CAPABILITIES;
+
+export interface DocumentDaemonLimits {
+  readonly maxPayloadBytes?: number;
+  readonly maxHeaderBytes?: number;
+}
 
 export interface DocumentDaemonWelcome {
   readonly owner?: string;
   readonly userId?: string;
   readonly database?: string;
   readonly capabilities?: readonly string[];
+  readonly limits?: DocumentDaemonLimits;
 }
 
 export interface DocumentDaemonCallOptions {
@@ -163,6 +181,48 @@ export type DaemonDocumentBackendResolution =
     };
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const utf8Encoder = new TextEncoder();
+
+/**
+ * Compute the serialized UTF-8 byte length of a `documents.*` RPC request
+ * header matching `@nodetool-ai/daemon-client`'s `requestText(...)` format.
+ */
+export function measureDaemonDocumentRequestHeaderBytes(
+  method: string,
+  params: DocumentDaemonRpcParams
+): number {
+  const paramsJson = JSON.stringify(params);
+  const header = `{"id":${HEADER_ID_SIZE_RESERVE},"method":${JSON.stringify(method)},"priority":1,"params":${paramsJson}}`;
+  return utf8Encoder.encode(header).byteLength;
+}
+
+/**
+ * Reject live document RPCs whose serialized JSON header exceeds the daemon's
+ * frame header limit (`ASTRA-DOC-BE-46`) before sending or accepting.
+ */
+export function assertDaemonDocumentRequestHeaderFits(
+  method: string,
+  params: DocumentDaemonRpcParams,
+  maxHeaderBytes: number = MAX_DAEMON_DOCUMENT_HEADER_BYTES
+): void {
+  let headerBytes: number;
+  try {
+    headerBytes = measureDaemonDocumentRequestHeaderBytes(method, params);
+  } catch (error) {
+    throw new DocumentValidationError(
+      `Live document request "${method}" params are not JSON-serializable: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+      { cause: error }
+    );
+  }
+  if (headerBytes > maxHeaderBytes) {
+    throw new DocumentPayloadTooLargeError(
+      `Live document request "${method}" header is ${headerBytes} bytes, above the daemon limit of ${maxHeaderBytes} bytes`,
+      { details: { limit: maxHeaderBytes, headerBytes, method } }
+    );
+  }
+}
 
 function advertisedCapabilitiesOf(
   client: Pick<DocumentDaemonClient, "capabilities" | "welcome">
@@ -241,6 +301,9 @@ export async function connectDaemonDocumentBackendWithFallback(
   }
 
   if (missing.length > 0) {
+    if (activeClient !== options.client) {
+      await activeClient.close?.().catch(() => undefined);
+    }
     return {
       mode: "workspace-fallback",
       backend: options.fallbackBackend(),
@@ -472,8 +535,12 @@ export class DaemonDocumentBackend implements DocumentBackend {
     params: DocumentDaemonRpcParams,
     payload?: Uint8Array
   ): Promise<T> {
+    const cleaned = definedParams(params);
+    const maxHeaderBytes =
+      this.client.welcome?.limits?.maxHeaderBytes ?? MAX_DAEMON_DOCUMENT_HEADER_BYTES;
+    assertDaemonDocumentRequestHeaderFits(method, cleaned, maxHeaderBytes);
     try {
-      const reply = await this.client.call(method, definedParams(params), payload, {
+      const reply = await this.client.call(method, cleaned, payload, {
         requireCapabilities: [DOCUMENT_LIVE_CAPABILITY]
       });
       return decodeReplyBody<T>(reply);

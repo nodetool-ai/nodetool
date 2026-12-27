@@ -52,10 +52,15 @@ export const MCP_CLIENT_LABELS = {
 /** The name the server has in every client config. */
 const SERVER_NAME = "nodetool";
 
-/** Retired MCP server entries removed automatically during `nodetool mcp install`. */
+/**
+ * Retired MCP server entries removed automatically during `nodetool mcp install`.
+ *
+ * `nodetool-timeline` is intentionally kept installed until the staged
+ * `nodetool-timeline-render` binary implements and advertises headless
+ * `stills` / `frame-server` capture commands (ASTRA-DOC-BE-28).
+ */
 export const STALE_MCP_SERVER_NAMES: readonly string[] = [
-  "nodetool-node-editor",
-  "nodetool-timeline"
+  "nodetool-node-editor"
 ];
 
 /** The independently installed MCP command package. */
@@ -102,13 +107,9 @@ export interface BundledDesktopMcpOptions {
 }
 
 const BUNDLED_MCP_ENTRY_CANDIDATES: readonly string[] = [
-  "mcp-server.mjs",
   "mcp-stdio.mjs",
-  "mcp.mjs",
-  "cli-mcp.mjs",
-  "dist/mcp-stdio.js",
-  "node_modules/@nodetool-ai/cli-mcp/bin/nodetool-mcp.js",
-  "node_modules/@nodetool-ai/cli-mcp/dist/index.js"
+  "mcp-server.mjs",
+  "node_modules/@nodetool-ai/cli-mcp/dist/nodetool.js"
 ];
 
 function desktopPathOps(platform: NodeJS.Platform): {

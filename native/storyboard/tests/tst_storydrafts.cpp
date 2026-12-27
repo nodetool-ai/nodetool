@@ -329,6 +329,16 @@ private slots:
         QVERIFY(browser.requested.contains(droppedAsset));
         QCOMPARE(dropController.saveCount, 1);
     }
+    void preservesExactInt64ExtensionFieldsAcrossEdits() {
+        constexpr qint64 exact = 9007199254740993LL;
+        QJsonObject source = board();
+        auto doc = source.value("document").toObject();
+        doc.insert("extensionId", exact);
+        source.insert("document", doc);
+        const auto edited = patchShot(source, shotId, "action", "Updated");
+        QVERIFY2(edited.ok(), qPrintable(edited.error));
+        QCOMPARE(edited.resource.value("document").toObject().value("extensionId").toInteger(), exact);
+    }
 };
 QTEST_MAIN(StoryDraftTest)
 #include "tst_storydrafts.moc"

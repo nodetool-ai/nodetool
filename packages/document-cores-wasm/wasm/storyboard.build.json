@@ -17,6 +17,6 @@
     "storyboard/storyboard_core.cpp",
     "storyboard/storyboard_c_abi.cpp"
   ],
-  "wasmBytes": 690719,
-  "jsBytes": 17079
+  "wasmBytes": 782877,
+  "jsBytes": 17128
 }

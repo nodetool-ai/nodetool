@@ -30,8 +30,10 @@ import { handleResourceChange } from "../../resourceChangeHandler";
 import { useStoryboardStore } from "../StoryboardStore";
 import {
   WasmStoryboardOptimisticHandle,
+  applyStoryboardDeltaToBoard,
   createStoryboardLiveSession,
   dispatchStoryboardLiveResourceChange,
+  getStoryboardLiveSession,
   storyboardBoardToLiveDocument,
   type StoryboardLiveDocument,
   type StoryboardLiveSession
@@ -637,6 +639,246 @@ describe("storyboardLiveSession + StoryboardStore (real storyboard.wasm)", () =>
     useStoryboardStore.getState().undo(BOARD_ID);
     expect(useStoryboardStore.getState().boards[BOARD_ID]?.brief).toBe(
       "A coastal noir"
+    );
+  });
+
+  it("ASTRA-DOC-WEB-8: resetConfirmed + beginReplayFromConfirmed + finishReplay emits corrective delta", async () => {
+    const core = await loadStoryboardWasmCore();
+    const initialDoc: StoryboardLiveDocument = {
+      screenplay: null,
+      shots: [],
+      brief: "Initial brief",
+      style: "35mm",
+      entityIds: [],
+      aspectRatio: "16:9",
+      setupStage: "done",
+      genre: "",
+      directorModel: null,
+      imageModel: null,
+      videoModel: null
+    };
+    const replacementDoc: StoryboardLiveDocument = {
+      ...initialDoc,
+      brief: "Updated remotely"
+    };
+    const handle = new WasmStoryboardOptimisticHandle(core, initialDoc);
+    handle.resetConfirmed(replacementDoc);
+    handle.beginReplayFromConfirmed();
+    const delta = handle.finishReplay();
+    expect(delta).toBeDefined();
+    expect(delta?.kind).toBe("storyboard");
+    expect(handle.getOptimisticDoc().brief).toBe("Updated remotely");
+    handle.dispose();
+  });
+
+  it("ASTRA-DOC-WEB-14: failed initialization disposes/unregisters session, notifies onInitError, and allows retry", async () => {
+    const onInitError = jest.fn();
+    const baseDoc: StoryboardLiveDocument = {
+      screenplay: null,
+      shots: [],
+      brief: "Initial brief",
+      style: "35mm",
+      entityIds: [],
+      aspectRatio: "16:9",
+      setupStage: "done",
+      genre: "",
+      directorModel: null,
+      imageModel: null,
+      videoModel: null
+    };
+    const failed = createStoryboardLiveSession({
+      storyboardId: BOARD_ID,
+      initialDocument: baseDoc,
+      backend,
+      loadStoryboardCore: async () => {
+        throw new Error("Storyboard WASM failed");
+      },
+      onInitError
+    });
+    failed.applyOp({ op: "setBoardMeta", brief: "Buffered brief" });
+    await expect(failed.ready).rejects.toThrow("Storyboard WASM failed");
+    expect(failed.isDisposed()).toBe(true);
+    expect(getStoryboardLiveSession(BOARD_ID)).toBeUndefined();
+    expect(onInitError).toHaveBeenCalledTimes(1);
+    expect(onInitError.mock.calls[0]?.[1]).toHaveLength(1);
+
+    const retried = await mountLiveStoryboard(backend);
+    expect(getStoryboardLiveSession(BOARD_ID)).toBe(retried);
+    retried.dispose();
+  });
+
+  it("ASTRA-DOC-WEB-22: loadBoard with checkpoint:true routes restore through replaceStoryboard live op", async () => {
+    session = await mountLiveStoryboard(backend);
+    const current = useStoryboardStore.getState().boards[BOARD_ID]!;
+    useStoryboardStore.getState().loadBoard(
+      BOARD_ID,
+      {
+        ...current,
+        title: "Restored Board",
+        brief: "Restored brief"
+      },
+      { checkpoint: true }
+    );
+    await session.flush();
+    expect(backend.applyOpCalls.at(-1)?.op.op).toBe("replaceStoryboard");
+    expect(session.getOptimisticDoc()?.brief).toBe("Restored brief");
+  });
+
+  it("ASTRA-DOC-WEB-24: updateShot encodes undefined clip_model removal via upsertShot without coercing to null", async () => {
+    session = await mountLiveStoryboard(backend);
+    useStoryboardStore.getState().updateShot(BOARD_ID, "shot_1", {
+      clip_model: { id: "veo-2", provider: "google" }
+    });
+    await session.flush();
+    expect(
+      useStoryboardStore.getState().boards[BOARD_ID]?.shots[0]?.clip_model
+    ).toBeDefined();
+
+    useStoryboardStore.getState().updateShot(BOARD_ID, "shot_1", {
+      clip_model: undefined
+    });
+    await session.flush();
+    const lastOp = backend.applyOpCalls.at(-1)?.op as {
+      op: string;
+      shot?: Record<string, unknown>;
+    };
+    expect(lastOp.op).toBe("upsertShot");
+    expect("clip_model" in (lastOp.shot ?? {})).toBe(false);
+    expect(
+      useStoryboardStore.getState().boards[BOARD_ID]?.shots[0]?.clip_model
+    ).toBeUndefined();
+  });
+
+  it("ASTRA-DOC-WEB-48: preserves existing title when initial snapshot omits column-backed name", async () => {
+    const bareBackend = new MockLiveStoryboardBackend();
+    const baseDoc: StoryboardLiveDocument = {
+      screenplay: null,
+      shots: [],
+      brief: "Initial brief",
+      style: "35mm",
+      entityIds: [],
+      aspectRatio: "16:9",
+      setupStage: "done",
+      genre: "",
+      directorModel: null,
+      imageModel: null,
+      videoModel: null
+    };
+    bareBackend.init(baseDoc);
+    useStoryboardStore.getState().loadBoard(BOARD_ID, {
+      ...baseDoc,
+      title: "Pilot",
+      activeShotId: null,
+      timelineId: null
+    });
+    const s = createStoryboardLiveSession({
+      storyboardId: BOARD_ID,
+      initialDocument: { ...baseDoc, name: "Pilot" },
+      backend: bareBackend,
+      fetchInitialSnapshot: true,
+      onDelta: (delta) => {
+        useStoryboardStore.getState().applyLiveDelta(BOARD_ID, delta);
+      },
+      onSnapshotReset: (doc, rev) => {
+        useStoryboardStore.getState().applyLiveSnapshot(BOARD_ID, doc, rev);
+      },
+      onHistoryChange: (history) => {
+        useStoryboardStore.getState().setLiveHistory(BOARD_ID, history);
+      },
+      onRevisionChange: (rev) => {
+        useStoryboardStore.getState().setLiveRevision(BOARD_ID, rev);
+      }
+    });
+    await s.ready;
+    useStoryboardStore.getState().attachLiveSession(BOARD_ID, s);
+    expect(s.getConfirmedDoc()?.name).toBe("Pilot");
+    useStoryboardStore.getState().setTitle(BOARD_ID, "Pilot v2");
+    await s.flush();
+    expect(useStoryboardStore.getState().boards[BOARD_ID]?.title).toBe(
+      "Pilot v2"
+    );
+    useStoryboardStore.getState().undo(BOARD_ID);
+    await s.flush();
+    expect(useStoryboardStore.getState().boards[BOARD_ID]?.title).toBe("Pilot");
+    s.dispose();
+  });
+
+  it("ASTRA-DOC-WEB-49: applyStoryboardDeltaToBoard meta.unset symmetrically restores defaults", () => {
+    const board = {
+      id: BOARD_ID,
+      screenplay: null,
+      shots: [],
+      title: "Pilot",
+      activeShotId: null,
+      timelineId: null,
+      updatedAt: 0,
+      genre: "noir",
+      entityIds: ["ent-1"],
+      brief: "Some brief",
+      style: "35mm",
+      aspectRatio: "9:16",
+      setupStage: "genre" as const,
+      directorModel: { type: "language_model" as const, id: "m1", provider: "p", name: "m1" },
+      imageModel: { type: "image_model" as const, id: "m2", provider: "p", name: "m2", path: "" },
+      videoModel: { type: "video_model" as const, id: "m3", provider: "p", name: "m3" }
+    };
+    const next = applyStoryboardDeltaToBoard(board, {
+      kind: "storyboard",
+      meta: {
+        set: {},
+        unset: [
+          "genre",
+          "entityIds",
+          "brief",
+          "style",
+          "aspectRatio",
+          "setupStage",
+          "directorModel",
+          "imageModel",
+          "videoModel"
+        ]
+      }
+    });
+    expect(next.genre).toBe("");
+    expect(next.entityIds).toEqual([]);
+    expect(next.brief).toBe("");
+    expect(next.style).toBe("");
+    expect(next.aspectRatio).toBe("16:9");
+    expect(next.setupStage).toBe("done");
+    expect(next.directorModel).toBeNull();
+    expect(next.imageModel).toBeNull();
+    expect(next.videoModel).toBeNull();
+  });
+
+  it("ASTRA-DOC-WEB-50: setScreenplay batches setBoardMeta when screenplay supplies a nonempty title", async () => {
+    session = await mountLiveStoryboard(backend);
+    useStoryboardStore.getState().setScreenplay(BOARD_ID, {
+      type: "screenplay",
+      id: "sp-1",
+      title: "Act One",
+      shots: [
+        {
+          id: "shot_1",
+          type: "shot",
+          index: 0,
+          action: "Wide establishing shot",
+          status: "planned"
+        }
+      ],
+      scenes: [{ id: "scene_1", type: "scene", slugline: "EXT. PIER" }]
+    });
+    await session.flush();
+    const lastBatch = backend.applyBatchCalls.at(-1);
+    expect(lastBatch).toBeDefined();
+    expect(lastBatch?.ops.map((o) => o.op)).toEqual([
+      "setScreenplay",
+      "setBoardMeta"
+    ]);
+    expect(
+      (lastBatch?.ops[1] as { op: string; name?: string }).name
+    ).toBe("Act One");
+    expect(useStoryboardStore.getState().boards[BOARD_ID]?.title).toBe(
+      "Act One"
     );
   });
 });

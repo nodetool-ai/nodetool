@@ -11,6 +11,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { and, eq } from "drizzle-orm";
 import {
   Asset,
   ImageDocument,
@@ -22,6 +23,10 @@ import {
   TimelineSequence,
   Workflow,
   closeDb,
+  createTimeOrderedUuid,
+  documentRevisionDeltas,
+  documentUndoEntries,
+  getPortableDb,
   initTestDb
 } from "@nodetool-ai/models";
 import {
@@ -663,5 +668,104 @@ describe("AssetBackend resolver", () => {
     const afterClear = resolveAssetBackend("1");
     expect(afterClear).toBeInstanceOf(WorkspaceAssetBackend);
     expect(afterClear).not.toBe(fallback);
+  });
+});
+
+describe("ASTRA-DOC-BE-1 asset byte replacement live revision tracking", () => {
+  const BE1_USER = "be1_user";
+  const BE1_PROJECT = `personal:${BE1_USER}`;
+  let tempDir: string;
+
+  beforeEach(async () => {
+    await initTestDb();
+    tempDir = await mkdtemp(join(tmpdir(), "nodetool-be1-"));
+    const ws = createLocalWorkspace(tempDir);
+    setProjectFolderResolver(async (projectId) =>
+      projectId === BE1_PROJECT
+        ? { ok: true, projectId, workspace: ws }
+        : { ok: false, projectId: projectId ?? BE1_PROJECT, reason: "Project not found" }
+    );
+    await Project.create<Project>({
+      id: BE1_PROJECT,
+      user_id: BE1_USER,
+      name: "BE1 Project"
+    });
+  });
+
+  afterEach(async () => {
+    setProjectFolderResolver(null);
+    await closeDb();
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  it("advances revision, appends legacy_save delta, and invalidates incompatible undo entries atomically on byte replacement", async () => {
+    const backend = new WorkspaceAssetBackend();
+    const saved = await backend.save({
+      userId: BE1_USER,
+      projectId: BE1_PROJECT,
+      name: "notes.md",
+      contentType: "text/markdown",
+      source: { kind: "bytes", bytes: new TextEncoder().encode("v1 text") }
+    });
+    expect(saved.revision).toBe(0);
+
+    const db = getPortableDb();
+    const now = new Date().toISOString();
+    await db.insert(documentUndoEntries).values({
+      id: createTimeOrderedUuid(),
+      kind: "text-document",
+      document_id: saved.id,
+      user_id: BE1_USER,
+      actor_user_id: BE1_USER,
+      seq: 1,
+      state: "applied",
+      group_id: null,
+      mutation_id: createTimeOrderedUuid(),
+      base_revision: 0,
+      result_revision: 1,
+      label: "Edit 1",
+      actor_instance: "tab-1",
+      payload_format: "patch",
+      forward_payload: "+hello",
+      inverse_payload: "-hello",
+      payload_bytes: 12,
+      created_at: now
+    });
+
+    const updated = await backend.update({
+      userId: BE1_USER,
+      id: saved.id,
+      source: { kind: "bytes", bytes: new TextEncoder().encode("v2 replaced") }
+    });
+    expect(updated.revision).toBe(1);
+
+    const reloaded = await Asset.find(BE1_USER, saved.id);
+    expect(reloaded?.revision).toBe(1);
+
+    const deltas = await db
+      .select()
+      .from(documentRevisionDeltas)
+      .where(
+        and(
+          eq(documentRevisionDeltas.kind, "text-document"),
+          eq(documentRevisionDeltas.document_id, saved.id)
+        )
+      );
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0]?.revision).toBe(1);
+    expect(deltas[0]?.base_revision).toBe(0);
+    expect(deltas[0]?.transition_type).toBe("legacy_save");
+    expect(deltas[0]?.delta_omitted).toBe(1);
+
+    const undoRows = await db
+      .select()
+      .from(documentUndoEntries)
+      .where(
+        and(
+          eq(documentUndoEntries.kind, "text-document"),
+          eq(documentUndoEntries.document_id, saved.id)
+        )
+      );
+    expect(undoRows).toHaveLength(0);
   });
 });

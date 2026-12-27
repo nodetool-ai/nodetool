@@ -27,11 +27,28 @@ import {
   useWorkspaceTabsStore
 } from "./WorkspaceTabsStore";
 import { wasWorkflowCreatedHere } from "./workflowsCreatedHere";
-import { dispatchWorkflowLiveResourceChange } from "./workflowLiveSession";
-import { dispatchScriptLiveResourceChange } from "./script/scriptLiveSession";
-import { dispatchStoryboardLiveResourceChange } from "./storyboard/storyboardLiveSession";
-import { dispatchTimelineLiveResourceChange } from "./timeline/timelineLiveSession";
-import { dispatchExtraLiveResourceChange } from "./extraDocumentLiveSession";
+import {
+  dispatchWorkflowLiveResourceChange,
+  reconcileAllWorkflowLiveSessions,
+  reconcileWorkflowLiveSession
+} from "./workflowLiveSession";
+import {
+  dispatchScriptLiveResourceChange,
+  reconcileAllScriptLiveSessions
+} from "./script/scriptLiveSession";
+import {
+  dispatchStoryboardLiveResourceChange,
+  reconcileAllStoryboardLiveSessions
+} from "./storyboard/storyboardLiveSession";
+import {
+  dispatchTimelineLiveResourceChange,
+  reconcileAllTimelineLiveSessions,
+  reconcileTimelineLiveSession
+} from "./timeline/timelineLiveSession";
+import {
+  dispatchExtraLiveResourceChange,
+  reconcileAllExtraLiveSessions
+} from "./extraDocumentLiveSession";
 
 /**
  * Returns true when an open editor owns the workflow. The reloader then
@@ -481,7 +498,11 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
           : resource_type === "storyboard"
             ? dispatchStoryboardLiveResourceChange(update)
             : resource_type === "timelinesequence"
-              ? dispatchTimelineLiveResourceChange(update)
+              ? dispatchTimelineLiveResourceChange(update) ||
+                (() => {
+                  void reconcileTimelineLiveSession(resource.id);
+                  return false;
+                })()
               : resource_type === "imagedocument"
                 ? dispatchExtraLiveResourceChange("image_document", update)
                 : resource_type === "application"
@@ -592,6 +613,11 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
         // incremental deltas in place without full-graph reloads or 3-way merge.
         editorOwnsWorkflow = dispatchWorkflowLiveResourceChange(update);
         if (!editorOwnsWorkflow) {
+          // Legacy unversioned update against a live-session workflow triggers
+          // delta/snapshot catch-up from the confirmed revision (ASTRA-DOC-WEB-11).
+          editorOwnsWorkflow = reconcileWorkflowLiveSession(resource.id);
+        }
+        if (!editorOwnsWorkflow) {
           // Offline/unattached fallback: merge against cached base before invalidation.
           editorOwnsWorkflow =
             workflowResourceReloader?.(
@@ -627,4 +653,9 @@ export function invalidateAllResourceQueries(): void {
   pendingInvalidations.clear();
   flushResourceInvalidations();
   void queryClient.invalidateQueries({}, { cancelRefetch: false });
+  void reconcileAllWorkflowLiveSessions();
+  void reconcileAllTimelineLiveSessions();
+  void reconcileAllScriptLiveSessions();
+  void reconcileAllStoryboardLiveSessions();
+  void reconcileAllExtraLiveSessions();
 }

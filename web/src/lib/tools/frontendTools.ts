@@ -46,7 +46,7 @@ export interface FrontendToolState {
   setCurrentWorkflowId: (workflowId: string) => void;
   fetchWorkflow: (workflowId: string) => Promise<void>;
   newWorkflow: () => Workflow;
-  createNew: () => Promise<Workflow>;
+  createNew: (projectId?: string, init?: Partial<Workflow>) => Promise<Workflow>;
   searchTemplates: (query: string) => Promise<WorkflowList>;
   copy: (originalWorkflow: Workflow) => Promise<Workflow>;
   getOpenWorkflowIds?: () => string[];

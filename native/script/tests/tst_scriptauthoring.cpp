@@ -138,6 +138,14 @@ private slots:
         QVERIFY(nt::script::scriptEditorUrl(QUrl("file:///tmp/api"), "script").isEmpty());
         QVERIFY(nt::script::scriptEditorUrl(QUrl("https://example.test"), "").isEmpty());
     }
+    void preservesExactInt64ExtensionFieldsAcrossEdits() {
+        constexpr qint64 exact = 9007199254740993LL;
+        const QJsonObject script{{"id", "script"}, {"document", QJsonObject{
+            {"extensionId", exact},
+            {"sections", QJsonArray{QJsonObject{{"id", "one"}, {"lines", QJsonArray{QJsonObject{{"id", "a"}, {"text", "Old"}, {"takes", QJsonArray{}}}}}}}}}}};
+        const auto updated = nt::script::patchScriptLineText(script, {{"lineId", "a"}, {"text", "New"}});
+        QCOMPARE(updated.value("document").toObject().value("extensionId").toInteger(), exact);
+    }
 };
 QTEST_GUILESS_MAIN(ScriptAuthoringTest)
 #include "tst_scriptauthoring.moc"

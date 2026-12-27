@@ -586,9 +586,15 @@ struct SubscriberRecord : std::enable_shared_from_this<SubscriberRecord> {
                 const auto it = pendingByKey.find(key);
                 if (it != pendingByKey.end()) {
                     const bool droppedOps = !it->second.ops.empty() || !event.ops.empty();
+                    const bool droppedDelta = it->second.deltaJson.has_value() || event.deltaJson.has_value() ||
+                                              it->second.deltaOmitted || event.deltaOmitted;
                     event.ops = {};
+                    if (droppedDelta) {
+                        event.deltaJson.reset();
+                        event.deltaOmitted = true;
+                    }
                     it->second = std::move(event);
-                    if (droppedOps) {
+                    if (droppedOps || droppedDelta) {
                         pendingResync = true;
                     }
                 } else if (pendingByKey.size() >= kMaxCoalescedKeys) {
@@ -1023,15 +1029,32 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             opsIt != parsed->end() && opsIt->is_array() && !opsIt->empty()) {
             ev.ops = copyJsonBytes(*opsIt);
         }
-        if (const auto revIt = parsed->find("revision"); revIt != parsed->end() && revIt->is_number_integer()) {
-            ev.revision = revIt->get<std::int64_t>();
+        auto checkedRevision = [](const Json& value, bool& overflowed) -> std::optional<std::int64_t> {
+            if (!value.is_number_integer()) return std::nullopt;
+            if (value.is_number_unsigned()) {
+                const auto u = value.get<std::uint64_t>();
+                if (!std::in_range<std::int64_t>(u)) {
+                    overflowed = true;
+                    return std::nullopt;
+                }
+                return static_cast<std::int64_t>(u);
+            }
+            return value.get<std::int64_t>();
+        };
+        bool revisionOverflow = false;
+        if (const auto revIt = parsed->find("revision"); revIt != parsed->end()) {
+            ev.revision = checkedRevision(*revIt, revisionOverflow);
         }
-        if (const auto baseIt = parsed->find("base_revision");
-            baseIt != parsed->end() && baseIt->is_number_integer()) {
-            ev.baseRevision = baseIt->get<std::int64_t>();
-        } else if (const auto baseCamel = parsed->find("baseRevision");
-                   baseCamel != parsed->end() && baseCamel->is_number_integer()) {
-            ev.baseRevision = baseCamel->get<std::int64_t>();
+        if (const auto baseIt = parsed->find("base_revision"); baseIt != parsed->end()) {
+            ev.baseRevision = checkedRevision(*baseIt, revisionOverflow);
+        } else if (const auto baseCamel = parsed->find("baseRevision"); baseCamel != parsed->end()) {
+            ev.baseRevision = checkedRevision(*baseCamel, revisionOverflow);
+        }
+        if (revisionOverflow) {
+            ResourceChangeEvent resync;
+            resync.event = EventKind::Resync;
+            deliver(std::move(resync));
+            return;
         }
         ev.mutationId = jsonString(*parsed, "mutation_id");
         if (ev.mutationId.empty()) {

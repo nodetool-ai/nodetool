@@ -101,7 +101,7 @@ if(BUILD_TESTING)
     target_link_libraries(tst_mcp_code PRIVATE nodetool_mcp_code Threads::Threads)
     add_test(NAME tst_mcp_code COMMAND tst_mcp_code)
 
-    if(TARGET nodetool_mcp_local AND TARGET nodetool-mcp-relay)
+    if(TARGET nodetool_mcp_local)
         # Compile test-only relay observation hooks exclusively into the test
         # library so production nodetool-mcp-relay ships zero test hooks.
         add_library(nodetool_mcp_local_test STATIC ${_mcp_local_sources})
@@ -120,8 +120,10 @@ if(BUILD_TESTING)
 
         add_executable(tst_mcp_relay tests/tst_mcp_relay.cpp)
         target_link_libraries(tst_mcp_relay PRIVATE nodetool_mcp_code nodetool_mcp_local_test Threads::Threads)
-        add_dependencies(tst_mcp_relay nodetool-mcp-relay)
-        target_compile_definitions(tst_mcp_relay PRIVATE NODETOOL_MCP_RELAY_BIN="$<TARGET_FILE:nodetool-mcp-relay>")
+        if(TARGET nodetool-mcp-relay)
+            add_dependencies(tst_mcp_relay nodetool-mcp-relay)
+            target_compile_definitions(tst_mcp_relay PRIVATE NODETOOL_MCP_RELAY_BIN="$<TARGET_FILE:nodetool-mcp-relay>")
+        endif()
         add_test(NAME tst_mcp_relay COMMAND tst_mcp_relay)
     endif()
 endif()

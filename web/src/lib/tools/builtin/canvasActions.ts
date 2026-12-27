@@ -56,12 +56,25 @@ FrontendToolRegistry.register({
           "Read ui_get_graph and change the graph with the edit tools instead."
       );
     }
-    const history = store.temporal.getState();
-    const undone = Math.min(steps ?? 1, history.pastStates.length);
+    const liveSession = before.liveSession;
+    const isLive = Boolean(liveSession && !liveSession.isDisposed());
+    const availableDepth = isLive
+      ? before.liveHistory.undoDepth
+      : store.temporal.getState().pastStates.length;
+    const canUndoNow = isLive ? before.canUndo() : availableDepth > 0;
+    const undone = canUndoNow
+      ? Math.min(steps ?? 1, isLive ? Math.max(availableDepth, 1) : availableDepth)
+      : 0;
     if (undone === 0) {
       throw new Error("There is no edit to undo.");
     }
-    history.undo(undone);
+    if (isLive) {
+      for (let i = 0; i < undone; i += 1) {
+        before.undo();
+      }
+    } else {
+      store.temporal.getState().undo(undone);
+    }
     const after = store.getState();
     return {
       ok: true,

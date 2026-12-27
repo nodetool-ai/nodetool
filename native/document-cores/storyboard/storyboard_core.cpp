@@ -88,28 +88,50 @@ bool isLowerHexOfLength(std::string_view s, std::size_t len) {
     return true;
 }
 
-std::optional<std::string> resolveId(std::string_view input, const std::vector<std::string>& authorized) {
+enum class ResolveStatus {
+    Found,
+    NotFound,
+    Ambiguous
+};
+
+struct ResolveResult {
+    ResolveStatus status = ResolveStatus::NotFound;
+    std::string id;
+};
+
+ResolveResult resolveIdDetailed(std::string_view input, const std::vector<std::string>& authorized) {
     if (input.empty()) {
-        return std::nullopt;
+        return {};
     }
     for (const auto& id : authorized) {
         if (id == input) {
-            return id;
+            return {ResolveStatus::Found, id};
         }
     }
     if (!isLowerHexOfLength(input, 12U)) {
-        return std::nullopt;
+        return {};
     }
     std::optional<std::string> match;
     for (const auto& id : authorized) {
         if (isLowerHexOfLength(id, 32U) && std::string_view(id).starts_with(input)) {
             if (match.has_value()) {
-                return std::nullopt;
+                return {ResolveStatus::Ambiguous, {}};
             }
             match = id;
         }
     }
-    return match;
+    if (match.has_value()) {
+        return {ResolveStatus::Found, *match};
+    }
+    return {};
+}
+
+std::optional<std::string> resolveId(std::string_view input, const std::vector<std::string>& authorized) {
+    const auto res = resolveIdDetailed(input, authorized);
+    if (res.status == ResolveStatus::Found) {
+        return res.id;
+    }
+    return std::nullopt;
 }
 
 bool isValidFullIdentifier(const Ordered& val) {
@@ -156,6 +178,23 @@ bool isNonNegativeInt(const Ordered& val, std::int64_t& out) {
     return isSignedInt(val, out) && out >= 0;
 }
 
+// Validates an array index consistently on 32-bit WASM and 64-bit native targets.
+// Rejects negative, fractional, non-finite, and oversized (> INT32_MAX) values.
+bool isSafeNonNegativeIndex(const Ordered& val, std::size_t& out) {
+    std::int64_t raw = 0;
+    if (!isNonNegativeInt(val, raw)) {
+        return false;
+    }
+    const std::uint64_t maxIndex = static_cast<std::uint64_t>(std::min<std::uint64_t>(
+        static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max()),
+        static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())));
+    if (static_cast<std::uint64_t>(raw) > maxIndex) {
+        return false;
+    }
+    out = static_cast<std::size_t>(raw);
+    return true;
+}
+
 std::string getStringOr(const Ordered& obj, std::string_view key, std::string_view fallback = {}) {
     if (!obj.is_object()) {
         return std::string(fallback);
@@ -172,10 +211,30 @@ int getIntOr(const Ordered& obj, std::string_view key, int fallback = 0) {
         return fallback;
     }
     const auto it = obj.find(std::string(key));
-    if (it != obj.end() && it->is_number()) {
-        return static_cast<int>(it->get<double>());
+    if (it == obj.end() || !it->is_number()) {
+        return fallback;
     }
-    return fallback;
+    if (it->is_number_integer()) {
+        const auto v = it->get<std::int64_t>();
+        if (v < std::numeric_limits<int>::min() || v > std::numeric_limits<int>::max()) {
+            return fallback;
+        }
+        return static_cast<int>(v);
+    }
+    if (it->is_number_unsigned()) {
+        const auto v = it->get<std::uint64_t>();
+        if (v > static_cast<std::uint64_t>(std::numeric_limits<int>::max())) {
+            return fallback;
+        }
+        return static_cast<int>(v);
+    }
+    const double d = it->get<double>();
+    if (!std::isfinite(d) ||
+        d < static_cast<double>(std::numeric_limits<int>::min()) ||
+        d > static_cast<double>(std::numeric_limits<int>::max())) {
+        return fallback;
+    }
+    return static_cast<int>(d);
 }
 
 bool isEnvelopeKey(std::string_view key) {
@@ -275,6 +334,138 @@ bool validateReferences(const Ordered& val, bool bindings) {
     return true;
 }
 
+bool validateUniqueObjectIds(const Ordered& arr, std::string_view label, std::string& errorOut) {
+    if (!arr.is_array()) {
+        errorOut = std::string(label) + " must be an array";
+        return false;
+    }
+    std::unordered_set<std::string> seen;
+    seen.reserve(arr.size());
+    for (const auto& entry : arr) {
+        if (!entry.is_object()) {
+            errorOut = "Each " + std::string(label) + " entry must be an object";
+            return false;
+        }
+        const auto idIt = entry.find("id");
+        if (idIt == entry.end() || !idIt->is_string() || trimCopy(idIt->get<std::string>()).empty()) {
+            errorOut = "Each " + std::string(label) + " entry requires a unique non-empty id";
+            return false;
+        }
+        if (!seen.insert(idIt->get<std::string>()).second) {
+            errorOut = "Duplicate id in " + std::string(label) + ": " + idIt->get<std::string>();
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isAllowedShotPatchField(std::string_view key) {
+    return key == "id" || key == "type" || key == "index" || key == "action" ||
+           key == "status" || key == "failure_reason" || key == "slug" ||
+           key == "dialogue" || key == "narration" || key == "motion" ||
+           key == "end_state" || key == "sound" || key == "notes" ||
+           key == "camera" || key == "graphics" || key == "duration_seconds" ||
+           key == "duration_source" || key == "keyframe" || key == "clip" ||
+           key == "keyframe_versions" || key == "clip_versions" ||
+           key == "clip_edits" || key == "take_notes" || key == "still_model" ||
+           key == "clip_model" || key == "entity_ids" || key == "location_id" ||
+           key == "script_line_ids" || key == "script_text_snapshot" ||
+           key == "render_mode" || key == "scene_id" || key == "production" ||
+           key == "look_preset_ids" || key == "covered_by" || key == "cost_estimate";
+}
+
+bool isMandatoryShotField(std::string_view key) {
+    return key == "id" || key == "type" || key == "index" || key == "action" || key == "status";
+}
+
+bool validateShotObject(const Ordered& shot, std::string& errorOut, bool requireStrictStatus = false) {
+    if (!shot.is_object()) {
+        errorOut = "Each storyboard shot must be an object";
+        return false;
+    }
+    const auto idIt = shot.find("id");
+    if (idIt == shot.end() || !idIt->is_string() || trimCopy(idIt->get<std::string>()).empty()) {
+        errorOut = "Each storyboard shot requires a unique non-empty id";
+        return false;
+    }
+    const auto typeIt = shot.find("type");
+    if (typeIt != shot.end() && (!typeIt->is_string() || typeIt->get<std::string>() != "shot")) {
+        errorOut = "Shot type must be 'shot'";
+        return false;
+    }
+    const auto indexIt = shot.find("index");
+    if (indexIt != shot.end() && !isFiniteNumber(*indexIt)) {
+        errorOut = "Shot index must be a finite number";
+        return false;
+    }
+    const auto actionIt = shot.find("action");
+    if (actionIt != shot.end() && !actionIt->is_string()) {
+        errorOut = "Shot action must be a string";
+        return false;
+    }
+    const auto statusIt = shot.find("status");
+    if (statusIt != shot.end()) {
+        if (!statusIt->is_string() || trimCopy(statusIt->get<std::string>()).empty()) {
+            errorOut = "Shot status must be a non-empty string";
+            return false;
+        }
+        if (requireStrictStatus && !isValidShotStatus(statusIt->get<std::string>())) {
+            errorOut = "Shot status is invalid";
+            return false;
+        }
+    }
+    const auto durIt = shot.find("duration_seconds");
+    if (durIt != shot.end() && !durIt->is_null() && (!isFiniteNumber(*durIt) || durIt->get<double>() <= 0.0)) {
+        errorOut = "Shot duration_seconds must be a positive finite number";
+        return false;
+    }
+    const auto durSrcIt = shot.find("duration_source");
+    if (durSrcIt != shot.end() && !durSrcIt->is_null() &&
+        (!durSrcIt->is_string() ||
+         (durSrcIt->get<std::string>() != "manual" && durSrcIt->get<std::string>() != "audio"))) {
+        errorOut = "Shot duration_source must be 'manual' or 'audio'";
+        return false;
+    }
+    const auto rmIt = shot.find("render_mode");
+    if (rmIt != shot.end() && !rmIt->is_null() &&
+        (!rmIt->is_string() || !isValidRenderMode(rmIt->get<std::string>()))) {
+        errorOut = "Shot render_mode is invalid";
+        return false;
+    }
+    for (const char* textKey : {"failure_reason", "slug", "dialogue", "narration", "motion",
+                                "end_state", "sound", "notes", "script_text_snapshot",
+                                "scene_id", "location_id"}) {
+        const auto it = shot.find(textKey);
+        if (it != shot.end() && !it->is_null() && !it->is_string()) {
+            errorOut = std::string("Shot ") + textKey + " must be a string";
+            return false;
+        }
+    }
+    for (const char* objKey : {"camera", "graphics", "still_model", "clip_model", "production"}) {
+        const auto it = shot.find(objKey);
+        if (it != shot.end() && !it->is_null() && !it->is_object()) {
+            errorOut = std::string("Shot ") + objKey + " must be an object";
+            return false;
+        }
+    }
+    for (const char* nullableObjKey : {"keyframe", "clip", "covered_by"}) {
+        const auto it = shot.find(nullableObjKey);
+        if (it != shot.end() && !it->is_null() && !it->is_object()) {
+            errorOut = std::string("Shot ") + nullableObjKey + " must be an object or null";
+            return false;
+        }
+    }
+    for (const char* arrKey : {"keyframe_versions", "clip_versions", "clip_edits", "take_notes",
+                               "entity_ids", "script_line_ids", "look_preset_ids"}) {
+        const auto it = shot.find(arrKey);
+        if (it != shot.end() && !it->is_null() && !it->is_array()) {
+            errorOut = std::string("Shot ") + arrKey + " must be an array";
+            return false;
+        }
+    }
+    return true;
+}
+
 bool validateStoryboardInnerDocument(const Ordered& doc, std::string& errorOut) {
     if (!doc.is_object()) {
         errorOut = "Storyboard document must be a JSON object";
@@ -286,14 +477,29 @@ bool validateStoryboardInnerDocument(const Ordered& doc, std::string& errorOut) 
         return false;
     }
     std::unordered_set<std::string> shotIds;
+    shotIds.reserve(shotsIt->size());
     for (const auto& shot : *shotsIt) {
-        if (!shot.is_object()) {
-            errorOut = "Each storyboard shot must be an object";
+        if (!validateShotObject(shot, errorOut)) {
             return false;
         }
         const std::string id = getStringOr(shot, "id");
-        if (trimCopy(id).empty() || !shotIds.insert(id).second) {
+        if (!shotIds.insert(id).second) {
             errorOut = "Each storyboard shot requires a unique non-empty id";
+            return false;
+        }
+    }
+    const auto beatsIt = doc.find("beats");
+    if (beatsIt != doc.end() && !validateUniqueObjectIds(*beatsIt, "beats", errorOut)) {
+        return false;
+    }
+    const auto clipsIt = doc.find("scene_clips");
+    if (clipsIt != doc.end() && !validateUniqueObjectIds(*clipsIt, "scene_clips", errorOut)) {
+        return false;
+    }
+    const auto spIt = doc.find("screenplay");
+    if (spIt != doc.end() && spIt->is_object()) {
+        const auto scIt = spIt->find("scenes");
+        if (scIt != spIt->end() && !validateUniqueObjectIds(*scIt, "scenes", errorOut)) {
             return false;
         }
     }
@@ -425,6 +631,51 @@ std::vector<std::string> collectBeatIds(const Ordered& innerDoc) {
         ids.reserve(it->size());
         for (const auto& beat : *it) {
             ids.push_back(getStringOr(beat, "id"));
+        }
+    }
+    return ids;
+}
+
+std::vector<std::string> collectSceneClipIds(const Ordered& innerDoc) {
+    std::vector<std::string> ids;
+    const auto it = innerDoc.find("scene_clips");
+    if (it != innerDoc.end() && it->is_array()) {
+        ids.reserve(it->size());
+        for (const auto& clip : *it) {
+            ids.push_back(getStringOr(clip, "id"));
+        }
+    }
+    return ids;
+}
+
+std::vector<std::string> collectEntityIds(
+    const Ordered& innerDoc,
+    const Ordered* shot = nullptr,
+    const Ordered* currentIds = nullptr) {
+    std::vector<std::string> ids;
+    std::unordered_set<std::string> seen;
+    auto pushFrom = [&](const Ordered& arr) {
+        if (!arr.is_array()) {
+            return;
+        }
+        for (const auto& v : arr) {
+            if (v.is_string() && !v.get<std::string>().empty() &&
+                seen.insert(v.get<std::string>()).second) {
+                ids.push_back(v.get<std::string>());
+            }
+        }
+    };
+    const auto boardIt = innerDoc.find("entityIds");
+    if (boardIt != innerDoc.end()) {
+        pushFrom(*boardIt);
+    }
+    if (currentIds != nullptr) {
+        pushFrom(*currentIds);
+    }
+    if (shot != nullptr) {
+        const auto shotEntIt = shot->find("entity_ids");
+        if (shotEntIt != shot->end()) {
+            pushFrom(*shotEntIt);
         }
     }
     return ids;
@@ -579,28 +830,38 @@ void syncBeatsAfterShotPatch(Ordered& innerDoc, std::string_view shotId, const O
     }
 }
 
-void ensureMinimalScreenplay(
+bool ensureMinimalScreenplay(
     Ordered& doc,
     bool wrapped,
     std::string_view idSeed,
     std::uint64_t batchOpIndex,
     std::uint64_t& mintOrdinal,
-    Ordered& idMap) {
+    Ordered& idMap,
+    OpError& errorOut) {
     Ordered& inner = innerDocRef(doc, wrapped);
     if (inner.contains("screenplay") && inner["screenplay"].is_object()) {
-        return;
+        return true;
     }
     const std::string spId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
+    const auto existingShots = collectShotIds(inner);
+    const auto existingScenes = collectSceneIds(inner);
+    if (std::find(existingShots.begin(), existingShots.end(), spId) != existingShots.end() ||
+        std::find(existingScenes.begin(), existingScenes.end(), spId) != existingScenes.end()) {
+        errorOut = OpError{"duplicate_id", "Minted screenplay id collides with an existing id: " + spId};
+        return false;
+    }
+    const std::string title = wrapped ? getStringOr(doc, "name") : getStringOr(inner, "name");
     idMap["screenplay"] = spId;
     Ordered sp = Ordered::object();
     sp["type"] = "screenplay";
     sp["id"] = spId;
-    sp["title"] = wrapped ? getStringOr(doc, "name") : getStringOr(inner, "name");
+    sp["title"] = title;
     sp["shots"] = Ordered::array();
-    inner["screenplay"] = std::move(sp);
+    innerDocRef(doc, wrapped)["screenplay"] = std::move(sp);
+    return true;
 }
 
-void applyStructuralRestamp(
+bool applyStructuralRestamp(
     Ordered& doc,
     bool wrapped,
     std::vector<Ordered> proposedShots,
@@ -608,7 +869,8 @@ void applyStructuralRestamp(
     std::string_view idSeed,
     std::uint64_t batchOpIndex,
     std::uint64_t& mintOrdinal,
-    Ordered& idMap) {
+    Ordered& idMap,
+    OpError& errorOut) {
     for (std::size_t i = 0; i < proposedShots.size(); ++i) {
         proposedShots[i]["index"] = static_cast<int>(i);
     }
@@ -624,8 +886,7 @@ void applyStructuralRestamp(
         nextShots.push_back(std::move(ordered[i]));
     }
 
-    Ordered& inner = innerDocRef(doc, wrapped);
-    inner["shots"] = std::move(nextShots);
+    innerDocRef(doc, wrapped)["shots"] = std::move(nextShots);
 
     if (proposedScenes.has_value()) {
         Ordered kept = Ordered::array();
@@ -635,24 +896,33 @@ void applyStructuralRestamp(
             }
         }
         if (!kept.empty()) {
-            ensureMinimalScreenplay(doc, wrapped, idSeed, batchOpIndex, mintOrdinal, idMap);
-            inner["screenplay"]["scenes"] = std::move(kept);
-        } else if (inner.contains("screenplay") && inner["screenplay"].is_object() &&
-                   inner["screenplay"].contains("scenes")) {
-            inner["screenplay"]["scenes"] = Ordered::array();
-        }
-    } else if (inner.contains("screenplay") && inner["screenplay"].is_object() &&
-               inner["screenplay"].contains("scenes") && inner["screenplay"]["scenes"].is_array()) {
-        Ordered kept = Ordered::array();
-        for (const auto& sc : inner["screenplay"]["scenes"]) {
-            if (usedScenes.find(getStringOr(sc, "id")) != usedScenes.end()) {
-                kept.push_back(sc);
+            if (!ensureMinimalScreenplay(doc, wrapped, idSeed, batchOpIndex, mintOrdinal, idMap, errorOut)) {
+                return false;
+            }
+            innerDocRef(doc, wrapped)["screenplay"]["scenes"] = std::move(kept);
+        } else {
+            Ordered& inner = innerDocRef(doc, wrapped);
+            if (inner.contains("screenplay") && inner["screenplay"].is_object() &&
+                inner["screenplay"].contains("scenes")) {
+                inner["screenplay"]["scenes"] = Ordered::array();
             }
         }
-        inner["screenplay"]["scenes"] = std::move(kept);
+    } else {
+        Ordered& inner = innerDocRef(doc, wrapped);
+        if (inner.contains("screenplay") && inner["screenplay"].is_object() &&
+            inner["screenplay"].contains("scenes") && inner["screenplay"]["scenes"].is_array()) {
+            Ordered kept = Ordered::array();
+            for (const auto& sc : inner["screenplay"]["scenes"]) {
+                if (usedScenes.find(getStringOr(sc, "id")) != usedScenes.end()) {
+                    kept.push_back(sc);
+                }
+            }
+            inner["screenplay"]["scenes"] = std::move(kept);
+        }
     }
 
-    syncBeatsAfterStructural(inner);
+    syncBeatsAfterStructural(innerDocRef(doc, wrapped));
+    return true;
 }
 
 Ordered currentScenesArray(const Ordered& innerDoc) {
@@ -667,6 +937,8 @@ Ordered currentScenesArray(const Ordered& innerDoc) {
 }
 
 struct LegacySceneResult {
+    bool ok = true;
+    OpError error;
     std::vector<Ordered> shots;
     Ordered scenes;
     std::string legacySceneId;
@@ -676,6 +948,7 @@ struct LegacySceneResult {
 LegacySceneResult materializeLegacySceneIfNeeded(
     const Ordered& innerDoc,
     const std::optional<std::string>& explicitLegacySceneId,
+    const std::unordered_set<std::string>& extraReservedSceneIds,
     std::string_view idSeed,
     std::uint64_t batchOpIndex,
     std::uint64_t& mintOrdinal,
@@ -695,11 +968,24 @@ LegacySceneResult materializeLegacySceneIfNeeded(
         return res;
     }
 
+    std::unordered_set<std::string> existingScenes = extraReservedSceneIds;
+    for (const auto& sc : res.scenes) {
+        const std::string sid = getStringOr(sc, "id");
+        if (!sid.empty()) {
+            existingScenes.insert(sid);
+        }
+    }
+
     if (explicitLegacySceneId.has_value() && !explicitLegacySceneId->empty()) {
         res.legacySceneId = *explicitLegacySceneId;
     } else {
         res.legacySceneId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
         idMap["legacyScene"] = res.legacySceneId;
+    }
+    if (existingScenes.find(res.legacySceneId) != existingScenes.end()) {
+        res.ok = false;
+        res.error = OpError{"duplicate_id", "Scene id already exists: " + res.legacySceneId};
+        return res;
     }
     for (auto& shot : res.shots) {
         if (getStringOr(shot, "scene_id").empty()) {
@@ -753,6 +1039,35 @@ IndexedRows indexSimpleRows(const Ordered& arr) {
         }
     }
     return rows;
+}
+
+bool indexSimpleRowsChecked(
+    const Ordered& arr,
+    IndexedRows& rows,
+    std::string_view sectionName,
+    std::string& errorOut) {
+    rows = IndexedRows{};
+    if (!arr.is_array()) {
+        return true;
+    }
+    for (const auto& item : arr) {
+        if (!item.is_object()) {
+            errorOut = std::string(sectionName) + " entries must be objects";
+            return false;
+        }
+        const auto idIt = item.find("id");
+        if (idIt == item.end() || !idIt->is_string() || trimCopy(idIt->get<std::string>()).empty()) {
+            errorOut = std::string(sectionName) + " entries require a non-empty id";
+            return false;
+        }
+        const std::string id = idIt->get<std::string>();
+        if (rows.byId.find(id) != rows.byId.end()) {
+            errorOut = "Duplicate id in " + std::string(sectionName) + ": " + id;
+            return false;
+        }
+        rows.add(item);
+    }
+    return true;
 }
 
 Ordered computeRowDelta(const IndexedRows& before, const IndexedRows& after, bool ordered) {
@@ -1060,19 +1375,54 @@ Ordered computeStoryboardDelta(const Ordered& before, const Ordered& after, bool
     return Ordered::object();
 }
 
-void applyRowDeltaToIndexed(IndexedRows& rows, const Ordered& rowDelta) {
+bool validateExactPermutation(
+    const std::vector<std::string>& candidate,
+    const std::unordered_map<std::string, Ordered>& expectedById,
+    std::string_view sectionName,
+    std::string& errorOut) {
+    if (candidate.size() != expectedById.size()) {
+        errorOut = std::string(sectionName) + " order must be an exact permutation of surviving and inserted ids";
+        return false;
+    }
+    std::unordered_set<std::string> seen;
+    seen.reserve(candidate.size());
+    for (const auto& id : candidate) {
+        if (expectedById.find(id) == expectedById.end()) {
+            errorOut = std::string(sectionName) + " order references unknown id: " + id;
+            return false;
+        }
+        if (!seen.insert(id).second) {
+            errorOut = std::string(sectionName) + " order contains duplicate id: " + id;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool applyRowDeltaToIndexedChecked(
+    IndexedRows& rows,
+    const Ordered& rowDelta,
+    std::string_view sectionName,
+    std::string& errorOut) {
     if (!rowDelta.is_object()) {
-        return;
+        errorOut = std::string(sectionName) + " delta must be an object";
+        return false;
     }
     const auto remIt = rowDelta.find("removed");
-    if (remIt != rowDelta.end() && remIt->is_array()) {
+    if (remIt != rowDelta.end()) {
+        if (!remIt->is_array()) {
+            errorOut = std::string(sectionName) + " delta removed must be an array";
+            return false;
+        }
         std::unordered_set<std::string> remSet;
         for (const auto& v : *remIt) {
-            if (v.is_string()) {
-                const std::string id = v.get<std::string>();
-                remSet.insert(id);
-                rows.byId.erase(id);
+            if (!v.is_string() || trimCopy(v.get<std::string>()).empty()) {
+                errorOut = std::string(sectionName) + " delta removed entries must be non-empty strings";
+                return false;
             }
+            const std::string id = v.get<std::string>();
+            remSet.insert(id);
+            rows.byId.erase(id);
         }
         std::vector<std::string> keptIds;
         keptIds.reserve(rows.ids.size());
@@ -1085,14 +1435,26 @@ void applyRowDeltaToIndexed(IndexedRows& rows, const Ordered& rowDelta) {
     }
 
     const auto fieldsIt = rowDelta.find("fields");
-    if (fieldsIt != rowDelta.end() && fieldsIt->is_array()) {
+    if (fieldsIt != rowDelta.end()) {
+        if (!fieldsIt->is_array()) {
+            errorOut = std::string(sectionName) + " delta fields must be an array";
+            return false;
+        }
+        std::unordered_set<std::string> seenFields;
         for (const auto& entry : *fieldsIt) {
             if (!entry.is_object()) {
-                continue;
+                errorOut = std::string(sectionName) + " delta fields entries must be objects";
+                return false;
             }
-            const std::string id = getStringOr(entry, "id");
-            if (id.empty()) {
-                continue;
+            const auto idIt = entry.find("id");
+            if (idIt == entry.end() || !idIt->is_string() || trimCopy(idIt->get<std::string>()).empty()) {
+                errorOut = std::string(sectionName) + " delta fields entry requires a non-empty id";
+                return false;
+            }
+            const std::string id = idIt->get<std::string>();
+            if (!seenFields.insert(id).second) {
+                errorOut = std::string(sectionName) + " delta contains duplicate field entry for id: " + id;
+                return false;
             }
             auto existing = rows.byId.find(id);
             if (existing == rows.byId.end()) {
@@ -1100,36 +1462,53 @@ void applyRowDeltaToIndexed(IndexedRows& rows, const Ordered& rowDelta) {
                 existing = rows.byId.emplace(id, Ordered::object()).first;
             }
             const auto setIt = entry.find("set");
-            if (setIt != entry.end() && setIt->is_object()) {
+            if (setIt != entry.end()) {
+                if (!setIt->is_object()) {
+                    errorOut = std::string(sectionName) + " delta fields.set must be an object";
+                    return false;
+                }
                 for (const auto& [k, v] : setIt->items()) {
                     existing->second[k] = v;
                 }
             }
             const auto unsetIt = entry.find("unset");
-            if (unsetIt != entry.end() && unsetIt->is_array()) {
+            if (unsetIt != entry.end()) {
+                if (!unsetIt->is_array()) {
+                    errorOut = std::string(sectionName) + " delta fields.unset must be an array";
+                    return false;
+                }
                 for (const auto& k : *unsetIt) {
-                    if (k.is_string()) {
-                        existing->second.erase(k.get<std::string>());
+                    if (!k.is_string()) {
+                        errorOut = std::string(sectionName) + " delta fields.unset entries must be strings";
+                        return false;
                     }
+                    existing->second.erase(k.get<std::string>());
                 }
             }
         }
     }
 
     const auto orderIt = rowDelta.find("order");
-    if (orderIt != rowDelta.end() && orderIt->is_array()) {
+    if (orderIt != rowDelta.end()) {
+        if (!orderIt->is_array()) {
+            errorOut = std::string(sectionName) + " delta order must be an array";
+            return false;
+        }
         std::vector<std::string> nextIds;
         nextIds.reserve(orderIt->size());
         for (const auto& idVal : *orderIt) {
-            if (idVal.is_string()) {
-                const std::string id = idVal.get<std::string>();
-                if (rows.byId.find(id) != rows.byId.end()) {
-                    nextIds.push_back(id);
-                }
+            if (!idVal.is_string() || trimCopy(idVal.get<std::string>()).empty()) {
+                errorOut = std::string(sectionName) + " delta order entries must be non-empty strings";
+                return false;
             }
+            nextIds.push_back(idVal.get<std::string>());
+        }
+        if (!validateExactPermutation(nextIds, rows.byId, sectionName, errorOut)) {
+            return false;
         }
         rows.ids = std::move(nextIds);
     }
+    return true;
 }
 
 Ordered rebuildRowWithId(const std::string& id, const Ordered& fields) {
@@ -1167,28 +1546,53 @@ OpExecResult execAddShot(
             return makeOpError("invalid_argument", "addShot.shotId must be a non-empty string");
         }
         shotId = idIt->get<std::string>();
-        if (findShotIndex(inner, shotId).has_value()) {
-            return makeOpError("duplicate_id", "Shot id already exists: " + shotId);
-        }
     } else {
         shotId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
         res.idMap["shot"] = shotId;
+    }
+    if (findShotIndex(inner, shotId).has_value()) {
+        return makeOpError("duplicate_id", "Shot id already exists: " + shotId);
     }
 
     std::string sceneId;
     const auto scIt = op.find("sceneId");
     if (scIt != op.end()) {
         if (scIt->is_string()) {
-            sceneId = scIt->get<std::string>();
+            const std::string rawSceneId = scIt->get<std::string>();
+            if (!rawSceneId.empty()) {
+                const auto resolvedScene = resolveIdDetailed(rawSceneId, collectSceneIds(inner));
+                if (resolvedScene.status == ResolveStatus::Ambiguous) {
+                    return makeOpError("ambiguous_id", "Scene id prefix is ambiguous: " + rawSceneId);
+                }
+                if (resolvedScene.status == ResolveStatus::Found) {
+                    sceneId = resolvedScene.id;
+                } else if (isLowerHexOfLength(rawSceneId, 12U)) {
+                    return makeOpError("not_found", "Scene not found: " + rawSceneId);
+                } else {
+                    sceneId = rawSceneId;
+                }
+            }
         } else if (!scIt->is_null()) {
             return makeOpError("invalid_argument", "addShot.sceneId must be string or null");
         }
     } else {
         const auto& shots = inner["shots"];
-        int maxIndex = std::numeric_limits<int>::min();
+        double maxIndex = -std::numeric_limits<double>::infinity();
+        bool haveMax = false;
         for (const auto& s : shots) {
-            const int idx = getIntOr(s, "index", 0);
-            if (idx >= maxIndex) {
+            double idx = 0.0;
+            if (s.is_object()) {
+                const auto idxIt = s.find("index");
+                if (idxIt != s.end() && idxIt->is_number()) {
+                    const double d = idxIt->get<double>();
+                    if (!std::isfinite(d)) {
+                        return makeOpError("invalid_document", "Shot index must be a finite number");
+                    }
+                    idx = d;
+                }
+            }
+            if (!haveMax || idx >= maxIndex) {
+                haveMax = true;
                 maxIndex = idx;
                 sceneId = getStringOr(s, "scene_id");
             }
@@ -1197,7 +1601,10 @@ OpExecResult execAddShot(
 
     auto shotsVec = shotsArrayToVec(inner["shots"]);
     shotsVec.push_back(makeBlankShot(shotId, sceneId));
-    applyStructuralRestamp(doc, wrapped, std::move(shotsVec), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+    OpError err;
+    if (!applyStructuralRestamp(doc, wrapped, std::move(shotsVec), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap, err)) {
+        return makeOpError(std::move(err.code), std::move(err.message));
+    }
     res.changed = true;
     return res;
 }
@@ -1219,12 +1626,12 @@ OpExecResult execInsertShot(
             return makeOpError("invalid_argument", "insertShot.newShotId must be a non-empty string");
         }
         newShotId = idIt->get<std::string>();
-        if (findShotIndex(inner, newShotId).has_value()) {
-            return makeOpError("duplicate_id", "Shot id already exists: " + newShotId);
-        }
     } else {
         newShotId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
         res.idMap["shot"] = newShotId;
+    }
+    if (findShotIndex(inner, newShotId).has_value()) {
+        return makeOpError("duplicate_id", "Shot id already exists: " + newShotId);
     }
 
     auto shotsVec = sceneOrderedShots(shotsArrayToVec(inner["shots"]));
@@ -1234,10 +1641,13 @@ OpExecResult execInsertShot(
         if (!afterIt->is_string() || trimCopy(afterIt->get<std::string>()).empty()) {
             return makeOpError("invalid_argument", "insertShot.afterShotId must be non-empty string or null");
         }
-        const auto resolved = resolveId(afterIt->get<std::string>(), collectShotIds(inner));
-        if (resolved.has_value()) {
+        const auto resolved = resolveIdDetailed(afterIt->get<std::string>(), collectShotIds(inner));
+        if (resolved.status == ResolveStatus::Ambiguous) {
+            return makeOpError("ambiguous_id", "Shot id prefix is ambiguous");
+        }
+        if (resolved.status == ResolveStatus::Found) {
             for (std::size_t i = 0; i < shotsVec.size(); ++i) {
-                if (getStringOr(shotsVec[i], "id") == *resolved) {
+                if (getStringOr(shotsVec[i], "id") == resolved.id) {
                     afterPos = i;
                     break;
                 }
@@ -1256,7 +1666,10 @@ OpExecResult execInsertShot(
         shotsVec.push_back(makeBlankShot(newShotId, sceneId));
     }
 
-    applyStructuralRestamp(doc, wrapped, std::move(shotsVec), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+    OpError err;
+    if (!applyStructuralRestamp(doc, wrapped, std::move(shotsVec), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap, err)) {
+        return makeOpError(std::move(err.code), std::move(err.message));
+    }
     res.changed = true;
     return res;
 }
@@ -1273,8 +1686,11 @@ OpExecResult execDuplicateShot(
         return makeOpError("invalid_argument", "duplicateShot.shotId must be a non-empty string");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(sidIt->get<std::string>(), collectShotIds(inner));
-    if (!resolved.has_value()) {
+    const auto resolved = resolveIdDetailed(sidIt->get<std::string>(), collectShotIds(inner));
+    if (resolved.status == ResolveStatus::Ambiguous) {
+        return makeOpError("ambiguous_id", "Shot id prefix is ambiguous");
+    }
+    if (resolved.status != ResolveStatus::Found) {
         return makeOpError("not_found", "Shot not found");
     }
 
@@ -1286,18 +1702,18 @@ OpExecResult execDuplicateShot(
             return makeOpError("invalid_argument", "duplicateShot.newShotId must be a non-empty string");
         }
         newShotId = newIdIt->get<std::string>();
-        if (findShotIndex(inner, newShotId).has_value()) {
-            return makeOpError("duplicate_id", "Shot id already exists: " + newShotId);
-        }
     } else {
         newShotId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
         res.idMap["shot"] = newShotId;
+    }
+    if (findShotIndex(inner, newShotId).has_value()) {
+        return makeOpError("duplicate_id", "Shot id already exists: " + newShotId);
     }
 
     auto shotsVec = sceneOrderedShots(shotsArrayToVec(inner["shots"]));
     std::optional<std::size_t> srcPos;
     for (std::size_t i = 0; i < shotsVec.size(); ++i) {
-        if (getStringOr(shotsVec[i], "id") == *resolved) {
+        if (getStringOr(shotsVec[i], "id") == resolved.id) {
             srcPos = i;
             break;
         }
@@ -1315,7 +1731,10 @@ OpExecResult execDuplicateShot(
     sanitizeShotModelRefsInPlace(copy);
 
     shotsVec.insert(shotsVec.begin() + static_cast<std::ptrdiff_t>(*srcPos + 1U), std::move(copy));
-    applyStructuralRestamp(doc, wrapped, std::move(shotsVec), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+    OpError err;
+    if (!applyStructuralRestamp(doc, wrapped, std::move(shotsVec), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap, err)) {
+        return makeOpError(std::move(err.code), std::move(err.message));
+    }
     res.changed = true;
     return res;
 }
@@ -1356,7 +1775,10 @@ OpExecResult execRemoveShotsSet(
         return makeOpError("not_found", "Shot not found");
     }
     OpExecResult res;
-    applyStructuralRestamp(doc, wrapped, std::move(kept), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+    OpError err;
+    if (!applyStructuralRestamp(doc, wrapped, std::move(kept), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap, err)) {
+        return makeOpError(std::move(err.code), std::move(err.message));
+    }
     res.changed = true;
     return res;
 }
@@ -1430,8 +1852,11 @@ OpExecResult execMoveShot(
     }
 
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(sidIt->get<std::string>(), collectShotIds(inner));
-    if (!resolved.has_value()) {
+    const auto resolved = resolveIdDetailed(sidIt->get<std::string>(), collectShotIds(inner));
+    if (resolved.status == ResolveStatus::Ambiguous) {
+        return makeOpError("ambiguous_id", "Shot id prefix is ambiguous");
+    }
+    if (resolved.status != ResolveStatus::Found) {
         return makeOpError("not_found", "Shot not found");
     }
 
@@ -1448,10 +1873,29 @@ OpExecResult execMoveShot(
     const Ordered before = doc;
     std::vector<Ordered> ordered;
     std::optional<Ordered> nextScenes;
-    std::string targetSceneId = scIt->is_string() ? scIt->get<std::string>() : std::string{};
+    std::string targetSceneId;
+    if (scIt->is_string()) {
+        const std::string rawSceneId = scIt->get<std::string>();
+        if (!rawSceneId.empty()) {
+            const auto resolvedScene = resolveIdDetailed(rawSceneId, collectSceneIds(inner));
+            if (resolvedScene.status == ResolveStatus::Ambiguous) {
+                return makeOpError("ambiguous_id", "Scene id prefix is ambiguous: " + rawSceneId);
+            }
+            if (resolvedScene.status == ResolveStatus::Found) {
+                targetSceneId = resolvedScene.id;
+            } else if (isLowerHexOfLength(rawSceneId, 12U)) {
+                return makeOpError("not_found", "Scene not found: " + rawSceneId);
+            } else {
+                targetSceneId = rawSceneId;
+            }
+        }
+    }
 
     if (explicitLegacySceneId.has_value()) {
-        auto seeded = materializeLegacySceneIfNeeded(inner, explicitLegacySceneId, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+        auto seeded = materializeLegacySceneIfNeeded(inner, explicitLegacySceneId, {}, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+        if (!seeded.ok) {
+            return makeOpError(std::move(seeded.error.code), std::move(seeded.error.message));
+        }
         ordered = sceneOrderedShots(seeded.shots);
         if (seeded.materialized) {
             nextScenes = std::move(seeded.scenes);
@@ -1465,7 +1909,7 @@ OpExecResult execMoveShot(
 
     std::optional<std::size_t> fromPos;
     for (std::size_t i = 0; i < ordered.size(); ++i) {
-        if (getStringOr(ordered[i], "id") == *resolved) {
+        if (getStringOr(ordered[i], "id") == resolved.id) {
             fromPos = i;
             break;
         }
@@ -1497,7 +1941,10 @@ OpExecResult execMoveShot(
     }
     ordered.insert(ordered.begin() + static_cast<std::ptrdiff_t>(insertAt), std::move(moved));
 
-    applyStructuralRestamp(doc, wrapped, std::move(ordered), std::move(nextScenes), idSeed, batchOpIndex, mintOrdinal, res.idMap);
+    OpError err;
+    if (!applyStructuralRestamp(doc, wrapped, std::move(ordered), std::move(nextScenes), idSeed, batchOpIndex, mintOrdinal, res.idMap, err)) {
+        return makeOpError(std::move(err.code), std::move(err.message));
+    }
     res.changed = (doc != before);
     return res;
 }
@@ -1558,7 +2005,10 @@ OpExecResult execNudgeShot(
                 }
             }
             OpExecResult res;
-            applyStructuralRestamp(doc, wrapped, std::move(flat), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+            OpError err;
+            if (!applyStructuralRestamp(doc, wrapped, std::move(flat), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap, err)) {
+                return makeOpError(std::move(err.code), std::move(err.message));
+            }
             res.changed = true;
             return res;
         }
@@ -1607,7 +2057,10 @@ OpExecResult execReorderShots(
 
     const Ordered before = doc;
     OpExecResult res;
-    applyStructuralRestamp(doc, wrapped, std::move(reordered), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+    OpError err;
+    if (!applyStructuralRestamp(doc, wrapped, std::move(reordered), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap, err)) {
+        return makeOpError(std::move(err.code), std::move(err.message));
+    }
     res.changed = (doc != before);
     return res;
 }
@@ -1624,6 +2077,10 @@ OpExecResult execUpsertShot(Ordered& doc, bool wrapped, const Ordered& op) {
     }
     if (!shot.contains("action") || !shot["action"].is_string()) {
         return makeOpError("invalid_argument", "upsertShot.shot.action must be a string");
+    }
+    std::string errMsg;
+    if (!validateShotObject(shot, errMsg)) {
+        return makeOpError("invalid_argument", errMsg);
     }
     sanitizeShotModelRefsInPlace(shot);
 
@@ -1691,7 +2148,7 @@ OpExecResult execPatchShotField(Ordered& doc, bool wrapped, const Ordered& op) {
     }
 
     auto& shot = inner["shots"][*idx];
-    const Ordered before = shot;
+    const Ordered before = inner;
     if (isCameraField || isReferenceField) {
         const std::size_t dot = field.find('.');
         const std::string group = field.substr(0, dot);
@@ -1724,7 +2181,7 @@ OpExecResult execPatchShotField(Ordered& doc, bool wrapped, const Ordered& op) {
     }
 
     OpExecResult res;
-    res.changed = (shot != before);
+    res.changed = (inner != before);
     return res;
 }
 
@@ -1739,38 +2196,78 @@ OpExecResult execUpdateShot(Ordered& doc, bool wrapped, const Ordered& op) {
     }
 
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(sidIt->get<std::string>(), collectShotIds(inner));
-    if (!resolved.has_value()) {
+    const auto resolved = resolveIdDetailed(sidIt->get<std::string>(), collectShotIds(inner));
+    if (resolved.status == ResolveStatus::Ambiguous) {
+        return makeOpError("ambiguous_id", "Shot id prefix is ambiguous");
+    }
+    if (resolved.status != ResolveStatus::Found) {
         return makeOpError("not_found", "Shot not found");
     }
-    const auto idx = findShotIndex(inner, *resolved);
+    const auto idx = findShotIndex(inner, resolved.id);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Shot not found");
     }
 
     Ordered patch = *patchIt;
-    if (patch.contains("id") && getStringOr(patch, "id") != *resolved) {
-        return makeOpError("invalid_argument", "updateShot.patch cannot change shot id");
+    const Ordered& currentShot = inner["shots"][*idx];
+    for (const auto& [k, v] : patch.items()) {
+        if (!isAllowedShotPatchField(k)) {
+            return makeOpError("invalid_argument", "Unsupported updateShot field: " + k);
+        }
+        if (k == "id") {
+            if (!v.is_string() || v.get<std::string>() != resolved.id) {
+                return makeOpError("invalid_argument", "updateShot.patch cannot change shot id");
+            }
+        } else if (k == "type") {
+            if (!v.is_string() || v.get<std::string>() != "shot") {
+                return makeOpError("invalid_argument", "updateShot.patch.type must be 'shot'");
+            }
+            if (currentShot.contains("type") && currentShot["type"] != v) {
+                return makeOpError("invalid_argument", "updateShot.patch cannot change shot type");
+            }
+        } else if (k == "index") {
+            if (!isFiniteNumber(v)) {
+                return makeOpError("invalid_argument", "updateShot.patch.index must be a finite number");
+            }
+            if (currentShot.contains("index") && currentShot["index"] != v) {
+                return makeOpError("invalid_argument", "updateShot.patch cannot change shot index");
+            }
+        } else if (k == "action") {
+            if (!v.is_string()) {
+                return makeOpError("invalid_argument", "updateShot.patch.action must be a string");
+            }
+        } else if (k == "status") {
+            if (!v.is_string() || !isValidShotStatus(v.get<std::string>())) {
+                return makeOpError("invalid_argument", "updateShot.patch.status is invalid");
+            }
+        }
     }
     sanitizeShotModelRefsInPlace(patch);
 
-    auto& shot = inner["shots"][*idx];
-    const Ordered before = inner;
+    Ordered stagedShot = currentShot;
     const bool clearsFailure =
         patch.contains("status") && patch["status"].is_string() &&
-        patch["status"].get<std::string>() != "failed" && shot.contains("failure_reason");
+        patch["status"].get<std::string>() != "failed" && stagedShot.contains("failure_reason");
 
     for (const auto& [k, v] : patch.items()) {
         if (k == "id") {
             continue;
         }
-        shot[k] = v;
+        stagedShot[k] = v;
     }
     if (clearsFailure) {
-        shot.erase("failure_reason");
+        stagedShot.erase("failure_reason");
     }
-    sanitizeShotModelRefsInPlace(shot);
-    syncBeatsAfterShotPatch(inner, *resolved, patch);
+    sanitizeShotModelRefsInPlace(stagedShot);
+
+    std::string errMsg;
+    if (!validateShotObject(stagedShot, errMsg, patch.contains("status"))) {
+        return makeOpError("invalid_argument", errMsg);
+    }
+
+    const Ordered before = inner;
+    inner["shots"][*idx] = std::move(stagedShot);
+    syncBeatsAfterShotPatch(inner, resolved.id, patch);
 
     OpExecResult res;
     res.changed = (inner != before);
@@ -1794,21 +2291,52 @@ OpExecResult execApplyShotDraft(
     }
 
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(sidIt->get<std::string>(), collectShotIds(inner));
-    if (!resolved.has_value()) {
+    const auto resolved = resolveIdDetailed(sidIt->get<std::string>(), collectShotIds(inner));
+    if (resolved.status == ResolveStatus::Ambiguous) {
+        return makeOpError("ambiguous_id", "Shot id prefix is ambiguous");
+    }
+    if (resolved.status != ResolveStatus::Found) {
         return makeOpError("not_found", "Shot not found");
     }
-    const auto idx = findShotIndex(inner, *resolved);
+    const auto idx = findShotIndex(inner, resolved.id);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Shot not found");
     }
 
+    const Ordered& currentShot = inner["shots"][*idx];
     for (const auto& [k, v] : patchIt->items()) {
-        if (k == "id") {
-            return makeOpError("invalid_argument", "applyShotDraft.patch cannot change shot id");
+        if (!isAllowedShotPatchField(k)) {
+            return makeOpError("invalid_argument", "Unsupported applyShotDraft field: " + k);
         }
-        if (k == "action" && v.is_null()) {
-            return makeOpError("invalid_argument", "applyShotDraft.patch.action cannot be null");
+        if (isMandatoryShotField(k) && v.is_null()) {
+            return makeOpError("invalid_argument", "applyShotDraft.patch." + k + " cannot be null");
+        }
+        if (k == "id") {
+            if (!v.is_string() || v.get<std::string>() != resolved.id) {
+                return makeOpError("invalid_argument", "applyShotDraft.patch cannot change shot id");
+            }
+        }
+        if (k == "type") {
+            if (!v.is_string() || v.get<std::string>() != "shot") {
+                return makeOpError("invalid_argument", "applyShotDraft.patch.type must be 'shot'");
+            }
+            if (currentShot.contains("type") && currentShot["type"] != v) {
+                return makeOpError("invalid_argument", "applyShotDraft.patch cannot change shot type");
+            }
+        }
+        if (k == "index") {
+            if (!isFiniteNumber(v)) {
+                return makeOpError("invalid_argument", "applyShotDraft.patch.index must be a finite number");
+            }
+            if (currentShot.contains("index") && currentShot["index"] != v) {
+                return makeOpError("invalid_argument", "applyShotDraft.patch cannot change shot index");
+            }
+        }
+        if (k == "action" && !v.is_string()) {
+            return makeOpError("invalid_argument", "applyShotDraft.patch.action must be a string");
+        }
+        if (k == "status" && (!v.is_string() || !isValidShotStatus(v.get<std::string>()))) {
+            return makeOpError("invalid_argument", "applyShotDraft.patch.status is invalid");
         }
         if (k == "duration_seconds" && !v.is_null() && (!isFiniteNumber(v) || v.get<double>() <= 0.0)) {
             return makeOpError("invalid_argument", "applyShotDraft.patch.duration_seconds must be positive finite number or null");
@@ -1822,32 +2350,58 @@ OpExecResult execApplyShotDraft(
         }
     }
 
+    Ordered stagedShot = currentShot;
+    for (const auto& [k, v] : patchIt->items()) {
+        if (v.is_null()) {
+            if (isMandatoryShotField(k)) {
+                return makeOpError("invalid_argument", "applyShotDraft.patch cannot remove mandatory field: " + k);
+            }
+            stagedShot.erase(k);
+        } else {
+            stagedShot[k] = v;
+        }
+    }
+    sanitizeShotModelRefsInPlace(stagedShot);
+
+    std::string errMsg;
+    if (!validateShotObject(stagedShot, errMsg, patchIt->contains("status"))) {
+        return makeOpError("invalid_argument", errMsg);
+    }
+
     const Ordered before = doc;
     OpExecResult res;
 
-    auto& shot = inner["shots"][*idx];
-    for (const auto& [k, v] : patchIt->items()) {
-        if (v.is_null()) {
-            shot.erase(k);
-        } else {
-            shot[k] = v;
-        }
-    }
-    sanitizeShotModelRefsInPlace(shot);
-    syncBeatsAfterShotPatch(inner, *resolved, *patchIt);
+    inner["shots"][*idx] = std::move(stagedShot);
+    syncBeatsAfterShotPatch(inner, resolved.id, *patchIt);
 
     const auto sceneIt = op.find("sceneId");
     if (sceneIt != op.end()) {
         if (!sceneIt->is_null() && !sceneIt->is_string()) {
             return makeOpError("invalid_argument", "applyShotDraft.sceneId must be string or null");
         }
-        const std::string desiredScene = sceneIt->is_string() ? sceneIt->get<std::string>() : std::string{};
+        std::string desiredScene;
+        if (sceneIt->is_string()) {
+            const std::string rawScene = sceneIt->get<std::string>();
+            if (!rawScene.empty()) {
+                const auto resolvedScene = resolveIdDetailed(rawScene, collectSceneIds(inner));
+                if (resolvedScene.status == ResolveStatus::Ambiguous) {
+                    return makeOpError("ambiguous_id", "Scene id prefix is ambiguous: " + rawScene);
+                }
+                if (resolvedScene.status == ResolveStatus::Found) {
+                    desiredScene = resolvedScene.id;
+                } else if (isLowerHexOfLength(rawScene, 12U)) {
+                    return makeOpError("not_found", "Scene not found: " + rawScene);
+                } else {
+                    desiredScene = rawScene;
+                }
+            }
+        }
         const std::string currentScene = getStringOr(inner["shots"][*idx], "scene_id");
         if (currentScene != desiredScene) {
             Ordered moveOp = Ordered::object();
             moveOp["op"] = "moveShot";
-            moveOp["shotId"] = *resolved;
-            moveOp["sceneId"] = *sceneIt;
+            moveOp["shotId"] = resolved.id;
+            moveOp["sceneId"] = desiredScene.empty() ? Ordered(nullptr) : Ordered(desiredScene);
             moveOp["position"] = std::numeric_limits<int>::max();
             if (op.contains("legacySceneId")) {
                 moveOp["legacySceneId"] = op["legacySceneId"];
@@ -1865,9 +2419,10 @@ OpExecResult execApplyShotDraft(
             if (!lightIt->is_string()) {
                 return makeOpError("invalid_argument", "applyShotDraft.lighting must be a string");
             }
-            if (inner.contains("screenplay") && inner["screenplay"].is_object() &&
-                inner["screenplay"].contains("scenes") && inner["screenplay"]["scenes"].is_array()) {
-                for (auto& sc : inner["screenplay"]["scenes"]) {
+            Ordered& innerAfterMove = innerDocRef(doc, wrapped);
+            if (innerAfterMove.contains("screenplay") && innerAfterMove["screenplay"].is_object() &&
+                innerAfterMove["screenplay"].contains("scenes") && innerAfterMove["screenplay"]["scenes"].is_array()) {
+                for (auto& sc : innerAfterMove["screenplay"]["scenes"]) {
                     if (getStringOr(sc, "id") == desiredScene) {
                         sc["lighting"] = *lightIt;
                         break;
@@ -1991,10 +2546,15 @@ OpExecResult execAssignShotMedia(Ordered& doc, bool wrapped, const Ordered& op) 
 
     const std::string status = getStringOr(shot, "status");
     const bool hasClip = shot.contains("clip") && shot["clip"].is_object();
+    std::string nextStatus = status;
     if (kind == "video") {
-        shot["status"] = "rendered";
+        nextStatus = "rendered";
     } else if (status.empty() || status == "planned" || (status == "failed" && !hasClip)) {
-        shot["status"] = "keyframe_ready";
+        nextStatus = "keyframe_ready";
+    }
+    shot["status"] = nextStatus;
+    if (nextStatus != "failed") {
+        shot.erase("failure_reason");
     }
 
     OpExecResult res;
@@ -2043,6 +2603,14 @@ OpExecResult execSetShotKeyframe(Ordered& doc, bool wrapped, const Ordered& op) 
     return res;
 }
 
+bool recoverLegacyCoversFromFollowers(
+    Ordered& innerDoc,
+    std::string_view ownerId,
+    Ordered& versions,
+    Ordered& currentClip);
+
+void reconcileOwnerClipCoverage(Ordered& innerDoc, std::string_view ownerId);
+
 OpExecResult execSetShotClip(Ordered& doc, bool wrapped, const Ordered& op) {
     const auto sidIt = op.find("shotId");
     const auto clipIt = op.find("clip");
@@ -2066,9 +2634,14 @@ OpExecResult execSetShotClip(Ordered& doc, bool wrapped, const Ordered& op) {
     Ordered selected = *clipIt;
     selected.erase("waits_for_pick");
 
+    Ordered versions = extractVersionsArray(inner["shots"][*idx], "clip", "clip_versions");
+    if (inner["shots"][*idx].contains("clip") && inner["shots"][*idx]["clip"].is_object()) {
+        Ordered prevClip = inner["shots"][*idx]["clip"];
+        recoverLegacyCoversFromFollowers(inner, *resolved, versions, prevClip);
+    }
+
+    const Ordered before = inner;
     auto& shot = inner["shots"][*idx];
-    const Ordered before = shot;
-    Ordered versions = extractVersionsArray(shot, "clip", "clip_versions");
     bool exists = false;
     for (auto& v : versions) {
         if (sameMediaRef(v, selected)) {
@@ -2090,8 +2663,10 @@ OpExecResult execSetShotClip(Ordered& doc, bool wrapped, const Ordered& op) {
         shot["clip_edits"] = *editsIt;
     }
 
+    reconcileOwnerClipCoverage(inner, *resolved);
+
     OpExecResult res;
-    res.changed = (shot != before);
+    res.changed = (inner != before);
     return res;
 }
 
@@ -2169,33 +2744,171 @@ OpExecResult execAppendShotClipVersion(Ordered& doc, bool wrapped, const Ordered
     return res;
 }
 
+Ordered computeEffectiveCovers(const Ordered& chosen, const Ordered& versions) {
+    if (chosen.contains("covers") && chosen["covers"].is_array() && !chosen["covers"].empty()) {
+        return chosen["covers"];
+    }
+    std::string baseAsset;
+    if (chosen.contains("composed_from") && chosen["composed_from"].is_object()) {
+        baseAsset = getStringOr(chosen["composed_from"], "base_asset_id");
+    } else if (chosen.contains("take") && chosen["take"].is_object()) {
+        baseAsset = getStringOr(chosen["take"], "from_asset_id");
+    }
+    if (!baseAsset.empty() && versions.is_array()) {
+        for (const auto& v : versions) {
+            if (getStringOr(v, "asset_id") == baseAsset && v.contains("covers") &&
+                v["covers"].is_array() && !v["covers"].empty()) {
+                return v["covers"];
+            }
+        }
+    }
+    return Ordered::array();
+}
+
+// Preserves legacy follower-only coverage onto the currently selected version
+// before switching away from it or removing another version.
+bool recoverLegacyCoversFromFollowers(
+    Ordered& innerDoc,
+    std::string_view ownerId,
+    Ordered& versions,
+    Ordered& currentClip) {
+    if (!currentClip.is_object() || !versions.is_array()) {
+        return false;
+    }
+    if (!computeEffectiveCovers(currentClip, versions).empty()) {
+        return false;
+    }
+    Ordered recovered = Ordered::array();
+    if (innerDoc.contains("shots") && innerDoc["shots"].is_array()) {
+        for (const auto& candidate : innerDoc["shots"]) {
+            const std::string cid = getStringOr(candidate, "id");
+            if (cid == ownerId) {
+                continue;
+            }
+            const auto covIt = candidate.find("covered_by");
+            if (covIt != candidate.end() && covIt->is_object() &&
+                getStringOr(*covIt, "shot_id") == ownerId) {
+                if (recovered.empty()) {
+                    Ordered selfStep = Ordered::object();
+                    selfStep["shot_id"] = std::string(ownerId);
+                    recovered.push_back(std::move(selfStep));
+                }
+                Ordered step = Ordered::object();
+                step["shot_id"] = cid;
+                if (covIt->contains("start_seconds")) {
+                    step["start_seconds"] = (*covIt)["start_seconds"];
+                }
+                if (covIt->contains("end_seconds")) {
+                    step["end_seconds"] = (*covIt)["end_seconds"];
+                }
+                recovered.push_back(std::move(step));
+            }
+        }
+    }
+    if (recovered.empty()) {
+        return false;
+    }
+    currentClip["covers"] = recovered;
+    for (auto& v : versions) {
+        if (sameMediaRef(v, currentClip)) {
+            if (!v.contains("covers") || !v["covers"].is_array() || v["covers"].empty()) {
+                v["covers"] = recovered;
+            }
+        }
+    }
+    return true;
+}
+
+// Reconciles follower covered_by links and statuses to match the owner's
+// currently selected clip version (or clears all followers when clip is absent).
+void reconcileOwnerClipCoverage(Ordered& innerDoc, std::string_view ownerId) {
+    const auto ownerIdx = findShotIndex(innerDoc, ownerId);
+    if (!ownerIdx.has_value()) {
+        return;
+    }
+    auto& shots = innerDoc["shots"];
+    auto& owner = shots[*ownerIdx];
+    Ordered effectiveCovers = Ordered::array();
+    if (owner.contains("clip") && owner["clip"].is_object()) {
+        const Ordered versions = extractVersionsArray(owner, "clip", "clip_versions");
+        effectiveCovers = computeEffectiveCovers(owner["clip"], versions);
+        if (owner.contains("covered_by") && !owner["covered_by"].is_null()) {
+            owner["covered_by"] = nullptr;
+        }
+    }
+
+    std::unordered_map<std::string, Ordered> coveredByMap;
+    for (const auto& step : effectiveCovers) {
+        if (!step.is_object()) {
+            continue;
+        }
+        const std::string followerId = getStringOr(step, "shot_id");
+        if (followerId.empty() || followerId == ownerId) {
+            continue;
+        }
+        Ordered cov = Ordered::object();
+        cov["shot_id"] = std::string(ownerId);
+        if (step.contains("start_seconds")) {
+            cov["start_seconds"] = step["start_seconds"];
+        }
+        if (step.contains("end_seconds")) {
+            cov["end_seconds"] = step["end_seconds"];
+        }
+        coveredByMap.insert_or_assign(followerId, std::move(cov));
+    }
+
+    for (auto& candidate : shots) {
+        const std::string cid = getStringOr(candidate, "id");
+        if (cid == ownerId) {
+            continue;
+        }
+        const auto mapIt = coveredByMap.find(cid);
+        if (mapIt != coveredByMap.end()) {
+            candidate["covered_by"] = mapIt->second;
+            candidate["status"] = "rendered";
+            candidate.erase("failure_reason");
+        } else if (candidate.contains("covered_by") && candidate["covered_by"].is_object() &&
+                   getStringOr(candidate["covered_by"], "shot_id") == ownerId) {
+            candidate["covered_by"] = nullptr;
+            const bool hasClip = candidate.contains("clip") && candidate["clip"].is_object();
+            if (getStringOr(candidate, "status") == "rendered" && !hasClip) {
+                const bool hasKf = candidate.contains("keyframe") && candidate["keyframe"].is_object();
+                candidate["status"] = hasKf ? "keyframe_ready" : "planned";
+            }
+        }
+    }
+}
+
 OpExecResult execAcceptShotKeyframeVersion(Ordered& doc, bool wrapped, const Ordered& op) {
     const auto sidIt = op.find("shotId");
     const auto idxIt = op.find("versionIndex");
     if (sidIt == op.end() || !sidIt->is_string() || trimCopy(sidIt->get<std::string>()).empty()) {
         return makeOpError("invalid_argument", "acceptShotKeyframeVersion.shotId must be a non-empty string");
     }
-    std::int64_t versionIndex = 0;
-    if (idxIt == op.end() || !isNonNegativeInt(*idxIt, versionIndex)) {
-        return makeOpError("invalid_argument", "acceptShotKeyframeVersion.versionIndex must be a non-negative integer");
+    std::size_t versionIndex = 0;
+    if (idxIt == op.end() || !isSafeNonNegativeIndex(*idxIt, versionIndex)) {
+        return makeOpError("invalid_argument", "acceptShotKeyframeVersion.versionIndex must be a non-negative 32-bit integer");
     }
 
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(sidIt->get<std::string>(), collectShotIds(inner));
-    if (!resolved.has_value()) {
+    const auto resolved = resolveIdDetailed(sidIt->get<std::string>(), collectShotIds(inner));
+    if (resolved.status == ResolveStatus::Ambiguous) {
+        return makeOpError("ambiguous_id", "Shot id prefix is ambiguous");
+    }
+    if (resolved.status != ResolveStatus::Found) {
         return makeOpError("not_found", "Shot not found");
     }
-    const auto idx = findShotIndex(inner, *resolved);
+    const auto idx = findShotIndex(inner, resolved.id);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Shot not found");
     }
 
     auto& shot = inner["shots"][*idx];
     const Ordered versions = extractVersionsArray(shot, "keyframe", "keyframe_versions");
-    if (static_cast<std::size_t>(versionIndex) >= versions.size()) {
+    if (versionIndex >= versions.size()) {
         return makeOpError("invalid_argument", "Keyframe version index out of range");
     }
-    const Ordered& chosen = versions[static_cast<std::size_t>(versionIndex)];
+    const Ordered& chosen = versions[versionIndex];
     const std::string curStatus = getStringOr(shot, "status");
     const bool hasClip = shot.contains("clip") && shot["clip"].is_object();
     const std::string nextStatus =
@@ -2220,113 +2933,56 @@ OpExecResult execAcceptShotClipVersion(Ordered& doc, bool wrapped, const Ordered
     if (sidIt == op.end() || !sidIt->is_string() || trimCopy(sidIt->get<std::string>()).empty()) {
         return makeOpError("invalid_argument", "acceptShotClipVersion.shotId must be a non-empty string");
     }
-    std::int64_t versionIndex = 0;
-    if (idxIt == op.end() || !isNonNegativeInt(*idxIt, versionIndex)) {
-        return makeOpError("invalid_argument", "acceptShotClipVersion.versionIndex must be a non-negative integer");
+    std::size_t versionIndex = 0;
+    if (idxIt == op.end() || !isSafeNonNegativeIndex(*idxIt, versionIndex)) {
+        return makeOpError("invalid_argument", "acceptShotClipVersion.versionIndex must be a non-negative 32-bit integer");
     }
 
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(sidIt->get<std::string>(), collectShotIds(inner));
-    if (!resolved.has_value()) {
+    const auto resolved = resolveIdDetailed(sidIt->get<std::string>(), collectShotIds(inner));
+    if (resolved.status == ResolveStatus::Ambiguous) {
+        return makeOpError("ambiguous_id", "Shot id prefix is ambiguous");
+    }
+    if (resolved.status != ResolveStatus::Found) {
         return makeOpError("not_found", "Shot not found");
     }
-    const auto idx = findShotIndex(inner, *resolved);
+    const auto idx = findShotIndex(inner, resolved.id);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Shot not found");
     }
 
     const Ordered before = inner;
-    auto& shots = inner["shots"];
-    auto& target = shots[*idx];
-    Ordered versions = extractVersionsArray(target, "clip", "clip_versions");
-    if (static_cast<std::size_t>(versionIndex) >= versions.size()) {
+    Ordered versions = extractVersionsArray(inner["shots"][*idx], "clip", "clip_versions");
+    if (versionIndex >= versions.size()) {
         return makeOpError("invalid_argument", "Clip version index out of range");
     }
 
-    Ordered chosen = versions[static_cast<std::size_t>(versionIndex)];
+    // Recover legacy follower-only coverage onto the previous selected version
+    // before switching to the new version so switching back restores it.
+    if (inner["shots"][*idx].contains("clip") && inner["shots"][*idx]["clip"].is_object()) {
+        Ordered prevClip = inner["shots"][*idx]["clip"];
+        recoverLegacyCoversFromFollowers(inner, resolved.id, versions, prevClip);
+    }
+
+    Ordered chosen = versions[versionIndex];
     const bool hadWaits = chosen.contains("waits_for_pick") && chosen["waits_for_pick"].is_boolean() &&
                           chosen["waits_for_pick"].get<bool>();
     chosen.erase("waits_for_pick");
 
-    bool versionsChanged = false;
     for (auto& v : versions) {
         if (sameMediaRef(v, chosen) && v.contains("waits_for_pick")) {
             v.erase("waits_for_pick");
-            versionsChanged = true;
         }
     }
 
-    // Determine effective covers (direct, or via composed_from / take origin)
-    Ordered effectiveCovers = Ordered::array();
-    if (chosen.contains("covers") && chosen["covers"].is_array() && !chosen["covers"].empty()) {
-        effectiveCovers = chosen["covers"];
-    } else {
-        std::string baseAsset;
-        if (chosen.contains("composed_from") && chosen["composed_from"].is_object()) {
-            baseAsset = getStringOr(chosen["composed_from"], "base_asset_id");
-        } else if (chosen.contains("take") && chosen["take"].is_object()) {
-            baseAsset = getStringOr(chosen["take"], "from_asset_id");
-        }
-        if (!baseAsset.empty()) {
-            for (const auto& v : versions) {
-                if (getStringOr(v, "asset_id") == baseAsset && v.contains("covers") && v["covers"].is_array()) {
-                    effectiveCovers = v["covers"];
-                    break;
-                }
-            }
-        }
-    }
-
-    target["clip"] = chosen;
+    auto& target = inner["shots"][*idx];
+    target["clip"] = std::move(chosen);
     target["status"] = "rendered";
     target.erase("failure_reason");
-    if (versionsChanged || hadWaits) {
-        target["clip_versions"] = versions;
-    }
-    if (target.contains("covered_by") && !target["covered_by"].is_null()) {
-        target["covered_by"] = nullptr;
-    }
+    target["clip_versions"] = std::move(versions);
+    (void)hadWaits;
 
-    std::unordered_map<std::string, Ordered> coveredByMap;
-    for (const auto& step : effectiveCovers) {
-        if (!step.is_object()) {
-            continue;
-        }
-        const std::string followerId = getStringOr(step, "shot_id");
-        if (followerId.empty() || followerId == *resolved) {
-            continue;
-        }
-        Ordered cov = Ordered::object();
-        cov["shot_id"] = *resolved;
-        if (step.contains("start_seconds")) {
-            cov["start_seconds"] = step["start_seconds"];
-        }
-        if (step.contains("end_seconds")) {
-            cov["end_seconds"] = step["end_seconds"];
-        }
-        coveredByMap.insert_or_assign(followerId, std::move(cov));
-    }
-
-    for (auto& candidate : shots) {
-        const std::string cid = getStringOr(candidate, "id");
-        if (cid == *resolved) {
-            continue;
-        }
-        const auto mapIt = coveredByMap.find(cid);
-        if (mapIt != coveredByMap.end()) {
-            candidate["covered_by"] = mapIt->second;
-            candidate["status"] = "rendered";
-            candidate.erase("failure_reason");
-        } else if (candidate.contains("covered_by") && candidate["covered_by"].is_object() &&
-                   getStringOr(candidate["covered_by"], "shot_id") == *resolved) {
-            candidate["covered_by"] = nullptr;
-            const bool hasClip = candidate.contains("clip") && candidate["clip"].is_object();
-            if (getStringOr(candidate, "status") == "rendered" && !hasClip) {
-                const bool hasKf = candidate.contains("keyframe") && candidate["keyframe"].is_object();
-                candidate["status"] = hasKf ? "keyframe_ready" : "planned";
-            }
-        }
-    }
+    reconcileOwnerClipCoverage(inner, resolved.id);
 
     OpExecResult res;
     res.changed = (inner != before);
@@ -2344,17 +3000,20 @@ OpExecResult execRemoveShotVersion(Ordered& doc, bool wrapped, const Ordered& op
         (kindIt->get<std::string>() != "image" && kindIt->get<std::string>() != "video")) {
         return makeOpError("invalid_argument", "removeShotVersion.mediaKind must be 'image' or 'video'");
     }
-    std::int64_t removeIdx = 0;
-    if (idxIt == op.end() || !isNonNegativeInt(*idxIt, removeIdx)) {
-        return makeOpError("invalid_argument", "removeShotVersion.index must be a non-negative integer");
+    std::size_t removeIdx = 0;
+    if (idxIt == op.end() || !isSafeNonNegativeIndex(*idxIt, removeIdx)) {
+        return makeOpError("invalid_argument", "removeShotVersion.index must be a non-negative 32-bit integer");
     }
 
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(sidIt->get<std::string>(), collectShotIds(inner));
-    if (!resolved.has_value()) {
+    const auto resolved = resolveIdDetailed(sidIt->get<std::string>(), collectShotIds(inner));
+    if (resolved.status == ResolveStatus::Ambiguous) {
+        return makeOpError("ambiguous_id", "Shot id prefix is ambiguous");
+    }
+    if (resolved.status != ResolveStatus::Found) {
         return makeOpError("not_found", "Shot not found");
     }
-    const auto shotIdx = findShotIndex(inner, *resolved);
+    const auto shotIdx = findShotIndex(inner, resolved.id);
     if (!shotIdx.has_value()) {
         return makeOpError("not_found", "Shot not found");
     }
@@ -2363,12 +3022,18 @@ OpExecResult execRemoveShotVersion(Ordered& doc, bool wrapped, const Ordered& op
     const std::string key = (kind == "image") ? "keyframe" : "clip";
     const std::string versionsKey = key + "_versions";
 
-    auto& shot = inner["shots"][*shotIdx];
-    Ordered versions = extractVersionsArray(shot, key, versionsKey);
-    if (static_cast<std::size_t>(removeIdx) >= versions.size()) {
+    Ordered versions = extractVersionsArray(inner["shots"][*shotIdx], key, versionsKey);
+    if (removeIdx >= versions.size()) {
         return makeOpError("invalid_argument", "The take index is out of range");
     }
 
+    if (kind == "video" && inner["shots"][*shotIdx].contains("clip") && inner["shots"][*shotIdx]["clip"].is_object()) {
+        Ordered prevClip = inner["shots"][*shotIdx]["clip"];
+        recoverLegacyCoversFromFollowers(inner, resolved.id, versions, prevClip);
+        inner["shots"][*shotIdx]["clip"] = std::move(prevClip);
+    }
+
+    auto& shot = inner["shots"][*shotIdx];
     const bool hasCurrent = shot.contains(key) && shot[key].is_object();
     std::optional<std::size_t> selectedIdx;
     if (hasCurrent) {
@@ -2383,8 +3048,8 @@ OpExecResult execRemoveShotVersion(Ordered& doc, bool wrapped, const Ordered& op
     versions.erase(versions.begin() + static_cast<std::ptrdiff_t>(removeIdx));
     Ordered nextVal = nullptr;
     if (!versions.empty()) {
-        if (selectedIdx.has_value() && *selectedIdx == static_cast<std::size_t>(removeIdx)) {
-            const std::size_t pick = std::min<std::size_t>(static_cast<std::size_t>(removeIdx), versions.size() - 1U);
+        if (selectedIdx.has_value() && *selectedIdx == removeIdx) {
+            const std::size_t pick = std::min<std::size_t>(removeIdx, versions.size() - 1U);
             nextVal = versions[pick];
         } else if (shot.contains(key)) {
             nextVal = shot[key];
@@ -2403,6 +3068,10 @@ OpExecResult execRemoveShotVersion(Ordered& doc, bool wrapped, const Ordered& op
     if (shot[versionsKey].empty() && kind == "video" &&
         (status == "rendered" || status == "failed" || status == "clip_generating")) {
         shot["status"] = hasStill ? "keyframe_ready" : "planned";
+    }
+
+    if (kind == "video") {
+        reconcileOwnerClipCoverage(inner, resolved.id);
     }
 
     OpExecResult res;
@@ -2480,6 +3149,7 @@ OpExecResult execCreateScene(
     Ordered& inner = innerDocRef(doc, wrapped);
     OpExecResult res;
 
+    const auto existingScenes = collectSceneIds(inner);
     std::string sceneId;
     const auto scIdIt = op.find("sceneId");
     if (scIdIt != op.end()) {
@@ -2487,13 +3157,12 @@ OpExecResult execCreateScene(
             return makeOpError("invalid_argument", "createScene.sceneId must be a non-empty string");
         }
         sceneId = scIdIt->get<std::string>();
-        const auto existingScenes = collectSceneIds(inner);
-        if (std::find(existingScenes.begin(), existingScenes.end(), sceneId) != existingScenes.end()) {
-            return makeOpError("duplicate_id", "Scene id already exists: " + sceneId);
-        }
     } else {
         sceneId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
         res.idMap["scene"] = sceneId;
+    }
+    if (std::find(existingScenes.begin(), existingScenes.end(), sceneId) != existingScenes.end()) {
+        return makeOpError("duplicate_id", "Scene id already exists: " + sceneId);
     }
 
     std::string shotId;
@@ -2503,12 +3172,12 @@ OpExecResult execCreateScene(
             return makeOpError("invalid_argument", "createScene.shotId must be a non-empty string");
         }
         shotId = shIdIt->get<std::string>();
-        if (findShotIndex(inner, shotId).has_value()) {
-            return makeOpError("duplicate_id", "Shot id already exists: " + shotId);
-        }
     } else {
         shotId = mintDeterministicId(idSeed, batchOpIndex, mintOrdinal++);
         res.idMap["shot"] = shotId;
+    }
+    if (findShotIndex(inner, shotId).has_value()) {
+        return makeOpError("duplicate_id", "Shot id already exists: " + shotId);
     }
 
     std::optional<std::string> explicitLegacySceneId;
@@ -2520,7 +3189,12 @@ OpExecResult execCreateScene(
         explicitLegacySceneId = legIt->get<std::string>();
     }
 
-    auto seeded = materializeLegacySceneIfNeeded(inner, explicitLegacySceneId, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+    std::unordered_set<std::string> reservedScenes = {sceneId};
+    auto seeded = materializeLegacySceneIfNeeded(
+        inner, explicitLegacySceneId, reservedScenes, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+    if (!seeded.ok) {
+        return makeOpError(std::move(seeded.error.code), std::move(seeded.error.message));
+    }
     auto ordered = sceneOrderedShots(seeded.shots);
 
     std::size_t insertAt = ordered.size();
@@ -2529,7 +3203,12 @@ OpExecResult execCreateScene(
         if (!afterIt->is_string() || trimCopy(afterIt->get<std::string>()).empty()) {
             return makeOpError("invalid_argument", "createScene.afterSceneId must be non-empty string or null");
         }
-        const std::string afterId = afterIt->get<std::string>();
+        const std::string rawAfterId = afterIt->get<std::string>();
+        const auto resolvedAfter = resolveIdDetailed(rawAfterId, existingScenes);
+        if (resolvedAfter.status == ResolveStatus::Ambiguous) {
+            return makeOpError("ambiguous_id", "Scene id prefix is ambiguous: " + rawAfterId);
+        }
+        const std::string afterId = (resolvedAfter.status == ResolveStatus::Found) ? resolvedAfter.id : rawAfterId;
         std::optional<std::size_t> lastOfAfter;
         for (std::size_t i = 0; i < ordered.size(); ++i) {
             if (getStringOr(ordered[i], "scene_id") == afterId) {
@@ -2556,7 +3235,10 @@ OpExecResult execCreateScene(
     }
     seeded.scenes.push_back(std::move(newScene));
 
-    applyStructuralRestamp(doc, wrapped, std::move(ordered), std::move(seeded.scenes), idSeed, batchOpIndex, mintOrdinal, res.idMap);
+    OpError err;
+    if (!applyStructuralRestamp(doc, wrapped, std::move(ordered), std::move(seeded.scenes), idSeed, batchOpIndex, mintOrdinal, res.idMap, err)) {
+        return makeOpError(std::move(err.code), std::move(err.message));
+    }
     res.changed = true;
     return res;
 }
@@ -2672,7 +3354,10 @@ OpExecResult execMergeSceneIntoPrevious(
     }
 
     OpExecResult res;
-    applyStructuralRestamp(doc, wrapped, std::move(flat), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+    OpError err;
+    if (!applyStructuralRestamp(doc, wrapped, std::move(flat), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap, err)) {
+        return makeOpError(std::move(err.code), std::move(err.message));
+    }
     res.changed = true;
     return res;
 }
@@ -2683,6 +3368,10 @@ OpExecResult execSetBeats(Ordered& doc, bool wrapped, const Ordered& op) {
     const auto beatsIt = op.find("beats");
     if (beatsIt == op.end() || !beatsIt->is_array()) {
         return makeOpError("invalid_argument", "setBeats.beats must be an array");
+    }
+    std::string errMsg;
+    if (!validateUniqueObjectIds(*beatsIt, "beats", errMsg)) {
+        return makeOpError("invalid_argument", errMsg);
     }
     Ordered& inner = innerDocRef(doc, wrapped);
     OpExecResult res;
@@ -2701,19 +3390,24 @@ OpExecResult execAddBeat(Ordered& doc, bool wrapped, const Ordered& op) {
         return makeOpError("invalid_argument", "addBeat.beat must be an object with a non-empty id");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
+    const std::string beatId = getStringOr(*beatIt, "id");
+    if (findBeatIndex(inner, beatId).has_value()) {
+        return makeOpError("duplicate_id", "Beat id already exists: " + beatId);
+    }
+    const auto idxIt = op.find("index");
+    std::size_t requestedIdx = 0;
+    bool hasIdx = false;
+    if (idxIt != op.end()) {
+        if (!isSafeNonNegativeIndex(*idxIt, requestedIdx)) {
+            return makeOpError("invalid_argument", "addBeat.index must be a non-negative 32-bit integer");
+        }
+        hasIdx = true;
+    }
     if (!inner.contains("beats") || !inner["beats"].is_array()) {
         inner["beats"] = Ordered::array();
     }
     auto& beats = inner["beats"];
-    std::size_t insertAt = beats.size();
-    const auto idxIt = op.find("index");
-    if (idxIt != op.end()) {
-        std::int64_t idx = 0;
-        if (!isNonNegativeInt(*idxIt, idx)) {
-            return makeOpError("invalid_argument", "addBeat.index must be a non-negative integer");
-        }
-        insertAt = std::min<std::size_t>(static_cast<std::size_t>(idx), beats.size());
-    }
+    const std::size_t insertAt = hasIdx ? std::min<std::size_t>(requestedIdx, beats.size()) : beats.size();
     beats.insert(beats.begin() + static_cast<std::ptrdiff_t>(insertAt), *beatIt);
     OpExecResult res;
     res.changed = true;
@@ -2831,7 +3525,10 @@ OpExecResult execRemoveBeat(
         if (shotIdx.has_value() && !hasShotRenderedMedia(inner["shots"][*shotIdx])) {
             auto shotsVec = shotsArrayToVec(inner["shots"]);
             shotsVec.erase(shotsVec.begin() + static_cast<std::ptrdiff_t>(*shotIdx));
-            applyStructuralRestamp(doc, wrapped, std::move(shotsVec), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+            OpError err;
+            if (!applyStructuralRestamp(doc, wrapped, std::move(shotsVec), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap, err)) {
+                return makeOpError(std::move(err.code), std::move(err.message));
+            }
         }
     }
     res.changed = true;
@@ -2850,9 +3547,9 @@ OpExecResult execMoveBeat(
     if (idIt == op.end() || !idIt->is_string() || trimCopy(idIt->get<std::string>()).empty()) {
         return makeOpError("invalid_argument", "moveBeat.beatId must be a non-empty string");
     }
-    std::int64_t toIdx = 0;
-    if (toIt == op.end() || !isNonNegativeInt(*toIt, toIdx)) {
-        return makeOpError("invalid_argument", "moveBeat.toIndex must be a non-negative integer");
+    std::size_t toIdx = 0;
+    if (toIt == op.end() || !isSafeNonNegativeIndex(*toIt, toIdx)) {
+        return makeOpError("invalid_argument", "moveBeat.toIndex must be a non-negative 32-bit integer");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
     const auto resolved = resolveId(idIt->get<std::string>(), collectBeatIds(inner));
@@ -2865,7 +3562,7 @@ OpExecResult execMoveBeat(
     }
 
     auto& beats = inner["beats"];
-    const std::size_t clamped = std::min<std::size_t>(static_cast<std::size_t>(toIdx), beats.size() - 1U);
+    const std::size_t clamped = std::min<std::size_t>(toIdx, beats.size() - 1U);
     OpExecResult res;
     if (*from == clamped) {
         res.changed = false;
@@ -2909,7 +3606,10 @@ OpExecResult execMoveBeat(
                 proposed[linkedSlots[i]] = orderedLinked[i];
             }
             if (scenesAreContiguous(proposed)) {
-                applyStructuralRestamp(doc, wrapped, std::move(proposed), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap);
+                OpError err;
+                if (!applyStructuralRestamp(doc, wrapped, std::move(proposed), std::nullopt, idSeed, batchOpIndex, mintOrdinal, res.idMap, err)) {
+                    return makeOpError(std::move(err.code), std::move(err.message));
+                }
             }
         }
     }
@@ -2984,26 +3684,46 @@ OpExecResult execToggleShotEntity(Ordered& doc, bool wrapped, const Ordered& op)
         return makeOpError("invalid_argument", "toggleShotEntity.entityId must be a non-empty string");
     }
     Ordered& inner = innerDocRef(doc, wrapped);
-    const auto resolved = resolveId(sidIt->get<std::string>(), collectShotIds(inner));
-    if (!resolved.has_value()) {
+    const auto resolved = resolveIdDetailed(sidIt->get<std::string>(), collectShotIds(inner));
+    if (resolved.status == ResolveStatus::Ambiguous) {
+        return makeOpError("ambiguous_id", "Shot id prefix is ambiguous");
+    }
+    if (resolved.status != ResolveStatus::Found) {
         return makeOpError("not_found", "Shot not found");
     }
-    const auto idx = findShotIndex(inner, *resolved);
+    const auto idx = findShotIndex(inner, resolved.id);
     if (!idx.has_value()) {
         return makeOpError("not_found", "Shot not found");
     }
 
     auto& shot = inner["shots"][*idx];
+    const Ordered* currentIdsPtr = (op.contains("currentIds") && op["currentIds"].is_array())
+                                         ? &op["currentIds"]
+                                         : nullptr;
+    const auto authorizedEntities = collectEntityIds(inner, &shot, currentIdsPtr);
+    const std::string rawEntity = eidIt->get<std::string>();
+    const auto resolvedEntity = resolveIdDetailed(rawEntity, authorizedEntities);
+    if (resolvedEntity.status == ResolveStatus::Ambiguous) {
+        return makeOpError("ambiguous_id", "Entity id prefix is ambiguous: " + rawEntity);
+    }
+    std::string targetEntity;
+    if (resolvedEntity.status == ResolveStatus::Found) {
+        targetEntity = resolvedEntity.id;
+    } else if (isLowerHexOfLength(rawEntity, 12U)) {
+        return makeOpError("not_found", "Entity not found: " + rawEntity);
+    } else {
+        targetEntity = rawEntity;
+    }
+
     Ordered base = Ordered::array();
     if (shot.contains("entity_ids") && shot["entity_ids"].is_array()) {
         base = shot["entity_ids"];
-    } else if (op.contains("currentIds") && op["currentIds"].is_array()) {
-        base = op["currentIds"];
+    } else if (currentIdsPtr != nullptr) {
+        base = *currentIdsPtr;
     } else if (inner.contains("entityIds") && inner["entityIds"].is_array()) {
         base = inner["entityIds"];
     }
 
-    const std::string targetEntity = eidIt->get<std::string>();
     Ordered next = Ordered::array();
     bool existed = false;
     for (const auto& idVal : base) {
@@ -3020,7 +3740,7 @@ OpExecResult execToggleShotEntity(Ordered& doc, bool wrapped, const Ordered& op)
 
     Ordered beatPatch = Ordered::object();
     beatPatch["entity_ids"] = next;
-    syncBeatsAfterShotPatch(inner, *resolved, beatPatch);
+    syncBeatsAfterShotPatch(inner, resolved.id, beatPatch);
 
     OpExecResult res;
     res.changed = true;
@@ -3194,10 +3914,16 @@ OpExecResult execRemoveSceneClip(Ordered& doc, bool wrapped, const Ordered& op) 
     if (!inner.contains("scene_clips") || !inner["scene_clips"].is_array()) {
         return makeOpError("not_found", "Scene clip not found");
     }
-    const std::string targetId = idIt->get<std::string>();
+    const auto resolved = resolveIdDetailed(idIt->get<std::string>(), collectSceneClipIds(inner));
+    if (resolved.status == ResolveStatus::Ambiguous) {
+        return makeOpError("ambiguous_id", "Scene clip id prefix is ambiguous");
+    }
+    if (resolved.status != ResolveStatus::Found) {
+        return makeOpError("not_found", "Scene clip not found");
+    }
     auto& clips = inner["scene_clips"];
     for (std::size_t i = 0; i < clips.size(); ++i) {
-        if (getStringOr(clips[i], "id") == targetId) {
+        if (getStringOr(clips[i], "id") == resolved.id) {
             clips.erase(clips.begin() + static_cast<std::ptrdiff_t>(i));
             OpExecResult res;
             res.changed = true;
@@ -3211,6 +3937,10 @@ OpExecResult execSetSceneClips(Ordered& doc, bool wrapped, const Ordered& op) {
     const auto clipsIt = op.find("sceneClips");
     if (clipsIt == op.end() || !clipsIt->is_array()) {
         return makeOpError("invalid_argument", "setSceneClips.sceneClips must be an array");
+    }
+    std::string errMsg;
+    if (!validateUniqueObjectIds(*clipsIt, "scene_clips", errMsg)) {
+        return makeOpError("invalid_argument", errMsg);
     }
     Ordered sanitized = Ordered::array();
     for (const auto& c : *clipsIt) {
@@ -3241,11 +3971,11 @@ OpExecResult execSetScreenplay(Ordered& doc, bool wrapped, const Ordered& op) {
         sanitizeShotModelRefsInPlace(s);
     }
 
-    Ordered& inner = innerDocRef(doc, wrapped);
     const Ordered before = doc;
+    const Ordered& prevInner = innerDocConstRef(before, wrapped);
 
     std::unordered_map<std::string, Ordered> currentShots;
-    for (const auto& s : inner["shots"]) {
+    for (const auto& s : prevInner["shots"]) {
         currentShots.emplace(getStringOr(s, "id"), s);
     }
 
@@ -3287,8 +4017,8 @@ OpExecResult execSetScreenplay(Ordered& doc, bool wrapped, const Ordered& op) {
         for (const auto& idVal : screenplay["entity_ids"]) {
             pushEntity(idVal);
         }
-    } else if (inner.contains("entityIds") && inner["entityIds"].is_array()) {
-        for (const auto& idVal : inner["entityIds"]) {
+    } else if (prevInner.contains("entityIds") && prevInner["entityIds"].is_array()) {
+        for (const auto& idVal : prevInner["entityIds"]) {
             pushEntity(idVal);
         }
     }
@@ -3300,6 +4030,14 @@ OpExecResult execSetScreenplay(Ordered& doc, bool wrapped, const Ordered& op) {
         }
     }
 
+    // Apply envelope update BEFORE acquiring innerDocRef(doc, wrapped) so ordered_json
+    // reallocation of `doc` can never invalidate an inner reference (ASTRA-DOC-CPP-1).
+    if (wrapped && screenplay.contains("title") && screenplay["title"].is_string() &&
+        !screenplay["title"].get<std::string>().empty()) {
+        doc["name"] = screenplay["title"];
+    }
+
+    Ordered& inner = innerDocRef(doc, wrapped);
     if (screenplay.contains("aspect_ratio") && screenplay["aspect_ratio"].is_string()) {
         inner["aspectRatio"] = screenplay["aspect_ratio"];
     }
@@ -3311,10 +4049,6 @@ OpExecResult execSetScreenplay(Ordered& doc, bool wrapped, const Ordered& op) {
     } else if (trimCopy(getStringOr(inner, "brief")).empty() &&
                screenplay.contains("logline") && screenplay["logline"].is_string()) {
         inner["brief"] = screenplay["logline"];
-    }
-    if (wrapped && screenplay.contains("title") && screenplay["title"].is_string() &&
-        !screenplay["title"].get<std::string>().empty()) {
-        doc["name"] = screenplay["title"];
     }
 
     inner["screenplay"] = std::move(screenplay);
@@ -3445,10 +4179,11 @@ OpExecResult execSetBoardMeta(
     std::string_view idSeed,
     std::uint64_t batchOpIndex,
     std::uint64_t& mintOrdinal) {
-    Ordered& inner = innerDocRef(doc, wrapped);
     const Ordered before = doc;
     OpExecResult res;
 
+    // Never retain an innerDocRef across envelope edits to `doc` or calls to
+    // ensureMinimalScreenplay, as ordered_json may reallocate (ASTRA-DOC-CPP-1).
     for (const auto& [k, v] : op.items()) {
         if (k == "op") {
             continue;
@@ -3467,18 +4202,19 @@ OpExecResult execSetBoardMeta(
             if (!v.is_string()) {
                 return makeOpError("invalid_argument", "setBoardMeta." + k + " must be a string");
             }
-            inner[k] = v;
+            innerDocRef(doc, wrapped)[k] = v;
         } else if (k == "aspectRatio") {
             if (!v.is_string() || trimCopy(v.get<std::string>()).empty()) {
                 return makeOpError("invalid_argument", "setBoardMeta.aspectRatio must be a non-empty string");
             }
-            inner["aspectRatio"] = v;
+            innerDocRef(doc, wrapped)["aspectRatio"] = v;
         } else if (k == "look_preset_ids") {
             if (!v.is_array()) {
                 return makeOpError("invalid_argument", "setBoardMeta.look_preset_ids must be an array");
             }
-            inner["look_preset_ids"] = v;
+            innerDocRef(doc, wrapped)["look_preset_ids"] = v;
         } else if (k == "creative_context") {
+            Ordered& inner = innerDocRef(doc, wrapped);
             if (v.is_null()) {
                 inner.erase("creative_context");
             } else if (v.is_object()) {
@@ -3490,14 +4226,15 @@ OpExecResult execSetBoardMeta(
             if (!v.is_null() && !v.is_object()) {
                 return makeOpError("invalid_argument", "setBoardMeta." + k + " must be object or null");
             }
-            inner[k] = v;
+            innerDocRef(doc, wrapped)[k] = v;
         } else if (k == "setupStage") {
             if (!v.is_string() || !isValidSetupStage(v.get<std::string>())) {
                 return makeOpError("invalid_argument", "setBoardMeta.setupStage is invalid");
             }
-            inner["setupStage"] = v;
+            innerDocRef(doc, wrapped)["setupStage"] = v;
         } else if (k == "setupShotCount") {
             std::int64_t count = 0;
+            Ordered& inner = innerDocRef(doc, wrapped);
             if (v.is_null()) {
                 inner.erase("setupShotCount");
             } else if (isSignedInt(v, count) && count > 0) {
@@ -3509,20 +4246,24 @@ OpExecResult execSetBoardMeta(
             if (!v.is_null() && !v.is_string()) {
                 return makeOpError("invalid_argument", "setBoardMeta.setupDirectedFrom must be string or null");
             }
-            inner["setupDirectedFrom"] = v;
+            innerDocRef(doc, wrapped)["setupDirectedFrom"] = v;
         } else if (k == "importSource") {
             if (!v.is_null() && !v.is_object()) {
                 return makeOpError("invalid_argument", "setBoardMeta.importSource must be object or null");
             }
-            inner["importSource"] = v;
+            innerDocRef(doc, wrapped)["importSource"] = v;
         } else if (k == "production_review_fingerprint") {
             if (v.is_null()) {
+                Ordered& inner = innerDocRef(doc, wrapped);
                 if (inner.contains("screenplay") && inner["screenplay"].is_object()) {
                     inner["screenplay"].erase("production_review_fingerprint");
                 }
             } else if (v.is_string()) {
-                ensureMinimalScreenplay(doc, wrapped, idSeed, batchOpIndex, mintOrdinal, res.idMap);
-                inner["screenplay"]["production_review_fingerprint"] = v;
+                OpError err;
+                if (!ensureMinimalScreenplay(doc, wrapped, idSeed, batchOpIndex, mintOrdinal, res.idMap, err)) {
+                    return makeOpError(std::move(err.code), std::move(err.message));
+                }
+                innerDocRef(doc, wrapped)["screenplay"]["production_review_fingerprint"] = v;
             } else {
                 return makeOpError("invalid_argument", "setBoardMeta.production_review_fingerprint must be string or null");
             }
@@ -3781,55 +4522,62 @@ Ordered StoryboardDocumentCore::makeDefaultDocument() {
 }
 
 StoryboardOpOutcome StoryboardDocumentCore::init(std::string_view initialJson) {
+    return initWithOptions(initialJson, true, {});
+}
+
+StoryboardOpOutcome StoryboardDocumentCore::initWithOptions(
+    std::string_view initialJson,
+    bool includeDocument,
+    const BeforeCommitFn& beforeCommit) {
+    Ordered nextDoc;
+    bool nextWrapped = false;
+
     if (initialJson.empty()) {
-        doc_ = makeDefaultDocument();
-        wrapped_ = false;
-        revision_ = 0;
-        StoryboardOpOutcome out;
-        out.ok = true;
-        out.changed = true;
-        out.revision = revision_;
-        out.document = doc_;
-        out.delta = Ordered::object();
-        out.inverseDelta = Ordered::object();
-        out.idMap = Ordered::object();
-        return out;
-    }
-
-    Ordered parsed = Ordered::parse(initialJson);
-    if (!parsed.is_object()) {
-        return makeOutcomeError("invalid_document", "Storyboard initialJson must be a JSON object", revision_);
-    }
-
-    const bool wrapped = !(parsed.contains("shots") && parsed["shots"].is_array());
-    if (wrapped) {
-        const auto docIt = parsed.find("document");
-        if (docIt == parsed.end() || !docIt->is_object()) {
-            return makeOutcomeError("invalid_document", "Wrapped storyboard resource requires a document object", revision_);
-        }
-        std::string errMsg;
-        if (!validateStoryboardInnerDocument(*docIt, errMsg)) {
-            return makeOutcomeError("invalid_document", errMsg, revision_);
-        }
+        nextDoc = makeDefaultDocument();
+        nextWrapped = false;
     } else {
-        std::string errMsg;
-        if (!validateStoryboardInnerDocument(parsed, errMsg)) {
-            return makeOutcomeError("invalid_document", errMsg, revision_);
+        std::string parseErr;
+        if (!savejson::parseStrict(initialJson, nextDoc, parseErr)) {
+            return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+        }
+        if (!nextDoc.is_object()) {
+            return makeOutcomeError("invalid_document", "Storyboard initialJson must be a JSON object", revision_);
+        }
+
+        nextWrapped = !(nextDoc.contains("shots") && nextDoc["shots"].is_array());
+        if (nextWrapped) {
+            const auto docIt = nextDoc.find("document");
+            if (docIt == nextDoc.end() || !docIt->is_object()) {
+                return makeOutcomeError("invalid_document", "Wrapped storyboard resource requires a document object", revision_);
+            }
+            std::string errMsg;
+            if (!validateStoryboardInnerDocument(*docIt, errMsg)) {
+                return makeOutcomeError("invalid_document", errMsg, revision_);
+            }
+        } else {
+            std::string errMsg;
+            if (!validateStoryboardInnerDocument(nextDoc, errMsg)) {
+                return makeOutcomeError("invalid_document", errMsg, revision_);
+            }
         }
     }
 
-    doc_ = std::move(parsed);
-    wrapped_ = wrapped;
-    revision_ = 0;
-
+    // Prepare outcome and optional serialized output BEFORE swapping live state (ASTRA-DOC-CPP-6).
     StoryboardOpOutcome out;
     out.ok = true;
     out.changed = true;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = 0;
+    out.document = includeDocument ? nextDoc : Ordered::object();
     out.delta = Ordered::object();
     out.inverseDelta = Ordered::object();
     out.idMap = Ordered::object();
+    if (beforeCommit) {
+        beforeCommit(out);
+    }
+
+    doc_.swap(nextDoc);
+    wrapped_ = nextWrapped;
+    revision_ = 0;
     return out;
 }
 
@@ -3837,7 +4585,21 @@ StoryboardOpOutcome StoryboardDocumentCore::applyOp(
     std::string_view opJson,
     std::string_view idSeed,
     std::uint64_t batchOpIndex) {
-    const Ordered op = Ordered::parse(opJson);
+    return applyOpWithOptions(opJson, idSeed, batchOpIndex, true, {});
+}
+
+StoryboardOpOutcome StoryboardDocumentCore::applyOpWithOptions(
+    std::string_view opJson,
+    std::string_view idSeed,
+    std::uint64_t batchOpIndex,
+    bool includeDocument,
+    const BeforeCommitFn& beforeCommit) {
+    Ordered op;
+    std::string parseErr;
+    if (!savejson::parseStrict(opJson, op, parseErr)) {
+        return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+    }
+
     Ordered working = doc_;
     OpExecResult res = executeSingleOp(working, wrapped_, op, idSeed, batchOpIndex);
     if (!res.ok) {
@@ -3846,28 +4608,52 @@ StoryboardOpOutcome StoryboardDocumentCore::applyOp(
 
     Ordered delta = Ordered::object();
     Ordered inverseDelta = Ordered::object();
+    std::int64_t nextRevision = revision_;
     if (res.changed) {
+        if (revision_ == std::numeric_limits<std::int64_t>::max()) {
+            return makeOutcomeError("revision_overflow", "Storyboard revision overflow", revision_);
+        }
         delta = computeStoryboardDelta(doc_, working, wrapped_);
         inverseDelta = computeStoryboardDelta(working, doc_, wrapped_);
-        doc_ = std::move(working);
-        ++revision_;
+        nextRevision = revision_ + 1;
     }
 
+    // Prepare outcome and optional serialized output BEFORE swapping live state (ASTRA-DOC-CPP-6).
     StoryboardOpOutcome out;
     out.ok = true;
     out.changed = res.changed;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    out.document = includeDocument ? (res.changed ? working : doc_) : Ordered::object();
     out.delta = std::move(delta);
     out.inverseDelta = std::move(inverseDelta);
     out.idMap = std::move(res.idMap);
+    if (beforeCommit) {
+        beforeCommit(out);
+    }
+
+    if (res.changed) {
+        doc_.swap(working);
+        revision_ = nextRevision;
+    }
     return out;
 }
 
 StoryboardOpOutcome StoryboardDocumentCore::applyBatch(
     std::string_view opsJson,
     std::string_view idSeed) {
-    const Ordered ops = Ordered::parse(opsJson);
+    return applyBatchWithOptions(opsJson, idSeed, true, {});
+}
+
+StoryboardOpOutcome StoryboardDocumentCore::applyBatchWithOptions(
+    std::string_view opsJson,
+    std::string_view idSeed,
+    bool includeDocument,
+    const BeforeCommitFn& beforeCommit) {
+    Ordered ops;
+    std::string parseErr;
+    if (!savejson::parseStrict(opsJson, ops, parseErr)) {
+        return makeOutcomeError("invalid_json", std::move(parseErr), revision_);
+    }
     if (!ops.is_array()) {
         return makeOutcomeError("invalid_argument", "Storyboard applyBatch requires a JSON array of ops", revision_);
     }
@@ -3898,27 +4684,53 @@ StoryboardOpOutcome StoryboardDocumentCore::applyBatch(
     Ordered delta = Ordered::object();
     Ordered inverseDelta = Ordered::object();
     const bool netChanged = anyChanged && (working != doc_);
+    std::int64_t nextRevision = revision_;
     if (netChanged) {
+        if (revision_ == std::numeric_limits<std::int64_t>::max()) {
+            return makeOutcomeError("revision_overflow", "Storyboard revision overflow", revision_);
+        }
         delta = computeStoryboardDelta(doc_, working, wrapped_);
         inverseDelta = computeStoryboardDelta(working, doc_, wrapped_);
-        doc_ = std::move(working);
-        ++revision_;
+        nextRevision = revision_ + 1;
     }
 
+    // Prepare outcome and optional serialized output BEFORE swapping live state (ASTRA-DOC-CPP-6).
     StoryboardOpOutcome out;
     out.ok = true;
     out.changed = netChanged;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    out.document = includeDocument ? (netChanged ? working : doc_) : Ordered::object();
     out.delta = std::move(delta);
     out.inverseDelta = std::move(inverseDelta);
     out.idMap = std::move(mergedIdMap);
+    if (beforeCommit) {
+        beforeCommit(out);
+    }
+
+    if (netChanged) {
+        doc_.swap(working);
+        revision_ = nextRevision;
+    }
     return out;
 }
 
 StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDelta(std::string_view deltaJson) {
+    return applyDeltaWithOptions(deltaJson, true, {});
+}
+
+StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDeltaWithOptions(
+    std::string_view deltaJson,
+    bool includeDocument,
+    const BeforeDeltaCommitFn& beforeCommit) {
     StoryboardApplyDeltaOutcome out;
-    const Ordered delta = Ordered::parse(deltaJson);
+    Ordered delta;
+    std::string parseErr;
+    if (!savejson::parseStrict(deltaJson, delta, parseErr)) {
+        out.errorCode = "invalid_json";
+        out.errorMessage = std::move(parseErr);
+        out.revision = revision_;
+        return out;
+    }
     if (!delta.is_object()) {
         out.errorCode = "invalid_argument";
         out.errorMessage = "Storyboard delta must be a JSON object";
@@ -3929,8 +4741,11 @@ StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDelta(std::string_view 
         out.ok = true;
         out.changed = false;
         out.revision = revision_;
-        out.document = doc_;
+        out.document = includeDocument ? doc_ : Ordered::object();
         out.inverseDelta = Ordered::object();
+        if (beforeCommit) {
+            beforeCommit(out);
+        }
         return out;
     }
     if (getStringOr(delta, "kind") != "storyboard") {
@@ -3941,13 +4756,25 @@ StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDelta(std::string_view 
     }
 
     Ordered working = doc_;
-    Ordered& inner = innerDocRef(working, wrapped_);
     const Ordered emptyArr = Ordered::array();
+    std::string errMsg;
 
     // 1. Shots delta
     const auto shotsDeltaIt = delta.find("shots");
-    if (shotsDeltaIt != delta.end() && shotsDeltaIt->is_object()) {
-        IndexedRows shotsIdx = indexSimpleRows(inner.at("shots"));
+    if (shotsDeltaIt != delta.end()) {
+        if (!shotsDeltaIt->is_object()) {
+            out.errorCode = "invalid_delta";
+            out.errorMessage = "Storyboard delta shots must be an object";
+            out.revision = revision_;
+            return out;
+        }
+        IndexedRows shotsIdx;
+        if (!indexSimpleRowsChecked(innerDocConstRef(working, wrapped_).at("shots"), shotsIdx, "shots", errMsg)) {
+            out.errorCode = "invalid_document";
+            out.errorMessage = std::move(errMsg);
+            out.revision = revision_;
+            return out;
+        }
         Ordered normalizedShotsDelta = Ordered::object();
         if (shotsDeltaIt->contains("removed")) {
             normalizedShotsDelta["removed"] = (*shotsDeltaIt)["removed"];
@@ -3958,24 +4785,68 @@ StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDelta(std::string_view 
         if (shotsDeltaIt->contains("orderIds")) {
             normalizedShotsDelta["order"] = (*shotsDeltaIt)["orderIds"];
         }
-        applyRowDeltaToIndexed(shotsIdx, normalizedShotsDelta);
+        if (!applyRowDeltaToIndexedChecked(shotsIdx, normalizedShotsDelta, "shots", errMsg)) {
+            out.errorCode = "invalid_delta";
+            out.errorMessage = std::move(errMsg);
+            out.revision = revision_;
+            return out;
+        }
 
-        // Fallback for legacy `{ order: [{at, id}] }` without `orderIds`
-        if (!shotsDeltaIt->contains("orderIds") && shotsDeltaIt->contains("order") &&
-            (*shotsDeltaIt)["order"].is_array()) {
+        // Strict legacy `{ order: [{at, id}] }` handling when `orderIds` is absent
+        if (!shotsDeltaIt->contains("orderIds") && shotsDeltaIt->contains("order")) {
+            const Ordered& legacyOrder = (*shotsDeltaIt)["order"];
+            if (!legacyOrder.is_array()) {
+                out.errorCode = "invalid_delta";
+                out.errorMessage = "shots.order must be an array";
+                out.revision = revision_;
+                return out;
+            }
             std::vector<std::string> displaced = shotsIdx.ids;
-            for (const auto& entry : (*shotsDeltaIt)["order"]) {
+            std::unordered_set<std::size_t> usedPositions;
+            std::unordered_set<std::string> placedIds;
+            for (const auto& entry : legacyOrder) {
                 if (!entry.is_object()) {
-                    continue;
+                    out.errorCode = "invalid_delta";
+                    out.errorMessage = "shots.order entries must be objects";
+                    out.revision = revision_;
+                    return out;
                 }
-                std::int64_t at = 0;
-                const std::string id = getStringOr(entry, "id");
-                if (id.empty() || !entry.contains("at") || !isNonNegativeInt(entry["at"], at)) {
-                    continue;
+                const auto idIt = entry.find("id");
+                const auto atIt = entry.find("at");
+                std::size_t at = 0;
+                if (idIt == entry.end() || !idIt->is_string() || trimCopy(idIt->get<std::string>()).empty() ||
+                    atIt == entry.end() || !isSafeNonNegativeIndex(*atIt, at)) {
+                    out.errorCode = "invalid_delta";
+                    out.errorMessage = "shots.order entry requires a non-empty id and non-negative 32-bit integer at";
+                    out.revision = revision_;
+                    return out;
                 }
-                if (static_cast<std::size_t>(at) < displaced.size()) {
-                    displaced[static_cast<std::size_t>(at)] = id;
+                const std::string id = idIt->get<std::string>();
+                if (at >= displaced.size()) {
+                    out.errorCode = "invalid_delta";
+                    out.errorMessage = "shots.order index out of range";
+                    out.revision = revision_;
+                    return out;
                 }
+                if (shotsIdx.byId.find(id) == shotsIdx.byId.end()) {
+                    out.errorCode = "invalid_delta";
+                    out.errorMessage = "shots.order references unknown shot id: " + id;
+                    out.revision = revision_;
+                    return out;
+                }
+                if (!usedPositions.insert(at).second || !placedIds.insert(id).second) {
+                    out.errorCode = "invalid_delta";
+                    out.errorMessage = "shots.order contains duplicate position or shot id";
+                    out.revision = revision_;
+                    return out;
+                }
+                displaced[at] = id;
+            }
+            if (!validateExactPermutation(displaced, shotsIdx.byId, "shots", errMsg)) {
+                out.errorCode = "invalid_delta";
+                out.errorMessage = std::move(errMsg);
+                out.revision = revision_;
+                return out;
             }
             shotsIdx.ids = std::move(displaced);
         }
@@ -3987,12 +4858,13 @@ StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDelta(std::string_view 
                 rebuiltShots.push_back(rebuildRowWithId(id, rowIt->second));
             }
         }
-        inner["shots"] = std::move(rebuiltShots);
+        innerDocRef(working, wrapped_)["shots"] = std::move(rebuiltShots);
     }
 
     // 2. Screenplay + scenes delta
     const auto spDeltaIt = delta.find("screenplay");
     if (spDeltaIt != delta.end() && spDeltaIt->is_object()) {
+        Ordered& inner = innerDocRef(working, wrapped_);
         const auto presIt = spDeltaIt->find("present");
         if (presIt != spDeltaIt->end() && presIt->is_boolean() && !presIt->get<bool>()) {
             inner["screenplay"] = nullptr;
@@ -4019,42 +4891,83 @@ StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDelta(std::string_view 
     }
 
     const auto scenesDeltaIt = delta.find("scenes");
-    if (scenesDeltaIt != delta.end() && scenesDeltaIt->is_object() &&
-        inner.contains("screenplay") && inner["screenplay"].is_object()) {
-        auto& sp = inner["screenplay"];
-        const bool hadScenes = sp.contains("scenes") && sp["scenes"].is_array();
-        bool nextHasScenes = hadScenes;
-        const auto presIt = scenesDeltaIt->find("present");
-        if (presIt != scenesDeltaIt->end() && presIt->is_boolean()) {
-            nextHasScenes = presIt->get<bool>();
+    if (scenesDeltaIt != delta.end()) {
+        if (!scenesDeltaIt->is_object()) {
+            out.errorCode = "invalid_delta";
+            out.errorMessage = "Storyboard delta scenes must be an object";
+            out.revision = revision_;
+            return out;
         }
-        IndexedRows scIdx = indexSimpleRows(hadScenes ? sp["scenes"] : emptyArr);
-        applyRowDeltaToIndexed(scIdx, *scenesDeltaIt);
-        if (nextHasScenes) {
-            Ordered rebuiltScenes = Ordered::array();
-            for (const auto& id : scIdx.ids) {
-                const auto rowIt = scIdx.byId.find(id);
-                if (rowIt != scIdx.byId.end()) {
-                    rebuiltScenes.push_back(rebuildRowWithId(id, rowIt->second));
-                }
+        Ordered& inner = innerDocRef(working, wrapped_);
+        if (inner.contains("screenplay") && inner["screenplay"].is_object()) {
+            auto& sp = inner["screenplay"];
+            const bool hadScenes = sp.contains("scenes") && sp["scenes"].is_array();
+            bool nextHasScenes = hadScenes;
+            const auto presIt = scenesDeltaIt->find("present");
+            if (presIt != scenesDeltaIt->end() && presIt->is_boolean()) {
+                nextHasScenes = presIt->get<bool>();
             }
-            sp["scenes"] = std::move(rebuiltScenes);
-        } else {
-            sp.erase("scenes");
+            IndexedRows scIdx;
+            if (!indexSimpleRowsChecked(hadScenes ? sp["scenes"] : emptyArr, scIdx, "scenes", errMsg)) {
+                out.errorCode = "invalid_document";
+                out.errorMessage = std::move(errMsg);
+                out.revision = revision_;
+                return out;
+            }
+            Ordered normalizedScenesDelta = *scenesDeltaIt;
+            if (!normalizedScenesDelta.contains("order") && normalizedScenesDelta.contains("orderIds")) {
+                normalizedScenesDelta["order"] = normalizedScenesDelta["orderIds"];
+            }
+            if (!applyRowDeltaToIndexedChecked(scIdx, normalizedScenesDelta, "scenes", errMsg)) {
+                out.errorCode = "invalid_delta";
+                out.errorMessage = std::move(errMsg);
+                out.revision = revision_;
+                return out;
+            }
+            if (nextHasScenes) {
+                Ordered rebuiltScenes = Ordered::array();
+                for (const auto& id : scIdx.ids) {
+                    const auto rowIt = scIdx.byId.find(id);
+                    if (rowIt != scIdx.byId.end()) {
+                        rebuiltScenes.push_back(rebuildRowWithId(id, rowIt->second));
+                    }
+                }
+                sp["scenes"] = std::move(rebuiltScenes);
+            } else {
+                sp.erase("scenes");
+            }
         }
     }
 
     // 3. Beats delta
     const auto beatsDeltaIt = delta.find("beats");
-    if (beatsDeltaIt != delta.end() && beatsDeltaIt->is_object()) {
+    if (beatsDeltaIt != delta.end()) {
+        if (!beatsDeltaIt->is_object()) {
+            out.errorCode = "invalid_delta";
+            out.errorMessage = "Storyboard delta beats must be an object";
+            out.revision = revision_;
+            return out;
+        }
+        Ordered& inner = innerDocRef(working, wrapped_);
         const bool hadBeats = inner.contains("beats") && inner["beats"].is_array();
         bool nextHasBeats = hadBeats;
         const auto presIt = beatsDeltaIt->find("present");
         if (presIt != beatsDeltaIt->end() && presIt->is_boolean()) {
             nextHasBeats = presIt->get<bool>();
         }
-        IndexedRows beatsIdx = indexSimpleRows(hadBeats ? inner["beats"] : emptyArr);
-        applyRowDeltaToIndexed(beatsIdx, *beatsDeltaIt);
+        IndexedRows beatsIdx;
+        if (!indexSimpleRowsChecked(hadBeats ? inner["beats"] : emptyArr, beatsIdx, "beats", errMsg)) {
+            out.errorCode = "invalid_document";
+            out.errorMessage = std::move(errMsg);
+            out.revision = revision_;
+            return out;
+        }
+        if (!applyRowDeltaToIndexedChecked(beatsIdx, *beatsDeltaIt, "beats", errMsg)) {
+            out.errorCode = "invalid_delta";
+            out.errorMessage = std::move(errMsg);
+            out.revision = revision_;
+            return out;
+        }
         if (nextHasBeats) {
             Ordered rebuiltBeats = Ordered::array();
             for (const auto& id : beatsIdx.ids) {
@@ -4071,15 +4984,33 @@ StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDelta(std::string_view 
 
     // 4. Scene clips delta
     const auto clipsDeltaIt = delta.find("sceneClips");
-    if (clipsDeltaIt != delta.end() && clipsDeltaIt->is_object()) {
+    if (clipsDeltaIt != delta.end()) {
+        if (!clipsDeltaIt->is_object()) {
+            out.errorCode = "invalid_delta";
+            out.errorMessage = "Storyboard delta sceneClips must be an object";
+            out.revision = revision_;
+            return out;
+        }
+        Ordered& inner = innerDocRef(working, wrapped_);
         const bool hadClips = inner.contains("scene_clips") && inner["scene_clips"].is_array();
         bool nextHasClips = hadClips;
         const auto presIt = clipsDeltaIt->find("present");
         if (presIt != clipsDeltaIt->end() && presIt->is_boolean()) {
             nextHasClips = presIt->get<bool>();
         }
-        IndexedRows clipsIdx = indexSimpleRows(hadClips ? inner["scene_clips"] : emptyArr);
-        applyRowDeltaToIndexed(clipsIdx, *clipsDeltaIt);
+        IndexedRows clipsIdx;
+        if (!indexSimpleRowsChecked(hadClips ? inner["scene_clips"] : emptyArr, clipsIdx, "scene_clips", errMsg)) {
+            out.errorCode = "invalid_document";
+            out.errorMessage = std::move(errMsg);
+            out.revision = revision_;
+            return out;
+        }
+        if (!applyRowDeltaToIndexedChecked(clipsIdx, *clipsDeltaIt, "scene_clips", errMsg)) {
+            out.errorCode = "invalid_delta";
+            out.errorMessage = std::move(errMsg);
+            out.revision = revision_;
+            return out;
+        }
         if (nextHasClips) {
             Ordered rebuiltClips = Ordered::array();
             for (const auto& id : clipsIdx.ids) {
@@ -4094,7 +5025,7 @@ StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDelta(std::string_view 
         }
     }
 
-    // 5. Meta delta
+    // 5. Meta delta — never retain an inner reference across envelope mutations (ASTRA-DOC-CPP-1).
     const auto metaIt = delta.find("meta");
     if (metaIt != delta.end() && metaIt->is_object()) {
         const auto setIt = metaIt->find("set");
@@ -4103,7 +5034,7 @@ StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDelta(std::string_view 
                 if (wrapped_ && isEnvelopeKey(k)) {
                     working[k] = v;
                 } else {
-                    inner[k] = v;
+                    innerDocRef(working, wrapped_)[k] = v;
                 }
             }
         }
@@ -4117,24 +5048,48 @@ StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDelta(std::string_view 
                 if (wrapped_ && isEnvelopeKey(key)) {
                     working.erase(key);
                 } else {
-                    inner.erase(key);
+                    innerDocRef(working, wrapped_).erase(key);
                 }
             }
         }
     }
 
-    const bool changed = (working != doc_);
-    Ordered inverseDelta = changed ? computeStoryboardDelta(working, doc_, wrapped_) : Ordered::object();
-    if (changed) {
-        doc_ = std::move(working);
-        ++revision_;
+    // Validate complete staged document before committing (ASTRA-DOC-CPP-18).
+    if (!validateStoryboardInnerDocument(innerDocConstRef(working, wrapped_), errMsg)) {
+        out.errorCode = "invalid_delta";
+        out.errorMessage = std::move(errMsg);
+        out.revision = revision_;
+        return out;
     }
 
+    const bool changed = (working != doc_);
+    Ordered inverseDelta = Ordered::object();
+    std::int64_t nextRevision = revision_;
+    if (changed) {
+        if (revision_ == std::numeric_limits<std::int64_t>::max()) {
+            out.errorCode = "revision_overflow";
+            out.errorMessage = "Storyboard revision overflow";
+            out.revision = revision_;
+            return out;
+        }
+        inverseDelta = computeStoryboardDelta(working, doc_, wrapped_);
+        nextRevision = revision_ + 1;
+    }
+
+    // Prepare outcome and optional serialized output BEFORE swapping live state (ASTRA-DOC-CPP-6).
     out.ok = true;
     out.changed = changed;
-    out.revision = revision_;
-    out.document = doc_;
+    out.revision = nextRevision;
+    out.document = includeDocument ? (changed ? working : doc_) : Ordered::object();
     out.inverseDelta = std::move(inverseDelta);
+    if (beforeCommit) {
+        beforeCommit(out);
+    }
+
+    if (changed) {
+        doc_.swap(working);
+        revision_ = nextRevision;
+    }
     return out;
 }
 

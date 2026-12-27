@@ -33,6 +33,7 @@ import {
   type TextDocumentOperation
 } from "@nodetool-ai/protocol";
 import {
+  DocumentValidationError,
   OptimisticDocumentSession,
   type CrossUserUndoPrompt,
   type OptimisticApplyResult,
@@ -106,11 +107,464 @@ let cachedExtraWasmPromise: Promise<ExtraCoreModule> | null = null;
  */
 export async function loadExtraWasmModule(): Promise<ExtraCoreModule> {
   if (!cachedExtraWasmPromise) {
-    cachedExtraWasmPromise = import("@nodetool-ai/document-cores-wasm").then(
-      (mod) => mod.loadExtraWasmCore()
+    const promise = import("@nodetool-ai/document-cores-wasm").then((mod) =>
+      mod.loadExtraWasmCore()
     );
+    promise.catch(() => {
+      if (cachedExtraWasmPromise === promise) {
+        cachedExtraWasmPromise = null;
+      }
+    });
+    cachedExtraWasmPromise = promise;
   }
   return cachedExtraWasmPromise;
+}
+
+// ── Model3D Envelope Helpers ────────────────────────────────────────────────
+
+export function isModel3dAssetEnvelope(
+  doc: unknown
+): doc is Record<string, unknown> {
+  return (
+    isRecord(doc) &&
+    !Array.isArray(doc["objects"]) &&
+    ("scene" in doc || "content_type" in doc || "workspace_path" in doc)
+  );
+}
+
+function unwrapModel3dDoc(
+  doc: unknown
+): { scene: Record<string, unknown>; envelope: Record<string, unknown> | null } {
+  if (isModel3dAssetEnvelope(doc)) {
+    const scene = isRecord(doc["scene"])
+      ? doc["scene"]
+      : { version: 1, objects: [], selectedTarget: null };
+    return { scene, envelope: doc };
+  }
+  return {
+    scene: isRecord(doc) ? doc : { version: 1, objects: [], selectedTarget: null },
+    envelope: null
+  };
+}
+
+// ── JS Script Minimal Code Patch & 3-Way Line Merge ─────────────────────────
+
+export interface CodeRangePatch {
+  readonly startOffset: number;
+  readonly endOffset: number;
+  readonly insertText: string;
+}
+
+/**
+ * Computes the minimal single-range UTF-16 splice transforming `prevCode` into
+ * `nextCode`, without splitting surrogate pairs. Returns `null` when equal.
+ */
+export function computeMinimalCodeRangePatch(
+  prevCode: string,
+  nextCode: string
+): CodeRangePatch | null {
+  if (prevCode === nextCode) {
+    return null;
+  }
+  const minLen = Math.min(prevCode.length, nextCode.length);
+  let prefix = 0;
+  while (
+    prefix < minLen &&
+    prevCode.charCodeAt(prefix) === nextCode.charCodeAt(prefix)
+  ) {
+    prefix += 1;
+  }
+  if (prefix > 0 && prefix < minLen) {
+    const prevUnit = prevCode.charCodeAt(prefix - 1);
+    if (prevUnit >= 0xd800 && prevUnit <= 0xdbff) {
+      prefix -= 1;
+    }
+  }
+  let prevEnd = prevCode.length;
+  let nextEnd = nextCode.length;
+  while (
+    prevEnd > prefix &&
+    nextEnd > prefix &&
+    prevCode.charCodeAt(prevEnd - 1) === nextCode.charCodeAt(nextEnd - 1)
+  ) {
+    prevEnd -= 1;
+    nextEnd -= 1;
+  }
+  if (prevEnd > prefix && prevEnd < prevCode.length) {
+    const unit = prevCode.charCodeAt(prevEnd);
+    if (unit >= 0xdc00 && unit <= 0xdfff) {
+      prevEnd += 1;
+      nextEnd += 1;
+    }
+  }
+  return {
+    startOffset: prefix,
+    endOffset: prevEnd,
+    insertText: nextCode.slice(prefix, nextEnd)
+  };
+}
+
+function applyCodeRangePatch(code: string, patch: CodeRangePatch): string {
+  const start = Math.max(0, Math.min(code.length, patch.startOffset));
+  const end = Math.max(start, Math.min(code.length, patch.endOffset));
+  return code.slice(0, start) + patch.insertText + code.slice(end);
+}
+
+interface LineHunk {
+  readonly start: number;
+  readonly end: number;
+  readonly replacement: readonly string[];
+}
+
+function splitLinesPreservingNewlines(text: string): string[] {
+  if (text.length === 0) {
+    return [];
+  }
+  const lines: string[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 10) {
+      lines.push(text.slice(start, i + 1));
+      start = i + 1;
+    }
+  }
+  if (start < text.length) {
+    lines.push(text.slice(start));
+  }
+  return lines;
+}
+
+function computeLineHunk(
+  baseLines: readonly string[],
+  otherLines: readonly string[]
+): LineHunk | null {
+  let prefix = 0;
+  const minLen = Math.min(baseLines.length, otherLines.length);
+  while (prefix < minLen && baseLines[prefix] === otherLines[prefix]) {
+    prefix += 1;
+  }
+  let baseEnd = baseLines.length;
+  let otherEnd = otherLines.length;
+  while (
+    baseEnd > prefix &&
+    otherEnd > prefix &&
+    baseLines[baseEnd - 1] === otherLines[otherEnd - 1]
+  ) {
+    baseEnd -= 1;
+    otherEnd -= 1;
+  }
+  if (prefix === baseEnd && prefix === otherEnd) {
+    return null;
+  }
+  return {
+    start: prefix,
+    end: baseEnd,
+    replacement: otherLines.slice(prefix, otherEnd)
+  };
+}
+
+function computeLineHunks(
+  baseLines: readonly string[],
+  otherLines: readonly string[]
+): LineHunk[] {
+  // Fast common prefix/suffix trim before LCS for small changed spans.
+  const minLen = Math.min(baseLines.length, otherLines.length);
+  let prefix = 0;
+  while (prefix < minLen && baseLines[prefix] === otherLines[prefix]) {
+    prefix += 1;
+  }
+  let baseEnd = baseLines.length;
+  let otherEnd = otherLines.length;
+  while (
+    baseEnd > prefix &&
+    otherEnd > prefix &&
+    baseLines[baseEnd - 1] === otherLines[otherEnd - 1]
+  ) {
+    baseEnd -= 1;
+    otherEnd -= 1;
+  }
+  if (prefix === baseEnd && prefix === otherEnd) {
+    return [];
+  }
+  const bLen = baseEnd - prefix;
+  const oLen = otherEnd - prefix;
+  // Cap DP size for huge diffs; fall back to single coarse hunk.
+  if (bLen * oLen > 40_000) {
+    const single = computeLineHunk(baseLines, otherLines);
+    return single ? [single] : [];
+  }
+  const dp: Uint32Array[] = Array.from(
+    { length: bLen + 1 },
+    () => new Uint32Array(oLen + 1)
+  );
+  for (let i = bLen - 1; i >= 0; i -= 1) {
+    const row = dp[i]!;
+    const nextRow = dp[i + 1]!;
+    const bLine = baseLines[prefix + i]!;
+    for (let j = oLen - 1; j >= 0; j -= 1) {
+      if (bLine === otherLines[prefix + j]!) {
+        row[j] = nextRow[j + 1]! + 1;
+      } else {
+        const down = nextRow[j]!;
+        const right = row[j + 1]!;
+        row[j] = down >= right ? down : right;
+      }
+    }
+  }
+  const hunks: LineHunk[] = [];
+  let i = 0;
+  let j = 0;
+  let hunkStart: number | null = null;
+  let hunkRepStart = 0;
+  while (i < bLen || j < oLen) {
+    if (
+      i < bLen &&
+      j < oLen &&
+      baseLines[prefix + i] === otherLines[prefix + j]
+    ) {
+      if (hunkStart !== null) {
+        hunks.push({
+          start: prefix + hunkStart,
+          end: prefix + i,
+          replacement: otherLines.slice(prefix + hunkRepStart, prefix + j)
+        });
+        hunkStart = null;
+      }
+      i += 1;
+      j += 1;
+    } else {
+      if (hunkStart === null) {
+        hunkStart = i;
+        hunkRepStart = j;
+      }
+      if (i < bLen && (j >= oLen || dp[i + 1]![j]! >= dp[i]![j + 1]!)) {
+        i += 1;
+      } else {
+        j += 1;
+      }
+    }
+  }
+  if (hunkStart !== null) {
+    hunks.push({
+      start: prefix + hunkStart,
+      end: prefix + i,
+      replacement: otherLines.slice(prefix + hunkRepStart, prefix + j)
+    });
+  }
+  return hunks;
+}
+
+/**
+ * 3-way line-based merge for JS script source edits.
+ * Returns `{ ok: true, merged }` for disjoint changes and `{ ok: false }` when
+ * remote and local modified overlapping lines.
+ */
+export function mergeCodeThreeWay(
+  baseCode: string,
+  localCode: string,
+  remoteCode: string
+): { readonly ok: true; readonly merged: string } | { readonly ok: false } {
+  if (remoteCode === baseCode || localCode === remoteCode) {
+    return { ok: true, merged: localCode };
+  }
+  if (localCode === baseCode) {
+    return { ok: true, merged: remoteCode };
+  }
+  const baseLines = splitLinesPreservingNewlines(baseCode);
+  const localLines = splitLinesPreservingNewlines(localCode);
+  const remoteLines = splitLinesPreservingNewlines(remoteCode);
+  const localHunks = computeLineHunks(baseLines, localLines);
+  const remoteHunks = computeLineHunks(baseLines, remoteLines);
+
+  const merged: string[] = [];
+  let cursor = 0;
+  let li = 0;
+  let ri = 0;
+  while (li < localHunks.length || ri < remoteHunks.length) {
+    const lh = localHunks[li];
+    const rh = remoteHunks[ri];
+    if (lh && rh) {
+      const disjointLocalFirst =
+        lh.end < rh.start || (lh.end === rh.start && lh.start < rh.start);
+      const disjointRemoteFirst =
+        rh.end < lh.start || (rh.end === lh.start && rh.start < lh.start);
+      if (disjointLocalFirst) {
+        merged.push(...baseLines.slice(cursor, lh.start), ...lh.replacement);
+        cursor = lh.end;
+        li += 1;
+        continue;
+      }
+      if (disjointRemoteFirst) {
+        merged.push(...baseLines.slice(cursor, rh.start), ...rh.replacement);
+        cursor = rh.end;
+        ri += 1;
+        continue;
+      }
+      // Same span & identical replacement is not a conflict.
+      if (
+        lh.start === rh.start &&
+        lh.end === rh.end &&
+        lh.replacement.length === rh.replacement.length &&
+        lh.replacement.every((line, idx) => line === rh.replacement[idx])
+      ) {
+        merged.push(...baseLines.slice(cursor, lh.start), ...lh.replacement);
+        cursor = lh.end;
+        li += 1;
+        ri += 1;
+        continue;
+      }
+      return { ok: false };
+    }
+    const only = lh ?? rh!;
+    merged.push(...baseLines.slice(cursor, only.start), ...only.replacement);
+    cursor = only.end;
+    if (lh) li += 1;
+    else ri += 1;
+  }
+  merged.push(...baseLines.slice(cursor));
+  return { ok: true, merged: merged.join("") };
+}
+
+function diffAssetBindingsMap(
+  prevVal: unknown,
+  nextVal: unknown
+): { removed?: string[]; upserted?: Record<string, unknown> } | undefined {
+  const prevObj = isRecord(prevVal) ? prevVal : {};
+  const nextObj = isRecord(nextVal) ? nextVal : {};
+  const upserted: Record<string, unknown> = {};
+  const removed: string[] = [];
+  for (const [k, v] of Object.entries(nextObj)) {
+    if (v === undefined) continue;
+    if (!(k in prevObj) || stableJson(prevObj[k]) !== stableJson(v)) {
+      upserted[k] = v;
+    }
+  }
+  for (const k of Object.keys(prevObj)) {
+    if (!(k in nextObj) || nextObj[k] === undefined) {
+      removed.push(k);
+    }
+  }
+  if (Object.keys(upserted).length === 0 && removed.length === 0) {
+    return undefined;
+  }
+  return {
+    ...(removed.length > 0 && { removed }),
+    ...(Object.keys(upserted).length > 0 && { upserted })
+  };
+}
+
+function computeJsScriptArrayOrderAfterOp(
+  doc: Record<string, unknown>,
+  field: "inputs" | "outputs" | "tests",
+  items: readonly { op: string; item: Record<string, unknown>; index?: number; removeName?: string }[]
+): string[] | undefined {
+  const rawArr = Array.isArray(doc[field]) ? doc[field].filter(isRecord) : [];
+  const names: string[] = [];
+  for (const entry of rawArr) {
+    if (isString(entry["name"])) {
+      names.push(entry["name"]);
+    }
+  }
+  for (const change of items) {
+    if (change.op === "remove" && isString(change.removeName)) {
+      const idx = names.indexOf(change.removeName);
+      if (idx !== -1) names.splice(idx, 1);
+    } else if (change.op === "upsert" && isString(change.item["name"])) {
+      const name = change.item["name"];
+      const existing = names.indexOf(name);
+      if (typeof change.index === "number" && Number.isInteger(change.index) && change.index >= 0) {
+        if (existing !== -1) names.splice(existing, 1);
+        const clamped = Math.min(change.index, names.length);
+        names.splice(clamped, 0, name);
+      } else if (existing === -1) {
+        names.push(name);
+      }
+    }
+  }
+  return names;
+}
+
+function jsScriptOpsHaveOrderChanges(
+  ops: readonly DocumentOperation[]
+): boolean {
+  return ops.some(
+    (op) =>
+      op.op === "upsertInputPort" ||
+      op.op === "upsertOutputPort" ||
+      op.op === "upsertTestCase" ||
+      op.op === "replaceJsScript"
+  );
+}
+
+function enrichJsScriptDeltaWithOrder(
+  baseDoc: Record<string, unknown>,
+  ops: readonly DocumentOperation[],
+  delta: DocumentDelta
+): DocumentDelta {
+  if (delta.kind !== "jsscript") {
+    return delta;
+  }
+  const d = delta as unknown as Record<string, unknown>;
+  let nextDelta: Record<string, unknown> = d;
+  const fields = ["inputs", "outputs", "tests"] as const;
+  for (const field of fields) {
+    const existingField = isRecord(d[field]) ? d[field] : null;
+    if (existingField && Array.isArray(existingField["order"])) {
+      continue;
+    }
+    const changes: Array<{
+      op: string;
+      item: Record<string, unknown>;
+      index?: number;
+      removeName?: string;
+    }> = [];
+    let replacedOrder: string[] | undefined;
+    for (const op of ops) {
+      const rec = op as Record<string, unknown>;
+      if (op.op === "replaceJsScript" && isRecord(rec["document"])) {
+        const repDoc = rec["document"];
+        const repArr = Array.isArray(repDoc[field])
+          ? repDoc[field].filter(isRecord)
+          : [];
+        replacedOrder = repArr
+          .map((item) => item["name"])
+          .filter(isString);
+        changes.length = 0;
+        continue;
+      }
+      const opIndex = typeof rec["index"] === "number" ? rec["index"] : undefined;
+      if (field === "inputs" && op.op === "removeInputPort" && isString(rec["name"])) {
+        changes.push({ op: "remove", item: {}, removeName: rec["name"] });
+      } else if (field === "inputs" && op.op === "upsertInputPort" && isRecord(rec["port"])) {
+        changes.push({ op: "upsert", item: rec["port"], index: opIndex });
+      } else if (field === "outputs" && op.op === "removeOutputPort" && isString(rec["name"])) {
+        changes.push({ op: "remove", item: {}, removeName: rec["name"] });
+      } else if (field === "outputs" && op.op === "upsertOutputPort" && isRecord(rec["port"])) {
+        changes.push({ op: "upsert", item: rec["port"], index: opIndex });
+      } else if (field === "tests" && op.op === "removeTestCase" && isString(rec["name"])) {
+        changes.push({ op: "remove", item: {}, removeName: rec["name"] });
+      } else if (field === "tests" && op.op === "upsertTestCase" && isRecord(rec["test"])) {
+        changes.push({ op: "upsert", item: rec["test"], index: opIndex });
+      }
+    }
+    if (changes.length === 0 && replacedOrder === undefined) {
+      continue;
+    }
+    const order =
+      replacedOrder ??
+      computeJsScriptArrayOrderAfterOp(baseDoc, field, changes);
+    if (!order) {
+      continue;
+    }
+    if (nextDelta === d) {
+      nextDelta = { ...d };
+    }
+    nextDelta[field] = {
+      ...(existingField ?? {}),
+      order
+    };
+  }
+  return nextDelta as DocumentDelta;
 }
 
 // ── Core Result & Delta Diff Helpers ────────────────────────────────────────
@@ -302,13 +756,24 @@ export function diffExtraDocuments(
           byteLength: new TextEncoder().encode(nextCode).byteLength
         };
       }
-      const inputs = diffKeyedArray(prevObj["inputs"], nextObj["inputs"], "name");
+      const inputs = diffKeyedArray(
+        prevObj["inputs"],
+        nextObj["inputs"],
+        "name",
+        true
+      );
       const outputs = diffKeyedArray(
         prevObj["outputs"],
         nextObj["outputs"],
-        "name"
+        "name",
+        true
       );
-      const tests = diffKeyedArray(prevObj["tests"], nextObj["tests"], "name");
+      const tests = diffKeyedArray(
+        prevObj["tests"],
+        nextObj["tests"],
+        "name",
+        true
+      );
       const meta = diffMetaKeys(
         prevObj,
         nextObj,
@@ -393,33 +858,37 @@ export function diffExtraDocuments(
         "id",
         true
       );
+      const assets = diffAssetBindingsMap(prevObj["assets"], nextObj["assets"]);
       const meta = diffMetaKeys(prevObj, nextObj, new Set(["scenes", "assets"]));
       return {
         kind: "game",
         ...(scenes && { scenes }),
+        ...(assets && { assets }),
         ...(meta && { meta })
       } as ExtraDocumentDelta;
     }
     case "model3d": {
+      const prevRoot = unwrapModel3dDoc(prevDoc).scene;
+      const nextRoot = unwrapModel3dDoc(nextDoc).scene;
       const objects = diffKeyedArray(
-        prevObj["objects"],
-        nextObj["objects"],
+        prevRoot["objects"],
+        nextRoot["objects"],
         "id"
       );
       const selChanged =
-        stableJson(prevObj["selectedTarget"]) !==
-        stableJson(nextObj["selectedTarget"]);
+        stableJson(prevRoot["selectedTarget"]) !==
+        stableJson(nextRoot["selectedTarget"]);
       const meta = diffMetaKeys(
-        prevObj,
-        nextObj,
+        prevRoot,
+        nextRoot,
         new Set(["objects", "selectedTarget"])
       );
       return {
         kind: "model3d",
         ...(objects && { objects }),
         ...(selChanged && {
-          selectedTarget: isString(nextObj["selectedTarget"])
-            ? nextObj["selectedTarget"]
+          selectedTarget: isString(nextRoot["selectedTarget"])
+            ? nextRoot["selectedTarget"]
             : null
         }),
         ...(meta && { meta })
@@ -441,6 +910,8 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
   private readonly core: ExtraCoreModule;
   private confirmedHandle: ExtraDocumentHandle;
   private optimisticHandle: ExtraDocumentHandle;
+  private confirmedModel3dEnvelope: Record<string, unknown> | null = null;
+  private optimisticModel3dEnvelope: Record<string, unknown> | null = null;
   private replayPrevDoc: TDoc | null = null;
   private _disposed = false;
 
@@ -451,21 +922,30 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
   ) {
     this.kind = kind;
     this.core = core;
-    const initialJson = JSON.stringify(initialDocument);
-    this.confirmedHandle = core.createExtraHandle(kind, initialJson);
+    const { coreJson, envelope } = this.unwrapForCore(initialDocument);
+    this.confirmedModel3dEnvelope = envelope;
+    this.optimisticModel3dEnvelope = envelope;
+    this.confirmedHandle = core.createExtraHandle(kind, coreJson);
     try {
-      this.optimisticHandle = core.createExtraHandle(kind, initialJson);
+      this.optimisticHandle = core.createExtraHandle(kind, coreJson);
     } catch (error) {
       this.confirmedHandle.dispose();
       throw error;
     }
   }
 
-  get disposed(): boolean {
-    return this._disposed;
+  private unwrapForCore(doc: TDoc): {
+    coreJson: string;
+    envelope: Record<string, unknown> | null;
+  } {
+    if (this.kind === "model3d" && isModel3dAssetEnvelope(doc)) {
+      const { scene, envelope } = unwrapModel3dDoc(doc);
+      return { coreJson: JSON.stringify(scene), envelope };
+    }
+    return { coreJson: JSON.stringify(doc), envelope: null };
   }
 
-  private readSnapshot(handle: ExtraDocumentHandle): TDoc {
+  private readRawSnapshot(handle: ExtraDocumentHandle): Record<string, unknown> {
     const res = handle.getSnapshot(0);
     const envelope = parseJsonRecord(res.json);
     if (
@@ -480,42 +960,127 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
     if (isString(envelope["snapshot"])) {
       const parsed = parseJsonRecord(envelope["snapshot"]);
       if (parsed) {
-        return parsed as unknown as TDoc;
+        return parsed;
       }
     }
     if (isRecord(envelope["document"])) {
-      return envelope["document"] as unknown as TDoc;
+      return envelope["document"];
     }
     throw new Error(
       `Failed to read ${this.kind} snapshot from WASM: ${res.json}`
     );
   }
 
+  get disposed(): boolean {
+    return this._disposed;
+  }
+
+  private readSnapshot(
+    handle: ExtraDocumentHandle,
+    model3dEnvelope: Record<string, unknown> | null
+  ): TDoc {
+    const raw = this.readRawSnapshot(handle);
+    if (this.kind === "model3d" && model3dEnvelope !== null) {
+      return { ...model3dEnvelope, scene: raw } as unknown as TDoc;
+    }
+    return raw as unknown as TDoc;
+  }
+
   getConfirmedDoc(): TDoc {
     this.assertNotDisposed();
-    return this.readSnapshot(this.confirmedHandle);
+    return this.readSnapshot(
+      this.confirmedHandle,
+      this.confirmedModel3dEnvelope
+    );
   }
 
   getOptimisticDoc(): TDoc {
     this.assertNotDisposed();
-    return this.readSnapshot(this.optimisticHandle);
+    return this.readSnapshot(
+      this.optimisticHandle,
+      this.optimisticModel3dEnvelope
+    );
   }
 
   resetConfirmed(doc: TDoc): void {
     this.assertNotDisposed();
-    const json = JSON.stringify(doc);
-    const nextConfirmed = this.core.createExtraHandle(this.kind, json);
-    let nextOptimistic: ExtraDocumentHandle;
-    try {
-      nextOptimistic = this.core.createExtraHandle(this.kind, json);
-    } catch (error) {
-      nextConfirmed.dispose();
-      throw error;
+    let effectiveDoc = doc;
+    if (this.kind === "jsscript" && isRecord(doc)) {
+      const prevDoc = this.readRawSnapshot(this.confirmedHandle);
+      if (
+        !("name" in doc) &&
+        isString(prevDoc["name"]) &&
+        prevDoc["name"].length > 0
+      ) {
+        effectiveDoc = { ...doc, name: prevDoc["name"] } as TDoc;
+      }
     }
+    const { coreJson, envelope } = this.unwrapForCore(effectiveDoc);
+    const nextConfirmed = this.core.createExtraHandle(this.kind, coreJson);
     this.confirmedHandle.dispose();
-    this.optimisticHandle.dispose();
     this.confirmedHandle = nextConfirmed;
-    this.optimisticHandle = nextOptimistic;
+    this.confirmedModel3dEnvelope = envelope;
+  }
+
+  private applyJsScriptOrderToConfirmed(delta: DocumentDelta): void {
+    if (this.kind !== "jsscript" || delta.kind !== "jsscript") {
+      return;
+    }
+    const d = delta as Record<string, unknown>;
+    const fields = ["inputs", "outputs", "tests"] as const;
+    let needsReplace = false;
+    let nextDoc: Record<string, unknown> | null = null;
+    for (const field of fields) {
+      const section = isRecord(d[field]) ? d[field] : null;
+      const order = section && Array.isArray(section["order"])
+        ? section["order"].filter(isString)
+        : null;
+      if (!order) {
+        continue;
+      }
+      if (!nextDoc) {
+        nextDoc = { ...this.readRawSnapshot(this.confirmedHandle) };
+      }
+      const existing = Array.isArray(nextDoc[field])
+        ? nextDoc[field].filter(isRecord)
+        : [];
+      const byName = new Map<string, Record<string, unknown>>();
+      for (const item of existing) {
+        if (isString(item["name"])) {
+          byName.set(item["name"], item);
+        }
+      }
+      const reordered: Record<string, unknown>[] = [];
+      const placed = new Set<string>();
+      for (const name of order) {
+        const item = byName.get(name);
+        if (item) {
+          reordered.push(item);
+          placed.add(name);
+        }
+      }
+      for (const item of existing) {
+        if (isString(item["name"]) && !placed.has(item["name"])) {
+          reordered.push(item);
+        }
+      }
+      const currentOrder = existing.map((item) => item["name"]).filter(isString);
+      const changed =
+        currentOrder.length !== reordered.length ||
+        reordered.some((item, idx) => item["name"] !== currentOrder[idx]);
+      if (changed) {
+        nextDoc[field] = reordered;
+        needsReplace = true;
+      }
+    }
+    if (needsReplace && nextDoc) {
+      const nextConfirmed = this.core.createExtraHandle(
+        this.kind,
+        JSON.stringify(nextDoc)
+      );
+      this.confirmedHandle.dispose();
+      this.confirmedHandle = nextConfirmed;
+    }
   }
 
   applyConfirmedDelta(delta: DocumentDelta): OptimisticConfirmedDeltaResult {
@@ -531,6 +1096,7 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
         `Failed to apply confirmed ${this.kind} delta: ${res.json}`
       );
     }
+    this.applyJsScriptOrderToConfirmed(delta);
     const inverseDelta = isRecord(envelope["inverseDelta"])
       ? (envelope["inverseDelta"] as DocumentDelta)
       : undefined;
@@ -541,7 +1107,11 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
     spec: OptimisticInFlightSpec
   ): OptimisticConfirmedDeltaResult {
     this.assertNotDisposed();
-    if (spec.deltas && spec.deltas.length > 0) {
+    const preferIndexedOps =
+      this.kind === "jsscript" &&
+      ((spec.kind === "op" && spec.op && jsScriptOpsHaveOrderChanges([spec.op])) ||
+        (spec.kind === "batch" && spec.ops && jsScriptOpsHaveOrderChanges(spec.ops)));
+    if (!preferIndexedOps && spec.deltas && spec.deltas.length > 0) {
       let lastInverse: DocumentDelta | undefined;
       for (const delta of spec.deltas) {
         const res = this.applyConfirmedDelta(delta);
@@ -588,6 +1158,16 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
           ...(inverseDelta !== undefined && { inverseDelta })
         };
       }
+    }
+    if (spec.deltas && spec.deltas.length > 0) {
+      let lastInverse: DocumentDelta | undefined;
+      for (const delta of spec.deltas) {
+        const res = this.applyConfirmedDelta(delta);
+        if (res.inverseDelta) {
+          lastInverse = res.inverseDelta;
+        }
+      }
+      return { ...(lastInverse !== undefined && { inverseDelta: lastInverse }) };
     }
     return {};
   }
@@ -658,14 +1238,18 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
 
   beginReplayFromConfirmed(): void {
     this.assertNotDisposed();
-    this.replayPrevDoc = this.readSnapshot(this.optimisticHandle);
-    const confirmedDoc = this.readSnapshot(this.confirmedHandle);
+    this.replayPrevDoc = this.readSnapshot(
+      this.optimisticHandle,
+      this.optimisticModel3dEnvelope
+    );
+    const confirmedRaw = this.readRawSnapshot(this.confirmedHandle);
     const nextOptimistic = this.core.createExtraHandle(
       this.kind,
-      JSON.stringify(confirmedDoc)
+      JSON.stringify(confirmedRaw)
     );
     this.optimisticHandle.dispose();
     this.optimisticHandle = nextOptimistic;
+    this.optimisticModel3dEnvelope = this.confirmedModel3dEnvelope;
   }
 
   markPostInFlightRoot(): void {
@@ -679,7 +1263,10 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
     if (!prevDoc) {
       return undefined;
     }
-    const nextDoc = this.readSnapshot(this.optimisticHandle);
+    const nextDoc = this.readSnapshot(
+      this.optimisticHandle,
+      this.optimisticModel3dEnvelope
+    );
     return diffExtraDocuments(this.kind, prevDoc, nextDoc, this.core);
   }
 
@@ -815,9 +1402,13 @@ export interface ExtraDocumentLiveSessionOptions<
   readonly onConflict?: (notice: OptimisticConflictNotice) => void;
   readonly onCrossUserUndoRequired?: (prompt: CrossUserUndoPrompt) => void;
   readonly onUiHint?: (hint: DocumentUiHintEvent) => void;
+  readonly onInitError?: (
+    error: unknown,
+    bufferedActions: readonly BufferedExtraAction[]
+  ) => void;
 }
 
-type BufferedExtraAction =
+export type BufferedExtraAction =
   | {
       readonly kind: "op";
       readonly op: DocumentOperation;
@@ -858,6 +1449,10 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
     prompt: CrossUserUndoPrompt
   ) => void;
   private readonly onUiHint?: (hint: DocumentUiHintEvent) => void;
+  private readonly onInitError?: (
+    error: unknown,
+    bufferedActions: readonly BufferedExtraAction[]
+  ) => void;
 
   private handle: WasmExtraOptimisticHandle<TDoc> | null = null;
   private session: OptimisticDocumentSession<TDoc> | null = null;
@@ -865,6 +1460,20 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
   private latestHistory: DocumentHistorySummary;
   private latestRevision: number;
   private unregisterRegistry: (() => void) | null = null;
+  private initError: unknown = null;
+  private pendingCodeEdits: Array<{
+    readonly baseCode: string;
+    readonly localCode: string;
+    readonly baseRevision: number;
+  }> = [];
+  private codeEditsByIdSeed = new Map<
+    string,
+    {
+      readonly baseCode: string;
+      readonly localCode: string;
+      readonly baseRevision: number;
+    }
+  >();
   private disposed = false;
 
   constructor(options: ExtraDocumentLiveSessionOptions<TDoc>) {
@@ -885,6 +1494,7 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
     this.onConflict = options.onConflict;
     this.onCrossUserUndoRequired = options.onCrossUserUndoRequired;
     this.onUiHint = options.onUiHint;
+    this.onInitError = options.onInitError;
 
     this.latestRevision = options.initialRevision ?? 0;
     this.latestHistory = options.initialHistory
@@ -902,7 +1512,134 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
       loadCore,
       options.initialDocument,
       options.fetchInitialSnapshot ?? false
-    );
+    ).catch((error: unknown) => {
+      if (this.disposed) {
+        throw error;
+      }
+      this.initError = error;
+      const buffered = this.bufferedActions.splice(
+        0,
+        this.bufferedActions.length
+      );
+      this.dispose();
+      this.onInitError?.(error, buffered);
+      throw error;
+    });
+  }
+
+  private wrapBackendForJsScript(inner: DocumentBackend): DocumentBackend {
+    if (this.kind !== "jsscript") {
+      return inner;
+    }
+    return {
+      getSnapshot: (req) => inner.getSnapshot(req),
+      getDeltasSince: (req) => inner.getDeltasSince(req),
+      checkpoint: (req) => inner.checkpoint(req),
+      undo: (req) => inner.undo(req),
+      redo: (req) => inner.redo(req),
+      commitPatch: (req) => inner.commitPatch(req),
+      saveLegacy: (req) => inner.saveLegacy(req),
+      emitUiHint: (req) => inner.emitUiHint(req),
+      applyOp: async (req) => {
+        const preConfirmed =
+          this.handle && !this.handle.disposed
+            ? (this.handle.getConfirmedDoc() as unknown as Record<
+                string,
+                unknown
+              >)
+            : null;
+        let effectiveReq = req;
+        const seedKey = isString(req.idSeed) ? req.idSeed : null;
+        const isCodeOp =
+          req.op.op === "patchCodeRange" || req.op.op === "setCode";
+        if (isCodeOp && seedKey !== null) {
+          let tracked = this.codeEditsByIdSeed.get(seedKey);
+          if (!tracked) {
+            tracked = this.pendingCodeEdits.shift();
+            if (tracked) {
+              this.codeEditsByIdSeed.set(seedKey, tracked);
+            }
+          }
+          if (
+            tracked &&
+            req.expectedRevision > tracked.baseRevision &&
+            preConfirmed &&
+            isString(preConfirmed["code"])
+          ) {
+            const remoteCode = preConfirmed["code"];
+            const merged = mergeCodeThreeWay(
+              tracked.baseCode,
+              tracked.localCode,
+              remoteCode
+            );
+            if (!merged.ok) {
+              this.codeEditsByIdSeed.delete(seedKey);
+              throw new DocumentValidationError(
+                "Overlapping JS script code conflict with remote changes",
+                { details: { code: "revision_conflict" } }
+              );
+            }
+            const rebasedPatch = computeMinimalCodeRangePatch(
+              remoteCode,
+              merged.merged
+            );
+            if (rebasedPatch) {
+              effectiveReq = {
+                ...req,
+                op: {
+                  op: "patchCodeRange",
+                  ...rebasedPatch
+                } as DocumentOperation
+              };
+            }
+          }
+        }
+        try {
+          const outcome = await inner.applyOp(effectiveReq);
+          if (isCodeOp && seedKey !== null) {
+            this.codeEditsByIdSeed.delete(seedKey);
+          }
+          if (preConfirmed && outcome.delta) {
+            const enriched = enrichJsScriptDeltaWithOrder(
+              preConfirmed,
+              [effectiveReq.op],
+              outcome.delta
+            );
+            if (enriched !== outcome.delta) {
+              return { ...outcome, delta: enriched };
+            }
+          }
+          return outcome;
+        } catch (error) {
+          const errCode = (error as { conflictCode?: string } | null)?.conflictCode;
+          if (isCodeOp && seedKey !== null && errCode !== "revision_conflict") {
+            this.codeEditsByIdSeed.delete(seedKey);
+          }
+          throw error;
+        }
+      },
+      applyBatch: async (req) => {
+        const preConfirmed =
+          this.handle && !this.handle.disposed
+            ? (this.handle.getConfirmedDoc() as unknown as Record<
+                string,
+                unknown
+              >)
+            : null;
+        const outcome = await inner.applyBatch(req);
+        if (preConfirmed && outcome.delta) {
+          const enriched = enrichJsScriptDeltaWithOrder(
+            preConfirmed,
+            req.ops,
+            outcome.delta
+          );
+          if (enriched !== outcome.delta) {
+            return { ...outcome, delta: enriched };
+          }
+        }
+        return outcome;
+      }
+    };
   }
 
   private async initialize(
@@ -936,7 +1673,17 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
       isRecord(snapshot.document) &&
       typeof snapshot.revision === "number"
     ) {
-      baseDoc = snapshot.document;
+      let nextBase: Record<string, unknown> = snapshot.document;
+      if (
+        this.kind === "jsscript" &&
+        isRecord(initialDocument) &&
+        !("name" in nextBase) &&
+        isString(initialDocument["name"]) &&
+        initialDocument["name"].length > 0
+      ) {
+        nextBase = { ...nextBase, name: initialDocument["name"] };
+      }
+      baseDoc = nextBase as unknown as TDoc;
       baseRevision = snapshot.revision;
       baseHistory = snapshot.history
         ? { ...snapshot.history }
@@ -954,8 +1701,9 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
       return;
     }
 
+    const sessionBackend = this.wrapBackendForJsScript(this.backend);
     const session = new OptimisticDocumentSession<TDoc>({
-      backend: this.backend,
+      backend: sessionBackend,
       handle,
       kind: this.kind,
       id: this.documentId,
@@ -1039,6 +1787,32 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
     return this.disposed;
   }
 
+  getInitError(): unknown {
+    return this.initError;
+  }
+
+  /** Reconcile confirmed and optimistic handles against the backend snapshot/deltas. */
+  async reconcile(): Promise<void> {
+    await this.ready;
+    if (this.disposed || !this.session) {
+      return;
+    }
+    const nextRev = this.session.getConfirmedRevision() + 1;
+    this.session.handleChangeEvent({
+      kind: this.kind,
+      id: this.documentId,
+      revision: nextRev,
+      baseRevision: nextRev,
+      deltaOmitted: true
+    });
+    await this.session.flush();
+    const rev = this.session.getConfirmedRevision();
+    if (rev !== this.latestRevision) {
+      this.latestRevision = rev;
+      this.onRevisionChange?.(rev);
+    }
+  }
+
   getConfirmedRevision(): number {
     return this.session?.getConfirmedRevision() ?? this.latestRevision;
   }
@@ -1071,13 +1845,53 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
       this.bufferedActions.push({ kind: "op", op, options });
       return null;
     }
-    return this.session.applyOp({
+    let trackedCodeEdit = false;
+    if (
+      this.kind === "jsscript" &&
+      (op.op === "patchCodeRange" || op.op === "setCode")
+    ) {
+      const optDoc = this.session.getOptimisticDoc() as unknown as Record<
+        string,
+        unknown
+      >;
+      const baseCode = isString(optDoc["code"]) ? optDoc["code"] : "";
+      const opRec = op as Record<string, unknown>;
+      const localCode =
+        op.op === "patchCodeRange"
+          ? applyCodeRangePatch(baseCode, {
+              startOffset:
+                typeof opRec["startOffset"] === "number"
+                  ? opRec["startOffset"]
+                  : 0,
+              endOffset:
+                typeof opRec["endOffset"] === "number"
+                  ? opRec["endOffset"]
+                  : 0,
+              insertText: isString(opRec["insertText"])
+                ? opRec["insertText"]
+                : ""
+            })
+          : isString(opRec["code"])
+            ? opRec["code"]
+            : baseCode;
+      this.pendingCodeEdits.push({
+        baseCode,
+        localCode,
+        baseRevision: this.session.getConfirmedRevision()
+      });
+      trackedCodeEdit = true;
+    }
+    const res = this.session.applyOp({
       op,
       label: options?.label,
       groupId: options?.groupId,
       allowIndependent: options?.allowIndependent,
       requiresMutationId: options?.requiresMutationId
     });
+    if (trackedCodeEdit && !res.ok) {
+      this.pendingCodeEdits.pop();
+    }
+    return res;
   }
 
   /** Apply an atomic batch of canonical ops optimistically in 0 ms inside `extras.wasm`. */
@@ -1213,6 +2027,8 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
     }
     this.disposed = true;
     this.bufferedActions.length = 0;
+    this.pendingCodeEdits.length = 0;
+    this.codeEditsByIdSeed.clear();
     this.unregisterRegistry?.();
     this.unregisterRegistry = null;
     this.session?.dispose();
@@ -1280,4 +2096,12 @@ export function dispatchExtraLiveResourceChange(
     return false;
   }
   return session.handleResourceChange(update);
+}
+
+/** Reconcile every active `ExtraDocumentLiveSession` after reconnect or unversioned update. */
+export async function reconcileAllExtraLiveSessions(): Promise<void> {
+  const sessions = Array.from(activeExtraLiveSessions.values()).filter(
+    (s) => !s.isDisposed()
+  );
+  await Promise.allSettled(sessions.map((s) => s.reconcile()));
 }

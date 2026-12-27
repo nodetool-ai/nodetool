@@ -62,6 +62,8 @@ namespace genericstore {
 inline constexpr std::string_view kEnsurePersonal = "\x01personal";
 // Internal daemon write flushing one dirty column-backed JSON row under FolderLock.
 inline constexpr std::string_view kFlushDirtyJson = "\x01flushdirty";
+// Internal serialized snapshot read for file-authoritative live documents (CPP-56).
+inline constexpr std::string_view kLiveSnapshotSerialized = "\x01livesnapshot";
 
 // Runs `kEnsurePersonal` or `rowgeneric::write` directly on `db` (for tests or worker).
 RowWriteOutcome run(sqlite3* db, const RowWriteRequest& request, const DescriptorRegistry* registry = nullptr);

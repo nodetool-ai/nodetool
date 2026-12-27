@@ -146,6 +146,7 @@ export interface ChangeEvent {
   ops?: unknown[];
   baseRev?: number;
   mutationId?: string;
+  transitionType?: "apply" | "undo" | "redo" | "legacy_save";
   deltaJson?: string;
   history?: Record<string, unknown>;
   deltaOmitted?: boolean;
@@ -550,6 +551,21 @@ export function parseChangeEvent(value: unknown): ChangeEvent {
   }
   if ("mutationId" in event && event.mutationId !== null && event.mutationId !== undefined) {
     out.mutationId = str(event.mutationId, "event.mutationId");
+  }
+  if ("transitionType" in event && event.transitionType !== null && event.transitionType !== undefined) {
+    const rawTransition = str(event.transitionType, "event.transitionType");
+    if (
+      rawTransition !== "apply" &&
+      rawTransition !== "undo" &&
+      rawTransition !== "redo" &&
+      rawTransition !== "legacy_save"
+    ) {
+      throw new WireShapeError(
+        "event.transitionType",
+        `expected one of apply, undo, redo, legacy_save (got ${rawTransition})`
+      );
+    }
+    out.transitionType = rawTransition;
   }
   if ("deltaJson" in event && event.deltaJson !== null && event.deltaJson !== undefined) {
     out.deltaJson = str(event.deltaJson, "event.deltaJson");

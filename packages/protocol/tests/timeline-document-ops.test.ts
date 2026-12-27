@@ -516,6 +516,51 @@ describe("canonical timeline document op schemas", () => {
     expect(classifyTimelineDeltaDomain(mixedDelta)).toBe("global");
   });
 
+  it("accepts fractional and integer positive fps in setTimelineMeta (ASTRA-DOC-BE-41)", () => {
+    expect(
+      timelineOperationSchema.safeParse({
+        op: "setTimelineMeta",
+        fps: 23.976
+      }).success
+    ).toBe(true);
+    expect(
+      timelineOperationSchema.safeParse({
+        op: "setTimelineMeta",
+        fps: 29.97
+      }).success
+    ).toBe(true);
+    expect(
+      timelineOperationSchema.safeParse({
+        op: "setTimelineMeta",
+        fps: 24
+      }).success
+    ).toBe(true);
+    expect(
+      timelineOperationSchema.safeParse({
+        op: "setTimelineMeta",
+        fps: 0
+      }).success
+    ).toBe(false);
+    expect(
+      timelineOperationSchema.safeParse({
+        op: "setTimelineMeta",
+        fps: -24
+      }).success
+    ).toBe(false);
+    expect(
+      timelineOperationSchema.safeParse({
+        op: "setTimelineMeta",
+        fps: Number.POSITIVE_INFINITY
+      }).success
+    ).toBe(false);
+    expect(
+      timelineOperationSchema.safeParse({
+        op: "setTimelineMeta",
+        fps: Number.NaN
+      }).success
+    ).toBe(false);
+  });
+
   it("supports optional clearUndoReferences on assets.deleteInput", () => {
     expect(deleteInput.parse({ id: "asset_1" })).toEqual({ id: "asset_1" });
     expect(

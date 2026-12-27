@@ -61,8 +61,8 @@ void writeErrorEnvelope(
         savejson::Ordered env = savejson::Ordered::object();
         env["ok"] = false;
         savejson::Ordered err = savejson::Ordered::object();
-        err["code"] = std::string(code);
-        err["message"] = std::string(message);
+        err["code"] = savejson::sanitizeUtf8(code);
+        err["message"] = savejson::sanitizeUtf8(message);
         if (failedIndex.has_value()) {
             err["failedIndex"] = static_cast<std::uint64_t>(*failedIndex);
         }
@@ -90,10 +90,10 @@ nt_doc_status_t trapBoundary(nt_tl_handle_t* handle, bool requireLiveCore, Fn&& 
         handle->setOutputStatic(kOomJson);
         return NT_DOC_ERR_OUT_OF_MEMORY;
     } catch (const nlohmann::json::exception& ex) {
-        writeErrorEnvelope(*handle, "invalid_json", ex.what());
+        writeErrorEnvelope(*handle, "invalid_json", savejson::sanitizeUtf8(ex.what()));
         return NT_DOC_ERR_INVALID_ARGUMENT;
     } catch (const std::exception& ex) {
-        writeErrorEnvelope(*handle, "internal_error", ex.what());
+        writeErrorEnvelope(*handle, "internal_error", savejson::sanitizeUtf8(ex.what()));
         return NT_DOC_ERR_INTERNAL;
     } catch (...) {
         handle->setOutputStatic(kUnknownErrorJson);
@@ -101,27 +101,108 @@ nt_doc_status_t trapBoundary(nt_tl_handle_t* handle, bool requireLiveCore, Fn&& 
     }
 }
 
-nt_doc_status_t writeTimelineOutcome(nt_tl_handle& handle, const TimelineOpOutcome& outcome) {
-    if (!outcome.ok) {
-        writeErrorEnvelope(handle, outcome.errorCode, outcome.errorMessage, outcome.failedIndex);
-        if (outcome.errorCode == "not_found") {
-            return NT_DOC_ERR_NOT_FOUND;
-        }
-        return NT_DOC_ERR_INVALID_ARGUMENT;
+nt_doc_status_t statusForErrorCode(std::string_view errorCode) noexcept {
+    if (errorCode == "not_found") {
+        return NT_DOC_ERR_NOT_FOUND;
     }
-    savejson::Ordered env = savejson::Ordered::object();
-    env["ok"] = true;
-    env["changed"] = outcome.changed;
-    env["revision"] = outcome.revision;
-    if (!outcome.domain.empty()) {
-        env["domain"] = outcome.domain;
+    return NT_DOC_ERR_INVALID_ARGUMENT;
+}
+
+nt_doc_status_t writePreparedOutcome(
+    nt_tl_handle& handle,
+    bool ok,
+    std::string_view errorCode,
+    std::string_view errorMessage,
+    std::optional<std::size_t> failedIndex,
+    std::string serializedEnvelope) noexcept {
+    if (!ok) {
+        writeErrorEnvelope(handle, errorCode, errorMessage, failedIndex);
+        return statusForErrorCode(errorCode);
     }
-    env["document"] = outcome.document;
-    env["delta"] = outcome.delta;
-    env["inverseDelta"] = outcome.inverseDelta;
-    env["idMap"] = outcome.idMap;
-    handle.setOutputOwned(savejson::stringify(env, 0));
+    handle.setOutputOwned(std::move(serializedEnvelope));
     return NT_DOC_OK;
+}
+
+nt_doc_status_t applyOpImpl(
+    nt_tl_handle_t* handle,
+    const char* op_json,
+    size_t op_json_len,
+    const char* id_seed,
+    size_t id_seed_len,
+    uint64_t batch_op_index,
+    bool includeDocument) {
+    return trapBoundary(handle, true, [&](nt_tl_handle& h) -> nt_doc_status_t {
+        if (op_json == nullptr && op_json_len > 0U) {
+            writeErrorEnvelope(h, "invalid_argument", "op_json is null with non-zero length");
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
+        if (id_seed == nullptr && id_seed_len > 0U) {
+            writeErrorEnvelope(h, "invalid_argument", "id_seed is null with non-zero length");
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
+        const std::string_view opView = op_json != nullptr
+                                            ? std::string_view(op_json, op_json_len)
+                                            : std::string_view{};
+        const std::string_view seedView = id_seed != nullptr
+                                              ? std::string_view(id_seed, id_seed_len)
+                                              : std::string_view{};
+        std::string serialized;
+        const TimelineOpOutcome outcome =
+            h.core->applyOp(opView, seedView, batch_op_index, includeDocument, &serialized);
+        return writePreparedOutcome(
+            h, outcome.ok, outcome.errorCode, outcome.errorMessage, outcome.failedIndex, std::move(serialized));
+    });
+}
+
+nt_doc_status_t applyBatchImpl(
+    nt_tl_handle_t* handle,
+    const char* ops_json,
+    size_t ops_json_len,
+    const char* id_seed,
+    size_t id_seed_len,
+    bool includeDocument) {
+    return trapBoundary(handle, true, [&](nt_tl_handle& h) -> nt_doc_status_t {
+        if (ops_json == nullptr && ops_json_len > 0U) {
+            writeErrorEnvelope(h, "invalid_argument", "ops_json is null with non-zero length");
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
+        if (id_seed == nullptr && id_seed_len > 0U) {
+            writeErrorEnvelope(h, "invalid_argument", "id_seed is null with non-zero length");
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
+        const std::string_view opsView = ops_json != nullptr
+                                             ? std::string_view(ops_json, ops_json_len)
+                                             : std::string_view{};
+        const std::string_view seedView = id_seed != nullptr
+                                              ? std::string_view(id_seed, id_seed_len)
+                                              : std::string_view{};
+        std::string serialized;
+        const TimelineOpOutcome outcome =
+            h.core->applyBatch(opsView, seedView, includeDocument, &serialized);
+        return writePreparedOutcome(
+            h, outcome.ok, outcome.errorCode, outcome.errorMessage, outcome.failedIndex, std::move(serialized));
+    });
+}
+
+nt_doc_status_t applyDeltaImpl(
+    nt_tl_handle_t* handle,
+    const char* delta_json,
+    size_t delta_json_len,
+    bool includeDocument) {
+    return trapBoundary(handle, true, [&](nt_tl_handle& h) -> nt_doc_status_t {
+        if (delta_json == nullptr && delta_json_len > 0U) {
+            writeErrorEnvelope(h, "invalid_argument", "delta_json is null with non-zero length");
+            return NT_DOC_ERR_INVALID_ARGUMENT;
+        }
+        const std::string_view deltaView = delta_json != nullptr
+                                               ? std::string_view(delta_json, delta_json_len)
+                                               : std::string_view{};
+        std::string serialized;
+        const TimelineApplyDeltaOutcome outcome =
+            h.core->applyDelta(deltaView, includeDocument, &serialized);
+        return writePreparedOutcome(
+            h, outcome.ok, outcome.errorCode, outcome.errorMessage, std::nullopt, std::move(serialized));
+    });
 }
 
 } // namespace
@@ -175,7 +256,10 @@ nt_doc_status_t nt_tl_init(
         const std::string_view input = initial_json != nullptr
                                            ? std::string_view(initial_json, initial_json_len)
                                            : std::string_view{};
-        return writeTimelineOutcome(h, h.core->init(input));
+        std::string serialized;
+        const TimelineOpOutcome outcome = h.core->init(input, true, &serialized);
+        return writePreparedOutcome(
+            h, outcome.ok, outcome.errorCode, outcome.errorMessage, outcome.failedIndex, std::move(serialized));
     });
 }
 
@@ -186,23 +270,7 @@ nt_doc_status_t nt_tl_apply_op(
     const char* id_seed,
     size_t id_seed_len,
     uint64_t batch_op_index) {
-    return trapBoundary(handle, true, [&](nt_tl_handle& h) -> nt_doc_status_t {
-        if (op_json == nullptr && op_json_len > 0U) {
-            writeErrorEnvelope(h, "invalid_argument", "op_json is null with non-zero length");
-            return NT_DOC_ERR_INVALID_ARGUMENT;
-        }
-        if (id_seed == nullptr && id_seed_len > 0U) {
-            writeErrorEnvelope(h, "invalid_argument", "id_seed is null with non-zero length");
-            return NT_DOC_ERR_INVALID_ARGUMENT;
-        }
-        const std::string_view opView = op_json != nullptr
-                                            ? std::string_view(op_json, op_json_len)
-                                            : std::string_view{};
-        const std::string_view seedView = id_seed != nullptr
-                                              ? std::string_view(id_seed, id_seed_len)
-                                              : std::string_view{};
-        return writeTimelineOutcome(h, h.core->applyOp(opView, seedView, batch_op_index));
-    });
+    return applyOpImpl(handle, op_json, op_json_len, id_seed, id_seed_len, batch_op_index, true);
 }
 
 nt_doc_status_t nt_tl_apply_batch(
@@ -211,54 +279,40 @@ nt_doc_status_t nt_tl_apply_batch(
     size_t ops_json_len,
     const char* id_seed,
     size_t id_seed_len) {
-    return trapBoundary(handle, true, [&](nt_tl_handle& h) -> nt_doc_status_t {
-        if (ops_json == nullptr && ops_json_len > 0U) {
-            writeErrorEnvelope(h, "invalid_argument", "ops_json is null with non-zero length");
-            return NT_DOC_ERR_INVALID_ARGUMENT;
-        }
-        if (id_seed == nullptr && id_seed_len > 0U) {
-            writeErrorEnvelope(h, "invalid_argument", "id_seed is null with non-zero length");
-            return NT_DOC_ERR_INVALID_ARGUMENT;
-        }
-        const std::string_view opsView = ops_json != nullptr
-                                             ? std::string_view(ops_json, ops_json_len)
-                                             : std::string_view{};
-        const std::string_view seedView = id_seed != nullptr
-                                              ? std::string_view(id_seed, id_seed_len)
-                                              : std::string_view{};
-        return writeTimelineOutcome(h, h.core->applyBatch(opsView, seedView));
-    });
+    return applyBatchImpl(handle, ops_json, ops_json_len, id_seed, id_seed_len, true);
 }
 
 nt_doc_status_t nt_tl_apply_delta(
     nt_tl_handle_t* handle,
     const char* delta_json,
     size_t delta_json_len) {
-    return trapBoundary(handle, true, [&](nt_tl_handle& h) -> nt_doc_status_t {
-        if (delta_json == nullptr && delta_json_len > 0U) {
-            writeErrorEnvelope(h, "invalid_argument", "delta_json is null with non-zero length");
-            return NT_DOC_ERR_INVALID_ARGUMENT;
-        }
-        const std::string_view deltaView = delta_json != nullptr
-                                               ? std::string_view(delta_json, delta_json_len)
-                                               : std::string_view{};
-        const TimelineApplyDeltaOutcome outcome = h.core->applyDelta(deltaView);
-        if (!outcome.ok) {
-            writeErrorEnvelope(h, outcome.errorCode, outcome.errorMessage);
-            return NT_DOC_ERR_INVALID_ARGUMENT;
-        }
-        savejson::Ordered env = savejson::Ordered::object();
-        env["ok"] = true;
-        env["changed"] = outcome.changed;
-        env["revision"] = outcome.revision;
-        if (!outcome.domain.empty()) {
-            env["domain"] = outcome.domain;
-        }
-        env["document"] = outcome.document;
-        env["inverseDelta"] = outcome.inverseDelta;
-        h.setOutputOwned(savejson::stringify(env, 0));
-        return NT_DOC_OK;
-    });
+    return applyDeltaImpl(handle, delta_json, delta_json_len, true);
+}
+
+nt_doc_status_t nt_tl_apply_op_compact(
+    nt_tl_handle_t* handle,
+    const char* op_json,
+    size_t op_json_len,
+    const char* id_seed,
+    size_t id_seed_len,
+    uint64_t batch_op_index) {
+    return applyOpImpl(handle, op_json, op_json_len, id_seed, id_seed_len, batch_op_index, false);
+}
+
+nt_doc_status_t nt_tl_apply_batch_compact(
+    nt_tl_handle_t* handle,
+    const char* ops_json,
+    size_t ops_json_len,
+    const char* id_seed,
+    size_t id_seed_len) {
+    return applyBatchImpl(handle, ops_json, ops_json_len, id_seed, id_seed_len, false);
+}
+
+nt_doc_status_t nt_tl_apply_delta_compact(
+    nt_tl_handle_t* handle,
+    const char* delta_json,
+    size_t delta_json_len) {
+    return applyDeltaImpl(handle, delta_json, delta_json_len, false);
 }
 
 nt_doc_status_t nt_tl_get_snapshot(

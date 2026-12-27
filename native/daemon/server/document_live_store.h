@@ -16,6 +16,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 // Unified headless live document operations (`documents.live.v1`, D1, D2 §4-5, D4 §1):
@@ -115,5 +116,20 @@ std::size_t sweepUnreferencedUndoBlobsForProjects(sqlite3* db, const std::filesy
                                                   const std::string& userId,
                                                   const std::set<std::string>& projectIds,
                                                   const std::set<std::string>& alreadyLockedProjects = {});
+
+// Shared helpers for cross-store consistency (CPP-61, CPP-64, CPP-66, CPP-124, CPP-140).
+bool isLowerHex64(std::string_view s) noexcept;
+std::filesystem::path undoBlobDir(const std::filesystem::path& baseDir);
+std::string storeUndoBlob(const std::filesystem::path& baseDir, std::string_view bytes);
+std::optional<std::string> loadUndoBlob(const std::filesystem::path& baseDir, std::string_view hash);
+std::optional<std::string> extractSnapshotBlobHash(std::string_view payload);
+void collectNtLayerHashes(std::string_view text, std::unordered_set<std::string>& out);
+nlohmann::json queryHistorySummary(sqlite3* db, std::string_view canonicalKind, const std::string& docId);
+bool clearUndoHistory(sqlite3* db, std::string_view canonicalKind, const std::string& docId);
+bool clearRedoBranch(sqlite3* db, std::string_view canonicalKind, const std::string& docId);
+// Resolves the project/workspace folder containing a document's `.nodetool/undo-blobs/` directory.
+std::optional<std::filesystem::path> resolveUndoBlobBaseForDoc(sqlite3* db, const std::string& userId,
+                                                               std::string_view canonicalKind,
+                                                               const std::string& docId);
 
 } // namespace nodetool::daemon::server::documentlive

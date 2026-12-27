@@ -70,6 +70,17 @@ savejson::Ordered runCommand(nt_tl_handle_t* handle, const savejson::Ordered& cm
         out["status"] = static_cast<int>(NT_DOC_OK);
         out["applied"] = applied != nullptr ? std::string(applied) : std::string{};
         return out;
+    } else {
+        savejson::Ordered err = savejson::Ordered::object();
+        err["ok"] = false;
+        savejson::Ordered detail = savejson::Ordered::object();
+        detail["code"] = "unknown_command";
+        detail["message"] = "Unknown CLI action: " + action;
+        err["error"] = std::move(detail);
+        savejson::Ordered out = savejson::Ordered::object();
+        out["status"] = static_cast<int>(NT_DOC_ERR_INVALID_ARGUMENT);
+        out["json"] = savejson::stringify(err, 0);
+        return out;
     }
 
     const std::string_view jsonOut(nt_tl_last_output_ptr(handle), nt_tl_last_output_len(handle));

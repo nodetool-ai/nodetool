@@ -162,7 +162,10 @@ export class Asset extends DBModel {
 
   override async delete(): Promise<void> {
     await withTransaction(async () => {
-      await removeAssetLiveHistory(this.id);
+      await removeAssetLiveHistory(this.id, {
+        userId: this.user_id,
+        projectId: this.project_id ?? undefined
+      });
       await getPortableDb().delete(assets).where(eq(assets.id, this.id));
     });
     ModelObserver.notify(this, ModelChangeEvent.DELETED);
@@ -565,6 +568,7 @@ export class Asset extends DBModel {
       project_id: this.project_id, external_path: this.external_path,
       workspace_path: this.workspace_path,
       content_hash: this.content_hash,
+      revision: this.revision,
       favorite: this.favorite,
       created_at: this.created_at, updated_at: this.updated_at
     };
@@ -840,7 +844,7 @@ export class Asset extends DBModel {
           updatedRows.push(row);
         }
         for (const id of deleteIds) {
-          await removeAssetLiveHistory(id);
+          await removeAssetLiveHistory(id, { userId });
           const [row] = await tx
             .delete(table)
             .where(and(eq(table.id, id), eq(table.user_id, userId)))
@@ -855,6 +859,7 @@ export class Asset extends DBModel {
       const table = connection.schema.assets;
       const undoTable = connection.schema.documentUndoEntries;
       const deltaTable = connection.schema.documentRevisionDeltas;
+      const mutationTable = connection.schema.documentMutations;
       await connection.db.transaction(async (tx) => {
         for (const patch of updates) {
           const [row] = await tx
@@ -882,6 +887,14 @@ export class Asset extends DBModel {
               and(
                 inArray(deltaTable.kind, ["model3d", "text-document"]),
                 eq(deltaTable.document_id, id)
+              )
+            );
+          await tx
+            .delete(mutationTable)
+            .where(
+              and(
+                inArray(mutationTable.kind, ["model3d", "text-document"]),
+                eq(mutationTable.document_id, id)
               )
             );
           const [row] = await tx

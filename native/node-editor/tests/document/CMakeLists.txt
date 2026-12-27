@@ -21,8 +21,6 @@ if(NOT TARGET nodetool_documents)
 endif()
 set(CMAKE_AUTOMOC ON)
 add_library(node_editor_document STATIC
-    ../../src/document/OptimisticWorkflowSession.cpp
-    ../../src/document/OptimisticWorkflowSession.h
     ../../src/document/WorkflowDocument.cpp
     ../../src/document/WorkflowDocument.h
     ../../src/document/WorkflowMerge.cpp

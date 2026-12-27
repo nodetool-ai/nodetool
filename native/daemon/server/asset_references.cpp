@@ -26,10 +26,49 @@ void addStoryboardLocations(std::vector<std::string>& refs, const Json& board) {
             if (preset.is_string()) refs.push_back(preset.get<std::string>());
         }
     }
-    if (const auto shots = board.find("shots"); shots != board.end() && shots->is_array()) {
-        for (const auto& shot : *shots) {
-            if (auto id = locationId(shot); !id.empty()) refs.push_back(std::move(id));
+    if (const auto id = locationId(board); !id.empty()) {
+        refs.push_back(id);
+    }
+    if (const auto shots = board.find("shots"); shots != board.end()) {
+        if (shots->is_array()) {
+            for (const auto& shot : *shots) {
+                if (auto id = locationId(shot); !id.empty()) refs.push_back(std::move(id));
+                if (shot.is_object()) {
+                    if (const auto p = shot.find("look_preset_ids"); p != shot.end() && p->is_array()) {
+                        for (const auto& preset : *p) {
+                            if (preset.is_string()) refs.push_back(preset.get<std::string>());
+                        }
+                    }
+                }
+            }
+        } else if (shots->is_object()) {
+            // Storyboard forward/inverse delta shapes (CPP-67).
+            if (const auto fields = shots->find("fields"); fields != shots->end() && fields->is_array()) {
+                for (const auto& entry : *fields) {
+                    if (!entry.is_object()) continue;
+                    if (const auto setObj = entry.find("set"); setObj != entry.end() && setObj->is_object()) {
+                        if (auto id = locationId(*setObj); !id.empty()) refs.push_back(std::move(id));
+                        if (const auto p = setObj->find("look_preset_ids"); p != setObj->end() && p->is_array()) {
+                            for (const auto& preset : *p) {
+                                if (preset.is_string()) refs.push_back(preset.get<std::string>());
+                            }
+                        }
+                    }
+                }
+            }
+            if (const auto upserted = shots->find("upserted"); upserted != shots->end() && upserted->is_array()) {
+                for (const auto& shot : *upserted) {
+                    if (auto id = locationId(shot); !id.empty()) refs.push_back(std::move(id));
+                }
+            }
         }
+    }
+    // Storyboard delta screenplay/meta sections (CPP-67).
+    if (const auto setObj = board.find("set"); setObj != board.end() && setObj->is_object()) {
+        addStoryboardLocations(refs, *setObj);
+    }
+    if (const auto meta = board.find("meta"); meta != board.end() && meta->is_object()) {
+        addStoryboardLocations(refs, *meta);
     }
 }
 

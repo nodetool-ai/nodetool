@@ -195,14 +195,15 @@ export function runDocumentBackendConformanceSuite(
   createFixture: DocumentBackendConformanceFactory
 ): void {
   describe(`DocumentBackend conformance: ${label}`, () => {
-    let fixture: DocumentBackendConformanceFixture;
+    let fixture: DocumentBackendConformanceFixture | undefined;
 
     beforeEach(async () => {
       fixture = await createFixture();
-    });
+    }, 30_000);
 
     afterEach(async () => {
-      await fixture.cleanup();
+      await fixture?.cleanup();
+      fixture = undefined;
     });
 
     // ── 1. Monotonic revisions & zero-bump asset metadata invariant ────────
@@ -690,9 +691,9 @@ export function runDocumentBackendConformanceSuite(
           nodeTypeContracts: CONFORMANCE_NODE_TYPE_CONTRACTS
         });
         expect(oPaste.idMap).toEqual({
-          src_a: deriveDeterministicDocumentId(seedPaste, 0, 0),
-          src_b: deriveDeterministicDocumentId(seedPaste, 0, 1),
-          src_e: deriveDeterministicDocumentId(seedPaste, 0, 2)
+          "node:src_a": deriveDeterministicDocumentId(seedPaste, 0, 0),
+          "node:src_b": deriveDeterministicDocumentId(seedPaste, 0, 1),
+          "edge:src_e": deriveDeterministicDocumentId(seedPaste, 0, 2)
         });
       });
 

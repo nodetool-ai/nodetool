@@ -43,11 +43,14 @@ const env = {
   SECRETS_MASTER_KEY: Buffer.alloc(32, 7).toString("base64"),
   // The relinked files of the test are in temporary folders.
   NODETOOL_LOCAL_FILE_ROOTS: "*",
+  // Compare the daemon against the in-process Node server, never an installed app daemon.
+  NODETOOL_DAEMON: "0",
   PORT: String(port),
   HOST: "127.0.0.1",
   NODE_ENV: "development",
   NODETOOL_HOST: "source"
 };
+delete env.NODETOOL_DAEMON_PATH;
 delete env.STORAGE_PATH;
 delete env.DATABASE_URL;
 delete env.SERVER_AUTH_TOKEN;

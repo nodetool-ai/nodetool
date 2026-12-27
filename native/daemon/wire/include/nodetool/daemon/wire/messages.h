@@ -217,6 +217,8 @@ struct ChangeEvent {
     std::string mutationId;
     // Pre-serialized UTF-8 delta JSON stored directly in Feed::m_ring (capped at 256 KiB per event / 16 MiB ring budget).
     std::optional<std::string> deltaJson;
+    // Live transition kind ("apply" | "undo" | "redo" | "legacy_save" | "checkpoint") (BE-42).
+    std::string transitionType;
     nlohmann::json history;
     bool deltaOmitted = false;
     nlohmann::json uiHint;

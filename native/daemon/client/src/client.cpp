@@ -92,7 +92,8 @@ RowsWriteClassification classifyRowsWrite(const Json& params, const Bytes& paylo
 Repeat repeatOf(std::string_view method, const Json& params) {
     if (method == "assets.import") return Repeat::Import;
     if (method == "sql.query") return hasNonEmptyStringField(params, "txId") ? Repeat::Write : Repeat::Read;
-    if (method == "documents.load" || method == "daemon.status" || method == "secrets.list" ||
+    if (method == "documents.load" || method == "documents.getSnapshot" || method == "documents.getDeltasSince" ||
+        method == "daemon.status" || method == "secrets.list" ||
         method == "secrets.get" || method == "assets.localPath" || method == "projects.documentByFile" ||
         method == "workspaces.folders" || method == "rows.get" || method == "rows.getMany" ||
         method == "rows.list" || method == "rows.loadDocument" || method == "triggers.listByWorkflow" ||

@@ -29,11 +29,7 @@ import {
   type DocumentCoreCallResult,
   type ExtraCoreModule,
   type ExtraDocumentKindInput,
-  type LoadDocumentCoreOptions,
-  type ScriptCoreModule,
-  type StoryboardCoreModule,
-  type TimelineCoreModule,
-  type WorkflowCoreModule
+  type LoadDocumentCoreOptions
 } from "@nodetool-ai/document-cores";
 import type {
   DocumentCoreApplyPayloadArgs,
@@ -57,7 +53,9 @@ import {
   type TimelineMutationDomain
 } from "@nodetool-ai/protocol";
 import {
+  composePatchTransitionPayloads,
   extractTextContent,
+  isSupportedPatchFormat,
   parseSnapshotRefPayload
 } from "./document-patch-reducers.js";
 import {
@@ -85,9 +83,75 @@ export interface NativeDocumentCoreEvaluatorOptions {
   }) => Promise<UndoBlobStore | null> | UndoBlobStore | null;
 }
 
+export interface NativeDocumentCoreApplyPayloadArgs
+  extends DocumentCoreApplyPayloadArgs {
+  /** Locked row owner user ID for resolving content-addressed undo blobs (BE-15). */
+  readonly ownerUserId?: string;
+  /** Optional caller/row user ID fallback for resolving undo blobs (BE-15). */
+  readonly userId?: string;
+  /** Locked row project ID for resolving content-addressed undo blobs (BE-15). */
+  readonly projectId?: string;
+  /** Optional per-call `UndoBlobStore` resolver overriding evaluator defaults (BE-15). */
+  readonly resolveUndoBlobStore?: NativeDocumentCoreEvaluatorOptions["resolveUndoBlobStore"];
+}
+
+export type NativeDocumentCoreApplyPayloadResult =
+  | (Extract<DocumentCoreApplyPayloadResult, { ok: true }> & {
+      /** True when no verified incremental delta could be emitted; callers must recover via snapshot (BE-9). */
+      readonly deltaOmitted?: boolean;
+    })
+  | Extract<DocumentCoreApplyPayloadResult, { ok: false }>;
+
+export interface DocumentCoreComposeInverseArgs {
+  readonly kind: LiveDocumentKind;
+  readonly payloadFormat: DocumentCoreComposeForwardArgs["payloadFormat"];
+  readonly nextPayloadFormat?: DocumentCoreComposeForwardArgs["payloadFormat"];
+  readonly earlierInversePayload: string;
+  readonly nextInversePayload: string;
+  readonly beforeDocument?: unknown;
+  readonly afterDocument?: unknown;
+}
+
+export interface DocumentCoreComposeTransitionArgs {
+  readonly kind: LiveDocumentKind;
+  readonly earlierPayloadFormat: DocumentCoreComposeForwardArgs["payloadFormat"];
+  readonly nextPayloadFormat: DocumentCoreComposeForwardArgs["payloadFormat"];
+  readonly earlierForwardPayload: string;
+  readonly earlierInversePayload: string;
+  readonly nextForwardPayload: string;
+  readonly nextInversePayload: string;
+  readonly beforeDocument?: unknown;
+  readonly afterDocument?: unknown;
+}
+
+export interface ComposedNativeTransitionPayloads {
+  readonly payloadFormat: DocumentCoreComposeForwardArgs["payloadFormat"];
+  readonly forwardPayload: string;
+  readonly inversePayload: string;
+}
+
 export interface NativeDocumentCoreEvaluator extends DocumentCoreEvaluator {
   /** Resolves and returns the active native core backend (`"napi"` or `"wasm"`). */
   getBackendKind(): Promise<DocumentCoreBackendKind>;
+  /**
+   * Apply a stored undo/redo payload with explicit locked-row ownership context
+   * and verified delta generation / `deltaOmitted` fallback (BE-9, BE-15).
+   */
+  applyUndoPayload(
+    args: NativeDocumentCoreApplyPayloadArgs
+  ): Promise<NativeDocumentCoreApplyPayloadResult>;
+  /**
+   * Compose two sequential inverse payloads (`inv2` then `inv1`, i.e. `S2->S1->S0`).
+   * Returns `null` when the format or delta cannot be reversibly composed (BE-10).
+   */
+  composeInversePayload(args: DocumentCoreComposeInverseArgs): string | null;
+  /**
+   * Compose both forward and inverse payloads for coalescing. Returns `null`
+   * when coalescing cannot produce a reversible transition (BE-10).
+   */
+  composeTransitionPayloads(
+    args: DocumentCoreComposeTransitionArgs
+  ): ComposedNativeTransitionPayloads | null;
 }
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
@@ -204,23 +268,73 @@ function isModel3dAssetEnvelope(doc: unknown): doc is Record<string, unknown> {
   );
 }
 
+function deepEqualValues(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    for (let i = 0; i < a.length; i += 1) {
+      if (!deepEqualValues(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (isRecord(a) && isRecord(b)) {
+    const keysA = Object.keys(a).filter((k) => a[k] !== undefined);
+    const keysB = Object.keys(b).filter((k) => b[k] !== undefined);
+    if (keysA.length !== keysB.length) return false;
+    for (const key of keysA) {
+      if (!Object.hasOwn(b, key) || !deepEqualValues(a[key], b[key])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+function model3dMissingSceneError(): Extract<
+  DocumentCoreTransitionResult,
+  { ok: false }
+> {
+  return {
+    ok: false,
+    errorCode: "validation",
+    message:
+      "Model3D scene operation requires a hydrated scene or GLB codec; cannot synthesize an empty scene for a model asset without scene data",
+    details: { code: "model3d_codec_unavailable", reason: "missing_scene" }
+  };
+}
+
 function unwrapExtraDocumentInput(
   kind: ExtraNativeKind,
   document: unknown
-): {
-  readonly coreInputJson: string;
-  readonly model3dEnvelope: Record<string, unknown> | null;
-} {
+):
+  | {
+      readonly ok: true;
+      readonly coreInputJson: string;
+      readonly model3dEnvelope: Record<string, unknown> | null;
+    }
+  | {
+      readonly ok: false;
+      readonly error: Extract<DocumentCoreTransitionResult, { ok: false }>;
+    } {
   if (kind === "model3d" && isModel3dAssetEnvelope(document)) {
-    const scene = isRecord(document["scene"])
-      ? document["scene"]
-      : { version: 1, objects: [], selectedTarget: null };
+    if (!isRecord(document["scene"])) {
+      return {
+        ok: false,
+        error: model3dMissingSceneError()
+      };
+    }
     return {
-      coreInputJson: JSON.stringify(scene),
+      ok: true,
+      coreInputJson: JSON.stringify(document["scene"]),
       model3dEnvelope: document
     };
   }
   return {
+    ok: true,
     coreInputJson: JSON.stringify(document),
     model3dEnvelope: null
   };
@@ -313,13 +427,35 @@ function mapTransitionResult(
     };
   }
   const idMap = extractIdMap(envelope["idMap"]);
+  let changed = envelope["changed"] === true;
+  if (changed && beforeDocument !== undefined) {
+    if (kind === "text-document") {
+      changed =
+        extractTextContent(beforeDocument) !==
+        extractTextContent(finalized.nextDocument);
+    } else if (deepEqualValues(beforeDocument, finalized.nextDocument)) {
+      changed = false;
+    }
+  }
+  const nextDocument =
+    !changed && beforeDocument !== undefined
+      ? beforeDocument
+      : finalized.nextDocument;
+  const nextDocumentJson =
+    !changed && beforeDocument !== undefined
+      ? kind === "game"
+        ? JSON.stringify(beforeDocument, null, 2)
+        : JSON.stringify(beforeDocument)
+      : finalized.nextDocumentJson;
 
   return {
     ok: true,
-    changed: envelope["changed"] === true,
-    nextDocument: finalized.nextDocument,
-    nextDocumentJson: finalized.nextDocumentJson,
-    ...(finalized.fileBytes !== undefined && { fileBytes: finalized.fileBytes }),
+    changed,
+    nextDocument,
+    nextDocumentJson,
+    ...(changed && finalized.fileBytes !== undefined && {
+      fileBytes: finalized.fileBytes
+    }),
     payloadFormat: "delta",
     forwardPayload: JSON.stringify(delta ?? { kind }),
     inversePayload: JSON.stringify(inverseDelta),
@@ -529,6 +665,7 @@ function mergeRowCollectionDelta(
           continue;
         }
         const id = entry["id"];
+        removed.delete(id);
         const current = fields.get(id) ?? {
           set: {},
           unset: new Set<string>()
@@ -1158,6 +1295,460 @@ function composeExtraDeltas(
   }
 }
 
+function computeKeyedArrayDelta(
+  beforeArr: unknown,
+  afterArr: unknown,
+  keyField: "id" | "name" | "layerId"
+): { removed?: string[]; upserted?: Record<string, unknown>[]; order?: string[] } | undefined {
+  const before = Array.isArray(beforeArr) ? beforeArr : [];
+  const after = Array.isArray(afterArr) ? afterArr : [];
+  const beforeByKey = new Map<string, Record<string, unknown>>();
+  const afterByKey = new Map<string, Record<string, unknown>>();
+  const beforeOrder: string[] = [];
+  const afterOrder: string[] = [];
+
+  for (const item of before) {
+    if (isRecord(item) && isString(item[keyField])) {
+      const k = item[keyField];
+      beforeByKey.set(k, item);
+      beforeOrder.push(k);
+    }
+  }
+  for (const item of after) {
+    if (isRecord(item) && isString(item[keyField])) {
+      const k = item[keyField];
+      afterByKey.set(k, item);
+      afterOrder.push(k);
+    }
+  }
+
+  const removed: string[] = [];
+  for (const k of beforeByKey.keys()) {
+    if (!afterByKey.has(k)) removed.push(k);
+  }
+  const upserted: Record<string, unknown>[] = [];
+  for (const [k, item] of afterByKey.entries()) {
+    const prev = beforeByKey.get(k);
+    if (!prev || !deepEqualValues(prev, item)) {
+      upserted.push(item);
+    }
+  }
+  const orderChanged = !deepEqualValues(beforeOrder, afterOrder);
+
+  const out: { removed?: string[]; upserted?: Record<string, unknown>[]; order?: string[] } = {};
+  if (removed.length > 0) out.removed = removed;
+  if (upserted.length > 0) out.upserted = upserted;
+  if (orderChanged) out.order = afterOrder;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function computeMetaObjectDelta(
+  beforeRec: Record<string, unknown>,
+  afterRec: Record<string, unknown>,
+  excludedKeys: ReadonlySet<string>
+): { set: Record<string, unknown>; unset: string[] } | undefined {
+  const set: Record<string, unknown> = {};
+  const unset: string[] = [];
+  const allKeys = new Set([...Object.keys(beforeRec), ...Object.keys(afterRec)]);
+  for (const key of allKeys) {
+    if (excludedKeys.has(key)) continue;
+    const inBefore = Object.hasOwn(beforeRec, key) && beforeRec[key] !== undefined;
+    const inAfter = Object.hasOwn(afterRec, key) && afterRec[key] !== undefined;
+    if (inBefore && !inAfter) {
+      unset.push(key);
+    } else if (inAfter && (!inBefore || !deepEqualValues(beforeRec[key], afterRec[key]))) {
+      set[key] = afterRec[key];
+    }
+  }
+  if (Object.keys(set).length === 0 && unset.length === 0) {
+    return undefined;
+  }
+  return { set, unset };
+}
+
+function buildVerifiedExtraDelta(
+  core: ExtraCoreModule,
+  kind: ExtraNativeKind,
+  beforeDoc: unknown,
+  afterDoc: unknown
+): DocumentDelta | null {
+  if (!isRecord(beforeDoc) || !isRecord(afterDoc)) {
+    return null;
+  }
+  let candidate: Record<string, unknown> | null = null;
+  switch (kind) {
+    case "application": {
+      const delta: Record<string, unknown> = { kind: "application" };
+      const operations = computeKeyedArrayDelta(beforeDoc["operations"], afterDoc["operations"], "id");
+      if (operations) delta["operations"] = operations;
+      const variables = computeKeyedArrayDelta(beforeDoc["variables"], afterDoc["variables"], "id");
+      if (variables) delta["variables"] = variables;
+      const resources = computeKeyedArrayDelta(beforeDoc["resources"], afterDoc["resources"], "id");
+      if (resources) delta["resources"] = resources;
+      if (!deepEqualValues(beforeDoc["ui"], afterDoc["ui"])) {
+        if (!isRecord(afterDoc["ui"])) return null;
+        delta["ui"] = { replaced: true, ui: afterDoc["ui"] };
+      }
+      const meta = computeMetaObjectDelta(
+        beforeDoc,
+        afterDoc,
+        new Set(["operations", "variables", "resources", "ui"])
+      );
+      if (meta) delta["meta"] = meta;
+      candidate = delta;
+      break;
+    }
+    case "image_document": {
+      const beforeSketch = isRecord(beforeDoc["sketch"]) ? beforeDoc["sketch"] : beforeDoc;
+      const afterSketch = isRecord(afterDoc["sketch"]) ? afterDoc["sketch"] : afterDoc;
+      const delta: Record<string, unknown> = { kind: "image_document" };
+      const layers = computeKeyedArrayDelta(beforeSketch["layers"], afterSketch["layers"], "id");
+      if (layers) delta["layers"] = layers;
+      const bindings = computeKeyedArrayDelta(beforeDoc["layerBindings"], afterDoc["layerBindings"], "layerId");
+      if (bindings) delta["bindings"] = bindings;
+      if (!deepEqualValues(beforeSketch["canvas"], afterSketch["canvas"]) && isRecord(afterSketch["canvas"])) {
+        delta["canvas"] = afterSketch["canvas"];
+      }
+      const meta = computeMetaObjectDelta(
+        beforeSketch,
+        afterSketch,
+        new Set(["layers", "canvas"])
+      );
+      if (meta) delta["meta"] = meta;
+      candidate = delta;
+      break;
+    }
+    case "jsscript": {
+      const delta: Record<string, unknown> = { kind: "jsscript" };
+      if (!deepEqualValues(beforeDoc["code"], afterDoc["code"])) {
+        if (!isString(afterDoc["code"])) return null;
+        delta["code"] = {
+          replaced: true,
+          code: afterDoc["code"],
+          byteLength: utf8Encoder.encode(afterDoc["code"]).byteLength
+        };
+      }
+      const inputs = computeKeyedArrayDelta(beforeDoc["inputs"], afterDoc["inputs"], "name");
+      if (inputs) delta["inputs"] = inputs;
+      const outputs = computeKeyedArrayDelta(beforeDoc["outputs"], afterDoc["outputs"], "name");
+      if (outputs) delta["outputs"] = outputs;
+      const tests = computeKeyedArrayDelta(beforeDoc["tests"], afterDoc["tests"], "name");
+      if (tests) delta["tests"] = tests;
+      const meta = computeMetaObjectDelta(
+        beforeDoc,
+        afterDoc,
+        new Set(["code", "inputs", "outputs", "tests"])
+      );
+      if (meta) delta["meta"] = meta;
+      candidate = delta;
+      break;
+    }
+    case "game": {
+      const delta: Record<string, unknown> = { kind: "game" };
+      const scenes = computeKeyedArrayDelta(beforeDoc["scenes"], afterDoc["scenes"], "id");
+      if (scenes) delta["scenes"] = scenes;
+      const meta = computeMetaObjectDelta(beforeDoc, afterDoc, new Set(["scenes", "assets"]));
+      if (meta) delta["meta"] = meta;
+      if (!deepEqualValues(beforeDoc["assets"], afterDoc["assets"])) {
+        const beforeAssets = isRecord(beforeDoc["assets"]) ? beforeDoc["assets"] : {};
+        const afterAssets = isRecord(afterDoc["assets"]) ? afterDoc["assets"] : {};
+        const removed: string[] = [];
+        const upserted: Record<string, unknown> = {};
+        for (const key of Object.keys(beforeAssets)) {
+          if (!Object.hasOwn(afterAssets, key)) removed.push(key);
+        }
+        for (const [key, val] of Object.entries(afterAssets)) {
+          if (!deepEqualValues(beforeAssets[key], val)) upserted[key] = val;
+        }
+        const assetsDelta: Record<string, unknown> = {};
+        if (removed.length > 0) assetsDelta["removed"] = removed;
+        if (Object.keys(upserted).length > 0) assetsDelta["upserted"] = upserted;
+        if (Object.keys(assetsDelta).length > 0) delta["assets"] = assetsDelta;
+      }
+      candidate = delta;
+      break;
+    }
+    case "model3d": {
+      const beforeScene = isRecord(beforeDoc["scene"]) ? beforeDoc["scene"] : beforeDoc;
+      const afterScene = isRecord(afterDoc["scene"]) ? afterDoc["scene"] : afterDoc;
+      const delta: Record<string, unknown> = { kind: "model3d" };
+      const objects = computeKeyedArrayDelta(beforeScene["objects"], afterScene["objects"], "id");
+      if (objects) delta["objects"] = objects;
+      if (!deepEqualValues(beforeScene["selectedTarget"], afterScene["selectedTarget"])) {
+        delta["selectedTarget"] = afterScene["selectedTarget"];
+      }
+      const meta = computeMetaObjectDelta(beforeScene, afterScene, new Set(["objects", "selectedTarget"]));
+      if (meta) delta["meta"] = meta;
+      candidate = delta;
+      break;
+    }
+    case "text-document":
+      return null;
+  }
+
+  if (!candidate || Object.keys(candidate).length <= 1) {
+    return null;
+  }
+
+  // Verify the computed delta actually reproduces `afterDoc` when applied via the core.
+  const verifyInput =
+    kind === "model3d" && isModel3dAssetEnvelope(beforeDoc)
+      ? beforeDoc["scene"]
+      : beforeDoc;
+  const verifyExpected =
+    kind === "model3d" && isModel3dAssetEnvelope(afterDoc)
+      ? afterDoc["scene"]
+      : afterDoc;
+  if (!isRecord(verifyInput) || !isRecord(verifyExpected)) {
+    return null;
+  }
+  const verify = core.applyExtraDelta(
+    kind as ExtraDocumentKindInput,
+    JSON.stringify(verifyInput),
+    JSON.stringify(candidate)
+  );
+  const envelope = parseEnvelope(verify.json);
+  if (
+    verify.status !== NT_DOC_STATUS.OK ||
+    !envelope ||
+    envelope["ok"] !== true ||
+    !deepEqualValues(envelope["document"], verifyExpected)
+  ) {
+    return null;
+  }
+  return candidate as DocumentDelta;
+}
+
+function parsePureInPlaceReplacements(
+  section: Record<string, unknown>,
+  itemKey: "clip" | "track" | "marker" | "mediaTrack"
+): Set<string> | null {
+  const removed = section["removed"];
+  const inserted = section["inserted"];
+  if (!Array.isArray(removed) || !Array.isArray(inserted) || inserted.length === 0) {
+    return null;
+  }
+  const removedIds = new Set<string>();
+  for (const id of removed) {
+    if (!isString(id) || removedIds.has(id)) {
+      return null;
+    }
+    removedIds.add(id);
+  }
+  const insertedIds = new Set<string>();
+  for (const entry of inserted) {
+    if (
+      !isRecord(entry) ||
+      typeof entry["index"] !== "number" ||
+      !Number.isInteger(entry["index"]) ||
+      entry["index"] < 0 ||
+      !isRecord(entry[itemKey])
+    ) {
+      return null;
+    }
+    const id = entry[itemKey]["id"];
+    if (!isString(id) || insertedIds.has(id) || !removedIds.has(id)) {
+      return null;
+    }
+    insertedIds.add(id);
+  }
+  return insertedIds.size === removedIds.size ? insertedIds : null;
+}
+
+function hasTimelineInsertCollision(
+  earlier: unknown,
+  next: unknown,
+  itemKey: "clip" | "track" | "marker" | "mediaTrack"
+): boolean {
+  const earlierObj = isRecord(earlier) ? earlier : null;
+  const nextObj = isRecord(next) ? next : null;
+  const earlierHasInserted =
+    Array.isArray(earlierObj?.["inserted"]) && earlierObj["inserted"].length > 0;
+  const nextHasInserted =
+    Array.isArray(nextObj?.["inserted"]) && nextObj["inserted"].length > 0;
+  if (!earlierHasInserted || !nextHasInserted) {
+    return false;
+  }
+  // Safe when both deltas are unordered pure in-place replacements of the exact
+  // same ID set: removing those IDs leaves untouched elements identical across
+  // S0/S1/S2, so replaying the earlier delta's inserted entries restores S0.
+  if (Array.isArray(earlierObj?.["order"]) || Array.isArray(nextObj?.["order"])) {
+    return true;
+  }
+  const earlierIds = parsePureInPlaceReplacements(earlierObj!, itemKey);
+  const nextIds = parsePureInPlaceReplacements(nextObj!, itemKey);
+  if (!earlierIds || !nextIds || earlierIds.size !== nextIds.size) {
+    return true;
+  }
+  for (const id of earlierIds) {
+    if (!nextIds.has(id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function canReversiblyComposeTimelineDeltas(
+  earlierPayload: string,
+  nextPayload: string
+): boolean {
+  const earlier = parseEnvelope(earlierPayload);
+  const next = parseEnvelope(nextPayload);
+  if (
+    !earlier ||
+    !next ||
+    earlier["kind"] !== "timeline" ||
+    next["kind"] !== "timeline"
+  ) {
+    return false;
+  }
+  if (
+    hasTimelineInsertCollision(
+      {
+        removed: earlier["removed"],
+        inserted: earlier["inserted"],
+        order: earlier["clipOrder"]
+      },
+      {
+        removed: next["removed"],
+        inserted: next["inserted"],
+        order: next["clipOrder"]
+      },
+      "clip"
+    )
+  ) {
+    return false;
+  }
+  if (
+    hasTimelineInsertCollision(earlier["tracks"], next["tracks"], "track") ||
+    hasTimelineInsertCollision(earlier["markers"], next["markers"], "marker") ||
+    hasTimelineInsertCollision(
+      earlier["mediaTracks"],
+      next["mediaTracks"],
+      "mediaTrack"
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function tryComposeInverseDeltaPayload(
+  kind: SupportedNativeKind,
+  earlierInversePayload: string,
+  nextInversePayload: string,
+  beforeDocument?: unknown
+): string | null {
+  const earlierInv = parseEnvelope(earlierInversePayload);
+  const nextInv = parseEnvelope(nextInversePayload);
+  if (!earlierInv || !nextInv || earlierInv["kind"] !== kind || nextInv["kind"] !== kind) {
+    return null;
+  }
+
+  // Inverse composition applies `nextInverse` (S2 -> S1) FIRST, then `earlierInverse` (S1 -> S0).
+  if (kind === "workflow") {
+    return composeWorkflowDeltas(nextInversePayload, earlierInversePayload);
+  }
+  if (kind === "script") {
+    return composeScriptDeltas(nextInversePayload, earlierInversePayload);
+  }
+  if (kind === "storyboard") {
+    return composeStoryboardDeltas(nextInversePayload, earlierInversePayload);
+  }
+  if (kind === "timeline") {
+    if (!canReversiblyComposeTimelineDeltas(nextInversePayload, earlierInversePayload)) {
+      return null;
+    }
+    return composeTimelineDeltas(nextInversePayload, earlierInversePayload);
+  }
+  if (kind === "text-document") {
+    if (isString(earlierInv["beforeText"])) {
+      return JSON.stringify({
+        kind: "text-document",
+        text: earlierInv["beforeText"],
+        beforeText: earlierInv["beforeText"]
+      });
+    }
+    if (beforeDocument !== undefined) {
+      const beforeText = extractTextContent(beforeDocument);
+      return JSON.stringify({
+        kind: "text-document",
+        text: beforeText,
+        beforeText
+      });
+    }
+    return null;
+  }
+  if (kind === "jsscript") {
+    const nextCode = isRecord(nextInv["code"]) ? nextInv["code"] : null;
+    const earlierCode = isRecord(earlierInv["code"]) ? earlierInv["code"] : null;
+    const nextHasCode = nextCode !== null;
+    const earlierHasCode = earlierCode !== null;
+    if (nextCode && earlierCode) {
+      const beforeCode = isString(earlierCode["beforeCode"])
+        ? earlierCode["beforeCode"]
+        : isRecord(beforeDocument) && isString(beforeDocument["code"])
+          ? beforeDocument["code"]
+          : null;
+      if (beforeCode === null) {
+        return null;
+      }
+      const composed = parseEnvelope(
+        composeExtraDeltas(kind, nextInversePayload, earlierInversePayload, beforeDocument)
+      );
+      if (!composed) return null;
+      composed["code"] = {
+        replaced: true,
+        code: beforeCode,
+        beforeCode,
+        byteLength: utf8Encoder.encode(beforeCode).byteLength
+      };
+      return JSON.stringify(composed);
+    }
+    const composed = parseEnvelope(
+      composeExtraDeltas(kind, nextInversePayload, earlierInversePayload, beforeDocument)
+    );
+    if (!composed) return null;
+    if (nextHasCode && !earlierHasCode) {
+      composed["code"] = nextCode;
+    } else if (!nextHasCode && earlierHasCode) {
+      composed["code"] = earlierCode;
+    }
+    return JSON.stringify(composed);
+  }
+  if (kind === "application") {
+    const nextUi = isRecord(nextInv["ui"]) ? nextInv["ui"] : null;
+    const earlierUi = isRecord(earlierInv["ui"]) ? earlierInv["ui"] : null;
+    if (nextUi && earlierUi) {
+      const hasFullBeforeUi =
+        (earlierUi["replaced"] === true && isRecord(earlierUi["ui"])) ||
+        (isRecord(beforeDocument) && isRecord(beforeDocument["ui"]));
+      if (!hasFullBeforeUi) {
+        return null;
+      }
+    }
+    return composeExtraDeltas(
+      kind,
+      nextInversePayload,
+      earlierInversePayload,
+      beforeDocument
+    );
+  }
+  if (
+    kind === "image_document" ||
+    kind === "game" ||
+    kind === "model3d"
+  ) {
+    return composeExtraDeltas(
+      kind,
+      nextInversePayload,
+      earlierInversePayload,
+      beforeDocument
+    );
+  }
+  return null;
+}
+
 function parseUnifiedDiffPayload(payload: string): string {
   const trimmed = payload.trim();
   if (trimmed.startsWith("{")) {
@@ -1171,21 +1762,33 @@ function parseUnifiedDiffPayload(payload: string): string {
 
 async function resolveBlobStoreForDocument(
   options: NativeDocumentCoreEvaluatorOptions,
-  document: unknown
+  document: unknown,
+  context?: {
+    readonly ownerUserId?: string;
+    readonly userId?: string;
+    readonly projectId?: string;
+    readonly resolveUndoBlobStore?: NativeDocumentCoreEvaluatorOptions["resolveUndoBlobStore"];
+  }
 ): Promise<UndoBlobStore | null> {
   const rec = isRecord(document) ? document : {};
-  const userId = isString(rec["user_id"])
-    ? rec["user_id"]
-    : isString(rec["userId"])
-      ? rec["userId"]
-      : undefined;
-  const projectId = isString(rec["project_id"])
-    ? rec["project_id"]
-    : isString(rec["projectId"])
-      ? rec["projectId"]
-      : undefined;
-  if (options.resolveUndoBlobStore) {
-    return options.resolveUndoBlobStore({ userId, projectId });
+  const userId =
+    context?.ownerUserId ??
+    context?.userId ??
+    (isString(rec["user_id"])
+      ? rec["user_id"]
+      : isString(rec["userId"])
+        ? rec["userId"]
+        : undefined);
+  const projectId =
+    context?.projectId ??
+    (isString(rec["project_id"])
+      ? rec["project_id"]
+      : isString(rec["projectId"])
+        ? rec["projectId"]
+        : undefined);
+  const resolver = context?.resolveUndoBlobStore ?? options.resolveUndoBlobStore;
+  if (resolver) {
+    return resolver({ userId, projectId });
   }
   if (userId && projectId) {
     return resolveUndoBlobStoreForProject(userId, projectId);
@@ -1251,6 +1854,24 @@ async function resolveCoreModule<T>(
   });
 }
 
+function createCachedCoreLoader<T>(load: () => Promise<T>): () => Promise<T> {
+  let cached: Promise<T> | null = null;
+  return () => {
+    if (cached === null) {
+      const pending = load();
+      cached = pending;
+      // Clear cache slot on rejection so transient failures can be retried,
+      // while preserving single-flight initialization for concurrent/successful callers (BE-55).
+      pending.catch(() => {
+        if (cached === pending) {
+          cached = null;
+        }
+      });
+    }
+    return cached;
+  };
+}
+
 /**
  * Create a `DocumentCoreEvaluator` backed by `@nodetool-ai/document-cores`
  * covering all 10 document kinds (`workflow`, `script`, `storyboard`,
@@ -1261,56 +1882,21 @@ async function resolveCoreModule<T>(
 export function createNativeDocumentCoreEvaluator(
   options: NativeDocumentCoreEvaluatorOptions = {}
 ): NativeDocumentCoreEvaluator {
-  let workflowCorePromise: Promise<WorkflowCoreModule> | null = null;
-  let scriptCorePromise: Promise<ScriptCoreModule> | null = null;
-  let storyboardCorePromise: Promise<StoryboardCoreModule> | null = null;
-  let timelineCorePromise: Promise<TimelineCoreModule> | null = null;
-  let extraCorePromise: Promise<ExtraCoreModule> | null = null;
-
-  const getWorkflowCore = (): Promise<WorkflowCoreModule> => {
-    workflowCorePromise ??= resolveCoreModule(
-      options,
-      loadWorkflowCore,
-      tryLoadNapiWorkflowCore
-    );
-    return workflowCorePromise;
-  };
-
-  const getScriptCore = (): Promise<ScriptCoreModule> => {
-    scriptCorePromise ??= resolveCoreModule(
-      options,
-      loadScriptCore,
-      tryLoadNapiScriptCore
-    );
-    return scriptCorePromise;
-  };
-
-  const getStoryboardCore = (): Promise<StoryboardCoreModule> => {
-    storyboardCorePromise ??= resolveCoreModule(
-      options,
-      loadStoryboardCore,
-      tryLoadNapiStoryboardCore
-    );
-    return storyboardCorePromise;
-  };
-
-  const getTimelineCore = (): Promise<TimelineCoreModule> => {
-    timelineCorePromise ??= resolveCoreModule(
-      options,
-      loadTimelineCore,
-      tryLoadNapiTimelineCore
-    );
-    return timelineCorePromise;
-  };
-
-  const getExtraCore = (): Promise<ExtraCoreModule> => {
-    extraCorePromise ??= resolveCoreModule(
-      options,
-      loadExtraCore,
-      tryLoadNapiExtraCore
-    );
-    return extraCorePromise;
-  };
+  const getWorkflowCore = createCachedCoreLoader(() =>
+    resolveCoreModule(options, loadWorkflowCore, tryLoadNapiWorkflowCore)
+  );
+  const getScriptCore = createCachedCoreLoader(() =>
+    resolveCoreModule(options, loadScriptCore, tryLoadNapiScriptCore)
+  );
+  const getStoryboardCore = createCachedCoreLoader(() =>
+    resolveCoreModule(options, loadStoryboardCore, tryLoadNapiStoryboardCore)
+  );
+  const getTimelineCore = createCachedCoreLoader(() =>
+    resolveCoreModule(options, loadTimelineCore, tryLoadNapiTimelineCore)
+  );
+  const getExtraCore = createCachedCoreLoader(() =>
+    resolveCoreModule(options, loadExtraCore, tryLoadNapiExtraCore)
+  );
 
   return {
     supportsKind(kind: LiveDocumentKind): boolean {
@@ -1339,19 +1925,24 @@ export function createNativeDocumentCoreEvaluator(
       }
       const opJson = JSON.stringify(op);
       if (isExtraNativeKind(kind)) {
+        const unwrapped = unwrapExtraDocumentInput(kind, document);
+        if (!unwrapped.ok) {
+          return unwrapped.error;
+        }
         const core = await getExtraCore();
-        const { coreInputJson, model3dEnvelope } = unwrapExtraDocumentInput(
-          kind,
-          document
-        );
         const res = core.evaluateExtraOp(
           kind as ExtraDocumentKindInput,
-          coreInputJson,
+          unwrapped.coreInputJson,
           opJson,
           idSeed,
           batchOpIndex
         );
-        return mapTransitionResult(kind, res, model3dEnvelope, document);
+        return mapTransitionResult(
+          kind,
+          res,
+          unwrapped.model3dEnvelope,
+          document
+        );
       }
       const docJson = JSON.stringify(document);
       if (kind === "workflow") {
@@ -1363,12 +1954,12 @@ export function createNativeDocumentCoreEvaluator(
           batchOpIndex,
           nodeTypeContracts ? JSON.stringify(nodeTypeContracts) : ""
         );
-        return mapTransitionResult(kind, res);
+        return mapTransitionResult(kind, res, null, document);
       }
       if (kind === "script") {
         const core = await getScriptCore();
         const res = core.evaluateScriptOp(docJson, opJson, idSeed, batchOpIndex);
-        return mapTransitionResult(kind, res);
+        return mapTransitionResult(kind, res, null, document);
       }
       if (kind === "storyboard") {
         const core = await getStoryboardCore();
@@ -1378,7 +1969,7 @@ export function createNativeDocumentCoreEvaluator(
           idSeed,
           batchOpIndex
         );
-        return mapTransitionResult(kind, res);
+        return mapTransitionResult(kind, res, null, document);
       }
       const core = await getTimelineCore();
       const res = core.evaluateTimelineOp(
@@ -1387,7 +1978,7 @@ export function createNativeDocumentCoreEvaluator(
         idSeed,
         batchOpIndex
       );
-      return mapTransitionResult(kind, res);
+      return mapTransitionResult(kind, res, null, document);
     },
 
     async applyBatch({
@@ -1406,18 +1997,23 @@ export function createNativeDocumentCoreEvaluator(
       }
       const opsJson = JSON.stringify(ops);
       if (isExtraNativeKind(kind)) {
+        const unwrapped = unwrapExtraDocumentInput(kind, document);
+        if (!unwrapped.ok) {
+          return unwrapped.error;
+        }
         const core = await getExtraCore();
-        const { coreInputJson, model3dEnvelope } = unwrapExtraDocumentInput(
-          kind,
-          document
-        );
         const res = core.evaluateExtraBatch(
           kind as ExtraDocumentKindInput,
-          coreInputJson,
+          unwrapped.coreInputJson,
           opsJson,
           idSeed
         );
-        return mapTransitionResult(kind, res, model3dEnvelope, document);
+        return mapTransitionResult(
+          kind,
+          res,
+          unwrapped.model3dEnvelope,
+          document
+        );
       }
       const docJson = JSON.stringify(document);
       if (kind === "workflow") {
@@ -1428,29 +2024,33 @@ export function createNativeDocumentCoreEvaluator(
           idSeed,
           nodeTypeContracts ? JSON.stringify(nodeTypeContracts) : ""
         );
-        return mapTransitionResult(kind, res);
+        return mapTransitionResult(kind, res, null, document);
       }
       if (kind === "script") {
         const core = await getScriptCore();
         const res = core.evaluateScriptBatch(docJson, opsJson, idSeed);
-        return mapTransitionResult(kind, res);
+        return mapTransitionResult(kind, res, null, document);
       }
       if (kind === "storyboard") {
         const core = await getStoryboardCore();
         const res = core.evaluateStoryboardBatch(docJson, opsJson, idSeed);
-        return mapTransitionResult(kind, res);
+        return mapTransitionResult(kind, res, null, document);
       }
       const core = await getTimelineCore();
       const res = core.evaluateTimelineBatch(docJson, opsJson, idSeed);
-      return mapTransitionResult(kind, res);
+      return mapTransitionResult(kind, res, null, document);
     },
 
     async applyUndoPayload({
       kind,
       document,
       payloadFormat,
-      payload
-    }: DocumentCoreApplyPayloadArgs): Promise<DocumentCoreApplyPayloadResult> {
+      payload,
+      ownerUserId,
+      userId,
+      projectId,
+      resolveUndoBlobStore
+    }: NativeDocumentCoreApplyPayloadArgs): Promise<NativeDocumentCoreApplyPayloadResult> {
       if (!isSupportedNativeKind(kind)) {
         return {
           ok: false,
@@ -1461,9 +2061,21 @@ export function createNativeDocumentCoreEvaluator(
 
       if (isExtraNativeKind(kind)) {
         if (payloadFormat === "snapshot_ref") {
+          if (!isSupportedPatchFormat(kind, "snapshot_ref")) {
+            return {
+              ok: false,
+              errorCode: "validation",
+              message: `Payload format "snapshot_ref" is not supported for kind "${kind}"`
+            };
+          }
           try {
             const ref = parseSnapshotRefPayload(payload);
-            const store = await resolveBlobStoreForDocument(options, document);
+            const store = await resolveBlobStoreForDocument(options, document, {
+              ownerUserId,
+              userId,
+              projectId,
+              resolveUndoBlobStore
+            });
             if (!store) {
               return {
                 ok: false,
@@ -1500,10 +2112,7 @@ export function createNativeDocumentCoreEvaluator(
               nextDocument: nextDoc,
               nextDocumentJson: nextJson,
               ...(kind === "game" && { fileBytes: bytes }),
-              delta:
-                kind === "game"
-                  ? { kind: "game", replaced: true, draftSha256: ref.sha256 }
-                  : { kind }
+              deltaOmitted: true
             };
           } catch (error) {
             return {
@@ -1516,6 +2125,13 @@ export function createNativeDocumentCoreEvaluator(
 
         const core = await getExtraCore();
         if (payloadFormat === "patch") {
+          if (!isSupportedPatchFormat(kind, "patch")) {
+            return {
+              ok: false,
+              errorCode: "validation",
+              message: `Payload format "patch" is not supported for kind "${kind}"`
+            };
+          }
           if (kind === "text-document") {
             const prevText = extractTextContent(document);
             const diffText = parseUnifiedDiffPayload(payload);
@@ -1542,24 +2158,30 @@ export function createNativeDocumentCoreEvaluator(
               null
             );
             const bytes = finalized.fileBytes ?? utf8Encoder.encode(nextText);
+            const hasEmptyDiffForChange =
+              prevText !== nextText && diffText.length === 0;
             return {
               ok: true,
               nextDocument: finalized.nextDocument,
               nextDocumentJson: finalized.nextDocumentJson,
               fileBytes: bytes,
-              delta: {
-                kind: "text-document",
-                unifiedDiff: diffText,
-                lineCount:
-                  nextText.length === 0
-                    ? 0
-                    : (nextText.endsWith("\n")
-                        ? nextText.slice(0, -1)
-                        : nextText
-                      ).split("\n").length,
-                byteLength: bytes.byteLength,
-                contentHash: sha256HexOfBytes(bytes)
-              }
+              ...(hasEmptyDiffForChange
+                ? { deltaOmitted: true }
+                : {
+                    delta: {
+                      kind: "text-document",
+                      unifiedDiff: diffText,
+                      lineCount:
+                        nextText.length === 0
+                          ? 0
+                          : (nextText.endsWith("\n")
+                              ? nextText.slice(0, -1)
+                              : nextText
+                            ).split("\n").length,
+                      byteLength: bytes.byteLength,
+                      contentHash: sha256HexOfBytes(bytes)
+                    }
+                  })
             };
           }
 
@@ -1579,6 +2201,12 @@ export function createNativeDocumentCoreEvaluator(
             };
           }
           const finalized = finalizeExtraDocument(kind, envelope["document"], null);
+          const verifiedDelta = buildVerifiedExtraDelta(
+            core,
+            kind,
+            document,
+            finalized.nextDocument
+          );
           return {
             ok: true,
             nextDocument: finalized.nextDocument,
@@ -1586,14 +2214,30 @@ export function createNativeDocumentCoreEvaluator(
             ...(finalized.fileBytes !== undefined && {
               fileBytes: finalized.fileBytes
             }),
-            delta: { kind }
+            ...(verifiedDelta !== null
+              ? { delta: verifiedDelta }
+              : { deltaOmitted: true })
           };
         }
 
-        const { coreInputJson, model3dEnvelope } = unwrapExtraDocumentInput(
-          kind,
-          document
-        );
+        if (payloadFormat !== "delta") {
+          return {
+            ok: false,
+            errorCode: "validation",
+            message: `Unsupported payload format "${payloadFormat}" for kind "${kind}"`
+          };
+        }
+
+        const unwrapped = unwrapExtraDocumentInput(kind, document);
+        if (!unwrapped.ok) {
+          return {
+            ok: false,
+            errorCode: unwrapped.error.errorCode,
+            message: unwrapped.error.message,
+            details: unwrapped.error.details
+          };
+        }
+        const { coreInputJson, model3dEnvelope } = unwrapped;
         let res = core.applyExtraDelta(
           kind as ExtraDocumentKindInput,
           coreInputJson,
@@ -1773,6 +2417,18 @@ export function createNativeDocumentCoreEvaluator(
       nextForwardPayload,
       nextDocument
     }: DocumentCoreComposeForwardArgs): string {
+      if (payloadFormat === "patch" || payloadFormat === "snapshot_ref") {
+        const composed = composePatchTransitionPayloads({
+          kind,
+          earlierPayloadFormat: payloadFormat,
+          nextPayloadFormat: payloadFormat,
+          earlierForwardPayload,
+          earlierInversePayload: payloadFormat === "snapshot_ref" ? earlierForwardPayload : "[]",
+          nextForwardPayload,
+          nextInversePayload: payloadFormat === "snapshot_ref" ? nextForwardPayload : "[]"
+        });
+        return composed ? composed.forwardPayload : nextForwardPayload;
+      }
       if (payloadFormat !== "delta") {
         return nextForwardPayload;
       }
@@ -1800,6 +2456,133 @@ export function createNativeDocumentCoreEvaluator(
         );
       }
       return nextForwardPayload;
+    },
+
+    composeInversePayload({
+      kind,
+      payloadFormat,
+      nextPayloadFormat = payloadFormat,
+      earlierInversePayload,
+      nextInversePayload,
+      beforeDocument,
+      afterDocument
+    }: DocumentCoreComposeInverseArgs): string | null {
+      if (payloadFormat !== nextPayloadFormat || !isSupportedNativeKind(kind)) {
+        return null;
+      }
+      if (payloadFormat === "patch" || payloadFormat === "snapshot_ref") {
+        const composed = composePatchTransitionPayloads({
+          kind,
+          earlierPayloadFormat: payloadFormat,
+          nextPayloadFormat,
+          earlierForwardPayload: payloadFormat === "snapshot_ref" ? earlierInversePayload : "[]",
+          earlierInversePayload,
+          nextForwardPayload: payloadFormat === "snapshot_ref" ? nextInversePayload : "[]",
+          nextInversePayload,
+          beforeDocument,
+          afterDocument
+        });
+        return composed ? composed.inversePayload : null;
+      }
+      if (payloadFormat !== "delta") {
+        return null;
+      }
+      return tryComposeInverseDeltaPayload(
+        kind,
+        earlierInversePayload,
+        nextInversePayload,
+        beforeDocument
+      );
+    },
+
+    composeTransitionPayloads({
+      kind,
+      earlierPayloadFormat,
+      nextPayloadFormat,
+      earlierForwardPayload,
+      earlierInversePayload,
+      nextForwardPayload,
+      nextInversePayload,
+      beforeDocument,
+      afterDocument
+    }: DocumentCoreComposeTransitionArgs): ComposedNativeTransitionPayloads | null {
+      if (
+        earlierPayloadFormat !== nextPayloadFormat ||
+        !isSupportedNativeKind(kind)
+      ) {
+        return null;
+      }
+      if (
+        earlierPayloadFormat === "patch" ||
+        earlierPayloadFormat === "snapshot_ref"
+      ) {
+        return composePatchTransitionPayloads({
+          kind,
+          earlierPayloadFormat,
+          nextPayloadFormat,
+          earlierForwardPayload,
+          earlierInversePayload,
+          nextForwardPayload,
+          nextInversePayload,
+          beforeDocument,
+          afterDocument
+        });
+      }
+      if (earlierPayloadFormat !== "delta") {
+        return null;
+      }
+      const inversePayload = tryComposeInverseDeltaPayload(
+        kind,
+        earlierInversePayload,
+        nextInversePayload,
+        beforeDocument
+      );
+      if (inversePayload === null) {
+        return null;
+      }
+      if (
+        kind === "timeline" &&
+        !canReversiblyComposeTimelineDeltas(
+          earlierForwardPayload,
+          nextForwardPayload
+        )
+      ) {
+        return null;
+      }
+      let forwardPayload: string;
+      if (kind === "workflow") {
+        forwardPayload = composeWorkflowDeltas(
+          earlierForwardPayload,
+          nextForwardPayload
+        );
+      } else if (kind === "script") {
+        forwardPayload = composeScriptDeltas(
+          earlierForwardPayload,
+          nextForwardPayload
+        );
+      } else if (kind === "storyboard") {
+        forwardPayload = composeStoryboardDeltas(
+          earlierForwardPayload,
+          nextForwardPayload
+        );
+      } else if (kind === "timeline") {
+        forwardPayload = composeTimelineDeltas(
+          earlierForwardPayload,
+          nextForwardPayload
+        );
+      } else {
+        forwardPayload = composeExtraDeltas(
+          kind,
+          earlierForwardPayload,
+          nextForwardPayload,
+          afterDocument
+        );
+      }
+      return {
+        payloadFormat: "delta",
+        forwardPayload,
+        inversePayload
+      };
     }
   };
 }

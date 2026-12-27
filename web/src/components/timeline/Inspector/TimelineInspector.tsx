@@ -407,29 +407,13 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
   }, [clipId, patchClip, timingLocked]);
 
   /**
-   * Ungroup from the group's own panel: release the direct children, then
-   * delete the group clip. One undo entry.
+   * Ungroup from the group's own panel: release all descendants and remove the
+   * group clip atomically. Locked descendants refuse the ungroup cleanly.
    */
   const handleUngroupChildren = useCallback(() => {
     if (!clipId) return;
-    const { clips, tracks } = storeApi.getState();
-    const members = clips.filter((candidate) => candidate.parentId === clipId);
-    // A group holding a locked child stays a group: releasing the child would
-    // change a locked clip, and deleting the group would strand it.
-    const lockedTracks = new Set(
-      tracks.filter((t) => t.locked).map((t) => t.id)
-    );
-    if (members.some((m) => m.locked || lockedTracks.has(m.trackId))) {
-      return;
-    }
-    history.begin();
-    for (const member of members) {
-      patchClip(member.id, { parentId: undefined });
-      history.mark();
-    }
-    deleteSelected(new Set([clipId]));
-    history.end();
-  }, [clipId, deleteSelected, history, patchClip, storeApi]);
+    storeApi.getState().ungroupClips([clipId]);
+  }, [clipId, storeApi]);
 
   // ── Identity metadata ───────────────────────────────────────────────────
 

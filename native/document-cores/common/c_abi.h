@@ -25,14 +25,18 @@ typedef enum nt_doc_status {
 } nt_doc_status_t;
 
 // Creates a new opaque handle. Returns NULL on allocation failure (never throws).
+// For C consumers, every non-NULL handle returned here must eventually be freed
+// with nt_doc_destroy(). C++ consumers should prefer makeNtDocHandle().
 nt_doc_handle_t* nt_doc_create(void);
 
 // Idempotently releases internal document state and marks the handle disposed.
-// Safe to call multiple times or with NULL. Post-dispose operations return
-// NT_DOC_ERR_DISPOSED with a structured JSON error envelope instead of crashing.
+// The opaque nt_doc_handle_t allocation itself remains alive until
+// nt_doc_destroy() is called, so post-dispose calls safely return
+// NT_DOC_ERR_DISPOSED with a structured JSON error envelope and
+// nt_doc_last_output_ptr() remains valid. Safe to call multiple times or with NULL.
 void nt_doc_dispose(nt_doc_handle_t* handle);
 
-// Releases internal state if not yet disposed and destroys the handle allocation.
+// Calls nt_doc_dispose() if not yet disposed and frees the opaque handle allocation.
 // Safe to call with NULL. After nt_doc_destroy(), the pointer must not be used.
 void nt_doc_destroy(nt_doc_handle_t* handle);
 
@@ -85,6 +89,24 @@ size_t nt_doc_last_output_len(const nt_doc_handle_t* handle);
 
 #ifdef __cplusplus
 }
+
+#include <memory>
+
+namespace nodetool::document_cores {
+
+struct NtDocHandleDeleter {
+    void operator()(nt_doc_handle_t* handle) const noexcept {
+        nt_doc_destroy(handle);
+    }
+};
+
+using UniqueNtDocHandle = std::unique_ptr<nt_doc_handle_t, NtDocHandleDeleter>;
+
+inline UniqueNtDocHandle makeNtDocHandle() noexcept {
+    return UniqueNtDocHandle(nt_doc_create());
+}
+
+} // namespace nodetool::document_cores
 #endif
 
 #endif // NODETOOL_DOCUMENT_CORES_C_ABI_H

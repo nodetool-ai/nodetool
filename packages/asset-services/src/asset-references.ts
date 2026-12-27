@@ -312,6 +312,18 @@ const STORYBOARD_EXTRA_KEYS: readonly string[] = [
   "lookpresetids"
 ];
 
+const SKETCH_EXTRA_KEYS: readonly string[] = [
+  "image",
+  "mask"
+];
+
+const NORMALIZED_UNDO_REF_COLUMNS: readonly string[] = [
+  "asset_refs",
+  "before_asset_refs",
+  "after_asset_refs",
+  "referenced_asset_ids"
+];
+
 /** Maximum Markdown / game document size scanned for asset references (matches C++ daemon 16 MiB cap). */
 const MAX_MARKDOWN_REFERENCE_BYTES = 16 * 1024 * 1024;
 const MAX_GAME_REFERENCE_BYTES = 16 * 1024 * 1024;
@@ -435,6 +447,248 @@ export function findDocumentAssetReferences(
     }
   }
   return found;
+}
+
+function isAssetReferenceFieldKey(
+  lowerKey: string,
+  keys: ReadonlySet<string>
+): boolean {
+  return (
+    keys.has(lowerKey) ||
+    lowerKey.endsWith("_asset_id") ||
+    lowerKey.endsWith("_asset_ids") ||
+    lowerKey.endsWith("assetid") ||
+    lowerKey.endsWith("assetids") ||
+    lowerKey.endsWith("_entity_id") ||
+    lowerKey.endsWith("_entity_ids") ||
+    lowerKey.endsWith("entityid") ||
+    lowerKey.endsWith("entityids")
+  );
+}
+
+function isByAssetIdMapKey(lowerKey: string): boolean {
+  return (
+    lowerKey === "by_asset_id" ||
+    lowerKey === "byassetid" ||
+    lowerKey.endsWith("_by_asset_id") ||
+    lowerKey.endsWith("byassetid")
+  );
+}
+
+function parseJsonPointerSegments(pointer: string): string[] {
+  if (!pointer.startsWith("/")) {
+    return [];
+  }
+  return pointer
+    .slice(1)
+    .split("/")
+    .map((segment) => segment.replaceAll("~1", "/").replaceAll("~0", "~"));
+}
+
+function extractPointerAssetReferences(
+  pointer: string,
+  value: unknown,
+  hasValue: boolean,
+  keys: ReadonlySet<string>,
+  target: Set<string>
+): void {
+  const segments = parseJsonPointerSegments(pointer);
+  if (segments.length === 0) {
+    return;
+  }
+  for (let i = 0; i < segments.length - 1; i += 1) {
+    const seg = segments[i]!;
+    const next = segments[i + 1]!;
+    if (isByAssetIdMapKey(seg.toLowerCase()) && next.length > 0 && next !== "-") {
+      target.add(assetIdFromLocator(next) ?? next);
+    }
+  }
+  if (!hasValue) {
+    return;
+  }
+  const last = segments[segments.length - 1]!;
+  const lastLower = last.toLowerCase();
+  const matchesTargetKey =
+    isAssetReferenceFieldKey(lastLower, keys) ||
+    (segments.length >= 2 &&
+      (last === "-" || /^\d+$/.test(last)) &&
+      isAssetReferenceFieldKey(segments[segments.length - 2]!.toLowerCase(), keys));
+  if (matchesTargetKey) {
+    // SAFETY: addIds checks string/array types dynamically before inserting.
+    addIds(value as DocumentJson, target);
+  }
+}
+
+function extractJsonPatchAssetReferences(
+  parsed: unknown,
+  keys: ReadonlySet<string>,
+  target: Set<string>
+): void {
+  const ops = Array.isArray(parsed)
+    ? parsed
+    : isRecord(parsed) && Array.isArray(parsed["ops"])
+      ? parsed["ops"]
+      : null;
+  if (!ops) {
+    return;
+  }
+  for (const item of ops) {
+    if (!isRecord(item) || !isString(item["op"])) {
+      continue;
+    }
+    const path = item["path"];
+    if (isString(path)) {
+      const hasValue = Object.prototype.hasOwnProperty.call(item, "value");
+      extractPointerAssetReferences(path, item["value"], hasValue, keys, target);
+    }
+    const from = item["from"];
+    if (isString(from)) {
+      extractPointerAssetReferences(from, undefined, false, keys, target);
+    }
+  }
+}
+
+function extractUnifiedDiffAssetReferences(
+  text: string,
+  target: Set<string>
+): void {
+  if (!text.includes("asset://")) {
+    return;
+  }
+  const lines = text.split(/\r?\n/);
+  for (const line of lines) {
+    if (
+      line.length === 0 ||
+      line.startsWith("@@") ||
+      line.startsWith("+++ ") ||
+      line.startsWith("--- ")
+    ) {
+      continue;
+    }
+    const first = line[0];
+    const content =
+      first === "+" || first === "-" || first === " " ? line.slice(1) : line;
+    if (content.includes("asset://")) {
+      for (const id of findAssetLocatorsInText(content)) {
+        target.add(id);
+      }
+    }
+  }
+}
+
+function looksLikeUnifiedDiff(text: string): boolean {
+  return (
+    text.includes("@@ ") ||
+    text.startsWith("+") ||
+    text.startsWith("-") ||
+    text.includes("\n+") ||
+    text.includes("\n-")
+  );
+}
+
+function extraKeysForDocumentKind(documentKind?: string): readonly string[] {
+  if (documentKind === "storyboard") {
+    return STORYBOARD_EXTRA_KEYS;
+  }
+  if (documentKind === "image_document" || documentKind === "sketch") {
+    return SKETCH_EXTRA_KEYS;
+  }
+  return [];
+}
+
+/**
+ * Extract asset ids referenced by a `document_undo_entries` payload using its
+ * `payloadFormat` and `documentKind` (`ASTRA-DOC-BE-17`). Handles:
+ * - ordinary document JSON fields, `asset://` locators, and `refsOf`
+ * - RFC 6902 JSON patch ops whose asset-id field is encoded in `path` with a
+ *   bare id (or id array) in `value`, or in `by_asset_id/<id>` segments
+ * - unified-diff records whose lines begin with `+asset://`, `-asset://`, or
+ *   ` asset://`
+ */
+export function findUndoPayloadAssetReferences(
+  payload: DocumentReferenceInput,
+  options: {
+    readonly documentKind?: string;
+    readonly payloadFormat?: string;
+  } = {}
+): Set<string> {
+  const found = findDocumentAssetReferences(payload, {
+    storyboard: options.documentKind === "storyboard"
+  });
+  if (payload === null || payload === undefined || payload === "") {
+    return found;
+  }
+
+  const extraKeys = extraKeysForDocumentKind(options.documentKind);
+  const refKeys = new Set<string>([...ASSET_REFERENCE_KEYS, ...extraKeys]);
+  const format = options.payloadFormat;
+
+  if (isString(payload)) {
+    if (
+      format === "unified_diff" ||
+      format === "text_diff" ||
+      format === "patch" ||
+      options.documentKind === "text-document" ||
+      looksLikeUnifiedDiff(payload)
+    ) {
+      extractUnifiedDiffAssetReferences(payload, found);
+    }
+    try {
+      const parsed: unknown = JSON.parse(payload);
+      if (extraKeys.length > 0 && (isRecord(parsed) || Array.isArray(parsed))) {
+        // SAFETY: parsed was narrowed to a record or array of JSON values.
+        for (const id of findAssetReferences(parsed as DocumentJson, extraKeys)) {
+          found.add(id);
+        }
+      }
+      if (format === "patch" || format === undefined || format === "delta") {
+        extractJsonPatchAssetReferences(parsed, refKeys, found);
+      }
+    } catch {
+      // Plain text / unified diff payload — already scanned above.
+    }
+    return found;
+  }
+
+  if (extraKeys.length > 0 && (isRecord(payload) || Array.isArray(payload))) {
+    // SAFETY: payload was narrowed to a record or array of JSON values.
+    for (const id of findAssetReferences(payload as DocumentJson, extraKeys)) {
+      found.add(id);
+    }
+  }
+  if (format === "patch" || format === undefined || format === "delta") {
+    extractJsonPatchAssetReferences(payload, refKeys, found);
+  }
+  return found;
+}
+
+function addNormalizedRefSetColumnValues(
+  raw: unknown,
+  target: Set<string>
+): void {
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (isString(item) && item.length > 0) {
+        target.add(assetIdFromLocator(item) ?? item);
+      }
+    }
+    return;
+  }
+  if (!isString(raw) || raw.length === 0) {
+    return;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (isString(item) && item.length > 0) {
+          target.add(assetIdFromLocator(item) ?? item);
+        }
+      }
+    }
+  } catch {
+    // Ignore malformed optional ref-set column values.
+  }
 }
 
 function isMarkdownAssetRow(row: {
@@ -942,6 +1196,71 @@ async function resolveUndoDocumentName(
   return isString(raw) && raw.length > 0 ? raw : null;
 }
 
+export interface UndoEntriesRemovedEvent {
+  readonly userId: string;
+  readonly removed: ReadonlyArray<{
+    readonly kind: string;
+    readonly documentId: string;
+  }>;
+}
+
+/**
+ * Callback invoked after undo entries are deleted so the host can schedule
+ * project-scoped `document-undo-blobs` garbage collection (`ASTRA-DOC-BE-35`).
+ */
+export type UndoEntriesRemovedHook = (
+  event: UndoEntriesRemovedEvent
+) => void | Promise<void>;
+
+export interface PruneDocumentUndoReferencesOptions {
+  /**
+   * Optional per-call callback invoked after undo entries are removed. When
+   * supplied, it overrides the module-level hook for this call (allowing
+   * transactional callers to capture removed entries and notify post-commit).
+   */
+  readonly onUndoEntriesRemoved?: UndoEntriesRemovedHook;
+}
+
+let undoEntriesRemovedHook: UndoEntriesRemovedHook | null = null;
+
+/**
+ * Install the process-wide hook called when asset-reference pruning or
+ * self-owned asset-history deletion removes `document_undo_entries` rows
+ * (`ASTRA-DOC-BE-35`).
+ */
+export function setUndoEntriesRemovedHook(
+  hook: UndoEntriesRemovedHook | null
+): void {
+  undoEntriesRemovedHook = hook;
+}
+
+export function getUndoEntriesRemovedHook(): UndoEntriesRemovedHook | null {
+  return undoEntriesRemovedHook;
+}
+
+/**
+ * Notify either `overrideHook` or the installed module-level
+ * `UndoEntriesRemovedHook`. Errors from GC scheduling are swallowed so cleanup
+ * failures never abort committed asset deletions.
+ */
+export async function notifyUndoEntriesRemoved(
+  event: UndoEntriesRemovedEvent,
+  overrideHook?: UndoEntriesRemovedHook
+): Promise<void> {
+  if (event.removed.length === 0) {
+    return;
+  }
+  const hook = overrideHook ?? undoEntriesRemovedHook;
+  if (!hook) {
+    return;
+  }
+  try {
+    await hook(event);
+  } catch {
+    // GC scheduling must not abort or fail a completed deletion.
+  }
+}
+
 /**
  * Contiguous prefix/suffix range pruning on `document_undo_entries` (D1 §2,
  * D3 §3, Testing Decisions §6). Must run inside the same delete transaction
@@ -952,10 +1271,15 @@ async function resolveUndoDocumentName(
  * - Deletes `state = 'undone' AND seq >= minReferencingUndoneSeq`
  * Preserves strictly newer `'applied'` and strictly earlier `'undone'` entries
  * with zero holes.
+ *
+ * Invokes `options.onUndoEntriesRemoved` (or the installed module-level hook)
+ * with the affected `(kind, documentId)` entries so `document-undo-blobs` GC
+ * can be scheduled (`ASTRA-DOC-BE-35`).
  */
 export async function pruneDocumentUndoReferences(
   userId: string,
-  undoHits: readonly UndoAssetReferenceDocument[]
+  undoHits: readonly UndoAssetReferenceDocument[],
+  options: PruneDocumentUndoReferencesOptions = {}
 ): Promise<void> {
   if (undoHits.length === 0 || !(await tableExists("document_undo_entries"))) {
     return;
@@ -964,20 +1288,31 @@ export async function pruneDocumentUndoReferences(
   const p2 = bindParam(2);
   const p3 = bindParam(3);
   const p4 = bindParam(4);
+  const removed: Array<{ kind: string; documentId: string }> = [];
   for (const hit of undoHits) {
+    let touched = false;
     if (hit.maxReferencingAppliedSeq !== null) {
       await executeRawQuery(
         `DELETE FROM document_undo_entries WHERE user_id = ${p1} AND kind = ${p2} AND document_id = ${p3} AND state = 'applied' AND seq <= ${p4}`,
         [userId, hit.kind, hit.documentId, hit.maxReferencingAppliedSeq]
       );
+      touched = true;
     }
     if (hit.minReferencingUndoneSeq !== null) {
       await executeRawQuery(
         `DELETE FROM document_undo_entries WHERE user_id = ${p1} AND kind = ${p2} AND document_id = ${p3} AND state = 'undone' AND seq >= ${p4}`,
         [userId, hit.kind, hit.documentId, hit.minReferencingUndoneSeq]
       );
+      touched = true;
+    }
+    if (touched) {
+      removed.push({ kind: hit.kind, documentId: hit.documentId });
     }
   }
+  await notifyUndoEntriesRemoved(
+    { userId, removed },
+    options.onUndoEntriesRemoved
+  );
 }
 
 /**
@@ -1349,8 +1684,23 @@ export async function findSavedDbAssetReferences(
   // document_id IN (deletedAssetIds)` (D3 §3, Testing Decisions §6).
   const undoHits: UndoAssetReferenceDocument[] = [];
   if (await tableExists("document_undo_entries")) {
+    const undoCols = await tableColumns("document_undo_entries");
+    const hasPayloadFormat = undoCols.has("payload_format");
+    const refSetCols = NORMALIZED_UNDO_REF_COLUMNS.filter((col) =>
+      undoCols.has(col)
+    );
+    const selectCols = [
+      "kind",
+      "document_id",
+      "seq",
+      "state",
+      ...(hasPayloadFormat ? ["payload_format"] : []),
+      "forward_payload",
+      "inverse_payload",
+      ...refSetCols
+    ];
     const { rows: undoRows } = await executeRawQuery(
-      `SELECT kind, document_id, seq, state, forward_payload, inverse_payload FROM document_undo_entries WHERE user_id = ${p1}`,
+      `SELECT ${selectCols.join(", ")} FROM document_undo_entries WHERE user_id = ${p1}`,
       [userId]
     );
     const byDoc = new Map<
@@ -1378,15 +1728,23 @@ export async function findSavedDbAssetReferences(
       if (!Number.isFinite(seq) || (state !== "applied" && state !== "undone")) {
         continue;
       }
+      const payloadFormat =
+        hasPayloadFormat && isString(row["payload_format"])
+          ? row["payload_format"]
+          : undefined;
       const foundRefs = new Set<string>();
+      for (const refCol of refSetCols) {
+        addNormalizedRefSetColumnValues(row[refCol], foundRefs);
+      }
       for (const col of ["forward_payload", "inverse_payload"] as const) {
         const value = row[col];
         if (value === null || value === undefined || value === "") {
           continue;
         }
         if (isString(value) || isRecord(value) || Array.isArray(value)) {
-          for (const id of findDocumentAssetReferences(value, {
-            storyboard: docKind === "storyboard"
+          for (const id of findUndoPayloadAssetReferences(value, {
+            documentKind: docKind,
+            payloadFormat
           })) {
             foundRefs.add(id);
           }
