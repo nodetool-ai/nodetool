@@ -63,7 +63,8 @@ describe("build-typescript-workspace compiler command", () => {
   it("uses the native TypeScript 7 executable directly", () => {
     const result = getTypeScriptBuildCommand(fixtureRoot, {
       cwd: fixtureRoot,
-      version: "7"
+      version: "7",
+      env: { NODE_OPTIONS: process.env.NODE_OPTIONS }
     });
     expect(result.command).toBe(
       join(
@@ -75,7 +76,9 @@ describe("build-typescript-workspace compiler command", () => {
         nativeExecutable
       )
     );
-    expect(result.args).toEqual(["--build"]);
+    expect(result.args).toEqual(["--build", "--singleThreaded"]);
     expect(result.env.NODE_OPTIONS).toBe(process.env.NODE_OPTIONS);
+    expect(result.env.GOMEMLIMIT).toBe("1GiB");
+    expect(result.env.GOGC).toBe("25");
   });
 });
