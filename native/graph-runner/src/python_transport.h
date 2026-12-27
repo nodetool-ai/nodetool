@@ -69,6 +69,10 @@ struct LaunchCandidate {
 // backslash escapes (used for NODETOOL_PYTHON_BRIDGE_CMD / NODETOOL_WORKER_CMD).
 [[nodiscard]] std::vector<std::string> splitCommandLine(std::string_view cmd);
 
+// Quotes a single UTF-8 argument for Windows CommandLineToArgvW parsing
+// (properly escaping embedded quotes and trailing/preceding backslashes).
+[[nodiscard]] std::string quoteWindowsCommandLineArg(std::string_view arg);
+
 // Discovers local Python worker launch candidates in priority order:
 // explicit command/args -> NODETOOL_PYTHON_BRIDGE_CMD -> NODETOOL_WORKER_CMD
 // -> NODETOOL_PYTHON -> active VIRTUAL_ENV / CONDA_PREFIX -> managed envs.

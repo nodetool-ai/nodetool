@@ -630,7 +630,7 @@ std::optional<std::vector<std::uint8_t>> PythonNodeExecutor::loadAssetBytes(
   if (config_.assetLocalPath && !assetLocalPathRoots_.empty()) {
     struct LocalPathWait {
       std::mutex mutex;
-      std::condition_variable cv;
+      std::condition_variable_any cv;
       bool done = false;
       std::string path;
     };
@@ -643,13 +643,11 @@ std::optional<std::vector<std::uint8_t>> PythonNodeExecutor::loadAssetBytes(
       }
       waitState->cv.notify_all();
     });
-    std::stop_callback stopWake(stop, [waitState] { waitState->cv.notify_all(); });
     std::string resolvedPath;
     {
       std::unique_lock lock(waitState->mutex);
-      waitState->cv.wait_for(lock, std::chrono::seconds(10), [&] {
-        return waitState->done || stop.stop_requested();
-      });
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+      waitState->cv.wait_until(lock, stop, deadline, [&] { return waitState->done; });
       if (waitState->done) resolvedPath = waitState->path;
     }
     if (!resolvedPath.empty()) {

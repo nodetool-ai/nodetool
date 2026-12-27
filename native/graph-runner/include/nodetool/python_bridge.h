@@ -4,12 +4,25 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace gr {
+
+// Structured error reported by a Python worker frame (`type == "error"`).
+// Keeps the diagnostic traceback separate from the user-visible error message.
+struct PythonWorkerError {
+  std::string requestId;
+  std::string nodeType;
+  std::string nodeId;
+  std::string rpcType;
+  std::string message;
+  std::string traceback;
+};
 
 // Configuration for the native C++ Python worker bridge (`python:*` host ops).
 //
@@ -34,15 +47,26 @@ struct PythonBridgeOptions {
   std::size_t maxFrameBytes = std::size_t{256} << 20U;
   // Max time to wait for worker startup (`NODETOOL_STDIO_READY` or WS open).
   std::chrono::milliseconds startupTimeout{20000};
-  // Max time to wait for `discover` and `worker.status` RPCs.
-  std::chrono::milliseconds statusTimeout{30000};
+  // Max time to wait for `discover` and `worker.status` RPCs (0 disables).
+  // When unset, resolves from NODETOOL_PYTHON_STATUS_TIMEOUT_MS (default 30s).
+  std::optional<std::chrono::milliseconds> statusTimeout;
   // Inactivity timeout for `execute` / `execute.stream` RPCs (0 disables).
   // Reset on every progress, update, chunk, or blob transfer frame.
-  std::chrono::milliseconds executeTimeout{std::chrono::minutes(12)};
-  // Bounded capacity of each stream's delivery queue (`python:stream_open`).
+  // When unset, resolves from NODETOOL_PYTHON_EXECUTE_TIMEOUT_MS (default 12m).
+  std::optional<std::chrono::milliseconds> executeTimeout;
+  // Maximum byte size for a single chunked result blob (v5 chunked-v1).
+  // When unset, resolves from NODETOOL_PYTHON_MAX_RESULT_BLOB_BYTES (default 2 GiB).
+  std::optional<std::uint64_t> maxResultBlobBytes;
+  // Bounded item capacity of each stream's delivery queue (`python:stream_open`).
   std::size_t maxStreamQueueItems = 256;
+  // Bounded retained byte capacity of each stream's delivery queue.
+  std::size_t maxStreamQueueBytes = std::size_t{64} << 20U;
   // Extra environment variables merged into a spawned local worker.
   std::map<std::string, std::string> workerEnv;
+  // Optional diagnostic callback invoked (outside internal bridge locks)
+  // whenever a worker returns an error frame, preserving `traceback` separately
+  // from the user-visible error message.
+  std::function<void(const PythonWorkerError&)> onWorkerError;
 };
 
 // Registers the nine binary asynchronous Python worker context operations on

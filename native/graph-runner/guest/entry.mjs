@@ -38,7 +38,12 @@ import {
 import { AUDIO_RUN_KEY, resolveAudioRun, supportsPlatform } from "@nodetool-ai/protocol";
 import { createContext } from "./host/context.mjs";
 import { outputValue } from "./host/output.mjs";
-import { connectPythonBridgeForGraph, resolvePythonNodeExecutor } from "./host/python.mjs";
+import {
+  connectPythonBridgeForGraph,
+  describePythonMeta,
+  resolvedPythonTypeEntry,
+  resolvePythonNodeExecutor
+} from "./host/python.mjs";
 import { compileRealtime, gpuCatalogJson } from "./realtime-compiler.mjs";
 import { fromJson, fromReply, fromWire, toJson, toWire, wireReply } from "./values.mjs";
 // `{ nodeType: [{ spec, name, reason, note }] }`: the unavailable exports of
@@ -76,79 +81,6 @@ const NEVER_ABORTED = {
 const newContext = (jobId, workflowId) => createContext(jobId, workflowId);
 let context = newContext("job", "wf");
 let pythonBridge = null;
-
-function pythonTypeMetadataToString(typeMeta) {
-  if (typeof typeMeta === "string") return typeMeta;
-  if (!typeMeta || typeof typeMeta.type !== "string") return "any";
-  const args = Array.isArray(typeMeta.type_args)
-    ? typeMeta.type_args.map(pythonTypeMetadataToString).filter(Boolean)
-    : [];
-  return args.length > 0 ? `${typeMeta.type}[${args.join(", ")}]` : typeMeta.type;
-}
-
-function pythonOutputCorrelation(meta) {
-  if (meta?.output_correlation && typeof meta.output_correlation === "object") {
-    return meta.output_correlation;
-  }
-  if (meta?.is_streaming_output) {
-    return Object.fromEntries(
-      (meta.outputs ?? [])
-        .filter((o) => typeof o?.name === "string" && o.name)
-        .map((o) => [o.name, { kind: "iteration", source: "__execution__" }])
-    );
-  }
-  return {};
-}
-
-function describePythonMeta(meta) {
-  const isStreamingInput = Boolean(meta?.is_streaming_input);
-  const isStreamingOutput = Boolean(meta?.is_streaming_output);
-  return {
-    is_streaming_input: isStreamingInput,
-    is_streaming_output: isStreamingOutput,
-    is_controlled: false,
-    is_join_node: false,
-    is_trigger: false,
-    retry_safe: false,
-    always_emit_output_updates: false,
-    audio_sink: false,
-    input_mode: isStreamingInput ? "streaming" : "buffered",
-    output_correlation: pythonOutputCorrelation(meta),
-    has_run: false
-  };
-}
-
-function resolvedPythonTypeEntry(meta) {
-  const propertyTypes = Object.fromEntries(
-    (meta.properties ?? [])
-      .filter((prop) => typeof prop?.name === "string" && prop.name)
-      .map((prop) => [prop.name, pythonTypeMetadataToString(prop.type)])
-  );
-  const outputs = Object.fromEntries(
-    (meta.outputs ?? [])
-      .filter((output) => typeof output?.name === "string" && output.name)
-      .map((output) => [output.name, pythonTypeMetadataToString(output.type)])
-  );
-  const isStreamingInput = Boolean(meta.is_streaming_input);
-  const isStreamingOutput = Boolean(meta.is_streaming_output);
-  return {
-    nodeType: meta.node_type,
-    propertyTypes,
-    outputs,
-    supportsDynamicInputs: Boolean(meta.is_dynamic),
-    descriptorDefaults: {
-      name: meta.title || meta.node_type,
-      is_streaming_input: isStreamingInput,
-      is_streaming_output: isStreamingOutput,
-      is_controlled: false,
-      is_join_node: false,
-      is_trigger: false,
-      retry_safe: false,
-      input_mode: isStreamingInput ? "streaming" : "buffered",
-      output_correlation: pythonOutputCorrelation(meta)
-    }
-  };
-}
 
 const contexts = new Map();
 const instances = new Map();
@@ -429,18 +361,21 @@ globalThis.__nodetool = {
     })());
   },
 
-  /** Closes the v4 Python job boundary for the finished run. */
+  /** Closes any active Python streams and the v4 Python job boundary for the finished run. */
   finishRun(reason) {
     return settle((async () => {
       const bridge = pythonBridge;
       pythonBridge = null;
-      if (bridge?.supportsJobLifecycle()) {
-        await bridge.jobEnd({
-          jobId: context.jobId,
-          workflowId: context.workflowId,
-          userId: context.userId,
-          reason: typeof reason === "string" && reason ? reason : "completed"
-        });
+      if (bridge) {
+        await bridge.closeActiveStreams();
+        if (bridge.supportsJobLifecycle()) {
+          await bridge.jobEnd({
+            jobId: context.jobId,
+            workflowId: context.workflowId,
+            userId: context.userId,
+            reason: typeof reason === "string" && reason ? reason : "completed"
+          });
+        }
       }
       return null;
     })());
@@ -514,7 +449,9 @@ globalThis.__nodetool = {
     const node = fromJson(nodeJson);
     const cls = classes.get(node.type);
     if (!cls) {
-      const executor = resolvePythonNodeExecutor(pythonBridge, node);
+      const executor = resolvePythonNodeExecutor(pythonBridge, node, {
+        prepareInputs: (inputs) => applyDynamicSlotTypes(node, inputs)
+      });
       if (!executor) throw new Error(`Unknown node type: ${node.type}`);
       const id = nextId++;
       instances.set(id, {
@@ -571,7 +508,11 @@ globalThis.__nodetool = {
   /** Drops a node instance or an unfinished generator. */
   release(id) {
     instances.delete(id);
+    const iterator = generators.get(id);
     generators.delete(id);
+    if (iterator && typeof iterator.return === "function") {
+      void Promise.resolve(iterator.return()).catch(() => {});
+    }
   },
 
   /** `initialize` | `preProcess` | `finalize` | `process`. */

@@ -28,6 +28,166 @@ function logWarn(message) {
   }
 }
 
+export function pythonTypeMetadataToString(typeMeta) {
+  if (typeof typeMeta === "string") return typeMeta;
+  if (!typeMeta || typeof typeMeta.type !== "string") return "any";
+  const args = Array.isArray(typeMeta.type_args)
+    ? typeMeta.type_args.map(pythonTypeMetadataToString).filter(Boolean)
+    : [];
+  return args.length > 0 ? `${typeMeta.type}[${args.join(", ")}]` : typeMeta.type;
+}
+
+export function pythonOutputCorrelation(meta) {
+  if (
+    meta?.output_correlation &&
+    typeof meta.output_correlation === "object" &&
+    !Array.isArray(meta.output_correlation) &&
+    Object.keys(meta.output_correlation).length > 0
+  ) {
+    return meta.output_correlation;
+  }
+  if (meta?.is_streaming_output) {
+    return Object.fromEntries(
+      (meta.outputs ?? [])
+        .filter((o) => typeof o?.name === "string" && o.name)
+        .map((o) => [o.name, { kind: "iteration", source: "__execution__", group: "stream" }])
+    );
+  }
+  return {};
+}
+
+export function pythonInputMode(meta) {
+  if (typeof meta?.input_mode === "string" && meta.input_mode.length > 0) {
+    return meta.input_mode;
+  }
+  return meta?.is_streaming_input ? "stream" : "buffered";
+}
+
+export function describePythonMeta(meta) {
+  const isStreamingInput = Boolean(meta?.is_streaming_input);
+  const isStreamingOutput = Boolean(meta?.is_streaming_output);
+  return {
+    is_streaming_input: isStreamingInput,
+    is_streaming_output: isStreamingOutput,
+    is_controlled: false,
+    is_join_node: false,
+    is_trigger: false,
+    retry_safe: false,
+    always_emit_output_updates: false,
+    audio_sink: false,
+    input_mode: pythonInputMode(meta),
+    output_correlation: pythonOutputCorrelation(meta),
+    has_run: isStreamingInput
+  };
+}
+
+export function resolvedPythonTypeEntry(meta) {
+  const propertyTypes = Object.fromEntries(
+    (meta.properties ?? [])
+      .filter((prop) => typeof prop?.name === "string" && prop.name)
+      .map((prop) => [prop.name, pythonTypeMetadataToString(prop.type)])
+  );
+  const outputs = Object.fromEntries(
+    (meta.outputs ?? [])
+      .filter((output) => typeof output?.name === "string" && output.name)
+      .map((output) => [output.name, pythonTypeMetadataToString(output.type)])
+  );
+  const isStreamingInput = Boolean(meta.is_streaming_input);
+  const isStreamingOutput = Boolean(meta.is_streaming_output);
+  return {
+    nodeType: meta.node_type,
+    propertyTypes,
+    outputs,
+    supportsDynamicInputs: Boolean(meta.is_dynamic),
+    descriptorDefaults: {
+      name: meta.title || meta.node_type,
+      is_streaming_input: isStreamingInput,
+      is_streaming_output: isStreamingOutput,
+      is_controlled: false,
+      is_join_node: false,
+      is_trigger: false,
+      retry_safe: false,
+      input_mode: pythonInputMode(meta),
+      output_correlation: pythonOutputCorrelation(meta)
+    }
+  };
+}
+
+function isListTypeString(typeString) {
+  if (typeof typeString !== "string") return false;
+  const s = typeString.trim();
+  const bracket = s.indexOf("[");
+  if (bracket === -1 || !s.endsWith("]")) return s === "list";
+  return s.slice(0, bracket) === "list";
+}
+
+function isNestedListTypeString(typeString) {
+  if (!isListTypeString(typeString)) return false;
+  const s = typeString.trim();
+  const open = s.indexOf("[");
+  const close = s.lastIndexOf("]");
+  if (open === -1 || close <= open) return false;
+  const inner = s.slice(open + 1, close);
+  let depth = 0;
+  let firstArg = inner;
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (ch === "[") depth += 1;
+    else if (ch === "]") depth -= 1;
+    else if (ch === "," && depth === 0) {
+      firstArg = inner.slice(0, i);
+      break;
+    }
+  }
+  return isListTypeString(firstArg);
+}
+
+function collapseStreamingHandleValues(values, propertyType) {
+  const isList = isListTypeString(propertyType);
+  if (values.length === 1) {
+    const value = values[0];
+    if (isList && !Array.isArray(value)) return [value];
+    return value;
+  }
+  if (isList && !isNestedListTypeString(propertyType)) {
+    const flattened = [];
+    for (const value of values) {
+      if (Array.isArray(value)) flattened.push(...value);
+      else flattened.push(value);
+    }
+    return flattened;
+  }
+  return values;
+}
+
+async function emitPythonOutputs(outputs, values, outputCorrelation, { skipNullish }) {
+  if (!values || typeof values !== "object") return;
+  const groupValues = {};
+  let hasGroupValues = false;
+  const aggregateEntries = [];
+  for (const [slot, value] of Object.entries(values)) {
+    if (skipNullish && (value === null || value === undefined)) continue;
+    if (outputCorrelation?.[slot]?.kind === "aggregate") {
+      aggregateEntries.push([slot, value]);
+    } else {
+      groupValues[slot] = value;
+      hasGroupValues = true;
+    }
+  }
+  if (hasGroupValues) {
+    if (typeof outputs.emitGroup === "function") {
+      await outputs.emitGroup(groupValues);
+    } else {
+      for (const [slot, value] of Object.entries(groupValues)) {
+        await outputs.emit(slot, value);
+      }
+    }
+  }
+  for (const [slot, value] of aggregateEntries) {
+    await outputs.emit(slot, value);
+  }
+}
+
 function abortError(message = "Run cancelled") {
   const error = new Error(message);
   error.name = "AbortError";
@@ -148,7 +308,7 @@ function buildExecuteRequest(config, inputs, context, mode) {
   return req;
 }
 
-async function openPythonStream(req, nodeType, signal) {
+async function openPythonStream(req, nodeType, signal, bridge) {
   const openPromise = invokeHostOp("python:stream_open", req);
   let opened;
   try {
@@ -157,7 +317,12 @@ async function openPythonStream(req, nodeType, signal) {
     openPromise.then(
       (res) => {
         if (isNonEmptyString(res?.streamId) && hostHas("python:stream_close")) {
-          void invokeHostOp("python:stream_close", { streamId: res.streamId }).catch(() => {});
+          const closePromise = invokeHostOp("python:stream_close", { streamId: res.streamId }).catch((closeErr) => {
+            logWarn(
+              `Python bridge stream_close failed for aborted open '${res.streamId}': ${closeErr instanceof Error ? closeErr.message : String(closeErr)}`
+            );
+          });
+          bridge?._trackCleanup?.(closePromise);
         }
       },
       () => {}
@@ -171,22 +336,37 @@ async function openPythonStream(req, nodeType, signal) {
   return streamId;
 }
 
-function createStreamCloser(streamId) {
+function createStreamCloser(streamId, bridge) {
   let closePromise = null;
-  return () => {
+  const closeStream = () => {
     if (!closePromise) {
-      closePromise = hostHas("python:stream_close")
-        ? invokeHostOp("python:stream_close", { streamId }).catch(() => {})
-        : Promise.resolve();
+      closePromise = (
+        hostHas("python:stream_close")
+          ? invokeHostOp("python:stream_close", { streamId }).catch((err) => {
+              logWarn(
+                `Python bridge stream_close failed for stream '${streamId}': ${err instanceof Error ? err.message : String(err)}`
+              );
+            })
+          : Promise.resolve()
+      ).finally(() => {
+        bridge?._unregisterStream?.(streamId, closeStream);
+      });
+      bridge?._trackCleanup?.(closePromise);
     }
     return closePromise;
   };
+  bridge?._registerStream?.(streamId, closeStream);
+  return closeStream;
 }
 
 class GuestPythonBridge {
-  constructor(protocolVersion, nodes) {
+  constructor(protocolVersion, nodes, options = {}) {
     this._connected = true;
     this._protocolVersion = typeof protocolVersion === "number" ? protocolVersion : 0;
+    this._supportsJobLifecycle =
+      typeof options?.supportsJobLifecycle === "boolean"
+        ? options.supportsJobLifecycle
+        : this._protocolVersion >= 4;
     this._nodes = Array.isArray(nodes) ? nodes : [];
     this._nodeMap = new Map();
     for (const meta of this._nodes) {
@@ -195,6 +375,8 @@ class GuestPythonBridge {
       }
     }
     this._pendingRequests = 0;
+    this._activeStreams = new Map();
+    this._pendingClosures = new Set();
   }
 
   get isConnected() {
@@ -224,10 +406,21 @@ class GuestPythonBridge {
   supportsJobLifecycle() {
     return (
       this._connected &&
-      this._protocolVersion >= 4 &&
+      this._supportsJobLifecycle &&
       hostHas("python:job_start") &&
       hostHas("python:job_end")
     );
+  }
+
+  async closeActiveStreams() {
+    const activeClosers = [...this._activeStreams.values()];
+    for (const closeStream of activeClosers) {
+      void closeStream();
+    }
+    while (this._pendingClosures.size > 0) {
+      const pending = [...this._pendingClosures];
+      await Promise.allSettled(pending);
+    }
   }
 
   async jobStart(job) {
@@ -277,13 +470,32 @@ class GuestPythonBridge {
     return out;
   }
 
-  close() {
-    if (!this._connected) return Promise.resolve();
+  async close() {
+    if (!this._connected) return;
     this._connected = false;
-    if (!hostHas("python:close")) return Promise.resolve();
-    return invokeHostOp("python:close", {}).catch((err) => {
+    await this.closeActiveStreams();
+    if (!hostHas("python:close")) return;
+    await invokeHostOp("python:close", {}).catch((err) => {
       logWarn(`Python bridge close failed: ${err instanceof Error ? err.message : String(err)}`);
     });
+  }
+
+  _registerStream(streamId, closeStream) {
+    this._activeStreams.set(streamId, closeStream);
+  }
+
+  _unregisterStream(streamId, closeStream) {
+    if (this._activeStreams.get(streamId) === closeStream) {
+      this._activeStreams.delete(streamId);
+    }
+  }
+
+  _trackCleanup(promise) {
+    const tracked = Promise.resolve(promise).finally(() => {
+      this._pendingClosures.delete(tracked);
+    });
+    this._pendingClosures.add(tracked);
+    return tracked;
   }
 
   _beginRequest() {
@@ -323,8 +535,8 @@ class GuestPythonNodeExecutor {
       }
 
       const req = buildExecuteRequest(this._config, inputs, context, "execute");
-      const streamId = await openPythonStream(req, this._config.nodeType, signal);
-      const closeStream = createStreamCloser(streamId);
+      const streamId = await openPythonStream(req, this._config.nodeType, signal, this._bridge);
+      const closeStream = createStreamCloser(streamId, this._bridge);
       const onAbort = () => {
         void closeStream();
       };
@@ -386,8 +598,8 @@ class GuestPythonNodeExecutor {
     this._bridge._beginRequest?.();
     try {
       const req = buildExecuteRequest(this._config, inputs, context, "stream");
-      const streamId = await openPythonStream(req, this._config.nodeType, signal);
-      const closeStream = createStreamCloser(streamId);
+      const streamId = await openPythonStream(req, this._config.nodeType, signal, this._bridge);
+      const closeStream = createStreamCloser(streamId, this._bridge);
       const onAbort = () => {
         void closeStream();
       };
@@ -442,6 +654,61 @@ class GuestPythonNodeExecutor {
   }
 }
 
+class StreamingInputGuestPythonNodeExecutor extends GuestPythonNodeExecutor {
+  async run(inputs, outputs, context) {
+    const signal = context?.signal ?? inputs?.signal;
+    throwIfAborted(signal);
+
+    const received = new Map();
+    for await (const [handle, envelope] of inputs.anyWithEnvelope()) {
+      throwIfAborted(signal);
+      let bucket = received.get(handle);
+      if (!bucket) {
+        bucket = [];
+        received.set(handle, bucket);
+      }
+      bucket.push(envelope);
+    }
+    throwIfAborted(signal);
+
+    const merged = {
+      ...(this._config.properties && typeof this._config.properties === "object"
+        ? this._config.properties
+        : {}),
+      ...(this._config.dynamicProperties && typeof this._config.dynamicProperties === "object"
+        ? this._config.dynamicProperties
+        : {})
+    };
+    for (const [handle, envelopes] of received.entries()) {
+      merged[handle] = collapseStreamingHandleValues(
+        envelopes.map((e) => e.data),
+        this._config.propertyTypes?.[handle]
+      );
+    }
+
+    const preparedInputs =
+      typeof this._config.prepareInputs === "function"
+        ? this._config.prepareInputs(merged)
+        : merged;
+
+    if (this._config.isStreamingOutput) {
+      for await (const chunk of this.genProcess(preparedInputs, context)) {
+        throwIfAborted(signal);
+        await emitPythonOutputs(outputs, chunk, this._config.outputCorrelation, {
+          skipNullish: true
+        });
+      }
+      return;
+    }
+
+    const result = await this.process(preparedInputs, context);
+    throwIfAborted(signal);
+    await emitPythonOutputs(outputs, result, this._config.outputCorrelation, {
+      skipNullish: false
+    });
+  }
+}
+
 /**
  * Connect the native C++ Python worker bridge for a graph when any node is not
  * resolved by the TS registry. Pure-TS graphs return `null` with zero host
@@ -475,7 +742,9 @@ export async function connectPythonBridgeForGraph(nodes, hasTsExecutor, options)
         : typeof response?.protocol_version === "number"
           ? response.protocol_version
           : 0;
-    return new GuestPythonBridge(protocolVersion, response?.nodes ?? []);
+    return new GuestPythonBridge(protocolVersion, response?.nodes ?? [], {
+      supportsJobLifecycle: response?.supportsJobLifecycle
+    });
   } catch (err) {
     const mapped = mapMissingRuntimeError(err);
     if (hasExplicitWsUrl) {
@@ -494,7 +763,7 @@ export async function connectPythonBridgeForGraph(nodes, hasTsExecutor, options)
  * C++ `PythonNodeExecutor` via `python:stream_open` / `python:stream_next` /
  * `python:stream_close`.
  */
-export function resolvePythonNodeExecutor(bridge, node) {
+export function resolvePythonNodeExecutor(bridge, node, options) {
   if (!bridge || !bridge.isConnected) {
     if (isNonEmptyString(node?.type) && isPythonNodeType(node.type)) {
       throw missingRuntimePackageError("Python worker", "python");
@@ -512,13 +781,36 @@ export function resolvePythonNodeExecutor(bridge, node) {
       .map((o) => [o?.name, typeof o?.type === "string" ? o.type : o?.type?.type])
       .filter(([name, type]) => isNonEmptyString(name) && isNonEmptyString(type))
   );
+  const propertyTypes = Object.fromEntries(
+    (meta?.properties ?? [])
+      .filter((prop) => isNonEmptyString(prop?.name))
+      .map((prop) => [prop.name, pythonTypeMetadataToString(prop.type)])
+  );
+  if (Array.isArray(node?.dynamic_inputs)) {
+    for (const slot of node.dynamic_inputs) {
+      if (isNonEmptyString(slot?.name) && !(slot.name in propertyTypes)) {
+        propertyTypes[slot.name] = pythonTypeMetadataToString(slot.type);
+      }
+    }
+  }
   const requiredSettings = Array.isArray(meta?.required_settings) ? [...meta.required_settings] : [];
-
-  return new GuestPythonNodeExecutor(bridge, {
+  const isStreamingInput = Boolean(meta?.is_streaming_input);
+  const config = {
     nodeType: node.type,
     nodeId: isNonEmptyString(node.id) ? node.id : undefined,
     outputTypes,
+    propertyTypes,
     requiredSettings,
-    requiresVramGb: typeof meta?.requires_vram_gb === "number" ? meta.requires_vram_gb : undefined
-  });
+    requiresVramGb: typeof meta?.requires_vram_gb === "number" ? meta.requires_vram_gb : undefined,
+    isStreamingInput,
+    isStreamingOutput: Boolean(meta?.is_streaming_output),
+    outputCorrelation: pythonOutputCorrelation(meta),
+    properties: node?.properties ?? node?.data ?? {},
+    dynamicProperties: node?.dynamic_properties ?? {},
+    prepareInputs: typeof options?.prepareInputs === "function" ? options.prepareInputs : undefined
+  };
+
+  return isStreamingInput
+    ? new StreamingInputGuestPythonNodeExecutor(bridge, config)
+    : new GuestPythonNodeExecutor(bridge, config);
 }

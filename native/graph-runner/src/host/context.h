@@ -28,10 +28,13 @@ class ContextCallRules {
   explicit ContextCallRules(const ContextOptions& options)
       : cancelled_(options.cancelled), maxPayloadBytes_(options.maxPayloadBytes), maxCalls_(options.maxCalls) {}
 
-  // Stream cleanup (`provider:<id>:close`) is permitted after cancellation and
-  // after the call budget. It still obeys the payload limits.
+  // Stream and job cleanup (`provider:<id>:close`, `python:stream_close`,
+  // `python:job_end`) is permitted after cancellation and after the call
+  // budget. It still obeys the payload limits.
   static bool isCleanup(const std::string& operation) {
-    return operation.starts_with("provider:") && operation.ends_with(":close");
+    return (operation.starts_with("provider:") && operation.ends_with(":close")) ||
+           operation == "python:stream_close" ||
+           operation == "python:job_end";
   }
 
   // Throws unless `operation` is granted in `grants`; returns its callback.

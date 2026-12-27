@@ -3,7 +3,14 @@ import { afterEach, describe, test } from "node:test";
 import { missingRuntimeDetailsOf, missingRuntimePackageOf } from "@nodetool-ai/protocol";
 import { fromReply, toBinaryWire } from "../values.mjs";
 import { MODULES } from "../module-contract.mjs";
-import { connectPythonBridgeForGraph, resolvePythonNodeExecutor } from "./python.mjs";
+import {
+  connectPythonBridgeForGraph,
+  describePythonMeta,
+  pythonInputMode,
+  pythonOutputCorrelation,
+  resolvedPythonTypeEntry,
+  resolvePythonNodeExecutor
+} from "./python.mjs";
 
 const ALL_PYTHON_OPS = [
   "python:connect",
@@ -587,5 +594,447 @@ describe("resolvePythonNodeExecutor", () => {
     const runtimeExports = MODULES["@nodetool-ai/runtime"].exports;
     assert.deepEqual(runtimeExports.connectPythonBridgeForGraph, { kind: "guest-impl", file: "host/python.mjs" });
     assert.deepEqual(runtimeExports.resolvePythonNodeExecutor, { kind: "guest-impl", file: "host/python.mjs" });
+  });
+});
+
+describe("ASTRA-PY-5: cancellation cleanup for python:stream_close and python:job_end", () => {
+  test("closes active streams paused between pulls and awaits stream_close before jobEnd under cancellation", async () => {
+    let cancelled = false;
+    let releaseClose = null;
+    const callOrder = [];
+
+    installMockHost({
+      "python:connect": () => ({
+        connected: true,
+        protocolVersion: 4,
+        nodes: [
+          {
+            node_type: "py.SlowStream",
+            outputs: [{ name: "text", type: { type: "str" } }],
+            required_settings: [],
+            is_streaming_output: true
+          }
+        ]
+      }),
+      "python:job_start": () => {
+        callOrder.push("job_start");
+        return { ok: true };
+      },
+      "python:stream_open": () => {
+        if (cancelled) throw new Error("Run cancelled");
+        callOrder.push("stream_open");
+        return { streamId: "stream-paused" };
+      },
+      "python:stream_next": () => {
+        if (cancelled) throw new Error("Run cancelled");
+        callOrder.push("stream_next");
+        return { kind: "chunk", outputs: { text: "chunk-1" } };
+      },
+      "python:stream_close": (req) => {
+        callOrder.push(`stream_close:start:${req.streamId}`);
+        return new Promise((resolve) => {
+          releaseClose = () => {
+            callOrder.push(`stream_close:end:${req.streamId}`);
+            resolve({ ok: true });
+          };
+        });
+      },
+      "python:job_end": (req) => {
+        callOrder.push(`job_end:${req.reason}`);
+        return { ok: true };
+      }
+    });
+
+    const bridge = await connectPythonBridgeForGraph([{ type: "py.SlowStream" }], () => false);
+    await bridge.jobStart({ jobId: "job-cancel", workflowId: "wf-cancel" });
+
+    const executor = resolvePythonNodeExecutor(bridge, { id: "n-stream", type: "py.SlowStream" });
+    const controller = new AbortController();
+    const iter = executor.genProcess({}, { signal: controller.signal });
+
+    // Pull first chunk so the generator is now paused at `yield` with NO in-flight stream_next.
+    const first = await iter.next();
+    assert.equal(first.done, false);
+    assert.deepEqual(first.value, { text: "chunk-1" });
+
+    // Cancel the run while paused between pulls.
+    cancelled = true;
+    controller.abort(Object.assign(new Error("Run cancelled"), { name: "AbortError" }));
+
+    // Abandon the generator (mirrors entry.mjs release() on cancelled GuestFrames).
+    const returnPromise = iter.return();
+
+    // Finish run: must await in-flight stream_close BEFORE sending job_end.
+    const finishPromise = (async () => {
+      await bridge.closeActiveStreams();
+      await bridge.jobEnd({ jobId: "job-cancel", workflowId: "wf-cancel", reason: "cancelled" });
+    })();
+
+    while (!releaseClose) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.equal(callOrder.includes("job_end:cancelled"), false);
+
+    releaseClose();
+    await Promise.all([returnPromise, finishPromise]);
+
+    assert.deepEqual(callOrder, [
+      "job_start",
+      "stream_open",
+      "stream_next",
+      "stream_close:start:stream-paused",
+      "stream_close:end:stream-paused",
+      "job_end:cancelled"
+    ]);
+    assert.equal(bridge.pendingRequestCount, 0);
+  });
+
+  test("logs warning when python:stream_close fails without masking the abort error", async () => {
+    let releaseNext = null;
+    const { logs } = installMockHost({
+      "python:connect": () => ({
+        connected: true,
+        protocolVersion: 4,
+        nodes: [{ node_type: "py.FailClose", outputs: [], required_settings: [] }]
+      }),
+      "python:stream_open": () => ({ streamId: "stream-err" }),
+      "python:stream_next": () =>
+        new Promise((resolve) => {
+          releaseNext = resolve;
+        }),
+      "python:stream_close": () => {
+        throw new Error("stream close rejected");
+      }
+    });
+
+    const bridge = await connectPythonBridgeForGraph([{ type: "py.FailClose" }], () => false);
+    const executor = resolvePythonNodeExecutor(bridge, { id: "n-err", type: "py.FailClose" });
+    const controller = new AbortController();
+    const pending = executor.process({}, { signal: controller.signal });
+
+    while (!releaseNext) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    controller.abort(Object.assign(new Error("cancelled"), { name: "AbortError" }));
+    await assert.rejects(pending, /cancelled/);
+    releaseNext({ kind: "done" });
+
+    assert.ok(logs.some((entry) => entry.level === "warn" && entry.message.includes("stream close rejected")));
+  });
+
+  test("respects explicit supportsJobLifecycle: false from python:connect", async () => {
+    const { calls } = installMockHost({
+      "python:connect": () => ({
+        connected: true,
+        protocolVersion: 4,
+        supportsJobLifecycle: false,
+        nodes: [{ node_type: "py.NoStatus", outputs: [], required_settings: [] }]
+      })
+    });
+
+    const bridge = await connectPythonBridgeForGraph([{ type: "py.NoStatus" }], () => false);
+    assert.equal(bridge.supportsJobLifecycle(), false);
+    await bridge.jobStart({ jobId: "j-nostatus" });
+    await bridge.jobEnd({ jobId: "j-nostatus", reason: "completed" });
+    assert.deepEqual(calls.map((c) => c.op), ["python:connect"]);
+  });
+});
+
+describe("ASTRA-PY-7: streaming-input Python nodes preserve connected inputs", () => {
+  function makeMockInputs(envelopes, signal) {
+    return {
+      signal,
+      async *anyWithEnvelope() {
+        for (const [handle, data, lineage = {}] of envelopes) {
+          yield [handle, { data, correlation_lineage: lineage }];
+        }
+      }
+    };
+  }
+
+  function makeMockOutputs() {
+    const groups = [];
+    const emits = [];
+    const collected = {};
+    return {
+      groups,
+      emits,
+      collected,
+      async emitGroup(values) {
+        groups.push({ ...values });
+        Object.assign(collected, values);
+      },
+      async emit(slot, value) {
+        emits.push({ slot, value });
+        collected[slot] = value;
+      }
+    };
+  }
+
+  test("describePythonMeta and resolvedPythonTypeEntry report has_run: true and input_mode: 'stream' for streaming-input nodes", () => {
+    const streamInMeta = {
+      node_type: "py.CollectText",
+      title: "Collect Text",
+      is_streaming_input: true,
+      is_streaming_output: false,
+      properties: [{ name: "items", type: { type: "list", type_args: [{ type: "str" }] } }],
+      outputs: [{ name: "summary", type: { type: "str" } }]
+    };
+    const desc = describePythonMeta(streamInMeta);
+    assert.equal(desc.is_streaming_input, true);
+    assert.equal(desc.has_run, true);
+    assert.equal(desc.input_mode, "stream");
+
+    const resolved = resolvedPythonTypeEntry(streamInMeta);
+    assert.equal(resolved.descriptorDefaults.is_streaming_input, true);
+    assert.equal(resolved.descriptorDefaults.input_mode, "stream");
+    assert.equal(resolved.propertyTypes.items, "list[str]");
+
+    const bufferedMeta = {
+      node_type: "py.Buffered",
+      is_streaming_input: false,
+      is_streaming_output: false,
+      properties: [],
+      outputs: []
+    };
+    assert.equal(describePythonMeta(bufferedMeta).has_run, false);
+    assert.equal(describePythonMeta(bufferedMeta).input_mode, "buffered");
+    assert.equal(pythonInputMode({ is_streaming_input: true, input_mode: "controlled" }), "controlled");
+  });
+
+  test("run() consumes connected input envelopes, merges with node properties, and emits outputs without dropping inputs", async () => {
+    let capturedInputs = null;
+    installMockHost({
+      "python:connect": () => ({
+        connected: true,
+        protocolVersion: 4,
+        nodes: [
+          {
+            node_type: "py.StreamInputAgg",
+            is_streaming_input: true,
+            is_streaming_output: false,
+            properties: [
+              { name: "prompt", type: { type: "str" } },
+              { name: "items", type: { type: "list", type_args: [{ type: "str" }] } },
+              { name: "nested", type: { type: "list", type_args: [{ type: "list", type_args: [{ type: "int" }] }] } },
+              { name: "prefix", type: { type: "str" } }
+            ],
+            outputs: [{ name: "result", type: { type: "str" } }],
+            output_correlation: {
+              result: { kind: "aggregate", source: "items", collapse: "innermost" }
+            },
+            required_settings: []
+          }
+        ]
+      }),
+      "python:stream_open": (req) => {
+        capturedInputs = req.inputs;
+        return { streamId: "stream-in-1" };
+      },
+      "python:stream_next": () => ({
+        kind: "result",
+        outputs: { result: `${capturedInputs.prefix}:${capturedInputs.prompt}:${capturedInputs.items.join(",")}` }
+      }),
+      "python:stream_close": () => ({ ok: true })
+    });
+
+    const bridge = await connectPythonBridgeForGraph([{ type: "py.StreamInputAgg" }], () => false);
+    const executor = resolvePythonNodeExecutor(
+      bridge,
+      {
+        id: "agg-1",
+        type: "py.StreamInputAgg",
+        properties: { prefix: "P", prompt: "default-prompt" },
+        dynamic_properties: { extra: 7 }
+      },
+      {
+        prepareInputs: (raw) => ({ ...raw, prepared: true })
+      }
+    );
+
+    assert.equal(typeof executor.run, "function");
+    const inputs = makeMockInputs([
+      ["prompt", "connected-prompt"],
+      ["items", "a"],
+      ["items", ["b", "c"]],
+      ["nested", [1, 2]],
+      ["nested", [3, 4]]
+    ]);
+    const outputs = makeMockOutputs();
+
+    await executor.run(inputs, outputs, { jobId: "j-agg", workflowId: "wf-agg" });
+
+    assert.deepEqual(capturedInputs, {
+      prefix: "P",
+      prompt: "connected-prompt",
+      extra: 7,
+      items: ["a", "b", "c"],
+      nested: [[1, 2], [3, 4]],
+      prepared: true
+    });
+    // Aggregate slot is emitted via outputs.emit() so Actor collapses lineage.
+    assert.deepEqual(outputs.emits, [{ slot: "result", value: "P:connected-prompt:a,b,c" }]);
+    assert.deepEqual(outputs.collected, { result: "P:connected-prompt:a,b,c" });
+  });
+
+  test("run() supports streaming-input + streaming-output Python nodes and emits chunks via emitGroup", async () => {
+    const chunks = [
+      { kind: "chunk", outputs: { image: "img-0", caption: "cap-0", ignored: null } },
+      { kind: "chunk", outputs: { image: "img-1", caption: "cap-1" } },
+      { kind: "done" }
+    ];
+    let capturedInputs = null;
+    installMockHost({
+      "python:connect": () => ({
+        connected: true,
+        protocolVersion: 4,
+        nodes: [
+          {
+            node_type: "py.StreamBoth",
+            is_streaming_input: true,
+            is_streaming_output: true,
+            properties: [{ name: "tokens", type: { type: "str" } }],
+            outputs: [
+              { name: "image", type: { type: "ImageRef" } },
+              { name: "caption", type: { type: "str" } }
+            ],
+            required_settings: []
+          }
+        ]
+      }),
+      "python:stream_open": (req) => {
+        capturedInputs = req.inputs;
+        return { streamId: "stream-both" };
+      },
+      "python:stream_next": () => chunks.shift() ?? { kind: "done" },
+      "python:stream_close": () => ({ ok: true })
+    });
+
+    const bridge = await connectPythonBridgeForGraph([{ type: "py.StreamBoth" }], () => false);
+    const executor = resolvePythonNodeExecutor(bridge, { id: "sb-1", type: "py.StreamBoth", properties: {} });
+    const inputs = makeMockInputs([
+      ["tokens", "tok-1"],
+      ["tokens", "tok-2"]
+    ]);
+    const outputs = makeMockOutputs();
+
+    await executor.run(inputs, outputs, {});
+    assert.deepEqual(capturedInputs, { tokens: ["tok-1", "tok-2"] });
+    assert.deepEqual(outputs.groups, [
+      { image: "img-0", caption: "cap-0" },
+      { image: "img-1", caption: "cap-1" }
+    ]);
+  });
+
+  test("run() aborts cleanly without invoking python:stream_open when cancelled during input drain", async () => {
+    let openCalls = 0;
+    installMockHost({
+      "python:connect": () => ({
+        connected: true,
+        protocolVersion: 4,
+        nodes: [
+          {
+            node_type: "py.StreamInCancel",
+            is_streaming_input: true,
+            properties: [{ name: "x", type: { type: "str" } }],
+            outputs: [],
+            required_settings: []
+          }
+        ]
+      }),
+      "python:stream_open": () => {
+        openCalls += 1;
+        return { streamId: "never" };
+      }
+    });
+
+    const bridge = await connectPythonBridgeForGraph([{ type: "py.StreamInCancel" }], () => false);
+    const executor = resolvePythonNodeExecutor(bridge, { id: "sc-1", type: "py.StreamInCancel", properties: {} });
+    const controller = new AbortController();
+    const inputs = {
+      signal: controller.signal,
+      async *anyWithEnvelope() {
+        yield ["x", { data: "partial", correlation_lineage: {} }];
+        controller.abort(Object.assign(new Error("cancelled while draining"), { name: "AbortError" }));
+      }
+    };
+    const outputs = makeMockOutputs();
+
+    await assert.rejects(executor.run(inputs, outputs, { signal: controller.signal }), /cancelled while draining/);
+    assert.equal(openCalls, 0);
+  });
+
+  test("non-streaming-input Python executor does not expose run()", async () => {
+    installMockHost({
+      "python:connect": () => ({
+        connected: true,
+        protocolVersion: 4,
+        nodes: [{ node_type: "py.Regular", is_streaming_input: false, outputs: [], required_settings: [] }]
+      })
+    });
+
+    const bridge = await connectPythonBridgeForGraph([{ type: "py.Regular" }], () => false);
+    const executor = resolvePythonNodeExecutor(bridge, { id: "reg-1", type: "py.Regular" });
+    assert.equal(executor.run, undefined);
+  });
+});
+
+describe("ASTRA-PY-24: default streaming correlation shares a group across outputs", () => {
+  test("assigns a shared iteration group to all outputs of a streaming Python node without explicit output_correlation", () => {
+    const meta = {
+      node_type: "py.StreamPair",
+      title: "Stream Pair",
+      is_streaming_output: true,
+      properties: [],
+      outputs: [
+        { name: "image", type: { type: "ImageRef" } },
+        { name: "caption", type: { type: "str" } }
+      ]
+    };
+
+    const corr = pythonOutputCorrelation(meta);
+    assert.deepEqual(corr, {
+      image: { kind: "iteration", source: "__execution__", group: "stream" },
+      caption: { kind: "iteration", source: "__execution__", group: "stream" }
+    });
+    assert.equal(corr.image.group, corr.caption.group);
+    assert.deepEqual(describePythonMeta(meta).output_correlation, corr);
+    assert.deepEqual(resolvedPythonTypeEntry(meta).descriptorDefaults.output_correlation, corr);
+
+    // Empty output_correlation object still falls back to the shared streaming group.
+    assert.deepEqual(pythonOutputCorrelation({ ...meta, output_correlation: {} }), corr);
+  });
+
+  test("preserves explicitly supplied output_correlation verbatim", () => {
+    const explicit = {
+      image: { kind: "iteration", source: "__execution__", group: "frames" },
+      caption: { kind: "iteration", source: "__execution__", group: "frames" },
+      summary: { kind: "single", source: "__execution__" }
+    };
+    const meta = {
+      node_type: "py.ExplicitCorr",
+      is_streaming_output: true,
+      outputs: [
+        { name: "image", type: { type: "ImageRef" } },
+        { name: "caption", type: { type: "str" } },
+        { name: "summary", type: { type: "str" } }
+      ],
+      output_correlation: explicit
+    };
+
+    assert.deepEqual(pythonOutputCorrelation(meta), explicit);
+    assert.deepEqual(describePythonMeta(meta).output_correlation, explicit);
+    assert.deepEqual(resolvedPythonTypeEntry(meta).descriptorDefaults.output_correlation, explicit);
+  });
+
+  test("returns empty correlation for non-streaming outputs without explicit metadata", () => {
+    assert.deepEqual(
+      pythonOutputCorrelation({
+        node_type: "py.Static",
+        is_streaming_output: false,
+        outputs: [{ name: "out", type: { type: "str" } }]
+      }),
+      {}
+    );
   });
 });

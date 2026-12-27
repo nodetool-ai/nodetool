@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
+#include <charconv>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -28,6 +30,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace gr {
@@ -38,8 +41,17 @@ using Clock = std::chrono::steady_clock;
 
 constexpr int kMinBridgeProtocolVersion = 1;
 constexpr int kBridgeProtocolVersion = 6;
-constexpr std::uint64_t kMaxResultBlobBytes = std::uint64_t{2} << 30U;
+constexpr std::chrono::milliseconds kDefaultStatusTimeout{30000};
+constexpr std::chrono::milliseconds kDefaultExecuteTimeout{std::chrono::minutes(12)};
+constexpr std::uint64_t kDefaultMaxResultBlobBytes = std::uint64_t{2} << 30U;
 constexpr std::size_t kMinPythonBridgePayloadBytes = std::size_t{64} << 20U;
+constexpr auto kOrphanedRunPollInterval = std::chrono::milliseconds(250);
+
+struct ResolvedLimits {
+  std::chrono::milliseconds statusTimeout = kDefaultStatusTimeout;
+  std::chrono::milliseconds executeTimeout = kDefaultExecuteTimeout;
+  std::uint64_t maxResultBlobBytes = kDefaultMaxResultBlobBytes;
+};
 
 std::string randomUuid() {
   std::array<std::uint8_t, 16> bytes{};
@@ -66,6 +78,67 @@ std::string getEnvTrimmed(const char* name) {
   s.erase(s.begin(), std::find_if_not(s.begin(), s.end(), isSpace));
   s.erase(std::find_if_not(s.rbegin(), s.rend(), isSpace).base(), s.end());
   return s;
+}
+
+std::optional<std::uint64_t> parseEnvNonNegativeUint64(const char* name) {
+  const std::string raw = getEnvTrimmed(name);
+  if (raw.empty()) return std::nullopt;
+  std::uint64_t parsed = 0;
+  const auto [ptr, ec] = std::from_chars(raw.data(), raw.data() + raw.size(), parsed);
+  if (ec != std::errc{} || ptr != raw.data() + raw.size()) {
+    return std::nullopt;
+  }
+  return parsed;
+}
+
+ResolvedLimits resolveLimits(const PythonBridgeOptions& opts) {
+  ResolvedLimits out;
+  if (opts.statusTimeout.has_value()) {
+    out.statusTimeout = std::max(std::chrono::milliseconds(0), *opts.statusTimeout);
+  } else if (const auto envMs = parseEnvNonNegativeUint64("NODETOOL_PYTHON_STATUS_TIMEOUT_MS"); envMs.has_value()) {
+    out.statusTimeout = std::chrono::milliseconds(static_cast<std::chrono::milliseconds::rep>(
+        std::min<std::uint64_t>(*envMs, static_cast<std::uint64_t>(std::chrono::hours(24).count()) * 3600000ULL)));
+  }
+
+  if (opts.executeTimeout.has_value()) {
+    out.executeTimeout = std::max(std::chrono::milliseconds(0), *opts.executeTimeout);
+  } else if (const auto envMs = parseEnvNonNegativeUint64("NODETOOL_PYTHON_EXECUTE_TIMEOUT_MS"); envMs.has_value()) {
+    out.executeTimeout = std::chrono::milliseconds(static_cast<std::chrono::milliseconds::rep>(
+        std::min<std::uint64_t>(*envMs, static_cast<std::uint64_t>(std::chrono::hours(24).count()) * 3600000ULL)));
+  }
+
+  if (opts.maxResultBlobBytes.has_value()) {
+    out.maxResultBlobBytes = *opts.maxResultBlobBytes;
+  } else if (const auto envBytes = parseEnvNonNegativeUint64("NODETOOL_PYTHON_MAX_RESULT_BLOB_BYTES");
+             envBytes.has_value()) {
+    out.maxResultBlobBytes = *envBytes;
+  }
+  return out;
+}
+
+void appendKeyField(std::string& key, std::string_view value) {
+  key += std::to_string(value.size());
+  key.push_back(':');
+  key.append(value);
+  key.push_back(';');
+}
+
+std::string buildTargetKey(const PythonBridgeOptions& opts) {
+  std::string key;
+  appendKeyField(key, opts.wsUrl);
+  appendKeyField(key, opts.workerToken);
+  appendKeyField(key, opts.command);
+  appendKeyField(key, std::to_string(opts.args.size()));
+  for (const auto& a : opts.args) appendKeyField(key, a);
+  appendKeyField(key, std::to_string(opts.extraWorkerArgs.size()));
+  for (const auto& a : opts.extraWorkerArgs) appendKeyField(key, a);
+  appendKeyField(key, std::to_string(opts.workerEnv.size()));
+  for (const auto& [k, v] : opts.workerEnv) {
+    appendKeyField(key, k);
+    appendKeyField(key, v);
+  }
+  appendKeyField(key, std::to_string(opts.maxFrameBytes));
+  return key;
 }
 
 host::ContextResult jsonToContextResult(Json value) {
@@ -166,13 +239,22 @@ struct BlobTransfer {
 
 struct StreamQueueItem {
   bool isEvent = false;
+  std::size_t bytes = 0;
   host::ContextResult result;
+};
+
+struct PendingSyncRpc {
+  std::string rpcType;
+  std::function<void(bool, Json, std::string)> callback;
 };
 
 // Active execute / execute.stream / RPC request routed by `request_id`.
 struct PendingRpc {
   enum class Kind { SimpleRpc, Execute, Stream };
+  enum class SendState { Sending, Sent };
   Kind kind = Kind::SimpleRpc;
+  SendState sendState = SendState::Sending;     // guarded by PythonBridgeState::mutex_
+  std::atomic<bool> cancelDeferred{false};      // set when cancel arrives while Sending
   std::string requestId;
   std::string streamId;  // populated for Kind::Stream
   std::string nodeType;
@@ -198,25 +280,46 @@ struct StreamState {
   std::string streamId;
   std::string requestId;
   std::string nodeType;
+  std::string jobId;
+  std::weak_ptr<const host::RunTag> runTag;
+  bool hasRunTag = false;
   bool isStreamMode = false;
   std::size_t emittedChunks = 0;
+  std::size_t queuedBytes = 0;
   bool ended = false;
+  bool overflowed = false;
   std::deque<StreamQueueItem> items;
   std::shared_ptr<PendingCompletion> waiter;
 };
+
+struct CloseTransportTask {
+  std::shared_ptr<python::PythonTransport> transport;
+};
+
+struct SendCancelTask {
+  std::shared_ptr<python::PythonTransport> transport;
+  std::string requestId;
+};
+
+using MaintenanceTask = std::variant<CloseTransportTask, SendCancelTask>;
 
 // Persistent Python worker protocol v4/v5 bridge state shared by the nine
 // registered `python:*` binary async context operations.
 //
 // Thread affinity: thread-safe.
+// - `shutdownMutex_` serializes terminal `shutdown()` calls (once-only).
+// - `connectMutex_` serializes transport startup and discovery so concurrent
+//   `python:connect` calls coalesce cleanly and never observe partial metadata.
 // - `mutex_` guards connection metadata, `transport_`, `pending_`, `streams_`,
-//   and `connectWaiters_`.
-// - `connectMutex_` serializes transport startup so concurrent `python:connect`
-//   calls coalesce cleanly.
-// - `watchdogThread_` (std::jthread) enforces inactivity-reset timeouts without
-//   blocking the transport reader thread.
-// - Callbacks (`ContextCompletion`, `Transport::sendFrame`, file I/O) are NEVER
-//   invoked while holding `mutex_`.
+//   and `syncPending_`.
+// - `maintenanceMutex_` guards `maintenanceQueue_` consumed by `maintenanceThread_`.
+// - `watchdogThread_` (std::jthread) enforces inactivity-reset timeouts and
+//   run-scoped stream retirement without blocking on transport writes.
+// - `maintenanceThread_` (std::jthread) executes best-effort cancel sends and
+//   asynchronous child reaping on unexpected disconnect without blocking the
+//   watchdog or joining reader threads from themselves.
+// - Callbacks (`ContextCompletion`, `Transport::sendFrame`, `onWorkerError`,
+//   file I/O) are NEVER invoked while holding `mutex_`.
 class PythonBridgeState final : public std::enable_shared_from_this<PythonBridgeState> {
 public:
   PythonBridgeState(PythonBridgeOptions options, python::ExecutorHostConfig hostConfig)
@@ -239,16 +342,39 @@ public:
   PythonBridgeState& operator=(PythonBridgeState&&) = delete;
 
   void startWatchdog() {
+    maintenanceThread_ = std::jthread([this](std::stop_token st) { runMaintenance(st); });
     watchdogThread_ = std::jthread([this](std::stop_token st) { runWatchdog(st); });
   }
 
   void shutdown() {
+    std::lock_guard shutdownLock(shutdownMutex_);
+    {
+      std::lock_guard lock(mutex_);
+      if (shuttingDown_) return;
+      shuttingDown_ = true;
+    }
+    shutdownStop_.request_stop();
+    watchdogCv_.notify_all();
+    closeTransportAndFailAll("Python bridge closed");
+
+    // Drain any in-flight handleConnect() (already woken by shutdownStop_) so
+    // no transport can be spawned or published after shutdown() returns.
+    {
+      std::lock_guard connectLock(connectMutex_);
+      closeTransportAndFailAll("Python bridge closed");
+    }
+
     watchdogThread_.request_stop();
     watchdogCv_.notify_all();
-    if (watchdogThread_.joinable()) {
+    if (watchdogThread_.joinable() && watchdogThread_.get_id() != std::this_thread::get_id()) {
       watchdogThread_.join();
     }
-    closeTransportAndFailAll("Python bridge closed");
+
+    maintenanceThread_.request_stop();
+    maintenanceCv_.notify_all();
+    if (maintenanceThread_.joinable() && maintenanceThread_.get_id() != std::this_thread::get_id()) {
+      maintenanceThread_.join();
+    }
   }
 
   // ── 1. python:connect ──────────────────────────────────────────────────
@@ -265,17 +391,22 @@ public:
     }
 
     PythonBridgeOptions opts = resolveConnectOptions(req);
-    const std::string targetKey = opts.wsUrl + "\x1f" + opts.command;
+    const ResolvedLimits limits = resolveLimits(opts);
+    const std::string targetKey = buildTargetKey(opts);
 
-    // Fast path: already connected to the same target.
+    // Fast path: only succeeds after discovery and status negotiation completed.
     {
       std::optional<host::ContextResult> cached;
       {
         std::lock_guard lock(mutex_);
-        if (connected_ && transport_ && transport_->isConnected() && connectedTargetKey_ == targetKey) {
+        if (shuttingDown_) {
+          cached.emplace(host::ContextResult::error("Python bridge closed"));
+        } else if (connected_ && transport_ && transport_->isConnected() && connectedTargetKey_ == targetKey) {
           cached.emplace(host::ContextResult::value(Json{
               {"connected", true},
-              {"protocolVersion", protocolVersion_},
+              {"protocolVersion", statusProtocolVersion_},
+              {"discoverProtocolVersion", discoverProtocolVersion_},
+              {"supportsJobLifecycle", statusProtocolVersion_ >= 4},
               {"nodes", discoveredNodes_},
           }.dump()));
         }
@@ -292,28 +423,42 @@ public:
       std::lock_guard connectLock(connectMutex_);
       {
         std::lock_guard lock(mutex_);
-        if (connected_ && transport_ && transport_->isConnected() && connectedTargetKey_ == targetKey) {
+        if (shuttingDown_) {
+          result.emplace(host::ContextResult::error("Python bridge closed"));
+        } else if (connected_ && transport_ && transport_->isConnected() && connectedTargetKey_ == targetKey) {
           result.emplace(host::ContextResult::value(Json{
               {"connected", true},
-              {"protocolVersion", protocolVersion_},
+              {"protocolVersion", statusProtocolVersion_},
+              {"discoverProtocolVersion", discoverProtocolVersion_},
+              {"supportsJobLifecycle", statusProtocolVersion_ >= 4},
               {"nodes", discoveredNodes_},
           }.dump()));
         }
       }
       if (!result) {
+        // Combine caller stop token with bridge shutdown stop token so shutdown
+        // aborts an in-progress connection startup immediately.
+        std::stop_source combinedStop;
+        std::stop_callback linkCaller(stop, [&combinedStop] { combinedStop.request_stop(); });
+        std::stop_callback linkShutdown(shutdownStop_.get_token(), [&combinedStop] { combinedStop.request_stop(); });
+
         // Tear down any previous connection before opening the new one.
         closeTransportAndFailAll("Python bridge reconnecting");
 
         std::weak_ptr<PythonBridgeState> weak = weak_from_this();
+        // Shared cell holding the raw transport pointer as an opaque identity
+        // tag (never dereferenced) so late disconnects from an older transport
+        // never tear down a newer connection.
+        auto transportId = std::make_shared<std::atomic<const python::PythonTransport*>>(nullptr);
         python::TransportHandlers handlers;
         handlers.onMessage = [weak](std::vector<std::uint8_t> payloadBytes) {
           if (auto self = weak.lock()) {
             self->onTransportMessage(std::move(payloadBytes));
           }
         };
-        handlers.onDisconnect = [weak](std::string reason) {
+        handlers.onDisconnect = [weak, transportId](std::string reason) {
           if (auto self = weak.lock()) {
-            self->onTransportDisconnect(std::move(reason));
+            self->onTransportDisconnect(std::move(reason), transportId->load(std::memory_order_acquire));
           }
         };
 
@@ -331,23 +476,45 @@ public:
               python::createStdioTransport(opts, std::move(handlers)));
         }
 
-        if (!result && !newTransport->start(stop, error)) {
+        if (newTransport) {
+          transportId->store(newTransport.get(), std::memory_order_release);
+        }
+
+        if (!result && !newTransport->start(combinedStop.get_token(), error)) {
           newTransport->close();
           result.emplace(host::ContextResult::error(error));
         }
 
         if (!result) {
+          // Install transport for discovery RPCs while keeping `connected_ = false`
+          // so concurrent callers wait on `connectMutex_` until discovery completes.
+          bool abortedByShutdown = false;
           {
             std::lock_guard lock(mutex_);
-            transport_ = newTransport;
-            activeOptions_ = opts;
-            connectedTargetKey_ = targetKey;
-            connected_ = true;
+            if (shuttingDown_) {
+              abortedByShutdown = true;
+            } else {
+              transport_ = newTransport;
+              activeOptions_ = opts;
+              activeLimits_ = limits;
+              connectedTargetKey_.clear();
+              connected_ = false;
+              discoverProtocolVersion_ = 0;
+              statusProtocolVersion_ = 0;
+              discoveredNodes_ = Json::array();
+            }
           }
+          if (abortedByShutdown) {
+            newTransport->close();
+            result.emplace(host::ContextResult::error("Python bridge closed"));
+          }
+        }
 
-          // Run `discover` RPC (bounded by statusTimeout).
+        if (!result) {
+          // Run `discover` RPC (bounded by resolved statusTimeout).
           Json discoverReply;
-          if (!sendSyncRpc("discover", Json::object(), opts.statusTimeout, stop, discoverReply, error)) {
+          if (!sendSyncRpcOn(newTransport, "discover", Json::object(), limits.statusTimeout,
+                             combinedStop.get_token(), discoverReply, error)) {
             closeTransportAndFailAll(error);
             result.emplace(host::ContextResult::error(error));
           } else {
@@ -372,26 +539,55 @@ public:
                                : Json::array();
 
               // Fetch optional `worker.status` (non-fatal if unsupported/timeout).
-              int finalVersion = workerVersion;
+              // Version-dependent capabilities (v4 job lifecycle / evict, v5
+              // chunked-v1) are gated strictly on a confirmed `worker.status`
+              // protocol_version, matching packages/runtime/src/python-bridge-base.ts.
+              int statusVersion = 0;
               Json statusReply;
               std::string statusErr;
-              if (sendSyncRpc("worker.status", Json::object(), opts.statusTimeout, stop, statusReply, statusErr)) {
+              if (sendSyncRpcOn(newTransport, "worker.status", Json::object(), limits.statusTimeout,
+                                combinedStop.get_token(), statusReply, statusErr)) {
                 if (statusReply.contains("protocol_version") && statusReply["protocol_version"].is_number_integer()) {
-                  finalVersion = std::max(finalVersion, statusReply["protocol_version"].get<int>());
+                  statusVersion = statusReply["protocol_version"].get<int>();
                 }
               }
 
+              bool publishOk = false;
+              bool abortedByShutdown = false;
               {
                 std::lock_guard lock(mutex_);
-                protocolVersion_ = finalVersion;
-                discoveredNodes_ = nodes;
+                if (shuttingDown_) {
+                  abortedByShutdown = true;
+                  if (transport_ == newTransport) {
+                    transport_.reset();
+                  }
+                } else if (transport_ == newTransport && newTransport->isConnected()) {
+                  activeOptions_ = opts;
+                  activeLimits_ = limits;
+                  connectedTargetKey_ = targetKey;
+                  discoverProtocolVersion_ = workerVersion;
+                  statusProtocolVersion_ = statusVersion;
+                  discoveredNodes_ = nodes;
+                  connected_ = true;
+                  publishOk = true;
+                }
               }
 
-              result.emplace(host::ContextResult::value(Json{
-                  {"connected", true},
-                  {"protocolVersion", finalVersion},
-                  {"nodes", std::move(nodes)},
-              }.dump()));
+              if (abortedByShutdown) {
+                newTransport->close();
+                result.emplace(host::ContextResult::error("Python bridge closed"));
+              } else if (!publishOk) {
+                newTransport->close();
+                result.emplace(host::ContextResult::error("Python worker disconnected during initialization"));
+              } else {
+                result.emplace(host::ContextResult::value(Json{
+                    {"connected", true},
+                    {"protocolVersion", statusVersion},
+                    {"discoverProtocolVersion", workerVersion},
+                    {"supportsJobLifecycle", statusVersion >= 4},
+                    {"nodes", std::move(nodes)},
+                }.dump()));
+              }
             }
           }
         }
@@ -411,20 +607,29 @@ public:
       done(host::ContextResult::error(rpcType + " requires string jobId"));
       return;
     }
+    const std::string jobId = req["jobId"].get<std::string>();
+
+    if (rpcType == "job.end") {
+      // Retire any streams associated with this run or jobId before delivering
+      // `job.end`, even if the guest was cancelled between stream pulls.
+      retireStreamsForRun(done.run(), jobId);
+    }
 
     bool supported = false;
     std::chrono::milliseconds timeout{5000};
     {
       std::lock_guard lock(mutex_);
-      supported = connected_ && transport_ && protocolVersion_ >= 4;
-      timeout = std::min(activeOptions_.statusTimeout, std::chrono::milliseconds(10000));
+      supported = !shuttingDown_ && connected_ && transport_ && statusProtocolVersion_ >= 4;
+      timeout = activeLimits_.statusTimeout.count() > 0
+                    ? std::min(activeLimits_.statusTimeout, std::chrono::milliseconds(10000))
+                    : std::chrono::milliseconds(0);
     }
     if (!supported) {
       done(host::ContextResult::value("{\"ok\":true}"));
       return;
     }
 
-    Json data{{"job_id", req["jobId"].get<std::string>()}};
+    Json data{{"job_id", jobId}};
     if (req.contains("workflowId") && req["workflowId"].is_string() && !req["workflowId"].get<std::string>().empty()) {
       data["workflow_id"] = req["workflowId"].get<std::string>();
     }
@@ -457,17 +662,17 @@ public:
     }
 
     std::shared_ptr<python::PythonTransport> transport;
-    int protoVersion = 0;
+    int statusVersion = 0;
     std::chrono::milliseconds executeTimeout{0};
     {
       std::lock_guard lock(mutex_);
-      if (!connected_ || !transport_) {
+      if (shuttingDown_ || !connected_ || !transport_) {
         done(host::ContextResult::error("Not connected to Python worker"));
         return;
       }
       transport = transport_;
-      protoVersion = protocolVersion_;
-      executeTimeout = activeOptions_.executeTimeout;
+      statusVersion = statusProtocolVersion_;
+      executeTimeout = activeLimits_.executeTimeout;
     }
 
     const std::string nodeType = req["nodeType"].get<std::string>();
@@ -497,7 +702,7 @@ public:
     }
 
     const std::string requestId = randomUuid();
-    Json wireData = buildExecuteData(req, nodeType, std::move(prepared), protoVersion, /*isStream=*/false);
+    Json wireData = buildExecuteData(req, nodeType, std::move(prepared), statusVersion, /*isStream=*/false);
 
     auto pending = std::make_shared<PendingCompletion>();
     pending->completion = std::move(done);
@@ -505,6 +710,7 @@ public:
 
     auto rpc = std::make_shared<PendingRpc>();
     rpc->kind = PendingRpc::Kind::Execute;
+    rpc->sendState = PendingRpc::SendState::Sending;
     rpc->requestId = requestId;
     rpc->nodeType = nodeType;
     rpc->nodeId = nodeId;
@@ -515,10 +721,15 @@ public:
     rpc->pending = pending;
 
     std::shared_ptr<PendingCompletion> cancelled;
+    std::string preSendError;
     {
       std::lock_guard lock(mutex_);
       if (stop.stop_requested()) {
         cancelled = std::move(pending);
+        preSendError = "Python node \"" + nodeType + "\" was cancelled.";
+      } else if (shuttingDown_ || !connected_ || transport_ != transport) {
+        cancelled = std::move(pending);
+        preSendError = "Not connected to Python worker";
       } else {
         pending_.emplace(requestId, rpc);
         ++watchdogEpoch_;
@@ -527,28 +738,42 @@ public:
     if (cancelled) {
       cancelled->cancelLink.reset();
       if (cancelled->completion) {
-        cancelled->completion(host::ContextResult::error("Python node \"" + nodeType + "\" was cancelled."));
+        cancelled->completion(host::ContextResult::error(std::move(preSendError)));
       }
       return;
     }
     watchdogCv_.notify_all();
 
+    // If cancellation already raced before sendWireFrame began, skip sending
+    // execute entirely (cancel was deferred and will not be sent either).
+    if (rpc->cancelDeferred.load(std::memory_order_acquire)) {
+      return;
+    }
+
     std::string sendError;
-    if (!sendWireFrame(transport, "execute", requestId, wireData, sendError)) {
-      std::shared_ptr<PendingRpc> removed;
-      {
-        std::lock_guard lock(mutex_);
+    const bool sent = sendWireFrame(transport, "execute", requestId, wireData, sendError);
+
+    std::shared_ptr<PendingRpc> failedRpc;
+    bool needDeferredCancel = false;
+    {
+      std::lock_guard lock(mutex_);
+      if (!sent) {
         if (const auto it = pending_.find(requestId); it != pending_.end()) {
-          removed = std::move(it->second);
+          failedRpc = std::move(it->second);
           pending_.erase(it);
         }
+      } else {
+        rpc->sendState = PendingRpc::SendState::Sent;
+        needDeferredCancel = rpc->cancelDeferred.load(std::memory_order_acquire);
       }
-      if (removed && removed->pending) {
-        removed->pending->cancelLink.reset();
-        if (removed->pending->completion) {
-          removed->pending->completion(host::ContextResult::error(sendError));
-        }
+    }
+    if (failedRpc && failedRpc->pending) {
+      failedRpc->pending->cancelLink.reset();
+      if (failedRpc->pending->completion) {
+        failedRpc->pending->completion(host::ContextResult::error(sendError));
       }
+    } else if (needDeferredCancel) {
+      enqueueCancel(transport, requestId);
     }
   }
 
@@ -572,23 +797,29 @@ public:
     const bool isStreamMode = (mode == "stream");
 
     std::shared_ptr<python::PythonTransport> transport;
-    int protoVersion = 0;
+    int statusVersion = 0;
     std::chrono::milliseconds executeTimeout{0};
     {
       std::lock_guard lock(mutex_);
-      if (!connected_ || !transport_) {
+      if (shuttingDown_ || !connected_ || !transport_) {
         done(host::ContextResult::error("Not connected to Python worker"));
         return;
       }
       transport = transport_;
-      protoVersion = protocolVersion_;
-      executeTimeout = activeOptions_.executeTimeout;
+      statusVersion = statusProtocolVersion_;
+      executeTimeout = activeLimits_.executeTimeout;
     }
 
     const std::string nodeType = req["nodeType"].get<std::string>();
     const std::string nodeId = req.contains("nodeId") && req["nodeId"].is_string() ? req["nodeId"].get<std::string>() : std::string();
     const std::string workflowId =
         req.contains("workflowId") && req["workflowId"].is_string() ? req["workflowId"].get<std::string>() : std::string();
+    const host::RunIdentity runIdentity = done.run();
+    std::string jobId =
+        req.contains("jobId") && req["jobId"].is_string() ? req["jobId"].get<std::string>() : std::string();
+    if (jobId.empty() && runIdentity) {
+      jobId = runIdentity->jobId;
+    }
 
     std::vector<std::string> requiredSettings;
     if (req.contains("requiredSettings") && req["requiredSettings"].is_array()) {
@@ -613,10 +844,11 @@ public:
 
     const std::string requestId = randomUuid();
     const std::string streamId = "py-stream-" + std::to_string(++nextStreamSeq_);
-    Json wireData = buildExecuteData(req, nodeType, std::move(prepared), protoVersion, isStreamMode);
+    Json wireData = buildExecuteData(req, nodeType, std::move(prepared), statusVersion, isStreamMode);
 
     auto rpc = std::make_shared<PendingRpc>();
     rpc->kind = PendingRpc::Kind::Stream;
+    rpc->sendState = PendingRpc::SendState::Sending;
     rpc->requestId = requestId;
     rpc->streamId = streamId;
     rpc->nodeType = nodeType;
@@ -631,25 +863,69 @@ public:
     stream->streamId = streamId;
     stream->requestId = requestId;
     stream->nodeType = nodeType;
+    stream->jobId = std::move(jobId);
+    if (runIdentity && runIdentity->account != nullptr) {
+      // Only real GraphRunner runs carry an admission RunAccount whose
+      // RunIdentity lives for the full duration of the graph run.
+      stream->runTag = runIdentity;
+      stream->hasRunTag = true;
+    }
     stream->isStreamMode = isStreamMode;
 
     {
       std::lock_guard lock(mutex_);
+      if (stop.stop_requested()) {
+        done(host::ContextResult::error("Run cancelled"));
+        return;
+      }
+      if (shuttingDown_ || !connected_ || transport_ != transport) {
+        done(host::ContextResult::error("Not connected to Python worker"));
+        return;
+      }
       pending_.emplace(requestId, rpc);
       streams_.emplace(streamId, stream);
       ++watchdogEpoch_;
     }
     watchdogCv_.notify_all();
 
-    std::string sendError;
-    const std::string wireType = isStreamMode ? "execute.stream" : "execute";
-    if (!sendWireFrame(transport, wireType, requestId, wireData, sendError)) {
+    if (rpc->cancelDeferred.load(std::memory_order_acquire) || stop.stop_requested()) {
       {
         std::lock_guard lock(mutex_);
         pending_.erase(requestId);
         streams_.erase(streamId);
       }
+      done(host::ContextResult::error("Run cancelled"));
+      return;
+    }
+
+    std::string sendError;
+    const std::string wireType = isStreamMode ? "execute.stream" : "execute";
+    const bool sent = sendWireFrame(transport, wireType, requestId, wireData, sendError);
+
+    bool needDeferredCancel = false;
+    bool cancelledAfterSend = false;
+    {
+      std::lock_guard lock(mutex_);
+      if (!sent) {
+        pending_.erase(requestId);
+        streams_.erase(streamId);
+      } else {
+        rpc->sendState = PendingRpc::SendState::Sent;
+        if (rpc->cancelDeferred.load(std::memory_order_acquire) || stop.stop_requested()) {
+          pending_.erase(requestId);
+          streams_.erase(streamId);
+          needDeferredCancel = true;
+          cancelledAfterSend = true;
+        }
+      }
+    }
+    if (!sent) {
       done(host::ContextResult::error(sendError));
+      return;
+    }
+    if (cancelledAfterSend) {
+      if (needDeferredCancel) enqueueCancel(transport, requestId);
+      done(host::ContextResult::error("Run cancelled"));
       return;
     }
 
@@ -694,6 +970,8 @@ public:
         } else {
           auto& stream = *it->second;
           if (!stream.items.empty()) {
+            const std::size_t itemBytes = stream.items.front().bytes;
+            stream.queuedBytes = (stream.queuedBytes >= itemBytes) ? (stream.queuedBytes - itemBytes) : 0;
             immediate.emplace(std::move(stream.items.front().result));
             stream.items.pop_front();
             if (stream.ended && stream.items.empty()) {
@@ -730,7 +1008,7 @@ public:
             : std::string();
 
     std::shared_ptr<PendingCompletion> abandonedWaiter;
-    std::string activeRequestId;
+    std::string cancelRequestId;
     std::shared_ptr<python::PythonTransport> transport;
     {
       std::lock_guard lock(mutex_);
@@ -738,8 +1016,7 @@ public:
         auto& stream = *it->second;
         abandonedWaiter = std::move(stream.waiter);
         if (!stream.ended) {
-          activeRequestId = stream.requestId;
-          pending_.erase(stream.requestId);
+          cancelRequestId = detachPendingForCancelLocked(stream.requestId);
         }
         streams_.erase(it);
       }
@@ -752,8 +1029,8 @@ public:
         abandonedWaiter->completion(host::ContextResult::value("{\"kind\":\"done\"}"));
       }
     }
-    if (!activeRequestId.empty() && transport) {
-      sendCancelBestEffort(transport, activeRequestId);
+    if (!cancelRequestId.empty() && transport) {
+      enqueueCancel(transport, cancelRequestId);
     }
     done(host::ContextResult::value("{\"ok\":true}"));
   }
@@ -771,8 +1048,8 @@ public:
     std::chrono::milliseconds timeout{30000};
     {
       std::lock_guard lock(mutex_);
-      supported = connected_ && transport_ && protocolVersion_ >= 4;
-      timeout = activeOptions_.statusTimeout;
+      supported = !shuttingDown_ && connected_ && transport_ && statusProtocolVersion_ >= 4;
+      timeout = activeLimits_.statusTimeout;
     }
     if (!supported) {
       done(host::ContextResult::value("{\"evicted\":[]}"));
@@ -855,7 +1132,7 @@ private:
   static Json buildExecuteData(const Json& req,
                                const std::string& nodeType,
                                python::PreparedExecution prepared,
-                               int protoVersion,
+                               int statusProtocolVersion,
                                bool isStream) {
     Json data{
         {"node_type", nodeType},
@@ -878,7 +1155,7 @@ private:
     if (req.contains("requiresVramGb") && req["requiresVramGb"].is_number()) {
       data["requires_vram_gb"] = req["requiresVramGb"];
     }
-    if (!isStream && protoVersion >= 5) {
+    if (!isStream && statusProtocolVersion >= 5) {
       data["blob_transfer"] = "chunked-v1";
     }
     return data;
@@ -915,6 +1192,56 @@ private:
     }
   }
 
+  void enqueueCancel(std::shared_ptr<python::PythonTransport> transport, std::string requestId) {
+    if (!transport || requestId.empty()) return;
+    {
+      std::lock_guard lock(maintenanceMutex_);
+      maintenanceQueue_.emplace_back(SendCancelTask{std::move(transport), std::move(requestId)});
+    }
+    maintenanceCv_.notify_all();
+  }
+
+  void enqueueCloseTransport(std::shared_ptr<python::PythonTransport> transport) {
+    if (!transport) return;
+    {
+      std::lock_guard lock(maintenanceMutex_);
+      maintenanceQueue_.emplace_back(CloseTransportTask{std::move(transport)});
+    }
+    maintenanceCv_.notify_all();
+  }
+
+  // Must be called under `mutex_`. Removes `requestId` from `pending_` and
+  // either defers cancellation (when the execute frame is still in flight) or
+  // returns `requestId` so the caller can send `cancel` strictly after execute.
+  std::string detachPendingForCancelLocked(const std::string& requestId) {
+    const auto it = pending_.find(requestId);
+    if (it == pending_.end()) return {};
+    auto rpc = std::move(it->second);
+    pending_.erase(it);
+    if (rpc->sendState == PendingRpc::SendState::Sending) {
+      rpc->cancelDeferred.store(true, std::memory_order_release);
+      return {};
+    }
+    return requestId;
+  }
+
+  void reportWorkerError(const PythonWorkerError& err) const noexcept {
+    try {
+      if (!err.traceback.empty()) {
+        std::fprintf(stderr, "WARN  | python-bridge | worker error (%s): %s\n%s\n",
+                     !err.nodeType.empty() ? err.nodeType.c_str() : err.rpcType.c_str(),
+                     err.message.c_str(), err.traceback.c_str());
+      }
+      if (baseOptions_.onWorkerError) {
+        baseOptions_.onWorkerError(err);
+      }
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "WARN  | python-bridge | onWorkerError callback threw: %s\n", e.what());
+    } catch (...) {
+      std::fprintf(stderr, "WARN  | python-bridge | onWorkerError callback threw unknown error\n");
+    }
+  }
+
   // Synchronous RPC helper for `discover`, `worker.status`, `job.start`,
   // `job.end`, and `models.evict` (called from the I/O lane).
   bool sendSyncRpc(const std::string& rpcType,
@@ -923,9 +1250,32 @@ private:
                    std::stop_token stop,
                    Json& outReply,
                    std::string& outError) {
+    std::shared_ptr<python::PythonTransport> transport;
+    {
+      std::lock_guard lock(mutex_);
+      if (shuttingDown_ || !connected_ || !transport_) {
+        outError = "Not connected to Python worker";
+        return false;
+      }
+      transport = transport_;
+    }
+    return sendSyncRpcOn(transport, rpcType, std::move(data), timeout, stop, outReply, outError);
+  }
+
+  bool sendSyncRpcOn(const std::shared_ptr<python::PythonTransport>& transport,
+                     const std::string& rpcType,
+                     Json data,
+                     std::chrono::milliseconds timeout,
+                     std::stop_token stop,
+                     Json& outReply,
+                     std::string& outError) {
+    if (!transport) {
+      outError = "Not connected to Python worker";
+      return false;
+    }
     struct SyncWait {
       std::mutex mutex;
-      std::condition_variable cv;
+      std::condition_variable_any cv;
       bool done = false;
       bool ok = false;
       Json value;
@@ -934,24 +1284,25 @@ private:
     auto waitState = std::make_shared<SyncWait>();
     const std::string requestId = randomUuid();
 
-    std::shared_ptr<python::PythonTransport> transport;
     {
       std::lock_guard lock(mutex_);
-      if (!connected_ || !transport_) {
+      if (shuttingDown_ || transport_ != transport) {
         outError = "Not connected to Python worker";
         return false;
       }
-      transport = transport_;
-      syncPending_.emplace(requestId, [waitState](bool ok, Json val, std::string err) {
-        {
-          std::lock_guard l(waitState->mutex);
-          waitState->ok = ok;
-          waitState->value = std::move(val);
-          waitState->error = std::move(err);
-          waitState->done = true;
-        }
-        waitState->cv.notify_all();
-      });
+      syncPending_.emplace(requestId, PendingSyncRpc{
+                                          rpcType,
+                                          [waitState](bool ok, Json val, std::string err) {
+                                            {
+                                              std::lock_guard l(waitState->mutex);
+                                              waitState->ok = ok;
+                                              waitState->value = std::move(val);
+                                              waitState->error = std::move(err);
+                                              waitState->done = true;
+                                            }
+                                            waitState->cv.notify_all();
+                                          },
+                                      });
     }
 
     if (!sendWireFrame(transport, rpcType, requestId, data, outError)) {
@@ -960,12 +1311,11 @@ private:
       return false;
     }
 
-    std::stop_callback stopWake(stop, [waitState] { waitState->cv.notify_all(); });
     std::unique_lock l(waitState->mutex);
     const bool completed =
         timeout.count() > 0
-            ? waitState->cv.wait_for(l, timeout, [&] { return waitState->done || stop.stop_requested(); })
-            : (waitState->cv.wait(l, [&] { return waitState->done || stop.stop_requested(); }), true);
+            ? waitState->cv.wait_until(l, stop, Clock::now() + timeout, [&] { return waitState->done; })
+            : waitState->cv.wait(l, stop, [&] { return waitState->done; });
 
     if (!waitState->done) {
       {
@@ -994,7 +1344,7 @@ private:
     try {
       frame = Json::from_msgpack(payloadBytes);
     } catch (const std::exception& e) {
-      onTransportDisconnect(std::string("Failed to decode MsgPack frame from Python worker: ") + e.what());
+      onTransportDisconnect(std::string("Failed to decode MsgPack frame from Python worker: ") + e.what(), nullptr);
       return;
     }
     if (!frame.is_object()) return;
@@ -1008,23 +1358,35 @@ private:
 
     // 1. Check synchronous RPCs (`discover`, `worker.status`, `job.*`, `models.evict`).
     if (type == "discover" || type == "result" || type == "error") {
-      std::function<void(bool, Json, std::string)> syncCb;
+      std::optional<PendingSyncRpc> syncRpc;
       {
         std::lock_guard lock(mutex_);
         if (const auto it = syncPending_.find(requestId); it != syncPending_.end()) {
-          syncCb = std::move(it->second);
+          syncRpc.emplace(std::move(it->second));
           syncPending_.erase(it);
         }
       }
-      if (syncCb) {
+      if (syncRpc) {
         if (type == "error") {
           const std::string msg =
               (data.is_object() && data.contains("error") && data["error"].is_string())
                   ? data["error"].get<std::string>()
                   : std::string("Python worker RPC failed");
-          syncCb(false, Json(), msg);
+          const std::string traceback =
+              (data.is_object() && data.contains("traceback") && data["traceback"].is_string())
+                  ? data["traceback"].get<std::string>()
+                  : std::string();
+          reportWorkerError(PythonWorkerError{
+              requestId,
+              /*nodeType=*/{},
+              /*nodeId=*/{},
+              syncRpc->rpcType,
+              msg,
+              traceback,
+          });
+          if (syncRpc->callback) syncRpc->callback(false, Json(), msg);
         } else {
-          syncCb(true, data, {});
+          if (syncRpc->callback) syncRpc->callback(true, data, {});
         }
         return;
       }
@@ -1068,6 +1430,27 @@ private:
           (data.is_object() && data.contains("error") && data["error"].is_string())
               ? data["error"].get<std::string>()
               : std::string("Python node execution failed");
+      const std::string traceback =
+          (data.is_object() && data.contains("traceback") && data["traceback"].is_string())
+              ? data["traceback"].get<std::string>()
+              : std::string();
+      std::string nodeType;
+      std::string nodeId;
+      {
+        std::lock_guard lock(mutex_);
+        if (const auto it = pending_.find(requestId); it != pending_.end()) {
+          nodeType = it->second->nodeType;
+          nodeId = it->second->nodeId;
+        }
+      }
+      reportWorkerError(PythonWorkerError{
+          requestId,
+          std::move(nodeType),
+          std::move(nodeId),
+          "execute",
+          errMsg,
+          traceback,
+      });
       failSingleRequest(requestId, errMsg, /*sendCancel=*/false);
     }
   }
@@ -1087,12 +1470,6 @@ private:
       return;
     }
     const std::uint64_t size = data["size"].get<std::uint64_t>();
-    if (size > kMaxResultBlobBytes) {
-      failSingleRequest(requestId,
-                        "Python worker declared invalid blob size " + std::to_string(size) + " for \"" + name + "\"",
-                        true);
-      return;
-    }
 
     std::string failure;
     {
@@ -1101,7 +1478,9 @@ private:
       if (it == pending_.end()) return;
       auto& rpc = *it->second;
       rpc.lastActivity = Clock::now();
-      if (rpc.blobTransfers.contains(name) || rpc.completedBlobs.contains(name)) {
+      if (size > activeLimits_.maxResultBlobBytes) {
+        failure = "Python worker declared invalid blob size " + std::to_string(size) + " for \"" + name + "\"";
+      } else if (rpc.blobTransfers.contains(name) || rpc.completedBlobs.contains(name)) {
         failure = "Python worker started duplicate blob \"" + name + "\"";
       } else {
         BlobTransfer tr;
@@ -1159,9 +1538,24 @@ private:
       return;
     }
     const std::string name = data["name"].get<std::string>();
+    if (data["size"].is_number_integer() && data["size"].get<std::int64_t>() < 0) {
+      failSingleRequest(requestId, "Python worker truncated blob \"" + name + "\"", /*sendCancel=*/true);
+      return;
+    }
+    if (!data.contains("sha256") || !data["sha256"].is_string()) {
+      failSingleRequest(requestId,
+                        "Python worker blob \"" + name + "\" is missing required sha256 digest",
+                        /*sendCancel=*/true);
+      return;
+    }
+    const std::string expectedSha = data["sha256"].get<std::string>();
+    if (expectedSha.empty()) {
+      failSingleRequest(requestId,
+                        "Python worker blob \"" + name + "\" failed SHA-256 verification (empty digest)",
+                        /*sendCancel=*/true);
+      return;
+    }
     const std::uint64_t declaredSize = data["size"].get<std::uint64_t>();
-    const std::string expectedSha =
-        (data.contains("sha256") && data["sha256"].is_string()) ? data["sha256"].get<std::string>() : std::string();
 
     std::vector<std::uint8_t> completedBytes;
     std::string failure;
@@ -1185,13 +1579,11 @@ private:
       return;
     }
 
-    // Verify SHA-256 outside mutex.
-    if (!expectedSha.empty()) {
-      const std::string actualSha = moduleBytecodeHash(completedBytes);
-      if (actualSha != expectedSha) {
-        failSingleRequest(requestId, "Python worker blob \"" + name + "\" failed SHA-256 verification", true);
-        return;
-      }
+    // Verify SHA-256 outside mutex before accepting the blob.
+    const std::string actualSha = moduleBytecodeHash(completedBytes);
+    if (actualSha != expectedSha) {
+      failSingleRequest(requestId, "Python worker blob \"" + name + "\" failed SHA-256 verification", true);
+      return;
     }
 
     std::lock_guard lock(mutex_);
@@ -1206,6 +1598,7 @@ private:
     std::string workflowId;
     std::string streamId;
     PendingRpc::Kind kind = PendingRpc::Kind::SimpleRpc;
+    bool runExpired = false;
     {
       std::lock_guard lock(mutex_);
       const auto it = pending_.find(requestId);
@@ -1217,6 +1610,16 @@ private:
       nodeId = rpc.nodeId;
       workflowId = rpc.workflowId;
       streamId = rpc.streamId;
+      if (kind == PendingRpc::Kind::Stream) {
+        if (const auto sIt = streams_.find(streamId);
+            sIt != streams_.end() && sIt->second->hasRunTag && sIt->second->runTag.expired()) {
+          runExpired = true;
+        }
+      }
+    }
+    if (runExpired) {
+      cancelStreamAndNotifyWorker(streamId);
+      return;
     }
 
     auto event = normalizeWorkerEvent(frameType, data, nodeType, nodeId, workflowId);
@@ -1232,8 +1635,9 @@ private:
 
     if (kind == PendingRpc::Kind::Stream) {
       Json envelope{{"kind", "event"}, {"event", std::move(*event)}};
-      pushStreamItem(streamId, StreamQueueItem{/*isEvent=*/true, jsonToContextResult(std::move(envelope))},
-                     /*markEnded=*/false);
+      host::ContextResult res = jsonToContextResult(std::move(envelope));
+      const std::size_t bytes = res.totalBytes();
+      pushStreamItem(streamId, StreamQueueItem{/*isEvent=*/true, bytes, std::move(res)}, /*markEnded=*/false);
     }
   }
 
@@ -1241,6 +1645,7 @@ private:
     std::string streamId;
     std::map<std::string, std::string> outputTypes;
     std::map<std::string, std::vector<std::uint8_t>> chunkedBlobs;
+    bool runExpired = false;
     {
       std::lock_guard lock(mutex_);
       const auto it = pending_.find(requestId);
@@ -1248,8 +1653,17 @@ private:
       auto& rpc = *it->second;
       rpc.lastActivity = Clock::now();
       streamId = rpc.streamId;
-      outputTypes = rpc.outputTypes;
-      chunkedBlobs.swap(rpc.completedBlobs);
+      if (const auto sIt = streams_.find(streamId);
+          sIt != streams_.end() && sIt->second->hasRunTag && sIt->second->runTag.expired()) {
+        runExpired = true;
+      } else {
+        outputTypes = rpc.outputTypes;
+        chunkedBlobs.swap(rpc.completedBlobs);
+      }
+    }
+    if (runExpired) {
+      cancelStreamAndNotifyWorker(streamId);
+      return;
     }
 
     auto blobs = extractWireBlobs(data);
@@ -1269,6 +1683,7 @@ private:
 
     Json envelope{{"kind", "chunk"}, {"outputs", std::move(materialized.outputs)}};
     host::ContextResult item = host::ContextResult::value(envelope.dump(), std::move(materialized.blobs));
+    const std::size_t bytes = item.totalBytes();
 
     {
       std::lock_guard lock(mutex_);
@@ -1276,7 +1691,7 @@ private:
         sIt->second->emittedChunks += 1;
       }
     }
-    pushStreamItem(streamId, StreamQueueItem{/*isEvent=*/false, std::move(item)}, /*markEnded=*/false);
+    pushStreamItem(streamId, StreamQueueItem{/*isEvent=*/false, bytes, std::move(item)}, /*markEnded=*/false);
   }
 
   void handleResultFrame(const std::string& requestId, const Json& data) {
@@ -1295,7 +1710,9 @@ private:
         rpc->pending->cancelLink.reset();
         if (rpc->pending->completion) rpc->pending->completion(host::ContextResult::error(err));
       } else if (rpc->kind == PendingRpc::Kind::Stream) {
-        pushStreamItem(rpc->streamId, StreamQueueItem{false, host::ContextResult::error(err)}, /*markEnded=*/true);
+        host::ContextResult errRes = host::ContextResult::error(err);
+        const std::size_t errBytes = errRes.totalBytes();
+        pushStreamItem(rpc->streamId, StreamQueueItem{false, errBytes, std::move(errRes)}, /*markEnded=*/true);
       }
       return;
     }
@@ -1316,7 +1733,9 @@ private:
         rpc->pending->cancelLink.reset();
         if (rpc->pending->completion) rpc->pending->completion(host::ContextResult::error(err));
       } else if (rpc->kind == PendingRpc::Kind::Stream) {
-        pushStreamItem(rpc->streamId, StreamQueueItem{false, host::ContextResult::error(err)}, /*markEnded=*/true);
+        host::ContextResult errRes = host::ContextResult::error(err);
+        const std::size_t errBytes = errRes.totalBytes();
+        pushStreamItem(rpc->streamId, StreamQueueItem{false, errBytes, std::move(errRes)}, /*markEnded=*/true);
       }
       return;
     }
@@ -1350,22 +1769,39 @@ private:
       if (shouldEmitResult) {
         Json envelope{{"kind", "result"}, {"outputs", std::move(materialized.outputs)}};
         host::ContextResult item = host::ContextResult::value(envelope.dump(), std::move(materialized.blobs));
-        pushStreamItem(rpc->streamId, StreamQueueItem{/*isEvent=*/false, std::move(item)}, /*markEnded=*/true);
+        const std::size_t bytes = item.totalBytes();
+        pushStreamItem(rpc->streamId, StreamQueueItem{/*isEvent=*/false, bytes, std::move(item)}, /*markEnded=*/true);
       } else {
         endStream(rpc->streamId);
       }
     }
   }
 
+  static bool evictOldestEventLocked(StreamState& stream) noexcept {
+    for (auto qIt = stream.items.begin(); qIt != stream.items.end(); ++qIt) {
+      if (qIt->isEvent) {
+        stream.queuedBytes = (stream.queuedBytes >= qIt->bytes) ? (stream.queuedBytes - qIt->bytes) : 0;
+        stream.items.erase(qIt);
+        return true;
+      }
+    }
+    return false;
+  }
+
   void pushStreamItem(const std::string& streamId, StreamQueueItem item, bool markEnded) {
     std::shared_ptr<PendingCompletion> waiter;
     std::optional<host::ContextResult> deliver;
+    std::string cancelRequestId;
+    std::shared_ptr<python::PythonTransport> transport;
     {
       std::lock_guard lock(mutex_);
       const auto it = streams_.find(streamId);
       if (it == streams_.end()) return;
       auto& stream = *it->second;
+      if (stream.overflowed) return;
+      if (item.bytes == 0) item.bytes = item.result.totalBytes();
       if (markEnded) stream.ended = true;
+
       if (stream.waiter) {
         waiter = std::move(stream.waiter);
         deliver.emplace(std::move(item.result));
@@ -1373,22 +1809,50 @@ private:
           streams_.erase(it);
         }
       } else {
-        const std::size_t cap = std::max<std::size_t>(1, activeOptions_.maxStreamQueueItems);
-        if (item.isEvent && stream.items.size() >= cap) {
-          // Bounded queue: drop oldest non-terminal event when full.
-          for (auto qIt = stream.items.begin(); qIt != stream.items.end(); ++qIt) {
-            if (qIt->isEvent) {
-              stream.items.erase(qIt);
-              break;
-            }
-          }
+        const std::size_t maxItems = std::max<std::size_t>(1, activeOptions_.maxStreamQueueItems);
+        const std::size_t maxBytes = std::max<std::size_t>(1, activeOptions_.maxStreamQueueBytes);
+
+        // Evict disposable events first to make room within both item and byte caps.
+        while (stream.items.size() >= maxItems || stream.queuedBytes + item.bytes > maxBytes) {
+          if (!evictOldestEventLocked(stream)) break;
         }
-        stream.items.push_back(std::move(item));
+
+        const bool fits = (stream.items.size() < maxItems) && (stream.queuedBytes + item.bytes <= maxBytes);
+        if (fits) {
+          stream.queuedBytes += item.bytes;
+          stream.items.push_back(std::move(item));
+        } else if (item.isEvent) {
+          // Queue is full of non-disposable items or event exceeds byte cap:
+          // drop this disposable progress/update event without overflowing.
+        } else if (markEnded && !item.result.ok) {
+          // Terminal error must still surface while strictly respecting maxItems.
+          stream.items.clear();
+          stream.queuedBytes = item.bytes;
+          stream.items.push_back(std::move(item));
+        } else {
+          // Non-disposable chunk or result exceeded capacity: fail stream with
+          // an explicit overflow error and cancel the worker request.
+          stream.items.clear();
+          stream.queuedBytes = 0;
+          stream.ended = true;
+          stream.overflowed = true;
+          cancelRequestId = detachPendingForCancelLocked(stream.requestId);
+          transport = transport_;
+          host::ContextResult overflowErr = host::ContextResult::error(
+              "Python stream \"" + stream.nodeType + "\" exceeded queue capacity (" +
+              std::to_string(maxItems) + " items, " + std::to_string(maxBytes) + " bytes).");
+          const std::size_t errBytes = overflowErr.totalBytes();
+          stream.queuedBytes = errBytes;
+          stream.items.push_back(StreamQueueItem{/*isEvent=*/false, errBytes, std::move(overflowErr)});
+        }
       }
     }
     if (waiter && deliver) {
       waiter->cancelLink.reset();
       if (waiter->completion) waiter->completion(std::move(*deliver));
+    }
+    if (!cancelRequestId.empty() && transport) {
+      enqueueCancel(std::move(transport), std::move(cancelRequestId));
     }
   }
 
@@ -1418,26 +1882,39 @@ private:
   void failSingleRequest(const std::string& requestId, std::string error, bool sendCancel) {
     std::shared_ptr<PendingRpc> rpc;
     std::shared_ptr<python::PythonTransport> transport;
+    std::string cancelRequestId;
     {
       std::lock_guard lock(mutex_);
       if (const auto it = pending_.find(requestId); it != pending_.end()) {
         rpc = std::move(it->second);
         pending_.erase(it);
+        if (sendCancel) {
+          if (rpc->sendState == PendingRpc::SendState::Sending) {
+            rpc->cancelDeferred.store(true, std::memory_order_release);
+          } else {
+            cancelRequestId = requestId;
+          }
+        }
       }
       transport = transport_;
     }
-    if (sendCancel && transport) {
-      sendCancelBestEffort(transport, requestId);
-    }
-    if (!rpc) return;
-    if (rpc->kind == PendingRpc::Kind::Execute && rpc->pending) {
-      rpc->pending->cancelLink.reset();
-      if (rpc->pending->completion) {
-        rpc->pending->completion(host::ContextResult::error(std::move(error)));
+
+    // Complete the request BEFORE dispatching any best-effort cancel so a
+    // blocked stdin write cannot delay timeout or error completion.
+    if (rpc) {
+      if (rpc->kind == PendingRpc::Kind::Execute && rpc->pending) {
+        rpc->pending->cancelLink.reset();
+        if (rpc->pending->completion) {
+          rpc->pending->completion(host::ContextResult::error(std::move(error)));
+        }
+      } else if (rpc->kind == PendingRpc::Kind::Stream) {
+        host::ContextResult errRes = host::ContextResult::error(std::move(error));
+        const std::size_t errBytes = errRes.totalBytes();
+        pushStreamItem(rpc->streamId, StreamQueueItem{false, errBytes, std::move(errRes)}, /*markEnded=*/true);
       }
-    } else if (rpc->kind == PendingRpc::Kind::Stream) {
-      pushStreamItem(rpc->streamId, StreamQueueItem{false, host::ContextResult::error(std::move(error))},
-                     /*markEnded=*/true);
+    }
+    if (!cancelRequestId.empty() && transport) {
+      enqueueCancel(std::move(transport), std::move(cancelRequestId));
     }
   }
 
@@ -1446,20 +1923,26 @@ private:
     try {
       std::shared_ptr<PendingRpc> rpc;
       std::shared_ptr<python::PythonTransport> transport;
+      std::string cancelRequestId;
       {
         std::lock_guard lock(mutex_);
         if (const auto it = pending_.find(requestId); it != pending_.end()) {
           rpc = std::move(it->second);
           pending_.erase(it);
+          if (rpc->sendState == PendingRpc::SendState::Sending) {
+            rpc->cancelDeferred.store(true, std::memory_order_release);
+          } else {
+            cancelRequestId = requestId;
+          }
         }
         transport = transport_;
-      }
-      if (transport) {
-        sendCancelBestEffort(transport, requestId);
       }
       if (rpc && rpc->pending && rpc->pending->completion) {
         rpc->pending->completion(
             host::ContextResult::error("Python node \"" + rpc->nodeType + "\" was cancelled."));
+      }
+      if (!cancelRequestId.empty() && transport) {
+        enqueueCancel(std::move(transport), std::move(cancelRequestId));
       }
     } catch (const std::exception& e) {
       std::fprintf(stderr, "WARN  | python-bridge | cancel callback failed: %s\n", e.what());
@@ -1472,7 +1955,7 @@ private:
   void cancelStreamWaiterFromStop(const std::string& streamId) noexcept {
     try {
       std::shared_ptr<PendingCompletion> waiter;
-      std::string activeRequestId;
+      std::string cancelRequestId;
       std::shared_ptr<python::PythonTransport> transport;
       {
         std::lock_guard lock(mutex_);
@@ -1480,18 +1963,17 @@ private:
           auto& stream = *it->second;
           waiter = std::move(stream.waiter);
           if (!stream.ended) {
-            activeRequestId = stream.requestId;
-            pending_.erase(stream.requestId);
+            cancelRequestId = detachPendingForCancelLocked(stream.requestId);
           }
           streams_.erase(it);
         }
         transport = transport_;
       }
-      if (!activeRequestId.empty() && transport) {
-        sendCancelBestEffort(transport, activeRequestId);
-      }
       if (waiter && waiter->completion) {
         waiter->completion(host::ContextResult::error("Run cancelled"));
+      }
+      if (!cancelRequestId.empty() && transport) {
+        enqueueCancel(std::move(transport), std::move(cancelRequestId));
       }
     } catch (const std::exception& e) {
       std::fprintf(stderr, "WARN  | python-bridge | stream cancel failed: %s\n", e.what());
@@ -1501,31 +1983,80 @@ private:
   }
 
   void cancelStreamAndNotifyWorker(const std::string& streamId) {
-    std::string activeRequestId;
+    std::string cancelRequestId;
     std::shared_ptr<python::PythonTransport> transport;
     {
       std::lock_guard lock(mutex_);
       if (const auto it = streams_.find(streamId); it != streams_.end()) {
         if (!it->second->ended) {
-          activeRequestId = it->second->requestId;
-          pending_.erase(it->second->requestId);
+          cancelRequestId = detachPendingForCancelLocked(it->second->requestId);
         }
         streams_.erase(it);
       }
       transport = transport_;
     }
-    if (!activeRequestId.empty() && transport) {
-      sendCancelBestEffort(transport, activeRequestId);
+    if (!cancelRequestId.empty() && transport) {
+      enqueueCancel(std::move(transport), std::move(cancelRequestId));
     }
   }
 
-  void onTransportDisconnect(std::string reason) {
-    std::vector<std::function<void(bool, Json, std::string)>> syncToFail;
+  void retireStreamsForRun(const host::RunIdentity& runIdentity, const std::string& jobId) {
+    std::vector<std::shared_ptr<PendingCompletion>> abandonedWaiters;
+    std::vector<std::string> cancelIds;
+    std::shared_ptr<python::PythonTransport> transport;
+    {
+      std::lock_guard lock(mutex_);
+      transport = transport_;
+      for (auto it = streams_.begin(); it != streams_.end();) {
+        auto& stream = *it->second;
+        bool match = false;
+        if (stream.hasRunTag) {
+          const auto locked = stream.runTag.lock();
+          if (!locked || (runIdentity && runIdentity->account != nullptr && locked == runIdentity)) {
+            match = true;
+          }
+        }
+        if (!match && !jobId.empty() && stream.jobId == jobId) {
+          match = true;
+        }
+        if (match) {
+          if (stream.waiter) abandonedWaiters.push_back(std::move(stream.waiter));
+          if (!stream.ended) {
+            if (auto cid = detachPendingForCancelLocked(stream.requestId); !cid.empty()) {
+              cancelIds.push_back(std::move(cid));
+            }
+          }
+          it = streams_.erase(it);
+        } else {
+          ++it;
+        }
+      }
+    }
+    for (auto& waiter : abandonedWaiters) {
+      if (!waiter) continue;
+      waiter->cancelLink.reset();
+      if (waiter->completion) waiter->completion(host::ContextResult::value("{\"kind\":\"done\"}"));
+    }
+    if (transport) {
+      for (auto& cid : cancelIds) {
+        enqueueCancel(transport, std::move(cid));
+      }
+    }
+  }
+
+  void onTransportDisconnect(std::string reason, const python::PythonTransport* sourceTransport) {
+    std::shared_ptr<python::PythonTransport> deadTransport;
+    std::vector<PendingSyncRpc> syncToFail;
     std::vector<std::shared_ptr<PendingCompletion>> toFail;
     {
       std::lock_guard lock(mutex_);
+      if (sourceTransport != nullptr && transport_.get() != sourceTransport) {
+        return;
+      }
+      deadTransport = std::move(transport_);
       connected_ = false;
-      for (auto& [_, cb] : syncPending_) syncToFail.push_back(std::move(cb));
+      connectedTargetKey_.clear();
+      for (auto& [_, rpc] : syncPending_) syncToFail.push_back(std::move(rpc));
       syncPending_.clear();
       for (auto& [_, rpc] : pending_) {
         if (rpc->kind == PendingRpc::Kind::Execute && rpc->pending) {
@@ -1533,19 +2064,39 @@ private:
         }
       }
       pending_.clear();
+      const std::size_t maxItems = std::max<std::size_t>(1, activeOptions_.maxStreamQueueItems);
       for (auto it = streams_.begin(); it != streams_.end();) {
-        it->second->ended = true;
-        if (it->second->waiter) {
-          toFail.push_back(std::move(it->second->waiter));
+        auto& stream = *it->second;
+        stream.ended = true;
+        if (stream.waiter) {
+          toFail.push_back(std::move(stream.waiter));
           it = streams_.erase(it);
+        } else if (stream.overflowed) {
+          ++it;
         } else {
-          it->second->items.push_back(StreamQueueItem{false, host::ContextResult::error(reason)});
+          host::ContextResult errRes = host::ContextResult::error(reason);
+          const std::size_t errBytes = errRes.totalBytes();
+          while (stream.items.size() >= maxItems) {
+            if (!evictOldestEventLocked(stream)) {
+              stream.items.clear();
+              stream.queuedBytes = 0;
+              break;
+            }
+          }
+          stream.queuedBytes += errBytes;
+          stream.items.push_back(StreamQueueItem{false, errBytes, std::move(errRes)});
           ++it;
         }
       }
     }
-    for (auto& cb : syncToFail) {
-      if (cb) cb(false, Json(), reason);
+    // Reap unexpected worker exits asynchronously on maintenanceThread_ so we
+    // never leave zombie processes or leaked pipes AND never join the stdout
+    // reader thread from itself.
+    if (deadTransport) {
+      enqueueCloseTransport(std::move(deadTransport));
+    }
+    for (auto& rpc : syncToFail) {
+      if (rpc.callback) rpc.callback(false, Json(), reason);
     }
     for (auto& p : toFail) {
       if (!p) continue;
@@ -1565,7 +2116,32 @@ private:
     if (closing) {
       closing->close();
     }
-    onTransportDisconnect(reason);
+    onTransportDisconnect(reason, nullptr);
+  }
+
+  void runMaintenance(std::stop_token st) {
+    for (;;) {
+      MaintenanceTask task;
+      {
+        std::unique_lock lock(maintenanceMutex_);
+        maintenanceCv_.wait(lock, st, [this] { return !maintenanceQueue_.empty(); });
+        if (maintenanceQueue_.empty()) {
+          if (st.stop_requested()) break;
+          continue;
+        }
+        task = std::move(maintenanceQueue_.front());
+        maintenanceQueue_.pop_front();
+      }
+      if (auto* closeTask = std::get_if<CloseTransportTask>(&task)) {
+        if (closeTask->transport) {
+          closeTask->transport->close();
+        }
+      } else if (auto* cancelTask = std::get_if<SendCancelTask>(&task)) {
+        if (!st.stop_requested() && cancelTask->transport) {
+          sendCancelBestEffort(cancelTask->transport, cancelTask->requestId);
+        }
+      }
+    }
   }
 
   void runWatchdog(std::stop_token st) {
@@ -1574,6 +2150,8 @@ private:
       const auto now = Clock::now();
       std::optional<Clock::time_point> earliest;
       std::vector<std::pair<std::string, std::string>> timedOut;
+      std::vector<std::string> expiredStreams;
+      bool hasRunScopedStream = false;
       std::shared_ptr<python::PythonTransport> transport = transport_;
 
       for (const auto& [reqId, rpc] : pending_) {
@@ -1586,16 +2164,35 @@ private:
         }
       }
 
-      if (!timedOut.empty()) {
+      for (const auto& [streamId, stream] : streams_) {
+        if (!stream->hasRunTag) continue;
+        if (stream->runTag.expired()) {
+          expiredStreams.push_back(streamId);
+        } else {
+          hasRunScopedStream = true;
+        }
+      }
+
+      if (!timedOut.empty() || !expiredStreams.empty()) {
         lock.unlock();
-        const std::string stderrHint = transport ? transport->recentStderrSummary(4) : std::string();
-        for (const auto& [reqId, nodeType] : timedOut) {
-          std::string msg = "Python node \"" + nodeType + "\" timed out waiting for the worker.";
-          if (!stderrHint.empty()) msg += " Recent stderr: " + stderrHint;
-          failSingleRequest(reqId, std::move(msg), /*sendCancel=*/true);
+        if (!timedOut.empty()) {
+          const std::string stderrHint = transport ? transport->recentStderrSummary(4) : std::string();
+          for (const auto& [reqId, nodeType] : timedOut) {
+            std::string msg = "Python node \"" + nodeType + "\" timed out waiting for the worker.";
+            if (!stderrHint.empty()) msg += " Recent stderr: " + stderrHint;
+            failSingleRequest(reqId, std::move(msg), /*sendCancel=*/true);
+          }
+        }
+        for (const auto& streamId : expiredStreams) {
+          cancelStreamAndNotifyWorker(streamId);
         }
         lock.lock();
         continue;
+      }
+
+      if (hasRunScopedStream) {
+        const auto pollAt = now + kOrphanedRunPollInterval;
+        if (!earliest || pollAt < *earliest) earliest = pollAt;
       }
 
       const std::uint64_t observedEpoch = watchdogEpoch_;
@@ -1609,6 +2206,9 @@ private:
           for (const auto& [_, rpc] : pending_) {
             if (rpc->timeout.count() > 0) return true;
           }
+          for (const auto& [_, stream] : streams_) {
+            if (stream->hasRunTag) return true;
+          }
           return false;
         });
       }
@@ -1618,22 +2218,32 @@ private:
   const PythonBridgeOptions baseOptions_;
   const python::PythonNodeExecutor executor_;
   std::atomic<std::uint64_t> nextStreamSeq_{0};
+  std::stop_source shutdownStop_;
 
-  std::mutex connectMutex_;  // serializes handleConnect()
+  std::mutex shutdownMutex_;  // serializes shutdown()
+  std::mutex connectMutex_;   // serializes handleConnect()
   std::mutex mutex_;
   std::condition_variable_any watchdogCv_;
-  std::uint64_t watchdogEpoch_ = 0;                                                  // guarded by mutex_
-  PythonBridgeOptions activeOptions_;                                                // guarded by mutex_
-  std::shared_ptr<python::PythonTransport> transport_;                               // guarded by mutex_
-  bool connected_ = false;                                                           // guarded by mutex_
-  std::string connectedTargetKey_;                                                   // guarded by mutex_
-  int protocolVersion_ = 0;                                                          // guarded by mutex_
-  Json discoveredNodes_ = Json::array();                                             // guarded by mutex_
-  std::map<std::string, std::function<void(bool, Json, std::string)>> syncPending_;  // guarded by mutex_
-  std::map<std::string, std::shared_ptr<PendingRpc>> pending_;                       // guarded by mutex_
-  std::map<std::string, std::shared_ptr<StreamState>> streams_;                      // guarded by mutex_
+  bool shuttingDown_ = false;                                         // guarded by mutex_
+  std::uint64_t watchdogEpoch_ = 0;                                   // guarded by mutex_
+  PythonBridgeOptions activeOptions_;                                 // guarded by mutex_
+  ResolvedLimits activeLimits_;                                       // guarded by mutex_
+  std::shared_ptr<python::PythonTransport> transport_;                // guarded by mutex_
+  bool connected_ = false;                                            // guarded by mutex_
+  std::string connectedTargetKey_;                                    // guarded by mutex_
+  int discoverProtocolVersion_ = 0;                                   // guarded by mutex_
+  int statusProtocolVersion_ = 0;                                     // guarded by mutex_
+  Json discoveredNodes_ = Json::array();                              // guarded by mutex_
+  std::map<std::string, PendingSyncRpc> syncPending_;                 // guarded by mutex_
+  std::map<std::string, std::shared_ptr<PendingRpc>> pending_;        // guarded by mutex_
+  std::map<std::string, std::shared_ptr<StreamState>> streams_;       // guarded by mutex_
+
+  std::mutex maintenanceMutex_;
+  std::condition_variable_any maintenanceCv_;
+  std::deque<MaintenanceTask> maintenanceQueue_;                      // guarded by maintenanceMutex_
 
   std::jthread watchdogThread_;
+  std::jthread maintenanceThread_;
 };
 
 void StopCallbackHandler::operator()() const noexcept {

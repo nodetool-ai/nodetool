@@ -6,8 +6,11 @@ Readiness: prints "NODETOOL_STDIO_READY" on stderr.
 Zero third-party dependencies (includes a minimal stdlib MsgPack codec).
 """
 
+import argparse
 import hashlib
+import os
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -301,7 +304,54 @@ NODES = [
         ],
         "required_settings": [],
     },
+    {
+        "node_type": "test.bad_blob_digest",
+        "title": "Bad Blob Digest",
+        "description": "Tests missing/empty/mismatched SHA-256 and max result blob bytes",
+        "properties": [],
+        "outputs": [{"name": "image", "type": {"type": "ImageRef"}}],
+        "required_settings": [],
+    },
+    {
+        "node_type": "test.burst_stream",
+        "title": "Burst Stream",
+        "description": "Emits many chunks/events rapidly to test stream queue capacity",
+        "properties": [],
+        "outputs": [{"name": "chunk", "type": {"type": "str"}}],
+        "required_settings": [],
+        "is_streaming_output": True,
+    },
+    {
+        "node_type": "test.traceback_error",
+        "title": "Traceback Error",
+        "description": "Returns an error frame with a Python traceback",
+        "properties": [],
+        "outputs": [{"name": "text", "type": {"type": "str"}}],
+        "required_settings": [],
+    },
+    {
+        "node_type": "test.crash_worker",
+        "title": "Crash Worker",
+        "description": "Abruptly exits or closes stdin to test disconnect and reaping",
+        "properties": [],
+        "outputs": [{"name": "text", "type": {"type": "str"}}],
+        "required_settings": [],
+    },
+    {
+        "node_type": "test.block_until_cancelled",
+        "title": "Block Until Cancelled",
+        "description": "Blocks silently until cancelled or worker exits",
+        "properties": [],
+        "outputs": [{"name": "text", "type": {"type": "str"}}],
+        "required_settings": [],
+    },
 ]
+
+WORKER_TAG = ""
+STATUS_MODE = "v5"
+DISCOVER_DELAY_MS = 0
+HANG_STDIN = False
+SPAWN_PIPE_HOLDER = False
 
 stdout_lock = threading.Lock()
 state_lock = threading.Lock()
@@ -310,6 +360,8 @@ state = {
     "job_ends": [],
     "cancelled_ids": [],
     "evicted_requests": [],
+    "seen_execute_ids": set(),
+    "cancel_before_execute": [],
 }
 cancel_events: dict[str, threading.Event] = {}
 
@@ -370,6 +422,9 @@ def handle_execute(req_id: str, data: dict, is_stream: bool, cancel_ev: threadin
                             "fields": fields,
                             "secrets": secrets,
                             "blob_sizes": blob_sizes,
+                            "blob_transfer": data.get("blob_transfer"),
+                            "worker_tag": WORKER_TAG,
+                            "pid": os.getpid(),
                             "identity": {
                                 "node_id": data.get("node_id"),
                                 "job_id": data.get("job_id"),
@@ -518,6 +573,7 @@ def handle_execute(req_id: str, data: dict, is_stream: bool, cancel_ev: threadin
                     "job_ends": list(state["job_ends"]),
                     "cancelled_ids": list(state["cancelled_ids"]),
                     "evicted_requests": list(state["evicted_requests"]),
+                    "cancel_before_execute": list(state["cancel_before_execute"]),
                 }
             send_frame(
                 {
@@ -526,6 +582,101 @@ def handle_execute(req_id: str, data: dict, is_stream: bool, cancel_ev: threadin
                     "data": {"outputs": {"state": snapshot}, "blobs": {}},
                 }
             )
+            return
+
+        if node_type == "test.bad_blob_digest":
+            mode = str(fields.get("mode", "missing"))
+            payload_bytes = b"0123456789abcdef"
+            declared_size = int(fields.get("size", len(payload_bytes)))
+            send_frame({"type": "blob.start", "request_id": req_id, "data": {"name": "image", "size": declared_size}})
+            if mode == "oversized":
+                # Wait briefly for host to reject blob.start and send cancel.
+                cancel_ev.wait(1.0)
+                return
+            send_frame(
+                {
+                    "type": "blob.chunk",
+                    "request_id": req_id,
+                    "data": {"name": "image", "offset": 0, "bytes": payload_bytes},
+                }
+            )
+            end_data = {"name": "image", "size": len(payload_bytes)}
+            if mode == "empty":
+                end_data["sha256"] = ""
+            elif mode == "mismatch":
+                end_data["sha256"] = "0" * 64
+            elif mode == "non_string":
+                end_data["sha256"] = 12345
+            # mode == "missing" omits sha256 entirely
+            send_frame({"type": "blob.end", "request_id": req_id, "data": end_data})
+            send_frame(
+                {
+                    "type": "result",
+                    "request_id": req_id,
+                    "data": {"outputs": {"image": {"type": "image", "format": "png"}}, "blobs": {}},
+                }
+            )
+            return
+
+        if node_type == "test.burst_stream":
+            count = int(fields.get("count", 10))
+            payload_bytes = int(fields.get("payload_bytes", 16))
+            event_count = int(fields.get("event_count", 0))
+            for i in range(event_count):
+                if cancel_ev.is_set():
+                    return
+                send_frame({"type": "progress", "request_id": req_id, "data": {"progress": i, "total": event_count}})
+            chunk_str = "x" * max(1, payload_bytes)
+            for idx in range(count):
+                if cancel_ev.is_set():
+                    return
+                send_frame(
+                    {
+                        "type": "chunk",
+                        "request_id": req_id,
+                        "data": {"outputs": {"chunk": f"{idx}:{chunk_str}"}, "blobs": {}},
+                    }
+                )
+            if not cancel_ev.is_set():
+                send_frame({"type": "result", "request_id": req_id, "data": {"outputs": {}, "blobs": {}}})
+            return
+
+        if node_type == "test.traceback_error":
+            send_frame(
+                {
+                    "type": "error",
+                    "request_id": req_id,
+                    "data": {
+                        "error": "ValueError: bad input",
+                        "traceback": (
+                            'Traceback (most recent call last):\n'
+                            '  File "mock_node.py", line 99, in run\n'
+                            '    raise ValueError("bad input")\n'
+                            'ValueError: bad input\n'
+                        ),
+                    },
+                }
+            )
+            return
+
+        if node_type == "test.crash_worker":
+            action = str(fields.get("action", "exit"))
+            if action == "close_stdin_only":
+                # Close stdin fd while keeping stdout open so a subsequent host
+                # write hits EPIPE before stdout sees EOF!
+                os.close(0)
+                time.sleep(5.0)
+                os._exit(1)
+            else:
+                os._exit(2)
+
+        if node_type == "test.block_until_cancelled":
+            delay_s = float(fields.get("delay_s", 5.0))
+            cancel_ev.wait(delay_s)
+            if cancel_ev.is_set():
+                send_frame({"type": "error", "request_id": req_id, "data": {"error": "cancelled"}})
+            else:
+                send_frame({"type": "result", "request_id": req_id, "data": {"outputs": {"text": "done"}, "blobs": {}}})
             return
 
         if node_type == "test.inactivity_node":
@@ -610,12 +761,42 @@ def read_exact(n: int) -> bytes | None:
 
 
 def main() -> int:
+    global WORKER_TAG, STATUS_MODE, DISCOVER_DELAY_MS, HANG_STDIN, SPAWN_PIPE_HOLDER
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--tag", default="")
+    parser.add_argument("--status-mode", default="v5")
+    parser.add_argument("--discover-delay-ms", type=int, default=0)
+    parser.add_argument("--hang-stdin", action="store_true")
+    parser.add_argument("--spawn-pipe-holder", action="store_true")
+    parsed, _ = parser.parse_known_args()
+    WORKER_TAG = parsed.tag
+    STATUS_MODE = parsed.status_mode
+    DISCOVER_DELAY_MS = parsed.discover_delay_ms
+    HANG_STDIN = parsed.hang_stdin
+    SPAWN_PIPE_HOLDER = parsed.spawn_pipe_holder
+
+    if SPAWN_PIPE_HOLDER:
+        # Spawn a descendant inheriting stdout and stderr that sleeps for 30s
+        # so parent shutdown must not hang waiting for EOF from the descendant.
+        subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            stdin=subprocess.DEVNULL,
+            stdout=sys.stdout,
+            stderr=sys.stderr,
+        )
+
     sys.stderr.write("mock_python_worker starting\n")
     sys.stderr.write("NODETOOL_STDIO_READY\n")
     sys.stderr.flush()
 
     workers: list[threading.Thread] = []
+    status_answered = False
     while True:
+        if HANG_STDIN and status_answered:
+            # Stop reading stdin completely while remaining alive so host writes
+            # fill the pipe buffer and block unless writes are interruptible.
+            time.sleep(30.0)
+            break
         hdr = read_exact(4)
         if hdr is None:
             break
@@ -629,6 +810,8 @@ def main() -> int:
         data = msg.get("data", {})
 
         if msg_type == "discover":
+            if DISCOVER_DELAY_MS > 0:
+                time.sleep(DISCOVER_DELAY_MS / 1000.0)
             send_frame(
                 {
                     "type": "discover",
@@ -641,22 +824,49 @@ def main() -> int:
                 }
             )
         elif msg_type == "worker.status":
-            send_frame(
-                {
-                    "type": "result",
-                    "request_id": req_id,
-                    "data": {
-                        "protocol_version": 5,
-                        "node_count": len(NODES),
-                        "provider_count": 0,
-                        "namespaces": ["test", "huggingface"],
-                        "load_errors": [],
-                        "transport": "stdio",
-                        "max_frame_size": 256 * 1024 * 1024,
-                        "model_prepare_backends": [],
-                    },
-                }
-            )
+            status_answered = True
+            if STATUS_MODE == "fail":
+                send_frame(
+                    {
+                        "type": "error",
+                        "request_id": req_id,
+                        "data": {"error": "worker.status unsupported"},
+                    }
+                )
+            elif STATUS_MODE == "v4":
+                send_frame(
+                    {
+                        "type": "result",
+                        "request_id": req_id,
+                        "data": {
+                            "protocol_version": 4,
+                            "node_count": len(NODES),
+                            "provider_count": 0,
+                            "namespaces": ["test", "huggingface"],
+                            "load_errors": [],
+                            "transport": "stdio",
+                            "max_frame_size": 256 * 1024 * 1024,
+                            "model_prepare_backends": [],
+                        },
+                    }
+                )
+            else:
+                send_frame(
+                    {
+                        "type": "result",
+                        "request_id": req_id,
+                        "data": {
+                            "protocol_version": 5,
+                            "node_count": len(NODES),
+                            "provider_count": 0,
+                            "namespaces": ["test", "huggingface"],
+                            "load_errors": [],
+                            "transport": "stdio",
+                            "max_frame_size": 256 * 1024 * 1024,
+                            "model_prepare_backends": [],
+                        },
+                    }
+                )
         elif msg_type == "job.start":
             with state_lock:
                 state["job_starts"].append(data)
@@ -666,6 +876,18 @@ def main() -> int:
                 state["job_ends"].append(data)
             send_frame({"type": "result", "request_id": req_id, "data": {"ok": True}})
         elif msg_type == "models.evict":
+            if data.get("job_id") == "__trigger_traceback_error__":
+                send_frame(
+                    {
+                        "type": "error",
+                        "request_id": req_id,
+                        "data": {
+                            "error": "RuntimeError: evict failed",
+                            "traceback": 'Traceback (most recent call last):\n  File "evict.py", line 12\nRuntimeError: evict failed\n',
+                        },
+                    }
+                )
+                continue
             with state_lock:
                 state["evicted_requests"].append(data)
             send_frame(
@@ -677,6 +899,8 @@ def main() -> int:
             )
         elif msg_type == "cancel":
             with state_lock:
+                if req_id not in state["seen_execute_ids"]:
+                    state["cancel_before_execute"].append(req_id)
                 state["cancelled_ids"].append(req_id)
                 ev = cancel_events.get(req_id)
             if ev is not None:
@@ -684,6 +908,7 @@ def main() -> int:
         elif msg_type in ("execute", "execute.stream"):
             ev = threading.Event()
             with state_lock:
+                state["seen_execute_ids"].add(req_id)
                 cancel_events[req_id] = ev
             t = threading.Thread(
                 target=handle_execute,

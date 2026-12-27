@@ -1,8 +1,10 @@
 #include "nodetool/python_bridge.h"
 
+#include "host/context.h"
 #include "host/context_async.h"
 #include "kernel/async_jobs.h"
 #include "nodetool/graph_runner.h"
+#include "nodetool/jobs/admission.h"
 #include "python_executor.h"
 #include "python_framing.h"
 #include "python_transport.h"
@@ -25,6 +27,12 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifndef _WIN32
+#include <cerrno>
+#include <signal.h>
+#include <sys/wait.h>
+#endif
 
 namespace {
 
@@ -49,11 +57,12 @@ struct OpCallOutcome {
   std::vector<gr::host::ContextBlob> blobs;
 };
 
-OpCallOutcome callOp(gr::HostOptions& host,
-                     const std::string& opName,
-                     const Json& reqJson,
-                     std::vector<gr::host::ContextBlob> blobs = {},
-                     std::stop_token stop = {}) {
+OpCallOutcome callOpWithRun(gr::HostOptions& host,
+                            const std::string& opName,
+                            const Json& reqJson,
+                            gr::host::RunIdentity runIdentity,
+                            std::vector<gr::host::ContextBlob> blobs = {},
+                            std::stop_token stop = {}) {
   const auto it = host.context.binaryAsyncOperations.find(opName);
   if (it == host.context.binaryAsyncOperations.end()) {
     return {false, "op not registered: " + opName, {}};
@@ -81,7 +90,7 @@ OpCallOutcome callOp(gr::HostOptions& host,
   gr::host::ContextPayload payload{reqJson.dump(), std::move(blobs)};
 
   auto job = gr::host::makeContextJob(opName, std::move(payload), cbPtr, relay,
-                                      gr::host::newRunIdentity("test-job"),
+                                      std::move(runIdentity),
                                       std::uint64_t{64} << 20U);
 
   std::stop_source runStopSource;
@@ -122,6 +131,48 @@ OpCallOutcome callOp(gr::HostOptions& host,
   }
   return out;
 }
+
+OpCallOutcome callOp(gr::HostOptions& host,
+                     const std::string& opName,
+                     const Json& reqJson,
+                     std::vector<gr::host::ContextBlob> blobs = {},
+                     std::stop_token stop = {}) {
+  return callOpWithRun(host, opName, reqJson, gr::host::newRunIdentity("test-job"),
+                       std::move(blobs), stop);
+}
+
+class ScopedEnvVar {
+public:
+  ScopedEnvVar(const char* name, std::optional<std::string> value) : name_(name) {
+    if (const char* prev = std::getenv(name)) {
+      prev_ = std::string(prev);
+    }
+    apply(value);
+  }
+  ~ScopedEnvVar() { apply(prev_); }
+  ScopedEnvVar(const ScopedEnvVar&) = delete;
+  ScopedEnvVar& operator=(const ScopedEnvVar&) = delete;
+
+private:
+  void apply(const std::optional<std::string>& v) {
+#if defined(_WIN32)
+    if (v.has_value()) {
+      (void)::_putenv_s(name_.c_str(), v->c_str());
+    } else {
+      (void)::_putenv_s(name_.c_str(), "");
+    }
+#else
+    if (v.has_value()) {
+      (void)::setenv(name_.c_str(), v->c_str(), 1);
+    } else {
+      (void)::unsetenv(name_.c_str());
+    }
+#endif
+  }
+
+  std::string name_;
+  std::optional<std::string> prev_;
+};
 
 fs::path makeTempDir(const std::string& tag) {
   const fs::path base = fs::temp_directory_path() /
@@ -894,6 +945,92 @@ void testGraphRunnerE2E(const std::string& guestBundlePath) {
       CHECK(streamProgress >= 3);
     }
 
+    // Test B2 (ASTRA-PY-5): Cancelling a running Python graph still delivers
+    // python:stream_close (cancel) and python:job_end (reason=cancelled).
+    {
+      const Json cancelGraph{
+          {"nodes",
+           Json::array({
+               {{"id", "py_cancel"}, {"type", "test.cancellable_node"}},
+               {{"id", "out_cancel"}, {"type", "nodetool.output.Output"}, {"properties", {{"name", "text"}}}},
+           })},
+          {"edges",
+           Json::array({
+               {{"id", "e1"}, {"source", "py_cancel"}, {"sourceHandle", "text"}, {"target", "out_cancel"}, {"targetHandle", "value"}},
+           })},
+      };
+
+      std::mutex mu;
+      std::condition_variable cv;
+      bool sawProgress = false;
+      bool finished = false;
+      std::string finalStatus;
+      runner.submit("e2e-job-cancel", "e2e-wf-cancel", cancelGraph.dump(), "{}",
+                    [&](const std::string& raw, bool last) {
+                      const Json msg = Json::parse(raw, nullptr, false);
+                      std::lock_guard lock(mu);
+                      if (msg.is_object()) {
+                        const std::string t = msg.value("type", std::string());
+                        if (t == "node_progress" && msg.value("node_id", std::string()) == "py_cancel") {
+                          sawProgress = true;
+                          cv.notify_all();
+                        } else if (t == "job_update") {
+                          const std::string st = msg.value("status", std::string());
+                          if (finalStatus.empty() && (st == "completed" || st == "failed" || st == "cancelled")) {
+                            finalStatus = st;
+                          }
+                        }
+                      }
+                      if (last) {
+                        finished = true;
+                        cv.notify_all();
+                      }
+                    });
+
+      {
+        std::unique_lock lock(mu);
+        CHECK(cv.wait_for(lock, std::chrono::seconds(10), [&] { return sawProgress || finished; }));
+      }
+      CHECK(runner.cancel("e2e-job-cancel"));
+      {
+        std::unique_lock lock(mu);
+        CHECK(cv.wait_for(lock, std::chrono::seconds(10), [&] { return finished; }));
+      }
+      CHECK(finalStatus == "cancelled");
+
+      // Inspect worker state to confirm job.end and cancel reached the worker.
+      std::this_thread::sleep_for(std::chrono::milliseconds(80));
+      const Json inspectGraph{
+          {"nodes",
+           Json::array({
+               {{"id", "py_inspect"}, {"type", "test.inspect_state"}},
+               {{"id", "out_state"}, {"type", "nodetool.output.Output"}, {"properties", {{"name", "state"}}}},
+           })},
+          {"edges",
+           Json::array({
+               {{"id", "e1"}, {"source", "py_inspect"}, {"sourceHandle", "state"}, {"target", "out_state"}, {"targetHandle", "value"}},
+           })},
+      };
+      const auto inspectRes = runGraph(runner, "e2e-job-inspect", "e2e-wf-inspect", inspectGraph);
+      CHECK(inspectRes.status == "completed");
+      CHECK(inspectRes.summaryOutputs.contains("state") && inspectRes.summaryOutputs["state"].is_array() &&
+            !inspectRes.summaryOutputs["state"].empty());
+      if (inspectRes.summaryOutputs.contains("state") && inspectRes.summaryOutputs["state"].is_array() &&
+          !inspectRes.summaryOutputs["state"].empty()) {
+        const Json& st = inspectRes.summaryOutputs["state"][0];
+        bool sawCancelledJobEnd = false;
+        if (st.contains("job_ends") && st["job_ends"].is_array()) {
+          for (const auto& entry : st["job_ends"]) {
+            if (entry.value("job_id", std::string()) == "e2e-job-cancel") {
+              sawCancelledJobEnd = true;
+            }
+          }
+        }
+        CHECK(sawCancelledJobEnd);
+        CHECK(st.contains("cancelled_ids") && st["cancelled_ids"].is_array() && !st["cancelled_ids"].empty());
+      }
+    }
+
     if (shutdown) shutdown();
   }
 
@@ -941,16 +1078,836 @@ void testGraphRunnerE2E(const std::string& guestBundlePath) {
   fs::remove_all(tmpDir, ec);
 }
 
+// ---------------------------------------------------------------------------
+// Test 7: Windows command-line argument quoting (ASTRA-PY-20)
+// ---------------------------------------------------------------------------
+void testWindowsArgQuoting() {
+  CHECK(gr::python::quoteWindowsCommandLineArg("plain") == "plain");
+  CHECK(gr::python::quoteWindowsCommandLineArg("") == "\"\"");
+  CHECK(gr::python::quoteWindowsCommandLineArg("C:\\Program Files\\NodeTool\\") ==
+        "\"C:\\Program Files\\NodeTool\\\\\"");
+  CHECK(gr::python::quoteWindowsCommandLineArg("say \"hi\"\\") == "\"say \\\"hi\\\"\\\\\"");
+  CHECK(gr::python::quoteWindowsCommandLineArg("a\\\"b") == "\"a\\\\\\\"b\"");
+  CHECK(gr::python::quoteWindowsCommandLineArg("café path") == "\"café path\"");
+}
+
+// ---------------------------------------------------------------------------
+// Test 8: ContextCallRules cleanup ops during cancellation (ASTRA-PY-5)
+// ---------------------------------------------------------------------------
+void testContextCallRulesCleanupOps() {
+  CHECK(gr::host::ContextCallRules::isCleanup("provider:test:close"));
+  CHECK(gr::host::ContextCallRules::isCleanup("python:stream_close"));
+  CHECK(gr::host::ContextCallRules::isCleanup("python:job_end"));
+  CHECK(!gr::host::ContextCallRules::isCleanup("python:execute"));
+  CHECK(!gr::host::ContextCallRules::isCleanup("python:stream_open"));
+  CHECK(!gr::host::ContextCallRules::isCleanup("python:job_start"));
+
+  gr::host::ContextOptions opts;
+  opts.cancelled = [] { return true; };
+  opts.maxCalls = 0;
+  gr::host::ContextCallRules rules(opts);
+
+  // Cleanup ops must pass admit() and checkResponse() even when cancelled & over call limit.
+  bool streamCloseOk = true;
+  bool jobEndOk = true;
+  try {
+    rules.admit("python:stream_close");
+    rules.checkResponse("python:stream_close", 16);
+  } catch (const std::exception&) {
+    streamCloseOk = false;
+  }
+  try {
+    rules.admit("python:job_end");
+    rules.checkResponse("python:job_end", 16);
+  } catch (const std::exception&) {
+    jobEndOk = false;
+  }
+  CHECK(streamCloseOk);
+  CHECK(jobEndOk);
+
+  // Non-cleanup op must still be rejected during cancellation.
+  bool executeRejected = false;
+  try {
+    rules.admit("python:execute");
+  } catch (const std::exception&) {
+    executeRejected = true;
+  }
+  CHECK(executeRejected);
+
+  // Orphaned run-scoped stream retires automatically when its RunIdentity expires.
+  gr::HostOptions host;
+  gr::PythonBridgeOptions pyOpts;
+  pyOpts.command = GR_PYTHON3_EXECUTABLE;
+  pyOpts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT};
+  pyOpts.startupTimeout = std::chrono::seconds(10);
+  pyOpts.statusTimeout = std::chrono::seconds(10);
+  pyOpts.executeTimeout = std::chrono::seconds(15);
+  std::function<void()> shutdown;
+  CHECK(gr::installPythonBridge(host, pyOpts, &shutdown));
+  CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+  {
+    auto ledger = std::make_shared<nodetool::jobs::AdmissionLedger>();
+    auto runnerAcc = ledger->openRunner();
+    auto runId = gr::host::newRunIdentity("orphan-job", runnerAcc->openRun());
+    const auto opened = callOpWithRun(
+        host, "python:stream_open",
+        Json{{"nodeType", "test.block_until_cancelled"},
+             {"mode", "execute"},
+             {"jobId", "orphan-job"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", {{"delay_s", 5.0}}}},
+        runId);
+    CHECK(opened.ok);
+    // Drop runId without calling python:stream_close!
+  }
+  // Watchdog polls expired RunIdentity streams within 250ms and cancels them on worker.
+  std::this_thread::sleep_for(std::chrono::milliseconds(450));
+  const auto inspected = callOp(
+      host, "python:execute",
+      Json{{"nodeType", "test.inspect_state"},
+           {"requiredSettings", Json::array()},
+           {"outputTypes", Json::object()},
+           {"inputs", Json::object()}});
+  CHECK(inspected.ok);
+  const Json st = Json::parse(inspected.text)["outputs"]["state"];
+  CHECK(st["cancelled_ids"].size() >= 1);
+  if (shutdown) shutdown();
+}
+
+// ---------------------------------------------------------------------------
+// Test 9: Concurrent shutdown & connect/watchdog race (ASTRA-PY-4)
+// ---------------------------------------------------------------------------
+void testConcurrentShutdownAndWatchdogRace() {
+  gr::HostOptions host;
+  gr::PythonBridgeOptions opts;
+  opts.command = GR_PYTHON3_EXECUTABLE;
+  opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT, "--discover-delay-ms=100"};
+  opts.startupTimeout = std::chrono::seconds(10);
+  opts.statusTimeout = std::chrono::seconds(10);
+
+  std::function<void()> shutdown;
+  CHECK(gr::installPythonBridge(host, opts, &shutdown));
+
+  std::atomic<bool> go{false};
+  std::vector<std::jthread> threads;
+  OpCallOutcome racingConnect;
+  threads.emplace_back([&]() {
+    while (!go.load(std::memory_order_acquire)) std::this_thread::yield();
+    racingConnect = callOp(host, "python:connect", Json::object());
+  });
+  for (int i = 0; i < 6; ++i) {
+    threads.emplace_back([&]() {
+      while (!go.load(std::memory_order_acquire)) std::this_thread::yield();
+      if (i % 2 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(15));
+      shutdown();
+    });
+  }
+  go.store(true, std::memory_order_release);
+  threads.clear();
+
+  // Subsequent connect after shutdown must be rejected without reviving transport.
+  const auto after = callOp(host, "python:connect", Json::object());
+  CHECK(!after.ok);
+  CHECK(after.text.find("closed") != std::string::npos);
+}
+
+// ---------------------------------------------------------------------------
+// Test 10: Blocked stdin write & descendant pipe holder teardown (ASTRA-PY-1, 2)
+// ---------------------------------------------------------------------------
+void testBlockedStdinWriteAndDescendantShutdown() {
+  // 10A (ASTRA-PY-1): Worker stops reading stdin; huge write blocks until shutdown().
+  {
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT, "--hang-stdin"};
+    opts.startupTimeout = std::chrono::seconds(10);
+    opts.statusTimeout = std::chrono::seconds(10);
+    opts.executeTimeout = std::chrono::seconds(10);
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+    CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+    // 2 MiB payload exceeds OS pipe buffer so writeAllStdin blocks waiting for POLLOUT.
+    const std::string bigText(std::size_t{2} * 1024U * 1024U, 'A');
+    OpCallOutcome blockedOutcome;
+    std::jthread writer([&]() {
+      blockedOutcome = callOp(
+          host, "python:execute",
+          Json{{"nodeType", "test.echo_node"},
+               {"requiredSettings", Json::array()},
+               {"outputTypes", Json::object()},
+               {"inputs", {{"text", bigText}}}});
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+
+    const auto t0 = std::chrono::steady_clock::now();
+    shutdown();
+    writer.join();
+    const auto elapsed = std::chrono::steady_clock::now() - t0;
+
+    CHECK(!blockedOutcome.ok);
+    CHECK(elapsed < std::chrono::seconds(4));
+  }
+
+  // 10B (ASTRA-PY-2): Worker spawns a 30s descendant inheriting stdout/stderr;
+  // shutdown must terminate process group / interrupt readers promptly.
+  {
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT, "--spawn-pipe-holder"};
+    opts.startupTimeout = std::chrono::seconds(10);
+    opts.statusTimeout = std::chrono::seconds(10);
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+    CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(callOp(host, "python:close", Json::object()).ok);
+    shutdown();
+    const auto elapsed = std::chrono::steady_clock::now() - t0;
+    CHECK(elapsed < std::chrono::seconds(4));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Test 11: Write failure triggers disconnect for other pending calls & child
+//          is reaped on unexpected exit (ASTRA-PY-8, ASTRA-PY-17)
+// ---------------------------------------------------------------------------
+void testWriteFailureDisconnectAndReaping() {
+  // 11A (ASTRA-PY-8): Worker closes stdin while keeping stdout open; failed
+  // write must notify disconnect and fail another pending infinite-timeout call.
+  {
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT};
+    opts.startupTimeout = std::chrono::seconds(10);
+    opts.statusTimeout = std::chrono::seconds(10);
+    opts.executeTimeout = std::chrono::milliseconds(0);  // disabled timeout!
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+    CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+    OpCallOutcome otherPending;
+    std::jthread waiter([&]() {
+      otherPending = callOp(
+          host, "python:execute",
+          Json{{"nodeType", "test.block_until_cancelled"},
+               {"requiredSettings", Json::array()},
+               {"outputTypes", Json::object()},
+               {"inputs", {{"delay_s", 10.0}}}});
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+
+    // Close worker's stdin (stdout stays open for 5s!).
+    std::jthread trigger([&]() {
+      (void)callOp(host, "python:execute",
+                   Json{{"nodeType", "test.crash_worker"},
+                        {"requiredSettings", Json::array()},
+                        {"outputTypes", Json::object()},
+                        {"inputs", {{"action", "close_stdin_only"}}}});
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    // Trigger a write onto the broken stdin pipe (EPIPE).
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto failedWrite = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.echo_node"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", {{"text", "ping"}}}});
+    CHECK(!failedWrite.ok);
+
+    waiter.join();
+    trigger.join();
+    const auto elapsed = std::chrono::steady_clock::now() - t0;
+    CHECK(!otherPending.ok);
+    CHECK(elapsed < std::chrono::seconds(2));
+    shutdown();
+  }
+
+  // 11B (ASTRA-PY-17): Unexpected worker exit is reaped without waiting for
+  // reconnect or bridge shutdown.
+#ifndef _WIN32
+  {
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT};
+    opts.startupTimeout = std::chrono::seconds(10);
+    opts.statusTimeout = std::chrono::seconds(10);
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+    CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+    const auto echo = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.echo_node"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", Json::object()}});
+    CHECK(echo.ok);
+    const pid_t workerPid = static_cast<pid_t>(Json::parse(echo.text)["outputs"].value("pid", 0));
+    CHECK(workerPid > 0);
+
+    // Crash the worker abruptly; do NOT call python:close or shutdown() yet.
+    const auto crashed = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.crash_worker"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", {{"action", "exit"}}}});
+    CHECK(!crashed.ok);
+
+    // Maintenance thread must reap `workerPid` promptly (waitpid returns ECHILD).
+    bool reapedByBridge = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < deadline) {
+      int status = 0;
+      const pid_t r = ::waitpid(workerPid, &status, WNOHANG);
+      if (r < 0 && errno == ECHILD) {
+        reapedByBridge = true;
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    CHECK(reapedByBridge);
+    shutdown();
+  }
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Test 12: Stream queue capacity enforcement for items & bytes (ASTRA-PY-6)
+// ---------------------------------------------------------------------------
+void testStreamQueueBounding() {
+  // 12A: Chunk burst exceeding maxStreamQueueItems overflows with error & cancels worker.
+  {
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT};
+    opts.startupTimeout = std::chrono::seconds(10);
+    opts.statusTimeout = std::chrono::seconds(10);
+    opts.maxStreamQueueItems = 4;
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+    CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+    const auto opened = callOp(
+        host, "python:stream_open",
+        Json{{"nodeType", "test.burst_stream"},
+             {"mode", "stream"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", {{"chunk", "str"}}},
+             {"inputs", {{"count", 30}, {"payload_bytes", 32}}}});
+    CHECK(opened.ok);
+    const std::string streamId = Json::parse(opened.text).value("streamId", std::string());
+
+    // Give worker time to burst all 30 chunks before guest pulls.
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+
+    const auto next = callOp(host, "python:stream_next", Json{{"streamId", streamId}});
+    CHECK(!next.ok);
+    CHECK(next.text.find("exceeded queue capacity") != std::string::npos);
+    shutdown();
+  }
+
+  // 12B: Chunk burst exceeding maxStreamQueueBytes overflows with error.
+  {
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT};
+    opts.startupTimeout = std::chrono::seconds(10);
+    opts.statusTimeout = std::chrono::seconds(10);
+    opts.maxStreamQueueItems = 64;
+    opts.maxStreamQueueBytes = 400;
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+    CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+    const auto opened = callOp(
+        host, "python:stream_open",
+        Json{{"nodeType", "test.burst_stream"},
+             {"mode", "stream"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", {{"chunk", "str"}}},
+             {"inputs", {{"count", 5}, {"payload_bytes", 256}}}});
+    CHECK(opened.ok);
+    const std::string streamId = Json::parse(opened.text).value("streamId", std::string());
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    const auto next = callOp(host, "python:stream_next", Json{{"streamId", streamId}});
+    CHECK(!next.ok);
+    CHECK(next.text.find("exceeded queue capacity") != std::string::npos);
+    shutdown();
+  }
+
+  // 12C: Disposable progress events are evicted/dropped so chunks still succeed.
+  {
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT};
+    opts.startupTimeout = std::chrono::seconds(10);
+    opts.statusTimeout = std::chrono::seconds(10);
+    opts.maxStreamQueueItems = 3;
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+    CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+    const auto opened = callOp(
+        host, "python:stream_open",
+        Json{{"nodeType", "test.burst_stream"},
+             {"mode", "stream"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", {{"chunk", "str"}}},
+             {"inputs", {{"count", 2}, {"payload_bytes", 8}, {"event_count", 10}}}});
+    CHECK(opened.ok);
+    const std::string streamId = Json::parse(opened.text).value("streamId", std::string());
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    int chunks = 0;
+    int events = 0;
+    bool sawDone = false;
+    for (int i = 0; i < 10; ++i) {
+      const auto next = callOp(host, "python:stream_next", Json{{"streamId", streamId}});
+      CHECK(next.ok);
+      const Json item = Json::parse(next.text);
+      const std::string kind = item.value("kind", std::string());
+      if (kind == "chunk") ++chunks;
+      else if (kind == "event") ++events;
+      else if (kind == "done") {
+        sawDone = true;
+        break;
+      }
+    }
+    CHECK(chunks == 2);
+    CHECK(events <= 1);  // At most 1 event could fit alongside 2 chunks in cap=3.
+    CHECK(sawDone);
+    shutdown();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Test 13: Chunked blob missing/empty/mismatched SHA-256 rejection (ASTRA-PY-22)
+// ---------------------------------------------------------------------------
+void testChunkedBlobDigestValidation() {
+  gr::HostOptions host;
+  gr::PythonBridgeOptions opts;
+  opts.command = GR_PYTHON3_EXECUTABLE;
+  opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT};
+  opts.startupTimeout = std::chrono::seconds(10);
+  opts.statusTimeout = std::chrono::seconds(10);
+
+  std::function<void()> shutdown;
+  CHECK(gr::installPythonBridge(host, opts, &shutdown));
+  CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+  for (const char* mode : {"missing", "empty", "non_string", "mismatch"}) {
+    const auto res = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.bad_blob_digest"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", {{"image", "ImageRef"}}},
+             {"inputs", {{"mode", mode}}}});
+    CHECK(!res.ok);
+    CHECK(res.text.find("SHA-256") != std::string::npos || res.text.find("sha256") != std::string::npos);
+  }
+  shutdown();
+}
+
+// ---------------------------------------------------------------------------
+// Test 14: Failed / downgraded worker.status capability gating (ASTRA-PY-21)
+// ---------------------------------------------------------------------------
+void testStatusNegotiationDowngrade() {
+  // 14A: discover=v5, worker.status fails -> statusVersion=0, no chunked-v1, no job.start/end.
+  {
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT, "--status-mode=fail"};
+    opts.startupTimeout = std::chrono::seconds(10);
+    opts.statusTimeout = std::chrono::seconds(10);
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+    const auto conn = callOp(host, "python:connect", Json::object());
+    CHECK(conn.ok);
+    const Json connJson = Json::parse(conn.text);
+    CHECK(connJson.value("protocolVersion", -1) == 0);
+    CHECK(connJson.value("discoverProtocolVersion", -1) == 5);
+    CHECK(connJson.value("supportsJobLifecycle", true) == false);
+
+    CHECK(callOp(host, "python:job_start", Json{{"jobId", "j-disabled"}}).ok);
+    const auto echo = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.echo_node"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", Json::object()}});
+    CHECK(echo.ok);
+    CHECK(Json::parse(echo.text)["outputs"]["blob_transfer"].is_null());
+
+    const auto inspect = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.inspect_state"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", Json::object()}});
+    CHECK(inspect.ok);
+    CHECK(Json::parse(inspect.text)["outputs"]["state"]["job_starts"].empty());
+    shutdown();
+  }
+
+  // 14B: discover=v5, worker.status=v4 -> statusVersion=4, no chunked-v1, job.start enabled.
+  {
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT, "--status-mode=v4"};
+    opts.startupTimeout = std::chrono::seconds(10);
+    opts.statusTimeout = std::chrono::seconds(10);
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+    const auto conn = callOp(host, "python:connect", Json::object());
+    CHECK(conn.ok);
+    const Json connJson = Json::parse(conn.text);
+    CHECK(connJson.value("protocolVersion", -1) == 4);
+    CHECK(connJson.value("discoverProtocolVersion", -1) == 5);
+    CHECK(connJson.value("supportsJobLifecycle", false) == true);
+
+    CHECK(callOp(host, "python:job_start", Json{{"jobId", "j-v4"}}).ok);
+    const auto echo = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.echo_node"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", Json::object()}});
+    CHECK(echo.ok);
+    CHECK(Json::parse(echo.text)["outputs"]["blob_transfer"].is_null());
+
+    const auto inspect = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.inspect_state"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", Json::object()}});
+    CHECK(inspect.ok);
+    CHECK(Json::parse(inspect.text)["outputs"]["state"]["job_starts"].size() == 1);
+    shutdown();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Test 15: Concurrent connect discovery & changed args reconnect (ASTRA-PY-13, 14)
+// ---------------------------------------------------------------------------
+void testConcurrentConnectAndChangedArgs() {
+  gr::HostOptions host;
+  gr::PythonBridgeOptions opts;
+  opts.command = GR_PYTHON3_EXECUTABLE;
+  opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT, "--discover-delay-ms=200", "--tag=worker-A"};
+  opts.startupTimeout = std::chrono::seconds(10);
+  opts.statusTimeout = std::chrono::seconds(10);
+
+  std::function<void()> shutdown;
+  CHECK(gr::installPythonBridge(host, opts, &shutdown));
+
+  // 15A (ASTRA-PY-13): Concurrent callers must all receive complete metadata.
+  std::array<OpCallOutcome, 4> outcomes;
+  {
+    std::vector<std::jthread> callers;
+    for (std::size_t i = 0; i < outcomes.size(); ++i) {
+      callers.emplace_back([&, i]() {
+        if (i > 0) std::this_thread::sleep_for(std::chrono::milliseconds(30 * static_cast<int>(i)));
+        outcomes[i] = callOp(host, "python:connect", Json::object());
+      });
+    }
+  }
+  for (const auto& outcome : outcomes) {
+    CHECK(outcome.ok);
+    const Json parsed = Json::parse(outcome.text);
+    CHECK(parsed.value("connected", false));
+    CHECK(parsed.value("protocolVersion", 0) == 5);
+    CHECK(parsed["nodes"].is_array() && parsed["nodes"].size() >= 10);
+  }
+
+  // Verify tag A.
+  {
+    const auto echoA = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.echo_node"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", Json::object()}});
+    CHECK(echoA.ok);
+    CHECK(Json::parse(echoA.text)["outputs"]["worker_tag"] == "worker-A");
+  }
+
+  // 15B (ASTRA-PY-14): Same command with different args triggers reconnect to worker-B.
+  {
+    const auto connB = callOp(
+        host, "python:connect",
+        Json{{"command", GR_PYTHON3_EXECUTABLE},
+             {"args", Json::array({GR_MOCK_PYTHON_WORKER_SCRIPT, "--tag=worker-B"})}});
+    CHECK(connB.ok);
+    const auto echoB = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.echo_node"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", Json::object()}});
+    CHECK(echoB.ok);
+    CHECK(Json::parse(echoB.text)["outputs"]["worker_tag"] == "worker-B");
+  }
+  shutdown();
+}
+
+// ---------------------------------------------------------------------------
+// Test 16: Cancel ordering & sync RPC stop-token cancellation (ASTRA-PY-15, 16)
+// ---------------------------------------------------------------------------
+void testCancelOrderingAndSyncRpcCancel() {
+  // 16A (ASTRA-PY-15): Tight cancel race must never deliver cancel before execute.
+  {
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT};
+    opts.startupTimeout = std::chrono::seconds(10);
+    opts.statusTimeout = std::chrono::seconds(10);
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+    CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+    for (int i = 0; i < 20; ++i) {
+      std::stop_source ss;
+      std::jthread canceller([&ss, i]() {
+        if (i % 3 != 0) std::this_thread::sleep_for(std::chrono::microseconds(100 * (i % 5)));
+        ss.request_stop();
+      });
+      const auto res = callOp(
+          host, "python:execute",
+          Json{{"nodeType", "test.block_until_cancelled"},
+               {"requiredSettings", Json::array()},
+               {"outputTypes", Json::object()},
+               {"inputs", {{"delay_s", 2.0}}}},
+          {}, ss.get_token());
+      CHECK(!res.ok);
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    const auto inspect = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.inspect_state"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", Json::object()}});
+    CHECK(inspect.ok);
+    const Json state = Json::parse(inspect.text)["outputs"]["state"];
+    CHECK(state["cancel_before_execute"].empty());
+    shutdown();
+  }
+
+  // 16B (ASTRA-PY-16): Synchronous RPC with statusTimeout=0 (infinite wait)
+  // wakes up promptly when stop_token is cancelled.
+  {
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT, "--discover-delay-ms=2000"};
+    opts.startupTimeout = std::chrono::seconds(10);
+    opts.statusTimeout = std::chrono::milliseconds(0);  // infinite wait
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+
+    std::stop_source ss;
+    std::jthread canceller([&ss]() {
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+      ss.request_stop();
+    });
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto conn = callOp(host, "python:connect", Json::object(), {}, ss.get_token());
+    const auto elapsed = std::chrono::steady_clock::now() - t0;
+    CHECK(!conn.ok);
+    CHECK(elapsed < std::chrono::milliseconds(1500));
+    shutdown();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Test 17: Environment timeout and max-result-blob settings (ASTRA-PY-23)
+// ---------------------------------------------------------------------------
+void testEnvTimeoutsAndResultBlobLimits() {
+  // 17A: NODETOOL_PYTHON_EXECUTE_TIMEOUT_MS=140 causes silent execution to time out.
+  {
+    ScopedEnvVar envExec("NODETOOL_PYTHON_EXECUTE_TIMEOUT_MS", std::string("140"));
+    ScopedEnvVar envStatus("NODETOOL_PYTHON_STATUS_TIMEOUT_MS", std::string("5000"));
+    ScopedEnvVar envBlob("NODETOOL_PYTHON_MAX_RESULT_BLOB_BYTES", std::string("10"));
+
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT};
+    opts.startupTimeout = std::chrono::seconds(10);
+    // Leave statusTimeout, executeTimeout, maxResultBlobBytes unset so env applies.
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+    CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+    // Silent execution > 140ms must time out.
+    const auto timedOut = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.inactivity_node"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", {{"behavior", "silent"}}}});
+    CHECK(!timedOut.ok);
+    CHECK(timedOut.text.find("timed out") != std::string::npos);
+
+    // Chunked blob larger than NODETOOL_PYTHON_MAX_RESULT_BLOB_BYTES (10) must be rejected.
+    const auto blobTooBig = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.bad_blob_digest"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", {{"image", "ImageRef"}}},
+             {"inputs", {{"mode", "oversized"}, {"size", 64}}}});
+    CHECK(!blobTooBig.ok);
+    CHECK(blobTooBig.text.find("invalid blob size") != std::string::npos);
+    shutdown();
+  }
+
+  // 17B: NODETOOL_PYTHON_EXECUTE_TIMEOUT_MS=0 disables inactivity timeout.
+  {
+    ScopedEnvVar envExec("NODETOOL_PYTHON_EXECUTE_TIMEOUT_MS", std::string("0"));
+    gr::HostOptions host;
+    gr::PythonBridgeOptions opts;
+    opts.command = GR_PYTHON3_EXECUTABLE;
+    opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT};
+    opts.startupTimeout = std::chrono::seconds(10);
+
+    std::function<void()> shutdown;
+    CHECK(gr::installPythonBridge(host, opts, &shutdown));
+    CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+    const auto ok = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.block_until_cancelled"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", {{"delay_s", 0.25}}}});
+    CHECK(ok.ok);
+    CHECK(Json::parse(ok.text)["outputs"]["text"] == "done");
+    shutdown();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Test 18: Structured worker traceback propagation (ASTRA-PY-29)
+// ---------------------------------------------------------------------------
+void testWorkerTracebackPropagation() {
+  std::mutex errMu;
+  std::vector<gr::PythonWorkerError> observedErrors;
+
+  gr::HostOptions host;
+  gr::PythonBridgeOptions opts;
+  opts.command = GR_PYTHON3_EXECUTABLE;
+  opts.args = {GR_MOCK_PYTHON_WORKER_SCRIPT};
+  opts.startupTimeout = std::chrono::seconds(10);
+  opts.statusTimeout = std::chrono::seconds(10);
+  opts.onWorkerError = [&](const gr::PythonWorkerError& err) {
+    std::lock_guard lock(errMu);
+    observedErrors.push_back(err);
+  };
+
+  std::function<void()> shutdown;
+  CHECK(gr::installPythonBridge(host, opts, &shutdown));
+  CHECK(callOp(host, "python:connect", Json::object()).ok);
+
+  // Execute error with traceback.
+  {
+    const auto res = callOp(
+        host, "python:execute",
+        Json{{"nodeType", "test.traceback_error"},
+             {"nodeId", "tb-node-1"},
+             {"requiredSettings", Json::array()},
+             {"outputTypes", Json::object()},
+             {"inputs", Json::object()}});
+    CHECK(!res.ok);
+    // User-visible message stays separate from raw traceback.
+    CHECK(res.text == "ValueError: bad input");
+  }
+
+  // Sync RPC error with traceback.
+  {
+    const auto ev = callOp(host, "python:evict", Json{{"job_id", "__trigger_traceback_error__"}});
+    CHECK(!ev.ok);
+    CHECK(ev.text == "RuntimeError: evict failed");
+  }
+
+  {
+    std::lock_guard lock(errMu);
+    CHECK(observedErrors.size() == 2);
+    if (observedErrors.size() == 2) {
+      CHECK(observedErrors[0].nodeType == "test.traceback_error");
+      CHECK(observedErrors[0].nodeId == "tb-node-1");
+      CHECK(observedErrors[0].message == "ValueError: bad input");
+      CHECK(observedErrors[0].traceback.find("mock_node.py") != std::string::npos);
+
+      CHECK(observedErrors[1].rpcType == "models.evict");
+      CHECK(observedErrors[1].message == "RuntimeError: evict failed");
+      CHECK(observedErrors[1].traceback.find("evict.py") != std::string::npos);
+    }
+  }
+  shutdown();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  const std::string guestBundlePath = (argc > 1 && argv[1] != nullptr) ? std::string(argv[1]) : std::string();
-  testFramingEdgeCases();
-  testMissingRuntimeError();
-  testEndToEndStdioBridge();
-  testInlineBlobFallbackWithoutAssetDir();
-  testInactivityTimeout();
-  testGraphRunnerE2E(guestBundlePath);
+  try {
+    const std::string guestBundlePath = (argc > 1 && argv[1] != nullptr) ? std::string(argv[1]) : std::string();
+    testFramingEdgeCases();
+    testWindowsArgQuoting();
+    testContextCallRulesCleanupOps();
+    testMissingRuntimeError();
+    testEndToEndStdioBridge();
+    testInlineBlobFallbackWithoutAssetDir();
+    testInactivityTimeout();
+    testConcurrentShutdownAndWatchdogRace();
+    testBlockedStdinWriteAndDescendantShutdown();
+    testWriteFailureDisconnectAndReaping();
+    testStreamQueueBounding();
+    testChunkedBlobDigestValidation();
+    testStatusNegotiationDowngrade();
+    testConcurrentConnectAndChangedArgs();
+    testCancelOrderingAndSyncRpcCancel();
+    testEnvTimeoutsAndResultBlobLimits();
+    testWorkerTracebackPropagation();
+    testGraphRunnerE2E(guestBundlePath);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "test_python_bridge: uncaught exception: %s\n", e.what());
+    return 1;
+  } catch (...) {
+    std::fprintf(stderr, "test_python_bridge: uncaught unknown exception\n");
+    return 1;
+  }
 
   if (gFailures > 0) {
     std::fprintf(stderr, "test_python_bridge: %d failure(s)\n", gFailures);
