@@ -66,6 +66,8 @@ const TEMP_DIR_RM_OPTIONS = {
   retryDelay: 100
 } as const;
 
+const DEFAULT_PENDING_TEMP_DIR_CLEANUP_TIMEOUT_MS = 5_000;
+
 type NativeSessionModule = typeof import("@nodetool-ai/document-services/native-session");
 
 let nativeSessionModulePromise: Promise<NativeSessionModule | null> | null = null;
@@ -152,6 +154,12 @@ export interface NativeDocumentSessionManagerOptions {
 export interface CloseAllNativeDocumentSessionsOptions {
   /** Wait for in-flight `save()` commits before tearing down sessions. Defaults to `true`. */
   readonly drainSaves?: boolean;
+  /**
+   * Maximum milliseconds to wait after session teardown for deferred temporary
+   * directory cleanups whose child process has not yet confirmed exit.
+   * Defaults to `5000`.
+   */
+  readonly tempDirCleanupTimeoutMs?: number;
 }
 
 export interface OpenServerDocumentSessionRequest<
@@ -415,6 +423,36 @@ interface PendingDestroy {
   readonly promise: Promise<void>;
 }
 
+function isPromiseLike(cause: unknown): cause is PromiseLike<unknown> {
+  if ((typeof cause !== "object" && typeof cause !== "function") || cause === null) {
+    return false;
+  }
+  return "then" in cause && typeof cause.then === "function";
+}
+
+interface UnconfirmedTerminationInfo {
+  readonly exitConfirmed: PromiseLike<unknown> | null;
+}
+
+function getUnconfirmedTermination(cause: unknown): UnconfirmedTerminationInfo | null {
+  if (typeof cause !== "object" || cause === null) {
+    return null;
+  }
+  const terminationUnconfirmed =
+    "terminationUnconfirmed" in cause ? cause.terminationUnconfirmed : undefined;
+  if (terminationUnconfirmed === false) {
+    return null;
+  }
+  const exitConfirmed = "exitConfirmed" in cause ? cause.exitConfirmed : undefined;
+  const hasExitConfirmed = isPromiseLike(exitConfirmed);
+  if (terminationUnconfirmed !== true && !hasExitConfirmed) {
+    return null;
+  }
+  return {
+    exitConfirmed: hasExitConfirmed ? exitConfirmed : null
+  };
+}
+
 function unavailableFallbackDraft<TDoc>(): NativeAssetDraftHandle<TDoc> {
   return {
     active: false,
@@ -442,6 +480,7 @@ export function createNativeDocumentSessionManager(
   const pendingDraftOpens = new Set<Promise<void>>();
   const pendingSaves = new Set<Promise<void>>();
   const pendingSubscribes = new Set<Promise<void>>();
+  const pendingTempDirCleanups = new Map<Promise<void>, string>();
   let closing = false;
   let closingAllPromise: Promise<void> | null = null;
   let drainSavesAborted = false;
@@ -482,6 +521,43 @@ export function createNativeDocumentSessionManager(
     }
   };
 
+  const scheduleDeferredTempDirRemoval = (
+    tempDir: string,
+    exitConfirmed: PromiseLike<unknown> | null,
+    context: { readonly sessionId?: string; readonly kind: DocumentServiceKind }
+  ): void => {
+    if (!exitConfirmed) {
+      log.warn(
+        "Skipping immediate removal of temporary document session directory because child termination is unconfirmed",
+        {
+          tempDir,
+          ...(context.sessionId !== undefined && { sessionId: context.sessionId }),
+          kind: context.kind
+        }
+      );
+      return;
+    }
+    const cleanupPromise: Promise<void> = Promise.resolve(exitConfirmed)
+      .then(
+        () => removeTempDir(tempDir, context),
+        (exitError: unknown) => {
+          log.warn(
+            "Skipped deferred removal of temporary document session directory because exit confirmation rejected",
+            {
+              tempDir,
+              ...(context.sessionId !== undefined && { sessionId: context.sessionId }),
+              kind: context.kind,
+              error: exitError instanceof Error ? exitError.message : String(exitError)
+            }
+          );
+        }
+      )
+      .finally(() => {
+        pendingTempDirCleanups.delete(cleanupPromise);
+      });
+    pendingTempDirCleanups.set(cleanupPromise, tempDir);
+  };
+
   const requireOwnedSession = (sessionId: string, userId: string): InternalSession => {
     const session = sessions.get(sessionId);
     if (!session || session.userId !== userId) {
@@ -516,6 +592,7 @@ export function createNativeDocumentSessionManager(
       sessions.delete(session.sessionId);
     }
     const promise = (async () => {
+      let unconfirmed: UnconfirmedTerminationInfo | null = null;
       try {
         if (drainSaves && !drainSavesAborted) {
           while (!drainSavesAborted && session.pendingSaves.size > 0) {
@@ -526,13 +603,29 @@ export function createNativeDocumentSessionManager(
           }
         }
         await closeSessionSubscribers(session);
-        await session.nativeSession.release().catch(() => undefined);
+        try {
+          await session.nativeSession.release();
+        } catch (releaseErr) {
+          const detected = getUnconfirmedTermination(releaseErr);
+          if (detected) {
+            unconfirmed = {
+              exitConfirmed: detected.exitConfirmed ?? session.nativeSession.disconnected ?? null
+            };
+          }
+        }
         await session.draft.release().catch(() => undefined);
       } finally {
-        await removeTempDir(session.tempDir, {
-          sessionId: session.sessionId,
-          kind: session.kind
-        });
+        if (unconfirmed) {
+          scheduleDeferredTempDirRemoval(session.tempDir, unconfirmed.exitConfirmed, {
+            sessionId: session.sessionId,
+            kind: session.kind
+          });
+        } else {
+          await removeTempDir(session.tempDir, {
+            sessionId: session.sessionId,
+            kind: session.kind
+          });
+        }
         destroyingSessions.delete(session.sessionId);
       }
     })();
@@ -551,7 +644,8 @@ export function createNativeDocumentSessionManager(
         pendingOpens.size +
         pendingDraftOpens.size +
         pendingSaves.size +
-        pendingSubscribes.size
+        pendingSubscribes.size +
+        pendingTempDirCleanups.size
       );
     },
 
@@ -733,12 +827,29 @@ export function createNativeDocumentSessionManager(
           draftActive: draft.active
         };
       } catch (error) {
-        await Promise.allSettled([
+        const [openedRelease] = await Promise.allSettled([
           opened?.release(),
           draft?.release()
         ]);
         if (tempDir) {
-          await removeTempDir(tempDir, { kind: request.kind });
+          const releaseErr =
+            openedRelease.status === "rejected" ? openedRelease.reason : undefined;
+          const releaseUnconfirmed = getUnconfirmedTermination(releaseErr);
+          const unconfirmed =
+            getUnconfirmedTermination(error) ??
+            (releaseUnconfirmed
+              ? {
+                  exitConfirmed:
+                    releaseUnconfirmed.exitConfirmed ?? opened?.disconnected ?? null
+                }
+              : null);
+          if (unconfirmed) {
+            scheduleDeferredTempDirRemoval(tempDir, unconfirmed.exitConfirmed, {
+              kind: request.kind
+            });
+          } else {
+            await removeTempDir(tempDir, { kind: request.kind });
+          }
         }
         throw error;
       } finally {
@@ -1021,6 +1132,11 @@ export function createNativeDocumentSessionManager(
         return closingAllPromise;
       }
       closing = true;
+      const requestedCleanupTimeoutMs = closeOptions?.tempDirCleanupTimeoutMs;
+      const cleanupTimeoutMs =
+        typeof requestedCleanupTimeoutMs === "number" && Number.isFinite(requestedCleanupTimeoutMs)
+          ? Math.max(0, requestedCleanupTimeoutMs)
+          : DEFAULT_PENDING_TEMP_DIR_CLEANUP_TIMEOUT_MS;
       closingAllPromise = (async () => {
         while (
           pendingOpens.size > 0 ||
@@ -1052,6 +1168,33 @@ export function createNativeDocumentSessionManager(
             );
           }
           await Promise.allSettled(waitTasks);
+        }
+        if (pendingTempDirCleanups.size > 0) {
+          let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            await Promise.race([
+              Promise.allSettled([...pendingTempDirCleanups.keys()]),
+              new Promise<void>((resolve) => {
+                cleanupTimer = setTimeout(resolve, cleanupTimeoutMs);
+                cleanupTimer.unref?.();
+              })
+            ]);
+          } finally {
+            if (cleanupTimer !== undefined) {
+              clearTimeout(cleanupTimer);
+            }
+          }
+          if (pendingTempDirCleanups.size > 0) {
+            const remainingTempDirs = [...pendingTempDirCleanups.values()];
+            log.warn(
+              "Timed out waiting for deferred temporary document session directory cleanups during shutdown",
+              {
+                pendingCount: remainingTempDirs.length,
+                timeoutMs: cleanupTimeoutMs,
+                tempDirs: remainingTempDirs
+              }
+            );
+          }
         }
       })();
       return closingAllPromise;

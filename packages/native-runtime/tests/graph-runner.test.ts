@@ -1,8 +1,11 @@
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanupTempDir } from "../src/graph-runner.js";
 import {
   benchGraphRunnerLoad,
   buildGraphRunnerRunArgs,
@@ -1186,5 +1189,807 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       runnerPath: "/explicit/env-runner",
       guestBundle: "/explicit/env-guest.js"
     });
+  });
+
+  it("OP-ARCH-16: clamps oversized finite timeoutMs to 2^31-1 ms and preserves disabled timeouts", async () => {
+    const stub = await createNodeStubRunner(`
+      const cmd = process.argv[2];
+      setTimeout(() => {
+        if (cmd === "compile") {
+          const fs = require("node:fs");
+          const outIdx = process.argv.indexOf("--out");
+          fs.writeFileSync(process.argv[outIdx + 1], "BC");
+          process.exit(0);
+        }
+        process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+        process.exit(0);
+      }, 25);
+    `);
+    const outDir = await makeTempDir("native-runtime-timeout-clamp-");
+    const outFile = join(outDir, "guest.bin");
+
+    const observedDelays: number[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+      fn: (...args: unknown[]) => void,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      if (typeof ms === "number") {
+        observedDelays.push(ms);
+      }
+      return realSetTimeout(fn, ms, ...args);
+    }) as typeof setTimeout);
+
+    try {
+      // 1. Oversized finite timeout in runGraph is clamped to 2^31 - 1 and does not overflow to 1 ms
+      const runRes = await runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        timeoutMs: 3_000_000_000
+      });
+      expect(runRes.status).toBe("completed");
+      expect(observedDelays).toContain(2_147_483_647);
+      expect(Math.max(...observedDelays)).toBeLessThanOrEqual(2_147_483_647);
+
+      // 2. Oversized finite timeout in runSimpleCommand (compileGuestBundle) is clamped to 2^31 - 1
+      observedDelays.length = 0;
+      const compileRes = await compileGuestBundle({
+        binary: stub.runner,
+        outPath: outFile,
+        timeoutMs: 3_000_000_000
+      });
+      expect(compileRes.outPath).toBe(outFile);
+      expect(observedDelays).toContain(2_147_483_647);
+      expect(Math.max(...observedDelays)).toBeLessThanOrEqual(2_147_483_647);
+
+      // 3. Explicit disabled/zero/Infinity timeouts schedule no execution timeout timer
+      for (const disabledTimeout of [0, -5, Number.POSITIVE_INFINITY]) {
+        observedDelays.length = 0;
+        const disabledRun = await runGraph({
+          binary: stub.runner,
+          graph: { nodes: [], edges: [] },
+          noDaemon: true,
+          timeoutMs: disabledTimeout,
+          pipeCloseGraceMs: 2_345
+        });
+        expect(disabledRun.status).toBe("completed");
+        expect(observedDelays.filter((ms) => ms !== 2_345)).toEqual([]);
+
+        observedDelays.length = 0;
+        await compileGuestBundle({
+          binary: stub.runner,
+          outPath: outFile,
+          timeoutMs: disabledTimeout,
+          pipeCloseGraceMs: 2_345
+        });
+        expect(observedDelays.filter((ms) => ms !== 2_345)).toEqual([]);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("OP-ARCH-12: settles within pipeCloseGraceMs when a grandchild holds stdout/stderr open after parent exits", async () => {
+    const pidDir = await makeTempDir("native-runtime-pipe-cap-");
+    const runGrandchildPidFile = join(pidDir, "run-grandchild.pid");
+    const benchGrandchildPidFile = join(pidDir, "bench-grandchild.pid");
+    const leakMs = 3_000;
+    const stub = await createNodeStubRunner(`
+      const { spawn } = require("node:child_process");
+      const fs = require("node:fs");
+      const pidFile = process.env.TEST_GRANDCHILD_PID_FILE;
+      const sleeper = spawn(process.execPath, ["-e", "setTimeout(() => {}, ${leakMs})"], {
+        stdio: ["ignore", 1, 2],
+        detached: true
+      });
+      if (pidFile) {
+        fs.writeFileSync(pidFile, String(sleeper.pid), "utf8");
+      }
+      sleeper.unref();
+      if (process.argv.includes("--bench-load")) {
+        process.stderr.write("bench-diag\\n");
+        process.stdout.write(JSON.stringify({ resident_bytes: 1000, peak_resident_bytes: 2000 }) + "\\n");
+      } else {
+        process.stderr.write("run-diag\\n");
+        process.stdout.write(JSON.stringify({
+          type: "job_update",
+          status: "completed",
+          result: { outputs: { out: ["from-parent"] } }
+        }) + "\\n");
+      }
+      process.exit(0);
+    `);
+
+    const grandchildPids: number[] = [];
+    try {
+      // 1. startGraphRun / runGraph settles within pipeCloseGraceMs with full outputs
+      const runStart = Date.now();
+      const runResult = await runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        pipeCloseGraceMs: 150,
+        env: { ...process.env, TEST_GRANDCHILD_PID_FILE: runGrandchildPidFile }
+      });
+      const runElapsed = Date.now() - runStart;
+      grandchildPids.push(Number((await readFile(runGrandchildPidFile, "utf8")).trim()));
+      expect(runResult.status).toBe("completed");
+      expect(runResult.exitCode).toBe(0);
+      expect(runResult.outputs).toEqual({ out: ["from-parent"] });
+      expect(runResult.stderr).toContain("run-diag");
+      expect(runElapsed).toBeLessThan(1_500);
+
+      // 2. runSimpleCommand (benchGraphRunnerLoad) settles within pipeCloseGraceMs with parsed JSON
+      const benchStart = Date.now();
+      const benchResult = await benchGraphRunnerLoad({
+        binary: stub.runner,
+        pipeCloseGraceMs: 150,
+        env: { ...process.env, TEST_GRANDCHILD_PID_FILE: benchGrandchildPidFile }
+      });
+      const benchElapsed = Date.now() - benchStart;
+      grandchildPids.push(Number((await readFile(benchGrandchildPidFile, "utf8")).trim()));
+      expect(benchResult.residentBytes).toBe(1000);
+      expect(benchResult.peakResidentBytes).toBe(2000);
+      expect(benchResult.stderr).toContain("bench-diag");
+      expect(benchElapsed).toBeLessThan(1_500);
+
+      // 3. Reject invalid pipeCloseGraceMs
+      await expect(
+        runGraph({
+          binary: stub.runner,
+          graph: { nodes: [], edges: [] },
+          noDaemon: true,
+          pipeCloseGraceMs: -1
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+      await expect(
+        benchGraphRunnerLoad({
+          binary: stub.runner,
+          pipeCloseGraceMs: Number.NaN
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+    } finally {
+      for (const pid of grandchildPids) {
+        if (Number.isInteger(pid) && pid > 0) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {
+            // Ignore if already exited.
+          }
+        }
+      }
+    }
+  });
+
+  it("OP-ARCH-16: bounds stdout and stderr in runSimpleCommand with UTF-8-safe byte caps", async () => {
+    const outDir = await makeTempDir("native-runtime-simple-cap-");
+    const outFile = join(outDir, "guest.bin");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const cmd = process.argv[2];
+      const outRepeat = Number(process.env.TEST_OUT_REPEAT ?? "1200");
+      const errRepeat = Number(process.env.TEST_ERR_REPEAT ?? "1200");
+      const finish = (code) => {
+        process.exitCode = code;
+      };
+      if (cmd === "compile") {
+        const outIdx = process.argv.indexOf("--out");
+        fs.writeFileSync(process.argv[outIdx + 1], "BC");
+        process.stderr.end("HEAD-ERR-" + "é".repeat(errRepeat) + "-TAIL-ERR", () => finish(0));
+      } else if (process.env.TEST_SINGLE_BIG_JSON === "1") {
+        const payload = JSON.stringify({
+          pad: "😀".repeat(outRepeat),
+          resident_bytes: 42,
+          peak_resident_bytes: 84
+        }) + "\\n";
+        process.stdout.end(payload, () => finish(0));
+      } else {
+        const outPayload =
+          "HEAD-OUT-" +
+          "😀".repeat(outRepeat) +
+          "\\n" +
+          JSON.stringify({ resident_bytes: 42, peak_resident_bytes: 84 }) +
+          "\\n";
+        const errPayload = "HEAD-BENCH-" + "😀".repeat(errRepeat) + "-TAIL-BENCH";
+        process.stdout.end(outPayload, () => {
+          process.stderr.end(errPayload, () => finish(0));
+        });
+      }
+    `);
+
+    // 1. Small custom byte caps preserve valid UTF-8 tails without replacement characters
+    const compiled = await compileGuestBundle({
+      binary: stub.runner,
+      outPath: outFile,
+      maxStderrBytes: 47
+    });
+    expect(Buffer.byteLength(compiled.stderr, "utf8")).toBeLessThanOrEqual(47);
+    expect(compiled.stderr.endsWith("-TAIL-ERR")).toBe(true);
+    expect(compiled.stderr).not.toContain("HEAD-ERR-");
+    expect(compiled.stderr).not.toContain("\uFFFD");
+
+    // 93 bytes keeps the 47-byte JSON tail plus a mid-emoji cut in the preceding line
+    const benched = await benchGraphRunnerLoad({
+      binary: stub.runner,
+      maxStdoutBytes: 93,
+      maxStderrBytes: 63
+    });
+    expect(benched.residentBytes).toBe(42);
+    expect(benched.peakResidentBytes).toBe(84);
+    expect(Buffer.byteLength(benched.stderr, "utf8")).toBeLessThanOrEqual(63);
+    expect(benched.stderr.endsWith("-TAIL-BENCH")).toBe(true);
+    expect(benched.stderr).not.toContain("HEAD-BENCH-");
+    expect(benched.stderr).not.toContain("\uFFFD");
+
+    // Verify stdout is genuinely truncated when a single JSON line exceeds maxStdoutBytes
+    await expect(
+      benchGraphRunnerLoad({
+        binary: stub.runner,
+        maxStdoutBytes: 64,
+        env: { ...process.env, TEST_SINGLE_BIG_JSON: "1", TEST_OUT_REPEAT: "100" }
+      })
+    ).rejects.toMatchObject({ code: "protocol_error" });
+
+    // 2. Default byte caps bound large (> 256 KiB stdout / > 64 KiB stderr) multi-byte output cleanly
+    const defaultBenched = await benchGraphRunnerLoad({
+      binary: stub.runner,
+      env: {
+        ...process.env,
+        TEST_OUT_REPEAT: String(80_000),
+        TEST_ERR_REPEAT: String(25_000)
+      }
+    });
+    expect(defaultBenched.residentBytes).toBe(42);
+    expect(defaultBenched.peakResidentBytes).toBe(84);
+    expect(Buffer.byteLength(defaultBenched.stderr, "utf8")).toBeLessThanOrEqual(64 * 1024);
+    expect(defaultBenched.stderr.endsWith("-TAIL-BENCH")).toBe(true);
+    expect(defaultBenched.stderr).not.toContain("HEAD-BENCH-");
+    expect(defaultBenched.stderr).not.toContain("\uFFFD");
+
+    // 3. Invalid byte caps reject with invalid_options
+    await expect(
+      compileGuestBundle({ binary: stub.runner, outPath: outFile, maxStderrBytes: -1 })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+    await expect(
+      benchGraphRunnerLoad({ binary: stub.runner, maxStdoutBytes: 1.5 })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+  });
+
+  it("F11/SOL-8: explicitly removes staged secrets before recursive cleanup and surfaces exhausted cleanup errors while preserving primary failures", async () => {
+    const secretValue = "sk-super-secret-value-do-not-leak";
+    const createdTempDirs: string[] = [];
+    const okStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "completed",
+        result: { outputs: { out: ["done"] } }
+      }) + "\\n");
+    `);
+    const jobFailStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "failed",
+        error: "division by zero"
+      }) + "\\n");
+      process.exit(1);
+    `);
+    const usageFailStub = await createNodeStubRunner(`
+      process.stderr.write("error: invalid flag\\n");
+      process.exit(2);
+    `);
+
+    try {
+      // 1. Succeeding job + persistent EBUSY lock on cleanup:
+      //    - attempts explicit removal of staged secrets.json BEFORE recursive tempDir removal
+      //    - rejects with redacted cleanup_failed instead of returning success with secrets on disk
+      const okRemovedTargets: string[] = [];
+      let okErr: unknown = null;
+      try {
+        await runGraph({
+          binary: okStub.runner,
+          graph: { nodes: [], edges: [] },
+          secrets: { API_KEY: secretValue },
+          noDaemon: true,
+          cleanupOptions: {
+            maxAttempts: 2,
+            baseDelayMs: 1,
+            remove: async (target) => {
+              okRemovedTargets.push(target);
+              if (!target.endsWith("secrets.json")) {
+                createdTempDirs.push(target);
+              }
+              const err = new Error(`locked ${target}`) as NodeJS.ErrnoException;
+              err.code = "EBUSY";
+              throw err;
+            }
+          }
+        });
+      } catch (err) {
+        okErr = err;
+      }
+
+      expect(okErr).toBeInstanceOf(GraphRunnerError);
+      const cleanupErr = okErr as GraphRunnerError;
+      expect(cleanupErr.code).toBe("cleanup_failed");
+      expect(cleanupErr.message).toMatch(/staged secrets/i);
+      expect(cleanupErr.message).toContain("EBUSY");
+      expect(cleanupErr.message).not.toContain(secretValue);
+      expect(okRemovedTargets.length).toBe(4);
+      expect(okRemovedTargets[0]?.endsWith("secrets.json")).toBe(true);
+      expect(okRemovedTargets[1]?.endsWith("secrets.json")).toBe(true);
+      expect(okRemovedTargets[2]).toBe(dirname(okRemovedTargets[0]!));
+      expect(okRemovedTargets[3]).toBe(dirname(okRemovedTargets[0]!));
+      expect(cleanupErr.message).not.toContain(okRemovedTargets[0]!);
+      expect(cleanupErr.message).not.toContain(okRemovedTargets[2]!);
+
+      // 2. Workflow exit-1 failure + persistent EPERM lock:
+      //    preserves primary job failure while surfacing redacted cleanup failure
+      const failRemovedTargets: string[] = [];
+      const failedRes = await runGraph({
+        binary: jobFailStub.runner,
+        graph: { nodes: [], edges: [] },
+        secrets: { API_KEY: secretValue },
+        noDaemon: true,
+        cleanupOptions: {
+          maxAttempts: 2,
+          baseDelayMs: 1,
+          remove: async (target) => {
+            failRemovedTargets.push(target);
+            if (!target.endsWith("secrets.json")) {
+              createdTempDirs.push(target);
+            }
+            const err = new Error(`denied ${target}`) as NodeJS.ErrnoException;
+            err.code = "EPERM";
+            throw err;
+          }
+        }
+      });
+
+      expect(failedRes.status).toBe("failed");
+      expect(failedRes.error).toContain("division by zero");
+      expect(failedRes.error).toMatch(/staged secrets/i);
+      expect(failedRes.error).toContain("EPERM");
+      expect(failedRes.error).not.toContain(secretValue);
+      expect(failedRes.error).not.toContain(failRemovedTargets[0]!);
+      expect(failedRes.cleanupError).toBeInstanceOf(GraphRunnerError);
+      expect(failedRes.cleanupError?.code).toBe("cleanup_failed");
+      expect(failRemovedTargets[0]?.endsWith("secrets.json")).toBe(true);
+
+      // 3. Thrown primary GraphRunnerError (usage_error exit 2) + persistent EPERM lock:
+      //    preserves primary error code/message and attaches redacted cleanupError
+      const usageRemovedTargets: string[] = [];
+      let usageErr: unknown = null;
+      try {
+        await runGraph({
+          binary: usageFailStub.runner,
+          graph: { nodes: [], edges: [] },
+          secrets: { API_KEY: secretValue },
+          noDaemon: true,
+          cleanupOptions: {
+            maxAttempts: 2,
+            baseDelayMs: 1,
+            remove: async (target) => {
+              usageRemovedTargets.push(target);
+              if (!target.endsWith("secrets.json")) {
+                createdTempDirs.push(target);
+              }
+              const err = new Error(`denied ${target}`) as NodeJS.ErrnoException;
+              err.code = "EPERM";
+              throw err;
+            }
+          }
+        });
+      } catch (err) {
+        usageErr = err;
+      }
+
+      expect(usageErr).toBeInstanceOf(GraphRunnerError);
+      const typedUsageErr = usageErr as GraphRunnerError;
+      expect(typedUsageErr.code).toBe("usage_error");
+      expect(typedUsageErr.exitCode).toBe(2);
+      expect(typedUsageErr.message).toContain("invalid flag");
+      expect(typedUsageErr.message).toMatch(/staged secrets/i);
+      expect(typedUsageErr.message).not.toContain(secretValue);
+      expect(typedUsageErr.message).not.toContain(usageRemovedTargets[0]!);
+      expect(typedUsageErr.cleanupError).toBeInstanceOf(GraphRunnerError);
+      expect(typedUsageErr.cleanupError?.code).toBe("cleanup_failed");
+      expect(usageRemovedTargets[0]?.endsWith("secrets.json")).toBe(true);
+    } finally {
+      await Promise.all(
+        [...new Set(createdTempDirs)].map((dir) => rm(dir, { recursive: true, force: true }))
+      );
+    }
+  });
+
+  it("F14/SOL-11: bounds single stdout NDJSON lines with maxLineBytes, terminates on unterminated overflow, and allows valid multi-chunk records", async () => {
+    const pidDir = await makeTempDir("native-runtime-line-cap-");
+    const overflowPidFile = join(pidDir, "overflow.pid");
+    const overflowStub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      fs.writeFileSync(${JSON.stringify(overflowPidFile)}, String(process.pid), "utf8");
+      const chunk = "a".repeat(128);
+      process.stdout.write('{"type":"output_update","value":"');
+      const timer = setInterval(() => {
+        if (!process.stdout.destroyed) {
+          process.stdout.write(chunk);
+        }
+      }, 5);
+      process.on("SIGTERM", () => {
+        clearInterval(timer);
+        process.exit(0);
+      });
+    `);
+
+    await expect(
+      runGraph({
+        binary: overflowStub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        retainMessages: false,
+        maxLineBytes: 512,
+        killGraceMs: 250,
+        timeoutMs: 5_000
+      })
+    ).rejects.toMatchObject({
+      code: "protocol_error",
+      message: expect.stringContaining("maxLineBytes (512 bytes)")
+    });
+
+    const overflowPid = Number((await readFile(overflowPidFile, "utf8")).trim());
+    expect(() => process.kill(overflowPid, 0)).toThrow(/ESRCH/);
+
+    // Valid multi-chunk record under maxLineBytes (including split multi-byte UTF-8) succeeds
+    const validMultiChunkStub = await createNodeStubRunner(`
+      const record = Buffer.from(
+        JSON.stringify({
+          type: "job_update",
+          status: "completed",
+          result: { outputs: { text: ["hello-" + "😀".repeat(20) + "-world"] } }
+        }) + "\\n",
+        "utf8"
+      );
+      let offset = 0;
+      const sendNext = () => {
+        if (offset >= record.length) {
+          return;
+        }
+        // Slice at 17-byte increments to intentionally split 4-byte UTF-8 emojis across chunks.
+        const next = Math.min(offset + 17, record.length);
+        process.stdout.write(record.subarray(offset, next));
+        offset = next;
+        setTimeout(sendNext, 2);
+      };
+      sendNext();
+    `);
+
+    const seen: GraphRunnerMessage[] = [];
+    const validRes = await runGraph({
+      binary: validMultiChunkStub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      retainMessages: false,
+      maxLineBytes: 512,
+      onMessage: (msg) => seen.push(msg)
+    });
+    expect(validRes.status).toBe("completed");
+    expect(validRes.messages).toEqual([]);
+    expect(seen).toHaveLength(1);
+    expect(validRes.outputs).toEqual({ text: ["hello-" + "😀".repeat(20) + "-world"] });
+
+    // Invalid maxLineBytes values reject fast
+    await expect(
+      runGraph({
+        binary: validMultiChunkStub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        maxLineBytes: 0
+      })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+    await expect(
+      runGraph({
+        binary: validMultiChunkStub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        maxLineBytes: -10
+      })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+  });
+});
+
+describe("OP-ARCH-16: cleanupTempDir transient retry with backoff", () => {
+  it("retries transient EBUSY, EPERM, and EACCES errors with exponential backoff until removal succeeds", async () => {
+    const delays: number[] = [];
+    const transientCodes = ["EBUSY", "EPERM", "EACCES"] as const;
+    let attempts = 0;
+
+    const ok = await cleanupTempDir("/fake/temp-dir", {
+      maxAttempts: 5,
+      baseDelayMs: 10,
+      remove: async () => {
+        const code = transientCodes[attempts];
+        attempts += 1;
+        if (code !== undefined) {
+          const err = new Error(`transient ${code}`) as NodeJS.ErrnoException;
+          err.code = code;
+          throw err;
+        }
+      },
+      sleep: async (ms) => {
+        delays.push(ms);
+      }
+    });
+
+    expect(ok).toBe(true);
+    expect(attempts).toBe(4);
+    expect(delays).toEqual([10, 20, 40]);
+  });
+
+  it("stops after bounded maxAttempts on persistent transient errors and does not retry non-retryable errors", async () => {
+    const persistentDelays: number[] = [];
+    let persistentAttempts = 0;
+    const persistentOk = await cleanupTempDir("/fake/locked-dir", {
+      maxAttempts: 3,
+      baseDelayMs: 5,
+      remove: async () => {
+        persistentAttempts += 1;
+        const err = new Error("still busy") as NodeJS.ErrnoException;
+        err.code = "EBUSY";
+        throw err;
+      },
+      sleep: async (ms) => {
+        persistentDelays.push(ms);
+      }
+    });
+    expect(persistentOk).toBe(false);
+    expect(persistentAttempts).toBe(3);
+    expect(persistentDelays).toEqual([5, 10]);
+
+    const nonRetryableDelays: number[] = [];
+    let nonRetryableAttempts = 0;
+    const nonRetryableOk = await cleanupTempDir("/fake/io-dir", {
+      maxAttempts: 4,
+      baseDelayMs: 5,
+      remove: async () => {
+        nonRetryableAttempts += 1;
+        const err = new Error("i/o error") as NodeJS.ErrnoException;
+        err.code = "EIO";
+        throw err;
+      },
+      sleep: async (ms) => {
+        nonRetryableDelays.push(ms);
+      }
+    });
+    expect(nonRetryableOk).toBe(false);
+    expect(nonRetryableAttempts).toBe(1);
+    expect(nonRetryableDelays).toEqual([]);
+  });
+
+  it("removes a real temporary directory on disk", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "native-runtime-cleanup-"));
+    await writeFile(join(dir, "file.txt"), "hello", "utf8");
+    const ok = await cleanupTempDir(dir);
+    expect(ok).toBe(true);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it("F10/ASTRA-7: keeps retry sleep timers referenced in an isolated Node process until transient EBUSY retry deletes the dir", async () => {
+    const targetDir = await mkdtemp(join(tmpdir(), "native-runtime-ref-cleanup-"));
+    tempDirs.push(targetDir);
+    await writeFile(join(targetDir, "secrets.json"), JSON.stringify({ TOKEN: "secret" }), "utf8");
+
+    const graphRunnerUrl = pathToFileURL(
+      fileURLToPath(new URL("../src/graph-runner.ts", import.meta.url))
+    ).href;
+    const childScript = `
+      import { rm } from "node:fs/promises";
+      import { cleanupTempDir } from ${JSON.stringify(graphRunnerUrl)};
+      let attempts = 0;
+      const ok = await cleanupTempDir(${JSON.stringify(targetDir)}, {
+        maxAttempts: 3,
+        baseDelayMs: 60,
+        remove: async (target) => {
+          attempts += 1;
+          if (attempts === 1) {
+            const err = new Error("transient lock");
+            err.code = "EBUSY";
+            throw err;
+          }
+          await rm(target, { recursive: true, force: true });
+        }
+      });
+      process.stdout.write(JSON.stringify({ ok, attempts }) + "\\n");
+    `;
+
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", "--input-type=module", "-e", childScript],
+      { stdio: ["ignore", "pipe", "pipe"] }
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString("utf8");
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+    });
+
+    const exitResult = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+      (resolvePromise, rejectPromise) => {
+        child.once("error", rejectPromise);
+        child.once("close", (code, signal) => resolvePromise({ code, signal }));
+      }
+    );
+
+    expect(exitResult, `stderr: ${stderr}`).toEqual({ code: 0, signal: null });
+    expect(JSON.parse(stdout.trim())).toEqual({ ok: true, attempts: 2 });
+    expect(existsSync(targetDir)).toBe(false);
+  });
+
+  it("ASTRA2-10: restricts priorityFiles to contained relative paths and rejects absolute, escaping, and symlink-parent paths", async () => {
+    const outer = await makeTempDir("native-runtime-priority-outer-");
+    const stagingDir = join(outer, "staging");
+    const outsideDir = join(outer, "outside");
+    await mkdir(stagingDir, { recursive: true });
+    await mkdir(outsideDir, { recursive: true });
+
+    const outsideAbsTarget = join(outsideDir, "abs-target.txt");
+    const outsideRelTarget = join(outer, "escape-target.txt");
+    const outsideSymlinkTarget = join(outsideDir, "symlink-target.txt");
+    await writeFile(outsideAbsTarget, "keep-abs", "utf8");
+    await writeFile(outsideRelTarget, "keep-rel", "utf8");
+    await writeFile(outsideSymlinkTarget, "keep-symlink", "utf8");
+    await writeFile(join(stagingDir, "inside.txt"), "inside", "utf8");
+
+    const removeSpy = vi.fn(async () => {});
+
+    // 1. Absolute paths (POSIX & Windows), drive-relative, empty, NUL, and '.' rejected without touching targets.
+    for (const invalidPath of [
+      outsideAbsTarget,
+      "/etc/passwd",
+      "C:\\Windows\\secret.json",
+      "C:/Windows/secret.json",
+      "C:relative.json",
+      "\\\\server\\share\\secret.json",
+      "",
+      "   ",
+      "secrets\0.json",
+      ".",
+      "./inside.txt",
+      "nested/",
+      "nested//file.txt"
+    ]) {
+      await expect(
+        cleanupTempDir(stagingDir, {
+          priorityFiles: [invalidPath],
+          removeFile: removeSpy,
+          remove: removeSpy
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+    }
+    expect(removeSpy).not.toHaveBeenCalled();
+    expect(existsSync(outsideAbsTarget)).toBe(true);
+    expect(await readFile(outsideAbsTarget, "utf8")).toBe("keep-abs");
+
+    // 2. Parent traversal escaping staging dir rejected without touching targets.
+    for (const traversalPath of [
+      "../escape-target.txt",
+      "..\\escape-target.txt",
+      "sub/../../escape-target.txt",
+      "sub/../inside.txt",
+      ".."
+    ]) {
+      await expect(
+        cleanupTempDir(stagingDir, {
+          priorityFiles: [traversalPath],
+          removeFile: removeSpy,
+          remove: removeSpy
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+    }
+    expect(removeSpy).not.toHaveBeenCalled();
+    expect(existsSync(outsideRelTarget)).toBe(true);
+    expect(await readFile(outsideRelTarget, "utf8")).toBe("keep-rel");
+
+    // 3. Intermediate symlinked parent directory inside staging dir (and symlinked staging dir itself) rejected.
+    if (process.platform !== "win32") {
+      const linkedParent = join(stagingDir, "linked-parent");
+      await symlink(outsideDir, linkedParent);
+
+      await expect(
+        cleanupTempDir(stagingDir, {
+          priorityFiles: ["linked-parent/symlink-target.txt"]
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+      expect(existsSync(outsideSymlinkTarget)).toBe(true);
+      expect(await readFile(outsideSymlinkTarget, "utf8")).toBe("keep-symlink");
+
+      const realSub = join(stagingDir, "real-sub");
+      await mkdir(realSub, { recursive: true });
+      await symlink(outsideDir, join(realSub, "nested-link"));
+      await expect(
+        cleanupTempDir(stagingDir, {
+          priorityFiles: ["real-sub/nested-link/symlink-target.txt"]
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+      expect(existsSync(outsideSymlinkTarget)).toBe(true);
+      expect(await readFile(outsideSymlinkTarget, "utf8")).toBe("keep-symlink");
+
+      const symlinkStaging = join(outer, "symlink-staging");
+      await symlink(outsideDir, symlinkStaging);
+      await expect(
+        cleanupTempDir(`${symlinkStaging}/`, {
+          priorityFiles: ["symlink-target.txt"]
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+      expect(existsSync(outsideSymlinkTarget)).toBe(true);
+      expect(await readFile(outsideSymlinkTarget, "utf8")).toBe("keep-symlink");
+    }
+
+    // 4. Valid relative paths strictly contained inside staging dir (including nested real dir) succeed.
+    const validStaging = join(outer, "valid-staging");
+    const nestedReal = join(validStaging, "nested");
+    await mkdir(nestedReal, { recursive: true });
+    await writeFile(join(validStaging, "secrets.json"), JSON.stringify({ TOKEN: "secret" }), "utf8");
+    await writeFile(join(nestedReal, "extra.json"), "extra", "utf8");
+
+    const removedOrder: string[] = [];
+    const ok = await cleanupTempDir(validStaging, {
+      priorityFiles: ["secrets.json", "nested/extra.json"],
+      removeFile: async (target) => {
+        removedOrder.push(target);
+        await rm(target, { force: true });
+      },
+      remove: async (target) => {
+        removedOrder.push(target);
+        await rm(target, { recursive: true, force: true });
+      }
+    });
+    expect(ok).toBe(true);
+    expect(removedOrder).toEqual([
+      join(validStaging, "secrets.json"),
+      join(validStaging, "nested", "extra.json"),
+      validStaging
+    ]);
+    expect(existsSync(validStaging)).toBe(false);
+
+    // 5. runGraph rejects out-of-tree priorityFiles up front and still cleans default staged secrets.json cleanly.
+    const okStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "completed",
+        result: { outputs: { ok: [true] } }
+      }) + "\\n");
+    `);
+    await expect(
+      runGraph({
+        binary: okStub.runner,
+        graph: { nodes: [], edges: [] },
+        secrets: { API_KEY: "secret" },
+        noDaemon: true,
+        cleanupOptions: { priorityFiles: [outsideAbsTarget] }
+      })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+    await expect(
+      runGraph({
+        binary: okStub.runner,
+        graph: { nodes: [], edges: [] },
+        secrets: { API_KEY: "secret" },
+        noDaemon: true,
+        cleanupOptions: { priorityFiles: ["../escape-target.txt"] }
+      })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+    expect(existsSync(outsideAbsTarget)).toBe(true);
+    expect(existsSync(outsideRelTarget)).toBe(true);
+
+    const runResult = await runGraph({
+      binary: okStub.runner,
+      graph: { nodes: [], edges: [] },
+      secrets: { API_KEY: "secret" },
+      noDaemon: true
+    });
+    expect(runResult.status).toBe("completed");
   });
 });

@@ -47,24 +47,48 @@ function deadline(promise,ms=10000) {
   return Promise.race([promise,new Promise((_,fail)=>{timer=setTimeout(()=>fail(Error("Service timeout")),ms)})]).finally(()=>clearTimeout(timer));
 }
 function terminateChild(child,{waitForStdinClose=false,stdinCloseGraceMs=STDIN_CLOSE_GRACE_MS,sigkillGraceMs=SIGKILL_ESCALATE_MS}={}) {
-  if(child.exitCode!==null || child.signalCode!==null) {
+  if(child.pid===undefined || child.exitCode!==null || child.signalCode!==null) {
     child.stdin?.destroy();
     child.stdout?.destroy();
     child.stderr?.destroy();
     return Promise.resolve();
   }
   const exited=once(child,"exit");
+  exited.catch(()=>{});
   let graceTimer;
   let escalateTimer;
+  let killCheckTimer;
+  let rejectKill;
+  const killFailed=new Promise((_,reject)=>{rejectKill=reject});
+  const tryKill=(sig)=>{
+    try {
+      const ok=sig===undefined?child.kill():child.kill(sig);
+      if(ok===false && child.exitCode===null && child.signalCode===null) {
+        return Error(`Failed to send ${sig??"SIGTERM"} to document service child`);
+      }
+      return null;
+    } catch(err) {
+      if(err?.code==="ESRCH") return null;
+      return err instanceof Error?err:Error(String(err));
+    }
+  };
+  const sendSigkill=()=>{
+    if(child.exitCode!==null || child.signalCode!==null) return;
+    const killErr=tryKill("SIGKILL");
+    if(killErr) {
+      killCheckTimer=setTimeout(()=>{
+        if(child.exitCode===null && child.signalCode===null) rejectKill(killErr);
+      },25);
+    }
+  };
   const sendKill=()=>{
     if(child.exitCode!==null || child.signalCode!==null) return;
-    try{child.kill()}catch{}
-    escalateTimer=setTimeout(()=>{
-      if(child.exitCode===null && child.signalCode===null) {
-        try{child.kill("SIGKILL")}catch{}
-      }
-    },sigkillGraceMs);
-    escalateTimer.unref?.();
+    const termErr=tryKill();
+    if(termErr) {
+      sendSigkill();
+      return;
+    }
+    escalateTimer=setTimeout(sendSigkill,sigkillGraceMs);
   };
   let closedStdin=false;
   if(child.stdin && !child.stdin.destroyed && !child.stdin.writableEnded) {
@@ -76,15 +100,15 @@ function terminateChild(child,{waitForStdinClose=false,stdinCloseGraceMs=STDIN_C
   if(child.exitCode===null && child.signalCode===null) {
     if(waitForStdinClose && closedStdin && stdinCloseGraceMs>0) {
       graceTimer=setTimeout(sendKill,stdinCloseGraceMs);
-      graceTimer.unref?.();
     } else {
       sendKill();
     }
   }
   const timeoutMs=Math.max(10000,(waitForStdinClose?stdinCloseGraceMs:0)+sigkillGraceMs+5000);
-  return deadline(exited,timeoutMs).finally(()=>{
+  return deadline(Promise.race([exited,killFailed]),timeoutMs).finally(()=>{
     clearTimeout(graceTimer);
     clearTimeout(escalateTimer);
+    clearTimeout(killCheckTimer);
     child.stdin?.destroy();
     child.stdout?.destroy();
     child.stderr?.destroy();
@@ -102,13 +126,21 @@ async function launch(binary,args,kind,onExit) {
   child.stderr?.resume();
   let resolveDisconnected;
   const disconnected=shared?undefined:new Promise(resolve=>{resolveDisconnected=resolve});
-  child.once("exit",(code,signal)=>{
+  let resolveExitConfirmed;
+  const exitConfirmed=new Promise(resolve=>{resolveExitConfirmed=resolve});
+  let exitSettled=false;
+  const confirmExit=(code,signal)=>{
+    if(exitSettled) return;
+    exitSettled=true;
     child.stdin?.destroy();
     child.stdout?.destroy();
     child.stderr?.destroy();
     onExit();
     resolveDisconnected?.({code,signal});
-  });
+    resolveExitConfirmed({code:code??null,signal:signal??null});
+  };
+  child.once("exit",confirmExit);
+  child.once("close",confirmExit);
   const stdout=createInterface({input:child.stdout});
   try {
     const [line]=await deadline(Promise.race([once(stdout,"line"),once(child,"close").then(()=>{throw Error("Service exited during launch")})]));
@@ -116,12 +148,35 @@ async function launch(binary,args,kind,onExit) {
     if(endpoint.persistent!==args.includes("--state")) throw Error("Unexpected persistence mode");
     if(shared){child.stdout.destroy();child.unref()}
     else{child.stdout.resume()}
-    return {child,endpoint,disconnected,exitOnStdinClose};
+    return {child,endpoint,disconnected,exitConfirmed,exitOnStdinClose};
   } catch(error) {
-    child.stdin?.destroy();
+    stdout.close();
     child.stdout?.destroy();
     child.stderr?.destroy();
-    child.kill();
+    let terminationError;
+    try {
+      await terminateChild(child,{waitForStdinClose:exitOnStdinClose});
+      if(child.pid!==undefined && child.exitCode===null && child.signalCode===null) {
+        terminationError=Error("Document service child exit was not confirmed");
+      }
+    } catch(err) {
+      terminationError=err instanceof Error?err:Error(String(err));
+    }
+    if(terminationError) {
+      if(child.pid===undefined || child.exitCode!==null || child.signalCode!==null) {
+        confirmExit(child.exitCode,child.signalCode);
+      }
+      const startupMsg=error instanceof Error?error.message:String(error);
+      const combined=Error(
+        `${startupMsg} (child termination unconfirmed: ${terminationError.message})`,
+        {cause:error}
+      );
+      combined.terminationError=terminationError;
+      combined.startupError=error;
+      combined.terminationUnconfirmed=true;
+      combined.exitConfirmed=exitConfirmed;
+      throw combined;
+    }
     throw error;
   }
   finally {stdout.close()}
@@ -184,7 +239,10 @@ export async function openDocument({file,kind="timeline",state,binary,endpoint,s
     item.ready=start.then(active=>{
       if(active.disconnected)void active.disconnected.then(remove);
       return active;
-    }).catch(err=>{remove();throw err});
+    }).catch(err=>{
+      if(useShared || (!err?.terminationUnconfirmed && !err?.terminationError))remove();
+      throw err;
+    });
   }
   item.refs++;
   const active=await item.ready;
@@ -198,7 +256,24 @@ export async function openDocument({file,kind="timeline",state,binary,endpoint,s
       await item.closing;
       return;
     }
-    item.closing=terminateChild(active.child,{waitForStdinClose:active.exitOnStdinClose}).finally(remove);
+    item.closing=terminateChild(active.child,{waitForStdinClose:active.exitOnStdinClose})
+      .then(()=>{
+        if(active.child.pid!==undefined && active.child.exitCode===null && active.child.signalCode===null) {
+          throw Error("Document service child exit was not confirmed");
+        }
+        remove();
+      })
+      .catch(err=>{
+        const terminationError=err instanceof Error?err:Error(String(err));
+        if(active.child.pid===undefined || active.child.exitCode!==null || active.child.signalCode!==null) {
+          remove();
+          throw terminationError;
+        }
+        terminationError.terminationError=terminationError;
+        terminationError.terminationUnconfirmed=true;
+        terminationError.exitConfirmed=active.exitConfirmed;
+        throw terminationError;
+      });
     await item.closing;
   }};
 }
