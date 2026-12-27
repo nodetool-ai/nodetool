@@ -148,7 +148,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | default provider `downloadMedia` for endpoint results | `packages/runtime/src/providers/base-provider.ts` | provider response |
 | sidecar provider bridge `downloadMedia` fallback | `packages/sidecar/src/provider-bridge.ts` | provider response |
 | shared streaming provider result download | `packages/runtime/src/providers/result-download.ts` | provider response |
-| provider result downloads | `packages/runtime/src/providers/{fal,replicate,kie,topaz,meshy,rodin,minimax,evolink,gemini,anthropic}-provider.ts` | provider response |
+| provider result downloads | `packages/runtime/src/providers/{fal,replicate,kie,topaz,meshy,rodin,minimax,evolink,xai,gemini,anthropic}-provider.ts` | provider response |
 | durable FAL output recovery | `packages/generation-services/src/recovery-adapters.ts` | provider response |
 | MCP OAuth Client ID Metadata Document fetch | `packages/websocket/src/oauth/cimd.ts` | model/client (an MCP client's self-hosted `client_id` URL) |
 | external MCP server (HTTP transport) | `packages/websocket/src/external-mcp.ts` | operator (a user's own MCP server URL; guarded under the cloud profile, loopback allowed on a local install) |
@@ -157,8 +157,8 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | Azure OpenAI provider | `packages/runtime/src/providers/azure-openai-provider.ts` | operator (a user's own Azure resource endpoint; guarded under the cloud profile, private endpoints allowed on a local install) |
 | Amazon Bedrock chat media | `packages/runtime/src/providers/bedrock-provider.ts` | chat client (https URLs on image and document parts; API calls use the fixed regional AWS host) |
 
-The provider row is eleven files, each downloading a URL a provider's response
-named — plus one reading a URL the caller's own message named
+The provider row covers provider result downloads, each reading a URL a
+provider's response named, plus one reading a URL the caller's own message named
 (`video-frame-fallback.ts`, which fetches a video content part so libav can
 sample stills from it for a model that cannot read video):
 
@@ -170,6 +170,7 @@ sample stills from it for a model that cannot read video):
 - `packages/runtime/src/providers/rodin-provider.ts`
 - `packages/runtime/src/providers/minimax-provider.ts`
 - `packages/runtime/src/providers/evolink-provider.ts`
+- `packages/runtime/src/providers/xai-provider.ts`
 - `packages/runtime/src/providers/gemini-provider.ts`
 - `packages/runtime/src/providers/anthropic-provider.ts`
 - `packages/runtime/src/providers/video-frame-fallback.ts`

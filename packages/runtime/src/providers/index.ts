@@ -150,6 +150,7 @@ export {
   sdkNativeReplacements
 } from "./core-tools.js";
 export {
+  UnsafeUrlError,
   isBlockedIpLiteral,
   isSafePublicHttpsUrl,
   assertSafePublicHttpsUrl,
@@ -163,6 +164,7 @@ export {
   sleep,
   retryAfterMs,
   fetchWithRetry,
+  downloadWithRetry,
   pollUntilTerminal,
   imageRefFromBytes,
   ATLAS_BASE,

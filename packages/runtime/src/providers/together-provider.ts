@@ -390,13 +390,17 @@ export class TogetherProvider extends OpenAICompatProvider {
     url: string,
     signal?: AbortSignal
   ): Promise<Uint8Array> {
-    const response = await safeFetch(url, { signal }, 5, this._togetherFetch);
+    const { response, bytes } = await downloadWithRetry(
+      url,
+      { signal },
+      (input, init) => safeFetch(String(input), init, 5, this._togetherFetch)
+    );
     if (!response.ok) {
       throw new Error(
         `Together asset fetch failed: HTTP ${response.status} for ${url}`
       );
     }
-    return new Uint8Array(await response.arrayBuffer());
+    return bytes;
   }
 
   // ─── Language models ────────────────────────────────────────────────────────
@@ -504,11 +508,15 @@ export class TogetherProvider extends OpenAICompatProvider {
     url: string,
     signal?: AbortSignal
   ): Promise<Uint8Array> => {
-    const response = await safeFetch(url, { signal }, 5, this._togetherFetch);
+    const { response, bytes } = await downloadWithRetry(
+      url,
+      { signal },
+      (input, init) => safeFetch(String(input), init, 5, this._togetherFetch)
+    );
     if (!response.ok) {
       throw new Error(`Image fetch failed: ${response.status}`);
     }
-    return new Uint8Array(await response.arrayBuffer());
+    return bytes;
   };
 
   // ─── TTS ────────────────────────────────────────────────────────────────────
@@ -756,7 +764,11 @@ export class TogetherProvider extends OpenAICompatProvider {
       throw new Error(`Together ${label} failed: ${reason}`);
     }
 
-    const { response, bytes } = await downloadWithRetry(videoUrl, { signal }, this._togetherFetch);
+    const { response, bytes } = await downloadWithRetry(
+      videoUrl,
+      { signal },
+      (input, init) => safeFetch(String(input), init, 5, this._togetherFetch)
+    );
     if (!response.ok) {
       throw new Error(`Failed to download Together video: ${response.status}`);
     }
