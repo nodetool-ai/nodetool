@@ -1053,7 +1053,7 @@ describe("DaemonClient start on demand", () => {
         code: "incompatible",
         message: "no common protocol version",
         retryable: false,
-        data: { daemon: { min: 1, max: 1 } }
+        data: { daemon: { min: 1, max: 1 }, daemonVersion: "0.1.0" }
       },
       onRetire: (header, conn) => {
         retireHeaders.push(header);
@@ -1083,14 +1083,16 @@ describe("DaemonClient start on demand", () => {
       if (replacement) await (replacement as FakeDaemon).close();
     }
 
-    // 2. Running daemon is already newer than successorVersion: `retire` is refused with `incompatible`,
-    //    so connect rejects with `incompatible` cleanly without looping.
+    // 2. Running daemon is already newer than successorVersion (or omits daemonVersion):
+    //    F17/SOL-13 requires a known strictly older daemonVersion before retiring, so zero
+    //    `retire` frames are sent and connect rejects with `incompatible` cleanly.
     const newerRetires: Record<string, unknown>[] = [];
     const newerDaemon = await startFakeDaemon({
       goodbye: {
         code: "incompatible",
         message: "no common protocol version",
-        retryable: false
+        retryable: false,
+        data: { daemon: { min: 3, max: 3 }, daemonVersion: "0.3.0" }
       },
       onRetire: (header, conn) => {
         newerRetires.push(header);
@@ -1112,7 +1114,7 @@ describe("DaemonClient start on demand", () => {
         })
       );
       expect(error.code).toBe("incompatible");
-      expect(newerRetires).toHaveLength(1);
+      expect(newerRetires).toHaveLength(0);
     } finally {
       await newerDaemon.close();
     }
@@ -1219,7 +1221,8 @@ describe("DaemonClient start on demand", () => {
         goodbye: {
           code: "incompatible",
           message: "no common protocol version",
-          retryable: false
+          retryable: false,
+          data: { daemon: { min: 1, max: 1 }, daemonVersion: "0.1.0" }
         },
         onRetire: (header, conn) => {
           retired2.push(header);
