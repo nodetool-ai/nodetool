@@ -188,11 +188,13 @@ export class KlingMcpProvider extends BaseProvider {
   protected override declaredCapabilities(): readonly ProviderCapability[] {
     return [...new Set(Object.values(tasks))];
   }
-  async generateMessage(): Promise<Message> {
+  async generateMessage(_args: Parameters<BaseProvider["generateMessage"]>[0]): Promise<Message> {
     throw new Error("Kling MCP does not support chat");
   }
   // eslint-disable-next-line require-yield
-  async *generateMessages(): AsyncGenerator<ProviderStreamItem> {
+  async *generateMessages(
+    _args: Parameters<BaseProvider["generateMessages"]>[0]
+  ): AsyncGenerator<ProviderStreamItem> {
     throw new Error("Kling MCP does not support chat");
   }
 
