@@ -106,6 +106,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [Black Forest Labs](#black-forest-labs) | | ✅ | ✅ | | | | |
 | [Giky](#giky) | | | ✅ | | | | |
 | [PixelDojo](#pixeldojo) | | ✅ | ✅ | | | | |
+| [Flatkey](#flatkey) | | ✅ | ✅ | | | | |
 | [Comfy Cloud](#comfy-cloud) | | ⁵ | ⁵ | | | | |
 | [Cohere](#cohere) | | | | | | ✅ | |
 | [Voyage AI](#voyage-ai) | | | | | | ✅ | |
@@ -385,6 +386,10 @@ The `giky` provider calls [Giky API](https://gikyapi.com/docs/) with your own ke
 
 The `pixeldojo` provider calls the [PixelDojo API](https://pixeldojo.ai/api-platform) with your own key and bills your PixelDojo credits. Images are P-Image for text-to-image and P-Image Edit for edits from 1 to 5 source images. Video is P-Video for text-to-video and image-to-video with an optional last frame, at 1 to 20 seconds and 720p or 1080p. P-Video Edit restyles a clip of up to 15 seconds with up to 4 reference images. Grok Video Extend adds 2 to 10 seconds to the end of an MP4 or MOV clip that is at least 2 and under 15 seconds long. P-Video Upscale raises a clip of up to 50 MB to 720p, 1080p, 2K or 4K, for clips up to 80, 40, 20 and 10 seconds long. NodeTool checks these limits before it uploads anything, so a clip PixelDojo would refuse costs nothing. Inputs go to PixelDojo's 24-hour upload storage. Each job is submitted once and polled with backoff from 2 to 30 seconds, and a failed status check is retried instead of abandoning the job. PixelDojo has no cancel endpoint, so a stopped run stops waiting but the job still finishes and is billed. No chat. Cloud only, keyed by `PIXELDOJO_API_KEY` from [PixelDojo API keys](https://pixeldojo.ai/api-platform/api-keys).
 
+### Flatkey
+
+The `flatkey` provider calls the [Flatkey API](https://docs.flatkey.ai/) with your own key and bills your Flatkey balance. Flatkey is an independent gateway for third-party models. Images are Seedream 5.0 Pro, 5.0 and 4.5, Nano Banana 3, Gemini 3 Pro Image and Gemini 3.1 Flash Image, for text-to-image and for edits. Video is Seedance 2.5, 2.0, 2.0 Fast and 2.0 Mini, MiniMax H3, Wan 3.0 and HappyWan, for text-to-video, image-to-video with a first and optional last frame, and reference-to-video from images and clips. Each model has its own limits: Seedance 2.0 makes 4 to 15 seconds from up to 9 images and 3 clips, and HappyWan makes up to 45 seconds from up to 50 images and 10 clips. NodeTool checks the number, type and size of your files before it uploads anything. Video inputs and Seedream source images are uploaded to Flatkey first, at links that work for 12 hours. The seconds of a reference clip are billed on top of the seconds of the new video. Each video task is created once and polled every 15 seconds. Flatkey refunds a task that fails and has no cancel endpoint, so a stopped run stops waiting but the task still finishes and is billed. No chat. Cloud only, keyed by `FLATKEY_API_KEY` from [Flatkey API keys](https://console.flatkey.ai/keys).
+
 ### Comfy Cloud
 
 Comfy Cloud runs a ComfyUI workflow on cloud.comfy.org, with no local ComfyUI install or GPU. It is reached through the **Run ComfyUI Workflow (Comfy Cloud)** node rather than a model dropdown, because the graph you paste in names its own models. Cloud only, keyed by `COMFY_API_KEY` from [platform.comfy.org](https://platform.comfy.org). The same key also authenticates partner API nodes inside the graph. See [ComfyUI](comfyui.md).
@@ -549,7 +554,7 @@ The same records are readable from the terminal: `nodetool costs summary`, `cost
 
 The provider card in **Settings → Models & Providers** shows the credit left on the account, for providers whose API reports it to the key NodeTool already holds. Press **Test** on a card to read it again. Providers that report nothing show nothing, which means unknown, not unlimited.
 
-These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, Comfy Cloud, and Giky. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
+These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, Comfy Cloud, Giky, and Flatkey. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
 
 When a call fails because the account cannot pay, NodeTool marks that key out of credit for 15 minutes. A rate limit does not count. While a key is marked, the model finder skips the provider and says so. A balance read that shows credit again clears the mark.
 

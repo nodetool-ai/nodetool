@@ -243,6 +243,13 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://pixeldojo.ai/api/v1/credits",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  // GET /v1/credits reads the balance and needs a valid key
+  // (https://docs.flatkey.ai/guides/api-access#check-your-balance).
+  FLATKEY_API_KEY: {
+    label: "Flatkey",
+    url: () => "https://router.flatkey.ai/v1/credits",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   BYTEPLUS_ARK_API_KEY: {
     label: "BytePlus",
     url: (_v, settings) => `${resolveBytePlusBaseURL(settings.BYTEPLUS_ARK_BASE_URL)}/models`,

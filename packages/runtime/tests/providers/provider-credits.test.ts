@@ -166,6 +166,15 @@ describe("fetchProviderCredit", () => {
     expect((await read("giky", { usd: null, unlimited_key: true })).credit).toBeNull();
   });
 
+  it("reads the Flatkey USD balance with a bearer key", async () => {
+    const { credit, fetchImpl } = await read("flatkey", { remaining: 34.18, used: 185.13 });
+    expect(credit).toMatchObject({ state: "available", remaining: 34.18, unit: "currency", currency: "USD" });
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://router.flatkey.ai/v1/credits");
+    expect(init.headers).toMatchObject({ Authorization: "Bearer key-123" });
+    expect((await read("flatkey", { remaining: 0, used: 10 })).credit?.state).toBe("exhausted");
+  });
+
   it("answers null for a provider without an endpoint, and never throws", async () => {
     const fetchImpl = vi.fn().mockRejectedValue(new Error("boom"));
     expect(await fetchProviderCredit("openai", "k", { fetchImpl: fetchImpl as unknown as typeof fetch })).toBeNull();
@@ -175,7 +184,7 @@ describe("fetchProviderCredit", () => {
 
   it("covers the providers the findings table lists", () => {
     expect(creditEndpointProviderIds().sort()).toEqual([
-      "atlascloud", "bfl", "comfy_cloud", "deepseek", "elevenlabs", "evolink", "fal_ai", "giky",
+      "atlascloud", "bfl", "comfy_cloud", "deepseek", "elevenlabs", "evolink", "fal_ai", "flatkey", "giky",
       "kie", "meshy", "moonshot", "openrouter", "topaz"
     ]);
   });

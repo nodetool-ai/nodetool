@@ -208,6 +208,10 @@ describe("checkCredential region settings", () => {
     expect(await probedUrl("PIXELDOJO_API_KEY", {})).toBe("https://pixeldojo.ai/api/v1/credits");
   });
 
+  it("probes the Flatkey balance", async () => {
+    expect(await probedUrl("FLATKEY_API_KEY", {})).toBe("https://router.flatkey.ai/v1/credits");
+  });
+
   it("falls back to the environment when the setting cannot be read", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(respond(401));
     const result = await checkCredential("DASHSCOPE_API_KEY", "k", {

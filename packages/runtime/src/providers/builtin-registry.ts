@@ -296,6 +296,11 @@ registerBuiltinProvider(
   { PIXELDOJO_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.FLATKEY,
+  () => import("./flatkey-provider.js").then((m) => m.FlatkeyProvider),
+  { FLATKEY_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.AKI,
   () => import("./aki-provider.js").then((m) => m.AkiProvider),
   { AKI_API_KEY: "" }
