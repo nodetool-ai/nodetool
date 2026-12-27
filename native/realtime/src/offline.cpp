@@ -304,6 +304,7 @@ struct PngWorkerState {
     std::string error;
 };
 
+#if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
 void runPngWorker(const std::shared_ptr<PngWorkerState>& state) {
     for (;;) {
         std::string err;
@@ -345,12 +346,81 @@ void runPngWorker(const std::shared_ptr<PngWorkerState>& state) {
         }
     }
 }
+#endif
 
 // Offline host thread only. Coordinates with one internal PNG encoding worker
-// thread through shared PngWorkerState (mutex + condition variable). Destructor
-// aborts remaining work, closes the buffer pool, and joins the worker thread.
+// thread through shared PngWorkerState (mutex + condition variable), or writes
+// synchronously inline on single-threaded Emscripten builds where spawning a
+// background thread is unsupported. Destructor aborts remaining work, closes
+// the buffer pool, and joins any worker thread.
 class OfflinePngWriter {
 public:
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+    OfflinePngWriter(std::size_t pixelBytes, unsigned width, unsigned height, std::size_t poolSize = 4)
+        : state_(std::make_shared<PngWorkerState>(pixelBytes, width, height, poolSize)) {}
+    ~OfflinePngWriter() { abort(); }
+    OfflinePngWriter(const OfflinePngWriter&) = delete;
+    OfflinePngWriter& operator=(const OfflinePngWriter&) = delete;
+
+    PooledPixelBuffer acquireBuffer(const std::atomic<bool>* cancel) {
+        auto storage = state_->pool->take(cancel, state_->failed);
+        if (storage.empty()) {
+            const std::lock_guard lock(state_->mutex);
+            if (!state_->error.empty()) { throw std::runtime_error(state_->error); }
+            return {};
+        }
+        return PooledPixelBuffer(state_->pool, std::move(storage));
+    }
+
+    void enqueue(std::filesystem::path path, PooledPixelBuffer pixels) {
+        {
+            const std::lock_guard lock(state_->mutex);
+            if (!state_->error.empty()) { throw std::runtime_error(state_->error); }
+        }
+        try {
+            writeOfflinePng(path, pixels.bytes(), state_->width, state_->height);
+        } catch (const std::exception& e) {
+            {
+                const std::lock_guard lock(state_->mutex);
+                if (state_->error.empty()) { state_->error = e.what(); }
+                state_->aborting = true;
+            }
+            state_->failed.store(true, std::memory_order_release);
+            state_->pool->close();
+            throw;
+        } catch (...) {
+            {
+                const std::lock_guard lock(state_->mutex);
+                if (state_->error.empty()) { state_->error = "PNG encoding failed"; }
+                state_->aborting = true;
+            }
+            state_->failed.store(true, std::memory_order_release);
+            state_->pool->close();
+            throw std::runtime_error("PNG encoding failed");
+        }
+    }
+
+    void finish() {
+        {
+            const std::lock_guard lock(state_->mutex);
+            state_->finishing = true;
+        }
+        state_->pool->close();
+        const std::lock_guard lock(state_->mutex);
+        if (!state_->error.empty()) { throw std::runtime_error(state_->error); }
+    }
+
+    void abort() noexcept {
+        {
+            const std::lock_guard lock(state_->mutex);
+            state_->aborting = true;
+        }
+        state_->pool->close();
+    }
+
+private:
+    std::shared_ptr<PngWorkerState> state_;
+#else
     OfflinePngWriter(std::size_t pixelBytes, unsigned width, unsigned height, std::size_t poolSize = 4)
         : state_(std::make_shared<PngWorkerState>(pixelBytes, width, height, poolSize)),
           worker_([state = state_] { runPngWorker(state); }) {}
@@ -407,6 +477,7 @@ private:
     // raw `this` pointer (native rules 1, 12).
     std::shared_ptr<PngWorkerState> state_;
     std::jthread worker_;
+#endif
 };
 #endif
 

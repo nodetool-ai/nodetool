@@ -7,19 +7,19 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
-#include <thread>
 #include <vector>
-#if !defined(_WIN32) && defined(NT_REALTIME_TEST_HOOKS)
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__) && defined(NT_REALTIME_TEST_HOOKS)
 #include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <string_view>
 #endif
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include <cerrno>
 #include <csignal>
 #include <signal.h>
+#include <thread>
 #include <unistd.h>
 #ifdef NT_REALTIME_TEST_HOOKS
 #include <fcntl.h>
@@ -37,7 +37,7 @@
 #endif
 
 namespace {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 // Single-owner move-only RAII wrapper for one POSIX file descriptor (native
 // rules 6, 9). Accessed only by its current owning thread.
 class ScopedFd {
@@ -418,7 +418,7 @@ int entry(int argc, Character** arguments) {
         // The browser candidate build compiles this file without the live session.
         if (!argv.empty() && argv[0] == "bench") { return nt::realtime::liveBenchMain(std::span<const std::string>(argv).subspan(1)); }
 #endif
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
         ScopedOfflineSignalWatcher signalWatcher;
         bool cancelled = false;
         const int rc = nt::realtime::offlineMain(argv, signalWatcher.cancelFlag(), &cancelled);
