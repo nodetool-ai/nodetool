@@ -9490,6 +9490,10 @@
           "button": "bf16.ai-API-Schlüssel abrufen",
           "tooltip": "Zur bf16.ai-API-Schlüsselseite"
         },
+        "KUNAVO_API_KEY": {
+          "button": "Kunavo-API-Schlüssel abrufen",
+          "tooltip": "Zur Kunavo-API-Schlüsselseite"
+        },
         "HF_TOKEN": {
           "button": "Hugging-Face-Token abrufen",
           "tooltip": "Zur Hugging-Face-Token-Seite"
