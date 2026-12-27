@@ -403,7 +403,7 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
     listMessages: async ({ userId, query, cursor }) => {
       const thread = await Thread.find(userId, query.thread_id);
       if (!thread) return { rows: [], next: null };
-      const [items, nextCursor] = await Message.paginate(query.thread_id, {
+      const [items, nextCursor] = await Message.paginate(thread.id, {
         limit: query.limit ?? 100,
         startKey: cursor ?? undefined,
         reverse: query.reverse
@@ -870,7 +870,7 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
         sequence as Parameters<typeof TimelineSequence.fromTimelineSequence>[1]
       );
       const updated = await TimelineSequence.updateFieldsIfUnchanged(
-        id,
+        existing.id,
         baseUpdatedAt ?? existing.updated_at,
         {
           name: next.name,

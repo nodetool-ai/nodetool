@@ -2,7 +2,7 @@
 
 import { TimelineSequence } from "@nodetool-ai/models/reads";
 import type { TimelineSequenceListItem } from "@nodetool-ai/protocol/api-schemas/timeline.js";
-import { hasDocumentRole } from "../access.js";
+import { hasDocumentRole, loadSharedDocument } from "../access.js";
 import { inIdOrder, underPersonal } from "./scope.js";
 
 type TimelineResponse = ReturnType<TimelineSequence["toTimelineSequence"]>;
@@ -23,7 +23,7 @@ export async function getTimeline(
   userId: string,
   id: string
 ): Promise<TimelineResponse | null> {
-  const seq = await TimelineSequence.findById(id);
+  const seq = await loadSharedDocument("timeline", id, userId);
   if (!seq || !(await hasDocumentRole("timeline", seq, userId, "viewer"))) return null;
   return underPersonal(seq).toTimelineSequence();
 }

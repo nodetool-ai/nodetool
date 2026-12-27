@@ -5,13 +5,14 @@
  * the transfer commit needs.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addTransferPlacements,
   Asset,
   closeDb,
   commitProjectBlobs,
   getErasedFile,
+  inTransaction,
   listDocumentActivity,
   listMissingFiles,
   Project,
@@ -607,5 +608,53 @@ describe("erasing workspace files of a cloud project", { timeout: 30_000 }, () =
     expect(await getErasedFile(projectId, hash)).not.toBeNull();
     // With no committed row left, a further erase answers with the list's row.
     expect((await eraseProjectFile(host, OWNER, { project_id: projectId, hash })).outcome).toBe("erased");
+  });
+
+  it("isolates 12-hex short project ids across tenants without AmbiguousResourceIdError or existence oracle", async () => {
+    const shared = "abcdef012345";
+    const ownerProj = `${shared}00000000000000000001`;
+    const otherProjA = `${shared}00000000000000000002`;
+    const otherProjB = `${shared}00000000000000000003`;
+
+    await Project.create<Project>({ id: ownerProj, user_id: OWNER, name: "Owner proj", kind: "project" });
+    await Project.create<Project>({ id: otherProjA, user_id: STRANGER, name: "Stranger A", kind: "project" });
+    await Project.create<Project>({ id: otherProjB, user_id: STRANGER, name: "Stranger B", kind: "project" });
+
+    const bytes = new Uint8Array(randomBytes(32));
+    const { hash } = await heldFile(host, ownerProj, bytes);
+
+    const preview = await previewErase(host, OWNER, { project_id: shared, hash });
+    expect(preview.hash).toBe(hash);
+
+    expect(await requestError(previewErase(host, "third-user", { project_id: shared, hash }))).toBe("NOT_FOUND");
+    expect(await requestError(eraseProjectFile(host, "third-user", { project_id: shared, hash }))).toBe("NOT_FOUND");
+
+    const erased = await eraseProjectFile(host, OWNER, { project_id: shared, hash });
+    expect(erased.outcome).toBe("erased");
+  });
+
+  it("performs workspace directory listing and file hashing outside withTransaction()", async () => {
+    const projectId = await projectWithFolder();
+    const bytes = new Uint8Array(randomBytes(48));
+    const hash = await putWorkspaceFile(projectId, "notes/brief.bin", bytes);
+
+    const workspace = folders.get(projectId)!;
+    const observedInTx: boolean[] = [];
+    const origList = workspace.list.bind(workspace);
+    const origRead = workspace.read.bind(workspace);
+    vi.spyOn(workspace, "list").mockImplementation(async (path, opts) => {
+      observedInTx.push(inTransaction());
+      return origList(path, opts);
+    });
+    vi.spyOn(workspace, "read").mockImplementation(async (path) => {
+      observedInTx.push(inTransaction());
+      return origRead(path);
+    });
+
+    const result = await eraseProjectFile(host, OWNER, { project_id: projectId, hash });
+    expect(result.outcome).toBe("refused");
+    expect(observedInTx.length).toBeGreaterThan(0);
+    expect(observedInTx.every((v) => v === false)).toBe(true);
+    vi.restoreAllMocks();
   });
 });
