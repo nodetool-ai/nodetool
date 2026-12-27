@@ -187,7 +187,7 @@ describe('WebSocketManager', () => {
         url: 'ws://test',
         headers: { Authorization: 'Bearer tok-123' },
       });
-      void manager.connect();
+      void manager.connect().catch(() => undefined);
       expect(mockWebSocketInstance?.options?.headers).toEqual({
         Authorization: 'Bearer tok-123',
       });
@@ -195,8 +195,38 @@ describe('WebSocketManager', () => {
 
     it('opens without an options arg when no headers are given', () => {
       manager = new WebSocketManager({ url: 'ws://test' });
-      void manager.connect();
+      void manager.connect().catch(() => undefined);
       expect(mockWebSocketInstance?.options).toBeUndefined();
+    });
+
+    it('evaluates getHeaders on every connect and reconnect attempt', async () => {
+      let token = 'tok-initial';
+      manager = new WebSocketManager({
+        url: 'ws://test',
+        reconnect: true,
+        reconnectInterval: 100,
+        getHeaders: () => ({ Authorization: `Bearer ${token}` }),
+      });
+
+      const p1 = manager.connect();
+      const firstSocket = mockWebSocketInstance;
+      expect(firstSocket?.options?.headers).toEqual({
+        Authorization: 'Bearer tok-initial',
+      });
+      firstSocket?.simulateOpen();
+      await p1;
+
+      token = 'tok-refreshed';
+      mockLifecycle.emit('background');
+      firstSocket?.simulateClose(1006, 'dropped');
+      mockLifecycle.emit('foreground');
+
+      const secondSocket = mockWebSocketInstance;
+      expect(secondSocket).not.toBe(firstSocket);
+      expect(secondSocket?.options?.headers).toEqual({
+        Authorization: 'Bearer tok-refreshed',
+      });
+      secondSocket?.simulateOpen();
     });
   });
 
@@ -239,7 +269,7 @@ describe('WebSocketManager', () => {
       manager = new WebSocketManager(defaultConfig);
       const stateChange = jest.fn();
       manager.setCallbacks({ onStateChange: stateChange });
-      manager.connect();
+      void manager.connect().catch(() => undefined);
       expect(stateChange).toHaveBeenCalledWith('connecting', 'disconnected');
     });
 
@@ -251,11 +281,34 @@ describe('WebSocketManager', () => {
       expect(manager.getState()).toBe('connected');
     });
 
-    it('returns resolved promise if already connecting', async () => {
+    it('awaits the in-flight connection promise when already connecting', async () => {
       manager = new WebSocketManager(defaultConfig);
-      manager.connect();
+      const promise1 = manager.connect();
       const promise2 = manager.connect();
-      await expect(promise2).resolves.toBeUndefined();
+
+      let secondResolved = false;
+      void promise2.then(() => {
+        secondResolved = true;
+      });
+      await Promise.resolve();
+      expect(secondResolved).toBe(false);
+
+      mockWebSocketInstance?.simulateOpen();
+      await expect(Promise.all([promise1, promise2])).resolves.toEqual([
+        undefined,
+        undefined,
+      ]);
+      expect(secondResolved).toBe(true);
+    });
+
+    it('rejects callers awaiting an in-flight connect when it fails', async () => {
+      manager = new WebSocketManager(defaultConfig);
+      const promise1 = manager.connect();
+      const promise2 = manager.connect();
+
+      mockWebSocketInstance?.simulateClose(1006, 'Handshake failed');
+      await expect(promise1).rejects.toThrow('Handshake failed');
+      await expect(promise2).rejects.toThrow('Handshake failed');
     });
 
     it('returns resolved promise if already connected', async () => {
@@ -318,7 +371,7 @@ describe('WebSocketManager', () => {
         ...defaultConfig,
         reconnect: true,
       });
-      manager.connect();
+      void manager.connect().catch(() => undefined);
       // Queue a message
       manager.send({ type: 'test' });
       manager.disconnect();
@@ -347,7 +400,7 @@ describe('WebSocketManager', () => {
         ...defaultConfig,
         reconnect: true,
       });
-      manager.connect();
+      void manager.connect().catch(() => undefined);
       // Should not throw
       manager.send({ type: 'test' });
       expect(mockWebSocketInstance?.send).not.toHaveBeenCalled();
@@ -402,7 +455,7 @@ describe('WebSocketManager', () => {
       const callback2 = jest.fn();
       manager.setCallbacks({ onStateChange: callback1 });
       manager.setCallbacks({ onOpen: callback2 });
-      manager.connect();
+      void manager.connect().catch(() => undefined);
       expect(callback1).toHaveBeenCalled();
     });
   });
@@ -452,7 +505,7 @@ describe('WebSocketManager', () => {
       manager = new WebSocketManager(defaultConfig);
       const onError = jest.fn();
       manager.setCallbacks({ onError });
-      manager.connect();
+      void manager.connect().catch(() => undefined);
       mockWebSocketInstance?.simulateError('Connection error');
       expect(onError).toHaveBeenCalled();
     });
@@ -480,10 +533,24 @@ describe('WebSocketManager', () => {
         ...defaultConfig,
         reconnect: true,
       });
-      manager.connect();
+      void manager.connect().catch(() => undefined);
       manager.send({ type: 'test' });
       manager.destroy();
       expect(manager.getState()).toBe('disconnected');
+    });
+
+    it('settles pending connect promise and clears resolvers on destroy', async () => {
+      manager = new WebSocketManager(defaultConfig);
+      const pending = manager.connect();
+      const socket = mockWebSocketInstance;
+
+      manager.destroy();
+
+      await expect(pending).rejects.toThrow(/destroyed/i);
+      expect(internals(manager).connectionResolver).toBeNull();
+      expect(internals(manager).connectionRejector).toBeNull();
+      expect(socket?.onopen).toBeNull();
+      expect(socket?.onclose).toBeNull();
     });
   });
 
@@ -512,14 +579,46 @@ describe('WebSocketManager', () => {
   });
 
   describe('Connection failure', () => {
-    it('handles close while connecting', () => {
+    it('handles close while connecting', async () => {
       manager = new WebSocketManager(defaultConfig);
       const onError = jest.fn();
       manager.setCallbacks({ onError });
       const connectPromise = manager.connect();
       // Simulate close before open
       mockWebSocketInstance?.simulateClose(1006, 'Connection failed');
-      expect(connectPromise).rejects.toThrow('Connection failed');
+      await expect(connectPromise).rejects.toThrow('Connection failed');
+    });
+
+    it('detaches handlers from timed-out socket and transitions cleanly', async () => {
+      jest.useFakeTimers();
+      try {
+        manager = new WebSocketManager({
+          url: 'ws://localhost:7777/ws/chat',
+          reconnect: false,
+          timeoutInterval: 1000,
+        });
+        const onError = jest.fn();
+        manager.setCallbacks({ onError });
+
+        const connectPromise = manager.connect();
+        const timedOutSocket = mockWebSocketInstance;
+
+        jest.advanceTimersByTime(1000);
+
+        await expect(connectPromise).rejects.toThrow('Connection timeout');
+        expect(timedOutSocket?.close).toHaveBeenCalled();
+        expect(timedOutSocket?.onopen).toBeNull();
+        expect(timedOutSocket?.onmessage).toBeNull();
+        expect(timedOutSocket?.onerror).toBeNull();
+        expect(timedOutSocket?.onclose).toBeNull();
+        expect(manager.getState()).toBe('failed');
+
+        // Late events on the detached socket must not change state.
+        timedOutSocket?.simulateOpen();
+        expect(manager.getState()).toBe('failed');
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 
@@ -659,7 +758,7 @@ describe('WebSocketManager', () => {
 
     it('disconnect handles case when no WebSocket exists', () => {
       manager = new WebSocketManager(defaultConfig);
-      manager.connect();
+      void manager.connect().catch(() => undefined);
       
       // Clear the WebSocket before disconnect
       internals(manager).ws = null;
@@ -1011,6 +1110,42 @@ describe('WebSocketManager', () => {
 
       expect(mockWebSocketInstance).toBe(socket);
       expect(manager.getState()).toBe('disconnected');
+    });
+
+    it('recovers when foregrounded with a stale already-closed socket', async () => {
+      manager = new WebSocketManager(lifecycleConfig);
+      const connectPromise = manager.connect();
+      const socket = mockWebSocketInstance;
+      socket?.simulateOpen();
+      await connectPromise;
+
+      // Underlying socket closed or nulled out without firing onclose
+      mockLifecycle.emit('background');
+      if (socket) {
+        socket.readyState = MockWebSocket.CLOSED;
+      }
+
+      mockLifecycle.emit('foreground');
+
+      // Must not remain stuck in 'connected'
+      expect(manager.getState()).toBe('disconnected');
+      expect(internals(manager).reconnectTimer).not.toBeNull();
+    });
+
+    it('recovers when foregrounded with state connected and null socket', async () => {
+      manager = new WebSocketManager(lifecycleConfig);
+      const connectPromise = manager.connect();
+      const socket = mockWebSocketInstance;
+      socket?.simulateOpen();
+      await connectPromise;
+
+      mockLifecycle.emit('background');
+      internals(manager).ws = null;
+
+      mockLifecycle.emit('foreground');
+
+      expect(manager.getState()).toBe('disconnected');
+      expect(internals(manager).reconnectTimer).not.toBeNull();
     });
   });
 });

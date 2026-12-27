@@ -9,8 +9,16 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { Workflow, WorkflowVersion, initTestDb } from "@nodetool-ai/models";
+import {
+  Message,
+  Thread,
+  TimelineSequence,
+  Workflow,
+  WorkflowVersion,
+  initTestDb
+} from "@nodetool-ai/models";
 import { shortResourceId } from "@nodetool-ai/protocol";
+import { drizzleFallbackStore } from "../src/capabilities/drizzle-fallback-store.js";
 import {
   addWorkflowLink,
   createWorkflowVersion,
@@ -114,5 +122,64 @@ describe("workflow capabilities called with a 12-character id", () => {
 
     const deleted = await call(deleteWorkflowVersion, { workflow_id: short, version: saved.version });
     expect(deleted.error).toBeUndefined();
+  });
+});
+
+describe("drizzleFallbackStore with 12-character short ids (u05-12)", () => {
+  it("resolves short thread_id in listMessages and short id in updateTimelineSequence", async () => {
+    const store = drizzleFallbackStore();
+    const thread = (await Thread.create({
+      user_id: USER,
+      title: "Short ID Thread"
+    })) as Thread;
+    await Message.create({
+      user_id: USER,
+      thread_id: thread.id,
+      role: "user",
+      content: "hello from thread"
+    });
+
+    const listed = await store.listMessages!({
+      userId: USER,
+      query: { thread_id: shortResourceId(thread.id) }
+    });
+    expect(listed.rows).toHaveLength(1);
+    expect(listed.rows[0].content).toBe("hello from thread");
+
+    const seq = TimelineSequence.fromTimelineSequence(USER, {
+      id: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+      projectId: "default",
+      name: "Initial",
+      fps: 30,
+      width: 1920,
+      height: 1080,
+      durationMs: 0,
+      tracks: [],
+      clips: [],
+      markers: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z"
+    } as Parameters<typeof TimelineSequence.fromTimelineSequence>[1]);
+    await seq.save();
+
+    const updated = await store.updateTimelineSequence!({
+      userId: USER,
+      id: shortResourceId(seq.id),
+      sequence: {
+        id: seq.id,
+        projectId: "default",
+        name: "Renamed",
+        fps: 30,
+        width: 1920,
+        height: 1080,
+        durationMs: 0,
+        tracks: [],
+        clips: [],
+        markers: []
+      }
+    });
+    expect(updated).not.toBeNull();
+    expect(updated?.["name"]).toBe("Renamed");
+    expect((await TimelineSequence.findById(seq.id))?.name).toBe("Renamed");
   });
 });

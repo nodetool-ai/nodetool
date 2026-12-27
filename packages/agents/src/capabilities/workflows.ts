@@ -1277,11 +1277,8 @@ async function loadOwned(
   run: CapabilityRun,
   id: string
 ): Promise<OwnedSetup | { error: string }> {
-  const { Workflow } = await import("@nodetool-ai/models");
-  const row = (await Workflow.get(id)) as WorkflowRow | null;
-  if (!row || row.user_id !== userIdOf(run.context)) {
-    return { error: `Workflow ${id} was not found, or it is not yours.` };
-  }
+  const row = await findOwnedWorkflow(run, id);
+  if (!row) return notYours(id);
   return { row, setup: readWorkflowSetup(row.settings) };
 }
 
@@ -1762,12 +1759,12 @@ const buildWorkflowFromPlan: CapabilityExport = {
       // setup answers change no graph, so they add none.
       const { WorkflowVersion } = await import("@nodetool-ai/models");
       await WorkflowVersion.create({
-        workflow_id: id,
+        workflow_id: owned.row.id,
         user_id: userIdOf(run.context),
         name: written.name,
         description: "Built from the plan",
         graph: written.graph,
-        version: await WorkflowVersion.nextVersion(id),
+        version: await WorkflowVersion.nextVersion(owned.row.id),
         save_type: "manual"
       });
     }
@@ -1846,11 +1843,8 @@ async function loadOwnedGame(
   run: CapabilityRun,
   id: string
 ): Promise<OwnedGame | { error: string }> {
-  const { Workflow } = await import("@nodetool-ai/models");
-  const row = (await Workflow.get(id)) as WorkflowRow | null;
-  if (!row || row.user_id !== userIdOf(run.context)) {
-    return { error: `Workflow ${id} was not found, or it is not yours.` };
-  }
+  const row = await findOwnedWorkflow(run, id);
+  if (!row) return notYours(id);
   return { row, game: readGameSetup(row.settings) };
 }
 

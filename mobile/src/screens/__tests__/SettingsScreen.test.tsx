@@ -34,13 +34,26 @@ jest.mock('../../services/WebSocketService', () => ({
   webSocketService: { disconnect: () => mockDisconnect() },
 }));
 
+const mockChatDisconnect = jest.fn();
+jest.mock('../../stores/ChatStore', () => ({
+  useChatStore: {
+    getState: () => ({ disconnect: () => mockChatDisconnect() }),
+  },
+}));
+
+const mockResetDocumentStores = jest.fn();
+jest.mock('../../documents/documentStore', () => ({
+  resetDocumentStores: () => mockResetDocumentStores(),
+}));
+
 const mockClear = jest.fn();
 jest.mock('../../queryClient', () => ({
   queryClient: { clear: () => mockClear() },
 }));
 
+const mockDiagnoseServer = jest.fn();
 jest.mock('../../services/serverDiagnostics', () => ({
-  diagnoseServer: jest.fn(),
+  diagnoseServer: (host: string) => mockDiagnoseServer(host),
 }));
 
 jest.mock('../../stores/AuthStore', () => ({
@@ -54,7 +67,7 @@ describe('SettingsScreen', () => {
     mockHost.current = 'http://old-host:7777';
   });
 
-  it('drops the socket and cached queries when the host changes', async () => {
+  it('drops the sockets, document stores, and cached queries when the host changes', async () => {
     render(<SettingsScreen />);
     const input = await screen.findByLabelText('API host URL');
 
@@ -65,19 +78,42 @@ describe('SettingsScreen', () => {
 
     expect(mockApi.saveApiHost).toHaveBeenCalledWith('http://new-host:7777');
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
+    expect(mockChatDisconnect).toHaveBeenCalledTimes(1);
+    expect(mockResetDocumentStores).toHaveBeenCalledTimes(1);
     expect(mockClear).toHaveBeenCalled();
   });
 
-  it('keeps the socket when the same host is saved again', async () => {
+  it('strips trailing slashes on save and test-and-save', async () => {
+    mockDiagnoseServer.mockResolvedValue({ status: 'ready', statusCode: 200 });
     render(<SettingsScreen />);
-    await screen.findByLabelText('API host URL');
+    const input = await screen.findByLabelText('API host URL');
 
+    fireEvent.changeText(input, '  https://new-host.example.com///  ');
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Test connection and save'));
+    });
+
+    expect(mockDiagnoseServer).toHaveBeenCalledWith('https://new-host.example.com');
+    expect(mockApi.saveApiHost).toHaveBeenCalledWith('https://new-host.example.com');
+    expect(input.props.value).toBe('https://new-host.example.com');
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
+    expect(mockChatDisconnect).toHaveBeenCalledTimes(1);
+    expect(mockResetDocumentStores).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the sockets and document stores when the same host is saved again', async () => {
+    render(<SettingsScreen />);
+    const input = await screen.findByLabelText('API host URL');
+
+    fireEvent.changeText(input, 'http://old-host:7777/');
     await act(async () => {
       fireEvent.press(screen.getByLabelText('Save settings'));
     });
 
     expect(mockApi.saveApiHost).toHaveBeenCalledWith('http://old-host:7777');
     expect(mockDisconnect).not.toHaveBeenCalled();
+    expect(mockChatDisconnect).not.toHaveBeenCalled();
+    expect(mockResetDocumentStores).not.toHaveBeenCalled();
   });
 
   it('pads the scroll content past the bottom safe area', async () => {

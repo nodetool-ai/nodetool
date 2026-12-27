@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Memory, Message, Project, Thread, initTestDb } from "@nodetool-ai/models";
 import { createNodeClient, ServiceModuleError } from "@nodetool-ai/service-module";
 import { messageResponse } from "@nodetool-ai/protocol/api-schemas/messages.js";
@@ -23,6 +23,10 @@ async function refusal(call: Promise<unknown>): Promise<{ code?: string }> {
 
 beforeEach(() => {
   initTestDb();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("chat module threads", () => {
@@ -189,6 +193,59 @@ describe("chat module messages", () => {
     const created = await client["messages.create"]({ role: "user", content: "x", workflow_id: "w1" }, caller);
     const thread = await Thread.find("u1", created.thread_id);
     expect(thread).toMatchObject({ title: "New Thread", project_id: "default", workflow_id: "w1", kind: "chat" });
+  });
+
+  it("never overwrites another user's thread on ensure_thread race (TOCTOU)", async () => {
+    // Simulate a foreign thread appearing after Thread.find("u1", FULL_ID) returns null
+    // and before insertIfAbsent executes.
+    const originalFind = Thread.find.bind(Thread);
+    let injected = false;
+    vi.spyOn(Thread, "find").mockImplementation(async (userId, threadId) => {
+      const found = await originalFind(userId, threadId);
+      if (!found && !injected && userId === "u1" && threadId === FULL_ID) {
+        injected = true;
+        await Thread.create({
+          id: FULL_ID,
+          user_id: "u2",
+          project_id: "default",
+          title: "Victim thread"
+        });
+      }
+      return found;
+    });
+
+    await expect(
+      refusal(
+        client["messages.create"](
+          { thread_id: FULL_ID, role: "user", content: "hijack", ensure_thread: true },
+          caller
+        )
+      )
+    ).resolves.toEqual({ code: "NotFound" });
+
+    const victim = await Thread.getExact<Thread>(FULL_ID);
+    expect(victim?.user_id).toBe("u2");
+    expect(victim?.title).toBe("Victim thread");
+    expect((await Message.paginate(FULL_ID))[0]).toHaveLength(0);
+  });
+
+  it("never overwrites another user's message id on createMessage collision or race", async () => {
+    const u1Thread = await client["threads.create"]({ project_id: "default", kind: "chat" }, caller);
+    const u2Thread = await client["threads.create"]({ project_id: "default", kind: "chat" }, other);
+    await client["messages.create"](
+      { thread_id: u2Thread.id, id: FULL_ID, role: "user", content: "Victim message" },
+      other
+    );
+
+    const created = await client["messages.create"](
+      { thread_id: u1Thread.id, id: FULL_ID, role: "user", content: "Attacker message" },
+      caller
+    );
+    expect(created.id).not.toBe(FULL_ID);
+    const victim = await Message.find(FULL_ID);
+    expect(victim?.user_id).toBe("u2");
+    expect(victim?.thread_id).toBe(u2Thread.id);
+    expect(victim?.content).toBe("Victim message");
   });
 });
 

@@ -857,6 +857,21 @@ export class NodeActor {
       }
     }
 
+    const isMissingRequiredDynamicInput = (h: string): boolean => {
+      if (this.node.dynamic_inputs?.[h]?.required !== true) return false;
+      const props = this.node.properties;
+      const dynProps = this.node.dynamic_properties;
+      const hasProp =
+        props !== undefined &&
+        Object.hasOwn(props, h) &&
+        props[h] !== undefined;
+      const hasDynProp =
+        dynProps !== undefined &&
+        Object.hasOwn(dynProps, h) &&
+        dynProps[h] !== undefined;
+      return !hasProp && !hasDynProp;
+    };
+
     const fired = new Set<string>();
 
     const isReady = (key: string): boolean => {
@@ -894,6 +909,13 @@ export class NodeActor {
           // dynamic_properties) once it has no open upstream.
           const awaitsInput = isListInput(h) || !emptySticky.has(h);
           if (awaitsInput && this.inbox.isOpen(h)) return false;
+          if (
+            !isListInput(h) &&
+            !emptySticky.has(h) &&
+            isMissingRequiredDynamicInput(h)
+          ) {
+            return false;
+          }
         }
       }
       return true;
@@ -1176,8 +1198,14 @@ export class NodeActor {
       // Partial input still fires: a node that got a value on one handle and
       // nothing on another runs with defaults for the missing one, as before.
       // Only "wired to something, received nothing" is treated as untaken.
+      const missingRequiredInput = dataHandles.some(
+        (h) =>
+          !envelopes.has(h) &&
+          !this.inbox.isOpen(h) &&
+          isMissingRequiredDynamicInput(h)
+      );
       const receivedNothing = dataHandles.length > 0 && envelopes.size === 0;
-      if (receivedNothing) {
+      if (receivedNothing || missingRequiredInput) {
         // Stryker disable next-line StringLiteral,ObjectLiteral: diagnostic log args only
         log.debug("Skipping node on untaken branch", {
           nodeId: this.node.id,

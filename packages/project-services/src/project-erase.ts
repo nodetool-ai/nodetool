@@ -47,7 +47,7 @@ import {
   Workflow,
   WorkflowVersion
 } from "@nodetool-ai/models";
-import { refsOf } from "@nodetool-ai/protocol";
+import { isShortResourceId, refsOf } from "@nodetool-ai/protocol";
 import type { TransferDocumentKind } from "@nodetool-ai/protocol/api-schemas/transfer.js";
 import type { StorageAdapter } from "@nodetool-ai/storage";
 import { blobKey } from "@nodetool-ai/asset-services/blob-store";
@@ -147,7 +147,9 @@ async function versionContents(kind: TransferDocumentKind, id: string): Promise<
  */
 async function ownedProject(host: EraseHost, userId: string, projectId: string, hash: string): Promise<Project> {
   if (!HASH_PATTERN.test(hash)) throw new EraseRequestError("INVALID", "A file hash is 64 lowercase hex characters");
-  const project = await Project.get<Project>(projectId);
+  const project = isShortResourceId(projectId)
+    ? await Project.findOwned(userId, projectId)
+    : await Project.getExact<Project>(projectId);
   if (!project || project.deleted_at) throw new EraseRequestError("NOT_FOUND", "Project not found");
   if (project.user_id === userId) return project;
   for (const document of await projectDocuments(project)) {
@@ -159,46 +161,60 @@ async function ownedProject(host: EraseHost, userId: string, projectId: string, 
 }
 
 /**
- * The workspace files of the project's folder with content `hash`, by path:
- * files no asset or document names, and the files a committed transfer still
- * has to place. Only a file of `size` bytes can match, so no other file is
- * read. A file whose size and modification time match its hash row is not
- * read either. A project without a folder, or a host without project
- * folders, has none.
+ * Pending workspace-file placements for `projectId` with content `hash`.
+ * Runs purely against the database so it is safe inside a transaction.
  */
-async function workspaceFilesWithContentHash(project: Project, hash: string, size: number): Promise<string[]> {
-  const paths = new Set<string>();
+async function pendingWorkspaceFilesWithContentHash(projectId: string, hash: string): Promise<string[]> {
+  const paths: string[] = [];
   // Oldest first, so the latest placement of a path wins.
   const pending = new Map<string, { hash: string | null; assetId: string | null }>();
-  for (const placement of await listTransferPlacements(project.id)) {
+  for (const placement of await listTransferPlacements(projectId)) {
     pending.set(placement.path, { hash: placement.hash, assetId: placement.asset_id });
   }
   for (const [path, placement] of pending) {
     // An asset's file is found through its asset row.
-    if (placement.hash === hash && !placement.assetId) paths.add(path);
+    if (placement.hash === hash && !placement.assetId) paths.push(path);
   }
-  if (getProjectFolderResolver() && project.workspace_id) {
-    const { workspace } = await requireProjectFolder(project.id, project.user_id);
-    const known = await listProjectWorkspaceHashes(project.id);
-    // `listWorkspaceFiles` leaves out the paths with a pending placement.
-    for (const file of await listWorkspaceFiles(project.user_id, project.id, workspace)) {
-      if (file.size !== size) continue;
-      const row = known.get(file.path);
-      const fileHash =
-        row && Number(row.size) === file.size && Number(row.mtime_ms) === Math.floor(file.modifiedAt)
-          ? row.hash
-          : await contentHashOfWorkspaceFile(workspace, file.path);
-      if (fileHash === hash) paths.add(file.path);
-    }
+  return paths;
+}
+
+/**
+ * The workspace files on disk/S3 in the project's folder with content `hash`.
+ * Performs storage/filesystem listing and file hashing, so callers must invoke
+ * it outside `withTransaction()`.
+ */
+async function workspaceFolderFilesWithContentHash(
+  project: Project,
+  hash: string,
+  size: number
+): Promise<string[]> {
+  if (!getProjectFolderResolver() || !project.workspace_id) return [];
+  const { workspace } = await requireProjectFolder(project.id, project.user_id);
+  const known = await listProjectWorkspaceHashes(project.id);
+  const paths: string[] = [];
+  // `listWorkspaceFiles` leaves out the paths with a pending placement.
+  for (const file of await listWorkspaceFiles(project.user_id, project.id, workspace)) {
+    if (file.size !== size) continue;
+    const row = known.get(file.path);
+    const fileHash =
+      row && Number(row.size) === file.size && Number(row.mtime_ms) === Math.floor(file.modifiedAt)
+        ? row.hash
+        : await contentHashOfWorkspaceFile(workspace, file.path);
+    if (fileHash === hash) paths.push(file.path);
   }
-  return [...paths].sort();
+  return paths;
 }
 
 /**
  * What shows and what refers to the file. Inside a transaction each
- * document row stays locked until it ends.
+ * document row stays locked until it ends; storage/filesystem inspection
+ * (`folderWorkspacePaths`) is passed in from before the transaction.
  */
-async function inspect(project: Project, hash: string, size: number): Promise<Omit<ErasePreview, "size">> {
+async function inspect(
+  project: Project,
+  hash: string,
+  folderWorkspacePaths: readonly string[]
+): Promise<Omit<ErasePreview, "size">> {
   const held = new Set(await assetIdsWithContentHash(hash));
   const projectAssets = await Asset.listByProject(project.user_id, project.id);
   const scopedAssetIds = new Set(
@@ -236,7 +252,11 @@ async function inspect(project: Project, hash: string, size: number): Promise<Om
   for (const file of await projectFilesWithContentHash(project.id, hash)) {
     current.push({ kind: "file", asset_id: file.assetId, path: file.path });
   }
-  for (const path of await workspaceFilesWithContentHash(project, hash, size)) {
+  const workspacePaths = new Set([
+    ...(await pendingWorkspaceFilesWithContentHash(project.id, hash)),
+    ...folderWorkspacePaths
+  ]);
+  for (const path of [...workspacePaths].sort()) {
     current.push({ kind: "workspace_file", path });
   }
   for (const deleted of await deletedDocumentsOfProject(project.id)) {
@@ -264,7 +284,8 @@ export async function previewErase(
 ): Promise<ErasePreview> {
   const project = await ownedProject(host, userId, input.project_id, input.hash);
   const size = await committedSize(project.id, input.hash);
-  return { ...(await inspect(project, input.hash, size)), size };
+  const folderWorkspacePaths = await workspaceFolderFilesWithContentHash(project, input.hash, size);
+  return { ...(await inspect(project, input.hash, folderWorkspacePaths)), size };
 }
 
 /**
@@ -279,53 +300,87 @@ export async function eraseProjectFile(
 ): Promise<EraseResult> {
   const project = await ownedProject(host, userId, input.project_id, input.hash);
   const now = new Date();
-  const result = await withTransaction(async (): Promise<EraseResult> => {
-    await lockProjectFiles(project.id);
-    const erased = await getErasedFile(project.id, input.hash);
-    const held = await readableProjectBlob({ projectId: project.id, hash: input.hash });
-    if (erased && (!held || held.committed_at === null)) {
-      return {
-        outcome: "erased",
-        hash: erased.hash,
-        size: Number(erased.size),
-        asset_ids: erased.asset_ids,
-        references: [],
-        erased_at: erased.erased_at
-      };
+  let result: EraseResult | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const preErased = await getErasedFile(project.id, input.hash);
+    const preHeld = await readableProjectBlob({ projectId: project.id, hash: input.hash });
+    let preScannedSize: number | null = null;
+    let folderWorkspacePaths: string[] = [];
+    if (!(preErased && (!preHeld || preHeld.committed_at === null))) {
+      const size = await committedSize(project.id, input.hash);
+      preScannedSize = size;
+      folderWorkspacePaths = await workspaceFolderFilesWithContentHash(project, input.hash, size);
     }
-    const size = await committedSize(project.id, input.hash);
-    const found = await inspect(project, input.hash, size);
-    await pausePoint("erase.checked");
-    if (found.current.length > 0) return { outcome: "refused", hash: input.hash, current: found.current };
-    await deleteProjectBlobRows(project.id, input.hash);
-    await recordErasedFile({ projectId: project.id, userId, hash: input.hash, size, assetIds: found.asset_ids, now });
-    for (const reference of found.references) {
-      await appendDocumentActivity(
-        {
-          kind: reference.kind,
-          documentId: reference.document_id,
-          type: "file_erased",
-          userId,
-          payload: {
-            project_id: project.id,
-            hash: input.hash,
-            size,
-            asset_ids: found.asset_ids,
-            version_ids: reference.version_ids
+    const txOutcome = await withTransaction(async (): Promise<{ retry: true } | { retry: false; result: EraseResult }> => {
+      await lockProjectFiles(project.id);
+      const currentProject = await Project.getExact<Project>(project.id);
+      if (!currentProject || currentProject.deleted_at || currentProject.user_id !== userId) {
+        throw new EraseRequestError("NOT_FOUND", "Project not found");
+      }
+      const erased = await getErasedFile(project.id, input.hash);
+      const held = await readableProjectBlob({ projectId: project.id, hash: input.hash });
+      if (erased && (!held || held.committed_at === null)) {
+        return {
+          retry: false,
+          result: {
+            outcome: "erased",
+            hash: erased.hash,
+            size: Number(erased.size),
+            asset_ids: erased.asset_ids,
+            references: [],
+            erased_at: erased.erased_at
           }
-        },
-        now
-      );
+        };
+      }
+      const size = await committedSize(project.id, input.hash);
+      if (preScannedSize !== size) {
+        return { retry: true };
+      }
+      const found = await inspect(currentProject, input.hash, folderWorkspacePaths);
+      await pausePoint("erase.checked");
+      if (found.current.length > 0) {
+        return { retry: false, result: { outcome: "refused", hash: input.hash, current: found.current } };
+      }
+      await deleteProjectBlobRows(project.id, input.hash);
+      await recordErasedFile({ projectId: project.id, userId, hash: input.hash, size, assetIds: found.asset_ids, now });
+      for (const reference of found.references) {
+        await appendDocumentActivity(
+          {
+            kind: reference.kind,
+            documentId: reference.document_id,
+            type: "file_erased",
+            userId,
+            payload: {
+              project_id: project.id,
+              hash: input.hash,
+              size,
+              asset_ids: found.asset_ids,
+              version_ids: reference.version_ids
+            }
+          },
+          now
+        );
+      }
+      return {
+        retry: false,
+        result: {
+          outcome: "erased",
+          hash: input.hash,
+          size,
+          asset_ids: found.asset_ids,
+          references: found.references,
+          erased_at: now.toISOString()
+        }
+      };
+    });
+    if (!txOutcome.retry) {
+      result = txOutcome.result;
+      break;
     }
-    return {
-      outcome: "erased",
-      hash: input.hash,
-      size,
-      asset_ids: found.asset_ids,
-      references: found.references,
-      erased_at: now.toISOString()
-    };
-  });
+  }
+  if (!result) {
+    throw new EraseRequestError("NOT_FOUND", "The project holds no file with this hash");
+  }
   if (result.outcome === "erased") {
     // Kept while another project or a live revision set names the hash; the
     // blob cleanup deletes it later.
