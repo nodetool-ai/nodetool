@@ -791,7 +791,6 @@ export class TimelineSequence extends DBModel {
       // the snapshot) keeps it.
       write.duration_ms ??= timelineDocumentDurationMs(doc);
     }
-    const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
     const unchanged = and(
       eq(timelineSequences.id, id),
@@ -853,7 +852,8 @@ export class TimelineSequence extends DBModel {
       });
     } else {
       row = await withTransaction(async () => {
-        const [writtenRow] = await db
+        const txDb = getPortableDb();
+        const [writtenRow] = await txDb
           .update(timelineSequences)
           .set(set)
           .where(unchanged)

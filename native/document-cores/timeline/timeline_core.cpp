@@ -981,9 +981,8 @@ std::optional<Ordered> trimSingleClip(
     const bool isPatternHead = hasKey(clip, "pattern") && edge == "start";
     const bool loopedEnd = (edge == "end" && loopMs.has_value());
     const double sourceDeltaMs = (hold || loopedEnd) ? 0.0 : deltaMs * rate;
-    if (hold || loopedEnd) {
-        maxSourceDurationMs.reset();
-    }
+    const bool hasMaxSourceDuration = !hold && !loopedEnd && maxSourceDurationMs.has_value();
+    const double maxSourceDurationVal = maxSourceDurationMs.value_or(0.0);
 
     const double nextStartMs = (edge == "start") ? (startMs - deltaMs) : startMs;
     const double nextDurationMs = durationMs + deltaMs;
@@ -1025,10 +1024,10 @@ std::optional<Ordered> trimSingleClip(
     }
 
     double nextOutPointMs = calcOutPointMs;
-    if (maxSourceDurationMs.has_value() &&
-        calcOutPointMs > *maxSourceDurationMs &&
-        (calcOutPointMs - *maxSourceDurationMs) <= kSourceBoundToleranceMs) {
-        nextOutPointMs = *maxSourceDurationMs;
+    if (hasMaxSourceDuration &&
+        calcOutPointMs > maxSourceDurationVal &&
+        (calcOutPointMs - maxSourceDurationVal) <= kSourceBoundToleranceMs) {
+        nextOutPointMs = maxSourceDurationVal;
     }
 
     if (nextDurationMs <= 0.0) {
@@ -1044,8 +1043,8 @@ std::optional<Ordered> trimSingleClip(
         errOut = "trimClip cannot start before zero on the timeline";
         return std::nullopt;
     }
-    if (maxSourceDurationMs.has_value() && sourceDeltaMs > 0.0 &&
-        nextOutPointMs > *maxSourceDurationMs) {
+    if (hasMaxSourceDuration && sourceDeltaMs > 0.0 &&
+        nextOutPointMs > maxSourceDurationVal) {
         errOut = "trimClip cannot extend beyond source out-point";
         return std::nullopt;
     }

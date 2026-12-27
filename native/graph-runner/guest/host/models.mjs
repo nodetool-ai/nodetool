@@ -107,6 +107,10 @@ export function openModelRepository(databasePath, userId) {
           if (!columns.some((column) => column.name === name)) client.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
         }
       }
+      // The 20261214_000001 add_live_document_state migration: monotonic revision on scripts.
+      if (!sqlitePragma(client, 'table_info("scripts")').some((column) => column.name === 'revision')) {
+        client.exec('ALTER TABLE scripts ADD COLUMN revision INTEGER NOT NULL DEFAULT 0');
+      }
     });
     db = drizzle(client);
   } catch (error) {

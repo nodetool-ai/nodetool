@@ -249,15 +249,21 @@ async function createWorkspaceConformanceFixture(options: {
 
 // ── 1. Shared conformance suite across SQLite N-API, SQLite WASM, and PGlite Postgres ──
 
-runDocumentBackendConformanceSuite(
-  "WorkspaceDocumentBackend (SQLite + native N-API)",
-  () =>
-    createWorkspaceConformanceFixture({
-      dialect: "sqlite",
-      forceWasm: false,
-      expectedCoreBackend: "napi"
-    })
-);
+const HAS_NATIVE_NAPI =
+  (await createNativeDocumentCoreEvaluator({ forceWasm: false }).getBackendKind()) ===
+  "napi";
+
+if (HAS_NATIVE_NAPI) {
+  runDocumentBackendConformanceSuite(
+    "WorkspaceDocumentBackend (SQLite + native N-API)",
+    () =>
+      createWorkspaceConformanceFixture({
+        dialect: "sqlite",
+        forceWasm: false,
+        expectedCoreBackend: "napi"
+      })
+  );
+}
 
 runDocumentBackendConformanceSuite(
   "WorkspaceDocumentBackend (SQLite + WASM fallback)",
@@ -270,7 +276,7 @@ runDocumentBackendConformanceSuite(
 );
 
 runDocumentBackendConformanceSuite(
-  "WorkspaceDocumentBackend (PGlite PostgreSQL + native N-API)",
+  "WorkspaceDocumentBackend (PGlite PostgreSQL + document-cores)",
   () =>
     createWorkspaceConformanceFixture({
       dialect: "postgres",

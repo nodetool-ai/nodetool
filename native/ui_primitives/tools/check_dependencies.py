@@ -241,11 +241,12 @@ def module_policy(module):
     # The script editor builds on the storyboard drafts, and no host app leaks into it.
     if module.name == 'script':
         return {
-            'subdirs': {'../storyboard'},
+            'subdirs': {'../storyboard', '../document-cores'},
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Storyboard', 'NodeTool.Script'},
             'targets': {
                 'nodetool_ui_primitives', 'nodetool_storyboard', 'nodetool_storyboardplugin',
                 'nodetool_script', 'nodetool_scriptplugin', 'nodetool_script_authoring',
+                'nodetool_script_core',
             },
             'forbidden': FORBIDDEN,
         }
@@ -324,7 +325,7 @@ def module_policy(module):
     if module.name == 'storyboard':
         return {
             'qt': {'Network'},
-            'subdirs': {'../document-client', '../ui_primitives', '../media', '../model-picker'},
+            'subdirs': {'../document-client', '../ui_primitives', '../media', '../model-picker', '../document-cores'},
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Media', 'NodeTool.ModelPicker', 'NodeTool.Storyboard'},
             'targets': {
                 'nodetool_document_service_client',
@@ -332,6 +333,7 @@ def module_policy(module):
                 'nodetool_media', 'nodetool_mediaplugin',
                 'nodetool_model_picker', 'nodetool_model_pickerplugin',
                 'nodetool_storyboard', 'nodetool_storyboardplugin', 'nodetool_storyboard_markdown',
+                'nodetool_storyboard_core', 'nodetool_script_core',
             },
             'forbidden': FORBIDDEN_STORYBOARD,
         }

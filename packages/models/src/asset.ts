@@ -844,7 +844,6 @@ export class Asset extends DBModel {
           updatedRows.push(row);
         }
         for (const id of deleteIds) {
-          await removeAssetLiveHistory(id, { userId });
           const [row] = await tx
             .delete(table)
             .where(and(eq(table.id, id), eq(table.user_id, userId)))
@@ -852,6 +851,7 @@ export class Asset extends DBModel {
           if (!row) {
             throw new Error(`Asset "${id}" was not found for user.`);
           }
+          await removeAssetLiveHistory(id, { userId });
           deletedRows.push(row);
         }
       });
@@ -873,6 +873,13 @@ export class Asset extends DBModel {
           updatedRows.push(row);
         }
         for (const id of deleteIds) {
+          const [row] = await tx
+            .delete(table)
+            .where(and(eq(table.id, id), eq(table.user_id, userId)))
+            .returning();
+          if (!row) {
+            throw new Error(`Asset "${id}" was not found for user.`);
+          }
           await tx
             .delete(undoTable)
             .where(
@@ -897,13 +904,6 @@ export class Asset extends DBModel {
                 eq(mutationTable.document_id, id)
               )
             );
-          const [row] = await tx
-            .delete(table)
-            .where(and(eq(table.id, id), eq(table.user_id, userId)))
-            .returning();
-          if (!row) {
-            throw new Error(`Asset "${id}" was not found for user.`);
-          }
           deletedRows.push(row);
         }
       });

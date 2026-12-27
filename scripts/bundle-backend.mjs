@@ -341,7 +341,8 @@ async function packageVersion(pkgDir) {
 }
 
 async function copyDir(src, dest) {
-  await fsp.cp(src, dest, {
+  const realSrc = await fsp.realpath(src);
+  await fsp.cp(realSrc, dest, {
     recursive: true,
     force: true,
     preserveTimestamps: true,

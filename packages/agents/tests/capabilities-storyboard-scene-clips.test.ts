@@ -29,6 +29,17 @@ import {
 import { saveDocument } from "@nodetool-ai/document-services/save";
 import type { StoryboardDocumentSchema } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 
+const scheduleRealImmediate =
+  typeof setImmediate === "function" ? setImmediate.bind(globalThis) : undefined;
+const flushRealEventLoopTurn = (): Promise<void> =>
+  new Promise((resolve) => {
+    if (scheduleRealImmediate) {
+      scheduleRealImmediate(resolve);
+    } else {
+      queueMicrotask(resolve);
+    }
+  });
+
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
 const MP4 = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]);
 
@@ -2235,7 +2246,20 @@ describe("render_storyboard_scene_clips", () => {
 
       // Advance one renewal interval: Worker A stops renewing without clobbering
       // Worker B, while Worker B extends its own lease.
+      // Local SQLite `withTransaction()` yields to real `setImmediate`, so drain
+      // real turns after advancing the fake interval timer.
       await vi.advanceTimersByTimeAsync(SCENE_CLIP_LEASE_RENEW_INTERVAL_MS);
+      for (let turn = 0; turn < 20; turn++) {
+        const claims = (await read(board2.id)).scene_clip_claims;
+        if (
+          claims?.length === 1 &&
+          claims[0].claim_id === claimB2.claim_id &&
+          claims[0].lease_until > claimB2.lease_until
+        ) {
+          break;
+        }
+        await flushRealEventLoopTurn();
+      }
       const afterTickClaims = (await read(board2.id)).scene_clip_claims;
       expect(afterTickClaims).toHaveLength(1);
       expect(afterTickClaims![0].claim_id).toBe(claimB2.claim_id);

@@ -256,9 +256,9 @@ export class JsScript extends DBModel {
     if (fields.document !== undefined) {
       assertValidJsScriptDocument(JSON.parse(fields.document) as unknown);
     }
-    const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
     const row = await withTransaction(async () => {
+      const db = getPortableDb();
       const rows = await db
         .update(jsScripts)
         .set({

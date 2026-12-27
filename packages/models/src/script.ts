@@ -368,9 +368,9 @@ export class Script extends DBModel {
     if (fields.document !== undefined) {
       assertValidDocument(JSON.parse(fields.document) as ScriptDocument);
     }
-    const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
     const row = await withTransaction(async () => {
+      const db = getPortableDb();
       const rows = await db
         .update(scripts)
         .set({ ...fields, revision: sql`${scripts.revision} + 1`, updated_at: now })

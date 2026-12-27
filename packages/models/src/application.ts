@@ -517,9 +517,9 @@ export class Application extends DBModel {
     meta?: ModelChangeMeta
   ): Promise<Application | null> {
     if (fields.document !== undefined) parseDocumentOrThrow(fields.document);
-    const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
     const row = await withTransaction(async () => {
+      const db = getPortableDb();
       const rows = await db
         .update(applications)
         .set({

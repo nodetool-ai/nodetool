@@ -217,6 +217,7 @@ export class Workflow extends DBModel {
       file_error: _error,
       last_writer_instance: _writer,
       schema_version: _schema,
+      revision: _revision,
       ...content
     } = this.toRow();
     return computeEtag(content);
@@ -470,7 +471,6 @@ export class Workflow extends DBModel {
     meta?: ModelChangeMeta,
     keep?: KeepRevision
   ): Promise<Workflow | null> {
-    const db = getPortableDb();
     // A change of project leaves the file in the folder the workflow was in.
     // The row is read first so the file can be taken along, and so that a
     // file edit that would be lost with the file refuses the move.
@@ -534,7 +534,8 @@ export class Workflow extends DBModel {
       });
     } else {
       row = await withTransaction(async () => {
-        const [writtenRow] = await db
+        const txDb = getPortableDb();
+        const [writtenRow] = await txDb
           .update(workflows)
           .set(set)
           .where(unchanged)

@@ -77,25 +77,35 @@ export function useWorkspaceDocumentClose(): WorkspaceDocumentClose {
         confirmDiscard: (dirty) => dirty.every((tab) => approved.has(tab.id)),
         cleanup: (tab) => cleanup(tab, approved.has(tab.id))
       });
+    const needsLiveWorkflowFlush = (tab: WorkspaceTab): boolean => {
+      if (tab.type !== "workflow") {
+        return false;
+      }
+      const managerState = manager.getState();
+      const nodeState = managerState.getNodeStore(tab.ref)?.getState();
+      const session = nodeState?.liveSession;
+      return Boolean(
+        session &&
+        !session.isDisposed() &&
+        !managerState.unsavedWorkflowIds[tab.ref] &&
+        !nodeState?.workflowIsDirty &&
+        !useDocumentDraftStore.getState().dirtyTabs[tab.id] &&
+        (nodeState?.liveFailedCount ?? 0) === 0 &&
+        !nodeState?.liveRecoveryError &&
+        (nodeState?.liveHasPendingMutations || session.hasPendingMutations())
+      );
+    };
     const tryFlushLiveWorkflows = async (
       tabs: readonly WorkspaceTab[]
     ): Promise<WorkspaceTab[]> => {
       const remaining: WorkspaceTab[] = [];
       for (const tab of tabs) {
-        if (tab.type === "workflow") {
-          const managerState = manager.getState();
-          const nodeState = managerState.getNodeStore(tab.ref)?.getState();
-          const session = nodeState?.liveSession;
-          const onlyPendingLive =
-            session &&
-            !session.isDisposed() &&
-            !managerState.unsavedWorkflowIds[tab.ref] &&
-            !nodeState?.workflowIsDirty &&
-            !useDocumentDraftStore.getState().dirtyTabs[tab.id] &&
-            (nodeState?.liveFailedCount ?? 0) === 0 &&
-            !nodeState?.liveRecoveryError &&
-            (nodeState?.liveHasPendingMutations || session.hasPendingMutations());
-          if (onlyPendingLive) {
+        if (needsLiveWorkflowFlush(tab)) {
+          const session = manager
+            .getState()
+            .getNodeStore(tab.ref)
+            ?.getState()?.liveSession;
+          if (session) {
             try {
               await session.flush();
               if (!hasUnsavedChanges(tab)) {
@@ -123,7 +133,7 @@ export function useWorkspaceDocumentClose(): WorkspaceDocumentClose {
         }
         return;
       }
-      void tryFlushLiveWorkflows(dirty).then((stillDirty) => {
+      const confirmClose = (stillDirty: readonly WorkspaceTab[]): void => {
         if (stillDirty.length === 0) {
           if (closeApproved(tabs, new Set())) {
             onClosed?.();
@@ -147,7 +157,12 @@ export function useWorkspaceDocumentClose(): WorkspaceDocumentClose {
             onClosed?.();
           }
         });
-      });
+      };
+      if (!dirty.some(needsLiveWorkflowFlush)) {
+        confirmClose(dirty);
+        return;
+      }
+      void tryFlushLiveWorkflows(dirty).then(confirmClose);
     };
     return {
       closeDocument: (tab) => {

@@ -1680,10 +1680,6 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
         );
       }
 
-      let nextDocument: unknown = initialRow.document;
-      let nextDocumentJson: string;
-      let forwardPayload = req.forwardPayload;
-      let inversePayload = req.inversePayload;
       const reducer = this.reducers?.get(kind);
       if (!reducer?.validatePatch) {
         throw new DocumentUnsupportedError(
@@ -1699,10 +1695,10 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       if (!validated.ok) {
         throw new DocumentValidationError(validated.message);
       }
-      nextDocument = validated.nextDocument;
-      nextDocumentJson = validated.nextDocumentJson;
-      forwardPayload = validated.forwardPayload ?? req.forwardPayload;
-      inversePayload = validated.inversePayload ?? req.inversePayload;
+      const nextDocument: unknown = validated.nextDocument;
+      const nextDocumentJson: string = validated.nextDocumentJson;
+      const forwardPayload = validated.forwardPayload ?? req.forwardPayload;
+      const inversePayload = validated.inversePayload ?? req.inversePayload;
 
       const deltaEnv = this.prepareDeltaEnvelope(req.delta);
       const baseCommitArgs: CommitLiveMutationArgs = {

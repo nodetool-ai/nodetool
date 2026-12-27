@@ -384,14 +384,22 @@ export async function removeAssetLiveHistory(
         inArray(documentRevisionDeltas.document_id, [...ids])
       )
     );
-  await db
-    .delete(documentMutations)
-    .where(
-      and(
-        inArray(documentMutations.kind, [...ASSET_DOCUMENT_KINDS]),
-        inArray(documentMutations.document_id, [...ids])
-      )
-    );
+  if (isDaemonDb()) {
+    for (const id of ids) {
+      for (const kind of ASSET_DOCUMENT_KINDS) {
+        await DocumentMutations.removeDocument(kind, id);
+      }
+    }
+  } else {
+    await db
+      .delete(documentMutations)
+      .where(
+        and(
+          inArray(documentMutations.kind, [...ASSET_DOCUMENT_KINDS]),
+          inArray(documentMutations.document_id, [...ids])
+        )
+      );
+  }
   if (removedUndo.length > 0) {
     notifyLiveHistoryRemoved({
       kind: "asset",

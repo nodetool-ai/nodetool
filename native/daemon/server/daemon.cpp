@@ -2900,7 +2900,7 @@ void Daemon::onRowWriteDone(RowWriteOutcome outcome) {
                     if (it->second.attempts < kMaxFlushAttempts) {
                         const std::uint32_t shift = std::min<std::uint32_t>(it->second.attempts, 6U);
                         const auto delay = std::min(std::chrono::milliseconds(30000),
-                                                    std::chrono::milliseconds(500) * (1LL << shift));
+                                                    std::chrono::milliseconds(500LL << shift));
                         it->second.due = Clock::now() + delay;
                     } else {
                         // Stop active retry loop; row stays dirty in SQLite for next edit or drain flush.

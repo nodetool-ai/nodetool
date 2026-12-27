@@ -457,9 +457,9 @@ export class Storyboard extends DBModel {
     if (fields.document !== undefined) {
       assertValidDocument(JSON.parse(fields.document) as StoryboardDocument);
     }
-    const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
     const row = await withTransaction(async () => {
+      const db = getPortableDb();
       const rows = await db
         .update(storyboards)
         .set({ ...fields, revision: sql`${storyboards.revision} + 1`, updated_at: now })
