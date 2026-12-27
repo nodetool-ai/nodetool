@@ -100,7 +100,7 @@ const mockRunInline = asMock(runInlineGraphJob);
 describe("useNodeContextMenu", () => {
   const mockCloseContextMenu = jest.fn();
   const mockUpdateNodeData = jest.fn();
-  const mockUpdateNode = jest.fn();
+  const mockConvertNodeType = jest.fn<boolean, [string, string, Record<string, unknown>?]>();
   const mockSelectNodesByType = jest.fn();
   const mockDeleteNode = jest.fn();
   const mockDeleteNodes = jest.fn();
@@ -133,7 +133,7 @@ describe("useNodeContextMenu", () => {
   const mockNodes = [mockNode, { id: "node-2", type: "test", data: {} }];
   let nodeContextState: {
     updateNodeData: typeof mockUpdateNodeData;
-    updateNode: typeof mockUpdateNode;
+    convertNodeType: typeof mockConvertNodeType;
     selectNodesByType: typeof mockSelectNodesByType;
     deleteNode: typeof mockDeleteNode;
     deleteNodes: typeof mockDeleteNodes;
@@ -170,7 +170,7 @@ describe("useNodeContextMenu", () => {
 
     nodeContextState = {
       updateNodeData: mockUpdateNodeData,
-      updateNode: mockUpdateNode,
+      convertNodeType: mockConvertNodeType,
       selectNodesByType: mockSelectNodesByType,
       deleteNode: mockDeleteNode,
       deleteNodes: mockDeleteNodes,
@@ -214,6 +214,7 @@ describe("useNodeContextMenu", () => {
       return selector(state);
     });
 
+    mockConvertNodeType.mockReturnValue(true);
     mockGetMetadata.mockReturnValue({ title: "String Constant" });
     // buildRunSubgraph (used by handleRunFromHere) classifies upstream nodes via
     // the store's getState accessor, not the hook selector.
@@ -282,7 +283,7 @@ describe("useNodeContextMenu", () => {
       mockedUseNodes.mockImplementation((selector) => {
         const state = {
           updateNodeData: mockUpdateNodeData,
-          updateNode: mockUpdateNode,
+          convertNodeType: mockConvertNodeType,
           selectNodesByType: mockSelectNodesByType,
           deleteNode: mockDeleteNode,
           deleteNodes: mockDeleteNodes,
@@ -467,17 +468,33 @@ describe("useNodeContextMenu", () => {
         result.current.handlers.handleConvertToInput();
       });
 
-      expect(mockUpdateNodeData).toHaveBeenCalledWith("node-1", {
-        properties: { value: "test", name: "string" }
-      });
-      expect(mockUpdateNode).toHaveBeenCalledWith("node-1", {
-        type: "nodetool.input.StringInput"
-      });
+      expect(mockConvertNodeType).toHaveBeenCalledWith(
+        "node-1",
+        "nodetool.input.StringInput",
+        { value: "test", name: "string" }
+      );
       expect(mockAddNotification).toHaveBeenCalledWith({
         type: "info",
         alert: false,
         content: "Converted to StringInput"
       });
+      expect(mockCloseContextMenu).toHaveBeenCalled();
+    });
+
+    it("does not notify when convertNodeType returns false", () => {
+      mockConvertNodeType.mockReturnValue(false);
+      const { result } = renderHook(() => useNodeContextMenu());
+
+      act(() => {
+        result.current.handlers.handleConvertToInput();
+      });
+
+      expect(mockConvertNodeType).toHaveBeenCalledWith(
+        "node-1",
+        "nodetool.input.StringInput",
+        { value: "test", name: "string" }
+      );
+      expect(mockAddNotification).not.toHaveBeenCalled();
       expect(mockCloseContextMenu).toHaveBeenCalled();
     });
   });
@@ -492,7 +509,7 @@ describe("useNodeContextMenu", () => {
       mockedUseNodes.mockImplementation((selector) => {
         const state = {
           updateNodeData: mockUpdateNodeData,
-          updateNode: mockUpdateNode,
+          convertNodeType: mockConvertNodeType,
           selectNodesByType: mockSelectNodesByType,
           deleteNode: mockDeleteNode,
           deleteNodes: mockDeleteNodes,
@@ -512,17 +529,45 @@ describe("useNodeContextMenu", () => {
         result.current.handlers.handleConvertToConstant();
       });
 
-      expect(mockUpdateNodeData).toHaveBeenCalledWith("node-1", {
-        properties: { value: "test" }
-      });
-      expect(mockUpdateNode).toHaveBeenCalledWith("node-1", {
-        type: "nodetool.constant.String"
-      });
+      expect(mockConvertNodeType).toHaveBeenCalledWith(
+        "node-1",
+        "nodetool.constant.String",
+        { value: "test" }
+      );
       expect(mockAddNotification).toHaveBeenCalledWith({
         type: "info",
         alert: false,
         content: "Converted to String"
       });
+      expect(mockCloseContextMenu).toHaveBeenCalled();
+    });
+
+    it("does not notify when convertNodeType returns false", () => {
+      mockConvertNodeType.mockReturnValue(false);
+      const inputNode = {
+        ...mockNode,
+        type: "nodetool.input.StringInput"
+      };
+
+      mockedUseNodes.mockImplementation((selector) =>
+        selector({
+          ...nodeContextState,
+          nodes: [inputNode, ...mockNodes.slice(1)]
+        })
+      );
+
+      const { result } = renderHook(() => useNodeContextMenu());
+
+      act(() => {
+        result.current.handlers.handleConvertToConstant();
+      });
+
+      expect(mockConvertNodeType).toHaveBeenCalledWith(
+        "node-1",
+        "nodetool.constant.String",
+        { value: "test" }
+      );
+      expect(mockAddNotification).not.toHaveBeenCalled();
       expect(mockCloseContextMenu).toHaveBeenCalled();
     });
   });
@@ -632,7 +677,7 @@ describe("useNodeContextMenu", () => {
       mockedUseNodes.mockImplementation((selector) => {
         const state = {
           updateNodeData: mockUpdateNodeData,
-          updateNode: mockUpdateNode,
+          convertNodeType: mockConvertNodeType,
           selectNodesByType: mockSelectNodesByType,
           deleteNode: mockDeleteNode,
           deleteNodes: mockDeleteNodes,
@@ -669,7 +714,7 @@ describe("useNodeContextMenu", () => {
       mockedUseNodes.mockImplementation((selector) => {
         const state = {
           updateNodeData: mockUpdateNodeData,
-          updateNode: mockUpdateNode,
+          convertNodeType: mockConvertNodeType,
           selectNodesByType: mockSelectNodesByType,
           deleteNode: mockDeleteNode,
           deleteNodes: mockDeleteNodes,
@@ -706,7 +751,7 @@ describe("useNodeContextMenu", () => {
       mockedUseNodes.mockImplementation((selector) => {
         const state = {
           updateNodeData: mockUpdateNodeData,
-          updateNode: mockUpdateNode,
+          convertNodeType: mockConvertNodeType,
           selectNodesByType: mockSelectNodesByType,
           deleteNode: mockDeleteNode,
           deleteNodes: mockDeleteNodes,
@@ -736,7 +781,7 @@ describe("useNodeContextMenu", () => {
       mockedUseNodes.mockImplementation((selector) => {
         const state = {
           updateNodeData: mockUpdateNodeData,
-          updateNode: mockUpdateNode,
+          convertNodeType: mockConvertNodeType,
           selectNodesByType: mockSelectNodesByType,
           deleteNode: mockDeleteNode,
           deleteNodes: mockDeleteNodes,

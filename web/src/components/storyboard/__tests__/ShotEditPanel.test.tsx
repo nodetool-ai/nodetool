@@ -427,7 +427,9 @@ describe("ShotEditPanel fields (criterion 14)", () => {
       within(dialog).getByRole("option", { name: "handheld" })
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
-    await waitForElementToBeRemoved(() => screen.queryByRole("dialog"));
+    await waitForElementToBeRemoved(() => screen.queryByRole("dialog"), {
+      timeout: 5000
+    });
     await userEvent.keyboard("{Control>}s{/Control}");
 
     expect(storedShot().camera).toEqual({

@@ -846,10 +846,12 @@ describe.each([
 
 describe.each([
   {
-    label: "SQLite + native N-API",
+    label: HAS_NATIVE_NAPI
+      ? "SQLite + native N-API"
+      : "SQLite + default evaluator (WASM fallback)",
     dialect: "sqlite" as const,
     forceWasm: false,
-    expectedBackend: "napi" as const
+    expectedBackend: (HAS_NATIVE_NAPI ? "napi" : "wasm") as "napi" | "wasm"
   },
   {
     label: "SQLite + WASM fallback",
@@ -858,7 +860,9 @@ describe.each([
     expectedBackend: "wasm" as const
   },
   {
-    label: "PGlite PostgreSQL + native N-API",
+    label: HAS_NATIVE_NAPI
+      ? "PGlite PostgreSQL + native N-API"
+      : "PGlite PostgreSQL + document-cores",
     dialect: "postgres" as const,
     forceWasm: false,
     expectedBackend: undefined
@@ -1581,10 +1585,12 @@ describe.each([
 
 describe.each([
   {
-    label: "SQLite + native N-API",
+    label: HAS_NATIVE_NAPI
+      ? "SQLite + native N-API"
+      : "SQLite + default evaluator (WASM fallback)",
     dialect: "sqlite" as const,
     forceWasm: false,
-    expectedBackend: "napi" as const
+    expectedBackend: (HAS_NATIVE_NAPI ? "napi" : "wasm") as "napi" | "wasm"
   },
   {
     label: "SQLite + WASM fallback",
@@ -1593,7 +1599,9 @@ describe.each([
     expectedBackend: "wasm" as const
   },
   {
-    label: "PGlite PostgreSQL + native N-API",
+    label: HAS_NATIVE_NAPI
+      ? "PGlite PostgreSQL + native N-API"
+      : "PGlite PostgreSQL + document-cores",
     dialect: "postgres" as const,
     forceWasm: false,
     expectedBackend: undefined
@@ -2072,10 +2080,12 @@ describe.each([
 
 describe.each([
   {
-    label: "SQLite + native N-API",
+    label: HAS_NATIVE_NAPI
+      ? "SQLite + native N-API"
+      : "SQLite + default evaluator (WASM fallback)",
     dialect: "sqlite" as const,
     forceWasm: false,
-    expectedBackend: "napi" as const
+    expectedBackend: (HAS_NATIVE_NAPI ? "napi" : "wasm") as "napi" | "wasm"
   },
   {
     label: "SQLite + WASM fallback",
@@ -2084,7 +2094,9 @@ describe.each([
     expectedBackend: "wasm" as const
   },
   {
-    label: "PGlite PostgreSQL + native N-API",
+    label: HAS_NATIVE_NAPI
+      ? "PGlite PostgreSQL + native N-API"
+      : "PGlite PostgreSQL + document-cores",
     dialect: "postgres" as const,
     forceWasm: false,
     expectedBackend: undefined

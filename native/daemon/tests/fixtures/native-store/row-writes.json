@@ -1323,6 +1323,7 @@
               "file_error": null,
               "last_writer_instance": null,
               "schema_version": 1,
+              "revision": 0,
               "created_at": "@time",
               "updated_at": "@time"
             }
@@ -1414,6 +1415,7 @@
               "file_error": null,
               "last_writer_instance": null,
               "schema_version": 1,
+              "revision": 0,
               "created_at": "@time",
               "updated_at": "@time"
             }
@@ -1461,6 +1463,7 @@
               "file_error": null,
               "last_writer_instance": null,
               "schema_version": 1,
+              "revision": 0,
               "created_at": "@time",
               "updated_at": "@time"
             }
@@ -1505,6 +1508,7 @@
               "file_error": null,
               "last_writer_instance": null,
               "schema_version": 1,
+              "revision": 0,
               "created_at": "@time",
               "updated_at": "@time"
             }
@@ -1705,6 +1709,7 @@
               "file_error": null,
               "last_writer_instance": null,
               "schema_version": 1,
+              "revision": 0,
               "created_at": "@time",
               "updated_at": "@time"
             }
@@ -1825,6 +1830,7 @@
               "file_error": null,
               "last_writer_instance": null,
               "schema_version": 1,
+              "revision": 0,
               "created_at": "@time",
               "updated_at": "@time"
             }

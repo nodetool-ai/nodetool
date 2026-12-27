@@ -319,6 +319,7 @@ export function useClipDrag({
       // element and abort the gesture. Window listeners survive remounts.
       const pointerId = e.pointerId;
       const dragStartY = e.clientY;
+      const dragStartTrackId = clip.trackId;
       dragStartXRef.current = e.clientX;
       dragStartMsRef.current = clip.startMs;
       isDraggingRef.current = false;
@@ -390,7 +391,7 @@ export function useClipDrag({
             break;
           }
         }
-        if (foundLaneId && foundLaneId !== freshClip.trackId) {
+        if (foundLaneId && foundLaneId !== dragStartTrackId) {
           const targetTrack = state.tracks.find((t) => t.id === foundLaneId);
           if (
             targetTrack &&

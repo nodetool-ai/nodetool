@@ -60,10 +60,12 @@ function attachTimelineLiveSessionIfEligible(
   sequenceId: string
 ): () => void {
   const liveTrpcClient = (
-    trpcClient as unknown as {
-      documents?: { live?: DocumentsLiveTrpcClient };
-    }
-  ).documents?.live;
+    trpcClient as unknown as
+      | {
+          documents?: { live?: DocumentsLiveTrpcClient };
+        }
+      | undefined
+  )?.documents?.live;
   const state = store.getState();
   if (
     sequenceId.length === 0 ||

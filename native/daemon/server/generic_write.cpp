@@ -1290,6 +1290,10 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
         }
 
         // Enrich or synthesize ChangeEvents for document-table content patches (D2 §5, CPP-135, BE-42).
+        // Keep DB `last_writer_instance` (`writerId`, which may carry a `userId:` prefix) separate from
+        // event `writerInstance` (the raw editing/connection instance ID expected by change-feed watchers).
+        const std::string& eventWriterInstance =
+            !request.defaultWriterId.empty() ? request.defaultWriterId : writerId;
         std::set<std::pair<std::string, std::string>> enrichedKeys;
         for (const LegacyDocPatch& patch : legacyPatches) {
             const auto key = std::make_pair(patch.kind, patch.id);
@@ -1315,7 +1319,7 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
                 ev.projectId = patch.projectId;
                 ev.change = wire::Change::Updated;
                 ev.revision = wire::Revision{patch.updatedAt, patch.schemaVersion, patch.newRev};
-                ev.writerInstance = writerId;
+                ev.writerInstance = eventWriterInstance;
                 ev.ownerId = request.userId;
                 ev.baseRev = patch.baseRev;
                 ev.mutationId = mutationId;
@@ -1325,9 +1329,9 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
             }
             enrichedKeys.insert(key);
         }
-        if (!writerId.empty()) {
+        if (!eventWriterInstance.empty()) {
             for (auto& ev : events) {
-                if (ev.writerInstance.empty()) ev.writerInstance = writerId;
+                if (ev.writerInstance.empty()) ev.writerInstance = eventWriterInstance;
             }
         }
 
@@ -1337,7 +1341,7 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
             for (std::size_t i = 0; i < events.size(); ++i) {
                 wire::ChangeEvent stamped = events[i];
                 if (stamped.ownerId.empty()) stamped.ownerId = request.userId;
-                if (stamped.writerInstance.empty()) stamped.writerInstance = writerId;
+                if (stamped.writerInstance.empty()) stamped.writerInstance = eventWriterInstance;
                 wire::EventFrame probe{std::numeric_limits<std::uint64_t>::max(),
                                        std::numeric_limits<std::uint64_t>::max(),
                                        std::numeric_limits<std::uint64_t>::max(),

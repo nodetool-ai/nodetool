@@ -136,19 +136,26 @@ describe("prepareTypeScriptWorkspaceBuild", () => {
   it("uses the repo-local native TypeScript CLI by default", () => {
     const repoRoot = resolve(import.meta.dirname, "../../..");
 
-    const command = getTypeScriptBuildCommand(repoRoot);
+    const command = getTypeScriptBuildCommand(repoRoot, {
+      env: { NODE_OPTIONS: undefined }
+    });
     expect(command.command).toBe(command.compiler.binPath);
-    expect(command.args).toEqual(["--build"]);
+    expect(command.args).toEqual(["--build", "--singleThreaded"]);
     expect(command.compiler.version).toBe("7");
 
-    const forced = getTypeScriptBuildCommand(repoRoot, { force: true });
+    const forced = getTypeScriptBuildCommand(repoRoot, {
+      force: true,
+      env: { NODE_OPTIONS: undefined }
+    });
     expect(forced.command).toBe(forced.compiler.binPath);
-    expect(forced.args).toEqual(["--build", "--force"]);
+    expect(forced.args).toEqual(["--build", "--force", "--singleThreaded"]);
   });
 
-  it("raises the TypeScript 6 heap without changing TypeScript 7", () => {
+  it("raises the TypeScript 6 heap and applies TypeScript 7 memory caps", () => {
     expect(typeScriptBuildEnv({ NODE_OPTIONS: undefined })).toEqual({
       NODE_OPTIONS: undefined,
+      GOMEMLIMIT: "1GiB",
+      GOGC: "25",
     });
     expect(typeScriptBuildEnv({ NODE_OPTIONS: undefined }, "6")).toEqual({
       NODE_OPTIONS: `--max-old-space-size=${DEFAULT_TSC_HEAP_MB}`,
