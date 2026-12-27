@@ -9772,6 +9772,10 @@
           "button": "Получить API-ключ bf16.ai",
           "tooltip": "Перейти на страницу API-ключей bf16.ai"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "Получить API-ключ TrustedRouter",
+          "tooltip": "Перейти на страницу API-ключей TrustedRouter"
+        },
         "HF_TOKEN": {
           "button": "Получить токен Hugging Face",
           "tooltip": "Перейти на страницу токенов Hugging Face"

@@ -98,8 +98,8 @@ Chat flags:
                          moonshot, minimax, zai, cerebras, meta, alibaba, together,
                          openrouter, requesty, opper, cheaperinference, api_route,
                          runcrate, standardcompute, uberllm, morse, atlara, bf16,
-                         huggingface, replicate, kie, aki, ollama, lmstudio,
-                         claude_agent_sdk, codex, gmi, mlx, node_llama_cpp
+                         trustedrouter, huggingface, replicate, kie, aki, ollama,
+                         lmstudio, claude_agent_sdk, codex, gmi, mlx, node_llama_cpp
                          (any registry provider id also works, e.g. vllm, llama_cpp)
 -m, --model <id>         Model ID (e.g. claude-sonnet-5, gpt-5.4-mini)
 -w, --workspace <path>   Workspace directory for file tools

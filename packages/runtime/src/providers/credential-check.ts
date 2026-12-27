@@ -178,6 +178,12 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://api.bf16.ai/v1/me",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  // /v1/models is public on TrustedRouter; /v1/key answers 401 without a valid key.
+  TRUSTEDROUTER_API_KEY: {
+    label: "TrustedRouter",
+    url: () => "https://api.trustedrouter.com/v1/key",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   DEEPSEEK_API_KEY: {
     label: "DeepSeek",
     url: () => "https://api.deepseek.com/v1/models",

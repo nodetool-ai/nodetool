@@ -55,6 +55,7 @@ One key reaches models from many companies.
 | [Morse](#morse) | ✅ | | | | | | |
 | [Atlara](#atlara) | ✅ | | | | | | |
 | [bf16.ai](#bf16ai) | ✅ | | | | | | |
+| [TrustedRouter](#trustedrouter) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -255,6 +256,10 @@ Atlara is a local-first, OpenAI-compatible AI API. The Atlara desktop app runs o
 ### bf16.ai
 
 bf16.ai is an OpenAI-compatible API at `https://api.bf16.ai/v1` serving uncensored open-weight models (DeepSeek V4.1 Flash, GLM 5.3, Qwen4, Kimi K3.1 Pro) and `bf16/auto*` smart router aliases (`bf16/auto`, `bf16/auto:fast`, `bf16/auto:coding`, `bf16/auto:reasoning`). Text only. Cloud only, keyed by `BF16_API_KEY`. Get a key at [bf16.ai](https://bf16.ai/dashboard/keys). See the [bf16.ai docs](https://bf16.ai/docs).
+
+### TrustedRouter
+
+TrustedRouter is an OpenAI-compatible router for open and commercial chat models (Claude, GPT, Gemini, Grok, DeepSeek, Qwen, Kimi, GLM, and others) on one key. The picker lists the chat models from its [public model list](https://api.trustedrouter.com/v1/models). Text only here. Cloud only, keyed by `TRUSTEDROUTER_API_KEY`. Requests send `X-Title: NodeTool`. Get a key at [TrustedRouter](https://trustedrouter.com/console/api-keys?utm_source=nodetool). See the [TrustedRouter docs](https://trustedrouter.com/docs?utm_source=nodetool).
 
 ### Evolink
 
