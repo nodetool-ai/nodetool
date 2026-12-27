@@ -84,6 +84,7 @@ import { graphEdgeToReactFlowEdge } from "./graphEdgeToReactFlowEdge";
 import { orderParentsFirst } from "../core/workflow/graphMapping";
 import { trpcClient } from "../trpc/client";
 import { editingInstanceFor } from "../lib/editingInstance";
+import { ensureLiveWebSocketConnection } from "./liveWebSocketConnection";
 import useMetadataStore from "./MetadataStore";
 import { isCollectType } from "../utils/TypeHandler";
 import { isRecord, isString } from "../utils/typePredicates";
@@ -1765,6 +1766,8 @@ export class WorkflowLiveSession {
     initialWorkflow: Workflow,
     fetchInitialSnapshot: boolean
   ): Promise<void> {
+    ensureLiveWebSocketConnection();
+
     let baseDoc = normalizeWorkflowForLive(initialWorkflow).workflow;
     let baseRevision = this.latestRevision;
     let baseHistory = this.latestHistory;

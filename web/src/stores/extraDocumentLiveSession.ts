@@ -53,6 +53,7 @@ import {
   type DocumentsLiveTrpcClient,
   type TrpcErrorMapper
 } from "./workflowLiveSession";
+import { ensureLiveWebSocketConnection } from "./liveWebSocketConnection";
 import { isRecord, isString } from "../utils/typePredicates";
 
 const NT_DOC_STATUS_OK = 0;
@@ -1677,6 +1678,8 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
     initialDocument: TDoc,
     fetchInitialSnapshot: boolean
   ): Promise<void> {
+    ensureLiveWebSocketConnection();
+
     let baseDoc = initialDocument;
     let baseRevision = this.latestRevision;
     let baseHistory = this.latestHistory;
