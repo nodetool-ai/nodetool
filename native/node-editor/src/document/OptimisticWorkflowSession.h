@@ -55,7 +55,7 @@ class OptimisticWorkflowSession final {
 public:
     static constexpr std::size_t kMaxPendingMutations = 256;
     static constexpr std::size_t kMaxUndoMirrorEntries = 100;
-    static constexpr std::size_t kMaxUndoMirrorBytes = 16U * 1024U * 1024U;
+    static constexpr std::size_t kMaxUndoMirrorBytes = std::size_t{16} * std::size_t{1024} * std::size_t{1024};
     static constexpr std::int64_t kCoalesceWindowMs = 500;
     static constexpr int kMaxNetworkRetries = 3;
 

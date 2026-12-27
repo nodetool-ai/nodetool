@@ -43,7 +43,10 @@ Ordered toOrdered(const QJsonValue& value) {
             return static_cast<std::uint64_t>(u);
         }
         const double d = value.toDouble();
-        if (std::isfinite(d) && std::trunc(d) == d &&
+        if (!std::isfinite(d)) {
+            return nullptr;
+        }
+        if (std::trunc(d) == d &&
             d >= -9007199254740991.0 && d <= 9007199254740991.0) {
             return static_cast<std::int64_t>(d);
         }
@@ -85,7 +88,11 @@ QJsonValue fromOrdered(const Ordered& value) {
         return QJsonValue(static_cast<qint64>(value.get<std::int64_t>()));
     }
     if (value.is_number_unsigned()) {
-        return QJsonValue(static_cast<qint64>(value.get<std::uint64_t>()));
+        const auto u = value.get<std::uint64_t>();
+        if (u <= static_cast<std::uint64_t>(std::numeric_limits<qint64>::max())) {
+            return QJsonValue(static_cast<qint64>(u));
+        }
+        return QJsonValue(static_cast<double>(u));
     }
     if (value.is_number_float()) {
         return QJsonValue(value.get<double>());
@@ -110,17 +117,23 @@ QJsonValue fromOrdered(const Ordered& value) {
     return QJsonValue::Null;
 }
 
+std::string dumpExactJson(const Ordered& value) {
+    // Preserve exact 64-bit integers across the Qt <-> document-core boundary
+    // (savejson::stringify rounds integers beyond 2^53 - 1 to IEEE-754 double).
+    return value.dump(-1, ' ', false, Ordered::error_handler_t::replace);
+}
+
 std::string freshSeed() {
     return QUuid::createUuid().toString(QUuid::Id128).toStdString();
 }
 
 QJsonObject runScriptOp(const QJsonObject& script, const Ordered& op) {
     ScriptDocumentCore core;
-    const auto initRes = core.init(nodetool::document_cores::savejson::stringify(toOrdered(script), 0));
+    const auto initRes = core.init(dumpExactJson(toOrdered(script)));
     if (!initRes.ok) {
         return script;
     }
-    const auto res = core.applyOp(nodetool::document_cores::savejson::stringify(op, 0), freshSeed(), 0);
+    const auto res = core.applyOp(dumpExactJson(op), freshSeed(), 0);
     if (!res.ok || !res.changed) {
         return script;
     }

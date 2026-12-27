@@ -576,22 +576,24 @@ struct OptimisticWorkflowSession::Impl final : std::enable_shared_from_this<Impl
                                  confirmedHistory_.undoDepth > 0 ? static_cast<int>(confirmedHistory_.undoDepth) : 0);
         int delta = 0;
         if (inFlight_) {
-            if ((inFlight_->kind == MutationKind::Op || inFlight_->kind == MutationKind::Batch) &&
-                !inFlight_->settledByFeed) {
+            const bool addsUndo =
+                ((inFlight_->kind == MutationKind::Op || inFlight_->kind == MutationKind::Batch) &&
+                 !inFlight_->settledByFeed) ||
+                (inFlight_->kind == MutationKind::Redo && !inFlight_->borrowedMirror);
+            if (addsUndo) {
                 ++delta;
             } else if (inFlight_->kind == MutationKind::Undo && !inFlight_->borrowedMirror) {
                 --delta;
-            } else if (inFlight_->kind == MutationKind::Redo && !inFlight_->borrowedMirror) {
-                ++delta;
             }
         }
         for (const auto& m : pending_) {
-            if (m.kind == MutationKind::Op || m.kind == MutationKind::Batch) {
+            const bool addsUndo =
+                (m.kind == MutationKind::Op || m.kind == MutationKind::Batch) ||
+                (m.kind == MutationKind::Redo && !m.borrowedMirror);
+            if (addsUndo) {
                 ++delta;
             } else if (m.kind == MutationKind::Undo && !m.borrowedMirror) {
                 --delta;
-            } else if (m.kind == MutationKind::Redo && !m.borrowedMirror) {
-                ++delta;
             }
         }
         return std::max(0, confirmed + delta);
@@ -1267,11 +1269,11 @@ struct OptimisticWorkflowSession::Impl final : std::enable_shared_from_this<Impl
         std::weak_ptr<Impl> weak = shared_from_this();
         rpcTask_ = std::move(*op).then(
             receiver_,
-            [weak = std::move(weak), boundEpoch, sentId](
+            [weak = std::move(weak), boundEpoch, sentId = std::move(sentId)](
                 nodetool::Result<nodetool::documents::LiveMutationOutcome> result) mutable {
                 auto self = weak.lock();
                 if (!self || self->destroyed_ || boundEpoch != self->epoch_) return;
-                self->handleMutationResponse(boundEpoch, sentId, std::move(result));
+                self->handleMutationResponse(boundEpoch, std::move(sentId), std::move(result));
             });
     }
 
@@ -1499,8 +1501,10 @@ struct OptimisticWorkflowSession::Impl final : std::enable_shared_from_this<Impl
                     startCatchUp();
                     return;
                 }
-                inFlight_->settledByFeed = true;
-                commitBorrowedMirror(*inFlight_);
+                if (inFlight_) {
+                    inFlight_->settledByFeed = true;
+                    commitBorrowedMirror(*inFlight_);
+                }
                 if (auto parsedHist = parseHistoryJson(event.historyJson)) {
                     confirmedHistory_ = std::move(*parsedHist);
                 }
@@ -1803,7 +1807,9 @@ struct OptimisticWorkflowSession::Impl final : std::enable_shared_from_this<Impl
             inFlight_->mutationId = newId;
             inFlight_->retryCount = 0;
             rewriteTargetMutationId(oldId, newId);
-            dispatchInFlight(*inFlight_);
+            if (inFlight_) {
+                dispatchInFlight(*inFlight_);
+            }
         } else {
             pump();
         }
@@ -1863,8 +1869,12 @@ OptimisticWorkflowSession::OptimisticWorkflowSession(std::shared_ptr<nodetool::R
 
 OptimisticWorkflowSession::~OptimisticWorkflowSession() {
     lifetime_.reset();
-    if (impl_) {
-        impl_->destroy();
+    try {
+        if (impl_) {
+            impl_->destroy();
+        }
+    } catch (...) {
+        impl_.reset();
     }
 }
 
@@ -1907,8 +1917,10 @@ std::string OptimisticWorkflowSession::undoLabel() const {
         (impl_->pending_.back().kind == Impl::MutationKind::Op || impl_->pending_.back().kind == Impl::MutationKind::Batch)) {
         return impl_->pending_.back().label;
     }
-    if (impl_->inFlight_ && (impl_->inFlight_->kind == Impl::MutationKind::Op || impl_->inFlight_->kind == Impl::MutationKind::Batch)) {
-        return impl_->inFlight_->label;
+    if (const auto& inFlight = impl_->inFlight_;
+        inFlight.has_value() &&
+        (inFlight->kind == Impl::MutationKind::Op || inFlight->kind == Impl::MutationKind::Batch)) {
+        return inFlight->label;
     }
     if (!impl_->confirmedUndoMirror_.empty()) return impl_->confirmedUndoMirror_.back().label;
     return impl_->confirmedHistory_.undoLabel;

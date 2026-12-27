@@ -2524,6 +2524,11 @@ EditResult WorkflowDocument::applyDeltaJson(std::string_view deltaJson) {
     struct GuardReset {
         bool& flag;
         bool prev;
+        GuardReset(bool& f, bool p) noexcept : flag(f), prev(p) {}
+        GuardReset(const GuardReset&) = delete;
+        GuardReset& operator=(const GuardReset&) = delete;
+        GuardReset(GuardReset&&) = delete;
+        GuardReset& operator=(GuardReset&&) = delete;
         ~GuardReset() { flag = prev; }
     } reset{applyingLiveDelta_, prevGuard};
 

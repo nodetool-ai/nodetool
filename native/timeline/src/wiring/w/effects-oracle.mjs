@@ -15,7 +15,9 @@ await build({stdin: {contents: `import {makeTrackEffect} from './packages/timeli
 export {makeTrackEffect};
 export function actions(initial) {
  let state = initial;
+ const get = () => state;
  const set = fn => {state = {...state, ...fn(state)}};
+ const getMatchingLiveSession = () => null;
  const api = {${source.slice(start, end)}};
  return {api, read: () => state};
 }`, loader: 'ts', resolveDir: root}, outfile, bundle: true, platform: 'node', format: 'esm'});
