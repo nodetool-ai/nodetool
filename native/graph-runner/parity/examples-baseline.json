@@ -2,8 +2,8 @@
  "counts": {
   "comfy": 540,
   "unrunnable": 2,
-  "completed": 130,
-  "failed": 8,
+  "completed": 131,
+  "failed": 7,
   "timeout": 0
  },
  "examples": {
@@ -3224,8 +3224,7 @@
   },
   "How Long Is This Transcript.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Node \"ct\" failed: Sandbox packages are not available in this process, so \"@nodetool-ai/sandbox-tokens\" cannot be imported.",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -3238,7 +3237,6 @@
    ],
    "not_at_parity": {
     "nodetool.text.AutomaticSpeechRecognition": "reference-unavailable",
-    "nodetool.video.ExtractAudio": "native-unsupported",
     "nodetool.workflows.base_node.Comment": "not in parity baseline"
    }
   },

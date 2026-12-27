@@ -23,7 +23,11 @@ import { createContextHost } from "guest-real:@nodetool-ai/runtime-core/context-
 import { HostError, isHostError, notGrantedError } from "guest-real:@nodetool-ai/runtime-core/host";
 import { isSafePublicHttpsUrl } from "guest-real:@nodetool-ai/runtime-core/safe-url";
 import { extForImageMime, sniffImageMime } from "guest-real:@nodetool-ai/runtime/providers/image-mime.js";
-import { isPackageAssetUri, parsePackageAssetUri } from "@nodetool-ai/protocol";
+import {
+  SANDBOX_HOST_MODULES,
+  isPackageAssetUri,
+  parsePackageAssetUri
+} from "@nodetool-ai/protocol";
 import { fakeProviderResolver, fakeProvidersGranted } from "./fake-providers.mjs";
 import { hostResponse } from "./fetch.mjs";
 import { fetchExternalMedia } from "./media-fetch.mjs";
@@ -98,6 +102,38 @@ const ASSET_EXT = {
   "model/gltf-binary": "glb"
 };
 
+const DEFAULT_HOST_MODULE_SPECS = new Map(
+  Object.values(SANDBOX_HOST_MODULES).map((spec) => [spec.packName, spec])
+);
+
+const DEFAULT_SANDBOX_MODULE_CATALOG = {
+  resolveForExecution(requirements) {
+    const requested = new Set(requirements.map((entry) => entry.specifier));
+    const modules = [];
+    const statuses = [];
+    for (const specifier of requested) {
+      const spec = DEFAULT_HOST_MODULE_SPECS.get(specifier);
+      if (spec) {
+        modules.push({
+          kind: "host",
+          hostId: spec.id,
+          specifier: spec.packName,
+          packName: spec.packName,
+          moduleId: spec.id,
+          graph: []
+        });
+      } else {
+        statuses.push({
+          status: "error",
+          packName: specifier,
+          message: `Sandbox module '${specifier}' is not available in the native runner.`
+        });
+      }
+    }
+    return { modules, statuses };
+  }
+};
+
 export class GuestContext extends ContextServices {
   constructor({ jobId = "job", workflowId = null, signal, providerResolver = null, modelInterfaces = null, injectedTools = [], onMessage, userId, environment, modelOptions, modelServices } = {}) {
     super();
@@ -140,7 +176,7 @@ export class GuestContext extends ContextServices {
         const found=new Set(modules.map(module=>module.specifier));
         return {modules,statuses:[...requested].filter(specifier=>!found.has(specifier)).map(specifier=>({status:'error',packName:specifier,message:`Module '${specifier}' is not granted`}))};
       }
-    } : null;
+    } : DEFAULT_SANDBOX_MODULE_CATALOG;
     this.cache = new MemoryCache();
     this.storage = new InMemoryStorageAdapter();
     this.assetStorage = hostAssetStorage();
