@@ -380,11 +380,24 @@ export class VerdaProvider implements WorkerProvider {
     }
     // Compute is already released; the retained volume is what still bills.
     if (plan.v) {
-      await this.api.request("PUT", "/v1/volumes", {
+      const volumeId = assertSafeId(plan.v, "volume id");
+      const { status, body: result } = await this.api.request<
+        Array<{ status?: string; message?: string }>
+      >("PUT", "/v1/volumes", {
         action: "delete",
-        id: assertSafeId(plan.v, "volume id"),
+        id: volumeId,
         is_permanent: true,
       });
+      if (status === 207) {
+        const failure = Array.isArray(result)
+          ? (result.find((entry) => entry.status === "error") ??
+            result.find((entry) => Boolean(entry.message)))
+          : undefined;
+        throw new Error(
+          `Verda refused to delete volume ${volumeId}: ` +
+            `${failure?.message ?? "unknown error"}`
+        );
+      }
     }
   }
 
@@ -608,24 +621,35 @@ ${envFlags}
         ].filter((id): id is string => Boolean(id))
       ),
     ];
-    await this.deleteInstance(instanceId, { volumeIds, permanent: true });
+    // `volume_ids: []` tells Verda to RETAIN every attached volume, including
+    // the OS disk. When the instance has not reported any volume ids yet, omit
+    // `volume_ids` so Verda deletes the OS volume instead of retaining it.
+    await this.deleteInstance(instanceId, {
+      volumeIds: volumeIds.length > 0 ? volumeIds : undefined,
+      permanent: true,
+    });
     return true;
   }
 
   /**
    * `PUT /v1/instances` delete. `volumeIds: []` retains every attached volume;
-   * a non-empty list deletes exactly those.
+   * a non-empty list deletes exactly those; omitting `volumeIds` deletes the
+   * OS volume.
    */
   private async deleteInstance(
     instanceId: string,
-    opts: { volumeIds: string[]; permanent: boolean }
+    opts: { volumeIds?: string[]; permanent: boolean }
   ): Promise<void> {
     const body: Record<string, unknown> = {
       action: "delete",
       id: assertSafeId(instanceId, "instance id"),
-      volume_ids: opts.volumeIds.map((id) => assertSafeId(id, "volume id")),
     };
-    if (opts.permanent && opts.volumeIds.length > 0) {
+    if (opts.volumeIds !== undefined) {
+      body.volume_ids = opts.volumeIds.map((id) =>
+        assertSafeId(id, "volume id")
+      );
+    }
+    if (opts.permanent && (opts.volumeIds === undefined || opts.volumeIds.length > 0)) {
       body.delete_permanently = true;
     }
     const { status, body: result } = await this.api.request<

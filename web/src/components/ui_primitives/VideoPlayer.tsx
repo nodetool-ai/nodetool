@@ -216,6 +216,11 @@ export interface VideoPlayerProps {
    * playback-speed selector.
    */
   compact?: boolean;
+  /**
+   * Receives the media element, for a surface that drives playback itself,
+   * such as a loop around a range. Use it with `bare`.
+   */
+  elementRef?: (element: HTMLVideoElement | null) => void;
   className?: string;
 }
 
@@ -233,12 +238,20 @@ const ResolvedVideoPlayer: React.FC<Omit<VideoPlayerProps, "locator">> = ({
   bare = false,
   seekToSeconds,
   compact = false,
+  elementRef,
   className
 }) => {
   const theme = useTheme();
   const { t } = useTranslation();
   const videoRef = useRef<FullscreenVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const setVideoElement = useCallback(
+    (element: HTMLVideoElement | null) => {
+      videoRef.current = element;
+      elementRef?.(element);
+    },
+    [elementRef]
+  );
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(autoplay);
@@ -397,7 +410,7 @@ const ResolvedVideoPlayer: React.FC<Omit<VideoPlayerProps, "locator">> = ({
       onTouchStart={showControls}
     >
       <video
-        ref={videoRef}
+        ref={setVideoElement}
         src={src || undefined}
         poster={poster || undefined}
         autoPlay={autoplay}

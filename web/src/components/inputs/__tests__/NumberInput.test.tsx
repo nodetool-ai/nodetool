@@ -13,10 +13,9 @@ jest.mock("../RangeIndicator", () => ({
   __esModule: true,
   default: () => <div data-testid="range-indicator" />
 }));
-jest.mock("../SpeedDisplay", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../SpeedDisplay", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 describe("NumberInput", () => {
   it("renders +/- controls for integer inputs and applies increment/decrement", async () => {

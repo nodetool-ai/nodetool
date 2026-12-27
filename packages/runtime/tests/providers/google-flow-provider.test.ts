@@ -12,13 +12,15 @@ import {
   flowImageDownloadUrl,
   flowVideoDownloadUrl,
   GoogleFlowProvider,
+  isProjectCreationAuthoritativelyVerified,
   resolveAspectRatio,
   setGoogleFlowBatchCoalesceMs,
   setGoogleFlowMaxConcurrency,
   setGoogleFlowTab,
   setGoogleFlowTabFactory,
   stripFlowMediaSuffix,
-  trustedClick
+  trustedClick,
+  type FlowProjectCreateNetworkRecord
 } from "../../src/providers/google-flow-provider.js";
 import type { ExtensionTab } from "../../src/providers/extension-tab.js";
 import type { ImageModel, VideoModel } from "../../src/providers/types.js";
@@ -3535,162 +3537,247 @@ describe("GoogleFlowProvider security, isolation, abort, and validation regressi
     }
   });
 
-  // F18: opted-in batch restores Always confirmation under the submit-focus lock before a concurrent ordinary batch prepares
-  it("restores temporary confirmation preference under the submit lock before an interleaved ordinary batch prepares (F18)", async () => {
-    // Shared account-level confirmation preference (starts at Always: confirmNever = false).
-    let sharedConfirmNever = false;
-    const timeline: string[] = [];
+  const confirmProjectId = (n: number): string => `00000000-0000-4000-8000-00000000000${n}`;
 
-    const makeStatefulConfirmTab = (slotIndex: number): ExtensionTab => {
-      const projectId = `00000000-0000-4000-8000-00000000000${slotIndex + 1}`;
-      let pathname = `/project/${projectId}`;
-      let seq = 0;
-      const records: { seq: number; kind: string; streamId?: number; url: string; status: number; body: string; ts: number }[] = [];
-      let markers: string[] = [];
-      let lastPastedNormalized = "";
-      let streaming = false;
+  /**
+   * A Flow Agent tab that keeps `Confirm before generating` for each project, as
+   * Flow does. `neverProjects` holds the projects set to `Never`; any other
+   * project is on `Always`. Slot N opens on project N+1 unless `startProject` says otherwise.
+   */
+  const makeStatefulConfirmTab = (
+    slotIndex: number,
+    state: {
+      neverProjects: Set<string>;
+      timeline: string[];
+      startProject?: string;
+      projectHrefs?: string[];
+      newProject?: string;
+      /** Simulate concurrent navigation/redirect to another project after clicking New project. */
+      redirectedToProject?: string;
+      /** Whether clicking New project produces an authoritative create-project RPC response (defaults to true when `newProject` is set). */
+      emitCreateResponse?: boolean;
+      isRestoreBlocked?: () => boolean;
+    }
+  ): ExtensionTab => {
+    const { neverProjects, timeline } = state;
+    let projectId = state.startProject ?? confirmProjectId(slotIndex + 1);
+    let pathname = `/project/${projectId}`;
+    let seq = 0;
+    const records: { seq: number; kind: string; streamId?: number; url: string; status: number; body: string; ts: number }[] = [];
+    let createAttemptToken: string | null = null;
+    let createStartPathname = "";
+    let createRecords: Array<{
+      method: string;
+      url: string;
+      sentPathname: string;
+      requestBody: string;
+      requestBodyReadable: boolean;
+      status: number;
+      responseBody: string;
+      completed: boolean;
+      initiatedDuringClick?: boolean;
+    }> = [];
+    let markers: string[] = [];
+    let lastPastedNormalized = "";
+    let streaming = false;
 
-      return {
-        async navigate(url: string) {
-          pathname = new URL(url).pathname;
-        },
-        async download() {
-          return PNG;
-        },
-        async clickAt(x: number, y: number) {
-          if (x === 940 && y === 448) {
-            timeline.push(`slot-${slotIndex}:set-never`);
-            sharedConfirmNever = true;
-          } else if (x === 746 && y === 448) {
-            timeline.push(`slot-${slotIndex}:restore-always`);
-            sharedConfirmNever = false;
-          } else if (x === 1071 && y === 840) {
-            timeline.push(`slot-${slotIndex}:submit`);
-            streaming = true;
-            seq += 1;
-            const outId = `aaaaaaaa-0000-4000-8000-00000000000${slotIndex + 1}`;
-            const jca = ["turn-1", true, [(() => {
-              const muc: unknown[] = new Array(20).fill(null);
-              muc[0] = outId;
-              muc[1] = 3;
-              muc[2] = 1;
-              muc[13] = `${markers[0] ?? "[M#1/1]"} Batch ${slotIndex}`;
-              const puc: unknown[] = new Array(28).fill(null);
-              puc[0] = `evt-${slotIndex}`;
-              puc[19] = muc;
-              return puc;
-            })()]];
-            const channel = JSON.stringify([[1, [jca]]]);
-            records.push({
-              seq,
-              kind: "stream",
-              streamId: 1,
-              url: `https://flow.google.com${FLOW_AGENT_CONTRACT.streamChannelPath}`,
+    return {
+      async navigate(url: string) {
+        pathname = new URL(url).pathname;
+        projectId = /^\/project\/([^/]+)/.exec(pathname)?.[1] ?? "";
+      },
+      async download() {
+        timeline.push(`slot-${slotIndex}:download`);
+        return PNG;
+      },
+      async clickAt(x: number, y: number) {
+        if (x === 940 && y === 448) {
+          timeline.push(`slot-${slotIndex}:set-never`);
+          neverProjects.add(projectId);
+        } else if (x === 746 && y === 448) {
+          timeline.push(`slot-${slotIndex}:restore-always`);
+          if (!state.isRestoreBlocked?.()) neverProjects.delete(projectId);
+        } else if (x === 1071 && y === 840) {
+          timeline.push(`slot-${slotIndex}:submit`);
+          streaming = true;
+          seq += 1;
+          const outId = `aaaaaaaa-0000-4000-8000-00000000000${slotIndex + 1}`;
+          const jca = ["turn-1", true, [(() => {
+            const muc: unknown[] = new Array(20).fill(null);
+            muc[0] = outId;
+            muc[1] = 3;
+            muc[2] = 1;
+            muc[13] = `${markers[0] ?? "[M#1/1]"} Batch ${slotIndex}`;
+            const puc: unknown[] = new Array(28).fill(null);
+            puc[0] = `evt-${slotIndex}`;
+            puc[19] = muc;
+            return puc;
+          })()]];
+          const channel = JSON.stringify([[1, [jca]]]);
+          records.push({
+            seq,
+            kind: "stream",
+            streamId: 1,
+            url: `https://flow.google.com${FLOW_AGENT_CONTRACT.streamChannelPath}`,
+            status: 200,
+            body: `${channel.length}\n${channel}\n`,
+            ts: Date.now()
+          });
+          seq += 1;
+          const inner = JSON.stringify([outId, projectId, "wf-1", null, null, [null, null, null, null, null, null, null, null, null, null, "https://lh3.googleusercontent.com/asb/F18=s512-rw"]]);
+          records.push({
+            seq,
+            kind: "as29s",
+            url: `https://flow.google.com/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=${FLOW_AGENT_CONTRACT.mediaRpcId}`,
+            status: 200,
+            body: `)]}'\n\n200\n${JSON.stringify([["wrb.fr", "as29s", inner, null, null, null, "generic"]])}\n`,
+            ts: Date.now()
+          });
+        }
+      },
+      async evaluate(expr: string) {
+        if (expr.includes("nt:flow:status")) {
+          const hrefs = state.projectHrefs ?? [];
+          return {
+            href: `https://flow.google.com${pathname}`,
+            pathname,
+            signedIn: true,
+            firstProjectHref: hrefs[0] ?? null,
+            projectHrefs: hrefs,
+            hasNewProjectButton: state.newProject !== undefined || state.redirectedToProject !== undefined
+          };
+        }
+        if (expr.includes("nt:flow:new-project")) {
+          const tokenMatch = /const token = ("(?:\\.|[^"\\])*")/.exec(expr);
+          createAttemptToken = tokenMatch ? (JSON.parse(tokenMatch[1]!) as string) : null;
+          createStartPathname = pathname;
+          createRecords = [];
+          const shouldEmitCreate = state.newProject !== undefined && state.emitCreateResponse !== false;
+          if (shouldEmitCreate && state.newProject) {
+            const inner = JSON.stringify([state.newProject, "Dec 24 - 15:30"]);
+            createRecords.push({
+              method: "POST",
+              url: "https://flow.google.com/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=CrPj1",
+              sentPathname: createStartPathname,
+              requestBody: 'f.req=[[["CrPj1","[]",null,"generic"]]]',
+              requestBodyReadable: true,
               status: 200,
-              body: `${channel.length}\n${channel}\n`,
-              ts: Date.now()
-            });
-            seq += 1;
-            const inner = JSON.stringify([outId, projectId, "wf-1", null, null, [null, null, null, null, null, null, null, null, null, null, "https://lh3.googleusercontent.com/asb/F18=s512-rw"]]);
-            records.push({
-              seq,
-              kind: "as29s",
-              url: `https://flow.google.com/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=${FLOW_AGENT_CONTRACT.mediaRpcId}`,
-              status: 200,
-              body: `)]}'\n\n200\n${JSON.stringify([["wrb.fr", "as29s", inner, null, null, null, "generic"]])}\n`,
-              ts: Date.now()
+              responseBody: `)]}'\n\n120\n${JSON.stringify([["wrb.fr", "CrPj1", inner, null, null, null, "generic"]])}\n`,
+              completed: true,
+              initiatedDuringClick: true
             });
           }
-        },
-        async evaluate(expr: string) {
-          if (expr.includes("nt:flow:status")) {
-            return { href: `https://flow.google.com${pathname}`, pathname, signedIn: true, firstProjectHref: null, projectHrefs: [], hasNewProjectButton: false };
-          }
-          if (expr.includes("nt:flow:agent-ready")) return true;
-          if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
-          if (expr.includes("nt:flow-agent:probe")) {
-            return {
-              href: `https://flow.google.com${pathname}`,
-              hostname: "flow.google.com",
-              pathname,
-              signedIn: true,
-              flowBuildLabel: "b1",
-              captchaVisible: false,
-              blockingDialog: null,
-              snackbar: null,
-              selectors: { composerRoot: true, editor: true, addButton: true, settingsButton: true, submitOrStopButton: true },
-              editorPlaceholder: "Describe",
-              legacyAgentSwitchPresent: false,
-              isStreaming: streaming,
-              composerText: "",
-              ingredientCount: 0,
-              unexpectedCards: []
-            };
-          }
-          if (expr.includes("nt:flow-agent:install-observer")) return { installed: true, seq, buildLabel: "b1" };
-          if (expr.includes("nt:flow-agent:release-observer")) return true;
-          if (expr.includes("nt:flow-agent:read-observer")) {
-            const m = /r\.seq > (\d+)/.exec(expr);
-            const since = m ? Number(m[1]) : 0;
-            return { installed: true, buildLabel: "b1", records: records.filter((r) => r.seq > since), activeStreams: 0 };
-          }
-          if (expr.includes("nt:flow-agent:dialog-guard")) return { captchaVisible: false, blockingDialog: null };
-          if (expr.includes("nt:flow-agent:close-add-menu")) return false;
-          if (expr.includes("nt:flow-agent:close-owned-defaults")) return false;
-          if (expr.includes("nt:flow-agent:settings-btn")) return { x: 1000, y: 840, expanded: false };
-          if (expr.includes("nt:flow-agent:read-popover")) {
-            timeline.push(`slot-${slotIndex}:read-confirm(${sharedConfirmNever ? "never" : "always"})`);
-            return {
-              opened: true,
-              confirmButtons: [
-                { label: "Always info", checked: !sharedConfirmNever, x: 746, y: 448 },
-                { label: "Never info", checked: sharedConfirmNever, x: 940, y: 448 }
-              ],
-              defaultsRow: { text: "Image defaults Nano Banana 3, 16:9, 1 output", x: 843, y: 525 },
-              modeOptions: []
-            };
-          }
-          if (expr.includes("nt:flow-agent:verify-confirm")) {
-            return expr.includes("verify-confirm:always") ? !sharedConfirmNever : sharedConfirmNever;
-          }
-          if (expr.includes("nt:flow-agent:read-defaults-dlg")) {
-            return {
-              opened: true,
-              unexpectedDialog: null,
-              radios: [
-                { text: "Nano Banana 3", checked: true, x: 650, y: 350 },
-                { text: "x1", checked: true, x: 594, y: 574 }
-              ],
-              aspectTrigger: { aria: "Aspect ratio: 16:9", text: "16:9", x: 718, y: 505 },
-              closeBtn: { x: 884, y: 199 }
-            };
-          }
-          if (expr.includes("nt:flow-agent:verify-x1")) return true;
-          if (expr.includes("nt:flow-agent:verify-dlg-closed")) return { stillOpen: false, unexpectedDialog: null };
-          if (expr.includes("nt:flow-agent:compose-batch")) {
-            const plainM = /dt\.setData\("text\/plain", ("(?:\\.|[^"\\])*")\)/.exec(expr);
-            const plainText = plainM ? (JSON.parse(plainM[1]!) as string) : expr;
-            lastPastedNormalized = plainText.replace(/\s+/g, " ").trim();
-            markers = [...new Set(plainText.match(/\[NTB_[A-Z0-9]+#\d+\/\d+\]/g) ?? [])];
-            return { editorFound: true, isStreaming: false, existingTextLength: 0 };
-          }
-          if (expr.includes("nt:flow-agent:verify-compose")) {
-            return { editorFound: true, chips: [], submitDisabled: false, editorTextLength: lastPastedNormalized.length || 100, normalizedText: lastPastedNormalized };
-          }
-          if (expr.includes("nt:flow-agent:submit-rect")) return { x: 1071, y: 840, disabled: false, isStreaming: false };
-          if (expr.includes("nt:flow-agent:start-check")) {
-            return { isStreaming: streaming, captchaVisible: false, blockingDialog: null, snackbar: null };
-          }
-          if (expr.includes("nt:flow-agent:poll-dom")) {
-            streaming = false;
-            return { isStreaming: false, captchaVisible: false, unexpectedCards: [], galleryMediaUrls: {} };
-          }
+          const landedProject = state.redirectedToProject ?? state.newProject!;
+          projectId = landedProject;
+          pathname = `/project/${projectId}`;
+          return { clicked: true, startPathname: createStartPathname, observerInstalled: true };
+        }
+        if (expr.includes("nt:flow:read-project-create")) {
+          return {
+            installed: createAttemptToken !== null,
+            token: createAttemptToken,
+            startPathname: createStartPathname,
+            pendingBodyReads: 0,
+            records: createRecords
+          };
+        }
+        if (expr.includes("nt:flow:release-project-create")) {
+          createAttemptToken = null;
+          createRecords = [];
           return true;
         }
-      };
+        if (expr.includes("nt:flow:project-url")) return projectId ? pathname : null;
+        if (expr.includes("nt:flow:agent-ready")) return true;
+        if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+        if (expr.includes("nt:flow-agent:probe")) {
+          return {
+            href: `https://flow.google.com${pathname}`,
+            hostname: "flow.google.com",
+            pathname,
+            signedIn: true,
+            flowBuildLabel: "b1",
+            captchaVisible: false,
+            blockingDialog: null,
+            snackbar: null,
+            selectors: { composerRoot: true, editor: true, addButton: true, settingsButton: true, submitOrStopButton: true },
+            editorPlaceholder: "Describe",
+            legacyAgentSwitchPresent: false,
+            isStreaming: streaming,
+            composerText: "",
+            ingredientCount: 0,
+            unexpectedCards: []
+          };
+        }
+        if (expr.includes("nt:flow-agent:install-observer")) return { installed: true, seq, buildLabel: "b1" };
+        if (expr.includes("nt:flow-agent:release-observer")) return true;
+        if (expr.includes("nt:flow-agent:read-observer")) {
+          const m = /r\.seq > (\d+)/.exec(expr);
+          const since = m ? Number(m[1]) : 0;
+          return { installed: true, buildLabel: "b1", records: records.filter((r) => r.seq > since), activeStreams: 0 };
+        }
+        if (expr.includes("nt:flow-agent:dialog-guard")) return { captchaVisible: false, blockingDialog: null };
+        if (expr.includes("nt:flow-agent:close-add-menu")) return false;
+        if (expr.includes("nt:flow-agent:close-owned-defaults")) return false;
+        if (expr.includes("nt:flow-agent:settings-btn")) return { x: 1000, y: 840, expanded: false };
+        if (expr.includes("nt:flow-agent:read-popover")) {
+          timeline.push(`slot-${slotIndex}:read-confirm(${neverProjects.has(projectId) ? "never" : "always"})`);
+          return {
+            opened: true,
+            confirmButtons: [
+              { label: "Always info", checked: !neverProjects.has(projectId), x: 746, y: 448 },
+              { label: "Never info", checked: neverProjects.has(projectId), x: 940, y: 448 }
+            ],
+            defaultsRow: { text: "Image defaults Nano Banana 3, 16:9, 1 output", x: 843, y: 525 },
+            modeOptions: [],
+            pageTitle: "Google Flow - Dec 22 - 21:38"
+          };
+        }
+        if (expr.includes("nt:flow-agent:verify-confirm")) {
+          return expr.includes("verify-confirm:always") ? !neverProjects.has(projectId) : neverProjects.has(projectId);
+        }
+        if (expr.includes("nt:flow-agent:read-defaults-dlg")) {
+          return {
+            opened: true,
+            unexpectedDialog: null,
+            radios: [
+              { text: "Nano Banana 3", checked: true, x: 650, y: 350 },
+              { text: "x1", checked: true, x: 594, y: 574 }
+            ],
+            aspectTrigger: { aria: "Aspect ratio: 16:9", text: "16:9", x: 718, y: 505 },
+            closeBtn: { x: 884, y: 199 }
+          };
+        }
+        if (expr.includes("nt:flow-agent:verify-x1")) return true;
+        if (expr.includes("nt:flow-agent:verify-dlg-closed")) return { stillOpen: false, unexpectedDialog: null };
+        if (expr.includes("nt:flow-agent:compose-batch")) {
+          const plainM = /dt\.setData\("text\/plain", ("(?:\\.|[^"\\])*")\)/.exec(expr);
+          const plainText = plainM ? (JSON.parse(plainM[1]!) as string) : expr;
+          lastPastedNormalized = plainText.replace(/\s+/g, " ").trim();
+          markers = [...new Set(plainText.match(/\[NTB_[A-Z0-9]+#\d+\/\d+\]/g) ?? [])];
+          return { editorFound: true, isStreaming: false, existingTextLength: 0 };
+        }
+        if (expr.includes("nt:flow-agent:verify-compose")) {
+          return { editorFound: true, chips: [], submitDisabled: false, editorTextLength: lastPastedNormalized.length || 100, normalizedText: lastPastedNormalized };
+        }
+        if (expr.includes("nt:flow-agent:submit-rect")) return { x: 1071, y: 840, disabled: false, isStreaming: false };
+        if (expr.includes("nt:flow-agent:start-check")) {
+          return { isStreaming: streaming, captchaVisible: false, blockingDialog: null, snackbar: null };
+        }
+        if (expr.includes("nt:flow-agent:poll-dom")) {
+          streaming = false;
+          return { isStreaming: false, captchaVisible: false, unexpectedCards: [], galleryMediaUrls: {} };
+        }
+        return true;
+      }
     };
+  };
 
-    setGoogleFlowTabFactory(makeStatefulConfirmTab);
+  // F18: opted-in batch restores Always confirmation under the submit-focus lock before a concurrent ordinary batch prepares
+  it("restores temporary confirmation preference under the submit lock before an interleaved ordinary batch prepares (F18)", async () => {
+    const neverProjects = new Set<string>();
+    const timeline: string[] = [];
+
+    setGoogleFlowTabFactory((slot) => makeStatefulConfirmTab(slot, { neverProjects, timeline }));
     const provider = new GoogleFlowProvider();
 
     // Batch A explicitly opts in; Batch B runs concurrently WITHOUT opt-in.
@@ -3716,12 +3803,768 @@ describe("GoogleFlowProvider security, isolation, abort, and validation regressi
     expect(resB.status).toBe("rejected");
     expect((resB as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
     expect(((resB as PromiseRejectedResult).reason as FlowAgentError).code).toBe("FLOW_CHALLENGE_DETECTED");
-    expect(sharedConfirmNever).toBe(false);
+    expect(neverProjects.size).toBe(0);
 
     const restoreIdx = timeline.indexOf("slot-0:restore-always");
     const slot1ReadIdx = timeline.indexOf("slot-1:read-confirm(always)");
     expect(restoreIdx).toBeGreaterThan(-1);
     expect(slot1ReadIdx).toBeGreaterThan(restoreIdx);
+  });
+
+  it("sets Never in a project that it creates, so a parallel tab does not fail on Flow's default", async () => {
+    // The user's project is on Never. The second tab lands on it, must isolate, and creates a project on Always.
+    const userProject = confirmProjectId(1);
+    const createdProject = confirmProjectId(9);
+    const neverProjects = new Set([userProject]);
+    const timeline: string[] = [];
+    setGoogleFlowTabFactory((slot) =>
+      makeStatefulConfirmTab(slot, { neverProjects, timeline, startProject: userProject, newProject: createdProject })
+    );
+    const provider = new GoogleFlowProvider();
+    const run = (prompt: string) =>
+      provider.generateImageBatch([{ prompt }], { modelId: "nano-banana-3", fallbackToDirect: false });
+
+    const settled = Promise.all([run("Shot one"), run("Shot two")]);
+    await vi.runAllTimersAsync();
+    const outcomes = (await settled).flat();
+
+    expect(outcomes.map((outcome) => outcome.ok)).toEqual([true, true]);
+    expect(timeline).toContain("slot-1:set-never");
+    // It stays on Never for the next shot; nothing switches it back.
+    expect(neverProjects).toEqual(new Set([userProject, createdProject]));
+    expect(timeline.some((ev) => ev.includes("restore-always"))).toBe(false);
+  });
+
+  it("leaves Always alone in a project of the user and names that project in the error", async () => {
+    const neverProjects = new Set<string>();
+    const timeline: string[] = [];
+    setGoogleFlowTabFactory((slot) => makeStatefulConfirmTab(slot, { neverProjects, timeline }));
+    const settled = Promise.allSettled([
+      new GoogleFlowProvider().generateImageBatch([{ prompt: "Shot" }], {
+        modelId: "nano-banana-3",
+        fallbackToDirect: false
+      })
+    ]);
+    await vi.runAllTimersAsync();
+    const [result] = await settled;
+
+    const reason = (result as PromiseRejectedResult).reason as FlowAgentError;
+    expect(reason.code).toBe("FLOW_CHALLENGE_DETECTED");
+    expect(reason.message).toContain(
+      `in the project "Dec 22 - 21:38" (https://flow.google.com/project/${confirmProjectId(1)})`
+    );
+    expect(neverProjects.size).toBe(0);
+    expect(timeline.some((ev) => /set-never|submit/.test(ev))).toBe(false);
+  });
+
+  // F16: concurrent navigation to an unlisted existing project after clicking New project must NOT mark it NodeTool-created
+  it("does not mark an unlisted existing project as NodeTool-created or disable its Always confirmation without an authoritative create response (F16)", async () => {
+    const userProject = confirmProjectId(1);
+    const unlistedExistingProject = confirmProjectId(7);
+    const neverProjects = new Set([userProject]);
+    const timeline: string[] = [];
+    setGoogleFlowTabFactory((slot) =>
+      makeStatefulConfirmTab(slot, {
+        neverProjects,
+        timeline,
+        startProject: userProject,
+        // Initial DOM links only include userProject; unlistedExistingProject is offscreen/unlisted.
+        projectHrefs: [`https://flow.google.com/project/${userProject}`],
+        redirectedToProject: unlistedExistingProject,
+        emitCreateResponse: false
+      })
+    );
+    const provider = new GoogleFlowProvider();
+    const run = (prompt: string) =>
+      provider.generateImageBatch([{ prompt }], { modelId: "nano-banana-3", fallbackToDirect: false });
+
+    const settled = Promise.allSettled([run("Shot one"), run("Shot two")]);
+    await vi.runAllTimersAsync();
+    const [resA, resB] = await settled;
+
+    expect(resA.status).toBe("fulfilled");
+    expect((resA as PromiseFulfilledResult<Awaited<ReturnType<typeof run>>>).value[0]!.ok).toBe(true);
+    expect(resB.status).toBe("rejected");
+    const reason = (resB as PromiseRejectedResult).reason as FlowAgentError;
+    expect(reason).toBeInstanceOf(FlowAgentError);
+    expect(reason.code).toBe("FLOW_CHALLENGE_DETECTED");
+    expect(reason.message).toContain(`https://flow.google.com/project/${unlistedExistingProject}`);
+    // Unlisted existing project MUST keep Always confirmation and never be mutated or submitted!
+    expect(neverProjects).toEqual(new Set([userProject]));
+    expect(timeline.some((ev) => ev.startsWith("slot-1:set-never") || ev.startsWith("slot-1:submit"))).toBe(false);
+  });
+
+  // F16: mismatched create-project response ID must NOT authorize an unrelated unlisted project that the tab landed on
+  it("does not mark an unlisted existing project as NodeTool-created when the create response minted a different project ID (F16)", async () => {
+    const userProject = confirmProjectId(1);
+    const createdProject = confirmProjectId(9);
+    const unlistedExistingProject = confirmProjectId(8);
+    const neverProjects = new Set([userProject]);
+    const timeline: string[] = [];
+    setGoogleFlowTabFactory((slot) =>
+      makeStatefulConfirmTab(slot, {
+        neverProjects,
+        timeline,
+        startProject: userProject,
+        projectHrefs: [`https://flow.google.com/project/${userProject}`],
+        newProject: createdProject,
+        redirectedToProject: unlistedExistingProject,
+        emitCreateResponse: true
+      })
+    );
+    const provider = new GoogleFlowProvider();
+    const run = (prompt: string) =>
+      provider.generateImageBatch([{ prompt }], { modelId: "nano-banana-3", fallbackToDirect: false });
+
+    const settled = Promise.allSettled([run("Shot one"), run("Shot two")]);
+    await vi.runAllTimersAsync();
+    const [resA, resB] = await settled;
+
+    expect(resA.status).toBe("fulfilled");
+    expect(resB.status).toBe("rejected");
+    const reason = (resB as PromiseRejectedResult).reason as FlowAgentError;
+    expect(reason).toBeInstanceOf(FlowAgentError);
+    expect(reason.code).toBe("FLOW_CHALLENGE_DETECTED");
+    expect(reason.message).toContain(`https://flow.google.com/project/${unlistedExistingProject}`);
+    expect(neverProjects).toEqual(new Set([userProject]));
+    expect(timeline.some((ev) => ev.startsWith("slot-1:set-never") || ev.startsWith("slot-1:submit"))).toBe(false);
+  });
+
+  // F16 (real jsdom): verify injected fetch/XHR project-create observer end-to-end and confirm clean global teardown
+  it("verifies create-project ownership via injected fetch/XHR observers in jsdom, rejects spoofed/existing loads, and restores globals (F16)", async () => {
+    const runJsdomCreateScenario = async (scenario: {
+      readonly onClickNew: (win: Window) => void;
+      readonly fetchHandler?: (input: unknown, init?: RequestInit) => Promise<{
+        status: number;
+        clone(): { text(): Promise<string> };
+        text(): Promise<string>;
+      }>;
+      readonly expectedCreated: boolean;
+      readonly expectedTargetProject?: string;
+      readonly expectTimeout?: boolean;
+    }): Promise<void> => {
+      const userProject = confirmProjectId(1);
+      const neverProjects = new Set([userProject]);
+      const timeline: string[] = [];
+
+      const dom = new JSDOM(
+        `<!doctype html><html><head><title>Google Flow - Existing</title></head><body>
+          <a aria-label="Google Account" href="#">acct</a>
+          <a aria-label="Open project" href="https://flow.google.com/project/${userProject}">Mine</a>
+          <button type="button" class="projects-grid-new-project-button"><mat-icon>add</mat-icon> New project</button>
+        </body></html>`,
+        { url: "https://flow.google.com/", runScripts: "outside-only" }
+      );
+      const win = dom.window as unknown as Window & {
+        fetch: typeof fetch;
+        XMLHttpRequest: typeof XMLHttpRequest;
+        __ntFlowProjectCreate?: unknown;
+      };
+      const baseFetch = (async (input: unknown, init?: RequestInit) => {
+        if (scenario.fetchHandler) {
+          return await scenario.fetchHandler(input, init);
+        }
+        return {
+          status: 200,
+          clone() {
+            return { text: async () => "" };
+          },
+          text: async () => ""
+        };
+      }) as unknown as typeof fetch;
+      win.fetch = baseFetch;
+      const origOpen = win.XMLHttpRequest.prototype.open;
+      const origSend = win.XMLHttpRequest.prototype.send;
+      const newBtn = dom.window.document.querySelector("button.projects-grid-new-project-button")!;
+      newBtn.addEventListener("click", () => {
+        scenario.onClickNew(win);
+      });
+
+      let slot1Seq = 0;
+      const slot1Records: { seq: number; kind: string; streamId?: number; url: string; status: number; body: string; ts: number }[] = [];
+      let slot1Markers: string[] = [];
+      let slot1PastedNormalized = "";
+      let slot1Streaming = false;
+
+      const baseAgentTab = makeStatefulConfirmTab(0, { neverProjects, timeline, startProject: userProject });
+      const slot1Tab: ExtensionTab = {
+        async navigate(url: string) {
+          dom.reconfigure({ url });
+        },
+        async download() {
+          timeline.push("slot-1:download");
+          return PNG;
+        },
+        async clickAt(x: number, y: number) {
+          const liveId = /^\/project\/([^/]+)/.exec(win.location.pathname)?.[1] ?? "";
+          if (x === 940 && y === 448) {
+            timeline.push("slot-1:set-never");
+            neverProjects.add(liveId);
+          } else if (x === 746 && y === 448) {
+            timeline.push("slot-1:restore-always");
+            neverProjects.delete(liveId);
+          } else if (x === 1071 && y === 840) {
+            timeline.push("slot-1:submit");
+            slot1Streaming = true;
+            slot1Seq += 1;
+            const outId = "aaaaaaaa-0000-4000-8000-000000000099";
+            const jca = ["turn-1", true, [(() => {
+              const muc: unknown[] = new Array(20).fill(null);
+              muc[0] = outId;
+              muc[1] = 3;
+              muc[2] = 1;
+              muc[13] = `${slot1Markers[0] ?? "[M#1/1]"} Batch 1`;
+              const puc: unknown[] = new Array(28).fill(null);
+              puc[0] = "evt-1";
+              puc[19] = muc;
+              return puc;
+            })()]];
+            const channel = JSON.stringify([[1, [jca]]]);
+            slot1Records.push({
+              seq: slot1Seq,
+              kind: "stream",
+              streamId: 1,
+              url: `https://flow.google.com${FLOW_AGENT_CONTRACT.streamChannelPath}`,
+              status: 200,
+              body: `${channel.length}\n${channel}\n`,
+              ts: Date.now()
+            });
+            slot1Seq += 1;
+            const inner = JSON.stringify([outId, liveId, "wf-1", null, null, [null, null, null, null, null, null, null, null, null, null, "https://lh3.googleusercontent.com/asb/F16=s512-rw"]]);
+            slot1Records.push({
+              seq: slot1Seq,
+              kind: "as29s",
+              url: `https://flow.google.com/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=${FLOW_AGENT_CONTRACT.mediaRpcId}`,
+              status: 200,
+              body: `)]}'\n\n200\n${JSON.stringify([["wrb.fr", "as29s", inner, null, null, null, "generic"]])}\n`,
+              ts: Date.now()
+            });
+          }
+        },
+        async evaluate(expr: string) {
+          if (
+            expr.includes("nt:flow:status") ||
+            expr.includes("nt:flow:new-project") ||
+            expr.includes("nt:flow:project-url") ||
+            expr.includes("nt:flow:read-project-create") ||
+            expr.includes("nt:flow:release-project-create")
+          ) {
+            return await (dom.window.eval(expr) as unknown);
+          }
+          const livePath = win.location.pathname;
+          const liveId = /^\/project\/([^/]+)/.exec(livePath)?.[1] ?? "";
+          if (expr.includes("nt:flow:agent-ready")) return true;
+          if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
+          if (expr.includes("nt:flow-agent:probe")) {
+            return {
+              href: `https://flow.google.com${livePath}`,
+              hostname: "flow.google.com",
+              pathname: livePath,
+              signedIn: true,
+              flowBuildLabel: "b1",
+              captchaVisible: false,
+              blockingDialog: null,
+              snackbar: null,
+              selectors: { composerRoot: true, editor: true, addButton: true, settingsButton: true, submitOrStopButton: true },
+              editorPlaceholder: "Describe",
+              legacyAgentSwitchPresent: false,
+              isStreaming: slot1Streaming,
+              composerText: "",
+              ingredientCount: 0,
+              unexpectedCards: []
+            };
+          }
+          if (expr.includes("nt:flow-agent:install-observer")) return { installed: true, seq: slot1Seq, buildLabel: "b1" };
+          if (expr.includes("nt:flow-agent:release-observer")) return true;
+          if (expr.includes("nt:flow-agent:read-observer")) {
+            const m = /r\.seq > (\d+)/.exec(expr);
+            const since = m ? Number(m[1]) : 0;
+            return { installed: true, buildLabel: "b1", records: slot1Records.filter((r) => r.seq > since), activeStreams: 0 };
+          }
+          if (expr.includes("nt:flow-agent:dialog-guard")) return { captchaVisible: false, blockingDialog: null };
+          if (expr.includes("nt:flow-agent:close-add-menu")) return false;
+          if (expr.includes("nt:flow-agent:close-owned-defaults")) return false;
+          if (expr.includes("nt:flow-agent:settings-btn")) return { x: 1000, y: 840, expanded: false };
+          if (expr.includes("nt:flow-agent:read-popover")) {
+            return {
+              opened: true,
+              confirmButtons: [
+                { label: "Always info", checked: !neverProjects.has(liveId), x: 746, y: 448 },
+                { label: "Never info", checked: neverProjects.has(liveId), x: 940, y: 448 }
+              ],
+              defaultsRow: { text: "Image defaults Nano Banana 3, 16:9, 1 output", x: 843, y: 525 },
+              modeOptions: [],
+              pageTitle: "Google Flow - Existing"
+            };
+          }
+          if (expr.includes("nt:flow-agent:verify-confirm")) {
+            return expr.includes("verify-confirm:always") ? !neverProjects.has(liveId) : neverProjects.has(liveId);
+          }
+          if (expr.includes("nt:flow-agent:read-defaults-dlg")) {
+            return {
+              opened: true,
+              unexpectedDialog: null,
+              radios: [
+                { text: "Nano Banana 3", checked: true, x: 650, y: 350 },
+                { text: "x1", checked: true, x: 594, y: 574 }
+              ],
+              aspectTrigger: { aria: "Aspect ratio: 16:9", text: "16:9", x: 718, y: 505 },
+              closeBtn: { x: 884, y: 199 }
+            };
+          }
+          if (expr.includes("nt:flow-agent:verify-x1")) return true;
+          if (expr.includes("nt:flow-agent:verify-dlg-closed")) return { stillOpen: false, unexpectedDialog: null };
+          if (expr.includes("nt:flow-agent:compose-batch")) {
+            const plainM = /dt\.setData\("text\/plain", ("(?:\\.|[^"\\])*")\)/.exec(expr);
+            const plainText = plainM ? (JSON.parse(plainM[1]!) as string) : expr;
+            slot1PastedNormalized = plainText.replace(/\s+/g, " ").trim();
+            slot1Markers = [...new Set(plainText.match(/\[NTB_[A-Z0-9]+#\d+\/\d+\]/g) ?? [])];
+            return { editorFound: true, isStreaming: false, existingTextLength: 0 };
+          }
+          if (expr.includes("nt:flow-agent:verify-compose")) {
+            return { editorFound: true, chips: [], submitDisabled: false, editorTextLength: slot1PastedNormalized.length || 100, normalizedText: slot1PastedNormalized };
+          }
+          if (expr.includes("nt:flow-agent:submit-rect")) return { x: 1071, y: 840, disabled: false, isStreaming: false };
+          if (expr.includes("nt:flow-agent:start-check")) return { isStreaming: slot1Streaming, captchaVisible: false, blockingDialog: null, snackbar: null };
+          if (expr.includes("nt:flow-agent:poll-dom")) {
+            slot1Streaming = false;
+            return { isStreaming: false, captchaVisible: false, unexpectedCards: [], galleryMediaUrls: {} };
+          }
+          return true;
+        }
+      };
+
+      try {
+        setGoogleFlowTabFactory((slot) => (slot === 0 ? baseAgentTab : slot1Tab));
+        const provider = new GoogleFlowProvider();
+        const run = (prompt: string) =>
+          provider.generateImageBatch([{ prompt }], { modelId: "nano-banana-3", fallbackToDirect: false });
+
+        const settled = Promise.allSettled([run("Shot one"), run("Shot two")]);
+        await vi.runAllTimersAsync();
+        const [, resB] = await settled;
+
+        if (scenario.expectTimeout) {
+          expect(resB.status).toBe("rejected");
+        } else if (scenario.expectedCreated) {
+          expect(resB.status).toBe("fulfilled");
+          expect(timeline).toContain("slot-1:set-never");
+          expect(neverProjects.has(scenario.expectedTargetProject!)).toBe(true);
+        } else {
+          expect(resB.status).toBe("rejected");
+          expect((resB as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
+          expect(((resB as PromiseRejectedResult).reason as FlowAgentError).code).toBe("FLOW_CHALLENGE_DETECTED");
+          expect(neverProjects).toEqual(new Set([userProject]));
+          expect(timeline.some((ev) => ev.startsWith("slot-1:set-never") || ev.startsWith("slot-1:submit"))).toBe(false);
+        }
+
+        // Globals MUST be cleanly restored and observer deleted after every scenario (success, rejection, or timeout).
+        expect(win.fetch).toBe(baseFetch);
+        expect(win.XMLHttpRequest.prototype.open).toBe(origOpen);
+        expect(win.XMLHttpRequest.prototype.send).toBe(origSend);
+        expect(win.__ntFlowProjectCreate).toBeUndefined();
+      } finally {
+        setGoogleFlowTabFactory(null);
+        dom.window.close();
+      }
+    };
+
+    const createdViaFetch = confirmProjectId(9);
+    const createdViaXhr = "00000000-0000-4000-8000-00000000000a";
+    const unlistedExisting = confirmProjectId(6);
+
+    // 1. Authoritative fetch() batchexecute create-project response (with async clone.text()) -> marks created and switches to Never.
+    await runJsdomCreateScenario({
+      expectedCreated: true,
+      expectedTargetProject: createdViaFetch,
+      fetchHandler: async () => {
+        const inner = JSON.stringify([createdViaFetch, "Dec 24 - 16:00"]);
+        const body = `)]}'\n\n120\n${JSON.stringify([["wrb.fr", "CrPj1", inner, null, null, null, "generic"]])}\n`;
+        return {
+          status: 200,
+          clone() {
+            return {
+              text: () =>
+                new Promise<string>((resolve) => {
+                  setTimeout(() => resolve(body), 80);
+                })
+            };
+          },
+          text: async () => body
+        };
+      },
+      onClickNew: (win) => {
+        void win
+          .fetch("/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=CrPj1", {
+            method: "POST",
+            body: 'f.req=[[["CrPj1","[]",null,"generic"]]]'
+          })
+          .then(async (resp) => {
+            await resp.text();
+            win.history.pushState({}, "", `/project/${createdViaFetch}`);
+          });
+      }
+    });
+
+    // 2. Authoritative XHR nested tuple [[uuid, ...]] create-project response -> marks created and switches to Never.
+    await runJsdomCreateScenario({
+      expectedCreated: true,
+      expectedTargetProject: createdViaXhr,
+      onClickNew: (win) => {
+        const inner = JSON.stringify([[createdViaXhr, "Dec 24 - 16:05"]]);
+        const body = `)]}'\n\n120\n${JSON.stringify([["wrb.fr", "CrPj2", inner, null, null, null, "generic"]])}\n`;
+        const xhr = new win.XMLHttpRequest();
+        xhr.open("POST", "/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=CrPj2");
+        xhr.send('f.req=[[["CrPj2","[]",null,"generic"]]]');
+        Object.defineProperty(xhr, "status", { configurable: true, value: 200 });
+        Object.defineProperty(xhr, "readyState", { configurable: true, value: 4 });
+        Object.defineProperty(xhr, "responseText", { configurable: true, value: body });
+        xhr.dispatchEvent(new win.Event("loadend"));
+        win.history.pushState({}, "", `/project/${createdViaXhr}`);
+      }
+    });
+
+    // 3. Adversarial: SPA navigation to unlisted existing project + post-navigation batchexecute load echoing that ID -> MUST NOT mark created!
+    await runJsdomCreateScenario({
+      expectedCreated: false,
+      onClickNew: (win) => {
+        win.history.pushState({}, "", `/project/${unlistedExisting}`);
+        const inner = JSON.stringify([unlistedExisting, "User Existing Project"]);
+        const body = `)]}'\n\n120\n${JSON.stringify([["wrb.fr", "LdPj1", inner, null, null, null, "generic"]])}\n`;
+        const xhr = new win.XMLHttpRequest();
+        xhr.open("POST", "/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=LdPj1");
+        xhr.send(`f.req=[[["LdPj1","[\\"${unlistedExisting}\\"]",null,"generic"]]]`);
+        Object.defineProperty(xhr, "status", { configurable: true, value: 200 });
+        Object.defineProperty(xhr, "readyState", { configurable: true, value: 4 });
+        Object.defineProperty(xhr, "responseText", { configurable: true, value: body });
+        xhr.dispatchEvent(new win.Event("loadend"));
+      }
+    });
+
+    // 4. Adversarial: Pre-navigation route-resolver POST on "/" whose request body contains percent-encoded uppercase existing ID -> MUST NOT mark created!
+    await runJsdomCreateScenario({
+      expectedCreated: false,
+      onClickNew: (win) => {
+        const inner = JSON.stringify([unlistedExisting, "User Existing Project"]);
+        const body = `)]}'\n\n120\n${JSON.stringify([["wrb.fr", "GetP1", inner, null, null, null, "generic"]])}\n`;
+        const encodedUpper = unlistedExisting.toUpperCase().replace(/-/g, "%2D");
+        const xhr = new win.XMLHttpRequest();
+        xhr.open("POST", "/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=GetP1");
+        xhr.send(`f.req=${encodeURIComponent(`[[["GetP1","[\\"${encodedUpper}\\"]",null,"generic"]]]`)}`);
+        Object.defineProperty(xhr, "status", { configurable: true, value: 200 });
+        Object.defineProperty(xhr, "readyState", { configurable: true, value: 4 });
+        Object.defineProperty(xhr, "responseText", { configurable: true, value: body });
+        xhr.dispatchEvent(new win.Event("loadend"));
+        win.history.pushState({}, "", `/project/${unlistedExisting}`);
+      }
+    });
+
+    // 5. Adversarial: Background listProjects POST on "/" with rotated RPC ID returning depth-3 [[[existingId, ...]]] -> MUST NOT mark created!
+    await runJsdomCreateScenario({
+      expectedCreated: false,
+      onClickNew: (win) => {
+        const inner = JSON.stringify([[[unlistedExisting, "User Existing Project"]]]);
+        const body = `)]}'\n\n120\n${JSON.stringify([["wrb.fr", "Lst99", inner, null, null, null, "generic"]])}\n`;
+        const xhr = new win.XMLHttpRequest();
+        xhr.open("POST", "/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=Lst99");
+        xhr.send('f.req=[[["Lst99","[]",null,"generic"]]]');
+        Object.defineProperty(xhr, "status", { configurable: true, value: 200 });
+        Object.defineProperty(xhr, "readyState", { configurable: true, value: 4 });
+        Object.defineProperty(xhr, "responseText", { configurable: true, value: body });
+        xhr.dispatchEvent(new win.Event("loadend"));
+        win.history.pushState({}, "", `/project/${unlistedExisting}`);
+      }
+    });
+
+    // 6. Failure/timeout cleanup: when navigation never happens, observer teardown STILL restores globals.
+    await runJsdomCreateScenario({
+      expectedCreated: false,
+      expectTimeout: true,
+      onClickNew: () => {
+        // Click fails to navigate.
+      }
+    });
+  });
+
+  // F16 (unit): direct verification matrix for isProjectCreationAuthoritativelyVerified
+  it("validates authoritative create-project records strictly and fails closed on every ambiguous or spoofed case (F16)", () => {
+    const freshId = "00000000-0000-4000-8000-000000000099";
+    const otherId = "00000000-0000-4000-8000-000000000088";
+    const listedId = "00000000-0000-4000-8000-000000000011";
+    const batchBody = (rpcId: string, payload: unknown, errorTuple: unknown = null): string =>
+      `)]}'\n\n120\n${JSON.stringify([["wrb.fr", rpcId, JSON.stringify(payload), null, null, errorTuple, "generic"]])}\n`;
+    const baseRec = (overrides: Partial<FlowProjectCreateNetworkRecord> = {}): FlowProjectCreateNetworkRecord => ({
+      method: "POST",
+      url: "https://flow.google.com/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=CrPj1",
+      sentPathname: "/",
+      requestBody: 'f.req=[[["CrPj1","[]",null,"generic"]]]',
+      requestBodyReadable: true,
+      status: 200,
+      responseBody: batchBody("CrPj1", [freshId, "New Project"]),
+      completed: true,
+      ...overrides
+    });
+
+    // Positive shapes
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec()]
+      })
+    ).toBe(true);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId.toUpperCase(),
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ responseBody: batchBody("CrPj1", [[freshId, "New Project"]]) })]
+      })
+    ).toBe(true);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [
+          baseRec({
+            url: "https://flow.google.com/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=Zzl0ze%2CCrPj1",
+            responseBody:
+              `)]}'\n\n200\n${JSON.stringify([
+                ["wrb.fr", "Zzl0ze", JSON.stringify([[[listedId, "Existing"]]]), null, null, null, "generic"],
+                ["wrb.fr", "CrPj1", JSON.stringify([freshId, "Created"]), null, null, null, "generic"]
+              ])}\n`
+          })
+        ],
+        listedBeforeIds: [listedId]
+      })
+    ).toBe(true);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [
+          baseRec({
+            url: "https://flow.google.com/api/trpc/project.createProject",
+            requestBody: '{"json":{"projectTitle":"Untitled"}}',
+            responseBody: JSON.stringify({ result: { data: { json: { projectId: freshId } } } })
+          })
+        ]
+      })
+    ).toBe(true);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [
+          baseRec({
+            url: "https://flow.google.com/v1/projects",
+            requestBody: '{"title":"Untitled"}',
+            responseBody: JSON.stringify({ id: freshId })
+          })
+        ]
+      })
+    ).toBe(true);
+
+    // Negative / fail-closed cases
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: false,
+        startPathname: "/",
+        records: [baseRec()]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec()],
+        listedBeforeIds: [freshId]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ sentPathname: `/project/${freshId}` })]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ method: "GET" })]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ status: 500 })]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ responseBody: batchBody("CrPj1", [freshId], [7, "PERMISSION_DENIED"]) })]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ url: "https://evil.example/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=CrPj1" })]
+      })
+    ).toBe(false);
+    // Request body containing candidate (raw, %2D encoded, or \u002d escaped) -> rejected!
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ requestBody: `f.req=[[["CrPj1","[\\"${freshId}\\"]"]]]` })]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ requestBody: `f.req=${freshId.replace(/-/g, "%252D")}` })]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ requestBody: `f.req="${freshId.replace(/-/g, "\\u002d")}"` })]
+      })
+    ).toBe(false);
+    // Unreadable or truncated request/response bodies -> fail closed!
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ requestBodyReadable: false })]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ requestBodyTruncated: true })]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ truncated: true })]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ completed: false })]
+      })
+    ).toBe(false);
+    // Known non-create RPCs (Zzl0ze, as29s, maseQ) -> rejected!
+    for (const nonCreateRpc of ["Zzl0ze", FLOW_AGENT_CONTRACT.mediaRpcId, FLOW_AGENT_CONTRACT.uploadRpcId]) {
+      expect(
+        isProjectCreationAuthoritativelyVerified({
+          candidateProjectId: freshId,
+          clickedNew: true,
+          startPathname: "/",
+          records: [
+            baseRec({
+              url: `https://flow.google.com/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=${nonCreateRpc}`,
+              responseBody: batchBody(nonCreateRpc, [freshId, "Not create"])
+            })
+          ]
+        })
+      ).toBe(false);
+    }
+    // Depth-3 list response, multi-project list, flat UUID list, duplicate RPC frames, and JSON list wrapper -> rejected!
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ responseBody: batchBody("CrPj1", [[[freshId, "Old"]]]) })]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ responseBody: batchBody("CrPj1", [[freshId, "A"], [otherId, "B"]]) })]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ responseBody: batchBody("CrPj1", [freshId, otherId]) })]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [
+          baseRec({
+            responseBody:
+              `)]}'\n\n200\n${JSON.stringify([
+                ["wrb.fr", "CrPj1", JSON.stringify([freshId, "A"]), null, null, null, "generic"],
+                ["wrb.fr", "CrPj1", JSON.stringify([otherId, "B"]), null, null, null, "generic"]
+              ])}\n`
+          })
+        ]
+      })
+    ).toBe(false);
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [
+          baseRec({
+            url: "https://flow.google.com/v1/projects",
+            responseBody: JSON.stringify({ projects: [{ id: freshId }] })
+          })
+        ]
+      })
+    ).toBe(false);
+    // Payload containing a listed existing project ID -> rejected!
+    expect(
+      isProjectCreationAuthoritativelyVerified({
+        candidateProjectId: freshId,
+        clickedNew: true,
+        startPathname: "/",
+        records: [baseRec({ responseBody: batchBody("CrPj1", [freshId, listedId]) })],
+        listedBeforeIds: [listedId]
+      })
+    ).toBe(false);
   });
 
   // F2 (Round 3): preserve generated mediaIds from chunk 1 even when 0 downloads succeeded and chunk 2 hits a terminal blocker
@@ -3799,162 +4642,13 @@ describe("GoogleFlowProvider security, isolation, abort, and validation regressi
 
   // F18 (Round 3): failed locked confirmation restoration quarantines ordinary batches and never performs unlocked restore clicks
   it("quarantines ordinary submissions without unlocked restore clicks when locked confirmation restoration fails (F18)", async () => {
-    let sharedConfirmNever = false;
+    const neverProjects = new Set<string>();
     let restoreBlocked = true;
     const timeline: string[] = [];
 
-    const makeQuarantineTab = (slotIndex: number): ExtensionTab => {
-      const projectId = `00000000-0000-4000-8000-00000000010${slotIndex + 1}`;
-      let pathname = `/project/${projectId}`;
-      let seq = 0;
-      const records: { seq: number; kind: string; streamId?: number; url: string; status: number; body: string; ts: number }[] = [];
-      let markers: string[] = [];
-      let lastPastedNormalized = "";
-      let streaming = false;
-
-      return {
-        async navigate(url: string) {
-          pathname = new URL(url).pathname;
-        },
-        async download() {
-          timeline.push(`slot-${slotIndex}:download`);
-          return PNG;
-        },
-        async clickAt(x: number, y: number) {
-          if (x === 940 && y === 448) {
-            timeline.push(`slot-${slotIndex}:set-never`);
-            sharedConfirmNever = true;
-          } else if (x === 746 && y === 448) {
-            timeline.push(`slot-${slotIndex}:restore-always-attempt(${restoreBlocked ? "blocked" : "ok"})`);
-            if (!restoreBlocked) {
-              sharedConfirmNever = false;
-            }
-          } else if (x === 1071 && y === 840) {
-            timeline.push(`slot-${slotIndex}:submit`);
-            streaming = true;
-            seq += 1;
-            const outId = `bbbbbbbb-0000-4000-8000-00000000010${slotIndex + 1}`;
-            const jca = ["turn-1", true, [(() => {
-              const muc: unknown[] = new Array(20).fill(null);
-              muc[0] = outId;
-              muc[1] = 3;
-              muc[2] = 1;
-              muc[13] = `${markers[0] ?? "[M#1/1]"} Shot ${slotIndex}`;
-              const puc: unknown[] = new Array(28).fill(null);
-              puc[0] = `evt-${slotIndex}`;
-              puc[19] = muc;
-              return puc;
-            })()]];
-            const channel = JSON.stringify([[1, [jca]]]);
-            records.push({
-              seq,
-              kind: "stream",
-              streamId: 1,
-              url: `https://flow.google.com${FLOW_AGENT_CONTRACT.streamChannelPath}`,
-              status: 200,
-              body: `${channel.length}\n${channel}\n`,
-              ts: Date.now()
-            });
-            seq += 1;
-            const inner = JSON.stringify([outId, projectId, "wf-1", null, null, [null, null, null, null, null, null, null, null, null, null, "https://lh3.googleusercontent.com/asb/F18Q=s512-rw"]]);
-            records.push({
-              seq,
-              kind: "as29s",
-              url: `https://flow.google.com/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=${FLOW_AGENT_CONTRACT.mediaRpcId}`,
-              status: 200,
-              body: `)]}'\n\n200\n${JSON.stringify([["wrb.fr", "as29s", inner, null, null, null, "generic"]])}\n`,
-              ts: Date.now()
-            });
-          }
-        },
-        async evaluate(expr: string) {
-          if (expr.includes("nt:flow:status")) {
-            return { href: `https://flow.google.com${pathname}`, pathname, signedIn: true, firstProjectHref: null, projectHrefs: [], hasNewProjectButton: false };
-          }
-          if (expr.includes("nt:flow:agent-ready")) return true;
-          if (expr.includes("nt:flow:check-block")) return { captcha: false, dialog: null, snackbar: null };
-          if (expr.includes("nt:flow-agent:probe")) {
-            return {
-              href: `https://flow.google.com${pathname}`,
-              hostname: "flow.google.com",
-              pathname,
-              signedIn: true,
-              flowBuildLabel: "b1",
-              captchaVisible: false,
-              blockingDialog: null,
-              snackbar: null,
-              selectors: { composerRoot: true, editor: true, addButton: true, settingsButton: true, submitOrStopButton: true },
-              editorPlaceholder: "Describe",
-              legacyAgentSwitchPresent: false,
-              isStreaming: streaming,
-              composerText: "",
-              ingredientCount: 0,
-              unexpectedCards: []
-            };
-          }
-          if (expr.includes("nt:flow-agent:install-observer")) return { installed: true, seq, buildLabel: "b1" };
-          if (expr.includes("nt:flow-agent:release-observer")) return true;
-          if (expr.includes("nt:flow-agent:read-observer")) {
-            const m = /r\.seq > (\d+)/.exec(expr);
-            const since = m ? Number(m[1]) : 0;
-            return { installed: true, buildLabel: "b1", records: records.filter((r) => r.seq > since), activeStreams: 0 };
-          }
-          if (expr.includes("nt:flow-agent:dialog-guard")) return { captchaVisible: false, blockingDialog: null };
-          if (expr.includes("nt:flow-agent:close-add-menu")) return false;
-          if (expr.includes("nt:flow-agent:close-owned-defaults")) return false;
-          if (expr.includes("nt:flow-agent:settings-btn")) return { x: 1000, y: 840, expanded: false };
-          if (expr.includes("nt:flow-agent:read-popover")) {
-            return {
-              opened: true,
-              confirmButtons: [
-                { label: "Always info", checked: !sharedConfirmNever, x: 746, y: 448 },
-                { label: "Never info", checked: sharedConfirmNever, x: 940, y: 448 }
-              ],
-              defaultsRow: { text: "Image defaults Nano Banana 3, 16:9, 1 output", x: 843, y: 525 },
-              modeOptions: []
-            };
-          }
-          if (expr.includes("nt:flow-agent:verify-confirm")) {
-            return expr.includes("verify-confirm:always") ? !sharedConfirmNever : sharedConfirmNever;
-          }
-          if (expr.includes("nt:flow-agent:read-defaults-dlg")) {
-            return {
-              opened: true,
-              unexpectedDialog: null,
-              radios: [
-                { text: "Nano Banana 3", checked: true, x: 650, y: 350 },
-                { text: "x1", checked: true, x: 594, y: 574 }
-              ],
-              aspectTrigger: { aria: "Aspect ratio: 16:9", text: "16:9", x: 718, y: 505 },
-              closeBtn: { x: 884, y: 199 }
-            };
-          }
-          if (expr.includes("nt:flow-agent:verify-x1")) return true;
-          if (expr.includes("nt:flow-agent:verify-dlg-closed")) return { stillOpen: false, unexpectedDialog: null };
-          if (expr.includes("nt:flow-agent:compose-batch")) {
-            const plainM = /dt\.setData\("text\/plain", ("(?:\\.|[^"\\])*")\)/.exec(expr);
-            const plainText = plainM ? (JSON.parse(plainM[1]!) as string) : expr;
-            lastPastedNormalized = plainText.replace(/\s+/g, " ").trim();
-            markers = [...new Set(plainText.match(/\[NTB_[A-Z0-9]+#\d+\/\d+\]/g) ?? [])];
-            return { editorFound: true, isStreaming: false, existingTextLength: 0 };
-          }
-          if (expr.includes("nt:flow-agent:verify-compose")) {
-            return { editorFound: true, chips: [], submitDisabled: false, editorTextLength: lastPastedNormalized.length || 100, normalizedText: lastPastedNormalized };
-          }
-          if (expr.includes("nt:flow-agent:submit-rect")) return { x: 1071, y: 840, disabled: false, isStreaming: false };
-          if (expr.includes("nt:flow-agent:start-check")) {
-            return { isStreaming: streaming, captchaVisible: false, blockingDialog: null, snackbar: null };
-          }
-          if (expr.includes("nt:flow-agent:poll-dom")) {
-            streaming = false;
-            return { isStreaming: false, captchaVisible: false, unexpectedCards: [], galleryMediaUrls: {} };
-          }
-          return true;
-        }
-      };
-    };
-
-    setGoogleFlowTabFactory(makeQuarantineTab);
+    setGoogleFlowTabFactory((slot) =>
+      makeStatefulConfirmTab(slot, { neverProjects, timeline, isRestoreBlocked: () => restoreBlocked })
+    );
     const provider = new GoogleFlowProvider();
 
     // Batch A opts in; restoration fails under lock -> Batch A STILL completes its already-submitted download,
@@ -3964,7 +4658,7 @@ describe("GoogleFlowProvider security, isolation, abort, and validation regressi
       allowDisableConfirmation: true,
       fallbackToDirect: false
     });
-    // Batch B runs concurrently WITHOUT opt-in -> MUST be quarantined/blocked while restoreBlocked=true!
+    // Batch B runs concurrently in its own project WITHOUT opt-in -> that project is still on Always, so it refuses.
     const batchB = provider.generateImageBatch([{ prompt: "Ordinary shot" }], {
       modelId: "nano-banana-3",
       allowDisableConfirmation: false,
@@ -3979,8 +4673,10 @@ describe("GoogleFlowProvider security, isolation, abort, and validation regressi
     expect(resB.status).toBe("rejected");
     expect((resB as PromiseRejectedResult).reason).toBeInstanceOf(FlowAgentError);
     expect(((resB as PromiseRejectedResult).reason as FlowAgentError).code).toBe("FLOW_CHALLENGE_DETECTED");
-    // Batch B must NEVER have submitted on Never!
     expect(timeline.includes("slot-1:submit")).toBe(false);
+    // The unrestored project is slot 0's. Slot 1's project must not be touched for it.
+    expect([...neverProjects]).toEqual([confirmProjectId(1)]);
+    expect(timeline.some((ev) => ev.startsWith("slot-1:restore-always"))).toBe(false);
     // Slot 0 must NOT perform any unlocked restore clicks after its download!
     const slot0DownloadIdx = timeline.indexOf("slot-0:download");
     expect(slot0DownloadIdx).toBeGreaterThan(-1);
@@ -3988,7 +4684,7 @@ describe("GoogleFlowProvider security, isolation, abort, and validation regressi
       timeline.slice(slot0DownloadIdx + 1).some((ev) => ev.startsWith("slot-0:restore-always"))
     ).toBe(false);
 
-    // Once UI recovers, the next ordinary batch reconciles Always under lock and restores sharedConfirmNever=false.
+    // Once UI recovers, the next ordinary batch in that project reconciles Always under lock.
     restoreBlocked = false;
     const batchC = provider.generateImageBatch([{ prompt: "After recovery" }], {
       modelId: "nano-banana-3",
@@ -4000,7 +4696,7 @@ describe("GoogleFlowProvider security, isolation, abort, and validation regressi
     const [resC] = await settledC;
     expect(resC.status).toBe("rejected");
     expect(((resC as PromiseRejectedResult).reason as FlowAgentError).code).toBe("FLOW_CHALLENGE_DETECTED");
-    expect(sharedConfirmNever).toBe(false);
+    expect(neverProjects.size).toBe(0);
   });
 
   // F18 (Round 4): malformed confirmation radio state (neither checked) refuses mutation; null previousConfirm still arms quarantine

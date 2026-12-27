@@ -2059,6 +2059,44 @@ reply at the wire, and keeps only runs whose checks passed. The training side, i
 and loss-mask rules, and the measurement loop are in
 [scripts/finetune/README.md](https://github.com/nodetool-ai/nodetool/blob/main/scripts/finetune/README.md).
 
+### Field-failure evals
+
+`packages/websocket/src/field-evals/` holds failures that recurred in real chat
+threads, reduced to cases that run through the same chat turn as
+[product-chat jobs](#product-chat-jobs-and-fine-tuning-data): the real system
+prompt, skills, CodeAct prelude and server capabilities. Each case carries a
+failure code:
+
+| Code | Failure |
+|---|---|
+| F1 | Invented names: imports, module paths, globals, `ui_*` tools with no editor open |
+| F2 | Wrong argument shapes: positional arguments, `title` for `name`, nested ops |
+| F3 | Misread result shapes: `.map` on `{ assets, next }` |
+| F4 | A declaration that collides with the action prelude |
+| F5 | The turn stops before the task is done |
+| F6 | Storyboard pipeline order: stills without a model, assembly before rendering |
+| F7 | Timeline documents the schema rejects |
+| F8 | Dynamic `import()` |
+
+A **replay** case runs the failing action as it was written. It scores 1 when
+the action now works, 0.5 when the error names the fix (the case's `guide`),
+and 0 otherwise. A **live** case seeds a world, gives a real model the user's
+request and grades the world afterwards. It also counts each failed action by
+failure code.
+
+```bash
+npx tsx packages/websocket/scripts/field-evals.ts --mode replay
+npx tsx packages/websocket/scripts/field-evals.ts --mode live -p gemini -m gemini-3.8-flash \
+  --fake-media --out nodetool-debug/field-evals/flash.json
+npx tsx packages/websocket/scripts/field-evals.ts --dump-context nodetool-debug/field-evals/context
+```
+
+`--dump-context` writes the system prompt and tool list a turn sees, for
+editing prompts and skills against the cases.
+`packages/websocket/tests/field-evals.test.ts` holds each replay case's current
+verdict as a floor. Raise a floor when a change improves a case. Strip user
+data and secrets from a case before adding it.
+
 ### nodetool packs compile (Sandbox npm Modules)
 
 A sandbox pack can declare a guest module by npm dependency name instead of
@@ -3273,6 +3311,21 @@ npm run test:journeys --workspace=web -- app-instances.spec.ts run-observability
 The registry lists browser journeys as manual checks. Instance tabs retain the
 application and instance IDs separately. Selecting a historical run is inspection
 state and does not replace working variables or invoke an operation.
+
+## Guest access walk
+
+Run the guest sign-in checks from the repository root:
+
+```bash
+npm run test --workspace=packages/websocket -- guest-
+```
+
+A guest holds an `ntg_` session token with their own user id. The suite boots the
+real server in Local mode with the loopback trust bypass on, joins through a guest
+link, and walks every route the live Fastify instance registered. A guest must
+reach only `/ws`, `/trpc/*` and `GET /api/storage/*`, and no request may resolve to
+the local owner. It also checks the tRPC and WebSocket limits, removal and disabled
+guests, and repeats sign-in and media reads on a server in SSO and in Supabase mode.
 
 ## Deployed app session walk
 

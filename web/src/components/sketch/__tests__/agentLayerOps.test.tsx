@@ -23,10 +23,9 @@ import { getSketchAgentHandler } from "../sketchAgentBridge";
 
 jest.mock("../../../hooks/useResolvedMediaUri");
 
-jest.mock("../SketchAgentPanel", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../SketchAgentPanel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const DOC_ID = "sketch-agent-layer-ops-doc";
 

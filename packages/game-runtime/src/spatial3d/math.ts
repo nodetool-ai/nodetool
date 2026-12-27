@@ -29,11 +29,25 @@ export function rotate3(v: GameVector3, q: GameQuaternion3D): GameVector3 {
   return { x: v.x + w * tx + y * tz - z * ty, y: v.y + w * ty + z * tx - x * tz, z: v.z + w * tz + x * ty - y * tx };
 }
 
+export function normalizeQuaternion(q: GameQuaternion3D): GameQuaternion3D {
+  const normSq = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+  if (Math.abs(normSq - 1) <= 1e-12) {
+    return q;
+  }
+  const length = Math.sqrt(normSq);
+  if (length === 0 || !Number.isFinite(length)) {
+    return [0, 0, 0, 1];
+  }
+  return [q[0] / length, q[1] / length, q[2] / length, q[3] / length];
+}
+
 export function multiplyQuaternion(a: GameQuaternion3D, b: GameQuaternion3D): GameQuaternion3D {
-  return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  return normalizeQuaternion([
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
     a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
     a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
+  ]);
 }
 
 export function compose3(parent: GameTransform3D, local: GameTransform3D): GameTransform3D {

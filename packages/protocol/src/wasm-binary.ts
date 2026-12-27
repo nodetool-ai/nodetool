@@ -114,6 +114,9 @@ class BinaryCursor {
     return byte;
   }
   readBytes(count: number): number[] {
+    if (count > this.bytes.length - this.offset) {
+      throw new WasmBinaryError("truncated WASM binary");
+    }
     return Array.from({ length: count }, () => this.readByte());
   }
   u32(): number {
@@ -145,7 +148,7 @@ class BinaryCursor {
     }
   }
   valueTypes(): number[] {
-    return Array.from({ length: this.vectorLength() }, () => this.readByte());
+    return this.readBytes(this.vectorLength());
   }
   skipRemaining(): void {
     this.offset = this.bytes.length;

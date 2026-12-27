@@ -39,12 +39,12 @@ const AGENT_BUDGET_DEFAULTS = {
 async function readBudgetSetting(key: string): Promise<string | null> {
   try {
     const setting = await Setting.find("1", key);
-    if (setting && setting.value.length > 0) return setting.value;
+    if (setting && setting.value.trim().length > 0) return setting.value;
   } catch {
     // Settings store unavailable — the environment and the defaults stand.
   }
   const fromEnv = process.env[key];
-  return fromEnv !== undefined && fromEnv.length > 0 ? fromEnv : null;
+  return fromEnv !== undefined && fromEnv.trim().length > 0 ? fromEnv : null;
 }
 
 async function budgetSettingNumber(
@@ -60,15 +60,19 @@ async function budgetSettingNumber(
 /**
  * The run's USD ceiling, or `null` for no ceiling at all.
  *
- * A non-positive number means *no cap*, not a cap nothing can pass — the same
- * rule the setting documents, so `--cost-cap 0` and a stored `0` mean the same
- * thing. An absent setting takes the documented $5 default.
+ * A non-positive finite number means *no cap*, not a cap nothing can pass —
+ * the same rule the setting documents, so `--cost-cap 0` and a stored `0` mean
+ * the same thing. An absent, blank, or unparseable setting falls back to the
+ * documented $5 default instead of failing open to unlimited spend.
  */
 async function budgetCostCapUsd(): Promise<number | null> {
   const raw = await readBudgetSetting("NODETOOL_AGENT_TURN_COST_CAP_USD");
   if (raw === null) return AGENT_BUDGET_DEFAULTS.costCapUsd;
-  const parsed = Number(raw.trim());
-  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return AGENT_BUDGET_DEFAULTS.costCapUsd;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return AGENT_BUDGET_DEFAULTS.costCapUsd;
+  if (parsed <= 0) return null;
   return parsed;
 }
 

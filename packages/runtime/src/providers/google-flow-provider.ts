@@ -19,7 +19,7 @@
  * Only the short interactive composer phase is serialized; generation polling
  * and downloads run in parallel across tabs. Local installs only.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createLogger } from "@nodetool-ai/config";
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
@@ -126,11 +126,18 @@ export const MAX_CONCURRENT_IMAGE_TABS = DEFAULT_MAX_CONCURRENT_TABS;
 const slotProjects = new Map<number, string>();
 
 /**
- * Set when an opted-in batch temporarily changed Flow's account-level confirmation
- * preference and bounded restoration inside the submit lock could not be verified.
- * Subsequent batches reconcile this under the submit lock before proceeding (F18).
+ * Projects that this process created with Flow's "New project" button. Flow keeps
+ * `Confirm before generating` for each project, and no user chose the value in
+ * these, so NodeTool sets `Never` here. A project of the user is never in this set.
  */
-let confirmRestoreQuarantine: FlowConfirmPolicy | null = null;
+const createdProjects = new Set<string>();
+
+/**
+ * Projects whose confirmation preference an opted-in batch changed and could not
+ * verifiably restore inside the submit lock, with the value to restore. The next
+ * batch in that project reconciles it under the submit lock (F18).
+ */
+const confirmRestoreQuarantine = new Map<string, FlowConfirmPolicy>();
 
 let injectedTabOverride = false;
 let batchCoalesceMsOverride: number | null = null;
@@ -171,7 +178,8 @@ const flowPool = createExtensionTabPool({
   envVar: "NODETOOL_GOOGLE_FLOW_CONCURRENCY",
   onReset: () => {
     slotProjects.clear();
-    confirmRestoreQuarantine = null;
+    createdProjects.clear();
+    confirmRestoreQuarantine.clear();
   },
   onSlotDrop: (slotId) => slotProjects.delete(slotId)
 });
@@ -652,6 +660,431 @@ interface FlowPageStatus {
 }
 
 const PROJECT_PATH_RE = /^\/project\/([^/?#]+)/;
+const PROJECT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PROJECT_CREATE_BODY_SETTLE_MS = 1_500;
+const PROJECT_CREATE_BODY_POLL_MS = 50;
+
+/**
+ * Known non-create Google Flow `batchexecute` RPC IDs that must never be
+ * treated as project-creation acknowledgements.
+ */
+const FLOW_NON_CREATE_PROJECT_RPC_IDS: ReadonlySet<string> = new Set([
+  FLOW_AGENT_CONTRACT.uploadRpcId,
+  FLOW_AGENT_CONTRACT.mediaRpcId,
+  "Zzl0ze",
+  "cPZSdc",
+  "ogiZ0b",
+  "eb1hJf",
+  "MZZa6b",
+  "jwpduf"
+]);
+
+const PROJECT_CREATE_API_PATH_RE =
+  /(?:^|\/)(?:trpc\/project\.create(?:Project)?|api\/(?:trpc\/)?project\.create(?:Project)?|(?:v\d+|api)\/projects(?:\/create|:create)?|create[-_]?project)\/?$/i;
+
+const LIST_COLLECTION_KEYS: ReadonlySet<string> = new Set([
+  "projects",
+  "items",
+  "results",
+  "entries",
+  "list"
+]);
+
+export interface FlowProjectCreateNetworkRecord {
+  readonly method: string;
+  readonly url: string;
+  readonly sentPathname: string;
+  readonly requestBody: string;
+  readonly requestBodyReadable: boolean;
+  readonly requestBodyTruncated?: boolean;
+  readonly status: number;
+  readonly responseBody: string;
+  readonly completed: boolean;
+  readonly truncated?: boolean;
+  readonly unreadableBody?: boolean;
+  readonly initiatedDuringClick?: boolean;
+}
+
+function normalizePathname(pathname: string): string {
+  if (!pathname || pathname === "/") {
+    return "/";
+  }
+  return pathname.replace(/\/+$/, "") || "/";
+}
+
+function extractBatchExecuteRpcIds(parsed: URL): string[] {
+  const raw = parsed.searchParams.get("rpcids") ?? "";
+  if (!raw) {
+    return [];
+  }
+  return raw
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+}
+
+function classifyProjectCreateEndpoint(rawUrl: string): "batchexecute" | "project-create-api" | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl, BASE_URL);
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== BASE_URL) {
+    return null;
+  }
+  if (/\/data\/batchexecute\/?$/i.test(parsed.pathname)) {
+    return extractBatchExecuteRpcIds(parsed).length > 0 ? "batchexecute" : null;
+  }
+  if (PROJECT_CREATE_API_PATH_RE.test(parsed.pathname)) {
+    return "project-create-api";
+  }
+  return null;
+}
+
+function safeDecodeUriComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function containsProjectIdNormalized(haystack: string, projectId: string): boolean {
+  if (!haystack || !projectId) {
+    return false;
+  }
+  const needle = projectId.toLowerCase();
+  const variants = new Set<string>();
+  const addVariants = (raw: string): void => {
+    const lower = raw.toLowerCase();
+    variants.add(lower);
+    if (lower.includes("\\u002d")) {
+      variants.add(lower.replace(/\\u002d/g, "-"));
+    }
+  };
+  addVariants(haystack);
+  const decodedOnce = safeDecodeUriComponent(haystack.replace(/\+/g, " "));
+  addVariants(decodedOnce);
+  const decodedTwice = safeDecodeUriComponent(decodedOnce);
+  addVariants(decodedTwice);
+  for (const variant of variants) {
+    if (variant.includes(needle)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function payloadContainsAnyProjectId(
+  value: unknown,
+  excludedLower: ReadonlySet<string>,
+  seen: Set<object> = new Set()
+): boolean {
+  if (excludedLower.size === 0 || value === null || value === undefined) {
+    return false;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim().toLowerCase();
+    if (excludedLower.has(trimmed)) {
+      return true;
+    }
+    const pathId = projectIdOf(trimmed);
+    return pathId !== null && excludedLower.has(pathId);
+  }
+  if (typeof value !== "object") {
+    return false;
+  }
+  if (seen.has(value)) {
+    return false;
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.some((item) => payloadContainsAnyProjectId(item, excludedLower, seen));
+  }
+  return Object.values(value as Record<string, unknown>).some((item) =>
+    payloadContainsAnyProjectId(item, excludedLower, seen)
+  );
+}
+
+function extractSingleCreatedProjectIdFromObject(value: unknown, depth = 0): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value) || depth > 4) {
+    return null;
+  }
+  const rec = value as Record<string, unknown>;
+  for (const key of Object.keys(rec)) {
+    if (LIST_COLLECTION_KEYS.has(key.toLowerCase()) && Array.isArray(rec[key])) {
+      return null;
+    }
+  }
+  const directCandidates: string[] = [];
+  for (const key of ["projectId", "project_id"] as const) {
+    const raw = rec[key];
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      if (PROJECT_UUID_RE.test(trimmed)) {
+        directCandidates.push(trimmed);
+      }
+    }
+  }
+  const nestedMatches: string[] = [];
+  for (const key of ["project", "result", "data", "json"] as const) {
+    const nested = rec[key];
+    if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+      const found = extractSingleCreatedProjectIdFromObject(nested, depth + 1);
+      if (found) {
+        nestedMatches.push(found);
+      }
+    }
+  }
+  const combined = [...directCandidates, ...nestedMatches];
+  if (combined.length > 0) {
+    const unique = new Set(combined.map((id) => id.toLowerCase()));
+    return unique.size === 1 ? combined[0]! : null;
+  }
+  if (typeof rec.id === "string" && PROJECT_UUID_RE.test(rec.id.trim())) {
+    return rec.id.trim();
+  }
+  return null;
+}
+
+function extractSingleCreatedProjectIdFromBatchPayload(payload: unknown): string | null {
+  if (typeof payload === "string") {
+    const trimmed = payload.trim();
+    return PROJECT_UUID_RE.test(trimmed) ? trimmed : null;
+  }
+  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+    return extractSingleCreatedProjectIdFromObject(payload);
+  }
+  if (!Array.isArray(payload) || payload.length === 0) {
+    return null;
+  }
+  // CreateProjectResponse { string project_id = 1; ... } -> [uuid, ...]
+  if (typeof payload[0] === "string") {
+    const first = payload[0].trim();
+    if (!PROJECT_UUID_RE.test(first)) {
+      return null;
+    }
+    if (
+      payload.length > 1 &&
+      payload.every((el) => typeof el === "string" && PROJECT_UUID_RE.test(el.trim()))
+    ) {
+      return null;
+    }
+    const hasOtherProjectTuple = payload.slice(1).some(
+      (el) =>
+        Array.isArray(el) &&
+        typeof el[0] === "string" &&
+        PROJECT_UUID_RE.test(el[0].trim()) &&
+        el[0].trim().toLowerCase() !== first.toLowerCase()
+    );
+    return hasOtherProjectTuple ? null : first;
+  }
+  // CreateProjectResponse { Project project = 1; } -> [[uuid, ...]]
+  // Depth-3 arrays ([[[uuid, ...]]]) represent repeated Project lists and are rejected.
+  if (Array.isArray(payload[0]) && typeof payload[0][0] === "string") {
+    const first = payload[0][0].trim();
+    if (!PROJECT_UUID_RE.test(first)) {
+      return null;
+    }
+    const projectTupleEntries = payload.filter(
+      (el) => Array.isArray(el) && typeof el[0] === "string" && PROJECT_UUID_RE.test(el[0].trim())
+    );
+    if (projectTupleEntries.length > 1) {
+      return null;
+    }
+    const inner = payload[0] as unknown[];
+    if (
+      inner.length > 1 &&
+      inner.every((el) => typeof el === "string" && PROJECT_UUID_RE.test(el.trim()))
+    ) {
+      return null;
+    }
+    return first;
+  }
+  if (
+    payload.length === 1 &&
+    payload[0] &&
+    typeof payload[0] === "object" &&
+    !Array.isArray(payload[0])
+  ) {
+    return extractSingleCreatedProjectIdFromObject(payload[0]);
+  }
+  return null;
+}
+
+function extractBatchExecuteCreateProjectIds(
+  rawBody: string,
+  urlRpcIds: ReadonlySet<string>,
+  excludedLower: ReadonlySet<string>
+): string[] {
+  const cleaned = rawBody.replace(/^\)\]\}'\s*/, "");
+  const idsByRpc = new Map<string, Set<string>>();
+  for (const line of cleaned.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || /^\d+$/.test(trimmed) || !trimmed.startsWith("[")) {
+      continue;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(parsed)) {
+      continue;
+    }
+    for (const entry of parsed) {
+      if (!Array.isArray(entry) || entry[0] !== "wrb.fr" || typeof entry[1] !== "string") {
+        continue;
+      }
+      const rpcId = entry[1].trim();
+      if (!rpcId || !urlRpcIds.has(rpcId) || FLOW_NON_CREATE_PROJECT_RPC_IDS.has(rpcId)) {
+        continue;
+      }
+      // Google batchexecute places RPC-level error tuples at index 5.
+      if (entry[5] !== undefined && entry[5] !== null) {
+        continue;
+      }
+      const inner = entry[2];
+      let payload: unknown;
+      if (typeof inner === "string") {
+        try {
+          payload = JSON.parse(inner);
+        } catch {
+          continue;
+        }
+      } else if (inner !== undefined && inner !== null) {
+        payload = inner;
+      } else {
+        continue;
+      }
+      if (payloadContainsAnyProjectId(payload, excludedLower)) {
+        continue;
+      }
+      const createdId = extractSingleCreatedProjectIdFromBatchPayload(payload);
+      if (createdId && !excludedLower.has(createdId.toLowerCase())) {
+        let rpcSet = idsByRpc.get(rpcId);
+        if (!rpcSet) {
+          rpcSet = new Set();
+          idsByRpc.set(rpcId, rpcSet);
+        }
+        rpcSet.add(createdId.toLowerCase());
+      }
+    }
+  }
+  const ids: string[] = [];
+  for (const rpcIds of idsByRpc.values()) {
+    // A single create-project RPC returns exactly one created project ID; multiple
+    // distinct IDs under the same RPC indicate a batched lookup or listing.
+    if (rpcIds.size === 1) {
+      ids.push(...rpcIds);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Verify that `candidateProjectId` was authoritatively minted by a create-project
+ * network response triggered from `startPathname` after NodeTool clicked Flow's
+ * "New project" button. Fails closed whenever verification is incomplete or ambiguous
+ * so an existing user project is never marked as NodeTool-created (F16).
+ */
+export function isProjectCreationAuthoritativelyVerified(params: {
+  readonly candidateProjectId: string;
+  readonly clickedNew: boolean;
+  readonly startPathname: string;
+  readonly records: readonly FlowProjectCreateNetworkRecord[];
+  readonly listedBeforeIds?: Iterable<string>;
+  readonly takenBeforeIds?: Iterable<string>;
+}): boolean {
+  const candidate = params.candidateProjectId.trim();
+  if (!params.clickedNew || !candidate || !PROJECT_UUID_RE.test(candidate)) {
+    return false;
+  }
+  const candidateLower = candidate.toLowerCase();
+  const normalizedStart = normalizePathname(params.startPathname);
+  const startProjectId = projectIdOf(normalizedStart);
+  if (startProjectId && startProjectId.toLowerCase() === candidateLower) {
+    return false;
+  }
+
+  const excludedLower = new Set<string>();
+  for (const id of params.listedBeforeIds ?? []) {
+    if (id) excludedLower.add(id.trim().toLowerCase());
+  }
+  for (const id of params.takenBeforeIds ?? []) {
+    if (id) excludedLower.add(id.trim().toLowerCase());
+  }
+  if (excludedLower.has(candidateLower)) {
+    return false;
+  }
+
+  for (const rec of params.records) {
+    if (
+      !rec.completed ||
+      rec.unreadableBody ||
+      rec.truncated ||
+      !rec.requestBodyReadable ||
+      rec.requestBodyTruncated
+    ) {
+      continue;
+    }
+    if (rec.method.toUpperCase() !== "POST") {
+      continue;
+    }
+    if (rec.status < 200 || rec.status >= 300) {
+      continue;
+    }
+    const normalizedSent = normalizePathname(rec.sentPathname);
+    if (normalizedSent !== normalizedStart) {
+      continue;
+    }
+    const sentProjectId = projectIdOf(normalizedSent);
+    if (sentProjectId && sentProjectId.toLowerCase() === candidateLower) {
+      continue;
+    }
+    const endpointKind = classifyProjectCreateEndpoint(rec.url);
+    if (!endpointKind) {
+      continue;
+    }
+    if (
+      containsProjectIdNormalized(rec.url, candidate) ||
+      containsProjectIdNormalized(rec.requestBody, candidate)
+    ) {
+      continue;
+    }
+
+    if (endpointKind === "batchexecute") {
+      const parsedUrl = new URL(rec.url, BASE_URL);
+      const urlRpcIds = new Set(extractBatchExecuteRpcIds(parsedUrl));
+      const createdIds = extractBatchExecuteCreateProjectIds(
+        rec.responseBody,
+        urlRpcIds,
+        excludedLower
+      );
+      if (createdIds.some((id) => id.toLowerCase() === candidateLower)) {
+        return true;
+      }
+    } else {
+      let parsedBody: unknown;
+      try {
+        parsedBody = JSON.parse(rec.responseBody.replace(/^\)\]\}'\s*/, ""));
+      } catch {
+        continue;
+      }
+      if (payloadContainsAnyProjectId(parsedBody, excludedLower)) {
+        continue;
+      }
+      const createdId = extractSingleCreatedProjectIdFromObject(parsedBody);
+      if (createdId && createdId.toLowerCase() === candidateLower) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
 
 function readFlowPageStatus(ctx: FlowTabContext): Promise<FlowPageStatus> {
   return evaluate<FlowPageStatus>(ctx, `/*nt:flow:status*/ (() => {
@@ -797,46 +1230,496 @@ async function ensureIsolatedProject(ctx: FlowTabContext): Promise<string> {
     }
   };
 
-  const createFreshProject = async (): Promise<string> => {
-    const takenBefore = [...getOtherClaimedProjects(ctx.slot.id)];
-    await evaluate(ctx, `/*nt:flow:new-project*/ (() => {
-      const btn =
-        document.querySelector("button.projects-grid-new-project-button") ||
-        [...document.querySelectorAll("button")].find((b) =>
-          b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
-        );
-      if (btn) btn.click();
-      return Boolean(btn);
-    })()`);
-    const entered = await poll<string | boolean>(
-      ctx,
-      `/*nt:flow:project-url*/ (() => {
-        const m = /^\\/project\\/([^/?#]+)/.exec(location.pathname);
-        const taken = new Set(${JSON.stringify(takenBefore)});
-        return m && !taken.has(m[1]) ? location.pathname : null;
-      })()`,
-      READY_TIMEOUT_MS
-    );
-    if (!entered) {
-      throw new Error(
-        "Could not open a Google Flow project. Open a project at https://flow.google.com and try again"
+  const readProjectCreateObserver = async (
+    attemptToken: string,
+    candidateId: string,
+    startPathname: string,
+    listedBeforeIds: ReadonlySet<string>,
+    takenBeforeIds: ReadonlySet<string>
+  ): Promise<boolean> => {
+    const deadline = Date.now() + PROJECT_CREATE_BODY_SETTLE_MS;
+    while (true) {
+      const snapshot = await evaluate<{
+        installed?: boolean;
+        token?: string | null;
+        startPathname?: string;
+        pendingBodyReads?: number;
+        records?: FlowProjectCreateNetworkRecord[];
+      } | null>(
+        ctx,
+        `/*nt:flow:read-project-create*/ (() => {
+          const st = window.__ntFlowProjectCreate;
+          if (!st || st.token !== ${JSON.stringify(attemptToken)}) {
+            return { installed: false, token: null, startPathname: "", pendingBodyReads: 0, records: [] };
+          }
+          return {
+            installed: true,
+            token: st.token,
+            startPathname: st.startPathname,
+            pendingBodyReads: st.pendingBodyReads || 0,
+            records: st.records.map((r) => ({ ...r }))
+          };
+        })()`
       );
+      if (
+        !snapshot ||
+        typeof snapshot !== "object" ||
+        snapshot.installed !== true ||
+        snapshot.token !== attemptToken
+      ) {
+        return false;
+      }
+      const effectiveStartPathname =
+        typeof snapshot.startPathname === "string" && snapshot.startPathname
+          ? snapshot.startPathname
+          : startPathname;
+      const records = Array.isArray(snapshot.records) ? snapshot.records : [];
+      if (
+        isProjectCreationAuthoritativelyVerified({
+          candidateProjectId: candidateId,
+          clickedNew: true,
+          startPathname: effectiveStartPathname,
+          records,
+          listedBeforeIds,
+          takenBeforeIds
+        })
+      ) {
+        return true;
+      }
+      const pending = typeof snapshot.pendingBodyReads === "number" ? snapshot.pendingBodyReads : 0;
+      if (pending <= 0 || Date.now() >= deadline) {
+        return false;
+      }
+      await sleep(PROJECT_CREATE_BODY_POLL_MS, ctx.signal);
     }
-    const enteredId = typeof entered === "string" ? projectIdOf(entered) : null;
-    if (enteredId && tryClaimProject(ctx.slot.id, enteredId)) {
-      return enteredId;
-    }
-    const afterStatus = await readFlowPageStatus(ctx);
-    if (!afterStatus.signedIn) {
-      throwNotSignedIn(afterStatus.href);
-    }
-    const actualId = projectIdOf(afterStatus.pathname);
-    if (actualId && tryClaimProject(ctx.slot.id, actualId)) {
-      return actualId;
-    }
-    throw new Error(
-      "Could not open an isolated Google Flow project for concurrent generation. Open another project at https://flow.google.com and try again"
+  };
+
+  const createFreshProject = async (): Promise<string> => {
+    ctx.signal?.throwIfAborted();
+    const takenBefore = [...getOtherClaimedProjects(ctx.slot.id)];
+    const takenBeforeSet = new Set(takenBefore);
+    const listedBefore = new Set(
+      [...(status.projectHrefs ?? []), ...(status.firstProjectHref ? [status.firstProjectHref] : [])]
+        .map(projectIdOf)
+        .filter((id): id is string => id !== null)
     );
+    const attemptToken = randomUUID();
+    let observerMayBeInstalled = true;
+    try {
+      const clickResult = await evaluate<
+        boolean | { clicked?: boolean; startPathname?: string; observerInstalled?: boolean }
+      >(ctx, `/*nt:flow:new-project*/ (() => {
+        const btn =
+          document.querySelector("button.projects-grid-new-project-button") ||
+          [...document.querySelectorAll("button")].find((b) =>
+            b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
+          );
+        if (!btn) {
+          return { clicked: false, startPathname: location.pathname || "", observerInstalled: false };
+        }
+        const token = ${JSON.stringify(attemptToken)};
+        const MAX_RECORDS = 20;
+        const MAX_REQ_BODY_CHARS = 64 * 1024;
+        const MAX_RESP_BODY_CHARS = 200 * 1024;
+        const prev = window.__ntFlowProjectCreate;
+        if (prev && typeof prev.teardown === "function") {
+          try { prev.teardown(); } catch {}
+        }
+        const origFetch = typeof window.fetch === "function" ? window.fetch : null;
+        const hasXhr = typeof XMLHttpRequest === "function" && Boolean(XMLHttpRequest.prototype);
+        const origOpen = hasXhr ? XMLHttpRequest.prototype.open : null;
+        const origSend = hasXhr ? XMLHttpRequest.prototype.send : null;
+        const capturedStartPathname = location.pathname || "";
+        const state = {
+          token,
+          active: true,
+          inClickDispatch: false,
+          startPathname: capturedStartPathname,
+          pendingBodyReads: 0,
+          records: [],
+          origFetch,
+          origOpen,
+          origSend,
+          wrappedFetch: null,
+          wrappedOpen: null,
+          wrappedSend: null,
+          teardown: null
+        };
+        const pushRecord = (entry) => {
+          state.records.push(entry);
+          while (state.records.length > MAX_RECORDS) {
+            state.records.shift();
+          }
+        };
+        const isCandidateUrl = (rawUrl) => {
+          try {
+            const u = new URL(String(rawUrl || ""), location.origin);
+            if (u.origin !== location.origin) return false;
+            if (/\\/data\\/batchexecute\\/?$/i.test(u.pathname)) {
+              return Boolean(u.searchParams.get("rpcids"));
+            }
+            return /(?:^|\\/)(?:trpc\\/project\\.create(?:Project)?|api\\/(?:trpc\\/)?project\\.create(?:Project)?|(?:v\\d+|api)\\/projects(?:\\/create|:create)?|create[-_]?project)\\/?$/i.test(u.pathname);
+          } catch {
+            return false;
+          }
+        };
+        const serializeSyncBody = (body) => {
+          if (body === undefined || body === null) {
+            return { text: "", readable: true, truncated: false };
+          }
+          if (typeof body === "string") {
+            const truncated = body.length > MAX_REQ_BODY_CHARS;
+            return { text: truncated ? body.slice(0, MAX_REQ_BODY_CHARS) : body, readable: true, truncated };
+          }
+          if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) {
+            const text = body.toString();
+            const truncated = text.length > MAX_REQ_BODY_CHARS;
+            return { text: truncated ? text.slice(0, MAX_REQ_BODY_CHARS) : text, readable: true, truncated };
+          }
+          if (typeof FormData !== "undefined" && body instanceof FormData) {
+            const parts = [];
+            for (const [k, v] of body.entries()) {
+              if (typeof v !== "string") {
+                return { text: "", readable: false, truncated: false };
+              }
+              parts.push(k + "=" + v);
+            }
+            const text = parts.join("&");
+            const truncated = text.length > MAX_REQ_BODY_CHARS;
+            return { text: truncated ? text.slice(0, MAX_REQ_BODY_CHARS) : text, readable: true, truncated };
+          }
+          if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
+            try {
+              const bytes = body instanceof ArrayBuffer
+                ? new Uint8Array(body)
+                : new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+              const text = new TextDecoder().decode(bytes);
+              const truncated = text.length > MAX_REQ_BODY_CHARS;
+              return { text: truncated ? text.slice(0, MAX_REQ_BODY_CHARS) : text, readable: true, truncated };
+            } catch {
+              return { text: "", readable: false, truncated: false };
+            }
+          }
+          return { text: "", readable: false, truncated: false };
+        };
+        const extractFetchUrl = (input) => {
+          if (typeof input === "string") return input;
+          if (!input) return "";
+          if (typeof input.href === "string") return input.href;
+          if (typeof input.url === "string") return input.url;
+          return "";
+        };
+        const extractFetchMethod = (input, init) => {
+          if (init && typeof init.method === "string") return init.method.toUpperCase();
+          if (input && typeof input === "object" && typeof input.method === "string") return input.method.toUpperCase();
+          return "GET";
+        };
+
+        if (origFetch) {
+          const wrappedFetch = async function(...args) {
+            const input = args[0];
+            const init = args[1];
+            const rawUrl = extractFetchUrl(input);
+            const method = extractFetchMethod(input, init);
+            const shouldTrack = state.active && method === "POST" && isCandidateUrl(rawUrl);
+            let entry = null;
+            if (shouldTrack) {
+              let resolvedUrl = rawUrl;
+              try { resolvedUrl = new URL(rawUrl, location.origin).href; } catch {}
+              entry = {
+                method: "POST",
+                url: resolvedUrl,
+                sentPathname: location.pathname || "",
+                initiatedDuringClick: state.inClickDispatch,
+                requestBody: "",
+                requestBodyReadable: false,
+                requestBodyTruncated: false,
+                status: 0,
+                responseBody: "",
+                completed: false,
+                truncated: false,
+                unreadableBody: false
+              };
+              if (init && init.body !== undefined) {
+                const serialized = serializeSyncBody(init.body);
+                entry.requestBody = serialized.text;
+                entry.requestBodyReadable = serialized.readable;
+                entry.requestBodyTruncated = serialized.truncated;
+              } else if (input && typeof input === "object" && typeof input.clone === "function") {
+                try {
+                  const reqClone = input.clone();
+                  state.pendingBodyReads += 1;
+                  reqClone.text().then((txt) => {
+                    const truncated = txt.length > MAX_REQ_BODY_CHARS;
+                    entry.requestBody = truncated ? txt.slice(0, MAX_REQ_BODY_CHARS) : txt;
+                    entry.requestBodyReadable = true;
+                    entry.requestBodyTruncated = truncated;
+                  }).catch(() => {
+                    entry.requestBodyReadable = false;
+                  }).finally(() => {
+                    state.pendingBodyReads = Math.max(0, state.pendingBodyReads - 1);
+                  });
+                } catch {
+                  entry.requestBodyReadable = false;
+                }
+              } else {
+                entry.requestBody = "";
+                entry.requestBodyReadable = true;
+                entry.requestBodyTruncated = false;
+              }
+            }
+            const resp = await origFetch.apply(this, args);
+            if (entry && state.active) {
+              entry.status = resp.status;
+              pushRecord(entry);
+              try {
+                const clone = resp.clone();
+                state.pendingBodyReads += 1;
+                clone.text().then((txt) => {
+                  const truncated = txt.length > MAX_RESP_BODY_CHARS;
+                  entry.responseBody = truncated ? txt.slice(0, MAX_RESP_BODY_CHARS) : txt;
+                  entry.truncated = truncated;
+                  entry.completed = true;
+                }).catch(() => {
+                  entry.unreadableBody = true;
+                  entry.completed = true;
+                }).finally(() => {
+                  state.pendingBodyReads = Math.max(0, state.pendingBodyReads - 1);
+                });
+              } catch {
+                entry.unreadableBody = true;
+                entry.completed = true;
+              }
+            }
+            return resp;
+          };
+          state.wrappedFetch = wrappedFetch;
+          window.fetch = wrappedFetch;
+        }
+
+        if (origOpen && origSend) {
+          const wrappedOpen = function(method, url, ...rest) {
+            if (typeof this.__ntProjCreateCleanup === "function") {
+              try { this.__ntProjCreateCleanup(false); } catch {}
+              this.__ntProjCreateCleanup = null;
+            }
+            this.__ntProjCreateMethod = String(method || "GET").toUpperCase();
+            this.__ntProjCreateUrl = String(url || "");
+            this.__ntProjCreateSendToken = (this.__ntProjCreateSendToken || 0) + 1;
+            return origOpen.call(this, method, url, ...rest);
+          };
+          const wrappedSend = function(body) {
+            if (typeof this.__ntProjCreateCleanup === "function") {
+              try { this.__ntProjCreateCleanup(false); } catch {}
+              this.__ntProjCreateCleanup = null;
+            }
+            const sendToken = (this.__ntProjCreateSendToken || 0) + 1;
+            this.__ntProjCreateSendToken = sendToken;
+            const method = this.__ntProjCreateMethod || "GET";
+            const rawUrl = this.__ntProjCreateUrl || "";
+            if (state.active && method === "POST" && isCandidateUrl(rawUrl)) {
+              let resolvedUrl = rawUrl;
+              try { resolvedUrl = new URL(rawUrl, location.origin).href; } catch {}
+              const serialized = serializeSyncBody(body);
+              const entry = {
+                method: "POST",
+                url: resolvedUrl,
+                sentPathname: location.pathname || "",
+                initiatedDuringClick: state.inClickDispatch,
+                requestBody: serialized.text,
+                requestBodyReadable: serialized.readable,
+                requestBodyTruncated: serialized.truncated,
+                status: 0,
+                responseBody: "",
+                completed: false,
+                truncated: false,
+                unreadableBody: false
+              };
+              pushRecord(entry);
+              let settled = false;
+              const flush = () => {
+                if (settled || !state.active) return;
+                entry.status = this.status || 0;
+                try {
+                  if (!this.responseType || this.responseType === "text") {
+                    if (typeof this.responseText === "string") {
+                      const txt = this.responseText;
+                      const truncated = txt.length > MAX_RESP_BODY_CHARS;
+                      entry.responseBody = truncated ? txt.slice(0, MAX_RESP_BODY_CHARS) : txt;
+                      entry.truncated = truncated;
+                    } else {
+                      entry.unreadableBody = true;
+                    }
+                  } else if (this.responseType === "json") {
+                    const txt = JSON.stringify(this.response);
+                    const truncated = txt.length > MAX_RESP_BODY_CHARS;
+                    entry.responseBody = truncated ? txt.slice(0, MAX_RESP_BODY_CHARS) : txt;
+                    entry.truncated = truncated;
+                  } else {
+                    entry.unreadableBody = true;
+                  }
+                } catch {
+                  entry.unreadableBody = true;
+                }
+                entry.completed = true;
+              };
+              const cleanup = (skipFlush) => {
+                if (settled) return;
+                if (!skipFlush && this.readyState === 4) {
+                  flush();
+                }
+                settled = true;
+                try { this.removeEventListener("load", onDone); } catch {}
+                try { this.removeEventListener("loadend", onDone); } catch {}
+                if (this.__ntProjCreateCleanup === cleanup) {
+                  this.__ntProjCreateCleanup = null;
+                }
+              };
+              const onDone = () => {
+                if (settled || this.__ntProjCreateSendToken !== sendToken) return;
+                if (this.readyState >= 1 && this.readyState < 4) return;
+                cleanup(false);
+              };
+              this.__ntProjCreateCleanup = cleanup;
+              this.addEventListener("load", onDone);
+              this.addEventListener("loadend", onDone);
+              try {
+                const res = origSend.call(this, body);
+                if (!settled && this.readyState === 4) {
+                  cleanup(false);
+                }
+                return res;
+              } catch (err) {
+                cleanup(true);
+                throw err;
+              }
+            }
+            return origSend.call(this, body);
+          };
+          state.wrappedOpen = wrappedOpen;
+          state.wrappedSend = wrappedSend;
+          XMLHttpRequest.prototype.open = wrappedOpen;
+          XMLHttpRequest.prototype.send = wrappedSend;
+        }
+
+        state.teardown = () => {
+          state.active = false;
+          state.records = [];
+          if (state.wrappedFetch && window.fetch === state.wrappedFetch && state.origFetch) {
+            window.fetch = state.origFetch;
+          }
+          if (state.wrappedOpen && XMLHttpRequest.prototype.open === state.wrappedOpen && state.origOpen) {
+            XMLHttpRequest.prototype.open = state.origOpen;
+          }
+          if (state.wrappedSend && XMLHttpRequest.prototype.send === state.wrappedSend && state.origSend) {
+            XMLHttpRequest.prototype.send = state.origSend;
+          }
+          if (window.__ntFlowProjectCreate === state) {
+            delete window.__ntFlowProjectCreate;
+          }
+        };
+
+        window.__ntFlowProjectCreate = state;
+        state.inClickDispatch = true;
+        try {
+          btn.click();
+        } catch (err) {
+          state.teardown();
+          throw err;
+        } finally {
+          state.inClickDispatch = false;
+        }
+        return { clicked: true, startPathname: capturedStartPathname, observerInstalled: true };
+      })()`);
+      const clickedNew =
+        typeof clickResult === "boolean"
+          ? clickResult
+          : Boolean(clickResult && typeof clickResult === "object" && clickResult.clicked);
+      const observerInstalled = Boolean(
+        clickResult && typeof clickResult === "object" && clickResult.observerInstalled === true
+      );
+      const startPathname =
+        clickResult && typeof clickResult === "object" && typeof clickResult.startPathname === "string"
+          ? clickResult.startPathname
+          : status.pathname;
+      observerMayBeInstalled = observerInstalled;
+      const entered = await poll<string | boolean>(
+        ctx,
+        `/*nt:flow:project-url*/ (() => {
+          const m = /^\\/project\\/([^/?#]+)/.exec(location.pathname);
+          const taken = new Set(${JSON.stringify(takenBefore)});
+          return m && !taken.has(m[1]) ? location.pathname : null;
+        })()`,
+        READY_TIMEOUT_MS
+      );
+      if (!entered) {
+        throw new Error(
+          "Could not open a Google Flow project. Open a project at https://flow.google.com and try again"
+        );
+      }
+      const claimAndRecordIfCreated = async (projectId: string): Promise<string | null> => {
+        if (!tryClaimProject(ctx.slot.id, projectId)) {
+          return null;
+        }
+        try {
+          if (
+            clickedNew &&
+            observerInstalled &&
+            (await readProjectCreateObserver(
+              attemptToken,
+              projectId,
+              startPathname,
+              listedBefore,
+              takenBeforeSet
+            ))
+          ) {
+            createdProjects.add(projectId.toLowerCase());
+          }
+          return projectId;
+        } catch (err) {
+          releaseProjectClaim(ctx.slot.id, projectId);
+          throw err;
+        }
+      };
+      const enteredId = typeof entered === "string" ? projectIdOf(entered) : null;
+      if (enteredId) {
+        const claimed = await claimAndRecordIfCreated(enteredId);
+        if (claimed) {
+          return claimed;
+        }
+      }
+      const afterStatus = await readFlowPageStatus(ctx);
+      if (!afterStatus.signedIn) {
+        throwNotSignedIn(afterStatus.href);
+      }
+      const actualId = projectIdOf(afterStatus.pathname);
+      if (actualId) {
+        const claimed = await claimAndRecordIfCreated(actualId);
+        if (claimed) {
+          return claimed;
+        }
+      }
+      throw new Error(
+        "Could not open an isolated Google Flow project for concurrent generation. Open another project at https://flow.google.com and try again"
+      );
+    } finally {
+      if (observerMayBeInstalled) {
+        try {
+          await ctx.slot.tab.evaluate(
+            `/*nt:flow:release-project-create*/ (() => {
+              const st = window.__ntFlowProjectCreate;
+              if (st && st.token === ${JSON.stringify(attemptToken)} && typeof st.teardown === "function") {
+                st.teardown();
+              }
+              return true;
+            })()`,
+            5_000
+          );
+        } catch {
+          // Best-effort cleanup if the tab closed, navigated, or detached.
+        }
+      }
+    }
   };
 
   // If this tab landed on another active slot's project, switch to an unclaimed
@@ -2430,6 +3313,41 @@ function partitionAndDeduplicateImageBatch(
 }
 
 /**
+ * Restore a project's confirmation preference that an earlier opted-in batch left
+ * changed. Throws when it cannot, unless this batch opts in too (`allowUnresolved`).
+ * Call it under the submit lock.
+ */
+async function reconcileConfirmPreference(
+  client: FlowAgentClient,
+  projectId: string,
+  signal: AbortSignal | undefined,
+  allowUnresolved = false
+): Promise<void> {
+  const previousConfirm = confirmRestoreQuarantine.get(projectId);
+  if (previousConfirm === undefined) {
+    return;
+  }
+  // Verify the tab is still on the claimed project before touching settings (F40).
+  await client.probeContract(
+    { allowStreaming: true, allowOwnedComposer: true, expectedProjectId: projectId },
+    signal
+  );
+  const reconciled = await client.restoreSettings(
+    { previousConfirm, changedConfirm: true },
+    { expectedProjectId: projectId }
+  );
+  if (reconciled) {
+    confirmRestoreQuarantine.delete(projectId);
+  } else if (!allowUnresolved) {
+    throw new FlowAgentError(
+      "FLOW_CHALLENGE_DETECTED",
+      "settings",
+      `Google Flow confirmation preference could not be restored to "${previousConfirm}" after an earlier opted-in batch; refusing ordinary submission until confirmation state is reconciled in Chrome`
+    );
+  }
+}
+
+/**
  * Ensure the Flow tab is signed in and inside an isolated `/project/<id>` page
  * with the Creative Agent composer rendered (without switching Agent mode off).
  */
@@ -2893,29 +3811,7 @@ export class GoogleFlowProvider extends BaseProvider {
                 };
               });
 
-              if (confirmRestoreQuarantine !== null) {
-                // Verify the tab is still on the claimed project before touching settings (F40).
-                await client.probeContract(
-                  { allowStreaming: true, allowOwnedComposer: true, expectedProjectId: claimedProjectId },
-                  options.signal
-                );
-                const reconciled = await client.restoreSettings(
-                  {
-                    previousConfirm: confirmRestoreQuarantine,
-                    changedConfirm: true
-                  },
-                  { expectedProjectId: claimedProjectId }
-                );
-                if (reconciled) {
-                  confirmRestoreQuarantine = null;
-                } else if (!options.allowDisableConfirmation) {
-                  throw new FlowAgentError(
-                    "FLOW_CHALLENGE_DETECTED",
-                    "settings",
-                    `Google Flow confirmation preference could not be restored to "${confirmRestoreQuarantine}" after an earlier opted-in batch; refusing ordinary submission until confirmation state is reconciled in Chrome`
-                  );
-                }
-              }
+              await reconcileConfirmPreference(client, claimedProjectId, options.signal, options.allowDisableConfirmation);
 
               const batchSettings: {
                 modelLabel: string;
@@ -2924,12 +3820,14 @@ export class GoogleFlowProvider extends BaseProvider {
                 outputCount: number;
                 confirmBeforeGenerating: "never";
                 allowDisableConfirmation?: boolean;
+                projectCreatedByNodeTool: boolean;
               } = {
                 modelLabel: spec.menuLabel,
                 aspectRatio: ratio,
                 resolution: options.resolution ?? undefined,
                 outputCount: 1,
-                confirmBeforeGenerating: "never"
+                confirmBeforeGenerating: "never",
+                projectCreatedByNodeTool: createdProjects.has(claimedProjectId.toLowerCase())
               };
               if (options.allowDisableConfirmation) {
                 batchSettings.allowDisableConfirmation = true;
@@ -2948,13 +3846,16 @@ export class GoogleFlowProvider extends BaseProvider {
                     chunkSubmitted = true;
                   },
                   onConfirmRestorationPending: (previousConfirm) => {
-                    confirmRestoreQuarantine = previousConfirm;
+                    confirmRestoreQuarantine.set(claimedProjectId, previousConfirm);
                   }
                 },
                 options.signal
               );
               if (prepared.confirmRestorationPending) {
-                confirmRestoreQuarantine = prepared.settingsChange.previousConfirm ?? "always";
+                confirmRestoreQuarantine.set(
+                  claimedProjectId,
+                  prepared.settingsChange.previousConfirm ?? "always"
+                );
               }
               chunkSubmitted = chunkSubmitted || prepared.submitted;
               return { client, prepared };
@@ -3448,29 +4349,7 @@ export class GoogleFlowProvider extends BaseProvider {
           ])[0]!;
           const client = new FlowAgentClient({ tab: slot.tab });
           return withSubmitFocusLock(options.signal, async () => {
-            if (confirmRestoreQuarantine !== null) {
-              // Verify the tab is still on the claimed project before touching settings (F40).
-              await client.probeContract(
-                { allowStreaming: true, allowOwnedComposer: true, expectedProjectId: claimedProjectId },
-                options.signal
-              );
-              const reconciled = await client.restoreSettings(
-                {
-                  previousConfirm: confirmRestoreQuarantine,
-                  changedConfirm: true
-                },
-                { expectedProjectId: claimedProjectId }
-              );
-              if (reconciled) {
-                confirmRestoreQuarantine = null;
-              } else {
-                throw new FlowAgentError(
-                  "FLOW_CHALLENGE_DETECTED",
-                  "settings",
-                  `Google Flow confirmation preference could not be restored to "${confirmRestoreQuarantine}" after an earlier opted-in batch; refusing ordinary submission until confirmation state is reconciled in Chrome`
-                );
-              }
-            }
+            await reconcileConfirmPreference(client, claimedProjectId, options.signal);
             const prepared = await client.prepareAndSubmitBatch(
               {
                 mediaType: "image",
@@ -3489,18 +4368,22 @@ export class GoogleFlowProvider extends BaseProvider {
                   aspectRatio: ratio,
                   resolution: options.resolution ?? undefined,
                   outputCount: 1,
-                  confirmBeforeGenerating: "never"
+                  confirmBeforeGenerating: "never",
+                  projectCreatedByNodeTool: createdProjects.has(claimedProjectId.toLowerCase())
                 },
                 download: true,
                 strict: false,
                 onConfirmRestorationPending: (previousConfirm) => {
-                  confirmRestoreQuarantine = previousConfirm;
+                  confirmRestoreQuarantine.set(claimedProjectId, previousConfirm);
                 }
               },
               options.signal
             );
             if (prepared.confirmRestorationPending) {
-              confirmRestoreQuarantine = prepared.settingsChange.previousConfirm ?? "always";
+              confirmRestoreQuarantine.set(
+                claimedProjectId,
+                prepared.settingsChange.previousConfirm ?? "always"
+              );
             }
             return { mode: "unified-agent" as const, client, prepared };
           });
@@ -3662,28 +4545,7 @@ export class GoogleFlowProvider extends BaseProvider {
             defaultBatchTimeoutMs: timeoutMs
           });
           return withSubmitFocusLock(options.signal, async () => {
-            if (confirmRestoreQuarantine !== null) {
-              await client.probeContract(
-                { allowStreaming: true, allowOwnedComposer: true, expectedProjectId: claimedProjectId },
-                options.signal
-              );
-              const reconciled = await client.restoreSettings(
-                {
-                  previousConfirm: confirmRestoreQuarantine,
-                  changedConfirm: true
-                },
-                { expectedProjectId: claimedProjectId }
-              );
-              if (reconciled) {
-                confirmRestoreQuarantine = null;
-              } else {
-                throw new FlowAgentError(
-                  "FLOW_CHALLENGE_DETECTED",
-                  "settings",
-                  `Google Flow confirmation preference could not be restored to "${confirmRestoreQuarantine}" after an earlier opted-in batch; refusing ordinary submission until confirmation state is reconciled in Chrome`
-                );
-              }
-            }
+            await reconcileConfirmPreference(client, claimedProjectId, options.signal);
             const prepared = await client.prepareAndSubmitBatch(
               {
                 mediaType: "video",
@@ -3705,18 +4567,22 @@ export class GoogleFlowProvider extends BaseProvider {
                   modelLabel: spec.menuLabel,
                   aspectRatio: ratio,
                   outputCount: 1,
-                  confirmBeforeGenerating: "never"
+                  confirmBeforeGenerating: "never",
+                  projectCreatedByNodeTool: createdProjects.has(claimedProjectId.toLowerCase())
                 },
                 download: true,
                 strict: false,
                 onConfirmRestorationPending: (previousConfirm) => {
-                  confirmRestoreQuarantine = previousConfirm;
+                  confirmRestoreQuarantine.set(claimedProjectId, previousConfirm);
                 }
               },
               options.signal
             );
             if (prepared.confirmRestorationPending) {
-              confirmRestoreQuarantine = prepared.settingsChange.previousConfirm ?? "always";
+              confirmRestoreQuarantine.set(
+                claimedProjectId,
+                prepared.settingsChange.previousConfirm ?? "always"
+              );
             }
             return { mode: "unified-agent" as const, client, prepared };
           });

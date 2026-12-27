@@ -16,6 +16,7 @@
  */
 import { BASE_URL } from "../stores/BASE_URL";
 import { getBuildEnv } from "./buildEnv";
+import { isGuestPage } from "./guestSession";
 import { isObjectLike } from "../utils/typePredicates";
 
 /**
@@ -94,11 +95,17 @@ export const getRuntimeConfig = (): RuntimeConfig => current;
  */
 export const isRuntimeConfigFromBackend = (): boolean => fromBackend;
 
-/** True when the backend enforces authentication (Supabase or SSO mode). */
-export const isAuthRequired = (): boolean => current.authMode !== "local";
+/**
+ * True when requests must carry a credential: the backend enforces
+ * authentication (Supabase or SSO mode), or this page belongs to a guest, who
+ * has a session of their own in every mode.
+ */
+export const isAuthRequired = (): boolean =>
+  isGuestPage() || current.authMode !== "local";
 
 /** True when sign-in goes through the backend's OIDC single sign-on. */
-export const isSsoMode = (): boolean => current.authMode === "oidc";
+export const isSsoMode = (): boolean =>
+  !isGuestPage() && current.authMode === "oidc";
 
 const coerce = (data: unknown): RuntimeConfig => {
   if (!data || !isObjectLike(data)) return fallbackConfig();

@@ -1,8 +1,18 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CODEX_OAUTH_CLIENT_ID, CODEX_OAUTH_TOKEN_URL } from "@nodetool-ai/protocol";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    rename: vi.fn(actual.rename),
+    writeFile: vi.fn(actual.writeFile)
+  };
+});
+
 import {
   codexCliAuthPath,
   resolveCodexCliAccessToken
@@ -95,5 +105,29 @@ describe("resolveCodexCliAccessToken", () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response("{}", { status: 401 }));
     await expect(resolveCodexCliAccessToken({ path, fetchImpl, now: () => NOW })).resolves.toBe(expired);
     expect(await readFile(path, "utf8")).toBe(before);
+  });
+
+  it("keeps the rotated access token and deletes the temp file when rename fails", async () => {
+    await writeAuth(jwt(NOW / 1000 - 10));
+    const fresh = jwt(NOW / 1000 + 3600);
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify({ access_token: fresh, refresh_token: "refresh-new" }), { status: 200 })
+    );
+    vi.mocked(rename).mockRejectedValueOnce(new Error("EPERM: rename refused"));
+
+    await expect(resolveCodexCliAccessToken({ path, fetchImpl, now: () => NOW })).resolves.toBe(fresh);
+    expect(await readdir(directory)).toEqual(["auth.json"]);
+  });
+
+  it("keeps the rotated access token when writing the temp file fails", async () => {
+    await writeAuth(jwt(NOW / 1000 - 10));
+    const fresh = jwt(NOW / 1000 + 3600);
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify({ access_token: fresh, refresh_token: "refresh-new" }), { status: 200 })
+    );
+    vi.mocked(writeFile).mockRejectedValueOnce(new Error("EROFS: read-only file system"));
+
+    await expect(resolveCodexCliAccessToken({ path, fetchImpl, now: () => NOW })).resolves.toBe(fresh);
+    expect(await readdir(directory)).toEqual(["auth.json"]);
   });
 });

@@ -12,6 +12,7 @@ const run = vi.hoisted(() => ({
   calls: 0,
   finish: undefined as (() => void) | undefined,
   aborted: false,
+  contextAborted: false,
   approval: false,
   subagent: false,
   decision: "",
@@ -83,6 +84,7 @@ vi.mock("../src/chat-codeact.js", () => ({
 vi.mock("@nodetool-ai/chat", () => ({
   processChat: async (options: {
     signal: AbortSignal;
+    context?: { signal?: AbortSignal };
     callbacks: {
       onChunk: (text: string) => void;
       onToolCall: (call: {
@@ -131,6 +133,9 @@ vi.mock("@nodetool-ai/chat", () => ({
     options.signal.addEventListener("abort", () => {
       run.aborted = true;
     });
+    options.context?.signal?.addEventListener("abort", () => {
+      run.contextAborted = true;
+    });
     await new Promise<void>((resolve) => {
       run.finish = resolve;
     });
@@ -154,6 +159,7 @@ afterEach(async () => {
   run.calls = 0;
   run.finish = undefined;
   run.aborted = false;
+  run.contextAborted = false;
   run.approval = false;
   run.subagent = false;
   run.decision = "";
@@ -162,7 +168,11 @@ afterEach(async () => {
   run.forward = undefined;
 });
 
-async function start(columns = 100, rows = 30) {
+async function start(
+  columns = 100,
+  rows = 30,
+  sessionStore?: ChatSessionStore
+) {
   const directory = await mkdtemp(join(tmpdir(), "nodetool-terminal-"));
   const terminal = renderTerminal(
     React.createElement(App, {
@@ -170,7 +180,7 @@ async function start(columns = 100, rows = 30) {
       initialModel: "local-model",
       enabledTools: [],
       workspaceDir: directory,
-      sessionStore: new ChatSessionStore(join(directory, "sessions"))
+      sessionStore: sessionStore ?? new ChatSessionStore(join(directory, "sessions"))
     }),
     columns,
     rows
@@ -302,6 +312,7 @@ describe("fullscreen chat", () => {
     await waitForUi(() => expect(run.calls).toBe(1));
     terminal.stdin.write("\u0003");
     await waitForUi(() => expect(run.aborted).toBe(true));
+    expect(run.contextAborted).toBe(true);
     terminal.stdin.write("next");
     await waitForUi(() => expect(terminal.frame()).toContain("next"));
     terminal.stdin.write("\r");
@@ -313,5 +324,33 @@ describe("fullscreen chat", () => {
     );
     expect(terminal.frame()).toContain("A partial answer");
     expect(terminal.frame()).toContain("next");
+  });
+
+  it("warns once and lets the user exit on the next quit attempt when session save fails", async () => {
+    const failingStore = new ChatSessionStore("/nonexistent");
+    vi.spyOn(failingStore, "save").mockRejectedValue(new Error("disk full"));
+    const terminal = await start(100, 30, failingStore);
+    // Add a message to the transcript so persist() attempts to save.
+    terminal.stdin.write("/help");
+    await waitForUi(() => expect(terminal.frame()).toContain("› /help"));
+    terminal.stdin.write("\r");
+    await waitForUi(() => expect(terminal.frame()).toContain("/compact"));
+
+    let exited = false;
+    const exitPromise = terminal.instance.waitUntilExit().then(() => {
+      exited = true;
+    });
+
+    // First Ctrl+C warns the user without silently trapping them.
+    terminal.stdin.write("\u0003");
+    await waitForUi(() =>
+      expect(terminal.frame()).toContain("Could not save session: disk full")
+    );
+    expect(exited).toBe(false);
+
+    // Second Ctrl+C exits cleanly instead of trapping the user in fullscreen chat.
+    terminal.stdin.write("\u0003");
+    await exitPromise;
+    expect(exited).toBe(true);
   });
 });

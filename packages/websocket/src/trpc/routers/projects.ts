@@ -146,6 +146,7 @@ const okOutput = z.object({ ok: z.literal(true) });
 const restorableTab = z.object({
   type: z.enum([
     "workflow",
+    "canvas",
     "image",
     "svg",
     "sketch",
@@ -181,6 +182,7 @@ async function isOwnedRestorableTab(
     case "workflow":
       row = await Workflow.find(userId, tab.ref);
       break;
+    case "canvas":
     case "image":
     case "svg":
     case "audio":

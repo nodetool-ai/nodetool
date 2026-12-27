@@ -71,14 +71,21 @@ Six blocks, in order:
    lazily.
 3. **Finished films.** Three films from `/storyboards`, each with the brief it
    started from, its shot count and length (`StoryboardTeaser` with
-   `showBrief`). Add a cost only when the render recorded one.
+   `showBrief`). Each card's shots sit under the poster as a strip drawn to
+   scale (`shotStrip`): it slides out on scroll and marks the shot that is
+   playing, and on a touch screen the film plays while its card is in the
+   middle of the screen. Add a cost only when the render recorded one.
 4. **Testimonials.** Right after the films, while the reader has just seen
    what NodeTool makes. `TestimonialsSection` shows quotes from named people
    and teams, verbatim, each with a photo or logo and a link where they gave
    one. The quotes live in `src/data/testimonials.ts`. `/studio` and
    `/agents` show the same section before their setup and spec blocks.
-5. **The cost behaviour.** Approve the still before paying for the clip. The
-   prices come from `src/data/stageCosts.ts`.
+5. **The cost behaviour.** Approve the still before paying for the clip,
+   told by scrolling (`StillsToFilm`): the Mars Greenhouse board renders as
+   stills, each still is approved and becomes a clip, and the board turns into
+   the film, with a running bill for stills and clips. The prices come from
+   `src/data/stageCosts.ts` and are labelled as examples, since the film has
+   no recorded render cost. Reduced motion shows the priced board, unpinned.
 6. **The way in.** Five short FAQ answers cover hardware, accounts, costs, editions and
    editing the agent's work. They emit matching FAQPage schema. Keep the
    download and Cloud actions, with GitHub, Discord, and email in one line.

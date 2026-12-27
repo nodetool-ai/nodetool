@@ -17,6 +17,7 @@ import { trackModelLoad } from "./model-load-progress.js";
 import { recommendedDtypeFor, textGenerationTaskFor } from "./recommended-models.js";
 import type { MusicgenModel, MusicgenTokenizer } from "./music-shared.js";
 import type { JanusModel, JanusProcessor } from "./janus-shared.js";
+import { resampleLinear } from "./wav.js";
 
 const log = createLogger("transformers-js");
 
@@ -463,30 +464,6 @@ function mixToMono(
 }
 
 /**
- * Linear resample mono Float32 samples to a target rate. Good enough for
- * speech models — Whisper expects 16 kHz mono Float32 and the linear
- * interpolation artifact is negligible at that target.
- */
-function resampleLinear(
-  input: Float32Array,
-  fromRate: number,
-  toRate: number
-): Float32Array {
-  if (fromRate === toRate) return input;
-  const ratio = fromRate / toRate;
-  const outLength = Math.floor(input.length / ratio);
-  const out = new Float32Array(outLength);
-  for (let i = 0; i < outLength; i++) {
-    const src = i * ratio;
-    const i0 = Math.floor(src);
-    const i1 = Math.min(i0 + 1, input.length - 1);
-    const t = src - i0;
-    out[i] = input[i0] * (1 - t) + input[i1] * t;
-  }
-  return out;
-}
-
-/**
  * Decode arbitrary audio bytes (mp3 / m4a / flac / ogg / etc.) to mono float
  * samples at the requested rate, in process.
  */
@@ -531,6 +508,53 @@ async function decodeToMonoSamples(
  *      resampling gives much better quality than the linear resampler used
  *      for the WAV path.
  */
+/**
+ * Inspect a RIFF/WAVE `fmt ` chunk when `parseWavBytes` returns null so
+ * malformed WAV headers with zero channel count or zero sample rate fail with
+ * a clear error instead of falling through to ffmpeg. Valid compressed WAVs
+ * (where both fields are positive) still fall through to `decodeToMonoSamples`.
+ */
+function assertValidRiffWaveFmt(bytes: Uint8Array): void {
+  if (bytes.byteLength < 12) return;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (
+    view.getUint8(0) !== 0x52 ||
+    view.getUint8(1) !== 0x49 ||
+    view.getUint8(2) !== 0x46 ||
+    view.getUint8(3) !== 0x46 ||
+    view.getUint8(8) !== 0x57 ||
+    view.getUint8(9) !== 0x41 ||
+    view.getUint8(10) !== 0x56 ||
+    view.getUint8(11) !== 0x45
+  ) {
+    return;
+  }
+  let offset = 12;
+  while (offset + 8 <= bytes.byteLength) {
+    const chunkSize = view.getUint32(offset + 4, true);
+    const body = offset + 8;
+    if (
+      view.getUint8(offset) === 0x66 && // 'f'
+      view.getUint8(offset + 1) === 0x6d && // 'm'
+      view.getUint8(offset + 2) === 0x74 && // 't'
+      view.getUint8(offset + 3) === 0x20 && // ' '
+      chunkSize >= 16 &&
+      body + 16 <= bytes.byteLength
+    ) {
+      const numChannels = view.getUint16(body + 2, true);
+      const sampleRate = view.getUint32(body + 4, true);
+      if (numChannels <= 0) {
+        throw new Error(`Invalid WAV channel count: ${numChannels}`);
+      }
+      if (sampleRate <= 0) {
+        throw new Error(`Invalid WAV sample rate: ${sampleRate}`);
+      }
+      return;
+    }
+    offset = body + chunkSize + (chunkSize & 1);
+  }
+}
+
 export async function decodeAudioBytesToSamples(
   bytes: Uint8Array,
   samplingRate: number
@@ -538,9 +562,21 @@ export async function decodeAudioBytesToSamples(
   if (!bytes.length) {
     throw new Error("Audio input is empty");
   }
+  if (!Number.isFinite(samplingRate) || samplingRate <= 0) {
+    throw new Error(`Invalid target sample rate: ${samplingRate}`);
+  }
 
   const wav = parseWavBytes(bytes);
-  if (!wav) return decodeToMonoSamples(bytes, samplingRate);
+  if (!wav) {
+    assertValidRiffWaveFmt(bytes);
+    return decodeToMonoSamples(bytes, samplingRate);
+  }
+  if (!Number.isFinite(wav.sampleRate) || wav.sampleRate <= 0) {
+    throw new Error(`Invalid WAV sample rate: ${wav.sampleRate}`);
+  }
+  if (!Number.isInteger(wav.numChannels) || wav.numChannels <= 0) {
+    throw new Error(`Invalid WAV channel count: ${wav.numChannels}`);
+  }
 
   const mono = mixToMono(wav.samples, wav.numChannels);
   return resampleLinear(mono, wav.sampleRate, samplingRate);

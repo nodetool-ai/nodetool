@@ -130,7 +130,11 @@ import {
   MAX_COMPARE_IMAGES,
   MAX_UNDERSTAND_VIDEO_TOKENS
 } from "./media.specs.js";
-import { assetUriForBareId, ownedStorageReference } from "./storage-reference.js";
+import {
+  assetUriForBareId,
+  isStorageReference,
+  ownedStorageReference
+} from "./storage-reference.js";
 import {
   parseOptionalDirectoryParam,
   resolveOwnedProjectIdParam
@@ -143,6 +147,7 @@ import {
   parseModelArgs,
   predictionError,
   readWorkspaceOrAssetFile,
+  resolveOwnedMediaSource,
   textPart,
   transcribeAudio
 } from "./media-text.js";
@@ -1550,9 +1555,15 @@ function parseJudgeModelArgs(
 }
 
 function videoPart(source: string): MessageContent {
+  const trimmed = source.trim();
   return {
     type: "video",
-    video: { type: "video", uri: normalizeMediaSource(source) }
+    video: {
+      type: "video",
+      uri: isStorageReference(trimmed)
+        ? trimmed
+        : normalizeMediaSource(trimmed)
+    }
   };
 }
 
@@ -1574,7 +1585,12 @@ async function judgeCall(
       strict_image_evidence:
         content.some((part) => part.type === "image_url") ||
         Boolean(requiredImages?.length),
-      required_images: requiredImages?.map(normalizeMediaSource)
+      required_images: requiredImages?.map((source) => {
+        const trimmed = source.trim();
+        return isStorageReference(trimmed)
+          ? trimmed
+          : normalizeMediaSource(trimmed);
+      })
     }
   })) as Message;
   return messageText(result);
@@ -1658,6 +1674,8 @@ const critiqueImage: CapabilityExport = {
     const brief = params["brief"];
     if (!isNonEmptyString(image)) return { error: "image is required" };
     if (!isNonEmptyString(brief)) return { error: "brief is required" };
+    const ownedImage = await resolveOwnedMediaSource(run, image);
+    if (!ownedImage.ok) return { error: ownedImage.error };
 
     const prompt =
       `You are a demanding art director reviewing one image against a brief.` +
@@ -1678,7 +1696,7 @@ const critiqueImage: CapabilityExport = {
     try {
       const text = await judgeCall(run, m, [
         textPart(prompt),
-        imagePart(image)
+        imagePart(ownedImage.uri)
       ]);
       const critique = parseCritique(text);
       if (!critique) {
@@ -1746,6 +1764,15 @@ const compareImages: CapabilityExport = {
       };
     }
     if (!isNonEmptyString(brief)) return { error: "brief is required" };
+    const candidates = images.map(String);
+    const resolvedByCandidate = new Map<string, string>();
+    const resolvedImages: string[] = [];
+    for (const candidate of candidates) {
+      const owned = await resolveOwnedMediaSource(run, candidate);
+      if (!owned.ok) return { error: owned.error };
+      resolvedByCandidate.set(candidate, owned.uri);
+      resolvedImages.push(owned.uri);
+    }
 
     const prompt =
       `You are judging which of two images better fulfills a creative brief.` +
@@ -1763,9 +1790,13 @@ const compareImages: CapabilityExport = {
         const text = await judgeCall(
           run,
           m,
-          [textPart(prompt), imagePart(first), imagePart(second)],
+          [
+            textPart(prompt),
+            imagePart(resolvedByCandidate.get(first) ?? first),
+            imagePart(resolvedByCandidate.get(second) ?? second)
+          ],
           JUDGE_MAX_TOKENS,
-          images.map(String)
+          resolvedImages
         );
         const verdict = parsePairVerdict(text);
         if (!verdict) {
@@ -1859,6 +1890,8 @@ const scoreImageAdherence: CapabilityExport = {
     const brief = params["brief"];
     if (!isNonEmptyString(image)) return { error: "image is required" };
     if (!isNonEmptyString(brief)) return { error: "brief is required" };
+    const ownedImage = await resolveOwnedMediaSource(run, image);
+    if (!ownedImage.ok) return { error: ownedImage.error };
 
     try {
       let questions = Array.isArray(params["questions"])
@@ -1881,7 +1914,7 @@ const scoreImageAdherence: CapabilityExport = {
             )
           ],
           JUDGE_MAX_TOKENS,
-          [image]
+          [ownedImage.uri]
         );
         const parsed = extractJSON(decomposeText);
         const list = isRecord(parsed) ? parsed["questions"] : parsed;
@@ -1906,7 +1939,7 @@ const scoreImageAdherence: CapabilityExport = {
             `\n\nRespond with JSON only:` +
             `\n{"answers": [{"id": "q1", "question": "...", "answer": "yes" | "no", "note": "..."}]}`
         ),
-        imagePart(image)
+        imagePart(ownedImage.uri)
       ]);
       const parsed = extractJSON(answerText);
       const rawAnswers: unknown = isRecord(parsed) ? parsed["answers"] : null;
@@ -2009,6 +2042,8 @@ const understandVideo: CapabilityExport = {
     if (!isNonEmptyString(video)) {
       return { error: "video is required" };
     }
+    const ownedVideo = await resolveOwnedMediaSource(run, video);
+    if (!ownedVideo.ok) return { error: ownedVideo.error };
     const promptParam = params["prompt"];
     const prompt = isNonBlankString(promptParam)
       ? promptParam
@@ -2024,7 +2059,7 @@ const understandVideo: CapabilityExport = {
       const text = await judgeCall(
         run,
         m,
-        [textPart(prompt), videoPart(video)],
+        [textPart(prompt), videoPart(ownedVideo.uri)],
         maxTokens
       );
       return {

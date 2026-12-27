@@ -15,6 +15,7 @@ import {
   Script,
   Storyboard,
   TimelineSequence,
+  Workflow,
   moveDocumentToProject,
   saveAssetInProject,
   type ProjectMemberType
@@ -89,7 +90,7 @@ async function referencesInProject(
   userId: string,
   projectId: string
 ): Promise<Set<string>> {
-  const [boards, scriptRows, timelines, sketches, apps, jsRows, assetRows] =
+  const [boards, scriptRows, timelines, sketches, apps, jsRows, workflows, assetRows] =
     await Promise.all([
       Storyboard.listByProject(projectId, userId, ALL_ROWS),
       Script.listByProject(projectId, userId, ALL_ROWS),
@@ -97,6 +98,7 @@ async function referencesInProject(
       ImageDocument.listByProject(projectId, userId, ALL_ROWS),
       Application.listByProject(projectId, userId, ALL_ROWS),
       JsScript.listByProject(projectId, userId, ALL_ROWS),
+      Workflow.listForProjects(userId, [projectId]),
       Asset.listByProject(userId, projectId)
     ]);
   const found = new Set<string>();
@@ -106,6 +108,19 @@ async function referencesInProject(
   for (const row of sketches) {
     for (const id of findAssetReferences(parseDocument(row.document))) found.add(id);
     if (row.thumbnail_asset_id) found.add(row.thumbnail_asset_id);
+  }
+  for (const row of workflows) {
+    // SAFETY: graph, app_doc, settings, thumbnail and thumbnail_url are JSON-serializable workflow fields.
+    const workflowJson = JSON.parse(
+      JSON.stringify({
+        graph: row.graph ?? null,
+        app_doc: row.app_doc ?? null,
+        settings: row.settings ?? null,
+        thumbnail: row.thumbnail ?? null,
+        thumbnail_url: row.thumbnail_url ?? null
+      })
+    ) as DocumentJson;
+    for (const id of findAssetReferences(workflowJson)) found.add(id);
   }
   for (const row of assetRows) {
     if (!row.metadata) continue;

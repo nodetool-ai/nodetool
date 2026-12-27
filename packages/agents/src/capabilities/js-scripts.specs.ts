@@ -11,22 +11,9 @@
 import type { CapabilitySpec } from "./types.js";
 import type { JsonSchema } from "@nodetool-ai/runtime";
 import { renameProperty } from "./rename.js";
+import { SAVE_TYPE_PROPERTY, VERSION_LIMIT_PROPERTY } from "./document-versions.js";
 
 /** Snapshots one `list_js_script_versions` call returns unless asked otherwise. */
-export const DEFAULT_VERSION_LIMIT = 20;
-
-/** Ceiling on that limit, so one call cannot walk a whole history. */
-export const MAX_VERSION_LIMIT = 100;
-
-export const SAVE_TYPE_PROPERTY = {
-  type: "string" as const,
-  enum: ["manual", "autosave", "restore"],
-  description:
-    "Only versions of this kind: 'manual' (a save someone asked for), " +
-    "'autosave' (taken on a document write), 'restore' (the pre-restore " +
-    "snapshot). Omit for all of them."
-};
-
 /** How deep a chain of script invocations may go before it is refused. */
 export const MAX_JS_SCRIPT_DEPTH = 4;
 
@@ -334,10 +321,7 @@ export const LIST_JS_SCRIPT_VERSIONS_SCHEMA: JsonSchema = {
   properties: {
     js_script_id: VERSION_SCRIPT_ID,
     save_type: SAVE_TYPE_PROPERTY,
-    limit: {
-      type: "number",
-      description: `Max versions to return (default ${DEFAULT_VERSION_LIMIT}, max ${MAX_VERSION_LIMIT}).`
-    }
+    limit: VERSION_LIMIT_PROPERTY
   },
   required: ["js_script_id"]
 };

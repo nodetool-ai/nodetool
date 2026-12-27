@@ -119,4 +119,80 @@ describe("JS script CLI contracts", () => {
     expect(tested.status, tested.stderr + tested.stdout).toBe(0);
     expect(JSON.parse(tested.stdout)).toMatchObject({ ok: true, passed: 1, failed: 0 });
   }, 60_000);
+
+  it("installs the sandbox catalog and pack validation options during debug", () => {
+    const directory = workspace();
+    const fixture = resolve(
+      import.meta.dirname,
+      "fixtures/js-script-timeline-pack.json"
+    );
+    const out = join(directory, "bundle");
+    const debug = run(
+      directory,
+      "debug",
+      fixture,
+      "--interact",
+      JSON.stringify([{ tool: "test", input: {} }]),
+      "--out",
+      out,
+      "--json"
+    );
+    // The fixture imports `@nodetool-ai/sandbox-timeline` (proving the sandbox
+    // catalog is installed before bridge interactions run) and reads the
+    // untyped `_document` property (proving pack `.d.ts` validation options
+    // reach `buildJsScriptDebugReport`).
+    expect(debug.status, debug.stderr + debug.stdout).toBe(1);
+    const report = JSON.parse(debug.stdout);
+    expect(report.interactions[0]).toMatchObject({
+      ok: true,
+      result: { ok: true, passed: 1, failed: 0 }
+    });
+    expect(report.validation.ok).toBe(false);
+    expect(report.validation.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "js_script_type_error" })
+      ])
+    );
+    expect(report.finalValidation.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "js_script_type_error" })
+      ])
+    );
+  }, 60_000);
+
+  it("flushes piped --json output larger than 64 KB without truncation in test and debug", () => {
+    const directory = workspace();
+    const payload = "x".repeat(90_000);
+    const file = save(directory, {
+      schemaVersion: 1,
+      code: `await output("blob", "x".repeat(90000));`,
+      inputs: [],
+      outputs: [{ name: "blob", type: "str" }],
+      tests: [{ name: "large output", inputs: {}, expect: { blob: payload } }]
+    });
+
+    const tested = run(directory, "test", file, "--json");
+    expect(tested.status, tested.stderr).toBe(0);
+    const testReport = JSON.parse(tested.stdout);
+    expect(testReport.ok).toBe(true);
+    expect(testReport.results[0].outputs.blob).toHaveLength(90_000);
+
+    const out = join(directory, "bundle");
+    const debug = run(
+      directory,
+      "debug",
+      file,
+      "--interact",
+      JSON.stringify([{ tool: "run", input: { inputs: {} } }]),
+      "--out",
+      out,
+      "--json"
+    );
+    expect(debug.status, debug.stderr).toBe(0);
+    const debugReport = JSON.parse(debug.stdout);
+    expect(debugReport.verdict.ok).toBe(true);
+    expect(debugReport.interactions[0].result.run.outputs.blob).toHaveLength(
+      90_000
+    );
+  }, 60_000);
 });

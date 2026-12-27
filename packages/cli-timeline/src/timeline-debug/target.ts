@@ -13,7 +13,7 @@
  * still readable.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { timelineDocument, type TimelineDocument } from "@nodetool-ai/protocol/api-schemas/timeline.js";
+import type { TimelineDocument } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import type { TimelineDebugTarget } from "@nodetool-ai/execution/timeline-debug";
 import {
   isBoolean,
@@ -104,11 +104,18 @@ function asDocument(raw: JsonValue): TimelineDocument {
   if (record.tempo !== undefined) {
     document.tempo = record.tempo as TimelineDocument["tempo"];
   }
+  if (record.master !== undefined) {
+    document.master = record.master as TimelineDocument["master"];
+  }
+  if (record.music !== undefined) {
+    document.music = record.music as TimelineDocument["music"];
+  }
   if (record.camera2d !== undefined) {
     document.camera2d = record.camera2d as TimelineDocument["camera2d"];
   }
-  if ("workingColorSpaceVersion" in record) {
-    document.workingColorSpaceVersion = timelineDocument.shape.workingColorSpaceVersion.parse(record.workingColorSpaceVersion);
+  if (record.workingColorSpaceVersion !== undefined) {
+    document.workingColorSpaceVersion =
+      record.workingColorSpaceVersion as TimelineDocument["workingColorSpaceVersion"];
   }
   return document;
 }

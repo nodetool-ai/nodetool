@@ -19,6 +19,8 @@ interface TimelineSurfaceProps {
   active: boolean;
   /** The workspace tab. Without one (the Studio route) there is no bar. */
   tab?: WorkspaceTab;
+  /** Hide NodeTool's built-in assistant UI (e.g. when embedded in Pi Roam). */
+  hideAssistant?: boolean;
 }
 
 /**
@@ -37,7 +39,13 @@ interface TimelineSurfaceProps {
  * `+ New` menu started is what a refresh or a reopened tab lands on. The
  * host brings its own instance, so setup writes persist while the flow is up.
  */
-const TimelineSurface = ({ refId, mode, active, tab }: TimelineSurfaceProps) => {
+const TimelineSurface = ({
+  refId,
+  mode,
+  active,
+  tab,
+  hideAssistant = false
+}: TimelineSurfaceProps) => {
   const { t } = useTranslation();
   // Keyed by sequence, so a finished flow does not carry over to another one.
   const [finishedId, setFinishedId] = useState<string | null>(null);
@@ -89,7 +97,13 @@ const TimelineSurface = ({ refId, mode, active, tab }: TimelineSurfaceProps) => 
   // Keyed by sequence: switching sequences unmounts the editor, and its
   // closing autosave flush writes the previous sequence's pending edits.
   return (
-    <TimelineEditor key={refId} sequenceId={refId} active={active} tab={tab} />
+    <TimelineEditor
+      key={refId}
+      sequenceId={refId}
+      active={active}
+      tab={tab}
+      hideAssistant={hideAssistant}
+    />
   );
 };
 

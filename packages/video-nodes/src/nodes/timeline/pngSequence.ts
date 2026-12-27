@@ -83,8 +83,16 @@ class StoredZipWriter {
   private readonly entries: ZipEntry[] = [];
   private offset = 0;
   private pending: Promise<void> = Promise.resolve();
+  private streamError: Error | null = null;
+  private aborted = false;
 
-  constructor(private readonly stream: WriteStream) {}
+  constructor(private readonly stream: WriteStream) {
+    this.stream.on("error", (error: Error) => {
+      if (!this.streamError) {
+        this.streamError = error;
+      }
+    });
+  }
 
   add(name: string, data: Buffer): void {
     const nameBytes = Buffer.from(name, "utf8");
@@ -121,6 +129,9 @@ class StoredZipWriter {
   }
 
   async finish(): Promise<void> {
+    if (this.aborted) return;
+    if (this.streamError) throw this.streamError;
+
     const parts: Buffer[] = [];
     for (const entry of this.entries) {
       const record = Buffer.alloc(46 + entry.name.length);
@@ -158,22 +169,53 @@ class StoredZipWriter {
     this.write(central);
     this.write(end);
     await this.pending;
+    if (this.aborted) return;
+    if (this.streamError) throw this.streamError;
     await new Promise<void>((resolve, reject) => {
-      this.stream.end(() => resolve());
-      this.stream.once("error", reject);
+      const onError = (error: Error): void => {
+        if (!this.streamError) this.streamError = error;
+        reject(error);
+      };
+      this.stream.once("error", onError);
+      this.stream.end(() => {
+        this.stream.off("error", onError);
+        if (this.streamError) {
+          reject(this.streamError);
+        } else {
+          resolve();
+        }
+      });
     });
+  }
+
+  abort(): void {
+    this.aborted = true;
+    this.pending.catch(() => undefined);
+    this.stream.destroy();
   }
 
   /** Queue a chunk, keeping the backpressure wait off the caller's hot path. */
   private write(chunk: Buffer): void {
-    this.pending = this.pending.then(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          this.stream.write(chunk, (error) =>
-            error ? reject(error) : resolve()
-          );
-        })
-    );
+    if (this.aborted || this.streamError) return;
+    this.pending = this.pending.then(() => {
+      if (this.aborted || this.streamError) return;
+      return new Promise<void>((resolve, reject) => {
+        this.stream.write(chunk, (error) => {
+          if (error) {
+            if (this.aborted) {
+              resolve();
+            } else {
+              if (!this.streamError) this.streamError = error;
+              reject(error);
+            }
+          } else {
+            resolve();
+          }
+        });
+      });
+    });
+    // Prevent unhandled rejections if the stream errors or aborts before finish() awaits pending.
+    this.pending.catch(() => undefined);
   }
 }
 
@@ -210,6 +252,7 @@ export function openPngZipWriter(opts: {
       count += 1;
     },
     async finish(): Promise<void> {
+      if (aborted) return;
       const manifest: PngSequenceManifest = {
         format: "png_sequence",
         fps,
@@ -227,7 +270,7 @@ export function openPngZipWriter(opts: {
     },
     abort(): void {
       aborted = true;
-      stream.destroy();
+      zip.abort();
     }
   };
 }

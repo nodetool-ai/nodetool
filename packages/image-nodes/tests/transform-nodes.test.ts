@@ -214,6 +214,84 @@ describe.skipIf(!hasGpu)("nodetool.image.* transform GPU migration", () => {
     expect(data[q + 2]).toBeLessThan(40);
   });
 
+  it("Paste clips overhanging overlay at 1:1 scale without mispositioning or squishing", async () => {
+    // 16×16 green base; 8×8 overlay whose left 4 columns are red and right 4
+    // columns are blue. Pasting at left=12, top=12 should leave [0..11] green
+    // and show only the overlay's left 4 columns (red) at [12..15].
+    const node = makeNode(PasteNode, {
+      image: imageRefOf(await solidPng(16, 16, { r: 0, g: 255, b: 0, alpha: 255 })),
+      paste: imageRefOf(await twoTonePng(8, 8)),
+      left: 12,
+      top: 12
+    });
+    const data = expectRawRgba((await node.process()).output, 16, 16);
+    const at = (x: number, y: number) => (y * 16 + x) * 4;
+    // Pixel just left of the paste boundary must still be the green base.
+    const before = at(11, 13);
+    expect(data[before]).toBeLessThan(40);
+    expect(data[before + 1]).toBeGreaterThan(200);
+    expect(data[before + 2]).toBeLessThan(40);
+    // Pixel just inside the paste boundary gets the red left half of the overlay.
+    const inside = at(13, 13);
+    expect(data[inside]).toBeGreaterThan(200);
+    expect(data[inside + 1]).toBeLessThan(40);
+    expect(data[inside + 2]).toBeLessThan(40);
+    // Rightmost column (x=15) is still within the overlay's left 4 columns (red),
+    // proving the blue right half was clipped rather than squished into the canvas.
+    const edge = at(15, 13);
+    expect(data[edge]).toBeGreaterThan(200);
+    expect(data[edge + 1]).toBeLessThan(40);
+    expect(data[edge + 2]).toBeLessThan(40);
+  });
+
+  it("Paste clips an oversized overlay at 1:1 scale instead of squishing it", async () => {
+    // 12×12 green base; 24×24 two-tone overlay (left 12 cols red, right 12 cols blue).
+    // Pasted at (0, 0), the visible 12×12 region must be entirely red (right half clipped).
+    const node = makeNode(PasteNode, {
+      image: imageRefOf(await solidPng(12, 12, { r: 0, g: 255, b: 0, alpha: 255 })),
+      paste: imageRefOf(await twoTonePng(24, 24)),
+      left: 0,
+      top: 0
+    });
+    const data = expectRawRgba((await node.process()).output, 12, 12);
+    const at = (x: number, y: number) => (y * 12 + x) * 4;
+    const rightEdge = at(11, 6);
+    expect(data[rightEdge]).toBeGreaterThan(200);
+    expect(data[rightEdge + 2]).toBeLessThan(40);
+  });
+
+  it("Paste returns the unchanged base when left or top is outside base bounds", async () => {
+    const node = makeNode(PasteNode, {
+      image: imageRefOf(await solidPng(8, 8, { r: 255, g: 0, b: 0, alpha: 255 })),
+      paste: imageRefOf(await solidPng(4, 4, { r: 0, g: 0, b: 255, alpha: 255 })),
+      left: 8,
+      top: 0
+    });
+    const data = expectRawRgba((await node.process()).output, 8, 8);
+    for (let i = 0; i < data.length; i += 4) {
+      expect(data[i]).toBe(255);
+      expect(data[i + 1]).toBe(0);
+      expect(data[i + 2]).toBe(0);
+    }
+  });
+
+  it("Paste treats non-finite coordinates as 0", async () => {
+    const node = makeNode(PasteNode, {
+      image: imageRefOf(await solidPng(8, 8, { r: 255, g: 0, b: 0, alpha: 255 })),
+      paste: imageRefOf(await solidPng(4, 4, { r: 0, g: 0, b: 255, alpha: 255 })),
+      left: Number.NaN,
+      top: Number.NaN
+    });
+    const data = expectRawRgba((await node.process()).output, 8, 8);
+    const at = (x: number, y: number) => (y * 8 + x) * 4;
+    const p = at(1, 1);
+    expect(data[p]).toBeLessThan(40);
+    expect(data[p + 2]).toBeGreaterThan(200);
+    const q = at(6, 6);
+    expect(data[q]).toBeGreaterThan(200);
+    expect(data[q + 2]).toBeLessThan(40);
+  });
+
   it("RotateAndFlip arbitrary angle expands the canvas with transparent corners", async () => {
     const node = makeNode(RotateAndFlipNode, {
       image: imageRefOf(await solidPng(16, 16, { r: 255, g: 0, b: 0, alpha: 255 })),

@@ -25,9 +25,16 @@ interface SketchSurfaceProps {
   active: boolean;
   /** The workspace tab, whose document bar tops the surface. */
   tab: WorkspaceTab;
+  /** Saves nothing, for a person who may only view the document. */
+  readOnly?: boolean;
 }
 
-const SketchSurface = ({ refId, active, tab }: SketchSurfaceProps) => {
+const SketchSurface = ({
+  refId,
+  active,
+  tab,
+  readOnly = false
+}: SketchSurfaceProps) => {
   // While the flow covers the editor, the editor's window shortcuts would act
   // on the hidden document, so they are suspended until it hands back.
   const [covered, setCovered] = useState(false);
@@ -38,6 +45,7 @@ const SketchSurface = ({ refId, active, tab }: SketchSurfaceProps) => {
       suspendKeyboardShortcuts={covered}
       overlay={<ImageSetupOverlay onCoveringChange={setCovered} />}
       documentBar={workspaceDocumentBar(tab)}
+      readOnly={readOnly}
     />
   );
 };

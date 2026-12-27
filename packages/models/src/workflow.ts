@@ -4,7 +4,8 @@
  * Port of Python's `nodetool.models.workflow`.
  */
 
-import { eq, and, desc, or, isNull, lt, inArray, count, max, sql, type SQL } from "drizzle-orm";
+import { eq, and, desc, or, isNull, lt, inArray, like, count, max, sql, type SQL } from "drizzle-orm";
+import { AmbiguousResourceIdError } from "@nodetool-ai/models-core";
 import { projectScopeCondition } from "./project-scope.js";
 import {
   DBModel,
@@ -34,7 +35,7 @@ import {
   type DocumentFileLocation,
   type DocumentFileSync
 } from "./document-file-sync.js";
-import type { GraphLink } from "@nodetool-ai/protocol";
+import { isShortResourceId, type GraphLink } from "@nodetool-ai/protocol";
 import type { WorkflowRunMode } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 import { workflowCollaborators, workflowShares } from "./schema/workflow-sharing.js";
 import { shareRoleLimits } from "./schema/document-sharing.js";
@@ -548,12 +549,39 @@ export class Workflow extends DBModel {
     userId: string,
     workflowId: string
   ): Promise<Workflow | null> {
-    const wf = await Workflow.get<Workflow>(workflowId);
-    if (!wf) return null;
-    if (wf.user_id === userId || wf.access === "public") return wf;
-    const grant = await WorkflowCollaborator.findFor(wf.id, userId);
-    if (grant) return wf;
-    return null;
+    const wf = await Workflow.getExact<Workflow>(workflowId);
+    if (wf) {
+      if (wf.user_id === userId || wf.access === "public") return wf;
+      const grant = await WorkflowCollaborator.findFor(wf.id, userId);
+      return grant ? wf : null;
+    }
+    if (!isShortResourceId(workflowId)) return null;
+    const db = getPortableDb();
+    const grantedIds = db
+      .select({ id: workflowCollaborators.workflow_id })
+      .from(workflowCollaborators)
+      .where(eq(workflowCollaborators.user_id, userId));
+    const matches = await db
+      .select()
+      .from(workflows)
+      .where(
+        and(
+          like(workflows.id, `${workflowId}%`),
+          or(
+            eq(workflows.user_id, userId),
+            eq(workflows.access, "public"),
+            inArray(workflows.id, grantedIds)
+          )
+        )
+      )
+      .limit(2);
+    if (matches.length > 1) {
+      throw new AmbiguousResourceIdError(
+        workflowId,
+        `short id "${workflowId}" matches more than one row; use the full id`
+      );
+    }
+    return matches[0] ? new Workflow(matches[0]) : null;
   }
 
   /**
@@ -564,11 +592,43 @@ export class Workflow extends DBModel {
     userId: string,
     workflowId: string
   ): Promise<Workflow | null> {
-    const wf = await Workflow.get<Workflow>(workflowId);
-    if (!wf) return null;
-    if (wf.user_id === userId) return wf;
-    const grant = await WorkflowCollaborator.findFor(wf.id, userId);
-    return grant?.role === "editor" ? wf : null;
+    const wf = await Workflow.getExact<Workflow>(workflowId);
+    if (wf) {
+      if (wf.user_id === userId) return wf;
+      const grant = await WorkflowCollaborator.findFor(wf.id, userId);
+      return grant?.role === "editor" ? wf : null;
+    }
+    if (!isShortResourceId(workflowId)) return null;
+    const db = getPortableDb();
+    const editableIds = db
+      .select({ id: workflowCollaborators.workflow_id })
+      .from(workflowCollaborators)
+      .where(
+        and(
+          eq(workflowCollaborators.user_id, userId),
+          eq(workflowCollaborators.role, "editor")
+        )
+      );
+    const matches = await db
+      .select()
+      .from(workflows)
+      .where(
+        and(
+          like(workflows.id, `${workflowId}%`),
+          or(
+            eq(workflows.user_id, userId),
+            inArray(workflows.id, editableIds)
+          )
+        )
+      )
+      .limit(2);
+    if (matches.length > 1) {
+      throw new AmbiguousResourceIdError(
+        workflowId,
+        `short id "${workflowId}" matches more than one row; use the full id`
+      );
+    }
+    return matches[0] ? new Workflow(matches[0]) : null;
   }
 
   /**
@@ -590,9 +650,9 @@ export class Workflow extends DBModel {
     id: string,
     options: { deletedWithProject?: string } = {}
   ): Promise<boolean> {
-    return changingAccess([{ kind: "workflow", id }], async () => {
-      const wf = await Workflow.getForUser<Workflow>(userId, id);
-      if (!wf) return false;
+    const wf = await Workflow.getForUser<Workflow>(userId, id);
+    if (!wf) return false;
+    return changingAccess([{ kind: "workflow", id: wf.id }], async () => {
       // `id` may be a 12-character prefix; the rows below key on the full id.
       // The row, its versions, grants and references go in one transaction,
       // with the copy kept for a restore (PRD D4).

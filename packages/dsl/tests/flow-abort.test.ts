@@ -1,7 +1,11 @@
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { resetDefaultFlow, startFlow, type Flow } from "../src/flow/core.js";
 import { invoke } from "../src/flow/invoke.js";
-import { invokeStream } from "../src/flow/streaming.js";
+import {
+  BoundedQueue,
+  EmissionCancelledError,
+  invokeStream
+} from "../src/flow/streaming.js";
 import { buildTestRegistry, lifecycle } from "./flow-nodes.js";
 
 const registry = buildTestRegistry();
@@ -149,5 +153,39 @@ describe("streaming abort", () => {
     await expect(stream.next()).rejects.toMatchObject({ name: "AbortError" });
     // The node's generator never started, so its cleanup never ran.
     expect(lifecycle.cleanedUp).toEqual([]);
+  });
+
+  test("aborting a full-queue run-contract producer stops it and preempts buffered items", async () => {
+    const controller = new AbortController();
+    const stream = invokeStream(
+      "nodetool.flowtest.Flood",
+      { count: 1000 },
+      { flow, signal: controller.signal, maxQueuedEmissions: 2 }
+    );
+    const first = await stream.next();
+    expect(first).toEqual({
+      done: false,
+      value: { slot: "value", value: 0 }
+    });
+    // Let the producer fill the queue and block on push().
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    controller.abort();
+    await expect(stream.next()).rejects.toMatchObject({ name: "AbortError" });
+    expect(lifecycle.emitted).toBeLessThan(10);
+  });
+
+  test("BoundedQueue.fail() rejects blocked and future pushes and preempts buffered items", async () => {
+    const queue = new BoundedQueue<number>(2);
+    await queue.push(1);
+    await queue.push(2);
+    const blockedPush = queue.push(3);
+
+    const err = new Error("aborted");
+    queue.fail(err);
+
+    await expect(blockedPush).rejects.toBeInstanceOf(EmissionCancelledError);
+    await expect(queue.push(4)).rejects.toBeInstanceOf(EmissionCancelledError);
+    const iter = queue[Symbol.asyncIterator]();
+    await expect(iter.next()).rejects.toBe(err);
   });
 });

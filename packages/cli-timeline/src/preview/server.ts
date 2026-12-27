@@ -24,8 +24,8 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname } from "node:path";
-import { timingSafeEqual } from "node:crypto";
 import { isString } from "@nodetool-ai/cli-common/predicates";
+import { hasPreviewAccess } from "@nodetool-ai/cli-common/preview-access";
 import type { PreviewSource } from "./source.js";
 import { previewPage } from "./page.js";
 
@@ -97,22 +97,6 @@ function parseScale(value: string | null, fallback: number): number {
     throw new HttpError(400, `scale must be a number in (0, 1] (got "${value}").`);
   }
   return scale;
-}
-
-function sameToken(given: string, expected: string): boolean {
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function cookieToken(req: IncomingMessage): string | undefined {
-  for (const part of (req.headers.cookie ?? "").split(";")) {
-    const [name, ...rest] = part.trim().split("=");
-    if (name === COOKIE) {
-      return decodeURIComponent(rest.join("="));
-    }
-  }
-  return undefined;
 }
 
 function send(
@@ -308,21 +292,20 @@ export function createPreviewHandler(
   };
 
   return async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://preview.invalid");
+    let pathname = req.url ?? "/";
     try {
+      let url: URL;
+      try {
+        url = new URL(req.url ?? "/", "http://preview.invalid");
+      } catch {
+        throw new HttpError(400, "Malformed request URL.");
+      }
+      pathname = url.pathname;
       if (req.method !== "GET" && req.method !== "HEAD") {
         throw new HttpError(405, "The preview server only answers GET.");
       }
-      if (options.token !== undefined) {
-        const given = url.searchParams.get("token");
-        if (given !== null && sameToken(given, options.token)) {
-          res.setHeader("Set-Cookie", `${COOKIE}=${encodeURIComponent(options.token)}; HttpOnly; SameSite=Strict; Path=/`);
-        } else {
-          const cookie = cookieToken(req);
-          if (cookie === undefined || !sameToken(cookie, options.token)) {
-            throw new HttpError(401, "Open the URL the preview command printed: it carries the access token.");
-          }
-        }
+      if (options.token !== undefined && !hasPreviewAccess(req, res, url, options.token, COOKIE)) {
+        throw new HttpError(401, "Open the URL the preview command printed: it carries the access token.");
       }
       await route(req, res, url);
     } catch (error) {
@@ -333,7 +316,7 @@ export function createPreviewHandler(
         ? error.message
         : "The preview failed. The terminal running nodetool timeline preview shows the error.";
       if (!(error instanceof HttpError)) {
-        log(`Error on ${url.pathname}: ${error instanceof Error ? error.message : String(error)}`);
+        log(`Error on ${pathname}: ${error instanceof Error ? error.message : String(error)}`);
       }
       if (!res.headersSent) sendJson(res, status, { error: message });
       else res.end();
@@ -353,7 +336,16 @@ export async function startPreviewServer(
   options: PreviewServerOptions & { host: string; port: number }
 ): Promise<StartedPreviewServer> {
   const handler = createPreviewHandler(options);
-  const server = createServer((req, res) => { void handler(req, res); });
+  const server = createServer((req, res) => {
+    void handler(req, res).catch(() => {
+      if (!res.headersSent) {
+        res.writeHead(500);
+      }
+      if (!res.writableEnded) {
+        res.end();
+      }
+    });
+  });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(options.port, options.host, () => {

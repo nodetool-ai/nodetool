@@ -3100,7 +3100,7 @@ export class ProcessingContext implements RuntimeNodeContext {
    * returns `null` when that interface is not configured.
    */
   async listFolderAssets(folderId: string): Promise<FolderAssetEntry[] | null> {
-    const fn = this._modelInterfaces?.listFolderAssets;
+    const fn = this.modelInterfaces()?.listFolderAssets;
     if (!fn) {
       return null;
     }
@@ -3523,10 +3523,15 @@ export class ProcessingContext implements RuntimeNodeContext {
 
     // A concrete storage URI / http URL handed in directly.
     if (trimmed.includes("://") && !trimmed.startsWith("asset://")) {
-      for (const adapter of adapters) {
-        const direct = await tryStorageUri(adapter, trimmed);
-        if (direct) {
-          return { bytes: direct, attempts };
+      const enforceOwnership =
+        Boolean(options?.requireOwnedAsset) &&
+        this.hasModelInterface("getAssetInfo");
+      if (!enforceOwnership) {
+        for (const adapter of adapters) {
+          const direct = await tryStorageUri(adapter, trimmed);
+          if (direct) {
+            return { bytes: direct, attempts };
+          }
         }
       }
       if (/^https?:\/\//.test(trimmed)) {
@@ -3538,6 +3543,10 @@ export class ProcessingContext implements RuntimeNodeContext {
           attempts.push(`http error: ${trimmed} (${describeError(error)})`);
           return { bytes: null, attempts };
         }
+      }
+      if (enforceOwnership) {
+        attempts.push(`asset unavailable or not owned: ${trimmed}`);
+        return { bytes: null, attempts };
       }
     }
 
@@ -4145,12 +4154,18 @@ export class ProcessingContext implements RuntimeNodeContext {
 
   private static decodeAssetData(data: unknown): Uint8Array | null {
     if (data === null || data === undefined) return null;
-    if (data instanceof Uint8Array) return data;
-    if (Array.isArray(data) && data.every((v) => Number.isInteger(v))) {
+    if (data instanceof Uint8Array) return data.length > 0 ? data : null;
+    if (
+      Array.isArray(data) &&
+      data.length > 0 &&
+      data.every((v) => Number.isInteger(v))
+    ) {
       return new Uint8Array(data as number[]);
     }
     if (isString(data)) {
-      return Uint8Array.from(Buffer.from(data, "base64"));
+      if (data.length === 0) return null;
+      const decoded = Uint8Array.from(Buffer.from(data, "base64"));
+      return decoded.length > 0 ? decoded : null;
     }
     return null;
   }
@@ -4175,24 +4190,22 @@ export class ProcessingContext implements RuntimeNodeContext {
     if (decoded) return decoded;
 
     const uri = asset.uri;
-    if (isString(uri) && this.storage) {
-      const stored = await this.storage.retrieve(uri);
-      if (stored) return stored;
-    }
-    if (
-      isString(uri) &&
-      (uri.startsWith("asset://") ||
+    if (isString(uri)) {
+      if (
+        uri.startsWith("asset://") ||
         uri.startsWith("/api/storage/") ||
-        uri.startsWith("api/storage/"))
-    ) {
-      const isTempRoute =
-        uri.startsWith("/api/storage/temp/") ||
-        uri.startsWith("api/storage/temp/");
-      const { bytes } = await this.resolveAssetBytes(
-        uri,
-        isTempRoute ? undefined : { requireOwnedAsset: true }
-      );
-      if (bytes) return bytes;
+        uri.startsWith("api/storage/")
+      ) {
+        const isTempRoute = messageMedia.isTempStorageRoute(uri);
+        const { bytes } = await this.resolveAssetBytes(
+          uri,
+          isTempRoute ? undefined : { requireOwnedAsset: true }
+        );
+        if (bytes) return bytes;
+      } else if (this.storage && !this.hasModelInterface("getAssetInfo")) {
+        const stored = await this.storage.retrieve(uri);
+        if (stored) return stored;
+      }
     }
     // No usable uri but an asset_id is present: resolve directly by id.
     // resolveAssetBytes has its own HTTP fallback, so this works even without a

@@ -62,7 +62,7 @@ describe("runtime locations", () => {
     expect(runtimeLocations({ HOME: home, NODETOOL_HOST: "cli" }, { platform: "darwin" }).condaEnv).toBe(recorded);
   });
 
-  it.each(["null", "true", "- CONDA_ENV", "CONDA_ENV: 123", "CONDA_ENV: '   '"])("ignores settings without a usable conda path: %s", (settings) => {
+  it.each(["null", "true", "- CONDA_ENV", "CONDA_ENV: 123", "CONDA_ENV: '   '", "CONDA_ENV: [unterminated"])("ignores settings without a usable conda path: %s", (settings) => {
     const home = mkdtempSync(join(tmpdir(), "runtime-settings-"));
     directories.push(home);
     const dir = join(home, ".config", "nodetool");
@@ -70,6 +70,18 @@ describe("runtime locations", () => {
     writeFileSync(join(dir, "settings.yaml"), settings);
     expect(runtimeLocations({ HOME: home, NODETOOL_HOST: "cli" }, { platform: "linux" }).condaEnv)
       .toBe(posix.join(home, ".local", "share", "nodetool", "conda_env"));
+  });
+
+  it("falls back to the default conda path when settings.yaml cannot be read", () => {
+    const home = mkdtempSync(join(tmpdir(), "runtime-settings-"));
+    directories.push(home);
+    const settingsDir = join(home, ".config", "nodetool", "settings.yaml");
+    mkdirSync(settingsDir, { recursive: true });
+    const env: NodeJS.ProcessEnv = { HOME: home, NODETOOL_HOST: "cli" };
+    expect(runtimeLocations(env, { platform: "linux" }).condaEnv)
+      .toBe(posix.join(home, ".local", "share", "nodetool", "conda_env"));
+    expect(() => applyRuntimeEnv(env, { platform: "linux" })).not.toThrow();
+    expect(env["PATH"]).toContain(posix.join(home, ".local", "share", "nodetool", "conda_env", "bin"));
   });
 
   it("keeps desktop Windows and sudo Linux defaults separate from per-user CLI defaults", () => {

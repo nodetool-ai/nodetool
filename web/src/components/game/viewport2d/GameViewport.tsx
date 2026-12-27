@@ -15,7 +15,7 @@ import PanToolOutlinedIcon from "@mui/icons-material/PanToolOutlined";
 import SportsEsportsOutlinedIcon from "@mui/icons-material/SportsEsportsOutlined";
 import WallpaperIcon from "@mui/icons-material/Wallpaper";
 
-import { Box, Divider, FlexColumn, FlexRow, FONT_SIZE_SANS, SPACING, ToolbarIconButton } from "../../ui_primitives";
+import { Box, ToolbarDivider, FlexColumn, FlexRow, FONT_SIZE_SANS, SPACING, ToolbarIconButton } from "../../ui_primitives";
 import DockPanelHeader from "../../dock/DockPanelHeader";
 import { isMac } from "../../../utils/platform";
 import { useGameCommandHandlers, useGameCommandShortcut } from "../shell/useGameCommands";
@@ -497,10 +497,10 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
           <ToolbarIconButton icon={<PanToolOutlinedIcon fontSize="small" />} ariaLabel={t("screen_game.viewport.pan")}
             tooltip={mac ? t("screen_game.viewport.panMacHelp") : t("screen_game.viewport.panHelp")}
             aria-pressed={panTool} active={panTool} onClick={() => setPanTool((value) => !value)} />
-          <Divider orientation="vertical" flexItem sx={{ my: SPACING.sm, mx: SPACING.xs }} />
+          <ToolbarDivider />
           <ToolbarIconButton icon={<GridOnIcon fontSize="small" />} tooltip={t("screen_game.viewport.snap")} shortcut={snapShortcut}
             aria-pressed={snapToGrid} active={snapToGrid} onClick={() => setSnapToGrid((value) => !value)} />
-          <Divider orientation="vertical" flexItem sx={{ my: SPACING.sm, mx: SPACING.xs }} />
+          <ToolbarDivider />
           <FlexRow gap={SPACING.micro} align="center" role="group" aria-label={t("screen_game.viewport.overlays")}>
             {OVERLAY_TOGGLES.map((toggle) => <ToolbarIconButton key={toggle.key} icon={toggle.icon} tooltip={t(`screen_game.viewport.overlaysList.${toggle.labelKey}`)}
               aria-pressed={overlayState[toggle.key][0]} active={overlayState[toggle.key][0]}

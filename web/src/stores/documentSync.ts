@@ -363,6 +363,13 @@ export function flushDocumentDrafts(): Promise<void> | null {
   return pending.length > 0 ? Promise.all(pending).then(() => undefined) : null;
 }
 
+/** Whether an open editor holds edits the server has not accepted yet. */
+export function hasUnsavedDocumentDrafts(): boolean {
+  return [...subscribers.values()].some((entry) =>
+    [...entry.values()].some((subscriber) => subscriber.isDirty())
+  );
+}
+
 /** Test seam: drop every registration. */
 export function clearDocumentSyncSubscribers(): void {
   subscribers.clear();

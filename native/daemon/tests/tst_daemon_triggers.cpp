@@ -161,13 +161,27 @@ void testCronAndTimezones() {
     require(triggers::cronExprError("60 8 * * *").has_value(), "minute 60 rejected");
     require(triggers::cronExprError("*/0 * * * *").has_value(), "zero step rejected");
     require(!triggers::cronTimezoneError("UTC").has_value(), "UTC tz valid");
+    require(!triggers::cronTimezoneError("Z").has_value(), "Z tz valid");
     require(triggers::cronTimezoneError("Mars/Olympus_Mons").has_value(), "bogus tz rejected");
+
+    // Invalid timezone names must never accumulate in the static timezone cache (u09-04).
+    const std::size_t cacheBeforeInvalid = triggers::detail::cachedTimeZoneCountForTest();
+    for (int i = 0; i < 2000; ++i) {
+        const std::string bogus = "Invalid/Zone_" + std::to_string(i);
+        require(triggers::cronTimezoneError(bogus).has_value(), "bogus tz rejected in loop");
+    }
+    require(triggers::detail::cachedTimeZoneCountForTest() == cacheBeforeInvalid,
+            "invalid timezones must not grow timezone cache");
 
     const auto fri = mustIso("2026-01-02T08:00:00.000Z");
     const auto mon = triggers::nextCronFireMs("0 8 * * 1-5", "UTC", fri);
     require(mon.has_value(), "weekday cron next fire");
     require(triggers::isoFromMs(*mon) == "2026-01-05T08:00:00.000Z", "expected Monday 08:00Z, got " + triggers::isoFromMs(*mon));
 
+#if defined(_WIN32)
+    require(!triggers::cronTimezoneError("Europe/Berlin").has_value(), "Windows tzdb resolves Europe/Berlin");
+    require(!triggers::cronTimezoneError("America/New_York").has_value(), "Windows tzdb resolves America/New_York");
+#endif
     if (!triggers::cronTimezoneError("Europe/Berlin").has_value()) {
         const auto janAfter = mustIso("2026-01-10T06:00:00.000Z");
         const auto janFire = triggers::nextCronFireMs("0 8 * * *", "Europe/Berlin", janAfter);
@@ -189,6 +203,13 @@ void testCronAndTimezones() {
             require(nyWild.has_value() && triggers::isoFromMs(*nyWild) == "2026-03-08T07:30:00.000Z",
                     "NY spring-forward wildcard :30 skips missing 02:30 to 03:30 EDT (07:30Z), got " +
                         (nyWild ? triggers::isoFromMs(*nyWild) : "nullopt"));
+        }
+
+        if (!triggers::cronTimezoneError("Asia/Tokyo").has_value()) {
+            const auto tokyoAfter = mustIso("2026-05-01T22:00:00.000Z");
+            const auto tokyoFire = triggers::nextCronFireMs("0 8 * * *", "Asia/Tokyo", tokyoAfter);
+            require(tokyoFire.has_value() && triggers::isoFromMs(*tokyoFire) == "2026-05-01T23:00:00.000Z",
+                    "Tokyo 08:00 JST = 23:00Z prior day, got " + (tokyoFire ? triggers::isoFromMs(*tokyoFire) : "nullopt"));
         }
     }
 

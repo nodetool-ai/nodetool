@@ -140,4 +140,47 @@ describe("MinimaxTextToSpeechNode", () => {
       "invalid api key"
     );
   });
+
+  it("falls back to default speed, volume, and pitch on empty strings or NaN", async () => {
+    const { provider, context } = scriptedMinimax(OK);
+    await makeNode({
+      text: "Hi",
+      speed: "",
+      volume: "   ",
+      pitch: ""
+    }).process(context);
+    await makeNode({
+      text: "Hi",
+      speed: Number.NaN,
+      volume: "loud",
+      pitch: Number.NaN
+    }).process(context);
+
+    expect(provider.endpointCalls[0].input.voice_setting).toMatchObject({
+      speed: 1.0,
+      vol: 1.0,
+      pitch: 0
+    });
+    expect(provider.endpointCalls[1].input.voice_setting).toMatchObject({
+      speed: 1.0,
+      vol: 1.0,
+      pitch: 0
+    });
+  });
+
+  it("parses valid numeric strings for speed, volume, and pitch", async () => {
+    const { provider, context } = scriptedMinimax(OK);
+    await makeNode({
+      text: "Hi",
+      speed: "1.5",
+      volume: "2.5",
+      pitch: "-3"
+    }).process(context);
+
+    expect(provider.endpointCalls[0].input.voice_setting).toMatchObject({
+      speed: 1.5,
+      vol: 2.5,
+      pitch: -3
+    });
+  });
 });

@@ -159,6 +159,7 @@ export class TextGenerationNode extends BaseNode {
       dtype: normalizeOption(this.dtype),
       device: normalizeOption(this.device)
     });
+    signal?.throwIfAborted();
 
     const opts: Record<string, unknown> = {
       max_new_tokens: asNumber(this.max_new_tokens, 128),
@@ -174,8 +175,10 @@ export class TextGenerationNode extends BaseNode {
     // Interrupt the generation loop on abort; otherwise it runs to
     // max_new_tokens after the job is cancelled.
     const Stopper = (await loadTransformers()).InterruptableStoppingCriteria;
+    signal?.throwIfAborted();
     let cleanup = (): void => {};
     if (Stopper && signal) {
+      signal.throwIfAborted();
       const criteria = new Stopper();
       opts.stopping_criteria = criteria;
       const onAbort = (): void => criteria.interrupt();
@@ -184,7 +187,10 @@ export class TextGenerationNode extends BaseNode {
     }
     let raw: GenerationResult | GenerationResult[];
     try {
-      raw = await pipeline(prompt, opts);
+      raw = await pipeline(prompt, opts).catch((error: unknown) => {
+        signal?.throwIfAborted();
+        throw error;
+      });
     } finally {
       cleanup();
     }

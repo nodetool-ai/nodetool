@@ -1,8 +1,9 @@
 /** Changed files and functions, from git. */
 
 import { execFileSync } from "node:child_process";
-import { join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { formDigests, findForms } from "./forms.js";
+import { isWithin, pathUnderRoot, safeRealpath, toPosix } from "./project.js";
 
 function git(root: string, args: string[]): string {
   return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -10,6 +11,29 @@ function git(root: string, args: string[]): string {
 
 function split(output: string): string[] {
   return output.split("\0").filter((entry) => entry !== "");
+}
+
+function repoFile(root: string, top: string, entry: string): string {
+  const absolute = join(top, entry);
+  return pathUnderRoot(root, absolute) ?? absolute;
+}
+
+function repoRelativePath(root: string, top: string, path: string): string | null {
+  const resolvedPath = resolve(path);
+  let candidate: string;
+  if (isWithin(top, resolvedPath)) {
+    candidate = resolvedPath;
+  } else if (isWithin(root, resolvedPath)) {
+    candidate = join(safeRealpath(root), relative(resolve(root), resolvedPath));
+  } else {
+    candidate = join(safeRealpath(dirname(resolvedPath)), basename(resolvedPath));
+  }
+  const base = isWithin(top, candidate) ? resolve(top) : safeRealpath(top);
+  const rel = toPosix(relative(base, candidate));
+  if (rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel)) {
+    return null;
+  }
+  return rel;
 }
 
 export function toplevel(root: string): string {
@@ -32,7 +56,7 @@ export function statusChangedFiles(root: string): string[] {
     if (code.includes("D")) {
       continue;
     }
-    files.push(join(top, path));
+    files.push(repoFile(root, top, path));
   }
   return files;
 }
@@ -46,7 +70,7 @@ export function filesChangedSince(root: string, base: string): string[] {
   const top = toplevel(root);
   const tracked = split(git(root, ["diff", "--name-only", "-z", "--diff-filter=AMR", base]));
   const untracked = split(git(root, ["ls-files", "-z", "--others", "--exclude-standard"]));
-  return [...new Set([...tracked, ...untracked])].map((path) => join(top, path));
+  return [...new Set([...tracked, ...untracked])].map((path) => repoFile(root, top, path));
 }
 
 function sourceAt(root: string, base: string, repoPath: string): string | null {
@@ -69,9 +93,9 @@ export function formsChangedSince(
   source: string
 ): Set<string> {
   const top = toplevel(root);
-  const repoPath = path.slice(top.length + 1).split("\\").join("/");
+  const repoPath = repoRelativePath(root, top, path);
   const current = formDigests(source, findForms(source, path, fileKey));
-  const prior = sourceAt(root, base, repoPath);
+  const prior = repoPath === null ? null : sourceAt(root, base, repoPath);
   const before = prior === null ? new Map<string, string>() : formDigests(prior, findForms(prior, path, fileKey));
   const changed = new Set<string>();
   for (const [key, digest] of current) {

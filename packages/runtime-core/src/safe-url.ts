@@ -247,6 +247,18 @@ const CROSS_ORIGIN_SENSITIVE_HEADERS = [
   "ocp-apim-subscription-key"
 ];
 
+/** Representation headers tied to a request body, dropped whenever the body is. */
+const REQUEST_BODY_HEADERS = [
+  "content-encoding",
+  "content-language",
+  "content-location",
+  "content-type",
+  "content-length"
+];
+
+/** HTTP status codes that trigger redirect following per Fetch spec. */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
 /**
  * Return a copy of `init` with credentials and body stripped, for replay
  * against a different origin. Mirrors browser behaviour: a cross-origin
@@ -256,6 +268,7 @@ const CROSS_ORIGIN_SENSITIVE_HEADERS = [
 function stripCrossOriginCredentials(init: RequestInit): RequestInit {
   const headers = new Headers(init.headers ?? undefined);
   for (const name of CROSS_ORIGIN_SENSITIVE_HEADERS) headers.delete(name);
+  for (const name of REQUEST_BODY_HEADERS) headers.delete(name);
   const next: RequestInit = { ...init, headers };
   delete next.body;
   return next;
@@ -280,20 +293,25 @@ export async function safeFetch(
   fetchImpl: typeof fetch = fetch
 ): Promise<Response> {
   let current = url;
+  assertSafePublicHttpsUrl(current);
   let currentInit: RequestInit = { ...init };
-  let currentOrigin = new URL(url).origin;
+  let currentOrigin = new URL(current).origin;
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    assertSafePublicHttpsUrl(current);
+    if (hop > 0) assertSafePublicHttpsUrl(current);
     const res = await fetchImpl(current, { ...currentInit, redirect: "manual" });
     // A real Response always has headers; tolerate minimal fetch mocks/polyfills
     // that omit them (treated as no redirect).
     const location = res.headers?.get?.("location") ?? null;
-    if (res.status >= 300 && res.status < 400 && location) {
+    if (REDIRECT_STATUSES.has(res.status) && location) {
+      await res.body?.cancel?.().catch(() => {});
+      if (hop === maxRedirects) {
+        break;
+      }
       const method = (currentInit.method ?? "GET").toUpperCase();
       if (((res.status === 301 || res.status === 302) && method === "POST") ||
           (res.status === 303 && method !== "GET" && method !== "HEAD")) {
         const headers = new Headers(currentInit.headers);
-        for (const name of ["content-encoding", "content-language", "content-location", "content-type", "content-length"]) headers.delete(name);
+        for (const name of REQUEST_BODY_HEADERS) headers.delete(name);
         currentInit = { ...currentInit, method: "GET", body: undefined, headers };
       }
       const next = new URL(location, current);

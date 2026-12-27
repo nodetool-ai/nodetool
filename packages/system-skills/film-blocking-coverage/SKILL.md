@@ -91,7 +91,9 @@ Keep sizes matched until the scene turns, then tighten both sides.
 ### Reaction shots
 The listener's response often carries more than the line. Plan at least one
 reaction per key line and give it a performance (`film-directing-actors`).
-Hold reactions long enough to read: two seconds or more.
+Hold reactions long enough to read: two seconds or more, and longer at the turn
+of the scene. Stage the person so the face stays visible through the whole
+change: not turned away, and not covered by hair, a hand or a prop.
 
 ### Cutaways and inserts
 Objects, hands, the environment. They compress time, give information, and
@@ -109,7 +111,8 @@ the geography.
 3. OTS on A, OTS on B, matching sizes.
 4. Close-ups on both for the turn of the scene.
 5. One insert of the object the scene hinges on.
-6. One reaction close-up of the character the scene changes.
+6. One held reaction of the character the scene changes, medium close-up to
+   loose close-up.
 
 ## Continuity across generated shots
 

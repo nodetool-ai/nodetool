@@ -4,6 +4,7 @@
  */
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
@@ -62,11 +63,13 @@ const asset = (id: string, overrides: Partial<Asset> = {}): Asset =>
 
 const renderList = (assets: Asset[]) =>
   render(
-    <ThemeProvider theme={mockTheme}>
-      <ContextMenuProvider>
-        <AssetListView assets={assets} />
-      </ContextMenuProvider>
-    </ThemeProvider>
+    <QueryClientProvider client={new QueryClient()}>
+      <ThemeProvider theme={mockTheme}>
+        <ContextMenuProvider>
+          <AssetListView assets={assets} />
+        </ContextMenuProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
   );
 
 beforeEach(() => jest.clearAllMocks());

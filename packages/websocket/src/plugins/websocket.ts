@@ -36,6 +36,8 @@ import {
   SESSION_REVOKED_CLOSE_CODE,
   trackNativeSessionSocket
 } from "../oauth/native-session.js";
+import { isAdmin } from "../lib/admin.js";
+import { isCloudProfile } from "../lib/cloud-profile.js";
 
 const log = createLogger("nodetool.websocket.ws");
 
@@ -59,6 +61,8 @@ export interface WebSocketPluginOptions {
    * worker subsystem; enables `scope: "worker"` model downloads on /ws/download.
    */
   workerManager?: WorkerManager;
+  /** True on multi-user servers where authentication is enforced (Supabase/OIDC). */
+  enforceAuth?: boolean;
 }
 
 async function resolveProvider(providerId: string, userId: string) {
@@ -69,7 +73,9 @@ async function resolveProvider(providerId: string, userId: string) {
   });
 }
 
-const isProduction = process.env["NODETOOL_ENV"] === "production";
+function isProductionEnv(): boolean {
+  return (process.env["NODETOOL_ENV"] ?? "").toLowerCase() === "production";
+}
 
 /**
  * Drive a download that runs outside the HF download manager to completion,
@@ -131,7 +137,8 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
     apiOptions,
     sdkLiveRunnerRegistry,
     frontendRendererRegistry,
-    workerManager
+    workerManager,
+    enforceAuth = false
   } = opts;
   const graphNodeTypeResolver = createGraphNodeTypeResolver(registry);
 
@@ -147,6 +154,7 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
       // is the app's owner in that case, so this is the only thing telling
       // the runner it is not talking to them.
       appSession: req.appSession,
+      guest: req.authKind === "guest",
       beforeRunJob: async (graph) => {
         const missing = await findMissingPacks(graph, registry, { loadWorkflow: (id) => Workflow.find(req.userId ?? "1", id) });
         if (missing) { throw new MissingPackError(missing); }
@@ -232,8 +240,9 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
       apiOptions,
       frontendRendererRegistry
     });
-    // An app visitor's socket is not an SDK execution target for its owner.
-    const runnerTargetId = req.appSession
+    // An app visitor's socket is not an SDK execution target for its owner,
+    // and a guest runs nothing.
+    const runnerTargetId = req.appSession || req.authKind === "guest"
       ? undefined
       : sdkLiveRunnerRegistry?.register(req.userId ?? "1", runner.jobs);
     if (runnerTargetId) {
@@ -281,10 +290,33 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
       });
   });
 
-  // Download WebSocket endpoint — local development only
-  if (!isProduction) {
-    // Download WebSocket (HuggingFace model downloads)
-    app.get("/ws/download", { websocket: true }, (socket, req) => {
+  // Download WebSocket endpoint — disabled in production and on the cloud
+  // profile, and restricted to admins on auth-enforced multi-user servers.
+  app.get(
+    "/ws/download",
+    {
+      websocket: true,
+      preHandler: async (req, reply) => {
+        if (isProductionEnv() || isCloudProfile()) {
+          reply.code(404).send({ error: "Not found" });
+          return reply;
+        }
+        if (req.appSession || req.authKind === "guest") {
+          reply.code(403).send({ error: "Forbidden" });
+          return reply;
+        }
+        if (enforceAuth && !req.userId) {
+          reply.code(401).send({ error: "Unauthorized" });
+          return reply;
+        }
+        const userId = req.userId ?? "1";
+        if (!(await isAdmin(userId))) {
+          reply.code(403).send({ error: "Admin access required" });
+          return reply;
+        }
+      }
+    },
+    (socket, req) => {
       socket.on("error", (error: Error) => {
         log.error("Download WebSocket error", error);
       });
@@ -440,8 +472,8 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
           }
         }
       });
-    });
-  }
+    }
+  );
 };
 
 export default websocketPlugin;

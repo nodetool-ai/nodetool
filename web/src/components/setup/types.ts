@@ -11,11 +11,9 @@
 import type { ReactNode } from "react";
 import type { GenerationSummaryProps } from "./GenerationSummary";
 
-/** Flow heading and subline, shown above the stepper. */
+/** The flow's name, shown beside the stepper. */
 export interface SetupFlowLabels {
   title: string;
-  /** One line under the title. Omit when the title says enough. */
-  subline?: string;
 }
 
 /** Context passed to an action that can be canceled by the setup shell. */

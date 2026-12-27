@@ -28,6 +28,7 @@ import { assertProductionGenerationAllowed } from "@nodetool-ai/protocol";
 import { modelTakesReferenceVideo } from "@nodetool-ai/timeline";
 import type {
   BoardRenderContext,
+  ClipTakeOrigin,
   Entity,
   ImageRef,
   Shot,
@@ -50,7 +51,8 @@ import {
   injectEntities,
   keyframePrompt,
   sceneForShot,
-  shotRenderMode
+  shotRenderMode,
+  withTakeDirection
 } from "@nodetool-ai/protocol";
 import { globalWebSocketManager } from "../../lib/websocket/GlobalWebSocketManager";
 import {
@@ -212,6 +214,8 @@ export interface ClipRenderOptions {
    * When omitted, the shot's own render mode and cast decide the input.
    */
   inputOverride?: ClipRenderInputOverride;
+  /** Render a new take: its direction joins the prompt. */
+  take?: ClipTakeOrigin;
 }
 
 interface UseGenerateShotResult {
@@ -248,7 +252,8 @@ interface UseGenerateShotResult {
     boardId: string,
     shot: Shot,
     data: Record<string, unknown>,
-    oneTake: OneTakeCompletion
+    oneTake: OneTakeCompletion,
+    take?: ClipTakeOrigin
   ) => Promise<void>;
   retryFailedRequest: (requestId: string, batchId?: string) => Promise<void>;
 }
@@ -359,7 +364,8 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       batchId?: string,
       acceptedShotStatusOverride?: Shot["status"],
       oneTake?: OneTakeCompletion,
-      capturedEpochs?: CancellationEpochs
+      capturedEpochs?: CancellationEpochs,
+      take?: ClipTakeOrigin
     ): Promise<void> => {
       const epochs =
         capturedEpochs ?? captureCancellationEpochs(boardId, shot.id);
@@ -375,7 +381,7 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       const requestId = production?.identity.requestId ?? crypto.randomUUID();
       const acceptedShotStatus =
         acceptedShotStatusOverride ??
-        (mediaEdit || production
+        (mediaEdit || production || take
           ? useStoryboardStore
               .getState()
               .getBoard(boardId)
@@ -392,7 +398,8 @@ export const useGenerateShot = (): UseGenerateShotResult => {
           ...(mediaEdit && { mediaEdit }),
           ...(acceptedShotStatus && { acceptedShotStatus }),
           ...(production && { production }),
-          ...(oneTake && { oneTake })
+          ...(oneTake && { oneTake }),
+          ...(take && { take })
         };
         registerJob(
           shot.id,
@@ -420,7 +427,8 @@ export const useGenerateShot = (): UseGenerateShotResult => {
             mediaEdit,
             acceptedShotStatus,
             production,
-            oneTake
+            oneTake,
+            take
           });
           if (isCancellationTriggered(boardId, shot.id, epochs)) {
             stopTrackingShotRequest(requestId);
@@ -762,7 +770,10 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       let data: Record<string, unknown> = {
         ...(compiled.applied.length > 0 && { preset_ids: compiled.applied }),
         mode: "video",
-        prompt: `${productionCandidates[0]?.snapshot.prompt ?? prompt}${entityTokenSuffix(entities)}`,
+        prompt: withTakeDirection(
+          `${productionCandidates[0]?.snapshot.prompt ?? prompt}${entityTokenSuffix(entities)}`,
+          options?.take?.direction ?? ""
+        ),
         aspect_ratio: aspectRatio,
         resolution: options?.resolution ?? CLIP_RESOLUTION,
         variations: 1
@@ -836,7 +847,8 @@ export const useGenerateShot = (): UseGenerateShotResult => {
             production.identity.batchId,
             undefined,
             undefined,
-            epochs
+            epochs,
+            options?.take
           )
         )
       );
@@ -1109,7 +1121,8 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       boardId: string,
       shot: Shot,
       data: Record<string, unknown>,
-      oneTake: OneTakeCompletion
+      oneTake: OneTakeCompletion,
+      take?: ClipTakeOrigin
     ): Promise<void> => {
       if (isShotBusy(shot.id)) {
         throw new Error(
@@ -1131,7 +1144,9 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         undefined,
         undefined,
         undefined,
-        oneTake
+        oneTake,
+        undefined,
+        take
       );
     },
     [startDirectGeneration, t]
@@ -1229,7 +1244,9 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         production,
         retryBatchId,
         operation.acceptedShotStatus,
-        operation.oneTake
+        operation.oneTake,
+        undefined,
+        operation.take
       );
       useStoryboardGenerationStore.getState().markRequestRetried(requestId);
     },

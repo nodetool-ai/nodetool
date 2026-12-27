@@ -93,4 +93,32 @@ describe("setDefaultModelInterfaces", () => {
       })
     ).rejects.toThrow(/'createAsset' is not configured/);
   });
+
+  it("backstops listFolderAssets through default model interfaces and preserves per-context overrides", async () => {
+    const defaultList = vi.fn(async () => [
+      { id: "a1", name: "shot.png", content_type: "image/png" }
+    ]);
+    setDefaultModelInterfaces({ listFolderAssets: defaultList });
+
+    const context = new ProcessingContext({ jobId: "j5", userId: "u1" });
+    await expect(context.listFolderAssets("folder-1")).resolves.toEqual([
+      { id: "a1", name: "shot.png", content_type: "image/png" }
+    ]);
+    expect(defaultList).toHaveBeenCalledWith({
+      userId: "u1",
+      folderId: "folder-1"
+    });
+
+    const overrideList = vi.fn(async () => [
+      { id: "a2", name: "override.png", content_type: "image/png" }
+    ]);
+    context.setModelInterfaces({ listFolderAssets: overrideList });
+    await expect(context.listFolderAssets("folder-1")).resolves.toEqual([
+      { id: "a2", name: "override.png", content_type: "image/png" }
+    ]);
+    expect(overrideList).toHaveBeenCalledWith({
+      userId: "u1",
+      folderId: "folder-1"
+    });
+  });
 });

@@ -4,11 +4,64 @@ import {
   fitImageRect,
   getAncestorGroupOpacityProduct,
   isLayerCompositeVisible,
+  layerColorFilters,
   layerEffectsFilter,
   normalizeLayerEffects,
   normalizeLayerTransform,
-  normalizeRenderDocument
+  normalizeRenderDocument,
+  renderSketchDocument,
+  type RenderContext2D,
+  type RenderSurface,
+  type SketchRenderHost
 } from "../src/render/index.js";
+
+function createStubHost(): SketchRenderHost {
+  const noop = () => {};
+  return {
+    supportsFilter: true,
+    compositeOperation: (blendMode) => blendMode,
+    loadImage: async () => ({ width: 1, height: 1 }),
+    createSurface(width: number, height: number): RenderSurface {
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {
+        throw new RangeError(`Invalid surface dimensions: ${width}x${height}`);
+      }
+      const ctx: RenderContext2D = {
+        filter: "none",
+        globalAlpha: 1,
+        globalCompositeOperation: "source-over",
+        fillStyle: "",
+        strokeStyle: "",
+        lineWidth: 1,
+        lineCap: "butt",
+        lineJoin: "miter",
+        imageSmoothingEnabled: true,
+        imageSmoothingQuality: "high",
+        save: noop,
+        restore: noop,
+        clearRect: noop,
+        fillRect: noop,
+        beginPath: noop,
+        moveTo: noop,
+        lineTo: noop,
+        closePath: noop,
+        clip: noop,
+        arc: noop,
+        fill: noop,
+        stroke: noop,
+        translate: noop,
+        rotate: noop,
+        scale: noop,
+        setTransform: noop,
+        drawImage: noop
+      };
+      return {
+        width,
+        height,
+        getContext: () => ctx
+      };
+    }
+  };
+}
 
 describe("normalizeLayerTransform", () => {
   it("keeps a canonical affine and fills missing fields with identity", () => {
@@ -67,6 +120,32 @@ describe("normalizeLayerEffects", () => {
       { type: "exposure", enabled: true, params: { exposureStops: -1 } }
     ]);
   });
+
+  it("rejects non-finite effect params and falls back to finite legacy values or zero", () => {
+    expect(
+      normalizeLayerEffects([
+        {
+          type: "brightness_contrast",
+          enabled: true,
+          params: { brightness: Number.POSITIVE_INFINITY, contrast: Number.NEGATIVE_INFINITY }
+        },
+        {
+          type: "hue_saturation",
+          enabled: true,
+          params: { hueDegrees: Number.POSITIVE_INFINITY, hue: 45, saturation: Number.NaN, lightness: Number.NEGATIVE_INFINITY }
+        },
+        {
+          type: "exposure",
+          enabled: true,
+          params: { exposureStops: Number.POSITIVE_INFINITY, exposure: Number.NEGATIVE_INFINITY }
+        }
+      ])
+    ).toEqual([
+      { type: "brightness_contrast", enabled: true, params: { brightness: 0, contrast: 0 } },
+      { type: "hue_saturation", enabled: true, params: { hueDegrees: 45, saturation: 0, lightness: 0 } },
+      { type: "exposure", enabled: true, params: { exposureStops: 0 } }
+    ]);
+  });
 });
 
 describe("layerEffectsFilter", () => {
@@ -83,6 +162,65 @@ describe("layerEffectsFilter", () => {
         { type: "hue_saturation", enabled: true, params: { hueDegrees: 0, saturation: 0, lightness: 0 } }
       ])
     ).toBeNull();
+  });
+
+  it("clamps negative filter amounts to zero and skips non-finite values instead of invalidating the stack", () => {
+    const effects = [
+      { type: "brightness_contrast" as const, enabled: true, params: { brightness: -1.5, contrast: -2 } },
+      {
+        type: "hue_saturation" as const,
+        enabled: true,
+        params: { hueDegrees: -45, saturation: -1.25, lightness: -3 }
+      },
+      { type: "exposure" as const, enabled: true, params: { exposureStops: Number.POSITIVE_INFINITY } },
+      { type: "exposure" as const, enabled: true, params: { exposureStops: 2000 } },
+      { type: "brightness_contrast" as const, enabled: true, params: { brightness: Number.NaN, contrast: 0.5 } }
+    ];
+    expect(layerColorFilters(effects)).toEqual([
+      ["brightness", 0],
+      ["contrast", 0],
+      ["hue-rotate", -45],
+      ["saturate", 0],
+      ["brightness", 0],
+      ["contrast", 1.5]
+    ]);
+    expect(layerEffectsFilter(effects)).toBe(
+      "brightness(0) contrast(0) hue-rotate(-45deg) saturate(0) brightness(0) contrast(1.5)"
+    );
+  });
+});
+
+describe("renderSketchDocument outputSize", () => {
+  const doc = { canvas: { width: 100, height: 50 }, layers: [] };
+
+  it("clamps positive sub-pixel dimensions to at least 1", async () => {
+    const host = createStubHost();
+    const both = await renderSketchDocument(doc, host, { width: 0.4, height: 0.2 });
+    expect({ width: both.width, height: both.height }).toEqual({ width: 1, height: 1 });
+
+    const widthOnly = await renderSketchDocument(doc, host, { width: 0.4 });
+    expect({ width: widthOnly.width, height: widthOnly.height }).toEqual({ width: 1, height: 1 });
+
+    const heightOnly = await renderSketchDocument(doc, host, { height: 0.4 });
+    expect({ width: heightOnly.width, height: heightOnly.height }).toEqual({ width: 2, height: 1 });
+  });
+
+  it("ignores non-finite and non-positive output dimensions", async () => {
+    const host = createStubHost();
+    const inf = await renderSketchDocument(doc, host, {
+      width: Number.POSITIVE_INFINITY,
+      height: Number.NaN
+    });
+    expect({ width: inf.width, height: inf.height }).toEqual({ width: 100, height: 50 });
+
+    const partialInf = await renderSketchDocument(doc, host, {
+      width: Number.POSITIVE_INFINITY,
+      height: 25
+    });
+    expect({ width: partialInf.width, height: partialInf.height }).toEqual({ width: 50, height: 25 });
+
+    const nonPositive = await renderSketchDocument(doc, host, { width: 0, height: -10 });
+    expect({ width: nonPositive.width, height: nonPositive.height }).toEqual({ width: 100, height: 50 });
   });
 });
 

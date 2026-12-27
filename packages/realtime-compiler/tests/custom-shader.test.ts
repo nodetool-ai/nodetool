@@ -466,4 +466,101 @@ describe("WP21 custom shader compilation & WGSL wrapper", () => {
     const oracleJson = readFileSync(fixturePath, "utf8");
     expect(`${JSON.stringify(result.plan, null, 2)}\n`).toBe(oracleJson);
   });
+
+  it("derives compatible pending boundary format for custom-shader textureInputs requiring rgba16float", () => {
+    const descriptors = makeDescriptors();
+    descriptors.set("hdr-custom", {
+      ...CUSTOM_DESCRIPTOR,
+      textureInputs: {
+        image0: { colorSpace: "linear", alpha: "premultiplied", format: "rgba16float" }
+      },
+      texture: {
+        format: "rgba16float",
+        colorSpace: "linear",
+        alpha: "premultiplied",
+        size: { kind: "session" }
+      }
+    });
+
+    const pending = compileRealtimeGraph({
+      graph: {
+        nodes: [
+          { id: "batch_img", type: "test.BatchImage" },
+          { id: "fx", type: "hdr-custom" },
+          { id: "out", type: "out" }
+        ],
+        edges: [
+          { source: "batch_img", sourceHandle: "image", target: "fx", targetHandle: "image0" },
+          { source: "fx", sourceHandle: "output", target: "out", targetHandle: "image" }
+        ]
+      },
+      descriptors,
+      outputs: ["out"],
+      session: SESSION,
+      revision: 1,
+      batchTextures: [],
+      allowPendingBoundaries: true
+    });
+
+    expect(pending.status).toBe("ok");
+    if (pending.status !== "ok") { return; }
+    expect(validatePlan(pending.plan), JSON.stringify(validatePlan.errors)).toBe(true);
+    expect(pending.plan.slots[0]).toMatchObject({
+      id: "@slot:batch_img:image",
+      kind: "texture",
+      output: { format: "rgba16float" }
+    });
+    expect(pending.boundaries[0]).toMatchObject({
+      slot: "@slot:batch_img:image",
+      pending: true
+    });
+
+    // Conflicting format requirements between a built-in shader (rgba8unorm) and custom-shader (rgba16float) reject.
+    descriptors.set("sdr-only", {
+      kind: "shader",
+      module: "color.invert@1",
+      output: "output",
+      textureInputs: { source: { colorSpace: "encoded-sdr", alpha: "premultiplied", format: "rgba8unorm" } },
+      uniforms: [],
+      texture: { format: "rgba8unorm", colorSpace: "encoded-sdr", alpha: "premultiplied", size: { kind: "session" } },
+      retention: "retained"
+    });
+    descriptors.set("composite", {
+      kind: "shader",
+      module: "test.composite@1",
+      output: "output",
+      textureInputs: {
+        a: { colorSpace: "linear", alpha: "premultiplied" },
+        b: { colorSpace: "linear", alpha: "premultiplied" }
+      },
+      uniforms: [],
+      texture: { format: "rgba16float", colorSpace: "linear", alpha: "premultiplied", size: { kind: "session" } },
+      retention: "retained"
+    });
+    const conflict = compileRealtimeGraph({
+      graph: {
+        nodes: [
+          { id: "batch_img", type: "test.BatchImage" },
+          { id: "sdr", type: "sdr-only" },
+          { id: "fx", type: "hdr-custom" },
+          { id: "comp", type: "composite" },
+          { id: "out", type: "out" }
+        ],
+        edges: [
+          { source: "batch_img", sourceHandle: "image", target: "sdr", targetHandle: "source" },
+          { source: "batch_img", sourceHandle: "image", target: "fx", targetHandle: "image0" },
+          { source: "sdr", sourceHandle: "output", target: "comp", targetHandle: "a" },
+          { source: "fx", sourceHandle: "output", target: "comp", targetHandle: "b" },
+          { source: "comp", sourceHandle: "output", target: "out", targetHandle: "image" }
+        ]
+      },
+      descriptors,
+      outputs: ["out"],
+      session: SESSION,
+      revision: 1,
+      batchTextures: [],
+      allowPendingBoundaries: true
+    });
+    expect(conflict).toMatchObject({ status: "error", diagnostics: [{ node: "fx", reason: "format" }] });
+  });
 });

@@ -12,8 +12,10 @@ import {
   type RuntimeStatus
 } from "@nodetool-ai/runtime-install";
 
-import { createRuntimeRoutes } from "../src/routes/runtimes.js";
-import { routeTable, TrpcRouteError, type RouteContext } from "../src/routes/index.js";
+import { startSidecar } from "../src/composition.js";
+import { createManagedRuntimeRoutes, createRuntimeRoutes } from "../src/routes/runtimes.js";
+import { createSidecarRoutes, routeTable, TrpcRouteError, type RouteContext } from "../src/routes/index.js";
+import { FakeDaemon, fakeStore, freePort, TOKEN } from "./fake-daemon.js";
 
 function stubContext(): RouteContext {
   return {
@@ -169,5 +171,66 @@ describe("sidecar runtime & builtin pack routes", () => {
         routes.get("packs.setBuiltinEnabled")!.handle({ id: required.id, enabled: false }, ctx)
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     }
+  });
+
+  it("cancels an active runtime job when sidecar.stop() is called and skips lazy load when unused", async () => {
+    const { registry } = stubRegistry();
+    const cancelled: string[] = [];
+    let releaseRun!: () => void;
+    vi.spyOn(registry, "runToCompletion").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseRun = () => resolve({ success: false, message: "cancelled" });
+        })
+    );
+    vi.spyOn(registry, "cancel").mockImplementation((id: RuntimePackageId) => {
+      cancelled.push(id);
+      releaseRun?.();
+    });
+
+    // 1. Active runtime install is cancelled on sidecar.stop()
+    const manager = new RuntimeJobManager(() => registry);
+    const sidecar = await startSidecar({
+      config: { dataDir: "/tmp/data", port: await freePort(), token: TOKEN },
+      connectDaemon: async () => new FakeDaemon(),
+      storeOf: () => fakeStore(),
+      exit: () => undefined,
+      link: { probeIntervalMs: 20, probeTimeoutMs: 20, retryMs: 20, giveUpAfterMs: 60_000 },
+      recoveryIntervalMs: 60_000,
+      routes: createSidecarRoutes(async () => createManagedRuntimeRoutes(manager))
+    });
+    await vi.waitFor(async () => {
+      const response = await fetch(`http://127.0.0.1:${sidecar.port}/health`);
+      await response.arrayBuffer();
+      expect(response.status).toBe(200);
+    });
+
+    const installResponse = await fetch(`http://127.0.0.1:${sidecar.port}/trpc/runtimes.install`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
+      body: JSON.stringify({ ids: ["blender"] })
+    });
+    expect(installResponse.status).toBe(200);
+    await vi.waitFor(() => expect(releaseRun).toBeDefined());
+    expect(manager.snapshot().status).toBe("running");
+
+    await sidecar.stop();
+    await manager.waitForIdle();
+    expect(cancelled).toEqual(["blender"]);
+    expect(manager.snapshot().status).toBe("cancelled");
+
+    // 2. Stopping a sidecar that never handled a runtime route does not load runtime routes
+    const loadSpy = vi.fn(async () => createManagedRuntimeRoutes(new RuntimeJobManager(() => registry)));
+    const idleSidecar = await startSidecar({
+      config: { dataDir: "/tmp/data", port: await freePort(), token: TOKEN },
+      connectDaemon: async () => new FakeDaemon(),
+      storeOf: () => fakeStore(),
+      exit: () => undefined,
+      link: { probeIntervalMs: 20, probeTimeoutMs: 20, retryMs: 20, giveUpAfterMs: 60_000 },
+      recoveryIntervalMs: 60_000,
+      routes: createSidecarRoutes(loadSpy)
+    });
+    await idleSidecar.stop();
+    expect(loadSpy).not.toHaveBeenCalled();
   });
 });

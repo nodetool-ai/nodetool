@@ -22,10 +22,9 @@ jest.mock("../../editor/NodeCreateBridge", () => ({
   __esModule: true,
   default: () => <div data-testid="node-create-bridge" />
 }));
-jest.mock("../SubgraphTabStrip", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../SubgraphTabStrip", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../KeyboardProvider", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>

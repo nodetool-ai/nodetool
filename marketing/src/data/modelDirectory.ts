@@ -44,6 +44,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   kling: "Kling AI",
   bfl: "Black Forest Labs",
   giky: "Giky",
+  pixeldojo: "PixelDojo",
   llama_cpp: "llama.cpp server",
   lmstudio: "LM Studio",
   meshy: "Meshy",

@@ -1541,16 +1541,20 @@ struct Session {
       const std::string operation(op);
       // Convert before the promise exists, so a rejected payload leaves nothing pending.
       auto parsed = fromInner(ctx, argsArray, kMaxJsonDepth, kMaxBridgeBytes, "Sandbox bridge payload");
-      // native-rules #6: raw JSValue freed by hand with JS_FreeValue, not an RAII handle
-      JSValue functions[2];
-      auto promise = JS_NewPromiseCapability(ctx, functions);
-      session.pending.emplace(session.serial, std::pair{functions[0], functions[1]});
+      JSValue functions[2] = {JS_UNDEFINED, JS_UNDEFINED};
+      ScopedValue promise(ctx, JS_NewPromiseCapability(ctx, functions));
+      ScopedValue resolveFn(ctx, functions[0]);
+      ScopedValue rejectFn(ctx, functions[1]);
+      if (JS_IsException(promise.get())) {
+        return JS_EXCEPTION;
+      }
       if (operation == "take") {
         if (session.inputWaits.empty()) session.suspendedAt = Clock::now();
         session.inputWaits.insert(session.serial);
       }
       session.events.push_back(BridgeEvent{session.serial, operation, std::move(parsed)});
-      return promise;
+      session.pending.emplace(session.serial, std::pair{resolveFn.release(), rejectFn.release()});
+      return promise.release();
     } catch (const std::exception& err) {
       return JS_ThrowInternalError(ctx, "%s", err.what());
     }

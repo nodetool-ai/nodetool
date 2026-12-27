@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { computeAffected, EXTRA_WORKSPACE_PATHS } from "../../packages/cli-harness/src/affected/affected.ts";
 import { partitionPlan, runCommands, validatePlan } from "../packed-verification.mjs";
-import { buildPlan, fullPlan, readPackages } from "../test-affected.mjs";
+import { buildPlan, fullPlan, NATIVE_GAME_WORKER, readPackages } from "../test-affected.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const packages = readPackages(EXTRA_WORKSPACE_PATHS);
@@ -59,7 +59,7 @@ describe("Packed verification partition", { timeout: 60_000 }, () => {
       expect(turboCommands(jobs).flatMap(({ args }) => args.slice(3)).sort(), pkg.name)
         .toEqual(original.flatMap(({ args }) => args.slice(3)).sort());
       expect(jobs.find(({ id }) => id === "apps-and-path-checks")?.commands ?? [])
-        .toEqual(steps.filter((step) => !original.includes(step)));
+        .toEqual(steps.filter((step) => !original.includes(step) && step.label !== NATIVE_GAME_WORKER.label));
     }
     const fallback = partition(buildPlan(["demo/src/probe.ts"], packages, computeAffected).steps);
     expect(fallback.find(({ id }) => id === "test-packages-other")?.commands.length).toBeGreaterThan(0);
@@ -77,13 +77,13 @@ describe("Packed verification partition", { timeout: 60_000 }, () => {
     const steps = buildPlan(["packages/websocket/src/lib/native-game-worker.ts"], packages, computeAffected).steps;
     const job = partition(steps).find(({ commands }) => commands.some(({ command, args }) => command === "node" && args.includes("--filter=@nodetool-ai/websocket")));
     expect(job).toBeDefined();
-    expect(job.commands[0]).toMatchObject({ command: "node", args: ["scripts/check-native-game.mjs"] });
+    expect(job.commands[0]).toMatchObject({ command: "node", args: ["scripts/check-native-game.mjs", "--worker"] });
   });
 
   it.each(["@nodetool-ai/agents", "@nodetool-ai/game-runtime", "@nodetool-ai/cli-game"])("prepares the native worker in the isolated %s job", (name) => {
     const jobs = partition([{ command: "node", args: ["scripts/run-turbo.mjs", "run", "test", `--filter=${name}`] }]);
     const job = jobs.find(({ commands }) => commands.some(({ args }) => args.includes(`--filter=${name}`)));
-    expect(job.commands[0]).toMatchObject({ command: "node", args: ["scripts/check-native-game.mjs"] });
+    expect(job.commands[0]).toMatchObject({ command: "node", args: ["scripts/check-native-game.mjs", "--worker"] });
   });
 
   it("rejects changed npm lifecycle or Turbo semantics instead of omitting them", () => {

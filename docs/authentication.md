@@ -69,10 +69,11 @@ The server accepts these credentials. The token prefixes are listed in the [API 
 | MCP OAuth token | `/mcp` only | Issued by the MCP OAuth flow. Refused with `invalid_token` anywhere else, or after the server moved to another address. See [MCP production](mcp-production.md) |
 | Desktop session | Everything, including `/mcp` | Issued when a person signs in from the NodeTool desktop apps. See [Desktop sign-in](#desktop-sign-in) |
 | Deployed app session | `/ws` only | Issued to a visitor of a deployed mini app, and confined to that app |
+| Guest session | The documents shared with the guest, in every mode | Issued to a person who joins through a guest link. Expires after 30 days. See [Guests](#guests) |
 | Messaging-bridge token | Everything, as the linked user | Used by messaging bridges such as the Telegram bot. Enabled only when `NODETOOL_INTEGRATION_TOKEN` is set to 16 or more characters |
 | `SERVER_AUTH_TOKEN` | Everything, as user `1` | Local mode only. See [Static token and API users](#static-token-and-api-users) |
 
-Messaging-bridge, deployed-app and SSO session tokens are signed with keys derived from the master key, so rotating `SECRETS_MASTER_KEY` revokes every outstanding one.
+Messaging-bridge, deployed-app, guest and SSO session tokens are signed with keys derived from the master key, so rotating `SECRETS_MASTER_KEY` revokes every outstanding one.
 
 ---
 
@@ -92,6 +93,7 @@ These paths skip session auth. They are still covered by the per-IP rate limiter
 - `GET /api/apps/:token` and `POST /api/apps/:token/session`, the deployed mini app routes (production only).
 - `GET /api/shared-workflows/:token`, the read behind a workflow's public share link.
 - `GET /api/shared-storyboards/:token` and `GET /api/shared-storyboards/:token/shots/:shotId/still` or `/clip`, the reads behind a storyboard's review link.
+- `GET /api/guest/links/:link`, `POST /api/guest/session`, and `DELETE /api/guest/session`, the guest sign-in routes. The signed guest link is the credential.
 - The MCP OAuth surface: `/.well-known/oauth-protected-resource*`, `/.well-known/oauth-authorization-server*`, `/oauth/authorize`, `/oauth/token`, `/oauth/register`, `/oauth/revoke`, and `/oauth/session/end`, which ends a desktop session by its revocation handle.
 - Static web app files, when the server serves the bundled UI. Paths under `/api`, `/ws`, `/v1`, `/trpc`, and `/mcp` still require auth.
 
@@ -236,7 +238,7 @@ An admin can turn off what a person may do, on the Admin page. Every permission 
 | `use_server_keys` | Any of the above that the server's own provider key would pay for. Keys the person saves in Settings, and local models with no key, still work |
 | `manage_own_keys` | Saving or deleting provider keys in Settings, and saving custom providers |
 | `share_links` | Creating viewer or editor links for workflows and documents |
-| `share_public` | Making a workflow public, creating public workflow links, and creating storyboard review links |
+| `share_public` | Making a workflow public, creating public workflow links, creating storyboard review links, and creating guest links, which also need `share_links` |
 | `publish_apps` | Publishing, releasing and deploying mini apps |
 | `install_packs` | Changing pack trust, turning built-in packs on or off, and reloading packs, which affect every user |
 
@@ -247,6 +249,31 @@ The checks for `use_llm`, `generate_media` and `use_server_keys` run at the same
 In SSO mode the share dialog of a workflow or document can give a person access by name, without a link. Typing two or more characters searches active accounts by name and email, and **Invite** gives the chosen person viewer or editor access. Inviting someone who already has access sets their role. Searching and inviting need the `share_links` permission, and disabled accounts never appear. The dialog shows each collaborator's name and email instead of their user id.
 
 The **Sharing** button on a person's row on the Admin page lists what that person shares and holds: their active share links, the people they gave access, the documents others gave them access to, and their public workflows. From there an admin can revoke a link, remove one person's access, or make a public workflow private. Moving a document to another owner is not supported yet.
+
+### Guests
+
+A guest is a person without an account who joins a document through a [guest link](workflow-sharing.md#guest-links). Guest sign-in works the same way in Local, SSO and Supabase mode, because the server issues the session itself and no identity provider takes part.
+
+A guest gives a name and gets an identity of their own. They never act as the owner, and in Local mode never as user `"1"`, also when their requests arrive from loopback through a tunnel or a reverse proxy.
+
+A guest can open the documents they joined, load the media in them, and save changes with an edit link. The server refuses everything else: other documents, the library, settings, uploads, chat, generation, workflow runs and exports that run on the server.
+
+- **Names are not verified.** Any guest can type any name. The share dialog marks each guest, and guests do not appear in the search for people to invite.
+- **To remove a guest,** use the share dialog, or disable the guest on the Admin page. A removed guest can join again under another name while the link is active, so revoke the link too.
+- **One link admits 100 people.** Revoke it and copy a new one to admit more.
+- **Rotating `SECRETS_MASTER_KEY`** ends every guest session and invalidates every guest link. This does not apply to a local server that uses the NodeTool daemon, because it signs with a secret that the daemon stores. There, revoke the links and remove the guests.
+
+#### Let guests reach a local server
+
+The server listens on `127.0.0.1` by default, so only your own computer reaches it. Use one of these:
+
+- Run a tunnel or a reverse proxy with HTTPS on the same computer, and point it at the server's port.
+- Set `HOST=0.0.0.0` for people on your own network. The connection is not encrypted.
+
+Then set `NODETOOL_PUBLIC_URL` to the address guests use. Guest links start with it.
+
+> Do not add the tunnel's name to `NODETOOL_ALLOWED_HOSTS`, and do not send guests to the Vite development server on port 3000. In both cases a visitor without a guest session can act as user `"1"`.
+{: .callout-warning}
 
 ### Desktop sign-in
 

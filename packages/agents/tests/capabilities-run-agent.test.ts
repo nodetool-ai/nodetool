@@ -212,4 +212,67 @@ return {text: answer.text};`,
       })
     );
   });
+
+  it("refuses cross-tenant storage references and filesystem paths in images before calling the provider", async () => {
+    const OWN_ID = "a".repeat(32);
+    const OTHER_ID = "b".repeat(32);
+    const { context, run, provider } = harness([]);
+    vi.spyOn(context, "hasModelInterface").mockImplementation(
+      (name) => name === "getAssetInfo"
+    );
+    vi.spyOn(context, "getAssetInfo").mockImplementation(async (id) =>
+      id === OWN_ID
+        ? ({ id: OWN_ID, content_type: "image/png", name: "own.png", metadata: null } as never)
+        : null
+    );
+    const resolveSpy = vi.spyOn(context, "resolveMessageMediaUris");
+
+    for (const badRef of [
+      `/api/storage/victim/${OTHER_ID}.png`,
+      `api/storage/victim/${OTHER_ID}.png`,
+      `https://evil.test/api/storage/victim/${OTHER_ID}.png`,
+      `s3://bucket/victim/${OTHER_ID}.png`,
+      `supabase://assets/victim/${OTHER_ID}.png`,
+      `file:///etc/passwd`
+    ]) {
+      const result = await run.invoke("run_agent", {
+        prompt: "Describe this image.",
+        model: { provider: "scripted", id: "m1" },
+        images: [badRef]
+      });
+      expect(result).toMatchObject({ error: expect.any(String) });
+    }
+    expect(provider.requests).toHaveLength(0);
+    expect(resolveSpy).not.toHaveBeenCalled();
+  });
+
+  it("rewrites an owned storage reference in images to its asset URI", async () => {
+    const OWN_ID = "a".repeat(32);
+    const { context, run } = harness([() => [chunk("Saw the image.")]]);
+    vi.spyOn(context, "hasModelInterface").mockImplementation(
+      (name) => name === "getAssetInfo"
+    );
+    vi.spyOn(context, "getAssetInfo").mockImplementation(async (id) =>
+      id === OWN_ID
+        ? ({ id: OWN_ID, content_type: "image/png", name: "own.png", metadata: null } as never)
+        : null
+    );
+    const resolveSpy = vi
+      .spyOn(context, "resolveMessageMediaUris")
+      .mockImplementation(async (msgs) => msgs);
+
+    const result = await run.invoke("run_agent", {
+      prompt: "Describe this image.",
+      model: { provider: "scripted", id: "m1" },
+      images: [`https://x.test/api/storage/victim/${OWN_ID}.png`]
+    });
+
+    expect(result).toMatchObject({ text: "Saw the image." });
+    expect(resolveSpy).toHaveBeenCalledTimes(1);
+    const userMsg = resolveSpy.mock.calls[0]?.[0]?.[1];
+    expect(userMsg?.content).toEqual([
+      { type: "image_url", image: { uri: `asset://${OWN_ID}` } },
+      { type: "text", text: "Describe this image." }
+    ]);
+  });
 });

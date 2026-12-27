@@ -8,7 +8,7 @@ import {
   requestBodyOf
 } from "./helpers/compat-fetch.js";
 
-/** A chat `/v1/models` listing shaped like UberLLM's. */
+/** A chat `/v1/models` listing shaped like MartLLM's. */
 const LISTING = {
   object: "list",
   data: [
@@ -46,7 +46,7 @@ const LISTING = {
   ]
 };
 
-/** A `/v1/models?type=image` listing shaped like UberLLM's. */
+/** A `/v1/models?type=image` listing shaped like MartLLM's. */
 const IMAGE_LISTING = {
   object: "list",
   data: [
@@ -84,7 +84,7 @@ const IMAGE_MODEL = {
 };
 
 describe("UberLLMProvider", () => {
-  it("requires an UberLLM key", () => {
+  it("requires a MartLLM key", () => {
     expect(() => new UberLLMProvider({})).toThrow(
       "UBERLLM_API_KEY is required"
     );
@@ -107,7 +107,7 @@ describe("UberLLMProvider", () => {
       { id: "google/gemma-3-27b-it", name: "Gemma 3 27B", provider: "uberllm" }
     ]);
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "https://api.uberllm.dev/v1/models"
+      "https://api.martllm.com/v1/models"
     );
     expect(
       new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Authorization")
@@ -167,7 +167,7 @@ describe("UberLLMProvider", () => {
       { ...IMAGE_MODEL, supportedTasks: ["text_to_image"] }
     ]);
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "https://api.uberllm.dev/v1/models?type=image"
+      "https://api.martllm.com/v1/models?type=image"
     );
   });
 
@@ -188,7 +188,7 @@ describe("UberLLMProvider", () => {
     });
     expect(Array.from(bytes)).toEqual(Array.from(PNG));
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "https://api.uberllm.dev/v1/images/generations"
+      "https://api.martllm.com/v1/images/generations"
     );
     const init = fetchMock.mock.calls[0]?.[1];
     expect(init?.method).toBe("POST");
@@ -204,11 +204,11 @@ describe("UberLLMProvider", () => {
     });
   });
 
-  it("downloads an UberLLM-hosted url answer with the same key", async () => {
+  it("downloads a MartLLM-hosted url answer with the same key", async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input) =>
       String(input).endsWith("/images/generations")
         ? chatJsonResponse({
-            data: [{ url: "https://api.uberllm.dev/v1/media/artifacts/abc/0" }]
+            data: [{ url: "https://api.martllm.com/v1/media/artifacts/abc/0" }]
           })
         : new Response(PNG, { status: 200 })
     );
@@ -219,7 +219,7 @@ describe("UberLLMProvider", () => {
     });
     expect(Array.from(bytes)).toEqual(Array.from(PNG));
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      "https://api.uberllm.dev/v1/media/artifacts/abc/0"
+      "https://api.martllm.com/v1/media/artifacts/abc/0"
     );
     expect(
       new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Authorization")
@@ -239,13 +239,13 @@ describe("UberLLMProvider", () => {
     ).rejects.toThrow("The input prompt cannot be empty.");
     await expect(
       provider.textToImage({ model: IMAGE_MODEL, prompt: "a red apple" })
-    ).rejects.toThrow("UberLLM image generation failed (402)");
+    ).rejects.toThrow("MartLLM image generation failed (402)");
     const empty = new UberLLMProvider(KEY, {
       fetchFn: mockChatFetch(chatJsonResponse({ data: [] }))
     });
     await expect(
       empty.textToImage({ model: IMAGE_MODEL, prompt: "a red apple" })
-    ).rejects.toThrow("UberLLM image generation returned no image data.");
+    ).rejects.toThrow("MartLLM image generation returned no image data.");
   });
 
   it("routes completion and tool calls without rewriting the model ID", async () => {
@@ -293,7 +293,7 @@ describe("UberLLMProvider", () => {
       String(url).endsWith("/chat/completions")
     );
     expect(fetchMock.mock.calls[chatCall]?.[0]).toBe(
-      "https://api.uberllm.dev/v1/chat/completions"
+      "https://api.martllm.com/v1/chat/completions"
     );
     expect(requestBodyOf(fetchMock, chatCall).model).toBe(
       "deepseek/deepseek-v4.1-flash"

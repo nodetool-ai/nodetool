@@ -22,6 +22,56 @@ export interface ModelBytesRefLike {
   asset_id?: string | null;
 }
 
+/** Maximum bytes read from an external model HTTP response (100 MB). */
+export const MAX_MODEL_BYTES = 100 * 1024 * 1024;
+
+async function readBoundedModelBytes(
+  response: Response,
+  maxBytes: number = MAX_MODEL_BYTES
+): Promise<Uint8Array> {
+  const declared = Number(response.headers?.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error(
+      `Model response exceeds ${maxBytes}-byte limit (${declared} bytes)`
+    );
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) {
+      throw new Error(
+        `Model response exceeds ${maxBytes}-byte limit (${bytes.byteLength} bytes)`
+      );
+    }
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`Model response exceeds ${maxBytes}-byte limit`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
 /** Browser-safe model-bytes resolution (inline data → asset → storage → uri). */
 export async function resolveModelBytes(
   model: ModelBytesRefLike | null | undefined,
@@ -37,9 +87,10 @@ export async function resolveModelBytes(
         // Caller-supplied media uri — the media-ref egress policy decides.
         const res = await fetchExternalMedia(uri);
         if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
           throw new Error(`Failed to fetch model (${res.status}): ${uri}`);
         }
-        return new Uint8Array(await res.arrayBuffer());
+        return readBoundedModelBytes(res);
       }
     }
   );

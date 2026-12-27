@@ -317,7 +317,7 @@ function compileRenderRegion(
     for (const id of ordered) {
       const node = nodes.get(id);
       const descriptor = node ? descriptors.get(node.type) : undefined;
-      if (!node || descriptor?.kind !== "shader") { continue; }
+      if (!node || (descriptor?.kind !== "shader" && descriptor?.kind !== "custom-shader")) { continue; }
       for (const [port, contract] of Object.entries(descriptor.textureInputs)) {
         if (!contract.format) { continue; }
         const edge = incoming.get(id)?.get(port);

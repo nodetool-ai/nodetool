@@ -19,10 +19,12 @@ export interface PackLoaderContext {
 
 let context: PackLoaderContext | undefined;
 let provider: (() => PackLoaderContext | Promise<PackLoaderContext>) | undefined;
-let pending: Promise<PackLoaderContext> | undefined;
+let pending: Promise<PackLoaderContext | undefined> | undefined;
+let generation = 0;
 
 /** Hosts opt into an admitted tree. Unconfigured library users retain D22 resolution. */
 export function setPackLoaderContext(value: PackLoaderContext | undefined): void {
+  generation++;
   context = value;
   provider = undefined;
   pending = undefined;
@@ -30,6 +32,7 @@ export function setPackLoaderContext(value: PackLoaderContext | undefined): void
 
 /** Defer inventory reads until a command actually asks for a node pack. */
 export function setPackLoaderContextProvider(value: () => PackLoaderContext | Promise<PackLoaderContext>): void {
+  generation++;
   context = undefined;
   provider = value;
   pending = undefined;
@@ -39,12 +42,22 @@ export async function loadPackLoaderContext(): Promise<PackLoaderContext | undef
   if (context || !provider) {
     return context;
   }
-  pending ??= Promise.resolve().then(provider).then((value) => {
-    context = value;
-    return value;
-  }).finally(() => {
-    pending = undefined;
-  });
+  if (!pending) {
+    const loadGeneration = generation;
+    const load = provider;
+    const current = Promise.resolve().then(load).then((value) => {
+      if (generation !== loadGeneration) {
+        return loadPackLoaderContext();
+      }
+      context = value;
+      return value;
+    }).finally(() => {
+      if (pending === current) {
+        pending = undefined;
+      }
+    });
+    pending = current;
+  }
   return pending;
 }
 

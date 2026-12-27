@@ -363,4 +363,65 @@ describe("agent transcript", () => {
     ]);
     expect(state.transcripts["job-1"]).toBeUndefined();
   });
+
+  it("keeps thinking chunks out of outputs and variables and does not mark done early", () => {
+    const initial = started("job-1");
+    const withVar = {
+      ...ctx(initial),
+      outputVariable: (_operationId: string, nodeId: string) =>
+        nodeId === "n9" ? "answer" : null
+    };
+    let state = applyEvents(
+      initial,
+      messagesToEvents(
+        [
+          {
+            type: "chunk",
+            job_id: "job-1",
+            node_id: "n9",
+            content: "secret reasoning",
+            content_type: "text",
+            thinking: true
+          },
+          {
+            type: "chunk",
+            job_id: "job-1",
+            node_id: "n9",
+            content: "",
+            content_type: "text",
+            thinking: true,
+            done: true
+          }
+        ],
+        withVar
+      )
+    );
+    expect(state.outputs["main:n9"].value).toBeUndefined();
+    expect(state.outputs["main:n9"].status).toBe("pending");
+    expect(state.variables.answer).toBeUndefined();
+    expect(state.transcripts["job-1"]).toBeUndefined();
+
+    state = applyEvents(
+      state,
+      messagesToEvents(
+        [
+          {
+            type: "chunk",
+            job_id: "job-1",
+            node_id: "n9",
+            content: "Final answer",
+            content_type: "text",
+            done: true
+          }
+        ],
+        withVar
+      )
+    );
+    expect(state.outputs["main:n9"].value).toBe("Final answer");
+    expect(state.outputs["main:n9"].status).toBe("done");
+    expect(state.variables.answer).toBe("Final answer");
+    expect(state.transcripts["job-1"]).toEqual([
+      { kind: "text", text: "Final answer", source: "n9" }
+    ]);
+  });
 });

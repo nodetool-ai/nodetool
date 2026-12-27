@@ -88,14 +88,20 @@ jest.mock("../panels/hierarchy/GameHierarchy3D", () => ({
 jest.mock("../panels/inspector/GameInspector3D", () => ({
   __esModule: true, default: ({ onScript }: ComponentProps<typeof GameInspector3D>) => <button onClick={() => onScript(0)}>Edit selected script</button>
 }));
-jest.mock("../panels/authoring/GameAuthoringPreview", () => ({ __esModule: true, default: () => null }));
-jest.mock("../panels/changes/GameChanges", () => ({ __esModule: true, default: () => null }));
+jest.mock("../panels/authoring/GameAuthoringPreview", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../panels/changes/GameChanges", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../panels/agent/GameAgentPanel", () => ({ __esModule: true, default: function MockGameAgentPanel({ onThreadId }: { onThreadId: (threadId: string | null) => void }) {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   useEffect(() => { onThreadId("game-assistant-thread"); }, [onThreadId]);
   return null;
 } }));
-jest.mock("../panels/assets/GameAssetBrowser", () => ({ __esModule: true, default: () => null }));
+jest.mock("../panels/assets/GameAssetBrowser", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../panels/scripts/GameScriptPane", () => ({
   __esModule: true, default: ({ entityId, behavior, onChange, onReplay }: ComponentProps<typeof GameScriptPane>) => <>
     <p>Editing {entityId}</p>

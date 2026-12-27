@@ -190,8 +190,22 @@ function extractOpenApiModelId(text: string): string | null {
 function extractOpenApi(text: string): JsonRecord | null {
   const match = text.match(/```ya?ml\s*([\s\S]*?)```/i);
   if (!match) return null;
-  const parsed = yaml.load(match[1]);
-  return asRecord(parsed) ?? null;
+  try {
+    const parsed = yaml.load(match[1], {
+      schema: yaml.JSON_SCHEMA,
+      listener(_eventType, state) {
+        const anchor = (state as yaml.State & { anchor?: string | null })
+          .anchor;
+        if (anchor) {
+          throw new Error("YAML anchors are not supported");
+        }
+      }
+    });
+    return asRecord(parsed) ?? null;
+  } catch {
+    // Reject malformed YAML or disallowed anchors and fall back to markdown parsing.
+    return null;
+  }
 }
 
 function isVideoClipSchema(schema: JsonRecord): boolean {

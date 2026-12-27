@@ -352,21 +352,36 @@ function checkDocument(json: GltfJson): Model3DValidation {
     });
   });
 
+  const isNonNegativeInt = (value: unknown): value is number =>
+    typeof value === "number" && Number.isInteger(value) && value >= 0;
+
   accessors.forEach((accessor, index) => {
     const path = `accessors[${index}]`;
-    const components = ACCESSOR_COMPONENTS[accessor.type];
+    const components =
+      typeof accessor.type === "string" && Object.hasOwn(ACCESSOR_COMPONENTS, accessor.type)
+        ? ACCESSOR_COMPONENTS[accessor.type]
+        : undefined;
     if (components === undefined) {
       error(
         `${path}.type is "${accessor.type}"; expected one of ${Object.keys(ACCESSOR_COMPONENTS).join(", ")}.`,
         path
       );
     }
-    const componentBytes = COMPONENT_BYTES[accessor.componentType];
+    const componentBytes =
+      typeof accessor.componentType === "number" &&
+      Object.hasOwn(COMPONENT_BYTES, accessor.componentType)
+        ? COMPONENT_BYTES[accessor.componentType]
+        : undefined;
     if (componentBytes === undefined) {
       error(`${path}.componentType ${accessor.componentType} is not a glTF component type.`, path);
     }
-    if (!(accessor.count >= 1)) {
+    const validCount = Number.isInteger(accessor.count) && accessor.count >= 1;
+    if (!validCount) {
       error(`${path}.count is ${accessor.count}; glTF requires at least 1.`, path);
+    }
+    const validOffset = accessor.byteOffset === undefined || isNonNegativeInt(accessor.byteOffset);
+    if (!validOffset) {
+      error(`${path}.byteOffset is ${accessor.byteOffset}; glTF requires a non-negative integer.`, path);
     }
     if (accessor.bufferView === undefined) {
       return;
@@ -380,12 +395,36 @@ function checkDocument(json: GltfJson): Model3DValidation {
     }
     // Matrices of 1- and 2-byte components pad their columns; skip those
     // rather than report a false overrun.
-    const padded = typeof accessor.type === "string" && accessor.type.startsWith("MAT") && (componentBytes ?? 4) < 4;
-    if (components === undefined || componentBytes === undefined || padded || accessor.count < 1) {
+    const padded =
+      typeof accessor.type === "string" &&
+      accessor.type.startsWith("MAT") &&
+      (componentBytes ?? 4) < 4;
+    if (
+      components === undefined ||
+      componentBytes === undefined ||
+      padded ||
+      !validCount ||
+      !validOffset
+    ) {
       return;
     }
     const view = bufferViews[accessor.bufferView];
     const elementBytes = components * componentBytes;
+    if (view.byteStride !== undefined) {
+      if (!isNonNegativeInt(view.byteStride) || view.byteStride < 1) {
+        return;
+      }
+      if (view.byteStride < elementBytes) {
+        error(
+          `${path} uses bufferView ${accessor.bufferView} with byteStride ${view.byteStride}, smaller than its ${elementBytes}-byte element.`,
+          path
+        );
+        return;
+      }
+    }
+    if (!isNonNegativeInt(view.byteLength)) {
+      return;
+    }
     const stride = view.byteStride ?? elementBytes;
     const end = (accessor.byteOffset ?? 0) + stride * (accessor.count - 1) + elementBytes;
     if (end > view.byteLength) {
@@ -396,20 +435,45 @@ function checkDocument(json: GltfJson): Model3DValidation {
     }
   });
 
+  buffers.forEach((buffer, index) => {
+    const path = `buffers[${index}]`;
+    if (!isNonNegativeInt(buffer.byteLength)) {
+      error(`${path}.byteLength is ${buffer.byteLength}; glTF requires a non-negative integer.`, path);
+    }
+  });
+
   bufferViews.forEach((view, index) => {
+    const path = `bufferViews[${index}]`;
+    const validOffset = view.byteOffset === undefined || isNonNegativeInt(view.byteOffset);
+    if (!validOffset) {
+      error(`${path}.byteOffset is ${view.byteOffset}; glTF requires a non-negative integer.`, path);
+    }
+    const validLength = isNonNegativeInt(view.byteLength);
+    if (!validLength) {
+      error(`${path}.byteLength is ${view.byteLength}; glTF requires a non-negative integer.`, path);
+    }
+    if (
+      view.byteStride !== undefined &&
+      (!isNonNegativeInt(view.byteStride) || view.byteStride < 1)
+    ) {
+      error(`${path}.byteStride is ${view.byteStride}; glTF requires a positive integer.`, path);
+    }
     if (!inRange(view.buffer, buffers.length)) {
       error(
-        `bufferViews[${index}] reads buffer ${view.buffer}, which does not exist.`,
-        `bufferViews[${index}]`
+        `${path} reads buffer ${view.buffer}, which does not exist.`,
+        path
       );
       return;
     }
     const buffer = buffers[view.buffer];
+    if (!validOffset || !validLength || !isNonNegativeInt(buffer.byteLength)) {
+      return;
+    }
     const end = (view.byteOffset ?? 0) + view.byteLength;
     if (end > buffer.byteLength) {
       error(
-        `bufferViews[${index}] reads to byte ${end} of a ${buffer.byteLength}-byte buffer.`,
-        `bufferViews[${index}]`
+        `${path} reads to byte ${end} of a ${buffer.byteLength}-byte buffer.`,
+        path
       );
     }
   });

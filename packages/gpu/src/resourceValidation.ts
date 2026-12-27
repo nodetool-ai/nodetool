@@ -52,18 +52,32 @@ export async function checkRenderTexture(
 ): Promise<void> {
   validateRenderTexture(device, width, height, format, usage);
   device.pushErrorScope("validation");
-  device.pushErrorScope("out-of-memory");
+  let pushedOom = false;
   let texture: GPUTexture | undefined;
-  let allocationError: GPUError | null;
-  let validationError: GPUError | null;
+  let allocationErrorPromise: Promise<GPUError | null> | undefined;
+  let validationErrorPromise: Promise<GPUError | null> | undefined;
+  let threw = true;
   try {
+    device.pushErrorScope("out-of-memory");
+    pushedOom = true;
     texture = device.createTexture({ size: { width, height }, format, usage });
-    await device.queue.onSubmittedWorkDone();
+    threw = false;
   } finally {
+    if (pushedOom) {
+      allocationErrorPromise = device.popErrorScope();
+    }
+    validationErrorPromise = device.popErrorScope();
     texture?.destroy();
-    allocationError = await device.popErrorScope();
-    validationError = await device.popErrorScope();
+    if (threw) {
+      void allocationErrorPromise?.catch(() => undefined);
+      void validationErrorPromise?.catch(() => undefined);
+    }
   }
+  const [allocationError, validationError] = await Promise.all([
+    allocationErrorPromise,
+    validationErrorPromise,
+    device.queue.onSubmittedWorkDone()
+  ]);
   if (allocationError || validationError) {
     throw new Error(`WebGPU render allocation failed: ${(allocationError ?? validationError)?.message}`);
   }

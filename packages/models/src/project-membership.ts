@@ -280,49 +280,77 @@ export async function moveDocumentToProject(
   documentId: string,
   projectId: string
 ): Promise<boolean> {
-  return changingAccess([{ kind: type, id: documentId }], async () => {
-    switch (type) {
-      case "entity": {
-        // An entity is its asset. Only the assets carrying the marker are
-        // entities, and an asset that carries none reads as a miss rather than
-        // being quietly filed into a project that would never show it. An asset
-        // that is a file in its project folder takes the file along.
-        const asset = await Asset.find(userId, documentId);
-        if (!asset || !readEntityMarker(asset.metadata)) return false;
+  switch (type) {
+    case "entity": {
+      // An entity is its asset. Only the assets carrying the marker are
+      // entities, and an asset that carries none reads as a miss rather than
+      // being quietly filed into a project that would never show it. An asset
+      // that is a file in its project folder takes the file along.
+      const asset = await Asset.find(userId, documentId);
+      if (!asset || !readEntityMarker(asset.metadata)) return false;
+      return changingAccess([{ kind: "entity", id: asset.id }], async () => {
         await saveAssetInProject(asset, projectId);
         return true;
-      }
-      case "storyboard": {
-        // A storyboard is a file in its project's folder, which moves with it.
-        return Storyboard.moveToProject(userId, documentId, projectId);
-      }
-      case "script": {
-        // A script is a file in its project's folder, which moves with it.
-        return Script.moveToProject(userId, documentId, projectId);
-      }
-      case "timeline": {
-        // A timeline is a file in its project's folder, which moves with it.
-        return TimelineSequence.moveToProject(userId, documentId, projectId);
-      }
-      case "sketch": {
-        // A sketch is a file in its project's folder, which moves with it.
-        return ImageDocument.moveToProject(userId, documentId, projectId);
-      }
-      case "application": {
-        // An app is a file in its project's folder, which moves with it.
-        return Application.moveToProject(userId, documentId, projectId);
-      }
-      case "jsscript": {
-        // A JS script is a file in its project's folder, which moves with it.
-        return JsScript.moveToProject(userId, documentId, projectId);
-      }
-      case "game": {
-        return false;
-      }
-      default: {
-        const exhaustive: never = type;
-        return exhaustive;
-      }
+      });
     }
-  });
+    case "storyboard": {
+      // A storyboard is a file in its project's folder, which moves with it.
+      const row = await Storyboard.getForUser<Storyboard>(userId, documentId);
+      if (!row) return false;
+      return changingAccess([{ kind: "storyboard", id: row.id }], () =>
+        Storyboard.moveToProject(userId, row.id, projectId)
+      );
+    }
+    case "script": {
+      // A script is a file in its project's folder, which moves with it.
+      const row = await Script.getForUser<Script>(userId, documentId);
+      if (!row) return false;
+      return changingAccess([{ kind: "script", id: row.id }], () =>
+        Script.moveToProject(userId, row.id, projectId)
+      );
+    }
+    case "timeline": {
+      // A timeline is a file in its project's folder, which moves with it.
+      const row = await TimelineSequence.getForUser<TimelineSequence>(
+        userId,
+        documentId
+      );
+      if (!row) return false;
+      return TimelineSequence.moveToProject(userId, row.id, projectId);
+    }
+    case "sketch": {
+      // A sketch is a file in its project's folder, which moves with it.
+      const row = await ImageDocument.getForUser<ImageDocument>(
+        userId,
+        documentId
+      );
+      if (!row) return false;
+      return changingAccess([{ kind: "sketch", id: row.id }], () =>
+        ImageDocument.moveToProject(userId, row.id, projectId)
+      );
+    }
+    case "application": {
+      // An app is a file in its project's folder, which moves with it.
+      const row = await Application.getForUser<Application>(userId, documentId);
+      if (!row) return false;
+      return changingAccess([{ kind: "application", id: row.id }], () =>
+        Application.moveToProject(userId, row.id, projectId)
+      );
+    }
+    case "jsscript": {
+      // A JS script is a file in its project's folder, which moves with it.
+      const row = await JsScript.getForUser<JsScript>(userId, documentId);
+      if (!row) return false;
+      return changingAccess([{ kind: "jsscript", id: row.id }], () =>
+        JsScript.moveToProject(userId, row.id, projectId)
+      );
+    }
+    case "game": {
+      return false;
+    }
+    default: {
+      const exhaustive: never = type;
+      return exhaustive;
+    }
+  }
 }

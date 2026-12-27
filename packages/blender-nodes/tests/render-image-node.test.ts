@@ -8,6 +8,12 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  missingRuntimeDetailsOf,
+  missingRuntimePackageError,
+  missingRuntimePackageOf
+} from "@nodetool-ai/protocol";
+import { HostBinaryMissingError } from "@nodetool-ai/runtime";
 
 import { BLENDER_JOB_VERSION } from "../src/job.js";
 import { BlenderJobError } from "../src/runner.js";
@@ -133,5 +139,29 @@ describe("RenderImage against FakeBlenderRunner", () => {
     expect(err).toBeInstanceOf(BlenderJobError);
     expect((err as BlenderJobError).code).toBe("timeout");
     expect((err as Error).message).toContain("Lower the samples");
+  });
+
+  it("preserves MissingRuntimePackageError in cause so missingRuntimePackageOf detects blender", async () => {
+    const missing = missingRuntimePackageError(
+      "blender",
+      "blender",
+      new HostBinaryMissingError("blender")
+    );
+    const fake = {
+      kind: "local",
+      run: async () => {
+        throw missing;
+      }
+    } as FakeBlenderRunner;
+    __setBlenderRunnerForTesting(fake);
+    const err = await renderNode().process().then(
+      () => null,
+      (e: unknown) => e
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("nodetool.blender.RenderImage");
+    expect((err as Error).cause).toBe(missing);
+    expect(missingRuntimePackageOf(err)).toBe("blender");
+    expect(missingRuntimeDetailsOf(err)?.runtimePackage).toBe("blender");
   });
 });

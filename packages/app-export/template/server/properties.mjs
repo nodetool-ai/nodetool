@@ -1,6 +1,8 @@
 import { operationTarget, parseBinding } from "@nodetool-ai/app-runtime";
 
 export function applyPropertyOverrides(bundle, workflow, operationId, overrides = {}) {
+  if (overrides === null || overrides === undefined) return workflow.graph;
+  if (typeof overrides !== "object" || Array.isArray(overrides)) throw new Error("Invalid property override");
   if (Object.keys(overrides).length === 0) return workflow.graph;
   const operation = bundle.app.operations.find((entry) => entry.id === operationId);
   const target = operation && operationTarget(operation);

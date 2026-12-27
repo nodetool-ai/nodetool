@@ -16,12 +16,14 @@
  * unit-testable.
  */
 import type { Command } from "commander";
-import type { SketchDebugReport } from "@nodetool-ai/execution/sketch-debug";
 import type { ImageDocumentRecord } from "../sketch-debug/target.js";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
 import { printDebugSummary } from "@nodetool-ai/cli-common/commands/debug-summary-output";
 import { renderSketchValidation } from "./sketch-validation-output.js";
-import { registerSketchRenderCommand } from "./sketch-render.js";
+import {
+  registerSketchRenderCommand,
+  type SketchDocumentLoaderHandle
+} from "./sketch-render.js";
 import { registerSketchVersionsCommands } from "./sketch-versions.js";
 
 export { renderSketchValidation };
@@ -37,29 +39,40 @@ interface SketchDebugCliOptions {
   json?: boolean;
 }
 
-/** Read an image document row through the local database. */
-async function documentLoader(): Promise<
-  (id: string) => Promise<ImageDocumentRecord | null>
-> {
-  const { ImageDocument } = await import("@nodetool-ai/models");
-  const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+/** Read an image document row through the local database, with explicit DB cleanup. */
+function createDocumentLoader(): SketchDocumentLoaderHandle {
+  let dbAttempted = false;
   let ready = false;
-  return async (id: string) => {
-    if (!ready) {
-      await setupLocalDb({ unlockSecrets: false });
-      ready = true;
+  return {
+    loadDocument: async (id: string): Promise<ImageDocumentRecord | null> => {
+      const { ImageDocument } = await import("@nodetool-ai/models");
+      if (!ready) {
+        const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+        dbAttempted = true;
+        await setupLocalDb({ unlockSecrets: false });
+        ready = true;
+      }
+      const row = await ImageDocument.findById(id);
+      return row
+        ? {
+            id: row.id,
+            name: row.name,
+            width: row.width,
+            height: row.height,
+            background_color: row.background_color,
+            document: row.document
+          }
+        : null;
+    },
+    closeDb: async (): Promise<void> => {
+      if (!dbAttempted) {
+        return;
+      }
+      const { closeLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+      await closeLocalDb();
+      dbAttempted = false;
+      ready = false;
     }
-    const row = await ImageDocument.findById(id);
-    return row
-      ? {
-          id: row.id,
-          name: row.name,
-          width: row.width,
-          height: row.height,
-          background_color: row.background_color,
-          document: row.document
-        }
-      : null;
   };
 }
 
@@ -79,10 +92,12 @@ export function registerSketchCommands(program: Command): void {
       "Exit non-zero when there are warnings (not just errors)"
     )
     .action(async (ref: string, opts: SketchValidateCliOptions) => {
+      const loader = createDocumentLoader();
+      let exitCode = 1;
       try {
         const { runSketchValidate } = await import("../sketch-debug/index.js");
         const { target, validation } = await runSketchValidate(ref, {
-          loadDocument: await documentLoader()
+          loadDocument: loader.loadDocument
         });
 
         if (opts.json) {
@@ -94,10 +109,13 @@ export function registerSketchCommands(program: Command): void {
         const failed =
           !validation.ok ||
           (opts.warningsAsErrors === true && validation.warnings.length > 0);
-        process.exit(failed ? 1 : 0);
+        exitCode = failed ? 1 : 0;
       } catch (e) {
-        process.exit(printCommandError(e, opts.json));
+        exitCode = printCommandError(e, opts.json);
+      } finally {
+        await loader.closeDb();
       }
+      process.exit(exitCode);
     });
 
   sketch
@@ -115,6 +133,8 @@ export function registerSketchCommands(program: Command): void {
     )
     .option("--json", "Print the full SketchDebugReport as JSON to stdout")
     .action(async (ref: string, opts: SketchDebugCliOptions) => {
+      const loader = createDocumentLoader();
+      let exitCode = 1;
       try {
         const { parseInteractionScript, runSketchDebug } =
           await import("../sketch-debug/index.js");
@@ -130,7 +150,7 @@ export function registerSketchCommands(program: Command): void {
           debugOptions.outDir = opts.out;
         }
         const { report, bundleDir } = await runSketchDebug(ref, debugOptions, {
-          loadDocument: await documentLoader(),
+          loadDocument: loader.loadDocument,
           onLog: (line) => console.error(line)
         });
 
@@ -143,12 +163,15 @@ export function registerSketchCommands(program: Command): void {
             file: "sketch.json"
           });
         }
-        process.exit(report.verdict.ok ? 0 : 1);
+        exitCode = report.verdict.ok ? 0 : 1;
       } catch (e) {
-        process.exit(printCommandError(e, opts.json));
+        exitCode = printCommandError(e, opts.json);
+      } finally {
+        await loader.closeDb();
       }
+      process.exit(exitCode);
     });
 
-  registerSketchRenderCommand(sketch, documentLoader);
+  registerSketchRenderCommand(sketch, createDocumentLoader);
   registerSketchVersionsCommands(sketch);
 }

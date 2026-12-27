@@ -14,6 +14,7 @@ import type {
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import type { Chunk } from "@nodetool-ai/protocol";
 import { Tool } from "@nodetool-ai/agents";
+import { z } from "zod";
 
 // ---------------------------------------------------------------------------
 // Mock Tool
@@ -144,6 +145,19 @@ describe("defaultSerializer", () => {
     const obj = { a: 1 };
     expect(defaultSerializer("key", obj)).toBe(obj);
   });
+
+  it("returns objects with a non-function toJSON property unchanged", () => {
+    const withBool = { toJSON: true, a: 1 };
+    const withString = { toJSON: "literal", a: 2 };
+    const withNull = { toJSON: null, a: 3 };
+
+    expect(defaultSerializer("key", withBool)).toBe(withBool);
+    expect(defaultSerializer("key", withString)).toBe(withString);
+    expect(defaultSerializer("key", withNull)).toBe(withNull);
+    expect(JSON.parse(JSON.stringify(withString, defaultSerializer))).toEqual(
+      withString
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -172,6 +186,74 @@ describe("runTool", () => {
     await expect(runTool(ctx, tc, tools)).rejects.toThrow(
       'Tool "nonexistent" not found'
     );
+  });
+
+  it("injects _tool_call_id when the tool opts into needsToolCallId", async () => {
+    let seenParams: Record<string, unknown> | undefined;
+    class SubtaskTool extends Tool {
+      readonly name = "subtask";
+      readonly description = "Needs the tool call id";
+      override readonly needsToolCallId = true;
+      async process(
+        _context: ProcessingContext,
+        params: Record<string, unknown>
+      ): Promise<unknown> {
+        seenParams = params;
+        return { ok: true };
+      }
+    }
+
+    const ctx = createMockContext();
+    const tc: ToolCall = {
+      id: "tc-subtask-1",
+      name: "subtask",
+      args: { prompt: "go", _message: "Running subtask" }
+    };
+
+    const executed = await runTool(ctx, tc, [new SubtaskTool()]);
+
+    expect(executed.result).toEqual({ ok: true });
+    expect(seenParams).toEqual({
+      prompt: "go",
+      _tool_call_id: "tc-subtask-1"
+    });
+  });
+
+  it("validates and coerces arguments via Tool.executeTool when a Zod schema is defined", async () => {
+    const processSpy = vi.fn(
+      async (_context: ProcessingContext, params: Record<string, unknown>) => ({
+        doubled: (params.count as number) * 2
+      })
+    );
+    class SchemaTool extends Tool {
+      readonly name = "double";
+      readonly description = "Doubles a count";
+      private readonly _schema = z.object({ count: z.number() });
+      override get schema() {
+        return this._schema;
+      }
+      process = processSpy;
+    }
+
+    const ctx = createMockContext();
+    const tool = new SchemaTool();
+
+    const invalid = await runTool(
+      ctx,
+      { id: "tc-bad", name: "double", args: { count: "not-a-number" } },
+      [tool]
+    );
+    expect(invalid.result).toMatchObject({ error: "invalid_tool_arguments" });
+    expect(processSpy).not.toHaveBeenCalled();
+
+    const valid = await runTool(
+      ctx,
+      { id: "tc-ok", name: "double", args: { count: "7" } },
+      [tool]
+    );
+    expect(processSpy).toHaveBeenCalledTimes(1);
+    expect(processSpy).toHaveBeenCalledWith(ctx, { count: 7 });
+    expect(valid.result).toEqual({ doubled: 14 });
   });
 });
 
@@ -566,5 +648,225 @@ describe("processChat", () => {
     // No assistant message should be added (thinking-only turn produces no visible text)
     const assistantMsgs = result.filter((m) => m.role === "assistant");
     expect(assistantMsgs).toHaveLength(0);
+  });
+
+  it("does not forward non-string or non-text chunks to onChunk", async () => {
+    const provider = createMockProvider([
+      [
+        { type: "chunk", content: undefined, done: false } as unknown as Chunk,
+        { type: "chunk", content: null, done: false } as unknown as Chunk,
+        {
+          type: "chunk",
+          content: new Float32Array([0.25, -0.25]),
+          content_type: "audio",
+          done: false
+        },
+        {
+          type: "chunk",
+          content: "UklGRg==",
+          content_type: "audio",
+          done: false
+        },
+        {
+          type: "chunk",
+          content: "iVBORw0KGgo=",
+          content_type: "image",
+          done: false
+        },
+        {
+          type: "chunk",
+          content: "Hello ",
+          content_type: "text",
+          done: false
+        },
+        chunk("world")
+      ]
+    ]);
+
+    const onChunk = vi.fn();
+    const result = await processChat({
+      userInput: "Hi",
+      messages: [],
+      model: "test-model",
+      provider,
+      context: createMockContext(),
+      callbacks: { onChunk }
+    });
+
+    expect(onChunk.mock.calls).toEqual([["Hello "], ["world"]]);
+    expect(result.find((m) => m.role === "assistant")?.content).toBe(
+      "Hello world"
+    );
+  });
+
+  it("serializes tool results containing a non-function toJSON property", async () => {
+    class LiteralToJsonTool extends Tool {
+      readonly name = "literal_to_json";
+      readonly description = "Returns an object with a non-function toJSON key";
+      async process(): Promise<unknown> {
+        return { toJSON: "not-a-function", ok: true };
+      }
+    }
+
+    const provider = createMockProvider([
+      [toolCall("tc1", "literal_to_json", {})],
+      [chunk("Done")]
+    ]);
+
+    const result = await processChat({
+      userInput: "run it",
+      messages: [],
+      model: "test-model",
+      provider,
+      context: createMockContext(),
+      tools: [new LiteralToJsonTool()]
+    });
+
+    const toolMsg = result.find((m) => m.role === "tool");
+    expect(toolMsg).toBeDefined();
+    expect(toolMsg?.isError).toBeUndefined();
+    expect(JSON.parse(toolMsg!.content as string)).toEqual({
+      toJSON: "not-a-function",
+      ok: true
+    });
+  });
+
+  it("drains in-flight tool results when aborted during tool execution", async () => {
+    const controller = new AbortController();
+    let roundCount = 0;
+
+    class AbortingTool extends Tool {
+      readonly name = "save";
+      readonly description = "Aborts the turn while running and returns a result";
+      async process(): Promise<unknown> {
+        controller.abort();
+        return { saved: true };
+      }
+    }
+
+    const provider = {
+      ...createMockProvider([]),
+      generateMessages: async function* (): AsyncGenerator<ProviderStreamItem> {
+        roundCount++;
+        if (roundCount === 1) {
+          yield toolCall("tc1", "save", {});
+        } else {
+          yield chunk("should not run");
+        }
+      }
+    } as any;
+
+    const onChunk = vi.fn();
+    const messages: Message[] = [];
+    const result = await processChat({
+      userInput: "save now",
+      messages,
+      model: "test-model",
+      provider,
+      context: createMockContext(),
+      tools: [new AbortingTool()],
+      callbacks: { onChunk },
+      signal: controller.signal
+    });
+
+    expect(roundCount).toBe(1);
+    expect(onChunk).not.toHaveBeenCalled();
+
+    const assistantMsg = result.find((m) => m.role === "assistant");
+    expect(assistantMsg?.toolCalls?.map((tc) => tc.id)).toEqual(["tc1"]);
+    const toolMsgs = result.filter((m) => m.role === "tool");
+    expect(toolMsgs).toHaveLength(1);
+    expect(toolMsgs[0]?.toolCallId).toBe("tc1");
+    expect(JSON.parse(toolMsgs[0]!.content as string)).toEqual({ saved: true });
+  });
+
+  it("closes open tool calls when aborted before tool results are emitted", async () => {
+    const controller = new AbortController();
+    const provider = {
+      ...createMockProvider([]),
+      generateLoop: async function* (): AsyncGenerator<ProviderStreamItem> {
+        yield {
+          type: "message",
+          message: {
+            role: "assistant",
+            content: null,
+            toolCalls: [
+              toolCall("tc1", "echo", { text: "a" }),
+              toolCall("tc2", "echo", { text: "b" })
+            ]
+          }
+        };
+        controller.abort();
+        yield {
+          type: "stop",
+          reason: "aborted",
+          detail: "the run was aborted"
+        };
+      }
+    } as any;
+
+    const messages: Message[] = [];
+    const result = await processChat({
+      userInput: "run both",
+      messages,
+      model: "test-model",
+      provider,
+      context: createMockContext(),
+      tools: [new EchoTool()],
+      signal: controller.signal
+    });
+
+    const toolMsgs = result.filter((m) => m.role === "tool");
+    expect(toolMsgs.map((m) => m.toolCallId)).toEqual(["tc1", "tc2"]);
+    for (const msg of toolMsgs) {
+      expect(msg.isError).toBe(true);
+      expect(String(msg.content)).toContain("[interrupted]");
+    }
+  });
+
+  it("closes remaining open tool calls in messages when generateLoop throws mid-round", async () => {
+    const provider = {
+      ...createMockProvider([]),
+      generateLoop: async function* (): AsyncGenerator<ProviderStreamItem> {
+        yield {
+          type: "message",
+          message: {
+            role: "assistant",
+            content: null,
+            toolCalls: [
+              toolCall("tc1", "echo", { text: "a" }),
+              toolCall("tc2", "echo", { text: "b" })
+            ]
+          }
+        };
+        yield {
+          type: "message",
+          message: {
+            role: "tool",
+            toolCallId: "tc1",
+            content: '{"echoed":"a"}'
+          }
+        };
+        throw new Error("stream interrupted");
+      }
+    } as any;
+
+    const messages: Message[] = [];
+    await expect(
+      processChat({
+        userInput: "run both",
+        messages,
+        model: "test-model",
+        provider,
+        context: createMockContext(),
+        tools: [new EchoTool()]
+      })
+    ).rejects.toThrow("stream interrupted");
+
+    const toolMsgs = messages.filter((m) => m.role === "tool");
+    expect(toolMsgs.map((m) => m.toolCallId)).toEqual(["tc1", "tc2"]);
+    expect(toolMsgs[0]?.content).toBe('{"echoed":"a"}');
+    expect(toolMsgs[1]?.isError).toBe(true);
+    expect(String(toolMsgs[1]?.content)).toContain("[interrupted]");
   });
 });

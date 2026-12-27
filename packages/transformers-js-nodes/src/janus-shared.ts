@@ -43,7 +43,7 @@ const janusCache = new ModelCache<Janus>(
   async ({ model }) => {
     await model.dispose();
   },
-  ["generate_images"]
+  ["model.generate_images"]
 );
 
 /**
@@ -104,10 +104,12 @@ export async function generateJanusImage(
   signal?.throwIfAborted();
   const { model, processor } = janus;
   const { InterruptableStoppingCriteria: Stopper } = await loadTransformers();
+  signal?.throwIfAborted();
 
   const inputs = await processor([{ role: "<|User|>", content: prompt }], {
     chat_template: "text_to_image"
   });
+  signal?.throwIfAborted();
   const tokens = processor.num_image_tokens;
   const generateOptions: Record<string, unknown> = {
     ...inputs,
@@ -120,6 +122,7 @@ export async function generateJanusImage(
   // sampling loop, not wait for it.
   let cleanup = (): void => {};
   if (Stopper && signal) {
+    signal.throwIfAborted();
     const criteria = new Stopper();
     const onAbort = () => criteria.interrupt();
     signal.addEventListener("abort", onAbort, { once: true });

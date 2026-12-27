@@ -8,10 +8,9 @@ import { ThemeProvider } from "@mui/material/styles";
 import type { Entity } from "@nodetool-ai/protocol";
 import mockTheme from "../../../__mocks__/themeMock";
 
-jest.mock("../../node/ImageRefPreview", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../node/ImageRefPreview", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const mockDelete = jest.fn();
 const mockUseEntities = jest.fn();

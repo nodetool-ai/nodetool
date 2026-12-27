@@ -208,21 +208,64 @@ function defaultSpawnWindowsBridge(pipePath: string): WindowsPipeBridgeProcess {
 class VerifiedWindowsPipeSocket extends EventEmitter implements DaemonSocket {
   private _destroyed = false;
   private closedEmitted = false;
+  private flowing = false;
+  private explicitlyPaused = false;
+  private readonly buffered: Buffer[] = [];
+  private eofPending = false;
+  private flushing = false;
 
   constructor(private readonly child: WindowsPipeBridgeProcess) {
     super();
+    child.stdout.pause();
     child.stdout.on("data", (chunk: Buffer) => {
-      if (!this._destroyed) {
-        this.emit("data", chunk);
+      if (this._destroyed) {
+        return;
       }
+      if (!this.flowing || this.buffered.length > 0) {
+        this.buffered.push(chunk);
+        return;
+      }
+      this.emit("data", chunk);
     });
-    const onEnd = (): void => this.emitCloseOnce();
+    const onEnd = (): void => {
+      if (this._destroyed) {
+        return;
+      }
+      if (this.buffered.length > 0 || this.child.stdout.readableLength > 0) {
+        this.eofPending = true;
+        if (this.flowing) {
+          this.scheduleFlush();
+        }
+        return;
+      }
+      this.emitCloseOnce();
+    };
     child.stdout.once("end", onEnd);
     child.stdout.once("close", onEnd);
-    child.stdout.on("error", () => this.emitCloseOnce());
-    child.stdin.on("error", () => this.emitCloseOnce());
-    child.once("exit", onEnd);
+    child.stdout.on("error", onEnd);
+    child.stdin.on("error", () => undefined);
+    child.once("close", onEnd);
     child.once("error", onEnd);
+  }
+
+  override addListener(eventName: string | symbol, listener: (...args: unknown[]) => void): this {
+    super.addListener(eventName, listener);
+    if (eventName === "data" && !this.explicitlyPaused && !this.flowing && !this._destroyed) {
+      this.resume();
+    }
+    return this;
+  }
+
+  override on(eventName: string | symbol, listener: (...args: unknown[]) => void): this {
+    return this.addListener(eventName, listener);
+  }
+
+  override prependListener(eventName: string | symbol, listener: (...args: unknown[]) => void): this {
+    super.prependListener(eventName, listener);
+    if (eventName === "data" && !this.explicitlyPaused && !this.flowing && !this._destroyed) {
+      this.resume();
+    }
+    return this;
   }
 
   get destroyed(): boolean {
@@ -249,12 +292,23 @@ class VerifiedWindowsPipeSocket extends EventEmitter implements DaemonSocket {
   }
 
   pause(): this {
+    this.flowing = false;
+    this.explicitlyPaused = true;
     this.child.stdout.pause();
     return this;
   }
 
   resume(): this {
-    this.child.stdout.resume();
+    if (this._destroyed) {
+      return this;
+    }
+    this.explicitlyPaused = false;
+    this.flowing = true;
+    if (this.buffered.length > 0 || this.eofPending) {
+      this.scheduleFlush();
+    } else {
+      this.child.stdout.resume();
+    }
     return this;
   }
 
@@ -291,6 +345,9 @@ class VerifiedWindowsPipeSocket extends EventEmitter implements DaemonSocket {
       return this;
     }
     this._destroyed = true;
+    this.flowing = false;
+    this.buffered.length = 0;
+    this.eofPending = false;
     this.child.stdin.destroy();
     this.child.stdout.destroy();
     this.child.stderr.destroy();
@@ -303,12 +360,41 @@ class VerifiedWindowsPipeSocket extends EventEmitter implements DaemonSocket {
     return this;
   }
 
+  private scheduleFlush(): void {
+    if (this.flushing) {
+      return;
+    }
+    this.flushing = true;
+    process.nextTick(() => {
+      this.flushing = false;
+      while (this.flowing && !this._destroyed && this.buffered.length > 0) {
+        const chunk = this.buffered.shift();
+        if (chunk !== undefined) {
+          this.emit("data", chunk);
+        }
+      }
+      if (!this.flowing || this._destroyed) {
+        return;
+      }
+      if (this.child.stdout.readableLength > 0) {
+        this.child.stdout.resume();
+        return;
+      }
+      if (this.eofPending && this.buffered.length === 0) {
+        this.emitCloseOnce();
+        return;
+      }
+      this.child.stdout.resume();
+    });
+  }
+
   private emitCloseOnce(): void {
     if (this.closedEmitted) {
       return;
     }
     this.closedEmitted = true;
     this._destroyed = true;
+    this.flowing = false;
     this.emit("close");
   }
 }
@@ -383,7 +469,9 @@ export function connectVerifiedWindowsPipe(
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", onAbort);
       child.stderr.removeListener("data", onStderr);
-      child.removeListener("exit", onExit);
+      child.stderr.removeListener("end", onClose);
+      child.stderr.removeListener("close", onClose);
+      child.removeListener("close", onClose);
       child.removeListener("error", onError);
     };
 
@@ -431,7 +519,13 @@ export function connectVerifiedWindowsPipe(
       }
     };
 
-    const onExit = (): void => {
+    const onClose = (): void => {
+      if (child.stderr.readableLength > 0) {
+        const remaining = child.stderr.read() as Buffer | string | null;
+        if (remaining !== null) {
+          stderrBuf += typeof remaining === "string" ? remaining : remaining.toString("utf8");
+        }
+      }
       const line = stderrBuf.split("\n")[0]?.trim() ?? "";
       fail(mapBridgeStatusError(pipePath, line));
     };
@@ -447,7 +541,9 @@ export function connectVerifiedWindowsPipe(
     };
 
     child.stderr.on("data", onStderr);
-    child.once("exit", onExit);
+    child.stderr.once("end", onClose);
+    child.stderr.once("close", onClose);
+    child.once("close", onClose);
     child.once("error", onError);
   });
 }

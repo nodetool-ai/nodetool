@@ -39,8 +39,7 @@ import {
 } from "./threads.specs.js";
 import { mapWithConcurrency } from "./concurrency.js";
 import { isObjectLike, isString } from "../utils/type-guards.js";
-
-type ToolError = { error: string };
+import { type ToolError, isToolError } from "./tool-error.js";
 
 /** Threads whose previews are fetched at once. */
 const PREVIEW_CONCURRENCY = 8;
@@ -50,11 +49,6 @@ function userOf(run: CapabilityRun): string | ToolError {
   if (!userId) return { error: "No user is bound to this session." };
   return userId;
 }
-
-const isError = (value: unknown): value is ToolError =>
-  !!value &&
-  typeof value === "object" &&
-  typeof (value as ToolError).error === "string";
 
 function clamp(value: unknown, fallback: number, max: number): number {
   const n = Math.floor(Number(value));
@@ -191,7 +185,7 @@ const listThreads: CapabilityExport = {
   spec: listThreadsSpec,
   impl: async (run, params) => {
     const userId = userOf(run);
-    if (isError(userId)) return userId;
+    if (isToolError(userId)) return userId;
     const listThreadsFn = await requireCapabilityMethod(run, "listThreads");
     const limit = clamp(params["limit"], 20, MAX_THREADS_PER_CALL);
     const workflowId = params["workflow_id"];
@@ -237,7 +231,7 @@ const getThread: CapabilityExport = {
   spec: getThreadSpec,
   impl: async (run, params) => {
     const userId = userOf(run);
-    if (isError(userId)) return userId;
+    if (isToolError(userId)) return userId;
     const threadId = params["thread_id"];
     if (!isString(threadId) || !threadId) {
       return { error: "thread_id is required (use list_threads to find one)." };
@@ -270,7 +264,7 @@ const getMessage: CapabilityExport = {
   spec: getMessageSpec,
   impl: async (run, params) => {
     const userId = userOf(run);
-    if (isError(userId)) return userId;
+    if (isToolError(userId)) return userId;
     const messageId = params["message_id"];
     if (!isString(messageId) || !messageId) {
       return { error: "message_id is required (use get_thread to find one)." };

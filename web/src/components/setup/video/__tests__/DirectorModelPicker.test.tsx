@@ -25,10 +25,9 @@ jest.mock("../../../../hooks/useModelsByProvider", () => ({
     refetch: mockRefetch
   })
 }));
-jest.mock("../../../properties/LanguageModelSelect", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../properties/LanguageModelSelect", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 beforeEach(() => {
   mockRefetch.mockClear();

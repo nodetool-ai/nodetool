@@ -111,7 +111,8 @@ registerBuiltinProvider(
 registerBuiltinProvider(
   PROVIDER_IDS.DREAMINA,
   () => import("./dreamina-provider.js").then((m) => m.DreaminaProvider),
-  {}
+  {},
+  { DREAMINA_CLI_PATH: "", DREAMINA_CREDIT_LIMIT: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.CHATGPT,
@@ -288,6 +289,11 @@ registerBuiltinProvider(
   PROVIDER_IDS.GIKY,
   () => import("./giky-provider.js").then((m) => m.GikyProvider),
   { GIKY_API_KEY: "" }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.PIXELDOJO,
+  () => import("./pixeldojo-provider.js").then((m) => m.PixelDojoProvider),
+  { PIXELDOJO_API_KEY: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.AKI,

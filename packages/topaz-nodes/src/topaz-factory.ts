@@ -12,11 +12,12 @@ import {
   BaseNode,
   classifyFields,
   classNameToTitle,
+  coerceManifestScalar,
   defaultForPropType,
   propertyOf,
   registerDeclaredProperty
 } from "@nodetool-ai/node-sdk";
-import type { NodeClass, PropOptions } from "@nodetool-ai/node-sdk";
+import type { NodeClass, NodeValue, PropOptions } from "@nodetool-ai/node-sdk";
 import {
   probeVideoMetadata,
   refToBytes,
@@ -24,6 +25,7 @@ import {
   topazExecuteImageTask,
   topazExecuteVideoTask,
   topazImageRef,
+  topazOutputContainer,
   type TopazVideoKind
 } from "./topaz-base.js";
 
@@ -63,42 +65,20 @@ function isAssetType(type: string): boolean {
   return type === "image" || type === "video";
 }
 
-/** A scalar as the Topaz API takes it, after coercion from the stored value. */
-type CoercedScalar = string | number | boolean | null | undefined;
-
-function castValue(value: unknown, type: string): CoercedScalar {
-  if (value === null || value === undefined) return value;
-  switch (type) {
-    case "int":
-    case "float": {
-      // A saved graph can hold a non-numeric string in a numeric slot. `Number`
-      // answers NaN there, and NaN reaches Topaz as the literal "NaN" or a
-      // JSON null. Return null so the caller's empty-arg pruning drops the
-      // field and the model's own default applies.
-      const n = Number(value);
-      return Number.isFinite(n) ? n : null;
-    }
-    case "bool":
-      return Boolean(value);
-    default:
-      return String(value);
-  }
-}
-
-function computeFieldClassification(fields: TopazFieldDef[]) {
+function computeFieldClassification(fields: TopazFieldDef[]): ReturnType<typeof classifyFields> {
   return classifyFields(fields.map((f) => ({ name: f.name, propType: f.type })));
 }
 
 function collectScalarFields(
   instance: BaseNode,
   spec: TopazManifestEntry
-) {
+): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
   for (const field of spec.fields) {
     if (field.uploadField || isAssetType(field.type)) continue;
     const raw = propertyOf(instance, field.name);
-    const value = raw ?? field.default ?? defaultForPropType(field.type);
-    fields[field.name] = castValue(value, field.type);
+    const value = (raw ?? field.default ?? defaultForPropType(field.type)) as NodeValue;
+    fields[field.name] = coerceManifestScalar(value, field.type, field.values);
   }
   return fields;
 }
@@ -131,7 +111,11 @@ export function createTopazNodeClass(spec: TopazManifestEntry): NodeClass {
       if (isVideo) {
         const sourceContainer = sourceContainerFromRef(asset);
         const videoBytes = await refToBytes(asset, context);
-        const sourceMeta = await probeVideoMetadata(videoBytes, sourceContainer);
+        const sourceMeta = await probeVideoMetadata(
+          videoBytes,
+          sourceContainer,
+          context.signal
+        );
         const out = await topazExecuteVideoTask(
           context,
           { ...job, videoKind: specRef.videoKind ?? "upscale" },
@@ -143,7 +127,8 @@ export function createTopazNodeClass(spec: TopazManifestEntry): NodeClass {
           output: {
             type: "video",
             uri: "",
-            data: Buffer.from(out).toString("base64")
+            data: Buffer.from(out).toString("base64"),
+            format: topazOutputContainer(fields)
           }
         };
       }

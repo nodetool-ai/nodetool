@@ -12,6 +12,7 @@ import type { TimelineSequenceRecord } from "../timeline-debug/target.js";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
 import { numericOptionParser } from "@nodetool-ai/cli-common/numeric-options";
 import { runTimelineRender } from "./timeline-render.js";
+import { closeLocalDbSafely } from "./local-db-cleanup.js";
 
 /** Evenly spaced frames a `--sheet` render samples by default. */
 const SHEET_FRAME_COUNT = 12;
@@ -57,6 +58,7 @@ export function registerTimelineScoreCommand(
       `Also render a GPU contact sheet of ${SHEET_FRAME_COUNT} evenly spaced frames through the same renderer 'timeline render --sheet' uses`
     )
     .action(async (ref: string, opts: TimelineScoreCliOptions) => {
+      let exitCode: number;
       try {
         const { resolveTimelineTarget } =
           await import("../timeline-debug/target.js");
@@ -104,10 +106,13 @@ export function registerTimelineScoreCommand(
 
         const failed =
           opts.minScore !== undefined && result.score < opts.minScore;
-        process.exit(failed ? 1 : 0);
+        exitCode = failed ? 1 : 0;
       } catch (e) {
-        process.exit(printCommandError(e, opts.json));
+        exitCode = printCommandError(e, opts.json);
+      } finally {
+        await closeLocalDbSafely();
       }
+      process.exit(exitCode);
     });
 }
 

@@ -157,57 +157,150 @@ export function detectGguf(paths: string[]): ArtifactDetection | null {
   };
 }
 
+const GGUF_TYPE_STRING = 8;
+const GGUF_TYPE_ARRAY = 9;
+const MAX_GGUF_KV_COUNT = 65_536;
+const MAX_GGUF_KEY_BYTES = 64 * 1024;
+const MAX_GGUF_STRING_BYTES = 1024 * 1024;
+const MAX_GGUF_ARRAY_ELEMENTS = 1_000_000;
+const MAX_GGUF_ARRAY_DEPTH = 8;
+
+function ggufScalarByteLength(valueType: number): number | null {
+  switch (valueType) {
+    case 0: // UINT8
+    case 1: // INT8
+    case 7: // BOOL
+      return 1;
+    case 2: // UINT16
+    case 3: // INT16
+      return 2;
+    case 4: // UINT32
+    case 5: // INT32
+    case 6: // FLOAT32
+      return 4;
+    case 10: // UINT64
+    case 11: // INT64
+    case 12: // FLOAT64
+      return 8;
+    default:
+      return null;
+  }
+}
+
+function readExactAtSync(
+  fd: number,
+  offset: number,
+  length: number,
+  fileSize: number
+): Buffer {
+  if (
+    length < 0 ||
+    !Number.isSafeInteger(length) ||
+    BigInt(offset) + BigInt(length) > BigInt(fileSize)
+  ) {
+    throw new Error("Unexpected EOF while reading GGUF header");
+  }
+  const buf = Buffer.allocUnsafe(length);
+  let totalRead = 0;
+  while (totalRead < length) {
+    const bytesRead = fs.readSync(
+      fd,
+      buf,
+      totalRead,
+      length - totalRead,
+      offset + totalRead
+    );
+    if (bytesRead <= 0) {
+      throw new Error("Unexpected EOF while reading GGUF header");
+    }
+    totalRead += bytesRead;
+  }
+  return buf;
+}
+
+function advanceGgufOffset(
+  offset: number,
+  delta: bigint,
+  fileSize: number
+): number {
+  if (delta < 0n) {
+    throw new Error("Invalid negative GGUF field length");
+  }
+  const next = BigInt(offset) + delta;
+  if (next > BigInt(fileSize)) {
+    throw new Error("Unexpected EOF while reading GGUF header");
+  }
+  return Number(next);
+}
+
 function readGgufHeader(filePath: string) {
   const fd = fs.openSync(filePath, "r");
   try {
-    // Magic
-    const magicBuf = Buffer.alloc(4);
-    fs.readSync(fd, magicBuf, 0, 4, null);
-    if (magicBuf.toString("ascii") !== "GGUF") {
+    const fileSize = fs.fstatSync(fd).size;
+    // Header: 4 magic + 4 version + 8 tensor_count + 8 kv_count = 24 bytes
+    const headerBuf = readExactAtSync(fd, 0, 24, fileSize);
+    if (headerBuf.subarray(0, 4).toString("ascii") !== "GGUF") {
       throw new Error("Not a GGUF file");
     }
 
-    // Version (uint32 LE) — read to advance past it; value unused
-    const versionBuf = Buffer.alloc(4);
-    fs.readSync(fd, versionBuf, 0, 4, null);
+    const version = headerBuf.readUInt32LE(4);
+    if (version !== 2 && version !== 3) {
+      throw new Error(`Unsupported GGUF version: ${version}`);
+    }
 
-    // tensor_count (uint64 LE) - skip
-    const skipBuf = Buffer.alloc(8);
-    fs.readSync(fd, skipBuf, 0, 8, null);
+    const kvCountBig = headerBuf.readBigUInt64LE(16);
+    // Each KV entry needs at least 8 (key len) + 4 (value type) + 1 (value) bytes.
+    if (
+      kvCountBig > BigInt(MAX_GGUF_KV_COUNT) ||
+      24n + kvCountBig * 13n > BigInt(fileSize)
+    ) {
+      throw new Error("Invalid GGUF metadata KV count");
+    }
+    const kvCount = Number(kvCountBig);
 
-    // kv_count (uint64 LE)
-    const kvCountBuf = Buffer.alloc(8);
-    fs.readSync(fd, kvCountBuf, 0, 8, null);
-    const kvCount = Number(kvCountBuf.readBigUInt64LE(0));
-
+    let offset = 24;
     const info: Record<string, string> = {};
 
     for (let i = 0; i < kvCount; i++) {
-      // Key: uint32 length + UTF-8 bytes
-      const keyLenBuf = Buffer.alloc(4);
-      fs.readSync(fd, keyLenBuf, 0, 4, null);
-      const keyLen = keyLenBuf.readUInt32LE(0);
-      const keyBuf = Buffer.alloc(keyLen);
-      fs.readSync(fd, keyBuf, 0, keyLen, null);
+      // Key: uint64 LE length + UTF-8 bytes
+      const keyLenBuf = readExactAtSync(fd, offset, 8, fileSize);
+      offset += 8;
+      const keyLenBig = keyLenBuf.readBigUInt64LE(0);
+      if (
+        keyLenBig > BigInt(MAX_GGUF_KEY_BYTES) ||
+        BigInt(offset) + keyLenBig > BigInt(fileSize)
+      ) {
+        throw new Error("Invalid GGUF key length");
+      }
+      const keyLen = Number(keyLenBig);
+      const keyBuf = readExactAtSync(fd, offset, keyLen, fileSize);
+      offset += keyLen;
       const key = keyBuf.toString("utf-8");
 
       // Value type: uint32 LE
-      const typeBuf = Buffer.alloc(4);
-      fs.readSync(fd, typeBuf, 0, 4, null);
+      const typeBuf = readExactAtSync(fd, offset, 4, fileSize);
+      offset += 4;
       const valueType = typeBuf.readUInt32LE(0);
 
-      if (valueType === 2) {
-        // String: uint32 length + UTF-8 bytes
-        // Note: GGUF v3 uses uint64 for string lengths but many files use uint32.
-        // We read uint32 here matching the Python reference.
-        const strLenBuf = Buffer.alloc(4);
-        fs.readSync(fd, strLenBuf, 0, 4, null);
-        const strLen = strLenBuf.readUInt32LE(0);
-        const strBuf = Buffer.alloc(strLen);
-        fs.readSync(fd, strBuf, 0, strLen, null);
-        info[key] = strBuf.toString("utf-8");
+      if (valueType === GGUF_TYPE_STRING) {
+        // String: uint64 LE length + UTF-8 bytes
+        const strLenBuf = readExactAtSync(fd, offset, 8, fileSize);
+        offset += 8;
+        const strLenBig = strLenBuf.readBigUInt64LE(0);
+        if (BigInt(offset) + strLenBig > BigInt(fileSize)) {
+          throw new Error("Invalid GGUF string length");
+        }
+        if (strLenBig <= BigInt(MAX_GGUF_STRING_BYTES)) {
+          const strLen = Number(strLenBig);
+          const strBuf = readExactAtSync(fd, offset, strLen, fileSize);
+          info[key] = strBuf.toString("utf-8");
+          offset += strLen;
+        } else {
+          // Skip oversized string values without allocating.
+          offset = advanceGgufOffset(offset, strLenBig, fileSize);
+        }
       } else {
-        skipGgufValue(fd, valueType);
+        offset = skipGgufValue(fd, fileSize, offset, valueType, 0);
       }
     }
 
@@ -217,23 +310,67 @@ function readGgufHeader(filePath: string) {
   }
 }
 
-function skipGgufValue(fd: number, valueType: number): void {
-  if (valueType === 0 || valueType === 1) {
-    // uint8 / int8
-    const buf = Buffer.alloc(1);
-    fs.readSync(fd, buf, 0, 1, null);
-  } else if (valueType === 3 || valueType === 4) {
-    // Array types: skip length (uint64) + payload
-    const lenBuf = Buffer.alloc(8);
-    fs.readSync(fd, lenBuf, 0, 8, null);
-    const length = Number(lenBuf.readBigUInt64LE(0));
-    const payload = Buffer.alloc(length);
-    fs.readSync(fd, payload, 0, length, null);
-  } else {
-    // Fallback: skip 8 bytes to avoid misalignment
-    const buf = Buffer.alloc(8);
-    fs.readSync(fd, buf, 0, 8, null);
+function skipGgufValue(
+  fd: number,
+  fileSize: number,
+  offset: number,
+  valueType: number,
+  depth: number
+): number {
+  const scalarSize = ggufScalarByteLength(valueType);
+  if (scalarSize !== null) {
+    return advanceGgufOffset(offset, BigInt(scalarSize), fileSize);
   }
+
+  if (valueType === GGUF_TYPE_STRING) {
+    const lenBuf = readExactAtSync(fd, offset, 8, fileSize);
+    const lenBig = lenBuf.readBigUInt64LE(0);
+    return advanceGgufOffset(offset + 8, lenBig, fileSize);
+  }
+
+  if (valueType === GGUF_TYPE_ARRAY) {
+    if (depth >= MAX_GGUF_ARRAY_DEPTH) {
+      throw new Error("GGUF array nesting exceeds maximum depth");
+    }
+    const arrayHeader = readExactAtSync(fd, offset, 12, fileSize);
+    const elementType = arrayHeader.readUInt32LE(0);
+    const countBig = arrayHeader.readBigUInt64LE(4);
+    let nextOffset = offset + 12;
+
+    const elementScalarSize = ggufScalarByteLength(elementType);
+    if (elementScalarSize !== null) {
+      return advanceGgufOffset(
+        nextOffset,
+        countBig * BigInt(elementScalarSize),
+        fileSize
+      );
+    }
+
+    if (elementType === GGUF_TYPE_STRING || elementType === GGUF_TYPE_ARRAY) {
+      const minElementBytes = elementType === GGUF_TYPE_STRING ? 8n : 12n;
+      if (
+        countBig > BigInt(MAX_GGUF_ARRAY_ELEMENTS) ||
+        BigInt(nextOffset) + countBig * minElementBytes > BigInt(fileSize)
+      ) {
+        throw new Error("Invalid GGUF array length");
+      }
+      const count = Number(countBig);
+      for (let i = 0; i < count; i++) {
+        nextOffset = skipGgufValue(
+          fd,
+          fileSize,
+          nextOffset,
+          elementType,
+          depth + 1
+        );
+      }
+      return nextOffset;
+    }
+
+    throw new Error(`Unsupported GGUF array element type: ${elementType}`);
+  }
+
+  throw new Error(`Unsupported GGUF value type: ${valueType}`);
 }
 
 // ---------------------------------------------------------------------------

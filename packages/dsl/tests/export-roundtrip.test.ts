@@ -66,6 +66,48 @@ describe("canonical graph source", () => {
     expect(rebuilt.edges).toHaveLength(edges.length);
     expect(rebuilt.edges).toEqual(expect.arrayContaining(edges));
   });
+
+  test("round-trips multi-edge fan-in handle arrays through workflowToDsl and workflow()", async () => {
+    const nodes = [
+      {
+        id: "a",
+        type: "nodetool.constant.String",
+        properties: { value: "first" }
+      },
+      {
+        id: "b",
+        type: "nodetool.constant.String",
+        properties: { value: "second" }
+      },
+      {
+        id: "rank",
+        type: "nodetool.text.Rerank",
+        properties: { query: "q" }
+      }
+    ];
+    const edges = [
+      {
+        source: "a",
+        sourceHandle: "output",
+        target: "rank",
+        targetHandle: "documents"
+      },
+      {
+        source: "b",
+        sourceHandle: "output",
+        target: "rank",
+        targetHandle: "documents"
+      }
+    ];
+    const rebuilt = await rebuild({ nodes, edges });
+    expect(rebuilt.nodes.map((node) => node.id)).toEqual(
+      expect.arrayContaining(["a", "b", "rank"])
+    );
+    expect(rebuilt.edges).toEqual(edges);
+    expect(rebuilt.nodes.find((node) => node.id === "rank")?.data).toEqual({
+      query: "q"
+    });
+  });
 });
 
 test("round-trips lowered branch and map graphs with dynamic ports and correlations", async () => {

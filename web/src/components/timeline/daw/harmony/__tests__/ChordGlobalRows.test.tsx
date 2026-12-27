@@ -64,7 +64,7 @@ describe("ChordGlobalRows", () => {
     expect(
       screen.getByText("No chords yet. Ask the assistant for a progression, or pick one.")
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Apply Progression..." })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply progression…" })).toBeInTheDocument();
   });
 
   it("draws one block per chord", () => {
@@ -121,9 +121,9 @@ describe("ChordGlobalRows", () => {
     const user = userEvent.setup();
     renderRows([chord("a", 0, 9, "min")]);
     await user.click(screen.getByTestId("chord-row-menu"));
-    expect(await screen.findByRole("menuitem", { name: "Apply Progression..." })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: "Apply progression…" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Detect Chords from Selection" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Transpose Chords..." })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Transpose chords…" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Clear Chords" })).toBeInTheDocument();
   });
 });

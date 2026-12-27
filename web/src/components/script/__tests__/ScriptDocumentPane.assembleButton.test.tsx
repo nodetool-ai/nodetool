@@ -16,10 +16,9 @@ jest.mock("../../../trpc/client", () => ({
 }));
 
 // The link control owns its own suite and its own trpc query.
-jest.mock("../StoryboardLinkControl", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../StoryboardLinkControl", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 import ScriptDocumentPane from "../ScriptDocumentPane";
 

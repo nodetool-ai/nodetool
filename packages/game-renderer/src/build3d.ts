@@ -96,7 +96,14 @@ export async function buildStandaloneGame3D(options: BuildStandaloneGame3DOption
         validateExportFont(asset.bytes, logicalId, options.signal);
         extension = binding.fontFormat;
       } else {
-        const audioFormat = asset.mimeType === "audio/wav" ? "wav" : asset.mimeType === "audio/ogg" ? "ogg" : asset.mimeType === "audio/mpeg" ? "mp3" : "";
+        const mime = asset.mimeType.split(";", 1)[0]?.trim().toLowerCase();
+        const audioFormat = mime === "audio/wav" || mime === "audio/x-wav" || mime === "audio/wave"
+          ? "wav"
+          : mime === "audio/ogg"
+            ? "ogg"
+            : mime === "audio/mpeg" || mime === "audio/mp3"
+              ? "mp3"
+              : "";
         if (!audioFormat) { throw new Error(`Unsupported export audio ${logicalId}`); }
         await validateExportAudio(asset.bytes, audioFormat, options.signal);
         extension = audioFormat;

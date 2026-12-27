@@ -118,14 +118,19 @@ export class ChatSessionStore {
 
   async save(session: ChatSession): Promise<void> {
     // Convert inline media bytes to the base64 form providers already accept.
+    // Inspect the raw holder property because JSON.stringify invokes Buffer.prototype.toJSON
+    // before calling the replacer, turning Buffer into `{ type: "Buffer", data: [...] }`.
     const text = JSON.stringify(
       session,
-      (key: string, value: unknown) => {
+      function (this: Record<string, unknown>, key: string, value: unknown) {
         if (key === "rendered") {
           return undefined;
         }
-        return value instanceof Uint8Array
-          ? Buffer.from(value).toString("base64")
+        const raw = key === "" ? value : this[key];
+        return raw instanceof Uint8Array
+          ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString(
+              "base64"
+            )
           : value;
       },
       2

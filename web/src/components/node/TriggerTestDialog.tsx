@@ -474,7 +474,7 @@ const TriggerTestDialogInner: React.FC<TriggerTestDialogProps> = ({
               minRows={5}
               maxRows={12}
               assist={false}
-              placeholder="Message content..."
+              placeholder="Message content…"
               fullWidth
             />
           </>

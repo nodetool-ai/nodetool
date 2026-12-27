@@ -1,6 +1,6 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildPricingBundles,
@@ -13,6 +13,7 @@ import {
   type SpecWithModule
 } from "../src/fal-pricing-write.js";
 import type { PricingEntry } from "../src/fal-pricing-fetch.js";
+import { generatePricing } from "../src/generate.js";
 
 function spec(
   endpointId: string,
@@ -193,6 +194,118 @@ describe("split pricing output", () => {
       await writeEmptyPricingBundles(paths);
       expect(await pricingBundleFilesExist(paths)).toBe(true);
       expect(JSON.parse(await readFile(paths.catalogPath, "utf8"))).toMatchObject({ prices: {} });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("generatePricing", () => {
+  it("preserves existing pricing bundles when pricing fetch returns no prices", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nodetool-fal-gen-pricing-"));
+    try {
+      const manifestPath = join(root, "fal-nodes", "src", "fal-manifest.json");
+      const paths = pricingPaths(manifestPath);
+      await mkdir(dirname(paths.byNodeTypePath), { recursive: true });
+      await mkdir(dirname(paths.catalogPath), { recursive: true });
+      await writeFile(
+        paths.byNodeTypePath,
+        JSON.stringify({
+          schemaVersion: FAL_PRICING_SCHEMA_VERSION,
+          writtenAt: "keep-existing",
+          byNodeType: {
+            "fal.image_to_image.FluxKontextPro": {
+              endpoint_id: "fal-ai/flux-pro/kontext",
+              ...ENTRY
+            }
+          }
+        })
+      );
+      await writeFile(
+        paths.catalogPath,
+        JSON.stringify({
+          schemaVersion: FAL_PRICING_SCHEMA_VERSION,
+          writtenAt: "keep-existing",
+          prices: { "fal-ai/flux-pro/kontext": ENTRY }
+        })
+      );
+
+      await generatePricing(
+        [spec("fal-ai/flux-pro/kontext", "FluxKontextPro", "image_to_image")],
+        manifestPath,
+        false,
+        {
+          apiKey: "test-key",
+          fetchPricing: async () => ({})
+        }
+      );
+
+      const byNodeType = JSON.parse(
+        await readFile(paths.byNodeTypePath, "utf8")
+      );
+      const catalog = JSON.parse(await readFile(paths.catalogPath, "utf8"));
+      expect(byNodeType.writtenAt).toBe("keep-existing");
+      expect(byNodeType.byNodeType).toHaveProperty(
+        "fal.image_to_image.FluxKontextPro"
+      );
+      expect(catalog.writtenAt).toBe("keep-existing");
+      expect(catalog.prices).toHaveProperty("fal-ai/flux-pro/kontext");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("writes empty stubs when bundles do not exist and pricing fetch is empty", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nodetool-fal-gen-stub-"));
+    try {
+      const manifestPath = join(root, "fal-nodes", "src", "fal-manifest.json");
+      const paths = pricingPaths(manifestPath);
+
+      await generatePricing(
+        [spec("fal-ai/flux-pro/kontext", "FluxKontextPro", "image_to_image")],
+        manifestPath,
+        false,
+        {
+          apiKey: "test-key",
+          fetchPricing: async () => ({})
+        }
+      );
+
+      expect(await pricingBundleFilesExist(paths)).toBe(true);
+      const byNodeType = JSON.parse(
+        await readFile(paths.byNodeTypePath, "utf8")
+      );
+      expect(byNodeType.byNodeType).toEqual({});
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("writes updated bundles when pricing fetch returns prices", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nodetool-fal-gen-write-"));
+    try {
+      const manifestPath = join(root, "fal-nodes", "src", "fal-manifest.json");
+      const paths = pricingPaths(manifestPath);
+
+      await generatePricing(
+        [spec("fal-ai/flux-pro/kontext", "FluxKontextPro", "image_to_image")],
+        manifestPath,
+        false,
+        {
+          apiKey: "test-key",
+          fetchPricing: async () => ({ "fal-ai/flux-pro/kontext": ENTRY })
+        }
+      );
+
+      const byNodeType = JSON.parse(
+        await readFile(paths.byNodeTypePath, "utf8")
+      );
+      expect(byNodeType.byNodeType["fal.image_to_image.FluxKontextPro"]).toEqual(
+        {
+          endpoint_id: "fal-ai/flux-pro/kontext",
+          ...ENTRY
+        }
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }

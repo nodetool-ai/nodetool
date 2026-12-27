@@ -1098,7 +1098,8 @@ describe("generate_media RPC (parameter passthrough)", () => {
       speed: 1.2,
       language: "en-US",
       instructions: "Quietly, with urgency",
-      audioFormat: "mp3"
+      audioFormat: "mp3",
+      signal: expect.any(AbortSignal)
     });
     await runner.disconnect();
   });
@@ -1129,7 +1130,8 @@ describe("music generation RPC", () => {
       expect(textToMusic).toHaveBeenCalledWith({
         model: { id: "music-1", name: "music-1", provider: "fake" },
         prompt: "Warm ambient piano",
-        durationSeconds: 60
+        durationSeconds: 60,
+        signal: expect.any(AbortSignal)
       });
     } finally {
       await runner.disconnect();

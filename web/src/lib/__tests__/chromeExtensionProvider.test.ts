@@ -22,10 +22,10 @@ describe("chromeExtensionProvider", () => {
       expect(isChromeExtensionProvider("GEMINI_WEB")).toBe(true);
       expect(isChromeExtensionProvider("google_flow")).toBe(true);
       expect(isChromeExtensionProvider("suno")).toBe(true);
-      expect(isChromeExtensionProvider("dreamina")).toBe(true);
     });
 
-    it("rejects standard API/local providers and empty values", () => {
+    it("rejects standard API/local/CLI providers and empty values", () => {
+      expect(isChromeExtensionProvider("dreamina")).toBe(false);
       expect(isChromeExtensionProvider("openai")).toBe(false);
       expect(isChromeExtensionProvider("gemini")).toBe(false);
       expect(isChromeExtensionProvider("fal")).toBe(false);

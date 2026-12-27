@@ -4,7 +4,7 @@ import type {
   ApplicationReleaseResponse,
   ApplicationResponse
 } from "@nodetool-ai/protocol/api-schemas/applications.js";
-import type { Workflow as AppWorkflow } from "../types/ApiTypes";
+import type { Message as AppMessage, Workflow as AppWorkflow } from "../types/ApiTypes";
 import { useAuthStore } from "../stores/AuthStore";
 import { createMobileTRPCClient } from "../trpc/client";
 import {
@@ -317,6 +317,21 @@ class ApiService {
   async getThread(threadId: string): Promise<Thread> {
     const trpc = createMobileTRPCClient();
     return trpc.threads.get.query({ id: threadId });
+  }
+
+  async getThreadMessages(
+    threadId: string,
+    limit: number = 100
+  ): Promise<AppMessage[]> {
+    const trpc = createMobileTRPCClient();
+    const data = await trpc.messages.list.query({
+      thread_id: threadId,
+      limit,
+      reverse: true
+    });
+    // `reverse: true` fetches the latest page newest-first; reverse back to
+    // chronological order for the chat message list.
+    return [...(data.messages ?? [])].reverse() as AppMessage[];
   }
 }
 

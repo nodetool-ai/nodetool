@@ -219,6 +219,151 @@ describe("TelegramBotTrigger", () => {
     await dc.process();
     expect(mockFetch.mock.calls[0][1]).toMatchObject({ redirect: "error" });
   });
+
+  it.each([
+    "secret-tok\r\nX-Injected: 1",
+    "secret-tok\nline2",
+    "secret tok with spaces",
+    "secret\0null",
+    "secret-tok-\u0100"
+  ])("rejects Discord token with invalid header characters without leaking it: %j", async (badToken) => {
+    const node = new DiscordBotTrigger();
+    node.assign({ token: badToken });
+    const err = await node.process().catch((e: unknown) => e as Error);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toMatch(/invalid discord bot token/i);
+    expect(err.message).not.toContain(badToken);
+    expect(err.message).not.toContain("secret");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("trims whitespace around tokens and falls back to secrets when prop is blank", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ id: "1", username: "DiscordBot" })
+    });
+    const dc = new DiscordBotTrigger();
+    dc.assign({ token: "   " });
+    dc.setDynamic("_secrets", { DISCORD_BOT_TOKEN: "  discord-trimmed \n" });
+    await dc.process();
+    expect(mockFetch.mock.calls[0][1].headers.Authorization).toBe(
+      "Bot discord-trimmed"
+    );
+
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ ok: true, result: { id: 2, username: "TgBot" } })
+    });
+    const tg = new TelegramBotTrigger();
+    tg.assign({ token: "  123:abc_def-9  \n" });
+    await tg.process();
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      "https://api.telegram.org/bot123:abc_def-9/getMe"
+    );
+  });
+
+  it("wires context.signal and timeout into Discord and Telegram fetch calls", async () => {
+    const dcController = new AbortController();
+    mockFetch.mockImplementationOnce(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(init.signal?.reason ?? new Error("aborted")),
+            { once: true }
+          );
+          dcController.abort(new Error("workflow cancelled"));
+        })
+    );
+    const dc = new DiscordBotTrigger();
+    dc.assign({ token: "discord-tok" });
+    await expect(
+      dc.process({ signal: dcController.signal } as never)
+    ).rejects.toThrow("workflow cancelled");
+
+    const tgController = new AbortController();
+    mockFetch.mockImplementationOnce(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(init.signal?.reason ?? new Error("aborted")),
+            { once: true }
+          );
+          tgController.abort(new Error("tg cancelled"));
+        })
+    );
+    const tg = new TelegramBotTrigger();
+    tg.assign({ token: "123:abc" });
+    await expect(
+      tg.process({ signal: tgController.signal } as never)
+    ).rejects.toThrow("tg cancelled");
+
+    vi.useFakeTimers();
+    try {
+      mockFetch.mockImplementationOnce(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => reject(init.signal?.reason ?? new Error("timed out")),
+              { once: true }
+            );
+          })
+      );
+      const slowDc = new DiscordBotTrigger();
+      slowDc.assign({ token: "discord-tok" });
+      const pending = slowDc.process();
+      const caught = pending.catch((err: unknown) => err as Error);
+      await vi.advanceTimersByTimeAsync(15_000);
+      const err = await caught;
+      expect(err).toBeInstanceOf(Error);
+      expect(err.message).toMatch(/timed out/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("bounds error response body reads and cancels oversized streams", async () => {
+    let pulled = 0;
+    const cancel = vi.fn(async () => undefined);
+    const chunk = new TextEncoder().encode("x".repeat(2048));
+    const oversizedBody = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(chunk);
+        if (pulled >= 100) controller.close();
+      },
+      cancel
+    });
+
+    mockFetch.mockResolvedValueOnce(
+      new Response(oversizedBody, { status: 502 })
+    );
+    const dc = new DiscordBotTrigger();
+    dc.assign({ token: "discord-tok" });
+    const err = await dc.process().catch((e: unknown) => e as Error);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toContain("Discord token validation failed (502):");
+    expect(err.message.endsWith("...")).toBe(true);
+    expect(err.message.length).toBeLessThan(4200);
+    expect(pulled).toBeLessThan(10);
+    expect(cancel).toHaveBeenCalledTimes(1);
+
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      text: async () => "y".repeat(10_000)
+    });
+    const tg = new TelegramBotTrigger();
+    tg.assign({ token: "123:abc" });
+    const tgErr = await tg.process().catch((e: unknown) => e as Error);
+    expect(tgErr).toBeInstanceOf(Error);
+    expect(tgErr.message).toContain("Telegram token validation failed (500):");
+    expect(tgErr.message.endsWith("...")).toBe(true);
+    expect(tgErr.message.length).toBeLessThan(4200);
+  });
 });
 
 

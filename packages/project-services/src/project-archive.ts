@@ -58,7 +58,7 @@
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import nodePath from "node:path";
-import { strFromU8, strToU8, unzipSync } from "fflate";
+import { strFromU8, strToU8 } from "fflate";
 import { z } from "zod";
 import {
   createLogger,
@@ -735,17 +735,18 @@ const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
 export function readProjectArchiveManifest(
   zipBytes: Uint8Array
 ): ProjectArchiveManifest {
-  const entries = unzipSync(zipBytes, {
-    filter: (file) => {
-      if (file.name !== "manifest.json") return false;
-      if (file.originalSize > MAX_MANIFEST_BYTES) {
-        throw new ProjectArchiveError(
-          `manifest.json decompressed size exceeds ${MAX_MANIFEST_BYTES} bytes`
-        );
-      }
-      return true;
-    }
-  });
+  let entries: Record<string, Uint8Array>;
+  try {
+    entries = unzipBounded(zipBytes, {
+      maxBytes: MAX_MANIFEST_BYTES,
+      maxEntries: 1,
+      filter: (name) => name === "manifest.json"
+    });
+  } catch (error) {
+    throw new ProjectArchiveError(
+      error instanceof Error ? error.message : String(error)
+    );
+  }
   return parseJsonEntry(entries, "manifest.json", manifestSchema);
 }
 

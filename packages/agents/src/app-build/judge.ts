@@ -37,6 +37,7 @@ import {
   isObjectLike,
   isString
 } from "../utils/type-guards.js";
+import { contentText } from "../utils/message-text.js";
 
 /** Ceiling on one judgement's answer. Two sentences of reasoning, no essays. */
 const JUDGE_MAX_TOKENS = 600;
@@ -259,18 +260,6 @@ export function parseJudgeAnswer(
   };
 }
 
-function extractText(content: Message["content"]): string {
-  if (isString(content)) return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((part) =>
-      isObjectLike(part) && "text" in part
-        ? String(part.text ?? "")
-        : ""
-    )
-    .join("");
-}
-
 /** A judgement that failed closed, carrying why. */
 const notAchieved = (
   interaction: string,
@@ -337,7 +326,7 @@ export async function judgeInteraction(
         `the judge did not answer within ${timeoutMs}ms, so the interaction counts as not achieved`
       );
     }
-    const answer = parseJudgeAnswer(extractText(reply.content));
+    const answer = parseJudgeAnswer(contentText(reply.content));
     if (!answer) {
       return notAchieved(
         name,

@@ -84,26 +84,22 @@ jest.mock("../../storyboard/StoryboardBoard", () => ({
   __esModule: true,
   default: () => <div>storyboard board</div>
 }));
-jest.mock("../../storyboard/StoryboardQueueOverlay", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../storyboard/StoryboardAgentPanel", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../storyboard/StoryboardQueueOverlay", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../storyboard/StoryboardAgentPanel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../script/ScriptDocumentPane", () => ({
   __esModule: true,
   default: () => <div>script document</div>
 }));
-jest.mock("../../script/ScriptCastPanel", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../script/ScriptAgentPanel", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../script/ScriptCastPanel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../script/ScriptAgentPanel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const withTheme = (ui: React.ReactElement) =>
   render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);

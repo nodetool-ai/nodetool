@@ -152,6 +152,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     note: "Fixed Google manifest endpoint; downloads require the official storage.googleapis.com bucket path, reject redirects, and verify the manifest SHA-512."
   },
   {
+    file: "packages/runtime/src/providers/dreamina-cli-install.ts",
+    owner: "Dreamina CLI installer",
+    inputSource: "provider-response",
+    schemes: ["https"],
+    authScope: "none",
+    redirects: "manual-checked",
+    dnsRebinding: "deployment-egress",
+    policy: "fixed-host",
+    guardedBy: [],
+    note: "Fixed Dreamina CDN installer metadata endpoint on dreamina.capcut.com; downloads require the official /canvas-cli/install/ release path, manually validate every redirect hop to dreamina.capcut.com or *.capcutstatic.com over HTTPS, and verify the published payload.sha256 digest."
+  },
+  {
     file: "packages/config/src/package-media.ts",
     owner: "Package media downloads",
     inputSource: "fixed",
@@ -352,11 +364,30 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Together asset resolution",
     "isSafeHttpUrl judges the initial URL; the protected fetch judges the hops."
   ),
-  guardedMedia(
-    "packages/atlascloud-nodes/src/atlascloud-factory.ts",
-    "AtlasCloud media pass-through",
-    "Same pairing: local predicate first, protected fetch for the request itself."
-  ),
+  {
+    ...guardedMedia(
+      "packages/atlascloud-nodes/src/atlascloud-factory.ts",
+      "AtlasCloud media pass-through",
+      "Screens pass-through URLs with isBlockedIpLiteral and delegates non-HTTP ref resolution to loadMediaRefBytes."
+    ),
+    guardedBy: ["isBlockedIpLiteral", "loadMediaRefBytes"]
+  },
+  {
+    ...guardedMedia(
+      "packages/kie-nodes/src/kie-base.ts",
+      "KIE media input upload",
+      "Screens pass-through http(s) URLs with isBlockedIpLiteral and loads all other media refs through loadMediaRefBytes."
+    ),
+    guardedBy: ["isBlockedIpLiteral", "loadMediaRefBytes"]
+  },
+  {
+    ...guardedMedia(
+      "packages/higgsfield-nodes/src/higgsfield-base.ts",
+      "Higgsfield media input upload",
+      "Screens pass-through https URLs with isSafePublicHttpsUrl and loads all other media refs through loadMediaRefBytes."
+    ),
+    guardedBy: ["isSafePublicHttpsUrl", "loadMediaRefBytes"]
+  },
   {
     ...guardedMedia(
       "packages/websocket/src/websocket-client-session.ts",
@@ -387,16 +418,28 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
 
   {
     file: "packages/runtime/src/providers/uberllm-provider.ts",
-    owner: "UberLLM generated image downloads",
+    owner: "MartLLM generated image downloads",
     inputSource: "provider-response",
     schemes: ["https"],
     authScope:
-      "The UberLLM key is sent only to UberLLM's own origin; any other host is fetched through safeFetch without it.",
+      "The MartLLM key is sent only to MartLLM's own origin; any other host is fetched through safeFetch without it.",
     redirects: "checked-per-hop",
     dnsRebinding: "deployment-egress",
     policy: "guarded",
     guardedBy: ["safeFetch"],
-    note: "An image answer that returns a URL instead of b64_json. A URL on UberLLM's own origin is downloaded with the provider transport; any other host goes through safeFetch."
+    note: "An image answer that returns a URL instead of b64_json. A URL on MartLLM's own origin is downloaded with the provider transport; any other host goes through safeFetch."
+  },
+  {
+    file: "packages/runtime/src/providers/openrouter-provider.ts",
+    owner: "OpenRouter generated image downloads",
+    inputSource: "provider-response",
+    schemes: ["https"],
+    authScope: "none",
+    redirects: "checked-per-hop",
+    dnsRebinding: "deployment-egress",
+    policy: "guarded",
+    guardedBy: ["safeFetch"],
+    note: "Downloads provider-returned image URLs when generateImage returns a URL instead of b64_json, using safeFetch and readBoundedResponseBytes."
   },
   {
     file: "packages/runtime/src/providers/custom-openai-provider.ts",
@@ -466,6 +509,19 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     policy: "guarded",
     guardedBy: ["assertSafePublicHttpsUrl"],
     note: "Screens only the initial URL before navigation and rejects URL credentials. The administrator-configured browser resolves DNS and follows redirects and subresources itself; deployment egress controls must restrict those requests."
+  },
+
+  {
+    file: "packages/automation-nodes/src/nodes/lib-browser.ts",
+    owner: "lib.browser.Screenshot node",
+    inputSource: "workflow",
+    schemes: ["http", "https"],
+    authScope: "none",
+    redirects: "runtime-follows",
+    dnsRebinding: "deployment-egress",
+    policy: "guarded",
+    guardedBy: ["isSafePublicHttpsUrl"],
+    note: "Restricts URLs to http and https on all installs. When isAuthEnforced() is active, requires isSafePublicHttpsUrl and rejects embedded URL credentials before navigation. Redirects and DNS resolution happen inside the browser and rely on deployment egress controls."
   },
 
   // -------------------------------------------- guarded (provider result URLs)
@@ -575,6 +631,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Task outputs URLs are screened; uploads, task creation, polls and cancel use gikyapi.com."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/pixeldojo-provider.ts",
+    "PixelDojo image and video result downloads",
+    "provider-response",
+    "Job output URLs are screened; uploads, submissions and polls use pixeldojo.ai with redirects refused."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/byteplus-provider.ts",
     "BytePlus Seedance video result downloads",
     "provider-response",
@@ -627,6 +689,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Google Fonts family resolution (timeline)",
     "workflow",
     "Resolves a document- or browser-authored fontFamily not in the bundled catalog against the google/fonts GitHub repo; assertGoogleFontsUrlAllowed narrows every URL to raw.githubusercontent.com before safeFetch runs its own check."
+  ),
+  guardedSafeFetch(
+    "packages/transformers-js-nodes/src/nodes/text-to-speech.ts",
+    "SpeechT5 speaker embeddings fetch",
+    "workflow",
+    "Fetches workflow-supplied SpeechT5 speaker embedding URLs as bounded float32 bytes through safeFetch before passing a Float32Array to Transformers.js."
   ),
   guardedSafeFetch(
     "packages/runtime/src/providers/anthropic-provider.ts",
@@ -936,8 +1004,8 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
 
   // ---------------------------------------------------------- browser-side only
   {
-    file: "packages/runtime/src/providers/dreamina-provider.ts",
-    owner: "Dreamina browser generation and media downloads",
+    file: "packages/runtime/src/providers/dreamina-web.ts",
+    owner: "Dreamina browser recreate/music generation and media downloads",
     inputSource: "provider-response",
     schemes: ["https"],
     authScope: "the browser tab's Dreamina cookies; none on result downloads",
@@ -945,7 +1013,7 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     dnsRebinding: "deployment-egress",
     policy: "browser",
     guardedBy: ["fetchExternalMedia"],
-    note: "API and upload fetches execute in the user's Dreamina tab. Server-side result downloads delegate to fetchExternalMedia, which checks each redirect hop."
+    note: "Video recreate and music API/upload fetches execute in the user's Dreamina tab (image, video, and Seed Audio use the local dreamina-canvas CLI). Server-side result downloads delegate to fetchExternalMedia, which checks each redirect hop."
   },
   {
     file: "packages/runtime/src/providers/chatgpt-provider.ts",
@@ -1413,5 +1481,27 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "sidecar provider bridge downloadMedia fallback",
     "provider-response",
     "Downloads provider-returned media URLs for providers without a custom downloadMedia handler through safeFetch."
+  ),
+  {
+    file: "packages/agents/src/capabilities/local-browser.ts",
+    owner: "local headless Chrome screenshot capture",
+    inputSource: "model",
+    schemes: ["https"],
+    authScope: "none",
+    redirects: "none",
+    dnsRebinding: "resolve-and-check",
+    policy: "guarded",
+    guardedBy: ["isSafePublicHttpsUrl", "assertResolvedHostAllowed"],
+    note: "Validates initial URL and CDP Fetch.requestPaused requests against public HTTPS and DNS-resolved public IPs when auth is enforced."
+  },
+  guardedMedia(
+    "packages/runtime/src/providers/openai-provider.ts",
+    "OpenAI provider image URI fetch",
+    "Fetches caller-supplied image URIs for vision inputs through fetchExternalMedia with bounded byte reads."
+  ),
+  guardedMedia(
+    "packages/runtime/src/providers/ollama-provider.ts",
+    "Ollama provider image URI fetch",
+    "Fetches caller-supplied image URIs for vision inputs through fetchExternalMedia with bounded byte reads."
   ),
 ];

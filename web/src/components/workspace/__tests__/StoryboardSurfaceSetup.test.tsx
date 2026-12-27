@@ -170,10 +170,9 @@ jest.mock("../../../hooks/useModelsByProvider", () => ({
   __esModule: true,
   useLanguageModelsByProvider: () => ({ models: [], isLoading: false })
 }));
-jest.mock("../../properties/LanguageModelSelect", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../properties/LanguageModelSelect", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../../stores/WorkspaceTabsStore", () => ({
   useWorkspaceTabsStore: <T,>(selector: (s: { setTitle: jest.Mock }) => T) =>
     selector({ setTitle: jest.fn() })

@@ -1282,16 +1282,25 @@ function lensOf(options: CameraOptions, current?: GltfCamera["perspective"]): No
   return lens;
 }
 
-/** Turn `node` so its -Z axis points from its position at `target`. */
-function aimNode(node: GltfNode, target: Vec3): void {
-  const eye = (node.translation ?? [0, 0, 0]) as Vec3;
+function aimRotation(eye: Vec3, target: Vec3): Quat {
+  if (target.some((n) => !Number.isFinite(n))) {
+    throw new Model3DOperationError(
+      `lookAt must be three finite numbers; got [${target.join(", ")}].`
+    );
+  }
   const rotation = lookAtQuaternion(eye, target);
   if (!rotation) {
     throw new Model3DOperationError(
       `lookAt [${target.join(", ")}] is the camera's own position, so there is no direction to face.`
     );
   }
-  node.rotation = rotation.map(round6) as Quat;
+  return rotation.map(round6) as Quat;
+}
+
+/** Turn `node` so its -Z axis points from its position at `target`. */
+function aimNode(node: GltfNode, target: Vec3): void {
+  const eye = (node.translation ?? [0, 0, 0]) as Vec3;
+  node.rotation = aimRotation(eye, target);
 }
 
 /** Add a primitive to the active scene and return the object it created. */
@@ -1607,6 +1616,9 @@ export function setCamera(
   const changesLens = (["fovDeg", "aspectRatio", "znear", "zfar"] as const).some(
     (key) => options[key] !== undefined
   );
+  let nextLens:
+    | { def: GltfCamera; perspective: NonNullable<GltfCamera["perspective"]> }
+    | undefined;
   if (changesLens) {
     const def = cameraDefOf(json, node);
     if (!def || def.type !== "perspective") {
@@ -1614,17 +1626,9 @@ export function setCamera(
         `"${node.name ?? target}" is not a perspective camera, so it has no field of view to set.`
       );
     }
-    const lens = lensOf(options, def.perspective);
-    // Another node showing through the same camera entry keeps its lens.
-    const shared = readNodes(json).filter((other) => other.camera === cameraIndex).length > 1;
-    if (shared) {
-      const cameras = json.cameras as unknown[];
-      cameras.push({ ...(JSON.parse(JSON.stringify(def)) as GltfCamera), perspective: lens });
-      node.camera = cameras.length - 1;
-    } else {
-      def.perspective = lens;
-    }
+    nextLens = { def, perspective: lensOf(options, def.perspective) };
   }
+  let nextTransform: { position: Vec3; rotation: Quat; scale: Vec3 } | undefined;
   if (options.position || options.lookAt) {
     const raw = readRawTransform(node);
     const position = options.position ?? raw.position;
@@ -1633,16 +1637,36 @@ export function setCamera(
         `position must be three finite numbers; got [${position.join(", ")}].`
       );
     }
-    const rotation = node.matrix
-      ? eulerDegreesToQuaternion(raw.rotation)
-      : ((node.rotation ?? [0, 0, 0, 1]) as Quat);
-    delete node.matrix;
-    node.translation = [...position];
-    node.rotation = [...rotation];
-    node.scale = [...raw.scale];
-    if (options.lookAt) {
-      aimNode(node, options.lookAt);
+    const rotation: Quat = options.lookAt
+      ? aimRotation(position, options.lookAt)
+      : node.matrix
+        ? eulerDegreesToQuaternion(raw.rotation)
+        : ((node.rotation ?? [0, 0, 0, 1]) as Quat);
+    nextTransform = {
+      position: [...position],
+      rotation: [...rotation],
+      scale: [...raw.scale]
+    };
+  }
+  if (nextLens) {
+    // Another node showing through the same camera entry keeps its lens.
+    const shared = readNodes(json).filter((other) => other.camera === cameraIndex).length > 1;
+    if (shared) {
+      const cameras = json.cameras as unknown[];
+      cameras.push({
+        ...(JSON.parse(JSON.stringify(nextLens.def)) as GltfCamera),
+        perspective: nextLens.perspective
+      });
+      node.camera = cameras.length - 1;
+    } else {
+      nextLens.def.perspective = nextLens.perspective;
     }
+  }
+  if (nextTransform) {
+    delete node.matrix;
+    node.translation = nextTransform.position;
+    node.rotation = nextTransform.rotation;
+    node.scale = nextTransform.scale;
   }
   return serializeObject(json, node, index, parentIndices(json));
 }

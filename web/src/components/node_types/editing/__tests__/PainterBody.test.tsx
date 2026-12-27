@@ -44,18 +44,16 @@ jest.mock("../../../../serverState/useAsset", () => ({
   useAsset: jest.fn(() => ({ uri: undefined }))
 }));
 
-jest.mock("../../../../components/node/HandleColumn", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../../components/node/HandleColumn", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../../../components/node/NodeOutputs", () => ({
   __esModule: true,
   NodeOutputs: () => null
 }));
-jest.mock("../../../../components/node/NodeProgress", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../../components/node/NodeProgress", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../../../components/inputs/NumberInput", () => ({
   __esModule: true,
   default: React.memo(

@@ -17,6 +17,7 @@ import type { AssetAttachment } from "./frame-renderer.js";
 import type { BridgeChatSocket, BridgeClient, MakeBridgeClient } from "./turn-router.js";
 import type { DeliveryContext } from "./turn-router.js";
 import type { ResolvedAsset } from "./telegram-adapter.js";
+import { trimTrailingSlashes } from "./strings.js";
 
 // SAFETY: `ws`'s WebSocket implements the browser constructor shape the SDK
 // asks for (`new (url) => WebSocket` plus the readyState constants), but its
@@ -52,7 +53,8 @@ export function wrapChatSocket(socket: ChatSocket): BridgeChatSocket {
         // frame, whose unmodelled members the renderer's `default` case drops.
         listener(frame as RenderFrame);
       }),
-    onStateChange: (listener) => socket.on("state", (state) => listener(state))
+    onStateChange: (listener) => socket.on("state", (state) => listener(state)),
+    getState: () => socket.getState()
   };
 }
 
@@ -108,19 +110,53 @@ export function assetIdOf(uri: string): string | null {
   return withoutExt.length > 0 ? withoutExt : null;
 }
 
+const MAX_ASSET_REDIRECTS = 5;
+
+function resolveDownloadUrl(apiUrl: string, rawUrl: string): URL | null {
+  const trimmed = rawUrl.trim();
+  if (trimmed.length === 0 || trimmed.startsWith("//")) {
+    return null;
+  }
+  try {
+    let parsed: URL;
+    if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(trimmed)) {
+      parsed = new URL(trimmed);
+    } else {
+      const base = trimTrailingSlashes(apiUrl);
+      const suffix = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+      parsed = new URL(`${base}${suffix}`);
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Fetch an attachment's bytes as the linked user. An `asset://` reference is
- * resolved through tRPC first, because only the server knows where the object
- * lives; an absolute URL is fetched directly with the same token.
+ * Fetch an `asset://` attachment's bytes as the linked user.
+ *
+ * Non-`asset://` URIs are refused so untrusted output frames cannot drive
+ * arbitrary requests from the bridge host. Relative `get_url` paths from local
+ * storage resolve against `options.apiUrl`, and the delegated bearer token is
+ * attached only to requests targeting the NodeTool server's own origin.
  */
 export function createAssetResolver(
   options: BridgeClientFactoryOptions
 ): (asset: AssetAttachment, context: DeliveryContext) => Promise<ResolvedAsset | null> {
   const fetchImpl = options.fetch ?? fetch;
+  const apiBase = new URL(options.apiUrl);
   return async (
     asset: AssetAttachment,
     context: DeliveryContext
   ): Promise<ResolvedAsset | null> => {
+    const assetId = assetIdOf(asset.uri);
+    if (assetId === null) {
+      return null;
+    }
+
     const client = createNodetoolClient({
       baseUrl: options.apiUrl,
       authToken: context.token,
@@ -128,31 +164,54 @@ export function createAssetResolver(
       WebSocket: WS_CTOR
     });
 
-    let url = asset.uri;
-    let filename = asset.name ?? "attachment";
-    let contentType = asset.contentType;
-
-    const assetId = assetIdOf(asset.uri);
-    if (assetId !== null) {
-      const record = await client.trpc.assets.get.query({ id: assetId });
-      if (!record.get_url) {
-        return null;
-      }
-      url = record.get_url;
-      filename = record.name;
-      contentType = record.content_type;
+    const record = await client.trpc.assets.get.query({ id: assetId });
+    if (!record.get_url) {
+      return null;
     }
 
-    const response = await fetchImpl(url, {
-      headers: { authorization: `Bearer ${context.token}` }
-    });
-    if (!response.ok) {
+    let currentUrl = resolveDownloadUrl(options.apiUrl, record.get_url);
+    if (currentUrl === null) {
+      return null;
+    }
+
+    let response: Response | null = null;
+    for (let hop = 0; hop <= MAX_ASSET_REDIRECTS; hop += 1) {
+      const headers: Record<string, string> = {};
+      if (currentUrl.origin === apiBase.origin) {
+        headers.authorization = `Bearer ${context.token}`;
+      }
+      const candidate = await fetchImpl(currentUrl.toString(), {
+        headers,
+        redirect: "manual"
+      });
+      if (candidate.status >= 300 && candidate.status < 400 && hop < MAX_ASSET_REDIRECTS) {
+        const location = candidate.headers.get("location");
+        if (!location) {
+          return null;
+        }
+        let nextUrl: URL;
+        try {
+          nextUrl = new URL(location, currentUrl);
+        } catch {
+          return null;
+        }
+        if (nextUrl.protocol !== "http:" && nextUrl.protocol !== "https:") {
+          return null;
+        }
+        currentUrl = nextUrl;
+        continue;
+      }
+      response = candidate;
+      break;
+    }
+
+    if (response === null || !response.ok) {
       return null;
     }
     return {
       bytes: new Uint8Array(await response.arrayBuffer()),
-      filename,
-      contentType
+      filename: record.name || asset.name || "attachment",
+      contentType: record.content_type ?? asset.contentType
     };
   };
 }

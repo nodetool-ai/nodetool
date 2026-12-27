@@ -88,6 +88,13 @@ export class TypeMetadata {
   isCompatibleWith(other: TypeMetadata): boolean {
     if (this.isAny() || other.isAny()) return true;
 
+    if (this.isUnionType() && this.args.length > 0) {
+      return this.args.some((arg) => arg.isCompatibleWith(other));
+    }
+    if (other.isUnionType() && other.args.length > 0) {
+      return other.args.some((arg) => arg.isCompatibleWith(this));
+    }
+
     if (this.type === other.type) {
       if (this.args.length === 0 && other.args.length === 0) return true;
       if (this.args.length !== other.args.length) return true; // loose match for different arities
@@ -96,13 +103,6 @@ export class TypeMetadata {
 
     if (areTypeNamesCompatible(this.type, other.type)) {
       return true;
-    }
-
-    if (this.isUnionType()) {
-      return this.args.some((arg) => arg.isCompatibleWith(other));
-    }
-    if (other.isUnionType()) {
-      return other.args.some((arg) => arg.isCompatibleWith(this));
     }
 
     return false;

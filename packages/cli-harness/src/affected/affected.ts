@@ -10,7 +10,7 @@
  *
  * Pure and registry-free so it can be unit-tested with a synthetic graph.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Packages whose nodes load from compiled dist/ (decorators) — see AGENTS.md. */
@@ -69,31 +69,58 @@ const MOBILE_DEPS = ["@nodetool-ai/protocol", "@nodetool-ai/app-runtime"];
  * the gate planner stays cheap to load.
  */
 export function readWorkspacePackages(repoRoot: string): PackageInfo[] {
-  const readJson = (path: string): Record<string, unknown> =>
-    JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-  const rootPkg = readJson(join(repoRoot, "package.json"));
-  const packages: PackageInfo[] = [];
-  const dirs = Array.isArray(rootPkg["workspaces"])
-    ? (rootPkg["workspaces"] as string[])
+  const rootPkg = JSON.parse(
+    readFileSync(join(repoRoot, "package.json"), "utf8")
+  ) as { workspaces?: unknown };
+  const rawEntries = Array.isArray(rootPkg.workspaces)
+    ? rootPkg.workspaces.filter((entry): entry is string => typeof entry === "string")
     : [];
+  const dirs: string[] = [];
+  for (const entry of rawEntries) {
+    const pattern = entry.replace(/\/$/, "");
+    if (!pattern.endsWith("/*")) {
+      dirs.push(pattern);
+      continue;
+    }
+    const parent = pattern.slice(0, -2);
+    const parentPath = join(repoRoot, parent);
+    if (!existsSync(parentPath)) continue;
+    for (const child of readdirSync(parentPath, { withFileTypes: true })) {
+      if (child.isDirectory()) dirs.push(`${parent}/${child.name}`);
+    }
+  }
+  const packages: PackageInfo[] = [];
   for (const dir of dirs) {
     const manifest = join(repoRoot, dir, "package.json");
     if (!existsSync(manifest)) continue;
-    const pkg = readJson(manifest);
-    const name = String(pkg["name"]);
-    const deps = {
-      ...(pkg["dependencies"] as Record<string, string> | undefined),
-      ...(pkg["devDependencies"] as Record<string, string> | undefined)
-    };
-    const owned = EXTRA_WORKSPACE_PATHS[name];
-    packages.push({
-      name,
-      dir,
-      internalDeps: Object.keys(deps).filter((d) => d.startsWith("@nodetool-ai/")),
-      ...(owned && { ownedPaths: [...owned] })
-    });
+    try {
+      const pkg = JSON.parse(readFileSync(manifest, "utf8")) as {
+        name?: string;
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+      };
+      if (!pkg.name) continue;
+      const deps = {
+        ...(pkg.dependencies ?? {}),
+        ...(pkg.devDependencies ?? {})
+      };
+      const owned = EXTRA_WORKSPACE_PATHS[pkg.name];
+      const info: PackageInfo = {
+        name: pkg.name,
+        dir,
+        internalDeps: Object.keys(deps).filter((d) =>
+          d.startsWith("@nodetool-ai/")
+        )
+      };
+      if (owned) info.ownedPaths = [...owned];
+      packages.push(info);
+    } catch {
+      // A malformed package.json shouldn't abort the whole mapping.
+    }
   }
-  packages.push({ name: "mobile", dir: "mobile", internalDeps: MOBILE_DEPS });
+  if (!packages.some((pkg) => pkg.dir === "mobile")) {
+    packages.push({ name: "mobile", dir: "mobile", internalDeps: MOBILE_DEPS });
+  }
   return packages;
 }
 
@@ -109,6 +136,9 @@ export interface AffectedResult {
   /** Suggested commands, ordered (build first, then per-workspace checks). */
   commands: string[];
 }
+
+/** A test file, as distinct from a helper or fixture other suites may import. */
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
 /** Top-level non-package workspaces that consume packages but have no dependents. */
 export const TOP_LEVEL_WORKSPACES = ["web", "electron", "mobile"] as const;
@@ -160,17 +190,29 @@ export function computeAffected(
   const dependents = buildDependents(packages);
 
   const changed = new Set<string>();
+  // Workspaces with a change other packages can observe. A test file under
+  // `packages/<pkg>/tests/` is a leaf: no source or other suite imports a
+  // `*.test.*` file, so it selects its own package and no dependents.
+  const seeds = new Set<string>();
   const unmatched: string[] = [];
   for (const file of changedFiles) {
     const ws = matchWorkspace(file, packages);
-    if (ws) changed.add(ws);
-    else unmatched.push(file);
+    if (!ws) {
+      unmatched.push(file);
+      continue;
+    }
+    changed.add(ws);
+    const norm = file.replace(/^\.\//, "").replace(/\\/g, "/");
+    const dir = byName.get(ws)?.dir;
+    const testFile = dir !== undefined && dir.startsWith("packages/") &&
+      norm.startsWith(`${dir}/tests/`) && TEST_FILE.test(norm);
+    if (!testFile) seeds.add(ws);
   }
 
   // Downstream closure: a change to X affects X and everything that depends on
   // X (transitively). Top-level workspaces (web/electron) have no dependents.
   const affected = new Set<string>(changed);
-  const queue = [...changed];
+  const queue = [...seeds];
   while (queue.length > 0) {
     const name = queue.shift()!;
     for (const dependent of dependents.get(name) ?? []) {
@@ -190,11 +232,15 @@ export function computeAffected(
     commands.push("npm run build:packages");
   }
   for (const name of affectedList) {
-    if (TOP_LEVEL_WORKSPACES.includes(name as (typeof TOP_LEVEL_WORKSPACES)[number])) {
-      commands.push(`cd ${name} && npm run typecheck && npm test`);
+    const pkg = byName.get(name);
+    const dir = pkg?.dir ?? name;
+    if (
+      TOP_LEVEL_WORKSPACES.includes(
+        dir as (typeof TOP_LEVEL_WORKSPACES)[number]
+      )
+    ) {
+      commands.push(`cd ${dir} && npm run typecheck && npm test`);
     } else {
-      const pkg = byName.get(name);
-      const dir = pkg?.dir ?? name;
       commands.push(`npm run test --workspace=${dir}`);
     }
   }

@@ -775,4 +775,231 @@ describe("local-db writer.lock protection (FD-5)", () => {
     },
     30_000
   );
+
+  it(
+    "rejects setupLocalDb() when closeLocalDb() cancels in the microtask after post-open verifyAlive() resolves",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-post-open-sync-")));
+      const dbDir = join(tempDir, "db");
+      mkdirSync(dbDir, { recursive: true });
+      const dbPath = join(dbDir, "post-open-sync.sqlite3");
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+
+      const lockMod = await import("@nodetool-ai/config/writer-lock");
+      const modelsMod = await import("@nodetool-ai/models");
+
+      let verifyCalls = 0;
+      let resolvePostOpenVerify!: (alive: boolean) => void;
+      let postOpenVerifyPromise: Promise<boolean> | null = null;
+      let postOpenVerifyStartedResolve!: () => void;
+      const postOpenVerifyStarted = new Promise<void>((res) => {
+        postOpenVerifyStartedResolve = res;
+      });
+      let released = false;
+
+      const handle: WriterLockHandle = {
+        lockPath: join(dbDir, "writer.lock"),
+        isLost: false,
+        isAliveSync: () => true,
+        verifyAlive: () => {
+          verifyCalls += 1;
+          if (verifyCalls < 3) {
+            return Promise.resolve(true);
+          }
+          postOpenVerifyPromise = new Promise<boolean>((res) => {
+            resolvePostOpenVerify = res;
+          });
+          postOpenVerifyStartedResolve();
+          return postOpenVerifyPromise;
+        },
+        ping: async () => true,
+        publishDiscovery: async () => undefined,
+        removeDiscovery: async () => undefined,
+        terminateLostHelper: async () => {
+          released = true;
+        },
+        release: async () => {
+          released = true;
+        }
+      };
+
+      vi.spyOn(lockMod, "tryAcquireWriterLockDetailed").mockResolvedValueOnce({
+        status: "locked",
+        handle
+      });
+      vi.spyOn(modelsMod, "runGuardedSqliteMigration").mockResolvedValueOnce([]);
+
+      const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
+
+      const setupPromise = setupLocalDb({ unlockSecrets: false });
+      await postOpenVerifyStarted;
+      expect(postOpenVerifyPromise).not.toBeNull();
+
+      // Attach closeLocalDb() AFTER assertLockHealthyAsync's await reaction on
+      // postOpenVerifyPromise so it runs in the microtask gap between
+      // assertLockHealthyAsync resolving and openLocalSqliteDb resuming.
+      let closePromise: Promise<void> | null = null;
+      void postOpenVerifyPromise!.then(() => {
+        closePromise = closeLocalDb();
+      });
+
+      resolvePostOpenVerify(true);
+
+      await expect(setupPromise).rejects.toThrow(/cancelled while opening database/i);
+      expect(closePromise).not.toBeNull();
+      await closePromise;
+      expect(released).toBe(true);
+    },
+    15_000
+  );
+
+  it(
+    "clears onUnexpectedLockLossExit after a failed setup so a subsequent default setup does not inherit it",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-exit-leak-")));
+      const dbDir = join(tempDir, "db");
+      mkdirSync(dbDir, { recursive: true });
+      const dbPath = join(dbDir, "exit-leak.sqlite3");
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+
+      const lockMod = await import("@nodetool-ai/config/writer-lock");
+      const modelsMod = await import("@nodetool-ai/models");
+      vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
+      let capturedOnLost: ((reason: string) => Promise<void> | void) | null = null;
+      const makeHandle = (): WriterLockHandle => ({
+        lockPath: join(dbDir, "writer.lock"),
+        isLost: false,
+        isAliveSync: () => true,
+        verifyAlive: async () => true,
+        ping: async () => true,
+        publishDiscovery: async () => undefined,
+        removeDiscovery: async () => undefined,
+        terminateLostHelper: async () => undefined,
+        release: async () => undefined
+      });
+
+      vi.spyOn(lockMod, "tryAcquireWriterLockDetailed")
+        .mockResolvedValueOnce({
+          status: "busy",
+          lockPath: join(dbDir, "writer.lock")
+        })
+        .mockImplementationOnce(async (_dir, opts) => {
+          if (typeof opts === "object" && opts !== null && "onLost" in opts && typeof opts.onLost === "function") {
+            capturedOnLost = opts.onLost;
+          }
+          return {
+            status: "locked",
+            handle: makeHandle()
+          };
+        });
+      vi.spyOn(modelsMod, "runGuardedSqliteMigration").mockResolvedValue([]);
+
+      const { setupLocalDb } = await import("../src/local-db.js");
+
+      const leakedExit = vi.fn();
+      await expect(
+        setupLocalDb({ unlockSecrets: false, onUnexpectedLockLossExit: leakedExit })
+      ).rejects.toBeInstanceOf(lockMod.WriterLockBusyError);
+
+      // Second setup does not pass onUnexpectedLockLossExit and must not inherit leakedExit.
+      await setupLocalDb({ unlockSecrets: false });
+      expect(capturedOnLost).toBeTypeOf("function");
+
+      await capturedOnLost!("writer.lock helper died");
+      expect(leakedExit).not.toHaveBeenCalled();
+    },
+    15_000
+  );
+
+  it(
+    "does not let a concurrent closeLocalDb() clobber a successor setupLocalDb()'s onUnexpectedLockLossExit",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-exit-clobber-")));
+      const dbDir = join(tempDir, "db");
+      mkdirSync(dbDir, { recursive: true });
+      const dbPath = join(dbDir, "exit-clobber.sqlite3");
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+
+      const lockMod = await import("@nodetool-ai/config/writer-lock");
+      const modelsMod = await import("@nodetool-ai/models");
+      vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
+      let capturedOnLostA: ((reason: string) => Promise<void> | void) | null = null;
+      let capturedOnLostB: ((reason: string) => Promise<void> | void) | null = null;
+      let acquireCount = 0;
+      let resolveTerminateA!: () => void;
+      const terminateAPromise = new Promise<void>((res) => {
+        resolveTerminateA = res;
+      });
+
+      vi.spyOn(lockMod, "tryAcquireWriterLockDetailed").mockImplementation(async (_dir, opts) => {
+        acquireCount += 1;
+        const isFirst = acquireCount === 1;
+        if (
+          typeof opts === "object" &&
+          opts !== null &&
+          "onLost" in opts &&
+          typeof opts.onLost === "function"
+        ) {
+          if (isFirst) {
+            capturedOnLostA = opts.onLost;
+          } else {
+            capturedOnLostB = opts.onLost;
+          }
+        }
+        return {
+          status: "locked",
+          handle: {
+            lockPath: join(dbDir, "writer.lock"),
+            isLost: false,
+            isAliveSync: () => true,
+            verifyAlive: async () => true,
+            ping: async () => true,
+            publishDiscovery: async () => undefined,
+            removeDiscovery: async () => undefined,
+            terminateLostHelper: isFirst ? () => terminateAPromise : async () => undefined,
+            release: async () => undefined
+          }
+        };
+      });
+      vi.spyOn(modelsMod, "runGuardedSqliteMigration").mockResolvedValue([]);
+
+      const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
+
+      const exitB = vi.fn();
+      let setupB: Promise<void> | null = null;
+      const exitA = vi.fn(() => {
+        // Start successor setup B as soon as teardown for A finishes, before
+        // concurrent closeLocalDb()'s post-teardown continuation runs.
+        setupB = setupLocalDb({ unlockSecrets: false, onUnexpectedLockLossExit: exitB });
+      });
+
+      await setupLocalDb({ unlockSecrets: false, onUnexpectedLockLossExit: exitA });
+      expect(capturedOnLostA).toBeTypeOf("function");
+
+      // onLost starts teardown; concurrent closeLocalDb() joins the same activeTeardownPromise
+      // on a later microtask while terminateLostHelper() is still in flight.
+      const onLostPromise = capturedOnLostA!("writer.lock helper died on A");
+      await Promise.resolve();
+      const concurrentClose = closeLocalDb();
+
+      resolveTerminateA();
+      await Promise.all([onLostPromise, concurrentClose]);
+      expect(exitA).toHaveBeenCalledExactlyOnceWith(1);
+      expect(setupB).not.toBeNull();
+      await setupB;
+
+      expect(capturedOnLostB).toBeTypeOf("function");
+      await capturedOnLostB!("writer.lock helper died on B");
+      expect(exitB).toHaveBeenCalledExactlyOnceWith(1);
+    },
+    15_000
+  );
 });

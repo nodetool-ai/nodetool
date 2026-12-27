@@ -9,7 +9,18 @@ import { mutateFile, type Baseline, type EngineContext, type RunResult } from ".
 import { formDigests, formKey, findForms, sitesInFile } from "./forms.js";
 import { filesChangedSince, formsChangedSince, mergeBase, statusChangedFiles } from "./git.js";
 import type { MutationObserver, MutationShard } from "./shards.js";
-import { packageDirOf, quote, relativeKey, SOURCE_EXTENSIONS, defaultTestCommand, usesVitest, hasScript } from "./project.js";
+import {
+  defaultTestCommand,
+  hasScript,
+  isWithin,
+  packageDirOf,
+  pathUnderRoot,
+  quote,
+  relativeKey,
+  safeRealpath,
+  SOURCE_EXTENSIONS,
+  usesVitest
+} from "./project.js";
 import { formatResults, formatScan, formatSiteLog } from "./report.js";
 import { ShellRunner, type CommandRunner } from "./runner.js";
 import { SnapshotStore } from "./snapshot.js";
@@ -295,16 +306,18 @@ export function selectFiles(options: Options, cwd: string): string[] {
   }
   const fromGit = options.changed || options.base !== null;
   const usable = (path: string) =>
-    existsSync(path) && isSourceFile(path) && !inSkippedDir(path, root) && path.startsWith(resolve(root));
+    existsSync(path) && isSourceFile(path) && isWithin(root, path) && !inSkippedDir(path, root);
   if (fromGit) {
-    candidates = candidates.filter(usable);
+    candidates = candidates
+      .map((path) => pathUnderRoot(root, path))
+      .filter((path): path is string => path !== null && usable(path));
   }
   const paths: string[] = [];
   const filters: string[] = [];
   for (const target of options.targets) {
     const path = resolve(cwd, target);
     if (existsSync(path)) {
-      paths.push(path);
+      paths.push(pathUnderRoot(root, path) ?? path);
     } else {
       filters.push(target);
     }
@@ -346,7 +359,16 @@ export class CoverageProvider {
 
   lines(path: string): Set<number> | undefined {
     const map = this.cache.get(packageDirOf(path, this.options.root));
-    return map?.get(resolve(path));
+    if (!map) {
+      return undefined;
+    }
+    const resolved = resolve(path);
+    const direct = map.get(resolved);
+    if (direct !== undefined) {
+      return direct;
+    }
+    const real = safeRealpath(resolved);
+    return real === resolved ? undefined : map.get(real);
   }
 
   private async load(packageDir: string): Promise<CoverageMap | null> {
@@ -471,9 +493,17 @@ export async function run(argv: string[], io: Io = defaultIo, runner?: CommandRu
   if (observer) {
     ctx.observer = observer;
   }
-  const cleanup = () => {
+  let shuttingDown = false;
+  const cleanup = (signal: NodeJS.Signals) => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+    process.removeListener("SIGINT", cleanup);
+    process.removeListener("SIGTERM", cleanup);
+    shell.dispose?.();
     pool.dispose();
-    process.exit(130);
+    process.exit(signal === "SIGTERM" ? 143 : 130);
   };
   process.once("SIGINT", cleanup);
   process.once("SIGTERM", cleanup);
@@ -496,6 +526,7 @@ export async function run(argv: string[], io: Io = defaultIo, runner?: CommandRu
   } finally {
     process.removeListener("SIGINT", cleanup);
     process.removeListener("SIGTERM", cleanup);
+    shell.dispose?.();
     pool.dispose();
   }
   io.out(formatResults(results.flatMap((result) => result.forms)));

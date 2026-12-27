@@ -13,7 +13,8 @@
  *
  * The request text is compiled from the shots alone, with no creator prompt,
  * so a re-render sends the same direction. The creator controls the rest
- * through the reference images the clip stores.
+ * through the reference images the clip stores. A new take adds the direction
+ * written from the notes on the take before it.
  *
  * The clip lands on the run's first shot and every other shot in the run is
  * covered by its window, so the preview, the slideshow and the timeline play
@@ -21,11 +22,21 @@
  */
 
 import { useCallback, useMemo } from "react";
-import { sceneClipRun } from "@nodetool-ai/protocol";
+import {
+  SCENE_CLIP_NO_IMAGE_BLOCKER,
+  SCENE_CLIP_PROTECTED_ISSUE,
+  sceneClipReferenceChosen,
+  sceneClipReferenceSource,
+  sceneClipRun,
+  sceneClipShotAllowed,
+  withTakeDirection
+} from "@nodetool-ai/protocol";
 import type {
+  ClipTakeOrigin,
   Entity,
   OneTakeDirection,
   SceneClipDirection,
+  Shot,
   ShotModelRef
 } from "@nodetool-ai/protocol";
 import {
@@ -36,6 +47,7 @@ import { useLastModelStore } from "../../stores/lastModelStore";
 import { useEntities } from "../../serverState/useEntities";
 import { useVideoModelsByProvider } from "../useModelsByProvider";
 import { useGenerateShot } from "./useGenerateShot";
+import { fetchMeasuredShots, useMeasuredShots } from "./useShotDuration";
 import {
   ONE_TAKE_TASK,
   boardCast,
@@ -49,8 +61,10 @@ import {
   type OneTakeSettings
 } from "./useRenderOneTake";
 
-/** The direction a scene clip renders with, after the board fallbacks. */
-export const sceneClipDirectionWithFallbacks = (
+const NO_SHOTS: readonly Shot[] = [];
+
+/** The direction as chosen: the scene clip's own settings, then the board's. */
+const sceneClipChoice = (
   board: StoryboardBoard | undefined,
   clip: SceneClipDirection
 ): OneTakeDirection => ({
@@ -64,6 +78,30 @@ export const sceneClipDirectionWithFallbacks = (
   reference_shot_ids: clip.reference_shot_ids ?? null,
   reference_entity_ids: clip.reference_entity_ids ?? null
 });
+
+/**
+ * The direction a scene clip renders with, after the board fallbacks. Given
+ * the entities the clip can send, the stills step in when nothing is chosen
+ * and no entity of the run has an image. Null entities are not loaded yet, so
+ * nothing is decided from them.
+ */
+export const sceneClipDirectionWithFallbacks = (
+  board: StoryboardBoard | undefined,
+  clip: SceneClipDirection,
+  entities: readonly Entity[] | null = null
+): OneTakeDirection => {
+  const choice = sceneClipChoice(board, clip);
+  return board && entities
+    ? {
+        ...choice,
+        reference_source: sceneClipReferenceSource(
+          sceneClipRun(board.shots, clip.shot_ids).shots,
+          choice,
+          entities
+        )
+      }
+    : choice;
+};
 
 /**
  * The entities a scene clip can send: the board's cast, then each entity the
@@ -88,21 +126,35 @@ export const sceneClipCast = (
 /** The board narrowed to the scene clip's run, with its direction. */
 const sceneClipBoard = (
   board: StoryboardBoard | undefined,
-  clip: SceneClipDirection
+  clip: SceneClipDirection,
+  entities: readonly Entity[] | null = null
 ): StoryboardBoard | undefined =>
   board && {
     ...board,
     shots: sceneClipRun(board.shots, clip.shot_ids).shots,
-    oneTake: sceneClipDirectionWithFallbacks(board, clip)
+    oneTake: sceneClipDirectionWithFallbacks(board, clip, entities)
   };
 
 /** Compile the scene clip. Null when none of its shots exist. */
 export const planSceneClip = (
   board: StoryboardBoard | undefined,
   clip: SceneClipDirection,
-  entities: readonly Entity[] = []
+  entities: readonly Entity[] | null = []
 ): OneTakeRenderPlan | null =>
-  planOneTake(sceneClipBoard(board, clip), entities);
+  planOneTake(sceneClipBoard(board, clip, entities), entities ?? []);
+
+/**
+ * {@link sceneClipCast} for planning: null while the library a board with
+ * entities needs has not loaded, so no fallback is decided without it.
+ */
+export const sceneClipPlanEntities = (
+  board: StoryboardBoard | undefined,
+  clip: SceneClipDirection,
+  library: readonly Entity[] | undefined
+): Entity[] | null =>
+  !library && board?.entityIds?.length
+    ? null
+    : sceneClipCast(board, clip, library);
 
 /** The scene clip's effective settings. */
 export const resolveSceneClipSettings = (
@@ -122,14 +174,27 @@ export const sceneClipBlockers = (
   plan: OneTakeRenderPlan | null,
   settings: OneTakeSettings
 ): string[] => {
-  const issue = board ? sceneClipRun(board.shots, clip.shot_ids).issue : null;
+  const run = board ? sceneClipRun(board.shots, clip.shot_ids) : null;
+  const issue =
+    run?.issue ??
+    (run && !run.shots.every(sceneClipShotAllowed)
+      ? SCENE_CLIP_PROTECTED_ISSUE
+      : null);
   const blockers = oneTakeBlockers(plan, settings);
   const chosen = clip.reference_shot_ids || clip.reference_entity_ids;
   const noneChosen = chosen && plan?.compiled.references.length === 0;
+  const noImage =
+    plan?.compiled.references.length === 0 &&
+    !sceneClipReferenceChosen(sceneClipChoice(board, clip));
+  const replaced = noneChosen
+    ? SCENE_CLIP_NO_REFERENCE_BLOCKER
+    : noImage
+      ? SCENE_CLIP_NO_IMAGE_BLOCKER
+      : null;
   return [
     ...(issue ? [issue] : []),
-    ...(noneChosen ? [SCENE_CLIP_NO_REFERENCE_BLOCKER] : []),
-    ...(noneChosen ? blockers.slice(1) : blockers)
+    // Stands in for the one take's own missing-image blocker.
+    ...(replaced ? [replaced, ...blockers.slice(1)] : blockers)
   ];
 };
 
@@ -140,49 +205,45 @@ interface UseRenderSceneClipResult {
   /** The entities this clip can send. */
   cast: Entity[];
   /** Renders `clip` against the board as it is now. Rejects while blocked. */
-  renderSceneClip: (clip: SceneClipDirection) => Promise<void>;
+  renderSceneClip: (
+    clip: SceneClipDirection,
+    take?: ClipTakeOrigin
+  ) => Promise<void>;
 }
 
-export const useRenderSceneClip = (
-  boardId: string,
-  clip: SceneClipDirection
-): UseRenderSceneClipResult => {
-  const board = useStoryboardStore((state) => state.boards[boardId]);
+/**
+ * Render any scene clip of a board against the board as it is now. Rejects
+ * while the clip is blocked.
+ */
+export const useSceneClipSender = (
+  boardId: string
+): ((clip: SceneClipDirection, take?: ClipTakeOrigin) => Promise<void>) => {
   const { data: library } = useEntities();
   const { models: catalog } = useVideoModelsByProvider();
   const byTask = useLastModelStore((state) => state.byTask);
   const byKind = useLastModelStore((state) => state.byKind);
   const { startOneTakeClip } = useGenerateShot();
 
-  const remembered = useMemo(
-    () => rememberedOneTakeModels(byTask, byKind),
-    [byTask, byKind]
-  );
-  const cast = useMemo(
-    () => sceneClipCast(board, clip, library),
-    [board, clip, library]
-  );
-  const plan = useMemo(
-    () => planSceneClip(board, clip, cast),
-    [board, clip, cast]
-  );
-  const settings = useMemo(
-    () => resolveSceneClipSettings(board, clip, catalog, remembered),
-    [board, clip, catalog, remembered]
-  );
-  const blockers = useMemo(
-    () => sceneClipBlockers(board, clip, plan, settings),
-    [board, clip, plan, settings]
-  );
-
-  const renderSceneClip = useCallback(
-    async (sendClip: SceneClipDirection): Promise<void> => {
-      // Read the board at send time, not the render that built `plan`.
-      const current = useStoryboardStore.getState().getBoard(boardId);
+  return useCallback(
+    async (
+      sendClip: SceneClipDirection,
+      take?: ClipTakeOrigin
+    ): Promise<void> => {
+      // Read the board at send time, not the render that built a plan.
+      const stored = useStoryboardStore.getState().getBoard(boardId);
+      // Audio-timed shots render as long as their takes, as a single shot does.
+      const current = stored && {
+        ...stored,
+        shots: await fetchMeasuredShots(
+          stored.screenplay?.script_id,
+          stored.shots
+        )
+      };
+      const remembered = rememberedOneTakeModels(byTask, byKind);
       const sendPlan = planSceneClip(
         current,
         sendClip,
-        sceneClipCast(current, sendClip, library)
+        sceneClipPlanEntities(current, sendClip, library)
       );
       const sendSettings = resolveSceneClipSettings(
         current,
@@ -208,12 +269,64 @@ export const useRenderSceneClip = (
       await startOneTakeClip(
         boardId,
         firstShot,
-        oneTakeRequestData(compiled, sendSettings, model),
-        { steps: compiled.steps }
+        oneTakeRequestData(
+          {
+            ...compiled,
+            prompt: withTakeDirection(compiled.prompt, take?.direction ?? "")
+          },
+          sendSettings,
+          model
+        ),
+        { steps: compiled.steps },
+        take
       );
     },
-    [boardId, catalog, library, remembered, startOneTakeClip]
+    [boardId, catalog, library, byTask, byKind, startOneTakeClip]
   );
+};
+
+export const useRenderSceneClip = (
+  boardId: string,
+  clip: SceneClipDirection
+): UseRenderSceneClipResult => {
+  const stored = useStoryboardStore((state) => state.boards[boardId]);
+  const shots = useMeasuredShots(boardId, stored?.shots ?? NO_SHOTS);
+  const board = useMemo(
+    () => stored && { ...stored, shots },
+    [stored, shots]
+  );
+  const { data: library } = useEntities();
+  const { models: catalog } = useVideoModelsByProvider();
+  const byTask = useLastModelStore((state) => state.byTask);
+  const byKind = useLastModelStore((state) => state.byKind);
+
+  const remembered = useMemo(
+    () => rememberedOneTakeModels(byTask, byKind),
+    [byTask, byKind]
+  );
+  const cast = useMemo(
+    () => sceneClipCast(board, clip, library),
+    [board, clip, library]
+  );
+  const plan = useMemo(
+    () =>
+      planSceneClip(
+        board,
+        clip,
+        sceneClipPlanEntities(board, clip, library)
+      ),
+    [board, clip, library]
+  );
+  const settings = useMemo(
+    () => resolveSceneClipSettings(board, clip, catalog, remembered),
+    [board, clip, catalog, remembered]
+  );
+  const blockers = useMemo(
+    () => sceneClipBlockers(board, clip, plan, settings),
+    [board, clip, plan, settings]
+  );
+
+  const renderSceneClip = useSceneClipSender(boardId);
 
   return { plan, settings, blockers, cast, renderSceneClip };
 };

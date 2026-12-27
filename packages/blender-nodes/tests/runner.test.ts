@@ -399,4 +399,96 @@ describe("LocalBlenderRunner against a fake blender", () => {
     expect(Object.keys(result.outputs)).toEqual(["video"]);
     await expectScratchGone();
   });
+
+  it.each([
+    "../escape.glb",
+    "/tmp/escape.glb",
+    "job.json",
+    "result.json",
+    "JOB.JSON"
+  ])("refuses invalid job.inputs.model %j before touching scratch", async (badModel) => {
+    const runner = useFake("ok");
+    const job: BlenderJob = {
+      ...imageJob(),
+      inputs: { model: badModel }
+    };
+    const err = await runner
+      .run(job, { model: new Uint8Array([1]) }, { timeoutMs: 10000 })
+      .then(
+        () => null,
+        (e: unknown) => e
+      );
+    expect(err).toBeInstanceOf(BlenderJobError);
+    expect((err as BlenderJobError).code).toBe("bad_job");
+    await expectScratchGone();
+  });
+
+  it.each([
+    "../escape.png",
+    "/tmp/escape.png",
+    "job.json",
+    "result.json",
+    "RESULT.JSON"
+  ])("refuses invalid job.outputs file %j before touching scratch", async (badOutput) => {
+    const runner = useFake("ok");
+    const err = await runner
+      .run(
+        imageJob({ image: badOutput }),
+        { model: new Uint8Array([1]) },
+        { timeoutMs: 10000 }
+      )
+      .then(
+        () => null,
+        (e: unknown) => e
+      );
+    expect(err).toBeInstanceOf(BlenderJobError);
+    expect((err as BlenderJobError).code).toBe("bad_job");
+    await expectScratchGone();
+  });
+
+  it("refuses a symlinked declared output without following it", async () => {
+    const targetFile = path.join(scratchParent, "symlink-target-secret.txt");
+    writeFileSync(targetFile, "secret-outside-cwd");
+    try {
+      const runner = useFake("symlink-output");
+      const err = await runner
+        .run(imageJob(), { model: new Uint8Array([1]) }, { timeoutMs: 10000 })
+        .then(
+          () => null,
+          (e: unknown) => e
+        );
+      expect(err).toBeInstanceOf(BlenderJobError);
+      expect((err as BlenderJobError).code).toBe("bad_result");
+      expect((err as Error).message).toContain("symbolic link");
+    } finally {
+      await rm(targetFile, { force: true });
+    }
+    await expectScratchGone();
+  });
+
+  it("refuses a symlinked result.json without following it", async () => {
+    const targetResult = path.join(scratchParent, "symlink-result.json");
+    writeFileSync(
+      targetResult,
+      JSON.stringify({
+        ok: true,
+        produced: ["image"],
+        stats: { blender_version: "5.2.0", render_seconds: 0.1 }
+      })
+    );
+    try {
+      const runner = useFake("symlink-result");
+      const err = await runner
+        .run(imageJob(), { model: new Uint8Array([1]) }, { timeoutMs: 10000 })
+        .then(
+          () => null,
+          (e: unknown) => e
+        );
+      expect(err).toBeInstanceOf(BlenderJobError);
+      expect((err as BlenderJobError).code).toBe("bad_result");
+    } finally {
+      await rm(targetResult, { force: true });
+    }
+    await expectScratchGone();
+  });
 });

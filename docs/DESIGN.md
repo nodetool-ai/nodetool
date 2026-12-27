@@ -32,7 +32,10 @@ as a dedicated gate: `web/eslint.design.config.mjs` (rules shared from
 the root `npm run lint`. `lint:design` also runs `web/scripts/lint-spacing-css.mjs`,
 `web/scripts/lint-font-color-css.mjs`, and `web/scripts/lint-radius-css.mjs`, which
 extend the spacing, font-size, color, and border-radius rules to plain `.css` files
-(ESLint only parses `.ts`/`.tsx`).
+(ESLint only parses `.ts`/`.tsx`). The ESLint pass caches its results in
+`web/node_modules/.cache/eslint-design/`, so a rerun lints only changed files.
+After editing a rule in `web/eslint.design.mjs`, delete that folder, because
+ESLint does not see rule code changes.
 **Spacing** (`padding`/`margin`/`gap`), **`fontWeight`**, **font size**
 (`design-tokens/font-size-tokens`), **color** (`design-tokens/color-tokens`),
 **border radius** (`design-tokens/border-radius-tokens`), raw-MUI imports

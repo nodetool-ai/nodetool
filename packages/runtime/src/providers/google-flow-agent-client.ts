@@ -71,6 +71,8 @@ export const FLOW_AGENT_CONTRACT = {
   chatGallerySelector: "flow-chat-media-gallery",
   permissionCardSelector: "flow-permission-message",
   planCardSelector: "flow-plan-card",
+  chatTurnSelector: "flow-chat-feed section.feed-section",
+  failedTileSelector: "flow-error-tile",
   questionCardSelector: "flow-question-card",
   uploadRpcId: "maseQ",
   mediaRpcId: "as29s",
@@ -208,6 +210,11 @@ export interface FlowAgentSettingsInput {
    * `configureSettings` refuses to disable `Always` confirmation.
    */
   readonly allowDisableConfirmation?: boolean;
+  /**
+   * True when NodeTool created the project. An `Always` there is not a choice of
+   * the user, so it changes to `Never` and stays there.
+   */
+  readonly projectCreatedByNodeTool?: boolean;
   readonly modelLabel?: string;
   readonly aspectRatio?: string;
   /** Defaults to 1 so Flow does not burn 2x-4x credits per frame. */
@@ -473,6 +480,7 @@ const SettingsSchema = z.object({
   mediaType: z.enum(["image", "video"]),
   confirmBeforeGenerating: z.enum(["always", "never"]).optional(),
   allowDisableConfirmation: z.boolean().optional(),
+  projectCreatedByNodeTool: z.boolean().optional(),
   modelLabel: z.string().trim().min(1).optional(),
   aspectRatio: z.string().trim().min(1).optional(),
   outputCount: z.number().int().min(1).max(4).optional(),
@@ -481,6 +489,13 @@ const SettingsSchema = z.object({
   thinkingLevel: z.enum(["Low", "Medium", "High"]).optional(),
   mode: z.enum(["standard", "deep"]).optional()
 });
+
+/** Name a Flow project for the user, from its page title and its address. */
+function describeFlowProject(pageTitle: string | undefined, projectId: string): string {
+  const name = (pageTitle ?? "").replace(/^Google Flow\s*[-–—|]?\s*/i, "").trim();
+  const url = `https://${FLOW_AGENT_HOST}/project/${projectId}`;
+  return name ? `"${truncateSample(name, 80)}" (${url})` : url;
+}
 
 function truncateSample(raw: unknown, maxLen = 400): string {
   return truncateDiagnosticSample(raw, maxLen);
@@ -4170,9 +4185,10 @@ export class FlowAgentClient {
    * output count `x1`, model, aspect ratio, resolution, thinking level, mode)
    * and verify postconditions on every changed control.
    *
-   * Respects the user's `Confirm before generating = Always` preference unless
-   * `allowDisableConfirmation: true` is explicitly passed; returns a record so
-   * temporary confirmation changes can be restored in `finally`.
+   * Flow keeps `Confirm before generating` for each project. An `Always` in a
+   * user's project is respected unless `allowDisableConfirmation: true` is
+   * explicitly passed; the returned record lets callers restore that temporary
+   * change in `finally`. A project that NodeTool created keeps `Never`.
    */
   async configureSettings(
     settings: FlowAgentSettingsInput,
@@ -4213,6 +4229,7 @@ export class FlowAgentClient {
     const desiredOutputs = settings.outputCount ?? 1;
     let previousConfirm: FlowConfirmPolicy | null = null;
     let changedConfirm = false;
+    let switchedConfirm = false;
 
     const probed = await this.probeContract(
       confirmOnly
@@ -4293,6 +4310,7 @@ export class FlowAgentClient {
       confirmButtons: { label: string; checked: boolean; x: number; y: number }[];
       defaultsRow: { text: string; x: number; y: number } | null;
       modeOptions: { text: string; checked: boolean; x: number; y: number }[];
+      pageTitle?: string;
     }>(
       `/*nt:flow-agent:read-popover*/ (() => {
         const c = ${JSON.stringify(FLOW_AGENT_CONTRACT)};
@@ -4330,7 +4348,7 @@ export class FlowAgentClient {
               };
             })
           : [];
-        return { opened: true, confirmButtons, defaultsRow, modeOptions };
+        return { opened: true, confirmButtons, defaultsRow, modeOptions, pageTitle: document.title };
       })()`,
       signal
     );
@@ -4611,24 +4629,29 @@ export class FlowAgentClient {
           : Boolean(alwaysBtn.checked && !neverBtn.checked);
 
       if (!exclusivelyMatchesDesired) {
-        if (desiredConfirm === "never" && !settings.allowDisableConfirmation) {
+        const keepsNever = desiredConfirm === "never" && settings.projectCreatedByNodeTool === true;
+        if (desiredConfirm === "never" && !keepsNever && !settings.allowDisableConfirmation) {
           throw new FlowAgentError(
             "FLOW_CHALLENGE_DETECTED",
             "settings",
-            "Google Flow has 'Confirm before generating' set to 'Always'. Switch it to 'Never' in Flow settings or explicitly opt in with allowDisableConfirmation=true",
+            `Google Flow has 'Confirm before generating' set to 'Always' in the project ${describeFlowProject(popover.pageTitle, boundProjectId)}. Flow keeps this setting for each project. Open that project, switch the setting to 'Never' and try again`,
             { flowBuildLabel: this.lastBuildLabel, expected: "never", observed: previousConfirm ?? "always" }
           );
         }
         await this.assertNoUnexpectedDialog("settings", signal);
         // Record BEFORE clicking so any subsequent failure (verification, missing model,
         // or abort) still triggers restoration of the user's verified previous preference (F6, F18).
+        // A project that NodeTool created keeps `Never`, so it records no change to restore.
         const recordedPrevious: FlowConfirmPolicy | null = previousConfirm;
-        changedConfirm = true;
-        onConfirmChanged?.({
-          previousConfirm: recordedPrevious,
-          changedConfirm: true,
-          projectId: boundProjectId
-        });
+        switchedConfirm = true;
+        if (!keepsNever) {
+          changedConfirm = true;
+          onConfirmChanged?.({
+            previousConfirm: recordedPrevious,
+            changedConfirm: true,
+            projectId: boundProjectId
+          });
+        }
         await this.trustedClickCoords(confirmTarget.x, confirmTarget.y, null, signal, {
           phase: "settings",
           submitGuard: settingsClickGuard,
@@ -4644,7 +4667,7 @@ export class FlowAgentClient {
 
       // Verify exclusive final confirmation state whenever we mutated confirmation OR
       // when restoring (`confirmOnly`), so both-checked never succeeds or clears quarantine (F18).
-      if (changedConfirm || confirmOnly) {
+      if (switchedConfirm || confirmOnly) {
         const confirmExclusivelySet = await this.evalTab<boolean>(
           `/*nt:flow-agent:verify-confirm:${desiredConfirm}*/ (() => {
             const host = document.querySelector(${JSON.stringify(FLOW_AGENT_CONTRACT.confirmTogglesSelector)});
@@ -6739,6 +6762,7 @@ export class FlowAgentClient {
         captchaVisible: boolean;
         unexpectedCards: { kind: string; text: string }[];
         galleryMediaUrls: Record<string, string>;
+        failedTileTexts?: string[];
       };
       try {
         domState = await this.evalTab<{
@@ -6746,6 +6770,7 @@ export class FlowAgentClient {
           captchaVisible: boolean;
           unexpectedCards: { kind: string; text: string }[];
           galleryMediaUrls: Record<string, string>;
+          failedTileTexts?: string[];
         }>(
           `/*nt:flow-agent:poll-dom*/ (() => {
             const c = ${JSON.stringify(FLOW_AGENT_CONTRACT)};
@@ -6778,11 +6803,32 @@ export class FlowAgentClient {
                 galleryMediaUrls[id] = src;
               }
             }
+            // Only the chat turn that carries this batch's markers. The message is
+            // visually hidden in small tiles, so read textContent, never innerText.
+            const markers = ${JSON.stringify(params.composed.itemMarkers)};
+            const failedTileTexts = [];
+            for (const turn of document.querySelectorAll(c.chatTurnSelector)) {
+              const turnText = turn.textContent || "";
+              if (!markers.some((m) => turnText.includes(m))) continue;
+              for (const tile of turn.querySelectorAll(c.failedTileSelector)) {
+                const read = (sel) => {
+                  const el = tile.querySelector(sel);
+                  if (!el) return "";
+                  const copy = el.cloneNode(true);
+                  for (const link of copy.querySelectorAll("a, button")) link.remove();
+                  return (copy.textContent || "").replace(/\\s+/g, " ").trim();
+                };
+                failedTileTexts.push(
+                  [read(".error-message-text"), read(".disclaimer-message")].filter(Boolean).join(" ").slice(0, 500)
+                );
+              }
+            }
             return {
               isStreaming: Boolean(stopEl && isVisible(stopEl)),
               captchaVisible,
               unexpectedCards,
-              galleryMediaUrls
+              galleryMediaUrls,
+              failedTileTexts
             };
           })()`,
           signal
@@ -6820,6 +6866,26 @@ export class FlowAgentClient {
           )
         );
         break;
+      }
+
+      // A scheduled video can fail after the chat stream ended. Flow then says so
+      // only on the result tile, and drops the text on the next page load. A tile
+      // names no media id, so wait until the failed tiles cover every open item.
+      const failedTileTexts = domState.failedTileTexts ?? [];
+      if (failedTileTexts.length > 0) {
+        const known = [...reduceMucEvents(allMucEvents).values()];
+        const open = known.filter(isUnresolvedPendingOrScheduled);
+        const alreadyFailed = known.filter((m) => m.status === "failed").length;
+        if (open.length > 0 && failedTileTexts.length >= open.length + alreadyFailed) {
+          const reason = [...new Set(failedTileTexts.filter(Boolean))].join(" ");
+          for (const m of open) {
+            allMucEvents.push({
+              ...m,
+              status: "failed",
+              errorMessage: `Google Flow generation failed${reason ? `: ${reason}` : ""}`
+            });
+          }
+        }
       }
 
       const reduced = reduceMucEvents(allMucEvents);
@@ -7493,6 +7559,7 @@ export class FlowAgentClient {
           mediaType: request.mediaType,
           confirmBeforeGenerating: request.settings?.confirmBeforeGenerating ?? "never",
           allowDisableConfirmation: request.settings?.allowDisableConfirmation,
+          projectCreatedByNodeTool: request.settings?.projectCreatedByNodeTool,
           outputCount: request.settings?.outputCount ?? 1,
           allowMultipleOutputs: request.settings?.allowMultipleOutputs,
           modelLabel: request.settings?.modelLabel,

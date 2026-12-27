@@ -1,11 +1,15 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { NodeClass } from "@nodetool-ai/node-sdk";
 import {
+  normalizeTestTimeScaling,
   postprocessingArray,
   reveGenerate,
   reveImageToRef,
   REVE_ASPECT_RATIOS,
   REVE_POSTPROCESSING,
+  REVE_TEST_TIME_SCALING_DEFAULT,
+  REVE_TEST_TIME_SCALING_MAX,
+  REVE_TEST_TIME_SCALING_MIN,
   type ReveImageRef
 } from "../reve-base.js";
 
@@ -68,11 +72,11 @@ export class CreateImageNode extends BaseNode {
 
   @prop({
     type: "int",
-    default: 1,
+    default: REVE_TEST_TIME_SCALING_DEFAULT,
     title: "Test Time Scaling",
     description: "Effort multiplier for quality (1-15). Higher costs more.",
-    min: 1,
-    max: 15
+    min: REVE_TEST_TIME_SCALING_MIN,
+    max: REVE_TEST_TIME_SCALING_MAX
   })
   declare test_time_scaling: any;
 
@@ -93,7 +97,7 @@ export class CreateImageNode extends BaseNode {
         aspect_ratio: String(this.aspect_ratio ?? "3:2"),
         version: String(this.version ?? "latest"),
         postprocessing: postprocessingArray(this.postprocessing),
-        test_time_scaling: Number(this.test_time_scaling ?? 1)
+        test_time_scaling: normalizeTestTimeScaling(this.test_time_scaling)
       },
       this.__node_id || undefined
     );

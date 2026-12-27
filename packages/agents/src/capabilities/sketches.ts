@@ -41,8 +41,6 @@ import {
   refineImageBriefSpec,
   validateSketchSpec,
   renderSketchSpec,
-  DEFAULT_VERSION_LIMIT,
-  MAX_VERSION_LIMIT,
   deleteSketchSpec
 } from "./sketches.specs.js";
 import {
@@ -64,13 +62,13 @@ import {
   type SketchSetup,
   type SketchSetupStage
 } from "@nodetool-ai/protocol/api-schemas/sketch.js";
-
-type ToolError = { error: string };
-
-const isError = (value: unknown): value is ToolError =>
-  !!value &&
-  typeof value === "object" &&
-  typeof (value as ToolError).error === "string";
+import { type ToolError, isToolError } from "./tool-error.js";
+import {
+  type VersionStore,
+  parseVersionDocument,
+  versionCapabilities,
+  versionDocument
+} from "./document-versions.js";
 
 async function loadSketch(
   run: CapabilityRun,
@@ -105,20 +103,6 @@ function toVersionListItem(version: ImageDocumentVersion) {
   };
 }
 
-/**
- * A snapshot's document is JSON text on SQLite and an object on Postgres, so
- * parse only when it is a string. A row that is neither is corrupt, and saying
- * so beats handing back a string the caller will treat as a document.
- */
-function parseVersionDocument(raw: unknown): unknown | ToolError {
-  if (!isString(raw)) return raw;
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
-    return { error: "The stored version document is not valid JSON." };
-  }
-}
-
 /** One-line count of what a validation found. */
 function validationSummary(validation: {
   errors: unknown[];
@@ -132,17 +116,6 @@ function validationSummary(validation: {
   if (warnings > 0)
     parts.push(`${warnings} warning${warnings === 1 ? "" : "s"}`);
   return parts.join(", ");
-}
-
-function versionNumber(value: unknown): number | ToolError {
-  const n = Number(value);
-  if (!Number.isInteger(n) || n < 1) {
-    return {
-      error:
-        "version must be a positive integer (use list_sketch_versions to see the available ones)."
-    };
-  }
-  return n;
 }
 
 const DEFAULT_CANVAS_SIZE = 1024;
@@ -208,9 +181,9 @@ const createSketch: CapabilityExport = {
       return { error: "name is required and must be a non-empty string." };
     }
     const width = canvasSize(params["width"], DEFAULT_CANVAS_SIZE);
-    if (isError(width)) return width;
+    if (isToolError(width)) return width;
     const height = canvasSize(params["height"], DEFAULT_CANVAS_SIZE);
-    if (isError(height)) return height;
+    if (isToolError(height)) return height;
     const backgroundColor = isNonBlankString(params["background_color"])
       ? params["background_color"].trim()
       : DEFAULT_BACKGROUND;
@@ -372,113 +345,40 @@ const getSketch: CapabilityExport = {
       return { sketch };
     }
     const doc = await loadSketch(run, params["image_document_id"]);
-    if (isError(doc)) return doc;
+    if (isToolError(doc)) return doc;
     return { sketch: doc.toResponse() };
   }
 };
 
-const listSketchVersions: CapabilityExport = {
-  spec: listSketchVersionsSpec,
-  impl: async (run, params) => {
-    const doc = await loadSketch(run, params["image_document_id"]);
-    if (isError(doc)) return doc;
-
+const sketchVersions: VersionStore<ImageDocument, ImageDocumentVersion> = {
+  label: "Sketch",
+  idKey: "image_document_id",
+  listTool: "list_sketch_versions",
+  load: (run, params) => loadSketch(run, params["image_document_id"]),
+  id: (doc) => doc.id,
+  name: (doc) => doc.name,
+  list: async (_run, doc, options) => {
     const { ImageDocumentVersion } = await import("@nodetool-ai/models");
-    const limit = Math.max(
-      1,
-      Math.min(
-        Number(params["limit"]) || DEFAULT_VERSION_LIMIT,
-        MAX_VERSION_LIMIT
-      )
-    );
-    const saveType =
-      isString(params["save_type"])
-        ? params["save_type"]
-        : undefined;
-    const versions = await ImageDocumentVersion.listForDocument(doc.id, {
-      limit,
-      saveType
-    });
-    return {
-      image_document_id: doc.id,
-      name: doc.name,
-      versions: versions.map(toVersionListItem)
-    };
-  }
-};
-
-const getSketchVersion: CapabilityExport = {
-  spec: getSketchVersionSpec,
-  impl: async (run, params) => {
-    const doc = await loadSketch(run, params["image_document_id"]);
-    if (isError(doc)) return doc;
-
-    const number = versionNumber(params["version"]);
-    if (isError(number)) return number;
-
+    return ImageDocumentVersion.listForDocument(doc.id, options);
+  },
+  find: async (_run, doc, number) => {
     const { ImageDocumentVersion } = await import("@nodetool-ai/models");
-    const version = await ImageDocumentVersion.findByVersion(doc.id, number);
-    if (!version) {
-      return {
-        error: `Sketch ${doc.id} has no version ${number}. Call list_sketch_versions to see the available ones.`
-      };
-    }
-
-    const document = parseVersionDocument(version.document);
-    if (isError(document)) return document;
-
-    return {
-      image_document_id: doc.id,
-      ...toVersionListItem(version),
-      document
-    };
-  }
-};
-
-const createSketchVersion: CapabilityExport = {
-  spec: createSketchVersionSpec,
-  impl: async (run, params) => {
-    const doc = await loadSketch(run, params["image_document_id"]);
-    if (isError(doc)) return doc;
-
+    return ImageDocumentVersion.findByVersion(doc.id, number);
+  },
+  item: toVersionListItem,
+  content: versionDocument,
+  create: async (_run, doc, params) => {
     const { ImageDocumentVersion } = await import("@nodetool-ai/models");
     const name =
-      isString(params["name"]) && params["name"]
-        ? params["name"]
-        : null;
-    const version = await ImageDocumentVersion.snapshot(doc, {
-      saveType: "manual",
-      name
-    });
-    return {
-      ok: true,
-      image_document_id: doc.id,
-      ...toVersionListItem(version)
-    };
-  }
-};
-
-const restoreSketchVersion: CapabilityExport = {
-  spec: restoreSketchVersionSpec,
-  impl: async (run, params) => {
-    const doc = await loadSketch(run, params["image_document_id"]);
-    if (isError(doc)) return doc;
-
-    const number = versionNumber(params["version"]);
-    if (isError(number)) return number;
+      isString(params["name"]) && params["name"] ? params["name"] : null;
+    return ImageDocumentVersion.snapshot(doc, { saveType: "manual", name });
+  },
+  restore: async (_run, doc, version, number) => {
+    const document = parseVersionDocument(version.document);
+    if (isToolError(document)) return document;
 
     const { ImageDocument, ImageDocumentVersion } =
       await import("@nodetool-ai/models");
-    const version = await ImageDocumentVersion.findByVersion(doc.id, number);
-    if (!version) {
-      return {
-        error: `Sketch ${doc.id} has no version ${number}. Call list_sketch_versions to see the available ones.`
-      };
-    }
-
-    const document = parseVersionDocument(version.document);
-    if (isError(document)) return document;
-
     // Snapshot what is about to be overwritten first, so a restore is itself
     // undoable.
     const undo = await ImageDocumentVersion.snapshot(doc, {
@@ -523,33 +423,29 @@ const restoreSketchVersion: CapabilityExport = {
       validation,
       summary: validationSummary(validation)
     };
-  }
-};
-
-const deleteSketchVersion: CapabilityExport = {
-  spec: deleteSketchVersionSpec,
-  impl: async (run, params) => {
-    const doc = await loadSketch(run, params["image_document_id"]);
-    if (isError(doc)) return doc;
-
-    const number = versionNumber(params["version"]);
-    if (isError(number)) return number;
-
+  },
+  remove: async (_run, doc, number) => {
     const { ImageDocumentVersion } = await import("@nodetool-ai/models");
     const version = await ImageDocumentVersion.findByVersion(doc.id, number);
-    if (!version) {
-      return {
-        error: `Sketch ${doc.id} has no version ${number}. Call list_sketch_versions to see the available ones.`
-      };
-    }
+    if (!version) return false;
     await version.delete();
-    return {
-      ok: true,
-      image_document_id: doc.id,
-      deleted_version: number
-    };
+    return true;
   }
 };
+
+const {
+  list: listSketchVersions,
+  get: getSketchVersion,
+  create: createSketchVersion,
+  restore: restoreSketchVersion,
+  delete: deleteSketchVersion
+} = versionCapabilities(sketchVersions, {
+  list: listSketchVersionsSpec,
+  get: getSketchVersionSpec,
+  create: createSketchVersionSpec,
+  restore: restoreSketchVersionSpec,
+  delete: deleteSketchVersionSpec
+});
 
 // ---------------------------------------------------------------------------
 // edit_sketch
@@ -744,7 +640,7 @@ function setLayerImage(
   bounds: { x: number; y: number; width: number; height: number };
 } {
   const image = normalizeImageReference(args["image"]);
-  if (isError(image)) {
+  if (isToolError(image)) {
     throw new Error(image.error);
   }
   const dimension = (value: unknown, fallback: number, name: string): number => {
@@ -1080,7 +976,7 @@ async function resolveSketchAssetReferences(
   for (const { op, args } of ops) {
     if (op !== "set_layer_image" && op !== "add_layer") continue;
     const image = normalizeImageReference(args["image"]);
-    if (isError(image)) continue;
+    if (isToolError(image)) continue;
     const assetId = assetIdOfReference(image);
     if (assetId) ids.add(assetId);
   }
@@ -1103,7 +999,7 @@ async function resolveSketchAssetReferences(
   for (const parsed of ops) {
     if (parsed.op !== "set_layer_image" && parsed.op !== "add_layer") continue;
     const image = normalizeImageReference(parsed.args["image"]);
-    if (isError(image)) continue;
+    if (isToolError(image)) continue;
     const id = assetIdOfReference(image);
     const fullId = id ? resolved.get(id) : undefined;
     if (fullId) {
@@ -1123,7 +1019,7 @@ const editSketch: CapabilityExport = {
       };
     }
     const name = parseRename(params["name"]);
-    if (isError(name)) return name;
+    if (isToolError(name)) return name;
     return editWithRename({
       ops: params["ops"],
       name,
@@ -1149,7 +1045,7 @@ async function applySketchEdit(
   params: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const ops = parseOps(params["ops"]);
-  if (isError(ops)) return ops;
+  if (isToolError(ops)) return ops;
 
   const { ImageDocument, ImageDocumentConflictError } =
     await import("@nodetool-ai/models");
@@ -1182,7 +1078,7 @@ async function applySketchEdit(
   const local = await localizeProjectAssets(run, existing.project_id, ops, [
     "image"
   ]);
-  if (isError(local)) return local;
+  if (isToolError(local)) return local;
 
   try {
     // Write by the resolved id: `sketchId` may be a 12-character prefix,
@@ -1292,7 +1188,7 @@ const refineImageBrief: CapabilityExport = {
   spec: refineImageBriefSpec,
   impl: async (run, params) => {
     const doc = await loadSketch(run, params["image_document_id"]);
-    if (isError(doc)) return doc;
+    if (isToolError(doc)) return doc;
 
     const data = doc.toDocumentData();
     const setup = data.sketch.setup;
@@ -1430,7 +1326,7 @@ const validateSketch: CapabilityExport = {
         ? await loadRow(run.context, sketchId)
         : await (async () => {
             const doc = await loadSketch(run, sketchId);
-            if (isError(doc)) return null;
+            if (isToolError(doc)) return null;
             return {
               document: doc.document,
               width: doc.width,
@@ -1500,7 +1396,7 @@ const renderSketch: CapabilityExport = {
         document = parseStoredDocument(record.document);
       } else {
         const doc = await loadSketch(run, sketchId);
-        if (isError(doc)) return doc;
+        if (isToolError(doc)) return doc;
         document = parseStoredDocument(doc.document);
       }
     }

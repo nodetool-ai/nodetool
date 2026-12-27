@@ -9,6 +9,7 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { Command } from "commander";
 import {
+  createJsScriptVersionStore,
   registerJsScriptVersionsCommands,
   toVersionListItem,
   parseVersionNumber,
@@ -315,5 +316,120 @@ describe("jsscript versions helpers", () => {
     expect(parseVersionNumber(" 3 ")).toBe(3);
     expect(() => parseVersionNumber("0")).toThrow(/positive integer/);
     expect(() => parseVersionNumber("x")).toThrow(/positive integer/);
+  });
+});
+
+describe("createJsScriptVersionStore with 12-char short IDs", () => {
+  const fullId = "abcdef0123456789abcdef0123456789";
+  const shortId = fullId.slice(0, 12);
+
+  function createModels() {
+    const deleteRow = vi.fn().mockResolvedValue(undefined);
+    const fullScript: JsScriptRow = { ...scriptRow(), id: fullId };
+    const fullVersion = {
+      ...versionRow({ js_script_id: fullId }),
+      delete: deleteRow
+    };
+    const findScript = vi.fn(async (id: string) =>
+      id === fullId || id === shortId ? fullScript : null
+    );
+    const listForScript = vi.fn(async (id: string) =>
+      id === fullId ? [fullVersion] : []
+    );
+    const findByVersion = vi.fn(async (id: string, version: number) =>
+      id === fullId && version === 2 ? fullVersion : null
+    );
+    const snapshotModel = vi.fn(async () =>
+      versionRow({
+        id: "ver-3",
+        js_script_id: fullId,
+        version: 3,
+        save_type: "restore"
+      })
+    );
+    const updateFieldsIfUnchanged = vi.fn(async (id: string) =>
+      id === fullId ? fullScript : null
+    );
+    const versionStore = createJsScriptVersionStore({
+      findScript,
+      listForScript,
+      findByVersion,
+      snapshot: snapshotModel,
+      updateFieldsIfUnchanged
+    });
+    return {
+      versionStore,
+      findScript,
+      listForScript,
+      findByVersion,
+      snapshotModel,
+      updateFieldsIfUnchanged,
+      deleteRow
+    };
+  }
+
+  function runWithStore(
+    versionStore: JsScriptVersionStore,
+    ...argv: string[]
+  ) {
+    const program = new Command();
+    program.exitOverride();
+    const jsscript = program.command("jsscript");
+    registerJsScriptVersionsCommands(jsscript, {
+      store: async () => versionStore,
+      validate,
+      confirmDelete
+    });
+    return captureOutput(() =>
+      program.parseAsync(["node", "cli", "jsscript", "versions", ...argv])
+    );
+  }
+
+  it("resolves short IDs to canonical IDs across list, show, restore, and delete", async () => {
+    const m = createModels();
+
+    const listed = await runWithStore(m.versionStore, "list", shortId, "--json");
+    expect(listed.exitCode).toBeNull();
+    expect(m.listForScript).toHaveBeenCalledWith(fullId, {});
+    expect(JSON.parse(listed.stdout.trim()).versions).toHaveLength(1);
+
+    const shown = await runWithStore(m.versionStore, "show", shortId, "2", "--json");
+    expect(shown.exitCode).toBeNull();
+    expect(m.findByVersion).toHaveBeenCalledWith(fullId, 2);
+    expect(JSON.parse(shown.stdout.trim()).version).toBe(2);
+
+    const restored = await runWithStore(
+      m.versionStore,
+      "restore",
+      shortId,
+      "2",
+      "--json"
+    );
+    expect(restored.exitCode).toBe(0);
+    expect(m.updateFieldsIfUnchanged).toHaveBeenCalledWith(
+      fullId,
+      scriptRow().updated_at,
+      { document }
+    );
+
+    const deleted = await runWithStore(
+      m.versionStore,
+      "delete",
+      shortId,
+      "2",
+      "--yes",
+      "--json"
+    );
+    expect(deleted.exitCode).toBeNull();
+    expect(m.deleteRow).toHaveBeenCalledOnce();
+    expect(JSON.parse(deleted.stdout.trim()).deleted).toBe(true);
+  });
+
+  it("resolves a short ID even when listVersions is called before load", async () => {
+    const m = createModels();
+    const rows = await m.versionStore.listVersions(shortId, { limit: 10 });
+    expect(rows).toHaveLength(1);
+    expect(m.findScript).toHaveBeenCalledWith(shortId);
+    expect(m.listForScript).toHaveBeenCalledWith(fullId, { limit: 10 });
   });
 });

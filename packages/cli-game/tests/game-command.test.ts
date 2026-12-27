@@ -7,7 +7,7 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyGameOps, applyGameOps3D, createGameSession, createNative3DGame, createScriptedGameSession, createTopDownRoomGame } from "@nodetool-ai/game-runtime";
 import { gameEntity, gameEntity3D, gameParticles } from "@nodetool-ai/protocol";
-import { registerGameCommands } from "../src/commands/game.js";
+import { readBuildAsset, registerGameCommands } from "../src/commands/game.js";
 
 vi.mock("@nodetool-ai/game-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@nodetool-ai/game-runtime")>();
@@ -279,6 +279,37 @@ describe("game build assets", () => {
     expect(process.exitCode ?? 0).toBe(0);
     expect((await readdir(join(outDir, "assets"))).some((file) => file.endsWith(".ttf"))).toBe(true);
   }, 60000);
+
+  it("reads .jpeg images from the assets directory and package assets with image/jpeg mimeType", async () => {
+    const assetId = "e".repeat(32);
+    const jpegBytes = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const assetsDir = join(directory, "assets");
+    await mkdir(assetsDir);
+    await writeFile(join(assetsDir, `${assetId}.jpeg`), jpegBytes);
+
+    const localAsset = await readBuildAsset(assetsDir, assetId);
+    expect(localAsset).not.toBeNull();
+    expect(localAsset?.mimeType).toBe("image/jpeg");
+    expect(Buffer.from(localAsset!.bytes)).toEqual(Buffer.from(jpegBytes));
+
+    const pkgRoot = join(directory, "pkg-assets");
+    await mkdir(join(pkgRoot, "demo-pack"), { recursive: true });
+    await writeFile(join(pkgRoot, "demo-pack", "photo.jpeg"), jpegBytes);
+    const previousDir = process.env.NODETOOL_PACKAGE_ASSETS_DIR;
+    process.env.NODETOOL_PACKAGE_ASSETS_DIR = pkgRoot;
+    try {
+      const pkgAsset = await readBuildAsset(undefined, "package://demo-pack/photo.jpeg");
+      expect(pkgAsset).not.toBeNull();
+      expect(pkgAsset?.mimeType).toBe("image/jpeg");
+      expect(Buffer.from(pkgAsset!.bytes)).toEqual(Buffer.from(jpegBytes));
+    } finally {
+      if (previousDir === undefined) {
+        delete process.env.NODETOOL_PACKAGE_ASSETS_DIR;
+      } else {
+        process.env.NODETOOL_PACKAGE_ASSETS_DIR = previousDir;
+      }
+    }
+  });
 });
 
 it("simulates authored metadata commands and verifies property snapshot replay", async () => {

@@ -1,4 +1,4 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi} from 'vitest';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -36,6 +36,119 @@ describe('lean actor composition',()=>{
     const controller=new AbortController();controller.abort();
     await expect(createCoreExecutionHost().run({...request({nodes:[],edges:[]}),signal:controller.signal})).rejects.toThrow();
   });
+  it('enforces min, max, and max_length node properties on external inputs',async()=>{
+    const host=createCoreExecutionHost();
+    const intGraph:SavedGraph={
+      nodes:[
+        node('a','nodetool.input.IntegerInput',{name:'count',min:10,max:20}),
+        node('b','nodetool.output.Output',{name:'result'})
+      ],
+      edges:[edge('a','b')]
+    };
+    expect(await host.run({...request(intGraph),params:{count:3}})).toEqual({result:[10]});
+    expect(await host.run({...request(intGraph),params:{count:99}})).toEqual({result:[20]});
+
+    const negativeIntGraph:SavedGraph={
+      nodes:[
+        node('a','nodetool.input.IntegerInput',{name:'offset',value:-5,min:-10,max:-2}),
+        node('b','nodetool.output.Output',{name:'result'})
+      ],
+      edges:[edge('a','b')]
+    };
+    expect(await host.run(request(negativeIntGraph))).toEqual({result:[-5]});
+
+    const floatGraph:SavedGraph={
+      nodes:[
+        node('a','nodetool.input.FloatInput',{name:'ratio',min:0.25,max:0.75}),
+        node('b','nodetool.output.Output',{name:'result'})
+      ],
+      edges:[edge('a','b')]
+    };
+    expect(await host.run({...request(floatGraph),params:{ratio:0.1}})).toEqual({result:[0.25]});
+    expect(await host.run({...request(floatGraph),params:{ratio:1.5}})).toEqual({result:[0.75]});
+
+    const stringGraph:SavedGraph={
+      nodes:[
+        node('a','nodetool.input.StringInput',{name:'label',max_length:4}),
+        node('b','nodetool.output.Output',{name:'result'})
+      ],
+      edges:[edge('a','b')]
+    };
+    expect(await host.run({...request(stringGraph),params:{label:'abcdef'}})).toEqual({result:['abcd']});
+  });
+  it('performs single-pass Template substitution without cross-variable injection',async()=>{
+    const host=createCoreExecutionHost();
+    const forwardGraph:SavedGraph={
+      nodes:[
+        node('user','nodetool.constant.String',{value:'{{ secret }} and {secret} and $&'}),
+        node('secret','nodetool.constant.String',{value:'TOP_SECRET'}),
+        node('tpl','nodetool.text.Template',{string:'{{ user }} | {secret} | {{ toString }} | {{ missing }}'}),
+        node('out','nodetool.output.Output',{name:'result'})
+      ],
+      edges:[
+        edge('user','tpl','output','user'),
+        edge('secret','tpl','output','secret'),
+        edge('tpl','out')
+      ]
+    };
+    expect(await host.run(request(forwardGraph))).toEqual({
+      result:['{{ secret }} and {secret} and $& | TOP_SECRET | {{ toString }} | {{ missing }}']
+    });
+
+    const reversedGraph:SavedGraph={
+      nodes:[
+        node('secret','nodetool.constant.String',{value:'TOP_SECRET'}),
+        node('user','nodetool.constant.String',{value:'{{ secret }} and {secret}'}),
+        node('tpl','nodetool.text.Template',{string:'{user} | {{ secret }}'}),
+        node('out','nodetool.output.Output',{name:'result'})
+      ],
+      edges:[
+        edge('secret','tpl','output','secret'),
+        edge('user','tpl','output','user'),
+        edge('tpl','out')
+      ]
+    };
+    expect(await host.run(request(reversedGraph))).toEqual({
+      result:['{{ secret }} and {secret} | TOP_SECRET']
+    });
+  });
+  it('handles HTTP GET, HEAD, and empty method with empty body without failing fetch validation',async()=>{
+    const seen:Array<{url:string;method:string;hasBody:boolean;body:BodyInit|null|undefined}>=[];
+    vi.stubGlobal('fetch',async(input:string|URL|Request,init?:RequestInit)=>{
+      const req=new Request(input,init);
+      seen.push({
+        url:req.url,
+        method:req.method,
+        hasBody:init?.body!==undefined,
+        body:init?.body
+      });
+      return new Response('ok',{status:200});
+    });
+    try {
+      const host=createCoreExecutionHost();
+      const runHttp=(properties:NonNullable<NodeDescriptor['properties']>)=>host.run(request({
+        nodes:[
+          node('req','nodetool.http.Request',properties),
+          node('out','nodetool.output.Output',{name:'result'})
+        ],
+        edges:[edge('req','out')]
+      }));
+
+      expect(await runHttp({url:'https://example.com/get',method:'GET',body:''})).toEqual({result:['ok']});
+      expect(await runHttp({url:'https://example.com/head',method:'HEAD',body:''})).toEqual({result:['ok']});
+      expect(await runHttp({url:'https://example.com/default',method:'',body:''})).toEqual({result:['ok']});
+      expect(await runHttp({url:'https://example.com/post',method:'post',body:'{"a":1}'})).toEqual({result:['ok']});
+
+      expect(seen).toEqual([
+        {url:'https://example.com/get',method:'GET',hasBody:false,body:undefined},
+        {url:'https://example.com/head',method:'HEAD',hasBody:false,body:undefined},
+        {url:'https://example.com/default',method:'GET',hasBody:false,body:undefined},
+        {url:'https://example.com/post',method:'POST',hasBody:true,body:'{"a":1}'}
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('static graph validation',()=>{
@@ -55,6 +168,61 @@ describe('static graph validation',()=>{
     expect(issues.map(issue=>issue.code)).toContain('TYPE_MISMATCH');
     expect(issues.map(issue=>issue.code)).toContain('UNKNOWN_INPUT');
     expect(issues.map(issue=>issue.code)).toContain('UNKNOWN_OUTPUT');
+  });
+  it('handles Object.prototype keys in node types, edge handles, and properties without crashing',()=>{
+    const host=createCoreExecutionHost();
+    const unknownIssues=host.validate({
+      nodes:[node('a','hasOwnProperty',{}),node('b','toString',{})],
+      edges:[]
+    });
+    expect(unknownIssues).toEqual([
+      expect.objectContaining({nodeId:'a',code:'UNKNOWN_NODE_TYPE',featureIds:[]}),
+      expect.objectContaining({nodeId:'b',code:'UNKNOWN_NODE_TYPE',featureIds:[]})
+    ]);
+
+    const handleIssues=host.validate({
+      nodes:[node('a','nodetool.constant.String',{value:'hello'}),node('b','nodetool.control.If',{})],
+      edges:[edge('a','b','toString','hasOwnProperty'),edge('a','b','constructor','valueOf')]
+    });
+    expect(handleIssues.filter(issue=>issue.code==='UNKNOWN_OUTPUT')).toHaveLength(2);
+    expect(handleIssues.filter(issue=>issue.code==='UNKNOWN_INPUT')).toHaveLength(2);
+
+    host.register({
+      required:['toString'],
+      type:{nodeType:'fixture.ProtoProp',propertyTypes:{toString:'str',hasOwnProperty:'int'},outputs:{output:'str'}},
+      create:()=>({process:async()=>({output:'ok'})})
+    });
+    const propIssues=host.validate({nodes:[node('p','fixture.ProtoProp',{})],edges:[]});
+    expect(propIssues.map(issue=>issue.code)).toEqual(['MISSING_PROPERTY']);
+  });
+  it('accepts compatible scalar-into-list edges and rejects incompatible element types',async()=>{
+    const host=createCoreExecutionHost();
+    const validScalarToTextList:SavedGraph={
+      nodes:[
+        node('a','nodetool.constant.String',{value:'hello'}),
+        node('b','nodetool.constant.TextList',{value:['world']}),
+        node('c','nodetool.output.Output',{name:'result'})
+      ],
+      edges:[edge('a','b'),edge('b','c')]
+    };
+    expect(host.validate(validScalarToTextList)).toEqual([]);
+    expect(await host.run(request(validScalarToTextList))).toEqual({result:[['hello','world']]});
+
+    expect(host.validate({
+      nodes:[
+        node('a','nodetool.constant.Integer',{value:1}),
+        node('b','nodetool.constant.List',{})
+      ],
+      edges:[edge('a','b')]
+    })).toEqual([]);
+
+    expect(host.validate({
+      nodes:[
+        node('a','nodetool.constant.Integer',{value:1}),
+        node('b','nodetool.constant.TextList',{})
+      ],
+      edges:[edge('a','b')]
+    }).map(issue=>issue.code)).toEqual(['TYPE_MISMATCH']);
   });
   it('requires configured HTTP URL and remote model and prompt',()=>{
     const host=createCoreExecutionHost();

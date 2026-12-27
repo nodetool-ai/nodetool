@@ -158,7 +158,7 @@ export function serveModule<Env, P extends Record<string, AnyProcedure<Env>>>(
               callId,
               caller: callerOf(caller),
               signal: abort.signal,
-              emit: (item) => host().emit(callId, JSON.stringify(item)),
+              emit: (item) => host().emit(callId, JSON.stringify(item ?? null)),
               afterReply: (work) => later.push(work)
             },
             env,

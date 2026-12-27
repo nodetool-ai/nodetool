@@ -346,7 +346,10 @@ export class Embedding extends BaseNode {
     if (!input) throw new Error("Input text cannot be empty");
 
     const model = modelIdOf(this.model);
-    const chunkSize = this.chunk_size;
+    const chunkSize = Math.floor(Number(this.chunk_size));
+    if (!Number.isFinite(chunkSize) || chunkSize < 1) {
+      throw new Error("Chunk size must be a positive integer");
+    }
 
     const chunks: string[] = [];
     for (let i = 0; i < input.length; i += chunkSize) {

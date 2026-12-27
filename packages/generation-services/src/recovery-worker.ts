@@ -1093,6 +1093,7 @@ export class DurableGenerationRecoveryWorker {
     const retryable = outputs.filter(
       (output) =>
         output.status !== "ready" &&
+        output.status !== "unavailable" &&
         output.raw_result !== null &&
         this.finalizeOutput !== undefined
     );
@@ -1103,14 +1104,6 @@ export class DurableGenerationRecoveryWorker {
         outputs
       );
       if (attachments === "skipped") return "skipped";
-      if (attachments === "pending") {
-        await this.transitionAttempt(attempt, attempt.lease_version, {
-          next_check_at: new Date(
-            this.now().getTime() + this.leaseMs
-          ).toISOString()
-        });
-        return "skipped";
-      }
       return this.repairFromStoredOutputs(
         attempt,
         generation,
@@ -1140,6 +1133,15 @@ export class DurableGenerationRecoveryWorker {
           });
           continue;
         }
+        if (output.status === "unavailable") {
+          states.set(output.id, {
+            status: "unavailable",
+            error: output.error,
+            provider_ref: output.provider_ref,
+            raw_result: output.raw_result
+          });
+          continue;
+        }
         if (!output.raw_result || !this.finalizeOutput) {
           states.set(output.id, {
             status: output.status as GenerationOutputState["status"]
@@ -1163,6 +1165,9 @@ export class DurableGenerationRecoveryWorker {
         outputs.every((output) => states.get(output.id)?.status === "ready");
       const hasRetrying = [...states.values()].some(
         (state) => state.status === "retrying"
+      );
+      const hasUnavailable = [...states.values()].some(
+        (state) => state.status === "unavailable"
       );
       const refreshedOutputs = await this.outputs(attempt);
       const attachments = await this.retryPendingAttachments(
@@ -1195,7 +1200,13 @@ export class DurableGenerationRecoveryWorker {
           {
             status: allReady ? "completed" : "recovering",
             provider_status: "succeeded",
-            output_status: allReady ? "ready" : "retrying",
+            output_status: allReady
+              ? "ready"
+              : hasUnavailable
+                ? "unavailable"
+                : hasRetrying
+                  ? "retrying"
+                  : "saving",
             attachment_status:
               attachments === "complete" ? "attached" : "pending",
             asset_ids: [...states.values()]
@@ -1216,17 +1227,21 @@ export class DurableGenerationRecoveryWorker {
           return "skipped";
         }
       }
-      return allReady && attachments !== "pending" ? "completed" : "skipped";
+      return allReady
+        ? "completed"
+        : hasUnavailable && !hasRetrying
+          ? "failed"
+          : "skipped";
     } finally {
       heartbeat.stop();
     }
   }
 
   /**
-   * Commit the terminal generation from output rows that are already saved.
+   * Commit the terminal generation from output rows that are already settled.
    * The attempt's recorded provider result is the manifest of a complete
-   * result: every output identity it names must have a ready row before the
-   * generation is called completed, so a crash halfway through recording a
+   * result: every output identity it names must have a ready or unavailable row
+   * before the generation is projected, so a crash halfway through recording a
    * multi-output result still falls back to the provider. Returning null means
    * the state could not be repaired locally.
    */
@@ -1237,51 +1252,64 @@ export class DurableGenerationRecoveryWorker {
     attachments: "pending" | "complete" | "skipped" | null,
     nowIso: string,
     expiresAt: string
-  ): Promise<"completed" | "skipped" | null> {
+  ): Promise<"completed" | "failed" | "skipped" | null> {
     const manifest = parsedRecord(attempt.raw_result_ref);
     if (!manifest) return null;
-    const ready = new Map(
-      outputs
-        .filter((output) => output.status === "ready")
-        .map((output) => [
-          `${output.output_key}:${output.output_index}`,
-          output
-        ])
+    const byIdentity = new Map(
+      outputs.map((output) => [
+        `${output.output_key}:${output.output_index}`,
+        output
+      ])
     );
     const expected = decodeFalOutputs(manifest);
+    if (expected.length === 0) {
+      return null;
+    }
+    const resolved = expected.map((descriptor) =>
+      byIdentity.get(`${descriptor.outputKey}:${descriptor.outputIndex}`)
+    );
     if (
-      expected.length === 0 ||
-      expected.some(
-        (descriptor) =>
-          !ready.has(`${descriptor.outputKey}:${descriptor.outputIndex}`)
+      resolved.some(
+        (output) =>
+          !output ||
+          (output.status !== "ready" && output.status !== "unavailable")
       )
     ) {
       return null;
     }
+    const settledOutputs = resolved as GenerationOutputRecord[];
+    const allReady = settledOutputs.every(
+      (output) => output.status === "ready"
+    );
     const generationLease = await this.claimGeneration(
       generation,
       nowIso,
       expiresAt
     );
     if (!generationLease) return "skipped";
+    const nextCheckAt =
+      attachments === "pending"
+        ? new Date(this.now().getTime() + this.leaseMs).toISOString()
+        : null;
     if (
       !(await this.transitionGeneration(
         generation,
         generationLease.lease_version,
         {
-          status: "completed",
+          status: allReady ? "completed" : "recovering",
           submission_status: "submitted",
           provider_status: "succeeded",
           provider_request_id: attempt.provider_request_id,
-          output_status: "ready",
+          output_status: allReady ? "ready" : "unavailable",
           attachment_status:
             attachments === "complete" ? "attached" : "pending",
           error: null,
-          asset_ids: [...ready.values()]
+          asset_ids: settledOutputs
+            .filter((output) => output.status === "ready")
             .map((output) => output.asset_id)
             .filter((id): id is string => typeof id === "string"),
-          next_check_at: null,
-          completed_at: this.now().toISOString()
+          next_check_at: nextCheckAt,
+          completed_at: allReady ? this.now().toISOString() : null
         }
       ))
     )
@@ -1291,11 +1319,11 @@ export class DurableGenerationRecoveryWorker {
         submission_status: "submitted",
         provider_status: "succeeded",
         last_error: null,
-        next_check_at: null
+        next_check_at: nextCheckAt
       }))
     )
       return "skipped";
-    return "completed";
+    return allReady ? "completed" : "failed";
   }
 
   private startLeaseRenewal(
@@ -1440,7 +1468,7 @@ export class DurableGenerationRecoveryWorker {
     )
       return "skipped";
     const outputStates: GenerationOutputState[] = [];
-    const persistedOutputs: GenerationOutputRecord[] = [];
+    const recordedOutputs: GenerationOutputRecord[] = [];
     for (const descriptor of descriptors) {
       const persisted = await this.store.recordGenerationOutput({
         userId: attempt.user_id,
@@ -1455,13 +1483,23 @@ export class DurableGenerationRecoveryWorker {
       // A restart after the storage commit must reuse the existing output and
       // asset instead of downloading or creating another asset.
       if (persisted.status === "ready") {
-        persistedOutputs.push(persisted);
+        recordedOutputs.push(persisted);
         outputStates.push({
           status: "ready",
           provider_ref: persisted.provider_ref,
           raw_result: persisted.raw_result,
           storage_key: persisted.storage_key,
           asset_id: persisted.asset_id
+        });
+        continue;
+      }
+      if (persisted.status === "unavailable") {
+        recordedOutputs.push(persisted);
+        outputStates.push({
+          status: "unavailable",
+          provider_ref: persisted.provider_ref,
+          raw_result: persisted.raw_result,
+          error: persisted.error
         });
         continue;
       }
@@ -1484,13 +1522,13 @@ export class DurableGenerationRecoveryWorker {
         heartbeat
       );
       if (!saved) return "skipped";
-      if (saved.row?.status === "ready") persistedOutputs.push(saved.row);
+      if (saved.row) recordedOutputs.push(saved.row);
       outputStates.push(saved.state);
     }
     const attachments = await this.retryPendingAttachments(
       attemptLease,
       generation,
-      persistedOutputs
+      recordedOutputs
     );
     if (attachments === "skipped") return "skipped";
     const hasRetryingOutput = outputStates.some(
@@ -1556,8 +1594,11 @@ export class DurableGenerationRecoveryWorker {
         ? hasRetryingOutput
           ? current.provider_status === "succeeded" &&
             current.output_status === "retrying"
-          : current.provider_status === "succeeded" &&
-            current.output_status === "ready"
+          : hasUnavailableOutput
+            ? current.provider_status === "succeeded" &&
+              current.output_status === "unavailable"
+            : current.provider_status === "succeeded" &&
+              current.output_status === "ready"
         : false;
       if (!alreadyProjected) return "skipped";
     }
@@ -1596,10 +1637,14 @@ export class DurableGenerationRecoveryWorker {
     generation: GenerationRecord,
     outputs: GenerationOutputRecord[]
   ): Promise<"pending" | "complete" | "skipped" | null> {
-    await this.appRuns?.attachOutputs(generation, outputs);
+    await this.appRuns?.attachOutputs(
+      generation,
+      outputs.filter((output) => output.status === "ready")
+    );
     const intents = attachmentIntents(generation);
     if (intents.length === 0 || !this.attachOutput) return null;
     let pendingCount = 0;
+    let unavailableCount = 0;
     for (const intent of intents) {
       const targetType = asString(intent.target_type);
       const targetId = asString(intent.target_id);
@@ -1622,6 +1667,10 @@ export class DurableGenerationRecoveryWorker {
           ) ??
           outputs.find((candidate) => candidate.output_type === "media") ??
           outputs[0]);
+      if (output?.status === "unavailable") {
+        unavailableCount++;
+        continue;
+      }
       if (!output || output.status !== "ready") {
         pendingCount++;
         continue;
@@ -1662,6 +1711,8 @@ export class DurableGenerationRecoveryWorker {
         pendingCount--;
       }
     }
-    return pendingCount > 0 ? "pending" : "complete";
+    if (pendingCount > 0) return "pending";
+    if (unavailableCount > 0) return null;
+    return "complete";
   }
 }

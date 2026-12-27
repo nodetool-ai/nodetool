@@ -121,7 +121,7 @@ export class TextToVideoNode extends BaseNode {
     });
 
     return {
-      output: videoRefFromBytes(bytes, mimeType.startsWith("video/") ? mimeType : "video/mp4")
+      output: videoRefFromBytes(bytes, mimeType)
     };
   }
 }

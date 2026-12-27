@@ -291,3 +291,110 @@ describe("add_model with KHR_animation_pointer", () => {
     ).toBe("/nodes/0/translation");
   });
 });
+
+describe("mergeGltf meshopt and validation regressions", () => {
+  it("preserves a meshopt fallback buffer instead of clobbering buffers[0] in an empty GLB", () => {
+    const target: Model3DFile = {
+      json: { asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [] }], nodes: [] },
+      bin: null,
+      format: "glb"
+    };
+    const compressedBytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const dataUri = `data:application/octet-stream;base64,${btoa(String.fromCharCode(...compressedBytes))}`;
+    const source: Model3DFile = {
+      json: {
+        asset: { version: "2.0" },
+        extensionsUsed: ["EXT_meshopt_compression"],
+        scene: 0,
+        scenes: [{ nodes: [0] }],
+        nodes: [{ name: "MeshoptNode" }],
+        buffers: [
+          { byteLength: 64, extensions: { EXT_meshopt_compression: { fallback: true } } },
+          { byteLength: compressedBytes.length, uri: dataUri }
+        ],
+        bufferViews: [
+          {
+            buffer: 0,
+            byteOffset: 0,
+            byteLength: 64,
+            extensions: {
+              EXT_meshopt_compression: {
+                buffer: 1,
+                byteOffset: 0,
+                byteLength: compressedBytes.length,
+                byteStride: 4,
+                count: 16,
+                mode: "ATTRIBUTES"
+              }
+            }
+          }
+        ]
+      },
+      bin: null,
+      format: "gltf"
+    };
+
+    applyOperation(target, { op: "add_model", model: "meshopt" }, { models: new Map([["meshopt", source]]) });
+
+    expect(target.bin).toEqual(compressedBytes);
+    expect(target.json.buffers).toEqual([
+      { byteLength: compressedBytes.length },
+      { byteLength: 64, extensions: { EXT_meshopt_compression: { fallback: true } } }
+    ]);
+    const view = target.json.bufferViews![0];
+    expect(view.buffer).toBe(1);
+    const ext = (view.extensions as { EXT_meshopt_compression: { buffer: number; byteOffset: number } })
+      .EXT_meshopt_compression;
+    expect(ext.buffer).toBe(0);
+    expect(ext.byteOffset).toBe(0);
+  });
+
+  it("rejects invalid bufferView and meshopt buffer indices without mutating the target", () => {
+    const cases: Array<[string, (source: Model3DFile) => void, RegExp]> = [
+      [
+        "out-of-range bufferView.buffer",
+        (source) => {
+          source.json.bufferViews![0].buffer = 99;
+        },
+        /names buffer 99/
+      ],
+      [
+        "out-of-range meshopt ext.buffer",
+        (source) => {
+          source.json.bufferViews![0].extensions = {
+            EXT_meshopt_compression: { buffer: 42, byteOffset: 0, byteLength: 8 }
+          };
+        },
+        /EXT_meshopt_compression extension names buffer 42/
+      ],
+      [
+        "negative meshopt ext.buffer",
+        (source) => {
+          source.json.bufferViews![0].extensions = {
+            KHR_meshopt_compression: { buffer: -1, byteOffset: 0, byteLength: 8 }
+          };
+        },
+        /KHR_meshopt_compression extension names buffer -1/
+      ]
+    ];
+
+    for (const [label, breakSource, pattern] of cases) {
+      const target = triangleGlb("target-node");
+      const jsonBefore = JSON.stringify(target.json);
+      const binBefore = new Uint8Array(target.bin!);
+      const source = triangleGlb();
+      breakSource(source);
+
+      expect(
+        () => applyOperation(target, { op: "add_model", model: "bad" }, { models: new Map([["bad", source]]) }),
+        label
+      ).toThrow(Model3DOperationError);
+      expect(
+        () => applyOperation(target, { op: "add_model", model: "bad" }, { models: new Map([["bad", source]]) }),
+        label
+      ).toThrow(pattern);
+      expect(JSON.stringify(target.json), label).toBe(jsonBefore);
+      expect(target.bin, label).toEqual(binBefore);
+    }
+  });
+});

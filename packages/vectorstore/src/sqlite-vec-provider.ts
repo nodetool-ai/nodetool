@@ -35,24 +35,71 @@ import {
 // metadata predicates would require a schema upgrade and are rejected loudly.
 // ---------------------------------------------------------------------------
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function translateFilter(
-  filter: VectorFilter | undefined
+  filter: VectorFilter | undefined,
+  inDocument = false
 ): Record<string, unknown> | undefined {
   if (!filter) return undefined;
+  const entries = Object.entries(filter);
+  if (entries.length === 0) return undefined;
 
-  const docPart = filter.$document;
-  if (docPart && typeof docPart === "object") {
-    return docPart as Record<string, unknown>;
+  const clauses: Record<string, unknown>[] = [];
+  for (const [key, value] of entries) {
+    if (key === "$document" && !inDocument) {
+      if (!isPlainObject(value)) {
+        throw new UnsupportedFilterError("$document requires an object");
+      }
+      const translated = translateFilter(value, true);
+      if (!translated) {
+        throw new UnsupportedFilterError(
+          "$document requires a non-empty document-text filter"
+        );
+      }
+      clauses.push(translated);
+      continue;
+    }
+
+    if (key === "$contains") {
+      if (typeof value !== "string") {
+        throw new UnsupportedFilterError("$contains requires a string");
+      }
+      clauses.push({ $contains: value });
+      continue;
+    }
+
+    if (key === "$or" || key === "$and") {
+      if (!Array.isArray(value) || value.length === 0) {
+        throw new UnsupportedFilterError(`${key} requires a non-empty array`);
+      }
+      const subClauses = value.map((item) => {
+        if (!isPlainObject(item)) {
+          throw new UnsupportedFilterError(
+            `${key} entries must be filter objects`
+          );
+        }
+        const translated = translateFilter(item, inDocument);
+        if (!translated) {
+          throw new UnsupportedFilterError(
+            `${key} entries must be non-empty document-text filters`
+          );
+        }
+        return translated;
+      });
+      clauses.push({ [key]: subClauses });
+      continue;
+    }
+
+    throw new UnsupportedFilterError(
+      `sqlite-vec adapter currently supports only document-text filters ` +
+        `($document.$contains / $and / $or). Got keys: ${Object.keys(filter).join(", ")}`
+    );
   }
 
-  if ("$contains" in filter || "$or" in filter || "$and" in filter) {
-    return filter;
-  }
-
-  throw new UnsupportedFilterError(
-    `sqlite-vec adapter currently supports only document-text filters ` +
-      `($document.$contains / $or). Got keys: ${Object.keys(filter).join(", ")}`
-  );
+  return clauses.length === 1 ? clauses[0] : { $and: clauses };
 }
 
 function toRecordMetadata(raw: Record<string, unknown> | null): RecordMetadata {
@@ -216,6 +263,12 @@ export interface SqliteVecProviderOptions {
    */
   store?: SqliteVecStore;
   /**
+   * Dynamically resolve the underlying store on each operation (for example
+   * `getDefaultStore`). Takes precedence over `store` and `dbPath` so callers
+   * track default-store resets and daemon/local failovers.
+   */
+  getStore?: () => SqliteVecStore;
+  /**
    * Default embedding function applied to collections fetched without one.
    */
   defaultEmbeddingFunction?: EmbeddingFunction;
@@ -223,23 +276,30 @@ export interface SqliteVecProviderOptions {
 
 export class SqliteVecProvider implements VectorProvider {
   readonly name = "sqlite-vec";
-  private readonly store: SqliteVecStore;
+  private readonly _store: SqliteVecStore | null;
+  private readonly _getStore?: () => SqliteVecStore;
   private readonly ownsStore: boolean;
   private readonly defaultEf?: EmbeddingFunction;
 
   constructor(opts: SqliteVecProviderOptions = {}) {
-    this.store = opts.store ?? new SqliteVecStore(opts.dbPath);
-    this.ownsStore = !opts.store;
+    if (opts.getStore) {
+      this._store = null;
+      this._getStore = opts.getStore;
+      this.ownsStore = false;
+    } else {
+      this._store = opts.store ?? new SqliteVecStore(opts.dbPath);
+      this.ownsStore = !opts.store;
+    }
     this.defaultEf = opts.defaultEmbeddingFunction;
   }
 
   /** Escape hatch for callers that need the underlying store. */
   get rawStore(): SqliteVecStore {
-    return this.store;
+    return this._getStore ? this._getStore() : this._store!;
   }
 
   async listCollections(): Promise<CollectionInfo[]> {
-    const cols = await this.store.listCollections();
+    const cols = await this.rawStore.listCollections();
     return cols.map((c) => {
       const info: CollectionInfo = { name: c.name, metadata: c.metadata };
       const dimension = c.metadata[DIMENSION_METADATA_KEY];
@@ -250,7 +310,7 @@ export class SqliteVecProvider implements VectorProvider {
 
   async getCollection(opts: GetCollectionOptions): Promise<VectorCollection> {
     try {
-      const inner = await this.store.getCollection({
+      const inner = await this.rawStore.getCollection({
         name: opts.name,
         embeddingFunction: opts.embeddingFunction ?? this.defaultEf ?? null
       });
@@ -273,7 +333,7 @@ export class SqliteVecProvider implements VectorProvider {
       : {};
     if (opts.partitionKey) metadata[PARTITION_KEY_METADATA_KEY] = opts.partitionKey;
     if (opts.dimension && opts.dimension > 0) metadata[DIMENSION_METADATA_KEY] = opts.dimension;
-    const inner = await this.store.createCollection({
+    const inner = await this.rawStore.createCollection({
       name: opts.name,
       metadata,
       embeddingFunction: opts.embeddingFunction ?? this.defaultEf ?? null
@@ -296,7 +356,7 @@ export class SqliteVecProvider implements VectorProvider {
 
   async deleteCollection(name: string): Promise<void> {
     try {
-      await this.store.deleteCollection({ name });
+      await this.rawStore.deleteCollection({ name });
     } catch (e) {
       if (e instanceof VecNotFoundError) {
         throw new CollectionNotFoundError(name);
@@ -306,6 +366,6 @@ export class SqliteVecProvider implements VectorProvider {
   }
 
   close(): void {
-    if (this.ownsStore) this.store.close();
+    if (this.ownsStore && this._store) this._store.close();
   }
 }

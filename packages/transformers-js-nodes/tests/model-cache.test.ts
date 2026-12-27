@@ -100,6 +100,59 @@ describe("ModelCache", () => {
     await expect(loaded("hi")).resolves.toBe("ok:hi");
   });
 
+  it("counts calls to nested tracked methods and preserves identity", async () => {
+    let now = 0;
+    const dispose = vi.fn();
+    type Wrapper = {
+      model: { tag: string; generate: () => Promise<string> };
+      tokenizer: () => void;
+    };
+    const cache = new ModelCache<Wrapper>(
+      1,
+      dispose,
+      ["model.generate"],
+      () => now,
+      1000
+    );
+    let finish: (() => void) | undefined;
+    const first: Wrapper = {
+      model: {
+        tag: "first",
+        generate() {
+          const tag = this.tag;
+          return new Promise<string>((resolve) => {
+            finish = () => resolve(tag);
+          });
+        }
+      },
+      tokenizer: () => undefined
+    };
+    const loaded = await cache.get("a", async () => first);
+    expect(loaded.model).toBe(loaded.model);
+
+    const { model } = loaded;
+    const running = model.generate();
+    now = 10_000;
+    await cache.get("b", async () => ({
+      model: { tag: "b", generate: async () => "b" },
+      tokenizer: () => undefined
+    }));
+    await Promise.resolve();
+    expect(dispose).not.toHaveBeenCalled();
+
+    finish?.();
+    await expect(running).resolves.toBe("first");
+
+    now = 20_000;
+    await cache.get("c", async () => ({
+      model: { tag: "c", generate: async () => "c" },
+      tokenizer: () => undefined
+    }));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(dispose).toHaveBeenCalledWith(first);
+  });
+
   it("forgets a failed load so the next get retries", async () => {
     const cache = new ModelCache<object>(2, vi.fn());
     await expect(

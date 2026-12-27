@@ -144,7 +144,7 @@ export const settings = defineModule({
         // A secret shows "****" when configured, in a row or the environment.
         for (const def of catalog) {
           if (!def.isSecret) continue;
-          const configured = secretKeys.has(def.envVar) || Boolean(host.env(def.envVar));
+          const configured = secretKeys.has(def.envVar) || Boolean(env(def.envVar));
           rows.push({
             package_name: def.packageName,
             env_var: def.envVar,

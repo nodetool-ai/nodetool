@@ -8,6 +8,8 @@
  */
 
 import type {
+  ClipEdit,
+  ClipVersion,
   Entity,
   ImageRef,
   OneTakeDirection,
@@ -15,6 +17,7 @@ import type {
   Shot,
   VideoRef
 } from "@nodetool-ai/protocol";
+import { shotSources } from "@nodetool-ai/timeline";
 import {
   sceneOrder,
   scenesAreContiguous
@@ -1451,4 +1454,479 @@ it("stores board looks in undo history without changing shot overrides", () => {
   expect(
     useStoryboardStore.getState().boards["look-board"].shots[0].look_preset_ids
   ).toEqual(["look.bleach-bypass"]);
+});
+
+describe("acceptClipVersion coverage cleanup and legacy migration (F20)", () => {
+  it("clears obsolete covered_by on former followers when selecting a standalone clip", () => {
+    const store = useStoryboardStore.getState();
+    const standalone: ClipVersion = {
+      type: "video",
+      uri: "asset://standalone-a",
+      asset_id: "standalone-a",
+      duration: 4
+    };
+    const scene: ClipVersion = {
+      type: "video",
+      uri: "asset://scene-ab",
+      asset_id: "scene-ab",
+      duration: 9,
+      covers: [
+        { shot_id: "owner", start_seconds: 0, end_seconds: 4 },
+        { shot_id: "follower", start_seconds: 4, end_seconds: 9 }
+      ]
+    };
+    store.ensureBoard(BOARD);
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "owner",
+      index: 0,
+      action: "owner",
+      status: "rendered",
+      clip: scene,
+      clip_versions: [standalone, scene]
+    });
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "follower",
+      index: 1,
+      action: "follower",
+      status: "rendered",
+      keyframe: image(1),
+      covered_by: { shot_id: "owner", start_seconds: 4, end_seconds: 9 }
+    });
+
+    store.acceptClipVersion(BOARD, "owner", 0);
+
+    const shots = useStoryboardStore.getState().boards[BOARD]?.shots ?? [];
+    expect(shots.find((s) => s.id === "owner")?.clip?.asset_id).toBe(
+      "standalone-a"
+    );
+    const follower = shots.find((s) => s.id === "follower");
+    expect(follower?.covered_by).toBeNull();
+    expect(follower?.status).toBe("keyframe_ready");
+
+    // Switching back to the scene clip restores follower coverage and readiness.
+    store.acceptClipVersion(BOARD, "owner", 1);
+    const restoredFollower = useStoryboardStore
+      .getState()
+      .boards[BOARD]?.shots.find((s) => s.id === "follower");
+    expect(restoredFollower?.covered_by).toEqual({
+      shot_id: "owner",
+      start_seconds: 4,
+      end_seconds: 9
+    });
+    expect(restoredFollower?.status).toBe("rendered");
+  });
+
+  it("migrates and preserves a legacy scene version without covers metadata when switching takes", () => {
+    const store = useStoryboardStore.getState();
+    const legacyScene: ClipVersion = {
+      type: "video",
+      uri: "asset://legacy-scene",
+      asset_id: "legacy-scene",
+      duration: 9
+    };
+    const modernTake: ClipVersion = {
+      type: "video",
+      uri: "asset://modern-take",
+      asset_id: "modern-take",
+      duration: 10,
+      covers: [
+        { shot_id: "owner", start_seconds: 0, end_seconds: 5 },
+        { shot_id: "follower", start_seconds: 5, end_seconds: 10 }
+      ]
+    };
+    store.ensureBoard(BOARD);
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "owner",
+      index: 0,
+      action: "owner",
+      status: "rendered",
+      clip: legacyScene,
+      clip_versions: [legacyScene, modernTake]
+    });
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "follower",
+      index: 1,
+      action: "follower",
+      status: "rendered",
+      covered_by: { shot_id: "owner", start_seconds: 4, end_seconds: 9 }
+    });
+
+    // Switch away to the modern take, then switch back to the legacy scene version.
+    store.acceptClipVersion(BOARD, "owner", 1);
+    expect(
+      useStoryboardStore
+        .getState()
+        .boards[BOARD]?.shots.find((s) => s.id === "follower")?.covered_by
+    ).toEqual({ shot_id: "owner", start_seconds: 5, end_seconds: 10 });
+
+    store.acceptClipVersion(BOARD, "owner", 0);
+    const followerAfterBack = useStoryboardStore
+      .getState()
+      .boards[BOARD]?.shots.find((s) => s.id === "follower");
+    expect(followerAfterBack?.covered_by).toEqual({
+      shot_id: "owner",
+      start_seconds: 4,
+      end_seconds: 9
+    });
+  });
+});
+
+describe("loadBoard covered shot sole-clip guard (F26)", () => {
+  it("does not reactivate an archived standalone clip on a covered shot across save and reload", () => {
+    const store = useStoryboardStore.getState();
+    const sceneClip: ClipVersion = {
+      type: "video",
+      uri: "asset://scene-ab",
+      asset_id: "scene-ab",
+      duration: 9,
+      covers: [
+        { shot_id: "owner", start_seconds: 0, end_seconds: 4 },
+        { shot_id: "follower", start_seconds: 4, end_seconds: 9 }
+      ]
+    };
+    const archivedStandalone = video(2);
+
+    store.ensureBoard(BOARD);
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "owner",
+      index: 0,
+      action: "owner",
+      status: "rendered",
+      clip: video(1),
+      clip_versions: [video(1), sceneClip]
+    });
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "follower",
+      index: 1,
+      action: "follower",
+      status: "rendered",
+      clip: archivedStandalone,
+      clip_versions: [archivedStandalone]
+    });
+
+    // Scene render takes over follower: clip becomes null, prior clip stays in clip_versions.
+    store.acceptClipVersion(BOARD, "owner", 1);
+    const beforeSave = useStoryboardStore.getState().getBoard(BOARD);
+    if (!beforeSave) {
+      throw new Error("Expected board before save");
+    }
+    const followerBeforeSave = beforeSave.shots.find(
+      (s) => s.id === "follower"
+    );
+    expect(followerBeforeSave?.clip).toBeNull();
+    expect(followerBeforeSave?.clip_versions).toEqual([archivedStandalone]);
+    expect(followerBeforeSave?.covered_by).toEqual({
+      shot_id: "owner",
+      start_seconds: 4,
+      end_seconds: 9
+    });
+
+    // Simulate save + reload through JSON serialization.
+    const persisted = JSON.parse(JSON.stringify(beforeSave)) as typeof beforeSave;
+    const { id: _id, updatedAt: _updatedAt, ...reloadedFields } = persisted;
+    store.removeBoard(BOARD);
+    store.loadBoard(BOARD, reloadedFields);
+
+    const reloadedBoard = useStoryboardStore.getState().getBoard(BOARD);
+    const reloadedFollower = reloadedBoard?.shots.find(
+      (s) => s.id === "follower"
+    );
+    expect(reloadedFollower?.clip).toBeNull();
+    expect(reloadedFollower?.clip_versions).toEqual([archivedStandalone]);
+    expect(reloadedFollower?.covered_by).toEqual({
+      shot_id: "owner",
+      start_seconds: 4,
+      end_seconds: 9
+    });
+    // Playback/assembly must still resolve the scene clip coverage window, not the archive.
+    expect(shotSources(reloadedBoard?.shots ?? []).get("follower")).toMatchObject(
+      {
+        assetId: "scene-ab",
+        sourceShotId: "owner",
+        inPointMs: 4000,
+        availableMs: 5000
+      }
+    );
+  });
+});
+
+describe("loadBoard legacy sole-clip fallback guard and waits_for_pick (F9)", () => {
+  const reloadShot = (shot: Shot): Shot | undefined => {
+    const store = useStoryboardStore.getState();
+    store.removeBoard(BOARD);
+    store.loadBoard(BOARD, {
+      screenplay: null,
+      shots: [shot],
+      title: "Board",
+      brief: "",
+      style: "",
+      entityIds: [],
+      aspectRatio: "16:9",
+      setupStage: "done",
+      genre: "",
+      directorModel: null,
+      imageModel: null,
+      videoModel: null,
+      activeShotId: null,
+      timelineId: null
+    });
+    return useStoryboardStore
+      .getState()
+      .getBoard(BOARD)
+      ?.shots.find((candidate) => candidate.id === shot.id);
+  };
+
+  it("never auto-selects a sole inactive take, scene candidate, composed clip, or waits_for_pick clip on reload", () => {
+    const inactiveTake = reloadShot({
+      type: "shot",
+      id: "shot-take",
+      index: 0,
+      action: "a",
+      status: "keyframe_ready",
+      keyframe: image(1),
+      clip: null,
+      clip_versions: [
+        {
+          type: "video",
+          uri: "asset://take-2",
+          asset_id: "take-2",
+          take: {
+            id: "t2",
+            from_asset_id: "take-1",
+            note_ids: [],
+            direction: "slower"
+          },
+          waits_for_pick: true
+        }
+      ]
+    });
+    expect(inactiveTake?.clip ?? null).toBeNull();
+    expect(inactiveTake?.status).toBe("keyframe_ready");
+
+    const takeWithoutFlag = reloadShot({
+      type: "shot",
+      id: "shot-take-meta",
+      index: 0,
+      action: "a",
+      status: "keyframe_ready",
+      keyframe: image(1),
+      clip: null,
+      clip_versions: [
+        {
+          type: "video",
+          uri: "asset://take-legacy-meta",
+          asset_id: "take-legacy-meta",
+          take: {
+            id: "t3",
+            from_asset_id: "take-1",
+            note_ids: [],
+            direction: "tighter"
+          }
+        }
+      ]
+    });
+    expect(takeWithoutFlag?.clip ?? null).toBeNull();
+    expect(takeWithoutFlag?.status).toBe("keyframe_ready");
+
+    const staleSceneCandidate = reloadShot({
+      type: "shot",
+      id: "shot-scene",
+      index: 0,
+      action: "a",
+      status: "keyframe_ready",
+      keyframe: image(1),
+      clip: null,
+      clip_versions: [
+        {
+          type: "video",
+          uri: "asset://scene-stale",
+          asset_id: "scene-stale",
+          covers: [
+            { shot_id: "shot-scene", start_seconds: 0, end_seconds: 4 },
+            { shot_id: "shot-next", start_seconds: 4, end_seconds: 8 }
+          ],
+          waits_for_pick: true
+        }
+      ]
+    });
+    expect(staleSceneCandidate?.clip ?? null).toBeNull();
+    expect(staleSceneCandidate?.status).toBe("keyframe_ready");
+
+    const composedCandidate = reloadShot({
+      type: "shot",
+      id: "shot-composed",
+      index: 0,
+      action: "a",
+      status: "keyframe_ready",
+      keyframe: image(1),
+      clip: null,
+      clip_versions: [
+        {
+          type: "video",
+          uri: "asset://composed-1",
+          asset_id: "composed-1",
+          composed_from: { base_asset_id: "base-1", edit_ids: ["e1"] }
+        }
+      ]
+    });
+    expect(composedCandidate?.clip ?? null).toBeNull();
+    expect(composedCandidate?.status).toBe("keyframe_ready");
+
+    const explicitWaitFlag = reloadShot({
+      type: "shot",
+      id: "shot-wait",
+      index: 0,
+      action: "a",
+      status: "planned",
+      clip: null,
+      clip_versions: [
+        {
+          type: "video",
+          uri: "asset://waiting-1",
+          asset_id: "waiting-1",
+          waits_for_pick: true
+        }
+      ]
+    });
+    expect(explicitWaitFlag?.clip ?? null).toBeNull();
+    expect(explicitWaitFlag?.status).toBe("planned");
+  });
+
+  it("still restores a genuine legacy sole clip with no take/covers/composed_from/waits_for_pick metadata", () => {
+    const restored = reloadShot({
+      type: "shot",
+      id: "shot-legacy",
+      index: 0,
+      action: "a",
+      status: "keyframe_ready",
+      keyframe: image(1),
+      clip: null,
+      clip_versions: [video(1)]
+    });
+    expect(restored?.clip?.asset_id).toBe("vid-1");
+    expect(restored?.status).toBe("rendered");
+  });
+
+  it("strips waits_for_pick when a clip is explicitly selected via acceptClipVersion or setShotClip", () => {
+    const store = useStoryboardStore.getState();
+    const waitingTake: ClipVersion = {
+      type: "video",
+      uri: "asset://waiting-take",
+      asset_id: "waiting-take",
+      waits_for_pick: true
+    };
+    store.ensureBoard(BOARD);
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: SHOT,
+      index: 0,
+      action: "test",
+      status: "keyframe_ready",
+      clip: null,
+      clip_versions: [waitingTake]
+    });
+
+    store.acceptClipVersion(BOARD, SHOT, 0);
+    expect(getShot()?.clip?.asset_id).toBe("waiting-take");
+    expect(getShot()?.clip?.waits_for_pick).toBeUndefined();
+    expect(getShot()?.clip_versions?.[0]?.waits_for_pick).toBeUndefined();
+
+    const waitingDirect: ClipVersion = {
+      type: "video",
+      uri: "asset://waiting-direct",
+      asset_id: "waiting-direct",
+      waits_for_pick: true
+    };
+    store.setShotClip(BOARD, SHOT, waitingDirect);
+    expect(getShot()?.clip?.asset_id).toBe("waiting-direct");
+    expect(getShot()?.clip?.waits_for_pick).toBeUndefined();
+    expect(
+      getShot()?.clip_versions?.find((v) => v.asset_id === "waiting-direct")
+        ?.waits_for_pick
+    ).toBeUndefined();
+  });
+});
+
+describe("withLiveTransient clip_edits reconciliation defense-in-depth (F19)", () => {
+  it("prefers the snapshot edit over a diverged live edit while preserving unrelated live edits", () => {
+    const store = useStoryboardStore.getState();
+    const keptEdit: ClipEdit = {
+      id: "edit-1",
+      base_asset_id: "base",
+      start_seconds: 1,
+      end_seconds: 3,
+      frame_seconds: 1.5,
+      comment: "remove cup",
+      marks: [],
+      status: "kept",
+      result_asset_id: "res-1",
+      created_by: "user"
+    };
+    const composedClip: ClipVersion = {
+      type: "video",
+      uri: "asset://composed-1",
+      asset_id: "composed-1",
+      duration: 10,
+      composed_from: { base_asset_id: "base", edit_ids: ["edit-1"] }
+    };
+    const baseClip: ClipVersion = {
+      type: "video",
+      uri: "asset://base",
+      asset_id: "base",
+      duration: 10
+    };
+    store.ensureBoard(BOARD);
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: SHOT,
+      index: 0,
+      action: "scene",
+      status: "rendered",
+      clip: composedClip,
+      clip_versions: [baseClip, composedClip],
+      clip_edits: [keptEdit]
+    });
+    // Tracked change pushes the composed clip checkpoint onto `past`.
+    store.setShotClip(BOARD, SHOT, baseClip);
+    // Simulate edit-1 diverging in live state (changed range, cleared result)
+    // alongside a brand-new unrelated live edit-2.
+    const unrelatedEdit: ClipEdit = {
+      id: "edit-2",
+      base_asset_id: "base",
+      start_seconds: 6,
+      end_seconds: 8,
+      frame_seconds: 6.5,
+      comment: "fix shadow",
+      marks: [],
+      status: "ready",
+      result_asset_id: "res-2",
+      created_by: "user"
+    };
+    store.setShotClipEdits(BOARD, SHOT, () => [
+      {
+        ...keptEdit,
+        end_seconds: 5,
+        status: "open",
+        result_asset_id: null
+      },
+      unrelatedEdit
+    ]);
+
+    store.undo(BOARD);
+
+    const restored = getShot();
+    expect(restored?.clip?.asset_id).toBe("composed-1");
+    expect(restored?.clip_edits?.find((e) => e.id === "edit-1")).toEqual(
+      keptEdit
+    );
+    expect(restored?.clip_edits?.find((e) => e.id === "edit-2")).toEqual(
+      unrelatedEdit
+    );
+  });
 });

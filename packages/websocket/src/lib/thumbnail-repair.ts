@@ -90,7 +90,7 @@ function setBounded<K, V>(map: Map<K, V>, key: K, value: V): void {
 let repairVersionSeq = 0;
 const repairedVersions = new Map<string, number>();
 
-function recordRepairedThumbnailVersion(assetId: string): number {
+export function recordRepairedThumbnailVersion(assetId: string): number {
   repairVersionSeq += 1;
   const version = Date.now() * 1000 + (repairVersionSeq % 1000);
   setBounded(repairedVersions, assetId, version);

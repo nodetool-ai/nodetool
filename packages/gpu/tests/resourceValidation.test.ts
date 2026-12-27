@@ -61,3 +61,92 @@ it("releases partial resize allocations and preserves the old pair on failure", 
     compositor.dispose();
   }
 });
+
+it("closes error scopes synchronously before awaiting queue work or concurrent probes", async () => {
+  const scopeStack: GPUErrorFilter[] = [];
+  const events: string[] = [];
+  const destroyedTextures: GPUTexture[] = [];
+  let releaseQueueWork!: () => void;
+  const queueWorkDone = new Promise<void>((resolve) => {
+    releaseQueueWork = resolve;
+  });
+
+  const fakeDevice = {
+    limits: { maxTextureDimension2D: 8192 },
+    features: new Set<string>(),
+    lost: new Promise<GPUDeviceLostInfo>(() => {}),
+    pushErrorScope: vi.fn((filter: GPUErrorFilter) => {
+      scopeStack.push(filter);
+      events.push(`push:${filter}`);
+    }),
+    popErrorScope: vi.fn(() => {
+      const popped = scopeStack.pop();
+      events.push(`pop:${popped ?? "empty"}`);
+      return Promise.resolve(null);
+    }),
+    createTexture: vi.fn(() => {
+      events.push(`createTexture:depth=${scopeStack.length}`);
+      const tex = {
+        destroy: vi.fn(() => {
+          destroyedTextures.push(tex as unknown as GPUTexture);
+          events.push("destroy");
+        })
+      } as unknown as GPUTexture;
+      return tex;
+    }),
+    queue: {
+      onSubmittedWorkDone: vi.fn(() => {
+        events.push(`onSubmittedWorkDone:depth=${scopeStack.length}`);
+        return queueWorkDone;
+      })
+    }
+  } as unknown as GPUDevice;
+
+  const usage = 0x10; // RENDER_ATTACHMENT
+  const pending = checkRenderTexture(fakeDevice, 4, 4, "rgba8unorm", usage);
+
+  // Both error scopes must already be popped synchronously before the queue await settles.
+  expect(scopeStack).toEqual([]);
+  expect(events).toEqual([
+    "push:validation",
+    "push:out-of-memory",
+    "createTexture:depth=2",
+    "pop:out-of-memory",
+    "pop:validation",
+    "destroy",
+    "onSubmittedWorkDone:depth=0"
+  ]);
+  expect(destroyedTextures).toHaveLength(1);
+
+  releaseQueueWork();
+  await pending;
+});
+
+it("pops error scopes synchronously if createTexture throws", async () => {
+  const scopeStack: GPUErrorFilter[] = [];
+  const fakeDevice = {
+    limits: { maxTextureDimension2D: 8192 },
+    features: new Set<string>(),
+    lost: new Promise<GPUDeviceLostInfo>(() => {}),
+    pushErrorScope: vi.fn((filter: GPUErrorFilter) => {
+      scopeStack.push(filter);
+    }),
+    popErrorScope: vi.fn(() => {
+      scopeStack.pop();
+      return Promise.resolve(null);
+    }),
+    createTexture: vi.fn(() => {
+      throw new Error("boom");
+    }),
+    queue: {
+      onSubmittedWorkDone: vi.fn(() => Promise.resolve())
+    }
+  } as unknown as GPUDevice;
+
+  await expect(
+    checkRenderTexture(fakeDevice, 4, 4, "rgba8unorm", 0x10)
+  ).rejects.toThrow("boom");
+  expect(scopeStack).toEqual([]);
+  expect(fakeDevice.popErrorScope).toHaveBeenCalledTimes(2);
+});
+

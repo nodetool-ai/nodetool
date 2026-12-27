@@ -253,8 +253,3 @@ export async function resolveApifyToken(
       "Settings → Models & providers → Web search (get one at https://console.apify.com/account/integrations)."
   );
 }
-
-/** Wrap an unknown failure so callers always see a classified Apify error. */
-export function toApifyFailure(value: unknown): ApifyError {
-  return asApifyError(value);
-}

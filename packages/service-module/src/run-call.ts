@@ -114,14 +114,23 @@ export async function runCall<Env>(
   options: CallOptions,
   inputChecked = false
 ): Promise<unknown> {
+  if (call.signal.aborted) throw cancelled();
   const inputCheck = procedure.input;
-  const parsed =
-    inputChecked || "trusted" in inputCheck
-      ? input
-      : await checkInput(() => inputCheck.parse(input), `The input of ${name} is invalid`);
+  let parsed: unknown;
+  if (inputChecked || "trusted" in inputCheck) {
+    parsed = input;
+  } else {
+    try {
+      parsed = await checkInput(() => inputCheck.parse(input), `The input of ${name} is invalid`);
+    } catch (error) {
+      if (call.signal.aborted) throw cancelled();
+      throw error;
+    }
+  }
   if (call.signal.aborted) throw cancelled();
   const itemCheck = procedure.item;
   const later: (() => Promise<void>)[] = [];
+  let closed = false;
   const ctx: CallContext<unknown> = {
     callId: call.callId,
     caller: call.caller,
@@ -130,7 +139,7 @@ export async function runCall<Env>(
       if (procedure.shape !== "stream") {
         throw new Error(`${name} is a call procedure and cannot emit items`);
       }
-      if (call.signal.aborted) return;
+      if (closed || call.signal.aborted) return;
       call.emit(
         itemCheck
           ? check(() => itemCheck.parse(item), "Internal", `An item of ${name} is invalid`)
@@ -141,7 +150,16 @@ export async function runCall<Env>(
     now: options.now ?? Date.now,
     afterReply: call.afterReply ?? ((work) => later.push(work))
   };
-  const body = () => procedure.run(parsed, ctx, env);
+  const body = async () => {
+    if (call.signal.aborted) throw cancelled();
+    try {
+      const value = await procedure.run(parsed, ctx, env);
+      if (call.signal.aborted) throw cancelled();
+      return value;
+    } finally {
+      closed = true;
+    }
+  };
   let result: unknown;
   try {
     if (procedure.transaction) {
@@ -152,7 +170,15 @@ export async function runCall<Env>(
     } else {
       result = await body();
     }
+  } catch (error) {
+    if (call.signal.aborted) {
+      throw error instanceof ServiceModuleError && error.code === "Cancelled"
+        ? error
+        : cancelled();
+    }
+    throw error;
   } finally {
+    closed = true;
     await runAfterReply(later, (message) => options.log?.("warn", message, undefined));
   }
   const output = procedure.output;

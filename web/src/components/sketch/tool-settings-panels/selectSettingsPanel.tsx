@@ -18,10 +18,10 @@ import {
 } from "../sketchStyles";
 import { SelectSettings, SelectToolMode } from "../types";
 import {
-  Divider,
   EditorButton,
   FlexRow,
   Text,
+  ToolbarDivider,
   ToolbarIconButton,
   Tooltip,
   Box,
@@ -244,11 +244,7 @@ export const SelectSettingsPanel = memo(function SelectSettingsPanel({
               ml: "auto"
             }}
           >
-            <Divider
-              orientation="vertical"
-              flexItem
-              sx={{ alignSelf: "stretch", borderColor: "grey.700" }}
-            />
+            <ToolbarDivider />
             <Tooltip title={t("i18n-cont-sketch-tools-08.selection.cropCanvasToSelection")}>
               <span>
                 <ToolbarIconButton

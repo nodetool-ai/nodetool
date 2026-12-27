@@ -6,9 +6,9 @@
  * installs and are never touched.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { promises as fs, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { promises as fs } from "node:fs";
 import type { Stats } from "node:fs";
-import * as http from "node:http";
 import * as https from "node:https";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -23,6 +23,7 @@ const MICROMAMBA_ENV_VAR = "MICROMAMBA_EXE";
 const MICROMAMBA_BUNDLED_DIR_NAME = "micromamba";
 const MICROMAMBA_LOCK_STALE_THRESHOLD_MS = 10 * 60 * 1000;
 const MICROMAMBA_LOCK_ERROR_PATTERN = /could not set lock|cannot lock/i;
+const MAX_DOWNLOAD_REDIRECTS = 10;
 
 /** micromamba found or downloaded for each root prefix in this process. */
 const resolvedExecutables = new Map<string, string>();
@@ -146,12 +147,33 @@ function downloadFile(url: string, dest: string): Promise<void> {
         reject(error);
       }
     };
-    const request = (requestUrl: string): void => {
-      const protocol = requestUrl.startsWith("https") ? https : http;
-      const req = protocol.get(requestUrl, (res) => {
+    const request = (requestUrl: string, redirects: number): void => {
+      let parsed: URL;
+      try {
+        parsed = new URL(requestUrl);
+      } catch {
+        fail(new Error(`Invalid micromamba download URL: ${requestUrl}`));
+        return;
+      }
+      if (parsed.protocol !== "https:") {
+        fail(new Error(`Refusing non-HTTPS micromamba download URL: ${parsed.protocol}`));
+        return;
+      }
+      const req = https.get(parsed.toString(), (res) => {
         if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.destroy();
-          request(res.headers.location);
+          if (redirects >= MAX_DOWNLOAD_REDIRECTS) {
+            fail(new Error("Too many redirects downloading micromamba"));
+            return;
+          }
+          let nextUrl: string;
+          try {
+            nextUrl = new URL(res.headers.location, parsed).toString();
+          } catch {
+            fail(new Error(`Invalid redirect URL while downloading micromamba: ${res.headers.location}`));
+            return;
+          }
+          request(nextUrl, redirects + 1);
           return;
         }
         if (res.statusCode !== 200) {
@@ -163,13 +185,21 @@ function downloadFile(url: string, dest: string): Promise<void> {
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
         res.on("end", () => {
           if (settled) return;
-          try {
-            writeFileSync(dest, Buffer.concat(chunks));
-            settled = true;
-            resolve();
-          } catch (error) {
-            fail(error instanceof Error ? error : new Error(String(error)));
+          if (res.complete === false) {
+            fail(new Error("Incomplete micromamba download"));
+            return;
           }
+          void fs
+            .writeFile(dest, Buffer.concat(chunks))
+            .then(() => {
+              if (!settled) {
+                settled = true;
+                resolve();
+              }
+            })
+            .catch((error: unknown) => {
+              fail(error instanceof Error ? error : new Error(String(error)));
+            });
         });
         res.on("error", fail);
       });
@@ -179,7 +209,7 @@ function downloadFile(url: string, dest: string): Promise<void> {
         fail(new Error("Download timeout"));
       });
     };
-    request(url);
+    request(url, 0);
   });
 }
 
@@ -189,11 +219,18 @@ async function downloadMicromamba(host: RuntimeInstallHost): Promise<string> {
     throw new Error(`No micromamba download URL for platform ${host.platform}/${host.arch}`);
   }
   const dest = downloadedExecutablePath(host);
+  const tempPath = `${dest}.tmp-${process.pid}-${randomUUID()}`;
   await fs.mkdir(path.dirname(dest), { recursive: true });
   host.log("info", `Downloading micromamba from ${url} to ${dest}`);
-  await downloadFile(url, dest);
-  if (host.platform !== "win32") {
-    await fs.chmod(dest, 0o755);
+  try {
+    await downloadFile(url, tempPath);
+    if (host.platform !== "win32") {
+      await fs.chmod(tempPath, 0o755);
+    }
+    await fs.rename(tempPath, dest);
+  } catch (error) {
+    await fs.rm(tempPath, { force: true }).catch(() => {});
+    throw error;
   }
   host.log("info", `micromamba downloaded to ${dest}`);
   reportStatus(host, "micromamba ready");
@@ -215,28 +252,34 @@ export async function ensureMicromambaAvailable(host: RuntimeInstallHost): Promi
   if (cached) {
     return cached;
   }
-  const bundled = await findBundledExecutable(host);
-  if (bundled) {
-    host.log("info", `Using bundled micromamba at ${bundled}`);
-    resolvedExecutables.set(root, bundled);
-    return bundled;
-  }
-  const onPath = runsVersion("micromamba");
-  if (onPath) {
-    host.log("info", `Using micromamba from system PATH: ${onPath}`);
-    return onPath;
-  }
-  const local = downloadedExecutablePath(host);
-  if (await fileExists(local)) {
-    host.log("info", `Using previously installed micromamba at ${local}`);
-    resolvedExecutables.set(root, local);
-    return local;
-  }
-  host.log("info", "micromamba not found locally — downloading on demand...");
-  reportStatus(host, "Downloading micromamba...");
-  const downloaded = await downloadMicromamba(host);
-  resolvedExecutables.set(root, downloaded);
-  return downloaded;
+  return runExclusive(`micromamba-download:${path.resolve(root)}`, async () => {
+    const cachedAfterWait = resolvedExecutables.get(root);
+    if (cachedAfterWait) {
+      return cachedAfterWait;
+    }
+    const bundled = await findBundledExecutable(host);
+    if (bundled) {
+      host.log("info", `Using bundled micromamba at ${bundled}`);
+      resolvedExecutables.set(root, bundled);
+      return bundled;
+    }
+    const onPath = runsVersion("micromamba");
+    if (onPath) {
+      host.log("info", `Using micromamba from system PATH: ${onPath}`);
+      return onPath;
+    }
+    const local = downloadedExecutablePath(host);
+    if (await fileExists(local)) {
+      host.log("info", `Using previously installed micromamba at ${local}`);
+      resolvedExecutables.set(root, local);
+      return local;
+    }
+    host.log("info", "micromamba not found locally — downloading on demand...");
+    reportStatus(host, "Downloading micromamba...");
+    const downloaded = await downloadMicromamba(host);
+    resolvedExecutables.set(root, downloaded);
+    return downloaded;
+  });
 }
 
 interface MicromambaCommandError extends Error {

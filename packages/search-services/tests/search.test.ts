@@ -493,6 +493,53 @@ describe.each(dialects)("library search on %s", (_name, init) => {
     const no = await searchLibrary({ userId: USER, query: "star", filter: { favorite: false } });
     expect(no.hits.map((hit) => hit.resourceId)).toEqual([other.id]);
   });
+
+  it("filters by folder prefix for both spaced asset paths and slash workspace paths", async () => {
+    await init();
+    const renders = await Asset.create({ user_id: USER, name: "Renders", content_type: "folder", parent_id: USER });
+    const night = await Asset.create({ user_id: USER, name: "Night", content_type: "folder", parent_id: renders.id });
+    const sibling = await Asset.create({ user_id: USER, name: "Renderings", content_type: "folder", parent_id: USER });
+    const inRoot = await Asset.create({ user_id: USER, name: "clip-root.png", content_type: "image/png", parent_id: USER });
+    const inRenders = await Asset.create({ user_id: USER, name: "clip-a.png", content_type: "image/png", parent_id: renders.id });
+    const inNight = await Asset.create({ user_id: USER, name: "clip-b.png", content_type: "image/png", parent_id: night.id });
+    const inSibling = await Asset.create({ user_id: USER, name: "clip-c.png", content_type: "image/png", parent_id: sibling.id });
+    const wsDay = await Asset.create({
+      user_id: USER,
+      name: "clip-ws1.png",
+      content_type: "image/png",
+      workspace_path: "shots/day-1/clip-ws1.png"
+    });
+    const wsNested = await Asset.create({
+      user_id: USER,
+      name: "clip-ws2.png",
+      content_type: "image/png",
+      workspace_path: "shots/day-1/takes/clip-ws2.png"
+    });
+    const wsSibling = await Asset.create({
+      user_id: USER,
+      name: "clip-ws3.png",
+      content_type: "image/png",
+      workspace_path: "shots/day-10/clip-ws3.png"
+    });
+
+    const bySlash = await searchLibrary({ userId: USER, query: "clip", filter: { folder: "Home/Renders" } });
+    expect(bySlash.hits.map((hit) => hit.resourceId).sort()).toEqual([inRenders.id, inNight.id].sort());
+
+    const bySpaced = await searchLibrary({ userId: USER, query: "clip", filter: { folder: "Home / Renders" } });
+    expect(bySpaced.hits.map((hit) => hit.resourceId).sort()).toEqual([inRenders.id, inNight.id].sort());
+
+    const byTrailing = await searchLibrary({ userId: USER, query: "clip", filter: { folder: "Home/Renders/" } });
+    expect(byTrailing.hits.map((hit) => hit.resourceId).sort()).toEqual([inRenders.id, inNight.id].sort());
+
+    const byHome = await searchLibrary({ userId: USER, query: "clip", filter: { folder: "Home" } });
+    expect(byHome.hits.map((hit) => hit.resourceId).sort()).toEqual(
+      [inRoot.id, inRenders.id, inNight.id, inSibling.id].sort()
+    );
+
+    const byWorkspace = await searchLibrary({ userId: USER, query: "clip", filter: { folder: "shots/day-1" } });
+    expect(byWorkspace.hits.map((hit) => hit.resourceId).sort()).toEqual([wsDay.id, wsNested.id].sort());
+    expect(byWorkspace.hits.map((hit) => hit.resourceId)).not.toContain(wsSibling.id);
+  });
 });
 
 describe("search tables on postgres", () => {

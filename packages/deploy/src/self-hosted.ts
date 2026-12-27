@@ -857,27 +857,50 @@ export class DockerDeployer {
         const runtime = this.runtimeCommandForShell();
 
         try {
-          await ssh.execute(
+          const [stopCode, , stopStderr] = await ssh.execute(
             `${runtime} stop -t ${STOP_TIMEOUT_SECONDS} ${safeShellQuote(containerName)}`,
             false,
             STOP_TIMEOUT_SECONDS + 30
           );
-          results.steps.push(`Container stopped: ${containerName}`);
+          if (stopCode === 0) {
+            results.steps.push(`Container stopped: ${containerName}`);
+          } else {
+            const detail = stopStderr.trim() || `exit code ${stopCode}`;
+            results.steps.push(
+              `Warning: Failed to stop container: ${detail}`
+            );
+          }
         } catch (e) {
           if (e instanceof SSHCommandError) {
             results.steps.push(
               `Warning: Failed to stop container: ${e.stderr}`
             );
+          } else {
+            throw e;
           }
         }
 
         try {
-          await ssh.execute(
+          const [rmCode, rmStdout, rmStderr] = await ssh.execute(
             `${runtime} rm ${safeShellQuote(containerName)}`,
             false,
             30
           );
-          results.steps.push(`Container removed: ${containerName}`);
+          if (rmCode !== 0) {
+            const detail = rmStderr.trim() || `exit code ${rmCode}`;
+            if (/no such container|no container with name or id/i.test(detail)) {
+              results.steps.push(`Container already absent: ${containerName}`);
+            } else {
+              throw new SSHCommandError(
+                `Failed to remove container (exit ${rmCode}): ${detail}`,
+                rmCode,
+                rmStdout,
+                rmStderr
+              );
+            }
+          } else {
+            results.steps.push(`Container removed: ${containerName}`);
+          }
         } catch (e) {
           if (e instanceof SSHCommandError) {
             results.errors.push(`Failed to remove container: ${e.stderr}`);
@@ -1023,8 +1046,14 @@ export class DockerDeployer {
         `${sshConfig.user}@${this.deployment.host}`
       );
       const runtimeForShell = this.runtimeCommandForShell();
+      // Avoid `$((` being parsed as arithmetic expansion by POSIX /bin/sh (dash)
+      // when executed via `sh -lc`.
+      const posixRuntime = runtimeForShell.startsWith("$((")
+        ? `$( (${runtimeForShell.slice(3)}`
+        : runtimeForShell;
+      const remoteCmd = `sh -lc ${shellQuote(`${posixRuntime} load`)}`;
 
-      const pipeCmd = `${shellQuote(localRuntime)} save ${shellQuote(image)} | ssh -o StrictHostKeyChecking=yes ${keyArg} ${portArg} -- ${sshTarget} sh -lc '${runtimeForShell} load'`;
+      const pipeCmd = `${shellQuote(localRuntime)} save ${shellQuote(image)} | ssh -o StrictHostKeyChecking=yes ${keyArg} ${portArg} -- ${sshTarget} ${shellQuote(remoteCmd)}`;
       execSync(pipeCmd, {
         encoding: "utf-8",
         timeout: 600000,

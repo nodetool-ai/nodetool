@@ -7,7 +7,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,13 +23,18 @@ import type {
   BlenderExecutorOptions,
   BlenderExecutorResult,
   BlenderWorkerJob,
-  PythonBridge
+  PythonBridge,
+  PythonBridgeOptions
 } from "@nodetool-ai/runtime";
 
-import { resolveBlenderBinary } from "./blender-binary.js";
+import {
+  resolveBlenderBinary,
+  scrubbedBlenderEnv
+} from "./blender-binary.js";
 import { EMBEDDED_BLENDER_OPS } from "./embedded-ops.js";
 import {
   blenderResultSchema,
+  jobFileNameSchema,
   type BlenderJob,
   type BlenderResultStats
 } from "./job.js";
@@ -43,7 +48,7 @@ export interface SpanLike {
 type SpanAttributes = Record<string, string | number | boolean | undefined>;
 
 interface NodeRuntimeHelpers {
-  createPythonBridge?: () => PythonBridge;
+  createPythonBridge?: (options?: PythonBridgeOptions) => PythonBridge;
   executeBlender?: (
     bridge: PythonBridge,
     job: BlenderWorkerJob,
@@ -116,8 +121,12 @@ export type BlenderJobErrorCode =
 
 export class BlenderJobError extends Error {
   readonly code: BlenderJobErrorCode;
-  constructor(code: BlenderJobErrorCode, message: string) {
-    super(message);
+  constructor(
+    code: BlenderJobErrorCode,
+    message: string,
+    options?: ErrorOptions
+  ) {
+    super(message, options);
     this.name = "BlenderJobError";
     this.code = code;
   }
@@ -184,16 +193,27 @@ export interface WorkerBlenderRunnerOptions {
   /**
    * An already-managed worker bridge. The caller retains ownership and must
    * close it. When omitted, each run creates and closes a bridge configured
-   * from `NODETOOL_WORKER_URL` and `NODETOOL_WORKER_TOKEN`.
+   * from `workerUrl` / `workerToken` or `NODETOOL_WORKER_URL` and
+   * `NODETOOL_WORKER_TOKEN`.
    */
   bridge?: PythonBridge;
+  /** WebSocket URL of the remote worker. Overrides `NODETOOL_WORKER_URL`. */
+  workerUrl?: string;
+  /**
+   * Shared-secret bearer token for the remote worker. Overrides
+   * `NODETOOL_WORKER_TOKEN` when present (including `null` or `""` to clear
+   * a host token on an isolated context).
+   */
+  workerToken?: string | null;
 }
 
-let workerBridgeFactoryForTesting: (() => PythonBridge) | null = null;
+let workerBridgeFactoryForTesting:
+  | ((options?: PythonBridgeOptions) => PythonBridge)
+  | null = null;
 
 /** Test seam for D7 selection without opening a real worker socket. */
 export function __setWorkerBlenderBridgeFactoryForTesting(
-  factory: (() => PythonBridge) | null
+  factory: ((options?: PythonBridgeOptions) => PythonBridge) | null
 ): void {
   workerBridgeFactoryForTesting = factory;
 }
@@ -229,15 +249,23 @@ export function resolveOpScriptDir(): string {
   );
 }
 
-/** Env keys the Blender child inherits. Everything else stays out. */
-const ALLOWED_ENV_KEYS = [
-  "PATH",
-  "HOME",
-  "TMPDIR",
-  "LANG",
-  "SYSTEMROOT",
-  "CUDA_VISIBLE_DEVICES"
-] as const;
+/** Ensure every input and output filename stays a bare non-reserved file name. */
+function validateJobFileNames(job: BlenderJob): void {
+  if (!jobFileNameSchema.safeParse(job.inputs.model).success) {
+    throw new BlenderJobError(
+      "bad_job",
+      `Invalid Blender input file name "${job.inputs.model}".`
+    );
+  }
+  for (const [name, file] of Object.entries(job.outputs)) {
+    if (!jobFileNameSchema.safeParse(file).success) {
+      throw new BlenderJobError(
+        "bad_job",
+        `Invalid Blender output file name "${file}" for output "${name}".`
+      );
+    }
+  }
+}
 
 function stderrTail(stderr: string): string {
   return Buffer.from(stderr, "utf8").subarray(-STDERR_TAIL_BYTES).toString("utf8");
@@ -293,6 +321,7 @@ export class LocalBlenderRunner implements BlenderRunner {
           `context.workspace.scratchDir()).`
       );
     }
+    validateJobFileNames(job);
     const binary = await resolveBlenderBinary({
       configuredPath: this.binaryPath
     });
@@ -324,14 +353,7 @@ export class LocalBlenderRunner implements BlenderRunner {
       await mkdir(path.join(userDir, "config"), { recursive: true });
       await mkdir(path.join(userDir, "scripts"), { recursive: true });
       await mkdir(path.join(userDir, "extensions"), { recursive: true });
-      const env: Record<string, string> = {};
-      if (IS_NODE) {
-        const procEnv = safeProcessEnv();
-        for (const key of ALLOWED_ENV_KEYS) {
-          const value = procEnv[key];
-          if (value !== undefined) env[key] = value;
-        }
-      }
+      const env = scrubbedBlenderEnv();
       env["BLENDER_USER_CONFIG"] = path.join(userDir, "config");
       env["BLENDER_USER_SCRIPTS"] = path.join(userDir, "scripts");
       env["BLENDER_USER_EXTENSIONS"] = path.join(userDir, "extensions");
@@ -419,9 +441,10 @@ export class LocalBlenderRunner implements BlenderRunner {
           log.warn(`Blender produced undeclared output "${name}"; ignoring.`);
         }
       }
-      // Stat every declared output before reading any byte, so both caps
-      // throw before a file is read into memory.
+      // Stat every declared output without following symlinks before reading
+      // any byte, so symlinks and byte caps throw before a file enters memory.
       let total = 0;
+      const nonRegularOutputs: Array<[string, string]> = [];
       for (const [name, file] of declared) {
         if (!produced.has(name)) {
           throw new BlenderJobError(
@@ -429,15 +452,22 @@ export class LocalBlenderRunner implements BlenderRunner {
             `Blender did not produce declared output "${name}" (file "${file}").`
           );
         }
-        let size: number;
+        let entry: Awaited<ReturnType<typeof lstat>>;
         try {
-          size = (await stat(path.join(cwd, file))).size;
+          entry = await lstat(path.join(cwd, file));
         } catch {
           throw new BlenderJobError(
             "missing_output",
             `Blender did not produce declared output "${name}": file "${file}" is missing.`
           );
         }
+        if (entry.isSymbolicLink()) {
+          throw new BlenderJobError(
+            "bad_result",
+            `Output "${name}" (file "${file}") is a symbolic link and cannot be read.`
+          );
+        }
+        const size = entry.size;
         if (size > maxOutputBytes) {
           throw new BlenderJobError(
             "output_too_large",
@@ -451,6 +481,16 @@ export class LocalBlenderRunner implements BlenderRunner {
             `Outputs total ${total} bytes, above the ${maxTotalOutputBytes}-byte total cap (reached at "${name}").`
           );
         }
+        if (!entry.isFile()) {
+          nonRegularOutputs.push([name, file]);
+        }
+      }
+      if (nonRegularOutputs.length > 0) {
+        const [name, file] = nonRegularOutputs[0]!;
+        throw new BlenderJobError(
+          "bad_result",
+          `Output "${name}" (file "${file}") is not a regular file.`
+        );
       }
       const outputs: Record<string, Uint8Array> = {};
       for (const [name, file] of declared) {
@@ -483,9 +523,15 @@ export class LocalBlenderRunner implements BlenderRunner {
 export class WorkerBlenderRunner implements BlenderRunner {
   readonly kind = "worker" as const;
   private readonly bridge: PythonBridge | undefined;
+  private readonly workerUrl: string | undefined;
+  private readonly workerToken: string | undefined;
+  private readonly hasWorkerToken: boolean;
 
   constructor(options: WorkerBlenderRunnerOptions = {}) {
     this.bridge = options.bridge;
+    this.workerUrl = options.workerUrl;
+    this.hasWorkerToken = "workerToken" in options;
+    this.workerToken = options.workerToken ?? undefined;
   }
 
   /** Connect and check the worker status without retaining an owned socket. */
@@ -509,6 +555,7 @@ export class WorkerBlenderRunner implements BlenderRunner {
     inputs: Record<string, Uint8Array>,
     options: BlenderRunOptions
   ): Promise<BlenderRunResult> {
+    validateJobFileNames(job);
     const runStartedAt = Date.now();
     const extraBlobs = await readBlenderOpBlobs();
     try {
@@ -552,8 +599,19 @@ export class WorkerBlenderRunner implements BlenderRunner {
   ): Promise<T> {
     const bridge =
       this.bridge ??
-      workerBridgeFactoryForTesting?.() ??
-      (await createConfiguredWorkerBridge());
+      (workerBridgeFactoryForTesting
+        ? workerBridgeFactoryForTesting(
+            buildWorkerBridgeOptions({
+              workerUrl: this.workerUrl,
+              workerToken: this.workerToken,
+              hasWorkerToken: this.hasWorkerToken
+            })
+          )
+        : await createConfiguredWorkerBridge({
+            workerUrl: this.workerUrl,
+            workerToken: this.workerToken,
+            hasWorkerToken: this.hasWorkerToken
+          }));
     const ownsBridge = this.bridge === undefined;
     try {
       if (signal?.aborted) {
@@ -619,8 +677,37 @@ async function stageEmbeddedOpScripts(cwd: string): Promise<string> {
   return path.join(opsRoot, "run_job.py");
 }
 
-async function createConfiguredWorkerBridge(): Promise<PythonBridge> {
-  if (!safeProcessEnv()["NODETOOL_WORKER_URL"]?.trim()) {
+interface ResolvedWorkerBridgeConfig {
+  workerUrl?: string;
+  workerToken?: string;
+  hasWorkerToken: boolean;
+}
+
+function buildWorkerBridgeOptions(
+  config: ResolvedWorkerBridgeConfig
+): PythonBridgeOptions {
+  const wsUrl = (
+    config.workerUrl !== undefined
+      ? config.workerUrl
+      : safeProcessEnv()["NODETOOL_WORKER_URL"]
+  )?.trim();
+  const bridgeOptions: PythonBridgeOptions = {};
+  if (wsUrl) {
+    bridgeOptions.wsUrl = wsUrl;
+  }
+  if (config.hasWorkerToken) {
+    // Explicit token (including empty string to clear a host token on an
+    // isolated context) overrides `process.env.NODETOOL_WORKER_TOKEN`.
+    bridgeOptions.workerToken = config.workerToken ?? "";
+  }
+  return bridgeOptions;
+}
+
+async function createConfiguredWorkerBridge(
+  config: ResolvedWorkerBridgeConfig
+): Promise<PythonBridge> {
+  const bridgeOptions = buildWorkerBridgeOptions(config);
+  if (!bridgeOptions.wsUrl) {
     throw new BlenderJobError(
       "bad_job",
       "WorkerBlenderRunner requires NODETOOL_WORKER_URL."
@@ -630,7 +717,7 @@ async function createConfiguredWorkerBridge(): Promise<PythonBridge> {
   if (!rt?.createPythonBridge) {
     throw workerUnavailable();
   }
-  return rt.createPythonBridge();
+  return rt.createPythonBridge(bridgeOptions);
 }
 
 function workerUnavailable(): BlenderJobError {
@@ -736,9 +823,14 @@ async function readResult(
   | { ok: true; produced: string[]; stats: BlenderResultStats }
   | { ok: false; error: { code: BlenderJobErrorCode; message: string } }
 > {
+  const resultPath = path.join(cwd, "result.json");
   let raw: string;
   try {
-    raw = await readFile(path.join(cwd, "result.json"), "utf8");
+    const info = await lstat(resultPath);
+    if (!info.isFile()) {
+      throw new Error("result.json is not a regular file");
+    }
+    raw = await readFile(resultPath, "utf8");
   } catch {
     throw new BlenderJobError(
       "bad_result",
@@ -816,13 +908,13 @@ async function readCrashLog(
       .sort();
     for (const crashFile of crashFiles) {
       const file = path.join(dir, crashFile);
-      let mtimeMs: number;
+      let info: Awaited<ReturnType<typeof lstat>>;
       try {
-        mtimeMs = (await stat(file)).mtimeMs;
+        info = await lstat(file);
       } catch {
         continue;
       }
-      if (mtimeMs < runStartMs) continue;
+      if (!info.isFile() || info.mtimeMs < runStartMs) continue;
       try {
         const text = await readFile(file, "utf8");
         return Buffer.from(text, "utf8").subarray(0, STDERR_TAIL_BYTES).toString("utf8");

@@ -22,8 +22,12 @@ jest.mock("../runtime/appInstanceApi", () => ({
   loadAppInstance: jest.fn(),
   saveAppInstance: jest.fn()
 }));
-jest.mock("../AppInstanceManager", () => ({ __esModule: true, default: () => null }));
-jest.mock("../AppRunHistory", () => ({ __esModule: true, default: () => null }));
+jest.mock("../AppInstanceManager", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../AppRunHistory", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const CASES: Array<[string, Data["content"][number], string]> = [
   ["TextInput", { type: "TextInput", props: { id: "field", label: "Name", binding: "name" } }, "Name"],

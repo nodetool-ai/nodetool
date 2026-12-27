@@ -293,6 +293,38 @@ describe("re-prompting a schema'd step that ended in prose", () => {
     expect(scripted.calls).toHaveLength(1);
     expect(step.completed).toBe(false);
   }, 60_000);
+
+  it("marks an aborted unstructured step as StepFailed rather than StepCompleted", async () => {
+    const { step, task } = makeStep(undefined);
+    const cancel = new AbortController();
+    const scripted = createRoundProvider(
+      [[{ assistant: "Partial prose before abort." }]],
+      { abortOnRound: cancel }
+    );
+    const executor = new CodeActExecutor({
+      task,
+      step,
+      context: createMockContext() as never,
+      provider: scripted.provider,
+      model: "m",
+      tools: [],
+      signal: cancel.signal
+    });
+    const events: Array<{ type: string; event?: string }> = [];
+    for await (const msg of executor.execute()) {
+      events.push(msg as { type: string; event?: string });
+    }
+
+    expect(step.completed).toBe(false);
+    expect(step.failed).toBe(true);
+    expect(step.error).toContain("cancelled");
+    expect(
+      events.filter((e) => e.type === "task_update" && e.event === "step_completed")
+    ).toHaveLength(0);
+    expect(
+      events.filter((e) => e.type === "task_update" && e.event === "step_failed")
+    ).toHaveLength(1);
+  }, 60_000);
 });
 
 describe("the failure message names the terminal state", () => {

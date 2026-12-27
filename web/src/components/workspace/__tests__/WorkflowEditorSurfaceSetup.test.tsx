@@ -22,26 +22,22 @@ jest.mock("../../node_editor/NodeEditor", () => ({
   __esModule: true,
   default: () => <div data-testid="node-editor" />
 }));
-jest.mock("../../panels/FloatingToolBar", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../panels/QueueOverlay", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../panels/StatusMessage", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../panels/FloatingToolBar", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../panels/QueueOverlay", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../panels/StatusMessage", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../editor/NodeCreateBridge", () => ({
   __esModule: true,
   default: () => <div data-testid="node-create-bridge" />
 }));
-jest.mock("../SubgraphTabStrip", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../SubgraphTabStrip", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../SubgraphTabContent", () => ({
   __esModule: true,
   default: ({ tab, active }: { tab: { key: string }; active: boolean }) => (
@@ -52,10 +48,9 @@ jest.mock("../SubgraphTabContent", () => ({
     />
   )
 }));
-jest.mock("../WorkflowChainSurface", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../WorkflowChainSurface", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../KeyboardProvider", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => (

@@ -2,7 +2,6 @@ import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Caption,
-  Divider,
   FlexColumn,
   FlexRow,
   FloatingToolbar,
@@ -54,7 +53,6 @@ const actionButtonSx = {
   }
 } as const;
 
-const DIVIDER_SX = { mx: 0.5, my: 0.5 } as const;
 const CAPTION_SX = { textTransform: "uppercase", letterSpacing: "0.08em" } as const;
 const ARRANGE_BUTTON_SX = { ...actionButtonSx, width: "auto", px: 0.5 } as const;
 
@@ -326,11 +324,7 @@ const SelectionActionToolbar: React.FC<SelectionActionToolbarProps> = memo(
                   placement="bottom"
                 />
               ))}
-              <Divider
-                orientation="vertical"
-                flexItem
-                sx={DIVIDER_SX}
-              />
+              <ToolbarDivider />
               {verticalAlign.map((button) => (
                 <ActionButton
                   key={button.slug}

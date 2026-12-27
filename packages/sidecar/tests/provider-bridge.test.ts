@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer as createTcpServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -476,6 +477,204 @@ describe("the sidecar provider bridge", () => {
       await bridge.closeAll();
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("handles cancellation while an upstream WebSocket is still CONNECTING without crashing", async () => {
+    // TCP server accepts connections without ever answering the HTTP upgrade,
+    // keeping ws in readyState === CONNECTING (0).
+    const accepted = new Set<Socket>();
+    const stallServer = createTcpServer((socket) => {
+      accepted.add(socket);
+      socket.on("close", () => accepted.delete(socket));
+      socket.on("error", () => undefined);
+      socket.resume();
+    });
+    await new Promise<void>((resolve) => stallServer.listen(0, "127.0.0.1", () => resolve()));
+    const address = stallServer.address();
+    if (!address || typeof address === "string") throw new Error("Expected numeric TCP port");
+
+    try {
+      // 1. Cancelled while waiting on openPromise
+      let opened = false;
+      const bridge1 = new ProviderWsBridge(
+        {
+          store: fakeStore(),
+          userId: "1",
+          secret: async () => null,
+          resolveProvider: async () =>
+            ({
+              openWebSocket: async () => {
+                opened = true;
+                return new WebSocket(`ws://127.0.0.1:${address.port}`);
+              }
+            }) as unknown as Awaited<ReturnType<ProviderBridgeContext["resolveProvider"]>>
+        },
+        async () => undefined,
+        () => undefined
+      );
+      bridge1.handle({
+        command: "provider_open",
+        id: "ws-cancel-1",
+        provider: "openai",
+        stream: "websocket",
+        args: {}
+      });
+      await vi.waitFor(() => expect(opened).toBe(true));
+      await bridge1.closeAll();
+
+      // 2. Cancelled while openWebSocket() itself is still pending, then resolves with a CONNECTING socket
+      let releaseOpen!: (socket: WebSocket) => void;
+      const bridge2 = new ProviderWsBridge(
+        {
+          store: fakeStore(),
+          userId: "1",
+          secret: async () => null,
+          resolveProvider: async () =>
+            ({
+              openWebSocket: () =>
+                new Promise<WebSocket>((resolve) => {
+                  releaseOpen = resolve;
+                })
+            }) as unknown as Awaited<ReturnType<ProviderBridgeContext["resolveProvider"]>>
+        },
+        async () => undefined,
+        () => undefined
+      );
+      bridge2.handle({
+        command: "provider_open",
+        id: "ws-cancel-2",
+        provider: "openai",
+        stream: "websocket",
+        args: {}
+      });
+      await vi.waitFor(() => expect(releaseOpen).toBeDefined());
+      const closing = bridge2.closeAll();
+      releaseOpen(new WebSocket(`ws://127.0.0.1:${address.port}`));
+      await closing;
+      // Allow any async ws error events from closing a CONNECTING socket to fire.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } finally {
+      for (const socket of accepted) socket.destroy();
+      await new Promise<void>((resolve) => stallServer.close(() => resolve()));
+    }
+  });
+
+  it("delivers early upstream frames and immediate close after provider_reply without dropping or hanging", async () => {
+    const upstream = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    await new Promise<void>((resolve) => upstream.once("listening", () => resolve()));
+    const address = upstream.address();
+    if (!address || typeof address === "string") throw new Error("Expected numeric upstream port");
+
+    upstream.on("connection", (client) => {
+      client.send("early-frame-1");
+      client.send("early-frame-2");
+      client.close();
+    });
+
+    const sentFrames: Array<Record<string, unknown>> = [];
+    const waiters: Array<() => void> = [];
+    const bridge = new ProviderWsBridge(
+      {
+        store: fakeStore(),
+        userId: "1",
+        secret: async () => null,
+        resolveProvider: async () =>
+          ({
+            openWebSocket: async () => new WebSocket(`ws://127.0.0.1:${address.port}`)
+          }) as unknown as Awaited<ReturnType<ProviderBridgeContext["resolveProvider"]>>
+      },
+      async (message) => {
+        // Delay provider_reply so upstream messages and close fire while reply is in flight.
+        if (message.type === "provider_reply") {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        }
+        sentFrames.push(message);
+        for (const wake of waiters.splice(0)) wake();
+      },
+      () => undefined
+    );
+
+    try {
+      bridge.handle({
+        command: "provider_open",
+        id: "ws-early-1",
+        provider: "openai",
+        stream: "websocket",
+        args: {}
+      });
+      await vi.waitFor(() => expect(sentFrames.some((f) => f.type === "provider_end")).toBe(true));
+      expect(sentFrames.map((f) => [f.type, f.type === "provider_chunk" ? f.value : f.ok])).toEqual([
+        ["provider_reply", true],
+        ["provider_chunk", "early-frame-1"],
+        ["provider_chunk", "early-frame-2"],
+        ["provider_end", undefined]
+      ]);
+      await bridge.closeAll();
+    } finally {
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+
+  it("catches outbound frame dehydration errors and emits provider_error without unhandled rejection", async () => {
+    if (process.platform === "win32" || process.getuid?.() === 0) return;
+    const readOnlyDir = await mkdtemp(join(tmpdir(), "sidecar-ro-scratch-"));
+    await chmod(readOnlyDir, 0o500);
+    const upstream = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    await new Promise<void>((resolve) => upstream.once("listening", () => resolve()));
+    const address = upstream.address();
+    if (!address || typeof address === "string") throw new Error("Expected numeric upstream port");
+
+    upstream.on("connection", (client) => {
+      const large = Buffer.alloc(FILE_REF_THRESHOLD_BYTES, 0xaa);
+      client.send(large, { binary: true });
+    });
+
+    const sentFrames: Array<Record<string, unknown>> = [];
+    const loggedErrors: string[] = [];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+
+    const bridge = new ProviderWsBridge(
+      {
+        store: fakeStore(),
+        userId: "1",
+        secret: async () => null,
+        resolveProvider: async () =>
+          ({
+            openWebSocket: async () => new WebSocket(`ws://127.0.0.1:${address.port}`)
+          }) as unknown as Awaited<ReturnType<ProviderBridgeContext["resolveProvider"]>>
+      },
+      async (message) => {
+        sentFrames.push(message);
+      },
+      (msg) => {
+        loggedErrors.push(msg);
+      }
+    );
+
+    try {
+      bridge.handle({
+        command: "provider_open",
+        id: "ws-err-1",
+        provider: "openai",
+        stream: "websocket",
+        scratchDir: readOnlyDir,
+        args: {}
+      });
+      await vi.waitFor(() => expect(sentFrames.some((f) => f.type === "provider_error")).toBe(true));
+      expect(unhandled).toEqual([]);
+      expect(loggedErrors.some((m) => m.includes("frame failed"))).toBe(true);
+      expect(sentFrames.some((f) => f.type === "provider_end")).toBe(false);
+      await bridge.closeAll();
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+      await chmod(readOnlyDir, 0o700);
+      await rm(readOnlyDir, { recursive: true, force: true });
     }
   });
 });

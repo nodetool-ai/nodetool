@@ -1083,7 +1083,7 @@ export const imageGenerateConfig: ModuleConfig = {
     },
     "ibm-granite/granite-4.0-h-small": {
       className: "Granite_4_0_H_Small",
-      returnType: "image"
+      returnType: "str"
     },
     "intelligent-utilities/html-to-image": {
       className: "Html_To_Image",
@@ -1149,12 +1149,12 @@ export const imageGenerateConfig: ModuleConfig = {
     },
     "meta/llama-guard-4-12b": {
       className: "Llama_Guard_4_12b",
-      returnType: "image",
+      returnType: "str",
       fieldOverrides: { image_input: { propType: "list[image]" } }
     },
     "moonshotai/kimi-k2-thinking": {
       className: "Kimi_K2_Thinking",
-      returnType: "image"
+      returnType: "str"
     },
     "nvidia/sana-sprint-1.6b": {
       className: "Sana_Sprint_1_6b",
@@ -1162,7 +1162,7 @@ export const imageGenerateConfig: ModuleConfig = {
     },
     "openai/clip": {
       className: "Clip",
-      returnType: "image",
+      returnType: "str",
       fieldOverrides: { image: { propType: "image" } }
     },
     "openai/dall-e-2": {

@@ -244,45 +244,33 @@ export class ChatSocket {
     ) {
       return;
     }
+    this.clearReconnectTimer();
+    this.reconnectAttempts = 0;
     this.intentionalClose = false;
-    this.setState("connecting");
-
-    let url = this.url;
-    if (this.authToken) {
-      url +=
-        (url.includes("?") ? "&" : "?") +
-        "token=" +
-        encodeURIComponent(this.authToken);
-    }
-    const ws = new this.Ctor(url);
-    ws.binaryType = "arraybuffer";
-    this.socket = ws;
-
-    ws.onopen = () => {
-      this.reconnectAttempts = 0;
-      this.setState("connected");
-    };
-    ws.onclose = () => {
-      this.socket = null;
-      if (this.intentionalClose) {
-        this.setState("disconnected");
-        return;
-      }
-      this.setState("reconnecting");
-      this.scheduleReconnect();
-    };
-    ws.onerror = () => this.setState("error");
-    ws.onmessage = (ev: MessageEvent<InboundFrame>) => this.handleRaw(ev.data);
+    this.openSocket();
   }
 
   /** Close the socket and cancel any pending reconnect. */
   disconnect(): void {
     this.intentionalClose = true;
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
+    this.clearReconnectTimer();
+    this.reconnectAttempts = 0;
+    const ws = this.socket;
+    this.socket = null;
+    if (ws) {
+      ws.onopen = null;
+      ws.onclose = null;
+      ws.onmessage = null;
+      // Keep ws.onerror attached (guarded by `this.socket !== ws`) so closing a
+      // CONNECTING Node `ws` socket does not emit an unhandled `error` event.
+      if (
+        ws.readyState === this.Ctor.OPEN ||
+        ws.readyState === this.Ctor.CONNECTING
+      ) {
+        ws.close();
+      }
     }
-    this.socket?.close();
+    this.setState("disconnected");
   }
 
   /** Send a `chat_message` command. */
@@ -374,12 +362,69 @@ export class ChatSocket {
     }
   }
 
-  private scheduleReconnect(): void {
-    if (this.maxReconnect === 0) {
-      this.setState("error");
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private openSocket(): void {
+    this.clearReconnectTimer();
+    const prev = this.socket;
+    if (prev) {
+      this.socket = null;
+      prev.onopen = null;
+      prev.onclose = null;
+      prev.onmessage = null;
+    }
+
+    this.setState("connecting");
+    if (this.intentionalClose) {
       return;
     }
-    if (this.reconnectAttempts >= this.maxReconnect) {
+
+    let url = this.url;
+    if (this.authToken) {
+      url +=
+        (url.includes("?") ? "&" : "?") +
+        "api_key=" +
+        encodeURIComponent(this.authToken);
+    }
+    const ws = new this.Ctor(url);
+    ws.binaryType = "arraybuffer";
+    this.socket = ws;
+
+    ws.onopen = () => {
+      if (this.socket !== ws) return;
+      this.reconnectAttempts = 0;
+      this.setState("connected");
+    };
+    ws.onclose = () => {
+      if (this.socket !== ws) return;
+      this.socket = null;
+      if (this.intentionalClose) {
+        this.setState("disconnected");
+        return;
+      }
+      this.scheduleReconnect();
+    };
+    ws.onerror = () => {
+      if (this.socket !== ws) return;
+      this.setState("error");
+    };
+    ws.onmessage = (ev: MessageEvent<InboundFrame>) => {
+      if (this.socket !== ws) return;
+      this.handleRaw(ev.data);
+    };
+  }
+
+  private scheduleReconnect(): void {
+    this.clearReconnectTimer();
+    if (
+      this.maxReconnect <= 0 ||
+      this.reconnectAttempts >= this.maxReconnect
+    ) {
       this.setState("error");
       return;
     }
@@ -388,7 +433,12 @@ export class ChatSocket {
       this.reconnectDelayMs * this.reconnectAttempts,
       MAX_RECONNECT_MS
     );
-    this.reconnectTimer = setTimeout(() => this.connect(), delay);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.intentionalClose) return;
+      this.openSocket();
+    }, delay);
+    this.setState("reconnecting");
   }
 }
 

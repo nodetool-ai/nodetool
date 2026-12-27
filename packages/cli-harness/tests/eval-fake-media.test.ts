@@ -271,4 +271,34 @@ describe("eval graph runner with --fake-media", () => {
       id: "fake-video"
     });
   }, 60_000);
+
+  it("returns cancelled immediately when given a pre-aborted signal", async () => {
+    const graph: GraphData = {
+      nodes: [
+        { id: "in", type: "nodetool.input.StringInput", data: { name: "text", value: "hello" } },
+        { id: "out", type: "nodetool.output.Output", data: { name: "result" } }
+      ],
+      edges: [
+        { source: "in", sourceHandle: "output", target: "out", targetHandle: "value" }
+      ]
+    } as GraphData;
+
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await run({
+      graph,
+      params: { text: "hello" },
+      timeoutMs: 30_000,
+      signal: controller.signal
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      status: "cancelled",
+      error: "run aborted",
+      outputs: [],
+      nodeErrors: []
+    });
+  });
 });

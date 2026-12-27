@@ -104,3 +104,18 @@ export function effectiveShotDuration(
   }
   return { seconds: shot.duration_seconds, source: "manual" };
 }
+
+/**
+ * `shots` with each audio-timed one at its measured length, for code that reads
+ * `duration_seconds` over a run of shots. A shot audio does not decide is
+ * returned as it is.
+ */
+export function shotsWithAudioDurations(
+  shots: readonly Shot[],
+  linesById: Map<string, ScriptLine>
+): Shot[] {
+  return shots.map((shot) => {
+    const { seconds, source } = effectiveShotDuration(shot, linesById);
+    return source === "audio" ? { ...shot, duration_seconds: seconds } : shot;
+  });
+}

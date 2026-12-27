@@ -596,6 +596,122 @@ describe.each(["local", "storage"] as const)(
       ).toEqual(PNG);
     });
 
+    it("refuses to move an asset whose workspace_path is inside a nested project folder", async () => {
+      const nestedFile = "projects/inner/Generated/secret.png";
+      if (kind === "local") {
+        const { mkdir } = await import("node:fs/promises");
+        await mkdir(join(root, PROJECT, "projects", "inner", ".nodetool"), {
+          recursive: true
+        });
+        await mkdir(join(root, PROJECT, "projects", "inner", "Generated"), {
+          recursive: true
+        });
+        await writeFile(
+          join(root, PROJECT, "projects", "inner", "Generated", "secret.png"),
+          PNG
+        );
+      } else {
+        await rawStore.store(
+          `workspaces/${USER}/${PROJECT}/projects/inner/.nodetool/project.json`,
+          new TextEncoder().encode("{}"),
+          "application/json"
+        );
+        await rawStore.store(
+          `workspaces/${USER}/${PROJECT}/${nestedFile}`,
+          PNG,
+          "image/png"
+        );
+      }
+      const defect = await Asset.create<Asset>({
+        user_id: USER,
+        project_id: PROJECT,
+        parent_id: USER,
+        name: "secret.png",
+        content_type: "image/png",
+        workspace_path: nestedFile
+      });
+
+      await expect(moveProjectAssetFile(defect, "project-b")).rejects.toThrow(
+        /another project/
+      );
+
+      expect(defect.project_id).toBe(PROJECT);
+      expect(defect.workspace_path).toBe(nestedFile);
+      const row = await Asset.find(USER, defect.id);
+      expect(row?.project_id).toBe(PROJECT);
+      expect(row?.workspace_path).toBe(nestedFile);
+      expect(folders.get("project-b") ? await folder("project-b").files() : []).toEqual([]);
+    });
+
+    it("refuses saveProjectAsset with an id already owned by another user", async () => {
+      const original = await saveProjectAsset({
+        projectId: PROJECT,
+        userId: USER,
+        id: "shared-stable-id",
+        name: "original",
+        contentType: "image/png",
+        bytes: PNG
+      });
+
+      await expect(
+        saveProjectAsset({
+          projectId: "other-project",
+          userId: "other-user",
+          id: original.id,
+          name: "hijacked",
+          contentType: "image/png",
+          bytes: new Uint8Array([1, 2, 3])
+        })
+      ).rejects.toThrow(/already in use/);
+
+      const kept = await Asset.find(USER, original.id);
+      expect(kept?.user_id).toBe(USER);
+      expect(kept?.project_id).toBe(PROJECT);
+      expect(kept?.name).toBe("original");
+      expect(await Asset.find("other-user", original.id)).toBeNull();
+      expect(await folder("other-project").files()).toEqual([]);
+    });
+
+    it("does not overwrite another user's asset on a concurrent id collision", async () => {
+      const stableId = "raced-stable-id";
+      const originalGetMany = Asset.getMany.bind(Asset);
+      let raced = false;
+      vi.spyOn(Asset, "getMany").mockImplementation(async (keys) => {
+        if (!raced && keys.includes(stableId)) {
+          raced = true;
+          // Simulate another user winning the primary key right after our pre-check.
+          await Asset.create<Asset>({
+            id: stableId,
+            user_id: USER,
+            project_id: PROJECT,
+            parent_id: USER,
+            name: "winner.png",
+            content_type: "image/png",
+            workspace_path: "Generated/winner.png"
+          });
+          return [];
+        }
+        return originalGetMany(keys);
+      });
+
+      await expect(
+        saveProjectAsset({
+          projectId: "other-project",
+          userId: "other-user",
+          id: stableId,
+          name: "loser",
+          contentType: "image/png",
+          bytes: PNG
+        })
+      ).rejects.toThrow(/already in use/);
+
+      const winner = await Asset.find(USER, stableId);
+      expect(winner?.user_id).toBe(USER);
+      expect(winner?.name).toBe("winner.png");
+      expect(await Asset.find("other-user", stableId)).toBeNull();
+      expect(await folder("other-project").files()).toEqual([]);
+    });
+
     it("does not reuse the path of an asset whose file is gone", async () => {
       const first = await fox();
       await folder().workspace.delete("Generated/fox-in-snow.png");

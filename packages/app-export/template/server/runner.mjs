@@ -126,7 +126,14 @@ export function createRunner({ root, dataDir }) {
     let session;
     try {
       session = await ExecutionSession.create({
-        graph: toRawGraphInput(applyPropertyOverrides(bundle, workflow, operationId, propertyOverrides)),
+        graph: toRawGraphInput(
+          applyPropertyOverrides(
+            bundle,
+            workflow,
+            operationId,
+            propertyOverrides == null ? undefined : resolveInputs(propertyOverrides)
+          )
+        ),
         registry,
         resolveNodeType,
         resolveExecutor: (node) => {

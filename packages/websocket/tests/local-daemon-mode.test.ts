@@ -467,7 +467,12 @@ describe("TSB1: enforceDaemonSingleUserOwner auth boundary", () => {
       const simulatedUser = req.headers["x-test-user"];
       if (typeof simulatedUser === "string") {
         req.userId = simulatedUser;
-        req.authKind = simulatedUser === "1" ? "local" : "api_user";
+        req.authKind =
+          simulatedUser === "1"
+            ? "local"
+            : simulatedUser === "guest_ana"
+              ? "guest"
+              : "api_user";
         req.authToken = "tok";
       }
     });
@@ -487,6 +492,15 @@ describe("TSB1: enforceDaemonSingleUserOwner auth boundary", () => {
       });
       expect(deniedApiUser.statusCode).toBe(403);
       expect(deniedApiUser.json()).toMatchObject({ error: "daemon_single_user_only" });
+
+      // A guest owns nothing here: they reach documents of owner 1 by grant.
+      const guest = await app.inject({
+        method: "GET",
+        url: "/api/ping",
+        headers: { "x-test-user": "guest_ana" }
+      });
+      expect(guest.statusCode).toBe(200);
+      expect(guest.json()).toEqual({ userId: "guest_ana" });
 
       // Outside daemon mode, other owners pass through this guard.
       await closeDb();

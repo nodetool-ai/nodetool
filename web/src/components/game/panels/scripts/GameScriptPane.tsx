@@ -8,7 +8,7 @@ import CodeIcon from "@mui/icons-material/Code";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 
 import { useMonacoEditor } from "../../../../hooks/editor/useMonacoEditor";
-import { AlertBanner, Box, Caption, CONTROL, Divider, EditorButton, FlexColumn, FlexRow, FONT_SIZE_SANS, LoadingSpinner, SPACING, ToolbarIconButton } from "../../../ui_primitives";
+import { AlertBanner, Box, Caption, CONTROL, ToolbarDivider, EditorButton, FlexColumn, FlexRow, FONT_SIZE_SANS, LoadingSpinner, SPACING, ToolbarIconButton } from "../../../ui_primitives";
 import ErrorBanner from "../../../support/ErrorBanner";
 import DockPanelHeader from "../../../dock/DockPanelHeader";
 
@@ -65,7 +65,7 @@ export default function GameScriptPane({ dimension = "2d", entityId, entityName,
         icon={<CodeIcon sx={{ fontSize: FONT_SIZE_SANS.body, color: "text.secondary" }} />}>
         {onRunTenSeconds && <EditorButton startIcon={<PlayArrowIcon />} disabled={runningTenSeconds}
           onClick={onRunTenSeconds}>{runningTenSeconds ? t("i18n-next26.game.running") : t("i18n-next26.game.runTenSeconds")}</EditorButton>}
-        {onRunTenSeconds && <Divider orientation="vertical" flexItem sx={{ my: SPACING.sm, mx: SPACING.xs }} />}
+        {onRunTenSeconds && <ToolbarDivider />}
         <ToolbarIconButton icon={<CloseIcon fontSize="small" />} tooltip={t("i18n-next26.game.close")} onClick={onClose} />
       </DockPanelHeader>
       {conflict && <AlertBanner severity="warning" compact sx={NOTICE_SX} action={<FlexRow gap={SPACING.xs}>

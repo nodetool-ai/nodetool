@@ -30,6 +30,7 @@ import {
 } from "../../ui_primitives";
 import ChatView, { type ChatAutoSend } from "../containers/ChatView";
 import ChatPanelHeader from "../containers/ChatPanelHeader";
+import type { Message } from "../../../stores/ApiTypes";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import { useChatDraftStore } from "../../../stores/ChatDraftStore";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
@@ -75,6 +76,9 @@ export interface AssistantStarterPrompt {
   readonly mode?: "send" | "draft";
 }
 
+/** Adds to a message what the surface knows, such as a picture of its canvas. */
+export type PrepareMessage = (message: Message) => Promise<Message>;
+
 interface AssistantChatPanelProps {
   chatSource: ChatSource;
   focused?: UiDocumentRef | null;
@@ -100,6 +104,8 @@ interface AssistantChatPanelProps {
   onThreadId?: (threadId: string | null) => void;
   /** Runs before each message is sent, such as saving an open draft. */
   beforeSend?: () => Promise<void>;
+  /** Changes each message before it is sent. On failure the original goes out. */
+  prepareMessage?: PrepareMessage;
   focusMessage?: { threadId: string; messageId: string; requestId: number } | null;
   /** How assistant edits apply to the focused Markdown document. */
   documentEditMode?: "staged" | "direct" | null;
@@ -136,6 +142,7 @@ const AssistantChatPanel = ({
   requireToolSupport = true,
   onThreadId,
   beforeSend,
+  prepareMessage,
   focusMessage,
   documentEditMode,
   headerActions,
@@ -285,7 +292,7 @@ const AssistantChatPanel = ({
   }, [createThread, chatSource]);
 
   const send = useCallback<typeof sendMessage>(
-    async (...args) => {
+    async (message) => {
       if (beforeSend) {
         try {
           await beforeSend();
@@ -293,9 +300,17 @@ const AssistantChatPanel = ({
           console.error(`Failed to prepare ${chatSource} message:`, err);
         }
       }
-      return sendMessage(...args);
+      let outgoing = message;
+      if (prepareMessage) {
+        try {
+          outgoing = await prepareMessage(message);
+        } catch (err) {
+          console.error(`Failed to prepare ${chatSource} message:`, err);
+        }
+      }
+      return sendMessage(outgoing);
     },
-    [beforeSend, chatSource, sendMessage]
+    [beforeSend, prepareMessage, chatSource, sendMessage]
   );
 
   const uiContext = useCallback((): BuildUiContextOptions => {

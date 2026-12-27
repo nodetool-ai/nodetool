@@ -127,5 +127,5 @@ export function migrateSqliteCore(sqlite: DatabaseSync): void {
       migration.up();
       sqlite.prepare("INSERT INTO _nodetool_core_migrations (version, applied_at) VALUES (?, ?)").run(migration.version, new Date().toISOString());
     }
-  });
+  }, "immediate");
 }

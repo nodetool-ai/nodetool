@@ -1,9 +1,11 @@
-import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isSourceFile, parseArgs, type Options, run, selectFiles, UsageError } from "../src/cli.js";
+import { packageDirOf } from "../src/project.js";
 import { ShellRunner, type CommandResult, type CommandRunner } from "../src/runner.js";
 import { gitInit, MATH_PACKAGE, project } from "./fixture.js";
 
@@ -245,6 +247,168 @@ describe("run", { timeout: 30_000 }, () => {
     expect(output.out).toContain("Usage: nodetool-mutator");
     expect(await run(["--bogus"], capture().io)).toBe(1);
   });
+
+  it("kills sibling child groups and waits for workers before deleting overlays on worker error", async () => {
+    const root = project(MATH_PACKAGE);
+    const markerDir = realpathSync(mkdtempSync(join(tmpdir(), "mutator-err-")));
+    const started = join(markerDir, "started");
+    const survived = join(markerDir, "survived");
+    const runner = new ShellRunner();
+    let mutantCalls = 0;
+    const controlled: CommandRunner = {
+      verbose: false,
+      dispose: () => runner.dispose(),
+      run: async (command, cwd, timeout) => {
+        if (timeout === null) {
+          return { code: 0, timedOut: false, seconds: 0.1, output: "" };
+        }
+        mutantCalls += 1;
+        if (mutantCalls === 1) {
+          const script = [
+            `require('node:fs').writeFileSync(${JSON.stringify(started)}, 'ok');`,
+            `setTimeout(() => require('node:fs').writeFileSync(${JSON.stringify(survived)}, 'alive'), 800);`
+          ].join(" ");
+          return runner.run(`${JSON.stringify(process.execPath)} -e ${JSON.stringify(script)}`, cwd, 5);
+        }
+        const deadline = Date.now() + 3000;
+        while (!existsSync(started) && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        throw new Error("worker boom");
+      }
+    };
+    try {
+      await expect(
+        run(["--root", root, "--no-coverage", "--max-workers", "2", join(root, "packages/math/src/math.mjs")], capture().io, controlled)
+      ).rejects.toThrow("worker boom");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(existsSync(survived)).toBe(false);
+    } finally {
+      runner.dispose();
+      rmSync(markerDir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("kills active child groups before removing worker overlays on SIGTERM", async () => {
+    const root = project(MATH_PACKAGE);
+    const markerDir = realpathSync(mkdtempSync(join(tmpdir(), "mutator-sig-")));
+    const started = join(markerDir, "started");
+    const survived = join(markerDir, "survived");
+    const runner = new ShellRunner();
+    const controlled: CommandRunner = {
+      verbose: false,
+      dispose: () => runner.dispose(),
+      run: async (_command, cwd, timeout) => {
+        if (timeout === null) {
+          return { code: 0, timedOut: false, seconds: 0.1, output: "" };
+        }
+        const script = [
+          `require('node:fs').writeFileSync(${JSON.stringify(started)}, 'ok');`,
+          `setTimeout(() => require('node:fs').writeFileSync(${JSON.stringify(survived)}, 'alive'), 800);`
+        ].join(" ");
+        return runner.run(`${JSON.stringify(process.execPath)} -e ${JSON.stringify(script)}`, cwd, 5);
+      }
+    };
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+    try {
+      const pending = run(
+        ["--root", root, "--no-coverage", "--max-workers", "1", join(root, "packages/math/src/math.mjs")],
+        capture().io,
+        controlled
+      );
+      const deadline = Date.now() + 3000;
+      while (!existsSync(started) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(existsSync(started)).toBe(true);
+      process.emit("SIGTERM", "SIGTERM");
+      await pending.catch(() => {});
+      expect(exitSpy).toHaveBeenCalledWith(143);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(existsSync(survived)).toBe(false);
+    } finally {
+      exitSpy.mockRestore();
+      runner.dispose();
+      rmSync(markerDir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("mutates a symlinked package source file without modifying the real file", async () => {
+    const realSource = "export function double(n) {\n  return n * 2;\n}\n";
+    const root = project({
+      "packages/shared/real.mjs": realSource,
+      "packages/math/package.json": '{ "name": "math", "type": "module" }\n',
+      "packages/math/tests/run.mjs": [
+        'import { readFileSync } from "node:fs";',
+        'import { double } from "../src/alias.mjs";',
+        `if (readFileSync(${JSON.stringify("__REAL__")}, "utf8") !== ${JSON.stringify(realSource)}) process.exit(2);`,
+        "if (double(3) !== 6) process.exit(1);"
+      ].join("\n")
+    });
+    const realPath = join(root, "packages/shared/real.mjs");
+    writeFileSync(
+      join(root, "packages/math/tests/run.mjs"),
+      readFileSync(join(root, "packages/math/tests/run.mjs"), "utf8").replace("__REAL__", realPath)
+    );
+    mkdirSync(join(root, "packages/math/src"), { recursive: true });
+    const aliasPath = join(root, "packages/math/src/alias.mjs");
+    symlinkSync(realPath, aliasPath);
+
+    const output = capture();
+    const code = await run(["--root", root, ...TEST, aliasPath], output.io);
+    expect(code).toBe(0);
+    expect(output.out).toContain("KILLED    packages/math/src/alias.mjs:2 * -> /");
+    expect(readFileSync(realPath, "utf8")).toBe(realSource);
+  });
+
+  it.skipIf(process.platform === "win32")("refuses to mutate a file that resolves through a linked directory into the real tree", async () => {
+    const distSource = "export function double(n) {\n  return n * 2;\n}\n";
+    const root = project({
+      ...MATH_PACKAGE,
+      "packages/math/dist/built.mjs": distSource
+    });
+    const distFile = join(root, "packages/math/dist/built.mjs");
+    await expect(run(["--root", root, ...TEST, distFile], capture().io)).rejects.toThrow(/outside worker overlay/);
+    expect(readFileSync(distFile, "utf8")).toBe(distSource);
+  });
+
+  it.skipIf(process.platform === "win32")("supports --base, --changed, and existing coverage through a symlinked checkout", async () => {
+    const root = project({
+      ...MATH_PACKAGE,
+      "packages/math/coverage/lcov.info": `SF:${join("__REAL__", "packages/math/src/math.mjs")}\nDA:2,1\nDA:5,1\nend_of_record\n`
+    });
+    writeFileSync(
+      join(root, "packages/math/coverage/lcov.info"),
+      readFileSync(join(root, "packages/math/coverage/lcov.info"), "utf8").replace("__REAL__", root)
+    );
+    gitInit(root);
+    const realSource = join(root, "packages/math/src/math.mjs");
+    writeFileSync(realSource, readFileSync(realSource, "utf8").replace("n * 2", "n * 2 + 0"));
+
+    const linkParent = realpathSync(mkdtempSync(join(tmpdir(), "mutator-symlink-checkout-")));
+    const linkRoot = join(linkParent, "repo");
+    symlinkSync(root, linkRoot);
+    try {
+      expect(selectFiles(parsed(["--root", linkRoot, "--changed"]), linkRoot)).toEqual([
+        join(linkRoot, "packages/math/src/math.mjs")
+      ]);
+      expect(selectFiles(parsed(["--root", linkRoot, "--base", "HEAD", "packages/math"]), linkRoot)).toEqual([
+        join(linkRoot, "packages/math/src/math.mjs")
+      ]);
+
+      const output = capture();
+      const code = await run(
+        ["--root", linkRoot, "--use-existing-coverage", "--test-command", "node tests/run.mjs", "--base", "HEAD"],
+        output.io
+      );
+      expect(code).toBe(3);
+      expect(output.out).not.toContain("math.mjs:2");
+      expect(output.out).toContain("math.mjs:5 * -> /");
+      expect(output.out).toContain("math.mjs:5 + -> -");
+    } finally {
+      rmSync(linkParent, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("parseArgs", () => {
@@ -275,6 +439,34 @@ describe("selectFiles", () => {
     expect(selectFiles(parsed(["--root", root, "a.ts"]), root)).toEqual([join(root, "pkg/src/a.ts")]);
     expect(selectFiles(parsed(["--root", root, "nomatch"]), root)).toEqual([]);
     expect(selectFiles(parsed(["--root", root, "--exclude", "pkg/src"]), root)).toEqual([]);
+  });
+
+  it("ignores sibling-prefix directories in packageDirOf and git file selection", () => {
+    const parent = realpathSync(mkdtempSync(join(tmpdir(), "mutator-sibling-")));
+    try {
+      const repo = join(parent, "repo");
+      const appDir = join(repo, "packages/app");
+      const appCliDir = join(repo, "packages/app-cli");
+      const siblingRepo = join(parent, "repo-other");
+      mkdirSync(join(appDir, "src"), { recursive: true });
+      mkdirSync(join(appCliDir, "src"), { recursive: true });
+      mkdirSync(join(siblingRepo, "pkg/src"), { recursive: true });
+      writeFileSync(join(appDir, "package.json"), "{}");
+      writeFileSync(join(appCliDir, "package.json"), "{}");
+      writeFileSync(join(siblingRepo, "pkg/package.json"), "{}");
+      writeFileSync(join(appDir, "src/a.ts"), "export const a = 1;\n");
+      writeFileSync(join(appCliDir, "src/b.ts"), "export const b = 1;\n");
+      writeFileSync(join(siblingRepo, "pkg/src/c.ts"), "export const c = 1;\n");
+      gitInit(repo);
+      writeFileSync(join(appDir, "src/a.ts"), "export const a = 2;\n");
+      writeFileSync(join(appCliDir, "src/b.ts"), "export const b = 2;\n");
+
+      expect(packageDirOf(join(siblingRepo, "pkg/src/c.ts"), repo)).toBe(repo);
+      expect(packageDirOf(join(appCliDir, "src/b.ts"), appDir)).toBe(appDir);
+      expect(selectFiles(parsed(["--root", appDir, "--changed"]), appDir)).toEqual([join(appDir, "src/a.ts")]);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
   });
 
   it("knows source files", () => {

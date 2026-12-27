@@ -288,9 +288,9 @@ export class Storyboard extends DBModel {
    * Missing and not-yours are the same answer, so a caller cannot probe ids.
    */
   static async deleteOwned(userId: string, id: string): Promise<boolean> {
-    return changingAccess([{ kind: "storyboard", id }], async () => {
-      const row = await Storyboard.getForUser<Storyboard>(userId, id);
-      if (!row) return false;
+    const row = await Storyboard.getForUser<Storyboard>(userId, id);
+    if (!row) return false;
+    return changingAccess([{ kind: "storyboard", id: row.id }], async () => {
       await row.delete();
       await removeDocumentSharing("storyboard", row.id);
       return true;

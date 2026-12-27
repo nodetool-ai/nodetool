@@ -1,5 +1,6 @@
 import {
   BaseNode,
+  isNonEmptyString,
   isPositiveNumber,
   isRecord,
   isString,
@@ -179,175 +180,289 @@ export class RealtimeSpeechToTextNode extends BaseNode {
     const { WebSocket } = await import("ws");
     const ws = new WebSocket(wsUrl, { headers: { "xi-api-key": apiKey } });
 
-    await new Promise<void>((resolve, reject) => {
-      ws.on("open", resolve);
-      ws.on("error", reject);
+    let opened = false;
+    let sessionStarted = false;
+    let handshakeSettled = false;
+    let resolveHandshake!: () => void;
+    let rejectHandshake!: (err: Error) => void;
+    const handshakePromise = new Promise<void>((resolve, reject) => {
+      resolveHandshake = resolve;
+      rejectHandshake = reject;
     });
+    handshakePromise.catch(() => {});
 
-    // Wait for session_started message
-    await new Promise<void>((resolve, reject) => {
-      const onMsg = (data: Buffer | string) => {
-        try {
-          const msg: unknown = JSON.parse(data.toString());
-          if (isRecord(msg) && msg.message_type === "session_started") {
-            ws.removeListener("message", onMsg);
-            resolve();
-          }
-        } catch (err) {
-          reject(err);
-        }
-      };
-      ws.on("message", onMsg);
-      ws.on("error", reject);
-    });
-
-    // Set up consumer for transcription results
+    // Set up consumer for transcription results before open so pipelined
+    // session_started frames and early errors/closes are never missed.
     let consumerDone = false;
+    let consumerError: Error | null = null;
+    let closingByClient = false;
     let finalizeRequested = false;
     let resolveFinalTranscript!: () => void;
     const finalTranscriptPromise = new Promise<void>((resolve) => {
       resolveFinalTranscript = resolve;
     });
+    let resolveConsumerSettled!: () => void;
+    const consumerSettledPromise = new Promise<void>((resolve) => {
+      resolveConsumerSettled = resolve;
+    });
+    let resolveConsumer!: () => void;
+    let rejectConsumer!: (err: Error) => void;
     const consumerPromise = new Promise<void>((resolve, reject) => {
-      ws.on("message", async (data: Buffer | string) => {
-        try {
-          const msg: unknown = JSON.parse(data.toString());
-          if (!isRecord(msg)) return;
-          const msgType = String(msg.message_type ?? "");
+      resolveConsumer = resolve;
+      rejectConsumer = reject;
+    });
+    // Prevent unhandledRejection if WS fails while the producer awaits inputs.
+    consumerPromise.catch(() => {});
 
-          if (
-            msgType === "partial_transcript" ||
-            msgType === "committed_transcript"
-          ) {
-            const text = String(msg.text ?? "");
-            if (text) {
-              await outputs.emit("chunk", {
-                type: "chunk",
-                content: text,
-                done: false,
-                content_type: "text"
-              });
-              if (finalizeRequested && msgType === "committed_transcript") {
-                resolveFinalTranscript();
-              }
-            }
-          } else if (msgType === "committed_transcript_with_timestamps") {
-            const text = String(msg.text ?? "");
-            if (text) {
-              const metadata: TranscriptMetadata = {};
-              if (msg.language_code) metadata.language_code = msg.language_code;
-              if (msg.words) metadata.words = msg.words;
-              await outputs.emit("chunk", {
-                type: "chunk",
-                content: text,
-                done: false,
-                content_type: "text",
-                content_metadata: metadata
-              });
-              if (finalizeRequested) {
-                resolveFinalTranscript();
-              }
-            }
-          } else if (msgType.includes("error")) {
-            reject(new Error(`Transcription error: ${msg.error ?? msgType}`));
-          }
-        } catch (err) {
-          if (!consumerDone) reject(err);
-        }
-      });
+    const settleHandshakeSuccess = (): void => {
+      if (!handshakeSettled && opened && sessionStarted) {
+        handshakeSettled = true;
+        resolveHandshake();
+      }
+    };
 
-      ws.on("error", (err: Error) => {
-        if (!consumerDone) reject(err);
-      });
-
-      ws.on("close", (_code: number, _reason?: Buffer) => {
+    const failAll = (err: Error): void => {
+      if (!handshakeSettled) {
+        handshakeSettled = true;
+        rejectHandshake(err);
+      }
+      if (!consumerDone) {
         consumerDone = true;
-        resolve();
+        consumerError = err;
+        rejectConsumer(err);
+        resolveConsumerSettled();
+      }
+    };
+
+    const finishConsumer = (): void => {
+      if (!consumerDone) {
+        consumerDone = true;
+        resolveConsumer();
+        resolveConsumerSettled();
+      }
+    };
+
+    ws.once("open", () => {
+      opened = true;
+      settleHandshakeSuccess();
+    });
+
+    let messageChain: Promise<void> = Promise.resolve();
+
+    const handleMessage = async (data: Buffer | string): Promise<void> => {
+      if (consumerDone) return;
+      const msg: unknown = JSON.parse(data.toString());
+      if (!isRecord(msg)) return;
+      const msgType = String(msg.message_type ?? "");
+
+      if (msgType === "session_started") {
+        sessionStarted = true;
+        settleHandshakeSuccess();
+        return;
+      }
+
+      if (
+        msgType === "partial_transcript" ||
+        msgType === "committed_transcript"
+      ) {
+        const text = String(msg.text ?? "");
+        if (text) {
+          await outputs.emit("chunk", {
+            type: "chunk",
+            content: text,
+            done: false,
+            content_type: "text"
+          });
+        }
+        if (finalizeRequested && msgType === "committed_transcript") {
+          resolveFinalTranscript();
+        }
+      } else if (msgType === "committed_transcript_with_timestamps") {
+        const text = String(msg.text ?? "");
+        if (text) {
+          const metadata: TranscriptMetadata = {};
+          if (msg.language_code) metadata.language_code = msg.language_code;
+          if (msg.words) metadata.words = msg.words;
+          await outputs.emit("chunk", {
+            type: "chunk",
+            content: text,
+            done: false,
+            content_type: "text",
+            content_metadata: metadata
+          });
+        }
+        if (finalizeRequested) {
+          resolveFinalTranscript();
+        }
+      } else if (msgType.includes("error") || isNonEmptyString(msg.error)) {
+        const detail = isNonEmptyString(msg.error)
+          ? msg.error
+          : isNonEmptyString(msg.message)
+            ? msg.message
+            : msgType;
+        throw new Error(`Transcription error: ${detail}`);
+      }
+    };
+
+    ws.on("message", (data: Buffer | string) => {
+      messageChain = messageChain.then(async () => {
+        try {
+          await handleMessage(data);
+        } catch (err) {
+          failAll(err instanceof Error ? err : new Error(String(err)));
+        }
       });
     });
 
-    // Producer: read streaming audio input and forward to WebSocket.
-    // Detect sample rate from the first chunk's content_metadata, falling
-    // back to the WS URL parameter value (pcm_16000 → 16000).
-    let detectedSampleRate = 16000;
-    let sampleRateDetected = false;
-    for await (const [handle, item] of inputs.any()) {
-      if (handle === "__control__") continue;
-
-      let audioB64: string;
-      let done = false;
-
-      if (isString(item)) {
-        audioB64 = item;
-      } else if (isRecord(item)) {
-        const metadata = item.content_metadata;
-        if (!sampleRateDetected && metadata) {
-          if (isRecord(metadata) && isPositiveNumber(metadata.sample_rate)) {
-            detectedSampleRate = metadata.sample_rate;
-          }
-          sampleRateDetected = true;
-        }
-
-        if (item.content_type && item.content_type !== "audio") {
-          continue;
-        }
-        audioB64 = String(item.content ?? "");
-        done = Boolean(item.done ?? false);
-      } else {
-        continue;
-      }
-
-      if (done) {
-        break;
-      }
-      if (!audioB64) {
-        continue;
-      }
-
-      ws.send(
-        JSON.stringify({
-          message_type: "input_audio_chunk",
-          audio_base_64: audioB64,
-          commit: false,
-          sample_rate: detectedSampleRate
-        })
-      );
-    }
-
-    // Flush the final segment before closing so the last transcript is delivered.
-    finalizeRequested = true;
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(
-        JSON.stringify({
-          message_type: "input_audio_chunk",
-          audio_base_64: "",
-          commit: true,
-          sample_rate: detectedSampleRate
-        })
-      );
-    }
-
-    // Wait briefly for the final committed transcript, then close cleanly.
-    await Promise.race([
-      consumerPromise,
-      finalTranscriptPromise,
-      new Promise<void>((resolve) => {
-        setTimeout(resolve, 1000);
-      })
-    ]);
-
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.close();
-    }
-
-    await consumerPromise;
-
-    await outputs.emit("chunk", {
-      type: "chunk",
-      content: "",
-      done: true,
-      content_type: "text"
+    ws.on("error", (err: Error) => {
+      failAll(err);
     });
+
+    ws.on("close", (code: number, reason?: Buffer) => {
+      const reasonText = reason?.toString() ?? "";
+      const detail = reasonText ? `: ${reasonText}` : "";
+      void messageChain.then(() => {
+        if (!handshakeSettled) {
+          failAll(
+            new Error(
+              `ElevenLabs STT WebSocket closed before session started (code ${code}${detail})`
+            )
+          );
+          return;
+        }
+        if (consumerDone) return;
+        if (!closingByClient && code !== 1000) {
+          failAll(
+            new Error(
+              `ElevenLabs STT WebSocket closed abnormally (code ${code}${detail})`
+            )
+          );
+          return;
+        }
+        finishConsumer();
+      });
+    });
+
+    try {
+      await handshakePromise;
+
+      // Producer: read streaming audio input and forward to WebSocket.
+      // Detect sample rate from the first chunk's content_metadata, falling
+      // back to the WS URL parameter value (pcm_16000 → 16000).
+      let detectedSampleRate = 16000;
+      let sampleRateDetected = false;
+      const inputIter = inputs.any()[Symbol.asyncIterator]();
+      try {
+        while (!consumerDone) {
+          const next = await Promise.race([
+            inputIter.next(),
+            consumerSettledPromise.then(() => null)
+          ]);
+          if (next === null || next.done) break;
+          const [handle, item] = next.value;
+          if (handle === "__control__") continue;
+
+          let audioB64: string;
+          let done = false;
+
+          if (isString(item)) {
+            audioB64 = item;
+          } else if (isRecord(item)) {
+            const metadata = item.content_metadata;
+            if (!sampleRateDetected && metadata) {
+              if (isRecord(metadata) && isPositiveNumber(metadata.sample_rate)) {
+                detectedSampleRate = metadata.sample_rate;
+              }
+              sampleRateDetected = true;
+            }
+
+            if (item.content_type && item.content_type !== "audio") {
+              continue;
+            }
+            audioB64 = String(item.content ?? "");
+            done = Boolean(item.done ?? false);
+          } else {
+            continue;
+          }
+
+          if (done) {
+            break;
+          }
+          if (!audioB64) {
+            continue;
+          }
+
+          if (consumerDone || ws.readyState !== WebSocket.OPEN) {
+            break;
+          }
+
+          ws.send(
+            JSON.stringify({
+              message_type: "input_audio_chunk",
+              audio_base_64: audioB64,
+              commit: false,
+              sample_rate: detectedSampleRate
+            })
+          );
+        }
+      } finally {
+        void Promise.resolve(inputIter.return?.(undefined)).catch(() => {});
+      }
+
+      if (consumerError) {
+        throw consumerError;
+      }
+
+      // Flush the final segment before closing so the last transcript is delivered.
+      finalizeRequested = true;
+      if (!consumerDone && ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            message_type: "input_audio_chunk",
+            audio_base_64: "",
+            commit: true,
+            sample_rate: detectedSampleRate
+          })
+        );
+
+        // Wait briefly for the final committed transcript, then close cleanly.
+        let flushTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            consumerPromise,
+            finalTranscriptPromise,
+            new Promise<void>((resolve) => {
+              flushTimer = setTimeout(resolve, 1000);
+            })
+          ]);
+        } finally {
+          if (flushTimer !== undefined) {
+            clearTimeout(flushTimer);
+          }
+        }
+      }
+
+      closingByClient = true;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      }
+
+      await consumerPromise;
+
+      await outputs.emit("chunk", {
+        type: "chunk",
+        content: "",
+        done: true,
+        content_type: "text"
+      });
+    } finally {
+      closingByClient = true;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      } else if (ws.readyState !== WebSocket.CLOSED) {
+        ws.terminate?.();
+      }
+    }
   }
 }
 

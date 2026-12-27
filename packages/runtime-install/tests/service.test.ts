@@ -133,4 +133,38 @@ describe("runtime service", () => {
     await manager.waitForIdle();
     expect(manager.snapshot(blocked.jobId).status).toBe("cancelled");
   });
+
+  it("keeps single-flight active after cancel() until the cancelled job settles", async () => {
+    const { registry } = makeStubRegistry({ blender: true });
+    let releaseUninstall: (() => void) | null = null;
+    vi.spyOn(registry, "uninstall").mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseUninstall = resolve;
+        })
+    );
+
+    const manager = new RuntimeJobManager(() => registry);
+    const started = manager.startRemove(["blender"]);
+    expect(started.status).toBe("running");
+
+    // Wait a tick so uninstall() has been entered.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const cancelled = manager.cancel(started.jobId);
+    expect(cancelled.status).toBe("cancelled");
+
+    // Job is still settling: starting another job must still conflict.
+    expect(() => manager.startInstall(["yt-dlp"])).toThrow(RuntimeJobConflictError);
+    expect(() => manager.startRemove(["rust"])).toThrow(RuntimeJobConflictError);
+
+    releaseUninstall!();
+    await manager.waitForIdle();
+
+    // Once settled, a new job may start cleanly.
+    const next = manager.startInstall(["yt-dlp"]);
+    expect(next.status).toBe("running");
+    await manager.waitForIdle();
+    expect(manager.snapshot(next.jobId).status).toBe("succeeded");
+  });
 });

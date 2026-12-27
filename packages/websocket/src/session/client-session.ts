@@ -35,6 +35,11 @@ export interface ClientSession {
   requireUserId(): string;
   /** Set when a deployed app's visitor opened this connection. */
   readonly appSession: AppSessionScope | null;
+  /**
+   * Set when a guest of a shared document opened this connection. It delivers
+   * change notices for the documents shared with them and takes no command.
+   */
+  readonly guest?: boolean;
   readonly mode: WebSocketMode;
   /**
    * `set_local_paths` turned on local file paths: RPC asset reads and run

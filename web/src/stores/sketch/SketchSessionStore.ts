@@ -63,6 +63,7 @@ import {
   computeLayerDependencyHash,
   type LayerDependencyHashInput
 } from "../../lib/sketch/dependencyHash";
+import { isGuestPage } from "../../lib/guestSession";
 import {
   computeImageDocumentHash,
   DEFAULT_SKETCH_ACTIVE_TOOL,
@@ -647,6 +648,22 @@ async function externalizeOversizedBitmaps(
   const nextSketch = structuredClone(sketch);
   const externalizedLayerIds = new Set<string>();
   const inlineBytes = getImageDocumentByteLength(nextSketch, layerBindings);
+  if (isGuestPage()) {
+    // A guest has no library to upload to, so the bitmaps stay in the
+    // document. The undo history is the part that can go when it is too large.
+    const tooLarge = inlineBytes > MAX_PERSISTED_IMAGE_DOCUMENT_BYTES;
+    if (tooLarge) {
+      nextSketch.history = [];
+      nextSketch.historyIndex = -1;
+    }
+    return {
+      sketch: nextSketch,
+      byteLength: tooLarge
+        ? getImageDocumentByteLength(nextSketch, layerBindings)
+        : inlineBytes,
+      externalizedLayerIds: []
+    };
+  }
   const fitsInline = inlineBytes <= MAX_PERSISTED_IMAGE_DOCUMENT_BYTES;
   const hasUploadedBitmaps = uploadedRefs.size > 0;
 
@@ -945,7 +962,9 @@ export async function renameSketchDocument(
 
 export function useStandaloneSketchDocument(
   response: SketchDocumentResponse | undefined,
-  enabled = true
+  enabled = true,
+  /** Loads and follows the document, and saves nothing. */
+  readOnly = false
 ): SketchPersistenceSnapshot | null {
   const instance = useSketchInstance();
   const editorStore = instance.editor;
@@ -1012,7 +1031,11 @@ export function useStandaloneSketchDocument(
 
     let alive = true;
     let controller: DocumentSyncController;
-    const schedule = (): void => controller.markDirty();
+    const schedule = (): void => {
+      if (readOnly) return;
+      instance.unsavedEdits.current = true;
+      controller.markDirty();
+    };
     if (bitmapUploadsRef.current.documentId !== response.id) {
       bitmapUploadsRef.current = { documentId: response.id, refs: new Map() };
     }
@@ -1125,7 +1148,6 @@ export function useStandaloneSketchDocument(
           (conflict) => conflict.reason === "replaced"
         );
         if (!replaced) {
-          instance.unsavedEdits.current = true;
           schedule();
         }
 
@@ -1145,7 +1167,6 @@ export function useStandaloneSketchDocument(
             },
             onDiscard: () => {
               if (replaced) {
-                instance.unsavedEdits.current = true;
                 schedule();
               }
             }
@@ -1306,7 +1327,6 @@ export function useStandaloneSketchDocument(
         return;
       }
       prevSelected = nextSelected;
-      instance.unsavedEdits.current = true;
       schedule();
     });
 
@@ -1316,7 +1336,6 @@ export function useStandaloneSketchDocument(
     const unsubscribeSession = sessionStore.subscribe((state) => {
       if (state.bindings === prevBindings) return;
       prevBindings = state.bindings;
-      instance.unsavedEdits.current = true;
       schedule();
     });
 
@@ -1328,7 +1347,15 @@ export function useStandaloneSketchDocument(
       controller.dispose();
       instance.documentSync.current = null;
     };
-  }, [enabled, initialState, response, editorStore, sessionStore, instance]);
+  }, [
+    enabled,
+    readOnly,
+    initialState,
+    response,
+    editorStore,
+    sessionStore,
+    instance
+  ]);
 
   return initialState;
 }

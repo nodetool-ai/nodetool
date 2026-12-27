@@ -142,14 +142,81 @@ const defaultValidate: NonNullable<SketchVersionsDeps["validate"]> = async (
   return validateSketchDocument(document, meta);
 };
 
+/** Model operations behind `SketchVersionStore`. */
+export interface SketchVersionModels {
+  findDocument: (id: string) => Promise<ImageDocumentRow | null>;
+  listVersions: (
+    imageDocumentId: string,
+    opts: { limit?: number; saveType?: string }
+  ) => Promise<SketchVersionRow[]>;
+  findVersion: (
+    imageDocumentId: string,
+    version: number
+  ) => Promise<(SketchVersionRow & { delete: () => Promise<void> }) | null>;
+  snapshot: (
+    doc: ImageDocumentRow,
+    opts: { saveType: "manual" | "restore"; name?: string | null }
+  ) => Promise<SketchVersionRow>;
+  restore: (
+    doc: ImageDocumentRow,
+    version: SketchVersionRow
+  ) => Promise<ImageDocumentRow | null>;
+}
+
+/**
+ * Wrap the model layer so 12-character short image document ids resolved by
+ * `load` are translated to the full primary key before querying
+ * `image_document_versions`.
+ */
+export function createSketchVersionStore(
+  models: SketchVersionModels
+): SketchVersionStore {
+  const resolvedIds = new Map<string, string>();
+  const resolveId = async (id: string): Promise<string> => {
+    const cached = resolvedIds.get(id);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const doc = await models.findDocument(id);
+    if (!doc) {
+      return id;
+    }
+    resolvedIds.set(id, doc.id);
+    return doc.id;
+  };
+
+  return {
+    load: async (id) => {
+      const doc = await models.findDocument(id);
+      if (doc) {
+        resolvedIds.set(id, doc.id);
+      }
+      return doc;
+    },
+    listVersions: async (imageDocumentId, opts) =>
+      await models.listVersions(await resolveId(imageDocumentId), opts),
+    findVersion: async (imageDocumentId, version) =>
+      await models.findVersion(await resolveId(imageDocumentId), version),
+    snapshot: async (doc, opts) => await models.snapshot(doc, opts),
+    restore: async (doc, version) => await models.restore(doc, version),
+    deleteVersion: async (imageDocumentId, version) => {
+      const row = await models.findVersion(
+        await resolveId(imageDocumentId),
+        version
+      );
+      if (row) await row.delete();
+    }
+  };
+}
+
 async function defaultStore(): Promise<SketchVersionStore> {
   const { ImageDocument, ImageDocumentVersion } =
     await import("@nodetool-ai/models");
   const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
   await setupLocalDb({ unlockSecrets: false });
 
-  return {
-    load: async (id) => await ImageDocument.findById(id),
+  return createSketchVersionStore({
+    findDocument: async (id) => await ImageDocument.findById(id),
     listVersions: async (imageDocumentId, opts) =>
       await ImageDocumentVersion.listForDocument(imageDocumentId, opts),
     findVersion: async (imageDocumentId, version) =>
@@ -162,15 +229,8 @@ async function defaultStore(): Promise<SketchVersionStore> {
         width: version.width,
         height: version.height,
         background_color: version.background_color
-      }),
-    deleteVersion: async (imageDocumentId, version) => {
-      const row = await ImageDocumentVersion.findByVersion(
-        imageDocumentId,
-        version
-      );
-      if (row) await row.delete();
-    }
-  };
+      })
+  });
 }
 
 const spec: VersionCommandSpec<

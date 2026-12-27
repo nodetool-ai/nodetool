@@ -17,6 +17,7 @@ import {
   isObjectLike,
   isString
 } from "../utils/type-guards.js";
+import { contentText } from "../utils/message-text.js";
 
 export interface GoalJudgeVerdict {
   /** The run produced what the goal asked for. */
@@ -132,18 +133,6 @@ export function parseJudgeVerdict(text: string): GoalJudgeVerdict | null {
   };
 }
 
-function extractText(content: Message["content"]): string {
-  if (isString(content)) return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((part) =>
-      isObjectLike(part) && "text" in part
-        ? String(part.text ?? "")
-        : ""
-    )
-    .join("");
-}
-
 /**
  * Ask the judge whether a run achieved its goal. Never throws: a provider
  * failure or an unparseable answer comes back as `achieved: false` with
@@ -184,7 +173,7 @@ export async function judgeGoalAchievement(
     };
   }
 
-  const verdict = parseJudgeVerdict(extractText(reply.content));
+  const verdict = parseJudgeVerdict(contentText(reply.content));
   if (!verdict) {
     return {
       achieved: false,

@@ -40,6 +40,7 @@ import {
 } from "./video-production.specs.js";
 import {
   VIDEO_PRODUCTION_ACCEPTANCE_ADAPTER,
+  applyTimelineAcceptance,
   type VideoProductionAcceptanceAction,
   type VideoProductionAcceptanceManifest
 } from "./video-production-acceptance.js";
@@ -2001,6 +2002,7 @@ async function acceptanceManifest(
   };
 }
 
+/** Apply through the host's adapter when it registers one, else built in. */
 async function routeAcceptance(
   run: CapabilityRun,
   manifest: VideoProductionAcceptanceManifest
@@ -2018,28 +2020,43 @@ async function routeAcceptance(
     return { ...result, acceptance_manifest: manifest };
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : String(cause);
-    if (message.includes(`no capability is registered for "${VIDEO_PRODUCTION_ACCEPTANCE_ADAPTER}"`)) {
-      const kinds = [
-        ...new Set(
-          manifest.targets.flatMap((target) =>
-            isString(target["destination_kind"]) ? [target["destination_kind"]] : []
-          )
-        )
-      ].join(", ");
+    if (!message.includes(`no capability is registered for "${VIDEO_PRODUCTION_ACCEPTANCE_ADAPTER}"`)) {
       return {
         ok: false,
-        code: "unsupported_acceptance_destination",
-        error:
-          `No shared ${manifest.action} adapter is registered for ${kinds || "this destination"}. ` +
-          "No accepted media was changed.",
-        unsupported_destination_kinds: kinds ? kinds.split(", ") : [],
+        code: "acceptance_adapter_failed",
+        error: message,
         acceptance_manifest: manifest
       };
     }
+  }
+  const unsupported = [
+    ...new Set(
+      manifest.targets.flatMap((target) =>
+        isString(target["destination_kind"]) && target["destination_kind"] !== "timeline_clip"
+          ? [target["destination_kind"]]
+          : []
+      )
+    )
+  ];
+  if (unsupported.length > 0) {
+    return {
+      ok: false,
+      code: "unsupported_acceptance_destination",
+      error:
+        `Accepting candidates is not supported for ${unsupported.join(", ")} yet. ` +
+        "Only timeline_clip destinations can be accepted. No accepted media was changed.",
+      unsupported_destination_kinds: unsupported,
+      acceptance_manifest: manifest
+    };
+  }
+  try {
+    const applied = await applyTimelineAcceptance(run, manifest);
+    return { ...applied, acceptance_manifest: manifest };
+  } catch (cause) {
     return {
       ok: false,
       code: "acceptance_adapter_failed",
-      error: message,
+      error: cause instanceof Error ? cause.message : String(cause),
       acceptance_manifest: manifest
     };
   }

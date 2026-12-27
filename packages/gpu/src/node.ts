@@ -136,15 +136,29 @@ function adapterHelpForPlatform(): string {
 
 /**
  * Cached `GPUDevice` — acquiring a Dawn device is expensive, so a node that
- * runs repeatedly reuses one across executions. A failed acquisition clears
- * the cache so a later call can retry.
+ * runs repeatedly reuses one across executions. A failed acquisition or device
+ * loss clears the cache so a later call can acquire a fresh device.
  */
 export async function getNodeGPUDevice(): Promise<GPUDevice> {
   if (!devicePromise) {
-    devicePromise = createNodeGPUDevice().catch((err) => {
-      devicePromise = null;
-      throw err;
-    });
+    const pending: Promise<GPUDevice> = createNodeGPUDevice().then(
+      (device) => {
+        const clear = (): void => {
+          if (devicePromise === pending) {
+            devicePromise = null;
+          }
+        };
+        void device.lost.then(clear, clear);
+        return device;
+      },
+      (err) => {
+        if (devicePromise === pending) {
+          devicePromise = null;
+        }
+        throw err;
+      }
+    );
+    devicePromise = pending;
   }
   return devicePromise;
 }

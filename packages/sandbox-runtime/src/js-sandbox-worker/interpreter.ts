@@ -126,25 +126,56 @@ export function registerTypedArraySerializers(): void {
     "Int32Array",
     "Uint32Array",
     "Float32Array",
-    "Float64Array"
+    "Float64Array",
+    "BigInt64Array",
+    "BigUint64Array"
   ];
   for (const name of typedArrayNames) {
     addSerializer(name, (ctx, handle) => {
-      const bufferHandle = ctx.getProp(handle, "buffer");
+      let bufferHandle: ReturnType<typeof ctx.getProp> | undefined;
+      let byteOffsetHandle: ReturnType<typeof ctx.getProp> | undefined;
+      let byteLengthHandle: ReturnType<typeof ctx.getProp> | undefined;
       try {
+        bufferHandle = ctx.getProp(handle, "buffer");
+        byteOffsetHandle = ctx.getProp(handle, "byteOffset");
+        byteLengthHandle = ctx.getProp(handle, "byteLength");
+        if (
+          ctx.typeof(bufferHandle) !== "object" ||
+          ctx.typeof(byteOffsetHandle) !== "number" ||
+          ctx.typeof(byteLengthHandle) !== "number"
+        ) {
+          return undefined;
+        }
+        const byteOffset = ctx.getNumber(byteOffsetHandle);
+        const byteLength = ctx.getNumber(byteLengthHandle);
+        if (
+          !Number.isInteger(byteOffset) ||
+          !Number.isInteger(byteLength) ||
+          byteOffset < 0 ||
+          byteLength < 0
+        ) {
+          return undefined;
+        }
         // `getArrayBuffer` hands back a Lifetime that owns a view into the
         // guest heap, not a plain value. Dropping it leaks the underlying
         // object, and enough leaks trip `list_empty(&rt->gc_obj_list)` in
         // JS_FreeRuntime — an Emscripten abort that kills the run *after* it
-        // produced its answer. Copy out, then release.
+        // produced its answer. Copy out the view's slice, then release.
         const ab = ctx.getArrayBuffer(bufferHandle);
         try {
-          return Uint8Array.from(ab.value);
+          if (byteOffset + byteLength > ab.value.byteLength) {
+            return undefined;
+          }
+          return ab.value.slice(byteOffset, byteOffset + byteLength);
         } finally {
           ab.dispose();
         }
+      } catch {
+        return undefined;
       } finally {
-        bufferHandle.dispose();
+        byteLengthHandle?.dispose();
+        byteOffsetHandle?.dispose();
+        bufferHandle?.dispose();
       }
     });
   }
@@ -530,6 +561,12 @@ const HOST_BRIDGE_MODULE_ID = `${GUEST_MODULE_PREFIX}host-bridge`;
  */
 const CAPABILITY_BRIDGE_MODULE_ID = `${GUEST_MODULE_PREFIX}capability-bridge`;
 
+/**
+ * Internal module name used once during sandbox init to evaluate private
+ * bridge modules and drop dispatch globals before user/pack imports run.
+ */
+const BRIDGE_INIT_MODULE_NAME = "sandbox-bridge-init";
+
 function guestModuleId(packName: string, fileId: string): string {
   return `${GUEST_MODULE_PREFIX}${packName}${GUEST_MODULE_SEPARATOR}${fileId}`;
 }
@@ -551,8 +588,14 @@ export interface GuestModuleHost {
     SandboxRunOptions,
     "getModuleLoader" | "modulePathNormalizer"
   >;
+  /** Private bridge specifiers mounted in this run. */
+  readonly bridgeSpecifiers?: readonly string[];
   /** Stop delegating to the wrapper's own Node-compat resolution. */
   enterGuestPhase(): void;
+  /** Allow the internal bridge-init module to bind the private bridges. */
+  beginBridgeInit?(): void;
+  /** Disallow any further imports from the internal bridge-init module. */
+  endBridgeInit?(): void;
   /** After the entry's static graph is linked, every further resolve is dynamic. */
   lockStaticGraph(): void;
 }
@@ -643,17 +686,23 @@ export function createGuestModuleHost(
       sources.set(guestModuleId(module.packName, file.id), file.source);
     }
   }
-  if (facades.size > 0)
+  const bridgeSpecifiers: string[] = [];
+  if (facades.size > 0) {
     sources.set(WASM_BRIDGE_MODULE_ID, SANDBOX_WASM_BRIDGE_SOURCE);
+    bridgeSpecifiers.push(SANDBOX_WASM_BRIDGE_SPECIFIER);
+  }
   if (hostFacades.size > 0) {
     sources.set(HOST_BRIDGE_MODULE_ID, SANDBOX_HOST_BRIDGE_SOURCE);
+    bridgeSpecifiers.push(SANDBOX_HOST_BRIDGE_SPECIFIER);
   }
   if (platformFacades.size > 0) {
     sources.set(CAPABILITY_BRIDGE_MODULE_ID, SANDBOX_CAPABILITY_BRIDGE_SOURCE);
+    bridgeSpecifiers.push(SANDBOX_CAPABILITY_BRIDGE_SPECIFIER);
   }
 
   const hardening = dropTimersStatement();
   let phase: "bootstrap" | "guest" = "bootstrap";
+  let bridgeInitActive = false;
   let locked = false;
   let denial = "";
 
@@ -670,19 +719,37 @@ export function createGuestModuleHost(
       );
     }
     if (requested === SANDBOX_HOST_BRIDGE_SPECIFIER) {
-      if (hostFacades.has(baseName)) return HOST_BRIDGE_MODULE_ID;
+      if (
+        sources.has(HOST_BRIDGE_MODULE_ID) &&
+        (hostFacades.has(baseName) ||
+          (bridgeInitActive && baseName === BRIDGE_INIT_MODULE_NAME))
+      ) {
+        return HOST_BRIDGE_MODULE_ID;
+      }
       return deny(
         `"${SANDBOX_HOST_BRIDGE_SPECIFIER}" is private to the sandbox's generated host facades and cannot be imported`
       );
     }
     if (requested === SANDBOX_CAPABILITY_BRIDGE_SPECIFIER) {
-      if (platformFacades.has(baseName)) return CAPABILITY_BRIDGE_MODULE_ID;
+      if (
+        sources.has(CAPABILITY_BRIDGE_MODULE_ID) &&
+        (platformFacades.has(baseName) ||
+          (bridgeInitActive && baseName === BRIDGE_INIT_MODULE_NAME))
+      ) {
+        return CAPABILITY_BRIDGE_MODULE_ID;
+      }
       return deny(
         `"${SANDBOX_CAPABILITY_BRIDGE_SPECIFIER}" is private to the sandbox's generated capability facades and cannot be imported`
       );
     }
     if (requested === SANDBOX_WASM_BRIDGE_SPECIFIER) {
-      if (facades.has(baseName)) return WASM_BRIDGE_MODULE_ID;
+      if (
+        sources.has(WASM_BRIDGE_MODULE_ID) &&
+        (facades.has(baseName) ||
+          (bridgeInitActive && baseName === BRIDGE_INIT_MODULE_NAME))
+      ) {
+        return WASM_BRIDGE_MODULE_ID;
+      }
       return deny(
         `"${SANDBOX_WASM_BRIDGE_SPECIFIER}" is private to the sandbox's generated WASM facades and cannot be imported`
       );
@@ -737,8 +804,15 @@ export function createGuestModuleHost(
         };
       }
     },
+    bridgeSpecifiers,
     enterGuestPhase() {
       phase = "guest";
+    },
+    beginBridgeInit() {
+      bridgeInitActive = true;
+    },
+    endBridgeInit() {
+      bridgeInitActive = false;
     },
     lockStaticGraph() {
       locked = true;
@@ -1501,6 +1575,24 @@ ${skippedGlobalNames
   .join("\n")}`
 }
 ${DELETED_GUEST_GLOBALS.map((n) => `delete globalThis.${n};`).join("\n")}
+{
+  const __disabledCodeGen = function () {
+    throw new TypeError("Dynamic code generation is disabled in the sandbox");
+  };
+  for (const __fnProto of [
+    Object.getPrototypeOf(function () {}),
+    Object.getPrototypeOf(async function () {}),
+    Object.getPrototypeOf(function* () {}),
+    Object.getPrototypeOf(async function* () {})
+  ]) {
+    Object.defineProperty(__fnProto, "constructor", {
+      value: __disabledCodeGen,
+      writable: false,
+      enumerable: false,
+      configurable: false
+    });
+  }
+}
 ${
   wasmCall === undefined
     ? ""
@@ -1522,34 +1614,56 @@ delete globalThis.${SANDBOX_CAPABILITY_BRIDGE_BINDING};`
 export default true;`,
         "sandbox-init"
       );
+
+      // Evaluate and cache internal bridge modules, then remove the temporary
+      // dispatch globals from `globalThis` before the user entry module links.
+      // Otherwise static imports hoisted by `buildEntryModule` would evaluate
+      // third-party pack top-level code while `__nodetool*Dispatch` is still
+      // readable and writable on `globalThis`.
+      if (
+        wasmCall !== undefined ||
+        hostCall !== undefined ||
+        capabilityCall !== undefined
+      ) {
+        const bridgeImports = (moduleHost.bridgeSpecifiers ?? [])
+          .map((spec) => `import ${JSON.stringify(spec)};`)
+          .join("\n");
+        const bridgeDeletes = [
+          wasmCall === undefined
+            ? ""
+            : `delete globalThis.${SANDBOX_WASM_DISPATCH_GLOBAL};`,
+          hostCall === undefined
+            ? ""
+            : `delete globalThis.${SANDBOX_HOST_DISPATCH_GLOBAL};`,
+          capabilityCall === undefined
+            ? ""
+            : `delete globalThis.${SANDBOX_CAPABILITY_DISPATCH_GLOBAL};`
+        ]
+          .filter(Boolean)
+          .join("\n");
+        moduleHost.beginBridgeInit?.();
+        try {
+          const bridgeInitResp = await evalCode(
+            `${bridgeImports}${bridgeImports && bridgeDeletes ? "\n" : ""}${bridgeDeletes}\nexport default true;`,
+            BRIDGE_INIT_MODULE_NAME
+          );
+          if (!bridgeInitResp.ok) {
+            throw new Error(
+              `Sandbox bridge init failed: ${bridgeInitResp.error.message}`
+            );
+          }
+        } finally {
+          moduleHost.endBridgeInit?.();
+        }
+      }
       initMs = performance.now() - initStartedAt;
 
       // `evalCode` compiles and links the module — resolving its whole static
       // import graph — before its first await, so a resolution that arrives
       // after this call has returned can only come from a dynamic `import()`.
-      // The dispatcher binding lives only long enough for the bridge module
-      // to capture it while the entry's static graph links. This deletion is
-      // the entry module's first statement, so it runs after every imported
-      // module has evaluated and before the user IIFE starts.
       const userCodeStartedAt = performance.now();
       const pendingUserResult = evalCode(
-        buildEntryModule(
-          code,
-          `${
-            wasmCall === undefined
-              ? ""
-              : ` delete globalThis.${SANDBOX_WASM_DISPATCH_GLOBAL};`
-          }${
-            hostCall === undefined
-              ? ""
-              : ` delete globalThis.${SANDBOX_HOST_DISPATCH_GLOBAL};`
-          }${
-            capabilityCall === undefined
-              ? ""
-              : ` delete globalThis.${SANDBOX_CAPABILITY_DISPATCH_GLOBAL};`
-          }`,
-          true
-        ),
+        buildEntryModule(code, "", true),
         "user-code"
       );
       moduleHost.lockStaticGraph();
@@ -1564,9 +1678,12 @@ export default true;`,
       // place. CodeNode relies on this to make its `state` object persist
       // across invocations.
       let syncedGlobals: Record<string, unknown> | undefined;
-      if (syncTargetNames.length > 0) {
+      const safeSyncTargetNames = syncTargetNames.filter(
+        (name) => name !== "__proto__"
+      );
+      if (safeSyncTargetNames.length > 0) {
         const syncStartedAt = performance.now();
-        const extractor = `export default globalThis.${GUEST_MARSHAL_GLOBAL}({${syncTargetNames
+        const extractor = `export default globalThis.${GUEST_MARSHAL_GLOBAL}({${safeSyncTargetNames
           .map(
             (n) =>
               `${n}: (typeof ${n} !== 'undefined' && ${n} !== null) ? ${n} : null`
@@ -1576,7 +1693,18 @@ export default true;`,
         if (syncResp.ok) {
           const decoded = decodeGuestPayload(syncResp.data);
           if (isObjectLike(decoded)) {
-            syncedGlobals = decoded;
+            const filtered: Record<string, unknown> = {};
+            for (const name of safeSyncTargetNames) {
+              if (Object.hasOwn(decoded, name)) {
+                Object.defineProperty(filtered, name, {
+                  value: decoded[name],
+                  writable: true,
+                  enumerable: true,
+                  configurable: true
+                });
+              }
+            }
+            syncedGlobals = filtered;
           }
         }
         syncMs = performance.now() - syncStartedAt;

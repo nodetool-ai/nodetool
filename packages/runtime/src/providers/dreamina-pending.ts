@@ -2,7 +2,7 @@
  * Dreamina jobs that were submitted but never collected.
  *
  * Dreamina runs and bills a job whether or not anyone waits for it. When the
- * provider stops waiting (its timeout, a lost tab, a cancelled caller), the
+ * provider stops waiting (its timeout, a lost connection, a cancelled caller), the
  * job keeps running and its result would be lost, and the caller's retry
  * would pay for the same clip again. So each submit is recorded under a
  * fingerprint of its request, and a later identical request polls the
@@ -11,7 +11,7 @@
  * Dreamina's history may no longer hold it.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createLogger, getNodetoolDataDir } from "@nodetool-ai/config";
 
@@ -20,17 +20,24 @@ const log = createLogger("nodetool.runtime.providers.dreamina");
 /** A record older than this is ignored and dropped. */
 const MAX_AGE_MS = 24 * 60 * 60_000;
 
-interface PendingJob {
+/** A job on Dreamina, by the id it was submitted under. */
+export interface DreaminaJob {
   submitId: string;
+  /** The canvas that holds the job. Only jobs submitted through the CLI have one. */
+  projectId?: string;
+}
+
+interface PendingJob extends DreaminaJob {
   at: number;
 }
 
 /** Where the provider keeps its uncollected jobs. */
 export interface DreaminaPendingStore {
-  /** The submit id recorded for `key`, or null when none is recorded or it expired. */
-  find(key: string): string | null;
-  add(key: string, submitId: string): void;
-  remove(key: string): void;
+  /** The job recorded for `key`, or null when none is recorded or it expired. */
+  find(key: string): DreaminaJob | null;
+  add(key: string, job: DreaminaJob): void;
+  /** Delete `key`, or only when its recorded `submitId` matches `expectedSubmitId`. */
+  remove(key: string, expectedSubmitId?: string): void;
 }
 
 /** A store held in memory only. Tests use it to keep the user's data directory untouched. */
@@ -40,48 +47,110 @@ export function memoryPendingStore(): DreaminaPendingStore {
     find: (key) => {
       const job = jobs.get(key);
       if (!job || Date.now() - job.at > MAX_AGE_MS) return null;
-      return job.submitId;
+      return job;
     },
-    add: (key, submitId) => void jobs.set(key, { submitId, at: Date.now() }),
-    remove: (key) => void jobs.delete(key)
+    add: (key, job) => void jobs.set(key, { ...job, at: Date.now() }),
+    remove: (key, expectedSubmitId) => {
+      const current = jobs.get(key);
+      if (!current) return;
+      if (expectedSubmitId !== undefined && current.submitId !== expectedSubmitId) return;
+      jobs.delete(key);
+    }
   };
 }
 
 /**
  * A store in one JSON file, so a job survives a server restart. Each change
- * rewrites the file through a rename. A file that cannot be read counts as
- * empty: losing a record costs a duplicate job, never a wrong result.
+ * rewrites the file through a rename. Only a missing file (`ENOENT`) counts as
+ * empty; unreadable or corrupt files fail closed so a caller never silently
+ * double-spends, and `add()` propagates write failures before submit.
  */
 export function filePendingStore(path = join(getNodetoolDataDir(), "dreamina-pending.json")): DreaminaPendingStore {
   const read = (): Record<string, PendingJob> => {
+    let raw: string;
     try {
-      const jobs = JSON.parse(readFileSync(path, "utf8")) as Record<string, PendingJob>;
-      const now = Date.now();
-      return Object.fromEntries(Object.entries(jobs).filter(([, job]) => job && typeof job.submitId === "string" && now - job.at <= MAX_AGE_MS));
-    } catch {
-      return {};
+      raw = readFileSync(path, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return {};
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Could not read Dreamina pending jobs at ${path}: ${reason}. Fix or remove the file before generating again to avoid duplicate charges`,
+        { cause: error }
+      );
     }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Dreamina pending jobs file at ${path} is corrupt: ${reason}. Inspect or remove the file before generating again to avoid duplicate charges`,
+        { cause: error }
+      );
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(
+        `Dreamina pending jobs file at ${path} is corrupt: expected a JSON object. Inspect or remove the file before generating again to avoid duplicate charges`
+      );
+    }
+    const now = Date.now();
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, PendingJob>).filter(
+        ([, job]) => job && typeof job === "object" && typeof job.submitId === "string" && typeof job.at === "number" && now - job.at <= MAX_AGE_MS
+      )
+    );
   };
   const write = (jobs: Record<string, PendingJob>): void => {
+    mkdirSync(dirname(path), { recursive: true });
+    const temporary = `${path}.${process.pid}.tmp`;
+    writeFileSync(temporary, JSON.stringify(jobs));
     try {
-      mkdirSync(dirname(path), { recursive: true });
-      const temporary = `${path}.${process.pid}.tmp`;
-      writeFileSync(temporary, JSON.stringify(jobs));
       renameSync(temporary, path);
     } catch (error) {
-      log.warn("Could not record the Dreamina job", { path, error: error instanceof Error ? error.message : String(error) });
+      try {
+        rmSync(temporary, { force: true });
+      } catch {
+        // Best-effort cleanup of temp file.
+      }
+      throw error;
     }
   };
   return {
-    find: (key) => read()[key]?.submitId ?? null,
-    add: (key, submitId) => write({ ...read(), [key]: { submitId, at: Date.now() } }),
-    remove: (key) => {
+    find: (key) => read()[key] ?? null,
+    add: (key, job) => {
       const jobs = read();
-      if (!(key in jobs)) return;
-      delete jobs[key];
-      write(jobs);
+      jobs[key] = { ...job, at: Date.now() };
+      try {
+        write(jobs);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(`Could not record Dreamina pending job before submit (${path}): ${reason}`, { cause: error });
+      }
+    },
+    remove: (key, expectedSubmitId) => {
+      try {
+        const jobs = read();
+        const current = jobs[key];
+        if (!current) return;
+        if (expectedSubmitId !== undefined && current.submitId !== expectedSubmitId) return;
+        delete jobs[key];
+        write(jobs);
+      } catch (error) {
+        log.warn("Could not remove Dreamina pending job", { path, key, error: error instanceof Error ? error.message : String(error) });
+      }
     }
   };
+}
+
+let pendingStore: DreaminaPendingStore | null = null;
+
+/** Replace the store of uncollected jobs. Tests use this to keep the data directory untouched. */
+export function setDreaminaPendingStore(store: DreaminaPendingStore | null): void {
+  pendingStore = store;
+}
+
+export function pendingJobs(): DreaminaPendingStore {
+  return (pendingStore ??= filePendingStore());
 }
 
 /**

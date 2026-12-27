@@ -314,6 +314,16 @@ s(
   "ClaudeAgent",
   "Path to the Claude Code CLI (claude) the Claude Agent provider runs. Leave empty to find it on PATH or in the usual install locations (~/.local/bin, ~/.claude/local, Homebrew, npm)."
 );
+s(
+  "DREAMINA_CLI_PATH",
+  "Dreamina",
+  "Path to the official Dreamina CLI (dreamina-canvas) the Dreamina provider runs. Leave empty to find it on PATH or in ~/.local/bin and ~/bin."
+);
+s(
+  "DREAMINA_CREDIT_LIMIT",
+  "Dreamina",
+  "Most Dreamina credits one generation may cost. A generation above the limit stops before anything is spent, and the error names its price. Leave empty for 500."
+);
 s("WHISPER_CPP_MODELS_DIR", "WhisperCpp", "Additional directory containing local ggml whisper.cpp and VAD model files. The Hugging Face hub cache is always scanned.");
 s("WHISPER_CPP_GPU_BACKEND", "WhisperCpp", "Backend for in-process whisper.cpp inference. 'auto' uses Metal on macOS, and on Windows and Linux tries the CUDA build, then the Vulkan build, then the default CPU build. Restart the backend after changing this setting.", ["auto", "metal", "cuda", "vulkan", "cpu"]);
 s(
@@ -552,8 +562,8 @@ sec(
 );
 sec(
   "UBERLLM_API_KEY",
-  "UberLLM",
-  "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup"
+  "MartLLM",
+  "MartLLM (formerly UberLLM) API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://martllm.com/signup?ref=agent:nodetool&next=/dashboard/keys"
 );
 sec(
   "MORSE_API_KEY",
@@ -922,6 +932,7 @@ sec("VGENV_API_KEY", "vgenv", "vgenv API key for MiniMax H3 video generation. Ge
 sec("KLING_API_KEY", "Kling AI", "Kling AI API key for Kling video and image generation. See https://kling.ai/document-api/api/get-started/authentication");
 sec("BFL_API_KEY", "Black Forest Labs", "Black Forest Labs API key for FLUX image and video generation. Get yours at https://dashboard.bfl.ai/");
 sec("GIKY_API_KEY", "Giky", "Giky API key for Seedance 2.5 first/last-frame video, billed to your prepaid Giky balance. Get yours at https://gikyapi.com/");
+sec("PIXELDOJO_API_KEY", "PixelDojo", "PixelDojo API key for P-Image and P-Video image and video generation, billed to your PixelDojo credits. Get yours at https://pixeldojo.ai/api-platform/api-keys");
 sec("TOAPIS_API_KEY", "ToAPIs", "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/");
 sec("MESHY_API_KEY", "Meshy", "Meshy AI API key for 3D model generation. Get yours at https://app.meshy.ai/settings/api-keys");
 sec("RODIN_API_KEY", "Rodin", "Rodin AI API key for 3D model generation. Get yours at https://hyperhuman.deemos.com/");
@@ -944,7 +955,9 @@ sec(
 markHostPath("executable", [
   "BLENDER_PATH",
   "SD_CPP_SERVER_PATH",
-  "CLAUDE_CLI_PATH"
+  "ACESTEP_SERVER_PATH",
+  "CLAUDE_CLI_PATH",
+  "DREAMINA_CLI_PATH"
 ]);
 markHostPath("path", [
   "FONT_PATH",
@@ -954,5 +967,6 @@ markHostPath("path", [
   "USERS_FILE",
   "TRANSFORMERS_JS_CACHE_DIR",
   "NODE_LLAMA_CPP_MODELS_DIR",
-  "WHISPER_CPP_MODELS_DIR"
+  "WHISPER_CPP_MODELS_DIR",
+  "ACESTEP_MODELS_DIR"
 ]);

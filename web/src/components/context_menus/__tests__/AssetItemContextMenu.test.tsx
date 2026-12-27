@@ -32,10 +32,9 @@ jest.mock("../../../hooks/useEditVideoAsset", () => ({
 jest.mock("../../../serverState/useAssetFavorite", () => ({
   useSetAssetFavorite: () => jest.fn()
 }));
-jest.mock("../AssetInfoPanel", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../AssetInfoPanel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../workflows/SendToWorkflowMenu", () => ({
   SendToWorkflowMenu: () => null
 }));

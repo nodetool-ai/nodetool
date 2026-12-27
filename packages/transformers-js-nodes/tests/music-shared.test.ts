@@ -125,6 +125,99 @@ describe("getMusicgen and generateMusic", () => {
     const stopper = generateOptions?.stopping_criteria as FakeStopper;
     expect(stopper.interrupted).toBe(true);
   });
+
+  it("does not invoke model.generate if aborted before generation starts", async () => {
+    const controller = new AbortController();
+    const generate = vi.fn(async () => ({ data: new Float32Array([0.1]) }));
+    const musicgen = {
+      tokenizer: () => {
+        controller.abort();
+        return { input_ids: ["drums"] };
+      },
+      model: {
+        config: CONFIG,
+        generate,
+        dispose: async () => undefined
+      }
+    };
+
+    await expect(
+      generateMusic(musicgen, "drums", { signal: controller.signal })
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("surfaces AbortError instead of an internal error thrown after interrupt", async () => {
+    const musicgen = await getMusicgen(REPO, undefined, undefined);
+    const controller = new AbortController();
+    const failingMusicgen = {
+      ...musicgen,
+      model: {
+        ...musicgen.model,
+        generate: async () => {
+          controller.abort();
+          throw new Error("encodec_decode: partial audio sequence");
+        }
+      }
+    };
+
+    await expect(
+      generateMusic(failingMusicgen, "drums", { signal: controller.signal })
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("keeps an active MusicGen model from being disposed mid-generation", async () => {
+    let now = 1_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const disposed: string[] = [];
+    let release: (() => void) | undefined;
+    generateGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    __setTransformersModuleForTesting({
+      pipeline: async () => () => null,
+      InterruptableStoppingCriteria: FakeStopper,
+      AutoTokenizer: {
+        from_pretrained: async () => (text: string) => ({ input_ids: [text] })
+      },
+      MusicgenForConditionalGeneration: {
+        from_pretrained: async (repo: string) => ({
+          config: CONFIG,
+          generate: async (options: Record<string, unknown>) => {
+            generateOptions = options;
+            await generateGate;
+            return { data: new Float32Array([0.1, -0.1]) };
+          },
+          dispose: async () => {
+            disposed.push(repo);
+          }
+        })
+      }
+    } as never);
+
+    try {
+      const first = await getMusicgen("Xenova/musicgen-first", undefined, undefined);
+      const run = generateMusic(first, "ambient");
+      await vi.waitFor(() => expect(generateOptions).toBeDefined());
+
+      now += 60_000;
+      await getMusicgen("Xenova/musicgen-second", undefined, undefined);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(disposed).toEqual([]);
+
+      release?.();
+      await run;
+
+      now += 60_000;
+      await getMusicgen("Xenova/musicgen-third", undefined, undefined);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(disposed).toContain("Xenova/musicgen-first");
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });
 
 describe("a MusicGen download", () => {

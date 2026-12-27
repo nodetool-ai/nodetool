@@ -18,6 +18,7 @@ describe("resolveAssetForAtlas", () => {
   afterEach(() => {
     global.fetch = originalFetch;
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it("passes a public https URL through unchanged", async () => {
@@ -75,7 +76,9 @@ describe("resolveAssetForAtlas", () => {
       { storage: { retrieve }, resolveAssetBytes } as unknown as never,
       "image"
     );
-    expect(resolveAssetBytes).toHaveBeenCalledWith("asset://asset-123");
+    expect(resolveAssetBytes).toHaveBeenCalledWith("asset://asset-123", {
+      requireOwnedAsset: true
+    });
     expect(out).toBe(
       `data:image/png;base64,${Buffer.from(
         Uint8Array.from([137, 80, 78, 71])
@@ -96,7 +99,9 @@ describe("resolveAssetForAtlas", () => {
       { resolveAssetBytes } as unknown as never,
       "video"
     );
-    expect(resolveAssetBytes).toHaveBeenCalledWith("asset://vid-42");
+    expect(resolveAssetBytes).toHaveBeenCalledWith("asset://vid-42", {
+      requireOwnedAsset: true
+    });
     expect(out).toBe("data:video/mp4;base64,AQID");
   });
 
@@ -115,7 +120,9 @@ describe("resolveAssetForAtlas", () => {
       { resolveAssetBytes } as unknown as never,
       "video"
     );
-    expect(resolveAssetBytes).toHaveBeenCalledWith("clip.mp4");
+    expect(resolveAssetBytes).toHaveBeenCalledWith("clip.mp4", {
+      requireOwnedAsset: true
+    });
     expect(out).toBe("data:video/mp4;base64,BAUG");
   });
 
@@ -130,7 +137,9 @@ describe("resolveAssetForAtlas", () => {
       { resolveAssetBytes } as unknown as never,
       "image"
     );
-    expect(resolveAssetBytes).toHaveBeenCalledWith("pic.png");
+    expect(resolveAssetBytes).toHaveBeenCalledWith("pic.png", {
+      requireOwnedAsset: true
+    });
   });
 
   it("resolves a memory:// ref via resolveAssetBytes", async () => {
@@ -142,8 +151,90 @@ describe("resolveAssetForAtlas", () => {
       { resolveAssetBytes } as unknown as never,
       "image"
     );
-    expect(resolveAssetBytes).toHaveBeenCalledWith("memory://cache/pic.png");
+    expect(resolveAssetBytes).toHaveBeenCalledWith("memory://cache/pic.png", {
+      requireOwnedAsset: true
+    });
     expect(out).toBe("data:image/png;base64,Bwg=");
+  });
+
+  it.each([
+    { type: "image", uri: "asset://foreign-asset" },
+    { type: "image", uri: "/api/storage/foreign-asset.png" },
+    { type: "image", uri: "", asset_id: "foreign-asset" }
+  ])(
+    "does not fall back to raw storage when resolveAssetBytes denies %j",
+    async (ref) => {
+      const retrieve = vi.fn().mockResolvedValue(Uint8Array.from([9, 9, 9]));
+      const resolveAssetBytes = vi.fn().mockResolvedValue({ bytes: null });
+      await expect(
+        resolveAssetForAtlas(
+          ref,
+          { storage: { retrieve }, resolveAssetBytes } as unknown as never,
+          "image"
+        )
+      ).rejects.toThrow("Cannot resolve");
+      expect(resolveAssetBytes).toHaveBeenCalledWith(expect.any(String), {
+        requireOwnedAsset: true
+      });
+      expect(retrieve).not.toHaveBeenCalled();
+    }
+  );
+
+  it("refuses another tenant's stored asset through a real ProcessingContext", async () => {
+    const stored = new Map<string, Uint8Array>([
+      ["victim-id.png", Uint8Array.from([1, 2, 3])],
+      ["/api/storage/victim-id.png", Uint8Array.from([1, 2, 3])],
+      ["memory://victim-id.png", Uint8Array.from([1, 2, 3])]
+    ]);
+    const retrieve = vi.fn(async (uri: string) => stored.get(uri) ?? null);
+    const storage = {
+      store: async (key: string, bytes: Uint8Array) => {
+        stored.set(key, bytes);
+        return `memory://${key}`;
+      },
+      retrieve,
+      delete: async () => undefined,
+      list: async () => ({
+        entries: [{ key: "victim-id.png", uri: "memory://victim-id.png" }]
+      }),
+      uriForKey: (key: string) => `memory://${key}`
+    };
+    const ctx = new ProcessingContext({
+      jobId: "job-idor",
+      userId: "attacker",
+      storage: storage as never,
+      modelInterfaces: {
+        getAssetInfo: async () => null
+      }
+    });
+    await expect(
+      resolveAssetForAtlas(
+        { type: "image", uri: "/api/storage/victim-id.png", asset_id: "victim-id" },
+        ctx,
+        "image"
+      )
+    ).rejects.toThrow("Cannot resolve");
+    await expect(
+      resolveAssetForAtlas(
+        { type: "image", uri: "asset://victim-id" },
+        ctx,
+        "image"
+      )
+    ).rejects.toThrow("Cannot resolve");
+    expect(retrieve).not.toHaveBeenCalled();
+  });
+
+  it("blocks local filesystem paths under cloud profile before consulting storage", async () => {
+    vi.stubEnv("NODETOOL_NODE_PROFILE", "cloud");
+    const retrieve = vi.fn().mockResolvedValue(Uint8Array.from([1, 2, 3]));
+    await expect(
+      resolveAssetForAtlas(
+        { type: "image", uri: "file:///etc/passwd" },
+        { storage: { retrieve } } as unknown as never,
+        "image"
+      )
+    ).rejects.toThrow("Cannot resolve");
+    expect(retrieve).not.toHaveBeenCalled();
   });
 
   // Arbitrary http(s) URIs must NOT be routed through resolveAssetBytes (it
@@ -191,7 +282,24 @@ describe("resolveAssetForAtlas", () => {
       "http://2852039166/latest/meta-data/",
       // IPv4-mapped IPv6 loopback (dotted + hex tail)
       "http://[::ffff:127.0.0.1]/a.png",
-      "http://[::ffff:7f00:1]/a.png"
+      "http://[::ffff:7f00:1]/a.png",
+      // IPv4-compatible IPv6 loopback (WHATWG URL canonicalizes to ::7f00:1)
+      "http://[::127.0.0.1]/a.png",
+      "http://[::7f00:1]/a.png",
+      // Trailing-dot FQDN and reserved local / internal hostnames
+      "http://localhost./a.png",
+      "http://sub.localhost./a.png",
+      "http://ip6-localhost/a.png",
+      "http://ip6-loopback/a.png",
+      "http://printer.local/a.png",
+      "http://metadata.google.internal/a.png",
+      // Full IPv6 link-local fe80::/10 range beyond fe80::
+      "http://[fe90::1]/a.png",
+      "http://[febf::1]/a.png",
+      // 6to4 and NAT64 IPv4 transition prefixes carrying private IPv4
+      "http://[2002:7f00:1::1]/a.png",
+      "http://[64:ff9b::127.0.0.1]/a.png",
+      "http://[64:ff9b:1::1]/a.png"
     ];
     for (const uri of blocked) {
       it(`refuses to fetch ${uri}`, async () => {
@@ -561,6 +669,120 @@ describe("createAtlasNodeClass.process", () => {
     });
   });
 
+  it("coerces string-serialized numeric enum values instead of resetting to default", async () => {
+    const provider = scriptedAtlas("https://cdn/num-enum.mp4");
+    const node = nodeOf(
+      makeSpec({
+        modality: "video",
+        outputType: "video",
+        fields: [
+          { name: "prompt", type: "str", default: "", required: true },
+          {
+            name: "duration",
+            type: "enum",
+            default: 5,
+            values: [3, 5, 10]
+          }
+        ]
+      }),
+      { prompt: "numeric enum", duration: "10" }
+    );
+    await node.process(atlasContext(provider));
+
+    expect(submittedBody(provider)).toEqual({
+      model: "test/model/t2i",
+      prompt: "numeric enum",
+      duration: 10
+    });
+  });
+
+  it("validates int fields with declared values and falls back on stale options", async () => {
+    const spec = makeSpec({
+      modality: "video",
+      outputType: "video",
+      fields: [
+        { name: "prompt", type: "str", default: "", required: true },
+        {
+          name: "duration",
+          type: "int",
+          default: 8,
+          values: [5, 6, 7, 8, 9, 10]
+        }
+      ]
+    });
+
+    const validProvider = scriptedAtlas("https://cdn/valid.mp4");
+    await nodeOf(spec, { prompt: "valid", duration: "6" }).process(
+      atlasContext(validProvider)
+    );
+    expect(submittedBody(validProvider)).toEqual({
+      model: "test/model/t2i",
+      prompt: "valid",
+      duration: 6
+    });
+
+    const staleProvider = scriptedAtlas("https://cdn/stale.mp4");
+    await nodeOf(spec, { prompt: "stale", duration: 3 }).process(
+      atlasContext(staleProvider)
+    );
+    expect(submittedBody(staleProvider)).toEqual({
+      model: "test/model/t2i",
+      prompt: "stale",
+      duration: 8
+    });
+  });
+
+  it("omits int and float fields when scalar coercion yields NaN or non-finite values", async () => {
+    const provider = scriptedAtlas("https://cdn/nan.png");
+    const node = nodeOf(
+      makeSpec({
+        fields: [
+          { name: "prompt", type: "str", default: "", required: true },
+          { name: "steps", type: "int", default: null },
+          { name: "seed", type: "int", default: null },
+          { name: "guidance", type: "float", default: null },
+          { name: "strength", type: "float", default: null }
+        ]
+      }),
+      {
+        prompt: "nan test",
+        steps: "not-a-number",
+        seed: Number.NaN,
+        guidance: "bad-float",
+        strength: Number.POSITIVE_INFINITY
+      }
+    );
+    await node.process(atlasContext(provider));
+
+    expect(submittedBody(provider)).toEqual({
+      model: "test/model/t2i",
+      prompt: "nan test"
+    });
+  });
+
+  it("generates unique storage keys when outputs finish in the same millisecond", async () => {
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+    try {
+      const store = vi.fn(async (key: string) => `memory://${key}`);
+      const p1 = scriptedAtlas("https://cdn/1.png", Uint8Array.from([1]));
+      const p2 = scriptedAtlas("https://cdn/2.png", Uint8Array.from([2]));
+      const spec = makeSpec();
+      await Promise.all([
+        nodeOf(spec, { prompt: "first" }).process(atlasContext(p1, { store })),
+        nodeOf(spec, { prompt: "second" }).process(atlasContext(p2, { store }))
+      ]);
+
+      expect(store).toHaveBeenCalledTimes(2);
+      const firstKey = store.mock.calls[0]?.[0];
+      const secondKey = store.mock.calls[1]?.[0];
+      expect(firstKey).toMatch(/^atlascloud-image-1700000000000-[0-9a-f-]+\.png$/);
+      expect(secondKey).toMatch(/^atlascloud-image-1700000000000-[0-9a-f-]+\.png$/);
+      expect(firstKey).not.toBe(secondKey);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it("wraps a single-image field with array:true into [url]", async () => {
     const provider = scriptedAtlas();
     const node = nodeOf(
@@ -886,6 +1108,77 @@ describe("createAtlasNodeClass.process", () => {
     await expect(missing.process(atlasContext(provider))).rejects.toThrow(
       'Seedance 2.0 — Image to Video: the image input "image" is empty'
     );
+  });
+
+  it.each([
+    { type: "list[image]" as const, kind: "image", field: "images", value: null },
+    { type: "list[image]" as const, kind: "image", field: "images", value: [] },
+    {
+      type: "list[image]" as const,
+      kind: "image",
+      field: "images",
+      value: [{ type: "image", uri: "", asset_id: null, data: null }]
+    },
+    { type: "list[video]" as const, kind: "video", field: "videos", value: null },
+    { type: "list[audio]" as const, kind: "audio", field: "audios", value: [] }
+  ])(
+    "rejects empty or null required $type input locally",
+    async ({ type, kind, field, value }) => {
+      const provider = scriptedAtlas("https://cdn/out.png");
+      const node = nodeOf(
+        makeSpec({
+          title: "Required List Model",
+          fields: [
+            { name: "prompt", type: "str", default: "" },
+            { name: field, type, default: null, required: true }
+          ]
+        }),
+        { prompt: "edit", [field]: value }
+      );
+      await expect(node.process(atlasContext(provider))).rejects.toThrow(
+        `Required List Model: the ${kind} input "${field}" is empty`
+      );
+      expect(provider.endpointCalls).toEqual([]);
+    }
+  );
+
+  it("enforces required wrapInto groups as a group rather than requiring every media kind", async () => {
+    const manifest = JSON.parse(
+      readFileSync(
+        join(
+          dirname(fileURLToPath(import.meta.url)),
+          "../src/atlascloud-manifest.json"
+        ),
+        "utf8"
+      )
+    ) as AtlasManifestEntry[];
+    const h3 = manifest.find(
+      (entry) => entry.modelId === "minimax/h3/reference-to-video"
+    );
+    expect(h3).toBeDefined();
+
+    // Wiring only reference_images (without videos or audios) must succeed.
+    const okProvider = scriptedAtlas("https://cdn/h3.mp4");
+    await nodeOf(h3!, {
+      prompt: "animate subject",
+      reference_images: [{ uri: "https://input/ref.png" }]
+    }).process(atlasContext(okProvider));
+    expect(submittedBody(okProvider)).toEqual(
+      expect.objectContaining({
+        model: "minimax/h3/reference-to-video",
+        refers: [{ url: "https://input/ref.png", type: "image" }]
+      })
+    );
+
+    // Wiring no visual reference (empty or audio-only) must fail locally.
+    const emptyProvider = scriptedAtlas("https://cdn/h3.mp4");
+    await expect(
+      nodeOf(h3!, {
+        prompt: "audio only",
+        reference_audios: [{ uri: "https://input/song.mp3" }]
+      }).process(atlasContext(emptyProvider))
+    ).rejects.toThrow("connect at least one reference image or video");
+    expect(emptyProvider.endpointCalls).toEqual([]);
   });
 
   it("propagates AtlasCloud job failures from the provider", async () => {

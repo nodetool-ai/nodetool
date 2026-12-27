@@ -114,10 +114,13 @@ export async function runAppDebug(
     deps.loadScript ??
     (async (scriptId: string, scriptVersion: number) => {
       const { createJsScriptResolver } = await import("@nodetool-ai/models");
-      const resolved = await createJsScriptResolver().resolve({
-        id: scriptId,
-        version: scriptVersion
-      });
+      const resolved = await createJsScriptResolver().resolve(
+        {
+          id: scriptId,
+          version: scriptVersion
+        },
+        LOCAL_USER_ID
+      );
       return resolved
         ? { name: resolved.name, document: resolved.document }
         : null;

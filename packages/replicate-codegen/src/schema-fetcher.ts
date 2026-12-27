@@ -28,6 +28,7 @@ export interface ReplicateSchema {
   description: string;
   inputSchema: Record<string, unknown>;
   outputSchema: Record<string, unknown>;
+  componentSchemas?: Record<string, unknown>;
 }
 
 export class SchemaFetcher {
@@ -146,6 +147,12 @@ export class SchemaFetcher {
     const schemas = (components.schemas as Record<string, unknown>) ?? {};
     const inputSchema = (schemas.Input as Record<string, unknown>) ?? {};
     const outputSchema = (schemas.Output as Record<string, unknown>) ?? {};
+    const componentSchemas: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(schemas)) {
+      if (key !== "Input" && key !== "Output") {
+        componentSchemas[key] = value;
+      }
+    }
 
     return {
       modelId,
@@ -154,7 +161,8 @@ export class SchemaFetcher {
       version: versionId,
       description,
       inputSchema,
-      outputSchema
+      outputSchema,
+      ...(Object.keys(componentSchemas).length > 0 && { componentSchemas })
     };
   }
 

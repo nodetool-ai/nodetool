@@ -259,6 +259,29 @@ describe("CodeNode.run — failure and cancellation", () => {
   );
 
   it(
+    "unwinds when context.signal aborts even if inputs.signal is separate",
+    async () => {
+      const h = harness(["items"]);
+      const controller = new AbortController();
+      const context = { signal: controller.signal } as never;
+      const run = node(
+        `for await (const item of stream("items")) {
+           await emit("echo", item);
+         }
+         await output("done", true);`
+      ).run!(h.inputs, h.outputs, context);
+
+      await h.inbox.put("items", "one");
+      await waitFor(() => h.routed.length === 1);
+      controller.abort();
+
+      await expect(run).resolves.toBeUndefined();
+      expect(h.routed).toEqual([{ slot: "echo", value: "one" }]);
+    },
+    TIMEOUT_MS
+  );
+
+  it(
     "fails clearly when a non-streaming body is routed here",
     async () => {
       const h = harness([]);

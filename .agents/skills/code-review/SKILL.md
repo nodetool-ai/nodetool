@@ -5,8 +5,8 @@ description: "Review a diff, branch, or PR for correctness, repository standards
 
 # Code Review
 
-One agent reviews the diff in one pass: read the diff, read the surrounding
-code, verify each candidate finding against the code, then report. The review
+One agent reviews the diff in one pass: read the risky parts of the diff, verify
+each candidate finding against the code, then report. The review
 is read-only unless the user also asked for fixes.
 
 A finding is a claim with evidence: a `file:line`, and either a concrete
@@ -22,49 +22,71 @@ Use the fixed point the user named: a SHA, branch, tag or PR. With none named:
 - Working tree: `git diff`, `git diff --cached`, and untracked files from `git status`.
 - Branch or PR: `git diff $(git merge-base origin/main HEAD)...HEAD`. Fetch a PR branch first.
 
-Confirm the ref resolves (`git rev-parse`) and the diff is non-empty. List the
-commits with `git log <fixed-point>..HEAD --oneline`.
+Start with `git diff --stat` and `git log --oneline`. They confirm the ref and
+show the size. Do not print the whole diff yet.
+
+When the user or the author names a part of a larger commit, review that part.
+Name the rest as not reviewed.
 
 ### 2. Find the spec and the rules
 
-- Spec: the plan or spec the user named, then issue references in commit
-  messages, then a file under `docs/plans/`, `docs/`, or `.scratch/` that
-  matches the branch. With no spec, say so in the report and review the other
-  two axes.
-- Rules: [AGENTS.md](../../../AGENTS.md),
-  [Development Standards](../../../docs/DEVELOPMENT_STANDARDS.md), and the
-  `AGENTS.md` of each area the diff touches.
+- Spec: what the conversation agreed, the plan the user named, the issue in the
+  commit message, or the one matching file under `docs/plans/`. Read only the
+  section for this change. With no spec, say so and review the other two axes.
+- Rules: the root `AGENTS.md` is already in context in most hosts. Do not read it
+  again. Open one section of the
+  [Development Standards](../../../docs/DEVELOPMENT_STANDARDS.md) or of an area
+  `AGENTS.md` only to confirm a rule that a finding cites.
 
-### 3. Load the checklists the diff touches
+### 3. Load only the checklist sections the diff touches
 
 | The diff touches | Read |
 |---|---|
-| `packages/`, `web/`, `electron/`, `mobile/` | [typescript-web.md](references/typescript-web.md) |
+| `packages/`, `web/`, `electron/`, `mobile/` | The matching section of [typescript-web.md](references/typescript-web.md) |
 | `native/` (C++, QML, CMake) | [native-cpp-qt.md](references/native-cpp-qt.md) |
-| Tests, CMake, `.github/workflows/`, `scripts/`, `package.json`, check tools, agent-facing tools, docs | [ci-build.md](references/ci-build.md) |
-| Design questions with no documented rule | [smell-baseline.md](references/smell-baseline.md) |
+| CMake, `.github/workflows/`, `scripts/`, `package.json`, check tools, agent-facing tools, docs | The matching section of [ci-build.md](references/ci-build.md) |
+| A design question with no documented rule | [smell-baseline.md](references/smell-baseline.md) |
 
-Almost every diff adds or changes a test, so read `ci-build.md` by default.
+For a changed test, ask three questions. They need no checklist:
+
+1. Which line of the change, when removed, makes this test fail?
+2. Does it drive the same input as the user, or does it set the state directly?
+3. Does the test runner's include pattern match the file?
 
 ### 4. Read the diff and the code around it
 
-Read each changed function in full, then its callers and the consumers of each
-changed type, signal, message or tool result. Read every commit message and
-compare its claim with its diff. Collect candidates on three axes:
+Read in order of risk, and stop when the remaining files cannot change the
+result:
+
+1. Code that writes, deletes, saves, bills or crosses a process boundary.
+2. New logic with state, async work or concurrency.
+3. The tests for 1 and 2.
+4. Styles, copy, renames and moved code: skim.
+
+Skip lockfiles, generated files and snapshots. Check that their input changed.
+Read a file by its hunks (`git diff -U5 <range> -- <file>`), and open the whole
+function only when the hunk does not answer the question. Search for the callers
+of a changed signature, type or message, and open only those the change can break.
+Keep one tool result under about 400 lines, and do not read the same lines twice.
+
+Compare the claims of the commit message or the author with the code. Collect
+candidates on three axes:
 
 - **Correctness**: wrong behavior, crash, data loss, race, lifetime error,
   security hole, broken build, a test that cannot fail.
 - **Standards**: a violation of a written repository rule.
-- **Spec**: for each requirement in the spec, find the code and the test that
-  implement it. Record requirements that are missing, wrong, or partial, and
-  behavior the spec did not request.
+- **Spec**: find the code for each requirement in the spec. Record
+  requirements that are missing, wrong, or partial, and behavior the spec did
+  not request.
 
 ### 5. Verify each candidate
 
 For each candidate, open the cited code and trace the path that fails. Name the
 input, state, thread interleaving or build configuration that triggers it. Run
-a targeted check when reading cannot settle the question: one test, one
-`ctest -R`, one `rg` enumeration, `--dry-run` of the affected-test selection.
+a targeted check when reading cannot settle the question. Do not repeat a check
+that the author reported unless a finding puts it in doubt. Examples:
+one test, one `ctest -R`, one `rg` enumeration, `--dry-run` of the affected-test
+selection.
 Drop a candidate that the code refutes. Keep an unresolved one only as a
 question in the "Not verified" part of the report.
 
@@ -77,7 +99,8 @@ After you make fixes on request, run the
 ### 6. Report
 
 Send findings through the `ReportFindings` tool when the host provides it.
-Otherwise use the format below. Order by severity, then group by axis.
+Otherwise use the format below. Do not print findings twice. Order by severity,
+then group by axis.
 
 ## Severity
 
@@ -112,9 +135,9 @@ Fix: capture `QPointer<ChatSession>` and return when it is null (native rule 12)
 
 Close with three parts:
 
-- **Spec coverage**: each requirement as covered, partial or missing, with the
-  location. Omit when no spec exists.
-- **Verified**: the commands you ran and their results.
+- **Spec coverage**: the partial and missing requirements, with the location. One
+  line when all are covered. Omit when no spec exists.
+- **Verified**: the commands you ran and their results, one line each.
 - **Not verified**: what you did not run or could not check, such as sanitizer
   builds, other platforms, CI, or visual output.
 

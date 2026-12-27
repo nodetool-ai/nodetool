@@ -464,10 +464,14 @@ export const settingsRouter = router({
     .input(updateInput)
     .output(updateOutput)
     .mutation(async ({ ctx, input }) => {
-      const hidden = refusedHostSettingKeys([
+      const requestedKeys = [
         ...Object.keys(input.settings ?? {}),
         ...Object.keys(input.secrets ?? {})
-      ]);
+      ];
+      if (requestedKeys.includes(GAME_PLAY_SIGNING_SECRET_NAME)) {
+        throwApiError(ApiErrorCode.FORBIDDEN, "Internal signing secret cannot be modified");
+      }
+      const hidden = refusedHostSettingKeys(requestedKeys);
       if (hidden.length > 0) {
         throwApiError(ApiErrorCode.FORBIDDEN, hostSettingsRefusalMessage(hidden));
       }

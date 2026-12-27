@@ -2653,6 +2653,34 @@ describe("ProcessingContext – decodeAssetData", () => {
     // No bytes can be extracted, returns unchanged
     expect(result.uri).toBe("memory://img");
   });
+
+  it("ignores empty inline data so uri and asset_id are not shadowed", async () => {
+    const storage = new InMemoryStorageAdapter();
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]);
+    const uri = await storage.store("asset-empty-test.png", pngBytes, "image/png");
+    const ctx = new ProcessingContext({
+      jobId: "j1",
+      storage,
+      assetOutputMode: "data_uri"
+    });
+    const expected = `data:image/png;base64,${Buffer.from(pngBytes).toString("base64")}`;
+
+    for (const emptyData of ["", new Uint8Array(0), []]) {
+      const byUri = (await ctx.normalizeOutputValue({
+        type: "ImageRef",
+        uri,
+        data: emptyData
+      })) as Record<string, unknown>;
+      expect(byUri.uri).toBe(expected);
+
+      const byAssetId = (await ctx.normalizeOutputValue({
+        type: "ImageRef",
+        asset_id: "asset-empty-test.png",
+        data: emptyData
+      })) as Record<string, unknown>;
+      expect(byAssetId.uri).toBe(expected);
+    }
+  });
 });
 
 describe("ProcessingContext – normalizeOutputValue", () => {

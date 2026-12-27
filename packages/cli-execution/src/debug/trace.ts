@@ -6,7 +6,8 @@
  * roll those up into per-name timing plus token/cost totals from the
  * `gen_ai.usage.*` attributes carried by every llm.chat / llm.stream span.
  */
-import { readFile } from "node:fs/promises";
+import { mkdir, open, readFile, rm, stat, writeFile, type FileHandle } from "node:fs/promises";
+import { dirname } from "node:path";
 import type { TraceSummary } from "./types.js";
 import { isNumber } from "@nodetool-ai/cli-common/predicates";
 
@@ -94,15 +95,77 @@ export function summarizeSpans(spans: TraceSpan[]): TraceSummary {
   };
 }
 
-/** Read + summarize a trace file. Returns null when the file is missing/empty. */
-export async function readTraceSummary(path: string): Promise<TraceSummary | null> {
-  let text: string;
+export interface ReadTraceSummaryOptions {
+  /** Byte offset to read from (excludes earlier runs in a shared trace sink). */
+  fromOffset?: number;
+  /** Copy the sliced trace text into this per-run bundle path, or remove it if empty. */
+  copyTo?: string;
+}
+
+/** Current byte length of a trace file, or 0 when the file does not exist yet. */
+export async function getTraceFileSize(path: string): Promise<number> {
   try {
-    text = await readFile(path, "utf8");
+    const info = await stat(path);
+    return info.size;
+  } catch {
+    return 0;
+  }
+}
+
+async function readWholeTrace(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8");
   } catch {
     return null;
   }
-  const spans = parseTraceJsonl(text);
+}
+
+async function readTraceSlice(path: string, fromOffset: number): Promise<string | null> {
+  let handle: FileHandle | null = null;
+  try {
+    handle = await open(path, "r");
+    const info = await handle.stat();
+    const start = Math.max(0, fromOffset);
+    if (info.size <= start) return "";
+    const length = info.size - start;
+    const buffer = Buffer.alloc(length);
+    let totalRead = 0;
+    while (totalRead < length) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        totalRead,
+        length - totalRead,
+        start + totalRead
+      );
+      if (bytesRead === 0) break;
+      totalRead += bytesRead;
+    }
+    return buffer.subarray(0, totalRead).toString("utf8");
+  } catch {
+    return null;
+  } finally {
+    await handle?.close();
+  }
+}
+
+/** Read + summarize a trace file. Returns null when the file is missing/empty. */
+export async function readTraceSummary(
+  path: string,
+  options: ReadTraceSummaryOptions = {}
+): Promise<TraceSummary | null> {
+  const text =
+    options.fromOffset !== undefined && options.fromOffset > 0
+      ? await readTraceSlice(path, options.fromOffset)
+      : await readWholeTrace(path);
+  const spans = text ? parseTraceJsonl(text) : [];
+  if (options.copyTo && options.copyTo !== path) {
+    if (spans.length > 0 && text) {
+      await mkdir(dirname(options.copyTo), { recursive: true });
+      await writeFile(options.copyTo, text, "utf8");
+    } else {
+      await rm(options.copyTo, { force: true });
+    }
+  }
   if (spans.length === 0) return null;
   return summarizeSpans(spans);
 }

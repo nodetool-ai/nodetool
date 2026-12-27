@@ -9,10 +9,9 @@ import type { Entity } from "@nodetool-ai/protocol";
 
 // The image ladder eventually mounts AssetViewer (react-router `useNavigate`),
 // which is irrelevant here — stub the preview.
-jest.mock("../../node/ImageRefPreview", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../node/ImageRefPreview", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 import EntityCard from "../EntityCard";
 

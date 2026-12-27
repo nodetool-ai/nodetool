@@ -3,10 +3,14 @@
  * the run goes green without ever loading the changed code — so each rule is
  * pinned against a synthetic package graph, plus the real app names.
  */
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { computeAffected } from "../../packages/cli-harness/src/affected/affected.ts";
-import { buildGateArgv, buildPlan, DOC_ONLY, MOBILE_DEPS, NATIVE_CTEST } from "../test-affected.mjs";
+import { buildGateArgv, buildPlan, DOC_ONLY, MOBILE_DEPS, NATIVE_CTEST, PATH_CHECKS } from "../test-affected.mjs";
 
 /** web and electron are named after the product, not their directories. */
 const PACKAGES = [
@@ -36,6 +40,18 @@ const plan = (files) => buildPlan(files, PACKAGES, computeAffected);
 const labels = (files) => plan(files).steps.map((s) => s.label);
 
 describe("buildPlan", () => {
+  it("runs only the owning package for a changed test file", () => {
+    expect(labels(["packages/protocol/tests/schema.test.ts"])).toEqual([
+      "packages (1): @nodetool-ai/protocol"
+    ]);
+  });
+  it("keeps the downstream closure for a changed test helper", () => {
+    expect(labels(["packages/protocol/tests/helpers.ts"])[0]).toMatch(/^packages \(2\): @nodetool-ai\/kernel, @nodetool-ai\/protocol/);
+    expect(labels(["packages/protocol/tests/helpers.ts"])).toContain("web: full suite (depends on @nodetool-ai/kernel, @nodetool-ai/protocol)");
+  });
+  it("keeps the downstream closure when a source file changes with a test file", () => {
+    expect(labels(["packages/protocol/src/a.ts", "packages/protocol/tests/a.test.ts"])[0]).toMatch(/^packages \(2\)/);
+  });
   it("selects the native GUI isolation check without requiring a Qt build", () => {
     const result = plan(["scripts/__tests__/native-game-wrapper.test.mjs"]);
     expect(result.globalFiles).toEqual([]);
@@ -97,7 +113,8 @@ describe("buildPlan", () => {
     const dir = `packages/${name.split("/")[1]}`;
     const packages = [...PACKAGES, { name, dir, internalDeps: [] }];
     const result = buildPlan([`${dir}/src/probe.ts`], packages, computeAffected);
-    expect(result.steps[0].label).toBe("native game: build and CTest");
+    expect(result.steps[0]).toEqual({ label: "native game: build worker", command: "node", args: ["scripts/check-native-game.mjs", "--worker"] });
+    expect(result.steps.map((step) => step.label)).not.toContain("native game: build and CTest");
   });
   it.each(["native/game/src/render/Viewport.cpp", "native/game/src/assets/Manifest.cpp", "scripts/check-native-game-player.mjs"])("verifies the native player for %s", (file) => {
     expect(plan([file]).globalFiles).toEqual([]);
@@ -106,8 +123,14 @@ describe("buildPlan", () => {
   it("builds the worker before websocket integration tests", () => {
     const packages = [...PACKAGES, { name: "@nodetool-ai/websocket", dir: "packages/websocket", internalDeps: ["@nodetool-ai/protocol"] }];
     const result = buildPlan(["packages/websocket/src/lib/native-game-worker.ts"], packages, computeAffected);
-    expect(result.steps[0].label).toBe("native game: build and CTest");
+    expect(result.steps[0].label).toBe("native game: build worker");
     expect(result.steps[1].args).toContain("--filter=@nodetool-ai/websocket");
+  });
+  it("runs the full native check when native sources change alongside a worker-spawning package", () => {
+    const packages = [...PACKAGES, { name: "@nodetool-ai/websocket", dir: "packages/websocket", internalDeps: ["@nodetool-ai/protocol"] }];
+    const labelsFor = buildPlan(["native/game/src/host/Worker.cpp", "packages/websocket/src/lib/native-game-worker.ts"], packages, computeAffected).steps.map((step) => step.label);
+    expect(labelsFor).toContain("native game: build and CTest");
+    expect(labelsFor).not.toContain("native game: build worker");
   });
   it("builds the native contract before protocol package tests", () => {
     expect(plan(["packages/protocol/src/native-game.ts"]).steps[0].label).toBe("native game: build and CTest");
@@ -581,6 +604,35 @@ describe("DOC_ONLY", () => {
       "packages/system-skills/api-agents/SKILL.md"
     ]) {
       expect(DOC_ONLY.test(code), code).toBe(false);
+    }
+  });
+});
+
+describe("self-contained script entries", () => {
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+  const entry = PATH_CHECKS.find((check) => check.stepsFor);
+  const names = entry.path.source.match(/\(([^)]+)\)/)[1].split("|");
+
+  it("runs only the changed script's own suite", () => {
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) {
+      const result = buildPlan([`scripts/${name}.mjs`], PACKAGES, computeAffected);
+      expect(result.globalFiles, name).toEqual([]);
+      expect(result.steps.map((step) => step.args.at(-1)), name).toEqual([`scripts/__tests__/${name}.test.mjs`]);
+      expect(existsSync(resolve(repoRoot, `scripts/__tests__/${name}.test.mjs`)), name).toBe(true);
+    }
+  });
+
+  it("lists only scripts that no manifest, composite action or other source loads", () => {
+    // Workflows run these scripts on their own, and prose only names them.
+    const loaders = (file) => {
+      const result = spawnSync("git", ["grep", "-l", "-F", file, "--", ".", ":!*.md", ":!docs/", ":!.github/workflows/", ":!scripts/__tests__/"], { cwd: repoRoot, encoding: "utf8" });
+      expect([0, 1], result.stderr).toContain(result.status);
+      return result.stdout.split("\n").filter((hit) => hit && hit !== `scripts/${file}`);
+    };
+    expect(loaders("run-vitest.mjs").length).toBeGreaterThan(0);
+    for (const name of names) {
+      expect(loaders(`${name}.mjs`), name).toEqual([]);
     }
   });
 });

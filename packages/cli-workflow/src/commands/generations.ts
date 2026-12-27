@@ -75,6 +75,20 @@ function fail(e: unknown): never {
   process.exit(1);
 }
 
+async function resolveGeneration(id: string): Promise<Prediction | null> {
+  const resolved = await Prediction.resolveForUser(LOCAL_USER_ID, id);
+  if (resolved.ambiguous) {
+    fail(`Generation ID ${id} is ambiguous. Use the full ID.`);
+  }
+  return resolved.row;
+}
+
+async function requireGeneration(id: string): Promise<Prediction> {
+  const row = await resolveGeneration(id);
+  if (!row) fail(`Generation ${id} was not found.`);
+  return row;
+}
+
 function costCell(cost: number | null | undefined): string {
   return cost == null ? "unpriced" : `$${cost.toFixed(4)}`;
 }
@@ -312,8 +326,7 @@ export function registerGenerationsCommands(program: Command): void {
     .action(async (id: string, opts: { json?: boolean }) => {
       try {
         await setupLocalDb();
-        const row = await Prediction.findForUser(LOCAL_USER_ID, id);
-        if (!row) fail(`Generation ${id} was not found.`);
+        const row = await requireGeneration(id);
         const rec = record(row);
         if (opts.json) {
           asJson(rec);
@@ -336,14 +349,14 @@ export function registerGenerationsCommands(program: Command): void {
           parseNumericOption(opts.timeout, "--timeout", { min: 1 }) * 1000;
         await setupLocalDb();
         const deadline = Date.now() + timeoutMs;
-        let row = await Prediction.findForUser(LOCAL_USER_ID, id);
-        if (!row) fail(`Generation ${id} was not found.`);
+        let row = await requireGeneration(id);
+        const generationId = row.id;
         while (
           !TERMINAL.has(publicGenerationStatus(row)) &&
           Date.now() < deadline
         ) {
           await new Promise((r) => setTimeout(r, 2_000));
-          row = (await Prediction.findForUser(LOCAL_USER_ID, id)) ?? row;
+          row = (await Prediction.findForUser(LOCAL_USER_ID, generationId)) ?? row;
         }
         const rec = record(row);
         if (opts.json) {
@@ -366,17 +379,19 @@ export function registerGenerationsCommands(program: Command): void {
     .action(async (id: string, opts: { json?: boolean }) => {
       try {
         await setupLocalDb();
-        const row = await Prediction.findForUser(LOCAL_USER_ID, id);
+        const row = await resolveGeneration(id);
+        const generationId = row?.id ?? id;
         const isDurable = row?.lifecycle_owner === "durable";
         const cancellationRequested = isDurable
-          ? await Prediction.requestCancellation(id, LOCAL_USER_ID)
+          ? await Prediction.requestCancellation(generationId, LOCAL_USER_ID)
           : false;
-        const cancelled = isDurable
-          ? false
-          : await Prediction.markCancelledIfRunning(id, LOCAL_USER_ID);
+        const cancelled =
+          row !== null && !isDurable
+            ? await Prediction.markCancelledIfRunning(generationId, LOCAL_USER_ID)
+            : false;
         const succeeded = cancellationRequested || cancelled;
         const result = {
-          generation_id: id,
+          generation_id: generationId,
           cancelled,
           cancellation_requested: cancellationRequested
         };
@@ -384,10 +399,10 @@ export function registerGenerationsCommands(program: Command): void {
         else
           console.log(
             cancellationRequested
-              ? `Cancellation requested for durable generation ${id}. The worker will close the record after the provider responds.`
+              ? `Cancellation requested for durable generation ${generationId}. The worker will close the record after the provider responds.`
               : cancelled
-                ? `Generation ${id} cancelled. A call running in a server process finishes on its own; the record is closed.`
-                : `Generation ${id} is not running — it already settled, or it does not exist.`
+                ? `Generation ${generationId} cancelled. A call running in a server process finishes on its own; the record is closed.`
+                : `Generation ${generationId} is not running — it already settled, or it does not exist.`
           );
         process.exit(succeeded ? 0 : 1);
       } catch (e) {
@@ -404,12 +419,15 @@ export function registerGenerationsCommands(program: Command): void {
     .action(async (id: string, opts: { json?: boolean }) => {
       try {
         await setupLocalDb();
-        const outcome = await reconcileGeneration(id, LOCAL_USER_ID, (key) =>
-          resolveSecret(key, LOCAL_USER_ID)
+        const row = await requireGeneration(id);
+        const outcome = await reconcileGeneration(
+          row.id,
+          LOCAL_USER_ID,
+          (key) => resolveSecret(key, LOCAL_USER_ID)
         );
         if (!outcome.found) fail(`Generation ${id} was not found.`);
         const result = {
-          generation_id: id,
+          generation_id: row.id,
           before: outcome.before,
           after: outcome.after,
           reconciled: outcome.reconciled,

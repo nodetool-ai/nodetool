@@ -41,7 +41,7 @@ you can also type them:
 | :--- | :--- |
 | `/tdd` | Red-green-refactor loop, one vertical slice at a time. |
 | `/diagnosing-bugs` | Diagnosis loop for hard bugs and performance regressions. |
-| `/code-review` | Review correctness, standards, and spec coverage, delegating when useful and available. |
+| `/code-review` | Review correctness, standards, and spec coverage in one pass, by risk. |
 | `/codebase-design` | Vocabulary for deep modules — small interfaces, clean seams. |
 | `/domain-modeling` | Sharpen domain terms, update `CONTEXT.md` and ADRs. |
 | `/prototype` | Throwaway prototype to answer a design question. |

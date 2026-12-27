@@ -4,8 +4,8 @@ import { applyToClip } from "../lib/signal-effect.js";
 import type { AudioRef } from "@nodetool-ai/protocol";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { tagAsServer } from "@nodetool-ai/nodes-utils";
-import { importHidden } from "@nodetool-ai/config";
+import { loadNodeFsPromises, tagAsServer } from "@nodetool-ai/nodes-utils";
+import { IS_NODE, importNodeBuiltin } from "@nodetool-ai/config";
 import {
   requireAudioBytes,
   audioRefFromWav,
@@ -193,26 +193,242 @@ export class ReverbNode extends ReverbProperties {
   }
 }
 
-// ── PitchShift (rubberband WASM) ─────────────────────────────────
+// ── PitchShift / TimeStretch (rubberband WASM) ───────────────────
 
-type RubberbandModule = typeof import("@k13engineering/rubberband");
+const RUBBERBAND_CHUNK_SIZE = 8192;
+const RUBBERBAND_OPTION_PROCESS_REALTIME = 0x00000001;
+const RUBBERBAND_OPTION_PITCH_HIGH_QUALITY = 0x02000000;
+const RUBBERBAND_OPTION_ENGINE_FINER = 0x20000000;
+
+interface RubberbandWasmApi {
+  malloc(size: number): number;
+  free(ptr: number): void;
+  memWrite(destPtr: number, data: Uint8Array | Float32Array): void;
+  memWritePtr(destPtr: number, srcPtr: number): void;
+  memReadF32(srcPtr: number, length: number): Float32Array;
+  rubberband_new(
+    sampleRate: number,
+    channels: number,
+    options: number,
+    initialTimeRatio: number,
+    initialPitchScale: number
+  ): number;
+  rubberband_delete(state: number): void;
+  rubberband_set_time_ratio(state: number, ratio: number): void;
+  rubberband_set_pitch_scale(state: number, scale: number): void;
+  rubberband_process(
+    state: number,
+    input: number,
+    samples: number,
+    final: number
+  ): void;
+  rubberband_available(state: number): number;
+  rubberband_retrieve(state: number, output: number, samples: number): number;
+  rubberband_get_latency(state: number): number;
+}
+
+interface RubberbandWasmModule {
+  RubberBandInterface: {
+    initialize(module: WebAssembly.Module): Promise<RubberbandWasmApi>;
+  };
+}
+
+let rubberbandApiPromise: Promise<RubberbandWasmApi> | null = null;
 
 /**
- * Lazily load rubberband via a bundler-hidden import. The hidden import keeps
- * the native/WASM package out of the web bundle (this file is loaded in the
- * browser for its hybrid effects); the two nodes that need it stay
- * server-only and throw when invoked off Node.
+ * Lazily initialize rubberband-wasm on Node, resolving it through our direct
+ * dependency `@k13engineering/rubberband` so it works even without hoisted
+ * `node_modules` and stays completely out of browser bundles.
+ *
+ * We drive `RubberBandInterface` directly instead of calling
+ * `@k13engineering/rubberband`'s `createRubberbandWrapper`, because that
+ * wrapper allocates a stretcher and per-channel WASM buffers without ever
+ * calling `rubberband_delete` or `free`.
  */
-async function loadRubberband(): Promise<RubberbandModule> {
-  const mod = await importHidden<RubberbandModule>(
-    "@k13engineering/rubberband"
-  );
-  if (!mod) {
+async function loadRubberbandApi(): Promise<RubberbandWasmApi> {
+  if (!IS_NODE) {
     throw new Error(
       "PitchShift/TimeStretch require Node (rubberband is not available in the browser)"
     );
   }
-  return mod;
+  if (!rubberbandApiPromise) {
+    rubberbandApiPromise = (async (): Promise<RubberbandWasmApi> => {
+      const nodeModule = await importNodeBuiltin<typeof import("node:module")>(
+        "node:module"
+      );
+      if (!nodeModule) {
+        throw new Error(
+          "PitchShift/TimeStretch require Node (rubberband is not available in the browser)"
+        );
+      }
+      const nodeFs = await loadNodeFsPromises();
+      const outerReq = nodeModule.createRequire(import.meta.url);
+      let innerReq = outerReq;
+      try {
+        const wrapperPkg = outerReq.resolve(
+          "@k13engineering/rubberband/package.json"
+        );
+        innerReq = nodeModule.createRequire(wrapperPkg);
+      } catch {
+        // Fall back to resolving directly when rubberband-wasm is hoisted.
+      }
+      const rbModule = innerReq("rubberband-wasm") as RubberbandWasmModule;
+      const wasmPath = innerReq.resolve("rubberband-wasm/dist/rubberband.wasm");
+      const wasmBytes = await nodeFs.readFile(wasmPath);
+      const wasmModule = await WebAssembly.compile(wasmBytes);
+      return await rbModule.RubberBandInterface.initialize(wasmModule);
+    })().catch((err: unknown) => {
+      rubberbandApiPromise = null;
+      throw err;
+    });
+  }
+  return rubberbandApiPromise;
+}
+
+interface RubberbandProcessOptions {
+  samples: Float32Array;
+  sampleRate: number;
+  numChannels: number;
+  optionBitmask: number;
+  pitchScale?: number;
+  timeRatio?: number;
+  expectedFrames: number;
+}
+
+/**
+ * Run Rubber Band on interleaved Float32 samples and guarantee every WASM
+ * allocation (stretcher state + channel pointer array + per-channel buffers)
+ * is released in `finally`.
+ */
+async function processWithRubberband(
+  opts: RubberbandProcessOptions
+): Promise<Float32Array> {
+  const {
+    samples,
+    sampleRate,
+    numChannels,
+    optionBitmask,
+    pitchScale,
+    timeRatio,
+    expectedFrames
+  } = opts;
+  const frameSamples = Math.floor(samples.length / numChannels);
+  if (frameSamples === 0) {
+    return new Float32Array(0);
+  }
+
+  const api = await loadRubberbandApi();
+
+  // Deinterleave into per-channel planes
+  const planes: Float32Array[] = [];
+  for (let ch = 0; ch < numChannels; ch += 1) {
+    const plane = new Float32Array(frameSamples);
+    for (let i = 0; i < frameSamples; i += 1) {
+      plane[i] = samples[i * numChannels + ch];
+    }
+    planes.push(plane);
+  }
+
+  let channelArrayPtr = 0;
+  const channelDataPtrs: number[] = [];
+  let rb = 0;
+  const outputParts: Float32Array[][] = [];
+  let latency = 0;
+
+  try {
+    channelArrayPtr = api.malloc(numChannels * 4);
+    if (channelArrayPtr === 0) {
+      throw new Error("Failed to allocate rubberband channel pointer array");
+    }
+    for (let ch = 0; ch < numChannels; ch += 1) {
+      const bufferPtr = api.malloc(RUBBERBAND_CHUNK_SIZE * 4);
+      if (bufferPtr === 0) {
+        throw new Error("Failed to allocate rubberband channel buffer");
+      }
+      channelDataPtrs.push(bufferPtr);
+      api.memWritePtr(channelArrayPtr + ch * 4, bufferPtr);
+    }
+
+    rb = api.rubberband_new(sampleRate, numChannels, optionBitmask, 1, 1);
+    if (rb === 0) {
+      throw new Error("Failed to create rubberband instance");
+    }
+
+    if (pitchScale !== undefined) {
+      api.rubberband_set_pitch_scale(rb, pitchScale);
+    }
+    if (timeRatio !== undefined) {
+      api.rubberband_set_time_ratio(rb, timeRatio);
+    }
+
+    const collectAvailable = (): void => {
+      let avail = api.rubberband_available(rb);
+      while (avail > 0) {
+        const count = Math.min(avail, RUBBERBAND_CHUNK_SIZE);
+        const received = api.rubberband_retrieve(rb, channelArrayPtr, count);
+        if (received <= 0) break;
+        const part: Float32Array[] = [];
+        for (let ch = 0; ch < numChannels; ch += 1) {
+          // memReadF32 returns a view into WASM linear memory; copy out before
+          // the next call or free invalidates the buffer.
+          part.push(new Float32Array(api.memReadF32(channelDataPtrs[ch], received)));
+        }
+        outputParts.push(part);
+        avail = api.rubberband_available(rb);
+      }
+    };
+
+    for (let offset = 0; offset < frameSamples; offset += RUBBERBAND_CHUNK_SIZE) {
+      const end = Math.min(offset + RUBBERBAND_CHUNK_SIZE, frameSamples);
+      const count = end - offset;
+      for (let ch = 0; ch < numChannels; ch += 1) {
+        api.memWrite(channelDataPtrs[ch], planes[ch].subarray(offset, end));
+      }
+      api.rubberband_process(rb, channelArrayPtr, count, 0);
+      collectAvailable();
+    }
+    api.rubberband_process(rb, channelArrayPtr, 0, 1);
+    collectAvailable();
+
+    latency = api.rubberband_get_latency(rb);
+  } finally {
+    if (rb !== 0) {
+      api.rubberband_delete(rb);
+    }
+    for (const ptr of channelDataPtrs) {
+      api.free(ptr);
+    }
+    if (channelArrayPtr !== 0) {
+      api.free(channelArrayPtr);
+    }
+  }
+
+  // Concatenate output per channel
+  const totalOutFrames = outputParts.reduce((s, p) => s + p[0].length, 0);
+  const outPlanes: Float32Array[] = [];
+  for (let ch = 0; ch < numChannels; ch += 1) {
+    const plane = new Float32Array(totalOutFrames);
+    let pos = 0;
+    for (const part of outputParts) {
+      plane.set(part[ch], pos);
+      pos += part[ch].length;
+    }
+    outPlanes.push(plane);
+  }
+
+  // Trim processing latency
+  const trimStart = Math.min(latency, totalOutFrames);
+  const trimEnd = Math.min(trimStart + expectedFrames, totalOutFrames);
+  const outFrames = trimEnd - trimStart;
+
+  // Re-interleave trimmed output
+  const outSamples = new Float32Array(outFrames * numChannels);
+  for (let i = 0; i < outFrames; i += 1) {
+    for (let ch = 0; ch < numChannels; ch += 1) {
+      outSamples[i * numChannels + ch] = outPlanes[ch][trimStart + i];
+    }
+  }
+  return outSamples;
 }
 
 export class PitchShiftNode extends BaseNode {
@@ -259,85 +475,21 @@ export class PitchShiftNode extends BaseNode {
       return { output: audio };
     }
     const bytes = await requireAudioBytes(audio, context);
-
-    const { createRubberbandWrapper } = await loadRubberband();
     const wav = await decodeAudioToWav(bytes);
     const { samples, sampleRate, numChannels } = wav;
     const frameSamples = Math.floor(samples.length / numChannels);
 
-    const CHUNK_SIZE = 8192;
-    const rb = createRubberbandWrapper({
+    const outSamples = await processWithRubberband({
+      samples,
       sampleRate,
-      channelCount: numChannels,
-      maxBufferSizeInFrames: CHUNK_SIZE,
-      options: {
-        processMode: "realtime",
-        engineMode: "finer",
-        pitchMode: "highquality"
-      }
+      numChannels,
+      optionBitmask:
+        RUBBERBAND_OPTION_PROCESS_REALTIME |
+        RUBBERBAND_OPTION_ENGINE_FINER |
+        RUBBERBAND_OPTION_PITCH_HIGH_QUALITY,
+      pitchScale: Math.pow(2, semitones / 12),
+      expectedFrames: frameSamples
     });
-
-    rb.requestPitchScale({ pitchScale: Math.pow(2, semitones / 12) });
-
-    // Deinterleave into per-channel planes
-    const planes: Float32Array[] = [];
-    for (let ch = 0; ch < numChannels; ch++) {
-      const plane = new Float32Array(frameSamples);
-      for (let i = 0; i < frameSamples; i++) {
-        plane[i] = samples[i * numChannels + ch];
-      }
-      planes.push(plane);
-    }
-
-    // Process in chunks, collecting output
-    const outputParts: Float32Array[][] = [];
-    const collectAvailable = () => {
-      let avail = rb.available();
-      while (avail > 0) {
-        const count = Math.min(avail, CHUNK_SIZE);
-        outputParts.push(rb.retrieve({ sampleCount: count }).planes);
-        avail = rb.available();
-      }
-    };
-
-    for (let offset = 0; offset < frameSamples; offset += CHUNK_SIZE) {
-      const end = Math.min(offset + CHUNK_SIZE, frameSamples);
-      const chunkPlanes = planes.map((p) => p.slice(offset, end));
-      rb.process({ audioData: { planes: chunkPlanes } });
-      collectAvailable();
-    }
-    rb.end();
-    collectAvailable();
-
-    // Concatenate output per channel
-    const totalOutFrames = outputParts.reduce(
-      (s, p) => s + p[0].length,
-      0
-    );
-    const outPlanes: Float32Array[] = [];
-    for (let ch = 0; ch < numChannels; ch++) {
-      const plane = new Float32Array(totalOutFrames);
-      let pos = 0;
-      for (const part of outputParts) {
-        plane.set(part[ch], pos);
-        pos += part[ch].length;
-      }
-      outPlanes.push(plane);
-    }
-
-    // Trim processing latency — pitch shift preserves duration
-    const latency = rb.latencyInSamples();
-    const trimStart = Math.min(latency, totalOutFrames);
-    const trimEnd = Math.min(trimStart + frameSamples, totalOutFrames);
-    const outFrames = trimEnd - trimStart;
-
-    // Re-interleave trimmed output
-    const outSamples = new Float32Array(outFrames * numChannels);
-    for (let i = 0; i < outFrames; i++) {
-      for (let ch = 0; ch < numChannels; ch++) {
-        outSamples[i * numChannels + ch] = outPlanes[ch][trimStart + i];
-      }
-    }
 
     return {
       output: audioRefFromWav(encodeWav(outSamples, sampleRate, numChannels))
@@ -390,87 +542,21 @@ export class TimeStretchNode extends BaseNode {
       return { output: audio };
     }
     const bytes = await requireAudioBytes(audio, context);
-
-    const { createRubberbandWrapper } = await loadRubberband();
     const wav = await decodeAudioToWav(bytes);
     const { samples, sampleRate, numChannels } = wav;
     const frameSamples = Math.floor(samples.length / numChannels);
 
-    const CHUNK_SIZE = 8192;
-    const rb = createRubberbandWrapper({
-      sampleRate,
-      channelCount: numChannels,
-      maxBufferSizeInFrames: CHUNK_SIZE,
-      options: {
-        processMode: "realtime",
-        engineMode: "finer"
-      }
-    });
-
     // Rubber Band timeRatio = output_duration / input_duration
     // rate > 1 means faster (shorter output), so timeRatio = 1 / rate
-    rb.requestTimeRatio({ timeRatio: 1 / rate });
-
-    // Deinterleave into per-channel planes
-    const planes: Float32Array[] = [];
-    for (let ch = 0; ch < numChannels; ch++) {
-      const plane = new Float32Array(frameSamples);
-      for (let i = 0; i < frameSamples; i++) {
-        plane[i] = samples[i * numChannels + ch];
-      }
-      planes.push(plane);
-    }
-
-    // Process in chunks, collecting output
-    const outputParts: Float32Array[][] = [];
-    const collectAvailable = () => {
-      let avail = rb.available();
-      while (avail > 0) {
-        const count = Math.min(avail, CHUNK_SIZE);
-        outputParts.push(rb.retrieve({ sampleCount: count }).planes);
-        avail = rb.available();
-      }
-    };
-
-    for (let offset = 0; offset < frameSamples; offset += CHUNK_SIZE) {
-      const end = Math.min(offset + CHUNK_SIZE, frameSamples);
-      const chunkPlanes = planes.map((p) => p.slice(offset, end));
-      rb.process({ audioData: { planes: chunkPlanes } });
-      collectAvailable();
-    }
-    rb.end();
-    collectAvailable();
-
-    // Concatenate output per channel
-    const totalOutFrames = outputParts.reduce(
-      (s, p) => s + p[0].length,
-      0
-    );
-    const outPlanes: Float32Array[] = [];
-    for (let ch = 0; ch < numChannels; ch++) {
-      const plane = new Float32Array(totalOutFrames);
-      let pos = 0;
-      for (const part of outputParts) {
-        plane.set(part[ch], pos);
-        pos += part[ch].length;
-      }
-      outPlanes.push(plane);
-    }
-
-    // Trim processing latency — expected output = input / rate
-    const latency = rb.latencyInSamples();
-    const expectedFrames = Math.round(frameSamples / rate);
-    const trimStart = Math.min(latency, totalOutFrames);
-    const trimEnd = Math.min(trimStart + expectedFrames, totalOutFrames);
-    const outFrames = trimEnd - trimStart;
-
-    // Re-interleave trimmed output
-    const outSamples = new Float32Array(outFrames * numChannels);
-    for (let i = 0; i < outFrames; i++) {
-      for (let ch = 0; ch < numChannels; ch++) {
-        outSamples[i * numChannels + ch] = outPlanes[ch][trimStart + i];
-      }
-    }
+    const outSamples = await processWithRubberband({
+      samples,
+      sampleRate,
+      numChannels,
+      optionBitmask:
+        RUBBERBAND_OPTION_PROCESS_REALTIME | RUBBERBAND_OPTION_ENGINE_FINER,
+      timeRatio: 1 / rate,
+      expectedFrames: Math.round(frameSamples / rate)
+    });
 
     return {
       output: audioRefFromWav(encodeWav(outSamples, sampleRate, numChannels))

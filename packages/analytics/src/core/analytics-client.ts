@@ -149,10 +149,12 @@ export function createAnalyticsClient(
     }
   };
 
-  const persistQueue = (): void => {
-    options.store.saveQueue(queue).catch(() => {
+  const persistQueue = async (): Promise<void> => {
+    try {
+      await options.store.saveQueue(queue);
+    } catch {
       // Storage full or unavailable: the queue still lives in memory.
-    });
+    }
   };
 
   const enabled = (): boolean =>
@@ -194,11 +196,13 @@ export function createAnalyticsClient(
   };
 
   const scheduleFlush = (): void => {
-    if (flushDelayMs === null || flushTimer !== null || isShutDown) return;
+    if (flushDelayMs === null || flushTimer !== null || !enabled()) return;
+    const backoffMs = nextAttemptAt - now().getTime();
+    const delay = backoffMs > 0 ? backoffMs : flushDelayMs;
     flushTimer = setTimeout(() => {
       flushTimer = null;
       void flush();
-    }, flushDelayMs);
+    }, delay);
     // Never keep a CLI or server process alive just to send analytics.
     const timer = flushTimer as { unref?: () => void };
     timer.unref?.();
@@ -229,7 +233,7 @@ export function createAnalyticsClient(
     }
     recent.push(envelope);
     if (recent.length > inspectLimit) recent = recent.slice(-inspectLimit);
-    persistQueue();
+    void persistQueue();
     scheduleFlush();
     notify();
   };
@@ -257,7 +261,7 @@ export function createAnalyticsClient(
     nextAttemptAt = 0;
     const sent = new Set(batch);
     queue = queue.filter((envelope) => !sent.has(envelope));
-    persistQueue();
+    await persistQueue();
     notify();
     return true;
   };
@@ -266,19 +270,27 @@ export function createAnalyticsClient(
     try {
       await ready;
       if (!enabled() || queue.length === 0) return;
-      if (!flushOptions.force && now().getTime() < nextAttemptAt) return;
-      if (flushing) return await flushing;
-      flushing = (async () => {
+      if (!flushOptions.force && now().getTime() < nextAttemptAt) {
+        if (!flushing) scheduleFlush();
+        return;
+      }
+      if (flushing) {
+        await flushing;
+        return;
+      }
+      const current = (async () => {
         for (let i = 0; i < MAX_BATCHES_PER_FLUSH && queue.length > 0; i++) {
           if (!enabled()) return;
           if (!(await sendOnce())) return;
         }
-      })();
-      await flushing;
+      })().finally(() => {
+        if (flushing === current) flushing = null;
+      });
+      flushing = current;
+      await current;
+      if (enabled() && queue.length > 0) scheduleFlush();
     } catch {
       // Analytics never surfaces an error to the product.
-    } finally {
-      flushing = null;
     }
   };
 
@@ -380,7 +392,11 @@ export function createAnalyticsClient(
           [category]: decision,
           updatedAt: now().toISOString()
         };
-        await options.store.saveConsent(consent);
+        try {
+          await options.store.saveConsent(consent);
+        } catch {
+          // The in-memory decision still applies for this session.
+        }
         if (category === "productAnalytics" && decision !== "granted") {
           await clearCollectedData();
         }

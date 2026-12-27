@@ -94,10 +94,32 @@ function goodbyeError(error: WireError | undefined, reason: string | undefined):
   return new DaemonError(error.code, error.message, error.data, error.retryable);
 }
 
-function connectSocket(path: string): Promise<Socket> {
+function connectSocket(path: string, signal?: AbortSignal): Promise<Socket> {
+  if (signal?.aborted) {
+    return Promise.reject(stopped());
+  }
   return new Promise((resolvePromise, rejectPromise) => {
+    let settled = false;
     const socket = createConnection({ path });
+    const onAbort = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      socket.removeAllListeners("connect");
+      socket.removeAllListeners("error");
+      socket.on("error", () => undefined);
+      socket.destroy();
+      rejectPromise(stopped());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     socket.once("connect", () => {
+      if (settled) {
+        socket.destroy();
+        return;
+      }
+      settled = true;
+      signal?.removeEventListener("abort", onAbort);
       socket.removeAllListeners("error");
       // A socket error with no listener would end the process. The handshake
       // and the client see the close that follows it.
@@ -105,6 +127,11 @@ function connectSocket(path: string): Promise<Socket> {
       resolvePromise(socket);
     });
     socket.once("error", (error: NodeJS.ErrnoException) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      signal?.removeEventListener("abort", onAbort);
       socket.destroy();
       if (error.code === "ENOENT" || error.code === "ECONNREFUSED") {
         rejectPromise(new DaemonError(NOT_LISTENING, `no daemon listens at ${path}`));
@@ -135,13 +162,24 @@ interface FirstFrame {
 // The first frame after hello and the bytes after it, or an error. The rest
 // is not decoded: after welcome it has other bounds (4.2). Leaves the socket paused.
 function readFirstFrame(socket: DaemonSocket, decoder: FrameDecoder, signal: AbortSignal | undefined): Promise<FirstFrame> {
+  if (signal?.aborted) {
+    return Promise.reject(stopped());
+  }
+  if (socket.destroyed) {
+    return Promise.reject(new DaemonError(ClientErrorCode.offline, "the daemon closed the connection before welcome", undefined, true));
+  }
   return new Promise((resolvePromise, rejectPromise) => {
+    let settled = false;
     const closedEarly = (): void =>
       done(new DaemonError(ClientErrorCode.offline, "the daemon closed the connection before welcome", undefined, true));
     const onAbort = (): void => done(stopped());
     const timer = setTimeout(closedEarly, HANDSHAKE_TIMEOUT_MS);
     signal?.addEventListener("abort", onAbort, { once: true });
     function done(outcome: FirstFrame | DaemonError): void {
+      if (settled) {
+        return;
+      }
+      settled = true;
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       socket.pause();
@@ -179,7 +217,13 @@ export async function handshake(
   signal?: AbortSignal,
   connectWindowsPipe?: WindowsPipeConnector
 ): Promise<Connected> {
+  if (signal?.aborted) {
+    throw stopped();
+  }
   await checkEndpointDir(endpoint.socketDir);
+  if (signal?.aborted) {
+    throw stopped();
+  }
   const isWindowsPipe = process.platform === "win32" || isNamedPipePath(endpoint.socket);
   let socket: DaemonSocket;
   if (isWindowsPipe) {
@@ -189,11 +233,20 @@ export async function handshake(
       connectWindowsPipe ?? ((pipePath, opts) => connectVerifiedWindowsPipe(pipePath, opts));
     socket = await connector(endpoint.socket, { signal });
   } else {
-    socket = await connectSocket(endpoint.socket);
+    socket = await connectSocket(endpoint.socket, signal);
   }
   try {
+    if (signal?.aborted) {
+      throw stopped();
+    }
     if (!isWindowsPipe) {
       await checkSocketOwner(endpoint.socket, process.platform);
+    }
+    if (signal?.aborted) {
+      throw stopped();
+    }
+    if (socket.destroyed) {
+      throw new DaemonError(ClientErrorCode.offline, "the daemon closed the connection before welcome", undefined, true);
     }
     const decoder = new FrameDecoder(boundsBeforeWelcome());
     socket.write(encodeFrame({ type: FrameType.hello, header: helloHeader(hello), payload: new Uint8Array() }, boundsBeforeWelcome()));
@@ -277,34 +330,75 @@ export async function requestRetire(
   signal?: AbortSignal,
   connectWindowsPipe?: WindowsPipeConnector
 ): Promise<RetireOutcome> {
-  await checkEndpointDir(endpoint.socketDir);
+  const deadline = performance.now() + Math.max(1, timeoutMs);
   const isWindowsPipe = process.platform === "win32" || isNamedPipePath(endpoint.socket);
-  let socket: DaemonSocket;
-  try {
-    if (isWindowsPipe) {
-      const connector =
-        connectWindowsPipe ?? ((pipePath, opts) => connectVerifiedWindowsPipe(pipePath, opts));
-      socket = await connector(endpoint.socket, { signal });
-    } else {
-      socket = await connectSocket(endpoint.socket);
+  let socket: DaemonSocket | undefined;
+  for (;;) {
+    if (signal?.aborted) {
+      throw stopped();
     }
-  } catch (error) {
-    if (error instanceof DaemonError && error.code === NOT_LISTENING) {
+    try {
+      await checkEndpointDir(endpoint.socketDir);
+      if (signal?.aborted) {
+        throw stopped();
+      }
+      if (isWindowsPipe) {
+        const connector =
+          connectWindowsPipe ?? ((pipePath, opts) => connectVerifiedWindowsPipe(pipePath, opts));
+        socket = await connector(endpoint.socket, { signal });
+      } else {
+        socket = await connectSocket(endpoint.socket, signal);
+      }
+      if (signal?.aborted) {
+        throw stopped();
+      }
+      if (!isWindowsPipe) {
+        await checkSocketOwner(endpoint.socket, process.platform);
+      }
+      break;
+    } catch (error) {
+      socket?.destroy();
+      socket = undefined;
+      if (error instanceof DaemonError && error.code === NOT_LISTENING) {
+        return { outcome: "retired" };
+      }
+      if (error instanceof DaemonError && error.code === BACKLOG_FULL) {
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) {
+          return { outcome: "timeout" };
+        }
+        await pause(Math.min(BACKLOG_WAIT_MS, remaining), signal);
+        continue;
+      }
+      throw error;
+    }
+  }
+  const activeSocket = socket;
+  try {
+    if (signal?.aborted) {
+      throw stopped();
+    }
+    if (activeSocket.destroyed) {
       return { outcome: "retired" };
     }
-    throw error;
-  }
-  try {
-    if (!isWindowsPipe) {
-      await checkSocketOwner(endpoint.socket, process.platform);
-    }
     const decoder = new FrameDecoder(boundsBeforeWelcome());
-    socket.write(
+    activeSocket.write(
       encodeFrame(
         { type: FrameType.retire, header: retireHeader(successorVersion, "upgrade"), payload: new Uint8Array() },
         boundsBeforeWelcome()
       )
     );
+    if (signal?.aborted) {
+      throw stopped();
+    }
+    if (activeSocket.destroyed) {
+      return { outcome: "retired" };
+    }
+    const remainingMs = deadline - performance.now();
+    if (remainingMs <= 0) {
+      activeSocket.destroy();
+      return { outcome: "timeout" };
+    }
     return await new Promise<RetireOutcome>((resolvePromise, rejectPromise) => {
       let settled = false;
       const finish = (outcome: RetireOutcome | Error): void => {
@@ -312,17 +406,17 @@ export async function requestRetire(
         settled = true;
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
-        socket.removeListener("data", onData);
-        socket.removeListener("close", onClose);
-        socket.removeListener("end", onClose);
-        socket.removeListener("error", onClose);
-        socket.destroy();
+        activeSocket.removeListener("data", onData);
+        activeSocket.removeListener("close", onClose);
+        activeSocket.removeListener("end", onClose);
+        activeSocket.removeListener("error", onClose);
+        activeSocket.destroy();
         if (outcome instanceof Error) rejectPromise(outcome);
         else resolvePromise(outcome);
       };
       const onClose = (): void => finish({ outcome: "retired" });
       const onAbort = (): void => finish(stopped());
-      const timer = setTimeout(() => finish({ outcome: "timeout" }), Math.max(1, timeoutMs));
+      const timer = setTimeout(() => finish({ outcome: "timeout" }), Math.max(1, remainingMs));
       signal?.addEventListener("abort", onAbort, { once: true });
       const onData = (chunk: Buffer): void => {
         let frames: Frame[];
@@ -345,13 +439,13 @@ export async function requestRetire(
           }
         }
       };
-      socket.on("data", onData);
-      socket.once("end", onClose);
-      socket.once("close", onClose);
-      socket.once("error", onClose);
+      activeSocket.on("data", onData);
+      activeSocket.once("end", onClose);
+      activeSocket.once("close", onClose);
+      activeSocket.once("error", onClose);
     });
   } catch (error) {
-    socket.destroy();
+    activeSocket.destroy();
     throw error;
   }
 }

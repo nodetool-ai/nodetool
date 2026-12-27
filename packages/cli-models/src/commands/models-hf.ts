@@ -17,11 +17,12 @@ import {
   searchHfHub,
   type DownloadUpdate
 } from "@nodetool-ai/huggingface";
-import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
+import { closeLocalDb, setupLocalDb } from "@nodetool-ai/cli-local/local-db";
 import { resolveLocalSecret } from "@nodetool-ai/cli-local/local-secrets";
 
 import { asJson, printTable } from "@nodetool-ai/cli-common/commands/output";
 import { parseNumericOption } from "@nodetool-ai/cli-common/numeric-options";
+import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
 
 // ---------------------------------------------------------------------------
 // Formatting helpers
@@ -42,12 +43,20 @@ function formatBytes(n: number | null | undefined): string {
 /** parseInt read "5abc" as 5 and "1.5" as 1: a limit must be a whole number. */
 function parseLimit(raw: string | undefined): number | undefined {
   if (raw === undefined) return undefined;
-  try {
-    return parseNumericOption(raw, "--limit", { integer: true, min: 1 });
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exit(1);
-  }
+  return parseNumericOption(raw, "--limit", { integer: true, min: 1 });
+}
+
+export type HfCommandFailHandler = (
+  cause: unknown,
+  json?: boolean
+) => Promise<never>;
+
+async function defaultFailCommand(
+  cause: unknown,
+  json?: boolean
+): Promise<never> {
+  await closeLocalDb().catch(() => undefined);
+  process.exit(printCommandError(cause, json));
 }
 
 function collectOption(value: string, previous: string[] | undefined): string[] {
@@ -72,12 +81,15 @@ export async function cliHfEndpoint(): Promise<string> {
 // Registration
 // ---------------------------------------------------------------------------
 
-export function registerHfCommands(models: Command): void {
+export function registerHfCommands(
+  models: Command,
+  onError: HfCommandFailHandler = defaultFailCommand
+): void {
   registerHfTypes(models);
-  registerListHf(models);
-  registerListHfAll(models);
-  registerHfCache(models);
-  registerDownloadHf(models);
+  registerListHf(models, onError);
+  registerListHfAll(models, onError);
+  registerHfCache(models, onError);
+  registerDownloadHf(models, onError);
 }
 
 // ---------------------------------------------------------------------------
@@ -112,7 +124,10 @@ function registerHfTypes(models: Command): void {
 // list-hf
 // ---------------------------------------------------------------------------
 
-function registerListHf(models: Command): void {
+function registerListHf(
+  models: Command,
+  onError: HfCommandFailHandler
+): void {
   models
     .command("list-hf <model_type>")
     .description(
@@ -148,8 +163,7 @@ function registerListHf(models: Command): void {
             }))
           );
         } catch (e) {
-          console.error(String(e instanceof Error ? e.message : e));
-          process.exit(1);
+          await onError(e, opts.json);
         }
       }
     );
@@ -159,7 +173,10 @@ function registerListHf(models: Command): void {
 // list-hf-all
 // ---------------------------------------------------------------------------
 
-function registerListHfAll(models: Command): void {
+function registerListHfAll(
+  models: Command,
+  onError: HfCommandFailHandler
+): void {
   models
     .command("list-hf-all")
     .description(
@@ -193,8 +210,7 @@ function registerListHfAll(models: Command): void {
             }))
           );
         } catch (e) {
-          console.error(String(e instanceof Error ? e.message : e));
-          process.exit(1);
+          await onError(e, opts.json);
         }
       }
     );
@@ -204,7 +220,10 @@ function registerListHfAll(models: Command): void {
 // hf-cache
 // ---------------------------------------------------------------------------
 
-function registerHfCache(models: Command): void {
+function registerHfCache(
+  models: Command,
+  onError: HfCommandFailHandler
+): void {
   models
     .command("hf-cache")
     .description("List HuggingFace cache entries on the local machine")
@@ -238,8 +257,7 @@ function registerHfCache(models: Command): void {
             }))
           );
         } catch (e) {
-          console.error(String(e instanceof Error ? e.message : e));
-          process.exit(1);
+          await onError(e, opts.json);
         }
       }
     );
@@ -249,7 +267,10 @@ function registerHfCache(models: Command): void {
 // download-hf
 // ---------------------------------------------------------------------------
 
-function registerDownloadHf(models: Command): void {
+function registerDownloadHf(
+  models: Command,
+  onError: HfCommandFailHandler
+): void {
   models
     .command("download-hf")
     .description(
@@ -311,13 +332,11 @@ function registerDownloadHf(models: Command): void {
             onProgress: render
           });
           if (errorMessage) {
-            console.error(errorMessage);
-            process.exit(1);
+            throw new Error(errorMessage);
           }
           console.log(`Downloaded '${opts.repoId}'`);
         } catch (e) {
-          console.error(String(e instanceof Error ? e.message : e));
-          process.exit(1);
+          await onError(e);
         }
       }
     );

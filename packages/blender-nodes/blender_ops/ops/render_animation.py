@@ -289,10 +289,11 @@ def _place_orbit_camera(camera_obj, center, radius, camera_params, aspect):
     against the wrong sensor axis renders the model at a different size than
     the still `render_image` draws from the same camera params.
     """
-    location, framing = orbit_location(center, radius, camera_params, aspect)
+    target = _target_of(center, camera_params)
+    location, framing = orbit_location(target, radius, camera_params, aspect)
     camera_obj.location = location
     apply_camera_lens(camera_obj.data, camera_params["fov"], framing)
-    aim_camera(camera_obj, _target_of(center, camera_params))
+    aim_camera(camera_obj, target)
 
 
 def _run_sampled(job, workdir, params, frame_times):
@@ -321,12 +322,28 @@ def _run_sampled(job, workdir, params, frame_times):
 
     mode = params.get("camera_mode", "auto")
     first = cameras[0] if cameras else params
+    using_orbit = False
     if mode == "scene":
         camera_obj = _scene_camera(scene, first.get("scene_camera_name"))
     elif mode == "free":
         camera_obj = make_free_camera(scene, center, radius, first)
+    elif mode == "orbit":
+        camera_obj = make_orbit_camera(
+            scene, _target_of(center, first), radius, first, aspect
+        )
+        using_orbit = True
+    elif mode == "auto":
+        model_cameras = scene_cameras(scene)
+        if model_cameras:
+            name = first.get("scene_camera_name")
+            camera_obj = _scene_camera(scene, name) if name else model_cameras[0]
+        else:
+            camera_obj = make_orbit_camera(
+                scene, _target_of(center, first), radius, first, aspect
+            )
+            using_orbit = True
     else:
-        camera_obj = make_orbit_camera(scene, center, radius, first, aspect)
+        raise BadJob("unknown camera_mode %r" % (mode,))
     scene.camera = camera_obj
 
     # Lights are placed once, from the first frame's camera, exactly as the
@@ -359,7 +376,7 @@ def _run_sampled(job, workdir, params, frame_times):
         scene.frame_set(whole, subframe=exact - whole)
         if cameras and mode == "free":
             place_free_camera(camera_obj, center, radius, cameras[index])
-        elif cameras and mode != "scene":
+        elif cameras and using_orbit:
             _place_orbit_camera(camera_obj, center, radius, cameras[index], aspect)
         locations.append(tuple(round(value, 6) for value in camera_obj.location))
         scene.render.filepath = os.path.join(workdir, file_name)

@@ -49,19 +49,27 @@ export interface DecodedWav {
  * an error is thrown — callers should pre-convert.
  */
 export function decodeWav(bytes: Uint8Array): DecodedWav {
+  if (bytes.byteLength < 12) {
+    throw new Error("Not a WAV file (header too short)");
+  }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (
     view.getUint8(0) !== 0x52 ||
     view.getUint8(1) !== 0x49 ||
     view.getUint8(2) !== 0x46 ||
-    view.getUint8(3) !== 0x46
+    view.getUint8(3) !== 0x46 ||
+    view.getUint8(8) !== 0x57 ||
+    view.getUint8(9) !== 0x41 ||
+    view.getUint8(10) !== 0x56 ||
+    view.getUint8(11) !== 0x45
   ) {
-    throw new Error("Not a WAV file (missing RIFF header)");
+    throw new Error("Not a WAV file (missing RIFF/WAVE header)");
   }
 
   // Walk chunks to find "fmt " and "data".
   let offset = 12;
   let fmtOffset = -1;
+  let fmtSize = 0;
   let dataOffset = -1;
   let dataSize = 0;
   while (offset + 8 <= bytes.length) {
@@ -72,8 +80,10 @@ export function decodeWav(bytes: Uint8Array): DecodedWav {
       view.getUint8(offset + 3)
     );
     const chunkSize = view.getUint32(offset + 4, true);
-    if (chunkId === "fmt ") fmtOffset = offset + 8;
-    else if (chunkId === "data") {
+    if (chunkId === "fmt ") {
+      fmtOffset = offset + 8;
+      fmtSize = chunkSize;
+    } else if (chunkId === "data") {
       dataOffset = offset + 8;
       dataSize = chunkSize;
       break;
@@ -83,11 +93,21 @@ export function decodeWav(bytes: Uint8Array): DecodedWav {
   if (fmtOffset < 0 || dataOffset < 0) {
     throw new Error("WAV missing fmt or data chunk");
   }
+  if (fmtSize < 16 || fmtOffset + 16 > bytes.length) {
+    throw new Error("WAV fmt chunk is truncated");
+  }
 
   const audioFormat = view.getUint16(fmtOffset, true);
   const numChannels = view.getUint16(fmtOffset + 2, true);
   const sampleRate = view.getUint32(fmtOffset + 4, true);
   const bitsPerSample = view.getUint16(fmtOffset + 14, true);
+
+  if (numChannels <= 0) {
+    throw new Error(`Invalid WAV channel count: ${numChannels}`);
+  }
+  if (sampleRate <= 0) {
+    throw new Error(`Invalid WAV sample rate: ${sampleRate}`);
+  }
 
   const isPcm = audioFormat === 1 && (bitsPerSample === 16 || bitsPerSample === 8);
   const isFloat = audioFormat === 3 && bitsPerSample === 32;
@@ -134,7 +154,13 @@ export function resampleLinear(
   fromRate: number,
   toRate: number
 ): Float32Array {
-  if (fromRate === toRate) return samples;
+  if (!Number.isFinite(fromRate) || fromRate <= 0) {
+    throw new Error(`Invalid source sample rate: ${fromRate}`);
+  }
+  if (!Number.isFinite(toRate) || toRate <= 0) {
+    throw new Error(`Invalid target sample rate: ${toRate}`);
+  }
+  if (fromRate === toRate || samples.length === 0) return samples;
   const ratio = fromRate / toRate;
   const outLen = Math.floor(samples.length / ratio);
   const out = new Float32Array(outLen);

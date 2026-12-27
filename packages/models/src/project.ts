@@ -529,10 +529,10 @@ export class Project extends DBModel {
     userId: string,
     id: string
   ): Promise<Project | null> {
-    return changingAccess([{ kind: "project", id }], async () => {
-      const row = await Project.findOwnedIncludingDeleted(userId, id);
-      if (!row || row.kind === PERSONAL_PROJECT_KIND) return null;
-      if (row.deleted_at) return row;
+    const row = await Project.findOwnedIncludingDeleted(userId, id);
+    if (!row || row.kind === PERSONAL_PROJECT_KIND) return null;
+    if (row.deleted_at) return row;
+    return changingAccess([{ kind: "project", id: row.id }], async () => {
       const now = new Date().toISOString();
       const db = getPortableDb();
       const [updated] = await db
@@ -751,14 +751,13 @@ export class Project extends DBModel {
 
   /** Delete all project-owned rows and leave a tombstone for late run writes. */
   static async deleteOwned(userId: string, id: string): Promise<boolean> {
+    // `get` resolves a short resource id. Every write below must use the full
+    // id, or it matches no row and the delete silently does nothing.
+    const row = await Project.findOwnedIncludingDeleted(userId, id);
+    if (!row || row.kind === PERSONAL_PROJECT_KIND) return false;
+    const projectId = row.id;
     return withTransaction(() =>
-      changingAccess([{ kind: "project", id }], async () => {
-        // `get` resolves a short resource id. Every write below must use the full
-        // id, or it matches no row and the delete silently does nothing.
-        const row = await Project.findOwnedIncludingDeleted(userId, id);
-        if (!row) return false;
-        if (row.kind === PERSONAL_PROJECT_KIND) return false;
-        const projectId = row.id;
+      changingAccess([{ kind: "project", id: projectId }], async () => {
         const db = getPortableDb();
         const now = new Date().toISOString();
         await Project.tombstoneOwned(userId, projectId);

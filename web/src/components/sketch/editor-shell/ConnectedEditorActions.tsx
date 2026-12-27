@@ -29,6 +29,7 @@ import {
   ToolbarIconButton,
   AssistantToggle
 } from "../../ui_primitives";
+import { isGuestPage } from "../../../lib/guestSession";
 import { useSketchStore, SKETCH_ZOOM_MIN, SKETCH_ZOOM_MAX } from "../state";
 import { useSketchSessionStore } from "../../../stores/sketch/SketchSessionStore";
 import { useSketchCanvasRefStore } from "../../../stores/sketch/SketchCanvasRefStore";
@@ -255,7 +256,7 @@ export const useEditorActionParts = ({
     </>
   ) : null;
 
-  const assistant = (
+  const assistant = isGuestPage() ? null : (
     <AssistantToggle
       open={assistantPanelOpen}
       onToggle={handleAssistant}

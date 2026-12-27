@@ -17,6 +17,7 @@
     { "path": "../data-nodes" },
     { "path": "../document-nodes" },
     { "path": "../game-nodes" },
+    { "path": "../game-renderer" },
     { "path": "../image-nodes" },
     { "path": "../audio-nodes" },
     { "path": "../video-nodes" },

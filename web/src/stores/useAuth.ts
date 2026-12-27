@@ -17,6 +17,11 @@ import {
   startSsoLogin,
   type SsoUser
 } from "../lib/ssoSession";
+import {
+  getGuestSession,
+  isGuestPage,
+  leaveAsGuest
+} from "../lib/guestSession";
 import { getBuildEnv } from "../lib/buildEnv";
 import { CLOUD_WINDOW } from "../lib/cloud/cloudWindow";
 import {
@@ -158,6 +163,20 @@ export const useAuth = create<LoginStore>((set, get) => ({
         state: "logged_in",
         session: null,
         user: { id: CLOUD_WINDOW.account },
+        error: null,
+        _authSubscription: null
+      });
+      return;
+    }
+
+    if (isGuestPage()) {
+      // Never the local user or an account signed in to this browser: the
+      // page acts with the guest's own session in every auth mode.
+      const guest = getGuestSession();
+      set({
+        state: guest ? "logged_in" : "logged_out",
+        session: null,
+        user: guest ? { id: guest.user.id, name: guest.user.name } : null,
         error: null,
         _authSubscription: null
       });
@@ -362,6 +381,10 @@ export const useAuth = create<LoginStore>((set, get) => ({
    * Signs the user out using Supabase.
    */
   signOut: async () => {
+    if (isGuestPage()) {
+      await leaveAsGuest();
+      return;
+    }
     if (isSsoMode()) {
       clearSsoSession();
       set({ session: null, user: null, state: "logged_out", error: null });

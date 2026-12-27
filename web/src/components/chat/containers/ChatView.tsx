@@ -266,6 +266,8 @@ type ChatViewProps = {
 export interface ChatAutoSend {
   prompt: string;
   claim: () => boolean;
+  /** Told once whether the claimed prompt reached the server. */
+  onSettled?: (sent: boolean) => void;
 }
 
 /**
@@ -404,14 +406,19 @@ const ChatView = ({
   );
 
   const autoSentRef = useRef<ChatAutoSend | null>(null);
-  const autoSendReady = status === "connected" && isModelSelected(model);
+  // A failed turn leaves the thread in "error" until the next send, so waiting
+  // for "connected" there would hold the prompt forever.
+  const autoSendReady =
+    (status === "connected" || status === "error") && isModelSelected(model);
   useEffect(() => {
     if (!autoSend || !autoSendReady || autoSentRef.current === autoSend) {
       return;
     }
     autoSentRef.current = autoSend;
     if (autoSend.claim()) {
-      void handleSendMessage([{ type: "text", text: autoSend.prompt }]);
+      void handleSendMessage([{ type: "text", text: autoSend.prompt }]).then(
+        (sent) => autoSend.onSettled?.(sent)
+      );
     }
   }, [autoSend, autoSendReady, handleSendMessage]);
 

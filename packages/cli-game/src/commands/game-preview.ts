@@ -11,15 +11,16 @@
  * The server is plain `node:http`. It serves a shell page, a status route, and
  * the files of the current build under `/play/<build>/`.
  */
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, open, readFile, rm, type FileHandle } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { Command } from "commander";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
 import { isString } from "@nodetool-ai/cli-common/predicates";
+import { hasPreviewAccess, isLoopbackHost, previewToken } from "@nodetool-ai/cli-common/preview-access";
 
 export const DEFAULT_GAME_PREVIEW_PORT = 7791;
 
@@ -70,25 +71,6 @@ const CONTENT_TYPES: Record<string, string> = {
   ".otf": "font/otf"
 };
 
-/** Whether `host` only accepts connections from this machine. */
-export function isLoopbackHost(host: string): boolean {
-  return host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
-}
-
-function sameToken(given: string, expected: string): boolean {
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function cookieToken(req: IncomingMessage): string | undefined {
-  for (const part of (req.headers.cookie ?? "").split(";")) {
-    const [name, ...rest] = part.trim().split("=");
-    if (name === COOKIE) return decodeURIComponent(rest.join("="));
-  }
-  return undefined;
-}
-
 /**
  * Rebuild the game when its file changes. Builds run one at a time; a change
  * that lands during a build is picked up by the next check.
@@ -96,6 +78,7 @@ function cookieToken(req: IncomingMessage): string | undefined {
 export class GamePreviewBuilder<D> {
   status: GamePreviewStatus = { build: 0, state: "building", errors: [], updatedAt: new Date().toISOString() };
   private lastHash: string | null = null;
+  private statusBeforeReadError: GamePreviewStatus | null = null;
   private running: Promise<void> | null = null;
   private readonly dirs = new Map<number, string>();
 
@@ -128,11 +111,19 @@ export class GamePreviewBuilder<D> {
       bytes = await readFile(this.file);
     } catch (error) {
       this.log(`Cannot read ${this.file}: ${error instanceof Error ? error.message : String(error)}`);
+      this.statusBeforeReadError ??= this.status;
       this.set("failed", [`The game file cannot be read. See the terminal for the error.`]);
       return;
     }
     const hash = createHash("sha256").update(bytes).digest("hex");
-    if (hash === this.lastHash) return;
+    if (hash === this.lastHash) {
+      if (this.statusBeforeReadError !== null) {
+        this.status = { ...this.statusBeforeReadError, updatedAt: new Date().toISOString() };
+        this.statusBeforeReadError = null;
+      }
+      return;
+    }
+    this.statusBeforeReadError = null;
     this.lastHash = hash;
     this.set("building");
     let loaded: { document: D | null; errors: string[] };
@@ -254,23 +245,21 @@ export function createGamePreviewHandler(options: GamePreviewServerOptions): (re
     send(res, status, JSON.stringify({ error: message }), "application/json; charset=utf-8");
 
   return async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://preview.invalid");
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://preview.invalid");
+    } catch {
+      sendError(res, 400, "The request URL is not valid.");
+      return;
+    }
     try {
       if (req.method !== "GET" && req.method !== "HEAD") {
         sendError(res, 405, "The preview server only answers GET.");
         return;
       }
-      if (options.token !== undefined) {
-        const given = url.searchParams.get("token");
-        if (given !== null && sameToken(given, options.token)) {
-          res.setHeader("Set-Cookie", `${COOKIE}=${encodeURIComponent(options.token)}; HttpOnly; SameSite=Strict; Path=/`);
-        } else {
-          const cookie = cookieToken(req);
-          if (cookie === undefined || !sameToken(cookie, options.token)) {
-            sendError(res, 401, "Open the URL the preview command printed: it carries the access token.");
+      if (options.token !== undefined && !hasPreviewAccess(req, res, url, options.token, COOKIE)) {
+        sendError(res, 401, "Open the URL the preview command printed: it carries the access token.");
             return;
-          }
-        }
       }
       if (url.pathname === "/") {
         send(res, 200, shellPage(options.name), "text/html; charset=utf-8");
@@ -298,26 +287,51 @@ export function createGamePreviewHandler(options: GamePreviewServerOptions): (re
         sendError(res, 404, `No route for ${url.pathname}.`);
         return;
       }
-      const info = await stat(file).catch(() => undefined);
-      if (!info?.isFile()) {
-        sendError(res, 404, `No file ${relative} in build ${match[1]}.`);
-        return;
+      let handle: FileHandle | undefined;
+      try {
+        handle = await open(file, "r");
+        const info = await handle.stat();
+        if (!info.isFile()) {
+          await handle.close();
+          handle = undefined;
+          sendError(res, 404, `No file ${relative} in build ${match[1]}.`);
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream",
+          "Content-Length": String(info.size),
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff"
+        });
+        if (req.method === "HEAD") {
+          await handle.close();
+          handle = undefined;
+          res.end();
+          return;
+        }
+        const stream = handle.createReadStream();
+        handle = undefined;
+        await pipeline(stream, res);
+      } catch (error) {
+        if (handle !== undefined) {
+          await handle.close().catch(() => {});
+        }
+        const code = error instanceof Error && "code" in error ? error.code : undefined;
+        if (code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR") {
+          if (!res.headersSent) {
+            sendError(res, 404, `No file ${relative} in build ${match[1]}.`);
+          }
+          return;
+        }
+        if (code === "ERR_STREAM_PREMATURE_CLOSE") {
+          return;
+        }
+        throw error;
       }
-      res.writeHead(200, {
-        "Content-Type": CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream",
-        "Content-Length": String(info.size),
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff"
-      });
-      if (req.method === "HEAD") {
-        res.end();
-        return;
-      }
-      createReadStream(file).pipe(res);
     } catch (error) {
       log(`Error on ${url.pathname}: ${error instanceof Error ? error.message : String(error)}`);
       if (!res.headersSent) sendError(res, 500, "The preview failed. The terminal running nodetool game preview shows the error.");
-      else res.end();
+      else if (!res.destroyed) res.end();
     }
   };
 }
@@ -326,7 +340,17 @@ export async function startGamePreviewServer(
   options: GamePreviewServerOptions & { host: string; port: number }
 ): Promise<{ server: Server; url: string; port: number; close: () => Promise<void> }> {
   const handler = createGamePreviewHandler(options);
-  const server = createServer((req, res) => { void handler(req, res); });
+  const server = createServer((req, res) => {
+    void handler(req, res).catch((error: unknown) => {
+      options.onLog?.(`Error on ${req.url ?? "/"}: ${error instanceof Error ? error.message : String(error)}`);
+      if (!res.headersSent) {
+        res.writeHead(500, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+        res.end(JSON.stringify({ error: "The preview failed. The terminal running nodetool game preview shows the error." }));
+      } else if (!res.destroyed) {
+        res.end();
+      }
+    });
+  });
   await new Promise<void>((resolveListen, reject) => {
     server.once("error", reject);
     server.listen(options.port, options.host, () => {
@@ -369,10 +393,7 @@ export function registerGamePreviewCommand<D>(game: Command, deps: GamePreviewDe
         if (!Number.isInteger(port) || port < 0 || port > 65535) {
           throw new Error(`--port must be a whole number from 0 to 65535 (got "${options.port}").`);
         }
-        if (options.token !== undefined && options.token.trim() === "") {
-          throw new Error("--token must not be empty.");
-        }
-        const token = options.token ?? (isLoopbackHost(options.host) ? undefined : randomBytes(16).toString("hex"));
+        const token = previewToken(options.host, options.token);
         const file = resolve(path);
         const workDir = await mkdtemp(join(tmpdir(), "nodetool-game-preview-"));
         const log = (line: string): void => { process.stderr.write(`${line}\n`); };

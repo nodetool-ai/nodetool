@@ -53,6 +53,8 @@ interface ScriptSurfaceProps {
   active: boolean;
   /** The workspace tab, whose document bar tops the surface. */
   tab: WorkspaceTab;
+  /** Leave out the assistant, for a host that runs no agent. */
+  hideAssistant?: boolean;
 }
 
 type DockTab = "cast" | "assistant";
@@ -68,7 +70,13 @@ type DockTab = "cast" | "assistant";
  * The document bar spans the surface. The pane fills it with the save status,
  * history and actions; the surface adds the Cast and Assistant toggles.
  */
-const ScriptSurface = ({ refId, mode, active, tab }: ScriptSurfaceProps) => {
+const ScriptSurface = ({
+  refId,
+  mode,
+  active,
+  tab,
+  hideAssistant = false
+}: ScriptSurfaceProps) => {
   const { t } = useTranslation();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -80,6 +88,7 @@ const ScriptSurface = ({ refId, mode, active, tab }: ScriptSurfaceProps) => {
   const title = useScriptTitle(refId);
   const cast = useScriptCast(refId);
   const readOnly = mode === "view";
+  const assistantAvailable = !readOnly && !hideAssistant;
   const [dockTab, setDockTab] = useState<DockTab>("cast");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [castOpen, setCastOpen] = useState(true);
@@ -152,7 +161,7 @@ const ScriptSurface = ({ refId, mode, active, tab }: ScriptSurfaceProps) => {
             aria-pressed={castOpen}
             onClick={() => setCastOpen((open) => !open)}
           />
-          {!readOnly && (
+          {assistantAvailable && (
             <AssistantToggle
               open={assistantOpen}
               onToggle={() => setAssistantOpen((open) => !open)}
@@ -160,7 +169,7 @@ const ScriptSurface = ({ refId, mode, active, tab }: ScriptSurfaceProps) => {
           )}
         </>
       ),
-    [isMobile, castOpen, assistantOpen, readOnly, t]
+    [isMobile, castOpen, assistantOpen, assistantAvailable, t]
   );
   const { host: barHost, render: documentBar } = useDocumentBarHost(
     tab,
@@ -258,14 +267,16 @@ const ScriptSurface = ({ refId, mode, active, tab }: ScriptSurfaceProps) => {
               >
                 {t("i18n-next51.script.cast")}
               </EditorButton>
-              <EditorButton
-                size="small"
-                variant="contained"
-                startIcon={<AutoAwesomeIcon />}
-                onClick={() => openSheet("assistant")}
-              >
-                {t("i18n-next51.script.assistant")}
-              </EditorButton>
+              {assistantAvailable && (
+                <EditorButton
+                  size="small"
+                  variant="contained"
+                  startIcon={<AutoAwesomeIcon />}
+                  onClick={() => openSheet("assistant")}
+                >
+                  {t("i18n-next51.script.assistant")}
+                </EditorButton>
+              )}
             </FlexRow>
             <MobileBottomSheet
               open={sheetOpen}
@@ -276,7 +287,7 @@ const ScriptSurface = ({ refId, mode, active, tab }: ScriptSurfaceProps) => {
                   ? t("i18n-next51.script.cast")
                   : t("i18n-next51.script.assistant")
               }
-              headerExtras={dockTabGroup}
+              headerExtras={assistantAvailable ? dockTabGroup : undefined}
               ariaLabel={t("i18n-next51.script.castAndAssistant")}
             >
               <FlexColumn
@@ -331,7 +342,7 @@ const ScriptSurface = ({ refId, mode, active, tab }: ScriptSurfaceProps) => {
           active={active}
           documentBar={documentBar}
         />
-        {!readOnly && assistantOpen && (
+        {assistantAvailable && assistantOpen && (
           <ResizableSideDock
             storageKey="script_assistant"
             ariaLabel={t("i18n-next51.script.resizeAssistant")}

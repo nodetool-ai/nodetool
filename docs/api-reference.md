@@ -123,6 +123,8 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Workflows | `/api/shared-workflows/{token}`   | `GET`             | none (the token is the credential)             | no                          | A workflow's name, description, tags, and graph behind a public share link |
 | Storyboards | `/api/shared-storyboards/{token}` | `GET`           | none (the token is the credential)             | no                          | A storyboard's name, aspect ratio, and shots behind a review link |
 | Storyboards | `/api/shared-storyboards/{token}/shots/{shotId}/still` and `.../clip` | `GET` | none (the token is the credential) | byte ranges | The current still or clip of one shot behind a review link |
+| Guests    | `/api/guest/links/{link}`         | `GET`             | none (the signed link is the credential)      | no                          | The type, name and role of the document a guest link opens |
+| Guests    | `/api/guest/session`              | `POST`, `DELETE`  | none (the signed link is the credential)      | no                          | Join a document as a guest, or forget the guest's media cookie |
 | Timelines | `/api/timelines/{id}/track-object` | `POST`           | Session auth                                   | no                          | Track a subject through a clip with the `track_object` capability |
 | Timelines | `/api/timelines/{id}/bake-audio-animation` | `POST`   | Session auth                                   | no                          | Turn an audio clip's loudness or beats into keyframes on another clip |
 | Timelines | `/api/timelines/{id}/isolate-subject` | `POST`        | Session auth                                   | no                          | Cut a clip's subject out with a matte model |
@@ -158,6 +160,7 @@ Credentials a client can present:
 | MCP OAuth access token | `nta_` | `/mcp` only. Refused with `invalid_token` anywhere else |
 | Desktop session token | `ntd_` | Everything, including `/mcp`. Lives 15 minutes and is renewed with an `ntr_` refresh token |
 | Deployed app session | `nda_` | `/ws` only, confined to one app |
+| Guest session | `ntg_` | The documents the guest joined. See [Guest Sign-in](#guest-sign-in) |
 | Delegated token from a messaging bridge | `ndt_` | Everything, for the linked user. Only when `NODETOOL_INTEGRATION_TOKEN` is set. See [Linking an External Messaging Account](#linking-an-external-messaging-account) |
 | `SERVER_AUTH_TOKEN` | none | Everything, as user `1`, in Local mode only |
 
@@ -3024,6 +3027,37 @@ credential, so the routes use no session auth. They answer `404` with
 `{"detail": "This storyboard is not available"}` for an unknown, revoked, view,
 or edit token, and for media the board does not show. A review link grants no
 role, and `documentSharing.accept` refuses it.
+
+### Guest Sign-in
+
+People without an account join a storyboard, script, timeline or sketch through a
+guest link. The routes work in every auth mode.
+
+The owner makes the link with the `documentSharing.createGuestLink` tRPC mutation
+(`type`, `id`, and `role` of `viewer` or `editor`), which needs the `share_links`
+and `share_public` permissions. It returns `guest_token`, the token of the
+`/guest/{link}` page, and `public_origin`, the origin of `NODETOOL_PUBLIC_URL` or
+null. A plain share token never admits a guest: `guest_token` also carries a
+signature of the server. `documentSharing.revokeLink` disables it.
+
+`POST /api/guest/session` takes `{"link": "…", "name": "Ana"}` and returns the
+guest's `ntg_` token, `expires_at`, `user`, and `document`. Send the token as
+`Authorization: Bearer <token>`. A request that already carries a valid guest token
+keeps that guest and needs no `name`. The response also sets an `HttpOnly` cookie
+that authenticates reads under `/api/storage/` only, because an `<img>` cannot send
+a header. The route allows 20 requests per minute.
+
+| Status | `error` | Cause |
+|---|---|---|
+| `400` | `invalid_request`, `guest_name_required` | The body is malformed, or a new guest sent no name |
+| `403` | `guest_access_removed` | The owner removed this guest, or an admin disabled them |
+| `404` | `guest_link_unavailable` | The link is unknown, unsigned or revoked, or its document is gone |
+| `429` | `guest_limit_reached` | 100 people joined through this link |
+
+An `ntg_` token opens `/ws`, `GET /api/storage/*`, and a fixed list of tRPC
+procedures (`packages/websocket/src/lib/guest-access.ts`). Any other route answers
+`403` with `guest_forbidden`. On `/ws` it receives change notices and every command
+is refused.
 
 ### Provider Callbacks
 

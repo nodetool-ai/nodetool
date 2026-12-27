@@ -5,8 +5,15 @@
  * Run with:
  *   npm run test --workspace=packages/websocket -- workflow-bundle
  */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { strToU8, zipSync } from "fflate";
+import {
+  ModelObserver,
+  Project,
+  Workflow,
+  initTestDb
+} from "@nodetool-ai/models";
+import { handleWorkflowImportBundle } from "../src/http-api.js";
 import {
   packWorkflowBundle,
   packWorkflowsBundle,
@@ -312,5 +319,75 @@ describe("multi-workflow bundles", () => {
     const unpacked = unpackWorkflowBundle(v1);
     expect(unpacked.workflows).toHaveLength(1);
     expect(unpacked.workflows[0].name).toBe("Legacy");
+  });
+});
+
+describe("handleWorkflowImportBundle", () => {
+  beforeEach(() => {
+    initTestDb();
+  });
+
+  afterEach(() => {
+    ModelObserver.clear();
+  });
+
+  it("creates imported workflows in the requested project_id", async () => {
+    const userId = "user-bundle-1";
+    const project = await Project.create<Project>({
+      user_id: userId,
+      name: "Target Project"
+    });
+    const { bytes } = await packWorkflowBundle({
+      workflow: {
+        name: "Imported Into Project",
+        description: "Bundle import test",
+        tags: ["bundle"],
+        run_mode: "workflow",
+        settings: null,
+        graph: { nodes: [], edges: [] }
+      },
+      fetchAssetBytes: vi.fn()
+    });
+
+    const form = new FormData();
+    form.append("project_id", project.id);
+    form.append(
+      "file",
+      new Blob([bytes], { type: "application/zip" }),
+      "imported.nodetool"
+    );
+
+    const request = new Request("http://localhost/api/workflows/import-bundle", {
+      method: "POST",
+      headers: { "x-user-id": userId },
+      body: form
+    });
+
+    const response = await handleWorkflowImportBundle(request, {});
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      workflows: Array<{ id: string; project_id: string }>;
+    };
+    expect(body.workflows).toHaveLength(1);
+    expect(body.workflows[0]?.project_id).toBe(project.id);
+
+    const stored = await Workflow.get<Workflow>(body.workflows[0]!.id);
+    expect(stored?.project_id).toBe(project.id);
+
+    // Also verify a 12-char short project_id resolves to the full project id.
+    const shortReq = new Request(
+      `http://localhost/api/workflows/import-bundle?project_id=${project.id.slice(0, 12)}`,
+      {
+        method: "POST",
+        headers: { "x-user-id": userId },
+        body: bytes
+      }
+    );
+    const shortRes = await handleWorkflowImportBundle(shortReq, {});
+    expect(shortRes.status).toBe(200);
+    const shortBody = (await shortRes.json()) as {
+      workflows: Array<{ id: string; project_id: string }>;
+    };
+    expect(shortBody.workflows[0]?.project_id).toBe(project.id);
   });
 });

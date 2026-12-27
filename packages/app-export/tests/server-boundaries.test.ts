@@ -1,6 +1,8 @@
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, parse } from "node:path";
+import { PassThrough, Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, test } from "vitest";
 import { NodeRegistry } from "@nodetool-ai/node-sdk";
@@ -11,7 +13,7 @@ import { ProcessingContext } from "@nodetool-ai/runtime";
 // @ts-expect-error Template modules run as plain ESM.
 import { createRunner } from "../template/server/runner.mjs";
 // @ts-expect-error Template modules run as plain ESM.
-import { createNodeInputBoundary, guardExecutor } from "../template/server/input-boundary.mjs";
+import { createNodeInputBoundary, existingPath, guardExecutor } from "../template/server/input-boundary.mjs";
 // @ts-expect-error Template modules run as plain ESM.
 import { createInputResolver } from "../template/server/media.mjs";
 // @ts-expect-error Template modules run as plain ESM.
@@ -22,6 +24,10 @@ import { applyPropertyOverrides } from "../template/server/properties.mjs";
 import { observeSessionCancellation } from "../template/server/lifecycle.mjs";
 // @ts-expect-error Template modules run as plain ESM.
 import { storageResponseHeaders } from "../template/server/storage-policy.mjs";
+// @ts-expect-error Template modules run as plain ESM.
+import { decodeRelativePath, parseRequestUrl, serveContainedFile } from "../template/server/http-files.mjs";
+import { createRuntimeStore } from "../template/src/runtime/store.js";
+import { collectPropertyOverrides } from "../template/src/runtime/useAppRuntime.js";
 import { FileStorageAdapter } from "@nodetool-ai/storage";
 import { getAssetFileName } from "@nodetool-ai/protocol";
 import { emptyJsScriptDocument } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
@@ -219,3 +225,233 @@ test("real filesystem writers preserve nested destinations and blank filename fa
   expect(await boundary({ path: join(assets, "sample.txt") }, { properties: [{ name: "path" }] })).toEqual({ path: join(assets, "sample.txt") });
   await expect(execute(SaveImageNode.nodeType, { image: { type: "image", data: png }, folder, filename: "../../.env", save_to_workspace: false })).rejects.toThrow("storage");
 }, 30_000);
+
+test("folder objects with mismatched path and uri cannot write outside storage", async () => {
+  const { root, storage } = await fixture();
+  const registry = new NodeRegistry();
+  registry.register(SaveTextNode);
+  const context = new ProcessingContext({ userId: "1", jobId: "folder-obj-test", workflowId: null, workspaceDir: storage.rootDir });
+  const assets = join(root, "assets");
+  await mkdir(assets);
+  const boundary = createNodeInputBoundary([storage.rootDir, assets]);
+  const execute = async (inputs: Record<string, unknown>) => {
+    const executor = guardExecutor(
+      registry.resolve({ id: "write", type: SaveTextNode.nodeType, properties: inputs }),
+      registry.resolveMetadata(SaveTextNode.nodeType),
+      boundary,
+      inputs
+    );
+    await executor.initialize();
+    return executor.process(inputs, context);
+  };
+  await expect(
+    execute({
+      text: "escape",
+      folder: { path: storage.rootDir, uri: assets },
+      filename: "pwn.html",
+      save_to_workspace: false
+    })
+  ).rejects.toThrow("storage");
+  await expect(
+    execute({
+      text: "escape",
+      folder: { path: storage.rootDir, uri: "asset://../../../../../../tmp/app-export-escape" },
+      filename: "pwn.txt",
+      save_to_workspace: false
+    })
+  ).rejects.toThrow("storage");
+  await expect(
+    execute({
+      text: "escape",
+      folder: { path: storage.rootDir, uri: "https://../../../../../../tmp/app-export-escape" },
+      filename: "pwn.txt",
+      save_to_workspace: false
+    })
+  ).rejects.toThrow("storage");
+  await expect(
+    boundary(
+      { folder: { path: storage.rootDir, uri: "asset://../../../../etc" } },
+      { properties: [{ name: "folder", type: { type: "folder" } }] }
+    )
+  ).rejects.toThrow("storage");
+  const sub = join(storage.rootDir, "sub");
+  await execute({
+    text: "safe",
+    folder: { path: sub, uri: pathToFileURL(sub).href },
+    filename: "ok.txt",
+    save_to_workspace: false
+  });
+  expect(await readFile(join(sub, "ok.txt"), "utf8")).toBe("safe");
+}, 30_000);
+
+test("existingPath preserves direct nonexistent children under the filesystem root", async () => {
+  const fsRoot = parse(tmpdir()).root;
+  const missingLong = join(fsRoot, "nodetool-nonexistent-root-probe");
+  const missingSingle = join(fsRoot, "z");
+  expect(await existingPath(missingLong)).toBe(missingLong);
+  expect(await existingPath(missingSingle)).toBe(missingSingle);
+});
+
+test("untouched optional media inputs with empty uri pass input resolution", async () => {
+  const { storage } = await fixture();
+  const resolve = createInputResolver(storage);
+  expect(resolve({ image: { type: "image", uri: "" }, document: { type: "document", uri: "" } })).toEqual({
+    image: { type: "image", uri: "" },
+    document: { type: "document", uri: "" }
+  });
+});
+
+test("collectPropertyOverrides unwraps InputSlot values and runner resolves uploaded media overrides", async () => {
+  const store = createRuntimeStore();
+  store.dispatch({ type: "setInput", key: "run:load#path", value: "/api/storage/uploads/document.txt" });
+  store.dispatch({ type: "setInput", key: "run:other#unset", value: undefined });
+  store.dispatch({ type: "setInput", key: "run:plainInput", value: "ignored" });
+  store.dispatch({ type: "setInput", key: "otherOp:load#path", value: "ignored" });
+
+  const overrides = collectPropertyOverrides(store.getState().inputs, "run");
+  expect(overrides).toEqual({
+    "load#path": { value: "/api/storage/uploads/document.txt" }
+  });
+
+  const { root } = await fixture();
+  await writeFile(join(root, ".env"), "fixture secret");
+  const workflow = {
+    key: "w",
+    graph: {
+      nodes: [
+        { id: "load", type: "nodetool.document.LoadDocumentFile", data: { path: "" } },
+        { id: "out", type: "nodetool.output.Output", data: { name: "result" } }
+      ],
+      edges: [{ source: "load", sourceHandle: "output", target: "out", targetHandle: "value" }]
+    }
+  };
+  const bundle = {
+    app: {
+      operations: [{ id: "run", workflowId: "w" }],
+      ui: {
+        content: [{ props: { binding: "op:run/prop:load#path" } }]
+      }
+    },
+    workflows: [workflow],
+    scripts: []
+  };
+  await writeFile(join(root, "app.bundle.json"), JSON.stringify(bundle));
+  const runner = createRunner({ root, dataDir: join(root, "data") });
+  await runner.storage.store("uploads/document.txt", Buffer.from("override text"), "text/plain");
+  const completed = await runner.run({
+    workflowKey: "w",
+    operationId: "run",
+    propertyOverrides: overrides,
+    send: () => {}
+  });
+  expect(completed.status).toBe("completed");
+  await expect(
+    runner.run({
+      workflowKey: "w",
+      operationId: "run",
+      propertyOverrides: { "load#path": { value: { type: "document", uri: pathToFileURL(join(root, ".env")).href } } },
+      send: () => {}
+    })
+  ).rejects.toThrow("Input media");
+}, 30_000);
+
+test("static file serving blocks symlink escapes and handles stream errors, malformed URLs, and bad percent-encoding", async () => {
+  expect(parseRequestUrl("http://[invalid")).toBeNull();
+  expect(parseRequestUrl("//:bad")).toBeNull();
+  expect(parseRequestUrl("/api/storage/uploads/a.png")?.pathname).toBe("/api/storage/uploads/a.png");
+
+  expect(decodeRelativePath("%ZZ")).toBeNull();
+  expect(decodeRelativePath("%E0%A4%A")).toBeNull();
+  expect(decodeRelativePath("ok%00.txt")).toBeNull();
+  expect(decodeRelativePath("uploads/my%20file.txt")).toBe("uploads/my file.txt");
+
+  const { root, storage } = await fixture();
+  await writeFile(join(root, ".env"), "SECRET_KEY=top-secret");
+  await storage.store("hello.txt", Buffer.from("hello world"), "text/plain");
+  await symlink(
+    process.platform === "win32" ? root : join(root, ".env"),
+    join(storage.rootDir, "leak"),
+    process.platform === "win32" ? "junction" : "file"
+  );
+  await symlink(root, join(storage.rootDir, "escape-dir"), process.platform === "win32" ? "junction" : "dir");
+
+  let streamMode: "normal" | "open-error" | "mid-error" = "normal";
+  const server = createServer(async (req, res) => {
+    const url = parseRequestUrl(req.url);
+    if (!url) {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "invalid_url" }));
+      return;
+    }
+    if (url.pathname.startsWith("/api/storage/")) {
+      const key = decodeRelativePath(url.pathname.slice("/api/storage/".length));
+      if (key === null) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "invalid_path" }));
+        return;
+      }
+      await serveContainedFile(res, storage.rootDir, key, {
+        untrusted: true,
+        ...(streamMode === "open-error" && {
+          createStream: () => {
+            const fake = new Readable({ read() {} }) as Readable & { pending?: boolean };
+            fake.pending = true;
+            process.nextTick(() => fake.emit("error", Object.assign(new Error("missing"), { code: "ENOENT" })));
+            return fake;
+          }
+        }),
+        ...(streamMode === "mid-error" && {
+          createStream: () => {
+            const fake = new PassThrough();
+            process.nextTick(() => {
+              fake.write("partial");
+              fake.emit("error", new Error("read failed"));
+            });
+            return fake;
+          }
+        })
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Expected TCP server address");
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+  try {
+    const ok = await fetch(`${baseUrl}/api/storage/hello.txt`);
+    expect(ok.status).toBe(200);
+    expect(await ok.text()).toBe("hello world");
+    expect(ok.headers.get("x-content-type-options")).toBe("nosniff");
+
+    const symlinkTarget = process.platform === "win32" ? "leak/.env" : "leak";
+    const leak = await fetch(`${baseUrl}/api/storage/${symlinkTarget}`);
+    expect(leak.status).toBe(400);
+    expect(await leak.text()).not.toContain("top-secret");
+
+    const dirLeak = await fetch(`${baseUrl}/api/storage/escape-dir/.env`);
+    expect(dirLeak.status).toBe(400);
+    expect(await dirLeak.text()).not.toContain("top-secret");
+
+    const badEncoding = await fetch(`${baseUrl}/api/storage/%ZZ`);
+    expect(badEncoding.status).toBe(400);
+
+    streamMode = "open-error";
+    const openErr = await fetch(`${baseUrl}/api/storage/hello.txt`);
+    expect(openErr.status).toBe(404);
+
+    streamMode = "mid-error";
+    await expect(fetch(`${baseUrl}/api/storage/hello.txt`).then((r) => r.text())).rejects.toThrow();
+
+    // Server stayed alive after both stream errors.
+    streamMode = "normal";
+    const alive = await fetch(`${baseUrl}/api/storage/hello.txt`);
+    expect(alive.status).toBe(200);
+    expect(await alive.text()).toBe("hello world");
+  } finally {
+    await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+  }
+});

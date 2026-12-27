@@ -11,14 +11,31 @@ import { getNativeTemplate, LoadGameTemplateNode, resolveFills, SlotPromptNode, 
 import { imagePreparationSettings, prepareGameImage } from "../src/image-preparation.js";
 
 const dirs: string[] = [];
-function context(): ProcessingContext {
+function context(
+  assetBytesResolver?: (reference: string) => Promise<Uint8Array | null>
+): ProcessingContext {
   const dir = mkdtempSync(join(tmpdir(), "nodetool-native-game-"));
   dirs.push(dir);
-  return new ProcessingContext({ jobId: "native-game-test", userId: "tester", cache: new MemoryCache(), workspace: createLocalWorkspace(dir) });
+  return new ProcessingContext({
+    jobId: "native-game-test",
+    userId: "tester",
+    cache: new MemoryCache(),
+    workspace: createLocalWorkspace(dir),
+    assetBytesResolver
+  });
 }
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+function minimalOtfBytes(): Uint8Array {
+  const bytes = new Uint8Array(32);
+  bytes.set([79, 84, 84, 79, 0, 1], 0); // "OTTO", 1 table
+  const view = new DataView(bytes.buffer);
+  view.setUint32(12 + 8, 28); // offset = 12 + 16
+  view.setUint32(12 + 12, 4); // length = 4
+  return bytes;
+}
 
 describe("native game nodes", () => {
   it("loads the playable top-down template manifest", async () => {
@@ -41,6 +58,28 @@ describe("native game nodes", () => {
 
   it("rejects a bare layout fill with wiring advice", () => {
     expect(() => resolveFills("topdown", [{ kind: "sfx", slot_id: "sfx.collect", seconds: 0.4 }])).toThrow("output handle");
+  });
+
+  it("preserves asset.type on FilledSlot entries for extension-based asset resolution", async () => {
+    const fill = { kind: "spritesheet" as const, slot_id: "gem", cell: [32, 32] as [number, number], columns: 1, rows: 1,
+      animations: { idle: { from: 0, to: 0, fps: 8, loop: true } } };
+    const entry = { slot_id: "gem", asset: { type: "image" as const, uri: "asset://gem-id", asset_id: "gem-id" }, fill };
+    const resolved = resolveFills("topdown", [entry]);
+    expect(resolved.refs.get("gem-id")).toEqual({ type: "image", uri: "asset://gem-id", asset_id: "gem-id" });
+
+    const bytes = new Uint8Array(
+      await sharp({ create: { width: 32, height: 32, channels: 4, background: { r: 0, g: 255, b: 0, alpha: 1 } } }).png().toBuffer()
+    );
+    const requested: string[] = [];
+    const ctx = context(async (ref) => {
+      requested.push(ref);
+      return ref === "asset://gem-id.png" ? bytes : null;
+    });
+    const node = new StageGameAssetsNode({ game_id: "f".repeat(32), template: "topdown", fills: [entry] });
+    const result = await node.process(ctx);
+    const staged = await ctx.workspace?.read(result.paths[0]);
+    expect(requested).toEqual(["asset://gem-id", "asset://gem-id.png"]);
+    expect(result.bindings.gem.digest).toBe(createHash("sha256").update(staged ?? new Uint8Array()).digest("hex"));
   });
 
   it("stages checked bytes by content digest without changing a game document", async () => {
@@ -101,6 +140,38 @@ describe("native game nodes", () => {
     const result = await node.process(ctx);
     expect(result.bindings.display).toMatchObject({ mediaKind: "font", fontFormat: "ttf", required: true });
     expect(await ctx.workspace?.read(result.paths[0])).toEqual(new Uint8Array(bytes));
+  });
+
+  it("rejects a font ID that conflicts with an unfilled template slot", async () => {
+    const ctx = context();
+    const node = new StageGameAssetsNode({ game_id: "1".repeat(32), template: "topdown", fills: [],
+      fonts: { player: "asset://font-id" } });
+    await expect(node.process(ctx)).rejects.toThrow("Font ID conflicts with a template slot: player");
+  });
+
+  it("allows Object.prototype keys like constructor as font IDs", async () => {
+    const otf = minimalOtfBytes();
+    const ctx = context(async (ref) => (ref === "asset://ctor-font.otf" ? otf : null));
+    const node = new StageGameAssetsNode({ game_id: "2".repeat(32), template: "topdown", fills: [],
+      fonts: { constructor: "asset://ctor-font.otf" } });
+    const result = await node.process(ctx);
+    expect(Object.hasOwn(result.bindings, "constructor")).toBe(true);
+    expect(result.bindings.constructor).toMatchObject({ assetId: "asset://ctor-font.otf", mediaKind: "font", fontFormat: "otf" });
+  });
+
+  it("trims font URIs and resolves bare asset:// font IDs via .ttf and .otf without probing image extensions", async () => {
+    const otf = minimalOtfBytes();
+    const requested: string[] = [];
+    const ctx = context(async (ref) => {
+      requested.push(ref);
+      return ref === "asset://hud-font.otf" ? otf : null;
+    });
+    const node = new StageGameAssetsNode({ game_id: "3".repeat(32), template: "topdown", fills: [],
+      fonts: { hud: "  asset://hud-font  " } });
+    const result = await node.process(ctx);
+    expect(requested).toEqual(["asset://hud-font", "asset://hud-font.ttf", "asset://hud-font.otf"]);
+    expect(result.bindings.hud).toMatchObject({ assetId: "asset://hud-font", mediaKind: "font", fontFormat: "otf", required: true });
+    expect(await ctx.workspace?.read(result.paths[0])).toEqual(otf);
   });
 
   it("refuses candidate media for a slot absent from the native template", async () => {

@@ -21,7 +21,7 @@
  * `http(s)` URLs are all supported.
  */
 
-import { isNonEmptyString, isRecord } from "@nodetool-ai/node-sdk";
+import { isNonEmptyString, isNumber, isRecord, isString } from "@nodetool-ai/node-sdk";
 import { loadMediaRefBytes } from "@nodetool-ai/runtime";
 import type { MediaRefValue, ProcessingContext } from "@nodetool-ai/runtime";
 import { imageRefFromBytes } from "@nodetool-ai/runtime/provider-transport";
@@ -46,6 +46,11 @@ export const REVE_POSTPROCESSING = [
   "fit_image",
   "effect"
 ] as const;
+
+/** Valid bounds and default for Reve's `test_time_scaling` parameter. */
+export const REVE_TEST_TIME_SCALING_MIN = 1;
+export const REVE_TEST_TIME_SCALING_MAX = 15;
+export const REVE_TEST_TIME_SCALING_DEFAULT = 1;
 
 export type ReveEndpoint = "create" | "edit" | "remix";
 
@@ -90,7 +95,9 @@ export async function refToBytes(
   // SAFETY: ReveImageInput is the union of the ref shapes loadMediaRefBytes
   // accepts; it is narrower than MediaRefValue, not a different shape.
   const bytes = await loadMediaRefBytes(ref as MediaRefValue, context);
-  if (!bytes) throw new Error("Image has no data or URI");
+  if (!bytes || bytes.length === 0) {
+    throw new Error("Image has no data or URI");
+  }
   return bytes;
 }
 
@@ -141,11 +148,56 @@ export interface ReveRequestBody {
 /** One request field's value, before the empty ones are dropped. */
 type ReveRequestField = ReveRequestBody[keyof ReveRequestBody];
 
-/** Drop null/undefined/empty fields and an all-"none" postprocessing array. */
+/**
+ * Normalize a `test_time_scaling` prop value to an integer in [1, 15].
+ * Missing, blank, or non-finite values fall back to the default (1);
+ * finite numbers are truncated and clamped to the API's accepted range.
+ */
+export function normalizeTestTimeScaling(
+  value: number | string | null | undefined
+): number {
+  let parsed: number;
+  if (isString(value)) {
+    const trimmed = value.trim();
+    if (trimmed === "") {
+      return REVE_TEST_TIME_SCALING_DEFAULT;
+    }
+    parsed = Number(trimmed);
+  } else if (isNumber(value)) {
+    parsed = value;
+  } else {
+    return REVE_TEST_TIME_SCALING_DEFAULT;
+  }
+  if (!Number.isFinite(parsed)) {
+    return REVE_TEST_TIME_SCALING_DEFAULT;
+  }
+  return Math.max(
+    REVE_TEST_TIME_SCALING_MIN,
+    Math.min(REVE_TEST_TIME_SCALING_MAX, Math.trunc(parsed))
+  );
+}
+
+/** Drop null/undefined/empty fields, non-finite numbers, and an all-"none" postprocessing array. */
 function cleanBody(body: ReveRequestBody): ReveRequestBody {
   const out: Record<string, ReveRequestField> = {};
   for (const [k, v] of Object.entries(body)) {
     if (v === null || v === undefined || v === "") continue;
+    if (isNumber(v) && !Number.isFinite(v)) continue;
+    if (k === "test_time_scaling" && isNumber(v)) {
+      out[k] = Math.max(
+        REVE_TEST_TIME_SCALING_MIN,
+        Math.min(REVE_TEST_TIME_SCALING_MAX, Math.trunc(v))
+      );
+      continue;
+    }
+    if (k === "postprocessing" && Array.isArray(v)) {
+      const ops = v
+        .map((item) => (isString(item) ? item.trim() : ""))
+        .filter((item) => item !== "" && item !== "none");
+      if (ops.length === 0) continue;
+      out[k] = ops;
+      continue;
+    }
     if (Array.isArray(v) && v.length === 0) continue;
     out[k] = v;
   }
@@ -159,8 +211,8 @@ function cleanBody(body: ReveRequestBody): ReveRequestBody {
 export function postprocessingArray(
   value: string | null | undefined
 ): string[] {
-  const v = String(value ?? "none");
-  return v === "none" ? [] : [v];
+  const v = String(value ?? "none").trim();
+  return v === "" || v === "none" ? [] : [v];
 }
 
 /** The generation capability each endpoint records. */

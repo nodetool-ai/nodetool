@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AlibabaProvider } from "../../src/providers/alibaba-provider.js";
-import { nativeApiBase } from "../../src/providers/alibaba-media.js";
+import { imageToVideoBody, nativeApiBase, textToVideoBody } from "../../src/providers/alibaba-media.js";
 
 vi.mock("../../src/generation-receipt.js", () => ({
   recordGenerationReceiptAsync: vi.fn(async () => {})
@@ -107,6 +107,34 @@ describe("nativeApiBase", () => {
 });
 
 describe("AlibabaProvider media catalog", () => {
+  it("offers both tasks under one ID per Singapore Token Plan model", async () => {
+    const base = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
+    const models = await provider(mockFetch({}), base).getAvailableVideoModels();
+    expect(models.map((model) => model.id)).toEqual(["happywan", "wan3.0-video"]);
+    for (const model of models) {
+      expect(model.supportedTasks).toEqual(["text_to_video", "image_to_video"]);
+      expect(model.endFrame).toBe("optional");
+    }
+    expect(nativeApiBase(base)).toBe("https://token-plan.ap-southeast-1.maas.aliyuncs.com/api/v1");
+  });
+
+  it.each(["happywan", "wan3.0-video"])("builds native video requests for %s", (model) => {
+    const extra = model === "happywan" ? { reference_task_type: "auto" } : {};
+    expect(textToVideoBody(model, { prompt: "pan left", aspectRatio: "9:16" })).toEqual({
+      model,
+      input: { prompt: "pan left" },
+      parameters: { ...extra, resolution: "1080P", ratio: "9:16" }
+    });
+    expect(imageToVideoBody(model, { firstFrame: PNG, lastFrame: PNG, durationSeconds: 5 })).toEqual({
+      model,
+      input: { media: [
+        { type: "first_frame", url: PNG_URI },
+        { type: "last_frame", url: PNG_URI }
+      ] },
+      parameters: { ...extra, resolution: "1080P", duration: 5 }
+    });
+  });
+
   it("declares the media capabilities its catalog offers", async () => {
     const p = provider(mockFetch({}));
     expect(p.getCapabilities()).toEqual(

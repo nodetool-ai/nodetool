@@ -137,21 +137,34 @@ export function createCliPermissionGate(
   }
 
   const readLine = lineReader(options.input ?? process.stdin);
-  const askOnTerminal = async (
+  let queue: Promise<void> = Promise.resolve();
+  let closed = false;
+  const askOnTerminal = (
     request: ApprovalRequest
   ): Promise<ApprovalDecision> => {
-    for (;;) {
-      write(
-        `\n${request.message}\n  ${request.toolName} (${request.category})` +
-          `\n  allow? [y] yes  [n] no  [a] yes for the rest of this session`
-      );
-      const line = await readLine();
-      // Stdin closed mid-run: there is no longer anyone to ask, so the answer
-      // is the one a host with no user gives.
-      if (line === null) return "deny";
-      const answer = ANSWERS[line.trim().toLowerCase()];
-      if (answer !== undefined) return answer;
-    }
+    const decision = queue.then(async (): Promise<ApprovalDecision> => {
+      if (closed) return "deny";
+      for (;;) {
+        write(
+          `\n${request.message}\n  ${request.toolName} (${request.category})` +
+            `\n  allow? [y] yes  [n] no  [a] yes for the rest of this session`
+        );
+        const line = await readLine();
+        // Stdin closed mid-run: there is no longer anyone to ask, so the answer
+        // is the one a host with no user gives.
+        if (line === null) {
+          closed = true;
+          return "deny";
+        }
+        const answer = ANSWERS[line.trim().toLowerCase()];
+        if (answer !== undefined) return answer;
+      }
+    });
+    queue = decision.then(
+      () => undefined,
+      () => undefined
+    );
+    return decision;
   };
 
   return {

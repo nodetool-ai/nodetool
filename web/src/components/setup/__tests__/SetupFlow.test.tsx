@@ -65,7 +65,7 @@ const renderFlow = (
   const result = render(
     flow(
       {
-        labels: { title: "Storyboard", subline: "We'll turn it in." },
+        labels: { title: "Storyboard" },
         steps,
         stage: "idea",
         onStageChange,
@@ -292,9 +292,9 @@ describe("SetupFlow", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
   });
 
-  it("disables Back on step 1 and enables it after", () => {
+  it("shows no Back on step 1 and an enabled Back after", () => {
     const { rerender, onStageChange } = renderFlow();
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
 
     rerender(
       <ThemeProvider theme={mockTheme}>
@@ -884,7 +884,7 @@ describe("SetupFlow", () => {
   });
 
   // Picking the wrong entry card must not mean leaving the guided surface.
-  // The way back stands where `Back` is dead, and only when a host can act on
+  // The way back stands where `Back` is absent, and only when a host can act on
   // it — an enabled control that does nothing is the defect it would replace.
   it("offers Change flow on the first step when a host can perform it", () => {
     renderFlow({}, jest.fn());
@@ -932,7 +932,7 @@ describe("SetupFlow", () => {
         <I18nextProvider i18n={createAppI18n("de")}>
           <SetupFlow<Stage>
             config={{
-              labels: { title: "Spiel", subline: "" },
+              labels: { title: "Spiel" },
               steps,
               stage: "idea",
               onStageChange: jest.fn()

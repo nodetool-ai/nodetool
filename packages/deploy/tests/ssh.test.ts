@@ -823,3 +823,28 @@ describe("withSSHConnection", () => {
     ).rejects.toThrow("async fail");
   });
 });
+
+describe("ESM ssh2 lazy loading", () => {
+  it("loads the real ssh2 Client constructor via createRequire when no test override is set", async () => {
+    _setClientCtorForTest(null);
+    mockedExistsSync.mockReturnValueOnce(false);
+    try {
+      const conn = new SSHConnection({
+        host: "127.0.0.1",
+        user: "ubuntu",
+        keyPath: "/nonexistent/ssh-key-for-esm-test",
+        retryAttempts: 1,
+        retryDelay: 0
+      });
+      // If require("ssh2") fails in ESM, this throws "ssh2 is required for SSH operations".
+      // When createRequire(import.meta.url) succeeds, it instantiates ssh2.Client and
+      // reaches the keyPath existence check, rejecting with SSHConnectionError.
+      await expect(conn.connect()).rejects.toThrow(SSHConnectionError);
+    } finally {
+      _setClientCtorForTest(
+        mockSsh2Module.Client as unknown as SSH2ClientConstructor
+      );
+    }
+  });
+});
+

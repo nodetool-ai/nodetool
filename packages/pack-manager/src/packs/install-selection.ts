@@ -1,3 +1,4 @@
+import { ZodError } from "zod";
 import { readCatalogIndex, type NodeCatalogIndex, type CatalogPack, type PinnedPackage } from "@nodetool-ai/pack-core";
 import { isRuntimeNpmPackageId } from "@nodetool-ai/protocol/runtime-npm-packages";
 import type { InstallMode } from "./mode.js";
@@ -89,7 +90,20 @@ export async function prepareInstallSelection(request: InstallPacksRequest, oper
     if (!isRuntimeNpmPackageId(id)) { throw new Error(`Runtime library ${id} cannot be installed by npm`); }
   }
   const current = currentProject(mode.packsRoot);
-  const active: PacksProjectSelection = current ? await readProjectSelection(current) : { coreVersion: mode.coreVersion, packs: [], runtimeLibraries: [] };
+  const emptySelection: PacksProjectSelection = { coreVersion: mode.coreVersion, packs: [], runtimeLibraries: [] };
+  let active: PacksProjectSelection = emptySelection;
+  if (current) {
+    if (operation === "repair") {
+      try {
+        const candidate = await readProjectSelection(current);
+        if (candidate.coreVersion === mode.coreVersion) { active = candidate; }
+      } catch (error) {
+        if (!isCorruptProjectManifest(error)) { throw error; }
+      }
+    } else {
+      active = await readProjectSelection(current);
+    }
+  }
   if (active.coreVersion !== mode.coreVersion) { throw new Error(`Pack project ${current ?? mode.packsRoot} records core version ${active.coreVersion}, not ${mode.coreVersion}`); }
   const snapshot = readInstalledPacks(mode, catalog, current ? { projectRoot: current } : {});
   const installedIds = snapshot.packs.map((pack) => pack.id);
@@ -114,6 +128,11 @@ export async function prepareInstallSelection(request: InstallPacksRequest, oper
   const scripts = [...new Map(packs.flatMap((pack) => pack.scriptAllowlist).map((pin) => [JSON.stringify(pin), pin])).values()];
   return { root: mode.packsRoot, stateKey, coreVersion: mode.coreVersion, mode: mode.kind, packs, runtimeLibraries, scripts, requested, active, previous, catalog,
     current, installedIds, installedLibraries, removed, kept };
+}
+
+function isCorruptProjectManifest(error: unknown): boolean {
+  return error instanceof SyntaxError || error instanceof ZodError ||
+    (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR" || error.code === "EISDIR"));
 }
 
 /** Explicit runtime libraries plus every npm runtime library a selected pack needs. */

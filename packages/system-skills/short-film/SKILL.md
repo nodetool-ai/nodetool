@@ -7,7 +7,8 @@ description: "Direct a narrative scene or short film in NodeTool with characters
 the gating this skill assumes. Everything below is what narrative work adds on top.
 For a trailer or teaser, also load `/trailer-template`: it sets the eight beats, the
 drop and the title card, and this skill sets the cast, the look and the blocking.
-Shot design itself, from intent to size, lens, movement, blocking and performance,
+The story comes from `/film-story-structure`: conflict, hook, beats and turn. Load it
+before writing the shots. Shot design itself, from intent to size, lens, movement, blocking and performance,
 is in `/film-language` and the `film-*` skills it indexes.
 
 ## What makes this job type its own
@@ -71,9 +72,12 @@ ids, indexes and statuses are filled in.
 
 Six shots for forty seconds is a workable ratio — long enough to hold, few enough to
 afford. **Open wide, end close.** The wide establishes the world, the close is what the
-audience leaves with.
+audience leaves with. When the hook opens on a moment of the conflict, the wide comes
+second and shows the character's normal state.
 
 - Give shots room: 5–8 seconds each. Narrative shots that run 2 seconds read as an ad.
+- Vary the lengths inside that range. Shots get shorter as the pressure grows, and the
+  reaction at the turn gets the longest hold.
 - Write blocking as physical events with counts — `she turns her head once`, `he sets
   the case down and does not let go` — and keep emotion out of `motion`. "Tense" is
   not a motion; a held stillness is.

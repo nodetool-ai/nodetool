@@ -8,6 +8,10 @@ import { useConflictStore } from "../../../stores/ConflictStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useStoryboardServerSync } from "../useStoryboardServerSync";
 import { flushStoryboardSave } from "../storyboardSaveRegistry";
+import {
+  clearAllAcknowledgedStoryboardSnapshots,
+  getAcknowledgedStoryboardSnapshot
+} from "../../../serverState/storyboardAcknowledgedSnapshot";
 import { asMock } from "../../../test-utils/doubles";
 
 jest.mock("../../../trpc/client", () => ({
@@ -52,6 +56,7 @@ const errorNotifications = (): string[] =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  clearAllAcknowledgedStoryboardSnapshots();
   useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
   useNotificationStore.setState({ notifications: [] });
   asMock(trpc.useUtils).mockReturnValue({
@@ -1169,5 +1174,144 @@ describe("useStoryboardServerSync — a board another writer keeps changing", ()
       updatedAt: null
     });
     expect(updateMutate).not.toHaveBeenCalled();
+  });
+});
+
+describe("acknowledged storyboard snapshot (F23)", () => {
+  beforeEach(() => {
+    useConflictStore.setState({ byKey: {} });
+  });
+
+  afterEach(() => {
+    useConflictStore.getState().clear("storyboard:board-1");
+  });
+
+  it("caches the raw fetched server document in applyResponse, not the post-loadBoard migrated board", async () => {
+    const legacyStill = {
+      type: "image" as const,
+      asset_id: "still-legacy",
+      uri: "asset://still-legacy.png"
+    };
+    getQuery.mockResolvedValue({
+      id: "board-1",
+      name: "Legacy board",
+      document: {
+        ...emptyDocument,
+        entityIds: [],
+        shots: [
+          {
+            type: "shot",
+            id: "s1",
+            index: 0,
+            action: "Opening frame",
+            status: "planned",
+            entity_ids: ["ent-from-shot"],
+            keyframe_versions: [legacyStill]
+          }
+        ]
+      },
+      timelineId: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "rev-raw-1"
+    });
+
+    const rendered = renderHook(() => useStoryboardServerSync("board-1"));
+    await waitFor(() =>
+      expect(useStoryboardStore.getState().serverRevisions["board-1"]).toBe(
+        "rev-raw-1"
+      )
+    );
+
+    // loadBoard migrated the store copy (restored sole keyframe, status, and shot entity).
+    const loadedBoard = useStoryboardStore.getState().boards["board-1"];
+    expect(loadedBoard?.shots[0]?.keyframe).toEqual(legacyStill);
+    expect(loadedBoard?.shots[0]?.status).toBe("keyframe_ready");
+    expect(loadedBoard?.entityIds).toEqual(["ent-from-shot"]);
+
+    // TanStack Query must hold the exact raw fetched server document.
+    const snapshot = getAcknowledgedStoryboardSnapshot("board-1", "rev-raw-1");
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.id).toBe("board-1");
+    expect(snapshot?.updatedAt).toBe(0);
+    expect(snapshot?.entityIds).toEqual([]);
+    expect(snapshot?.shots[0]?.keyframe).toBeUndefined();
+    expect(snapshot?.shots[0]?.status).toBe("planned");
+
+    rendered.unmount();
+  });
+
+  it("caches the raw fetched server document in mergeExternal, not the contested nextBase", async () => {
+    getQuery.mockResolvedValue({
+      id: "board-1",
+      name: "Board",
+      document: {
+        ...emptyDocument,
+        shots: [
+          {
+            type: "shot",
+            id: "s1",
+            index: 0,
+            action: "One — original",
+            status: "planned"
+          }
+        ]
+      },
+      timelineId: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "rev-1"
+    });
+    const rendered = await mountLoaded();
+
+    act(() =>
+      useStoryboardStore
+        .getState()
+        .updateShot("board-1", "s1", { action: "One — local draft" })
+    );
+
+    getQuery.mockResolvedValue({
+      id: "board-1",
+      name: "Board",
+      document: {
+        ...emptyDocument,
+        shots: [
+          {
+            type: "shot",
+            id: "s1",
+            index: 0,
+            action: "One — server write",
+            status: "planned"
+          }
+        ]
+      },
+      timelineId: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "rev-9"
+    });
+
+    await act(async () => {
+      handleDocumentResourceChange("storyboard", {
+        event: "updated",
+        id: "board-1",
+        updatedAt: "rev-9",
+        ops: [{ tool: "update_shot", input: { target: "s1" } }]
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Local draft retains the user's contested text while conflict is surfaced.
+    expect(
+      useStoryboardStore.getState().boards["board-1"]?.shots[0]?.action
+    ).toBe("One — local draft");
+
+    // The acknowledged snapshot must reflect the raw server value ("One — server write"),
+    // NOT nextBase ("One — original") or the local draft.
+    const snapshot = getAcknowledgedStoryboardSnapshot("board-1", "rev-9");
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.id).toBe("board-1");
+    expect(snapshot?.updatedAt).toBe(0);
+    expect(snapshot?.shots[0]?.action).toBe("One — server write");
+
+    rendered.unmount();
   });
 });

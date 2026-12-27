@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -39,5 +39,27 @@ describe("CLI runtime host", () => {
     vi.stubEnv("NODETOOL_CLI_VERSION", undefined);
     initializeCliRuntime(pathToFileURL(entry).href);
     expect(process.env["NODETOOL_CLI_VERSION"]).toBe(version);
+  });
+
+  it("reads package.json relative to the realpath of a symlinked entry", () => {
+    const root = mkdtempSync(join(tmpdir(), "cli-runtime-env-symlink-"));
+    directories.push(root);
+    const pkgDir = join(root, "lib", "node_modules", "@nodetool-ai", "cli");
+    const distDir = join(pkgDir, "dist");
+    const binDir = join(root, "bin");
+    mkdirSync(distDir, { recursive: true });
+    mkdirSync(binDir, { recursive: true });
+    const realEntry = join(distDir, "nodetool.js");
+    const symlinkEntry = join(binDir, "nodetool");
+    writeFileSync(realEntry, "");
+    writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ version: "1.2.3" }));
+    symlinkSync(realEntry, symlinkEntry);
+    vi.stubEnv("NODETOOL_HOST", undefined);
+    vi.stubEnv("NODETOOL_CLI_VERSION", undefined);
+
+    initializeCliRuntime(pathToFileURL(symlinkEntry).href);
+
+    expect(process.env["NODETOOL_HOST"]).toBe("cli");
+    expect(process.env["NODETOOL_CLI_VERSION"]).toBe("1.2.3");
   });
 });

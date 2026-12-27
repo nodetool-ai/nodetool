@@ -104,10 +104,9 @@ jest.mock(
   })
 );
 
-jest.mock("../../../model_menu/ASRModelMenuDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../model_menu/ASRModelMenuDialog", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const mockUseProvidersByCapability = jest.mocked(useProvidersByCapability);
 

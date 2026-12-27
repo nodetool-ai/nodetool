@@ -7,6 +7,7 @@ import type {
   TriggerEvent
 } from "@nodetool-ai/node-sdk";
 import type { OutputCorrelation } from "@nodetool-ai/protocol";
+import type { ProcessingContext } from "@nodetool-ai/runtime";
 import {
   DEFAULT_CRON_EXPR,
   DEFAULT_CRON_TZ,
@@ -41,6 +42,34 @@ const MIN_WAIT_SECONDS = 0.001;
 type NoBufferedOutputs = Record<string, never>;
 
 /**
+ * Wait `ms` milliseconds, resolving `true` if the full delay elapsed or `false`
+ * if `signal` aborted early. Always clears the timer and detaches the listener.
+ */
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve(true);
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function mergeAbortSignals(
+  a?: AbortSignal,
+  b?: AbortSignal
+): AbortSignal | undefined {
+  if (!a) return b;
+  if (!b || a === b) return a;
+  return AbortSignal.any([a, b]);
+}
+
+/**
  * Async queue used by trigger nodes to receive events from external sources
  * (file watchers, etc.) and yield them in genProcess().
  */
@@ -59,17 +88,25 @@ class AsyncQueue<T> {
     }
   }
 
-  async get(timeoutMs?: number): Promise<T | null> {
+  async get(timeoutMs?: number, signal?: AbortSignal): Promise<T | null> {
     if (this._buffer.length > 0) {
       return this._buffer.shift()!;
     }
-    if (this._closed) return null;
+    if (this._closed || signal?.aborted) return null;
 
     return new Promise<T | null>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let onAbort: (() => void) | undefined;
 
-      const waiterResolve = (value: T | null) => {
+      const cleanup = (): void => {
         if (timer !== undefined) clearTimeout(timer);
+        if (signal && onAbort) {
+          signal.removeEventListener("abort", onAbort);
+        }
+      };
+
+      const waiterResolve = (value: T | null): void => {
+        cleanup();
         resolve(value);
       };
 
@@ -79,8 +116,19 @@ class AsyncQueue<T> {
         timer = setTimeout(() => {
           const idx = this._waiters.indexOf(waiterResolve);
           if (idx >= 0) this._waiters.splice(idx, 1);
+          cleanup();
           resolve(null);
         }, timeoutMs);
+      }
+
+      if (signal) {
+        onAbort = (): void => {
+          const idx = this._waiters.indexOf(waiterResolve);
+          if (idx >= 0) this._waiters.splice(idx, 1);
+          cleanup();
+          resolve(null);
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
       }
     });
   }
@@ -140,15 +188,22 @@ export class WaitNode extends BaseNode {
   })
   declare input: unknown;
 
-  async process(): Promise<WaitOutputs> {
+  async process(context?: ProcessingContext): Promise<WaitOutputs> {
+    const signal = context?.signal;
+    signal?.throwIfAborted();
+
     const timeoutSeconds = this.timeout_seconds;
     const inputData = this.input;
 
     const start = Date.now();
     if (timeoutSeconds > 0) {
-      await new Promise((resolve) =>
-        setTimeout(resolve, Math.floor(timeoutSeconds * 1000))
+      const completed = await sleepWithSignal(
+        Math.floor(timeoutSeconds * 1000),
+        signal
       );
+      if (!completed) {
+        signal?.throwIfAborted();
+      }
     }
     const waitedSeconds = (Date.now() - start) / 1000;
 
@@ -244,7 +299,14 @@ export class ManualTriggerNode extends BaseNode {
    * Streaming run: reads events pushed into the inbox via pushInputValue()
    * and emits them downstream. Keeps running until EOS or max_events.
    */
-  async run(inputs: StreamingInputs, outputs: StreamingOutputs): Promise<void> {
+  async run(
+    inputs: StreamingInputs,
+    outputs: StreamingOutputs,
+    context?: ProcessingContext
+  ): Promise<void> {
+    const signal = mergeAbortSignals(inputs.signal, context?.signal);
+    if (signal?.aborted) return;
+
     const maxEvents = this.max_events;
     const triggerName = this.name;
     // `timeout_seconds` defaults to null, the documented "wait forever" value.
@@ -253,50 +315,98 @@ export class ManualTriggerNode extends BaseNode {
     let eventsProcessed = 0;
 
     const iterator = inputs.any()[Symbol.asyncIterator]();
-    // `unique symbol` so the `=== TIMEOUT` check below narrows the race result.
+    // `unique symbol` so the checks below narrow the race result.
     const TIMEOUT: unique symbol = Symbol("timeout");
+    const ABORTED: unique symbol = Symbol("aborted");
     let timedOut = false;
-    while (true) {
-      let result: IteratorResult<[string, unknown]>;
+    let aborted = false;
+
+    const nextItem = async (): Promise<
+      IteratorResult<[string, unknown]> | typeof TIMEOUT | typeof ABORTED
+    > => {
+      if (signal?.aborted) return ABORTED;
+      const nextPromise = iterator.next();
+      if (timeoutMs <= 0 && !signal) {
+        return nextPromise;
+      }
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let onAbort: (() => void) | undefined;
+      const racers: Array<
+        Promise<
+          IteratorResult<[string, unknown]> | typeof TIMEOUT | typeof ABORTED
+        >
+      > = [nextPromise];
+
       if (timeoutMs > 0) {
-        // Stop waiting if no event arrives within the configured timeout.
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const timeoutPromise = new Promise<typeof TIMEOUT>((resolve) => {
-          timer = setTimeout(() => resolve(TIMEOUT), timeoutMs);
-        });
-        const next = await Promise.race([iterator.next(), timeoutPromise]);
-        clearTimeout(timer);
+        racers.push(
+          new Promise<typeof TIMEOUT>((resolve) => {
+            timer = setTimeout(() => resolve(TIMEOUT), timeoutMs);
+          })
+        );
+      }
+      if (signal) {
+        racers.push(
+          new Promise<typeof ABORTED>((resolve) => {
+            onAbort = (): void => resolve(ABORTED);
+            signal.addEventListener("abort", onAbort, { once: true });
+          })
+        );
+      }
+
+      try {
+        const winner = await Promise.race(racers);
+        if (winner === TIMEOUT || winner === ABORTED) {
+          nextPromise.catch(() => {});
+        }
+        return winner;
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+        if (signal && onAbort) {
+          signal.removeEventListener("abort", onAbort);
+        }
+      }
+    };
+
+    try {
+      while (true) {
+        const next = await nextItem();
         if (next === TIMEOUT) {
           timedOut = true;
           break;
         }
-        result = next;
-      } else {
-        result = await iterator.next();
+        if (next === ABORTED || signal?.aborted) {
+          aborted = true;
+          break;
+        }
+        if (next.done) break;
+
+        const [handle, item] = next.value;
+        if (handle === "__control__") continue;
+
+        const event = {
+          data: item,
+          timestamp: new Date().toISOString(),
+          source: triggerName,
+          event_type: "manual"
+        };
+
+        await this._emitManualEvent(outputs, event);
+
+        eventsProcessed++;
+        if (maxEvents > 0 && eventsProcessed >= maxEvents) {
+          break;
+        }
       }
-      if (result.done) break;
-
-      const [handle, item] = result.value;
-      if (handle === "__control__") continue;
-
-      const event = {
-        data: item,
-        timestamp: new Date().toISOString(),
-        source: triggerName,
-        event_type: "manual"
-      };
-
-      await this._emitManualEvent(outputs, event);
-
-      eventsProcessed++;
-      if (maxEvents > 0 && eventsProcessed >= maxEvents) {
-        break;
+    } finally {
+      if (timedOut || aborted) {
+        void iterator.return?.(undefined).catch(() => {});
       }
     }
 
     // Direct runs without a trigger_event or incoming edges drain immediately.
     // Emit one manual event so clicking Run on a ManualTrigger workflow fires it once.
-    if (eventsProcessed === 0 && !timedOut) {
+    if (eventsProcessed === 0 && !timedOut && !aborted && !signal?.aborted) {
       await this._emitManualEvent(outputs, {
         data: {},
         timestamp: new Date().toISOString(),
@@ -426,7 +536,12 @@ export class IntervalTriggerNode extends BaseNode {
     await outputs.emit("event_type", parsed.event_type);
   }
 
-  async *genProcess(): AsyncGenerator<IntervalTickEvent> {
+  async *genProcess(
+    context?: ProcessingContext
+  ): AsyncGenerator<IntervalTickEvent> {
+    const signal = context?.signal;
+    if (signal?.aborted) return;
+
     const intervalMs = Math.max(
       MIN_WAIT_SECONDS * 1000,
       this.interval_seconds * 1000
@@ -440,10 +555,11 @@ export class IntervalTriggerNode extends BaseNode {
     let tickCount = 0;
 
     if (initialDelayMs > 0) {
-      await new Promise((r) => setTimeout(r, initialDelayMs));
+      if (!(await sleepWithSignal(initialDelayMs, signal))) return;
     }
 
     if (emitOnStart) {
+      if (signal?.aborted) return;
       tickCount++;
       yield this._createEvent(tickCount, startTime);
       if (maxEvents > 0 && tickCount >= maxEvents) return;
@@ -456,16 +572,18 @@ export class IntervalTriggerNode extends BaseNode {
     // initial delay — hence the +1 offset. Without it, drift compensation makes
     // the first tick fire immediately, defeating `emit_on_start = false`.
     const driftOffset = emitOnStart ? 0 : 1;
-    while (true) {
+    while (!signal?.aborted) {
+      let waitMs: number;
       if (driftCompensation) {
         const intervalsElapsed = tickCount + driftOffset;
         const nextTickMs = intervalsElapsed * intervalMs + initialDelayMs;
         const elapsed = Date.now() - startTime;
-        const waitMs = Math.max(MIN_WAIT_SECONDS * 1000, nextTickMs - elapsed);
-        await new Promise((r) => setTimeout(r, waitMs));
+        waitMs = Math.max(MIN_WAIT_SECONDS * 1000, nextTickMs - elapsed);
       } else {
-        await new Promise((r) => setTimeout(r, intervalMs));
+        waitMs = intervalMs;
       }
+
+      if (!(await sleepWithSignal(waitMs, signal))) return;
 
       tickCount++;
       yield this._createEvent(tickCount, startTime);
@@ -606,25 +724,35 @@ export class ScheduleTriggerNode extends BaseNode {
    * `IntervalTriggerNode` does for its interval. There is no event on start,
    * because a cron schedule has no "now" slot.
    */
-  async *genProcess(): AsyncGenerator<ScheduleTickEvent> {
+  async *genProcess(
+    context?: ProcessingContext
+  ): AsyncGenerator<ScheduleTickEvent> {
     const expr = this.cron_expr;
     const timezone = this.cron_tz;
     const invalid = cronExprError(expr) ?? cronTimezoneError(timezone);
     if (invalid) throw new Error(invalid);
 
+    const signal = context?.signal;
+    if (signal?.aborted) return;
+
     const maxEvents = this.max_events;
     let emitted = 0;
     let after = Date.now();
-    while (true) {
+    while (!signal?.aborted) {
       const dueMs = nextCronFireMs(expr, timezone, after);
       if (dueMs === null) {
         throw new Error(`Cron expression "${expr}" has no further fire time.`);
       }
       let remaining = dueMs - Date.now();
       while (remaining > 0) {
-        await new Promise((r) => setTimeout(r, Math.min(remaining, MAX_TIMER_MS)));
+        if (
+          !(await sleepWithSignal(Math.min(remaining, MAX_TIMER_MS), signal))
+        ) {
+          return;
+        }
         remaining = dueMs - Date.now();
       }
+      if (signal?.aborted) return;
       emitted++;
       yield {
         scheduled_at: new Date(dueMs).toISOString(),
@@ -808,7 +936,12 @@ export class FileWatchTriggerNode extends BaseNode {
     await outputs.emit("timestamp", parsed.timestamp);
   }
 
-  async *genProcess(): AsyncGenerator<FileWatchEvent> {
+  async *genProcess(
+    context?: ProcessingContext
+  ): AsyncGenerator<FileWatchEvent> {
+    const signal = context?.signal;
+    if (signal?.aborted) return;
+
     const watchPath = path.resolve(this.path);
     const recursive = this.recursive;
     const patterns = this.patterns;
@@ -817,9 +950,11 @@ export class FileWatchTriggerNode extends BaseNode {
     const debounceMs = this.debounce_seconds * 1000;
     const maxEvents = this.max_events;
 
-    if (!fs.existsSync(watchPath)) {
+    const watchPathStat = fs.statSync(watchPath, { throwIfNoEntry: false });
+    if (!watchPathStat) {
       throw new Error(`Watch path does not exist: ${watchPath}`);
     }
+    const watchingFile = !watchPathStat.isDirectory();
 
     const queue = new AsyncQueue<FileWatchEvent>();
     const debouncer = new FileWatchDebouncer(debounceMs);
@@ -833,7 +968,7 @@ export class FileWatchTriggerNode extends BaseNode {
       eventType: string,
       filePath: string,
       isDirectory: boolean
-    ) => {
+    ): void => {
       if (!shouldEmitFileWatchEvent(eventType, filePath, filter, debouncer)) {
         return;
       }
@@ -848,33 +983,66 @@ export class FileWatchTriggerNode extends BaseNode {
     };
 
     const watchers: fs.FSWatcher[] = [];
+    let closed = false;
+    let watchRuntimeError: Error | null = null;
+
+    const closeWatchers = (): void => {
+      if (closed) return;
+      closed = true;
+      queue.close();
+      for (const w of watchers) {
+        w.close();
+      }
+    };
 
     // Returns the failure rather than throwing it, so a path that watches
     // nowhere (e.g. recursive watch unsupported on this platform) is reported
     // below instead of leaving the generator blocked on queue.get() forever.
-    const watchDir = (dir: string): Error | null => {
+    const watchTarget = (target: string): Error | null => {
       try {
         const watcher = fs.watch(
-          dir,
-          { recursive, persistent: true },
+          target,
+          { recursive: watchingFile ? false : recursive, persistent: true },
           (eventType, filename) => {
-            if (!filename) return;
-            const fullPath = path.join(dir, filename);
-            const isDir =
-              fs.existsSync(fullPath) && fs.statSync(fullPath).isDirectory();
+            let fullPath: string;
+            if (watchingFile) {
+              fullPath = target;
+            } else {
+              if (!filename) return;
+              fullPath = path.join(target, filename);
+            }
+
+            // Single stat inside try/catch avoids a TOCTOU crash when a file
+            // disappears or becomes inaccessible between existsSync and statSync.
+            let stats: fs.Stats | undefined;
+            try {
+              stats = fs.statSync(fullPath, { throwIfNoEntry: false });
+            } catch {
+              return;
+            }
+            const exists = stats !== undefined;
+            const isDir = stats?.isDirectory() ?? false;
 
             // fs.watch emits 'rename' for create/delete and 'change' for modify
             if (eventType === "rename") {
-              if (fs.existsSync(fullPath)) {
+              if (exists) {
                 emitEvent("created", fullPath, isDir);
               } else {
                 emitEvent("deleted", fullPath, false);
               }
             } else if (eventType === "change") {
+              if (!exists) return;
               emitEvent("modified", fullPath, isDir);
             }
           }
         );
+        watcher.on("error", (err) => {
+          if (!closed) {
+            watchRuntimeError ??=
+              err instanceof Error ? err : new Error(String(err));
+          }
+          queue.close();
+        });
         watchers.push(watcher);
         return null;
       } catch (err) {
@@ -882,7 +1050,7 @@ export class FileWatchTriggerNode extends BaseNode {
       }
     };
 
-    const watchError = watchDir(watchPath);
+    const watchError = watchTarget(watchPath);
 
     if (watchers.length === 0) {
       throw new Error(
@@ -891,10 +1059,16 @@ export class FileWatchTriggerNode extends BaseNode {
       );
     }
 
+    signal?.addEventListener("abort", closeWatchers, { once: true });
+
     let eventsProcessed = 0;
     try {
-      while (true) {
-        const event = await queue.get();
+      while (!signal?.aborted) {
+        const event = await queue.get(undefined, signal);
+        if (signal?.aborted) break;
+        if (watchRuntimeError !== null) {
+          throw watchRuntimeError;
+        }
         if (event === null) break;
 
         yield event;
@@ -903,9 +1077,8 @@ export class FileWatchTriggerNode extends BaseNode {
         if (maxEvents > 0 && eventsProcessed >= maxEvents) break;
       }
     } finally {
-      for (const w of watchers) {
-        w.close();
-      }
+      signal?.removeEventListener("abort", closeWatchers);
+      closeWatchers();
     }
   }
 }

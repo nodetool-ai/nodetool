@@ -15,6 +15,10 @@ import {
   type ProviderCapability
 } from "./base-provider.js";
 import { openAIContextExceeded } from "./context-exceeded.js";
+import {
+  fetchExternalMedia,
+  readBoundedResponseBytes
+} from "../external-media-fetch.js";
 import { hashSystemPrompt } from "./provider-session.js";
 import { sniffAudioMime, sniffSpeechAudioMimeOrNull } from "./audio-mime.js";
 import type {
@@ -406,6 +410,7 @@ export class OpenAIProvider extends BaseProvider {
   private _client: OpenAI | null;
   private _clientFactory: (apiKey: string) => OpenAI;
   private _fetch: typeof fetch;
+  private _openaiHasCustomFetch: boolean;
 
   constructor(
     secrets: { OPENAI_API_KEY?: string },
@@ -422,6 +427,7 @@ export class OpenAIProvider extends BaseProvider {
     this._client = options.client ?? null;
     this._clientFactory =
       options.clientFactory ?? ((key) => new OpenAI({ apiKey: key }));
+    this._openaiHasCustomFetch = Boolean(options.fetchFn);
     this._fetch = options.fetchFn ?? globalThis.fetch.bind(globalThis);
   }
 
@@ -1144,14 +1150,17 @@ export class OpenAIProvider extends BaseProvider {
     if (resolved.startsWith("data:")) {
       return this.normalizeDataUri(resolved);
     }
-    const response = await this._fetch(resolved);
+    const response = this._openaiHasCustomFetch
+      ? await this._fetch(resolved)
+      : await fetchExternalMedia(resolved);
     if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
       throw new Error(`Failed to fetch URI: ${response.status}`);
     }
 
     const mime =
       response.headers.get("content-type") ?? "application/octet-stream";
-    const data = new Uint8Array(await response.arrayBuffer());
+    const data = await readBoundedResponseBytes(response);
     return makeDataUri(mime, data);
   }
 

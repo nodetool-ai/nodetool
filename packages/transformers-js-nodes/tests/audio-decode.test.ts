@@ -108,4 +108,34 @@ describe("loadAudioSamples (Node-friendly WAV decode)", () => {
     await expect(loadAudioSamples(refFromBytes(new Uint8Array()), 16000))
       .rejects.toThrow(/empty/);
   });
+
+  it("throws a descriptive Error instead of RangeError on zero WAV sample rate or channel count", async () => {
+    const zeroRate = buildWav(new Float32Array([0.1, 0.2]), 16000, 1);
+    new DataView(zeroRate.buffer, zeroRate.byteOffset, zeroRate.byteLength).setUint32(
+      24,
+      0,
+      true
+    );
+    await expect(loadAudioSamples(refFromBytes(zeroRate), 16000)).rejects.toThrow(
+      /WAV sample rate/i
+    );
+
+    const zeroChannels = buildWav(new Float32Array([0.1, 0.2]), 16000, 1);
+    new DataView(
+      zeroChannels.buffer,
+      zeroChannels.byteOffset,
+      zeroChannels.byteLength
+    ).setUint16(22, 0, true);
+    await expect(loadAudioSamples(refFromBytes(zeroChannels), 16000)).rejects.toThrow(
+      /WAV channel count/i
+    );
+
+    const validWav = buildWav(new Float32Array([0.1, 0.2]), 16000, 1);
+    await expect(loadAudioSamples(refFromBytes(validWav), 0)).rejects.toThrow(
+      /target sample rate/i
+    );
+    await expect(loadAudioSamples(refFromBytes(validWav), -8000)).rejects.toThrow(
+      /target sample rate/i
+    );
+  });
 });

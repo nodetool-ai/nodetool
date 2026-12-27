@@ -241,18 +241,7 @@ export class BrowserAudioSession {
 
     this.activePlan = plan;
     this.activeReport = response.report;
-
-    if (this.sharedWriter !== null) {
-      const defaults = new Map<number, number>();
-      for (const param of plan.params) {
-        // Audio slots hold scalars. A vector value belongs to a render param.
-        if (typeof param.value === "number") {
-          defaults.set(param.slot, param.value);
-        }
-      }
-      const initialValues = response.report.paramSlots.map((slot) => defaults.get(slot) ?? 0);
-      this.sharedWriter.configureSlots(response.report.paramSlots, initialValues);
-    }
+    this.configureSharedWriter(plan, response.report, response.paramEpoch);
 
     return response.report;
   }
@@ -334,6 +323,7 @@ export class BrowserAudioSession {
     if (response.type !== "reset-done") {
       throw new Error(`Unexpected response type for reset: ${response.type}`);
     }
+    this.configureSharedWriter(this.activePlan, this.activeReport, response.paramEpoch);
   }
 
   async getStats(): Promise<BrowserAudioStats> {
@@ -356,6 +346,29 @@ export class BrowserAudioSession {
     this.node.disconnect?.();
     this.node.port.onmessage = null;
     this.rejectAllPending(new Error("BrowserAudioSession disposed"));
+  }
+
+  private configureSharedWriter(
+    plan: RealtimePlan | null,
+    report: PlanLoadReport | null,
+    paramEpoch?: number,
+  ): void {
+    if (this.sharedWriter === null) {
+      return;
+    }
+    if (plan === null || report === null) {
+      this.sharedWriter.configureSlots([], [], paramEpoch);
+      return;
+    }
+    const defaults = new Map<number, number>();
+    for (const param of plan.params) {
+      // Audio slots hold scalars. A vector value belongs to a render param.
+      if (typeof param.value === "number") {
+        defaults.set(param.slot, param.value);
+      }
+    }
+    const initialValues = report.paramSlots.map((slot) => defaults.get(slot) ?? 0);
+    this.sharedWriter.configureSlots(report.paramSlots, initialValues, paramEpoch);
   }
 
   private ensureOpen(): void {

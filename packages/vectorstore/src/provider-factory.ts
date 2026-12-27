@@ -63,10 +63,10 @@ export function createVectorProviderFromEnv(
 
   switch (kind) {
     case "sqlite-vec":
-      // Re-use the shared default SqliteVecStore so the provider and any
-      // direct `getDefaultStore()` callers share one connection. The store's
-      // own constructor reads VECTORSTORE_DB_PATH via @nodetool-ai/config.
-      return new SqliteVecProvider({ store: getDefaultStore() });
+      // Resolve the shared default SqliteVecStore dynamically so the provider
+      // tracks `setDefaultVectorDaemonClient`, W2-15 reconnect failovers, and
+      // `resetDefaultStore` instead of pinning a closed or stale store handle.
+      return new SqliteVecProvider({ getStore: getDefaultStore });
 
     case "pinecone": {
       const apiKey = env.PINECONE_API_KEY;

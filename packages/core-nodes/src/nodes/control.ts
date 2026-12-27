@@ -1,13 +1,41 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { StreamingInputs, StreamingOutputs } from "@nodetool-ai/node-sdk";
-import type { InputMode, OutputCorrelation } from "@nodetool-ai/protocol";
+import {
+  EMPTY_LINEAGE,
+  LOOP_ITERATION_GROUP,
+  type CorrelationLineage,
+  type CorrelationToken,
+  type InputMode,
+  type OutputCorrelation
+} from "@nodetool-ai/protocol";
 import { tagAsUniversal } from "@nodetool-ai/nodes-utils";
 import { compileSafePredicate, compileSafeKey } from "./safe-expression.js";
-import { LOOP_ITERATION_GROUP } from "@nodetool-ai/protocol";
 import {
   DEFAULT_MAX_ITERATIONS,
   MAX_ITERATIONS_LIMIT
 } from "@nodetool-ai/kernel";
+import type { MessageEnvelopeLike } from "@nodetool-ai/runtime";
+
+function projectParentLineage(
+  lineage: CorrelationLineage,
+  parentScope: ReadonlyArray<string>,
+  missingRootMessage: (root: string) => string
+): { key: string; lineage: CorrelationLineage } {
+  if (parentScope.length === 0) {
+    return { key: "", lineage: EMPTY_LINEAGE };
+  }
+  const parts: string[] = [];
+  const parentLineage: Record<string, CorrelationToken> = {};
+  for (const root of parentScope) {
+    const tok = Object.hasOwn(lineage, root) ? lineage[root] : undefined;
+    if (!tok) {
+      throw new Error(missingRootMessage(root));
+    }
+    parts.push(`${root}=${tok.index}`);
+    parentLineage[root] = tok;
+  }
+  return { key: parts.join(","), lineage: parentLineage };
+}
 
 export class IfNode extends BaseNode {
   static readonly nodeType = "nodetool.control.If";
@@ -419,11 +447,39 @@ export class CollectNode extends BaseNode {
     inputs: StreamingInputs,
     outputs: StreamingOutputs
   ): Promise<void> {
-    const items: unknown[] = [];
-    for await (const item of inputs.stream("input_item")) {
-      items.push(item);
+    const inputScope = inputs.scopeFor("input_item");
+    const parentScope = inputScope.length > 1 ? inputScope.slice(0, -1) : [];
+    if (parentScope.length === 0) {
+      const items: unknown[] = [];
+      for await (const item of inputs.stream("input_item")) {
+        items.push(item);
+      }
+      await outputs.emit("output", items);
+      return;
     }
-    await outputs.emit("output", items);
+
+    const groups = new Map<
+      string,
+      { lineage: CorrelationLineage; items: unknown[] }
+    >();
+    for await (const env of inputs.streamWithEnvelope("input_item")) {
+      const { key, lineage } = projectParentLineage(
+        env.correlation_lineage,
+        parentScope,
+        (root) =>
+          `Collect received an envelope missing parent root "${root}" — ` +
+          `upstream correlation failed to propagate the parent token.`
+      );
+      let group = groups.get(key);
+      if (!group) {
+        group = { lineage, items: [] };
+        groups.set(key, group);
+      }
+      group.items.push(env.data);
+    }
+    for (const group of groups.values()) {
+      await outputs.emit("output", group.items, { lineage: group.lineage });
+    }
   }
 }
 
@@ -686,13 +742,86 @@ export class FilterEqualNode extends BaseNode {
     inputs: StreamingInputs,
     outputs: StreamingOutputs
   ): Promise<void> {
-    const target = this.value;
     const invert = Boolean(this.invert);
-    for await (const item of inputs.stream("input_item")) {
-      const eq = deepEqual(item, target);
+    const hasWiredValue =
+      inputs.hasStream("value") || Boolean(inputs.hasBuffered?.("value"));
+    const valueScope = hasWiredValue ? inputs.scopeFor("value") : [];
+    const inputScope = inputs.scopeFor("input_item");
+
+    const emitOrDrop = async (
+      env: MessageEnvelopeLike,
+      target: unknown
+    ): Promise<void> => {
+      const eq = deepEqual(env.data, target);
       if (eq !== invert) {
-        await outputs.emit("output", item);
+        await outputs.forward("output", env);
+      } else {
+        await outputs.drop("output", env);
       }
+    };
+
+    if (
+      hasWiredValue &&
+      valueScope.length > 0 &&
+      valueScope.length <= inputScope.length
+    ) {
+      const targets = new Map<string, unknown>();
+      const pending = new Map<string, MessageEnvelopeLike[]>();
+
+      const valueLoop = (async () => {
+        for await (const env of inputs.streamWithEnvelope("value")) {
+          const { key } = projectParentLineage(
+            env.correlation_lineage,
+            valueScope,
+            (root) =>
+              `FilterEqual received a "value" envelope missing root "${root}".`
+          );
+          targets.set(key, env.data);
+          const waiting = pending.get(key);
+          if (waiting) {
+            pending.delete(key);
+            for (const itemEnv of waiting) {
+              await emitOrDrop(itemEnv, env.data);
+            }
+          }
+        }
+      })();
+
+      const itemLoop = (async () => {
+        for await (const env of inputs.streamWithEnvelope("input_item")) {
+          const { key } = projectParentLineage(
+            env.correlation_lineage,
+            valueScope,
+            (root) =>
+              `FilterEqual received an "input_item" envelope missing root "${root}".`
+          );
+          if (targets.has(key)) {
+            await emitOrDrop(env, targets.get(key));
+          } else {
+            let waiting = pending.get(key);
+            if (!waiting) {
+              waiting = [];
+              pending.set(key, waiting);
+            }
+            waiting.push(env);
+          }
+        }
+      })();
+
+      await Promise.all([valueLoop, itemLoop]);
+      for (const waiting of pending.values()) {
+        for (const itemEnv of waiting) {
+          await outputs.drop("output", itemEnv);
+        }
+      }
+      return;
+    }
+
+    const target = hasWiredValue
+      ? await inputs.first("value", this.value)
+      : this.value;
+    for await (const env of inputs.streamWithEnvelope("input_item")) {
+      await emitOrDrop(env, target);
     }
   }
 }
@@ -801,15 +930,13 @@ export class ChunkNode extends BaseNode {
     for await (const item of inputs.stream("input_item")) {
       buffer.push(item);
       if (buffer.length >= size) {
-        await outputs.emit("output", buffer);
-        await outputs.emit("index", batchIndex);
+        await outputs.emitGroup({ output: buffer, index: batchIndex });
         batchIndex += 1;
         buffer = [];
       }
     }
     if (buffer.length > 0) {
-      await outputs.emit("output", buffer);
-      await outputs.emit("index", batchIndex);
+      await outputs.emitGroup({ output: buffer, index: batchIndex });
     }
   }
 }
@@ -848,14 +975,42 @@ export class LastNode extends BaseNode {
     inputs: StreamingInputs,
     outputs: StreamingOutputs
   ): Promise<void> {
-    let last: unknown = null;
-    let seen = false;
-    for await (const item of inputs.stream("input_item")) {
-      last = item;
-      seen = true;
+    const inputScope = inputs.scopeFor("input_item");
+    const parentScope = inputScope.length > 1 ? inputScope.slice(0, -1) : [];
+    if (parentScope.length === 0) {
+      let last: unknown = null;
+      let seen = false;
+      for await (const item of inputs.stream("input_item")) {
+        last = item;
+        seen = true;
+      }
+      if (seen) {
+        await outputs.emit("output", last);
+      }
+      return;
     }
-    if (seen) {
-      await outputs.emit("output", last);
+
+    const groups = new Map<
+      string,
+      { lineage: CorrelationLineage; last: unknown }
+    >();
+    for await (const env of inputs.streamWithEnvelope("input_item")) {
+      const { key, lineage } = projectParentLineage(
+        env.correlation_lineage,
+        parentScope,
+        (root) =>
+          `Last received an envelope missing parent root "${root}" — ` +
+          `upstream correlation failed to propagate the parent token.`
+      );
+      const group = groups.get(key);
+      if (group) {
+        group.last = env.data;
+      } else {
+        groups.set(key, { lineage, last: env.data });
+      }
+    }
+    for (const group of groups.values()) {
+      await outputs.emit("output", group.last, { lineage: group.lineage });
     }
   }
 }
@@ -899,11 +1054,39 @@ export class CountStreamNode extends BaseNode {
     inputs: StreamingInputs,
     outputs: StreamingOutputs
   ): Promise<void> {
-    let count = 0;
-    for await (const _ of inputs.stream("input_item")) {
-      count += 1;
+    const inputScope = inputs.scopeFor("input_item");
+    const parentScope = inputScope.length > 1 ? inputScope.slice(0, -1) : [];
+    if (parentScope.length === 0) {
+      let count = 0;
+      for await (const _ of inputs.stream("input_item")) {
+        count += 1;
+      }
+      await outputs.emit("output", count);
+      return;
     }
-    await outputs.emit("output", count);
+
+    const groups = new Map<
+      string,
+      { lineage: CorrelationLineage; count: number }
+    >();
+    for await (const env of inputs.streamWithEnvelope("input_item")) {
+      const { key, lineage } = projectParentLineage(
+        env.correlation_lineage,
+        parentScope,
+        (root) =>
+          `Count received an envelope missing parent root "${root}" — ` +
+          `upstream correlation failed to propagate the parent token.`
+      );
+      const group = groups.get(key);
+      if (group) {
+        group.count += 1;
+      } else {
+        groups.set(key, { lineage, count: 1 });
+      }
+    }
+    for (const group of groups.values()) {
+      await outputs.emit("output", group.count, { lineage: group.lineage });
+    }
   }
 }
 
@@ -1251,48 +1434,44 @@ export class ZipNode extends BaseNode {
     const leftDiff = findDiffering("left");
     const rightDiff = findDiffering("right");
 
-    const projectParent = (
-      env: { correlation_lineage: Record<string, { index: number }> }
-    ): string => {
+    const bucketKey = (
+      env: { correlation_lineage: CorrelationLineage },
+      diff: string
+    ) => {
       // Canonical projection in scope order — matches analyzeCorrelation.
       // Missing parent tokens indicate an upstream correlation bug; we
       // fail fast rather than collapsing distinct parents into the same
       // bucket (which would silently cross-pair items from independent
       // parent scopes). §7.
-      if (parentScope.length === 0) return "";
-      const parts: string[] = [];
-      for (const root of parentScope) {
-        const tok = env.correlation_lineage[root];
-        if (!tok) {
-          throw new Error(
-            `Zip received an envelope missing parent root "${root}" — ` +
-              `the analyzer requires the common parent prefix to be present ` +
-              `on both sides. Upstream correlation likely failed to mint or ` +
-              `propagate the parent token.`
-          );
-        }
-        parts.push(`${root}=${tok.index}`);
-      }
-      return parts.join(",");
-    };
-
-    const bucketKey = (
-      env: { correlation_lineage: Record<string, { index: number }> },
-      diff: string
-    ) => {
-      const tok = env.correlation_lineage[diff];
+      const parent = projectParentLineage(
+        env.correlation_lineage,
+        parentScope,
+        (root) =>
+          `Zip received an envelope missing parent root "${root}" — ` +
+          `the analyzer requires the common parent prefix to be present ` +
+          `on both sides. Upstream correlation likely failed to mint or ` +
+          `propagate the parent token.`
+      );
+      const tok = Object.hasOwn(env.correlation_lineage, diff)
+        ? env.correlation_lineage[diff]
+        : undefined;
       if (!tok) {
         throw new Error(
           `Zip received an envelope on a side missing its differing ` +
             `root "${diff}" — upstream did not mint a token.`
         );
       }
-      return { key: `${projectParent(env)}|${tok.index}`, index: tok.index };
+      return {
+        key: `${parent.key}|${tok.index}`,
+        index: tok.index,
+        parentLineage: parent.lineage
+      };
     };
 
     interface Pending {
       data: unknown;
       index: number;
+      parentLineage: CorrelationLineage;
     }
     const lefts = new Map<string, Pending>();
     const rights = new Map<string, Pending>();
@@ -1322,12 +1501,16 @@ export class ZipNode extends BaseNode {
         lefts.delete(key);
         rights.delete(key);
         // emitGroup mints one shared zip token; all three sibling handles
-        // (left, right, index) end up as the SAME logical item downstream.
-        await outputs.emitGroup({
-          left: l.data,
-          right: r.data,
-          index: l.index
-        });
+        // (left, right, index) end up as the SAME logical item downstream,
+        // preserving the common parent lineage.
+        await outputs.emitGroup(
+          {
+            left: l.data,
+            right: r.data,
+            index: l.index
+          },
+          { lineage: l.parentLineage }
+        );
       }
     };
 
@@ -1342,16 +1525,16 @@ export class ZipNode extends BaseNode {
 
     const leftLoop = (async () => {
       for await (const env of inputs.streamWithEnvelope("left")) {
-        const { key, index } = bucketKey(env, leftDiff);
-        setOnce(lefts, "left", key, { data: env.data, index });
+        const { key, index, parentLineage } = bucketKey(env, leftDiff);
+        setOnce(lefts, "left", key, { data: env.data, index, parentLineage });
         watchLimit();
         await tryEmit();
       }
     })();
     const rightLoop = (async () => {
       for await (const env of inputs.streamWithEnvelope("right")) {
-        const { key, index } = bucketKey(env, rightDiff);
-        setOnce(rights, "right", key, { data: env.data, index });
+        const { key, index, parentLineage } = bucketKey(env, rightDiff);
+        setOnce(rights, "right", key, { data: env.data, index, parentLineage });
         watchLimit();
         await tryEmit();
       }
@@ -1424,48 +1607,44 @@ export class CrossNode extends BaseNode {
   ): Promise<void> {
     const limit = Math.max(1, Number(this.max_output_count ?? 1024));
     const parentScope = inputs.invocationScope();
-    const projectParent = (
-      env: { correlation_lineage: Record<string, { index: number }> }
-    ): string => {
+    const projectCrossParent = (env: {
+      correlation_lineage: CorrelationLineage;
+    }) =>
       // Fail fast on missing parent tokens; collapsing distinct parents
       // into the empty bucket would generate cross-products across
       // independent parent scopes. §7.
-      if (parentScope.length === 0) return "";
-      const parts: string[] = [];
-      for (const root of parentScope) {
-        const tok = env.correlation_lineage[root];
-        if (!tok) {
-          throw new Error(
-            `Cross received an envelope missing parent root "${root}" — ` +
-              `the analyzer requires the common parent prefix to be present ` +
-              `on both sides.`
-          );
-        }
-        parts.push(`${root}=${tok.index}`);
-      }
-      return parts.join(",");
-    };
+      projectParentLineage(
+        env.correlation_lineage,
+        parentScope,
+        (root) =>
+          `Cross received an envelope missing parent root "${root}" — ` +
+          `the analyzer requires the common parent prefix to be present ` +
+          `on both sides.`
+      );
 
     // Group each side by parent key so the cartesian product stays within
     // a shared parent scope. Cross-parent products are not what Cross is
     // for; they would conflate independent items.
-    const leftByParent = new Map<string, unknown[]>();
+    const leftByParent = new Map<
+      string,
+      { lineage: CorrelationLineage; items: unknown[] }
+    >();
     const rightByParent = new Map<string, unknown[]>();
 
     const leftLoop = (async () => {
       for await (const env of inputs.streamWithEnvelope("left")) {
-        const pk = projectParent(env);
+        const { key: pk, lineage } = projectCrossParent(env);
         let bucket = leftByParent.get(pk);
         if (!bucket) {
-          bucket = [];
+          bucket = { lineage, items: [] };
           leftByParent.set(pk, bucket);
         }
-        bucket.push(env.data);
+        bucket.items.push(env.data);
       }
     })();
     const rightLoop = (async () => {
       for await (const env of inputs.streamWithEnvelope("right")) {
-        const pk = projectParent(env);
+        const { key: pk } = projectCrossParent(env);
         let bucket = rightByParent.get(pk);
         if (!bucket) {
           bucket = [];
@@ -1477,10 +1656,10 @@ export class CrossNode extends BaseNode {
     await Promise.all([leftLoop, rightLoop]);
 
     let emitted = 0;
-    for (const [pk, lefts] of leftByParent) {
+    for (const [pk, leftBucket] of leftByParent) {
       const rights = rightByParent.get(pk);
       if (!rights) continue;
-      for (const l of lefts) {
+      for (const l of leftBucket.items) {
         for (const r of rights) {
           if (emitted >= limit) {
             throw new Error(
@@ -1489,8 +1668,12 @@ export class CrossNode extends BaseNode {
             );
           }
           // emitGroup mints one shared cross token per pair so left and
-          // right end up as the SAME logical item downstream.
-          await outputs.emitGroup({ left: l, right: r });
+          // right end up as the SAME logical item downstream, preserving
+          // the common parent lineage.
+          await outputs.emitGroup(
+            { left: l, right: r },
+            { lineage: leftBucket.lineage }
+          );
           emitted++;
         }
       }

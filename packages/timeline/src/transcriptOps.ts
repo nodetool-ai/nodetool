@@ -18,9 +18,10 @@
  * unit-testable, mirroring `sceneModel`.
  */
 
+import { activeLoopMs, unrollLoopedClip } from "./clipLoop.js";
 import { createTimeOrderedUuid, makeClip } from "./defaults.js";
 import { isGroupClip } from "./group.js";
-import { sourceRate } from "./sourceRate.js";
+import { DEFAULT_TEMPO } from "./midi/tempo.js";
 import { splitClip } from "./splitClip.js";
 import type {
   CaptionWord,
@@ -483,6 +484,42 @@ function sideRelinker(): (clip: TimelineClip) => TimelineClip {
 }
 
 /**
+ * Tracks whose clips stay in place across an edit touching `[startMs, endMs)`:
+ * any track carrying a locked clip at or after `startMs`, or a non-cuttable
+ * (time-remapped) clip overlapping the cut. Shifting other clips on that track
+ * would move them onto the clip that cannot follow.
+ */
+function heldTracksForRange(
+  clips: readonly TimelineClip[],
+  startMs: number,
+  endMs: number,
+  locks: TranscriptEditLocks
+): Set<string> {
+  const heldTracks = new Set<string>();
+  for (const clip of clips) {
+    const cStart = clip.startMs;
+    const cEnd = clip.startMs + clip.durationMs;
+    if (cEnd <= startMs) continue;
+    if (
+      locks.lockedClipIds?.has(clip.id) ||
+      (!isCuttable(clip) && cStart < endMs)
+    ) {
+      heldTracks.add(clip.trackId);
+    }
+  }
+  return heldTracks;
+}
+
+/** Unroll an actively looped clip into plain copies before cutting or slicing. */
+function expandIfLooped(clip: TimelineClip): TimelineClip[] {
+  const loopMs = activeLoopMs(clip);
+  if (loopMs === undefined) return [clip];
+  return unrollLoopedClip(clip, DEFAULT_TEMPO.bpm, loopMs, {
+    newId: createTimeOrderedUuid
+  });
+}
+
+/**
  * Ripple-delete the absolute time span [startMs, endMs) across every track:
  * clips fully inside are dropped, clips overlapping an edge are trimmed (their
  * words partitioned and the tail's rebased), and everything after shifts left
@@ -504,22 +541,7 @@ export function rippleDeleteRange(
   // Where a time before the cut, inside it or after it lands once it is removed.
   const shifted = (t: number): number =>
     t <= startMs ? t : t >= endMs ? t - span : startMs;
-  // A track keeps every clip where it is when one of its clips cannot follow
-  // the cut: a locked clip at or after it, or a time-remapped clip that
-  // overlaps it (splitClip refuses a remap). Shifting the other clips on that
-  // track would move them onto the one that stays.
-  const heldTracks = new Set<string>();
-  for (const clip of clips) {
-    const cStart = clip.startMs;
-    const cEnd = clip.startMs + clip.durationMs;
-    if (cEnd <= startMs) continue;
-    if (
-      locks.lockedClipIds?.has(clip.id) ||
-      (!isCuttable(clip) && cStart < endMs)
-    ) {
-      heldTracks.add(clip.trackId);
-    }
-  }
+  const heldTracks = heldTracksForRange(clips, startMs, endMs, locks);
   const next: TimelineClip[] = [];
   const removedGroups = new Map<string, string | undefined>();
   const relinkHead = sideRelinker();
@@ -551,14 +573,27 @@ export function rippleDeleteRange(
       continue;
     }
 
-    // Overlaps the cut: keep the head before it and the tail after it.
-    const headLen = Math.max(0, startMs - cStart);
-    const tailFromLocal = Math.min(clip.durationMs, endMs - cStart);
-    if (headLen > 0) next.push(relinkHead(headRemnant(clip, headLen)));
-    if (clip.durationMs - tailFromLocal > 0) {
-      next.push(relinkTail(tailRemnant(clip, tailFromLocal, startMs)));
+    // Overlaps the cut: unroll an active loop into plain copies first so each
+    // repeat keeps its real source window, then keep head/tail remnants.
+    for (const piece of expandIfLooped(clip)) {
+      const pStart = piece.startMs;
+      const pEnd = piece.startMs + piece.durationMs;
+      if (pEnd <= startMs) {
+        next.push(piece);
+        continue;
+      }
+      if (pStart >= endMs) {
+        next.push({ ...piece, startMs: pStart - span });
+        continue;
+      }
+      const headLen = Math.max(0, startMs - pStart);
+      const tailFromLocal = Math.min(piece.durationMs, endMs - pStart);
+      if (headLen > 0) next.push(relinkHead(headRemnant(piece, headLen)));
+      if (piece.durationMs - tailFromLocal > 0) {
+        next.push(relinkTail(tailRemnant(piece, tailFromLocal, startMs)));
+      }
+      // Neither remnant → the piece was fully covered and is dropped.
     }
-    // Neither remnant → the clip was fully covered and is dropped.
   }
 
   const reparented =
@@ -885,21 +920,17 @@ function midRemnant(
   hiMs: number,
   blockMs: number
 ): TimelineClip {
-  const rate = sourceRate(clip);
-  const inPointMs = clip.inPointMs ?? 0;
-  const words = (clip.caption?.words ?? [])
-    .filter((w) => w.startMs >= loMs && w.endMs <= hiMs)
-    .map((w) => ({ ...w, startMs: w.startMs - loMs, endMs: w.endMs - loMs }));
+  let slice = clip;
+  if (loMs > 0) {
+    [, slice] = splitClip(slice, clip.startMs + loMs);
+  }
+  if (hiMs < clip.durationMs) {
+    [slice] = splitClip(slice, clip.startMs + hiMs);
+  }
   return {
-    ...clip,
+    ...slice,
     id: createTimeOrderedUuid(),
-    startMs: blockMs,
-    durationMs: hiMs - loMs,
-    // Both cut points are source-space, `loMs`/`hiMs` timeline-ms in (mirrors
-    // splitClip's `cutPointMs`).
-    inPointMs: inPointMs + loMs * rate,
-    outPointMs: inPointMs + hiMs * rate,
-    caption: clip.caption ? { ...clip.caption, words } : undefined
+    startMs: blockMs
   };
 }
 
@@ -916,16 +947,25 @@ export function cutWordRange(
   if (endMs <= startMs || overlapsLockedWords(clips, startMs, endMs, locks)) {
     return { clips, durationMs: maxEnd(clips), extracted: [] };
   }
+  const heldTracks = heldTracksForRange(clips, startMs, endMs, locks);
   const extracted: TimelineClip[] = [];
   for (const clip of clips) {
-    const cStart = clip.startMs;
-    const cEnd = clip.startMs + clip.durationMs;
-    const lo = Math.max(cStart, startMs);
-    const hi = Math.min(cEnd, endMs);
-    if (hi <= lo || locks.lockedClipIds?.has(clip.id) || !isCuttable(clip)) {
+    if (heldTracks.has(clip.trackId) || isGroupClip(clip)) {
       continue;
     }
-    extracted.push(midRemnant(clip, lo - cStart, hi - cStart, lo - startMs));
+    const cStart = clip.startMs;
+    const cEnd = clip.startMs + clip.durationMs;
+    if (cEnd <= startMs || cStart >= endMs) {
+      continue;
+    }
+    for (const piece of expandIfLooped(clip)) {
+      const pStart = piece.startMs;
+      const pEnd = piece.startMs + piece.durationMs;
+      const lo = Math.max(pStart, startMs);
+      const hi = Math.min(pEnd, endMs);
+      if (hi <= lo) continue;
+      extracted.push(midRemnant(piece, lo - pStart, hi - pStart, lo - startMs));
+    }
   }
   extracted.sort(byTimeline);
   const removed = rippleDeleteRange(clips, startMs, endMs, locks);
@@ -944,6 +984,10 @@ export function pasteClipsAt(
   locks: TranscriptEditLocks = {}
 ): ReflowedClips {
   if (block.length === 0) return { clips, durationMs: maxEnd(clips) };
+  const heldTracks = heldTracksForRange(clips, targetMs, targetMs, locks);
+  if (block.some((b) => heldTracks.has(b.trackId))) {
+    return { clips, durationMs: maxEnd(clips) };
+  }
   const blockLen = block.reduce((m, c) => Math.max(m, c.startMs + c.durationMs), 0);
   const next: TimelineClip[] = [];
   const relinkHead = sideRelinker();
@@ -952,16 +996,26 @@ export function pasteClipsAt(
   for (const clip of clips) {
     const cStart = clip.startMs;
     const cEnd = clip.startMs + clip.durationMs;
-    if (cEnd <= targetMs || locks.lockedClipIds?.has(clip.id)) {
+    if (cEnd <= targetMs || heldTracks.has(clip.trackId)) {
       next.push(clip);
     } else if (cStart >= targetMs) {
       next.push({ ...clip, startMs: cStart + blockLen });
-    } else if (!isCuttable(clip)) {
-      next.push(clip);
+    } else if (isGroupClip(clip)) {
+      next.push({ ...clip, durationMs: clip.durationMs + blockLen });
     } else {
-      const headLen = targetMs - cStart;
-      next.push(relinkHead(headRemnant(clip, headLen)));
-      next.push(relinkTail(tailRemnant(clip, headLen, targetMs + blockLen)));
+      for (const piece of expandIfLooped(clip)) {
+        const pStart = piece.startMs;
+        const pEnd = piece.startMs + piece.durationMs;
+        if (pEnd <= targetMs) {
+          next.push(piece);
+        } else if (pStart >= targetMs) {
+          next.push({ ...piece, startMs: pStart + blockLen });
+        } else {
+          const headLen = targetMs - pStart;
+          next.push(relinkHead(headRemnant(piece, headLen)));
+          next.push(relinkTail(tailRemnant(piece, headLen, targetMs + blockLen)));
+        }
+      }
     }
   }
 

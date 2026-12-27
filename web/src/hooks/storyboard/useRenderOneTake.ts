@@ -107,7 +107,7 @@ export const boardCast = (
   board: StoryboardBoard | undefined,
   library: readonly Entity[] | undefined
 ): Entity[] => {
-  if (!board || board.entityIds.length === 0 || !library) {
+  if (!board?.entityIds?.length || !library) {
     return [];
   }
   const byId = new Map(library.map((entity) => [entity.id, entity]));

@@ -112,13 +112,30 @@ describe("Premiere import regressions", () => {
     });
   });
 
-  it("preserves folded audio track mute without hiding the picture", () => {
+  it("keeps linked same-file audio on its audio track with a shared linkId", () => {
+    const source = sequence();
+    source.clips[1]!.level = { value: 0.5, keys: [] };
+    const result = premiereToTimeline(source, { resolveFile: () => "asset" });
+    expect(result.clips).toHaveLength(2);
+    const video = result.clips.find((clip) => clip.mediaType === "video")!;
+    const audio = result.clips.find((clip) => clip.mediaType === "audio")!;
+    expect(video.linkId).toBeDefined();
+    expect(audio.linkId).toBe(video.linkId);
+    expect(video.muted).toBeUndefined();
+    expect(audio.muted).toBeUndefined();
+    expect(audio.volumeDb).toBeCloseTo(-6.02, 2);
+    expect(result.tracks.map((track) => track.type)).toEqual(["video", "audio"]);
+  });
+
+  it("preserves linked audio track mute without hiding the picture", () => {
     const source = sequence();
     source.audioTracks[0]!.enabled = false;
     const result = premiereToTimeline(source, { resolveFile: () => "asset" });
-    expect(result.clips).toHaveLength(1);
-    expect(result.clips[0]!.muted).toBe(true);
-    expect(result.clips[0]!.hidden).toBeUndefined();
+    expect(result.clips).toHaveLength(2);
+    const video = result.clips.find((clip) => clip.mediaType === "video")!;
+    const audioTrack = result.tracks.find((track) => track.type === "audio")!;
+    expect(video.hidden).toBeUndefined();
+    expect(audioTrack.muted).toBe(true);
   });
 
   it("keeps embedded sound silent when replacement media is missing", () => {

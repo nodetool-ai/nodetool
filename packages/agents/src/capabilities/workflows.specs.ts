@@ -10,6 +10,7 @@
 
 import type { CapabilitySpec } from "./types.js";
 import type { JsonSchema } from "@nodetool-ai/runtime";
+import { VERSION_LIMIT_PROPERTY } from "./document-versions.js";
 
 export const LIST_WORKFLOWS_SCHEMA: JsonSchema = {
   type: "object",
@@ -372,10 +373,6 @@ export const deleteWorkflowSpec: CapabilitySpec = {
   userMessage: (params) => `Deleting workflow ${params["workflow_id"]}`
 };
 
-export const DEFAULT_VERSION_LIMIT = 20;
-
-export const MAX_VERSION_LIMIT = 100;
-
 export const LIST_WORKFLOW_VERSIONS_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
@@ -383,10 +380,7 @@ export const LIST_WORKFLOW_VERSIONS_SCHEMA: JsonSchema = {
       type: "string",
       description: "The ID of the workflow."
     },
-    limit: {
-      type: "number",
-      description: `Max versions to return (default ${DEFAULT_VERSION_LIMIT}, max ${MAX_VERSION_LIMIT}).`
-    }
+    limit: VERSION_LIMIT_PROPERTY
   },
   required: ["workflow_id"]
 };

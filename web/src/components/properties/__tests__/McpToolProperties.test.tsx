@@ -7,10 +7,9 @@ import { NodeProvider } from "../../../contexts/NodeContext";
 import { createNodeStore } from "../../../stores/NodeStore";
 import { McpServerProperty, McpToolProperty } from "../McpToolProperties";
 
-jest.mock("../../node/PropertyLabel", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../node/PropertyLabel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../inputs/Select", () => ({
   __esModule: true,
   default: ({

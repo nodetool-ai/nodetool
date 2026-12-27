@@ -10,11 +10,10 @@ manifest `modality` as the route, `context.uploadProviderMedia` and
 read `ATLASCLOUD_API_KEY`. `AtlasCloudProvider` runs the transport in
 `packages/runtime/src/providers/atlascloud-transport.ts`.
 
-`atlascloud-factory.ts` holds the **hardened SSRF reference** for the monorepo:
-`isPrivateOrLocalHost` normalizes a host to numeric octets via full `inet_aton`
-semantics (decimal/hex/octal + short forms), unwraps IPv4-mapped IPv6, blocks
-`localhost`/`*.localhost`, and is tested against the decimal metadata IP
-`2852039166` (169.254.169.254). Other wrapper packages should adopt it.
+`atlascloud-factory.ts` screens pass-through URLs in `isPrivateOrLocalHost` by
+normalizing trailing dots, rejecting `localhost`/`*.localhost`,
+`ip6-localhost`/`ip6-loopback`, `*.local`, and `*.internal`, and delegating IP
+literal checks to `isBlockedIpLiteral` from `@nodetool-ai/runtime/safe-url`.
 
 Package specifics from shipped fixes:
 

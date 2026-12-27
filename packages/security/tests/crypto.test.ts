@@ -17,7 +17,8 @@ import {
   deleteMasterKey,
   isUsingEnvKey,
   setKeytarLoader,
-  resetKeytarLoader
+  resetKeytarLoader,
+  KeychainAccessError
 } from "../src/master-key.js";
 describe("crypto", () => {
   describe("generateMasterKey", () => {
@@ -348,11 +349,13 @@ describe("crypto", () => {
 
 describe("master-key", () => {
   const originalEnv = process.env["SECRETS_MASTER_KEY"];
+  const originalAwsEnv = process.env["AWS_SECRETS_MASTER_KEY_NAME"];
 
   beforeEach(() => {
     clearMasterKeyCache();
     resetKeytarLoader();
     delete process.env["SECRETS_MASTER_KEY"];
+    delete process.env["AWS_SECRETS_MASTER_KEY_NAME"];
   });
 
   afterEach(() => {
@@ -362,6 +365,11 @@ describe("master-key", () => {
       process.env["SECRETS_MASTER_KEY"] = originalEnv;
     } else {
       delete process.env["SECRETS_MASTER_KEY"];
+    }
+    if (originalAwsEnv !== undefined) {
+      process.env["AWS_SECRETS_MASTER_KEY_NAME"] = originalAwsEnv;
+    } else {
+      delete process.env["AWS_SECRETS_MASTER_KEY_NAME"];
     }
   });
 
@@ -415,6 +423,8 @@ describe("master-key", () => {
     });
 
     it("should report env key status", () => {
+      expect(isUsingEnvKey()).toBe(false);
+      process.env["SECRETS_MASTER_KEY"] = "";
       expect(isUsingEnvKey()).toBe(false);
       process.env["SECRETS_MASTER_KEY"] = "test";
       expect(isUsingEnvKey()).toBe(true);
@@ -621,6 +631,356 @@ describe("master-key", () => {
       await expect(initMasterKey()).rejects.toThrow(
         /Allow NodeTool access to the system keychain/
       );
+    });
+  });
+
+  describe("init failure classification and clearing", () => {
+    it("throws a plain Error (not KeychainAccessError) from getMasterKey after AWS_SECRETS_MASTER_KEY_NAME init failure", async () => {
+      process.env["AWS_SECRETS_MASTER_KEY_NAME"] = "prod/nodetool/master-key";
+
+      const initError = await initMasterKey().catch((e: unknown) => e);
+      expect(initError).toBeInstanceOf(Error);
+      expect(initError).not.toBeInstanceOf(KeychainAccessError);
+
+      let syncError: unknown = null;
+      try {
+        getMasterKey();
+      } catch (e: unknown) {
+        syncError = e;
+      }
+
+      expect(syncError).toBeInstanceOf(Error);
+      expect(syncError).not.toBeInstanceOf(KeychainAccessError);
+      expect((syncError as Error).message).toContain(
+        "AWS_SECRETS_MASTER_KEY_NAME is set"
+      );
+      expect((syncError as Error).message).not.toContain(
+        "For a machine without a system keychain"
+      );
+    });
+
+    it("throws KeychainAccessError with keychain hint from getMasterKey after keychain init failure", async () => {
+      setKeytarLoader({
+        getPassword: vi.fn().mockRejectedValue(new Error("Keychain locked")),
+        setPassword: vi.fn(async () => undefined),
+        deletePassword: vi.fn(async () => true)
+      });
+
+      await expect(initMasterKey()).rejects.toBeInstanceOf(KeychainAccessError);
+
+      let syncError: unknown = null;
+      try {
+        getMasterKey();
+      } catch (e: unknown) {
+        syncError = e;
+      }
+
+      expect(syncError).toBeInstanceOf(KeychainAccessError);
+      expect((syncError as Error).message).toContain("Keychain locked");
+      expect((syncError as Error).message).toContain(
+        "For a machine without a system keychain"
+      );
+    });
+
+    it("clears stale lastInitFailure after deleteMasterKey()", async () => {
+      setKeytarLoader({
+        getPassword: vi.fn().mockRejectedValue(new Error("Keychain locked")),
+        setPassword: vi.fn(async () => undefined),
+        deletePassword: vi.fn(async () => true)
+      });
+
+      await expect(initMasterKey()).rejects.toBeInstanceOf(KeychainAccessError);
+      await deleteMasterKey();
+
+      let syncError: unknown = null;
+      try {
+        getMasterKey();
+      } catch (e: unknown) {
+        syncError = e;
+      }
+
+      expect(syncError).toBeInstanceOf(Error);
+      expect(syncError).not.toBeInstanceOf(KeychainAccessError);
+      expect((syncError as Error).message).toContain(
+        "Master key is not initialized"
+      );
+    });
+
+    it("clears stale lastInitFailure on getMasterKey() env hit, setMasterKey(), and setMasterKeyPersistent()", async () => {
+      setKeytarLoader({
+        getPassword: vi.fn().mockRejectedValue(new Error("Keychain locked")),
+        setPassword: vi.fn(async () => undefined),
+        deletePassword: vi.fn(async () => true)
+      });
+
+      // Env hit
+      await expect(initMasterKey()).rejects.toBeInstanceOf(KeychainAccessError);
+      process.env["SECRETS_MASTER_KEY"] = "env-recovered-key";
+      expect(getMasterKey()).toBe("env-recovered-key");
+      delete process.env["SECRETS_MASTER_KEY"];
+      clearMasterKeyCache();
+
+      // setMasterKey
+      await expect(initMasterKey()).rejects.toBeInstanceOf(KeychainAccessError);
+      setMasterKey("manual-key");
+      expect(getMasterKey()).toBe("manual-key");
+      clearMasterKeyCache();
+
+      // setMasterKeyPersistent
+      await expect(initMasterKey()).rejects.toBeInstanceOf(KeychainAccessError);
+      await setMasterKeyPersistent("persisted-key");
+      expect(getMasterKey()).toBe("persisted-key");
+    });
+  });
+
+  describe("concurrency fencing between initMasterKey and mutators", () => {
+    function deferred<T>(): {
+      promise: Promise<T>;
+      resolve: (value: T) => void;
+      reject: (reason?: unknown) => void;
+    } {
+      let resolve!: (value: T) => void;
+      let reject!: (reason?: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+
+    it("does not repopulate cache or clobber a newer initInFlight when clearMasterKeyCache() runs mid-init", async () => {
+      const firstRead = deferred<string | null>();
+      const secondRead = deferred<string | null>();
+      const getPassword = vi
+        .fn<() => Promise<string | null>>()
+        .mockImplementationOnce(() => firstRead.promise)
+        .mockImplementationOnce(() => secondRead.promise);
+
+      setKeytarLoader({
+        getPassword,
+        setPassword: vi.fn(async () => undefined),
+        deletePassword: vi.fn(async () => true)
+      });
+
+      const firstInit = initMasterKey();
+      clearMasterKeyCache();
+
+      // A second init started after clear must NOT join firstInit
+      const secondInit = initMasterKey();
+      expect(getPassword).toHaveBeenCalledTimes(2);
+
+      // Resolve the stale first init before the second init completes
+      firstRead.resolve("stale-key");
+      await firstInit;
+
+      // Cache must still be empty because firstInit was invalidated
+      expect(() => getMasterKey()).toThrow("Master key is not initialized");
+
+      // A third init while secondInit is still pending must still single-flight onto secondInit
+      const thirdInit = initMasterKey();
+      expect(getPassword).toHaveBeenCalledTimes(2);
+
+      secondRead.resolve("fresh-key");
+      expect(await secondInit).toBe("fresh-key");
+      expect(await thirdInit).toBe("fresh-key");
+      expect(getMasterKey()).toBe("fresh-key");
+    });
+
+    it("does not let a stale initMasterKey overwrite setMasterKey() or persist a generated key", async () => {
+      const read1 = deferred<string | null>();
+      const setPassword = vi.fn(async () => undefined);
+      setKeytarLoader({
+        getPassword: vi.fn(() => read1.promise),
+        setPassword,
+        deletePassword: vi.fn(async () => true)
+      });
+
+      const pendingInit = initMasterKey();
+      setMasterKey("explicit-override");
+
+      // Keychain was empty; stale init must not generate/persist a key or clobber cache
+      read1.resolve(null);
+      expect(await pendingInit).toBe("explicit-override");
+      expect(setPassword).not.toHaveBeenCalled();
+      expect(getMasterKey()).toBe("explicit-override");
+
+      // Also verify when stale init rejects after setMasterKey(): lastInitFailure stays clean
+      clearMasterKeyCache();
+      const read2 = deferred<string | null>();
+      setKeytarLoader({
+        getPassword: vi.fn(() => read2.promise),
+        setPassword,
+        deletePassword: vi.fn(async () => true)
+      });
+
+      const failingInit = initMasterKey();
+      setMasterKey("override-after-fail-start");
+      read2.reject(new Error("Keychain locked"));
+      await expect(failingInit).rejects.toBeInstanceOf(KeychainAccessError);
+      expect(getMasterKey()).toBe("override-after-fail-start");
+
+      // Clearing via deleteMasterKey should not reveal the stale rejection
+      await deleteMasterKey();
+      expect(() => getMasterKey()).toThrow("Master key is not initialized");
+    });
+
+    it("fences setMasterKeyPersistent() against an in-flight initMasterKey() and concurrent cache mutations", async () => {
+      const events: string[] = [];
+      const initWrite = deferred<void>();
+      const persistentWrite = deferred<void>();
+
+      const setPassword = vi
+        .fn<(_s: string, _a: string, password: string) => Promise<void>>()
+        .mockImplementationOnce(async (_s, _a, password) => {
+          events.push(`init-set-start:${password}`);
+          await initWrite.promise;
+          events.push("init-set-end");
+        })
+        .mockImplementationOnce(async (_s, _a, password) => {
+          events.push(`persistent-set-start:${password}`);
+          await persistentWrite.promise;
+          events.push("persistent-set-end");
+        });
+
+      setKeytarLoader({
+        getPassword: vi.fn(async () => null),
+        setPassword,
+        deletePassword: vi.fn(async () => true)
+      });
+
+      const pendingInit = initMasterKey();
+      // Let initMasterKey advance into keytar.setPassword
+      await vi.waitFor(() => expect(setPassword).toHaveBeenCalledTimes(1));
+
+      const pendingPersist = setMasterKeyPersistent("explicit-persistent-key");
+      // Must wait for prior init's setPassword before issuing its own setPassword
+      await Promise.resolve();
+      expect(setPassword).toHaveBeenCalledTimes(1);
+
+      initWrite.resolve();
+      await pendingInit;
+      await vi.waitFor(() => expect(setPassword).toHaveBeenCalledTimes(2));
+
+      persistentWrite.resolve();
+      await pendingPersist;
+
+      expect(events[1]).toBe("init-set-end");
+      expect(events[2]).toBe("persistent-set-start:explicit-persistent-key");
+      expect(getMasterKey()).toBe("explicit-persistent-key");
+
+      // Verify setMasterKeyPersistent does not overwrite cache if another mutation happens mid-write
+      clearMasterKeyCache();
+      const slowWrite = deferred<void>();
+      setKeytarLoader({
+        getPassword: vi.fn(async () => null),
+        setPassword: vi.fn(() => slowWrite.promise),
+        deletePassword: vi.fn(async () => true)
+      });
+
+      const slowPersist = setMasterKeyPersistent("older-key");
+      setMasterKey("newer-key");
+      slowWrite.resolve();
+      await slowPersist;
+      expect(getMasterKey()).toBe("newer-key");
+    });
+
+    it("prevents stale initMasterKey from persisting a key when setMasterKeyPersistent() starts during getPassword", async () => {
+      const read = deferred<string | null>();
+      const setPassword = vi.fn(async () => undefined);
+      setKeytarLoader({
+        getPassword: vi.fn(() => read.promise),
+        setPassword,
+        deletePassword: vi.fn(async () => true)
+      });
+
+      const pendingInit = initMasterKey();
+      const pendingPersist = setMasterKeyPersistent("chosen-key");
+
+      read.resolve(null);
+      await expect(pendingInit).rejects.toThrow("superseded");
+      await pendingPersist;
+
+      expect(setPassword).toHaveBeenCalledTimes(1);
+      expect(setPassword).toHaveBeenCalledWith(
+        "nodetool",
+        "secrets_master_key",
+        "chosen-key"
+      );
+      expect(getMasterKey()).toBe("chosen-key");
+    });
+
+    it("fences deleteMasterKey() against an in-flight initMasterKey() and concurrent cache mutations", async () => {
+      const events: string[] = [];
+      const initWrite = deferred<void>();
+      const setPassword = vi.fn(async () => {
+        events.push("init-set-start");
+        await initWrite.promise;
+        events.push("init-set-end");
+      });
+      const deletePassword = vi.fn(async () => {
+        events.push("delete");
+        return true;
+      });
+
+      setKeytarLoader({
+        getPassword: vi.fn(async () => null),
+        setPassword,
+        deletePassword
+      });
+
+      const pendingInit = initMasterKey();
+      await vi.waitFor(() => expect(setPassword).toHaveBeenCalledTimes(1));
+
+      const pendingDelete = deleteMasterKey();
+      await Promise.resolve();
+      expect(deletePassword).not.toHaveBeenCalled();
+
+      initWrite.resolve();
+      await pendingInit;
+      expect(await pendingDelete).toBe(true);
+
+      expect(events).toEqual(["init-set-start", "init-set-end", "delete"]);
+      expect(() => getMasterKey()).toThrow("Master key is not initialized");
+
+      // Verify deleteMasterKey does not clear a newer setMasterKey() made mid-delete
+      const slowDelete = deferred<boolean>();
+      setKeytarLoader({
+        getPassword: vi.fn(async () => null),
+        setPassword: vi.fn(async () => undefined),
+        deletePassword: vi.fn(() => slowDelete.promise)
+      });
+
+      const pendingSlowDelete = deleteMasterKey();
+      setMasterKey("set-during-delete");
+      slowDelete.resolve(true);
+      await pendingSlowDelete;
+      expect(getMasterKey()).toBe("set-during-delete");
+    });
+
+    it("invalidates an initMasterKey() started while setMasterKeyPersistent() is still writing", async () => {
+      const write = deferred<void>();
+      const read = deferred<string | null>();
+      const setPassword = vi
+        .fn<(_s: string, _a: string, password: string) => Promise<void>>()
+        .mockImplementationOnce(() => write.promise)
+        .mockImplementation(async () => undefined);
+
+      setKeytarLoader({
+        getPassword: vi.fn(() => read.promise),
+        setPassword,
+        deletePassword: vi.fn(async () => true)
+      });
+
+      const pendingPersist = setMasterKeyPersistent("persisted-key");
+      const concurrentInit = initMasterKey();
+
+      write.resolve();
+      await pendingPersist;
+
+      read.resolve(null);
+      expect(await concurrentInit).toBe("persisted-key");
+      expect(setPassword).toHaveBeenCalledTimes(1);
+      expect(getMasterKey()).toBe("persisted-key");
     });
   });
 });

@@ -8,7 +8,19 @@ import { resolveResourceId, type Repository, type ResourceDocument, type Resourc
 import { pack, unpack } from "msgpackr";
 import { createServerCore } from "../src/index.js";
 class TestAuth extends AuthProvider {
-  async verifyToken(token: string) { return { ok: token === "alice" || token === "bob" || token === "app-session", userId: token, tokenType: token === "app-session" ? TokenType.APP_SESSION : TokenType.USER }; }
+  async verifyToken(token: string) {
+    if (token === "guest-session") {
+      return { ok: true, userId: "guest-1", tokenType: TokenType.GUEST };
+    }
+    if (token === "static-token") {
+      return { ok: true, userId: "alice", tokenType: TokenType.STATIC };
+    }
+    return {
+      ok: token === "alice" || token === "bob" || token === "app-session",
+      userId: token,
+      tokenType: token === "app-session" ? TokenType.APP_SESSION : TokenType.USER
+    };
+  }
 }
 function memoryRepository(): Repository {
   const records = new Map<ResourceKind, ResourceDocument[]>();
@@ -373,5 +385,348 @@ describe("authenticated lean host", () => {
     expect(seenPutDocs[0]).not.toHaveProperty("updated_at");
     expect(seenPutDocs[0]).not.toHaveProperty("created_at");
     expect(res.json().updated_at).not.toBe("legacy");
+  });
+
+  it("rejects TokenType.GUEST on HTTP and WebSocket while allowing USER and STATIC tokens", async () => {
+    const { app } = await fixture();
+    expect((await app.inject({ url: "/api/workflows", headers: { authorization: "Bearer guest-session" } })).statusCode).toBe(401);
+    expect((await app.inject({ url: "/ws?api_key=guest-session", headers: { upgrade: "websocket" } })).statusCode).toBe(401);
+    expect((await app.inject({ url: "/api/workflows", headers: { authorization: "Bearer static-token" } })).statusCode).toBe(200);
+    expect((await app.inject({ url: "/api/workflows", headers: { authorization: "Bearer alice" } })).statusCode).toBe(200);
+  });
+
+  it("redacts plaintext value and encrypted_value on GET/POST /api/secrets", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "nodetool-secrets-"));
+    const storedSecrets = new Map<string, ResourceDocument>();
+    const repository: Repository = {
+      async list(kind, userId) {
+        if (kind !== "secrets") return [];
+        return [...storedSecrets.values()].filter(row => row.user_id === userId);
+      },
+      async get(kind, userId, id) {
+        if (kind !== "secrets") return null;
+        const found = storedSecrets.get(id);
+        return found && found.user_id === userId ? found : null;
+      },
+      async put(kind, userId, document) {
+        if (kind !== "secrets") throw new Error("Unexpected kind");
+        const key = String(document.key);
+        const value = typeof document.value === "string" ? document.value : String(document.encrypted_value ?? "");
+        const row: ResourceDocument = {
+          id: key,
+          user_id: userId,
+          key,
+          value,
+          encrypted_value: "",
+          description: typeof document.description === "string" ? document.description : "",
+          created_at: "now",
+          updated_at: "now"
+        };
+        storedSecrets.set(key, row);
+        return row;
+      },
+      async delete() { return false; },
+      close() {}
+    };
+    const app = await createServerCore({
+      repository,
+      auth: new TestAuth(),
+      assetDirectory: directory,
+      executor: { validate: () => [], run: async () => ({}) },
+      secrets: {
+        encrypt: (_userId, value) => value,
+        decrypt: (_userId, value) => value
+      }
+    });
+    cleanup.push(async () => { await app.close(); await rm(directory, { recursive: true, force: true }); });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/secrets",
+      headers: { authorization: "Bearer alice" },
+      payload: { key: "OPENAI_API_KEY", value: "sk-initial-secret", description: "first" }
+    });
+    expect(created.statusCode).toBe(200);
+    expect(created.body).not.toContain("sk-initial-secret");
+    expect(created.json()).not.toHaveProperty("value");
+    expect(created.json()).not.toHaveProperty("encrypted_value");
+
+    const updated = await app.inject({
+      method: "POST",
+      url: "/api/secrets",
+      headers: { authorization: "Bearer alice" },
+      payload: { key: "OPENAI_API_KEY", value: "sk-rotated-secret", description: "rotated" }
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.body).not.toContain("sk-rotated-secret");
+    expect(updated.json()).not.toHaveProperty("value");
+    expect(storedSecrets.get("OPENAI_API_KEY")?.value).toBe("sk-rotated-secret");
+
+    const listed = await app.inject({
+      method: "GET",
+      url: "/api/secrets",
+      headers: { authorization: "Bearer alice" }
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.body).not.toContain("sk-rotated-secret");
+    expect(listed.json()).toEqual([
+      expect.objectContaining({ id: "OPENAI_API_KEY", key: "OPENAI_API_KEY", description: "rotated" })
+    ]);
+    expect(listed.json()[0]).not.toHaveProperty("value");
+    expect(listed.json()[0]).not.toHaveProperty("encrypted_value");
+  });
+
+  it("strips server-owned paths and timestamps from POST /api/assets metadata", async () => {
+    const { app, repository } = await fixture();
+    const seenPutDocs: Array<Record<string, unknown>> = [];
+    const originalPut = repository.put.bind(repository);
+    repository.put = async (kind, userId, document) => {
+      if (kind === "assets") {
+        seenPutDocs.push({ ...document });
+      }
+      return originalPut(kind, userId, document);
+    };
+
+    const boundary = "nodetool-mass-assign";
+    const metaJson = JSON.stringify({
+      name: "safe.bin",
+      parent_id: "folder-1",
+      metadata: { tag: "v1" },
+      external_path: "/etc/passwd",
+      workspace_path: "../../secret.txt",
+      content_hash: "forged-hash",
+      file_id: "forged-file-id",
+      user_id: "bob",
+      created_at: "2000-01-01T00:00:00.000Z",
+      updated_at: "2099-01-01T00:00:00.000Z"
+    });
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="json"\r\n\r\n${metaJson}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="orig.bin"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+      Buffer.from([1, 2, 3]),
+      Buffer.from(`\r\n--${boundary}--\r\n`)
+    ]);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/assets",
+      headers: { authorization: "Bearer alice", "content-type": `multipart/form-data; boundary=${boundary}` },
+      payload
+    });
+    expect(res.statusCode).toBe(200);
+    expect(seenPutDocs).toHaveLength(1);
+    const written = seenPutDocs[0];
+    expect(written).toMatchObject({ name: "safe.bin", parent_id: "folder-1", metadata: { tag: "v1" }, size: 3 });
+    expect(written).not.toHaveProperty("external_path");
+    expect(written).not.toHaveProperty("workspace_path");
+    expect(written).not.toHaveProperty("content_hash");
+    expect(written).not.toHaveProperty("file_id");
+    expect(written).not.toHaveProperty("user_id");
+    expect(written).not.toHaveProperty("created_at");
+    expect(written).not.toHaveProperty("updated_at");
+  });
+
+  it("isolates publish listener errors so completed DB jobs are not corrupted to failed", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "nodetool-publish-isolation-"));
+    const repository = memoryRepository();
+    const saved = await repository.put("workflows", "alice", { graph: { nodes: [], edges: [] } });
+    const app = await createServerCore({
+      repository,
+      auth: new TestAuth(),
+      assetDirectory: directory,
+      executor: {
+        validate: () => [],
+        run: async ({ emit }) => {
+          emit({ type: "node_update", node_id: "n1", status: "completed" });
+          return { answer: 42 };
+        }
+      }
+    });
+    cleanup.push(async () => { await app.close(); await rm(directory, { recursive: true, force: true }); });
+    await app.ready();
+
+    const socket = await app.injectWS("/ws?api_key=alice");
+    const serverSocket = [...app.websocketServer.clients][0];
+    if (!serverSocket) throw new Error("Missing server socket");
+    vi.spyOn(serverSocket, "send").mockImplementation(() => {
+      throw new Error("Socket broken during publish");
+    });
+
+    const jobId = "publish-isolation-job";
+    socket.send(pack({ command: "run_job", data: { job_id: jobId, workflow_id: saved.id } }));
+
+    await vi.waitFor(async () => {
+      const row = await repository.get("jobs", "alice", jobId);
+      expect(row?.status).toBe("completed");
+    });
+    const finalRow = await repository.get("jobs", "alice", jobId);
+    expect(finalRow?.status).toBe("completed");
+    expect(finalRow?.metadata_json).toMatchObject({ result: { answer: 42 } });
+    expect(finalRow?.error_message).toBeUndefined();
+
+    const reconnect = await app.injectWS("/ws?api_key=alice");
+    const replayedTerminal = new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Missing replayed completed frame")), 3000);
+      reconnect.on("message", bytes => {
+        const frame = unpack(bytes);
+        if (frame.type === "job_update" && frame.status === "completed") {
+          clearTimeout(timeout);
+          resolve(frame);
+        }
+      });
+    });
+    reconnect.send(pack({ command: "reconnect_job", data: { job_id: jobId, last_seq: 0 } }));
+    expect(await replayedTerminal).toMatchObject({ job_id: jobId, status: "completed", result: { answer: 42 } });
+    socket.close();
+    reconnect.close();
+  });
+
+  it("does not leak DB errors or overwrite job to failed when only the completed DB write fails", async () => {
+    const { app, repository } = await fixture();
+    const saved = await repository.put("workflows", "alice", { graph: { nodes: [], edges: [] } });
+    const putStatuses: string[] = [];
+    const originalPut = repository.put.bind(repository);
+    repository.put = async (kind, userId, document) => {
+      if (kind === "jobs") {
+        putStatuses.push(String(document.status));
+        if (document.status === "completed") {
+          throw new Error("SQLITE_IOERR: /var/private/db.sqlite");
+        }
+      }
+      return originalPut(kind, userId, document);
+    };
+
+    await app.ready();
+    const socket = await app.injectWS("/ws?api_key=alice");
+    const failed = new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Missing sanitized failure frame")), 3000);
+      socket.on("message", bytes => {
+        const frame = unpack(bytes);
+        if (frame.status === "failed") {
+          clearTimeout(timeout);
+          resolve(frame);
+        }
+      });
+    });
+    socket.send(pack({ command: "run_job", data: { workflow_id: saved.id } }));
+    const event = await failed;
+    expect(event).toMatchObject({ status: "failed", error: "Saving job status failed" });
+    expect(JSON.stringify(event)).not.toContain("/var/private/db.sqlite");
+    expect(putStatuses).toEqual(["running", "completed"]);
+    socket.close();
+  });
+
+  it("evicts finished sessions in completion order and after recording persistence failure events", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "nodetool-eviction-"));
+    const repository = memoryRepository();
+    const saved = await repository.put("workflows", "alice", { graph: { nodes: [], edges: [] } });
+    const gates = new Map<string, () => void>();
+    const originalPut = repository.put.bind(repository);
+    repository.put = async (kind, userId, document) => {
+      if (kind === "jobs" && document.id === "slow-persist-fail" && document.status === "completed") {
+        throw new Error("Simulated persistence failure");
+      }
+      return originalPut(kind, userId, document);
+    };
+    const app = await createServerCore({
+      repository,
+      auth: new TestAuth(),
+      assetDirectory: directory,
+      executor: {
+        validate: () => [],
+        run: async ({ jobId }) => {
+          if (jobId.startsWith("slow-")) {
+            await new Promise<void>(resolve => { gates.set(jobId, resolve); });
+          }
+          return { jobId };
+        }
+      }
+    });
+    cleanup.push(async () => { await app.close(); await rm(directory, { recursive: true, force: true }); });
+    await app.ready();
+
+    const waitForFrame = (socket: Awaited<ReturnType<typeof app.injectWS>>, predicate: (frame: Record<string, unknown>) => boolean) =>
+      new Promise<Record<string, unknown>>((resolve, reject) => {
+        const timeout = setTimeout(() => { socket.removeListener("message", onMsg); reject(new Error("Missing expected frame")); }, 3000);
+        const onMsg = (bytes: Buffer): void => {
+          const frame = unpack(bytes);
+          if (predicate(frame)) {
+            clearTimeout(timeout);
+            socket.removeListener("message", onMsg);
+            resolve(frame);
+          }
+        };
+        socket.on("message", onMsg);
+      });
+
+    // Start two slow jobs FIRST (before 32 fast jobs).
+    const slowSuccessRes = await app.inject({
+      method: "POST",
+      url: `/api/workflows/${saved.id}/run`,
+      headers: { authorization: "Bearer alice" },
+      payload: { job_id: "slow-success" }
+    });
+    expect(slowSuccessRes.statusCode).toBe(202);
+    const slowPersistFailRes = await app.inject({
+      method: "POST",
+      url: `/api/workflows/${saved.id}/run`,
+      headers: { authorization: "Bearer alice" },
+      payload: { job_id: "slow-persist-fail" }
+    });
+    expect(slowPersistFailRes.statusCode).toBe(202);
+    await vi.waitFor(() => {
+      expect(gates.has("slow-success")).toBe(true);
+      expect(gates.has("slow-persist-fail")).toBe(true);
+    });
+
+    // Run and complete 32 fast jobs while the slow jobs are still running.
+    for (let i = 0; i < 32; i++) {
+      const fastId = `fast-${i}`;
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/workflows/${saved.id}/run`,
+        headers: { authorization: "Bearer alice" },
+        payload: { job_id: fastId }
+      });
+      expect(res.statusCode).toBe(202);
+      await vi.waitFor(async () => {
+        expect((await repository.get("jobs", "alice", fastId))?.status).toBe("completed");
+      });
+    }
+
+    // Now finish both slow jobs (they started earliest, finished latest).
+    gates.get("slow-success")?.();
+    await vi.waitFor(async () => {
+      expect((await repository.get("jobs", "alice", "slow-success"))?.status).toBe("completed");
+    });
+    gates.get("slow-persist-fail")?.();
+    // Wait until slow-persist-fail has completed its finalization and replay frame is recorded.
+    const ws = await app.injectWS("/ws?api_key=alice");
+    await vi.waitFor(async () => {
+      const resumedPromise = waitForFrame(ws, frame => frame.type === "job_resumed" && frame.job_id === "slow-persist-fail");
+      ws.send(pack({ command: "reconnect_job", data: { job_id: "slow-persist-fail", last_seq: 0 } }));
+      const resumed = await resumedPromise;
+      expect(resumed).toMatchObject({ job_id: "slow-persist-fail", status: "finished" });
+    });
+
+    // Reconnect to slow-persist-fail: session must still exist and replay the sanitized failure frame.
+    const persistFailHeader = waitForFrame(ws, frame => frame.type === "job_resumed" && frame.job_id === "slow-persist-fail");
+    const persistFailEvent = waitForFrame(ws, frame => frame.type === "job_update" && frame.job_id === "slow-persist-fail" && frame.status === "failed");
+    ws.send(pack({ command: "reconnect_job", data: { job_id: "slow-persist-fail", last_seq: 0 } }));
+    expect(await persistFailHeader).toMatchObject({ job_id: "slow-persist-fail", status: "finished" });
+    expect(await persistFailEvent).toMatchObject({ job_id: "slow-persist-fail", status: "failed", error: "Saving job status failed" });
+
+    // Reconnect to slow-success: session must NOT have been evicted.
+    const slowSuccessHeader = waitForFrame(ws, frame => frame.type === "job_resumed" && frame.job_id === "slow-success");
+    const slowSuccessEvent = waitForFrame(ws, frame => frame.type === "job_update" && frame.job_id === "slow-success" && frame.status === "completed");
+    ws.send(pack({ command: "reconnect_job", data: { job_id: "slow-success", last_seq: 0 } }));
+    expect(await slowSuccessHeader).toMatchObject({ job_id: "slow-success", status: "finished" });
+    expect(await slowSuccessEvent).toMatchObject({ job_id: "slow-success", status: "completed", result: { jobId: "slow-success" } });
+
+    // Reconnect to fast-0 (earliest completed): its session was evicted, so it returns DB snapshot job_update directly.
+    const evictedFrame = waitForFrame(ws, frame => frame.job_id === "fast-0");
+    ws.send(pack({ command: "reconnect_job", data: { job_id: "fast-0", last_seq: 0 } }));
+    expect(await evictedFrame).toMatchObject({ type: "job_update", job_id: "fast-0", status: "completed", result: { jobId: "fast-0" } });
+
+    ws.close();
   });
 });

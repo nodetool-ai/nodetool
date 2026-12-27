@@ -21,10 +21,9 @@ jest.mock("../../../hooks/useModelsByProvider", () => ({
     id?: string | null
   ) => lookup(kind, provider, id)
 }));
-jest.mock("../../model_menu/ImageModelMenuDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../model_menu/ImageModelMenuDialog", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../../studio/StudioContext", () => ({
   useInStudio: () => false
 }));

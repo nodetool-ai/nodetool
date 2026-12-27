@@ -87,6 +87,7 @@ export function resolveFills(
     if (whole.success) {
       slots.push(whole.data);
       refs.set(whole.data.asset.asset_id, {
+        type: whole.data.asset.type,
         uri: whole.data.asset.uri,
         asset_id: whole.data.asset.asset_id
       });

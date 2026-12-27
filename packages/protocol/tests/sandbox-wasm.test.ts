@@ -12,6 +12,7 @@ import {
   SANDBOX_WASM_BUDGETS,
   SandboxWasmLimitsSchema,
   wasmExportContractViolation,
+  WasmBinaryError,
   WASM_EXPORT_KIND,
   WASM_VALUE_TYPE
 } from "../src/index.js";
@@ -105,9 +106,52 @@ describe("generated WASM facade", () => {
 });
 
 describe("WASM binary reader", () => {
+  const WASM_HEADER = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  // 0xffffffff encoded as unsigned 32-bit LEB128
+  const U32_MAX_LEB128 = [0xff, 0xff, 0xff, 0xff, 0x0f];
+
   it("refuses a binary that is not WebAssembly", () => {
     expect(() => parseWasmBinary(new Uint8Array([1, 2, 3, 4]))).toThrow(
       /truncated|invalid WASM magic/
     );
+  });
+
+  it("throws WasmBinaryError before allocating on oversized type parameter vector length", () => {
+    // Type section (id=1): 1 function type (0x60), parameter count = 0xffffffff
+    const payload = [0x01, 0x60, ...U32_MAX_LEB128];
+    const binary = new Uint8Array([
+      ...WASM_HEADER,
+      0x01,
+      payload.length,
+      ...payload
+    ]);
+    expect(() => parseWasmBinary(binary)).toThrow(WasmBinaryError);
+    expect(() => parseWasmBinary(binary)).toThrow("truncated WASM binary");
+  });
+
+  it("throws WasmBinaryError before allocating on oversized type result vector length", () => {
+    // Type section (id=1): 1 function type (0x60), 0 params, result count = 0xffffffff
+    const payload = [0x01, 0x60, 0x00, ...U32_MAX_LEB128];
+    const binary = new Uint8Array([
+      ...WASM_HEADER,
+      0x01,
+      payload.length,
+      ...payload
+    ]);
+    expect(() => parseWasmBinary(binary)).toThrow(WasmBinaryError);
+    expect(() => parseWasmBinary(binary)).toThrow("truncated WASM binary");
+  });
+
+  it("throws WasmBinaryError before allocating on oversized export name length", () => {
+    // Export section (id=7): 1 export whose name length = 0xffffffff
+    const payload = [0x01, ...U32_MAX_LEB128];
+    const binary = new Uint8Array([
+      ...WASM_HEADER,
+      0x07,
+      payload.length,
+      ...payload
+    ]);
+    expect(() => parseWasmBinary(binary)).toThrow(WasmBinaryError);
+    expect(() => parseWasmBinary(binary)).toThrow("truncated WASM binary");
   });
 });

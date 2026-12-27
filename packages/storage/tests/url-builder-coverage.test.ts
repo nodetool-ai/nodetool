@@ -71,6 +71,24 @@ describe("createAssetUrlBuilder (file)", () => {
     const build = createAssetUrlBuilder({ kind: "file", rootDir: "/data" });
     expect(await build("///a/b.txt")).toBe("/api/storage/a/b.txt");
   });
+
+  it("normalizes path separators and percent-encodes each segment", async () => {
+    const build = createAssetUrlBuilder({ kind: "file", rootDir: "/data" });
+    expect(await build("images/my file #1?v=2.png")).toBe(
+      "/api/storage/images/my%20file%20%231%3Fv%3D2.png"
+    );
+    expect(await build("images\\./sub//a%20b.png")).toBe(
+      "/api/storage/images/sub/a%2520b.png"
+    );
+  });
+
+  it("rejects traversal and empty keys", async () => {
+    const build = createAssetUrlBuilder({ kind: "file", rootDir: "/data" });
+    await expect(build("../etc/passwd")).rejects.toThrow(/Invalid storage key/);
+    await expect(build("a/../../secret")).rejects.toThrow(/Invalid storage key/);
+    await expect(build("")).rejects.toThrow(/Invalid storage key/);
+    await expect(build("/")).rejects.toThrow(/Invalid storage key/);
+  });
 });
 
 describe("createAssetUrlBuilder (s3)", () => {

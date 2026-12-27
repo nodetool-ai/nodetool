@@ -23,6 +23,7 @@ import {
   abortErrorFrom,
   foldRecords,
   genProcessRecords,
+  raceAbort,
   throwIfAborted,
   withCallGen,
   type CallOptions,
@@ -63,10 +64,14 @@ export class BoundedQueue<T> implements AsyncIterable<T> {
   }
 
   async push(item: T): Promise<void> {
-    while (!this.cancelled && this.items.length >= this.limit) {
+    while (
+      !this.cancelled &&
+      this.failure === null &&
+      this.items.length >= this.limit
+    ) {
       await new Promise<void>((resolve) => this.pushWaiters.push(resolve));
     }
-    if (this.cancelled) {
+    if (this.cancelled || this.failure !== null) {
       throw new EmissionCancelledError();
     }
     this.items.push(item);
@@ -81,7 +86,9 @@ export class BoundedQueue<T> implements AsyncIterable<T> {
   /** End the iteration by rejecting the pending (and every later) `next()`. */
   fail(error: unknown): void {
     this.failure ??= { error };
+    this.cancelled = true;
     this.closed = true;
+    this.items.length = 0;
     this.wakeAll(this.takeWaiters);
     this.wakeAll(this.pushWaiters);
   }
@@ -90,6 +97,7 @@ export class BoundedQueue<T> implements AsyncIterable<T> {
   cancel(): void {
     this.cancelled = true;
     this.closed = true;
+    this.items.length = 0;
     this.wakeAll(this.takeWaiters);
     this.wakeAll(this.pushWaiters);
   }
@@ -102,14 +110,14 @@ export class BoundedQueue<T> implements AsyncIterable<T> {
 
   async *[Symbol.asyncIterator](): AsyncGenerator<T> {
     while (true) {
+      if (this.failure !== null) {
+        throw this.failure.error;
+      }
       if (this.items.length > 0) {
         const item = this.items.shift() as T;
         this.wakeAll(this.pushWaiters);
         yield item;
         continue;
-      }
-      if (this.failure !== null) {
-        throw this.failure.error;
       }
       if (this.closed) return;
       await new Promise<void>((resolve) => this.takeWaiters.push(resolve));
@@ -162,6 +170,7 @@ class FlowStreamingInputs implements StreamingInputs {
   };
   private readonly pumps: Array<Promise<void>> = [];
   private openSources = 0;
+  private sourceError: { error: unknown } | null = null;
   private readonly abortController = new AbortController();
   readonly signal: AbortSignal;
 
@@ -199,6 +208,9 @@ class FlowStreamingInputs implements StreamingInputs {
   /** Surfaces a source iterable's own failure to the caller. */
   async sourcesSettled(): Promise<void> {
     await Promise.all(this.pumps);
+    if (this.sourceError !== null) {
+      throw this.sourceError.error;
+    }
   }
 
   private async pump(
@@ -213,12 +225,32 @@ class FlowStreamingInputs implements StreamingInputs {
           this.deliver(handle, queue, item);
         }
       } else if (isAsyncIterable(value)) {
-        for await (const item of value) {
-          if (this.signal.aborted) break;
-          this.deliver(handle, queue, item);
+        const iterator = value[Symbol.asyncIterator]();
+        let done = false;
+        try {
+          while (!this.signal.aborted) {
+            const next = await raceAbort(iterator.next(), this.signal);
+            if (next.done) {
+              done = true;
+              break;
+            }
+            this.deliver(handle, queue, next.value);
+          }
+        } finally {
+          if (!done) {
+            try {
+              void Promise.resolve(iterator.return?.()).catch(() => {});
+            } catch {
+              // Best-effort cleanup of an abandoned source iterator.
+            }
+          }
         }
       } else {
         this.deliver(handle, queue, value);
+      }
+    } catch (error) {
+      if (!this.signal.aborted) {
+        this.sourceError ??= { error };
       }
     } finally {
       queue.closed = true;
@@ -390,8 +422,12 @@ export async function* runContractEmissions(
   const running = executor
     .run(streamingInputs, streamingOutputs, context)
     .then(
-      () => queue.close(),
+      () => {
+        streamingInputs.dispose();
+        queue.close();
+      },
       (err: unknown) => {
+        streamingInputs.dispose();
         // An emit rejected because the consumer left is not the node's failure.
         if (err instanceof EmissionCancelledError) {
           queue.close();
@@ -416,8 +452,8 @@ export async function* runContractEmissions(
     signal?.removeEventListener("abort", onAbort);
     if (!exhausted) {
       queue.cancel();
-      streamingInputs.dispose();
     }
+    streamingInputs.dispose();
     await running;
     if (exhausted) {
       await streamingInputs.sourcesSettled();

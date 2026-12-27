@@ -412,6 +412,92 @@ describe("VastProvider.resume", () => {
     expect(result.wsUrl).toBe("ws://1.2.3.4:41021");
     expect(result.status).toBe("running");
   });
+
+  it("keeps polling across pre-transition stopped/exited reads until running", async () => {
+    vi.useFakeTimers();
+    try {
+      mockFetch
+        .mockResolvedValueOnce(jsonResponse({ success: true }))
+        .mockResolvedValueOnce(
+          jsonResponse({ instances: { id: 9001, actual_status: "exited" } })
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({ instances: { id: 9001, actual_status: "loading" } })
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({
+            instances: {
+              id: 9001,
+              actual_status: "running",
+              public_ipaddr: "1.2.3.4",
+              ports: { "7777/tcp": [{ HostPort: "41021" }] },
+            },
+          })
+        );
+
+      const provider = new VastProvider(API_KEY);
+      const pending = provider.resume("9001");
+      await vi.advanceTimersByTimeAsync(10_000);
+      const result = await pending;
+
+      expect(result.wsUrl).toBe("ws://1.2.3.4:41021");
+      expect(result.status).toBe("running");
+      expect(mockFetch).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pauses (does not delete) the instance when resume fails after transitioning or lacks a port mapping", async () => {
+    vi.useFakeTimers();
+    try {
+      mockFetch
+        .mockResolvedValueOnce(jsonResponse({ success: true }))
+        .mockResolvedValueOnce(
+          jsonResponse({ instances: { id: 9001, actual_status: "loading" } })
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({ instances: { id: 9001, actual_status: "exited" } })
+        )
+        // Compensating PUT state=stopped
+        .mockResolvedValueOnce(jsonResponse({ success: true }));
+
+      const provider = new VastProvider(API_KEY);
+      const pending = provider.resume("9001");
+      const assertion = expect(pending).rejects.toThrow(/terminal status exited/);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await assertion;
+
+      const lastCall = mockFetch.mock.calls.at(-1);
+      const lastInit = lastCall?.[1] as RequestInit | undefined;
+      expect(lastCall?.[0]).toBe("https://console.vast.ai/api/v0/instances/9001/");
+      expect(lastInit?.method).toBe("PUT");
+      expect(JSON.parse(String(lastInit?.body))).toEqual({
+        state: "stopped",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    mockFetch.mockReset();
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ success: true }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          instances: readyInstance({ ports: null }),
+        })
+      )
+      .mockResolvedValueOnce(jsonResponse({ success: true }));
+
+    const provider = new VastProvider(API_KEY);
+    await expect(provider.resume("9001")).rejects.toThrow(/reachable 7777 port/);
+    const lastCall = mockFetch.mock.calls.at(-1);
+    const lastInit = lastCall?.[1] as RequestInit | undefined;
+    expect(lastInit?.method).toBe("PUT");
+    expect(JSON.parse(String(lastInit?.body))).toEqual({
+      state: "stopped",
+    });
+  });
 });
 
 describe("VastProvider.list", () => {

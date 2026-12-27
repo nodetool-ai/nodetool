@@ -82,29 +82,34 @@ export class LiveTranscriptionNode extends BaseNode {
     });
     const modelPath = await provider.resolveModel(this.model.id);
     const binding = await loadWhisperNode();
-    const signal = context
+    const externalSignal = context
       ? AbortSignal.any([context.signal, inputs.signal])
       : inputs.signal;
-    signal?.throwIfAborted();
+    externalSignal?.throwIfAborted();
+    const cancel = new AbortController();
+    const signal = externalSignal
+      ? AbortSignal.any([externalSignal, cancel.signal])
+      : cancel.signal;
     let vad: WhisperVadContext | undefined;
     let worker = Promise.resolve();
     let workerError: unknown;
     const texts: string[] = [];
     let buffer: Float32Array = new Float32Array();
     const maxSamples = Math.floor(this.max_segment_s * 16000);
-    const enqueue = (samples: Float32Array) => {
+    const enqueue = (samples: Float32Array): void => {
       worker = worker.then(async () => {
         try {
-          signal?.throwIfAborted();
           if (workerError) {
             return;
           }
+          signal.throwIfAborted();
           const result = await provider.transcribePcm(
             modelPath,
             samplesToPcm16(samples),
             { language: this.language || "auto", prompt: this.prompt },
             signal
           );
+          signal.throwIfAborted();
           texts.push(result.text);
           await outputs.emit("chunk", {
             type: "chunk",
@@ -113,27 +118,29 @@ export class LiveTranscriptionNode extends BaseNode {
             done: false
           });
         } catch (error) {
-          workerError = error;
+          workerError ??= error;
         }
       });
     };
     try {
       const vadModel = (await discoverVadModels(provider.modelsDir))[0];
+      signal.throwIfAborted();
       if (vadModel) {
         vad = await binding.initWhisperVad(
           { filePath: vadModel.id, useGpu: provider.gpuBackend !== "cpu" },
           await resolveVariant(provider.gpuBackend)
         );
+        signal.throwIfAborted();
       } else {
         log.warn(
           "No whisper.cpp VAD model installed. Using fixed transcription windows."
         );
       }
       for await (const [handle, item] of inputs.any()) {
-        signal?.throwIfAborted();
         if (workerError) {
           throw workerError;
         }
+        signal.throwIfAborted();
         if (handle === "__control__") {
           continue;
         }
@@ -159,6 +166,10 @@ export class LiveTranscriptionNode extends BaseNode {
           combined.set(samples, buffer.length);
           buffer = combined;
           while (buffer.length >= 16000) {
+            if (workerError) {
+              throw workerError;
+            }
+            signal.throwIfAborted();
             let cut = 0;
             let speech = true;
             if (vad) {
@@ -169,6 +180,10 @@ export class LiveTranscriptionNode extends BaseNode {
                   minSilenceDurationMs: this.min_silence_ms
                 }
               );
+              if (workerError) {
+                throw workerError;
+              }
+              signal.throwIfAborted();
               // Whisper hallucinates text ("Thank you.") on silence, so a
               // window VAD finds no speech in is dropped, not transcribed.
               speech = segments.length > 0;
@@ -201,6 +216,10 @@ export class LiveTranscriptionNode extends BaseNode {
           break;
         }
       }
+      if (workerError) {
+        throw workerError;
+      }
+      signal.throwIfAborted();
       if (buffer.length) {
         const speech = vad
           ? await vad.detectSpeechData(samplesToPcm16(buffer), {
@@ -208,6 +227,10 @@ export class LiveTranscriptionNode extends BaseNode {
               minSilenceDurationMs: this.min_silence_ms
             })
           : undefined;
+        if (workerError) {
+          throw workerError;
+        }
+        signal.throwIfAborted();
         if (!speech || speech.length > 0) {
           enqueue(buffer);
         }
@@ -216,7 +239,7 @@ export class LiveTranscriptionNode extends BaseNode {
       if (workerError) {
         throw workerError;
       }
-      signal?.throwIfAborted();
+      signal.throwIfAborted();
       await outputs.emit("chunk", {
         type: "chunk",
         content: "",
@@ -224,6 +247,9 @@ export class LiveTranscriptionNode extends BaseNode {
         done: true
       });
       await outputs.emit("text", texts.filter(Boolean).join(" "));
+    } catch (error) {
+      cancel.abort(error);
+      throw error;
     } finally {
       await worker;
       await vad?.release();

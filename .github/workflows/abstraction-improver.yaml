@@ -40,6 +40,7 @@ jobs:
     needs: preflight
     if: github.event_name == 'workflow_dispatch' || needs.preflight.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     permissions:
       id-token: write
       contents: write
@@ -63,7 +64,16 @@ jobs:
           RECENT_FILES: ${{ needs.preflight.outputs.recent-files }}
         run: printf '%s\n' "$RECENT_FILES" > "$RUNNER_TEMP/agent-recent-files.txt"
 
+      # Restore the mobile tree quality-checks.yml saves, keyed on its lockfile.
+      - name: Restore mobile node_modules
+        id: mobile-node-modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: mobile/node_modules
+          key: ${{ runner.os }}-mobile-node-modules-${{ hashFiles('mobile/package-lock.json') }}
+
       - name: Install mobile dependencies
+        if: steps.mobile-node-modules.outputs.cache-hit != 'true'
         run: cd mobile && npm ci
 
       - name: Find abstractions with one implementation

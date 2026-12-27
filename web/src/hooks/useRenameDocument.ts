@@ -16,6 +16,8 @@ import { readSketchDocumentId } from "./sketch/ensureSketchDocumentForAsset";
 import { useUpdateApplication } from "./useApplications";
 import { renameStrategy } from "../components/workspace/tabRename";
 import { renameTitledDocument } from "../components/workspace/renameTitledDocument";
+import { renameOpenCanvas } from "../components/creative_canvas/canvasRenameRegistry";
+import { canvasFileName } from "../components/creative_canvas/canvasPersistence";
 
 /** The document to rename and the name it shows now. */
 export interface RenameDocumentTarget {
@@ -141,6 +143,16 @@ export const useRenameDocument = (): RenameDocument => {
           case "asset":
             await useAssetStore.getState().update({ id: ref, name: trimmed });
             break;
+          case "canvas": {
+            const handled = await renameOpenCanvas(ref, trimmed);
+            if (!handled) {
+              await useAssetStore.getState().update({
+                id: ref,
+                name: canvasFileName(trimmed)
+              });
+            }
+            break;
+          }
           case "storyboard":
             await renameTitledDocument(strategy, ref, trimmed);
             void trpcUtils.storyboards.list.invalidate();

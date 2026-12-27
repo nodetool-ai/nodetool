@@ -11,7 +11,13 @@ import { registerRecommendedCommand } from "./commands/models-recommended.js";
 import { registerHfCommands } from "./commands/models-hf.js";
 import { createApiClient } from "./api-client.js";
 async function failCommand(cause: unknown, json?: boolean): Promise<never> {
-  await closeLocalDb().catch(() => undefined);
+  try {
+    await closePythonProviders();
+  } catch {
+    // Ignore cleanup errors while exiting with the original command failure.
+  } finally {
+    await closeLocalDb().catch(() => undefined);
+  }
   process.exit(printCommandError(cause, json));
 }
 
@@ -57,7 +63,7 @@ models
     "Query a remote server instead of local providers/cache",
     process.env["NODETOOL_API_URL"]
   )
-  .option("--provider <id>", "Filter models by provider", (value: string): string => {
+  .option("-p, --provider <id>", "Filter models by provider", (value: string): string => {
     if (value.length > 128 || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(value)) {
       throw new InvalidArgumentError("Provider must be an identifier of 1 to 128 characters");
     }
@@ -92,8 +98,8 @@ models
   .description("List configured providers and their capabilities")
   .option("--json", "Output as JSON")
   .action(async (provider: string | undefined, opts) => {
-    await setupLocalDb();
     try {
+      await setupLocalDb();
       const all = await listConfiguredProviderInfo();
       const data = provider ? all.filter((item) => item.provider === provider) : all;
       // A named provider that matched nothing is an error, not an empty table.
@@ -118,8 +124,8 @@ models
     }
   });
 
-registerRecommendedCommand(models);
-registerHfCommands(models);
+registerRecommendedCommand(models, failCommand);
+registerHfCommands(models, failCommand);
 
 models
   .command("ollama")
@@ -183,18 +189,18 @@ models
         } else {
           rows = await client.models.huggingfaceList.query();
         }
-      } else if (opts.query || opts.type) {
+      } else if (opts.query) {
         // Wrap a bare query in wildcards so it matches as a substring, the same
         // normalization the server's huggingfaceSearch applies.
-        const rawQuery = opts.query ? String(opts.query) : undefined;
-        const query =
-          rawQuery && !rawQuery.includes("*") ? `*${rawQuery}*` : rawQuery;
-        rows = await searchCachedHfModels(
-          query ? [query] : undefined,
-          opts.type ? [String(opts.type)] : undefined
-        );
+        const rawQuery = String(opts.query);
+        const query = !rawQuery.includes("*") ? `*${rawQuery}*` : rawQuery;
+        rows = await searchCachedHfModels([query]);
       } else {
         rows = await readCachedHfModels();
+      }
+      if (opts.type) {
+        const targetType = String(opts.type);
+        rows = rows.filter((model) => model.type === targetType);
       }
       if (opts.json) {
         asJson(rows);
@@ -214,15 +220,14 @@ models
   .option("--kind <kind>", "Model kind", "llm")
   .option("--json", "Output as JSON")
   .action(async (provider, opts) => {
-    const kind = modelKinds.find((candidate) => candidate === opts.kind);
-    if (!kind) {
-      console.error(
-        `Invalid --kind '${opts.kind}'. Must be one of: ${modelKinds.join(", ")}`
-      );
-      process.exit(1);
-    }
-    await setupLocalDb();
     try {
+      const kind = modelKinds.find((candidate) => candidate === opts.kind);
+      if (!kind) {
+        throw new Error(
+          `Invalid --kind '${opts.kind}'. Must be one of: ${modelKinds.join(", ")}`
+        );
+      }
+      await setupLocalDb();
       const rows = await listProviderModels(provider, kind);
       if (opts.json) {
         asJson(rows);

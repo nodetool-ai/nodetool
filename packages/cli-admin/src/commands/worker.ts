@@ -64,8 +64,8 @@ function maskToken(token: string | null | undefined): string {
  * the manager.
  */
 async function getWorkerManager(): Promise<WorkerManager> {
+  await setupLocalDb({ unlockSecrets: false });
   try {
-    await setupLocalDb({ unlockSecrets: false });
     await initMasterKey();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

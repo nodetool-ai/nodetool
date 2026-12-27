@@ -25,7 +25,7 @@ import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import VerticalAlignBottomOutlinedIcon from "@mui/icons-material/VerticalAlignBottomOutlined";
 import { useGameViewportSettings3DStore, GAME_SNAP_LIMITS_3D } from "../../../stores/game/GameViewportSettings3DStore";
 import {
-  BORDER_RADIUS, Box, Caption, Divider, FlexColumn, FlexRow, FONT_SIZE_SANS, LabeledSwitch, Label, NumericField, Popover, SPACING,
+  BORDER_RADIUS, Box, Caption, ToolbarDivider, FlexColumn, FlexRow, FONT_SIZE_SANS, LabeledSwitch, Label, NumericField, Popover, SPACING,
   ToggleGroup, ToggleOption, ToolbarIconButton
 } from "../../ui_primitives";
 import DockPanelHeader from "../../dock/DockPanelHeader";
@@ -547,7 +547,7 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
         <ToolbarIconButton icon={space === "local" ? <MyLocationOutlinedIcon fontSize="small" /> : <PublicOutlinedIcon fontSize="small" />}
           tooltip={space === "local" ? t("screen_game.viewport.localSpace") : t("screen_game.viewport.worldSpace")} ariaLabel={t("screen_game.viewport.coordinateSpace")} shortcut={spaceShortcut}
           aria-pressed={space === "local"} active={space === "local"} onClick={settings.toggleSpace} />
-        <Divider orientation="vertical" flexItem sx={{ my: SPACING.sm, mx: SPACING.xs }} />
+        <ToolbarDivider />
         <ToolbarIconButton icon={<GridOnIcon fontSize="small" />} tooltip={t("screen_game.viewport.snap")} shortcut={snapShortcut} aria-pressed={snap} active={snap}
           onClick={() => settings.toggle("snap")} />
         <ToolbarIconButton icon={<TuneOutlinedIcon fontSize="small" />} tooltip={t("screen_game.viewport.gizmoSettings")} aria-haspopup="dialog"
@@ -555,7 +555,7 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
         <ToolbarIconButton icon={<VerticalAlignBottomOutlinedIcon fontSize="small" />} tooltip={t("screen_game.viewport.alignToGround")} shortcut={groundShortcut}
           onClick={alignToGround} disabled={!hasSelection} />
         <ToolbarIconButton icon={<LayersOutlinedIcon fontSize="small" />} tooltip={t("screen_game.viewport.overlays")} aria-pressed={overlays} active={overlays} onClick={() => setOverlays((value) => !value)} />
-        <Divider orientation="vertical" flexItem sx={{ my: SPACING.sm, mx: SPACING.xs }} />
+        <ToolbarDivider />
         <ToolbarIconButton icon={<FlightOutlinedIcon fontSize="small" />} tooltip={t("screen_game.viewport.flyCamera")} aria-pressed={flyMode} active={flyMode} onClick={() => setFlyMode((value) => !value)} />
         <ToolbarIconButton icon={<CenterFocusStrongOutlinedIcon fontSize="small" />} tooltip={t("screen_game.viewport.frameSelection")} shortcut={frameShortcut} onClick={frameSelection} disabled={!hasSelection} />
         <Popover open={Boolean(settingsAnchor)} anchorEl={settingsAnchor} onClose={() => setSettingsAnchor(null)} placement="bottom-right"

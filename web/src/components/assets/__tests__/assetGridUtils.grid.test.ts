@@ -137,11 +137,19 @@ describe("calculateGridDimensions", () => {
   });
 
   it("grows tiles by less than one more column's share", () => {
-    for (const width of [300, 333, 512, 777, 1200]) {
+    for (const width of [300, 333, 512, 777]) {
       const { columns, itemWidth } = calculateGridDimensions(width, 2, 4);
       expect(itemWidth).toBeGreaterThanOrEqual(84);
       expect(itemWidth).toBeLessThan(84 + (84 + 4) / columns + 1);
     }
+  });
+});
+
+describe("calculateGridDimensions on a full page", () => {
+  it("uses larger tiles than a side panel at the same slider size", () => {
+    const { columns, itemWidth } = calculateGridDimensions(1360, 2, 4);
+    expect(columns).toBe(10);
+    expect(itemWidth).toBeGreaterThanOrEqual(128);
   });
 });
 

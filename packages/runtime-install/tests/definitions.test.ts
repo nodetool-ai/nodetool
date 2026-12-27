@@ -74,6 +74,10 @@ describe("RUNTIME_PACKAGES", () => {
       expect(RUNTIME_PACKAGES["yt-dlp"].condaPackages).toEqual(["yt-dlp"]);
     });
 
+    it("yt-dlp looks for yt-dlp.exe in conda Scripts on Windows", () => {
+      expect(RUNTIME_PACKAGES["yt-dlp"].windowsBinSubdir).toBe("Scripts");
+    });
+
     it("nodejs accepts any version (the host provides it)", () => {
       expect(RUNTIME_PACKAGES.nodejs.versionRange).toBe("*");
     });

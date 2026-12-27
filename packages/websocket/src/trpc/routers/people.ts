@@ -31,6 +31,7 @@ export const peopleRouter = router({
       const { accounts } = await listUserAccounts({
         query: input.query,
         status: "active",
+        excludeGuests: true,
         limit: SEARCH_LIMIT + 1
       });
       return {

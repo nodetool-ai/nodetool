@@ -114,4 +114,25 @@ describe("descriptor uniform expressions", () => {
     for (let index = 0; index < 6000; index++) { expression = { kind: "operation", op: "add", inputs: [expression, one] }; }
     expect(uniform(expression).values).toEqual([6000]);
   });
+  it("rejects stateful control operations inside analytic expressions", () => {
+    const statefulCases: Array<[string, ControlExpression[]]> = [
+      ["damp", [literal(1), literal(0.5)]],
+      ["envelope", [literal(1), literal(0.1), literal(0.2)]],
+      ["oscillator", [literal(2)]],
+      ["sample_hold", [literal(1)]],
+      ["integrator", [literal(1)]],
+      ["counter", [literal(1), literal(0)]],
+      ["seq.step", Array.from({ length: 53 }, () => literal(0))]
+    ];
+    for (const [op, inputs] of statefulCases) {
+      const expr = { kind: "operation", op, inputs } as unknown as ControlExpression;
+      rejected(expr, "expression");
+    }
+    const nested = {
+      kind: "operation",
+      op: "add",
+      inputs: [{ kind: "operation", op: "oscillator", inputs: [literal(1)] } as unknown as ControlExpression, literal(0.5)]
+    } satisfies ControlExpression;
+    rejected(nested, "expression");
+  });
 });

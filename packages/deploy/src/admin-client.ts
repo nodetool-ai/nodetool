@@ -27,11 +27,11 @@ export class AdminHTTPClient {
     }
   }
 
-  private async request<T = Record<string, unknown>>(
+  private async request(
     method: string,
     path: string,
     options?: { body?: unknown }
-  ): Promise<T> {
+  ): Promise<Record<string, unknown>> {
     const response = await fetch(`${this.baseUrl}${path}`, {
       method,
       headers: this.headers,
@@ -43,7 +43,16 @@ export class AdminHTTPClient {
       throw new Error(`${method} ${path} failed: ${response.status} ${text}`);
     }
 
-    return (await response.json()) as T;
+    if (response.status === 204 || response.status === 205) {
+      return {};
+    }
+
+    const text = await response.text();
+    if (!text.trim()) {
+      return {};
+    }
+
+    return JSON.parse(text) as Record<string, unknown>;
   }
 
   async healthCheck(): Promise<Record<string, unknown>> {
@@ -58,21 +67,32 @@ export class AdminHTTPClient {
     workflowId: string,
     workflow: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
-    return this.request("PUT", `/api/workflows/${workflowId}`, {
-      body: workflow
-    });
+    return this.request(
+      "PUT",
+      `/api/workflows/${encodeURIComponent(workflowId)}`,
+      {
+        body: workflow
+      }
+    );
   }
 
   async deleteWorkflow(workflowId: string): Promise<Record<string, unknown>> {
-    return this.request("DELETE", `/api/workflows/${workflowId}`);
+    return this.request(
+      "DELETE",
+      `/api/workflows/${encodeURIComponent(workflowId)}`
+    );
   }
 
   async runWorkflow(
     workflowId: string,
     params?: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
-    return this.request("POST", `/api/workflows/${workflowId}/run`, {
-      body: { params: params ?? {} }
-    });
+    return this.request(
+      "POST",
+      `/api/workflows/${encodeURIComponent(workflowId)}/run`,
+      {
+        body: { params: params ?? {} }
+      }
+    );
   }
 }

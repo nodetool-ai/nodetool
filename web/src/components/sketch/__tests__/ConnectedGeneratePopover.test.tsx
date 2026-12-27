@@ -22,10 +22,9 @@ jest.mock("../../../serverState/useEntities", () => ({
 }));
 
 // Heavy model picker — stub to keep model-fetching deps out of jsdom.
-jest.mock("../../properties/ImageModelSelect", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../properties/ImageModelSelect", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 // The `@` picker lists one entity; its menu is a single button.
 jest.mock(

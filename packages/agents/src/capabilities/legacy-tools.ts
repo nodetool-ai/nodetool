@@ -26,16 +26,21 @@ export function capabilityRunForTools(
     }
     const entry = native.capability();
     const source = native.run(context);
-    let scoped: CapabilityRun | undefined;
+    const scopedByBelt = new WeakMap<CapabilityRun, CapabilityRun>();
     return {
       spec: entry.spec,
       impl: (beltRun: CapabilityRun, args: Record<string, unknown>) => {
-        scoped ??= {
-          ...source,
-          gate: beltRun.gate,
-          signal: beltRun.signal,
-          invoke: beltRun.invoke
-        };
+        let scoped = scopedByBelt.get(beltRun);
+        if (!scoped) {
+          scoped = {
+            ...source,
+            gate: beltRun.gate,
+            signal: beltRun.signal,
+            invoke: beltRun.invoke,
+            ...(beltRun.withSignal && { withSignal: beltRun.withSignal })
+          };
+          scopedByBelt.set(beltRun, scoped);
+        }
         return entry.impl(scoped, args);
       }
     };

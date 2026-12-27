@@ -23,8 +23,10 @@ describe("isServerEnvOnlySetting", () => {
   it("covers program paths on a shared server only", () => {
     for (const key of [
       "CLAUDE_CLI_PATH",
+      "DREAMINA_CLI_PATH",
       "BLENDER_PATH",
-      "SD_CPP_SERVER_PATH"
+      "SD_CPP_SERVER_PATH",
+      "ACESTEP_SERVER_PATH"
     ]) {
       expect(isServerEnvOnlySetting(key, OIDC)).toBe(true);
       expect(isServerEnvOnlySetting(key, {})).toBe(false);

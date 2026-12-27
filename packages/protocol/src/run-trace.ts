@@ -114,7 +114,7 @@ const SAFE_TRACE_ATTRIBUTES = new Set([
   "process.executable.name", "process.exit_code", "nodetool.subprocess.concurrency_class", "nodetool.subprocess.queued_ms",
   "nodetool.workspace.bytes", "nodetool.workspace.recursive", "nodetool.storage.backend", "nodetool.storage.bytes",
   "nodetool.storage.entry_count", "nodetool.image.width", "nodetool.image.height", "nodetool.image.input_bytes",
-  "nodetool.video.input_bytes", "nodetool.video.codec", "nodetool.audio.peak_count", "media.byte_length",
+  "nodetool.video.input_bytes", "nodetool.video.codec", "nodetool.video.segments", "nodetool.audio.peak_count", "media.byte_length",
   "blender.version", "blender.op", "blender.engine", "blender.runner", "blender.exit_code", "blender.queued_ms",
   "blender.render_seconds", "agent.action.index", "agent.action.code_length",
   "app.build.id", "app.build.model", "app.build.provider", "app.build.round", "app.build.judge.model"
@@ -129,7 +129,7 @@ const SAFE_SPAN_NAMES = new RegExp("^(?:" + [
   String.raw`storage\.(?:store|retrieve|delete|list)`,
   String.raw`workspace\.(?:read|write|write_new|list|materialize|absorb|absorb_new)|subprocess\.run`,
   String.raw`image\.(?:encode_png|rasterize_svg|extract_region|thumbnail)|audio\.(?:peaks|thumbnail)|video\.(?:encode_proxy|thumbnail)`,
-  String.raw`media\.(?:probe_video_duration|trim_video_window|extract_audio)|sdcpp\.http|wan2gp\.(?:rpc|upload|download)|blender\.(?:run|worker\.status)`,
+  String.raw`media\.(?:probe_video_duration|trim_video_window|extract_audio|compose_clip_edits|fit_clip_edit)|sdcpp\.http|wan2gp\.(?:rpc|upload|download)|blender\.(?:run|worker\.status)`,
   String.raw`app\.build(?:\.(?:spec|plan|author|check|run|judge))?`,
   String.raw`HTTP (?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)`,
   String.raw`(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)(?: \/[a-zA-Z0-9_/:.-]*)?`

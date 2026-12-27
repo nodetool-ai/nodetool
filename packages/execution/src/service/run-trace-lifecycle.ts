@@ -19,11 +19,17 @@ type RunTraceOutcome = Parameters<NonNullable<RunTraceStore["settleRunTrace"]>>[
 /** The server's tables, for a caller that names no store. */
 const serverTables: RunTraceStore = runTraceModelInterfaces();
 
-/** The store of each registered scope, so the root, parents and outcome of a run go where its record is. */
-const scopeStores = new WeakMap<RunTraceScope, RunTraceStore>();
+interface RegisteredScopeMeta {
+  readonly store: RunTraceStore;
+  readonly kind: RegisterTraceInput["kind"];
+  readonly sourceId: string;
+}
+
+/** The store and owner of each registered scope, so the root, parents and outcome of a run go where its record is. */
+const scopeMeta = new WeakMap<RunTraceScope, RegisteredScopeMeta>();
 
 function storeOf(scope: RunTraceScope): RunTraceStore {
-  return scopeStores.get(scope) ?? serverTables;
+  return scopeMeta.get(scope)?.store ?? serverTables;
 }
 
 export interface RegisterTraceInput {
@@ -68,7 +74,7 @@ export async function registerContextRunTrace(context: ProcessingContext, input:
     policy: inherited?.policy ?? { contentSuppressed: false },
     ...(input.parentSpanContext ? { parentSpanContext: input.parentSpanContext } : sameTrace && inherited.parentSpanContext ? { parentSpanContext: inherited.parentSpanContext } : {})
   };
-  scopeStores.set(scope, store);
+  scopeMeta.set(scope, { store, kind: input.kind, sourceId: input.sourceId });
   if (inherited && !sameTrace) {
     // Copied chat/tool content remains attributable when an app opens a fresh trace.
     const parent = await storeOf(inherited).getRunTrace?.({ userId: inherited.userId, runId: inherited.runId });
@@ -118,9 +124,20 @@ export async function withRegisteredRunTrace<T>(context: ProcessingContext, kind
   });
 }
 
-export async function settleRegisteredRunTrace(context: ProcessingContext, status: "completed" | "failed" | "cancelled", error?: string | null, costUsd?: number | null): Promise<void> {
+export interface SettleRunTraceExpectedOwner {
+  readonly kind?: RegisterTraceInput["kind"];
+  readonly sourceId?: string;
+}
+
+export async function settleRegisteredRunTrace(context: ProcessingContext, status: "completed" | "failed" | "cancelled", error?: string | null, costUsd?: number | null, expected?: SettleRunTraceExpectedOwner): Promise<void> {
   const scope = context.runTraceContext;
   if (scope) {
+    if (expected) {
+      const meta = scopeMeta.get(scope);
+      if (!meta) { return; }
+      if (expected.kind && meta.kind !== expected.kind) { return; }
+      if (expected.sourceId !== undefined && meta.sourceId !== expected.sourceId) { return; }
+    }
     rememberBrowserTracePolicy(scope, true);
     if (status !== "completed") { trace.getActiveSpan()?.setStatus({ code: SpanStatusCode.ERROR }); }
     const outcome: RunTraceOutcome = { status, secretValues: context.getResolvedSecretValues(), contentSuppressed: scope.policy.contentSuppressed };
@@ -145,7 +162,7 @@ export async function openAppRunTrace(context: ProcessingContext, run: AppRunRec
   if (span) {
     await store.setRunTraceRoot?.({ userId: scope.userId, runId: scope.runId, spanId: span.spanContext().spanId });
     const rooted: RunTraceScope = { ...scope, parentSpanContext: span.spanContext() };
-    scopeStores.set(rooted, store);
+    scopeMeta.set(rooted, { store, kind: "app", sourceId: run.id });
     context.runTraceContext = rooted;
   }
   let closed = false;

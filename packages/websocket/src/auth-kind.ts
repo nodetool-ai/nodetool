@@ -12,6 +12,8 @@
  * - `mcp`: an MCP OAuth access token (`nta_`).
  * - `app_session`: a deployed mini app's session token (`nda_`).
  * - `delegated`: a messaging bridge acting as a linked user.
+ * - `guest`: a person who joined a shared document through a guest link
+ *   (`ntg_`), confined by `lib/guest-access.ts`.
  */
 export type AuthKind =
   | "local"
@@ -22,7 +24,8 @@ export type AuthKind =
   | "native"
   | "mcp"
   | "app_session"
-  | "delegated";
+  | "delegated"
+  | "guest";
 
 /**
  * The credentials a person signs in with directly. `server_token` and

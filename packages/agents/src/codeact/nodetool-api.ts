@@ -196,6 +196,7 @@ export const NODETOOL_API_NAMESPACE_TOOLS: Record<string, readonly string[]> = {
     "get_storyboard",
     "render_storyboard_stills",
     "render_storyboard_clips",
+    "render_storyboard_scene_clips",
     "revise_storyboard_clip",
     "assemble_storyboard_timeline",
     "finish_storyboard",
@@ -538,11 +539,12 @@ const NAMESPACE_DOCS: PromptEntry[] = [
   {
     namespace: "storyboards",
     skill: "api-storyboards",
-    line: `shot lists: list, create, get, edit, rename, renderStills, renderClips, reviseClip, assembleTimeline, previewDesign, finish`,
+    line: `shot lists: list, create, get, edit, rename, renderStills, renderSceneClips, renderClips, reviseClip, assembleTimeline, previewDesign, finish`,
     doc: `- \`nodetool.storyboards\` — shot lists: \`list()\`, \`create(name, {brief,
   style, aspect_ratio})\`, \`get(id)\`, \`edit(id, ops)\`, \`rename(id, name)\`,
   \`renderStills(id)\`
-  (cheap), \`renderClips(id)\` (expensive), \`reviseClip(id, target,
+  (cheap), \`renderSceneClips(id)\` (expensive, preferred: neighboring shots in one
+  video), \`renderClips(id)\` (expensive, one clip per shot), \`reviseClip(id, target,
   instruction)\`, \`assembleTimeline(id)\`,
   \`previewDesign({storyboardId, expectedStoryboardRevision})\` (free),
   \`finish({storyboardId, expectedStoryboardRevision, ...})\` (graphics into

@@ -669,4 +669,94 @@ describe("ProviderEmbeddingFunction per-user secret resolution", () => {
       "OPENAI_API_KEY not configured"
     );
   });
+
+  it("shares a single in-flight resolveApiKey promise across concurrent generate() calls", async () => {
+    let resolveSecret!: (value: string) => void;
+    const secretResolver = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveSecret = resolve;
+        })
+    );
+
+    const seenAuth: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (_url: string, opts: RequestInit) => {
+        seenAuth.push(
+          String((opts.headers as Record<string, string>).Authorization)
+        );
+        return {
+          ok: true,
+          json: async () => ({
+            data: [{ index: 0, embedding: [0.1, 0.2] }]
+          }),
+          text: async () => ""
+        };
+      })
+    );
+
+    const ef = new ProviderEmbeddingFunction({
+      provider: "openai",
+      model: "text-embedding-3-small",
+      userId: "user-race",
+      secretResolver
+    });
+
+    const first = ef.generate(["one"]);
+    const second = ef.generate(["two"]);
+
+    // Wait a tick so both calls enter resolveApiKey() before resolution completes.
+    await Promise.resolve();
+    resolveSecret("sk" + "-concurrent-key");
+
+    const [res1, res2] = await Promise.all([first, second]);
+    expect(res1).toEqual([[0.1, 0.2]]);
+    expect(res2).toEqual([[0.1, 0.2]]);
+    expect(secretResolver).toHaveBeenCalledTimes(1);
+    expect(seenAuth).toEqual([
+      "Bearer " + "sk" + "-concurrent-key",
+      "Bearer " + "sk" + "-concurrent-key"
+    ]);
+  });
+
+  it("uses resolved Ollama URL for all concurrent generate() calls", async () => {
+    let resolveUrl!: (value: string) => void;
+    const secretResolver = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveUrl = resolve;
+        })
+    );
+
+    const seenUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        seenUrls.push(url);
+        return {
+          ok: true,
+          json: async () => ({ embeddings: [[0.5, 0.6]] }),
+          text: async () => ""
+        };
+      })
+    );
+
+    const ef = new OllamaEmbeddingFunction("nomic-embed-text", {
+      secretResolver
+    });
+
+    const first = ef.generate(["a"]);
+    const second = ef.generate(["b"]);
+
+    await Promise.resolve();
+    resolveUrl("http://remote-ollama:11434");
+
+    await Promise.all([first, second]);
+    expect(secretResolver).toHaveBeenCalledTimes(1);
+    expect(seenUrls).toEqual([
+      "http://remote-ollama:11434/api/embed",
+      "http://remote-ollama:11434/api/embed"
+    ]);
+  });
 });

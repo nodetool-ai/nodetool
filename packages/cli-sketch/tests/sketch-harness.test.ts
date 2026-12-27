@@ -340,4 +340,46 @@ describe("runSketchDebug", () => {
     const written = JSON.parse(readFileSync(join(dir, "sketch.json"), "utf8"));
     expect(written.sketch.layers).toEqual([layer]);
   });
+
+  it("omits non-positive canvas dimensions when seeding the bridge", async () => {
+    const badFile = join(tempDir("sketch-bad-canvas-"), "bad.json");
+    writeFileSync(
+      badFile,
+      JSON.stringify({
+        sketch: {
+          version: 3,
+          canvas: { width: 0, height: -32, backgroundColor: "#ffffff" },
+          layers: [layer],
+          activeLayerId: "layer-1",
+          maskLayerId: null
+        },
+        layerBindings: []
+      }),
+      "utf8"
+    );
+    const createBridge = vi.fn(() => fakeBridge());
+    const core = fakeCore();
+
+    await runSketchDebug(
+      badFile,
+      {
+        interact: parseInteractionScript(
+          JSON.stringify([{ tool: "add_layer", input: { name: "Glow" } }])
+        ),
+        outDir: outDir()
+      },
+      { loadDocument: async () => null, core, createBridge }
+    );
+
+    expect(createBridge).toHaveBeenCalledWith({
+      layers: [{ name: "Background", type: "raster" }]
+    });
+    const built = core.calls.build[0] as {
+      document: { sketch: { canvas: { width: number; height: number } } };
+    };
+    expect(built.document.sketch.canvas).toMatchObject({
+      width: 0,
+      height: -32
+    });
+  });
 });

@@ -9,7 +9,7 @@
  */
 interface StdioStream extends NodeJS.WriteStream {
   /** Node's internal libuv wrapper. Pipe and TTY handles expose `setBlocking`. */
-  _handle?: { setBlocking?: (blocking: boolean) => unknown } | null;
+  _handle?: { setBlocking?: (blocking: boolean) => void } | null;
 }
 
 export function blockPipedStdio(streams: readonly StdioStream[] = [process.stdout, process.stderr]): void {

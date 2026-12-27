@@ -1,0 +1,34 @@
+# wgpu-native (static libwgpu_native.a) is prebuilt Rust without TSan
+# instrumentation. Its parking_lot locks are invisible to TSan while its libc
+# malloc/free/memcpy calls are intercepted, so a render on one thread while
+# another thread polls the shared device reports false races (RT-9.2 rule 5).
+# These patterns match Rust crate paths only, never C++ symbols. The driver
+# (lavapipe) is not suppressed here: offline GPU tests track both sides of its
+# mutex operations on purpose. native/graph-runner/tools/tsan.supp holds the
+# same wgpu entries for graph runner tests.
+race:wgpu_core
+race:wgpu_hal
+race:wgpu_native
+race:wgpu_types
+race:parking_lot
+race:lock_api
+race:ash::
+race:gpu_alloc
+race:gpu_descriptor
+race:range_alloc
+race:naga::
+race:alloc::
+race:core::
+race:std::sync::
+race:std::sys::
+race:std::collections::
+race:hashbrown::
+race:indexmap::
+race:smallvec::
+race:bitflags::
+race:arrayvec::
+race:rustc_hash::
+# Legacy Rust mangling writes paths with '..'. C++ names never contain '..'.
+race:alloc..
+race:core..
+race:std..

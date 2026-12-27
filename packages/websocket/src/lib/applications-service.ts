@@ -127,12 +127,12 @@ async function documentFromWorkflow(
   const parsed = raw
     ? parseApplicationDocument(
         isString(raw) ? JSON.parse(raw) : raw,
-        { hostWorkflowId: workflowId }
+        { hostWorkflowId: workflow.id }
       )
     : null;
   if (parsed) return parsed;
   if (raw) throwApiError(ApiErrorCode.INVALID_INPUT, "Workflow Application document is invalid or unsupported. Protection metadata cannot be discarded.");
-  return scaffoldDocumentFromWorkflow(workflowId, workflow);
+  return scaffoldDocumentFromWorkflow(workflow.id, workflow);
 }
 
 interface WorkflowNodeLike {
@@ -339,14 +339,17 @@ export async function listApplications(
   // the 50 most recently updated; otherwise "Make app" misses an older app
   // and creates a second one.
   const limit = workflowId ? ALL_APPS_LIMIT : undefined;
+  const resolvedWorkflowId = workflowId
+    ? ((await Workflow.find(userId, workflowId))?.id ?? workflowId)
+    : undefined;
   const apps = projectId
     ? await Application.listByProject(projectId, userId, limit)
     : await Application.listByUser(userId, limit);
-  const matching = workflowId
+  const matching = resolvedWorkflowId
     ? apps.filter((app) =>
         app
           .toDocument()
-          .operations.some((operation) => operation.workflowId === workflowId)
+          .operations.some((operation) => operation.workflowId === resolvedWorkflowId)
       )
     : apps;
   return matching.map(toListItem);
@@ -418,7 +421,7 @@ export async function exportApplicationBundle(
 ): Promise<ApplicationBundleSchema> {
   const app = await loadOwnedApplication(userId, id);
   const release = options.released
-    ? await releasedApplicationRelease(id, userId)
+    ? await releasedApplicationRelease(app.id, userId)
     : null;
   if (options.released && !release) {
     throwApiError(ApiErrorCode.NOT_FOUND, "Application has no released version");
@@ -595,6 +598,6 @@ export async function releasedApplicationDocument(
 ): Promise<ApplicationReleaseResponse | null> {
   // Release rows are keyed by the owner, who may not be the caller.
   const app = await loadOwnedApplication(userId, id, "viewer");
-  const release = await releasedApplicationRelease(id, app.user_id);
+  const release = await releasedApplicationRelease(app.id, app.user_id);
   return release ? applicationReleaseResponse.parse(release) : null;
 }

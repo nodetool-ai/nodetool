@@ -74,7 +74,9 @@ function nodetoolStubPlugin(): Plugin {
 const realPackageTests = [
   "src/commands/__tests__/timeline-colorSpaceVersion.test.ts",
   "src/commands/__tests__/timeline-render-audio.test.ts",
-  "src/commands/__tests__/timeline-render-completeness.test.ts"
+  "src/commands/__tests__/timeline-render-completeness.test.ts",
+  "tests/timeline-local-assets.test.ts",
+  "tests/timeline-local-db-cleanup.test.ts"
 ];
 
 export default defineConfig({

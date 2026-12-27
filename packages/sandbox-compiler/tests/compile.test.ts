@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { compileNpmModule } from "../src/compile.js";
 import { CompiledModuleCache } from "../src/cache.js";
-import { NPM_BUNDLE_MAX_BYTES } from "../src/options.js";
+import { NPM_BUNDLE_MAX_BYTES, SANDBOX_COMPILER_VERSION } from "../src/options.js";
 import { cleanup, materializeOversizedPack, materializePack } from "./fixtures.js";
 
 const workspace = mkdtempSync(join(tmpdir(), "nodetool-compile-test-"));
@@ -91,5 +91,44 @@ describe("compileNpmModule", () => {
     expect(outcome.status).toBe("skipped");
     if (outcome.status !== "skipped") return;
     expect(outcome.code).toBe("npm-module-unresolved");
+  });
+
+  it("refuses a cached entry with probeOk: false on key lookup", async () => {
+    const packDir = materializePack("throwing", join(workspace, "probe-false-cache"));
+    const isolatedCache = new CompiledModuleCache(join(workspace, "probe-false-cache-root"));
+    const first = await compileNpmModule({
+      packDir,
+      npmName: "fixture-throwing",
+      cache: isolatedCache
+    });
+    expect(first.outcome.status).toBe("skipped");
+    expect(first.key).toBeDefined();
+    if (first.key === undefined) return;
+
+    isolatedCache.write({
+      key: first.key,
+      npmName: "fixture-throwing",
+      compilerVersion: SANDBOX_COMPILER_VERSION,
+      esbuildVersion: "0.28.1",
+      optionsDigest: "a".repeat(64),
+      inputsDigest: "b".repeat(64),
+      source: "export const poisoned = true;",
+      bytes: 29,
+      inputDigests: [],
+      resolutionDigests: [],
+      scanWarnings: [],
+      probeOk: false,
+      probeExports: []
+    });
+
+    const second = await compileNpmModule({
+      packDir,
+      npmName: "fixture-throwing",
+      cache: isolatedCache
+    });
+    expect(second.cached).toBe(false);
+    expect(second.outcome.status).toBe("skipped");
+    if (second.outcome.status !== "skipped") return;
+    expect(second.outcome.code).toBe("npm-module-probe-failed");
   });
 });

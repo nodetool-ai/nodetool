@@ -13,7 +13,13 @@ export enum TokenType {
    * rather than a `USER` with a note attached — a host that does not know
    * about app sessions cannot mistake one for a full session.
    */
-  APP_SESSION = "app_session"
+  APP_SESSION = "app_session",
+  /**
+   * A person who joined a shared document through a guest link, with a name
+   * and no account. The user id is the guest's own. A distinct type, because
+   * the host must confine a guest to the documents shared with them.
+   */
+  GUEST = "guest"
 }
 
 export interface AuthResult {

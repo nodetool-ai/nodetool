@@ -10,6 +10,8 @@ interface StoryboardTeaserProps {
   readonly body?: string;
   /** Show each film's brief under its title. */
   readonly showBrief?: boolean;
+  /** Show each film's shot strip (StoryboardCard `shotStrip`). */
+  readonly shotStrip?: boolean;
 }
 
 /**
@@ -21,7 +23,8 @@ export default function StoryboardTeaser({
   kicker = "Example storyboards",
   heading,
   body = "Watch the finished film, then see every shot behind it.",
-  showBrief = false
+  showBrief = false,
+  shotStrip = false
 }: StoryboardTeaserProps) {
   const boards = storyboardsBySlug(slugs);
   if (boards.length === 0) {
@@ -59,7 +62,11 @@ export default function StoryboardTeaser({
         >
           {boards.map((board) => (
             <li key={board.slug}>
-              <StoryboardCard board={board} showBrief={showBrief} />
+              <StoryboardCard
+                board={board}
+                showBrief={showBrief}
+                shotStrip={shotStrip}
+              />
             </li>
           ))}
         </ul>

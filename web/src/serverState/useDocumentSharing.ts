@@ -5,12 +5,15 @@
  * Same model as workflow sharing (`useWorkflowSharing`): the owner mints
  * role-scoped links, and anyone signed in who redeems one becomes a
  * collaborator. A storyboard also has a review link (role `public`): anyone
- * plays the board read-only through it, without an account. Backed by the
+ * plays the board read-only through it, without an account. A guest link gives
+ * the role of a view or edit link to people who join with a name and have no
+ * account. Backed by the
  * `documentSharing.*` tRPC procedures, and by the unauthenticated
  * `GET /api/shared-storyboards/:token` for the review read.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { documentSharing } from "@nodetool-ai/protocol/api-schemas";
+import { GUEST_LINK_DOCUMENT_TYPES } from "@nodetool-ai/protocol/api-schemas/document-sharing.js";
 import { trpcClient } from "../trpc/client";
 import type {
   CollaboratorRole,
@@ -60,6 +63,27 @@ export const documentsSharedWithMeQueryKey = [
 
 /** Document kinds that have a review link. */
 export const hasReviewLink = (type: string): boolean => type === "storyboard";
+
+/** Document kinds that people without an account can join. */
+export const hasGuestLink = (
+  type: string
+): type is documentSharing.GuestLinkDocumentType =>
+  (GUEST_LINK_DOCUMENT_TYPES as readonly string[]).includes(type);
+
+/** The URL of a guest link, at the address other people reach the server at. */
+export const guestLinkUrl = ({
+  guest_token,
+  public_origin
+}: {
+  guest_token: string;
+  public_origin: string | null;
+}): string => `${public_origin ?? shareLinkOrigin()}/guest/${guest_token}`;
+
+const LOOPBACK_HOST = /^(localhost|.*\.localhost|127(\.\d+){3}|\[::1\])$/;
+
+/** Whether a link reaches its server from the owner's own computer only. */
+export const isLoopbackUrl = (url: string): boolean =>
+  LOOPBACK_HOST.test(new URL(url).hostname);
 
 /**
  * The URL a document share link opens: a review link goes to the read-only
@@ -151,6 +175,22 @@ export const useDocumentSharing = (
     }
   });
 
+  const createGuestLink = useMutation({
+    mutationFn: (opts: {
+      type: documentSharing.GuestLinkDocumentType;
+      role: CollaboratorRole;
+    }) =>
+      trpcClient.documentSharing.createGuestLink.mutate({
+        type: opts.type,
+        id: ref().id,
+        role: opts.role
+      }),
+    onSuccess: (_link, { type, role }) => {
+      noteShareLinkCreated(type, role);
+      invalidate();
+    }
+  });
+
   const revokeLink = useMutation({
     mutationFn: (shareId: string) =>
       trpcClient.documentSharing.revokeLink.mutate({
@@ -221,6 +261,7 @@ export const useDocumentSharing = (
   return {
     query,
     createLink,
+    createGuestLink,
     revokeLink,
     setRole,
     removeCollaborator,

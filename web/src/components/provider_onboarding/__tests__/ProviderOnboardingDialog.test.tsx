@@ -27,10 +27,9 @@ jest.mock("../../../serverState/useExtensionStatus", () => ({
 jest.mock("../../../hooks/useProviders", () => ({
   useProviders: () => ({ providers: [], isLoading: false, isFetching: false, error: null })
 }));
-jest.mock("../../comfy/LocalComfyConnect", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../comfy/LocalComfyConnect", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../../hooks/useSecrets");
 jest.mock("../../../lib/appNavigation");
 jest.mock("../../../hooks/useOAuthConnection");

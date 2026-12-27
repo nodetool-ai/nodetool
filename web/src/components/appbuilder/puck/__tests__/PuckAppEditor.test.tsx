@@ -16,12 +16,13 @@ jest.mock("@puckeditor/core", () => ({
   Puck: () => null,
   useGetPuck: jest.fn()
 }));
-jest.mock("../../dock/AppBuilderDock", () => ({ __esModule: true, default: () => null }));
+jest.mock("../../dock/AppBuilderDock", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../config", () => ({ appConfig: {}, useAppConfig: () => ({}) }));
-jest.mock("../PuckAgentBinder", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../PuckAgentBinder", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../workflowState", () => ({ extractWorkflowState: () => ({}) }));
 jest.mock("../BuilderWorkflowContext", () => ({
   BuilderWorkflowProvider: ({ children }: { children: React.ReactNode }) =>

@@ -5,7 +5,12 @@
  * download through `context.downloadProviderMedia`.
  */
 
-import { fetchExternalMedia, loadMediaRefBytes } from "@nodetool-ai/runtime";
+import {
+  fetchExternalMedia,
+  loadMediaRefBytes,
+  sniffImageMime,
+  type MediaRefValue
+} from "@nodetool-ai/runtime";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import { isBlockedIpLiteral } from "@nodetool-ai/runtime/safe-url";
 import {
@@ -14,6 +19,7 @@ import {
 } from "@nodetool-ai/runtime/together-operations";
 import {
   isNonEmptyString,
+  isNumber,
   isObjectLike,
   isRecord,
   isString
@@ -42,9 +48,20 @@ export function isSafeHttpUrl(uri: string): boolean {
 }
 
 function isPrivateOrLocalHost(hostname: string): boolean {
-  const host = hostname.toLowerCase();
-  return host === "" || host === "localhost" || host.endsWith(".localhost") ||
-    isBlockedIpLiteral(host);
+  const bare = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  let end = bare.length;
+  while (end > 0 && bare[end - 1] === ".") end -= 1;
+  const host = bare.slice(0, end);
+  return (
+    host === "" ||
+    host === "localhost" ||
+    host === "ip6-localhost" ||
+    host === "ip6-loopback" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    isBlockedIpLiteral(host)
+  );
 }
 
 export type AssetKind = "image" | "audio" | "video";
@@ -57,6 +74,7 @@ interface AssetStorageLike {
 
 export interface AssetResolveContext {
   storage?: AssetStorageLike | null;
+  signal?: AbortSignal;
   /**
    * Canonical ProcessingContext resolver for reference URIs (`asset://<id>`,
    * `package://<pkg>/<path>`). Storage adapters return null for these, so this
@@ -77,23 +95,35 @@ export async function resolveAssetBytes(
 ): Promise<Uint8Array | null> {
   if (ref === null || ref === undefined) return null;
   if (isString(ref)) {
-    return isSafeHttpUrl(ref) ? fetchBytes(ref) : null;
+    return isSafeHttpUrl(ref) ? fetchBytes(ref, context?.signal) : null;
   }
   if (!isRecord(ref)) return null;
 
   const uri = isString(ref.uri) ? ref.uri : "";
   const assetId = isString(ref.asset_id) ? ref.asset_id : undefined;
   const data = ref.data;
+  const mimeType = isString(ref.mimeType) ? ref.mimeType : undefined;
+  const width = isNumber(ref.width) ? ref.width : undefined;
+  const height = isNumber(ref.height) ? ref.height : undefined;
   const inline = isNonEmptyString(data) ||
     (data instanceof Uint8Array && data.byteLength > 0);
-  const cannotResolve = () => new Error(
+  const cannotResolve = (): Error => new Error(
     `Cannot resolve ${kind} asset for Together — '${uri}' is not a fetchable URL`
   );
-  if (!inline && /^https?:/.test(uri) && !isSafeHttpUrl(uri)) {
+  if (!inline && /^https?:/i.test(uri) && !isSafeHttpUrl(uri)) {
     throw cannotResolve();
   }
+  const mediaRef: MediaRefValue & { mimeType?: string } = {
+    uri,
+    asset_id: assetId,
+    data,
+    type: kind,
+    mimeType,
+    width,
+    height
+  };
   const bytes = await loadMediaRefBytes(
-    { uri, asset_id: assetId, data, type: kind },
+    mediaRef,
     {
       resolveAssetBytes: context?.resolveAssetBytes?.bind(context),
       storage: context?.storage ? {
@@ -107,11 +137,61 @@ export async function resolveAssetBytes(
         }
       } : undefined
     },
-    { allowLocalFile: false, fetchHttp: fetchBytes }
+    {
+      allowLocalFile: false,
+      fetchHttp: (targetUrl: string): Promise<Uint8Array> =>
+        fetchBytes(targetUrl, context?.signal)
+    }
   );
   if (bytes && bytes.byteLength > 0) return bytes;
   if (!uri || inline) return null;
   throw cannotResolve();
+}
+
+const MAX_ASSET_BYTES = 100 * 1024 * 1024;
+
+async function readBoundedBytes(res: Response): Promise<Uint8Array> {
+  const declared = Number(res.headers?.get?.("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > MAX_ASSET_BYTES) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error(
+      `Together asset exceeds ${MAX_ASSET_BYTES}-byte limit (${declared} bytes)`
+    );
+  }
+  if (!res.body) {
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > MAX_ASSET_BYTES) {
+      throw new Error(
+        `Together asset exceeds ${MAX_ASSET_BYTES}-byte limit (${bytes.byteLength} bytes)`
+      );
+    }
+    return bytes;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > MAX_ASSET_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`Together asset exceeds ${MAX_ASSET_BYTES}-byte limit`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 async function fetchBytes(
@@ -120,13 +200,14 @@ async function fetchBytes(
 ): Promise<Uint8Array> {
   // `isSafeHttpUrl` has already judged the initial URL; it cannot judge the
   // redirect hops, which is what the protected fetch is for.
-  const res = await fetchExternalMedia(url, { signal });
+  const res = await fetchExternalMedia(url, signal ? { signal } : undefined);
   if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
     throw new Error(
       `Together asset fetch failed: HTTP ${res.status} for ${url}`
     );
   }
-  return new Uint8Array(await res.arrayBuffer());
+  return readBoundedBytes(res);
 }
 
 function bytesToDataUri(bytes: Uint8Array, mime: string): string {
@@ -191,7 +272,7 @@ export async function togetherGenerateImage(
 
 export function imageBytesToDataUri(bytes: Uint8Array): string {
   // Together accepts a base64 data URI for the source image of an edit.
-  return bytesToDataUri(bytes, "image/jpeg");
+  return bytesToDataUri(bytes, sniffImageMime(bytes) ?? "image/png");
 }
 
 // Text-to-speech — POST /v1/audio/speech (synchronous, encoded audio)

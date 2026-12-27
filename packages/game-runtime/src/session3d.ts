@@ -89,7 +89,7 @@ export interface GameSession3D {
 
 function initialState3D(definition: GameEntity3D, spawnTick: number): EntityState3D {
   const animation = definition.animator3d;
-  const clipId = animation?.initialClip ? animation.clips[animation.initialClip] : undefined;
+  const clipId = animation?.initialClip && Object.hasOwn(animation.clips, animation.initialClip) ? animation.clips[animation.initialClip] : undefined;
   const state: EntityState3D = {
     definition, definitionId: definition.id, ...initialGameplayState(definition, spawnTick),
     transform: structuredClone(definition.transform3d), localTransform: structuredClone(definition.transform3d),

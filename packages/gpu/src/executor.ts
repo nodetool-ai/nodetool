@@ -222,63 +222,70 @@ export function createExecutor(): Executor {
     const { ctx, module, encoder, inputs } = args;
     const converted = { ...inputs };
     const scratchToRelease: LabeledTexture[] = [];
-    for (const [name, contract] of Object.entries(module.io.inputs)) {
-      const bound = converted[name];
-      if (!bound) {
-        continue;
-      }
-      if (bound.meta.alpha === contract.alpha) {
-        continue;
-      }
-      const convertModule = pickAlphaConvertModule(
-        bound.meta.alpha,
-        contract.alpha
-      );
-      const scratch = ctx.scratch.acquire({
-        width: bound.width,
-        height: bound.height,
-        // Exact size, not bucketed: the convert pass only writes the logical
-        // dimensions (it bounds-checks against the source), and the converted
-        // texture is then sampled in normalized space by the main dispatch. A
-        // bucketed allocation would leave the margin unwritten, which the
-        // normalized sample reads as garbage.
-        exact: true,
-        format: args.workingFormat === "rgba16float" && bound.format === "rgba16float" ? "rgba16float" : "rgba8unorm",
-        usage:
-          GPUTextureUsage.TEXTURE_BINDING |
-          GPUTextureUsage.STORAGE_BINDING |
-          GPUTextureUsage.COPY_SRC |
-          GPUTextureUsage.COPY_DST,
-        label: `alpha-convert-${module.id}-${name}`,
-        meta: {
-          colorSpace: bound.meta.colorSpace,
-          alpha: contract.alpha,
-          bindingKind: "texture_2d"
+    try {
+      for (const [name, contract] of Object.entries(module.io.inputs)) {
+        const bound = converted[name];
+        if (!bound) {
+          continue;
         }
-      });
-      const [wgX, wgY] = convertModule.workgroupSize;
-      // Recursive encode for the convert pass — strict alpha matches by
-      // construction (bound.meta.alpha matches the convertModule's input), so
-      // this won't recurse a second time.
-      encodeInternal({
-        ctx,
-        module: convertModule,
-        workingFormat: scratch.format === "rgba16float" ? "rgba16float" : "rgba8unorm",
-        encoder,
-        inputs: { source: bound },
-        output: scratch,
-        params: convertModule.paramDefaults,
-        dispatch: {
-          kind: "compute",
-          x: Math.ceil(bound.width / wgX),
-          y: Math.ceil(bound.height / wgY),
-          z: 1
+        if (bound.meta.alpha === contract.alpha) {
+          continue;
         }
-      });
-      converted[name] = scratch;
-      scratchToRelease.push(scratch);
+        const convertModule = pickAlphaConvertModule(
+          bound.meta.alpha,
+          contract.alpha
+        );
+        const scratch = ctx.scratch.acquire({
+          width: bound.width,
+          height: bound.height,
+          // Exact size, not bucketed: the convert pass only writes the logical
+          // dimensions (it bounds-checks against the source), and the converted
+          // texture is then sampled in normalized space by the main dispatch. A
+          // bucketed allocation would leave the margin unwritten, which the
+          // normalized sample reads as garbage.
+          exact: true,
+          format: args.workingFormat === "rgba16float" && bound.format === "rgba16float" ? "rgba16float" : "rgba8unorm",
+          usage:
+            GPUTextureUsage.TEXTURE_BINDING |
+            GPUTextureUsage.STORAGE_BINDING |
+            GPUTextureUsage.COPY_SRC |
+            GPUTextureUsage.COPY_DST,
+          label: `alpha-convert-${module.id}-${name}`,
+          meta: {
+            colorSpace: bound.meta.colorSpace,
+            alpha: contract.alpha,
+            bindingKind: "texture_2d"
+          }
+        });
+        scratchToRelease.push(scratch);
+        const [wgX, wgY] = convertModule.workgroupSize;
+        // Recursive encode for the convert pass — strict alpha matches by
+        // construction (bound.meta.alpha matches the convertModule's input), so
+        // this won't recurse a second time.
+        encodeInternal({
+          ctx,
+          module: convertModule,
+          workingFormat: scratch.format === "rgba16float" ? "rgba16float" : "rgba8unorm",
+          encoder,
+          inputs: { source: bound },
+          output: scratch,
+          params: convertModule.paramDefaults,
+          dispatch: {
+            kind: "compute",
+            x: Math.ceil(bound.width / wgX),
+            y: Math.ceil(bound.height / wgY),
+            z: 1
+          }
+        });
+        converted[name] = scratch;
+      }
+      return { inputs: converted, scratchToRelease };
+    } catch (err) {
+      for (const scratch of scratchToRelease) {
+        ctx.scratch.release(scratch);
+      }
+      throw err;
     }
-    return { inputs: converted, scratchToRelease };
   }
 
   function pickAlphaConvertModule(
@@ -537,12 +544,12 @@ export function createExecutor(): Executor {
       args
     );
     const effectiveArgs = { ...args, inputs: maybeConverted };
-    const resolved = resolveVariant(
-      effectiveArgs.module,
-      effectiveArgs.inputs,
-      effectiveArgs.ctx.capabilities
-    );
     try {
+      const resolved = resolveVariant(
+        effectiveArgs.module,
+        effectiveArgs.inputs,
+        effectiveArgs.ctx.capabilities
+      );
       if (effectiveArgs.dispatch.kind === "fragment") {
         encodeFragment(effectiveArgs, resolved);
       } else {

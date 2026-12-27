@@ -4,7 +4,11 @@
  * after the user saves the address, so they can tell the app reached it.
  */
 
-import { normalizeComfyServerUrl } from "./comfy-target.js";
+import {
+  buildComfyServerUrl,
+  normalizeComfyServerUrl,
+  sanitizeComfyUrl
+} from "./comfy-target.js";
 
 /** The model folders whose files the status lists. */
 export const COMFY_STATUS_FOLDERS = [
@@ -37,6 +41,14 @@ interface SystemStats {
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
+async function cancelResponseBody(res: Response): Promise<void> {
+  try {
+    await res.body?.cancel();
+  } catch {
+    // Ignore body cancellation failures so the original HTTP error is preserved.
+  }
+}
+
 /**
  * Ask the ComfyUI at `serverUrl` for `/system_stats` and its model folders.
  * Throws a message a person can act on when the server does not answer as a
@@ -47,9 +59,10 @@ export async function fetchComfyServerStatus(
   options: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}
 ): Promise<ComfyServerStatus> {
   const url = normalizeComfyServerUrl(serverUrl);
+  const safeUrl = sanitizeComfyUrl(url);
   const doFetch = options.fetchImpl ?? fetch;
   const get = (path: string): Promise<Response> =>
-    doFetch(`${url}${path}`, {
+    doFetch(buildComfyServerUrl(url, path), {
       headers: { Accept: "application/json" },
       signal: options.signal
     });
@@ -59,26 +72,30 @@ export async function fetchComfyServerStatus(
     statsResponse = await get("/system_stats");
   } catch (err) {
     throw new Error(
-      `Nothing answered at ${url}. Start ComfyUI, or check the address and port. (${err instanceof Error ? err.message : String(err)})`
+      `Nothing answered at ${safeUrl}. Start ComfyUI, or check the address and port. (${err instanceof Error ? err.message : String(err)})`
     );
   }
   if (!statsResponse.ok) {
+    await cancelResponseBody(statsResponse);
     throw new Error(
-      `${url} answered with HTTP ${statsResponse.status}. It may not be a ComfyUI server, or ComfyUI is still starting.`
+      `${safeUrl} answered with HTTP ${statsResponse.status}. It may not be a ComfyUI server, or ComfyUI is still starting.`
     );
   }
   let stats: SystemStats;
   try {
     stats = (await statsResponse.json()) as SystemStats;
   } catch {
-    throw new Error(`${url} answered, but not as a ComfyUI server.`);
+    throw new Error(`${safeUrl} answered, but not as a ComfyUI server.`);
   }
 
   const folders = await Promise.all(
     COMFY_STATUS_FOLDERS.map(async (folder) => {
       try {
         const res = await get(`/models/${folder}`);
-        if (!res.ok) return null;
+        if (!res.ok) {
+          await cancelResponseBody(res);
+          return null;
+        }
         const body: unknown = await res.json();
         return isStringArray(body) ? body : null;
       } catch {
@@ -93,7 +110,7 @@ export async function fetchComfyServerStatus(
   const version = stats.system?.comfyui_version;
   const device = stats.devices?.[0]?.name;
   return {
-    url,
+    url: safeUrl,
     version: typeof version === "string" && version ? version : null,
     device: typeof device === "string" && device ? device : null,
     models

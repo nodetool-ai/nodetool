@@ -94,3 +94,46 @@ it("converts formats whisper-server cannot decode to 16 kHz WAV", async () => {
   expect(Buffer.from(bytes.subarray(0, 4)).toString()).toBe("RIFF");
   expect(new DataView(bytes.buffer).getUint32(24, true)).toBe(16000);
 });
+it("converts ADTS AAC frames to WAV instead of misclassifying them as MP3", async () => {
+  mocks.decode.mockClear();
+  let uploaded: Blob | undefined;
+  const fetchFn = vi.fn<typeof fetch>(async (_url, init) => {
+    const file = (init?.body as FormData).get("file");
+    uploaded = file instanceof Blob ? file : undefined;
+    return Response.json({ text: "ok" });
+  });
+  const provider = new WhisperServerProvider(
+    { WHISPER_CPP_SERVER_URL: "http://localhost" },
+    { fetchFn }
+  );
+  // MPEG-4 ADTS AAC (0xFF 0xF1) and MPEG-2 ADTS AAC (0xFF 0xF9) headers.
+  for (const aac of [
+    new Uint8Array([0xff, 0xf1, 0x50, 0x80, 0x02, 0x1f, 0xfc]),
+    new Uint8Array([0xff, 0xf9, 0x50, 0x80, 0x02, 0x1f, 0xfc])
+  ]) {
+    await provider.automaticSpeechRecognition({ audio: aac, model: "default" });
+    expect(mocks.decode).toHaveBeenCalledWith(aac, 16000);
+    expect(uploaded?.type).toBe("audio/wav");
+  }
+});
+it("passes valid raw MP3 and ID3-tagged MP3 through unchanged", async () => {
+  mocks.decode.mockClear();
+  const uploaded: Blob[] = [];
+  const fetchFn = vi.fn<typeof fetch>(async (_url, init) => {
+    const file = (init?.body as FormData).get("file");
+    if (file instanceof Blob) {
+      uploaded.push(file);
+    }
+    return Response.json({ text: "ok" });
+  });
+  const provider = new WhisperServerProvider(
+    { WHISPER_CPP_SERVER_URL: "http://localhost" },
+    { fetchFn }
+  );
+  const rawMp3 = new Uint8Array([0xff, 0xfb, 0x90, 0x00, 0x00, 0x00]);
+  const id3Mp3 = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00]);
+  await provider.automaticSpeechRecognition({ audio: rawMp3, model: "default" });
+  await provider.automaticSpeechRecognition({ audio: id3Mp3, model: "default" });
+  expect(mocks.decode).not.toHaveBeenCalled();
+  expect(uploaded.map((file) => file.type)).toEqual(["audio/mpeg", "audio/mpeg"]);
+});

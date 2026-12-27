@@ -20,10 +20,9 @@ import {
 } from "../../../stores/SettingsStore";
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 
-jest.mock("../NodeInfo", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../NodeInfo", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 jest.mock("../SearchResultsPanel", () => ({
   __esModule: true,

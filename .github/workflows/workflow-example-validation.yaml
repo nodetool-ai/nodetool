@@ -41,6 +41,7 @@ jobs:
     needs: preflight
     if: github.event_name == 'workflow_dispatch' || needs.preflight.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 240
     permissions:
       id-token: write
       contents: write

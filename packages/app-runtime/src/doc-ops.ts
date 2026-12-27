@@ -131,6 +131,67 @@ const targetKey = (binding: OperationBinding): string => {
     : `workflow:${target.workflowId}`;
 };
 
+const applyOperationTargetPatch = (
+  current: OperationBinding,
+  patch: OperationPatch
+): Pick<OperationBinding, "workflowId" | "workflowVersion" | "target"> => {
+  if (patch.target !== undefined) {
+    if (patch.target.kind === "script") {
+      return {
+        workflowId: "",
+        workflowVersion: undefined,
+        target: patch.target
+      };
+    }
+    return {
+      workflowId: patch.target.workflowId,
+      workflowVersion: patch.target.workflowVersion,
+      target: undefined
+    };
+  }
+  const hasExplicitTargetClear = "target" in patch;
+  const currentTarget = operationTarget(current);
+  if (
+    currentTarget.kind === "script" &&
+    !hasExplicitTargetClear &&
+    (patch.workflowId === undefined || patch.workflowId === "")
+  ) {
+    return {
+      workflowId: "",
+      workflowVersion: undefined,
+      target: currentTarget
+    };
+  }
+  if (
+    currentTarget.kind === "workflow" &&
+    !hasExplicitTargetClear &&
+    patch.workflowId === undefined &&
+    !("workflowVersion" in patch)
+  ) {
+    return {
+      workflowId: current.workflowId,
+      workflowVersion: current.workflowVersion,
+      target: current.target
+    };
+  }
+  const workflowId =
+    patch.workflowId ??
+    (currentTarget.kind === "workflow" ? currentTarget.workflowId : "");
+  const workflowVersion =
+    "workflowVersion" in patch
+      ? patch.workflowVersion
+      : currentTarget.kind === "workflow" &&
+          (patch.workflowId === undefined ||
+            patch.workflowId === currentTarget.workflowId)
+        ? currentTarget.workflowVersion
+        : undefined;
+  return {
+    workflowId,
+    workflowVersion,
+    target: undefined
+  };
+};
+
 export const updateOperation = (
   meta: AppDocMeta,
   id: string,
@@ -139,12 +200,18 @@ export const updateOperation = (
   const index = meta.operations.findIndex((op) => op.id === id);
   if (index < 0) return { meta, operation: null };
   const current = meta.operations[index];
-  const retargeted =
-    targetKey({ ...current, ...patch, id }) !== targetKey(current);
-  const operation: OperationBinding = {
+  const targetFields = applyOperationTargetPatch(current, patch);
+  const candidate: OperationBinding = {
     ...current,
     ...patch,
     id,
+    workflowId: targetFields.workflowId,
+    workflowVersion: targetFields.workflowVersion,
+    target: targetFields.target
+  };
+  const retargeted = targetKey(candidate) !== targetKey(current);
+  const operation: OperationBinding = {
+    ...candidate,
     // Mappings merge per node id so an agent can set one input without
     // restating the rest — unless the operation now runs something else, whose
     // node ids and port names the old mappings mean nothing against.
@@ -159,6 +226,9 @@ export const updateOperation = (
         ? { ...current.outputs, ...patch.outputs }
         : current.outputs
   };
+  if (operation.target === undefined) {
+    delete operation.target;
+  }
   const operations = [...meta.operations];
   operations[index] = operation;
   return { meta: { ...meta, operations }, operation };
@@ -409,15 +479,15 @@ export const bindingTargets = (
           }
         : target.kind === "script"
           ? undefined
-          : op.workflowId === hostWorkflowId
+          : target.workflowId === hostWorkflowId
             ? workflow
-            : workflows.get(op.workflowId);
+            : workflows.get(target.workflowId);
       const ioAvailable = bindable !== undefined;
       const io = bindable ?? { inputs: [], outputs: [], variables: [] };
       return {
         operationId: op.id,
         name: op.name,
-        workflowId: op.workflowId,
+        workflowId: target.kind === "workflow" ? target.workflowId : "",
         ioAvailable,
         inputs: ioAvailable
           ? io.inputs.map((input) => ({

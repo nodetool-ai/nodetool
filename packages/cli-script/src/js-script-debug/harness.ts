@@ -63,19 +63,22 @@ export interface JsScriptTestReport {
   missingRuntime?: MissingRuntimeDetails;
 }
 
+export interface JsScriptValidationHostOptions {
+  knownSecrets?: readonly string[];
+  packDtsSources?: ReadonlyMap<string, string>;
+  sandboxModuleCatalog?: SandboxModuleCatalog | null;
+}
+
 /** The pieces of the shared core this host calls. */
 export interface JsScriptDebugCore {
   validateJsScriptDoc: (
     raw: unknown,
-    options?: {
-      knownSecrets?: readonly string[];
-      packDtsSources?: ReadonlyMap<string, string>;
-      sandboxModuleCatalog?: SandboxModuleCatalog | null;
-    }
+    options?: JsScriptValidationHostOptions
   ) => Promise<JsScriptValidation>;
   buildJsScriptDebugReport: (input: {
     target: JsScriptDebugReport["target"];
     document: unknown;
+    options?: JsScriptValidationHostOptions;
     interactions?: JsScriptInteractionRecord[];
     finalState?: unknown;
     finalDocument?: unknown;
@@ -162,8 +165,10 @@ async function loadCore(): Promise<JsScriptDebugCore> {
  * packages, secrets and timeout, and the Code-node toolbelt — the same
  * envelope the `run_js_script` capability applies.
  *
- * The secret store is opened only when the document declares secrets, so a
- * file target with none stays database-free.
+ * `secretResolver` is always wired on the context so host-side toolbelt calls,
+ * providers, nodes, and nested scripts can resolve credentials even when the
+ * outer script declares no secrets; direct guest `getSecret()` calls remain
+ * gated by `document.secrets` through `secretScope`.
  */
 async function loadExecutor(): Promise<JsScriptExecutor> {
   const { runCodeBody } = await import("@nodetool-ai/agents");
@@ -185,19 +190,12 @@ async function loadExecutor(): Promise<JsScriptExecutor> {
 
   let seq = 0;
   return async (document, inputs, inputStreams, scriptId) => {
-    let secretResolver;
-    if (document.secrets.length > 0) {
-      secretResolver = getSecret;
-    }
-    const contextInit: ConstructorParameters<typeof ProcessingContext>[0] = {
+    const context = new ProcessingContext({
       jobId: `jsscript-cli-${++seq}`,
       userId: "1",
-      storage: new FileStorageAdapter(getDefaultAssetsPath())
-    };
-    if (secretResolver) {
-      contextInit.secretResolver = secretResolver;
-    }
-    const context = new ProcessingContext(contextInit);
+      storage: new FileStorageAdapter(getDefaultAssetsPath()),
+      secretResolver: getSecret
+    });
     context.set(PERMISSION_GATE_CONTEXT_KEY, headlessGate("JS script debug"));
     if (scriptId) {
       // Mirrors `enterJsScript` in the `run_js_script` capability: the same
@@ -316,6 +314,20 @@ async function executableDocument(
   return document;
 }
 
+async function loadValidationOptions(): Promise<{
+  packDtsSources: ReadonlyMap<string, string>;
+  sandboxModuleCatalog: SandboxModuleCatalog | null;
+}> {
+  const { discoverPackDtsSources, installSandboxCatalog } =
+    await import("@nodetool-ai/cli-execution/sandbox-catalog");
+  // The catalog reports an import no installed pack offers; the type check
+  // leaves those to it.
+  return {
+    packDtsSources: discoverPackDtsSources(),
+    sandboxModuleCatalog: installSandboxCatalog()
+  };
+}
+
 /** Load a script and validate it — no sandbox, no bundle. */
 export async function runJsScriptValidate(
   ref: string,
@@ -323,14 +335,10 @@ export async function runJsScriptValidate(
 ): Promise<JsScriptValidateResult> {
   const resolved = await resolveJsScriptTarget(ref, deps);
   const core = deps.core ?? (await loadCore());
-  const { discoverPackDtsSources, installSandboxCatalog } =
-    await import("@nodetool-ai/cli-execution/sandbox-catalog");
-  // The catalog reports an import no installed pack offers; the type check
-  // leaves those to it.
-  const validation = await core.validateJsScriptDoc(resolved.raw, {
-    packDtsSources: discoverPackDtsSources(),
-    sandboxModuleCatalog: installSandboxCatalog()
-  });
+  const validation = await core.validateJsScriptDoc(
+    resolved.raw,
+    await loadValidationOptions()
+  );
   return { target: resolved.target, validation };
 }
 
@@ -387,8 +395,18 @@ export async function runJsScriptTests(
     );
   }
   const execute = deps.execute ?? (await loadExecutor());
+  const scriptId =
+    resolved.target.kind === "id" ? resolved.target.ref : undefined;
+  const executeCase: JsScriptExecutor =
+    scriptId !== undefined
+      ? (doc, inputs, inputStreams, explicitScriptId) =>
+          execute(doc, inputs, inputStreams, explicitScriptId ?? scriptId)
+      : execute;
   const grade = deps.grade ?? (await loadGrader());
-  return { target: resolved.target, report: await grade(document, execute) };
+  return {
+    target: resolved.target,
+    report: await grade(document, executeCase)
+  };
 }
 
 /**
@@ -405,6 +423,7 @@ export async function runJsScriptDebug(
 ): Promise<JsScriptDebugResult> {
   const resolved = await resolveJsScriptTarget(ref, deps);
   const core = deps.core ?? (await loadCore());
+  const validationOptions = await loadValidationOptions();
 
   const steps = options.interact ?? [];
   const interactions: JsScriptInteractionRecord[] = [];
@@ -435,6 +454,7 @@ export async function runJsScriptDebug(
   const reportInput: Parameters<typeof core.buildJsScriptDebugReport>[0] = {
     target: resolved.target,
     document: resolved.raw,
+    options: validationOptions,
     interactions
   };
   if (snapshot !== undefined) {

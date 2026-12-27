@@ -27,6 +27,11 @@ import {
   type VectorDaemonTx,
   type VectorSqlValue
 } from "../src/sqlite-vec-store.js";
+import {
+  getDefaultVectorProvider,
+  resetDefaultVectorProvider
+} from "../src/provider-factory.js";
+import { SqliteVecProvider } from "../src/sqlite-vec-provider.js";
 
 function toSqliteValues(params?: readonly VectorSqlValue[]): SQLInputValue[] {
   return (params ?? []).map((v) => (typeof v === "boolean" ? (v ? 1 : 0) : v));
@@ -140,6 +145,7 @@ describe("SqliteVecStore daemon delegation (Q6 sql.vectors.v1)", () => {
   const savedVectorPath = process.env["VECTORSTORE_DB_PATH"];
 
   afterEach(() => {
+    resetDefaultVectorProvider();
     setDefaultVectorDaemonClient(null);
     resetDefaultStore();
     if (savedVectorPath === undefined) {
@@ -356,6 +362,59 @@ describe("SqliteVecStore daemon delegation (Q6 sql.vectors.v1)", () => {
         "before-reconnect"
       );
     } finally {
+      setDefaultVectorDaemonClient(null);
+      resetDefaultStore();
+      daemon.close();
+    }
+  });
+
+  it("getDefaultVectorProvider tracks daemon registration, W2-15 failover, and resetDefaultStore without holding a closed store", async () => {
+    const dir = makeTempDir("nodetool-vec-provider-cache-");
+    const dbPath = join(dir, "vectorstore.db");
+    process.env["VECTORSTORE_DB_PATH"] = dbPath;
+
+    const daemon = createFakeVectorDaemon(dbPath, {
+      capabilities: new Set(["sql.v1", SQL_VECTORS_CAPABILITY])
+    });
+    let daemonMatchesExpected = true;
+
+    try {
+      // 1) Initial local provider before daemon attaches.
+      const provider = getDefaultVectorProvider();
+      expect(provider).toBeInstanceOf(SqliteVecProvider);
+      await provider.createCollection({ name: "initial-local" });
+
+      // 2) resetDefaultStore() closes the local DB; provider must not stay pinned to closed store.
+      resetDefaultStore();
+      expect(
+        (await getDefaultVectorProvider().listCollections()).map((c) => c.name)
+      ).toContain("initial-local");
+
+      // 3) Attaching daemon closes local store and routes provider calls to daemon.
+      setDefaultVectorDaemonClient(daemon.client, {
+        validateDaemon: () => daemonMatchesExpected
+      });
+      const daemonCallsBefore = daemon.seenDatabases.length;
+      await getDefaultVectorProvider().createCollection({ name: "via-daemon" });
+      expect(daemon.seenDatabases.length).toBeGreaterThan(daemonCallsBefore);
+      expect((provider as SqliteVecProvider).rawStore.isDaemonBacked).toBe(true);
+
+      // 4) W2-15 mismatch invalidates daemon; provider falls back to local SQLite seamlessly.
+      daemonMatchesExpected = false;
+      const afterMismatch = await getDefaultVectorProvider().listCollections();
+      expect((provider as SqliteVecProvider).rawStore.isDaemonBacked).toBe(false);
+      expect(afterMismatch.map((c) => c.name)).toEqual(
+        expect.arrayContaining(["initial-local", "via-daemon"])
+      );
+
+      // 5) Detaching daemon + resetting default store keeps provider operational.
+      setDefaultVectorDaemonClient(null);
+      resetDefaultStore();
+      expect((await provider.listCollections()).map((c) => c.name)).toEqual(
+        expect.arrayContaining(["initial-local", "via-daemon"])
+      );
+    } finally {
+      resetDefaultVectorProvider();
       setDefaultVectorDaemonClient(null);
       resetDefaultStore();
       daemon.close();

@@ -3,14 +3,12 @@ import { render, screen } from "@testing-library/react";
 import type { Property } from "../../../stores/ApiTypes";
 import DictProperty from "../DictProperty";
 
-jest.mock("../../node/PropertyLabel", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../inputs/Select", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../node/PropertyLabel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../inputs/Select", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../node/DataTable/DictTable", () => ({
   __esModule: true,
   default: ({ data_type }: { data_type: string }) => (

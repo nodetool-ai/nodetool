@@ -5,6 +5,7 @@ import type { Command } from "commander";
 import { parseEnvFile } from "@nodetool-ai/config";
 import { ENV_CATALOGUE, envTemplate, isStorableCredential, storedCredentialStatus, type CredentialStatus, type EnvGroup, type SecretStoreState } from "./envCatalogue.js";
 import { envFilePermissionWarnings, isGitTracked, type EnvLoadResult } from "./envFiles.js";
+import type { JsonDocument } from "./errors.js";
 import { CREDENTIAL_ALIASES } from "./providerStatus.js";
 
 export interface EnvCommandDeps {
@@ -12,7 +13,7 @@ export interface EnvCommandDeps {
   /** Files applied at startup. Without it every set variable counts as coming from the process environment. */
   envLoad?: EnvLoadResult;
   readonly cwd: string;
-  readonly print: (value: unknown) => void;
+  readonly print: (value: JsonDocument | undefined) => void;
   readonly output: (value: string) => void;
   readonly secretStoreState: () => Promise<SecretStoreState>;
   /** Encrypt and store each pair in the local secret store. Throws without SECRETS_MASTER_KEY. */
@@ -49,7 +50,7 @@ export async function envCheckReport(deps: Pick<EnvCommandDeps, "env" | "envLoad
   const store = await deps.secretStoreState();
   const sources = envLoad?.sources ?? {};
   const environmentSource = (name: string): { source: VariableSource; file?: string } | null => {
-    const present = [name, ...CREDENTIAL_ALIASES[name] ?? []].find(candidate => env[candidate]);
+    const present = [name, ...CREDENTIAL_ALIASES.get(name) ?? []].find(candidate => env[candidate]);
     if (!present) { return null; }
     const file = sources[present];
     return file ? { source: "file", file } : { source: "env" };

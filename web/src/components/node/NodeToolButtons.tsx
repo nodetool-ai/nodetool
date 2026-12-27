@@ -5,7 +5,7 @@ import { shallow } from "zustand/shallow";
 import { useTheme } from "@mui/material/styles";
 
 import {
-  Divider,
+  ToolbarDivider,
   ToolbarIconButton,
   EditorMenu,
   MenuItemPrimitive,
@@ -165,11 +165,7 @@ const NodeToolButtons: React.FC<NodeToolbarProps> = ({ nodeId }) => {
           <PlayArrowIcon sx={ICON_SX} />
         </ToolbarIconButton>
 
-        <Divider
-          orientation="vertical"
-          flexItem
-          sx={{ marginX: 0.5, marginY: 0.5 }}
-        />
+        <ToolbarDivider />
 
         <ToolbarIconButton
           title={

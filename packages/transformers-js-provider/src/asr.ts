@@ -19,12 +19,13 @@ interface AsrArgs {
 
 interface AsrPipelineResult {
   text?: string;
-  chunks?: Array<{ timestamp?: [number, number]; text?: string }>;
+  chunks?: Array<{ timestamp?: [number | null, number | null]; text?: string } | null>;
 }
 
 /** The `automatic-speech-recognition` call options this provider sets. */
 interface AsrPipelineOptions {
   language?: string;
+  do_sample?: boolean;
   temperature?: number;
   return_timestamps?: "word";
   chunk_length_s?: number;
@@ -39,10 +40,25 @@ type AsrPipelineFn = (
 type AsrPipelineChunk = NonNullable<AsrPipelineResult["chunks"]>[number];
 
 /** A chunk carrying both halves of a word timestamp, the only kind `ASRResult` can hold. */
-type TimedAsrChunk = AsrPipelineChunk & { timestamp: [number, number]; text: string };
+interface TimedAsrChunk {
+  timestamp: [number, number];
+  text: string;
+}
 
-function isTimedChunk(chunk: AsrPipelineChunk | null): chunk is TimedAsrChunk {
-  return Array.isArray(chunk?.timestamp) && typeof chunk?.text === "string";
+function isTimedChunk(chunk: AsrPipelineChunk | null | undefined): chunk is TimedAsrChunk {
+  if (!chunk || typeof chunk.text !== "string" || !Array.isArray(chunk.timestamp)) {
+    return false;
+  }
+  if (chunk.timestamp.length !== 2) {
+    return false;
+  }
+  const [start, end] = chunk.timestamp;
+  return (
+    typeof start === "number" &&
+    Number.isFinite(start) &&
+    typeof end === "number" &&
+    Number.isFinite(end)
+  );
 }
 
 export async function automaticSpeechRecognition(
@@ -60,7 +76,12 @@ export async function automaticSpeechRecognition(
 
   const opts: AsrPipelineOptions = {};
   if (args.language) opts.language = args.language;
-  if (args.temperature != null) opts.temperature = args.temperature;
+  if (args.temperature != null) {
+    opts.do_sample = args.temperature > 0;
+    if (args.temperature > 0) {
+      opts.temperature = args.temperature;
+    }
+  }
   if (args.word_timestamps) opts.return_timestamps = "word";
   if (samples.length > WHISPER_WINDOW_S * TARGET_SAMPLE_RATE) {
     opts.chunk_length_s = WHISPER_WINDOW_S;
