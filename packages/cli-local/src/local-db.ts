@@ -6,13 +6,21 @@
 
 import {
   MigrationRunner,
+  ModelObserver,
   SQLiteMigrationAdapter,
   closeDb,
+  consumeCommittedDaemonTxEvent,
+  enqueueDaemonTxEvent,
   getRawDb,
   initDaemonDb,
   initDb,
+  isDaemonDb,
+  modelChangeToDaemonWriteEvent,
   runGuardedSqliteMigration,
-  type CloseableSqliteHandle
+  type CloseableSqliteHandle,
+  type DBModel,
+  type ModelChangeEvent,
+  type ModelChangeMeta
 } from "@nodetool-ai/models";
 import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
 import { getDefaultDbPath } from "@nodetool-ai/config";
@@ -28,7 +36,11 @@ import {
 import {
   DaemonCapability,
   DaemonClient,
-  daemonBinary
+  daemonBinary,
+  type SqlBatchOptions,
+  type SqlBatchResult,
+  type SqlStatement,
+  type WriteEvent
 } from "@nodetool-ai/daemon-client";
 import { hasErrnoCode, isCallable } from "./predicates.js";
 
@@ -62,6 +74,7 @@ let ready: Promise<void> | null = null;
 let heldWriterLock: WriterLockHandle | null = null;
 let lostWriterLockControl: WriterLockLossControl | null = null;
 let activeDaemonClient: DaemonClient | null = null;
+let activeDaemonModelFlushBridge: LocalDaemonModelFlushBridge | null = null;
 let localDbOpened = false;
 let localWriterLockLost = false;
 let activeMigrationAbort: AbortController | null = null;
@@ -73,9 +86,156 @@ let pendingSetup: PendingLocalSetup | null = null;
 let forceTerminateRequested = false;
 let setupGeneration = 0;
 
+/** Minimal `DaemonClient` subset needed to publish `ModelObserver` `WriteEvent`s. */
+export interface LocalDaemonEventFlushClient {
+  sqlBatch?(
+    statements: readonly SqlStatement[],
+    options?: SqlBatchOptions
+  ): Promise<SqlBatchResult>;
+  call?(
+    method: string,
+    params?: Record<string, unknown>
+  ): Promise<{ result: unknown; payload?: Uint8Array }>;
+}
+
+export interface LocalDaemonModelFlushBridgeOptions {
+  /** Only flush while `isDaemonDb()` is true. Defaults to `true`. */
+  readonly requireDaemonDb?: boolean;
+  /** Optional error callback for async flush failures. */
+  readonly onError?: (error: unknown) => void;
+}
+
+export interface LocalDaemonModelFlushBridge {
+  /** Unsubscribe from `ModelObserver` and cancel any pending flush. */
+  stop(): void;
+  /** Drain all currently queued and in-flight events immediately. */
+  flush(): Promise<void>;
+}
+
+async function publishWriteEventsToDaemon(
+  client: LocalDaemonEventFlushClient,
+  events: readonly WriteEvent[]
+): Promise<void> {
+  if (events.length === 0) {
+    return;
+  }
+  if (typeof client.sqlBatch === "function") {
+    await client.sqlBatch([], { events });
+    return;
+  }
+  if (typeof client.call === "function") {
+    await client.call("sql.batch", { statements: [], events: [...events] });
+  }
+}
+
+/**
+ * Subscribe to `ModelObserver` and forward local CLI/MCP model writes to
+ * `nodetool-daemon`:
+ * - Inside a daemon SQL transaction (`withTransaction`), queues the event onto
+ *   the active transaction lease so `sql.tx.commit` publishes it atomically.
+ * - Outside a transaction (or standalone writes), coalesces notifications in a
+ *   microtask and publishes them via `sql.batch([], { events })`, skipping
+ *   events already committed on `sql.tx.commit`.
+ */
+export function startLocalDaemonModelFlushBridge(
+  client: LocalDaemonEventFlushClient,
+  options: LocalDaemonModelFlushBridgeOptions = {}
+): LocalDaemonModelFlushBridge {
+  const requireDaemon = options.requireDaemonDb ?? true;
+  let stopped = false;
+  let pending: WriteEvent[] = [];
+  let scheduled = false;
+  let inFlight: Promise<void> = Promise.resolve();
+
+  const drain = (): Promise<void> => {
+    scheduled = false;
+    if (stopped || pending.length === 0) {
+      pending = [];
+      return inFlight;
+    }
+    const batch = pending;
+    pending = [];
+    const run = inFlight.then(async () => {
+      if (stopped) {
+        return;
+      }
+      try {
+        await publishWriteEventsToDaemon(client, batch);
+      } catch (error) {
+        if (options.onError) {
+          options.onError(error);
+        }
+      }
+    });
+    inFlight = run;
+    return run;
+  };
+
+  const onModelChange = (
+    instance: DBModel,
+    event: ModelChangeEvent,
+    meta?: ModelChangeMeta
+  ): void => {
+    if (stopped) {
+      return;
+    }
+    if (requireDaemon && !isDaemonDb()) {
+      return;
+    }
+    const writeEvent = modelChangeToDaemonWriteEvent(instance, event, meta);
+    if (!writeEvent) {
+      return;
+    }
+    if (enqueueDaemonTxEvent(writeEvent)) {
+      return;
+    }
+    if (consumeCommittedDaemonTxEvent(writeEvent)) {
+      return;
+    }
+    pending.push(writeEvent);
+    if (!scheduled) {
+      scheduled = true;
+      queueMicrotask(() => {
+        void drain();
+      });
+    }
+  };
+
+  ModelObserver.subscribe(onModelChange);
+
+  return {
+    stop(): void {
+      if (stopped) {
+        return;
+      }
+      stopped = true;
+      pending = [];
+      scheduled = false;
+      ModelObserver.unsubscribe(onModelChange);
+    },
+    async flush(): Promise<void> {
+      do {
+        await drain();
+      } while (!stopped && pending.length > 0);
+    }
+  };
+}
+
 /** Active `DaemonClient` when `setupLocalDb()` connected to `nodetool-daemon`, else `null`. */
 export function getActiveDaemonClient(): DaemonClient | null {
   return activeDaemonClient;
+}
+
+/** Active `ModelObserver` -> daemon `WriteEvent` flush bridge when using `nodetool-daemon`, else `null`. */
+export function getActiveDaemonModelFlushBridge(): LocalDaemonModelFlushBridge | null {
+  return activeDaemonModelFlushBridge;
+}
+
+/** Flush any queued daemon `WriteEvent`s emitted by local `DBModel` mutations. */
+export async function flushLocalDaemonModelEvents(): Promise<void> {
+  if (activeDaemonModelFlushBridge) {
+    await activeDaemonModelFlushBridge.flush();
+  }
 }
 
 /** Whether the active local database connection is backed by `nodetool-daemon`. */
@@ -166,6 +326,7 @@ async function teardownLocalDb(options: {
     if (
       !localDbOpened &&
       !activeDaemonClient &&
+      !activeDaemonModelFlushBridge &&
       !heldWriterLock &&
       !lostWriterLockControl &&
       !hasPendingSetupToJoin
@@ -184,6 +345,13 @@ async function teardownLocalDb(options: {
 
     dbOpenReady = null;
     ready = null;
+
+    const flushBridge = activeDaemonModelFlushBridge;
+    activeDaemonModelFlushBridge = null;
+    if (flushBridge) {
+      await flushBridge.flush().catch(() => undefined);
+      flushBridge.stop();
+    }
 
     if (localDbOpened) {
       // A1R8-1: Keep `localDbOpened = true` and block `writer.lock` helper
@@ -295,6 +463,7 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
     (heldWriterLock !== null ||
       lostWriterLockControl !== null ||
       activeDaemonClient !== null ||
+      activeDaemonModelFlushBridge !== null ||
       localDbOpened ||
       pendingSetup !== null)
   ) {
@@ -352,6 +521,7 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
             }
             activeDaemonClient = client;
             initDaemonDb(client, { ownsClient: true });
+            activeDaemonModelFlushBridge = startLocalDaemonModelFlushBridge(client);
             localDbOpened = true;
             registerExitCleanup();
             return;
