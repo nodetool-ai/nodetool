@@ -59,6 +59,11 @@ public:
 
   // Starts a run: the identity node code sees as context.jobId/workflowId.
   void begin(const std::string& jobId, const std::string& workflowId);
+  // Optional async run-start hook (e.g. connecting a Python worker bridge for
+  // graphs containing non-TS nodes). Returns a map of dynamic node type entries.
+  Task<Json> prepareRun(const Json& graph);
+  // Optional async run-end hook (e.g. sending job.end to the Python worker).
+  Task<void> finishRun(const std::string& reason);
   // Registry entry per node type, as the server's graph node type resolver
   // returns it: {nodeType, propertyTypes, outputs, descriptorDefaults, ...}.
   Json types();

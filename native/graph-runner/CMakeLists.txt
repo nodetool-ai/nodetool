@@ -174,7 +174,16 @@ endif()
 
 # The library hosts link: one worker thread with a loaded guest. Its public
 # header (include/nodetool/graph_runner.h) exposes no engine or JSON types.
-add_library(nodetool_graph_runner STATIC src/graph_runner.cpp src/live_session.cpp src/provider_bridge.cpp src/provider_jobs.cpp src/module_runtime.cpp)
+add_library(nodetool_graph_runner STATIC
+  src/graph_runner.cpp
+  src/live_session.cpp
+  src/provider_bridge.cpp
+  src/provider_jobs.cpp
+  src/python_bridge.cpp
+  src/python_executor.cpp
+  src/python_framing.cpp
+  src/python_transport.cpp
+  src/module_runtime.cpp)
 target_include_directories(nodetool_graph_runner PUBLIC include ${GR_CORE_INCLUDE_DIR})
 target_link_libraries(nodetool_graph_runner PRIVATE gr_kernel gr_js nodetool_realtime_live Threads::Threads)
 if(NODETOOL_GRAPH_RUNNER_GPU)
@@ -261,6 +270,35 @@ if(PROJECT_IS_TOP_LEVEL)
   endif()
 
   enable_testing()
+  # Native C++ Python worker protocol v4/v5 bridge and PythonNodeExecutor suite.
+  find_program(GR_PYTHON3_EXECUTABLE NAMES python3 python)
+  find_program(GR_NODE_FOR_PYTHON_E2E node REQUIRED)
+  set(GR_PYTHON_E2E_GUEST "${CMAKE_CURRENT_BINARY_DIR}/python-e2e-guest.js")
+  add_custom_command(
+    OUTPUT "${GR_PYTHON_E2E_GUEST}"
+    COMMAND "${CMAKE_COMMAND}" -E env NODE_OPTIONS=--max-old-space-size=1024
+            "${GR_NODE_FOR_PYTHON_E2E}" "${CMAKE_CURRENT_SOURCE_DIR}/guest/build.mjs"
+            "${GR_PYTHON_E2E_GUEST}" --profile core
+    DEPENDS
+      "${CMAKE_CURRENT_SOURCE_DIR}/guest/build.mjs"
+      "${CMAKE_CURRENT_SOURCE_DIR}/guest/entry.mjs"
+      "${CMAKE_CURRENT_SOURCE_DIR}/guest/module-contract.mjs"
+      "${CMAKE_CURRENT_SOURCE_DIR}/guest/host/python.mjs"
+      "${CMAKE_CURRENT_SOURCE_DIR}/guest/host/runtime.mjs"
+      "${CMAKE_CURRENT_SOURCE_DIR}/guest/host/context.mjs"
+    VERBATIM)
+  add_custom_target(gr_python_e2e_guest ALL DEPENDS "${GR_PYTHON_E2E_GUEST}")
+  add_executable(test_python_bridge tests/test_python_bridge.cpp)
+  target_include_directories(test_python_bridge PRIVATE src include)
+  target_link_libraries(test_python_bridge PRIVATE nodetool_graph_runner gr_kernel
+                        nlohmann_json::nlohmann_json Threads::Threads)
+  target_compile_definitions(test_python_bridge PRIVATE
+    GR_MOCK_PYTHON_WORKER_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/tests/mock_python_worker.py"
+    GR_PYTHON3_EXECUTABLE="${GR_PYTHON3_EXECUTABLE}")
+  add_dependencies(test_python_bridge gr_python_e2e_guest)
+  add_test(NAME test_python_bridge COMMAND test_python_bridge "${GR_PYTHON_E2E_GUEST}")
+  set_tests_properties(test_python_bridge PROPERTIES TIMEOUT 120)
+
   # The kernel library's own tests (native/kernels), so every runner build,
   # the sanitizer builds of CI included, runs them.
   add_executable(gr_kernels_tests ${CMAKE_CURRENT_LIST_DIR}/../kernels/tests/kernels_tests.cpp)

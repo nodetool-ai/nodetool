@@ -196,6 +196,22 @@ Json issuesToJson(const std::vector<ValidationIssue>& issues) {
 // GuestCatalog
 // ---------------------------------------------------------------------------
 
+Task<void> GuestCatalog::beforeRun(const Json& graph) {
+  dynamicTypes_ = Json::object();
+  Json discovered = co_await guest_.prepareRun(graph);
+  if (discovered.is_object()) {
+    dynamicTypes_ = std::move(discovered);
+  }
+}
+
+Task<void> GuestCatalog::afterRun(RunStatus status) {
+  dynamicTypes_ = Json::object();
+  const std::string reason = status == RunStatus::Completed ? "completed"
+                             : status == RunStatus::Cancelled ? "cancelled"
+                                                              : "failed";
+  co_await guest_.finishRun(reason);
+}
+
 std::optional<Json> GuestCatalog::describe(const Json& node) {
   const std::string type = node.value("type", std::string());
   if (type == kOutputType) return outputFlags();
@@ -213,8 +229,12 @@ std::optional<Json> GuestCatalog::resolve(const std::string& type) {
   if (type == kSlotWriteType) return slotWriteType();
   const Json& t = table();
   auto it = t.find(type);
-  if (it == t.end() || !it->is_object()) return std::nullopt;
-  return *it;
+  if (it != t.end() && it->is_object()) return *it;
+  if (dynamicTypes_.is_object()) {
+    auto dit = dynamicTypes_.find(type);
+    if (dit != dynamicTypes_.end() && dit->is_object()) return *dit;
+  }
+  return std::nullopt;
 }
 
 std::vector<std::string> GuestCatalog::types() {
@@ -350,7 +370,12 @@ Task<RunStatus> Runner::run(Json graphDoc, Json params) {
 
   std::optional<std::string> failure;
   std::optional<Json> validationIssues;
+  bool didBeforeRun = false;
   try {
+    if (options_.innerGraphDepth == 0) {
+      co_await catalog_.beforeRun(graphDoc);
+      didBeforeRun = true;
+    }
     graphDoc = normalizeGraph(
         graphDoc, [this](const std::string& type) { return catalog_.resolve(type); });
     graphDoc = catalog_.prepareGraph(std::move(graphDoc));
@@ -442,6 +467,23 @@ Task<RunStatus> Runner::run(Json graphDoc, Json params) {
   } catch (const std::exception& e) {
     failure = e.what();
     validationIssues = Json(nullptr);
+  }
+
+  RunStatus finalStatus = RunStatus::Completed;
+  if (failure) {
+    finalStatus = RunStatus::Failed;
+  } else if (!cancelled_ && !nodeErrors_.empty()) {
+    finalStatus = RunStatus::Failed;
+  } else if (cancelled_) {
+    finalStatus = RunStatus::Cancelled;
+  }
+
+  if (didBeforeRun) {
+    try {
+      co_await catalog_.afterRun(finalStatus);
+    } catch (const std::exception& e) {
+      logLine("WARN", kLog, std::string("afterRun hook failed: ") + e.what());
+    }
   }
 
   if (failure) {

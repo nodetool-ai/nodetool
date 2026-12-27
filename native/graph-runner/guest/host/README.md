@@ -16,6 +16,7 @@ profile.
 | `context.mjs`, `context-services.mjs` | `ProcessingContext`, partly through the runtime's shared context modules (`node-context/`) | `files`, `assets`, `packageAssets`, `secrets`, `http`, `providers` |
 | `fake-providers.mjs` | the provider resolver of `createFakeContext` | `providers` |
 | `media-fetch.mjs` | the runtime's `external-media-fetch.js` | `http` |
+| `python.mjs` | `connectPythonBridgeForGraph`, `resolvePythonNodeExecutor` | `python:*` context ops |
 | `runtime.mjs` | `@nodetool-ai/runtime` and its subpaths | through the modules above |
 | `output.mjs` | `OutputNode.process` for media values | through the context |
 

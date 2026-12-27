@@ -25,11 +25,21 @@
 
 namespace gr {
 
+enum class RunStatus { Completed, Failed, Cancelled };
+
 // The node-type capabilities the runner needs. Guest is the production
 // implementation; tests supply their own.
 class NodeCatalog {
 public:
   virtual ~NodeCatalog() = default;
+  virtual Task<void> beforeRun(const Json& graph) {
+    (void)graph;
+    co_return;
+  }
+  virtual Task<void> afterRun(RunStatus status) {
+    (void)status;
+    co_return;
+  }
   virtual Json prepareGraph(Json graph) { return graph; }
   virtual Json prepareInputs(const Node&, Json inputs) { return inputs; }
   virtual Json prepareInnerGraph(Json graph) { return graph; }
@@ -55,6 +65,8 @@ public:
 class GuestCatalog final : public NodeCatalog {
 public:
   explicit GuestCatalog(Guest& guest) : guest_(guest) {}
+  Task<void> beforeRun(const Json& graph) override;
+  Task<void> afterRun(RunStatus status) override;
   Json prepareGraph(Json graph) override;
   Json prepareInputs(const Node&, Json inputs) override;
   Json prepareInnerGraph(Json graph) override;
@@ -77,6 +89,7 @@ private:
 
   Guest& guest_;
   std::optional<Json> types_;
+  Json dynamicTypes_ = Json::object();
   SlotWriteHandler slotWriteHandler_;
 };
 
@@ -92,8 +105,6 @@ struct RunOptions {
   // native-rules #1: shared with child runners, no comment explains why unique fails
   std::shared_ptr<ExecutionState> durableState;
 };
-
-enum class RunStatus { Completed, Failed, Cancelled };
 
 class Runner final : public ActorHost {
 public:

@@ -54,7 +54,6 @@ const realWorkspace = guest("@nodetool-ai/runtime-core");
 const nodeMedia = (note = "the runtime implements it with node-av, and host media has no equivalent yet") =>
   unavailable("not-yet-ported", note);
 const hostBinaries = unavailable("host-binary", "part of the runtime's host program launcher");
-const python = unavailable("python", "talks to the Python worker");
 const comfy = unavailable("server-only", "talks to a ComfyUI server");
 const wan2gp = unavailable("server-only", "talks to a local Wan2GP server");
 const google = unavailable("server-only", "uses the server's Google account tokens");
@@ -99,7 +98,7 @@ export const MODULES = {
       calendarListEvents: google,
       clampTimeoutSeconds: hostBinaries,
       configureRunTraceStore: unavailable("server-only", "configures the server's run trace store"),
-      connectPythonBridgeForGraph: python,
+      connectPythonBridgeForGraph: impl("host/python.mjs"),
       createLocalWorkspace: impl("host/runtime.mjs"),
       createRunBudget: realRuntime("turn-budget.js"),
       createSemaphore: pure("a pure helper of the runtime's turn budget"),
@@ -188,7 +187,7 @@ export const MODULES = {
       registerCostReconciler: realRuntime("cost-reconciler.js"),
       requireGoogleAccessToken: google,
       resolveEntities: realRuntime("entities"),
-      resolvePythonNodeExecutor: python,
+      resolvePythonNodeExecutor: impl("host/python.mjs"),
       runHostBinary: impl("host/exec.mjs"),
       runNativeWebSearch: realRuntime("providers/native-web-search.js"),
       safeFetch: impl("host/media-fetch.mjs"),

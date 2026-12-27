@@ -488,6 +488,20 @@ void Guest::begin(const std::string& jobId, const std::string& workflowId) {
                {engine_.string(jobId), engine_.string(workflowId)});
 }
 
+Task<Json> Guest::prepareRun(const Json& graph) {
+  js::Value fn = api("prepareRun");
+  if (!engine_.isFunction(fn)) co_return Json::object();
+  js::Value promise = engine_.call(fn, engine_.undefined(), {engine_.string(dumpWire(graph))});
+  co_return co_await callSettled(std::move(promise));
+}
+
+Task<void> Guest::finishRun(const std::string& reason) {
+  js::Value fn = api("finishRun");
+  if (!engine_.isFunction(fn)) co_return;
+  js::Value promise = engine_.call(fn, engine_.undefined(), {engine_.string(reason)});
+  (void)co_await callSettled(std::move(promise));
+}
+
 std::string Guest::settleNow(const std::string& fn, std::vector<js::Value> args) {
   struct Settled {
     std::optional<std::string> value;
