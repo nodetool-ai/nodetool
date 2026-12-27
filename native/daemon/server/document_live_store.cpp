@@ -378,32 +378,122 @@ std::string base64UrlEncode(std::string_view bytes) {
     return out;
 }
 
-// CPP-58 / F1: reads authoritative game draft bytes in priority order:
-//   1. <source_root>/drafts/<draft_version_id>.json
-//   2. <source_root>/draft.json
-//   3. <source_root>/revisions/<current_revision>/game.json
-//   4. <source_root>/native/<draft_version_id|initial>.json
+std::optional<std::string> parseGameDraftVersionDigest(std::string_view draftVer) {
+    // Matches packages/models/src/game.ts `parseGameDraftVersionInfo`:
+    //   ^([a-f0-9]{64})(?:\.([A-Za-z0-9_-]+)\.([a-f0-9]{32}))?$
+    if (draftVer.size() == 64 && isLowerHex64(draftVer)) {
+        return std::string(draftVer);
+    }
+    if (draftVer.size() > 65 && draftVer[64] == '.' && isLowerHex64(draftVer.substr(0, 64))) {
+        const std::size_t dot2 = draftVer.find('.', 65);
+        if (dot2 != std::string_view::npos && dot2 > 65 && draftVer.find('.', dot2 + 1) == std::string_view::npos) {
+            const std::string_view b64 = draftVer.substr(65, dot2 - 65);
+            const std::string_view randHex = draftVer.substr(dot2 + 1);
+            const bool validB64 = std::all_of(b64.begin(), b64.end(), [](char c) {
+                return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+            });
+            if (validB64 && isLowerHex32(randHex)) {
+                return std::string(draftVer.substr(0, 64));
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+bool isValidGameDraftMirrorForRow(std::string_view bytes, const Row& row,
+                                  const std::optional<std::string>& expectedDigest) {
+    if (expectedDigest && wire::sha256Hex(bytes) != *expectedDigest) {
+        return false;
+    }
+    Ordered parsed;
+    std::string errMsg;
+    if (!savejson::parseStrict(bytes, parsed, errMsg, savejson::kMaxJsonDepth) || !parsed.is_object()) {
+        return false;
+    }
+    const std::string rowId = savesql::textOf(row, "id");
+    const std::string currentRev = savesql::textOf(row, "current_revision");
+    if (expectedDigest) {
+        if (!rowId.empty() &&
+            (!parsed.contains("id") || !parsed["id"].is_string() || parsed["id"].get<std::string>() != rowId)) {
+            return false;
+        }
+        if (!currentRev.empty() && (!parsed.contains("revision") || !parsed["revision"].is_string() ||
+                                    parsed["revision"].get<std::string>() != currentRev)) {
+            return false;
+        }
+        return true;
+    }
+    if (!rowId.empty() && parsed.contains("id") && parsed["id"].is_string() && parsed["id"].get<std::string>() != rowId) {
+        return false;
+    }
+    if (!currentRev.empty() && parsed.contains("revision") && parsed["revision"].is_string() &&
+        parsed["revision"].get<std::string>() != currentRev) {
+        return false;
+    }
+    return true;
+}
+
+// CPP-58 / F1 / ASTRA-PY-12: reads authoritative game draft bytes matching `Game.readDraft()`:
+//   - When `draft_version_id` is empty (published or fresh game):
+//       1. <source_root>/revisions/<current_revision>/game.json
+//       2. <source_root>/native/initial.json
+//     Never opens an obsolete `draft.json` mirror ahead of the current published revision.
+//   - When `draft_version_id` is set:
+//       1. <source_root>/drafts/<draft_version_id>.json (or <digest>.json)
+//       2. <source_root>/draft.json ONLY when verified against the row's digest, game id, and revision
+//       3. <source_root>/native/<draft_version_id>.json
 std::optional<std::string> readGameDraftBytes(const fs::path& folder, const Row& row, std::string* resolvedRelOut = nullptr) {
     const std::string root = gameSourceRootOf(row);
     if (root.empty()) return std::nullopt;
     const std::string draftVer = savesql::textOf(row, "draft_version_id");
     const std::string currentRev = savesql::textOf(row, "current_revision");
-    std::vector<std::string> candidates;
+    if (draftVer.empty()) {
+        if (isSafePathSegment(currentRev)) {
+            const std::string revRel = root + "/revisions/" + currentRev + "/game.json";
+            if (auto bytes = readFileInFolder(folder, revRel)) {
+                if (resolvedRelOut != nullptr) *resolvedRelOut = revRel;
+                return bytes;
+            }
+        }
+        const std::string nativeRel = root + "/native/initial.json";
+        if (auto bytes = readFileInFolder(folder, nativeRel)) {
+            if (resolvedRelOut != nullptr) *resolvedRelOut = nativeRel;
+            return bytes;
+        }
+        return std::nullopt;
+    }
+
     if (isSafePathSegment(draftVer)) {
-        candidates.push_back(root + "/drafts/" + draftVer + ".json");
+        const std::string verRel = root + "/drafts/" + draftVer + ".json";
+        if (auto bytes = readFileInFolder(folder, verRel)) {
+            if (resolvedRelOut != nullptr) *resolvedRelOut = verRel;
+            return bytes;
+        }
         if (const auto dot = draftVer.find('.'); dot != std::string::npos && dot > 0) {
-            candidates.push_back(root + "/drafts/" + draftVer.substr(0, dot) + ".json");
+            const std::string shortVer = draftVer.substr(0, dot);
+            if (isSafePathSegment(shortVer)) {
+                const std::string shortRel = root + "/drafts/" + shortVer + ".json";
+                if (auto bytes = readFileInFolder(folder, shortRel)) {
+                    if (resolvedRelOut != nullptr) *resolvedRelOut = shortRel;
+                    return bytes;
+                }
+            }
         }
     }
-    candidates.push_back(root + "/draft.json");
-    if (isSafePathSegment(currentRev)) {
-        candidates.push_back(root + "/revisions/" + currentRev + "/game.json");
+
+    const std::string mirrorRel = root + "/draft.json";
+    if (auto mirrorBytes = readFileInFolder(folder, mirrorRel)) {
+        const auto expectedDigest = parseGameDraftVersionDigest(draftVer);
+        if (isValidGameDraftMirrorForRow(*mirrorBytes, row, expectedDigest)) {
+            if (resolvedRelOut != nullptr) *resolvedRelOut = mirrorRel;
+            return mirrorBytes;
+        }
     }
-    const std::string nativeName = isSafePathSegment(draftVer) ? draftVer : std::string("initial");
-    candidates.push_back(root + "/native/" + nativeName + ".json");
-    for (const std::string& rel : candidates) {
-        if (auto bytes = readFileInFolder(folder, rel)) {
-            if (resolvedRelOut != nullptr) *resolvedRelOut = rel;
+
+    if (isSafePathSegment(draftVer)) {
+        const std::string nativeRel = root + "/native/" + draftVer + ".json";
+        if (auto bytes = readFileInFolder(folder, nativeRel)) {
+            if (resolvedRelOut != nullptr) *resolvedRelOut = nativeRel;
             return bytes;
         }
     }

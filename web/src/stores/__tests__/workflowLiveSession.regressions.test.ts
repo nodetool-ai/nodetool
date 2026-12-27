@@ -1045,4 +1045,224 @@ describe("workflow live session Astra R1 regressions", () => {
       store.getState().cleanup();
     }
   });
+
+  it("ASTRA-PY-9: reconciliation publishes post-catchup revision/doc, rejects stale snapshots, and preserves pending local edits", async () => {
+    useMetadataStore.getState().setMetadata({
+      [TEXT_META.node_type]: TEXT_META
+    });
+    const core = await loadWorkflowWasmCore();
+    const initialWf = makeWorkflow();
+    const store = createNodeStore(initialWf);
+    const backend = makeMockBackend();
+    const onSnapshotReset = jest.fn((doc: Workflow, rev: number) =>
+      store.getState().applyLiveSnapshot(doc, rev)
+    );
+    const session = createWorkflowLiveSession({
+      workflowId: initialWf.id,
+      initialWorkflow: initialWf,
+      initialRevision: 10,
+      backend,
+      loadWorkflowCore: async () => core,
+      getNodes: () => store.getState().nodes,
+      onDelta: (delta) => store.getState().applyLiveDelta(delta),
+      onSnapshotReset
+    });
+    store.getState().attachLiveSession(session);
+    await session.ready;
+
+    try {
+      // Scenario 1: Reconcile fetches rev 11, and while catch-up is active a rev 12 WS delta arrives.
+      const rev11Wf = makeWorkflow({
+        name: "Rev 11",
+        graph: {
+          nodes: [
+            ...(initialWf.graph?.nodes ?? []),
+            {
+              id: "n-rev11",
+              type: "nodetool.text.Text",
+              data: { text: "from-rev-11" },
+              dynamic_properties: {},
+              ui_properties: {
+                position: { x: 320, y: 20 },
+                selected: false,
+                selectable: true,
+                title: "Rev 11 Node"
+              }
+            }
+          ],
+          edges: []
+        }
+      });
+
+      let resolveStagedDeltas!: (res: DocumentDeltasSinceResult) => void;
+      const stagedDeltasGate = new Promise<DocumentDeltasSinceResult>((resolve) => {
+        resolveStagedDeltas = resolve;
+      });
+      let getDeltasCalls = 0;
+      backend.getDeltasSinceMock.mockImplementation(async () => {
+        getDeltasCalls += 1;
+        if (getDeltasCalls === 1) {
+          return {
+            kind: "workflow",
+            id: initialWf.id,
+            updatedAt: "2026-01-01T00:01:00.000Z",
+            currentRevision: 11,
+            fullReloadRequired: true,
+            deltas: [],
+            history: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY }
+          };
+        }
+        return stagedDeltasGate;
+      });
+      backend.getSnapshotMock.mockResolvedValueOnce({
+        kind: "workflow",
+        id: initialWf.id,
+        projectId: "",
+        revision: 11,
+        updatedAt: "2026-01-01T00:01:00.000Z",
+        schemaVersion: 1,
+        document: rev11Wf,
+        history: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY }
+      });
+
+      const reconcilePromise = session.reconcile();
+      // Wait for getSnapshot(rev 11) and catch-up entry before injecting rev 12 WS delta.
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Inject rev 12 WS delta while catch-up is active (enters catchUpBuffer).
+      session.onRemoteEvent({
+        kind: "workflow",
+        id: initialWf.id,
+        baseRevision: 11,
+        revision: 12,
+        transitionType: "apply",
+        writerInstance: "remote-peer",
+        delta: {
+          kind: "workflow",
+          nodes: {
+            removed: [],
+            upserted: [
+              {
+                id: "n-rev12",
+                type: "nodetool.text.Text",
+                data: { text: "from-rev-12" },
+                dynamic_properties: {},
+                ui_properties: {
+                  position: { x: 480, y: 20 },
+                  selected: false,
+                  selectable: true,
+                  title: "Rev 12 Node"
+                }
+              }
+            ]
+          }
+        },
+        history: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY }
+      });
+
+      resolveStagedDeltas({
+        kind: "workflow",
+        id: initialWf.id,
+        updatedAt: "2026-01-01T00:01:00.000Z",
+        currentRevision: 11,
+        fullReloadRequired: true,
+        deltas: [],
+        history: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY }
+      });
+
+      await reconcilePromise;
+
+      expect(session.getConfirmedRevision()).toBe(12);
+      expect(onSnapshotReset).toHaveBeenCalled();
+      const lastResetCall = onSnapshotReset.mock.calls.at(-1);
+      expect(lastResetCall?.[1]).toBe(12);
+      expect(
+        lastResetCall?.[0].graph?.nodes?.some((n) => n.id === "n-rev12")
+      ).toBe(true);
+      expect(store.getState().findNode("n-rev12")).toBeDefined();
+
+      // Scenario 2: Stale fetched snapshot (rev 11 < confirmed rev 12) is rejected without overwriting UI.
+      onSnapshotReset.mockClear();
+      backend.getDeltasSinceMock.mockResolvedValueOnce({
+        kind: "workflow",
+        id: initialWf.id,
+        updatedAt: "2026-01-01T00:01:00.000Z",
+        currentRevision: 12,
+        fullReloadRequired: true,
+        deltas: [],
+        history: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY }
+      });
+      backend.getSnapshotMock.mockResolvedValueOnce({
+        kind: "workflow",
+        id: initialWf.id,
+        projectId: "",
+        revision: 11,
+        updatedAt: "2026-01-01T00:01:00.000Z",
+        schemaVersion: 1,
+        document: rev11Wf,
+        history: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY }
+      });
+
+      await session.reconcile();
+
+      expect(onSnapshotReset).not.toHaveBeenCalled();
+      expect(session.getConfirmedRevision()).toBe(12);
+      expect(store.getState().findNode("n-rev12")).toBeDefined();
+
+      // Scenario 3: Equal-revision reconcile while a local edit is in flight publishes the optimistic doc.
+      let releaseLocalOp!: (outcome: DocumentMutationOutcome) => void;
+      backend.applyOpMock.mockImplementationOnce(
+        () =>
+          new Promise<DocumentMutationOutcome>((resolve) => {
+            releaseLocalOp = resolve;
+          })
+      );
+      store.getState().updateNodeData("n1", { title: "Local Pending Title" });
+      expect(session.hasPendingMutations()).toBe(true);
+
+      onSnapshotReset.mockClear();
+      backend.getDeltasSinceMock.mockResolvedValueOnce({
+        kind: "workflow",
+        id: initialWf.id,
+        updatedAt: "2026-01-01T00:01:10.000Z",
+        currentRevision: 12,
+        fullReloadRequired: true,
+        deltas: [],
+        history: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY }
+      });
+      backend.getSnapshotMock.mockResolvedValueOnce({
+        kind: "workflow",
+        id: initialWf.id,
+        projectId: "",
+        revision: 12,
+        updatedAt: "2026-01-01T00:01:10.000Z",
+        schemaVersion: 1,
+        document: session.getConfirmedDoc()!,
+        history: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY }
+      });
+
+      await session.reconcile();
+
+      expect(onSnapshotReset).toHaveBeenCalledTimes(1);
+      const publishedNode1 = onSnapshotReset.mock.calls[0]?.[0].graph?.nodes?.find(
+        (n) => n.id === "n1"
+      );
+      expect(publishedNode1?.ui_properties?.title).toBe("Local Pending Title");
+
+      releaseLocalOp({
+        kind: "workflow",
+        id: initialWf.id,
+        baseRevision: 12,
+        revision: 13,
+        updatedAt: "2026-01-01T00:01:15.000Z",
+        history: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY, canUndo: true, undoDepth: 1 },
+        replayed: false
+      });
+      await session.flush();
+    } finally {
+      store.getState().cleanup();
+    }
+  });
 });

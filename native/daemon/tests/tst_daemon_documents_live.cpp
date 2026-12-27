@@ -3011,6 +3011,104 @@ void gameRevisionFallbackAndModel3dCommitSceneSync() {
     finish(f);
 }
 
+// ASTRA-PY-12: published games with empty draft_version_id prefer revisions/<current_revision>/game.json
+// over an obsolete draft.json mirror; missing versioned drafts only recover draft.json when its sha256
+// digest, game id, and revision match the authoritative row.
+void astraPy12PublishedGameDraftPriority() {
+    const Fixture f = makeFixture("doclive-astra-py-12", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string now = "2026-12-27T18:00:00.000Z";
+
+    // 1. Published game (draft_version_id = '') with BOTH an obsolete draft.json AND a newer revisions/<rev2>/game.json.
+    const std::string pubGameId = hex32();
+    const std::string rev1 = hex32();
+    const std::string rev2 = hex32();
+    const fs::path pubRoot = f.folder("1") / "Games" / "Published";
+    fs::create_directories(pubRoot / "revisions" / rev2);
+    const std::string obsoleteMirror =
+        R"({"id":")" + pubGameId + R"(","revision":")" + rev1 +
+        R"(","schemaVersion":1,"entrySceneId":"old_scene","scenes":[{"id":"old_scene","name":"Old","entities":[]}],"assets":{}})";
+    const std::string publishedRev2 =
+        R"({"id":")" + pubGameId + R"(","revision":")" + rev2 +
+        R"(","schemaVersion":1,"entrySceneId":"new_scene","scenes":[{"id":"new_scene","name":"New","entities":[]}],"assets":{}})";
+    { std::ofstream(pubRoot / "draft.json", std::ios::binary) << obsoleteMirror; }
+    { std::ofstream(pubRoot / "revisions" / rev2 / "game.json", std::ios::binary) << publishedRev2; }
+    execSql(f.database,
+            "INSERT INTO games (id, user_id, project_id, workspace_id, name, source_root, current_revision, "
+            "draft_updated_at, draft_base_revision, draft_version_id, revision, created_at, updated_at) VALUES ('" +
+                pubGameId + "', '1', '" + projId + "', '', 'Published', 'Games/Published', '" + rev2 + "', '" + now +
+                "', '" + rev2 + "', '', 0, '" + now + "', '" + now + "');");
+
+    // 2. Missing versioned draft with INVALID mirror (wrong digest / wrong revision / wrong game id) must be rejected.
+    const std::string badMirrorGameId = hex32();
+    const std::string badRev = hex32();
+    const fs::path badRoot = f.folder("1") / "Games" / "BadMirror";
+    fs::create_directories(badRoot);
+    const std::string staleMirrorBody =
+        R"({"id":")" + badMirrorGameId + R"(","revision":"stale_rev","schemaVersion":1,"entrySceneId":"stale","scenes":[{"id":"stale","name":"Stale","entities":[]}],"assets":{}})";
+    const std::string wrongDigestVer = wire::sha256Hex("DIFFERENT_DRAFT_CONTENT") + ".MjAyNi0xMi0yNw." + hex32();
+    { std::ofstream(badRoot / "draft.json", std::ios::binary) << staleMirrorBody; }
+    execSql(f.database,
+            "INSERT INTO games (id, user_id, project_id, workspace_id, name, source_root, current_revision, "
+            "draft_updated_at, draft_base_revision, draft_version_id, revision, created_at, updated_at) VALUES ('" +
+                badMirrorGameId + "', '1', '" + projId + "', '', 'BadMirror', 'Games/BadMirror', '" + badRev + "', '" + now +
+                "', '" + badRev + "', '" + wrongDigestVer + "', 0, '" + now + "', '" + now + "');");
+
+    // 3. Missing versioned draft with VALID mirror (matching digest, game id, and current_revision) recovers cleanly.
+    const std::string okMirrorGameId = hex32();
+    const std::string okRev = hex32();
+    const fs::path okRoot = f.folder("1") / "Games" / "OkMirror";
+    fs::create_directories(okRoot);
+    const std::string okMirrorBody =
+        R"({"id":")" + okMirrorGameId + R"(","revision":")" + okRev +
+        R"(","schemaVersion":1,"entrySceneId":"recovered","scenes":[{"id":"recovered","name":"Recovered","entities":[]}],"assets":{}})";
+    const std::string okDigestVer = wire::sha256Hex(okMirrorBody) + ".MjAyNi0xMi0yNw." + hex32();
+    { std::ofstream(okRoot / "draft.json", std::ios::binary) << okMirrorBody; }
+    execSql(f.database,
+            "INSERT INTO games (id, user_id, project_id, workspace_id, name, source_root, current_revision, "
+            "draft_updated_at, draft_base_revision, draft_version_id, revision, created_at, updated_at) VALUES ('" +
+                okMirrorGameId + "', '1', '" + projId + "', '', 'OkMirror', 'Games/OkMirror', '" + okRev + "', '" + now +
+                "', '" + okRev + "', '" + okDigestVer + "', 0, '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+
+    const Json pubSnap = decodeReply(
+        okValue(client->call("documents.getSnapshot", {{"kind", "game"}, {"id", pubGameId}}).wait(), "published snap"));
+    require(pubSnap.at("document").at("entrySceneId") == "new_scene" &&
+                pubSnap.at("document").at("scenes").size() == 1 &&
+                pubSnap.at("document").at("scenes")[0].at("id") == "new_scene",
+            "ASTRA-PY-12: published game with empty draft_version_id loaded revisions/<rev2>/game.json instead of obsolete draft.json");
+
+    // Subsequent mutation operates on new_scene (not old_scene) and refreshes draft.json.
+    const std::string mut = hex32();
+    const Json pubOp = decodeReply(okValue(client->call("documents.applyOp",
+                                                        {{"kind", "game"},
+                                                         {"id", pubGameId},
+                                                         {"op",
+                                                          {{"op", "add_entity"},
+                                                           {"scene_id", "new_scene"},
+                                                           {"entity", {{"name", "Hero"}, {"x", 2}, {"y", 3}}}}},
+                                                         {"expectedRevision", 0},
+                                                         {"mutationId", mut},
+                                                         {"idSeed", mut}}).wait(),
+                                           "published game add_entity on new_scene"));
+    require(pubOp.at("revision") == 1, "ASTRA-PY-12: published game mutation succeeded on new_scene");
+
+    const Json badSnap = decodeReply(
+        okValue(client->call("documents.getSnapshot", {{"kind", "game"}, {"id", badMirrorGameId}}).wait(), "bad mirror snap"));
+    require(!badSnap.at("document").contains("scenes"),
+            "ASTRA-PY-12: unverified mirror with wrong digest/revision rejected when versioned draft is missing");
+
+    const Json okSnap = decodeReply(
+        okValue(client->call("documents.getSnapshot", {{"kind", "game"}, {"id", okMirrorGameId}}).wait(), "ok mirror snap"));
+    require(okSnap.at("document").at("entrySceneId") == "recovered" &&
+                okSnap.at("document").at("scenes")[0].at("id") == "recovered",
+            "ASTRA-PY-12: verified mirror matching digest, game id, and revision recovered when versioned draft is missing");
+
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -3032,7 +3130,8 @@ int main(int argc, char** argv) try {
                                  {"astra-r1-regressions", astraR1Regressions},
                                  {"carbon-critical-regressions", carbonCriticalRegressions},
                                  {"undo-blob-toctou-and-dangling-ref", undoBlobToctouAndDanglingRef},
-                                 {"game-revision-fallback-and-model3d-commit-scene-sync", gameRevisionFallbackAndModel3dCommitSceneSync}});
+                                 {"game-revision-fallback-and-model3d-commit-scene-sync", gameRevisionFallbackAndModel3dCommitSceneSync},
+                                 {"astra-py-12-published-game-draft-priority", astraPy12PublishedGameDraftPriority}});
 } catch (...) {
     return EXIT_FAILURE;
 }

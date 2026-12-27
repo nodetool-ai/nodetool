@@ -4,6 +4,7 @@
  * commands) without pulling in the heavy deploy stack.
  */
 
+import { randomBytes } from "node:crypto";
 import {
   MigrationRunner,
   ModelObserver,
@@ -106,6 +107,10 @@ export interface LocalDaemonEventFlushClient {
 export interface LocalDaemonModelFlushBridgeOptions {
   /** Only flush while `isDaemonDb()` is true. Defaults to `true`. */
   readonly requireDaemonDb?: boolean;
+  /** Maximum publication attempts per batch before failing (default `3`). */
+  readonly maxAttempts?: number;
+  /** Base delay in ms between retry attempts (default `25`, `0` for immediate). */
+  readonly retryDelayMs?: number;
   /** Optional error callback for async flush failures. */
   readonly onError?: (error: Error) => void;
 }
@@ -115,6 +120,15 @@ export interface LocalDaemonModelFlushBridge {
   stop(): void;
   /** Drain all currently queued and in-flight events immediately. */
   flush(): Promise<void>;
+}
+
+const DEFAULT_DAEMON_EVENT_MAX_ATTEMPTS = 3;
+const DEFAULT_DAEMON_EVENT_RETRY_DELAY_MS = 25;
+
+interface QueuedDaemonEventBatch {
+  readonly mutationId: string;
+  readonly events: readonly WriteEvent[];
+  attempts: number;
 }
 
 async function publishWriteEventsToDaemon(
@@ -141,38 +155,135 @@ async function publishWriteEventsToDaemon(
  * - Outside a transaction (or standalone writes), coalesces notifications in a
  *   microtask and publishes them via `sql.batch([], { events })`, skipping
  *   events already committed on `sql.tx.commit`.
+ * - Failed batches stay at the head of the queue until publication succeeds or
+ *   the bounded retry policy is exhausted, preserving FIFO order and surfacing
+ *   terminal failures through `flush()` and error logging.
  */
 export function startLocalDaemonModelFlushBridge(
   client: LocalDaemonEventFlushClient,
   options: LocalDaemonModelFlushBridgeOptions = {}
 ): LocalDaemonModelFlushBridge {
   const requireDaemon = options.requireDaemonDb ?? true;
-  let stopped = false;
-  let pending: WriteEvent[] = [];
-  let scheduled = false;
-  let inFlight: Promise<void> = Promise.resolve();
+  const maxAttempts = Math.max(
+    1,
+    Math.trunc(options.maxAttempts ?? DEFAULT_DAEMON_EVENT_MAX_ATTEMPTS)
+  );
+  const retryDelayMs = Math.max(
+    0,
+    options.retryDelayMs ?? DEFAULT_DAEMON_EVENT_RETRY_DELAY_MS
+  );
+  const onError =
+    options.onError ??
+    ((error: Error) => {
+      process.stderr.write(
+        `Failed to publish local daemon model events: ${error.message}\n`
+      );
+    });
 
-  const drain = (): Promise<void> => {
-    scheduled = false;
-    if (stopped || pending.length === 0) {
-      pending = [];
-      return inFlight;
+  let stopped = false;
+  let pendingEvents: WriteEvent[] = [];
+  const queuedBatches: QueuedDaemonEventBatch[] = [];
+  let scheduled = false;
+  let drainPromise: Promise<void> | null = null;
+  let lastError: Error | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let wakeRetryWait: (() => void) | null = null;
+
+  const sealPendingEvents = (): void => {
+    if (pendingEvents.length === 0) {
+      return;
     }
-    const batch = pending;
-    pending = [];
-    const run = inFlight.then(async () => {
-      if (stopped) {
+    queuedBatches.push({
+      mutationId: randomBytes(16).toString("hex"),
+      events: pendingEvents,
+      attempts: 0
+    });
+    pendingEvents = [];
+  };
+
+  const waitRetryDelay = (ms: number): Promise<void> => {
+    if (ms <= 0 || stopped) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = (): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (retryTimer !== null) {
+          clearTimeout(retryTimer);
+          retryTimer = null;
+        }
+        if (wakeRetryWait === finish) {
+          wakeRetryWait = null;
+        }
+        resolve();
+      };
+      wakeRetryWait = finish;
+      retryTimer = setTimeout(finish, ms);
+      retryTimer.unref?.();
+    });
+  };
+
+  const runDrainLoop = async (): Promise<void> => {
+    while (!stopped) {
+      sealPendingEvents();
+      const batch = queuedBatches[0];
+      if (!batch) {
         return;
       }
+      batch.attempts += 1;
       try {
-        await publishWriteEventsToDaemon(client, batch);
-      } catch (error) {
-        if (options.onError) {
-          options.onError(error instanceof Error ? error : new Error(String(error)));
+        await publishWriteEventsToDaemon(client, batch.events);
+        queuedBatches.shift();
+      } catch (rawError) {
+        const error =
+          rawError instanceof Error ? rawError : new Error(String(rawError));
+        if (stopped) {
+          lastError = error;
+          onError(error);
+          return;
         }
+        if (batch.attempts < maxAttempts) {
+          const delay = retryDelayMs * Math.pow(2, batch.attempts - 1);
+          await waitRetryDelay(delay);
+          continue;
+        }
+        queuedBatches.shift();
+        lastError = error;
+        onError(error);
+        throw error;
+      }
+    }
+  };
+
+  const startDrain = (): Promise<void> => {
+    scheduled = false;
+    sealPendingEvents();
+    if (drainPromise !== null) {
+      return drainPromise;
+    }
+    if (stopped || queuedBatches.length === 0) {
+      return Promise.resolve();
+    }
+    const run = runDrainLoop().finally(() => {
+      if (drainPromise === run) {
+        drainPromise = null;
+      }
+      if (
+        !stopped &&
+        (pendingEvents.length > 0 || queuedBatches.length > 0) &&
+        !scheduled
+      ) {
+        scheduled = true;
+        queueMicrotask(() => {
+          void startDrain().catch(() => undefined);
+        });
       }
     });
-    inFlight = run;
+    drainPromise = run;
     return run;
   };
 
@@ -197,11 +308,11 @@ export function startLocalDaemonModelFlushBridge(
     if (consumeCommittedDaemonTxEvent(writeEvent)) {
       return;
     }
-    pending.push(writeEvent);
+    pendingEvents.push(writeEvent);
     if (!scheduled) {
       scheduled = true;
       queueMicrotask(() => {
-        void drain();
+        void startDrain().catch(() => undefined);
       });
     }
   };
@@ -214,14 +325,47 @@ export function startLocalDaemonModelFlushBridge(
         return;
       }
       stopped = true;
-      pending = [];
+      pendingEvents = [];
+      queuedBatches.length = 0;
       scheduled = false;
+      if (wakeRetryWait) {
+        wakeRetryWait();
+      }
       ModelObserver.unsubscribe(onModelChange);
     },
     async flush(): Promise<void> {
-      do {
-        await drain();
-      } while (!stopped && pending.length > 0);
+      let firstError: Error | null = lastError;
+      lastError = null;
+      while (!stopped) {
+        sealPendingEvents();
+        if (drainPromise === null && queuedBatches.length === 0) {
+          break;
+        }
+        if (wakeRetryWait) {
+          wakeRetryWait();
+        }
+        try {
+          await startDrain();
+        } catch (rawError) {
+          const error =
+            rawError instanceof Error ? rawError : new Error(String(rawError));
+          if (firstError === null) {
+            firstError = error;
+          }
+          if (lastError === error) {
+            lastError = null;
+          }
+        }
+      }
+      if (lastError !== null) {
+        if (firstError === null) {
+          firstError = lastError;
+        }
+        lastError = null;
+      }
+      if (firstError !== null) {
+        throw firstError;
+      }
     }
   };
 }
@@ -353,9 +497,15 @@ async function teardownLocalDb(options: {
 
     const flushBridge = activeDaemonModelFlushBridge;
     activeDaemonModelFlushBridge = null;
+    let flushError: Error | null = null;
     if (flushBridge) {
-      await flushBridge.flush().catch(() => undefined);
-      flushBridge.stop();
+      try {
+        await flushBridge.flush();
+      } catch (error) {
+        flushError = error instanceof Error ? error : new Error(String(error));
+      } finally {
+        flushBridge.stop();
+      }
     }
 
     if (localDbOpened) {
@@ -409,6 +559,9 @@ async function teardownLocalDb(options: {
       }
     }
     activeOnUnexpectedLockLossExit = null;
+    if (flushError !== null && !options.fromSetupFailure && !options.forceTerminate) {
+      throw flushError;
+    }
   })();
 
   const tracked = run.finally(() => {
@@ -526,7 +679,13 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
             }
             activeDaemonClient = client;
             initDaemonDb(client, { ownsClient: true });
-            activeDaemonModelFlushBridge = startLocalDaemonModelFlushBridge(client);
+            activeDaemonModelFlushBridge = startLocalDaemonModelFlushBridge(client, {
+              onError: (error) => {
+                process.stderr.write(
+                  `Failed to publish local daemon model events: ${error.message}\n`
+                );
+              }
+            });
             localDbOpened = true;
             registerExitCleanup();
             return;

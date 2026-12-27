@@ -1766,6 +1766,13 @@ export class WorkflowLiveSession {
     if (this.disposed) {
       return;
     }
+    const currentConfirmedRevision = this.session
+      ? this.session.getConfirmedRevision()
+      : this.latestRevision;
+    if (snap.revision < currentConfirmedRevision) {
+      return;
+    }
+
     const mergedRaw = mergeWorkflowSnapshot(
       this.latestWorkflowEnvelope,
       snap.document
@@ -1774,16 +1781,11 @@ export class WorkflowLiveSession {
     const history = snap.history
       ? { ...snap.history }
       : { ...EMPTY_DOCUMENT_HISTORY_SUMMARY };
-    this.latestWorkflowEnvelope = normalized;
-    this.latestRevision = snap.revision;
-    this.latestHistory = history;
-    this.undoMirrorInvalidated = false;
-    this.nodeTypeCache.clear();
-    for (const node of normalized.graph?.nodes ?? []) {
-      if (isString(node.id) && isString(node.type)) {
-        this.nodeTypeCache.set(node.id, node.type);
-      }
-    }
+
+    let publishDoc: Workflow = normalized;
+    let publishRevision = snap.revision;
+    let publishHistory = history;
+
     if (syncSession && this.session) {
       if (snap.revision > this.session.getConfirmedRevision()) {
         this.pendingSessionSyncSnapshot = {
@@ -1806,20 +1808,53 @@ export class WorkflowLiveSession {
         if (this.disposed) {
           return;
         }
-        this.latestRevision = this.session.getConfirmedRevision();
-        this.latestHistory = this.session.getHistorySummary();
       } else {
-        if (this.handle) {
+        const sessionState = this.session.getStateSnapshot();
+        const hasPendingLocalEdits =
+          sessionState.hasInFlight || sessionState.pendingCount > 0;
+        if (!hasPendingLocalEdits && this.handle) {
           this.handle.resetConfirmed(normalized);
         }
         this.session.reconcileHistory(history);
       }
+
+      const stateAfter = this.session.getStateSnapshot();
+      const hasPendingLocalEdits =
+        stateAfter.hasInFlight || stateAfter.pendingCount > 0;
+      const sessionDoc = hasPendingLocalEdits
+        ? this.session.getOptimisticDoc()
+        : this.session.getConfirmedDoc();
+      publishDoc = normalizeWorkflowForLive(
+        mergeWorkflowSnapshot(normalized, sessionDoc)
+      ).workflow;
+      publishRevision = this.session.getConfirmedRevision();
+      publishHistory = this.session.getHistorySummary();
     } else if (this.handle) {
-      this.handle.resetConfirmed(normalized);
+      const sessionState = this.session?.getStateSnapshot();
+      const hasPendingLocalEdits =
+        sessionState !== undefined && sessionState.pendingCount > 0;
+      if (!hasPendingLocalEdits) {
+        this.handle.resetConfirmed(normalized);
+      } else if (this.session) {
+        publishDoc = normalizeWorkflowForLive(
+          mergeWorkflowSnapshot(normalized, this.session.getOptimisticDoc())
+        ).workflow;
+      }
     }
-    this.onSnapshotReset?.(normalized, this.latestRevision);
-    this.onRevisionChange?.(this.latestRevision);
-    this.onHistoryChange?.(this.latestHistory);
+
+    this.latestWorkflowEnvelope = publishDoc;
+    this.latestRevision = publishRevision;
+    this.latestHistory = publishHistory;
+    this.undoMirrorInvalidated = false;
+    this.nodeTypeCache.clear();
+    for (const node of publishDoc.graph?.nodes ?? []) {
+      if (isString(node.id) && isString(node.type)) {
+        this.nodeTypeCache.set(node.id, node.type);
+      }
+    }
+    this.onSnapshotReset?.(publishDoc, publishRevision);
+    this.onRevisionChange?.(publishRevision);
+    this.onHistoryChange?.(publishHistory);
   }
 
   private async initialize(

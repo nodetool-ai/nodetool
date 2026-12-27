@@ -346,4 +346,122 @@ describe("cli-local daemon ModelObserver -> WriteEvent flush bridge", () => {
     await Promise.resolve();
     expect(fake.sqlBatch).toHaveBeenCalledOnce();
   });
+
+  it("ASTRA-PY-28: retains failed batches across retries in FIFO order before publishing subsequent events", async () => {
+    vi.stubEnv("NODETOOL_DAEMON", "1");
+    let attempts = 0;
+    const publishedIds: string[] = [];
+    const fake = makeFakeDaemonClient({
+      onSqlBatch: async (_stmts, batchOptions) => {
+        attempts += 1;
+        const ids = (batchOptions?.events ?? []).map((e) => e.id);
+        if (attempts === 1) {
+          throw new Error("transient daemon disconnect");
+        }
+        publishedIds.push(...ids);
+        return { results: [] };
+      }
+    });
+    state.daemonConnect.mockResolvedValue(fake.client);
+
+    const { setupLocalDb, closeLocalDb, flushLocalDaemonModelEvents } =
+      await import("../src/local-db.js");
+
+    await setupLocalDb();
+    try {
+      const first = new TimelineSequence({
+        id: "11111111111111111111111111111111",
+        updated_at: "2026-12-27T18:00:00.000Z"
+      });
+      const second = new TimelineSequence({
+        id: "22222222222222222222222222222222",
+        updated_at: "2026-12-27T18:00:01.000Z"
+      });
+
+      ModelObserver.notify(first, ModelChangeEvent.UPDATED);
+      // Let microtask trigger attempt 1 (fails and enters retry delay).
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Queue second event while first batch is awaiting retry.
+      ModelObserver.notify(second, ModelChangeEvent.UPDATED);
+
+      await flushLocalDaemonModelEvents();
+
+      expect(attempts).toBeGreaterThanOrEqual(2);
+      expect(publishedIds).toEqual([first.id, second.id]);
+    } finally {
+      await closeLocalDb();
+    }
+  });
+
+  it("ASTRA-PY-28: surfaces exhausted publication failures through flush(), stderr logging, and closeLocalDb()", async () => {
+    vi.stubEnv("NODETOOL_DAEMON", "1");
+    const stderrSpy = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+    const permanentError = new Error("daemon socket closed permanently");
+    const fake = makeFakeDaemonClient({
+      onSqlBatch: async () => {
+        throw permanentError;
+      }
+    });
+    state.daemonConnect.mockResolvedValue(fake.client);
+
+    const {
+      setupLocalDb,
+      closeLocalDb,
+      flushLocalDaemonModelEvents,
+      startLocalDaemonModelFlushBridge
+    } = await import("../src/local-db.js");
+
+    // 1. Direct bridge with bounded retry exhaustion rejects flush() and logs to stderr by default.
+    const directBridge = startLocalDaemonModelFlushBridge(fake.client, {
+      requireDaemonDb: false,
+      maxAttempts: 2,
+      retryDelayMs: 0
+    });
+    const t1 = new TimelineSequence({
+      id: "33333333333333333333333333333333",
+      updated_at: "2026-12-27T18:01:00.000Z"
+    });
+    ModelObserver.notify(t1, ModelChangeEvent.UPDATED);
+    await expect(directBridge.flush()).rejects.toThrow(
+      "daemon socket closed permanently"
+    );
+    expect(fake.sqlBatch).toHaveBeenCalledTimes(2);
+    expect(stderrSpy).toHaveBeenCalledWith(
+      expect.stringContaining("daemon socket closed permanently")
+    );
+    directBridge.stop();
+
+    // 2. Production setupLocalDb() surfaces flush failures on flushLocalDaemonModelEvents() and closeLocalDb()
+    //    while still closing the daemon client cleanly.
+    fake.sqlBatch.mockClear();
+    stderrSpy.mockClear();
+    await setupLocalDb();
+
+    const t2 = new TimelineSequence({
+      id: "44444444444444444444444444444444",
+      updated_at: "2026-12-27T18:02:00.000Z"
+    });
+    ModelObserver.notify(t2, ModelChangeEvent.UPDATED);
+    await expect(flushLocalDaemonModelEvents()).rejects.toThrow(
+      "daemon socket closed permanently"
+    );
+    expect(fake.sqlBatch).toHaveBeenCalledTimes(3);
+    expect(stderrSpy).toHaveBeenCalledWith(
+      expect.stringContaining("daemon socket closed permanently")
+    );
+
+    const t3 = new TimelineSequence({
+      id: "55555555555555555555555555555555",
+      updated_at: "2026-12-27T18:03:00.000Z"
+    });
+    ModelObserver.notify(t3, ModelChangeEvent.UPDATED);
+    await expect(closeLocalDb()).rejects.toThrow(
+      "daemon socket closed permanently"
+    );
+    expect(fake.close).toHaveBeenCalledOnce();
+  });
 });
