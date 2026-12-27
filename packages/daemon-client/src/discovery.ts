@@ -15,7 +15,14 @@ import {
 } from "./endpoint.js";
 import { BACKLOG_FULL, ClientErrorCode, DaemonError, NOT_LISTENING } from "./errors.js";
 import { boundsAfterWelcome, boundsBeforeWelcome, encodeFrame, FrameDecoder, FrameType, type Frame } from "./frame.js";
-import { daemonBinary, launchDaemon, processGone, stopped } from "./launch.js";
+import {
+  daemonResolutionError,
+  launchDaemon,
+  processGone,
+  resolveDaemonService,
+  stopped,
+  type ResolvedService
+} from "./launch.js";
 import {
   helloHeader,
   isVersionNewer,
@@ -70,6 +77,8 @@ export interface DiscoveryInput {
   retireTimeoutMs?: number;
   /** close() of the client: discovery stops, starts no daemon and rejects with `closed`. */
   signal?: AbortSignal;
+  /** Optional immutable environment snapshot for daemon discovery and cold-start launch (`ASTRA2-3`). */
+  env?: Readonly<NodeJS.ProcessEnv>;
   /** Optional single-handle Windows pipe connector override (primarily for tests). */
   connectWindowsPipe?: WindowsPipeConnector;
 }
@@ -464,12 +473,23 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
   let last = new DaemonError(ClientErrorCode.noDaemon, `no NodeTool daemon serves ${input.endpoint.database}`, undefined, true);
   const successorVersion = input.hello.client.daemonVersion;
   const retireTimeoutMs = input.retireTimeoutMs ?? DRAIN_WAIT_MS;
+  const launchEnv: Readonly<NodeJS.ProcessEnv> | undefined =
+    input.env !== undefined ? Object.freeze({ ...input.env }) : undefined;
+
+  const resolveSuccessor = (): ResolvedService =>
+    resolveDaemonService(
+      input.daemonPath,
+      launchEnv !== undefined
+        ? { requireCompanionAssets: true, env: launchEnv }
+        : { requireCompanionAssets: true }
+    );
 
   const tryRetireOlder = async (): Promise<boolean> => {
     if (!input.start || !successorVersion || retireAttempts >= MAX_RETIRE_ATTEMPTS) {
       return false;
     }
-    if (daemonBinary(input.daemonPath) === null) {
+    const candidate = resolveSuccessor();
+    if (candidate.status !== "found") {
       return false;
     }
     retireAttempts += 1;
@@ -496,7 +516,7 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
         isVersionNewer(successorVersion, session.welcome.daemon.version) &&
         retireAttempts < MAX_RETIRE_ATTEMPTS &&
         input.start &&
-        daemonBinary(input.daemonPath) !== null
+        resolveSuccessor().status === "found"
       ) {
         session.socket.destroy();
         if (await tryRetireOlder()) {
@@ -550,14 +570,21 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
     if (launches >= input.maxLaunches || performance.now() >= deadline) {
       throw new DaemonError(ClientErrorCode.startFailed, `the NodeTool daemon did not start: ${last.message}`, undefined, true);
     }
-    const binary = daemonBinary(input.daemonPath);
-    if (binary === null) {
-      throw new DaemonError(ClientErrorCode.daemonNotFound, "the nodetool-daemon executable was not found");
+    const resolvedDaemon = resolveSuccessor();
+    if (resolvedDaemon.status !== "found") {
+      throw daemonResolutionError(resolvedDaemon);
     }
     launches += 1;
     let result: Record<string, unknown> | null;
     try {
-      result = await launchDaemon(binary, input.endpoint.database, input.daemonArgs, deadline, signal);
+      result = await launchDaemon(
+        resolvedDaemon.executable,
+        input.endpoint.database,
+        input.daemonArgs,
+        deadline,
+        signal,
+        launchEnv !== undefined ? { env: launchEnv } : undefined
+      );
     } catch (error) {
       if (!(error instanceof DaemonError) || error.code !== ClientErrorCode.startFailed) {
         throw error;

@@ -1,3 +1,6 @@
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DaemonCapability, DaemonError, type DaemonClient } from "@nodetool-ai/daemon-client";
 
@@ -80,10 +83,26 @@ function makeFakeClient(secrets: Record<string, string | null> = {}, errorByKey:
   return { client: client as unknown as DaemonClient, calls, close };
 }
 
+let fakeDaemonDir: string;
+let fakeDaemonPath: string;
+
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   vi.unstubAllEnvs();
+  fakeDaemonDir = mkdtempSync(join(tmpdir(), "cli-local-fake-daemon-"));
+  const exeName = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+  const migrateName = process.platform === "win32" ? "nodetool-migrate.exe" : "nodetool-migrate";
+  fakeDaemonPath = join(fakeDaemonDir, exeName);
+  mkdirSync(join(fakeDaemonDir, "modules"), { recursive: true });
+  writeFileSync(fakeDaemonPath, "#!/bin/sh\nexit 0\n");
+  writeFileSync(join(fakeDaemonDir, migrateName), "#!/bin/sh\nexit 0\n");
+  writeFileSync(join(fakeDaemonDir, "modules", "descriptors.json"), "{}");
+  writeFileSync(join(fakeDaemonDir, "modules", "migrate.bin"), "");
+  if (process.platform !== "win32") {
+    chmodSync(fakeDaemonPath, 0o755);
+    chmodSync(join(fakeDaemonDir, migrateName), 0o755);
+  }
   state.dbPath = "/fixture/local.sqlite3";
   state.closeDb.mockResolvedValue(undefined);
   state.migrate.mockResolvedValue(undefined);
@@ -104,11 +123,13 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  rmSync(fakeDaemonDir, { recursive: true, force: true });
 });
 
 describe("cli-local daemon bootstrap and secret resolution", () => {
   it("bootstraps via DaemonClient + initDaemonDb without writer.lock, migrations, or initMasterKey", async () => {
-    vi.stubEnv("NODETOOL_DAEMON_PATH", "/fake/nodetool-daemon");
+    vi.stubEnv("NODETOOL_DAEMON", "");
+    vi.stubEnv("NODETOOL_DAEMON_PATH", fakeDaemonPath);
     const fake = makeFakeClient({ OPENAI_API_KEY: "sk-daemon" });
     state.daemonConnect.mockResolvedValue(fake.client);
 
@@ -190,7 +211,7 @@ describe("cli-local daemon bootstrap and secret resolution", () => {
 
   it("falls back to SQLite + writer.lock + getSecret when NODETOOL_DAEMON=0", async () => {
     vi.stubEnv("NODETOOL_DAEMON", "0");
-    vi.stubEnv("NODETOOL_DAEMON_PATH", "/fake/nodetool-daemon");
+    vi.stubEnv("NODETOOL_DAEMON_PATH", fakeDaemonPath);
     state.getSecret.mockResolvedValue("sqlite-secret");
 
     const { setupLocalDb, closeLocalDb, isUsingDaemon, getActiveDaemonClient } = await import(

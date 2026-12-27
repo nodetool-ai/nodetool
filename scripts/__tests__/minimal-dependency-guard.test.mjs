@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { inspectMinimalTree, assertNoRemovedAggregate } from "../minimal-dependency-guard.mjs";
+
+const REPO = resolve(import.meta.dirname, "../..");
 
 const temporary = [];
 function fixture(files, manifest = {}) {
@@ -52,8 +54,56 @@ describe("minimal dependency guard", () => {
     writeFileSync(join(external, "index.js"), 'import "webgpu"; export const ready = true;');
     expect(() => inspectMinimalTree([root, external])).toThrow("Forbidden minimal dependency webgpu");
   });
-  it.each(["@hyzyla/pdfium", "@nodetool-ai/asset-services", "@nodetool-ai/document-services", "@nodetool-ai/native-runtime", "@nodetool-ai/native-runtime-linux-x64", "@nodetool-ai/service-runtime"])("rejects actual optional or heavy runtime edge %s", name => {
+  it.each([
+    "@hyzyla/pdfium",
+    "@nodetool-ai/asset-services",
+    "@nodetool-ai/document-services",
+    "@nodetool-ai/native-runtime",
+    "@nodetool-ai/native-runtime-darwin-arm64",
+    "@nodetool-ai/native-runtime-darwin-x64",
+    "@nodetool-ai/native-runtime-linux-x64",
+    "@nodetool-ai/native-runtime-win32-x64",
+    "@nodetool-ai/service-runtime"
+  ])("rejects actual optional or heavy runtime edge %s", name => {
     expect(() => inspectMinimalTree([fixture({ "index.d.ts": `export type Document = import("${name}").Document;` })])).toThrow(name);
+  });
+  it("allows @nodetool-ai/native-services leaf package and its subpaths while enforcing its own dependencies", () => {
+    const cli = fixture(
+      {
+        "index.js": [
+          'import "@nodetool-ai/native-services";',
+          'import "@nodetool-ai/native-services/catalog";',
+          'import "@nodetool-ai/native-services/locator";',
+          'import "@nodetool-ai/native-services/process";',
+          'import "@nodetool-ai/native-services/catalog.json" with { type: "json" };',
+          "export const ok = true;"
+        ].join("\n"),
+        "index.d.ts": 'export type Service = import("@nodetool-ai/native-services/locator").ResolvedService;'
+      },
+      { name: "@nodetool-ai/cli", dependencies: { "@nodetool-ai/native-services": "*" } }
+    );
+    expect(inspectMinimalTree([cli], { entryPackageName: "@nodetool-ai/cli" })).toEqual({ inspectedFiles: 2, packages: 1 });
+
+    // Real packed surface of packages/native-services must pass the guard cleanly.
+    const packedLeaf = mkdtempSync(join(tmpdir(), "minimal-guard-native-services-"));
+    temporary.push(packedLeaf);
+    cpSync(join(REPO, "packages/native-services/package.json"), join(packedLeaf, "package.json"));
+    cpSync(join(REPO, "packages/native-services/catalog.json"), join(packedLeaf, "catalog.json"));
+    cpSync(join(REPO, "packages/native-services/dist"), join(packedLeaf, "dist"), { recursive: true });
+    expect(inspectMinimalTree([packedLeaf]).packages).toBe(1);
+
+    // Allowing @nodetool-ai/native-services must never exempt transitive forbidden dependencies.
+    const contaminatedDep = fixture(
+      { "index.js": "export {};" },
+      { name: "@nodetool-ai/native-services", dependencies: { "@nodetool-ai/native-runtime": "*" } }
+    );
+    expect(() => inspectMinimalTree([contaminatedDep])).toThrow("@nodetool-ai/native-runtime");
+
+    const contaminatedImport = fixture(
+      { "index.js": 'import "@nodetool-ai/service-runtime"; export {};' },
+      { name: "@nodetool-ai/native-services" }
+    );
+    expect(() => inspectMinimalTree([contaminatedImport])).toThrow("@nodetool-ai/service-runtime");
   });
   it("checks declaration type reference directives", () => {
     expect(() => inspectMinimalTree([fixture({ "index.d.ts": '/// <reference types="@nodetool-ai/browser" />\nexport {};' })])).toThrow("Forbidden");

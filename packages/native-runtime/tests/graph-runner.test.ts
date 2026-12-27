@@ -15,6 +15,8 @@ import {
   parseGraphRunnerLine,
   parseGraphRunnerOutput,
   resolveGraphRunnerRuntime,
+  resolveGraphRunnerSidecarNode,
+  resolveGraphRunnerSidecarNodeEnv,
   runGraph,
   startGraphRun,
   type GraphRunnerMessage
@@ -34,15 +36,19 @@ async function makeTempDir(prefix: string): Promise<string> {
   return dir;
 }
 
-async function createNodeStubRunner(body: string): Promise<{ dir: string; runner: string; guest: string }> {
+async function createNodeStubRunner(
+  body: string
+): Promise<{ dir: string; runner: string; guest: string; guestAssets: string }> {
   const dir = await makeTempDir("native-runtime-stub-");
   const runner = join(dir, "nodetool-graph-runner");
   const guest = join(dir, "guest.js");
+  const guestAssets = join(dir, "guest.assets");
   await writeFile(guest, "// stub guest bundle\n", "utf8");
+  await mkdir(guestAssets, { recursive: true });
   const script = `#!${process.execPath}\n${body}\n`;
   await writeFile(runner, script, { encoding: "utf8", mode: 0o755 });
   await chmod(runner, 0o755);
-  return { dir, runner, guest };
+  return { dir, runner, guest, guestAssets };
 }
 
 describe("graph-runner argument builder and parsers", () => {
@@ -209,12 +215,13 @@ describe("graph-runner argument builder and parsers", () => {
     expect(signalOut.error).toContain("SIGKILL");
   });
 
-  it("resolves runner and guest bundle together via resolveGraphRunnerRuntime", () => {
+  it("resolves runner, guest bundle, and guest.assets together via resolveGraphRunnerRuntime", () => {
     const pkgDir = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
     const hostDir = "/app/node_modules/@nodetool-ai/native-runtime";
     const runner = `${pkgDir}/bin/nodetool-graph-runner`;
     const guest = `${hostDir}/modules/guest.js`;
-    const files = new Set([runner, guest]);
+    const guestAssets = `${hostDir}/modules/guest.assets`;
+    const files = new Set([runner, guest, guestAssets]);
 
     const locatorOptions = {
       platform: "linux" as const,
@@ -233,6 +240,16 @@ describe("graph-runner argument builder and parsers", () => {
     });
     expect(isGraphRunnerAvailable({ locatorOptions })).toBe(true);
 
+    // Missing guest.assets fails closed
+    files.delete(guestAssets);
+    expect(resolveGraphRunnerRuntime({ locatorOptions })).toEqual({
+      binary: runner,
+      guestBundle: null
+    });
+    expect(isGraphRunnerAvailable({ locatorOptions })).toBe(false);
+
+    // Missing guest bundle fails closed
+    files.add(guestAssets);
     files.delete(guest);
     expect(isGraphRunnerAvailable({ locatorOptions })).toBe(false);
   });
@@ -252,11 +269,24 @@ describe("graph-runner argument builder and parsers", () => {
       runGraph({ graph: { nodes: [], edges: [] }, locatorOptions: emptyLocator })
     ).rejects.toMatchObject({ code: "binary_not_found" });
 
+    // Nonexistent explicit binary fails closed as binary_not_found
     await expect(
       runGraph({
         binary: "/custom/nodetool-graph-runner",
         graph: { nodes: [], edges: [] },
         locatorOptions: emptyLocator
+      })
+    ).rejects.toMatchObject({ code: "binary_not_found" });
+
+    // Existing explicit binary without adjacent guest fails closed as guest_bundle_not_found
+    await expect(
+      runGraph({
+        binary: "/custom/nodetool-graph-runner",
+        graph: { nodes: [], edges: [] },
+        locatorOptions: {
+          ...emptyLocator,
+          exists: (p) => p === "/custom/nodetool-graph-runner"
+        }
       })
     ).rejects.toMatchObject({ code: "guest_bundle_not_found" });
 
@@ -545,6 +575,43 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
     expect(captured.token).toBe("super-secret-sidecar-token");
   });
 
+  it("PR2: propagates explicit NODETOOL_NODE to child env and preserves caller override", async () => {
+    const captureDir = await makeTempDir("native-runtime-node-env-");
+    const captureFile = join(captureDir, "captured.json");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        nodeEnv: process.env.NODETOOL_NODE ?? null
+      }));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    // 1. Unset NODETOOL_NODE -> automatically populated with current Node process.execPath
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      env: { PATH: process.env.PATH }
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      nodeEnv: process.execPath
+    });
+
+    // 2. Validated absolute executable NODETOOL_NODE in caller env -> preserved
+    const customNode = join(captureDir, "custom-node-runtime");
+    await writeFile(customNode, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    await chmod(customNode, 0o755);
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      env: { PATH: process.env.PATH, NODETOOL_NODE: customNode }
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      nodeEnv: customNode
+    });
+  });
+
   it("CA6: discovers NODETOOL_DAEMON_PATH in default daemon mode, preserves explicit env override, and omits when noDaemon", async () => {
     const captureDir = await makeTempDir("native-runtime-daemon-env-");
     const captureFile = join(captureDir, "captured.json");
@@ -563,7 +630,8 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       platform: process.platform,
       arch: process.arch,
       execPath: "/usr/bin/node",
-      exists: (p: string) => p === daemonBin || p === stub.guest,
+      exists: (p: string) =>
+        p === daemonBin || p === stub.runner || p === stub.guest || p === stub.guestAssets,
       resolvePackageDir: (name: string) =>
         name === `@nodetool-ai/daemon-${process.platform}-${process.arch}` ? daemonPkgDir : null
     };
@@ -606,7 +674,12 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       env: { PATH: process.env.PATH },
       locatorOptions: {
         ...locatorOptions,
-        exists: (p: string) => p === daemonBin || p === colocatedDaemon || p === stub.guest
+        exists: (p: string) =>
+          p === daemonBin ||
+          p === colocatedDaemon ||
+          p === stub.runner ||
+          p === stub.guest ||
+          p === stub.guestAssets
       }
     });
     expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({ daemonPath: null });
@@ -737,6 +810,7 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
 
     const hostPkgDir = "/opt/@nodetool-ai/native-runtime";
     const hostGuest = join(hostPkgDir, "modules", "guest.js");
+    const hostGuestAssets = join(hostPkgDir, "modules", "guest.assets");
     const daemonPkgDir = `/opt/@nodetool-ai/daemon-${process.platform}-${process.arch}`;
     const daemonExe = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
     const daemonBin = join(daemonPkgDir, "bin", daemonExe);
@@ -745,7 +819,13 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       arch: process.arch,
       execPath: "/usr/bin/node",
       packageRoot: hostPkgDir,
-      exists: (p: string) => p === daemonBin || p === stub.runner || p === hostGuest,
+      exists: (p: string) =>
+        p === daemonBin ||
+        p === stub.runner ||
+        p === stub.guest ||
+        p === stub.guestAssets ||
+        p === hostGuest ||
+        p === hostGuestAssets,
       resolvePackageDir: (name: string) => {
         if (name === `@nodetool-ai/daemon-${process.platform}-${process.arch}`) {
           return daemonPkgDir;
@@ -769,7 +849,7 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       guestBundle: hostGuest
     });
 
-    // 2. Preserves explicit NODETOOL_GRAPH_RUNNER_PATH in child env
+    // 2. Preserves explicit NODETOOL_GRAPH_RUNNER_PATH in child env without cross-pairing unrelated host guest
     await runGraph({
       binary: stub.runner,
       graph: { nodes: [], edges: [] },
@@ -779,7 +859,7 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
     expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
       daemonPath: daemonBin,
       runnerPath: "/explicit/runner",
-      guestBundle: hostGuest
+      guestBundle: null
     });
 
     // 3. Co-located daemon beside the runner skips NODETOOL_GRAPH_RUNNER_PATH injection
@@ -790,7 +870,11 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       locatorOptions: {
         ...locatorOptions,
         exists: (p: string) =>
-          p === daemonBin || p === colocatedDaemon || p === stub.runner || p === hostGuest
+          p === daemonBin ||
+          p === colocatedDaemon ||
+          p === stub.runner ||
+          p === hostGuest ||
+          p === hostGuestAssets
       }
     });
     expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
@@ -831,8 +915,11 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
     const callerGuest = join(captureDir, "caller-guest.js");
     const locatorGuest = join(captureDir, "locator-guest.js");
     await writeFile(parentGuest, "// parent\n", "utf8");
+    await mkdir(join(captureDir, "parent-guest.assets"), { recursive: true });
     await writeFile(callerGuest, "// caller\n", "utf8");
+    await mkdir(join(captureDir, "caller-guest.assets"), { recursive: true });
     await writeFile(locatorGuest, "// locator\n", "utf8");
+    await mkdir(join(captureDir, "locator-guest.assets"), { recursive: true });
 
     const prevGuestEnv = process.env.NODETOOL_GUEST_BUNDLE;
     process.env.NODETOOL_GUEST_BUNDLE = parentGuest;
@@ -1080,7 +1167,9 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
     `);
 
     const customGuest = join(captureDir, "one-shot-guest.js");
+    const customGuestAssets = join(captureDir, "one-shot-guest.assets");
     await writeFile(customGuest, "// one-shot custom guest\n", "utf8");
+    await mkdir(customGuestAssets, { recursive: true });
 
     const daemonPkgDir = `/opt/@nodetool-ai/daemon-${process.platform}-${process.arch}`;
     const daemonExe = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
@@ -1090,13 +1179,20 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
     const defaultRunnerBin = join(runtimePkgDir, "bin", runnerExe);
     const defaultHostDir = "/opt/@nodetool-ai/native-runtime";
     const defaultGuest = join(defaultHostDir, "modules", "guest.js");
+    const defaultGuestAssets = join(defaultHostDir, "modules", "guest.assets");
 
     const noDefaultsLocator = {
       platform: process.platform,
       arch: process.arch,
       execPath: "/missing-node/node",
       packageRoot: "/missing-host",
-      exists: (p: string) => p === daemonBin || p === stub.guest || p === customGuest,
+      exists: (p: string) =>
+        p === daemonBin ||
+        p === stub.runner ||
+        p === stub.guest ||
+        p === stub.guestAssets ||
+        p === customGuest ||
+        p === customGuestAssets,
       resolvePackageDir: (name: string) =>
         name === `@nodetool-ai/daemon-${process.platform}-${process.arch}` ? daemonPkgDir : null
     };
@@ -1144,8 +1240,12 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
         p === daemonBin ||
         p === defaultRunnerBin ||
         p === defaultGuest ||
+        p === defaultGuestAssets ||
+        p === stub.runner ||
         p === stub.guest ||
-        p === customGuest,
+        p === stub.guestAssets ||
+        p === customGuest ||
+        p === customGuestAssets,
       resolvePackageDir: (name: string) => {
         if (name === `@nodetool-ai/daemon-${process.platform}-${process.arch}`) {
           return daemonPkgDir;
@@ -1603,6 +1703,252 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
     }
   });
 
+  it("ASTRA2-11: cleanup_failed and attached cleanupError never retain raw filesystem causes or leak staging paths/secrets.json anywhere in the error tree", async () => {
+    const collectErrorTreeStrings = (root: unknown): string[] => {
+      const seen = new Set<unknown>();
+      const out: string[] = [];
+      const visit = (value: unknown): void => {
+        if (typeof value === "string") {
+          out.push(value);
+          return;
+        }
+        if (value === null || value === undefined || typeof value !== "object") {
+          return;
+        }
+        if (seen.has(value)) {
+          return;
+        }
+        seen.add(value);
+        if (Array.isArray(value)) {
+          for (const item of value) {
+            visit(item);
+          }
+          return;
+        }
+        for (const key of Object.getOwnPropertyNames(value)) {
+          out.push(key);
+          visit((value as Record<string, unknown>)[key]);
+        }
+        for (const val of Object.values(value)) {
+          visit(val);
+        }
+        for (const sym of Object.getOwnPropertySymbols(value)) {
+          visit((value as Record<symbol, unknown>)[sym]);
+        }
+      };
+      visit(root);
+      try {
+        out.push(
+          JSON.stringify(root, (_key, val: unknown) => {
+            if (val instanceof Error) {
+              const snapshot: Record<string, unknown> = {
+                name: val.name,
+                message: val.message,
+                stack: val.stack
+              };
+              for (const prop of Object.getOwnPropertyNames(val)) {
+                snapshot[prop] = (val as unknown as Record<string, unknown>)[prop];
+              }
+              return snapshot;
+            }
+            return val;
+          })
+        );
+      } catch {
+        // Ignore non-serializable cyclic graphs; recursive walk already captured all strings.
+      }
+      return out;
+    };
+
+    const assertRedactedCleanupTree = (
+      error: GraphRunnerError,
+      stagingDir: string,
+      secretValue: string,
+      rawOsMessage: string
+    ): void => {
+      expect(error.cause).toBeUndefined();
+      expect("cause" in error).toBe(false);
+      const strings = collectErrorTreeStrings(error);
+      const stagingName = stagingDir.split(/[\\/]/).filter(Boolean).at(-1)!;
+      for (const forbidden of [
+        stagingDir,
+        stagingName,
+        "secrets.json",
+        secretValue,
+        rawOsMessage
+      ]) {
+        for (const text of strings) {
+          expect(text).not.toContain(forbidden);
+        }
+      }
+    };
+
+    const secretValue = "sk-astra2-11-canary-secret";
+    const createdTempDirs: string[] = [];
+    const okStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "completed",
+        result: { outputs: { ok: [true] } }
+      }) + "\\n");
+    `);
+    const jobFailStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "failed",
+        error: "node failed"
+      }) + "\\n");
+      process.exit(1);
+    `);
+    const usageFailStub = await createNodeStubRunner(`
+      process.stderr.write("error: bad flag\\n");
+      process.exit(2);
+    `);
+
+    try {
+      // 1. Direct GraphRunnerError("cleanup_failed") on succeeding job exposes only sanitized { code, attempts, failedTargets }
+      let stagingDir1 = "";
+      const rawMsg1 = "RAW_FS_ERR_CANARY_1";
+      let err1: unknown = null;
+      try {
+        await runGraph({
+          binary: okStub.runner,
+          graph: { nodes: [], edges: [] },
+          secrets: { API_KEY: secretValue },
+          noDaemon: true,
+          cleanupOptions: {
+            maxAttempts: 2,
+            baseDelayMs: 1,
+            remove: async (target) => {
+              if (!target.endsWith("secrets.json")) {
+                stagingDir1 = target;
+                createdTempDirs.push(target);
+              }
+              const err = new Error(`${rawMsg1}: EBUSY unlink ${target}`) as NodeJS.ErrnoException;
+              err.code = "EBUSY";
+              throw err;
+            }
+          }
+        });
+      } catch (caught) {
+        err1 = caught;
+      }
+      expect(err1).toBeInstanceOf(GraphRunnerError);
+      const cleanupErr1 = err1 as GraphRunnerError;
+      expect(cleanupErr1.code).toBe("cleanup_failed");
+      expect(cleanupErr1.cleanupDetails).toEqual({
+        code: "EBUSY",
+        attempts: 2,
+        failedTargets: ["priority_file", "staging_dir"]
+      });
+      assertRedactedCleanupTree(cleanupErr1, stagingDir1, secretValue, rawMsg1);
+
+      // 2. Failed job result.cleanupError exposes sanitized cleanupDetails and no raw cause
+      let stagingDir2 = "";
+      const rawMsg2 = "RAW_FS_ERR_CANARY_2";
+      const failedRes = await runGraph({
+        binary: jobFailStub.runner,
+        graph: { nodes: [], edges: [] },
+        secrets: { API_KEY: secretValue },
+        noDaemon: true,
+        cleanupOptions: {
+          maxAttempts: 2,
+          baseDelayMs: 1,
+          removeFile: async (target) => {
+            await rm(target, { force: true });
+          },
+          remove: async (target) => {
+            stagingDir2 = target;
+            createdTempDirs.push(target);
+            const err = new Error(`${rawMsg2}: EPERM rmdir ${target}/secrets.json`) as NodeJS.ErrnoException;
+            err.code = "EPERM";
+            throw err;
+          }
+        }
+      });
+      expect(failedRes.cleanupError).toBeInstanceOf(GraphRunnerError);
+      expect(failedRes.cleanupError?.cleanupDetails).toEqual({
+        code: "EPERM",
+        attempts: 2,
+        failedTargets: ["staging_dir"]
+      });
+      assertRedactedCleanupTree(failedRes.cleanupError!, stagingDir2, secretValue, rawMsg2);
+
+      // 3. Thrown primary GraphRunnerError + attached cleanupError redacts raw filesystem errors and unsanitized errno codes
+      let stagingDir3 = "";
+      const rawMsg3 = "RAW_FS_ERR_CANARY_3";
+      let err3: unknown = null;
+      try {
+        await runGraph({
+          binary: usageFailStub.runner,
+          graph: { nodes: [], edges: [] },
+          secrets: { API_KEY: secretValue },
+          noDaemon: true,
+          cleanupOptions: {
+            maxAttempts: 1,
+            baseDelayMs: 1,
+            remove: async (target) => {
+              if (!target.endsWith("secrets.json")) {
+                stagingDir3 = target;
+                createdTempDirs.push(target);
+              }
+              const err = new Error(`${rawMsg3}: locked ${target}`) as NodeJS.ErrnoException;
+              // Deliberately inject a path into err.code to verify errno sanitization
+              err.code = `${target}/secrets.json`;
+              throw err;
+            }
+          }
+        });
+      } catch (caught) {
+        err3 = caught;
+      }
+      expect(err3).toBeInstanceOf(GraphRunnerError);
+      const primaryErr3 = err3 as GraphRunnerError;
+      expect(primaryErr3.code).toBe("usage_error");
+      expect(primaryErr3.cleanupError).toBeInstanceOf(GraphRunnerError);
+      expect(primaryErr3.cleanupError?.cleanupDetails).toEqual({
+        code: undefined,
+        attempts: 1,
+        failedTargets: ["priority_file", "staging_dir"]
+      });
+      assertRedactedCleanupTree(primaryErr3.cleanupError!, stagingDir3, secretValue, rawMsg3);
+      for (const text of collectErrorTreeStrings(primaryErr3)) {
+        expect(text).not.toContain(stagingDir3);
+        expect(text).not.toContain("secrets.json");
+        expect(text).not.toContain(rawMsg3);
+        expect(text).not.toContain(secretValue);
+      }
+
+      // 4. Direct construction of GraphRunnerError("cleanup_failed") strips any supplied raw cause
+      const rawFsErr = Object.assign(new Error("EPERM: unlink /tmp/nodetool-graph-runner-xyz/secrets.json"), {
+        code: "EPERM",
+        path: "/tmp/nodetool-graph-runner-xyz/secrets.json"
+      });
+      const directCleanupErr = new GraphRunnerError(
+        "cleanup_failed",
+        "Failed to remove temporary staging directory after 1 attempt(s) (EPERM)",
+        {
+          cause: rawFsErr,
+          cleanupDetails: {
+            code: "EPERM",
+            attempts: 1,
+            failedTargets: ["staging_dir"]
+          }
+        }
+      );
+      assertRedactedCleanupTree(
+        directCleanupErr,
+        "/tmp/nodetool-graph-runner-xyz",
+        secretValue,
+        rawFsErr.message
+      );
+    } finally {
+      await Promise.all(
+        [...new Set(createdTempDirs)].map((dir) => rm(dir, { recursive: true, force: true }))
+      );
+    }
+  });
+
   it("F14/SOL-11: bounds single stdout NDJSON lines with maxLineBytes, terminates on unterminated overflow, and allows valid multi-chunk records", async () => {
     const pidDir = await makeTempDir("native-runtime-line-cap-");
     const overflowPidFile = join(pidDir, "overflow.pid");
@@ -1695,6 +2041,233 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
         maxLineBytes: -10
       })
     ).rejects.toMatchObject({ code: "invalid_options" });
+  });
+
+  it("F3/F4/ASTRA-1/SOL-9: fails closed before spawn on custom runner without adjacent guest, missing guest.assets, and succeeds only with explicit validated NODETOOL_GUEST_BUNDLE", async () => {
+    const workDir = await makeTempDir("native-runtime-f4-unit-");
+    const spawnMarker = join(workDir, "spawned.marker");
+    const customDir = join(workDir, "custom");
+    await mkdir(customDir, { recursive: true });
+    const customRunner = join(customDir, "nodetool-graph-runner");
+    await writeFile(
+      customRunner,
+      `#!${process.execPath}
+const fs = require("node:fs");
+fs.writeFileSync(${JSON.stringify(spawnMarker)}, JSON.stringify({ argv: process.argv.slice(2) }));
+process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+`,
+      { encoding: "utf8", mode: 0o755 }
+    );
+    await chmod(customRunner, 0o755);
+
+    // Unrelated installed npm guest with its guest.assets/
+    const npmHostDir = join(workDir, "npm-host");
+    await mkdir(join(npmHostDir, "modules", "guest.assets"), { recursive: true });
+    await writeFile(
+      join(npmHostDir, "package.json"),
+      JSON.stringify({ name: "@nodetool-ai/native-runtime", version: "0.8.21" }),
+      "utf8"
+    );
+    await writeFile(join(npmHostDir, "modules", "guest.js"), "// unrelated npm guest\n", "utf8");
+
+    // 1. Custom runner without adjacent guest + unrelated npm guest -> fails closed before spawning
+    await expect(
+      runGraph({
+        binary: customRunner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        env: { PATH: process.env.PATH },
+        locatorOptions: {
+          packageRoot: npmHostDir,
+          resolvePackageDir: () => null
+        }
+      })
+    ).rejects.toMatchObject({ code: "guest_bundle_not_found" });
+    expect(existsSync(spawnMarker)).toBe(false);
+
+    // 2. Custom runner + adjacent guest.js MISSING guest.assets/ -> fails closed before spawning
+    const adjacentGuest = join(customDir, "guest.js");
+    await writeFile(adjacentGuest, "// adjacent guest without assets\n", "utf8");
+    await expect(
+      runGraph({
+        binary: customRunner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        env: { PATH: process.env.PATH },
+        locatorOptions: {
+          packageRoot: npmHostDir,
+          resolvePackageDir: () => null
+        }
+      })
+    ).rejects.toMatchObject({
+      code: "guest_bundle_not_found",
+      message: expect.stringContaining("guest.assets")
+    });
+    expect(existsSync(spawnMarker)).toBe(false);
+
+    // 3. Remove adjacent guest; supply explicit validated NODETOOL_GUEST_BUNDLE with its .assets/ -> succeeds
+    await rm(adjacentGuest, { force: true });
+    const overrideDir = join(workDir, "override");
+    await mkdir(join(overrideDir, "custom-bundle.assets"), { recursive: true });
+    const overrideGuest = join(overrideDir, "custom-bundle.js");
+    await writeFile(overrideGuest, "// explicit validated override\n", "utf8");
+
+    const okResult = await runGraph({
+      binary: customRunner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      env: { PATH: process.env.PATH, NODETOOL_GUEST_BUNDLE: overrideGuest },
+      locatorOptions: {
+        packageRoot: npmHostDir,
+        resolvePackageDir: () => null
+      }
+    });
+    expect(okResult.status).toBe("completed");
+    expect(okResult.guestBundle).toBe(overrideGuest);
+    expect(existsSync(spawnMarker)).toBe(true);
+  });
+
+  it("F3/ASTRA-2/SOL-3: rejects relative and bare env overrides with a CWD decoy executable before spawning", async () => {
+    const decoyDir = await makeTempDir("native-runtime-cwd-decoy-");
+    const decoyMarker = join(decoyDir, "decoy-ran.txt");
+    const decoyRunner = join(decoyDir, "nodetool-graph-runner");
+    const decoyGuest = join(decoyDir, "guest.js");
+    await writeFile(
+      decoyRunner,
+      `#!${process.execPath}
+require("node:fs").writeFileSync(${JSON.stringify(decoyMarker)}, "RAN");
+process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+`,
+      { encoding: "utf8", mode: 0o755 }
+    );
+    await chmod(decoyRunner, 0o755);
+    await writeFile(decoyGuest, "// decoy\n", "utf8");
+    await mkdir(join(decoyDir, "guest.assets"), { recursive: true });
+
+    const origCwd = process.cwd();
+    process.chdir(decoyDir);
+    try {
+      for (const env of [
+        { PATH: `${decoyDir}:${process.env.PATH ?? ""}`, NODETOOL_GRAPH_RUNNER_PATH: "./nodetool-graph-runner" },
+        { PATH: `${decoyDir}:${process.env.PATH ?? ""}`, NODETOOL_GRAPH_RUNNER_PATH: "nodetool-graph-runner" },
+        { PATH: `${decoyDir}:${process.env.PATH ?? ""}`, NODETOOL_GRAPH_RUNNER: "./nodetool-graph-runner" },
+        { PATH: `${decoyDir}:${process.env.PATH ?? ""}`, NODETOOL_GRAPH_RUNNER: "nodetool-graph-runner" }
+      ]) {
+        await expect(
+          runGraph({
+            graph: { nodes: [], edges: [] },
+            noDaemon: true,
+            env
+          })
+        ).rejects.toMatchObject({ code: "binary_not_found" });
+      }
+
+      // Relative / bare NODETOOL_GUEST_BUNDLE with valid runner is rejected before spawning
+      for (const badGuest of ["./guest.js", "guest.js"]) {
+        await expect(
+          runGraph({
+            binary: decoyRunner,
+            graph: { nodes: [], edges: [] },
+            noDaemon: true,
+            env: { PATH: process.env.PATH, NODETOOL_GUEST_BUNDLE: badGuest }
+          })
+        ).rejects.toMatchObject({ code: "guest_bundle_not_found" });
+      }
+
+      expect(existsSync(decoyMarker)).toBe(false);
+    } finally {
+      process.chdir(origCwd);
+    }
+  });
+
+  it("F6/SOL-5: rejects relative, non-executable, missing, and Electron-without-run-as-node NODETOOL_NODE before spawning", async () => {
+    const workDir = await makeTempDir("native-runtime-bad-node-");
+    const spawnMarker = join(workDir, "runner-spawned.txt");
+    const decoyNodeMarker = join(workDir, "decoy-node-ran.txt");
+    const stub = await createNodeStubRunner(`
+      require("node:fs").writeFileSync(${JSON.stringify(spawnMarker)}, JSON.stringify({
+        node: process.env.NODETOOL_NODE ?? null,
+        runAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null
+      }));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const decoyNode = join(workDir, "node");
+    await writeFile(
+      decoyNode,
+      `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(decoyNodeMarker)}, "RAN");\n`,
+      { encoding: "utf8", mode: 0o755 }
+    );
+    await chmod(decoyNode, 0o755);
+
+    const nonExecNode = join(workDir, "non-exec-node");
+    await writeFile(nonExecNode, "#!/bin/sh\nexit 0\n", { encoding: "utf8", mode: 0o644 });
+    await chmod(nonExecNode, 0o644);
+
+    const electronBin = join(workDir, "Electron");
+    await writeFile(electronBin, "#!/bin/sh\nexit 0\n", { encoding: "utf8", mode: 0o755 });
+    await chmod(electronBin, 0o755);
+
+    const origCwd = process.cwd();
+    const prevNodeEnv = process.env.NODETOOL_NODE;
+    process.chdir(workDir);
+    try {
+      // 1. Explicit options.env relative, bare, missing, non-executable, and Electron without ELECTRON_RUN_AS_NODE=1
+      for (const badNode of [
+        "./node",
+        "node",
+        join(workDir, "missing-node"),
+        nonExecNode,
+        electronBin
+      ]) {
+        await expect(
+          runGraph({
+            binary: stub.runner,
+            graph: { nodes: [], edges: [] },
+            noDaemon: true,
+            env: { PATH: `${workDir}:${process.env.PATH ?? ""}`, NODETOOL_NODE: badNode }
+          })
+        ).rejects.toMatchObject({ code: "invalid_options" });
+      }
+
+      // 2. Inherited process.env.NODETOOL_NODE relative override is also rejected before spawning
+      process.env.NODETOOL_NODE = "./node";
+      await expect(
+        runGraph({
+          binary: stub.runner,
+          graph: { nodes: [], edges: [] },
+          noDaemon: true
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+
+      expect(existsSync(spawnMarker)).toBe(false);
+      expect(existsSync(decoyNodeMarker)).toBe(false);
+
+      // 3. Electron executable WITH ELECTRON_RUN_AS_NODE=1 succeeds and preserves ELECTRON_RUN_AS_NODE=1
+      delete process.env.NODETOOL_NODE;
+      const ok = await runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        env: {
+          PATH: process.env.PATH,
+          NODETOOL_NODE: electronBin,
+          ELECTRON_RUN_AS_NODE: "1"
+        }
+      });
+      expect(ok.status).toBe("completed");
+      expect(JSON.parse(await readFile(spawnMarker, "utf8"))).toEqual({
+        node: electronBin,
+        runAsNode: "1"
+      });
+    } finally {
+      process.chdir(origCwd);
+      if (prevNodeEnv === undefined) {
+        delete process.env.NODETOOL_NODE;
+      } else {
+        process.env.NODETOOL_NODE = prevNodeEnv;
+      }
+    }
   });
 });
 
@@ -1991,5 +2564,149 @@ describe("OP-ARCH-16: cleanupTempDir transient retry with backoff", () => {
       noDaemon: true
     });
     expect(runResult.status).toBe("completed");
+  });
+});
+
+describe("PR2: resolveGraphRunnerSidecarNodeEnv", () => {
+  it("validates explicit NODETOOL_NODE via resolveSidecarNode, prefers bundled Node, and refuses relative/invalid/Electron overrides", () => {
+    // 1. Validated absolute executable NODETOOL_NODE override is preserved
+    expect(
+      resolveGraphRunnerSidecarNodeEnv(
+        { NODETOOL_NODE: " /opt/node/bin/node " },
+        {
+          platform: "linux",
+          isFile: (p) => p === "/opt/node/bin/node",
+          isExecutable: (p) => p === "/opt/node/bin/node"
+        }
+      )
+    ).toEqual({
+      nodeExecutable: "/opt/node/bin/node",
+      requiresRunAsNode: false
+    });
+
+    // 1b. Relative, bare, nonexistent, non-executable, and Electron NODETOOL_NODE overrides are rejected
+    expect(
+      resolveGraphRunnerSidecarNode(
+        { NODETOOL_NODE: "./node" },
+        { platform: "linux", isFile: () => true, isExecutable: () => true }
+      )
+    ).toMatchObject({ status: "invalid", source: "env", reason: "invalid_override" });
+    expect(
+      resolveGraphRunnerSidecarNodeEnv(
+        { NODETOOL_NODE: "./node" },
+        { platform: "linux", isFile: () => true, isExecutable: () => true }
+      )
+    ).toEqual({ nodeExecutable: null, requiresRunAsNode: false });
+
+    expect(
+      resolveGraphRunnerSidecarNode(
+        { NODETOOL_NODE: "/opt/node/bin/not-exec" },
+        {
+          platform: "linux",
+          isFile: (p) => p === "/opt/node/bin/not-exec",
+          isExecutable: () => false
+        }
+      )
+    ).toMatchObject({ status: "invalid", source: "env", reason: "not_executable" });
+
+    expect(
+      resolveGraphRunnerSidecarNode(
+        { NODETOOL_NODE: "/Applications/Nodetool.app/Contents/MacOS/Nodetool" },
+        {
+          platform: "darwin",
+          execPath: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+          versions: { electron: "42.0.0" },
+          isFile: () => true,
+          isExecutable: () => true
+        }
+      )
+    ).toMatchObject({ status: "invalid", source: "env", reason: "invalid_override" });
+
+    expect(
+      resolveGraphRunnerSidecarNodeEnv(
+        {
+          NODETOOL_NODE: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+          ELECTRON_RUN_AS_NODE: "1"
+        },
+        {
+          platform: "darwin",
+          execPath: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+          versions: { electron: "42.0.0" },
+          isFile: () => true,
+          isExecutable: () => true
+        }
+      )
+    ).toEqual({
+      nodeExecutable: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+      requiresRunAsNode: true
+    });
+
+    // 2. Bundled backend runtime/node takes precedence over execPath
+    expect(
+      resolveGraphRunnerSidecarNodeEnv(
+        { NT_BUNDLED_BACKEND_DIR: "/app/backend" },
+        {
+          platform: "linux",
+          execPath: "/usr/bin/electron",
+          versions: { electron: "42.0.0" },
+          isFile: (p) => p === "/app/backend/runtime/node",
+          isExecutable: (p) => p === "/app/backend/runtime/node"
+        }
+      )
+    ).toEqual({
+      nodeExecutable: "/app/backend/runtime/node",
+      requiresRunAsNode: false
+    });
+
+    // 3. Electron without ELECTRON_RUN_AS_NODE=1 is refused
+    expect(
+      resolveGraphRunnerSidecarNodeEnv(
+        {},
+        {
+          platform: "darwin",
+          execPath: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+          versions: { electron: "42.0.0" },
+          isFile: () => true,
+          isExecutable: () => true
+        }
+      )
+    ).toEqual({
+      nodeExecutable: null,
+      requiresRunAsNode: false
+    });
+
+    // 4. Electron with ELECTRON_RUN_AS_NODE=1 is allowed and flags requiresRunAsNode
+    expect(
+      resolveGraphRunnerSidecarNodeEnv(
+        { ELECTRON_RUN_AS_NODE: "1" },
+        {
+          platform: "darwin",
+          execPath: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+          versions: { electron: "42.0.0" },
+          isFile: () => true,
+          isExecutable: () => true
+        }
+      )
+    ).toEqual({
+      nodeExecutable: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+      requiresRunAsNode: true
+    });
+
+    // 5. Standard Node host uses execPath directly
+    expect(
+      resolveGraphRunnerSidecarNodeEnv(
+        {},
+        {
+          platform: "linux",
+          execPath: "/usr/local/bin/node",
+          versions: { node: "24.0.0" },
+          isFile: (p) => p === "/usr/local/bin/node",
+          isExecutable: (p) => p === "/usr/local/bin/node"
+        }
+      )
+    ).toEqual({
+      nodeExecutable: "/usr/local/bin/node",
+      requiresRunAsNode: false
+    });
   });
 });

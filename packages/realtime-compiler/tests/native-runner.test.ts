@@ -31,12 +31,15 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 import {
+  REALTIME_EXECUTABLE_NAME,
+  RealtimeBinaryInvalidError,
   buildRealtimeBenchArgs,
   buildRealtimeOfflineArgs,
   checkRealtimePlan,
   encodePlanarFloat32Pcm,
   parseRealtimeDiagnostic,
   parseRealtimeWav,
+  realtimePlatformPackageName,
   requireRealtimeBinary,
   runRealtimeBench,
   runRealtimeOffline
@@ -324,14 +327,25 @@ describe("CLI argument builders and parsers", () => {
   });
 });
 
-function createFakeRealtimePackage(): { pkgDir: string; binaryPath: string } {
+function createFakeRealtimePackage(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch
+): { pkgDir: string; binaryPath: string } {
   const pkgDir = makeTempDir("nodetool-rt-pkg-");
   const binDir = join(pkgDir, "bin");
   mkdirSync(binDir, { recursive: true });
+  writeFileSync(
+    join(pkgDir, "package.json"),
+    JSON.stringify({
+      name: realtimePlatformPackageName(platform, arch),
+      version: "0.8.21"
+    }),
+    "utf8"
+  );
   const scriptPath = join(binDir, "fake-realtime.mjs");
   const binaryPath = join(
     binDir,
-    process.platform === "win32" ? "nodetool-realtime.exe" : "nodetool-realtime"
+    platform === "win32" ? "nodetool-realtime.exe" : "nodetool-realtime"
   );
   const script = `import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -915,7 +929,7 @@ describe("nodetool-realtime execution helpers", () => {
   it("creates a resolvable bin/nodetool-realtime.exe fixture on win32 (CB2-4)", () => {
     const platformSpy = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
     try {
-      const { pkgDir, binaryPath } = createFakeRealtimePackage();
+      const { pkgDir, binaryPath } = createFakeRealtimePackage("win32", "x64");
       expect(binaryPath).toMatch(/nodetool-realtime\.exe$/);
       const resolved = requireRealtimeBinary(undefined, {
         platform: "win32",
@@ -923,11 +937,77 @@ describe("nodetool-realtime execution helpers", () => {
         env: {},
         execPath: "C:\\nonexistent\\node.exe",
         exists: (p) => existsSync(p.replaceAll("\\", "/")),
+        readFile: (p) => readFileSync(p.replaceAll("\\", "/"), "utf8"),
         resolvePackageDir: () => pkgDir
       });
       expect(resolved.replaceAll("\\", "/")).toBe(binaryPath.replaceAll("\\", "/"));
     } finally {
       platformSpy.mockRestore();
+    }
+  });
+
+  it("F3/ASTRA-2/SOL-3: rejects relative and bare NODETOOL_REALTIME_PATH before spawning even when a CWD/PATH decoy executable exists", async () => {
+    const compiled = compileRealtimeGraph(audioFixture());
+    expect(compiled.status).toBe("ok");
+    if (compiled.status !== "ok") {
+      return;
+    }
+    const decoyDir = makeTempDir("nodetool-rt-runner-decoy-");
+    const markerFile = join(decoyDir, "decoy-ran.marker");
+    const exeName = REALTIME_EXECUTABLE_NAME;
+    const decoyExe = join(decoyDir, exeName);
+    const bareName = "custom-realtime";
+    const bareDecoy = join(decoyDir, bareName);
+    const payload = `#!/bin/sh\ntouch "${markerFile}"\nexit 0\n`;
+    writeFileSync(decoyExe, payload, "utf8");
+    writeFileSync(bareDecoy, payload, "utf8");
+    if (process.platform !== "win32") {
+      chmodSync(decoyExe, 0o755);
+      chmodSync(bareDecoy, 0o755);
+    }
+
+    const prevCwd = process.cwd();
+    process.chdir(decoyDir);
+    try {
+      await expect(
+        runRealtimeOffline({
+          plan: compiled.plan,
+          outputDir: join(decoyDir, "out-rel"),
+          cwd: decoyDir,
+          env: {
+            ...process.env,
+            PATH: decoyDir,
+            NODETOOL_REALTIME_PATH: `./${exeName}`
+          }
+        })
+      ).rejects.toBeInstanceOf(RealtimeBinaryInvalidError);
+
+      await expect(
+        runRealtimeBench({
+          plan: compiled.plan,
+          profile: "idle",
+          seconds: 0.1,
+          cwd: decoyDir,
+          env: {
+            ...process.env,
+            PATH: decoyDir,
+            NODETOOL_REALTIME_PATH: bareName
+          }
+        })
+      ).rejects.toBeInstanceOf(RealtimeBinaryInvalidError);
+
+      await expect(
+        checkRealtimePlan({
+          binaryPath: `./${exeName}`,
+          plan: compiled.plan,
+          cwd: decoyDir,
+          env: { ...process.env, PATH: decoyDir }
+        })
+      ).rejects.toBeInstanceOf(RealtimeBinaryInvalidError);
+
+      expect(existsSync(markerFile)).toBe(false);
+    } finally {
+      process.chdir(prevCwd);
     }
   });
 

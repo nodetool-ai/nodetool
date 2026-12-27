@@ -13,10 +13,21 @@ import {
   win32 as win32Path
 } from "node:path";
 import {
-  graphRunnerBinary,
+  resolveSidecarNode,
+  type ResolvedSidecarNode,
+  type ResolveSidecarNodeOptions
+} from "@nodetool-ai/native-services/locator";
+import type { CleanupFailureTarget } from "@nodetool-ai/native-services/process";
+import {
+  applySyntheticPlatformManifest,
   graphRunnerGuestBundle,
-  type NativeRuntimeBinaryOptions
+  resolveGraphRunnerService,
+  type NativeRuntimeBinaryOptions,
+  type ResolvedService,
+  type ResolveNativeRuntimeServiceOptions
 } from "./locator.js";
+
+export type { CleanupFailureTarget };
 
 export type GraphRunnerErrorCode =
   | "binary_not_found"
@@ -30,12 +41,20 @@ export type GraphRunnerErrorCode =
   | "protocol_error"
   | "cleanup_failed";
 
+/** Sanitized cleanup metadata exposed on `cleanup_failed` errors (`ASTRA2-11`). */
+export interface GraphRunnerCleanupFailureDetails {
+  readonly code: string | undefined;
+  readonly attempts: number;
+  readonly failedTargets: readonly CleanupFailureTarget[];
+}
+
 export interface GraphRunnerErrorDetails {
   readonly exitCode?: number | null;
   readonly signal?: NodeJS.Signals | null;
   readonly stderr?: string;
   readonly cause?: unknown;
   readonly cleanupError?: GraphRunnerError;
+  readonly cleanupDetails?: GraphRunnerCleanupFailureDetails;
 }
 
 /** Structured error thrown by the `nodetool-graph-runner` TypeScript client. */
@@ -45,19 +64,30 @@ export class GraphRunnerError extends Error {
   readonly signal: NodeJS.Signals | null | undefined;
   readonly stderr: string | undefined;
   readonly cleanupError: GraphRunnerError | undefined;
+  readonly cleanupDetails: GraphRunnerCleanupFailureDetails | undefined;
 
   constructor(
     code: GraphRunnerErrorCode,
     message: string,
     details: GraphRunnerErrorDetails = {}
   ) {
-    super(message, details.cause !== undefined ? { cause: details.cause } : undefined);
+    // Never retain raw causes on cleanup_failed errors (`ASTRA2-11`).
+    const safeCause = code === "cleanup_failed" ? undefined : details.cause;
+    super(message, safeCause !== undefined ? { cause: safeCause } : undefined);
     this.name = "GraphRunnerError";
     this.code = code;
     this.exitCode = details.exitCode;
     this.signal = details.signal;
     this.stderr = details.stderr;
     this.cleanupError = details.cleanupError;
+    this.cleanupDetails =
+      details.cleanupDetails !== undefined
+        ? Object.freeze({
+            code: details.cleanupDetails.code,
+            attempts: details.cleanupDetails.attempts,
+            failedTargets: Object.freeze([...details.cleanupDetails.failedTargets])
+          })
+        : undefined;
   }
 }
 
@@ -170,7 +200,7 @@ export interface GraphRunnerRuntimePaths {
 export interface GraphRunnerLocatorOptions {
   readonly binary?: string;
   readonly guestBundle?: string;
-  readonly locatorOptions?: NativeRuntimeBinaryOptions;
+  readonly locatorOptions?: ResolveNativeRuntimeServiceOptions;
 }
 
 export interface GraphRunnerCliOptions {
@@ -378,20 +408,129 @@ function isTerminalJobStatus(value: unknown): value is GraphRunnerJobStatus {
   return typeof value === "string" && TERMINAL_JOB_STATUSES.has(value as GraphRunnerJobStatus);
 }
 
+export interface GraphRunnerSidecarNodeEnv {
+  readonly nodeExecutable: string | null;
+  readonly requiresRunAsNode: boolean;
+}
+
+export type GraphRunnerSidecarNodeOptions = Pick<
+  ResolveSidecarNodeOptions,
+  | "explicitPath"
+  | "invocationDir"
+  | "bundledBackendDir"
+  | "execPath"
+  | "versions"
+  | "platform"
+  | "exists"
+  | "isFile"
+  | "isExecutable"
+>;
+
 /**
- * Resolve both `nodetool-graph-runner` and its QuickJS guest bundle using the
- * standard `@nodetool-ai/native-runtime` locator precedence.
+ * Resolve and validate the Node.js runtime passed via `NODETOOL_NODE` to
+ * `nodetool-graph-runner` for launching `sidecar.mjs`. Routes every explicit
+ * and inherited `NODETOOL_NODE` value through `resolveSidecarNode()`.
+ */
+export function resolveGraphRunnerSidecarNode(
+  env: Readonly<Record<string, string | undefined>>,
+  options?: GraphRunnerSidecarNodeOptions
+): ResolvedSidecarNode {
+  return resolveSidecarNode({
+    explicitPath: options?.explicitPath,
+    invocationDir: options?.invocationDir,
+    env,
+    bundledBackendDir: options?.bundledBackendDir,
+    execPath: options?.execPath,
+    versions: options?.versions,
+    platform: options?.platform,
+    exists: options?.exists,
+    isFile: options?.isFile,
+    isExecutable: options?.isExecutable
+  });
+}
+
+/**
+ * Resolve the validated `NODETOOL_NODE` executable passed to `nodetool-graph-runner`
+ * so its provider sidecar stops falling back to ambient `PATH`. Routes all
+ * explicit and inherited `NODETOOL_NODE` values through `resolveSidecarNode()`,
+ * rejecting relative paths, non-executables, and Electron without
+ * `ELECTRON_RUN_AS_NODE=1`.
+ */
+export function resolveGraphRunnerSidecarNodeEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  options?: GraphRunnerSidecarNodeOptions
+): GraphRunnerSidecarNodeEnv {
+  const resolved = resolveGraphRunnerSidecarNode(env, options);
+  if (resolved.status === "found") {
+    return {
+      nodeExecutable: resolved.executable,
+      requiresRunAsNode: resolved.requiresRunAsNode
+    };
+  }
+  return { nodeExecutable: null, requiresRunAsNode: false };
+}
+
+function hasRunnerEnvOverride(env: Readonly<Record<string, string | undefined>>): boolean {
+  return Boolean(
+    env["NODETOOL_GRAPH_RUNNER_PATH"]?.trim() || env["NODETOOL_GRAPH_RUNNER"]?.trim()
+  );
+}
+
+function resolveGraphRunnerUnit(
+  options: GraphRunnerLocatorOptions = {},
+  explicitBundleOverride?: string
+): ResolvedService {
+  const locatorOptions = applySyntheticPlatformManifest(options.locatorOptions);
+  const effectiveGuestBundle =
+    explicitBundleOverride ?? options.guestBundle ?? locatorOptions?.guestBundle;
+  return resolveGraphRunnerService(options.binary, {
+    ...locatorOptions,
+    guestBundle: effectiveGuestBundle,
+    requireCompanionAssets: true,
+    requireGuestAssets: true
+  });
+}
+
+/**
+ * Resolve `nodetool-graph-runner`, its QuickJS guest bundle, and sibling
+ * `guest.assets/` directory as one strict compatibility unit via
+ * `resolveGraphRunnerService({ requireGuestAssets: true })`.
+ *
+ * Treats every `invalid` result as terminal: never pairs a custom executable
+ * without an adjacent guest with an unrelated installed npm guest. An
+ * independent guest bundle is permitted only through an explicit validated
+ * `guestBundle` or `NODETOOL_GUEST_BUNDLE` override.
  */
 export function resolveGraphRunnerRuntime(
   options: GraphRunnerLocatorOptions = {}
 ): GraphRunnerRuntimePaths {
-  const binary = graphRunnerBinary(options.binary, options.locatorOptions);
-  const guestOptions: NativeRuntimeBinaryOptions =
-    binary !== null
-      ? { ...options.locatorOptions, runnerPath: binary }
-      : { ...options.locatorOptions };
-  const guestBundle = graphRunnerGuestBundle(options.guestBundle, guestOptions);
-  return { binary, guestBundle };
+  const unit = resolveGraphRunnerUnit(options);
+  if (unit.status === "found") {
+    return {
+      binary: unit.executable,
+      guestBundle: unit.assets["guestBundle"] ?? null
+    };
+  }
+  if (unit.status === "invalid") {
+    if (unit.reason === "missing_asset") {
+      if (unit.executable !== undefined) {
+        return { binary: unit.executable, guestBundle: null };
+      }
+      const env = options.locatorOptions?.env ?? process.env;
+      if (
+        unit.source === "npm-package" &&
+        !options.binary?.trim() &&
+        !hasRunnerEnvOverride(env)
+      ) {
+        return {
+          binary: null,
+          guestBundle: graphRunnerGuestBundle(options.guestBundle, options.locatorOptions)
+        };
+      }
+    }
+    return { binary: null, guestBundle: null };
+  }
+  return { binary: null, guestBundle: null };
 }
 
 /** Return true when both `nodetool-graph-runner` and its guest bundle are discoverable. */
@@ -701,7 +840,7 @@ export function parseGraphRunnerOutput(
 interface EffectiveRuntimeEnvs {
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly locatorEnv: NodeJS.ProcessEnv;
-  readonly locatorOptions: NativeRuntimeBinaryOptions;
+  readonly locatorOptions: ResolveNativeRuntimeServiceOptions;
 }
 
 function deriveEffectiveRuntimeEnvs(
@@ -714,7 +853,7 @@ function deriveEffectiveRuntimeEnvs(
         ? { ...options.env, ...options.locatorOptions.env }
         : options.locatorOptions.env
       : baseEnv;
-  const locatorOptions: NativeRuntimeBinaryOptions = {
+  const locatorOptions: ResolveNativeRuntimeServiceOptions = {
     ...options.locatorOptions,
     env: locatorEnv
   };
@@ -757,24 +896,31 @@ function requireResolvedRuntime(
   options: GraphRunnerLocatorOptions,
   explicitBundleOverride?: string
 ): { binary: string; guestBundle: string } {
-  const resolved = resolveGraphRunnerRuntime({
-    binary: options.binary,
-    guestBundle: explicitBundleOverride ?? options.guestBundle,
-    locatorOptions: options.locatorOptions
-  });
-  if (resolved.binary === null) {
-    throw new GraphRunnerError(
-      "binary_not_found",
-      "nodetool-graph-runner executable was not found. Install @nodetool-ai/native-runtime or set NODETOOL_GRAPH_RUNNER_PATH."
-    );
-  }
-  if (resolved.guestBundle === null) {
+  const unit = resolveGraphRunnerUnit(options, explicitBundleOverride);
+  if (unit.status === "found") {
+    const guestBundle = unit.assets["guestBundle"];
+    if (guestBundle !== undefined) {
+      return { binary: unit.executable, guestBundle };
+    }
     throw new GraphRunnerError(
       "guest_bundle_not_found",
       "nodetool-graph-runner guest bundle (guest.js or guest.bin) was not found. Install @nodetool-ai/native-runtime or set NODETOOL_GUEST_BUNDLE."
     );
   }
-  return { binary: resolved.binary, guestBundle: resolved.guestBundle };
+  if (unit.status === "invalid") {
+    if (unit.executable !== undefined && unit.reason === "missing_asset") {
+      throw new GraphRunnerError("guest_bundle_not_found", unit.detail);
+    }
+    if (
+      unit.executable !== undefined &&
+      unit.reason === "invalid_override" &&
+      (unit.detail.includes("guestBundle") || unit.detail.includes("NODETOOL_GUEST_BUNDLE"))
+    ) {
+      throw new GraphRunnerError("guest_bundle_not_found", unit.detail);
+    }
+    throw new GraphRunnerError("binary_not_found", unit.detail);
+  }
+  throw new GraphRunnerError("binary_not_found", unit.detail);
 }
 
 function createUtf8TailBuffer(maxBytes: number): {
@@ -878,6 +1024,13 @@ function getErrnoCode(error: unknown): string | undefined {
     return error["code"];
   }
   return undefined;
+}
+
+function sanitizeErrnoCode(code: string | undefined): string | undefined {
+  if (code === undefined) {
+    return undefined;
+  }
+  return /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : undefined;
 }
 
 function defaultCleanupSleep(ms: number): Promise<void> {
@@ -997,7 +1150,7 @@ async function assertNoSymlinkParents(
     if (error instanceof GraphRunnerError) {
       throw error;
     }
-    const code = getErrnoCode(error);
+    const code = sanitizeErrnoCode(getErrnoCode(error));
     if (code === "ENOENT") {
       return;
     }
@@ -1028,7 +1181,7 @@ async function assertNoSymlinkParents(
       if (error instanceof GraphRunnerError) {
         throw error;
       }
-      const code = getErrnoCode(error);
+      const code = sanitizeErrnoCode(getErrnoCode(error));
       if (code === "ENOENT") {
         return;
       }
@@ -1055,7 +1208,11 @@ async function removeWithRetry(
       if (error instanceof GraphRunnerError) {
         throw error;
       }
-      const code = getErrnoCode(error);
+      const rawCode = getErrnoCode(error);
+      if (rawCode === "ENOENT") {
+        return { ok: true, code: undefined, attempts: attempt };
+      }
+      const code = sanitizeErrnoCode(rawCode);
       if (
         attempt >= maxAttempts ||
         code === undefined ||
@@ -1160,7 +1317,12 @@ function createRedactedCleanupError(
   hadStagedSecrets: boolean,
   details?: Pick<GraphRunnerErrorDetails, "exitCode" | "signal" | "stderr">
 ): GraphRunnerError {
-  const codePart = outcome.code ? ` (${outcome.code})` : "";
+  const safeCode = sanitizeErrnoCode(outcome.code);
+  const codePart = safeCode !== undefined ? ` (${safeCode})` : "";
+  const failedTargets: CleanupFailureTarget[] =
+    outcome.priorityFilesRemaining > 0
+      ? ["priority_file", "staging_dir"]
+      : ["staging_dir"];
   const targetDesc =
     hadStagedSecrets && outcome.priorityFilesRemaining > 0
       ? "staged secrets and temporary staging directory"
@@ -1168,7 +1330,16 @@ function createRedactedCleanupError(
   return new GraphRunnerError(
     "cleanup_failed",
     `Failed to remove ${targetDesc} after ${outcome.attempts} attempt(s)${codePart}`,
-    details
+    {
+      exitCode: details?.exitCode,
+      signal: details?.signal,
+      stderr: details?.stderr,
+      cleanupDetails: {
+        code: safeCode,
+        attempts: outcome.attempts,
+        failedTargets
+      }
+    }
   );
 }
 
@@ -1184,7 +1355,8 @@ function attachCleanupFailureToGraphRunnerError(
       signal: primary.signal,
       stderr: primary.stderr,
       cause: primary.cause,
-      cleanupError
+      cleanupError,
+      cleanupDetails: cleanupError.cleanupDetails
     }
   );
 }
@@ -1204,7 +1376,7 @@ function attachCleanupFailureToPrimaryError(
   return new GraphRunnerError(
     "cleanup_failed",
     `${formatUnknownError(primary)}; ${cleanupError.message}`,
-    { cause: primary, cleanupError }
+    { cleanupError, cleanupDetails: cleanupError.cleanupDetails }
   );
 }
 
@@ -1542,6 +1714,16 @@ export async function startGraphRun(
     guestBundle: options.guestBundle,
     locatorOptions
   });
+  const sidecarNode = resolveGraphRunnerSidecarNode(locatorEnv);
+  if (sidecarNode.status === "invalid") {
+    throw new GraphRunnerError("invalid_options", sidecarNode.detail);
+  }
+  if (
+    sidecarNode.status === "unavailable" &&
+    sidecarNode.reason === "electron_without_run_as_node"
+  ) {
+    throw new GraphRunnerError("invalid_options", sidecarNode.detail);
+  }
 
   let tempDir: string | null = null;
   let effectiveGraphPath = options.graphPath ?? "";
@@ -1569,14 +1751,19 @@ export async function startGraphRun(
         ...options.cleanupOptions,
         priorityFiles
       });
-    } catch (error) {
+    } catch (unexpectedError: unknown) {
       if (secretFile !== null) {
         await cleanupTempDirDetailed(dir, {
           ...options.cleanupOptions,
           priorityFiles: [secretFile]
         }).catch(() => undefined);
       }
-      throw error;
+      return {
+        ok: false,
+        code: sanitizeErrnoCode(getErrnoCode(unexpectedError)),
+        attempts: 1,
+        priorityFilesRemaining: secretFile !== null ? 1 : 0
+      };
     }
   };
 
@@ -1633,20 +1820,28 @@ export async function startGraphRun(
 
   const hasCustomBinary = Boolean(options.binary?.trim());
   const hasCustomGuestBundle = Boolean(options.guestBundle?.trim());
-  const defaultRunner = hasCustomBinary
-    ? graphRunnerBinary(undefined, locatorOptions)
-    : binary;
-  const defaultGuestBundle =
-    hasCustomBinary || hasCustomGuestBundle
-      ? graphRunnerGuestBundle(
-          undefined,
-          defaultRunner !== null
-            ? { ...locatorOptions, runnerPath: defaultRunner }
-            : locatorOptions
-        )
-      : guestBundle;
+  let defaultRunner: string | null = binary;
+  let defaultGuestBundle: string | null = guestBundle;
+  if (hasCustomBinary || hasCustomGuestBundle) {
+    const defaultUnit = resolveGraphRunnerUnit({ locatorOptions });
+    if (defaultUnit.status === "found") {
+      defaultRunner = defaultUnit.executable;
+      defaultGuestBundle = defaultUnit.assets["guestBundle"] ?? null;
+    } else {
+      defaultRunner = null;
+      defaultGuestBundle = null;
+    }
+  }
 
   const childEnv: NodeJS.ProcessEnv = { ...baseEnv };
+  if (sidecarNode.status === "found") {
+    childEnv.NODETOOL_NODE = sidecarNode.executable;
+    if (sidecarNode.requiresRunAsNode) {
+      childEnv.ELECTRON_RUN_AS_NODE = "1";
+    }
+  } else {
+    delete childEnv.NODETOOL_NODE;
+  }
   const explicitGuestBundle = locatorEnv.NODETOOL_GUEST_BUNDLE?.trim();
   if (explicitGuestBundle) {
     childEnv.NODETOOL_GUEST_BUNDLE = explicitGuestBundle;
@@ -1802,16 +1997,25 @@ export async function startGraphRun(
           }
         })
         .catch((unexpectedError: unknown) => {
+          const safeCode = sanitizeErrnoCode(getErrnoCode(unexpectedError));
+          const codePart = safeCode !== undefined ? ` (${safeCode})` : "";
+          const failedTargets: CleanupFailureTarget[] = hadStagedSecrets
+            ? ["priority_file", "staging_dir"]
+            : ["staging_dir"];
           const cleanupError = new GraphRunnerError(
             "cleanup_failed",
             hadStagedSecrets
-              ? "Failed to remove staged secrets and temporary staging directory"
-              : "Failed to remove temporary staging directory",
+              ? `Failed to remove staged secrets and temporary staging directory${codePart}`
+              : `Failed to remove temporary staging directory${codePart}`,
             {
               exitCode: outcome.exitCode,
               signal: outcome.signal,
               stderr: outcome.stderr,
-              cause: unexpectedError
+              cleanupDetails: {
+                code: safeCode,
+                attempts: 1,
+                failedTargets
+              }
             }
           );
           settleWithCleanupError(cleanupError);

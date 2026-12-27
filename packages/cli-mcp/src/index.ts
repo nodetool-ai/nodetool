@@ -2,14 +2,18 @@ import { Command } from "commander";
 import { registerMcpClientCommands } from "./commands/mcp.js";
 export {
   NATIVE_RELAY_TARGETS,
+  RelaySidecarNodeError,
   findRelay,
   mcpRelayBinary,
   mcpRelayPlatformPackageName,
   relayCandidates,
   relayLaunch,
+  relayProcessEnv,
+  resolveRelayLaunchEnv,
   type McpRelayBinaryOptions,
   type NativeRelayTarget,
   type NativeRelayTargetId,
+  type RelayLaunchOptions,
   type RelaySearchOptions
 } from "./commands/timeline-relay.js";
 
