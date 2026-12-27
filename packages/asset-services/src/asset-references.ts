@@ -522,7 +522,7 @@ function parseJsonPointerSegments(pointer: string): string[] {
 
 function extractPointerAssetReferences(
   pointer: string,
-  value: unknown,
+  value: DocumentJson | undefined,
   hasValue: boolean,
   keys: ReadonlySet<string>,
   target: Set<string>
@@ -548,36 +548,35 @@ function extractPointerAssetReferences(
     (segments.length >= 2 &&
       (last === "-" || /^\d+$/.test(last)) &&
       isAssetReferenceFieldKey(segments[segments.length - 2]!.toLowerCase(), keys));
-  if (matchesTargetKey) {
-    // SAFETY: addIds checks string/array types dynamically before inserting.
-    addIds(value as DocumentJson, target);
+  if (matchesTargetKey && value !== undefined) {
+    addIds(value, target);
   }
 }
 
 function extractJsonPatchAssetReferences(
-  parsed: unknown,
+  parsed: DocumentJson,
   keys: ReadonlySet<string>,
   target: Set<string>
 ): void {
   const ops = Array.isArray(parsed)
     ? parsed
-    : isRecord(parsed) && Array.isArray(parsed["ops"])
+    : isJsonObject(parsed) && Array.isArray(parsed["ops"])
       ? parsed["ops"]
       : null;
   if (!ops) {
     return;
   }
   for (const item of ops) {
-    if (!isRecord(item) || !isString(item["op"])) {
+    if (!isJsonObject(item) || !isJsonString(item["op"])) {
       continue;
     }
     const path = item["path"];
-    if (isString(path)) {
+    if (isJsonString(path)) {
       const hasValue = Object.prototype.hasOwnProperty.call(item, "value");
       extractPointerAssetReferences(path, item["value"], hasValue, keys, target);
     }
     const from = item["from"];
-    if (isString(from)) {
+    if (isJsonString(from)) {
       extractPointerAssetReferences(from, undefined, false, keys, target);
     }
   }
@@ -677,7 +676,10 @@ export function findUndoPayloadAssetReferences(
         }
       }
       if (format === "patch" || format === undefined || format === "delta") {
-        extractJsonPatchAssetReferences(parsed, refKeys, found);
+        if (isRecord(parsed) || Array.isArray(parsed)) {
+          // SAFETY: parsed was narrowed to a record or array of JSON values.
+          extractJsonPatchAssetReferences(parsed as DocumentJson, refKeys, found);
+        }
       }
     } catch {
       // Plain text / unified diff payload — already scanned above.
@@ -692,24 +694,27 @@ export function findUndoPayloadAssetReferences(
     }
   }
   if (format === "patch" || format === undefined || format === "delta") {
-    extractJsonPatchAssetReferences(payload, refKeys, found);
+    if (isRecord(payload) || Array.isArray(payload)) {
+      // SAFETY: payload was narrowed to a record or array of JSON values.
+      extractJsonPatchAssetReferences(payload as DocumentJson, refKeys, found);
+    }
   }
   return found;
 }
 
 function addNormalizedRefSetColumnValues(
-  raw: unknown,
+  raw: string | readonly string[],
   target: Set<string>
 ): void {
-  if (Array.isArray(raw)) {
+  if (!isString(raw)) {
     for (const item of raw) {
-      if (isString(item) && item.length > 0) {
+      if (item.length > 0) {
         target.add(assetIdFromLocator(item) ?? item);
       }
     }
     return;
   }
-  if (!isString(raw) || raw.length === 0) {
+  if (raw.length === 0) {
     return;
   }
   try {
@@ -1485,11 +1490,18 @@ export async function pruneDocumentUndoReferences(
       touched = true;
     }
     if (touched) {
-      removed.push({
+      const removedEntry: {
+        kind: string;
+        documentId: string;
+        projectId?: string;
+      } = {
         kind: hit.kind,
-        documentId: hit.documentId,
-        ...(hit.projectId ? { projectId: hit.projectId } : {})
-      });
+        documentId: hit.documentId
+      };
+      if (hit.projectId) {
+        removedEntry.projectId = hit.projectId;
+      }
+      removed.push(removedEntry);
     }
   }
   await notifyUndoEntriesRemoved(
@@ -1943,7 +1955,15 @@ export async function findSavedDbAssetReferences(
           : undefined;
       const foundRefs = new Set<string>();
       for (const refCol of refSetCols) {
-        addNormalizedRefSetColumnValues(row[refCol], foundRefs);
+        const rawRefSet = row[refCol];
+        if (isString(rawRefSet)) {
+          addNormalizedRefSetColumnValues(rawRefSet, foundRefs);
+        } else if (Array.isArray(rawRefSet)) {
+          addNormalizedRefSetColumnValues(
+            rawRefSet.filter((item): item is string => isString(item)),
+            foundRefs
+          );
+        }
       }
       for (const col of ["forward_payload", "inverse_payload"] as const) {
         const value = row[col];

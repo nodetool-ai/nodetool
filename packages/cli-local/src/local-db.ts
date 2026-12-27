@@ -86,6 +86,11 @@ let pendingSetup: PendingLocalSetup | null = null;
 let forceTerminateRequested = false;
 let setupGeneration = 0;
 
+export type LocalDaemonSqlBatchCallParams = {
+  readonly statements: readonly SqlStatement[];
+  readonly events: readonly WriteEvent[];
+};
+
 /** Minimal `DaemonClient` subset needed to publish `ModelObserver` `WriteEvent`s. */
 export interface LocalDaemonEventFlushClient {
   sqlBatch?(
@@ -94,7 +99,7 @@ export interface LocalDaemonEventFlushClient {
   ): Promise<SqlBatchResult>;
   call?(
     method: string,
-    params?: Record<string, unknown>
+    params?: LocalDaemonSqlBatchCallParams
   ): Promise<{ result: unknown; payload?: Uint8Array }>;
 }
 
@@ -102,7 +107,7 @@ export interface LocalDaemonModelFlushBridgeOptions {
   /** Only flush while `isDaemonDb()` is true. Defaults to `true`. */
   readonly requireDaemonDb?: boolean;
   /** Optional error callback for async flush failures. */
-  readonly onError?: (error: unknown) => void;
+  readonly onError?: (error: Error) => void;
 }
 
 export interface LocalDaemonModelFlushBridge {
@@ -119,11 +124,11 @@ async function publishWriteEventsToDaemon(
   if (events.length === 0) {
     return;
   }
-  if (typeof client.sqlBatch === "function") {
+  if (client.sqlBatch) {
     await client.sqlBatch([], { events });
     return;
   }
-  if (typeof client.call === "function") {
+  if (client.call) {
     await client.call("sql.batch", { statements: [], events: [...events] });
   }
 }
@@ -163,7 +168,7 @@ export function startLocalDaemonModelFlushBridge(
         await publishWriteEventsToDaemon(client, batch);
       } catch (error) {
         if (options.onError) {
-          options.onError(error);
+          options.onError(error instanceof Error ? error : new Error(String(error)));
         }
       }
     });

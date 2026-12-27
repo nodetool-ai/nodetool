@@ -626,12 +626,13 @@ const handleRegistry: FinalizationRegistry<FinalizerToken> | null =
 const INT32_MIN = -2147483648;
 const INT32_MAX = 2147483647;
 
+// SAFETY: ES2024 String.prototype.toWellFormed is present on modern runtimes and optional on older engines.
 const toWellFormedNative = (
   String.prototype as { toWellFormed?: (this: string) => string }
 ).toWellFormed;
 
 function toWellFormedString(text: string): string {
-  if (typeof toWellFormedNative === "function") {
+  if (toWellFormedNative !== undefined) {
     return toWellFormedNative.call(text);
   }
   let out = "";
@@ -729,8 +730,17 @@ function readExtraOutput(instance: EmscriptenExtraInstance, handlePtr: number): 
   return instance.UTF8ToString(outPtr, outLen);
 }
 
+function isNumberValue(value: number): boolean {
+  return (
+    Number.isFinite(value) ||
+    Number.isNaN(value) ||
+    value === Infinity ||
+    value === -Infinity
+  );
+}
+
 function toNonNegativeBigInt(value: number, name: string): bigint {
-  if (typeof value !== "number") {
+  if (!isNumberValue(value)) {
     throw new TypeError(`${name} must be a non-negative integer`);
   }
   if (!Number.isSafeInteger(value) || value < 0) {
@@ -747,7 +757,7 @@ function toInt32OrDefault(
   if (value === undefined) {
     return defaultVal;
   }
-  if (typeof value !== "number") {
+  if (!isNumberValue(value)) {
     throw new TypeError(`${name} must be an integer`);
   }
   if (!Number.isInteger(value) || value < INT32_MIN || value > INT32_MAX) {

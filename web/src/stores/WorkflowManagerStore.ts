@@ -884,7 +884,9 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
         let finalUpdatedAt = outcome.updatedAt;
         let finalEtag: string | undefined;
         if (extraKeysChanged) {
-          const updatedRow = (await trpcClient.workflows.update.mutate({
+          const updatePayload: Parameters<
+            typeof trpcClient.workflows.update.mutate
+          >[0] = {
             id: workflow.id,
             name: nextName,
             access: currentWorkflow.access ?? workflow.access ?? "private",
@@ -895,12 +897,16 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
             tool_name: currentWorkflow.tool_name ?? workflow.tool_name,
             package_name: currentWorkflow.package_name ?? workflow.package_name,
             html_app: currentWorkflow.html_app ?? workflow.html_app,
-            ...(currentWorkflow.project_id || workflow.project_id
-              ? { project_id: currentWorkflow.project_id ?? workflow.project_id }
-              : {}),
             expected_updated_at: outcome.updatedAt,
             editing_instance: editingInstanceFor("workflow", workflow.id)
-          })) as Workflow;
+          };
+          const projectId = currentWorkflow.project_id || workflow.project_id;
+          if (projectId) {
+            updatePayload.project_id = projectId;
+          }
+          const updatedRow = (await trpcClient.workflows.update.mutate(
+            updatePayload
+          )) as Workflow;
           finalUpdatedAt = updatedRow.updated_at ?? finalUpdatedAt;
           finalEtag = updatedRow.etag ?? undefined;
           mergeBases.set(workflow.id, {

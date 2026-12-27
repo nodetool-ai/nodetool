@@ -1937,9 +1937,9 @@ export function registerPhase6McpParityTools(
         device: isString(instrumentSettings["device"])
           ? instrumentSettings["device"]
           : instrumentName,
-        ...(isString(instrumentSettings["type"])
-          ? {}
-          : { type: "juce" })
+        type: isString(instrumentSettings["type"])
+          ? instrumentSettings["type"]
+          : "juce"
       };
 
       return commitTimelineOps(

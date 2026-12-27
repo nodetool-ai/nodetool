@@ -651,13 +651,18 @@ async function recordAssetByteReplacementLiveRevision(args: {
         const rawKind = row["kind"];
         if (rawKind === "model3d" || rawKind === "text-document") {
           trackedKinds.add(rawKind);
-          removedUndoDocs.push({
+          const removedDoc: {
+            kind: string;
+            documentId: string;
+            projectId?: string;
+          } = {
             kind: rawKind,
-            documentId: args.asset.id,
-            ...(args.asset.project_id
-              ? { projectId: args.asset.project_id }
-              : {})
-          });
+            documentId: args.asset.id
+          };
+          if (args.asset.project_id) {
+            removedDoc.projectId = args.asset.project_id;
+          }
+          removedUndoDocs.push(removedDoc);
         }
       }
       await executeRawQuery(

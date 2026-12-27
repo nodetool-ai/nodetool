@@ -195,7 +195,7 @@ interface InFlightMutation {
 
 type CatchUpResult =
   | { readonly ok: true }
-  | { readonly ok: false; readonly error: unknown };
+  | { readonly ok: false; readonly error: Error };
 
 interface DeltaEntryWithOptionalHistory {
   readonly history?: DocumentHistorySummary;
@@ -1462,13 +1462,7 @@ export class OptimisticDocumentSession<TDoc = unknown> {
       this.recordSettledMutationId(event.mutationId);
     }
     this.updateMirrorsOnRemoteTransition({
-      transitionType: event.transitionType as
-        | "apply"
-        | "undo"
-        | "redo"
-        | "legacy_save"
-        | "checkpoint"
-        | undefined,
+      transitionType: event.transitionType,
       mutationId: event.mutationId,
       writerInstance: event.writerInstance,
       delta: event.delta,
@@ -1585,8 +1579,10 @@ export class OptimisticDocumentSession<TDoc = unknown> {
         await this.executeCatchUp();
         return { ok: true };
       } catch (error) {
+        const normalizedError =
+          error instanceof Error ? error : new Error(String(error));
         if (this.disposed) {
-          return { ok: false, error };
+          return { ok: false, error: normalizedError };
         }
         const nonRetryable =
           isDocumentBackendError(error) && error.code !== "unavailable";
@@ -1597,7 +1593,7 @@ export class OptimisticDocumentSession<TDoc = unknown> {
             this.confirmedAdvancedAfterReset = false;
             this.handle.finishReplay();
           }
-          return { ok: false, error };
+          return { ok: false, error: normalizedError };
         }
         attempt += 1;
         const delayMs = this.retryBaseDelayMs * Math.pow(2, attempt - 1);
@@ -1663,10 +1659,10 @@ export class OptimisticDocumentSession<TDoc = unknown> {
           const pendingEntries = since.deltas.filter(
             (entry) => entry.revision > this.confirmedRevision
           );
-          const allHavePerEntryHistory = pendingEntries.every(
-            (entry) =>
-              (entry as DeltaEntryWithOptionalHistory).history !== undefined
-          );
+          const allHavePerEntryHistory = pendingEntries.every((entry) => {
+            // SAFETY: Delta entries may carry an optional per-transition history summary from supporting servers.
+            return (entry as DeltaEntryWithOptionalHistory).history !== undefined;
+          });
           const singleFinalEntry =
             pendingEntries.length === 1 &&
             pendingEntries[0].revision === since.currentRevision;
@@ -1716,6 +1712,7 @@ export class OptimisticDocumentSession<TDoc = unknown> {
               }
             }
             if (canUpdateMirrorsAccurately) {
+              // SAFETY: Delta entries may carry an optional per-transition history summary from supporting servers.
               const entryHistory =
                 (entry as DeltaEntryWithOptionalHistory).history ??
                 (singleFinalEntry ? since.history : undefined);
@@ -2601,7 +2598,7 @@ export class OptimisticDocumentSession<TDoc = unknown> {
     this.handle.resetConfirmed(doc);
   }
 
-  private emitRecoveryError(entry: QueuedMutation, error: unknown): void {
+  private emitRecoveryError(entry: QueuedMutation, error: Error): void {
     const reason =
       isDocumentBackendError(error) && error.code !== "unavailable"
         ? (error.conflictCode ?? "validation")
@@ -2611,7 +2608,7 @@ export class OptimisticDocumentSession<TDoc = unknown> {
       idSeed: entry.kind === "op" || entry.kind === "batch" ? entry.idSeed : undefined,
       label: entry.label,
       reason,
-      message: error instanceof Error ? error.message : String(error)
+      message: error.message
     });
   }
 

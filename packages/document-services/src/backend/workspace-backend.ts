@@ -1263,12 +1263,19 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
             });
             await this.runAdmitRefs(kind, now.id, attach.toAdmit);
 
-            const committed = await this.persistence.commitMutation({
-              ...baseCommitArgs,
-              nextDocument: effectiveNextDoc,
-              nextDocumentJson: effectiveNextJson,
-              ...(prepared ? { prepared: prepared.token } : {})
-            });
+            const commitArgs: CommitLiveMutationArgs = prepared
+              ? {
+                  ...baseCommitArgs,
+                  nextDocument: effectiveNextDoc,
+                  nextDocumentJson: effectiveNextJson,
+                  prepared: prepared.token
+                }
+              : {
+                  ...baseCommitArgs,
+                  nextDocument: effectiveNextDoc,
+                  nextDocumentJson: effectiveNextJson
+                };
+            const committed = await this.persistence.commitMutation(commitArgs);
 
             const outcome: DocumentMutationOutcome = {
               kind,
@@ -1543,12 +1550,19 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
           });
           await this.runAdmitRefs(kind, now.id, attach.toAdmit);
 
-          const committed = await this.persistence.commitMutation({
-            ...baseCommitArgs,
-            nextDocument: effectiveNextDoc,
-            nextDocumentJson: effectiveNextJson,
-            ...(prepared ? { prepared: prepared.token } : {})
-          });
+          const commitArgs: CommitLiveMutationArgs = prepared
+            ? {
+                ...baseCommitArgs,
+                nextDocument: effectiveNextDoc,
+                nextDocumentJson: effectiveNextJson,
+                prepared: prepared.token
+              }
+            : {
+                ...baseCommitArgs,
+                nextDocument: effectiveNextDoc,
+                nextDocumentJson: effectiveNextJson
+              };
+          const committed = await this.persistence.commitMutation(commitArgs);
 
           const outcome: DocumentMutationOutcome = {
             kind,
@@ -1782,12 +1796,19 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
           });
           await this.runAdmitRefs(kind, now.id, attach.toAdmit);
 
-          const committed = await this.persistence.commitMutation({
-            ...baseCommitArgs,
-            nextDocument: effectiveNextDoc,
-            nextDocumentJson: effectiveNextJson,
-            ...(prepared ? { prepared: prepared.token } : {})
-          });
+          const commitArgs: CommitLiveMutationArgs = prepared
+            ? {
+                ...baseCommitArgs,
+                nextDocument: effectiveNextDoc,
+                nextDocumentJson: effectiveNextJson,
+                prepared: prepared.token
+              }
+            : {
+                ...baseCommitArgs,
+                nextDocument: effectiveNextDoc,
+                nextDocumentJson: effectiveNextJson
+              };
+          const committed = await this.persistence.commitMutation(commitArgs);
 
           const outcome: DocumentMutationOutcome = {
             kind,
@@ -2102,12 +2123,19 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
           });
           await this.runAdmitRefs(kind, now.id, attach.toAdmit);
 
-          const committed = await this.persistence.commitMutation({
-            ...baseCommitArgs,
-            nextDocument: effectiveNextDoc,
-            nextDocumentJson: effectiveNextJson,
-            ...(prepared ? { prepared: prepared.token } : {})
-          });
+          const commitArgs: CommitLiveMutationArgs = prepared
+            ? {
+                ...baseCommitArgs,
+                nextDocument: effectiveNextDoc,
+                nextDocumentJson: effectiveNextJson,
+                prepared: prepared.token
+              }
+            : {
+                ...baseCommitArgs,
+                nextDocument: effectiveNextDoc,
+                nextDocumentJson: effectiveNextJson
+              };
+          const committed = await this.persistence.commitMutation(commitArgs);
 
           const outcome: DocumentMutationOutcome = {
             kind,
