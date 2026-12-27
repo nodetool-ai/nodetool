@@ -604,7 +604,7 @@ function createRequireForAnchor(anchor: string | URL): NodeRequire | null {
     return createRequire(anchor);
   } catch (error) {
     const code = error instanceof Error && hasErrnoCode(error) ? error.code : undefined;
-    if (code !== "ERR_INVALID_ARG_VALUE" || typeof anchor !== "string") {
+    if (code !== "ERR_INVALID_ARG_VALUE" || anchor instanceof URL) {
       throw error;
     }
     if (anchor.includes("\\")) {
