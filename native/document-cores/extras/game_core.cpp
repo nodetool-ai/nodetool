@@ -2170,6 +2170,10 @@ bool applyGameDelta(Ordered& doc, bool /*wrapped*/, const Ordered& delta, OpErro
             }
         }
     }
+    if (!validateGameDocumentStructure(doc, err)) {
+        err.code = "invalid_delta";
+        return false;
+    }
     return true;
 }
 

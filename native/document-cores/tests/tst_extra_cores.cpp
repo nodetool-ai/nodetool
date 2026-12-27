@@ -661,6 +661,27 @@ void testCAbiAndLocaleParity(TestContext& ctx) {
     (void)std::setlocale(LC_NUMERIC, savedLocale.c_str());
 }
 
+void testCarbonCrit7GameDeltaValidation(TestContext& ctx) {
+    ExtraDocumentCore core(ExtraDocumentKind::Game);
+    const std::string initDoc =
+        R"({"version":1,"entrySceneId":"s1","scenes":[{"id":"s1","name":"One","entities":[]},{"id":"s2","name":"Two","entities":[]}],"assets":{}})";
+    ctx.expectTrue("crit7 game init ok", core.init(initDoc).ok);
+    const std::int64_t revBefore = core.revision();
+    const std::string snapBefore = core.getSnapshot(0);
+
+    // Removing entrySceneId via delta must fail with invalid_delta without mutating state.
+    const auto rmEntry = core.applyDelta(R"({"kind":"game","scenes":{"removed":["s1"]}})");
+    ctx.expectTrue("crit7 game delta rejects removing entrySceneId", !rmEntry.ok && rmEntry.errorCode == "invalid_delta");
+    ctx.expectTrue("crit7 game delta entrySceneId rev unchanged", core.revision() == revBefore);
+    ctx.expectEq("crit7 game delta entrySceneId snap unchanged", core.getSnapshot(0), snapBefore);
+
+    // Removing all scenes via delta must fail with invalid_delta without mutating state.
+    const auto rmAll = core.applyDelta(R"({"kind":"game","scenes":{"removed":["s1","s2"]}})");
+    ctx.expectTrue("crit7 game delta rejects empty scenes", !rmAll.ok && rmAll.errorCode == "invalid_delta");
+    ctx.expectTrue("crit7 game delta empty scenes rev unchanged", core.revision() == revBefore);
+    ctx.expectEq("crit7 game delta empty scenes snap unchanged", core.getSnapshot(0), snapBefore);
+}
+
 } // namespace
 
 int main() {
@@ -675,6 +696,7 @@ int main() {
         {"testTextDocumentCore", testTextDocumentCore},
         {"testPrepareRollbackAndStrictJson", testPrepareRollbackAndStrictJson},
         {"testCAbiAndLocaleParity", testCAbiAndLocaleParity},
+        {"testCarbonCrit7GameDeltaValidation", testCarbonCrit7GameDeltaValidation},
     };
     for (const auto& [name, fn] : tests) {
         try {

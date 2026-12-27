@@ -33,6 +33,7 @@ import {
   createScriptLiveSession,
   dispatchScriptLiveResourceChange,
   getScriptLiveSession,
+  resourceChangeToScriptChangeEvent,
   scriptDraftToLiveDocument,
   type ScriptLiveDocument,
   type ScriptLiveSession
@@ -727,5 +728,153 @@ describe("scriptLiveSession + ScriptStore (real script.wasm)", () => {
     await s.flush();
     expect(useScriptStore.getState().scripts[SCRIPT_ID]?.title).toBe("Pilot");
     s.dispose();
+  });
+
+  it("CARBON-CRIT-2: resetConfirmed swaps both handles and emits corrective delta with and without pending ops", async () => {
+    const core = await loadScriptWasmCore();
+    const initialDoc: ScriptLiveDocument = {
+      name: "V1",
+      cast: [],
+      sections: [
+        {
+          id: "sec_1",
+          title: "Act 1",
+          lines: [{ id: "line_1", text: "Original", speakerId: null, takes: [] }]
+        }
+      ]
+    };
+    const snapshotDoc: ScriptLiveDocument = {
+      name: "V2",
+      cast: [],
+      sections: [
+        {
+          id: "sec_1",
+          title: "Act 1",
+          lines: [{ id: "line_1", text: "From Snapshot", speakerId: null, takes: [] }]
+        }
+      ]
+    };
+
+    // pending.length === 0: beginReplayFromConfirmed() -> resetConfirmed() -> finishReplay()
+    const h0 = new WasmScriptOptimisticHandle(core, initialDoc);
+    h0.beginReplayFromConfirmed();
+    h0.resetConfirmed(snapshotDoc);
+    const delta0 = h0.finishReplay() as ScriptDocumentDelta | undefined;
+    expect(h0.getConfirmedDoc().sections[0]?.lines[0]?.text).toBe("From Snapshot");
+    expect(h0.getOptimisticDoc().sections[0]?.lines[0]?.text).toBe("From Snapshot");
+    expect(delta0?.kind).toBe("script");
+    expect(delta0?.meta?.set?.["name"]).toBe("V2");
+    expect(delta0?.lines?.fields?.find((f) => f.id === "line_1")?.set?.["text"]).toBe(
+      "From Snapshot"
+    );
+    h0.dispose();
+
+    // pending.length > 0: pending op replays onto reset snapshot and emits combined delta
+    const h1 = new WasmScriptOptimisticHandle(core, initialDoc);
+    h1.beginReplayFromConfirmed();
+    h1.resetConfirmed(snapshotDoc);
+    const replayed = h1.applyOptimisticMutation({
+      kind: "op",
+      op: { op: "setScriptMeta", name: "V2 Pending" },
+      idSeed: "seed-pending"
+    });
+    expect(replayed.ok).toBe(true);
+    const delta1 = h1.finishReplay() as ScriptDocumentDelta | undefined;
+    expect(h1.getOptimisticDoc().name).toBe("V2 Pending");
+    expect(h1.getOptimisticDoc().sections[0]?.lines[0]?.text).toBe("From Snapshot");
+    expect(delta1?.meta?.set?.["name"]).toBe("V2 Pending");
+    expect(delta1?.lines?.fields?.find((f) => f.id === "line_1")?.set?.["text"]).toBe(
+      "From Snapshot"
+    );
+    h1.dispose();
+
+    // Direct resetConfirmed() before beginReplayFromConfirmed() preserves pre-reset optimistic snapshot
+    const h2 = new WasmScriptOptimisticHandle(core, initialDoc);
+    h2.resetConfirmed(snapshotDoc);
+    h2.beginReplayFromConfirmed();
+    const delta2 = h2.finishReplay() as ScriptDocumentDelta | undefined;
+    expect(delta2?.meta?.set?.["name"]).toBe("V2");
+    expect(delta2?.lines?.fields?.find((f) => f.id === "line_1")?.set?.["text"]).toBe(
+      "From Snapshot"
+    );
+    h2.dispose();
+  });
+
+  it("CARBON-CRIT-2: unversioned script resource_change reconciles active live session", async () => {
+    const getSnapshotSpy = jest.spyOn(backend, "getSnapshot");
+    const getDeltasSpy = jest.spyOn(backend, "getDeltasSince");
+    session = await mountLiveScript(backend);
+    expect(session.getConfirmedRevision()).toBe(0);
+
+    // Mutate server side directly without emitting a versioned WS delta
+    await backend.applyOp({
+      userId: "other",
+      kind: "script",
+      id: SCRIPT_ID,
+      mutationId: "legacy-m1",
+      expectedRevision: 0,
+      op: { op: "setScriptMeta", name: "Legacy Saved" }
+    });
+
+    handleResourceChange({
+      type: "resource_change",
+      event: "updated",
+      resource_type: "script",
+      resource: { id: SCRIPT_ID }
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await session.flush();
+
+    expect(getDeltasSpy).toHaveBeenCalled();
+    expect(getSnapshotSpy).toHaveBeenCalled();
+    expect(session.getConfirmedDoc()?.name).toBe("Legacy Saved");
+    expect(session.getOptimisticDoc()?.name).toBe("Legacy Saved");
+  });
+
+  it("CARBON-CRIT-8: resourceChangeToScriptChangeEvent forwards transition_type and preserves undo mirror", async () => {
+    const event = resourceChangeToScriptChangeEvent({
+      type: "resource_change",
+      event: "updated",
+      resource_type: "script",
+      resource: { id: SCRIPT_ID },
+      revision: 2,
+      base_revision: 1,
+      transition_type: "apply",
+      mutation_id: "m-remote",
+      writer_instance: "peer-inst",
+      delta: { kind: "script", meta: { set: { name: "Remote Title" }, unset: [] } }
+    });
+    expect(event?.transitionType).toBe("apply");
+
+    session = await mountLiveScript(backend);
+    useScriptStore.getState().setTitle(SCRIPT_ID, "Local Title");
+    await session.flush();
+    expect(session.getStateSnapshot()?.confirmedUndoMirrorDepth).toBe(1);
+
+    const revBefore = session.getConfirmedRevision();
+    handleResourceChange({
+      type: "resource_change",
+      event: "updated",
+      resource_type: "script",
+      resource: { id: SCRIPT_ID },
+      revision: revBefore + 1,
+      base_revision: revBefore,
+      transition_type: "apply",
+      mutation_id: "m-remote-2",
+      writer_instance: "peer-inst",
+      delta: { kind: "script", meta: { set: { name: "Peer Title" }, unset: [] } },
+      history: {
+        canUndo: true,
+        canRedo: false,
+        undoLabel: "Peer Edit",
+        redoLabel: "",
+        undoDepth: 2,
+        redoDepth: 0,
+        topUndoSeq: 2,
+        topUndoMutationId: "m-remote-2"
+      }
+    });
+    expect(session.getStateSnapshot()?.confirmedUndoMirrorDepth).toBe(2);
+    expect(useScriptStore.getState().scripts[SCRIPT_ID]?.title).toBe("Peer Title");
   });
 });

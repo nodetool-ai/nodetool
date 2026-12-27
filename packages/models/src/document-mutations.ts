@@ -36,15 +36,26 @@ export type LiveHistoryRemovedListener = (info: {
 }) => void;
 
 let liveHistoryRemovedListener: LiveHistoryRemovedListener | null = null;
+const liveHistoryRemovedListeners = new Set<LiveHistoryRemovedListener>();
 
-/** Register (or clear) the host callback invoked when live history rows are deleted. */
+/** Register (or clear) the legacy single-slot host callback invoked when live history rows are deleted. */
 export function setLiveHistoryRemovedListener(
   listener: LiveHistoryRemovedListener | null
 ): void {
   liveHistoryRemovedListener = listener;
 }
 
-/** Notify the registered host callback that undo entries may have been orphaned. */
+/** Subscribe a host callback invoked when live history rows are deleted. Returns an unsubscribe function. */
+export function addLiveHistoryRemovedListener(
+  listener: LiveHistoryRemovedListener
+): () => void {
+  liveHistoryRemovedListeners.add(listener);
+  return () => {
+    liveHistoryRemovedListeners.delete(listener);
+  };
+}
+
+/** Notify registered host callbacks that undo entries may have been orphaned. */
 export function notifyLiveHistoryRemoved(info: {
   readonly kind: string;
   readonly documentIds: readonly string[];
@@ -55,6 +66,9 @@ export function notifyLiveHistoryRemoved(info: {
     return;
   }
   liveHistoryRemovedListener?.(info);
+  for (const listener of [...liveHistoryRemovedListeners]) {
+    listener(info);
+  }
 }
 
 /** The stored result of one save. */

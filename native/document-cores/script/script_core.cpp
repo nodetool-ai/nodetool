@@ -238,6 +238,31 @@ bool validateVoiceBinding(const Ordered& val) {
     return true;
 }
 
+bool validateLineTakes(const Ordered& line, std::string& errorOut) {
+    const auto takesIt = line.find("takes");
+    if (takesIt == line.end()) {
+        return true;
+    }
+    if (!takesIt->is_array()) {
+        errorOut = "Script line takes must be an array";
+        return false;
+    }
+    std::unordered_set<std::string> takeIds;
+    for (const auto& take : *takesIt) {
+        if (!take.is_object()) {
+            errorOut = "Each script take must be an object";
+            return false;
+        }
+        const auto tidIt = take.find("id");
+        if (tidIt == take.end() || !tidIt->is_string() || trimCopy(tidIt->get<std::string>()).empty() ||
+            !takeIds.insert(tidIt->get<std::string>()).second) {
+            errorOut = "Each script take requires a unique non-empty id";
+            return false;
+        }
+    }
+    return true;
+}
+
 bool validateScriptInnerDocument(const Ordered& doc, std::string& errorOut) {
     if (!doc.is_object()) {
         errorOut = "Script document must be a JSON object";
@@ -281,25 +306,8 @@ bool validateScriptInnerDocument(const Ordered& doc, std::string& errorOut) {
                 errorOut = "Each script line requires a unique non-empty id";
                 return false;
             }
-            const auto takesIt = line.find("takes");
-            if (takesIt != line.end()) {
-                if (!takesIt->is_array()) {
-                    errorOut = "Script line takes must be an array";
-                    return false;
-                }
-                std::unordered_set<std::string> takeIds;
-                for (const auto& take : *takesIt) {
-                    if (!take.is_object()) {
-                        errorOut = "Each script take must be an object";
-                        return false;
-                    }
-                    const auto tidIt = take.find("id");
-                    if (tidIt == take.end() || !tidIt->is_string() || trimCopy(tidIt->get<std::string>()).empty() ||
-                        !takeIds.insert(tidIt->get<std::string>()).second) {
-                        errorOut = "Each script take requires a unique non-empty id";
-                        return false;
-                    }
-                }
+            if (!validateLineTakes(line, errorOut)) {
+                return false;
             }
         }
     }
@@ -1537,6 +1545,10 @@ OpExecResult execAddScriptSection(
             if (trimCopy(lid).empty() || !addedIds.insert(lid).second || findLinePosition(inner, lid).found) {
                 return makeOpError("duplicate_id", "Invalid or duplicate script line id in addScriptSection.lines");
             }
+            std::string takesErr;
+            if (!validateLineTakes(line, takesErr)) {
+                return makeOpError("invalid_argument", std::move(takesErr));
+            }
             linesArr.push_back(line);
         }
     } else if (lineIdIt != op.end()) {
@@ -1701,6 +1713,10 @@ OpExecResult execSetScriptSectionLines(Ordered& doc, bool wrapped, const Ordered
         const std::string lid = getStringOr(line, "id");
         if (trimCopy(lid).empty() || !newIds.insert(lid).second || otherLineIds.find(lid) != otherLineIds.end()) {
             return makeOpError("duplicate_id", "Invalid or duplicate script line id in setScriptSectionLines");
+        }
+        std::string takesErr;
+        if (!validateLineTakes(line, takesErr)) {
+            return makeOpError("invalid_argument", std::move(takesErr));
         }
     }
 
@@ -2636,6 +2652,16 @@ bool ScriptDocumentCore::applyOpPrepared(
     Ordered inverseDelta = Ordered::object();
     std::int64_t nextRevision = revision_;
     if (res.changed) {
+        if (!savejson::checkDepth(working, savejson::kMaxJsonDepth)) {
+            const ScriptOpOutcome err = makeOutcomeError(
+                "invalid_document",
+                "Resulting document exceeds maximum JSON nesting depth",
+                revision_);
+            if (prepare != nullptr) {
+                prepare(err, ctx);
+            }
+            return false;
+        }
         if (revision_ == std::numeric_limits<std::int64_t>::max()) {
             const ScriptOpOutcome err = makeOutcomeError("invalid_argument", "Script revision overflow", revision_);
             if (prepare != nullptr) {
@@ -2746,6 +2772,16 @@ bool ScriptDocumentCore::applyBatchPrepared(
     const bool netChanged = anyChanged && (working != doc_);
     std::int64_t nextRevision = revision_;
     if (netChanged) {
+        if (!savejson::checkDepth(working, savejson::kMaxJsonDepth)) {
+            const ScriptOpOutcome err = makeOutcomeError(
+                "invalid_document",
+                "Resulting document exceeds maximum JSON nesting depth",
+                revision_);
+            if (prepare != nullptr) {
+                prepare(err, ctx);
+            }
+            return false;
+        }
         if (revision_ == std::numeric_limits<std::int64_t>::max()) {
             const ScriptOpOutcome err = makeOutcomeError("invalid_argument", "Script revision overflow", revision_);
             if (prepare != nullptr) {
@@ -3140,6 +3176,9 @@ bool ScriptDocumentCore::applyDeltaPrepared(
     std::string validationErr;
     if (!validateScriptInnerDocument(innerDocConstRef(working, wrapped_), validationErr)) {
         return failDelta("invalid_document", std::move(validationErr));
+    }
+    if (!savejson::checkDepth(working, savejson::kMaxJsonDepth)) {
+        return failDelta("invalid_document", "Resulting document exceeds maximum JSON nesting depth");
     }
 
     const bool changed = (working != doc_);

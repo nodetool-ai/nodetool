@@ -60,6 +60,7 @@ import {
   dispatchTimelineLiveResourceChange,
   getTimelineLiveSession,
   reconcileAllTimelineLiveSessions,
+  resourceChangeToTimelineChangeEvent,
   timelineStateToLiveDocument,
   type TimelineLiveDocument,
   type TimelineLiveSession
@@ -1230,6 +1231,56 @@ describe("TimelineLiveSession + TimelineStore (real timeline.wasm)", () => {
         .tracks.find((t) => t.id === midiTrackId);
       expect(midiTrack?.instrument).toEqual(DEFAULT_TIMELINE_INSTRUMENT);
       expect(backend.getConfirmedDoc().tempo).toEqual(DEFAULT_TEMPO);
+    } finally {
+      store.getState().detachLiveSession();
+      backend.dispose();
+    }
+  });
+
+  it("CARBON-CRIT-8: resourceChangeToTimelineChangeEvent and TimelineLiveSession.reconcile forward transitionType and preserve undo mirror", async () => {
+    const event = resourceChangeToTimelineChangeEvent({
+      type: "resource_change",
+      event: "updated",
+      resource_type: "timelinesequence",
+      resource: { id: "tl-transition-8" },
+      revision: 2,
+      base_revision: 1,
+      transition_type: "apply",
+      mutation_id: "tl-remote",
+      writer_instance: "peer-inst",
+      delta: { kind: "timeline", meta: { set: { name: "Remote" }, unset: [] } }
+    });
+    expect(event?.transitionType).toBe("apply");
+
+    const { store, backend, session } = await setupLiveTimelineStore();
+    try {
+      store.getState().addMarker({
+        timeMs: 1000,
+        label: "Local"
+      });
+      await session.flush();
+      expect(session.getStateSnapshot()?.confirmedUndoMirrorDepth).toBe(1);
+
+      const revBefore = session.getConfirmedRevision();
+      const remoteOutcome = await backend.applyOp({
+        userId: "peer",
+        kind: "timeline",
+        id: session.sequenceId,
+        mutationId: "tl-remote-op",
+        editingInstance: "peer-inst",
+        expectedRevision: revBefore,
+        op: {
+          op: "markers.add",
+          id: "mk_peer",
+          timeMs: 2000,
+          label: "Peer"
+        }
+      });
+
+      // Simulate missed WS frame and catch up via reconcile() (which must forward entry.transitionType)
+      await session.reconcile();
+      expect(session.getConfirmedRevision()).toBe(remoteOutcome.revision);
+      expect(session.getStateSnapshot()?.confirmedUndoMirrorDepth).toBe(2);
     } finally {
       store.getState().detachLiveSession();
       backend.dispose();

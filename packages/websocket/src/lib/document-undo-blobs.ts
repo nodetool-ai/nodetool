@@ -634,6 +634,8 @@ export async function externalizeSketchLayerBlobs<TDoc>(
 const BLOB_HASH_KEYS = new Set([
   "sha256",
   "blobSha256",
+  "blobHash",
+  "hash",
   "beforeSha256",
   "afterSha256",
   "beforeBlobSha256",

@@ -37,7 +37,9 @@ import {
   diffExtraDocuments,
   dispatchExtraLiveResourceChange,
   getExtraLiveSession,
+  isModel3dAssetEnvelope,
   loadExtraWasmModule,
+  resourceChangeToExtraChangeEvent,
   type ExtraLiveDocumentKind
 } from "../extraDocumentLiveSession";
 import {
@@ -1216,5 +1218,321 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
       removed: ["old_sprite"],
       upserted: { hero: { assetId: "a3" } }
     });
+  });
+
+  it("CARBON-CRIT-2: WasmExtraOptimisticHandle.resetConfirmed swaps both handles and model3d envelopes with and without pending ops", async () => {
+    const emptyEnvelope = {
+      id: "m3d-1",
+      name: "Model V1",
+      content_type: "model/gltf-binary",
+      workspace_path: "models/m1.glb",
+      scene: { version: 1, objects: [], selectedTarget: null }
+    };
+    const populatedEnvelope = {
+      id: "m3d-1",
+      name: "Model V2",
+      content_type: "model/gltf-binary",
+      workspace_path: "models/m1.glb",
+      scene: {
+        version: 1,
+        objects: [
+          {
+            id: "cube_1",
+            kind: "box",
+            name: "Cube 1",
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            color: "#ff0000",
+            visible: true
+          }
+        ],
+        selectedTarget: null
+      }
+    };
+
+    // pending.length === 0 (model3d envelope)
+    const hm0 = new WasmExtraOptimisticHandle<Record<string, unknown>>(
+      "model3d",
+      core,
+      emptyEnvelope
+    );
+    hm0.beginReplayFromConfirmed();
+    hm0.resetConfirmed(populatedEnvelope);
+    const delta0 = hm0.finishReplay() as {
+      kind: string;
+      objects?: { upserted?: Array<{ id: string; name: string }> };
+    };
+    expect((hm0.getConfirmedDoc()["name"] as string)).toBe("Model V2");
+    expect((hm0.getOptimisticDoc()["name"] as string)).toBe("Model V2");
+    expect(
+      ((hm0.getOptimisticDoc()["scene"] as { objects: Array<{ id: string }> }).objects[0]?.id)
+    ).toBe("cube_1");
+    expect(delta0?.kind).toBe("model3d");
+    expect(delta0?.objects?.upserted?.[0]?.id).toBe("cube_1");
+    hm0.dispose();
+
+    // pending.length > 0 (model3d envelope)
+    const hm1 = new WasmExtraOptimisticHandle<Record<string, unknown>>(
+      "model3d",
+      core,
+      emptyEnvelope
+    );
+    hm1.beginReplayFromConfirmed();
+    hm1.resetConfirmed(populatedEnvelope);
+    const replayed = hm1.applyOptimisticMutation({
+      kind: "op",
+      op: { op: "rename_object", target: "cube_1", name: "Cube Pending" },
+      idSeed: "m3d-pending"
+    });
+    expect(replayed.ok).toBe(true);
+    const delta1 = hm1.finishReplay() as {
+      kind: string;
+      objects?: { upserted?: Array<{ id: string; name: string }> };
+    };
+    expect(
+      ((hm1.getOptimisticDoc()["scene"] as { objects: Array<{ name: string }> }).objects[0]?.name)
+    ).toBe("Cube Pending");
+    expect(delta1?.objects?.upserted?.[0]?.name).toBe("Cube Pending");
+    hm1.dispose();
+
+    // Direct resetConfirmed() before beginReplayFromConfirmed() (text-document)
+    const ht = new WasmExtraOptimisticHandle<Record<string, unknown>>(
+      "text-document",
+      core,
+      { text: "alpha" }
+    );
+    ht.resetConfirmed({ text: "beta" });
+    ht.beginReplayFromConfirmed();
+    const deltaText = ht.finishReplay() as {
+      kind: string;
+      unifiedDiff?: string;
+    };
+    expect(ht.getConfirmedDoc()["text"]).toBe("beta");
+    expect(ht.getOptimisticDoc()["text"]).toBe("beta");
+    expect(deltaText?.kind).toBe("text-document");
+    expect(deltaText?.unifiedDiff).toContain("-alpha");
+    expect(deltaText?.unifiedDiff).toContain("+beta");
+    ht.dispose();
+  });
+
+  it("CARBON-CRIT-2: unversioned resource_change reconciles active extra live sessions", async () => {
+    const docId = "txt-legacy-reconcile";
+    const { backend, state } = createRealWasmFakeBackend(
+      "text-document",
+      core,
+      { text: "initial" },
+      () => 1
+    );
+    const getSnapshotSpy = jest.spyOn(backend, "getSnapshot");
+    const getDeltasSpy = jest.spyOn(backend, "getDeltasSince");
+    const session = createExtraDocumentLiveSession({
+      kind: "text-document",
+      documentId: docId,
+      initialDocument: { text: "initial" },
+      backend,
+      loadExtraCore: async () => core
+    });
+    await session.ready;
+
+    state.doc = { text: "legacy updated" };
+    state.revision = 1;
+
+    handleResourceChange({
+      type: "resource_change",
+      event: "updated",
+      resource_type: "text-document",
+      resource: { id: docId }
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await session.flush();
+
+    expect(getDeltasSpy).toHaveBeenCalled();
+    expect(getSnapshotSpy).toHaveBeenCalled();
+    expect((session.getConfirmedDoc() as { text: string }).text).toBe(
+      "legacy updated"
+    );
+    expect((session.getOptimisticDoc() as { text: string }).text).toBe(
+      "legacy updated"
+    );
+    session.dispose();
+  });
+
+  it("CARBON-CRIT-4: model3d envelope detection stays stable across empty -> non-empty objects and preserves metadata.scene / metadata.model3d_scene", () => {
+    const bareScene = { version: 1, objects: [], selectedTarget: null };
+    expect(isModel3dAssetEnvelope(bareScene)).toBe(false);
+
+    const emptyEnv = {
+      id: "asset-m3d",
+      name: "Asset",
+      content_type: "model/gltf-binary",
+      workspace_path: "models/a.glb",
+      scene: { version: 1, objects: [], selectedTarget: null }
+    };
+    const populatedEnv = {
+      ...emptyEnv,
+      scene: {
+        version: 1,
+        objects: [
+          {
+            id: "obj_1",
+            kind: "box",
+            name: "Box",
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            color: "#ffffff",
+            visible: true
+          }
+        ],
+        selectedTarget: null
+      }
+    };
+    expect(isModel3dAssetEnvelope(emptyEnv)).toBe(true);
+    expect(isModel3dAssetEnvelope(populatedEnv)).toBe(true);
+    // Even if a legacy payload includes top-level objects alongside envelope fields, it must not flap.
+    expect(
+      isModel3dAssetEnvelope({ ...populatedEnv, objects: [{ id: "legacy" }] })
+    ).toBe(true);
+
+    // Preserves metadata.scene when top-level scene is absent
+    const handleMetaScene = new WasmExtraOptimisticHandle<Record<string, unknown>>(
+      "model3d",
+      core,
+      {
+        id: "asset-meta-1",
+        content_type: "model/gltf-binary",
+        workspace_path: "models/a.glb",
+        metadata: {
+          scene: {
+            version: 1,
+            objects: [
+              {
+                id: "meta_box",
+                kind: "box",
+                name: "Meta Box",
+                position: [0, 0, 0],
+                rotation: [0, 0, 0],
+                scale: [1, 1, 1],
+                color: "#00ff00",
+                visible: true
+              }
+            ],
+            selectedTarget: null
+          }
+        }
+      }
+    );
+    expect(
+      ((handleMetaScene.getConfirmedDoc()["scene"] as { objects: Array<{ id: string }> }).objects[0]?.id)
+    ).toBe("meta_box");
+    handleMetaScene.resetConfirmed(populatedEnv);
+    expect(
+      ((handleMetaScene.getOptimisticDoc()["scene"] as { objects: Array<{ id: string }> }).objects[0]?.id)
+    ).toBe("obj_1");
+    handleMetaScene.dispose();
+
+    // Preserves metadata.model3d_scene when metadata.scene is absent
+    const handleLegacyMeta = new WasmExtraOptimisticHandle<Record<string, unknown>>(
+      "model3d",
+      core,
+      {
+        id: "asset-meta-2",
+        content_type: "model/gltf-binary",
+        workspace_path: "models/b.glb",
+        metadata: {
+          model3d_scene: {
+            version: 1,
+            objects: [
+              {
+                id: "daemon_box",
+                kind: "box",
+                name: "Daemon Box",
+                position: [0, 0, 0],
+                rotation: [0, 0, 0],
+                scale: [1, 1, 1],
+                color: "#0000ff",
+                visible: true
+              }
+            ],
+            selectedTarget: null
+          }
+        }
+      }
+    );
+    expect(
+      ((handleLegacyMeta.getConfirmedDoc()["scene"] as { objects: Array<{ id: string }> }).objects[0]?.id)
+    ).toBe("daemon_box");
+    handleLegacyMeta.dispose();
+  });
+
+  it("CARBON-CRIT-8: resourceChangeToExtraChangeEvent forwards transition_type and preserves undo mirror", async () => {
+    const docId = "game-transition-8";
+    const event = resourceChangeToExtraChangeEvent("game", {
+      type: "resource_change",
+      event: "updated",
+      resource_type: "game",
+      resource: { id: docId },
+      revision: 2,
+      base_revision: 1,
+      transition_type: "apply",
+      mutation_id: "g-remote",
+      writer_instance: "peer-inst",
+      delta: { kind: "game", meta: { set: { title: "Peer Game" }, unset: [] } }
+    });
+    expect(event?.transitionType).toBe("apply");
+
+    const { backend } = createRealWasmFakeBackend(
+      "text-document",
+      core,
+      { text: "hello" },
+      () => 1
+    );
+    const session = createExtraDocumentLiveSession({
+      kind: "text-document",
+      documentId: "txt-transition-8",
+      initialDocument: { text: "hello" },
+      backend,
+      loadExtraCore: async () => core
+    });
+    await session.ready;
+    const localRes = session.applyOp({
+      op: "replaceLines",
+      startLine: 0,
+      endLine: 1,
+      lines: ["local"]
+    });
+    expect(localRes?.ok).toBe(true);
+    await session.flush();
+    expect(session.getStateSnapshot()?.confirmedUndoMirrorDepth).toBe(1);
+
+    const revBefore = session.getConfirmedRevision();
+    handleResourceChange({
+      type: "resource_change",
+      event: "updated",
+      resource_type: "text-document",
+      resource: { id: "txt-transition-8" },
+      revision: revBefore + 1,
+      base_revision: revBefore,
+      transition_type: "apply",
+      mutation_id: "txt-remote-2",
+      writer_instance: "peer-inst",
+      delta: { kind: "text-document", text: "peer edit" },
+      history: {
+        canUndo: true,
+        canRedo: false,
+        undoLabel: "Peer Edit",
+        redoLabel: "",
+        undoDepth: 2,
+        redoDepth: 0,
+        topUndoSeq: 2,
+        topUndoMutationId: "txt-remote-2"
+      }
+    });
+    expect(session.getStateSnapshot()?.confirmedUndoMirrorDepth).toBe(2);
+    expect((session.getOptimisticDoc() as { text: string }).text).toBe(
+      "peer edit"
+    );
+    session.dispose();
   });
 });

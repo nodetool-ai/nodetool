@@ -260,7 +260,10 @@ export interface CommitLiveMutationArgs {
     readonly inversePayload: string;
     readonly label: string;
     readonly groupId?: string;
-    readonly composeForward?: (earlierForwardPayload: string) => string | null;
+    readonly composeForward?: (
+      earlierForwardPayload: string,
+      earlierInversePayload?: string
+    ) => string | null;
     readonly composeInverse?: (earlierInversePayload: string) => string | null;
   };
   /** Present on `undo` / `redo` transitions (flips entry state in place). */
@@ -1087,12 +1090,16 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
           label: req.label ?? "",
           groupId: req.groupId,
           composeForward: this.evaluator?.composeForwardPayload
-            ? (earlierForwardPayload) =>
+            ? (earlierForwardPayload, earlierInversePayload) =>
                 this.evaluator!.composeForwardPayload!({
                   kind,
                   payloadFormat: transition.payloadFormat,
                   earlierForwardPayload,
+                  ...(earlierInversePayload !== undefined && {
+                    earlierInversePayload
+                  }),
                   nextForwardPayload: transition.forwardPayload,
+                  intermediateDocument: now.document,
                   nextDocument: transition.nextDocument
                 })
             : undefined,
@@ -1103,7 +1110,8 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
                   payloadFormat: transition.payloadFormat,
                   earlierInversePayload,
                   nextInversePayload: transition.inversePayload,
-                  previousDocument: now.document
+                  intermediateDocument: now.document,
+                  afterDocument: transition.nextDocument
                 })
             : undefined
         }
@@ -1276,12 +1284,16 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
           label: req.label ?? "",
           groupId: req.groupId,
           composeForward: this.evaluator?.composeForwardPayload
-            ? (earlierForwardPayload) =>
+            ? (earlierForwardPayload, earlierInversePayload) =>
                 this.evaluator!.composeForwardPayload!({
                   kind,
                   payloadFormat: transition.payloadFormat,
                   earlierForwardPayload,
+                  ...(earlierInversePayload !== undefined && {
+                    earlierInversePayload
+                  }),
                   nextForwardPayload: transition.forwardPayload,
+                  intermediateDocument: now.document,
                   nextDocument: transition.nextDocument
                 })
             : undefined,
@@ -1292,7 +1304,8 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
                   payloadFormat: transition.payloadFormat,
                   earlierInversePayload,
                   nextInversePayload: transition.inversePayload,
-                  previousDocument: now.document
+                  intermediateDocument: now.document,
+                  afterDocument: transition.nextDocument
                 })
             : undefined
         }

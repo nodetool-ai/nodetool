@@ -30,6 +30,7 @@ import type {
 import {
   EMPTY_DOCUMENT_HISTORY_SUMMARY,
   documentConflictCodeSchema,
+  documentTransitionTypeSchema,
   type DocumentChangeEvent,
   type DocumentCheckpointOutcome,
   type DocumentDelta,
@@ -1067,12 +1068,18 @@ export function resourceChangeToTimelineChangeEvent(
     typeof update.base_revision === "number"
       ? update.base_revision
       : Math.max(0, revision - 1);
+  const parsedTransition = documentTransitionTypeSchema.safeParse(
+    update.transition_type
+  );
 
   return {
     kind: "timeline",
     id: update.resource.id,
     revision,
     baseRevision,
+    ...(parsedTransition.success && {
+      transitionType: parsedTransition.data
+    }),
     ...(isString(update.mutation_id) && { mutationId: update.mutation_id }),
     ...(isString(update.writer_instance) && {
       writerInstance: update.writer_instance
@@ -1580,6 +1587,7 @@ export class TimelineLiveSession {
         id: this.sequenceId,
         revision: entry.revision,
         baseRevision: entry.baseRevision,
+        transitionType: entry.transitionType,
         writerInstance: entry.actorInstance,
         ...(entry.mutationId !== undefined && { mutationId: entry.mutationId }),
         ...(entry.delta !== undefined && { delta: entry.delta }),

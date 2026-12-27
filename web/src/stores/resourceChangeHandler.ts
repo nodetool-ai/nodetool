@@ -34,11 +34,13 @@ import {
 } from "./workflowLiveSession";
 import {
   dispatchScriptLiveResourceChange,
-  reconcileAllScriptLiveSessions
+  reconcileAllScriptLiveSessions,
+  reconcileScriptLiveSession
 } from "./script/scriptLiveSession";
 import {
   dispatchStoryboardLiveResourceChange,
-  reconcileAllStoryboardLiveSessions
+  reconcileAllStoryboardLiveSessions,
+  reconcileStoryboardLiveSession
 } from "./storyboard/storyboardLiveSession";
 import {
   dispatchTimelineLiveResourceChange,
@@ -47,7 +49,8 @@ import {
 } from "./timeline/timelineLiveSession";
 import {
   dispatchExtraLiveResourceChange,
-  reconcileAllExtraLiveSessions
+  reconcileAllExtraLiveSessions,
+  reconcileExtraLiveSession
 } from "./extraDocumentLiveSession";
 
 /**
@@ -494,9 +497,17 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
     if (event === "updated") {
       const handledByLiveSession =
         resource_type === "script"
-          ? dispatchScriptLiveResourceChange(update)
+          ? dispatchScriptLiveResourceChange(update) ||
+            (() => {
+              void reconcileScriptLiveSession(resource.id);
+              return false;
+            })()
           : resource_type === "storyboard"
-            ? dispatchStoryboardLiveResourceChange(update)
+            ? dispatchStoryboardLiveResourceChange(update) ||
+              (() => {
+                void reconcileStoryboardLiveSession(resource.id);
+                return false;
+              })()
             : resource_type === "timelinesequence"
               ? dispatchTimelineLiveResourceChange(update) ||
                 (() => {
@@ -504,13 +515,38 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
                   return false;
                 })()
               : resource_type === "imagedocument"
-                ? dispatchExtraLiveResourceChange("image_document", update)
+                ? dispatchExtraLiveResourceChange("image_document", update) ||
+                  (() => {
+                    void reconcileExtraLiveSession(
+                      "image_document",
+                      resource.id
+                    );
+                    return false;
+                  })()
                 : resource_type === "application"
-                  ? dispatchExtraLiveResourceChange("application", update)
+                  ? dispatchExtraLiveResourceChange("application", update) ||
+                    (() => {
+                      void reconcileExtraLiveSession(
+                        "application",
+                        resource.id
+                      );
+                      return false;
+                    })()
                   : resource_type === "jsscript"
-                    ? dispatchExtraLiveResourceChange("jsscript", update)
+                    ? dispatchExtraLiveResourceChange("jsscript", update) ||
+                      (() => {
+                        void reconcileExtraLiveSession(
+                          "jsscript",
+                          resource.id
+                        );
+                        return false;
+                      })()
                     : resource_type === "game"
-                      ? dispatchExtraLiveResourceChange("game", update)
+                      ? dispatchExtraLiveResourceChange("game", update) ||
+                        (() => {
+                          void reconcileExtraLiveSession("game", resource.id);
+                          return false;
+                        })()
                       : false;
       if (handledByLiveSession) {
         return;
@@ -541,6 +577,10 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
       (dispatchExtraLiveResourceChange("text-document", update) ||
         dispatchExtraLiveResourceChange("model3d", update));
     if (!handledAssetLive) {
+      if (event === "updated") {
+        void reconcileExtraLiveSession("text-document", resource.id);
+        void reconcileExtraLiveSession("model3d", resource.id);
+      }
       // A Markdown document is an asset; its open editor merges the write.
       handleDocumentResourceChange("asset", {
         event,
@@ -552,12 +592,16 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
   }
 
   if (resource_type === "model3d" && event === "updated") {
-    dispatchExtraLiveResourceChange("model3d", update);
+    if (!dispatchExtraLiveResourceChange("model3d", update)) {
+      void reconcileExtraLiveSession("model3d", resource.id);
+    }
     return;
   }
 
   if (resource_type === "text-document" && event === "updated") {
-    dispatchExtraLiveResourceChange("text-document", update);
+    if (!dispatchExtraLiveResourceChange("text-document", update)) {
+      void reconcileExtraLiveSession("text-document", resource.id);
+    }
     return;
   }
 

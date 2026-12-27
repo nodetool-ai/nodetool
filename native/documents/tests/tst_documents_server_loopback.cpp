@@ -235,6 +235,25 @@ struct Answer {
 };
 
 Answer route(std::string_view method, std::string_view path, const Json& input) {
+    if (path.starts_with("/api/documents/live/") && input.contains("scope")) {
+        const auto& scope = input["scope"];
+        bool valid = scope.is_object() && scope.contains("projects");
+        if (valid) {
+            const auto& projects = scope["projects"];
+            if (projects.is_string()) {
+                valid = (projects.get<std::string>() == "*");
+            } else if (projects.is_array()) {
+                for (const auto& item : projects) {
+                    if (!item.is_string()) valid = false;
+                }
+            } else {
+                valid = false;
+            }
+        }
+        if (!valid) {
+            return {400, R"({"code":"BAD_REQUEST","detail":"invalid scope.projects"})"};
+        }
+    }
     if (method == "GET" && path == "/trpc/timeline.get") {
         if (jsonString(input, "id") == "gone") {
             return {404,
@@ -576,6 +595,11 @@ public:
                     const std::string rawInput = queryParam(target, "input");
                     const Json parsed = Json::parse(rawInput, nullptr, false);
                     if (!parsed.is_discarded() && parsed.is_object()) input = parsed;
+                    const std::string rawScope = queryParam(target, "scope");
+                    if (!rawScope.empty()) {
+                        const Json parsedScope = Json::parse(rawScope, nullptr, false);
+                        if (!parsedScope.is_discarded() && parsedScope.is_object()) input["scope"] = parsedScope;
+                    }
                     std::lock_guard lock(mutex);
                     last = input;
                     ++gets;
@@ -1008,6 +1032,8 @@ void run(const std::string& name) {
         grants.readDocuments.push_back(DocumentKind::ImageDocument);
         grants.writeDocuments.push_back(DocumentKind::Workflow);
         grants.writeDocuments.push_back(DocumentKind::ImageDocument);
+        grants.readLiveDocuments.push_back("model3d");
+        grants.writeLiveDocuments.push_back("model3d");
     }
     auto opened = server::open(std::move(options), grants);
     CHECK(opened);
@@ -1381,7 +1407,7 @@ void run(const std::string& name) {
         auto hintRes = docs->emitUiHint(std::move(hintReq)).wait();
         CHECK(hintRes);
 
-        // Grant enforcement (CPP-85): a timeline-only session cannot access workflow/sketch live ops.
+        // Grant enforcement (CPP-85, CARBON-CRIT-1): a timeline-only session cannot access workflow/sketch live ops.
         server::ServerOptions deniedOpts;
         deniedOpts.baseUrl = router.base();
         DocumentGrants timelineOnly;
@@ -1402,6 +1428,91 @@ void run(const std::string& name) {
         CHECK(deniedDocs->emitUiHint({"workflow", "wf1", "focus", R"({})", {}, {}}).wait().error().code == Errc::NotGranted);
         CHECK(deniedDocs->getSnapshot("unknown_kind", "x").wait().error().code == Errc::Invalid);
         CHECK(deniedDocs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+              ShutdownStatus::Complete);
+
+        // CARBON-CRIT-1: per-kind live-only grants + project-scoped reads/writes + mismatch denial.
+        server::ServerOptions scriptOnlyOpts;
+        scriptOnlyOpts.baseUrl = router.base();
+        DocumentGrants scriptOnly;
+        scriptOnly.ownerId = "u1";
+        scriptOnly.readDocuments = scriptOnly.writeDocuments = {DocumentKind::Script};
+        auto openedScriptOnly = server::open(std::move(scriptOnlyOpts), scriptOnly);
+        CHECK(openedScriptOnly);
+        auto scriptOnlyDocs = std::move(openedScriptOnly).value();
+        for (const char* liveOnlyKind : {"model3d", "game", "text-document"}) {
+            CHECK(scriptOnlyDocs->getSnapshot(liveOnlyKind, "x").wait().error().code == Errc::NotGranted);
+            LiveCommitPatchRequest p;
+            p.kind = liveOnlyKind;
+            p.id = "x";
+            p.mutationId = std::string(kMutation);
+            p.payloadFormat = "snapshot_ref";
+            p.forwardPayload = "a";
+            p.inversePayload = "b";
+            CHECK(scriptOnlyDocs->commitPatch(std::move(p)).wait().error().code == Errc::NotGranted);
+        }
+        CHECK(scriptOnlyDocs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+              ShutdownStatus::Complete);
+
+        server::ServerOptions scopedOpts;
+        scopedOpts.baseUrl = router.base();
+        DocumentGrants scopedGrants;
+        scopedGrants.ownerId = "u1";
+        scopedGrants.projectId = "p1";
+        scopedGrants.readDocuments = scopedGrants.writeDocuments = {DocumentKind::Workflow};
+        scopedGrants.writeLiveDocuments = {"model3d"};
+        auto openedScoped = server::open(std::move(scopedOpts), scopedGrants);
+        CHECK(openedScoped);
+        auto scopedDocs = std::move(openedScoped).value();
+
+        // writeLiveDocuments={"model3d"} denies "game" and "text-document".
+        CHECK(scopedDocs->getSnapshot("game", "g1").wait().error().code == Errc::NotGranted);
+        CHECK(scopedDocs->getSnapshot("text-document", "t1").wait().error().code == Errc::NotGranted);
+        const Json expectedScope{{"projects", Json::array({"p1"})}};
+        // Empty projectId substitutes grants.projectId ("p1") as scope.projects=["p1"].
+        auto scopedSnap = scopedDocs->getSnapshot("workflow", "wf1").wait();
+        CHECK(scopedSnap);
+        CHECK(router.last()["scope"] == expectedScope);
+        auto scopedDeltas = scopedDocs->getDeltasSince("workflow", "wf1", 3).wait();
+        CHECK(scopedDeltas);
+        CHECK(router.last()["scope"] == expectedScope);
+        LiveApplyOpRequest scopedOp;
+        scopedOp.kind = "workflow";
+        scopedOp.id = "wf1";
+        scopedOp.opJson = R"({"op":"addNode"})";
+        scopedOp.expectedRevision = 3;
+        scopedOp.mutationId = std::string(kMutation);
+        CHECK(scopedDocs->applyOp(scopedOp).wait());
+        CHECK(router.last()["scope"] == expectedScope);
+        // Explicit matching projectId succeeds and sends scope.projects=["p1"].
+        scopedOp.projectId = "p1";
+        CHECK(scopedDocs->applyOp(scopedOp).wait());
+        CHECK(router.last()["scope"] == expectedScope);
+        // Mismatched projectId is denied locally with Errc::NotGranted across live reads and writes.
+        CHECK(scopedDocs->getSnapshot("workflow", "wf1", "p2").wait().error().code == Errc::NotGranted);
+        CHECK(scopedDocs->getDeltasSince("workflow", "wf1", 3, "p2").wait().error().code == Errc::NotGranted);
+        scopedOp.projectId = "p2";
+        CHECK(scopedDocs->applyOp(scopedOp).wait().error().code == Errc::NotGranted);
+        LiveApplyBatchRequest scopedBatch = batchReq;
+        scopedBatch.projectId = "p2";
+        CHECK(scopedDocs->applyBatch(scopedBatch).wait().error().code == Errc::NotGranted);
+        LiveCommitPatchRequest scopedPatch;
+        scopedPatch.kind = "model3d";
+        scopedPatch.id = "m1";
+        scopedPatch.mutationId = std::string(kMutation);
+        scopedPatch.payloadFormat = "snapshot_ref";
+        scopedPatch.forwardPayload = "a";
+        scopedPatch.inversePayload = "b";
+        scopedPatch.projectId = "p2";
+        CHECK(scopedDocs->commitPatch(std::move(scopedPatch)).wait().error().code == Errc::NotGranted);
+        LiveUndoRequest scopedUndo = undoReq;
+        scopedUndo.projectId = "p2";
+        CHECK(scopedDocs->undo(scopedUndo).wait().error().code == Errc::NotGranted);
+        CHECK(scopedDocs->redo(scopedUndo).wait().error().code == Errc::NotGranted);
+        CHECK(scopedDocs->checkpoint({"workflow", "wf1", std::nullopt, {}, {}, {}, {}, "p2"}).wait().error().code ==
+              Errc::NotGranted);
+        CHECK(scopedDocs->emitUiHint({"workflow", "wf1", "focus", R"({})", {}, "p2"}).wait().error().code ==
+              Errc::NotGranted);
+        CHECK(scopedDocs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
               ShutdownStatus::Complete);
     } else {
         throw std::runtime_error("unknown case");

@@ -507,7 +507,11 @@ export function parseSnapshotRefPayload(payload: string): SnapshotRefEnvelope {
       ? parsed["sha256"]
       : typeof parsed["blobSha256"] === "string"
         ? parsed["blobSha256"]
-        : null;
+        : typeof parsed["blobHash"] === "string"
+          ? parsed["blobHash"]
+          : typeof parsed["hash"] === "string"
+            ? parsed["hash"]
+            : null;
   if (!sha || !UNDO_BLOB_SHA256_PATTERN.test(sha)) {
     throw new Error("snapshot_ref payload is missing a valid 64-hex sha256");
   }

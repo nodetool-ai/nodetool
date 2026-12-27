@@ -508,6 +508,127 @@ void testPrefixResolutionBeatSyncAndFailureClearCpp101To103(TestContext& ctx) {
     expectTrue(ctx, "cpp88 embedded NUL rejected", !rNul.ok && rNul.errorCode == "invalid_json");
 }
 
+void testCarbonCrit6_7_11(TestContext& ctx) {
+    const std::string seed = "0123456789abcdef0123456789abcdef";
+    auto makeNested = [](std::size_t depth) {
+        std::string s = "0";
+        for (std::size_t i = 0; i < depth; ++i) {
+            s = "{\"a\":" + s + "}";
+        }
+        return s;
+    };
+
+    // CARBON-CRIT-6: post-mutation JSON depth > kMaxJsonDepth rejected in applyOp, applyBatch, applyDelta
+    {
+        StoryboardDocumentCore core;
+        expectTrue(ctx, "crit6 sb init wrapped ok",
+                   core.init(R"({"id":"sb1","name":"SB","document":{"shots":[{"id":"s1","scene_id":"sc1","index":0,"action":"a"}],"screenplay":{"scenes":[{"id":"sc1"}]},"brief":"","style":"","entityIds":[],"aspectRatio":"16:9","genre":""}})").ok);
+        const std::int64_t revBefore = core.revision();
+        const std::string snapBefore = core.getSnapshot(0);
+
+        // Op JSON depth is 127 (<=128); document.shots[0].extra adds 4 levels => 129 (>128).
+        const std::string deepOp =
+            R"({"op":"upsertShot","shot":{"id":"s1","scene_id":"sc1","index":0,"action":"a","extra":)" + makeNested(125) + "}}";
+        const auto opRes = core.applyOp(deepOp, seed, 0);
+        expectTrue(ctx, "crit6 sb applyOp rejects >128 depth",
+                   !opRes.ok && opRes.errorMessage.find("depth") != std::string::npos);
+        expectTrue(ctx, "crit6 sb applyOp rev unchanged", core.revision() == revBefore);
+        expectEq(ctx, "crit6 sb applyOp snap unchanged", core.getSnapshot(0), snapBefore);
+
+        const std::string deepBatch = "[" + deepOp + "]";
+        const auto batchRes = core.applyBatch(deepBatch, seed);
+        expectTrue(ctx, "crit6 sb applyBatch rejects >128 depth",
+                   !batchRes.ok && batchRes.errorMessage.find("depth") != std::string::npos);
+        expectTrue(ctx, "crit6 sb applyBatch rev unchanged", core.revision() == revBefore);
+        expectEq(ctx, "crit6 sb applyBatch snap unchanged", core.getSnapshot(0), snapBefore);
+
+        // Wrapped document.shots[0].extra has depth 1(doc)+1(document)+1(shots)+1(shot)+124 = 128; delta shots.upserted[0].extra has depth 1(delta)+1(shots)+1(upserted)+1(shot)+124 = 128.
+        // Exceeding 128 in delta is also rejected cleanly without mutation.
+        const std::string deepDelta =
+            R"({"kind":"storyboard","shots":{"upserted":[{"id":"s1","scene_id":"sc1","index":0,"action":"a","extra":)" + makeNested(125) + "}]}}";
+        const auto deltaRes = core.applyDelta(deepDelta);
+        expectTrue(ctx, "crit6 sb applyDelta rejects >128 depth",
+                   !deltaRes.ok && deltaRes.errorMessage.find("depth") != std::string::npos);
+        expectTrue(ctx, "crit6 sb applyDelta rev unchanged", core.revision() == revBefore);
+        expectEq(ctx, "crit6 sb applyDelta snap unchanged", core.getSnapshot(0), snapBefore);
+    }
+
+    // CARBON-CRIT-7: execApplyTextEdit and execSetScreenplay validate inner document before mutating
+    {
+        StoryboardDocumentCore core;
+        expectTrue(ctx, "crit7 sb init wrapped ok",
+                   core.init(R"({"id":"sb1","name":"OriginalName","document":{"shots":[{"id":"s1","scene_id":"sc1","index":0,"action":"a"}],"screenplay":{"scenes":[{"id":"sc1"}]},"brief":"","style":"","entityIds":[],"aspectRatio":"16:9","genre":""}})").ok);
+        const std::int64_t revBefore = core.revision();
+        const std::string snapBefore = core.getSnapshot(0);
+
+        const auto badTextEdit = core.applyOp(
+            R"({"op":"applyTextEdit","screenplay":null,"shots":[{"id":"dup","action":"a"},{"id":"dup","action":"b"}],"brief":"","style":"","entityIds":[],"aspectRatio":"16:9","genre":""})",
+            seed, 0);
+        expectTrue(ctx, "crit7 applyTextEdit rejects duplicate shot ids", !badTextEdit.ok);
+        expectTrue(ctx, "crit7 applyTextEdit rev unchanged", core.revision() == revBefore);
+        expectEq(ctx, "crit7 applyTextEdit snap unchanged", core.getSnapshot(0), snapBefore);
+
+        const auto badLookPresets = core.applyOp(
+            R"({"op":"applyTextEdit","screenplay":null,"shots":[{"id":"s1","action":"a"}],"brief":"","style":"","entityIds":[],"aspectRatio":"16:9","genre":"","look_preset_ids":"nope"})",
+            seed, 1);
+        expectTrue(ctx, "crit7 applyTextEdit rejects invalid look_preset_ids", !badLookPresets.ok);
+        expectEq(ctx, "crit7 applyTextEdit look_preset_ids snap unchanged", core.getSnapshot(0), snapBefore);
+
+        const auto badScreenplay = core.applyOp(
+            R"({"op":"setScreenplay","screenplay":{"title":"ShouldNotPersist","shots":[{"id":"dup","action":"a"},{"id":"dup","action":"b"}]}})",
+            seed, 2);
+        expectTrue(ctx, "crit7 setScreenplay rejects duplicate shot ids", !badScreenplay.ok);
+        expectTrue(ctx, "crit7 setScreenplay rev unchanged", core.revision() == revBefore);
+        expectEq(ctx, "crit7 setScreenplay snap unchanged", core.getSnapshot(0), snapBefore);
+    }
+
+    // CARBON-CRIT-11: removeShots, reorderShots, reprojectScriptShots fail atomically with ambiguous_id
+    {
+        const std::string validFull = "111111111111aaaaaaaaaaaaaaaaaaaa";
+        const std::string validPref = validFull.substr(0, 12);
+        const std::string amb1 = "abcdef01234500000000000000000001";
+        const std::string amb2 = "abcdef01234500000000000000000002";
+        const std::string ambPref = "abcdef012345";
+
+        StoryboardDocumentCore core;
+        const std::string initDoc =
+            R"({"shots":[)"
+            R"({"id":")" + validFull + R"(","scene_id":"sc1","index":0,"action":"keep"},)"
+            R"({"id":")" + amb1 + R"(","scene_id":"sc1","index":1,"action":"a1"},)"
+            R"({"id":")" + amb2 + R"(","scene_id":"sc1","index":2,"action":"a2"})"
+            R"(],"screenplay":{"scenes":[{"id":"sc1"}]},"brief":"","style":"","entityIds":[],"aspectRatio":"16:9","genre":""})";
+        expectTrue(ctx, "crit11 sb init ok", core.init(initDoc).ok);
+        const std::int64_t revBefore = core.revision();
+        const std::string snapBefore = core.getSnapshot(0);
+
+        const auto remRes = core.applyOp(
+            R"({"op":"removeShots","shotIds":[")" + validPref + R"(",")" + ambPref + R"("]})",
+            seed, 0);
+        expectTrue(ctx, "crit11 removeShots rejects ambiguous atomically", !remRes.ok && remRes.errorCode == "ambiguous_id");
+        expectTrue(ctx, "crit11 removeShots rev unchanged", core.revision() == revBefore);
+        expectEq(ctx, "crit11 removeShots snap unchanged", core.getSnapshot(0), snapBefore);
+
+        const auto reordRes = core.applyOp(
+            R"({"op":"reorderShots","orderedIds":[")" + ambPref + R"(",")" + validPref + R"("]})",
+            seed, 1);
+        expectTrue(ctx, "crit11 reorderShots rejects ambiguous atomically", !reordRes.ok && reordRes.errorCode == "ambiguous_id");
+        expectTrue(ctx, "crit11 reorderShots rev unchanged", core.revision() == revBefore);
+        expectEq(ctx, "crit11 reorderShots snap unchanged", core.getSnapshot(0), snapBefore);
+
+        const auto reprojRes = core.applyOp(
+            R"({"op":"reprojectScriptShots","shotPatches":[{"shotId":")" + validPref + R"(","dialogue":"changed"},{"shotId":")" + ambPref + R"(","dialogue":"bad"}]})",
+            seed, 2);
+        expectTrue(ctx, "crit11 reprojectScriptShots rejects ambiguous atomically", !reprojRes.ok && reprojRes.errorCode == "ambiguous_id");
+        expectTrue(ctx, "crit11 reprojectScriptShots rev unchanged", core.revision() == revBefore);
+        expectEq(ctx, "crit11 reprojectScriptShots snap unchanged", core.getSnapshot(0), snapBefore);
+
+        const auto singleAmb = core.applyOp(
+            R"({"op":"removeShot","shotId":")" + ambPref + R"("})",
+            seed, 3);
+        expectTrue(ctx, "crit11 removeShot returns ambiguous_id", !singleAmb.ok && singleAmb.errorCode == "ambiguous_id");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -522,6 +643,7 @@ int main() {
     testShotPatchValidationCpp20(ctx);
     testCoverageReconciliationCpp21(ctx);
     testPrefixResolutionBeatSyncAndFailureClearCpp101To103(ctx);
+    testCarbonCrit6_7_11(ctx);
 
     if (ctx.failures > 0) {
         std::cerr << "tst_storyboard_core FAILED with " << ctx.failures << " failure(s)\n";

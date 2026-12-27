@@ -23,7 +23,7 @@ import { createHash } from "node:crypto";
 import { basename, dirname } from "node:path";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, max, or } from "drizzle-orm";
 import { setDocumentBackendPortResolver } from "@nodetool-ai/agents";
-import { setUndoEntriesRemovedHook } from "@nodetool-ai/asset-services";
+import { addUndoEntriesRemovedHook } from "@nodetool-ai/asset-services";
 import { createLogger } from "@nodetool-ai/config";
 import {
   DaemonCapability,
@@ -114,7 +114,7 @@ import {
   nextUpdatedAtAfter,
   removeDocumentLiveState,
   scripts,
-  setLiveHistoryRemovedListener,
+  addLiveHistoryRemovedListener,
   storyboards,
   syncCommittedDocumentFile,
   timelineSequences,
@@ -191,6 +191,43 @@ const MAX_MUTATION_RECORDS = 128;
 
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8");
+
+function looksLikeJsonObjectBytes(bytes: Uint8Array): boolean {
+  let i = 0;
+  // Skip UTF-8 BOM if present.
+  if (
+    bytes.byteLength >= 3 &&
+    bytes[0] === 0xef &&
+    bytes[1] === 0xbb &&
+    bytes[2] === 0xbf
+  ) {
+    i = 3;
+  }
+  while (i < bytes.byteLength) {
+    const b = bytes[i]!;
+    if (b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d) {
+      i += 1;
+      continue;
+    }
+    return b === 0x7b /* { */;
+  }
+  return false;
+}
+
+function readCanonicalModel3dScene(
+  metadata: unknown
+): Record<string, unknown> | null {
+  if (!isRecord(metadata)) {
+    return null;
+  }
+  if (isRecord(metadata["scene"])) {
+    return metadata["scene"];
+  }
+  if (isRecord(metadata["model3d_scene"])) {
+    return metadata["model3d_scene"];
+  }
+  return null;
+}
 
 function joinGameDraftPath(sourceRoot: string): string {
   const cleaned = sourceRoot.replace(/^\/+|\/+$/g, "");
@@ -1413,8 +1450,26 @@ export class DrizzleDocumentPersistence
           }
           doc["text"] = content;
           doc["content"] = content;
-        } else if (isRecord(row.metadata) && isRecord(row.metadata["scene"])) {
-          doc["scene"] = row.metadata["scene"];
+        } else if (kind === "model3d") {
+          const metaScene = readCanonicalModel3dScene(row.metadata);
+          if (metaScene !== null) {
+            doc["scene"] = metaScene;
+          } else if (row.workspace_path) {
+            const workspace = await this.resolveWorkspaceFor({
+              kind: "model3d",
+              userId: row.user_id,
+              projectId
+            });
+            if (workspace) {
+              const rawBytes = await workspace.read(row.workspace_path);
+              if (rawBytes && looksLikeJsonObjectBytes(rawBytes)) {
+                const parsed = parseJsonSafe(utf8Decoder.decode(rawBytes), null);
+                if (isRecord(parsed)) {
+                  doc["scene"] = parsed;
+                }
+              }
+            }
+          }
         }
         return {
           id: row.id,
@@ -1700,7 +1755,10 @@ export class DrizzleDocumentPersistence
 
       const composedForward =
         canCoalesce && topApplied && args.undoEntry.composeForward
-          ? args.undoEntry.composeForward(topApplied.forwardPayload)
+          ? args.undoEntry.composeForward(
+              topApplied.forwardPayload,
+              topApplied.inversePayload
+            )
           : null;
       const composedInverse =
         canCoalesce && topApplied && args.undoEntry.composeInverse
@@ -2483,6 +2541,7 @@ export class DrizzleDocumentPersistence
         if (isRecord(args.nextDocument) && isRecord(args.nextDocument["scene"])) {
           const baseMeta = isRecord(nextMetadata) ? { ...nextMetadata } : {};
           baseMeta["scene"] = args.nextDocument["scene"];
+          delete baseMeta["model3d_scene"];
           nextMetadata = baseMeta;
         }
         if (args.fileBytes) {
@@ -3118,6 +3177,15 @@ export interface CreateServerWorkspaceDocumentBackendOptions
 const suppressGlobalAutoGc = new AsyncLocalStorage<boolean>();
 
 const activePersistenceInstances = new Set<DrizzleDocumentPersistence>();
+const activePersistenceCleanup = new Map<DrizzleDocumentPersistence, () => void>();
+
+/** Unregister a persistence instance's listeners and remove it from active tracking. */
+function disposePersistenceInstance(persistence: DrizzleDocumentPersistence): void {
+  const cleanup = activePersistenceCleanup.get(persistence);
+  activePersistenceCleanup.delete(persistence);
+  activePersistenceInstances.delete(persistence);
+  cleanup?.();
+}
 
 /** Flush all pending debounced dirty-document file materializations across active server backends. */
 export async function flushPendingDocumentMaterializations(): Promise<void> {
@@ -3130,13 +3198,13 @@ export async function flushPendingDocumentMaterializations(): Promise<void> {
 
 export function createServerWorkspaceDocumentBackend(
   options: CreateServerWorkspaceDocumentBackendOptions = {}
-): WorkspaceDocumentBackend {
+): WorkspaceDocumentBackend & { dispose(): void } {
   const persistence = new DrizzleDocumentPersistence({
     ...options,
     folderLockOps: options.folderLockOps ?? documentSaveHost.folderLockOps
   });
   activePersistenceInstances.add(persistence);
-  setLiveHistoryRemovedListener((info) => {
+  const removeHistoryListener = addLiveHistoryRemovedListener((info) => {
     if (suppressGlobalAutoGc.getStore() === true) {
       return;
     }
@@ -3151,22 +3219,39 @@ export function createServerWorkspaceDocumentBackend(
         });
     }
   });
-  setUndoEntriesRemovedHook((event) => {
+  const removeUndoHook = addUndoEntriesRemovedHook((event) => {
     void (async () => {
       const projectIds = new Set<string>();
       for (const item of event.removed) {
+        if (item.projectId) {
+          projectIds.add(item.projectId);
+          continue;
+        }
         try {
           const liveKind = normalizeLiveDocumentKind(item.kind);
           const row = await persistence.loadRow(liveKind, item.documentId);
           if (row?.projectId) {
             projectIds.add(row.projectId);
+          } else {
+            log.warn(
+              "Skipping undo blob GC for deleted document without projectId",
+              {
+                userId: event.userId,
+                kind: item.kind,
+                documentId: item.documentId
+              }
+            );
           }
         } catch {
-          // Document may already be deleted or backing file unavailable.
+          log.warn(
+            "Skipping undo blob GC for unavailable document without projectId",
+            {
+              userId: event.userId,
+              kind: item.kind,
+              documentId: item.documentId
+            }
+          );
         }
-      }
-      if (projectIds.size === 0) {
-        projectIds.add("default");
       }
       for (const projectId of projectIds) {
         await persistence
@@ -3180,6 +3265,10 @@ export function createServerWorkspaceDocumentBackend(
           });
       }
     })();
+  });
+  activePersistenceCleanup.set(persistence, () => {
+    removeHistoryListener();
+    removeUndoHook();
   });
   const bus = options.bus ?? resourceChangeBus;
 
@@ -3343,14 +3432,18 @@ export function createServerWorkspaceDocumentBackend(
         persistence.resolveUndoBlobStoreFor(userId, projectId)
     });
 
-  return new WorkspaceDocumentBackend({
+  const backend = new WorkspaceDocumentBackend({
     persistence,
     evaluator,
     reducers,
     hooks,
     host: saveHost,
     saveLegacy
-  });
+  }) as WorkspaceDocumentBackend & { dispose(): void };
+  backend.dispose = () => {
+    disposePersistenceInstance(persistence);
+  };
+  return backend;
 }
 
 // ── Daemon Connection with §6.5 Retire Upgrade Handoff ──────────────────────
@@ -3596,8 +3689,13 @@ export function clearServerDocumentBackendResolver(): void {
   setDocumentBackendPortResolver(null);
 }
 
-/** Reset lazy default workspace backend and evaluator overrides (for tests). */
+/** Reset lazy default workspace backend, active persistence listeners, and evaluator overrides (for tests). */
 export function resetServerDocumentBackendDefaults(): void {
+  for (const instance of [...activePersistenceInstances]) {
+    disposePersistenceInstance(instance);
+  }
+  activePersistenceInstances.clear();
+  activePersistenceCleanup.clear();
   defaultServerWorkspaceDocumentBackend = null;
   defaultServerDocumentCoreEvaluator = undefined;
   defaultNativeDocumentCoreEvaluator = null;

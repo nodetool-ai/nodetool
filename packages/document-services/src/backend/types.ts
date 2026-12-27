@@ -165,16 +165,23 @@ export interface DocumentCoreComposeForwardArgs {
   readonly kind: LiveDocumentKind;
   readonly payloadFormat: DocumentUndoPayloadFormat;
   readonly earlierForwardPayload: string;
+  readonly earlierInversePayload?: string;
   readonly nextForwardPayload: string;
+  /** Document state `S1` between the earlier transition (`S0 -> S1`) and the next transition (`S1 -> S2`). */
+  readonly intermediateDocument?: unknown;
   readonly nextDocument: unknown;
 }
 
 export interface DocumentCoreComposeInverseArgs {
   readonly kind: LiveDocumentKind;
   readonly payloadFormat: DocumentUndoPayloadFormat;
+  readonly nextPayloadFormat?: DocumentUndoPayloadFormat;
   readonly earlierInversePayload: string;
   readonly nextInversePayload: string;
-  readonly previousDocument?: unknown;
+  /** Document state `S1` between the earlier transition (`S0 -> S1`) and the next transition (`S1 -> S2`). */
+  readonly intermediateDocument?: unknown;
+  /** Document state `S2` after the next transition. */
+  readonly afterDocument?: unknown;
 }
 
 /**

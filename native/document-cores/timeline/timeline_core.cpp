@@ -808,9 +808,13 @@ bool parseSelectionIds(
     const Ordered& op,
     std::string& primaryIdOut,
     std::vector<std::string>& selectedOut,
-    std::string& errOut) {
+    std::string& errOut,
+    std::string* errCodeOut = nullptr) {
     primaryIdOut.clear();
     selectedOut.clear();
+    if (errCodeOut != nullptr) {
+        *errCodeOut = "invalid_argument";
+    }
     const Ordered* clips = findField(doc, "clips");
     const std::vector<std::string> allIds = clips ? collectRowIds(*clips) : std::vector<std::string>{};
 
@@ -823,8 +827,15 @@ bool parseSelectionIds(
             return false;
         }
         const std::string raw = clipVal->get<std::string>();
-        const auto resolved = resolveIdInList(raw, allIds);
-        primaryIdOut = resolved.value_or(raw);
+        const auto resolved = resolveIdInListStatus(raw, allIds);
+        if (resolved.status == IdResolveStatus::Ambiguous) {
+            if (errCodeOut != nullptr) {
+                *errCodeOut = "ambiguous_id";
+            }
+            errOut = "Ambiguous clip ID prefix: " + raw;
+            return false;
+        }
+        primaryIdOut = (resolved.status == IdResolveStatus::Ok) ? resolved.id : raw;
         selectedOut.push_back(primaryIdOut);
         return true;
     }
@@ -835,8 +846,15 @@ bool parseSelectionIds(
         return false;
     }
     for (const auto& s : rawSel) {
-        const auto resolved = resolveIdInList(s, allIds);
-        selectedOut.push_back(resolved.value_or(s));
+        const auto resolved = resolveIdInListStatus(s, allIds);
+        if (resolved.status == IdResolveStatus::Ambiguous) {
+            if (errCodeOut != nullptr) {
+                *errCodeOut = "ambiguous_id";
+            }
+            errOut = "Ambiguous clip ID prefix: " + s;
+            return false;
+        }
+        selectedOut.push_back((resolved.status == IdResolveStatus::Ok) ? resolved.id : s);
     }
 
     if (clipVal != nullptr) {
@@ -845,8 +863,15 @@ bool parseSelectionIds(
             return false;
         }
         const std::string raw = clipVal->get<std::string>();
-        const auto resolved = resolveIdInList(raw, allIds);
-        const std::string cid = resolved.value_or(raw);
+        const auto resolved = resolveIdInListStatus(raw, allIds);
+        if (resolved.status == IdResolveStatus::Ambiguous) {
+            if (errCodeOut != nullptr) {
+                *errCodeOut = "ambiguous_id";
+            }
+            errOut = "Ambiguous clip ID prefix: " + raw;
+            return false;
+        }
+        const std::string cid = (resolved.status == IdResolveStatus::Ok) ? resolved.id : raw;
         if (std::find(selectedOut.begin(), selectedOut.end(), cid) == selectedOut.end() &&
             std::find(rawSel.begin(), rawSel.end(), raw) == rawSel.end()) {
             errOut = "clipId must be included in selectedIds when both are provided";
@@ -2011,8 +2036,9 @@ OpExecResult opMoveClips(Ordered& doc, const Ordered& op, std::string_view /*idS
     std::string primaryId;
     std::vector<std::string> selectedIds;
     std::string selErr;
-    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr)) {
-        return makeOpError("invalid_argument", selErr);
+    std::string selErrCode;
+    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr, &selErrCode)) {
+        return makeOpError(selErrCode, selErr);
     }
 
     double deltaMs = 0.0;
@@ -2297,11 +2323,15 @@ OpExecResult opSplitClips(Ordered& doc, const Ordered& op, std::string_view idSe
         if (hasKey(op, "selectedIds") || !hasKey(op, "clipId") || !isNonEmptyString(op.at("clipId"))) {
             return makeOpError("invalid_argument", "splitClips scope='clip' requires clipId and forbids selectedIds");
         }
-        const auto resolved = resolveIdInList(op.at("clipId").get<std::string>(), allIds);
-        if (!resolved.has_value()) {
+        const std::string rawClipId = op.at("clipId").get<std::string>();
+        const auto resolved = resolveIdInListStatus(rawClipId, allIds);
+        if (resolved.status == IdResolveStatus::Ambiguous) {
+            return makeOpError("ambiguous_id", "Ambiguous clip ID prefix: " + rawClipId);
+        }
+        if (resolved.status != IdResolveStatus::Ok) {
             return makeOpError("not_found", "Clip not found for splitClips");
         }
-        targets.insert(*resolved);
+        targets.insert(resolved.id);
     } else if (scope == "selection") {
         if (hasKey(op, "clipId") || !hasKey(op, "selectedIds")) {
             return makeOpError("invalid_argument", "splitClips scope='selection' requires selectedIds and forbids clipId");
@@ -2311,8 +2341,12 @@ OpExecResult opSplitClips(Ordered& doc, const Ordered& op, std::string_view idSe
             return makeOpError("invalid_argument", "splitClips.selectedIds must be non-empty unique strings");
         }
         for (const auto& s : sel) {
-            if (auto r = resolveIdInList(s, allIds)) {
-                targets.insert(*r);
+            const auto r = resolveIdInListStatus(s, allIds);
+            if (r.status == IdResolveStatus::Ambiguous) {
+                return makeOpError("ambiguous_id", "Ambiguous clip ID prefix in splitClips.selectedIds: " + s);
+            }
+            if (r.status == IdResolveStatus::Ok) {
+                targets.insert(r.id);
             }
         }
     } else {
@@ -2397,8 +2431,9 @@ OpExecResult opDeleteClipsImpl(Ordered& doc, const Ordered& op, bool ripple) {
     std::string primaryId;
     std::vector<std::string> selectedIds;
     std::string selErr;
-    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr)) {
-        return makeOpError("invalid_argument", selErr);
+    std::string selErrCode;
+    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr, &selErrCode)) {
+        return makeOpError(selErrCode, selErr);
     }
 
     const bool linked = getBoolOr(op, "linked", true);
@@ -2575,8 +2610,9 @@ OpExecResult opResolveDropAction(Ordered& doc, const Ordered& op, std::string_vi
     std::string primaryId;
     std::vector<std::string> selectedIds;
     std::string selErr;
-    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr)) {
-        return makeOpError("invalid_argument", selErr);
+    std::string selErrCode;
+    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr, &selErrCode)) {
+        return makeOpError(selErrCode, selErr);
     }
 
     Ordered& clips = ensureArrayField(doc, "clips");
@@ -3143,8 +3179,9 @@ OpExecResult opGroupClips(Ordered& doc, const Ordered& op, std::string_view idSe
     std::string primaryId;
     std::vector<std::string> selectedIds;
     std::string selErr;
-    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr)) {
-        return makeOpError("invalid_argument", selErr);
+    std::string selErrCode;
+    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr, &selErrCode)) {
+        return makeOpError(selErrCode, selErr);
     }
     Ordered& clips = ensureArrayField(doc, "clips");
 
@@ -3205,8 +3242,9 @@ OpExecResult opUngroupClips(Ordered& doc, const Ordered& op, std::string_view, s
     std::string primaryId;
     std::vector<std::string> selectedIds;
     std::string selErr;
-    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr)) {
-        return makeOpError("invalid_argument", selErr);
+    std::string selErrCode;
+    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr, &selErrCode)) {
+        return makeOpError(selErrCode, selErr);
     }
     Ordered& clips = ensureArrayField(doc, "clips");
 
@@ -4621,11 +4659,14 @@ OpExecResult opMarkersUpdate(Ordered& doc, const Ordered& op, std::string_view, 
     const std::vector<std::string> allIds = collectRowIds(markers);
     std::unordered_set<std::string> targetIds;
     for (const auto& rid : rawIds) {
-        const auto resolved = resolveIdInList(rid, allIds);
-        if (!resolved.has_value()) {
+        const auto resolved = resolveIdInListStatus(rid, allIds);
+        if (resolved.status == IdResolveStatus::Ambiguous) {
+            return makeOpError("ambiguous_id", "Ambiguous marker ID prefix: " + rid);
+        }
+        if (resolved.status != IdResolveStatus::Ok) {
             return makeOpError("not_found", "Marker not found: " + rid);
         }
-        targetIds.insert(*resolved);
+        targetIds.insert(resolved.id);
     }
 
     bool changed = false;
@@ -4686,8 +4727,12 @@ OpExecResult opMarkersRemove(Ordered& doc, const Ordered& op, std::string_view, 
     const std::vector<std::string> allIds = collectRowIds(markers);
     std::unordered_set<std::string> removeIds;
     for (const auto& rid : rawIds) {
-        if (auto resolved = resolveIdInList(rid, allIds)) {
-            removeIds.insert(*resolved);
+        const auto resolved = resolveIdInListStatus(rid, allIds);
+        if (resolved.status == IdResolveStatus::Ambiguous) {
+            return makeOpError("ambiguous_id", "Ambiguous marker ID prefix: " + rid);
+        }
+        if (resolved.status == IdResolveStatus::Ok) {
+            removeIds.insert(resolved.id);
         }
     }
 
@@ -6384,8 +6429,9 @@ OpExecResult opDuplicateImpl(
     std::string primaryId;
     std::vector<std::string> selectedIds;
     std::string selErr;
-    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr)) {
-        return makeOpError("invalid_argument", selErr);
+    std::string selErrCode;
+    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr, &selErrCode)) {
+        return makeOpError(selErrCode, selErr);
     }
     const std::string mode = getStringOr(op, "mode", "overlap");
     if (mode != "overwrite" && mode != "insert" && mode != "overlap") {
@@ -6513,8 +6559,9 @@ OpExecResult opAltDragCopy(Ordered& doc, const Ordered& op, std::string_view idS
     std::string primaryId;
     std::vector<std::string> selectedIds;
     std::string selErr;
-    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr)) {
-        return makeOpError("invalid_argument", selErr);
+    std::string selErrCode;
+    if (!parseSelectionIds(doc, op, primaryId, selectedIds, selErr, &selErrCode)) {
+        return makeOpError(selErrCode, selErr);
     }
 
     std::string toTrackId = getStringOr(op, "toTrackId");
@@ -6652,8 +6699,13 @@ OpExecResult opApplyTranscription(Ordered& doc, const Ordered& op, std::string_v
     if (hasKey(normalizedExpected, "trackId") && normalizedExpected.at("trackId").is_string()) {
         if (const Ordered* tracks = findField(doc, "tracks"); tracks != nullptr && tracks->is_array()) {
             const std::vector<std::string> trackIds = collectRowIds(*tracks);
-            if (auto resolvedTid = resolveIdInList(normalizedExpected.at("trackId").get<std::string>(), trackIds)) {
-                normalizedExpected["trackId"] = *resolvedTid;
+            const std::string rawTid = normalizedExpected.at("trackId").get<std::string>();
+            const auto resolvedTid = resolveIdInListStatus(rawTid, trackIds);
+            if (resolvedTid.status == IdResolveStatus::Ambiguous) {
+                return makeOpError("ambiguous_id", "Ambiguous track ID prefix: " + rawTid);
+            }
+            if (resolvedTid.status == IdResolveStatus::Ok) {
+                normalizedExpected["trackId"] = resolvedTid.id;
             }
         }
     }

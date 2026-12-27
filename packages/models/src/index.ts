@@ -253,6 +253,7 @@ export {
   removeAssetLiveHistory,
   recordLegacySaveInTx,
   setLiveHistoryRemovedListener,
+  addLiveHistoryRemovedListener,
   notifyLiveHistoryRemoved,
   type DocumentMutationResult,
   type LiveHistoryRemovedListener

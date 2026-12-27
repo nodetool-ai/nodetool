@@ -246,7 +246,10 @@ export class InMemoryDocumentPersistence
 
       const composedForward =
         canCoalesce && topApplied && args.undoEntry.composeForward
-          ? args.undoEntry.composeForward(topApplied.forwardPayload)
+          ? args.undoEntry.composeForward(
+              topApplied.forwardPayload,
+              topApplied.inversePayload
+            )
           : null;
       const composedInverse =
         canCoalesce && topApplied && args.undoEntry.composeInverse

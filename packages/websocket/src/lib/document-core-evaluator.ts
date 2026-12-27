@@ -29,13 +29,17 @@ import {
   type DocumentCoreCallResult,
   type ExtraCoreModule,
   type ExtraDocumentKindInput,
-  type LoadDocumentCoreOptions
+  type LoadDocumentCoreOptions,
+  type ScriptCoreModule,
+  type StoryboardCoreModule,
+  type WorkflowCoreModule
 } from "@nodetool-ai/document-cores";
 import type {
   DocumentCoreApplyPayloadArgs,
   DocumentCoreApplyPayloadResult,
   DocumentCoreBatchEvalArgs,
   DocumentCoreComposeForwardArgs,
+  DocumentCoreComposeInverseArgs,
   DocumentCoreEvaluator,
   DocumentCoreOpEvalArgs,
   DocumentCoreRebaseOpArgs,
@@ -102,16 +106,6 @@ export type NativeDocumentCoreApplyPayloadResult =
     })
   | Extract<DocumentCoreApplyPayloadResult, { ok: false }>;
 
-export interface DocumentCoreComposeInverseArgs {
-  readonly kind: LiveDocumentKind;
-  readonly payloadFormat: DocumentCoreComposeForwardArgs["payloadFormat"];
-  readonly nextPayloadFormat?: DocumentCoreComposeForwardArgs["payloadFormat"];
-  readonly earlierInversePayload: string;
-  readonly nextInversePayload: string;
-  readonly beforeDocument?: unknown;
-  readonly afterDocument?: unknown;
-}
-
 export interface DocumentCoreComposeTransitionArgs {
   readonly kind: LiveDocumentKind;
   readonly earlierPayloadFormat: DocumentCoreComposeForwardArgs["payloadFormat"];
@@ -121,6 +115,8 @@ export interface DocumentCoreComposeTransitionArgs {
   readonly nextForwardPayload: string;
   readonly nextInversePayload: string;
   readonly beforeDocument?: unknown;
+  /** Document state `S1` between the earlier transition (`S0 -> S1`) and the next transition (`S1 -> S2`). */
+  readonly intermediateDocument?: unknown;
   readonly afterDocument?: unknown;
 }
 
@@ -264,8 +260,31 @@ function isModel3dAssetEnvelope(doc: unknown): doc is Record<string, unknown> {
   return (
     isRecord(doc) &&
     !Array.isArray(doc["objects"]) &&
-    ("scene" in doc || "content_type" in doc || "workspace_path" in doc)
+    ("scene" in doc ||
+      "model3d_scene" in doc ||
+      "content_type" in doc ||
+      "workspace_path" in doc)
   );
+}
+
+function readModel3dEnvelopeScene(
+  doc: Record<string, unknown>
+): Record<string, unknown> | null {
+  if (isRecord(doc["scene"])) {
+    return doc["scene"];
+  }
+  if (isRecord(doc["model3d_scene"])) {
+    return doc["model3d_scene"];
+  }
+  if (isRecord(doc["metadata"])) {
+    if (isRecord(doc["metadata"]["scene"])) {
+      return doc["metadata"]["scene"];
+    }
+    if (isRecord(doc["metadata"]["model3d_scene"])) {
+      return doc["metadata"]["model3d_scene"];
+    }
+  }
+  return null;
 }
 
 function deepEqualValues(a: unknown, b: unknown): boolean {
@@ -321,7 +340,8 @@ function unwrapExtraDocumentInput(
       readonly error: Extract<DocumentCoreTransitionResult, { ok: false }>;
     } {
   if (kind === "model3d" && isModel3dAssetEnvelope(document)) {
-    if (!isRecord(document["scene"])) {
+    const scene = readModel3dEnvelopeScene(document);
+    if (!scene) {
       return {
         ok: false,
         error: model3dMissingSceneError()
@@ -329,7 +349,7 @@ function unwrapExtraDocumentInput(
     }
     return {
       ok: true,
-      coreInputJson: JSON.stringify(document["scene"]),
+      coreInputJson: JSON.stringify(scene),
       model3dEnvelope: document
     };
   }
@@ -350,7 +370,11 @@ function finalizeExtraDocument(
   readonly fileBytes?: Uint8Array;
 } {
   if (kind === "model3d" && model3dEnvelope !== null) {
-    const wrapped = { ...model3dEnvelope, scene: rawNextDoc };
+    const wrapped: Record<string, unknown> = {
+      ...model3dEnvelope,
+      scene: rawNextDoc
+    };
+    delete wrapped["model3d_scene"];
     return {
       nextDocument: wrapped,
       nextDocumentJson: JSON.stringify(wrapped)
@@ -464,53 +488,6 @@ function mapTransitionResult(
   };
 }
 
-interface WorkflowSectionDelta {
-  removed: string[];
-  upserted: Record<string, unknown>[];
-}
-
-function mergeArraySection(
-  earlier: unknown,
-  next: unknown
-): WorkflowSectionDelta | undefined {
-  const earlierObj = isRecord(earlier) ? earlier : null;
-  const nextObj = isRecord(next) ? next : null;
-  if (!earlierObj && !nextObj) {
-    return undefined;
-  }
-
-  const removed = new Set<string>();
-  const upserted = new Map<string, Record<string, unknown>>();
-
-  const applySection = (section: Record<string, unknown> | null): void => {
-    if (!section) return;
-    if (Array.isArray(section["removed"])) {
-      for (const id of section["removed"]) {
-        if (isString(id)) {
-          upserted.delete(id);
-          removed.add(id);
-        }
-      }
-    }
-    if (Array.isArray(section["upserted"])) {
-      for (const item of section["upserted"]) {
-        if (isRecord(item) && isString(item["id"])) {
-          removed.delete(item["id"]);
-          upserted.set(item["id"], item);
-        }
-      }
-    }
-  };
-
-  applySection(earlierObj);
-  applySection(nextObj);
-
-  return {
-    removed: [...removed],
-    upserted: [...upserted.values()]
-  };
-}
-
 function mergeMetaSection(
   earlier: unknown,
   next: unknown
@@ -551,287 +528,265 @@ function mergeMetaSection(
   };
 }
 
-function composeWorkflowDeltas(
-  earlierForwardPayload: string,
-  nextForwardPayload: string
-): string {
-  const earlier = parseEnvelope(earlierForwardPayload);
-  const next = parseEnvelope(nextForwardPayload);
-  if (
-    !earlier ||
-    !next ||
-    earlier["kind"] !== "workflow" ||
-    next["kind"] !== "workflow"
-  ) {
-    return nextForwardPayload;
-  }
-
-  const composed: Record<string, unknown> = { kind: "workflow" };
-  const nodes = mergeArraySection(earlier["nodes"], next["nodes"]);
-  if (nodes) composed["nodes"] = nodes;
-  const edges = mergeArraySection(earlier["edges"], next["edges"]);
-  if (edges) composed["edges"] = edges;
-  const links = mergeArraySection(earlier["links"], next["links"]);
-  if (links) composed["links"] = links;
-  const meta = mergeMetaSection(earlier["meta"], next["meta"]);
-  if (meta) composed["meta"] = meta;
-
-  return JSON.stringify(composed);
+interface CoreModuleCache {
+  workflow: WorkflowCoreModule | null;
+  script: ScriptCoreModule | null;
+  storyboard: StoryboardCoreModule | null;
+  extra: ExtraCoreModule | null;
 }
 
-function mergeObjectDelta(
-  earlier: unknown,
-  next: unknown
-): { set: Record<string, unknown>; unset: string[]; present?: boolean } | undefined {
-  const earlierObj = isRecord(earlier) ? earlier : null;
-  const nextObj = isRecord(next) ? next : null;
-  if (!earlierObj && !nextObj) {
-    return undefined;
+interface NetCoreTransition {
+  readonly forwardPayload: string;
+  readonly inversePayload: string;
+}
+
+function sameWrapperKeysOutside(
+  s0: Record<string, unknown>,
+  s2: Record<string, unknown>,
+  allowedKeys: ReadonlySet<string>
+): boolean {
+  const keys = new Set([...Object.keys(s0), ...Object.keys(s2)]);
+  for (const key of keys) {
+    if (allowedKeys.has(key)) continue;
+    const in0 = Object.hasOwn(s0, key);
+    const in2 = Object.hasOwn(s2, key);
+    if (in0 !== in2) return false;
+    if (in0 && !deepEqualValues(s0[key], s2[key])) return false;
   }
+  return true;
+}
 
-  let set: Record<string, unknown> = {};
-  const unset = new Set<string>();
-  let present: boolean | undefined;
-
-  const applyObject = (obj: Record<string, unknown> | null): void => {
-    if (!obj) return;
-    if (obj["present"] === false) {
-      set = {};
-      unset.clear();
-      present = false;
-      return;
-    }
-    if (typeof obj["present"] === "boolean") {
-      present = obj["present"];
-    }
-    if (Array.isArray(obj["unset"])) {
-      for (const key of obj["unset"]) {
-        if (isString(key)) {
-          delete set[key];
-          unset.add(key);
-        }
-      }
-    }
-    if (isRecord(obj["set"])) {
-      for (const [key, value] of Object.entries(obj["set"])) {
-        unset.delete(key);
-        set[key] = value;
-      }
-    }
-  };
-
-  applyObject(earlierObj);
-  applyObject(nextObj);
-
+function parseCoreTransitionEnvelope(
+  kind: "workflow" | "script" | "storyboard",
+  res: DocumentCoreCallResult
+): NetCoreTransition | null {
+  const envelope = parseEnvelope(res.json);
+  if (res.status !== NT_DOC_STATUS.OK || !envelope || envelope["ok"] !== true) {
+    return null;
+  }
+  if (envelope["changed"] !== true) {
+    const empty = JSON.stringify({ kind });
+    return { forwardPayload: empty, inversePayload: empty };
+  }
+  if (!isRecord(envelope["delta"]) || !isRecord(envelope["inverseDelta"])) {
+    return null;
+  }
   return {
-    set,
-    unset: [...unset],
-    ...(present !== undefined && { present })
+    forwardPayload: JSON.stringify(envelope["delta"]),
+    inversePayload: JSON.stringify(envelope["inverseDelta"])
   };
 }
 
-function mergeRowCollectionDelta(
-  earlier: unknown,
-  next: unknown
-): Record<string, unknown> | undefined {
-  const earlierObj = isRecord(earlier) ? earlier : null;
-  const nextObj = isRecord(next) ? next : null;
-  if (!earlierObj && !nextObj) {
+function reconstructS0FromIntermediate(
+  kind: SupportedNativeKind,
+  intermediateDocument: unknown,
+  earlierInversePayload: string,
+  cores: CoreModuleCache
+): unknown | undefined {
+  if (intermediateDocument === undefined) {
     return undefined;
   }
+  if (kind === "workflow") {
+    if (!cores.workflow) return undefined;
+    const res = cores.workflow.applyWorkflowDelta(
+      JSON.stringify(intermediateDocument),
+      earlierInversePayload
+    );
+    const env = parseEnvelope(res.json);
+    if (res.status !== NT_DOC_STATUS.OK || !env || env["ok"] !== true) {
+      return undefined;
+    }
+    return env["document"];
+  }
+  if (kind === "script") {
+    if (!cores.script) return undefined;
+    const res = cores.script.applyScriptDelta(
+      JSON.stringify(intermediateDocument),
+      earlierInversePayload
+    );
+    const env = parseEnvelope(res.json);
+    if (res.status !== NT_DOC_STATUS.OK || !env || env["ok"] !== true) {
+      return undefined;
+    }
+    return env["document"];
+  }
+  if (kind === "storyboard") {
+    if (!cores.storyboard) return undefined;
+    const res = cores.storyboard.applyStoryboardDelta(
+      JSON.stringify(intermediateDocument),
+      earlierInversePayload
+    );
+    const env = parseEnvelope(res.json);
+    if (res.status !== NT_DOC_STATUS.OK || !env || env["ok"] !== true) {
+      return undefined;
+    }
+    return env["document"];
+  }
+  if (isExtraNativeKind(kind)) {
+    if (!cores.extra) return undefined;
+    const unwrapped = unwrapExtraDocumentInput(kind, intermediateDocument);
+    if (!unwrapped.ok) return undefined;
+    const res = cores.extra.applyExtraDelta(
+      kind as ExtraDocumentKindInput,
+      unwrapped.coreInputJson,
+      earlierInversePayload
+    );
+    const env = parseEnvelope(res.json);
+    if (res.status !== NT_DOC_STATUS.OK || !env || env["ok"] !== true) {
+      return undefined;
+    }
+    if (kind === "model3d" && unwrapped.model3dEnvelope !== null) {
+      const wrapped: Record<string, unknown> = {
+        ...unwrapped.model3dEnvelope,
+        scene: env["document"]
+      };
+      delete wrapped["model3d_scene"];
+      return wrapped;
+    }
+    return env["document"];
+  }
+  return undefined;
+}
 
-  const removed = new Set<string>();
-  const fields = new Map<
-    string,
-    { set: Record<string, unknown>; unset: Set<string> }
-  >();
-  let order: unknown[] | undefined;
-  let orderIds: unknown[] | undefined;
-  let present: boolean | undefined;
+/**
+ * Compute verified net forward/inverse deltas between `S0` and `S2` through the
+ * native document core (`CARBON-CRIT-3` / `CARBON-CRIT-9`), matching the daemon's
+ * timeline/extras coalescing strategy. When only `intermediateDocument` (`S1`)
+ * is provided, `S0` is reconstructed by applying `earlierInversePayload` to `S1`.
+ * Returns `null` if `S0` cannot be reconstructed or the core cannot compute a
+ * lossless net transition.
+ */
+function computeCoreNetTransition(
+  kind: "workflow" | "script" | "storyboard",
+  args: {
+    readonly earlierInversePayload?: string;
+    readonly explicitBeforeDocument?: unknown;
+    readonly intermediateDocument?: unknown;
+    readonly afterDocument?: unknown;
+  },
+  cores: CoreModuleCache
+): NetCoreTransition | null {
+  if (args.afterDocument === undefined || !isRecord(args.afterDocument)) {
+    return null;
+  }
+  const s0 =
+    args.explicitBeforeDocument !== undefined
+      ? args.explicitBeforeDocument
+      : args.earlierInversePayload !== undefined
+        ? reconstructS0FromIntermediate(
+            kind,
+            args.intermediateDocument,
+            args.earlierInversePayload,
+            cores
+          )
+        : undefined;
+  if (!isRecord(s0)) {
+    return null;
+  }
+  const s2 = args.afterDocument;
 
-  const applyCollection = (col: Record<string, unknown> | null): void => {
-    if (!col) return;
-    if (Array.isArray(col["removed"])) {
-      for (const id of col["removed"]) {
-        if (isString(id)) {
-          fields.delete(id);
-          removed.add(id);
+  if (kind === "workflow") {
+    const core = cores.workflow;
+    if (!core) return null;
+    const ops: Array<Record<string, unknown>> = [];
+    if (!deepEqualValues(s0["graph"], s2["graph"])) {
+      if (!isRecord(s2["graph"])) return null;
+      ops.push({ op: "replaceGraph", graph: s2["graph"] });
+    }
+    const metaSet: Record<string, unknown> = {};
+    const allKeys = new Set([...Object.keys(s0), ...Object.keys(s2)]);
+    for (const key of allKeys) {
+      if (key === "graph") continue;
+      const in0 = Object.hasOwn(s0, key);
+      const in2 = Object.hasOwn(s2, key);
+      if (in0 && !in2) {
+        // `setWorkflowMeta` cannot unset removed keys; decline coalescing.
+        return null;
+      }
+      if (in2 && (!in0 || !deepEqualValues(s0[key], s2[key]))) {
+        metaSet[key] = s2[key];
+      }
+    }
+    if (Object.keys(metaSet).length > 0) {
+      ops.push({ op: "setWorkflowMeta", ...metaSet });
+    }
+    if (ops.length === 0) {
+      const empty = JSON.stringify({ kind: "workflow" });
+      return { forwardPayload: empty, inversePayload: empty };
+    }
+    const res = core.evaluateWorkflowBatch(
+      JSON.stringify(s0),
+      JSON.stringify(ops),
+      "",
+      ""
+    );
+    return parseCoreTransitionEnvelope("workflow", res);
+  }
+
+  if (kind === "script") {
+    const core = cores.script;
+    if (!core) return null;
+    const s0Wrapped = isRecord(s0["document"]);
+    const s2Wrapped = isRecord(s2["document"]);
+    if (s0Wrapped !== s2Wrapped) return null;
+    const op: Record<string, unknown> = {
+      op: "replaceScript",
+      document: s2Wrapped ? s2["document"] : s2
+    };
+    if (s2Wrapped) {
+      const allowed = new Set([
+        "document",
+        "name",
+        "timelineId",
+        "storyboardId"
+      ]);
+      if (!sameWrapperKeysOutside(s0, s2, allowed)) return null;
+      for (const field of ["name", "timelineId", "storyboardId"] as const) {
+        const in0 = Object.hasOwn(s0, field);
+        const in2 = Object.hasOwn(s2, field);
+        if (in0 && !in2) return null;
+        if (in2 && (!in0 || !deepEqualValues(s0[field], s2[field]))) {
+          op[field] = s2[field];
         }
       }
     }
-    if (Array.isArray(col["fields"])) {
-      for (const entry of col["fields"]) {
-        if (!isRecord(entry) || !isString(entry["id"])) {
-          continue;
-        }
-        const id = entry["id"];
-        removed.delete(id);
-        const current = fields.get(id) ?? {
-          set: {},
-          unset: new Set<string>()
-        };
-        if (Array.isArray(entry["unset"])) {
-          for (const key of entry["unset"]) {
-            if (isString(key)) {
-              delete current.set[key];
-              current.unset.add(key);
-            }
-          }
-        }
-        if (isRecord(entry["set"])) {
-          for (const [key, value] of Object.entries(entry["set"])) {
-            current.unset.delete(key);
-            current.set[key] = value;
-          }
-        }
-        fields.set(id, current);
-      }
-    }
-    if (Array.isArray(col["order"])) {
-      order = col["order"];
-    }
-    if (Array.isArray(col["orderIds"])) {
-      orderIds = col["orderIds"];
-    }
-    if (typeof col["present"] === "boolean") {
-      present = col["present"];
-    }
+    const res = core.evaluateScriptOp(
+      JSON.stringify(s0),
+      JSON.stringify(op),
+      "",
+      0
+    );
+    return parseCoreTransitionEnvelope("script", res);
+  }
+
+  const core = cores.storyboard;
+  if (!core) return null;
+  const s0Wrapped = isRecord(s0["document"]);
+  const s2Wrapped = isRecord(s2["document"]);
+  if (s0Wrapped !== s2Wrapped) return null;
+  const op: Record<string, unknown> = {
+    op: "replaceStoryboard",
+    document: s2Wrapped ? s2["document"] : s2
   };
-
-  applyCollection(earlierObj);
-  applyCollection(nextObj);
-
-  const out: Record<string, unknown> = {};
-  if (removed.size > 0) {
-    out["removed"] = [...removed];
-  }
-  if (fields.size > 0) {
-    out["fields"] = [...fields.entries()].map(([id, entry]) => ({
-      id,
-      set: entry.set,
-      unset: [...entry.unset]
-    }));
-  }
-  if (order !== undefined) {
-    out["order"] = order;
-  }
-  if (orderIds !== undefined) {
-    out["orderIds"] = orderIds;
-  }
-  if (present !== undefined) {
-    out["present"] = present;
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
-function mergeScriptLineOrder(
-  earlier: unknown,
-  next: unknown
-): Array<{ sectionId: string; ids: string[] }> | undefined {
-  const earlierArr = Array.isArray(earlier) ? earlier : null;
-  const nextArr = Array.isArray(next) ? next : null;
-  if (!earlierArr && !nextArr) {
-    return undefined;
-  }
-  const bySection = new Map<string, string[]>();
-  const applyOrder = (arr: unknown[] | null): void => {
-    if (!arr) return;
-    for (const entry of arr) {
-      if (
-        isRecord(entry) &&
-        isString(entry["sectionId"]) &&
-        Array.isArray(entry["ids"])
-      ) {
-        bySection.set(
-          entry["sectionId"],
-          entry["ids"].filter((id): id is string => isString(id))
-        );
+  if (s2Wrapped) {
+    const allowed = new Set(["document", "name", "timelineId"]);
+    if (!sameWrapperKeysOutside(s0, s2, allowed)) return null;
+    for (const field of ["name", "timelineId"] as const) {
+      const in0 = Object.hasOwn(s0, field);
+      const in2 = Object.hasOwn(s2, field);
+      if (in0 && !in2) return null;
+      if (in2 && (!in0 || !deepEqualValues(s0[field], s2[field]))) {
+        op[field] = s2[field];
       }
     }
-  };
-  applyOrder(earlierArr);
-  applyOrder(nextArr);
-  if (bySection.size === 0) {
-    return undefined;
   }
-  return [...bySection.entries()].map(([sectionId, ids]) => ({
-    sectionId,
-    ids
-  }));
-}
-
-function composeScriptDeltas(
-  earlierForwardPayload: string,
-  nextForwardPayload: string
-): string {
-  const earlier = parseEnvelope(earlierForwardPayload);
-  const next = parseEnvelope(nextForwardPayload);
-  if (
-    !earlier ||
-    !next ||
-    earlier["kind"] !== "script" ||
-    next["kind"] !== "script"
-  ) {
-    return nextForwardPayload;
-  }
-
-  const composed: Record<string, unknown> = { kind: "script" };
-  const sections = mergeRowCollectionDelta(
-    earlier["sections"],
-    next["sections"]
+  const res = core.evaluateStoryboardOp(
+    JSON.stringify(s0),
+    JSON.stringify(op),
+    "",
+    0
   );
-  if (sections) composed["sections"] = sections;
-  const lines = mergeRowCollectionDelta(earlier["lines"], next["lines"]);
-  if (lines) composed["lines"] = lines;
-  const cast = mergeRowCollectionDelta(earlier["cast"], next["cast"]);
-  if (cast) composed["cast"] = cast;
-  const lineOrder = mergeScriptLineOrder(
-    earlier["lineOrder"],
-    next["lineOrder"]
-  );
-  if (lineOrder) composed["lineOrder"] = lineOrder;
-  const meta = mergeMetaSection(earlier["meta"], next["meta"]);
-  if (meta) composed["meta"] = meta;
-
-  return JSON.stringify(composed);
-}
-
-function composeStoryboardDeltas(
-  earlierForwardPayload: string,
-  nextForwardPayload: string
-): string {
-  const earlier = parseEnvelope(earlierForwardPayload);
-  const next = parseEnvelope(nextForwardPayload);
-  if (
-    !earlier ||
-    !next ||
-    earlier["kind"] !== "storyboard" ||
-    next["kind"] !== "storyboard"
-  ) {
-    return nextForwardPayload;
-  }
-
-  const composed: Record<string, unknown> = { kind: "storyboard" };
-  const shots = mergeRowCollectionDelta(earlier["shots"], next["shots"]);
-  if (shots) composed["shots"] = shots;
-  const scenes = mergeRowCollectionDelta(earlier["scenes"], next["scenes"]);
-  if (scenes) composed["scenes"] = scenes;
-  const beats = mergeRowCollectionDelta(earlier["beats"], next["beats"]);
-  if (beats) composed["beats"] = beats;
-  const sceneClips = mergeRowCollectionDelta(
-    earlier["sceneClips"],
-    next["sceneClips"]
-  );
-  if (sceneClips) composed["sceneClips"] = sceneClips;
-  const screenplay = mergeObjectDelta(
-    earlier["screenplay"],
-    next["screenplay"]
-  );
-  if (screenplay) composed["screenplay"] = screenplay;
-  const meta = mergeObjectDelta(earlier["meta"], next["meta"]);
-  if (meta) composed["meta"] = meta;
-
-  return JSON.stringify(composed);
+  return parseCoreTransitionEnvelope("storyboard", res);
 }
 
 interface TimelineIndexedDeltaCollection {
@@ -1493,11 +1448,11 @@ function buildVerifiedExtraDelta(
   // Verify the computed delta actually reproduces `afterDoc` when applied via the core.
   const verifyInput =
     kind === "model3d" && isModel3dAssetEnvelope(beforeDoc)
-      ? beforeDoc["scene"]
+      ? readModel3dEnvelopeScene(beforeDoc)
       : beforeDoc;
   const verifyExpected =
     kind === "model3d" && isModel3dAssetEnvelope(afterDoc)
-      ? afterDoc["scene"]
+      ? readModel3dEnvelopeScene(afterDoc)
       : afterDoc;
   if (!isRecord(verifyInput) || !isRecord(verifyExpected)) {
     return null;
@@ -1637,7 +1592,12 @@ function tryComposeInverseDeltaPayload(
   kind: SupportedNativeKind,
   earlierInversePayload: string,
   nextInversePayload: string,
-  beforeDocument?: unknown
+  cores: CoreModuleCache,
+  args: {
+    readonly explicitBeforeDocument?: unknown;
+    readonly intermediateDocument?: unknown;
+    readonly afterDocument?: unknown;
+  } = {}
 ): string | null {
   const earlierInv = parseEnvelope(earlierInversePayload);
   const nextInv = parseEnvelope(nextInversePayload);
@@ -1645,22 +1605,41 @@ function tryComposeInverseDeltaPayload(
     return null;
   }
 
+  // Core-computed net inverse for `workflow`, `script`, and `storyboard` (`CARBON-CRIT-3`).
+  if (kind === "workflow" || kind === "script" || kind === "storyboard") {
+    const net = computeCoreNetTransition(
+      kind,
+      {
+        earlierInversePayload,
+        explicitBeforeDocument: args.explicitBeforeDocument,
+        intermediateDocument: args.intermediateDocument,
+        afterDocument: args.afterDocument
+      },
+      cores
+    );
+    return net ? net.inversePayload : null;
+  }
+
   // Inverse composition applies `nextInverse` (S2 -> S1) FIRST, then `earlierInverse` (S1 -> S0).
-  if (kind === "workflow") {
-    return composeWorkflowDeltas(nextInversePayload, earlierInversePayload);
-  }
-  if (kind === "script") {
-    return composeScriptDeltas(nextInversePayload, earlierInversePayload);
-  }
-  if (kind === "storyboard") {
-    return composeStoryboardDeltas(nextInversePayload, earlierInversePayload);
-  }
   if (kind === "timeline") {
     if (!canReversiblyComposeTimelineDeltas(nextInversePayload, earlierInversePayload)) {
       return null;
     }
     return composeTimelineDeltas(nextInversePayload, earlierInversePayload);
   }
+
+  // Reconstruct `S0` from `intermediateDocument` (`S1`) + `earlierInversePayload`
+  // when an explicit `S0` was not supplied (`CARBON-CRIT-9`).
+  const beforeDocument =
+    args.explicitBeforeDocument !== undefined
+      ? args.explicitBeforeDocument
+      : reconstructS0FromIntermediate(
+          kind,
+          args.intermediateDocument,
+          earlierInversePayload,
+          cores
+        );
+
   if (kind === "text-document") {
     if (isString(earlierInv["beforeText"])) {
       return JSON.stringify({
@@ -1882,21 +1861,51 @@ function createCachedCoreLoader<T>(load: () => Promise<T>): () => Promise<T> {
 export function createNativeDocumentCoreEvaluator(
   options: NativeDocumentCoreEvaluatorOptions = {}
 ): NativeDocumentCoreEvaluator {
-  const getWorkflowCore = createCachedCoreLoader(() =>
-    resolveCoreModule(options, loadWorkflowCore, tryLoadNapiWorkflowCore)
-  );
-  const getScriptCore = createCachedCoreLoader(() =>
-    resolveCoreModule(options, loadScriptCore, tryLoadNapiScriptCore)
-  );
-  const getStoryboardCore = createCachedCoreLoader(() =>
-    resolveCoreModule(options, loadStoryboardCore, tryLoadNapiStoryboardCore)
-  );
+  const coreCache: CoreModuleCache = {
+    workflow: null,
+    script: null,
+    storyboard: null,
+    extra: null
+  };
+  const getWorkflowCore = createCachedCoreLoader(async () => {
+    const mod = await resolveCoreModule(
+      options,
+      loadWorkflowCore,
+      tryLoadNapiWorkflowCore
+    );
+    coreCache.workflow = mod;
+    return mod;
+  });
+  const getScriptCore = createCachedCoreLoader(async () => {
+    const mod = await resolveCoreModule(
+      options,
+      loadScriptCore,
+      tryLoadNapiScriptCore
+    );
+    coreCache.script = mod;
+    return mod;
+  });
+  const getStoryboardCore = createCachedCoreLoader(async () => {
+    const mod = await resolveCoreModule(
+      options,
+      loadStoryboardCore,
+      tryLoadNapiStoryboardCore
+    );
+    coreCache.storyboard = mod;
+    return mod;
+  });
   const getTimelineCore = createCachedCoreLoader(() =>
     resolveCoreModule(options, loadTimelineCore, tryLoadNapiTimelineCore)
   );
-  const getExtraCore = createCachedCoreLoader(() =>
-    resolveCoreModule(options, loadExtraCore, tryLoadNapiExtraCore)
-  );
+  const getExtraCore = createCachedCoreLoader(async () => {
+    const mod = await resolveCoreModule(
+      options,
+      loadExtraCore,
+      tryLoadNapiExtraCore
+    );
+    coreCache.extra = mod;
+    return mod;
+  });
 
   return {
     supportsKind(kind: LiveDocumentKind): boolean {
@@ -2414,16 +2423,20 @@ export function createNativeDocumentCoreEvaluator(
       kind,
       payloadFormat,
       earlierForwardPayload,
+      earlierInversePayload,
       nextForwardPayload,
+      intermediateDocument,
       nextDocument
-    }: DocumentCoreComposeForwardArgs): string {
+    }: DocumentCoreComposeForwardArgs): string | null {
       if (payloadFormat === "patch" || payloadFormat === "snapshot_ref") {
         const composed = composePatchTransitionPayloads({
           kind,
           earlierPayloadFormat: payloadFormat,
           nextPayloadFormat: payloadFormat,
           earlierForwardPayload,
-          earlierInversePayload: payloadFormat === "snapshot_ref" ? earlierForwardPayload : "[]",
+          earlierInversePayload:
+            earlierInversePayload ??
+            (payloadFormat === "snapshot_ref" ? earlierForwardPayload : "[]"),
           nextForwardPayload,
           nextInversePayload: payloadFormat === "snapshot_ref" ? nextForwardPayload : "[]"
         });
@@ -2432,17 +2445,17 @@ export function createNativeDocumentCoreEvaluator(
       if (payloadFormat !== "delta") {
         return nextForwardPayload;
       }
-      if (kind === "workflow") {
-        return composeWorkflowDeltas(earlierForwardPayload, nextForwardPayload);
-      }
-      if (kind === "script") {
-        return composeScriptDeltas(earlierForwardPayload, nextForwardPayload);
-      }
-      if (kind === "storyboard") {
-        return composeStoryboardDeltas(
-          earlierForwardPayload,
-          nextForwardPayload
+      if (kind === "workflow" || kind === "script" || kind === "storyboard") {
+        const net = computeCoreNetTransition(
+          kind,
+          {
+            earlierInversePayload,
+            intermediateDocument,
+            afterDocument: nextDocument
+          },
+          coreCache
         );
+        return net ? net.forwardPayload : null;
       }
       if (kind === "timeline") {
         return composeTimelineDeltas(earlierForwardPayload, nextForwardPayload);
@@ -2464,7 +2477,7 @@ export function createNativeDocumentCoreEvaluator(
       nextPayloadFormat = payloadFormat,
       earlierInversePayload,
       nextInversePayload,
-      beforeDocument,
+      intermediateDocument,
       afterDocument
     }: DocumentCoreComposeInverseArgs): string | null {
       if (payloadFormat !== nextPayloadFormat || !isSupportedNativeKind(kind)) {
@@ -2479,7 +2492,6 @@ export function createNativeDocumentCoreEvaluator(
           earlierInversePayload,
           nextForwardPayload: payloadFormat === "snapshot_ref" ? nextInversePayload : "[]",
           nextInversePayload,
-          beforeDocument,
           afterDocument
         });
         return composed ? composed.inversePayload : null;
@@ -2491,7 +2503,11 @@ export function createNativeDocumentCoreEvaluator(
         kind,
         earlierInversePayload,
         nextInversePayload,
-        beforeDocument
+        coreCache,
+        {
+          intermediateDocument,
+          afterDocument
+        }
       );
     },
 
@@ -2504,6 +2520,7 @@ export function createNativeDocumentCoreEvaluator(
       nextForwardPayload,
       nextInversePayload,
       beforeDocument,
+      intermediateDocument,
       afterDocument
     }: DocumentCoreComposeTransitionArgs): ComposedNativeTransitionPayloads | null {
       if (
@@ -2531,11 +2548,36 @@ export function createNativeDocumentCoreEvaluator(
       if (earlierPayloadFormat !== "delta") {
         return null;
       }
+      if (kind === "workflow" || kind === "script" || kind === "storyboard") {
+        const net = computeCoreNetTransition(
+          kind,
+          {
+            earlierInversePayload,
+            explicitBeforeDocument: beforeDocument,
+            intermediateDocument,
+            afterDocument
+          },
+          coreCache
+        );
+        if (!net) {
+          return null;
+        }
+        return {
+          payloadFormat: "delta",
+          forwardPayload: net.forwardPayload,
+          inversePayload: net.inversePayload
+        };
+      }
       const inversePayload = tryComposeInverseDeltaPayload(
         kind,
         earlierInversePayload,
         nextInversePayload,
-        beforeDocument
+        coreCache,
+        {
+          explicitBeforeDocument: beforeDocument,
+          intermediateDocument,
+          afterDocument
+        }
       );
       if (inversePayload === null) {
         return null;
@@ -2549,35 +2591,15 @@ export function createNativeDocumentCoreEvaluator(
       ) {
         return null;
       }
-      let forwardPayload: string;
-      if (kind === "workflow") {
-        forwardPayload = composeWorkflowDeltas(
-          earlierForwardPayload,
-          nextForwardPayload
-        );
-      } else if (kind === "script") {
-        forwardPayload = composeScriptDeltas(
-          earlierForwardPayload,
-          nextForwardPayload
-        );
-      } else if (kind === "storyboard") {
-        forwardPayload = composeStoryboardDeltas(
-          earlierForwardPayload,
-          nextForwardPayload
-        );
-      } else if (kind === "timeline") {
-        forwardPayload = composeTimelineDeltas(
-          earlierForwardPayload,
-          nextForwardPayload
-        );
-      } else {
-        forwardPayload = composeExtraDeltas(
-          kind,
-          earlierForwardPayload,
-          nextForwardPayload,
-          afterDocument
-        );
-      }
+      const forwardPayload =
+        kind === "timeline"
+          ? composeTimelineDeltas(earlierForwardPayload, nextForwardPayload)
+          : composeExtraDeltas(
+              kind,
+              earlierForwardPayload,
+              nextForwardPayload,
+              afterDocument
+            );
       return {
         payloadFormat: "delta",
         forwardPayload,

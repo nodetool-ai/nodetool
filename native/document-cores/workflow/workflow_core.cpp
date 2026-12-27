@@ -2143,8 +2143,12 @@ OpExecResult applySingleOp(
             return makeOpError("duplicate_id", "Node ID already exists: " + nodeId);
         }
         const std::string parentId = parentIdOf(node);
-        if (!parentId.empty() && findNodeIndex(nodes, parentId) < 0) {
-            return makeOpError("not_found", "Missing parent node: " + parentId);
+        if (!parentId.empty()) {
+            const ResolveIdResult parentRes = resolveEntityById(nodes, parentId, "node");
+            if (parentRes.index < 0) {
+                return makeOpError(parentRes.error.code, parentRes.error.message);
+            }
+            node["parent_id"] = parentRes.canonicalId;
         }
 
         // Seed default properties from NodeTypeContract.properties
@@ -2507,10 +2511,20 @@ OpExecResult applySingleOp(
             if (!val.is_null() && !val.is_string()) {
                 return makeOpError("invalid_op", "parent_id must be a string or null");
             }
+            if (val.is_string() && !val.get_ref<const std::string&>().empty()) {
+                const ResolveIdResult parentRes = resolveEntityById(nodes, val.get_ref<const std::string&>(), "node");
+                if (parentRes.index < 0) {
+                    return makeOpError(parentRes.error.code, parentRes.error.message);
+                }
+                nodes[static_cast<std::size_t>(r.index)][field] = parentRes.canonicalId;
+            } else {
+                nodes[static_cast<std::size_t>(r.index)][field] = val;
+            }
         } else if (!val.is_object()) {
             return makeOpError("invalid_op", "Node field '" + field + "' must be an object");
+        } else {
+            nodes[static_cast<std::size_t>(r.index)][field] = val;
         }
-        nodes[static_cast<std::size_t>(r.index)][field] = val;
     }
 
     // ── setDisabled ─────────────────────────────────────────────────────────
@@ -3242,12 +3256,26 @@ OpExecResult applySingleOp(
         if (rawLink.contains("id") && !rawLink["id"].is_null() && !rawLink["id"].is_string()) {
             return makeOpError("invalid_op", "Link ID must be a string");
         }
-        const std::string source = getStringOr(rawLink, "source");
-        const std::string target = getStringOr(rawLink, "target");
-        if (source.empty() || target.empty() || source == target ||
-            findNodeIndex(nodes, source) < 0 || findNodeIndex(nodes, target) < 0) {
+        const std::string rawSource = getStringOr(rawLink, "source");
+        const std::string rawTarget = getStringOr(rawLink, "target");
+        if (rawSource.empty() || rawTarget.empty()) {
             return makeOpError("invalid_op", "Link requires two existing different nodes");
         }
+        const ResolveIdResult srcRes = resolveEntityById(nodes, rawSource, "node");
+        if (srcRes.index < 0) {
+            return makeOpError(srcRes.error.code, srcRes.error.message);
+        }
+        const ResolveIdResult tgtRes = resolveEntityById(nodes, rawTarget, "node");
+        if (tgtRes.index < 0) {
+            return makeOpError(tgtRes.error.code, tgtRes.error.message);
+        }
+        const std::string& source = srcRes.canonicalId;
+        const std::string& target = tgtRes.canonicalId;
+        if (source == target) {
+            return makeOpError("invalid_op", "Link requires two existing different nodes");
+        }
+        rawLink["source"] = source;
+        rawLink["target"] = target;
         for (const char* f : {"label", "kind"}) {
             if (!rawLink.contains(f)) {
                 rawLink[f] = nullptr;
@@ -4000,6 +4028,9 @@ WorkflowOpOutcome WorkflowDocumentCore::applyOp(
     if (!exec.ok) {
         return makeOutcomeError(std::move(exec.error.code), std::move(exec.error.message), revision_);
     }
+    if (exec.changed && !savejson::checkDepth(workingDoc, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_op", "Resulting document exceeds maximum JSON nesting depth", revision_);
+    }
 
     Ordered forwardDelta;
     Ordered inverseDelta;
@@ -4085,6 +4116,10 @@ WorkflowOpOutcome WorkflowDocumentCore::applyBatch(
                 mergedIdMap[prefix + k] = v;
             }
         }
+    }
+
+    if (anyOpChanged && !savejson::checkDepth(workingDoc, savejson::kMaxJsonDepth)) {
+        return makeOutcomeError("invalid_op", "Resulting document exceeds maximum JSON nesting depth", revision_);
     }
 
     Ordered forwardDelta;
@@ -4419,6 +4454,13 @@ WorkflowApplyDeltaOutcome WorkflowDocumentCore::applyDelta(
         out.ok = false;
         out.errorCode = err->code;
         out.errorMessage = err->message;
+        out.revision = revision_;
+        return out;
+    }
+    if (!savejson::checkDepth(workingDoc, savejson::kMaxJsonDepth)) {
+        out.ok = false;
+        out.errorCode = "invalid_delta";
+        out.errorMessage = "Resulting document exceeds maximum JSON nesting depth";
         out.revision = revision_;
         return out;
     }

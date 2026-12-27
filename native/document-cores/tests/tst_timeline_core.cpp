@@ -560,6 +560,55 @@ void testCAbiDisposalAndLocale(TestContext& ctx) {
     ctx.check(postStatus == NT_DOC_ERR_DISPOSED, "post-dispose returns NT_DOC_ERR_DISPOSED");
 }
 
+void testCarbonCrit11AmbiguousPrefixes(TestContext& ctx) {
+    const std::string seed = "0123456789abcdef0123456789abcdef";
+    const std::string validClip = "111111111111aaaaaaaaaaaaaaaaaaaa";
+    const std::string validPref = validClip.substr(0, 12);
+    const std::string ambClip1 = "abcdef01234500000000000000000001";
+    const std::string ambClip2 = "abcdef01234500000000000000000002";
+    const std::string ambPref = "abcdef012345";
+    const std::string validMarker = "222222222222bbbbbbbbbbbbbbbbbbbb";
+    const std::string ambMarker1 = "fedcba98765400000000000000000001";
+    const std::string ambMarker2 = "fedcba98765400000000000000000002";
+    const std::string ambMarkerPref = "fedcba987654";
+
+    TimelineDocumentCore core;
+    const std::string initDoc =
+        R"({"fps":30,"bpm":120,"tracks":[{"id":"t1","name":"V1","kind":"video"}],"clips":[)"
+        R"({"id":")" + validClip + R"(","trackId":"t1","mediaType":"video","startMs":0,"durationMs":1000},)"
+        R"({"id":")" + ambClip1 + R"(","trackId":"t1","mediaType":"video","startMs":1000,"durationMs":1000},)"
+        R"({"id":")" + ambClip2 + R"(","trackId":"t1","mediaType":"video","startMs":2000,"durationMs":1000})"
+        R"(],"markers":[)"
+        R"({"id":")" + validMarker + R"(","timeMs":100,"label":"ok"},)"
+        R"({"id":")" + ambMarker1 + R"(","timeMs":200,"label":"m1"},)"
+        R"({"id":")" + ambMarker2 + R"(","timeMs":300,"label":"m2"})"
+        R"(]})";
+    ctx.check(core.init(initDoc).ok, "crit11 tl init ok");
+    const std::int64_t revBefore = core.revision();
+    const std::string snapBefore = core.getSnapshot(0);
+
+    // parseSelectionIds path (moveClips) fails atomically with ambiguous_id
+    const auto moveRes = core.applyOp(
+        R"({"op":"moveClips","selectedIds":[")" + validPref + R"(",")" + ambPref + R"("],"deltaMs":500})",
+        seed, 0);
+    ctx.check(!moveRes.ok && moveRes.errorCode == "ambiguous_id", "crit11 moveClips rejects ambiguous prefix atomically");
+    ctx.check(core.revision() == revBefore && core.getSnapshot(0) == snapBefore, "crit11 moveClips leaves state unchanged");
+
+    // splitClips selection fails atomically with ambiguous_id
+    const auto splitRes = core.applyOp(
+        R"({"op":"splitClips","scope":"selection","selectedIds":[")" + validPref + R"(",")" + ambPref + R"("],"atMs":500})",
+        seed, 1);
+    ctx.check(!splitRes.ok && splitRes.errorCode == "ambiguous_id", "crit11 splitClips rejects ambiguous prefix atomically");
+    ctx.check(core.revision() == revBefore && core.getSnapshot(0) == snapBefore, "crit11 splitClips leaves state unchanged");
+
+    // markers.remove fails atomically with ambiguous_id
+    const auto markerRes = core.applyOp(
+        R"({"op":"markers.remove","ids":[")" + validMarker.substr(0, 12) + R"(",")" + ambMarkerPref + R"("]})",
+        seed, 2);
+    ctx.check(!markerRes.ok && markerRes.errorCode == "ambiguous_id", "crit11 markers.remove rejects ambiguous prefix atomically");
+    ctx.check(core.revision() == revBefore && core.getSnapshot(0) == snapBefore, "crit11 markers.remove leaves state unchanged");
+}
+
 } // namespace
 
 int main() {
@@ -568,6 +617,7 @@ int main() {
     testCoreOpsDeltaAndInverse(ctx);
     testAstraRegressions(ctx);
     testCAbiDisposalAndLocale(ctx);
+    testCarbonCrit11AmbiguousPrefixes(ctx);
     if (ctx.failures > 0) {
         std::cerr << ctx.failures << " test failure(s)\n";
         return 1;

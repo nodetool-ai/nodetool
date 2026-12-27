@@ -16,6 +16,7 @@ import type {
 import {
   EMPTY_DOCUMENT_HISTORY_SUMMARY,
   documentConflictCodeSchema,
+  documentTransitionTypeSchema,
   type ApplicationOperation,
   type DocumentChangeEvent,
   type DocumentCheckpointOutcome,
@@ -127,7 +128,6 @@ export function isModel3dAssetEnvelope(
 ): doc is Record<string, unknown> {
   return (
     isRecord(doc) &&
-    !Array.isArray(doc["objects"]) &&
     ("scene" in doc || "content_type" in doc || "workspace_path" in doc)
   );
 }
@@ -136,9 +136,14 @@ function unwrapModel3dDoc(
   doc: unknown
 ): { scene: Record<string, unknown>; envelope: Record<string, unknown> | null } {
   if (isModel3dAssetEnvelope(doc)) {
+    const metadata = isRecord(doc["metadata"]) ? doc["metadata"] : null;
     const scene = isRecord(doc["scene"])
       ? doc["scene"]
-      : { version: 1, objects: [], selectedTarget: null };
+      : metadata && isRecord(metadata["scene"])
+        ? metadata["scene"]
+        : metadata && isRecord(metadata["model3d_scene"])
+          ? metadata["model3d_scene"]
+          : { version: 1, objects: [], selectedTarget: null };
     return { scene, envelope: doc };
   }
   return {
@@ -913,6 +918,7 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
   private confirmedModel3dEnvelope: Record<string, unknown> | null = null;
   private optimisticModel3dEnvelope: Record<string, unknown> | null = null;
   private replayPrevDoc: TDoc | null = null;
+  private pendingResetPrevDoc: TDoc | null = null;
   private _disposed = false;
 
   constructor(
@@ -1004,6 +1010,12 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
 
   resetConfirmed(doc: TDoc): void {
     this.assertNotDisposed();
+    if (this.pendingResetPrevDoc === null) {
+      this.pendingResetPrevDoc = this.readSnapshot(
+        this.optimisticHandle,
+        this.optimisticModel3dEnvelope
+      );
+    }
     let effectiveDoc = doc;
     if (this.kind === "jsscript" && isRecord(doc)) {
       const prevDoc = this.readRawSnapshot(this.confirmedHandle);
@@ -1017,9 +1029,19 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
     }
     const { coreJson, envelope } = this.unwrapForCore(effectiveDoc);
     const nextConfirmed = this.core.createExtraHandle(this.kind, coreJson);
+    let nextOptimistic: ExtraDocumentHandle;
+    try {
+      nextOptimistic = this.core.createExtraHandle(this.kind, coreJson);
+    } catch (error) {
+      nextConfirmed.dispose();
+      throw error;
+    }
     this.confirmedHandle.dispose();
+    this.optimisticHandle.dispose();
     this.confirmedHandle = nextConfirmed;
+    this.optimisticHandle = nextOptimistic;
     this.confirmedModel3dEnvelope = envelope;
+    this.optimisticModel3dEnvelope = envelope;
   }
 
   private applyJsScriptOrderToConfirmed(delta: DocumentDelta): void {
@@ -1238,10 +1260,10 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
 
   beginReplayFromConfirmed(): void {
     this.assertNotDisposed();
-    this.replayPrevDoc = this.readSnapshot(
-      this.optimisticHandle,
-      this.optimisticModel3dEnvelope
-    );
+    this.replayPrevDoc =
+      this.pendingResetPrevDoc ??
+      this.readSnapshot(this.optimisticHandle, this.optimisticModel3dEnvelope);
+    this.pendingResetPrevDoc = null;
     const confirmedRaw = this.readRawSnapshot(this.confirmedHandle);
     const nextOptimistic = this.core.createExtraHandle(
       this.kind,
@@ -1260,6 +1282,7 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
     this.assertNotDisposed();
     const prevDoc = this.replayPrevDoc;
     this.replayPrevDoc = null;
+    this.pendingResetPrevDoc = null;
     if (!prevDoc) {
       return undefined;
     }
@@ -1277,6 +1300,7 @@ export class WasmExtraOptimisticHandle<TDoc = Record<string, unknown>>
     }
     this._disposed = true;
     this.replayPrevDoc = null;
+    this.pendingResetPrevDoc = null;
     this.confirmedHandle.dispose();
     this.optimisticHandle.dispose();
   }
@@ -1353,12 +1377,18 @@ export function resourceChangeToExtraChangeEvent(
     typeof update.base_revision === "number"
       ? update.base_revision
       : Math.max(0, revision - 1);
+  const parsedTransition = documentTransitionTypeSchema.safeParse(
+    update.transition_type
+  );
 
   return {
     kind,
     id: update.resource.id,
     revision,
     baseRevision,
+    ...(parsedTransition.success && {
+      transitionType: parsedTransition.data
+    }),
     ...(isString(update.mutation_id) && { mutationId: update.mutation_id }),
     ...(isString(update.writer_instance) && {
       writerInstance: update.writer_instance
@@ -2096,6 +2126,25 @@ export function dispatchExtraLiveResourceChange(
     return false;
   }
   return session.handleResourceChange(update);
+}
+
+/**
+ * Reconciles a single active `ExtraDocumentLiveSession` by `kind` and `documentId`.
+ * Returns `true` when an active non-disposed session was found and reconciled.
+ */
+export async function reconcileExtraLiveSession(
+  kind: ExtraDocumentKindInput | "imagedocument",
+  documentId: string
+): Promise<boolean> {
+  const normalized = normalizeExtraLiveKind(kind);
+  const session = activeExtraLiveSessions.get(
+    registryKey(normalized, documentId)
+  );
+  if (!session || session.isDisposed()) {
+    return false;
+  }
+  await session.reconcile();
+  return true;
 }
 
 /** Reconcile every active `ExtraDocumentLiveSession` after reconnect or unversioned update. */

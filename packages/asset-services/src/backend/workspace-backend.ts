@@ -621,7 +621,7 @@ async function recordAssetByteReplacementLiveRevision(args: {
   readonly asset: Asset;
   readonly beforeRevision: number;
   readonly nextRevision: number;
-}): Promise<Array<{ kind: string; documentId: string }>> {
+}): Promise<Array<{ kind: string; documentId: string; projectId?: string }>> {
   if (!isDatabaseInitialized()) {
     return [];
   }
@@ -633,7 +633,11 @@ async function recordAssetByteReplacementLiveRevision(args: {
     [args.nextRevision, args.asset.user_id, args.asset.id]
   );
   const trackedKinds = new Set<AssetLiveDocumentKind>();
-  const removedUndoDocs: Array<{ kind: string; documentId: string }> = [];
+  const removedUndoDocs: Array<{
+    kind: string;
+    documentId: string;
+    projectId?: string;
+  }> = [];
 
   if (await liveTableExists("document_undo_entries")) {
     const { rows: undoKinds } = await executeRawQuery(
@@ -645,7 +649,13 @@ async function recordAssetByteReplacementLiveRevision(args: {
         const rawKind = row["kind"];
         if (rawKind === "model3d" || rawKind === "text-document") {
           trackedKinds.add(rawKind);
-          removedUndoDocs.push({ kind: rawKind, documentId: args.asset.id });
+          removedUndoDocs.push({
+            kind: rawKind,
+            documentId: args.asset.id,
+            ...(args.asset.project_id
+              ? { projectId: args.asset.project_id }
+              : {})
+          });
         }
       }
       await executeRawQuery(
@@ -2598,7 +2608,11 @@ export class WorkspaceAssetBackend implements AssetBackend {
       const stagedFile = file
         ? await this.stageReversibleFileDelete(file)
         : null;
-      const prunedUndoDocs: Array<{ kind: string; documentId: string }> = [];
+      const prunedUndoDocs: Array<{
+  kind: string;
+  documentId: string;
+  projectId?: string;
+}> = [];
       try {
         await runInDbTransaction(async () => {
           if (!force && isDatabaseInitialized()) {
@@ -2699,7 +2713,11 @@ export class WorkspaceAssetBackend implements AssetBackend {
           commit(): Promise<void>;
           undo(): Promise<void>;
         }> = [];
-        const prunedUndoDocs: Array<{ kind: string; documentId: string }> = [];
+        const prunedUndoDocs: Array<{
+  kind: string;
+  documentId: string;
+  projectId?: string;
+}> = [];
         try {
           for (const asset of assets) {
             const file = await requireProjectAssetFile(asset);
@@ -2818,7 +2836,11 @@ export class WorkspaceAssetBackend implements AssetBackend {
       commit(): Promise<void>;
       undo(): Promise<void>;
     }> = [];
-    const prunedUndoDocs: Array<{ kind: string; documentId: string }> = [];
+    const prunedUndoDocs: Array<{
+  kind: string;
+  documentId: string;
+  projectId?: string;
+}> = [];
     try {
       for (const member of tree) {
         if (member.content_type !== "folder") {

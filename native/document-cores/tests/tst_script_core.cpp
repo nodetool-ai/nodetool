@@ -494,6 +494,79 @@ void testCpp100KeyOrderAndKindOnlyDelta(TestContext& ctx) {
     ctx.expectEq("cpp100 kind-only snap unchanged", core.getSnapshot(0), expectedSnap);
 }
 
+void testCarbonCrit6And7(TestContext& ctx) {
+    const std::string seed = "0123456789abcdef0123456789abcdef";
+    auto makeNested = [](std::size_t depth) {
+        std::string s = "0";
+        for (std::size_t i = 0; i < depth; ++i) {
+            s = "{\"a\":" + s + "}";
+        }
+        return s;
+    };
+
+    // CARBON-CRIT-6: post-mutation JSON depth > kMaxJsonDepth rejected in applyOp, applyBatch, applyDelta
+    {
+        ScriptDocumentCore core;
+        ctx.expectTrue("crit6 script init wrapped ok",
+                       core.init(R"({"id":"sc1","document":{"sections":[{"id":"s1","lines":[]}]}})").ok);
+        const std::int64_t revBefore = core.revision();
+        const std::string snapBefore = core.getSnapshot(0);
+
+        // Op JSON depth is 126 (<=128), wrapped doc depth is 5 + 123 = 128? Use 124 => op depth 127, doc depth 130.
+        const std::string deepOp =
+            R"({"op":"setScriptSectionLines","sectionId":"s1","lines":[{"id":"l1","text":"hi","meta":)" + makeNested(124) + "}]}";
+        const auto opRes = core.applyOp(deepOp, seed, 0);
+        ctx.expectTrue("crit6 script applyOp rejects >128 depth",
+                       !opRes.ok && opRes.errorMessage.find("depth") != std::string::npos);
+        ctx.expectTrue("crit6 script applyOp rev unchanged", core.revision() == revBefore);
+        ctx.expectEq("crit6 script applyOp snap unchanged", core.getSnapshot(0), snapBefore);
+
+        const std::string deepBatch = "[" + deepOp + "]";
+        const auto batchRes = core.applyBatch(deepBatch, seed);
+        ctx.expectTrue("crit6 script applyBatch rejects >128 depth",
+                       !batchRes.ok && batchRes.errorMessage.find("depth") != std::string::npos);
+        ctx.expectTrue("crit6 script applyBatch rev unchanged", core.revision() == revBefore);
+        ctx.expectEq("crit6 script applyBatch snap unchanged", core.getSnapshot(0), snapBefore);
+
+        // Delta exceeding max depth is rejected cleanly without mutation.
+        const std::string deepDelta =
+            R"({"kind":"script","sections":{"upserted":[{"id":"s1","lines":[{"id":"l1","text":"hi","meta":)" + makeNested(123) + "}]}]}}";
+        const auto deltaRes = core.applyDelta(deepDelta);
+        ctx.expectTrue("crit6 script applyDelta rejects >128 depth",
+                       !deltaRes.ok && deltaRes.errorMessage.find("depth") != std::string::npos);
+        ctx.expectTrue("crit6 script applyDelta rev unchanged", core.revision() == revBefore);
+        ctx.expectEq("crit6 script applyDelta snap unchanged", core.getSnapshot(0), snapBefore);
+    }
+
+    // CARBON-CRIT-7: addScriptSection and setScriptSectionLines reject invalid/duplicate takes
+    {
+        ScriptDocumentCore core;
+        ctx.expectTrue("crit7 script init ok",
+                       core.init(R"({"sections":[{"id":"s1","lines":[]}]})").ok);
+        const std::int64_t revBefore = core.revision();
+        const std::string snapBefore = core.getSnapshot(0);
+
+        const auto badAdd = core.applyOp(
+            R"({"op":"addScriptSection","sectionId":"s2","lines":[{"id":"l1","takes":[{"id":"t1"},{"id":"t1"}]}]})",
+            seed, 0);
+        ctx.expectTrue("crit7 addScriptSection rejects duplicate take id", !badAdd.ok);
+        ctx.expectTrue("crit7 addScriptSection rev unchanged", core.revision() == revBefore);
+        ctx.expectEq("crit7 addScriptSection snap unchanged", core.getSnapshot(0), snapBefore);
+
+        const auto badAddNonArray = core.applyOp(
+            R"({"op":"addScriptSection","sectionId":"s2","lines":[{"id":"l1","takes":"oops"}]})",
+            seed, 1);
+        ctx.expectTrue("crit7 addScriptSection rejects non-array takes", !badAddNonArray.ok);
+
+        const auto badSet = core.applyOp(
+            R"({"op":"setScriptSectionLines","sectionId":"s1","lines":[{"id":"l1","takes":[{"id":""}]}]})",
+            seed, 2);
+        ctx.expectTrue("crit7 setScriptSectionLines rejects empty take id", !badSet.ok);
+        ctx.expectTrue("crit7 setScriptSectionLines rev unchanged", core.revision() == revBefore);
+        ctx.expectEq("crit7 setScriptSectionLines snap unchanged", core.getSnapshot(0), snapBefore);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -508,6 +581,7 @@ int main() {
     testCpp19DuplicateTakeIds(ctx);
     testCpp99CanonicalAndAmbiguousIds(ctx);
     testCpp100KeyOrderAndKindOnlyDelta(ctx);
+    testCarbonCrit6And7(ctx);
 
     if (ctx.failures > 0) {
         std::cerr << "tst_script_core FAILED with " << ctx.failures << " failure(s)\n";

@@ -866,6 +866,120 @@ void testLocaleParity(TestContext& ctx) {
     (void)std::setlocale(LC_NUMERIC, saved.c_str());
 }
 
+void testCarbonCrit6And11(TestContext& ctx) {
+    const std::string seed = "0123456789abcdef0123456789abcdef";
+    const std::string contracts = defaultContracts();
+
+    // CARBON-CRIT-6: post-mutation JSON depth > kMaxJsonDepth rejected without mutating state.
+    {
+        auto makeNested = [](std::size_t depth) {
+            std::string s = "0";
+            for (std::size_t i = 0; i < depth; ++i) {
+                s = "{\"a\":" + s + "}";
+            }
+            return s;
+        };
+        WorkflowDocumentCore core;
+        expectTrue(ctx, "crit6 wf init ok",
+                   core.init(R"({"name":"D","graph":{"nodes":[{"id":"n1","type":"nodetool.text.Text","data":{},"ui_properties":{"position":{"x":0,"y":0}}}],"edges":[]}})").ok);
+        const std::int64_t revBefore = core.revision();
+        const std::string snapBefore = core.getSnapshot(0);
+
+        // Op JSON depth is 126 (<=128), but graph.nodes[0].data.k adds 5 levels => 130 (>128).
+        const std::string deepOp = R"({"op":"setProperty","id":"n1","name":"k","value":)" + makeNested(125) + "}";
+        const auto opRes = core.applyOp(deepOp, seed, 0, contracts);
+        expectTrue(ctx, "crit6 wf applyOp rejects >128 depth",
+                   !opRes.ok && opRes.errorMessage.find("depth") != std::string::npos);
+        expectTrue(ctx, "crit6 wf applyOp keeps rev", core.revision() == revBefore);
+        expectEq(ctx, "crit6 wf applyOp keeps snapshot", core.getSnapshot(0), snapBefore);
+
+        const std::string deepBatch = "[" + deepOp + "]";
+        const auto batchRes = core.applyBatch(deepBatch, seed, contracts);
+        expectTrue(ctx, "crit6 wf applyBatch rejects >128 depth",
+                   !batchRes.ok && batchRes.errorMessage.find("depth") != std::string::npos);
+        expectTrue(ctx, "crit6 wf applyBatch keeps rev", core.revision() == revBefore);
+        expectEq(ctx, "crit6 wf applyBatch keeps snapshot", core.getSnapshot(0), snapBefore);
+
+        // Verify valid depth-128 delta is still accepted.
+        const std::string deltaOk = R"({"kind":"workflow","nodes":{"upserted":[{"id":"n1","type":"nodetool.text.Text","data":{"k":)" + makeNested(123) + R"(},"ui_properties":{"position":{"x":0,"y":0}}}]}})";
+        const auto deltaRes = core.applyDelta(deltaOk);
+        expectTrue(ctx, "crit6 wf applyDelta depth 128 ok", deltaRes.ok);
+    }
+
+    // CARBON-CRIT-11: parent_id (addNode/setNodeField) and addLink resolve unique 12-char prefixes and reject ambiguous ones.
+    {
+        const std::string pFull = "111111111111aaaaaaaaaaaaaaaaaaaa";
+        const std::string pPref = pFull.substr(0, 12);
+        const std::string tFull = "222222222222bbbbbbbbbbbbbbbbbbbb";
+        const std::string tPref = tFull.substr(0, 12);
+        const std::string a1 = "abcdef01234500000000000000000001";
+        const std::string a2 = "abcdef01234500000000000000000002";
+        const std::string ambPref = "abcdef012345";
+
+        WorkflowDocumentCore core;
+        const std::string initDoc =
+            R"({"name":"P","graph":{"nodes":[)"
+            R"({"id":")" + pFull + R"(","type":"nodetool.text.Text","data":{},"ui_properties":{"position":{"x":0,"y":0}}},)"
+            R"({"id":")" + tFull + R"(","type":"nodetool.text.Text","data":{},"ui_properties":{"position":{"x":100,"y":0}}},)"
+            R"({"id":")" + a1 + R"(","type":"nodetool.text.Text","data":{},"ui_properties":{"position":{"x":200,"y":0}}},)"
+            R"({"id":")" + a2 + R"(","type":"nodetool.text.Text","data":{},"ui_properties":{"position":{"x":300,"y":0}}})"
+            R"(],"edges":[]}})";
+        expectTrue(ctx, "crit11 wf init ok", core.init(initDoc).ok);
+
+        // addNode with unique 12-char parent_id canonicalizes
+        const auto addOk = core.applyOp(
+            R"({"op":"addNode","node":{"id":"child1","type":"nodetool.text.Text","parent_id":")" + pPref + R"(","data":{},"ui_properties":{"position":{"x":0,"y":0}}}})",
+            seed, 0, contracts);
+        expectTrue(ctx, "crit11 addNode unique parent prefix ok", addOk.ok && addOk.changed);
+        bool childHasCanonicalParent = false;
+        for (const auto& n : addOk.document["graph"]["nodes"]) {
+            if (n.value("id", std::string{}) == "child1") {
+                childHasCanonicalParent = (n.value("parent_id", std::string{}) == pFull);
+            }
+        }
+        expectTrue(ctx, "crit11 addNode canonicalizes parent_id", childHasCanonicalParent);
+
+        // addNode with ambiguous parent_id fails with ambiguous_id
+        const auto addAmb = core.applyOp(
+            R"({"op":"addNode","node":{"id":"child2","type":"nodetool.text.Text","parent_id":")" + ambPref + R"(","data":{},"ui_properties":{"position":{"x":0,"y":0}}}})",
+            seed, 1, contracts);
+        expectTrue(ctx, "crit11 addNode ambiguous parent_id rejected", !addAmb.ok && addAmb.errorCode == "ambiguous_id");
+
+        // setNodeField parent_id unique prefix canonicalizes; ambiguous fails
+        const auto setOk = core.applyOp(
+            R"({"op":"setNodeField","id":"child1","field":"parent_id","value":")" + tPref + R"("})",
+            seed, 2, contracts);
+        expectTrue(ctx, "crit11 setNodeField unique parent prefix ok", setOk.ok && setOk.changed);
+        bool childUpdatedCanonical = false;
+        for (const auto& n : setOk.document["graph"]["nodes"]) {
+            if (n.value("id", std::string{}) == "child1") {
+                childUpdatedCanonical = (n.value("parent_id", std::string{}) == tFull);
+            }
+        }
+        expectTrue(ctx, "crit11 setNodeField canonicalizes parent_id", childUpdatedCanonical);
+
+        const auto setAmb = core.applyOp(
+            R"({"op":"setNodeField","id":"child1","field":"parent_id","value":")" + ambPref + R"("})",
+            seed, 3, contracts);
+        expectTrue(ctx, "crit11 setNodeField ambiguous parent_id rejected", !setAmb.ok && setAmb.errorCode == "ambiguous_id");
+
+        // addLink unique prefixes canonicalize; ambiguous fails
+        const auto linkOk = core.applyOp(
+            R"({"op":"addLink","link":{"source":")" + pPref + R"(","target":")" + tPref + R"("}})",
+            seed, 4, contracts);
+        expectTrue(ctx, "crit11 addLink unique prefixes ok", linkOk.ok && linkOk.changed);
+        expectTrue(ctx, "crit11 addLink canonicalizes source/target",
+                   linkOk.document["graph"]["links"].size() == 1U &&
+                   linkOk.document["graph"]["links"][0]["source"] == pFull &&
+                   linkOk.document["graph"]["links"][0]["target"] == tFull);
+
+        const auto linkAmb = core.applyOp(
+            R"({"op":"addLink","link":{"source":")" + ambPref + R"(","target":")" + tPref + R"("}})",
+            seed, 5, contracts);
+        expectTrue(ctx, "crit11 addLink ambiguous source rejected", !linkAmb.ok && linkAmb.errorCode == "ambiguous_id");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -874,6 +988,7 @@ int main() {
     testAllWorkflowOpsAndContracts(ctx);
     testAstraRegressions(ctx);
     testLocaleParity(ctx);
+    testCarbonCrit6And11(ctx);
 
     if (ctx.failures > 0) {
         std::cerr << ctx.failures << " workflow core test failure(s)\n";

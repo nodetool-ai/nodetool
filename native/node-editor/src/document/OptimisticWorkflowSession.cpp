@@ -10,6 +10,7 @@
 #include <optional>
 #include <random>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -61,10 +62,26 @@ std::size_t batchLength(std::string_view payload, bool isBatch) {
     return parsed.is_array() ? parsed.size() : 0;
 }
 
+bool hasStableUniqueIds(const savejson::Ordered& arr) {
+    if (!arr.is_array()) return true;
+    std::unordered_set<std::string_view> seen;
+    seen.reserve(arr.size());
+    for (const auto& item : arr) {
+        if (!item.is_object()) return false;
+        const auto it = item.find("id");
+        if (it == item.end() || !it->is_string()) return false;
+        const std::string_view id = it->get_ref<const std::string&>();
+        if (id.empty() || !seen.insert(id).second) return false;
+    }
+    return true;
+}
+
 // O(N) workflow delta computation using hash-indexed lookups while preserving
-// array iteration order (CPP-160).
-std::string composeHistoryDelta(const wfcore::WorkflowDocumentCore& beforeCore,
-                                const wfcore::WorkflowDocumentCore& afterCore) {
+// array iteration order and optional `links` presence (CPP-160, CARBON-CRIT-3).
+// Returns std::nullopt when any entity array lacks stable unique IDs (requiring
+// a full `"replace"` delta rather than an ID-keyed patch).
+std::optional<std::string> composeHistoryDelta(const wfcore::WorkflowDocumentCore& beforeCore,
+                                               const wfcore::WorkflowDocumentCore& afterCore) {
     const auto& before = beforeCore.document();
     const auto& after = afterCore.document();
     const auto emptyObj = savejson::Ordered::object();
@@ -74,6 +91,25 @@ std::string composeHistoryDelta(const wfcore::WorkflowDocumentCore& beforeCore,
     const auto& afterGraph = (after.contains("graph") && after["graph"].is_object())
                                  ? after.at("graph")
                                  : emptyObj;
+
+    const auto emptyArr = savejson::Ordered::array();
+    auto arrOrEmpty = [&](const savejson::Ordered& obj, const char* key) -> const savejson::Ordered& {
+        auto it = obj.find(key);
+        return (it != obj.end() && it->is_array()) ? *it : emptyArr;
+    };
+
+    const auto& beforeNodes = arrOrEmpty(beforeGraph, "nodes");
+    const auto& afterNodes = arrOrEmpty(afterGraph, "nodes");
+    const auto& beforeEdges = arrOrEmpty(beforeGraph, "edges");
+    const auto& afterEdges = arrOrEmpty(afterGraph, "edges");
+    const auto& beforeLinks = arrOrEmpty(beforeGraph, "links");
+    const auto& afterLinks = arrOrEmpty(afterGraph, "links");
+
+    if (!hasStableUniqueIds(beforeNodes) || !hasStableUniqueIds(afterNodes) ||
+        !hasStableUniqueIds(beforeEdges) || !hasStableUniqueIds(afterEdges) ||
+        !hasStableUniqueIds(beforeLinks) || !hasStableUniqueIds(afterLinks)) {
+        return std::nullopt;
+    }
 
     savejson::Ordered delta = savejson::Ordered::object();
     delta["kind"] = "workflow";
@@ -89,14 +125,9 @@ std::string composeHistoryDelta(const wfcore::WorkflowDocumentCore& beforeCore,
             prevMap.reserve(prevArr.size());
             prevOrder.reserve(prevArr.size());
             for (const auto& item : prevArr) {
-                if (item.is_object()) {
-                    const auto it = item.find("id");
-                    if (it != item.end() && it->is_string()) {
-                        const std::string_view id = it->get_ref<const std::string&>();
-                        prevMap.emplace(id, &item);
-                        prevOrder.push_back(id);
-                    }
-                }
+                const std::string_view id = item.at("id").get_ref<const std::string&>();
+                prevMap.emplace(id, &item);
+                prevOrder.push_back(id);
             }
         }
         std::unordered_map<std::string_view, const savejson::Ordered*> nextMap;
@@ -105,14 +136,9 @@ std::string composeHistoryDelta(const wfcore::WorkflowDocumentCore& beforeCore,
             nextMap.reserve(nextArr.size());
             nextOrder.reserve(nextArr.size());
             for (const auto& item : nextArr) {
-                if (item.is_object()) {
-                    const auto it = item.find("id");
-                    if (it != item.end() && it->is_string()) {
-                        const std::string_view id = it->get_ref<const std::string&>();
-                        nextMap.emplace(id, &item);
-                        nextOrder.push_back(id);
-                    }
-                }
+                const std::string_view id = item.at("id").get_ref<const std::string&>();
+                nextMap.emplace(id, &item);
+                nextOrder.push_back(id);
             }
         }
 
@@ -129,20 +155,26 @@ std::string composeHistoryDelta(const wfcore::WorkflowDocumentCore& beforeCore,
                 upserted.push_back(*nextIt->second);
             }
         }
+        const bool orderChanged = (prevOrder != nextOrder);
+        const bool changed = !removed.empty() || !upserted.empty() || orderChanged;
         out["removed"] = std::move(removed);
         out["upserted"] = std::move(upserted);
+        if (changed) {
+            savejson::Ordered order = savejson::Ordered::array();
+            for (const std::string_view id : nextOrder) {
+                order.push_back(std::string(id));
+            }
+            out["order"] = std::move(order);
+        }
         return out;
     };
 
-    const auto emptyArr = savejson::Ordered::array();
-    auto arrOrEmpty = [&](const savejson::Ordered& obj, const char* key) -> const savejson::Ordered& {
-        auto it = obj.find(key);
-        return (it != obj.end() && it->is_array()) ? *it : emptyArr;
-    };
-
-    delta["nodes"] = diffById(arrOrEmpty(beforeGraph, "nodes"), arrOrEmpty(afterGraph, "nodes"));
-    delta["edges"] = diffById(arrOrEmpty(beforeGraph, "edges"), arrOrEmpty(afterGraph, "edges"));
-    delta["links"] = diffById(arrOrEmpty(beforeGraph, "links"), arrOrEmpty(afterGraph, "links"));
+    delta["nodes"] = diffById(beforeNodes, afterNodes);
+    delta["edges"] = diffById(beforeEdges, afterEdges);
+    savejson::Ordered linksDelta = diffById(beforeLinks, afterLinks);
+    const bool hasAfterLinks = afterGraph.contains("links") && afterGraph["links"].is_array();
+    linksDelta["present"] = hasAfterLinks;
+    delta["links"] = std::move(linksDelta);
 
     savejson::Ordered meta = savejson::Ordered::object();
     savejson::Ordered setObj = savejson::Ordered::object();
@@ -636,30 +668,40 @@ struct OptimisticWorkflowSession::Impl final : std::enable_shared_from_this<Impl
             const bool sameGroup = (tail.groupId == groupId) && (ts - tail.timestampMs <= kCoalesceWindowMs);
             const std::size_t currentSize = batchLength(tail.payloadJson, tail.kind == MutationKind::Batch);
             if (tailForward && sameGroup && currentSize < wfcore::kMaxWorkflowBatchOps) {
-                if (tail.preBatchSnapshotJson.empty()) {
-                    tail.preBatchSnapshotJson = beforeOpSnap;
+                std::string preSnap = tail.preBatchSnapshotJson;
+                bool havePreSnap = !preSnap.empty();
+                if (!havePreSnap) {
                     // Back up the first op's inverse to obtain the true pre-batch snapshot (CPP-153).
                     wfcore::WorkflowDocumentCore preCore;
-                    preCore.init(beforeOpSnap);
-                    if (!tail.localInverseDeltaJson.empty() && preCore.applyDelta(tail.localInverseDeltaJson).ok) {
-                        tail.preBatchSnapshotJson = preCore.getSnapshot(0);
+                    if (preCore.init(beforeOpSnap).ok && !tail.localInverseDeltaJson.empty() &&
+                        preCore.applyDelta(tail.localInverseDeltaJson).ok) {
+                        preSnap = preCore.getSnapshot(0);
+                        havePreSnap = true;
                     }
                 }
-                tail.payloadJson = makeBatchFromOpAndOp(tail.payloadJson, tail.kind == MutationKind::Batch, opJson);
-                tail.kind = MutationKind::Batch;
-                tail.contractsJson = mergeContracts(tail.contractsJson, contractsJson);
-                tail.timestampMs = ts;
-                if (!label.empty()) tail.label = std::move(label);
+                if (havePreSnap) {
+                    wfcore::WorkflowDocumentCore preBatchCore;
+                    if (preBatchCore.init(preSnap).ok) {
+                        auto composedFwd = composeHistoryDelta(preBatchCore, optimisticCore_);
+                        auto composedInv = composeHistoryDelta(optimisticCore_, preBatchCore);
+                        if (composedFwd && composedInv) {
+                            tail.preBatchSnapshotJson = std::move(preSnap);
+                            tail.payloadJson =
+                                makeBatchFromOpAndOp(tail.payloadJson, tail.kind == MutationKind::Batch, opJson);
+                            tail.kind = MutationKind::Batch;
+                            tail.contractsJson = mergeContracts(tail.contractsJson, contractsJson);
+                            tail.timestampMs = ts;
+                            if (!label.empty()) tail.label = std::move(label);
+                            tail.localDeltaJson = std::move(*composedFwd);
+                            tail.localInverseDeltaJson = std::move(*composedInv);
 
-                wfcore::WorkflowDocumentCore preBatchCore;
-                preBatchCore.init(tail.preBatchSnapshotJson);
-                tail.localDeltaJson = composeHistoryDelta(preBatchCore, optimisticCore_);
-                tail.localInverseDeltaJson = composeHistoryDelta(optimisticCore_, preBatchCore);
-
-                out.dispatched = true;
-                emitDocumentChanged(optimisticCore_.getSnapshot(0), deltaJson, false);
-                if (!destroyed_) notifyState();
-                return out;
+                            out.dispatched = true;
+                            emitDocumentChanged(optimisticCore_.getSnapshot(0), deltaJson, false);
+                            if (!destroyed_) notifyState();
+                            return out;
+                        }
+                    }
+                }
             }
         }
 
@@ -806,12 +848,12 @@ struct OptimisticWorkflowSession::Impl final : std::enable_shared_from_this<Impl
                 pending_.push_back(std::move(u));
 
                 recomputeOptimistic(false, false);
-                const std::string fullDiff = composeHistoryDelta(beforeUndo, optimisticCore_);
+                const auto fullDiffOpt = composeHistoryDelta(beforeUndo, optimisticCore_);
                 out.ok = true;
                 out.changed = true;
-                out.deltaJson = fullDiff;
+                out.deltaJson = fullDiffOpt.value_or(std::string{});
                 out.dispatched = true;
-                emitDocumentChanged(optimisticCore_.getSnapshot(0), fullDiff, false);
+                emitDocumentChanged(optimisticCore_.getSnapshot(0), out.deltaJson, !fullDiffOpt.has_value());
                 if (!destroyed_) notifyState();
                 return out;
             }
@@ -1594,10 +1636,18 @@ struct OptimisticWorkflowSession::Impl final : std::enable_shared_from_this<Impl
             if (onlyIfChanged && afterSnap == beforeSnap) {
                 return;
             }
-            const std::string diffDelta =
-                (!fullReplace && fastDeltaJson.empty()) ? composeHistoryDelta(before, optimisticCore_)
-                                                        : std::string(fastDeltaJson);
-            emitDocumentChanged(afterSnap, diffDelta, fullReplace);
+            bool emitFullReplace = fullReplace;
+            std::string diffDelta;
+            if (!emitFullReplace) {
+                if (!fastDeltaJson.empty()) {
+                    diffDelta = std::string(fastDeltaJson);
+                } else if (auto diffOpt = composeHistoryDelta(before, optimisticCore_)) {
+                    diffDelta = std::move(*diffOpt);
+                } else {
+                    emitFullReplace = true;
+                }
+            }
+            emitDocumentChanged(afterSnap, diffDelta, emitFullReplace);
         }
     }
 

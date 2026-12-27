@@ -34,6 +34,7 @@ import {
   createStoryboardLiveSession,
   dispatchStoryboardLiveResourceChange,
   getStoryboardLiveSession,
+  resourceChangeToStoryboardChangeEvent,
   storyboardBoardToLiveDocument,
   type StoryboardLiveDocument,
   type StoryboardLiveSession
@@ -880,5 +881,142 @@ describe("storyboardLiveSession + StoryboardStore (real storyboard.wasm)", () =>
     expect(useStoryboardStore.getState().boards[BOARD_ID]?.title).toBe(
       "Act One"
     );
+  });
+
+  it("CARBON-CRIT-2: resetConfirmed swaps both handles and emits corrective delta with and without pending ops", async () => {
+    const core = await loadStoryboardWasmCore();
+    const initialDoc: StoryboardLiveDocument = {
+      name: "Board V1",
+      screenplay: null,
+      shots: [],
+      brief: "Initial brief",
+      style: "",
+      entityIds: [],
+      aspectRatio: "16:9",
+      setupStage: "done",
+      genre: "",
+      directorModel: null,
+      imageModel: null,
+      videoModel: null
+    };
+    const snapshotDoc: StoryboardLiveDocument = {
+      ...initialDoc,
+      name: "Board V2",
+      brief: "Snapshot brief"
+    };
+
+    // pending.length === 0
+    const h0 = new WasmStoryboardOptimisticHandle(core, initialDoc);
+    h0.beginReplayFromConfirmed();
+    h0.resetConfirmed(snapshotDoc);
+    const delta0 = h0.finishReplay() as StoryboardDocumentDelta | undefined;
+    expect(h0.getConfirmedDoc().brief).toBe("Snapshot brief");
+    expect(h0.getOptimisticDoc().brief).toBe("Snapshot brief");
+    expect(delta0?.kind).toBe("storyboard");
+    expect(delta0?.meta?.set?.["name"]).toBe("Board V2");
+    expect(delta0?.meta?.set?.["brief"]).toBe("Snapshot brief");
+    h0.dispose();
+
+    // pending.length > 0
+    const h1 = new WasmStoryboardOptimisticHandle(core, initialDoc);
+    h1.beginReplayFromConfirmed();
+    h1.resetConfirmed(snapshotDoc);
+    const replayed = h1.applyOptimisticMutation({
+      kind: "op",
+      op: { op: "setBoardMeta", genre: "noir" },
+      idSeed: "sb-pending"
+    });
+    expect(replayed.ok).toBe(true);
+    const delta1 = h1.finishReplay() as StoryboardDocumentDelta | undefined;
+    expect(h1.getOptimisticDoc().brief).toBe("Snapshot brief");
+    expect(h1.getOptimisticDoc().genre).toBe("noir");
+    expect(delta1?.meta?.set?.["brief"]).toBe("Snapshot brief");
+    expect(delta1?.meta?.set?.["genre"]).toBe("noir");
+    h1.dispose();
+
+    // Direct resetConfirmed() before beginReplayFromConfirmed()
+    const h2 = new WasmStoryboardOptimisticHandle(core, initialDoc);
+    h2.resetConfirmed(snapshotDoc);
+    h2.beginReplayFromConfirmed();
+    const delta2 = h2.finishReplay() as StoryboardDocumentDelta | undefined;
+    expect(delta2?.meta?.set?.["name"]).toBe("Board V2");
+    expect(delta2?.meta?.set?.["brief"]).toBe("Snapshot brief");
+    h2.dispose();
+  });
+
+  it("CARBON-CRIT-2: unversioned storyboard resource_change reconciles active live session", async () => {
+    const getSnapshotSpy = jest.spyOn(backend, "getSnapshot");
+    const getDeltasSpy = jest.spyOn(backend, "getDeltasSince");
+    session = await mountLiveStoryboard(backend);
+
+    await backend.applyOp({
+      userId: "other",
+      kind: "storyboard",
+      id: BOARD_ID,
+      mutationId: "sb-legacy-1",
+      expectedRevision: 0,
+      op: { op: "setBoardMeta", brief: "Legacy Brief" }
+    });
+
+    handleResourceChange({
+      type: "resource_change",
+      event: "updated",
+      resource_type: "storyboard",
+      resource: { id: BOARD_ID }
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await session.flush();
+
+    expect(getDeltasSpy).toHaveBeenCalled();
+    expect(getSnapshotSpy).toHaveBeenCalled();
+    expect(session.getConfirmedDoc()?.brief).toBe("Legacy Brief");
+    expect(session.getOptimisticDoc()?.brief).toBe("Legacy Brief");
+  });
+
+  it("CARBON-CRIT-8: resourceChangeToStoryboardChangeEvent forwards transition_type and preserves undo mirror", async () => {
+    const event = resourceChangeToStoryboardChangeEvent({
+      type: "resource_change",
+      event: "updated",
+      resource_type: "storyboard",
+      resource: { id: BOARD_ID },
+      revision: 2,
+      base_revision: 1,
+      transition_type: "apply",
+      mutation_id: "sb-remote",
+      writer_instance: "peer-inst",
+      delta: { kind: "storyboard", meta: { set: { genre: "sci-fi" }, unset: [] } }
+    });
+    expect(event?.transitionType).toBe("apply");
+
+    session = await mountLiveStoryboard(backend);
+    useStoryboardStore.getState().setBrief(BOARD_ID, "Local Brief");
+    await session.flush();
+    expect(session.getStateSnapshot()?.confirmedUndoMirrorDepth).toBe(1);
+
+    const revBefore = session.getConfirmedRevision();
+    handleResourceChange({
+      type: "resource_change",
+      event: "updated",
+      resource_type: "storyboard",
+      resource: { id: BOARD_ID },
+      revision: revBefore + 1,
+      base_revision: revBefore,
+      transition_type: "apply",
+      mutation_id: "sb-remote-2",
+      writer_instance: "peer-inst",
+      delta: { kind: "storyboard", meta: { set: { genre: "sci-fi" }, unset: [] } },
+      history: {
+        canUndo: true,
+        canRedo: false,
+        undoLabel: "Peer Edit",
+        redoLabel: "",
+        undoDepth: 2,
+        redoDepth: 0,
+        topUndoSeq: 2,
+        topUndoMutationId: "sb-remote-2"
+      }
+    });
+    expect(session.getStateSnapshot()?.confirmedUndoMirrorDepth).toBe(2);
+    expect(useStoryboardStore.getState().boards[BOARD_ID]?.genre).toBe("sci-fi");
   });
 });

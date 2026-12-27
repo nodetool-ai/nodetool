@@ -1817,8 +1817,14 @@ void model3dLiveEndToEnd() {
     require(addObjRes.at("revision") == 7 && addObjRes.at("idMap").contains("object"), "model3d add_object minted id");
     require(readFile(glbPath) == v3, "model3d metadata applyOp preserved binary .glb bytes");
     const Json m3dSnap = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "model3d"}, {"id", glbId}}).wait(), "model3d snap"));
-    require(m3dSnap.at("document").at("objects").size() == 1 && m3dSnap.at("document").at("objects")[0].at("name") == "Crate",
-            "model3d snapshot hydrated objects");
+    require(!m3dSnap.at("document").contains("objects") &&
+                m3dSnap.at("document").at("scene").at("objects").size() == 1 &&
+                m3dSnap.at("document").at("scene").at("objects")[0].at("name") == "Crate",
+            "model3d snapshot hydrated scene envelope");
+    // CARBON-CRIT-4: writes persist canonical metadata["scene"] (not legacy metadata["model3d_scene"]).
+    const Json savedMeta = Json::parse(querySqlText(f.database, "SELECT metadata FROM nodetool_assets WHERE id = '" + glbId + "'"));
+    require(savedMeta.contains("scene") && savedMeta.at("scene").at("objects").size() == 1 && !savedMeta.contains("model3d_scene"),
+            "model3d persisted under metadata.scene without legacy model3d_scene");
     const Json m3dCp = decodeReply(okValue(client->call("documents.checkpoint", {{"kind", "model3d"}, {"id", glbId}}).wait(), "model3d checkpoint"));
     require(!m3dCp.contains("versionId"), "model3d has no draft version table");
 
@@ -2423,6 +2429,218 @@ void astraR1Regressions() {
     finish(f);
 }
 
+void carbonCriticalRegressions() {
+    const Fixture f = makeFixture("doclive-carbon-crit", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string now = "2026-12-27T10:00:00.000Z";
+    auto client = connect(f.database);
+
+    // 1. CARBON-CRIT-3: script section + line coalesced undo/redo succeeds cleanly.
+    const std::string scriptId = hex32();
+    execSql(f.database,
+            "INSERT INTO scripts (id, user_id, project_id, name, document, revision, created_at, updated_at) VALUES ('" +
+                scriptId + "', '1', '" + projId + "', 'CoalesceScript', '{\"cast\":[],\"sections\":[]}', 0, '" + now + "', '" + now + "');");
+    const Json sAddSecJson = decodeReply(okValue(client->call("documents.applyOp",
+                                                              {{"kind", "script"},
+                                                               {"id", scriptId},
+                                                               {"op", {{"op", "addScriptSection"}, {"title", "Scene 1"}}},
+                                                               {"expectedRevision", 0},
+                                                               {"mutationId", hex32()},
+                                                               {"groupId", "scr-grp"}}).wait(),
+                                                 "script add section"));
+    const std::string secId = sAddSecJson.at("idMap").at("section").get<std::string>();
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "script"},
+                                {"id", scriptId},
+                                {"op", {{"op", "addScriptLine"}, {"sectionId", secId}, {"text", "Hello"}}},
+                                {"expectedRevision", 1},
+                                {"mutationId", hex32()},
+                                {"groupId", "scr-grp"}}).wait(),
+                  "script add line coalesced");
+    require(querySqlText(f.database, "SELECT COUNT(*) FROM document_undo_entries WHERE kind = 'script' AND document_id = '" + scriptId + "'") == "1",
+            "script section+line coalesced into 1 undo entry");
+    (void)okValue(client->call("documents.undo",
+                               {{"kind", "script"}, {"id", scriptId}, {"expectedRevision", 2}, {"mutationId", hex32()}}).wait(),
+                  "script coalesced undo");
+    const Json sUndone = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "script"}, {"id", scriptId}}).wait(), "script undone snap"));
+    require(sUndone.at("document").at("sections").empty(), "script undo removed coalesced section cleanly");
+    (void)okValue(client->call("documents.redo",
+                               {{"kind", "script"}, {"id", scriptId}, {"expectedRevision", 3}, {"mutationId", hex32()}}).wait(),
+                  "script coalesced redo");
+    const Json sRedone = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "script"}, {"id", scriptId}}).wait(), "script redone snap"));
+    require(sRedone.at("document").at("sections").size() == 1 &&
+                sRedone.at("document").at("sections")[0].at("lines").size() == 1,
+            "script redo restored section and line cleanly");
+
+    // 2. CARBON-CRIT-3: workflow ID-less edge coalescing preserves edges on undo/redo.
+    const std::string wfId = hex32();
+    const std::string initWfGraph =
+        R"({"nodes":[{"id":"n1","type":"a","position":{"x":0,"y":0},"data":{}},{"id":"n2","type":"b","position":{"x":10,"y":0},"data":{}}],"edges":[{"source":"n1","sourceHandle":"out","target":"n2","targetHandle":"in"}]})";
+    execSql(f.database,
+            "INSERT INTO nodetool_workflows (id, user_id, project_id, name, graph, schema_version, revision, created_at, updated_at) VALUES ('" +
+                wfId + "', '1', '" + projId + "', 'IdlessWf', '" + initWfGraph + "', 1, 0, '" + now + "', '" + now + "');");
+    const Json g1 = {{"nodes", Json::parse(initWfGraph).at("nodes")},
+                     {"edges", Json::array({{{"source", "n1"}, {"sourceHandle", "out"}, {"target", "n2"}, {"targetHandle", "in"}},
+                                            {{"source", "n2"}, {"sourceHandle", "out"}, {"target", "n1"}, {"targetHandle", "in"}}})}};
+    const Json g2 = {{"nodes", Json::parse(initWfGraph).at("nodes")},
+                     {"edges", Json::array({{{"source", "n1"}, {"sourceHandle", "out"}, {"target", "n2"}, {"targetHandle", "in"}},
+                                            {{"source", "n2"}, {"sourceHandle", "out"}, {"target", "n1"}, {"targetHandle", "in"}},
+                                            {{"source", "n1"}, {"sourceHandle", "out"}, {"target", "n1"}, {"targetHandle", "in"}}})}};
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "workflow"},
+                                {"id", wfId},
+                                {"op", {{"op", "replaceGraph"}, {"graph", g1}}},
+                                {"expectedRevision", 0},
+                                {"mutationId", hex32()},
+                                {"groupId", "wf-edge-grp"}}).wait(),
+                  "wf edge coalesce 1");
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "workflow"},
+                                {"id", wfId},
+                                {"op", {{"op", "replaceGraph"}, {"graph", g2}}},
+                                {"expectedRevision", 1},
+                                {"mutationId", hex32()},
+                                {"groupId", "wf-edge-grp"}}).wait(),
+                  "wf edge coalesce 2");
+    (void)okValue(client->call("documents.undo",
+                               {{"kind", "workflow"}, {"id", wfId}, {"expectedRevision", 2}, {"mutationId", hex32()}}).wait(),
+                  "wf edge coalesced undo");
+    const Json wfUndone = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "workflow"}, {"id", wfId}}).wait(), "wf edge undone snap"));
+    require(wfUndone.at("document").at("graph").at("edges").size() == 1,
+            "wf ID-less edge coalesced undo restored original single edge");
+    (void)okValue(client->call("documents.redo",
+                               {{"kind", "workflow"}, {"id", wfId}, {"expectedRevision", 3}, {"mutationId", hex32()}}).wait(),
+                  "wf edge coalesced redo");
+    const Json wfRedone = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "workflow"}, {"id", wfId}}).wait(), "wf edge redone snap"));
+    require(wfRedone.at("document").at("graph").at("edges").size() == 3,
+            "wf ID-less edge coalesced redo restored all 3 ID-less edges");
+
+    // 3. CARBON-CRIT-3: storyboard shot add + remove coalescing produces valid order on undo/redo.
+    const std::string sbId = hex32();
+    execSql(f.database,
+            "INSERT INTO storyboards (id, user_id, project_id, name, document, revision, created_at, updated_at) VALUES ('" +
+                sbId + "', '1', '" + projId + "', 'CoalesceSb', '{\"shots\":[{\"id\":\"sh-keep\",\"scene_id\":\"sc1\",\"description\":\"keep\"}]}', 0, '" + now + "', '" + now + "');");
+    const Json sbAdd = decodeReply(okValue(client->call("documents.applyOp",
+                                                        {{"kind", "storyboard"},
+                                                         {"id", sbId},
+                                                         {"op", {{"op", "addShot"}, {"sceneId", "sc1"}}},
+                                                         {"expectedRevision", 0},
+                                                         {"mutationId", hex32()},
+                                                         {"groupId", "sb-grp"}}).wait(),
+                                           "sb add shot"));
+    const std::string newShotId = sbAdd.at("idMap").at("shot").get<std::string>();
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "storyboard"},
+                                {"id", sbId},
+                                {"op", {{"op", "removeShots"}, {"shotIds", Json::array({newShotId})}}},
+                                {"expectedRevision", 1},
+                                {"mutationId", hex32()},
+                                {"groupId", "sb-grp"}}).wait(),
+                  "sb remove shot coalesced");
+    (void)okValue(client->call("documents.undo",
+                               {{"kind", "storyboard"}, {"id", sbId}, {"expectedRevision", 2}, {"mutationId", hex32()}}).wait(),
+                  "sb coalesced undo");
+    const Json sbUndone = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "storyboard"}, {"id", sbId}}).wait(), "sb undone snap"));
+    require(sbUndone.at("document").at("shots").size() == 1 && sbUndone.at("document").at("shots")[0].at("id") == "sh-keep",
+            "sb coalesced undo preserved valid shot list without stale deleted id");
+
+    // 4. CARBON-CRIT-4: legacy metadata["model3d_scene"] read fallback + non-flattened envelope + migrate on write.
+    const std::string legId = hex32();
+    const fs::path legGlb = f.folder("1") / "Models" / "legacy.glb";
+    fs::create_directories(legGlb.parent_path());
+    { std::ofstream(legGlb, std::ios::binary) << "GLB_LEGACY"; }
+    const std::string legacyMeta = R"({"model3d_scene":{"version":1,"objects":[{"id":"obj1","kind":"box","name":"LegacyBox"}],"selectedTarget":"obj1"}})";
+    execSql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, size, workspace_path, content_hash, metadata, revision, created_at, updated_at) VALUES ('" +
+                legId + "', '1', '" + projId + "', 'legacy.glb', 'model/gltf-binary', 10, 'Models/legacy.glb', '" +
+                wire::sha256Hex("GLB_LEGACY") + "', '" + legacyMeta + "', 0, '" + now + "', '" + now + "');");
+    const Json legSnap = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "model3d"}, {"id", legId}}).wait(), "legacy model3d snap"));
+    require(!legSnap.at("document").contains("objects") && !legSnap.at("document").contains("selectedTarget"),
+            "legacy model3d snapshot did not flatten objects or selectedTarget");
+    require(legSnap.at("document").at("scene").at("objects").size() == 1 &&
+                legSnap.at("document").at("scene").at("objects")[0].at("name") == "LegacyBox",
+            "legacy model3d_scene hydrated under document.scene");
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "model3d"},
+                                {"id", legId},
+                                {"op", {{"op", "add_object"}, {"kind", "sphere"}, {"name", "NewSphere"}}},
+                                {"expectedRevision", 0},
+                                {"mutationId", hex32()}}).wait(),
+                  "legacy model3d write migrates to metadata.scene");
+    const Json migratedMeta = Json::parse(querySqlText(f.database, "SELECT metadata FROM nodetool_assets WHERE id = '" + legId + "'"));
+    require(migratedMeta.contains("scene") && !migratedMeta.contains("model3d_scene") &&
+                migratedMeta.at("scene").at("objects").size() == 2,
+            "model3d write migrated legacy model3d_scene to canonical metadata.scene");
+
+    // 5. CARBON-CRIT-5: soft-deleted sketch ntlayer:<sha256> and blobSha256 snapshot_ref survive GC.
+    const fs::path blobDir = f.folder("1") / ".nodetool" / "undo-blobs";
+    fs::create_directories(blobDir);
+    const std::string softLayerBytes = "SOFT_DELETED_LAYER_BYTES";
+    const std::string softLayerHash = wire::sha256Hex(softLayerBytes);
+    const std::string garbageHash = wire::sha256Hex("UNREFERENCED_GARBAGE");
+    { std::ofstream(blobDir / softLayerHash, std::ios::binary) << softLayerBytes; }
+    { std::ofstream(blobDir / garbageHash, std::ios::binary) << "UNREFERENCED_GARBAGE"; }
+    const std::string deletedPayload = R"({"id":"sk-del","document":{"layers":[{"blobRef":"ntlayer:)" + softLayerHash + R"("}]}})";
+    execSql(f.database,
+            "INSERT INTO nodetool_deleted_documents (id, kind, document_id, user_id, project_id, name, payload, deleted_at, purge_at) VALUES ('" +
+                hex32() + "', 'image_document', '" + hex32() + "', '1', '" + projId + "', 'DeletedSketch', '" +
+                deletedPayload + "', '" + now + "', '2099-01-01T00:00:00.000Z');");
+
+    const std::string shaKeyGlbId = hex32();
+    const fs::path shaKeyGlb = f.folder("1") / "Models" / "shakey.glb";
+    const std::string sv0 = "GLB_SHAKEY_V0";
+    const std::string sv1 = "GLB_SHAKEY_V1";
+    const std::string sh0 = wire::sha256Hex(sv0);
+    const std::string sh1 = wire::sha256Hex(sv1);
+    { std::ofstream(shaKeyGlb, std::ios::binary) << sv0; }
+    execSql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, size, workspace_path, content_hash, revision, created_at, updated_at) VALUES ('" +
+                shaKeyGlbId + "', '1', '" + projId + "', 'shakey.glb', 'model/gltf-binary', " + std::to_string(sv0.size()) +
+                ", 'Models/shakey.glb', '" + sh0 + "', 0, '" + now + "', '" + now + "');");
+    // Write a snapshot_ref commit using the `blobSha256` JSON key format.
+    const std::string fwdRef = Json{{"blobSha256", sh1}}.dump();
+    const std::string invRef = Json{{"blobSha256", sh0}}.dump();
+    (void)okValue(client->call("documents.commitPatch",
+                               {{"kind", "model3d"},
+                                {"id", shaKeyGlbId},
+                                {"expectedRevision", 0},
+                                {"mutationId", hex32()},
+                                {"payloadFormat", "snapshot_ref"},
+                                {"forwardPayload", fwdRef},
+                                {"inversePayload", invRef}},
+                               bytes(sv1)).wait(),
+                  "model3d commitPatch with blobSha256 key");
+    // Trigger GC sweep on the same project folder via deleting an asset that has undo history.
+    const std::string tempId = hex32();
+    const fs::path tempPath = f.folder("1") / "Models" / "temp.glb";
+    { std::ofstream(tempPath, std::ios::binary) << "TEMP"; }
+    execSql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, size, workspace_path, content_hash, revision, created_at, updated_at) VALUES ('" +
+                tempId + "', '1', '" + projId + "', 'temp.glb', 'model/gltf-binary', 4, 'Models/temp.glb', '" +
+                wire::sha256Hex("TEMP") + "', 0, '" + now + "', '" + now + "');");
+    (void)okValue(client->call("documents.commitPatch",
+                               {{"kind", "model3d"},
+                                {"id", tempId},
+                                {"expectedRevision", 0},
+                                {"mutationId", hex32()},
+                                {"payloadFormat", "snapshot_ref"},
+                                {"forwardPayload", wire::sha256Hex("TEMP_V1")},
+                                {"inversePayload", wire::sha256Hex("TEMP")}},
+                               bytes("TEMP_V1")).wait(),
+                  "temp model3d commitPatch before delete");
+    (void)okValue(client->call("assets.delete", {{"id", tempId}}).wait(), "trigger GC via asset delete");
+    require(!fs::exists(blobDir / garbageHash), "GC removed unreferenced garbage blob");
+    require(fs::exists(blobDir / softLayerHash), "GC retained soft-deleted sketch ntlayer blob");
+    require(fs::exists(blobDir / sh0) && fs::exists(blobDir / sh1), "GC retained blobSha256 snapshot_ref blobs");
+    (void)okValue(client->call("documents.undo",
+                               {{"kind", "model3d"}, {"id", shaKeyGlbId}, {"expectedRevision", 1}, {"mutationId", hex32()}}).wait(),
+                  "model3d undo with blobSha256 snapshot_ref");
+    require(readFile(shaKeyGlb) == sv0, "model3d undo restored v0 from blobSha256 snapshot_ref");
+
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -2441,7 +2659,8 @@ int main(int argc, char** argv) try {
                                  {"sketch-live-e2e", sketchLiveEndToEnd},
                                  {"application-live-e2e", applicationLiveEndToEnd},
                                  {"jsscript-live-e2e", jsscriptLiveEndToEnd},
-                                 {"astra-r1-regressions", astraR1Regressions}});
+                                 {"astra-r1-regressions", astraR1Regressions},
+                                 {"carbon-critical-regressions", carbonCriticalRegressions}});
 } catch (...) {
     return EXIT_FAILURE;
 }

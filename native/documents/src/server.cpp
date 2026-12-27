@@ -203,6 +203,19 @@ std::string liveBasePath(std::string_view baseUrl, std::string_view rawKind, std
     return url;
 }
 
+std::string appendScopeQuery(std::string url, bool hasQuery, std::string_view effectiveProjectId) {
+    if (effectiveProjectId.empty()) return url;
+    url += hasQuery ? "&scope=" : "?scope=";
+    url += session::percentEncode(Json{{"projects", Json::array({effectiveProjectId})}}.dump());
+    return url;
+}
+
+void applyScopeBody(Json& body, std::string_view effectiveProjectId) {
+    if (!effectiveProjectId.empty()) {
+        body["scope"] = Json{{"projects", Json::array({effectiveProjectId})}};
+    }
+}
+
 Json parseOptionalObjectJson(std::string_view raw, const char* label, Result<void>& status) {
     if (raw.empty()) return Json();
     Json parsed = Json::parse(raw, nullptr, false);
@@ -727,15 +740,16 @@ public:
     bool supportsLiveOps() const noexcept override { return true; }
 
     Op<LiveSnapshotResult> getSnapshot(std::string kind, std::string id, std::string projectId) override {
-        (void)projectId;
         Completion<LiveSnapshotResult> completion;
         auto op = completion.operation();
         m_state->track(completion);
-        if (auto error = deniedLive(*m_state, kind, false)) {
+        std::string effectiveProjectId;
+        if (auto error = deniedLive(*m_state, kind, false, projectId, effectiveProjectId)) {
             completion.complete(*error);
             return op;
         }
-        const std::string url = liveBasePath(m_state->baseUrl, kind, id, "snapshot");
+        const std::string url = appendScopeQuery(liveBasePath(m_state->baseUrl, kind, id, "snapshot"),
+                                                 false, effectiveProjectId);
         m_state->request(
             Request{url, {}, Priority::Interactive, false, false, {}, {}},
             [completion](Result<Response> response) {
@@ -772,16 +786,17 @@ public:
 
     Op<LiveDeltasSinceResult> getDeltasSince(std::string kind, std::string id, std::int64_t fromRevision,
                                              std::string projectId) override {
-        (void)projectId;
         Completion<LiveDeltasSinceResult> completion;
         auto op = completion.operation();
         m_state->track(completion);
-        if (auto error = deniedLive(*m_state, kind, false)) {
+        std::string effectiveProjectId;
+        if (auto error = deniedLive(*m_state, kind, false, projectId, effectiveProjectId)) {
             completion.complete(*error);
             return op;
         }
-        const std::string url = liveBasePath(m_state->baseUrl, kind, id, "deltas") +
-                                "?fromRevision=" + std::to_string(std::max<std::int64_t>(0, fromRevision));
+        const std::string base = liveBasePath(m_state->baseUrl, kind, id, "deltas") +
+                                 "?fromRevision=" + std::to_string(std::max<std::int64_t>(0, fromRevision));
+        const std::string url = appendScopeQuery(base, true, effectiveProjectId);
         m_state->request(
             Request{url, {}, Priority::Interactive, false, false, {}, {}},
             [completion](Result<Response> response) {
@@ -826,7 +841,8 @@ public:
         Completion<LiveMutationOutcome> completion;
         auto op = completion.operation();
         m_state->track(completion);
-        if (auto error = deniedLive(*m_state, request.kind, true)) {
+        std::string effectiveProjectId;
+        if (auto error = deniedLive(*m_state, request.kind, true, request.projectId, effectiveProjectId)) {
             completion.complete(*error);
             return op;
         }
@@ -857,7 +873,7 @@ public:
         if (request.allowIndependent) body["allowIndependent"] = true;
         if (!request.requiresMutationId.empty()) body["requiresMutationId"] = request.requiresMutationId;
         if (!contracts.is_null()) body["nodeTypeContracts"] = std::move(contracts);
-        if (!request.projectId.empty()) body["scope"] = Json{{"projectId", request.projectId}};
+        applyScopeBody(body, effectiveProjectId);
         postMutation(liveBasePath(m_state->baseUrl, request.kind, request.id, "op"), std::move(body),
                      std::move(completion));
         return op;
@@ -867,7 +883,8 @@ public:
         Completion<LiveMutationOutcome> completion;
         auto op = completion.operation();
         m_state->track(completion);
-        if (auto error = deniedLive(*m_state, request.kind, true)) {
+        std::string effectiveProjectId;
+        if (auto error = deniedLive(*m_state, request.kind, true, request.projectId, effectiveProjectId)) {
             completion.complete(*error);
             return op;
         }
@@ -896,7 +913,7 @@ public:
         if (!request.label.empty()) body["label"] = request.label;
         if (!request.groupId.empty()) body["groupId"] = request.groupId;
         if (!contracts.is_null()) body["nodeTypeContracts"] = std::move(contracts);
-        if (!request.projectId.empty()) body["scope"] = Json{{"projectId", request.projectId}};
+        applyScopeBody(body, effectiveProjectId);
         postMutation(liveBasePath(m_state->baseUrl, request.kind, request.id, "batch"), std::move(body),
                      std::move(completion));
         return op;
@@ -906,7 +923,8 @@ public:
         Completion<LiveMutationOutcome> completion;
         auto op = completion.operation();
         m_state->track(completion);
-        if (auto error = deniedLive(*m_state, request.kind, true)) {
+        std::string effectiveProjectId;
+        if (auto error = deniedLive(*m_state, request.kind, true, request.projectId, effectiveProjectId)) {
             completion.complete(*error);
             return op;
         }
@@ -930,7 +948,7 @@ public:
         }
         if (!request.label.empty()) body["label"] = request.label;
         if (!request.groupId.empty()) body["groupId"] = request.groupId;
-        if (!request.projectId.empty()) body["scope"] = Json{{"projectId", request.projectId}};
+        applyScopeBody(body, effectiveProjectId);
         postMutation(liveBasePath(m_state->baseUrl, request.kind, request.id, "patch"), std::move(body),
                      std::move(completion));
         return op;
@@ -948,7 +966,8 @@ public:
         Completion<LiveCheckpointOutcome> completion;
         auto op = completion.operation();
         m_state->track(completion);
-        if (auto error = deniedLive(*m_state, request.kind, true)) {
+        std::string effectiveProjectId;
+        if (auto error = deniedLive(*m_state, request.kind, true, request.projectId, effectiveProjectId)) {
             completion.complete(*error);
             return op;
         }
@@ -960,7 +979,7 @@ public:
             body["materializedFileBytesBase64"] = base64Encode(request.materializedFileBytes.view());
         }
         if (!request.materializedFileHash.empty()) body["materializedFileHash"] = request.materializedFileHash;
-        if (!request.projectId.empty()) body["scope"] = Json{{"projectId", request.projectId}};
+        applyScopeBody(body, effectiveProjectId);
         Request post{liveBasePath(m_state->baseUrl, request.kind, request.id, "checkpoint"),
                      {{"content-type", "application/json"}},
                      Priority::Interactive,
@@ -994,7 +1013,8 @@ public:
         Completion<void> completion;
         auto op = completion.operation();
         m_state->track(completion);
-        if (auto error = deniedLive(*m_state, request.kind, false)) {
+        std::string effectiveProjectId;
+        if (auto error = deniedLive(*m_state, request.kind, false, request.projectId, effectiveProjectId)) {
             completion.complete(*error);
             return op;
         }
@@ -1009,7 +1029,7 @@ public:
             {"payload", std::move(payload)},
             {"editingInstance", request.editingInstance.empty() ? m_instance : request.editingInstance},
         };
-        if (!request.projectId.empty()) body["scope"] = Json{{"projectId", request.projectId}};
+        applyScopeBody(body, effectiveProjectId);
         Request post{liveBasePath(m_state->baseUrl, request.kind, request.id, "ui-hint"),
                      {{"content-type", "application/json"}},
                      Priority::Interactive,
@@ -1127,7 +1147,8 @@ private:
         Completion<LiveMutationOutcome> completion;
         auto op = completion.operation();
         m_state->track(completion);
-        if (auto error = deniedLive(*m_state, request.kind, true)) {
+        std::string effectiveProjectId;
+        if (auto error = deniedLive(*m_state, request.kind, true, request.projectId, effectiveProjectId)) {
             completion.complete(*error);
             return op;
         }
@@ -1143,7 +1164,7 @@ private:
         if (request.targetSeq) body["targetSeq"] = *request.targetSeq;
         if (!request.targetMutationId.empty()) body["targetMutationId"] = request.targetMutationId;
         if (request.allowCrossUserUndo) body["allowCrossUserUndo"] = true;
-        if (!request.projectId.empty()) body["scope"] = Json{{"projectId", request.projectId}};
+        applyScopeBody(body, effectiveProjectId);
         postMutation(liveBasePath(m_state->baseUrl, request.kind, request.id, action), std::move(body),
                      std::move(completion));
         return op;
@@ -1164,21 +1185,43 @@ private:
         return {};
     }
 
-    static std::optional<Error> deniedLive(State& state, std::string_view rawKind, bool write) {
+    static bool containsLiveKindGrant(const std::vector<std::string>& grants, std::string_view normKind) {
+        return std::any_of(grants.begin(), grants.end(), [normKind](const std::string& entry) {
+            return normalizeLiveDocumentKind(entry) == normKind;
+        });
+    }
+
+    static std::optional<Error> deniedLive(State& state, std::string_view rawKind, bool write,
+                                           std::string_view requestedProjectId,
+                                           std::string& effectiveProjectIdOut) {
         const std::string_view norm = normalizeLiveDocumentKind(rawKind);
         if (norm.empty()) {
             return Error{Errc::Invalid, "unknown live document kind", std::string(rawKind)};
         }
-        if (const auto docKind = documentKindFromName(norm)) {
-            return denied(state, *docKind, write);
-        }
-        // Live-only kinds (model3d, game, text-document) have no DocumentKind enum
-        // value yet; require the caller to hold at least one matching read/write grant.
         std::lock_guard lock(state.mutex);
-        const bool ok = write ? !state.grants.writeDocuments.empty()
-                              : (!state.grants.readDocuments.empty() || !state.grants.writeDocuments.empty());
+        bool ok = false;
+        if (const auto docKind = documentKindFromName(norm)) {
+            ok = write ? (std::find(state.grants.writeDocuments.begin(), state.grants.writeDocuments.end(), *docKind) !=
+                          state.grants.writeDocuments.end())
+                       : (std::find(state.grants.readDocuments.begin(), state.grants.readDocuments.end(), *docKind) !=
+                              state.grants.readDocuments.end() ||
+                          std::find(state.grants.writeDocuments.begin(), state.grants.writeDocuments.end(), *docKind) !=
+                              state.grants.writeDocuments.end());
+        } else {
+            ok = write ? containsLiveKindGrant(state.grants.writeLiveDocuments, norm)
+                       : (containsLiveKindGrant(state.grants.readLiveDocuments, norm) ||
+                          containsLiveKindGrant(state.grants.writeLiveDocuments, norm));
+        }
         if (!ok) {
             return Error{Errc::NotGranted, "document grant denied", write ? "writeDocuments" : "readDocuments"};
+        }
+        if (!state.grants.projectId.empty()) {
+            if (!requestedProjectId.empty() && requestedProjectId != state.grants.projectId) {
+                return Error{Errc::NotGranted, "project grant denied", "projectId"};
+            }
+            effectiveProjectIdOut = state.grants.projectId;
+        } else {
+            effectiveProjectIdOut = std::string(requestedProjectId);
         }
         return {};
     }

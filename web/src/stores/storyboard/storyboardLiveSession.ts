@@ -17,6 +17,7 @@ import type {
 import {
   EMPTY_DOCUMENT_HISTORY_SUMMARY,
   documentConflictCodeSchema,
+  documentTransitionTypeSchema,
   type CreativeContext,
   type DocumentChangeEvent,
   type DocumentCheckpointOutcome,
@@ -948,6 +949,7 @@ export class WasmStoryboardOptimisticHandle
   private confirmedHandle: StoryboardDocumentHandle;
   private optimisticHandle: StoryboardDocumentHandle;
   private replayPrevDoc: StoryboardLiveDocument | null = null;
+  private pendingResetPrevDoc: StoryboardLiveDocument | null = null;
   private postInFlightSnapshotJson: string | null = null;
   private _disposed = false;
 
@@ -1002,6 +1004,9 @@ export class WasmStoryboardOptimisticHandle
 
   resetConfirmed(doc: StoryboardLiveDocument): void {
     this.assertNotDisposed();
+    if (this.pendingResetPrevDoc === null) {
+      this.pendingResetPrevDoc = this.readSnapshot(this.optimisticHandle);
+    }
     const prevDoc = this.readSnapshot(this.confirmedHandle);
     const mergedDoc: StoryboardLiveDocument = { ...doc };
     if (!("name" in mergedDoc) && isString(prevDoc["name"]) && prevDoc["name"].length > 0) {
@@ -1012,8 +1017,17 @@ export class WasmStoryboardOptimisticHandle
     }
     const json = JSON.stringify(mergedDoc);
     const nextConfirmed = this.core.createStoryboardHandle(json);
+    let nextOptimistic: StoryboardDocumentHandle;
+    try {
+      nextOptimistic = this.core.createStoryboardHandle(json);
+    } catch (error) {
+      nextConfirmed.dispose();
+      throw error;
+    }
     this.confirmedHandle.dispose();
+    this.optimisticHandle.dispose();
     this.confirmedHandle = nextConfirmed;
+    this.optimisticHandle = nextOptimistic;
     this.postInFlightSnapshotJson = null;
   }
 
@@ -1143,7 +1157,9 @@ export class WasmStoryboardOptimisticHandle
 
   beginReplayFromConfirmed(): void {
     this.assertNotDisposed();
-    this.replayPrevDoc = this.readSnapshot(this.optimisticHandle);
+    this.replayPrevDoc =
+      this.pendingResetPrevDoc ?? this.readSnapshot(this.optimisticHandle);
+    this.pendingResetPrevDoc = null;
     const confirmedDoc = this.readSnapshot(this.confirmedHandle);
     const nextOptimistic = this.core.createStoryboardHandle(
       JSON.stringify(confirmedDoc)
@@ -1161,6 +1177,7 @@ export class WasmStoryboardOptimisticHandle
     this.assertNotDisposed();
     const prevDoc = this.replayPrevDoc;
     this.replayPrevDoc = null;
+    this.pendingResetPrevDoc = null;
     if (!prevDoc) {
       return undefined;
     }
@@ -1175,6 +1192,7 @@ export class WasmStoryboardOptimisticHandle
     }
     this._disposed = true;
     this.replayPrevDoc = null;
+    this.pendingResetPrevDoc = null;
     this.postInFlightSnapshotJson = null;
     this.confirmedHandle.dispose();
     this.optimisticHandle.dispose();
@@ -1221,12 +1239,18 @@ export function resourceChangeToStoryboardChangeEvent(
     typeof update.base_revision === "number"
       ? update.base_revision
       : Math.max(0, revision - 1);
+  const parsedTransition = documentTransitionTypeSchema.safeParse(
+    update.transition_type
+  );
 
   return {
     kind: "storyboard",
     id: update.resource.id,
     revision,
     baseRevision,
+    ...(parsedTransition.success && {
+      transitionType: parsedTransition.data
+    }),
     ...(isString(update.mutation_id) && { mutationId: update.mutation_id }),
     ...(isString(update.writer_instance) && {
       writerInstance: update.writer_instance
@@ -1776,6 +1800,21 @@ export function dispatchStoryboardLiveResourceChange(
     return false;
   }
   return session.handleResourceChange(update);
+}
+
+/**
+ * Reconciles a single active `StoryboardLiveSession` by `storyboardId`.
+ * Returns `true` when an active non-disposed session was found and reconciled.
+ */
+export async function reconcileStoryboardLiveSession(
+  storyboardId: string
+): Promise<boolean> {
+  const session = activeStoryboardLiveSessions.get(storyboardId);
+  if (!session || session.isDisposed()) {
+    return false;
+  }
+  await session.reconcile();
+  return true;
 }
 
 /** Reconcile every active `StoryboardLiveSession` after reconnect or unversioned update. */

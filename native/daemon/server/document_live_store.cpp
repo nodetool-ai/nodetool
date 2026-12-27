@@ -500,35 +500,35 @@ Ordered documentPayloadOf(sqlite3* db, const std::string& userId, const LoadedDo
     }
     if (loaded.kind == "model3d") {
         Ordered doc = Ordered::object();
+        doc["id"] = loaded.id;
         doc["name"] = savesql::textOf(loaded.row, "name");
         doc["content_type"] = savesql::optionalText(loaded.row, "content_type").value_or("model/gltf-binary");
         doc["workspace_path"] = savesql::textOf(loaded.row, "workspace_path");
         doc["content_hash"] = savesql::textOf(loaded.row, "content_hash");
         doc["size"] = savesql::integerOf(loaded.row, "size");
         const std::string rel = fileRelPathForAuthoritative(loaded.kind, loaded.row);
-        bool hydratedScene = false;
+        std::optional<Ordered> scene;
         if (const auto bytes = readProjectFileBytes(db, userId, loaded, rel); bytes && !bytes->empty() && bytes->front() == '{') {
             Ordered parsed = parseOrderedStrictOrCorrupt(*bytes, "model3d " + loaded.id + " scene file");
             if (parsed.is_object() && parsed.contains("objects") && parsed["objects"].is_array()) {
-                if (parsed.contains("version")) doc["version"] = parsed["version"];
-                doc["objects"] = std::move(parsed["objects"]);
-                if (parsed.contains("selectedTarget")) doc["selectedTarget"] = std::move(parsed["selectedTarget"]);
-                hydratedScene = true;
+                scene = std::move(parsed);
             }
         }
-        if (!hydratedScene) {
+        if (!scene) {
             if (const auto metaText = savesql::optionalText(loaded.row, "metadata"); metaText && !metaText->empty()) {
                 Ordered meta = parseOrderedStrictOrCorrupt(*metaText, "model3d " + loaded.id + " metadata column");
                 if (!meta.is_object()) {
                     throw store::refuse(ErrorCode::Corrupt, "model3d " + loaded.id + " metadata column must be a JSON object");
                 }
-                if (meta.contains("model3d_scene") && meta["model3d_scene"].is_object()) {
-                    const Ordered& scene = meta["model3d_scene"];
-                    if (scene.contains("version")) doc["version"] = scene["version"];
-                    if (scene.contains("objects") && scene["objects"].is_array()) doc["objects"] = scene["objects"];
-                    if (scene.contains("selectedTarget")) doc["selectedTarget"] = scene["selectedTarget"];
+                if (meta.contains("scene") && meta["scene"].is_object()) {
+                    scene = meta["scene"];
+                } else if (meta.contains("model3d_scene") && meta["model3d_scene"].is_object()) {
+                    scene = meta["model3d_scene"];
                 }
             }
+        }
+        if (scene) {
+            doc["scene"] = std::move(*scene);
         }
         return doc;
     }
@@ -632,305 +632,6 @@ Json queryHistorySummaryImpl(sqlite3* db, std::string_view canonicalKind, const 
     return out;
 }
 
-// ---- Workflow Delta Composition (for 500 ms groupId coalescing) ------------
-
-Ordered composeWorkflowArrayPatch(const Ordered& a, const Ordered& b) {
-    std::vector<std::string> removedOrder;
-    std::unordered_set<std::string> removedSet;
-    std::vector<std::string> upsertedOrder;
-    std::unordered_map<std::string, Ordered> upsertedMap;
-
-    const auto addRemoved = [&](const std::string& id) {
-        if (upsertedMap.erase(id) > 0) {
-            std::erase(upsertedOrder, id);
-        }
-        if (removedSet.insert(id).second) {
-            removedOrder.push_back(id);
-        }
-    };
-    const auto addUpserted = [&](const Ordered& item) {
-        if (!item.is_object() || !item.contains("id") || !item["id"].is_string()) return;
-        const std::string id = item["id"].get<std::string>();
-        if (removedSet.erase(id) > 0) {
-            std::erase(removedOrder, id);
-        }
-        if (upsertedMap.find(id) == upsertedMap.end()) {
-            upsertedOrder.push_back(id);
-        }
-        upsertedMap[id] = item;
-    };
-
-    for (const Ordered* patch : {&a, &b}) {
-        if (!patch->is_object()) continue;
-        if (const auto it = patch->find("removed"); it != patch->end() && it->is_array()) {
-            for (const auto& id : *it) {
-                if (id.is_string()) addRemoved(id.get<std::string>());
-            }
-        }
-        if (const auto it = patch->find("upserted"); it != patch->end() && it->is_array()) {
-            for (const auto& item : *it) addUpserted(item);
-        }
-    }
-
-    Ordered out = Ordered::object();
-    Ordered rem = Ordered::array();
-    for (const auto& id : removedOrder) rem.push_back(id);
-    Ordered ups = Ordered::array();
-    for (const auto& id : upsertedOrder) ups.push_back(upsertedMap.at(id));
-    out["removed"] = std::move(rem);
-    out["upserted"] = std::move(ups);
-    return out;
-}
-
-std::string composeWorkflowDeltaJson(std::string_view firstJson, std::string_view secondJson) {
-    const Ordered a = Ordered::parse(firstJson, nullptr, false);
-    const Ordered b = Ordered::parse(secondJson, nullptr, false);
-    if (!a.is_object() || !b.is_object()) return std::string(secondJson);
-
-    Ordered out = Ordered::object();
-    out["kind"] = "workflow";
-    const auto getObj = [](const Ordered& o, const char* k) -> Ordered {
-        const auto it = o.find(k);
-        return (it != o.end() && it->is_object()) ? *it : Ordered::object();
-    };
-    out["nodes"] = composeWorkflowArrayPatch(getObj(a, "nodes"), getObj(b, "nodes"));
-    out["edges"] = composeWorkflowArrayPatch(getObj(a, "edges"), getObj(b, "edges"));
-    out["links"] = composeWorkflowArrayPatch(getObj(a, "links"), getObj(b, "links"));
-
-    Ordered metaSet = Ordered::object();
-    std::vector<std::string> metaUnsetOrder;
-    std::unordered_set<std::string> metaUnsetSet;
-    for (const Ordered* d : {&a, &b}) {
-        const auto mIt = d->find("meta");
-        if (mIt == d->end() || !mIt->is_object()) continue;
-        if (const auto uIt = mIt->find("unset"); uIt != mIt->end() && uIt->is_array()) {
-            for (const auto& k : *uIt) {
-                if (!k.is_string()) continue;
-                const std::string key = k.get<std::string>();
-                metaSet.erase(key);
-                if (metaUnsetSet.insert(key).second) metaUnsetOrder.push_back(key);
-            }
-        }
-        if (const auto sIt = mIt->find("set"); sIt != mIt->end() && sIt->is_object()) {
-            for (const auto& [k, v] : sIt->items()) {
-                if (metaUnsetSet.erase(k) > 0) std::erase(metaUnsetOrder, k);
-                metaSet[k] = v;
-            }
-        }
-    }
-    Ordered meta = Ordered::object();
-    meta["set"] = std::move(metaSet);
-    Ordered unsetArr = Ordered::array();
-    for (const auto& k : metaUnsetOrder) unsetArr.push_back(k);
-    meta["unset"] = std::move(unsetArr);
-    out["meta"] = std::move(meta);
-    return savejson::stringify(out, 0);
-}
-
-// ---- Script & Storyboard Delta Composition (for 500 ms groupId coalescing) -
-
-Ordered composeMetaPatch(const Ordered& a, const Ordered& b) {
-    Ordered setObj = Ordered::object();
-    std::vector<std::string> unsetOrder;
-    std::unordered_set<std::string> unsetSet;
-    for (const Ordered* m : {&a, &b}) {
-        if (!m->is_object()) continue;
-        if (const auto uIt = m->find("unset"); uIt != m->end() && uIt->is_array()) {
-            for (const auto& k : *uIt) {
-                if (!k.is_string()) continue;
-                const std::string key = k.get<std::string>();
-                setObj.erase(key);
-                if (unsetSet.insert(key).second) unsetOrder.push_back(key);
-            }
-        }
-        if (const auto sIt = m->find("set"); sIt != m->end() && sIt->is_object()) {
-            for (const auto& [k, v] : sIt->items()) {
-                if (unsetSet.erase(k) > 0) std::erase(unsetOrder, k);
-                setObj[k] = v;
-            }
-        }
-    }
-    Ordered out = Ordered::object();
-    out["set"] = std::move(setObj);
-    Ordered unsetArr = Ordered::array();
-    for (const auto& k : unsetOrder) unsetArr.push_back(k);
-    out["unset"] = std::move(unsetArr);
-    return out;
-}
-
-Ordered composeFieldRowDelta(const Ordered& a, const Ordered& b, bool isShots) {
-    struct FieldEdits {
-        Ordered setObj = Ordered::object();
-        std::vector<std::string> unsetOrder;
-        std::unordered_set<std::string> unsetSet;
-    };
-    std::vector<std::string> removedOrder;
-    std::unordered_set<std::string> removedSet;
-    std::vector<std::string> fieldOrder;
-    std::unordered_map<std::string, FieldEdits> fieldMap;
-
-    for (const Ordered* d : {&a, &b}) {
-        if (!d->is_object()) continue;
-        if (const auto rIt = d->find("removed"); rIt != d->end() && rIt->is_array()) {
-            for (const auto& idVal : *rIt) {
-                if (!idVal.is_string()) continue;
-                const std::string id = idVal.get<std::string>();
-                if (fieldMap.erase(id) > 0) std::erase(fieldOrder, id);
-                if (removedSet.insert(id).second) removedOrder.push_back(id);
-            }
-        }
-        if (const auto fIt = d->find("fields"); fIt != d->end() && fIt->is_array()) {
-            for (const auto& entry : *fIt) {
-                if (!entry.is_object() || !entry.contains("id") || !entry["id"].is_string()) continue;
-                const std::string id = entry["id"].get<std::string>();
-                if (removedSet.erase(id) > 0) std::erase(removedOrder, id);
-                if (fieldMap.find(id) == fieldMap.end()) fieldOrder.push_back(id);
-                FieldEdits& edits = fieldMap[id];
-                if (const auto uIt = entry.find("unset"); uIt != entry.end() && uIt->is_array()) {
-                    for (const auto& k : *uIt) {
-                        if (!k.is_string()) continue;
-                        const std::string key = k.get<std::string>();
-                        edits.setObj.erase(key);
-                        if (edits.unsetSet.insert(key).second) edits.unsetOrder.push_back(key);
-                    }
-                }
-                if (const auto sIt = entry.find("set"); sIt != entry.end() && sIt->is_object()) {
-                    for (const auto& [k, v] : sIt->items()) {
-                        if (edits.unsetSet.erase(k) > 0) std::erase(edits.unsetOrder, k);
-                        edits.setObj[k] = v;
-                    }
-                }
-            }
-        }
-    }
-
-    Ordered out = Ordered::object();
-    if (!removedOrder.empty()) {
-        Ordered rem = Ordered::array();
-        for (const auto& id : removedOrder) rem.push_back(id);
-        out["removed"] = std::move(rem);
-    }
-    if (!fieldOrder.empty()) {
-        Ordered fields = Ordered::array();
-        for (const auto& id : fieldOrder) {
-            auto& edits = fieldMap.at(id);
-            Ordered entry = Ordered::object();
-            entry["id"] = id;
-            entry["set"] = std::move(edits.setObj);
-            Ordered unsetArr = Ordered::array();
-            for (const auto& k : edits.unsetOrder) unsetArr.push_back(k);
-            entry["unset"] = std::move(unsetArr);
-            fields.push_back(std::move(entry));
-        }
-        out["fields"] = std::move(fields);
-    }
-    if (isShots) {
-        if (b.is_object() && b.contains("orderIds")) out["orderIds"] = b["orderIds"];
-        else if (a.is_object() && a.contains("orderIds")) out["orderIds"] = a["orderIds"];
-        if (b.is_object() && b.contains("order")) out["order"] = b["order"];
-        else if (a.is_object() && a.contains("order")) out["order"] = a["order"];
-    } else {
-        if (b.is_object() && b.contains("order")) out["order"] = b["order"];
-        else if (a.is_object() && a.contains("order")) out["order"] = a["order"];
-    }
-    if (b.is_object() && b.contains("present")) out["present"] = b["present"];
-    else if (a.is_object() && a.contains("present")) out["present"] = a["present"];
-    return out;
-}
-
-std::string composeScriptDeltaJson(std::string_view firstJson, std::string_view secondJson) {
-    const Ordered a = Ordered::parse(firstJson, nullptr, false);
-    const Ordered b = Ordered::parse(secondJson, nullptr, false);
-    if (!a.is_object() || a.empty()) return std::string(secondJson);
-    if (!b.is_object() || b.empty()) return std::string(firstJson);
-
-    const auto getObj = [](const Ordered& o, const char* k) -> Ordered {
-        const auto it = o.find(k);
-        return (it != o.end() && it->is_object()) ? *it : Ordered::object();
-    };
-    Ordered out = Ordered::object();
-    out["kind"] = "script";
-
-    Ordered sections = composeFieldRowDelta(getObj(a, "sections"), getObj(b, "sections"), false);
-    if (!sections.empty()) out["sections"] = std::move(sections);
-    Ordered lines = composeFieldRowDelta(getObj(a, "lines"), getObj(b, "lines"), false);
-    if (!lines.empty()) out["lines"] = std::move(lines);
-    Ordered cast = composeFieldRowDelta(getObj(a, "cast"), getObj(b, "cast"), false);
-    if (!cast.empty()) out["cast"] = std::move(cast);
-
-    std::vector<std::string> lineOrderKeys;
-    std::unordered_map<std::string, Ordered> lineOrderMap;
-    for (const Ordered* d : {&a, &b}) {
-        const auto loIt = d->find("lineOrder");
-        if (loIt == d->end() || !loIt->is_array()) continue;
-        for (const auto& entry : *loIt) {
-            if (!entry.is_object() || !entry.contains("sectionId") || !entry["sectionId"].is_string()) continue;
-            const std::string sid = entry["sectionId"].get<std::string>();
-            if (lineOrderMap.find(sid) == lineOrderMap.end()) lineOrderKeys.push_back(sid);
-            lineOrderMap[sid] = entry;
-        }
-    }
-    if (!lineOrderKeys.empty()) {
-        Ordered lineOrder = Ordered::array();
-        for (const auto& sid : lineOrderKeys) lineOrder.push_back(lineOrderMap.at(sid));
-        out["lineOrder"] = std::move(lineOrder);
-    }
-
-    if (a.contains("meta") || b.contains("meta")) {
-        Ordered meta = composeMetaPatch(getObj(a, "meta"), getObj(b, "meta"));
-        if (!meta["set"].empty() || !meta["unset"].empty()) out["meta"] = std::move(meta);
-    }
-    return savejson::stringify(out, 0);
-}
-
-std::string composeStoryboardDeltaJson(std::string_view firstJson, std::string_view secondJson) {
-    const Ordered a = Ordered::parse(firstJson, nullptr, false);
-    const Ordered b = Ordered::parse(secondJson, nullptr, false);
-    if (!a.is_object() || a.empty()) return std::string(secondJson);
-    if (!b.is_object() || b.empty()) return std::string(firstJson);
-
-    const auto getObj = [](const Ordered& o, const char* k) -> Ordered {
-        const auto it = o.find(k);
-        return (it != o.end() && it->is_object()) ? *it : Ordered::object();
-    };
-    Ordered out = Ordered::object();
-    out["kind"] = "storyboard";
-
-    Ordered shots = composeFieldRowDelta(getObj(a, "shots"), getObj(b, "shots"), true);
-    if (!shots.empty()) out["shots"] = std::move(shots);
-    Ordered scenes = composeFieldRowDelta(getObj(a, "scenes"), getObj(b, "scenes"), false);
-    if (!scenes.empty()) out["scenes"] = std::move(scenes);
-    Ordered beats = composeFieldRowDelta(getObj(a, "beats"), getObj(b, "beats"), false);
-    if (!beats.empty()) out["beats"] = std::move(beats);
-    Ordered sceneClips = composeFieldRowDelta(getObj(a, "sceneClips"), getObj(b, "sceneClips"), false);
-    if (!sceneClips.empty()) out["sceneClips"] = std::move(sceneClips);
-
-    if (a.contains("screenplay") || b.contains("screenplay")) {
-        const Ordered aSp = getObj(a, "screenplay");
-        const Ordered bSp = getObj(b, "screenplay");
-        if (bSp.contains("present") && bSp["present"].is_boolean() && !bSp["present"].get<bool>()) {
-            Ordered sp = Ordered::object();
-            sp["set"] = Ordered::object();
-            sp["unset"] = Ordered::array();
-            sp["present"] = false;
-            out["screenplay"] = std::move(sp);
-        } else {
-            Ordered sp = composeMetaPatch(aSp, bSp);
-            if (bSp.contains("present")) sp["present"] = bSp["present"];
-            else if (aSp.contains("present")) sp["present"] = aSp["present"];
-            if (!sp["set"].empty() || !sp["unset"].empty() || sp.contains("present")) {
-                out["screenplay"] = std::move(sp);
-            }
-        }
-    }
-
-    if (a.contains("meta") || b.contains("meta")) {
-        Ordered meta = composeMetaPatch(getObj(a, "meta"), getObj(b, "meta"));
-        if (!meta["set"].empty() || !meta["unset"].empty()) out["meta"] = std::move(meta);
-    }
-    return savejson::stringify(out, 0);
-}
-
 // ---- Patch Engine Adapters (RFC 6902 JSON Patch + Unified Text Diff) -------
 
 Ordered applyJsonPatchPayload(const Ordered& doc, std::string_view patchText) {
@@ -1011,6 +712,20 @@ std::unordered_set<std::string> collectLiveUndoBlobHashes(sqlite3* db, const fs:
             collectNtLayerHashes(savesql::textOf(q.all(), "document"), live);
         }
         store::requireOk(db, q, std::string(table) + " ntlayer GC scan");
+    }
+    if (tableExistsLocal(db, "nodetool_deleted_documents")) {
+        Statement q(db, "SELECT payload FROM nodetool_deleted_documents WHERE payload IS NOT NULL");
+        while (q.row()) {
+            const std::string payload = savesql::textOf(q.all(), "payload");
+            collectNtLayerHashes(payload, live);
+            if (auto h = extractSnapshotBlobHash(payload)) {
+                live.insert(*h);
+                if (const auto blobBytes = loadUndoBlob(blobBaseDir, *h)) {
+                    collectNtLayerHashes(*blobBytes, live);
+                }
+            }
+        }
+        store::requireOk(db, q, "nodetool_deleted_documents ntlayer GC scan");
     }
     return live;
 }
@@ -1445,18 +1160,133 @@ bool pushUndoEntry(sqlite3* db, std::string_view canonicalKind, const std::strin
                 std::string composedForward;
                 std::string composedInverse;
                 bool canCoalesce = false;
-                if (payloadFormat == "delta" && canonicalKind == "workflow") {
-                    composedForward = composeWorkflowDeltaJson(savesql::textOf(prev, "forward_payload"), forwardPayload);
-                    composedInverse = composeWorkflowDeltaJson(inversePayload, savesql::textOf(prev, "inverse_payload"));
-                    canCoalesce = true;
-                } else if (payloadFormat == "delta" && canonicalKind == "script") {
-                    composedForward = composeScriptDeltaJson(savesql::textOf(prev, "forward_payload"), forwardPayload);
-                    composedInverse = composeScriptDeltaJson(inversePayload, savesql::textOf(prev, "inverse_payload"));
-                    canCoalesce = true;
-                } else if (payloadFormat == "delta" && canonicalKind == "storyboard") {
-                    composedForward = composeStoryboardDeltaJson(savesql::textOf(prev, "forward_payload"), forwardPayload);
-                    composedInverse = composeStoryboardDeltaJson(inversePayload, savesql::textOf(prev, "inverse_payload"));
-                    canCoalesce = true;
+                if (payloadFormat == "delta" && canonicalKind == "workflow" &&
+                    beforeDoc != nullptr && afterDoc != nullptr) {
+                    workflow_core prevCore;
+                    if (prevCore.init(savejson::stringify(*beforeDoc, 0)).ok) {
+                        const auto undone = prevCore.applyDelta(savesql::textOf(prev, "inverse_payload"));
+                        if (undone.ok) {
+                            const Ordered& origDoc = prevCore.document();
+                            Ordered ops = Ordered::array();
+                            if (afterDoc->contains("graph") && (*afterDoc)["graph"].is_object()) {
+                                Ordered replaceOp = Ordered::object();
+                                replaceOp["op"] = "replaceGraph";
+                                replaceOp["graph"] = (*afterDoc)["graph"];
+                                ops.push_back(std::move(replaceOp));
+                            }
+                            bool metaOk = true;
+                            Ordered metaOp = Ordered::object();
+                            metaOp["op"] = "setWorkflowMeta";
+                            bool hasMetaOp = false;
+                            for (const char* key : {"name", "description", "tags", "settings", "access"}) {
+                                const auto oIt = origDoc.find(key);
+                                const auto aIt = afterDoc->find(key);
+                                if (aIt != afterDoc->end()) {
+                                    if (oIt == origDoc.end() || savejson::stringify(*oIt, 0) != savejson::stringify(*aIt, 0)) {
+                                        metaOp[key] = *aIt;
+                                        hasMetaOp = true;
+                                    }
+                                } else if (oIt != origDoc.end()) {
+                                    metaOk = false;
+                                    break;
+                                }
+                            }
+                            if (metaOk && hasMetaOp) {
+                                ops.push_back(std::move(metaOp));
+                            }
+                            if (metaOk && !ops.empty()) {
+                                const auto net = prevCore.applyBatch(savejson::stringify(ops, 0), "");
+                                if (net.ok) {
+                                    if (net.changed) {
+                                        composedForward = savejson::stringify(net.delta, 0);
+                                        composedInverse = savejson::stringify(net.inverseDelta, 0);
+                                    } else {
+                                        composedForward = R"({"kind":"workflow","nodes":{"removed":[],"upserted":[]},"edges":{"removed":[],"upserted":[]},"links":{"removed":[],"upserted":[]},"meta":{"set":{},"unset":[]}})";
+                                        composedInverse = composedForward;
+                                    }
+                                    canCoalesce = true;
+                                }
+                            } else if (metaOk && ops.empty()) {
+                                composedForward = R"({"kind":"workflow","nodes":{"removed":[],"upserted":[]},"edges":{"removed":[],"upserted":[]},"links":{"removed":[],"upserted":[]},"meta":{"set":{},"unset":[]}})";
+                                composedInverse = composedForward;
+                                canCoalesce = true;
+                            }
+                        }
+                    }
+                } else if (payloadFormat == "delta" && canonicalKind == "script" &&
+                           beforeDoc != nullptr && afterDoc != nullptr) {
+                    script_core prevCore;
+                    if (prevCore.init(savejson::stringify(*beforeDoc, 0)).ok) {
+                        const auto undone = prevCore.applyDelta(savesql::textOf(prev, "inverse_payload"));
+                        if (undone.ok) {
+                            const Ordered& origDoc = prevCore.document();
+                            const bool wrapped = afterDoc->contains("document") && (*afterDoc)["document"].is_object();
+                            Ordered replaceOp = Ordered::object();
+                            replaceOp["op"] = "replaceScript";
+                            replaceOp["document"] = wrapped ? (*afterDoc)["document"] : *afterDoc;
+                            bool metaOk = true;
+                            for (const char* key : {"name", "timelineId", "storyboardId"}) {
+                                const auto oIt = origDoc.find(key);
+                                const auto aIt = afterDoc->find(key);
+                                if (aIt != afterDoc->end()) {
+                                    replaceOp[key] = *aIt;
+                                } else if (oIt != origDoc.end()) {
+                                    metaOk = false;
+                                    break;
+                                }
+                            }
+                            if (metaOk) {
+                                const auto net = prevCore.applyOp(savejson::stringify(replaceOp, 0), "", 0);
+                                if (net.ok) {
+                                    if (net.changed) {
+                                        composedForward = savejson::stringify(net.delta, 0);
+                                        composedInverse = savejson::stringify(net.inverseDelta, 0);
+                                    } else {
+                                        composedForward = R"({"kind":"script"})";
+                                        composedInverse = composedForward;
+                                    }
+                                    canCoalesce = true;
+                                }
+                            }
+                        }
+                    }
+                } else if (payloadFormat == "delta" && canonicalKind == "storyboard" &&
+                           beforeDoc != nullptr && afterDoc != nullptr) {
+                    storyboard_core prevCore;
+                    if (prevCore.init(savejson::stringify(*beforeDoc, 0)).ok) {
+                        const auto undone = prevCore.applyDelta(savesql::textOf(prev, "inverse_payload"));
+                        if (undone.ok) {
+                            const Ordered& origDoc = prevCore.document();
+                            const bool wrapped = afterDoc->contains("document") && (*afterDoc)["document"].is_object();
+                            Ordered replaceOp = Ordered::object();
+                            replaceOp["op"] = "replaceStoryboard";
+                            replaceOp["document"] = wrapped ? (*afterDoc)["document"] : *afterDoc;
+                            bool metaOk = true;
+                            for (const char* key : {"name", "timelineId"}) {
+                                const auto oIt = origDoc.find(key);
+                                const auto aIt = afterDoc->find(key);
+                                if (aIt != afterDoc->end()) {
+                                    replaceOp[key] = *aIt;
+                                } else if (oIt != origDoc.end()) {
+                                    metaOk = false;
+                                    break;
+                                }
+                            }
+                            if (metaOk) {
+                                const auto net = prevCore.applyOp(savejson::stringify(replaceOp, 0), "", 0);
+                                if (net.ok) {
+                                    if (net.changed) {
+                                        composedForward = savejson::stringify(net.delta, 0);
+                                        composedInverse = savejson::stringify(net.inverseDelta, 0);
+                                    } else {
+                                        composedForward = R"({"kind":"storyboard"})";
+                                        composedInverse = composedForward;
+                                    }
+                                    canCoalesce = true;
+                                }
+                            }
+                        }
+                    }
                 } else if (payloadFormat == "delta" && canonicalKind == "timeline" &&
                            beforeDoc != nullptr && afterDoc != nullptr) {
                     timeline_core prevCore;
@@ -1982,7 +1812,8 @@ void persistModel3dMetadataScene(sqlite3* db, const Row& priorRow, const std::st
         Ordered parsed = Ordered::parse(*priorMeta, nullptr, false);
         if (!parsed.is_discarded() && parsed.is_object()) meta = std::move(parsed);
     }
-    meta["model3d_scene"] = sceneDoc;
+    meta["scene"] = sceneDoc;
+    meta.erase("model3d_scene");
     Statement upd(db, "UPDATE nodetool_assets SET metadata = ?, revision = ?, updated_at = ? WHERE id = ? AND user_id = ?");
     if (!upd.text(savejson::stringify(meta, 0)).integer(nextRev).text(nextUpdatedAt).text(docId).text(userId).done()) {
         throw store::refuse(ErrorCode::Internal, std::string("failed updating model3d metadata scene: ") + sqlite3_errmsg(db));
@@ -2634,8 +2465,13 @@ std::string loadExtraCoreInitJson(sqlite3* db, const std::string& userId, const 
         }
         if (const auto metaText = savesql::optionalText(loaded.row, "metadata"); metaText && !metaText->empty()) {
             const Ordered meta = parseOrderedStrictOrCorrupt(*metaText, "model3d " + loaded.id + " metadata column");
-            if (meta.is_object() && meta.contains("model3d_scene") && meta["model3d_scene"].is_object()) {
-                return savejson::stringify(meta["model3d_scene"], 0);
+            if (meta.is_object()) {
+                if (meta.contains("scene") && meta["scene"].is_object()) {
+                    return savejson::stringify(meta["scene"], 0);
+                }
+                if (meta.contains("model3d_scene") && meta["model3d_scene"].is_object()) {
+                    return savejson::stringify(meta["model3d_scene"], 0);
+                }
             }
         }
         return {};
@@ -2872,6 +2708,7 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             if (!initRes.ok) {
                 throw store::refuse(ErrorCode::Corrupt, "failed initializing workflow core: " + initRes.errorMessage);
             }
+            beforeDocStorage = core.document();
             const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed, contractsJson)
                                      : core.applyOp(opOrOpsJson, idSeed, 0, contractsJson);
             if (!res.ok) {
@@ -2883,7 +2720,10 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             if (res.idMap.is_object() && !res.idMap.empty()) {
                 idMap = Json::parse(savejson::stringify(res.idMap, 0));
             }
+            afterDocStorage = res.document;
             if (changed) {
+                beforeDocForCoalesce = &beforeDocStorage;
+                afterDocForCoalesce = &afterDocStorage;
                 persistWorkflowRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt, actorInstance);
             }
         } else if (kind == "script") {
@@ -2894,6 +2734,7 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             if (!initRes.ok) {
                 throw store::refuse(ErrorCode::Corrupt, "failed initializing script core: " + initRes.errorMessage);
             }
+            beforeDocStorage = core.document();
             const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed)
                                      : core.applyOp(opOrOpsJson, idSeed, 0);
             if (!res.ok) {
@@ -2905,7 +2746,10 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             if (res.idMap.is_object() && !res.idMap.empty()) {
                 idMap = Json::parse(savejson::stringify(res.idMap, 0));
             }
+            afterDocStorage = res.document;
             if (changed) {
+                beforeDocForCoalesce = &beforeDocStorage;
+                afterDocForCoalesce = &afterDocStorage;
                 persistScriptRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt);
             }
         } else if (kind == "storyboard") {
@@ -2916,6 +2760,7 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             if (!initRes.ok) {
                 throw store::refuse(ErrorCode::Corrupt, "failed initializing storyboard core: " + initRes.errorMessage);
             }
+            beforeDocStorage = core.document();
             const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed)
                                      : core.applyOp(opOrOpsJson, idSeed, 0);
             if (!res.ok) {
@@ -2927,7 +2772,10 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             if (res.idMap.is_object() && !res.idMap.empty()) {
                 idMap = Json::parse(savejson::stringify(res.idMap, 0));
             }
+            afterDocStorage = res.document;
             if (changed) {
+                beforeDocForCoalesce = &beforeDocStorage;
+                afterDocForCoalesce = &afterDocStorage;
                 persistStoryboardRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt);
             }
         } else if (kind == "timeline") {
@@ -4429,7 +4277,7 @@ std::optional<std::string> extractSnapshotBlobHash(std::string_view payload) {
     if (isLowerHex64(payload)) return std::string(payload);
     const Json parsed = Json::parse(payload, nullptr, false);
     if (parsed.is_object()) {
-        for (const char* key : {"sha256", "blobHash", "hash"}) {
+        for (const char* key : {"sha256", "blobSha256", "blobHash", "hash"}) {
             const std::string v = store::stringOf(parsed, key);
             if (isLowerHex64(v)) return v;
         }

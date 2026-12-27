@@ -265,6 +265,9 @@ struct DocumentGrants {
     std::string projectId;
     std::vector<DocumentKind> readDocuments;
     std::vector<DocumentKind> writeDocuments;
+    // Per-kind live-only document grants (e.g. "model3d", "game", "text-document").
+    std::vector<std::string> readLiveDocuments;
+    std::vector<std::string> writeLiveDocuments;
 };
 
 // Wire names used by local modules and server tRPC routers.

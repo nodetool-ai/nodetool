@@ -3,10 +3,14 @@
  * range pruning tests on both SQLite and PostgreSQL (PGlite) (D3 §3, Testing
  * Decisions §6).
  */
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import {
   Asset,
+  ImageDocument,
   Project,
   TimelineSequence,
   TimelineSequenceVersion,
@@ -19,8 +23,15 @@ import {
   getPortableDb,
   initTestDb
 } from "@nodetool-ai/models";
+import {
+  createLocalWorkspace,
+  getProjectFolderResolver,
+  setProjectFolderResolver
+} from "@nodetool-ai/runtime";
 import { initPgliteDb } from "../../project-services/tests/_helpers/pglite-db.js";
 import {
+  AssetReferenceCheckUnavailableError,
+  addUndoEntriesRemovedHook,
   findSavedAssetReferences,
   findUndoPayloadAssetReferences,
   pruneDocumentUndoReferences,
@@ -675,6 +686,209 @@ describe("DaemonAssetBackend clearUndoReferences forwarding & error mapping", ()
       ]);
     } finally {
       setUndoEntriesRemovedHook(null);
+      await closeDb();
+    }
+  });
+
+  it("CARBON-CRIT-10: scans snapshot_ref undo blobs for asset refs across all four hash keys and fails closed when missing", async () => {
+    await initTestDb();
+    const prevResolver = getProjectFolderResolver();
+    const tmpRoot = await mkdtemp(join(tmpdir(), "nt-undo-snap-ref-"));
+    try {
+      await Project.create<Project>({
+        id: PROJECT_ID,
+        user_id: USER_ID,
+        name: "Snapshot Ref Project"
+      });
+      const blobDir = join(tmpRoot, ".nodetool", "undo-blobs");
+      await mkdir(blobDir, { recursive: true });
+      setProjectFolderResolver(async (projectId) => {
+        if (projectId !== PROJECT_ID) {
+          return { ok: false, reason: "not_found", message: "missing" };
+        }
+        return {
+          ok: true,
+          workspace: createLocalWorkspace(tmpRoot),
+          nodetoolDir: createLocalWorkspace(join(tmpRoot, ".nodetool"))
+        };
+      });
+
+      const refAsset = await Asset.create<Asset>({
+        id: "a".repeat(32),
+        user_id: USER_ID,
+        project_id: PROJECT_ID,
+        name: "Referenced.png",
+        content_type: "image/png"
+      });
+      const sketch = await ImageDocument.create<ImageDocument>({
+        id: "sk_snap_ref_1",
+        user_id: USER_ID,
+        project_id: PROJECT_ID,
+        name: "Sketch With Snapshot Undo",
+        document: JSON.stringify({
+          sketch: {
+            version: 1,
+            canvas: { width: 100, height: 100, backgroundColor: "#ffffff" },
+            layers: [],
+            activeLayerId: ""
+          },
+          layerBindings: []
+        })
+      });
+
+      const keys = ["sha256", "blobSha256", "blobHash", "hash"] as const;
+      for (let i = 0; i < keys.length; i += 1) {
+        const key = keys[i]!;
+        const blobSha = (i + 1).toString(16).repeat(64);
+        await writeFile(
+          join(blobDir, blobSha),
+          JSON.stringify({
+            version: 1,
+            layers: [{ id: `l${i}`, asset_id: refAsset.id }]
+          }),
+          "utf8"
+        );
+        await insertUndoEntry({
+          kind: "image_document",
+          documentId: sketch.id,
+          seq: i + 1,
+          state: "applied",
+          payloadFormat: "snapshot_ref",
+          forwardPayload: JSON.stringify({ [key]: blobSha }),
+          inversePayload: JSON.stringify({ [key]: blobSha })
+        });
+
+        const hits = await findSavedAssetReferences(USER_ID, [refAsset.id]);
+        expect(hits).toEqual([
+          {
+            kind: "document_undo_entry",
+            sourceId: sketch.id,
+            sourceName: "Sketch With Snapshot Undo",
+            documentKind: "image_document",
+            assetIds: [refAsset.id]
+          }
+        ]);
+
+        // Clear entry before testing next key so each key is isolated.
+        await getPortableDb()
+          .delete(documentUndoEntries)
+          .where(eq(documentUndoEntries.document_id, sketch.id));
+      }
+
+      // Missing blob fails closed with AssetReferenceCheckUnavailableError (CPP-66).
+      const missingSha = "d".repeat(64);
+      await insertUndoEntry({
+        kind: "image_document",
+        documentId: sketch.id,
+        seq: 10,
+        state: "applied",
+        payloadFormat: "snapshot_ref",
+        forwardPayload: JSON.stringify({ blobHash: missingSha }),
+        inversePayload: JSON.stringify({ blobHash: missingSha })
+      });
+      await expect(
+        findSavedAssetReferences(USER_ID, [refAsset.id])
+      ).rejects.toThrow(AssetReferenceCheckUnavailableError);
+    } finally {
+      setProjectFolderResolver(prevResolver);
+      await rm(tmpRoot, { recursive: true, force: true });
+      await closeDb();
+    }
+  });
+
+  it("CARBON-CRIT-12: propagates projectId in UndoEntriesRemovedEvent and supports multiple subscribers without clobbering", async () => {
+    await initTestDb();
+    const seenA: Array<{
+      userId: string;
+      removed: ReadonlyArray<{ kind: string; documentId: string; projectId?: string }>;
+    }> = [];
+    const seenB: Array<{
+      userId: string;
+      removed: ReadonlyArray<{ kind: string; documentId: string; projectId?: string }>;
+    }> = [];
+    const unsubA = addUndoEntriesRemovedHook((ev) => {
+      seenA.push(ev);
+    });
+    const unsubB = addUndoEntriesRemovedHook((ev) => {
+      seenB.push(ev);
+    });
+    try {
+      const customProjectId = "proj_custom_123";
+      await Project.create<Project>({
+        id: customProjectId,
+        user_id: USER_ID,
+        name: "Custom Project"
+      });
+      const wf = await Workflow.create<Workflow>({
+        id: "wf_proj_prop_1",
+        user_id: USER_ID,
+        project_id: customProjectId,
+        name: "WF Project",
+        graph: { nodes: [], edges: [] }
+      });
+      await insertUndoEntry({
+        kind: "workflow",
+        documentId: wf.id,
+        seq: 1,
+        state: "applied",
+        forwardPayload: JSON.stringify({ asset_id: "e".repeat(32) }),
+        inversePayload: "{}"
+      });
+
+      const found = await findSavedAssetReferences(USER_ID, ["e".repeat(32)]);
+      expect(found.length).toBeGreaterThan(0);
+
+      await pruneDocumentUndoReferences(USER_ID, [
+        {
+          kind: "workflow",
+          documentId: wf.id,
+          documentName: "WF Project",
+          projectId: customProjectId,
+          assetIds: ["e".repeat(32)],
+          maxReferencingAppliedSeq: 1,
+          minReferencingUndoneSeq: null
+        }
+      ]);
+
+      expect(seenA).toEqual([
+        {
+          userId: USER_ID,
+          removed: [
+            {
+              kind: "workflow",
+              documentId: wf.id,
+              projectId: customProjectId
+            }
+          ]
+        }
+      ]);
+      expect(seenB).toEqual(seenA);
+
+      unsubA();
+      await insertUndoEntry({
+        kind: "workflow",
+        documentId: wf.id,
+        seq: 2,
+        state: "applied",
+        forwardPayload: JSON.stringify({ asset_id: "e".repeat(32) }),
+        inversePayload: "{}"
+      });
+      await pruneDocumentUndoReferences(USER_ID, [
+        {
+          kind: "workflow",
+          documentId: wf.id,
+          documentName: "WF Project",
+          projectId: customProjectId,
+          assetIds: ["e".repeat(32)],
+          maxReferencingAppliedSeq: 2,
+          minReferencingUndoneSeq: null
+        }
+      ]);
+      expect(seenA).toHaveLength(1);
+      expect(seenB).toHaveLength(2);
+    } finally {
+      unsubA();
+      unsubB();
       await closeDb();
     }
   });

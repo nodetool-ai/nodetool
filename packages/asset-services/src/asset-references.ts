@@ -275,6 +275,8 @@ export interface UndoAssetReferenceDocument {
   readonly maxReferencingAppliedSeq: number | null;
   /** Lowest `seq` among referencing `state = 'undone'` rows, or `null` if none. */
   readonly minReferencingUndoneSeq: number | null;
+  /** Project owning the referencing document, when resolved from its table row. */
+  readonly projectId?: string | null;
 }
 
 /** Document kinds whose `document_id` IS an `nodetool_assets.id` row (D3 §3). */
@@ -327,6 +329,39 @@ const NORMALIZED_UNDO_REF_COLUMNS: readonly string[] = [
 /** Maximum Markdown / game document size scanned for asset references (matches C++ daemon 16 MiB cap). */
 const MAX_MARKDOWN_REFERENCE_BYTES = 16 * 1024 * 1024;
 const MAX_GAME_REFERENCE_BYTES = 16 * 1024 * 1024;
+const MAX_UNDO_BLOB_REFERENCE_BYTES = 64 * 1024 * 1024;
+const UNDO_BLOB_SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const SNAPSHOT_REF_HASH_KEYS = [
+  "sha256",
+  "blobSha256",
+  "blobHash",
+  "hash"
+] as const;
+
+function extractSnapshotRefBlobHash(payload: string): string | null {
+  const trimmed = payload.trim();
+  if (UNDO_BLOB_SHA256_PATTERN.test(trimmed)) {
+    return trimmed;
+  }
+  if (!trimmed.startsWith("{")) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!isRecord(parsed)) {
+      return null;
+    }
+    for (const key of SNAPSHOT_REF_HASH_KEYS) {
+      const value = parsed[key];
+      if (isString(value) && UNDO_BLOB_SHA256_PATTERN.test(value)) {
+        return value;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Thrown when a surviving Markdown or saved game document cannot be read or
@@ -1154,6 +1189,14 @@ export function getGameWorkspaceResolver(): GameWorkspaceResolver | null {
   return gameWorkspaceResolver;
 }
 
+export interface UndoSnapshotBlobScanSource {
+  readonly kind: string;
+  readonly documentId: string;
+  readonly documentName: string | null;
+  readonly projectId: string;
+  readonly blobSha256: string;
+}
+
 export interface SavedDbReferenceScanResult {
   readonly hits: AssetReferenceHit[];
   readonly undoHits: readonly UndoAssetReferenceDocument[];
@@ -1164,6 +1207,7 @@ export interface SavedDbReferenceScanResult {
   >;
   readonly markdownSources: readonly MarkdownScanSource[];
   readonly gameSources: readonly GameScanSource[];
+  readonly undoSnapshotSources?: readonly UndoSnapshotBlobScanSource[];
 }
 
 /** Convert aggregated undo-entry references to `AssetReferenceHit` entries. */
@@ -1179,21 +1223,31 @@ export function undoHitsToAssetReferenceHits(
   }));
 }
 
-async function resolveUndoDocumentName(
+async function resolveUndoDocumentInfo(
   kind: string,
   documentId: string
-): Promise<string | null> {
+): Promise<{ readonly name: string | null; readonly projectId: string | null }> {
   const spec = UNDO_DOCUMENT_NAME_TABLES[kind];
   if (!spec || !(await tableExists(spec.table))) {
-    return null;
+    return { name: null, projectId: null };
   }
+  const cols = await tableColumns(spec.table);
+  const hasProjectId = cols.has("project_id");
+  const select = hasProjectId
+    ? `${spec.nameCol} AS name, project_id`
+    : `${spec.nameCol} AS name`;
   const p1 = bindParam(1);
   const { rows } = await executeRawQuery(
-    `SELECT ${spec.nameCol} AS name FROM ${spec.table} WHERE id = ${p1} LIMIT 1`,
+    `SELECT ${select} FROM ${spec.table} WHERE id = ${p1} LIMIT 1`,
     [documentId]
   );
-  const raw = rows[0]?.["name"];
-  return isString(raw) && raw.length > 0 ? raw : null;
+  const rawName = rows[0]?.["name"];
+  const rawProjectId = hasProjectId ? rows[0]?.["project_id"] : null;
+  return {
+    name: isString(rawName) && rawName.length > 0 ? rawName : null,
+    projectId:
+      isString(rawProjectId) && rawProjectId.length > 0 ? rawProjectId : null
+  };
 }
 
 export interface UndoEntriesRemovedEvent {
@@ -1201,6 +1255,7 @@ export interface UndoEntriesRemovedEvent {
   readonly removed: ReadonlyArray<{
     readonly kind: string;
     readonly documentId: string;
+    readonly projectId?: string;
   }>;
 }
 
@@ -1222,11 +1277,12 @@ export interface PruneDocumentUndoReferencesOptions {
 }
 
 let undoEntriesRemovedHook: UndoEntriesRemovedHook | null = null;
+const undoEntriesRemovedHooks = new Set<UndoEntriesRemovedHook>();
 
 /**
- * Install the process-wide hook called when asset-reference pruning or
- * self-owned asset-history deletion removes `document_undo_entries` rows
- * (`ASTRA-DOC-BE-35`).
+ * Install the legacy single-slot process-wide hook called when asset-reference
+ * pruning or self-owned asset-history deletion removes `document_undo_entries`
+ * rows (`ASTRA-DOC-BE-35`).
  */
 export function setUndoEntriesRemovedHook(
   hook: UndoEntriesRemovedHook | null
@@ -1234,14 +1290,28 @@ export function setUndoEntriesRemovedHook(
   undoEntriesRemovedHook = hook;
 }
 
+/**
+ * Subscribe a hook called when asset-reference pruning or self-owned asset-history
+ * deletion removes `document_undo_entries` rows. Returns an unsubscribe function
+ * so multiple backend instances do not clobber each other.
+ */
+export function addUndoEntriesRemovedHook(
+  hook: UndoEntriesRemovedHook
+): () => void {
+  undoEntriesRemovedHooks.add(hook);
+  return () => {
+    undoEntriesRemovedHooks.delete(hook);
+  };
+}
+
 export function getUndoEntriesRemovedHook(): UndoEntriesRemovedHook | null {
   return undoEntriesRemovedHook;
 }
 
 /**
- * Notify either `overrideHook` or the installed module-level
- * `UndoEntriesRemovedHook`. Errors from GC scheduling are swallowed so cleanup
- * failures never abort committed asset deletions.
+ * Notify either `overrideHook` or the installed module-level hooks. Errors
+ * from GC scheduling are swallowed so cleanup failures never abort committed
+ * asset deletions.
  */
 export async function notifyUndoEntriesRemoved(
   event: UndoEntriesRemovedEvent,
@@ -1250,14 +1320,27 @@ export async function notifyUndoEntriesRemoved(
   if (event.removed.length === 0) {
     return;
   }
-  const hook = overrideHook ?? undoEntriesRemovedHook;
-  if (!hook) {
+  if (overrideHook) {
+    try {
+      await overrideHook(event);
+    } catch {
+      // GC scheduling must not abort or fail a completed deletion.
+    }
     return;
   }
-  try {
-    await hook(event);
-  } catch {
-    // GC scheduling must not abort or fail a completed deletion.
+  const targets: UndoEntriesRemovedHook[] = [];
+  if (undoEntriesRemovedHook) {
+    targets.push(undoEntriesRemovedHook);
+  }
+  for (const hook of undoEntriesRemovedHooks) {
+    targets.push(hook);
+  }
+  for (const hook of targets) {
+    try {
+      await hook(event);
+    } catch {
+      // GC scheduling must not abort or fail a completed deletion.
+    }
   }
 }
 
@@ -1288,7 +1371,11 @@ export async function pruneDocumentUndoReferences(
   const p2 = bindParam(2);
   const p3 = bindParam(3);
   const p4 = bindParam(4);
-  const removed: Array<{ kind: string; documentId: string }> = [];
+  const removed: Array<{
+    kind: string;
+    documentId: string;
+    projectId?: string;
+  }> = [];
   for (const hit of undoHits) {
     let touched = false;
     if (hit.maxReferencingAppliedSeq !== null) {
@@ -1306,7 +1393,11 @@ export async function pruneDocumentUndoReferences(
       touched = true;
     }
     if (touched) {
-      removed.push({ kind: hit.kind, documentId: hit.documentId });
+      removed.push({
+        kind: hit.kind,
+        documentId: hit.documentId,
+        ...(hit.projectId ? { projectId: hit.projectId } : {})
+      });
     }
   }
   await notifyUndoEntriesRemoved(
@@ -1682,7 +1773,23 @@ export async function findSavedDbAssetReferences(
   // Scan `document_undo_entries` (`forward_payload` / `inverse_payload`),
   // skipping self-owned rows where `kind IN ('model3d', 'text-document') AND
   // document_id IN (deletedAssetIds)` (D3 §3, Testing Decisions §6).
+  // Also collect `snapshot_ref` blob hashes for filesystem scanning (`CARBON-CRIT-10` / `CPP-66`).
   const undoHits: UndoAssetReferenceDocument[] = [];
+  const undoSnapshotSources: UndoSnapshotBlobScanSource[] = [];
+  const seenUndoSnapshotKeys = new Set<string>();
+  const docInfoCache = new Map<
+    string,
+    { readonly name: string | null; readonly projectId: string | null }
+  >();
+  const getDocInfo = async (docKind: string, docId: string) => {
+    const key = `${docKind}\u0000${docId}`;
+    let info = docInfoCache.get(key);
+    if (!info) {
+      info = await resolveUndoDocumentInfo(docKind, docId);
+      docInfoCache.set(key, info);
+    }
+    return info;
+  };
   if (await tableExists("document_undo_entries")) {
     const undoCols = await tableColumns("document_undo_entries");
     const hasPayloadFormat = undoCols.has("payload_format");
@@ -1749,6 +1856,23 @@ export async function findSavedDbAssetReferences(
             foundRefs.add(id);
           }
         }
+        if (payloadFormat === "snapshot_ref" && isString(value)) {
+          const blobSha256 = extractSnapshotRefBlobHash(value);
+          if (blobSha256) {
+            const snapKey = `${docKind}\u0000${docId}\u0000${blobSha256}`;
+            if (!seenUndoSnapshotKeys.has(snapKey)) {
+              seenUndoSnapshotKeys.add(snapKey);
+              const info = await getDocInfo(docKind, docId);
+              undoSnapshotSources.push({
+                kind: docKind,
+                documentId: docId,
+                documentName: info.name,
+                projectId: info.projectId ?? "default",
+                blobSha256
+              });
+            }
+          }
+        }
       }
       const matched = matchDeletingIds(deleting, entities, foundRefs, true);
       if (matched.length === 0) {
@@ -1784,14 +1908,12 @@ export async function findSavedDbAssetReferences(
         : a.kind.localeCompare(b.kind)
     );
     for (const entry of sortedEntries) {
-      const documentName = await resolveUndoDocumentName(
-        entry.kind,
-        entry.documentId
-      );
+      const info = await getDocInfo(entry.kind, entry.documentId);
       undoHits.push({
         kind: entry.kind,
         documentId: entry.documentId,
-        documentName,
+        documentName: info.name,
+        projectId: info.projectId,
         assetIds: [...entry.assetIds].sort(),
         maxReferencingAppliedSeq: entry.maxApplied,
         minReferencingUndoneSeq: entry.minUndone
@@ -1799,13 +1921,22 @@ export async function findSavedDbAssetReferences(
     }
   }
 
-  return { hits, undoHits, deleting, entities, markdownSources, gameSources };
+  return {
+    hits,
+    undoHits,
+    deleting,
+    entities,
+    markdownSources,
+    gameSources,
+    undoSnapshotSources
+  };
 }
 
 /**
- * Scan filesystem-backed Markdown documents (`TS-7`) and saved game workspace
- * JSON files (`TS-6`). Fails closed with `AssetReferenceCheckUnavailableError`
- * whenever a referenced project/game folder or file cannot be checked or
+ * Scan filesystem-backed Markdown documents (`TS-7`), saved game workspace
+ * JSON files (`TS-6`), and retained `snapshot_ref` undo blobs (`CARBON-CRIT-10`
+ * / `CPP-66`). Fails closed with `AssetReferenceCheckUnavailableError` whenever
+ * a referenced project/game folder, undo blob, or file cannot be checked or
  * exceeds the scan size cap; skips ONLY confirmed missing or intentionally
  * excluded (nested-project) files.
  */
@@ -1813,13 +1944,20 @@ export async function scanSavedFilesystemAssetReferences(
   userId: string,
   scan: Pick<
     SavedDbReferenceScanResult,
-    "deleting" | "entities" | "markdownSources" | "gameSources"
+    | "deleting"
+    | "entities"
+    | "markdownSources"
+    | "gameSources"
+    | "undoSnapshotSources"
   >,
   options: { resolveGameWorkspace?: GameWorkspaceResolver | null } = {}
 ): Promise<AssetReferenceHit[]> {
+  const undoSnapshotSources = scan.undoSnapshotSources ?? [];
   if (
     scan.deleting.size === 0 ||
-    (scan.markdownSources.length === 0 && scan.gameSources.length === 0)
+    (scan.markdownSources.length === 0 &&
+      scan.gameSources.length === 0 &&
+      undoSnapshotSources.length === 0)
   ) {
     return [];
   }
@@ -1980,6 +2118,91 @@ export async function scanSavedFilesystemAssetReferences(
         sourceId: game.id,
         sourceName: game.name,
         assetIds: [...matchedIds].sort()
+      });
+    }
+  }
+
+  if (undoSnapshotSources.length > 0) {
+    const folderCache = new Map<
+      string,
+      Awaited<ReturnType<typeof requireProjectFolder>>
+    >();
+    const blobMatchesByDoc = new Map<
+      string,
+      {
+        kind: string;
+        documentId: string;
+        documentName: string | null;
+        assetIds: Set<string>;
+      }
+    >();
+    for (const src of undoSnapshotSources) {
+      const label = `Undo snapshot blob ${src.blobSha256} for ${src.kind} "${src.documentName || src.documentId}"`;
+      let folder = folderCache.get(src.projectId);
+      if (!folder) {
+        try {
+          folder = await requireProjectFolder(src.projectId, userId);
+          folderCache.set(src.projectId, folder);
+        } catch (error) {
+          throw new AssetReferenceCheckUnavailableError(
+            `${label} could not be checked for asset references: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
+      }
+      const bytes = folder.nodetoolDir
+        ? await readWorkspaceReferenceFileChecked(
+            folder.nodetoolDir,
+            `undo-blobs/${src.blobSha256}`,
+            MAX_UNDO_BLOB_REFERENCE_BYTES,
+            label
+          )
+        : await readWorkspaceReferenceFileChecked(
+            folder.workspace,
+            `.nodetool/undo-blobs/${src.blobSha256}`,
+            MAX_UNDO_BLOB_REFERENCE_BYTES,
+            label
+          );
+      if (!bytes) {
+        throw new AssetReferenceCheckUnavailableError(
+          `Cannot verify asset references in missing or corrupt undo snapshot blob ${src.blobSha256}`
+        );
+      }
+      const text = markdownDecoder.decode(bytes);
+      const matched = matchDeletingIds(
+        scan.deleting,
+        scan.entities,
+        findDocumentAssetReferences(text, {
+          storyboard: src.kind === "storyboard"
+        }),
+        true
+      );
+      if (matched.length === 0) {
+        continue;
+      }
+      const docKey = `${src.kind}\u0000${src.documentId}`;
+      let agg = blobMatchesByDoc.get(docKey);
+      if (!agg) {
+        agg = {
+          kind: src.kind,
+          documentId: src.documentId,
+          documentName: src.documentName,
+          assetIds: new Set<string>()
+        };
+        blobMatchesByDoc.set(docKey, agg);
+      }
+      for (const id of matched) {
+        agg.assetIds.add(id);
+      }
+    }
+    for (const agg of blobMatchesByDoc.values()) {
+      hits.push({
+        kind: "document_undo_entry",
+        sourceId: agg.documentId,
+        sourceName: agg.documentName,
+        documentKind: agg.kind,
+        assetIds: [...agg.assetIds].sort()
       });
     }
   }

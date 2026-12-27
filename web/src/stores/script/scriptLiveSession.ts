@@ -17,6 +17,7 @@ import type {
 import {
   EMPTY_DOCUMENT_HISTORY_SUMMARY,
   documentConflictCodeSchema,
+  documentTransitionTypeSchema,
   type CreativeContext,
   type DocumentChangeEvent,
   type DocumentCheckpointOutcome,
@@ -680,6 +681,7 @@ export class WasmScriptOptimisticHandle
   private confirmedHandle: ScriptDocumentHandle;
   private optimisticHandle: ScriptDocumentHandle;
   private replayPrevDoc: ScriptLiveDocument | null = null;
+  private pendingResetPrevDoc: ScriptLiveDocument | null = null;
   private postInFlightSnapshotJson: string | null = null;
   private _disposed = false;
 
@@ -729,6 +731,9 @@ export class WasmScriptOptimisticHandle
 
   resetConfirmed(doc: ScriptLiveDocument): void {
     this.assertNotDisposed();
+    if (this.pendingResetPrevDoc === null) {
+      this.pendingResetPrevDoc = this.readSnapshot(this.optimisticHandle);
+    }
     const prevDoc = this.readSnapshot(this.confirmedHandle);
     const mergedDoc: ScriptLiveDocument = { ...doc };
     if (!("name" in mergedDoc) && isString(prevDoc["name"]) && prevDoc["name"].length > 0) {
@@ -742,8 +747,17 @@ export class WasmScriptOptimisticHandle
     }
     const json = JSON.stringify(mergedDoc);
     const nextConfirmed = this.core.createScriptHandle(json);
+    let nextOptimistic: ScriptDocumentHandle;
+    try {
+      nextOptimistic = this.core.createScriptHandle(json);
+    } catch (error) {
+      nextConfirmed.dispose();
+      throw error;
+    }
     this.confirmedHandle.dispose();
+    this.optimisticHandle.dispose();
     this.confirmedHandle = nextConfirmed;
+    this.optimisticHandle = nextOptimistic;
     this.postInFlightSnapshotJson = null;
   }
 
@@ -871,7 +885,9 @@ export class WasmScriptOptimisticHandle
 
   beginReplayFromConfirmed(): void {
     this.assertNotDisposed();
-    this.replayPrevDoc = this.readSnapshot(this.optimisticHandle);
+    this.replayPrevDoc =
+      this.pendingResetPrevDoc ?? this.readSnapshot(this.optimisticHandle);
+    this.pendingResetPrevDoc = null;
     const confirmedDoc = this.readSnapshot(this.confirmedHandle);
     const nextOptimistic = this.core.createScriptHandle(
       JSON.stringify(confirmedDoc)
@@ -889,6 +905,7 @@ export class WasmScriptOptimisticHandle
     this.assertNotDisposed();
     const prevDoc = this.replayPrevDoc;
     this.replayPrevDoc = null;
+    this.pendingResetPrevDoc = null;
     if (!prevDoc) {
       return undefined;
     }
@@ -903,6 +920,7 @@ export class WasmScriptOptimisticHandle
     }
     this._disposed = true;
     this.replayPrevDoc = null;
+    this.pendingResetPrevDoc = null;
     this.postInFlightSnapshotJson = null;
     this.confirmedHandle.dispose();
     this.optimisticHandle.dispose();
@@ -949,12 +967,18 @@ export function resourceChangeToScriptChangeEvent(
     typeof update.base_revision === "number"
       ? update.base_revision
       : Math.max(0, revision - 1);
+  const parsedTransition = documentTransitionTypeSchema.safeParse(
+    update.transition_type
+  );
 
   return {
     kind: "script",
     id: update.resource.id,
     revision,
     baseRevision,
+    ...(parsedTransition.success && {
+      transitionType: parsedTransition.data
+    }),
     ...(isString(update.mutation_id) && { mutationId: update.mutation_id }),
     ...(isString(update.writer_instance) && {
       writerInstance: update.writer_instance
@@ -1499,6 +1523,21 @@ export function dispatchScriptLiveResourceChange(
     return false;
   }
   return session.handleResourceChange(update);
+}
+
+/**
+ * Reconciles a single active `ScriptLiveSession` by `scriptId`.
+ * Returns `true` when an active non-disposed session was found and reconciled.
+ */
+export async function reconcileScriptLiveSession(
+  scriptId: string
+): Promise<boolean> {
+  const session = activeScriptLiveSessions.get(scriptId);
+  if (!session || session.isDisposed()) {
+    return false;
+  }
+  await session.reconcile();
+  return true;
 }
 
 /** Reconcile every active `ScriptLiveSession` after reconnect or unversioned update. */
