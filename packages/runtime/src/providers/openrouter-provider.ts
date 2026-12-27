@@ -12,6 +12,8 @@ import {
 import { bytesToImageDataUri } from "./image-mime.js";
 import { sniffSpeechAudioMimeOrNull } from "./audio-mime.js";
 import { recordGenerationReceipt } from "../generation-receipt.js";
+import { readBoundedResponseBytes } from "../external-media-fetch.js";
+import { safeFetch } from "./safe-url.js";
 import type {
   ASRModel,
   ASRResult,
@@ -365,7 +367,8 @@ export class OpenRouterProvider extends OpenAICompatProvider {
     // params; OpenRouter is driven through the same client.
     this.recordRequestPayload(request);
     const response = (await this.getClient().images.generate(
-      request as unknown as OpenAI.Images.ImageGenerateParams
+      request as unknown as OpenAI.Images.ImageGenerateParams,
+      { signal: params.signal }
     )) as OpenAI.Images.ImagesResponse;
 
     const item = response.data?.[0];
@@ -378,11 +381,17 @@ export class OpenRouterProvider extends OpenAICompatProvider {
     }
 
     if (item.url) {
-      const fetchResponse = await this.compatFetch(item.url);
+      const fetchResponse = await safeFetch(
+        item.url,
+        params.signal ? { signal: params.signal } : undefined,
+        5,
+        this.compatFetch
+      );
       if (!fetchResponse.ok) {
+        await fetchResponse.body?.cancel?.().catch(() => {});
         throw new Error(`Image fetch failed: ${fetchResponse.status}`);
       }
-      return new Uint8Array(await fetchResponse.arrayBuffer());
+      return readBoundedResponseBytes(fetchResponse);
     }
 
     throw new Error("OpenRouter image generation returned no image data.");

@@ -262,6 +262,11 @@ private slots:
             const auto limit = nudgeFrames(doc, {{"v0", true, k}, {"a0", true, k}}, -1000000, env);
             QVERIFY(limit.atLimit);
             QVERIFY(calls <= 22);
+            auto replay = doc;
+            for (const auto& request : limit.requests) {
+                replay.clips = plainEdgeEdit(replay, request, env.targeting);
+            }
+            QCOMPARE(replay.clips, limit.clips);
         }
     }
     void multipoint_trim_by_frames() {

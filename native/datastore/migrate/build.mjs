@@ -43,6 +43,13 @@ const result = await build(await guestBuildOptions({ entry: join(here, "entry.mj
 const output = result.outputFiles.find((f) => f.path.endsWith(".js"));
 mkdirSync(outDir, { recursive: true });
 writeFileSync(outfile, output.contents);
+// The npm packages in the bundle, for the license notices of the daemon package
+// (scripts/release/daemon-notices.mjs). The text encoding banner is prebuilt, so
+// the metafile leaves it out and only its module comments name its package.
+const bundled = Object.values(result.metafile.outputs).flatMap(({ inputs }) => Object.keys(inputs).filter((input) => inputs[input].bytesInOutput > 0));
+const bannerModules = Array.from(output.text.matchAll(/^\s*\/\/ (\S*node_modules\/\S+)$/gm), ([, path]) => path);
+const packages = [...bundled, ...bannerModules].flatMap((path) => path.match(/.*node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1] ?? []);
+writeFileSync(join(outDir, "migrate.packages.json"), `${JSON.stringify([...new Set(packages)].sort())}\n`);
 let bytecode = null;
 if (compiler) {
   bytecode = join(outDir, "migrate.bin");

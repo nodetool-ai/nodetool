@@ -553,4 +553,53 @@ describe("native bridge", () => {
       b.close();
     }
   });
+
+  it("rejects oversized (>1 MiB) client frames without crashing the host or disrupting other clients", async () => {
+    const a = createSocketChannel();
+    const b = createSocketChannel();
+    const gotA: Array<Record<string, unknown>> = [];
+    const gotB: Array<Record<string, unknown>> = [];
+    a.onMessage((frame) => gotA.push(frame as Record<string, unknown>));
+    b.onMessage((frame) => gotB.push(frame as Record<string, unknown>));
+
+    a.send({ kind: "attach", sessionId: "slot-a" });
+    b.send({ kind: "attach", sessionId: "slot-b" });
+    await wait(80);
+    const firstAttach = received.find((f) => f.kind === "attach");
+    expect(firstAttach).toBeDefined();
+    extensionSend({ kind: "attached", tabId: 101, sessionId: firstAttach!.sessionId });
+    await wait(80);
+    const attaches = received.filter((f) => f.kind === "attach");
+    expect(attaches).toHaveLength(2);
+    extensionSend({ kind: "attached", tabId: 102, sessionId: attaches[1]!.sessionId });
+    await wait(80);
+
+    // Client A sends a >1 MiB CDP frame that exceeds Chrome's 1 MiB native messaging limit.
+    const hugePayload = "x".repeat(1024 * 1024 + 128);
+    a.send({
+      kind: "cdp",
+      id: 77,
+      method: "Runtime.evaluate",
+      params: { expression: hugePayload }
+    });
+    await wait(80);
+
+    // Offending client gets an error cdp_result; nothing oversized was sent to Chrome.
+    expect(gotA).toContainEqual({
+      kind: "cdp_result",
+      id: 77,
+      error: { message: expect.stringContaining("exceeds Chrome's 1 MiB limit") }
+    });
+    expect(received.filter((f) => f.kind === "cdp")).toHaveLength(0);
+
+    // Host stays alive and other clients (and client A on subsequent normal frames) keep working.
+    b.send({ kind: "cdp", id: 1, method: "Runtime.evaluate", params: { expression: "1+1" } });
+    a.send({ kind: "ping", ts: 999 });
+    await wait(80);
+    expect(received.filter((f) => f.kind === "cdp")).toHaveLength(1);
+    expect(gotA).toContainEqual({ kind: "pong", ts: 999 });
+
+    a.close();
+    b.close();
+  });
 });

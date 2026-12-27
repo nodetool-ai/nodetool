@@ -55,6 +55,7 @@ One key reaches models from many companies.
 | [Morse](#morse) | ✅ | | | | | | |
 | [Atlara](#atlara) | ✅ | | | | | | |
 | [bf16.ai](#bf16ai) | ✅ | | | | | | |
+| [Kunavo](#kunavo) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -104,6 +105,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [vgenv](#vgenv) | | | ✅ | | | | |
 | [ToAPIs](#toapis) | | ✅ | ✅ | | | | |
 | [Kling AI](#kling-ai) | | ✅ | ✅ | | | | |
+| [Kling AI MCP](#kling-ai-mcp) | | ✅ | ✅ | | | | |
 | [Black Forest Labs](#black-forest-labs) | | ✅ | ✅ | | | | |
 | [Giky](#giky) | | | ✅ | | | | |
 | [PixelDojo](#pixeldojo) | | ✅ | ✅ | | | | |
@@ -181,6 +183,12 @@ Mistral runs chat models (Mistral, Mixtral) plus one embedding model, `mistral-e
 
 Alibaba Cloud Model Studio serves the Qwen chat models, including the Qwen3-VL vision line, with streaming and tool calling. The same key generates media: Wan video, Qwen-Image and Wan image generation, and `qwen3-tts-flash` speech. Cloud only, keyed by `DASHSCOPE_API_KEY`. Get a key at [Model Studio](https://modelstudio.console.alibabacloud.com/). Keys belong to one region, and a key from the Beijing region needs `DASHSCOPE_REGION` set to `china`. Not every model is offered in every region. See [Regional endpoints](developer/providers/index.md#regional-endpoints).
 
+#### Singapore Token Plan
+
+Select **Alibaba Cloud** and set `DASHSCOPE_API_KEY` to the key for your plan. Set `DASHSCOPE_BASE_URL` to `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`. This endpoint selects **HappyWan** (`happywan`) and **Wan 3.0 Video** (`wan3.0-video`) in both video pickers. Availability depends on your plan. Other endpoints keep the existing Wan catalog.
+
+If a custom OpenAI-compatible endpoint lists an image model but returns an empty HTTP 404 when you generate a still, check the request path. Chat and model discovery use the compatible endpoint. The Alibaba Cloud provider sends image requests to `/api/v1/services/aigc/multimodal-generation/generation` and video jobs to `/api/v1/services/aigc/video-generation/video-synthesis` on the same host. For an existing storyboard, reselect the model under **Alibaba Cloud** so the shot uses the native provider.
+
 ### BytePlus
 
 BytePlus ModelArk runs Seed chat models, Seedream image generation and editing, and Seedance text-to-video and image-to-video. Cloud only, keyed by `BYTEPLUS_ARK_API_KEY`. Keys work in one region only, so set `BYTEPLUS_ARK_BASE_URL` when your key belongs to another region. Seed speech and transcription are not available. Get a key in the [ModelArk console](https://console.byteplus.com/ark).
@@ -256,6 +264,10 @@ Atlara is a local-first, OpenAI-compatible AI API. The Atlara desktop app runs o
 ### bf16.ai
 
 bf16.ai is an OpenAI-compatible API at `https://api.bf16.ai/v1` serving uncensored open-weight models (DeepSeek V4.1 Flash, GLM 5.3, Qwen4, Kimi K3.1 Pro) and `bf16/auto*` smart router aliases (`bf16/auto`, `bf16/auto:fast`, `bf16/auto:coding`, `bf16/auto:reasoning`). Text only. Cloud only, keyed by `BF16_API_KEY`. Get a key at [bf16.ai](https://bf16.ai/dashboard/keys). See the [bf16.ai docs](https://bf16.ai/docs).
+
+### Kunavo
+
+Use Claude and GPT chat models with [Kunavo](https://kunavo.com/docs/chat). Create an [API key](https://kunavo.com/app/keys) and set `KUNAVO_API_KEY`. NodeTool lists chat models from `https://api.kunavo.com/v1/models` and sends requests to `/v1/chat/completions`. The model picker excludes image, video and audio routes.
 
 ### Evolink
 
@@ -376,6 +388,17 @@ ToAPIs (toapis.com) is an independent gateway for third-party image and video mo
 ### Kling AI
 
 The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0, 4.0 Flash, 3.0 Turbo, 3.0, 3.0 Omni, O1, and 2.6 for text-to-video and image-to-video. Kling 4.0, 4.0 Flash, 3.0 Omni, and O1 also run reference-to-video through Kling's omni endpoint, with up to 10 reference images on 4.0 and 4.0 Flash and 7 on 3.0 Omni and O1, cited in the prompt as `@image_1`, `@image_2`. Kling reads reference videos only from a public URL and offers no upload, so reference videos and Motion Control are not supported. Images cover Kling Image 4.0 (up to 8K, 10 references), Image 3.0, Image 3.0 Omni, and Image O1. Kling keeps results for 30 days. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `KLING_API_KEY`, an API key from the Kling AI console. Set `KLING_REGION` to `china` for a mainland key. The older Access Key and Secret Key pair is not supported. Kling models are also reachable through kie.ai and other gateways, which use their own keys.
+
+### Kling AI MCP
+
+Use this connection to generate with an authorized Kling account from the image and video pickers. It uses the existing external MCP client. The separate `kling` provider continues to use `KLING_API_KEY`.
+
+1. Open **Settings > Integrations > MCP integration > External servers**. Add an enabled server with the exact ID `kling_ai`. Give it the display name **Kling AI**. Use the [official Kling setup guide](https://kling.ai/app/mcp/guide) for account authorization.
+2. For a local desktop installation using an OAuth-capable stdio bridge, set the command to `mcp-remote` and pass `https://kling.ai/mcp` as its first argument. Install the bridge separately and complete sign-in before testing. A host that disallows stdio needs an authorized transport it permits. This adapter does not add an OAuth client.
+3. Test the server. Check that `who_am_i` lists models for the intended task. If available, use `query_membership_and_credits` to check the account without starting a generation.
+4. Select **Kling AI MCP** (provider ID `kling_mcp`) and a model for the shot. In the reference video picker, Motion Control takes one subject image and one MP4 motion clip. Available choices depend on the connected account.
+
+Generating sends your prompt and selected media to Kling and can use credits. The provider uploads local references via single-use tickets and polls the submitted job. It returns the downloaded bytes to NodeTool for normal asset handling. Stopping a local wait may leave a billable job running. Check Kling history before retrying. A failed request never switches to the API-key provider.
 
 ### Black Forest Labs
 

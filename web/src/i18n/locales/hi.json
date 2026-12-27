@@ -9486,6 +9486,10 @@
           "button": "bf16.ai API कुंजी प्राप्त करें",
           "tooltip": "अपने एपीआई कुंजी प्राप्त करने के लिए bf16.ai प्लेटफॉर्म पर जाएं"
         },
+        "KUNAVO_API_KEY": {
+          "button": "Kunavo API कुंजी प्राप्त करें",
+          "tooltip": "अपनी API कुंजी पाने के लिए Kunavo पर जाएँ"
+        },
         "API_ROUTE_API_KEY": {
           "button": "API रूट कुंजी प्राप्त करें",
           "tooltip": "API रूट API कुंजी पृष्ठ पर जाएं"

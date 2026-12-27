@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "resolveJsonModule": false
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "dist",
+    "tests"
+  ]
+}

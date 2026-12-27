@@ -46,6 +46,24 @@ npx --package=@nodetool-ai/cli nodetool --help
 
 **Requires Node.js 22 or later.** Check with `node --version`, and install via [nvm](https://github.com/nvm-sh/nvm) if needed.
 
+On macOS and glibc Linux (arm64 and x64) and on Windows (x64), the install
+includes `@nodetool-ai/daemon-<platform>-<arch>` (shipping `nodetool-daemon`,
+`nodetool-scheduler`, `nodetool-migrate`, `nodetool-realtime`, and
+`nodetool-mcp-relay`). Local commands and `nodetool serve` start the daemon on
+demand and open the local database through it. It exits after 30 seconds without
+a client. Set `NODETOOL_DAEMON=0` to open the database directly. Other
+platforms, and installs with `--omit=optional`, open it directly unless they
+find another daemon.
+
+Heavy C++ runtimes ship in one consolidated optional platform family,
+`@nodetool-ai/native-runtime-<platform>-<arch>` (hosted by
+`@nodetool-ai/native-runtime`, also consumed by `@nodetool-ai/service-runtime`),
+combining `nodetool-graph-runner` and `timeline-document-service` with one
+shared `lib/` directory and a single platform-independent `modules/guest.js`
+inside `@nodetool-ai/native-runtime`. The macOS packages
+(`@nodetool-ai/native-runtime-darwin-arm64` and
+`@nodetool-ai/native-runtime-darwin-x64`) require macOS 15.0 or later.
+
 ## Install command features
 
 The default CLI provides the [lean execution commands](https://github.com/nodetool-ai/nodetool/blob/main/packages/cli/README.md):
@@ -2450,8 +2468,8 @@ or unreadable, and gives the command that sets it.
 
 ### `nodetool auth`
 
-Sign in to providers that use an account instead of an API key. Today that is
-Claude: `auth claude` runs the same OAuth flow the `claude` CLI does and writes
+Sign in to providers that use an account instead of an API key. There are two:
+Claude and Dreamina. `auth claude` runs the same OAuth flow the `claude` CLI does and writes
 the tokens to the Claude Agent SDK's credential file
 (`~/.claude/.credentials.json`), so a NodeTool login and a `claude login` are
 interchangeable. The Claude Agent provider picks the file up with no further
@@ -2460,7 +2478,7 @@ configuration. No database and no server are involved.
 Reach for it when you want to run agents on a Claude subscription rather than
 store an `ANTHROPIC_API_KEY`.
 
-**Subcommands:** `claude login`, `claude status`, `claude refresh`, `claude logout`
+**Subcommands:** `claude login`, `claude status`, `claude refresh`, `claude logout`, `dreamina install`, `dreamina login`, `dreamina status`, `dreamina logout`
 
 **Options:**
 
@@ -2468,9 +2486,10 @@ store an `ANTHROPIC_API_KEY`.
   subscription (for `login`).
 - `--manual` — skip the loopback listener and paste the code the browser shows.
   This is the flow for a headless or remote machine (for `login`).
-- `--no-browser` — print the URL instead of opening a browser (for `login`).
-- `--force` — refresh even when the current token is still valid (for `refresh`).
-- `--json` — output as JSON. Available on `login`, `status`, and `refresh`.
+- `--no-browser` — print the URL instead of opening a browser (for `claude login` and `dreamina login`).
+- `--force` — refresh even when the current token is still valid (for `claude refresh`). On `dreamina install` it downloads again even when the CLI is installed. On `dreamina login` it clears the existing login first.
+- `--install` — install the Dreamina CLI first if it is missing (for `dreamina login`).
+- `--json` — output as JSON. Available on `claude login`, `claude status`, `claude refresh`, `dreamina install`, `dreamina login` and `dreamina status`.
 
 **Examples:**
 
@@ -2486,7 +2505,14 @@ nodetool auth claude status
 nodetool auth claude refresh --force
 
 nodetool auth claude logout
+
+# Dreamina: install the official dreamina-canvas CLI, then sign in
+nodetool auth dreamina install
+nodetool auth dreamina login
 ```
+
+`auth dreamina` installs and signs in to the CLI behind the `dreamina` provider.
+See [Dreamina](providers.md#dreamina).
 
 The same flow is available over HTTP at
 `/api/oauth/claude/{start,complete,tokens,disconnect}` and as a sign-in card on
@@ -2773,21 +2799,24 @@ nodetool-mcp uninstall --timeline
 | `--no-verify` | `install` | Write the config without a test start of the server. |
 | `--check` | `status` | Start each registered server and list its tools. |
 | `--timeline` | `install`, `uninstall`, `status` | Act on the `nodetool-timeline` entry instead of the `nodetool` entry. The entry runs `nodetool-mcp-relay --app timeline`. |
-| `--relay <path>` | `install --timeline` | Use this relay program. |
+| `--node-editor` | `install`, `uninstall`, `status` | Act on the `nodetool-node-editor` entry instead of the `nodetool` entry. The entry runs `nodetool-mcp-relay --app node-editor --title "NodeTool Node Editor"`. |
+| `--relay <path>` | `install --timeline`, `install --node-editor` | Use this relay program. |
 
-`install --timeline` registers the relay of the native timeline app in place of
-the server. The two entries are separate, so run both commands to have both.
-The relay answers `tools/list` on its own and forwards tool calls to a running
-timeline app. The command looks for the relay in this order and stops at the
-first file it finds:
+`install --timeline` and `install --node-editor` register the relay of a native
+desktop app in place of the server. The entries are separate, so run each
+command to register more than one. The relay answers `tools/list` on its own and
+forwards tool calls to a running app. The command looks for the relay in this
+order and stops at the first executable file it finds:
 
 1. The `--relay` path.
-2. `NodeTool Timeline.app/Contents/Helpers/nodetool-mcp-relay` in `/Applications`, then `~/Applications`.
-3. On Windows, `nodetool-mcp-relay.exe` in the `NodeTool Timeline` folder under `%LOCALAPPDATA%\Programs`, `%ProgramFiles%` or `%ProgramFiles(x86)%`.
-4. `native/timeline/build/nodetool-mcp-relay` in a checkout, found from the working directory or from this package.
+2. `NODETOOL_MCP_RELAY_PATH`.
+3. On macOS, `<App>.app/Contents/Helpers/nodetool-mcp-relay` in `/Applications`, then `~/Applications`.
+4. On Windows, `nodetool-mcp-relay.exe` in the app's install folder under `%LOCALAPPDATA%\Programs`, `%ProgramFiles%`, or `%ProgramFiles(x86)%`.
+5. `bin/nodetool-mcp-relay` or `nodetool-mcp-relay` at the package root (`.exe` on Windows) inside the installed `@nodetool-ai/daemon-<platform>-<arch>` package. Ephemeral runner caches (`_npx`, `pnpm dlx`, `bunx`, `yarn dlx`) are skipped so temporary paths are not persisted in client configs.
+6. A dev build in the NodeTool checkout that holds this CLI package (`native/<app>/build-release`, `native/<app>/build`, `native/mcp/build-release`, or `native/mcp/build`), resolved from the CLI module path rather than the working directory and stopping at `node_modules`.
 
 When none exists, the command exits 1 and names `--relay`. `uninstall` and
-`status` without `--timeline` leave the relay entry alone.
+`status` without `--timeline` or `--node-editor` leave the relay entries alone.
 
 `mcp status --check` exits 1 when a registered server fails to start, and
 `mcp uninstall` exits 1 when a client config cannot be written.

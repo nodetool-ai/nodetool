@@ -190,3 +190,26 @@ describe("annotateFailure — redeclaring a prelude binding", () => {
     ).toBe(error);
   });
 });
+
+describe("annotateFailure on a ui_ tool with no editor", () => {
+  it("names the server-side namespace", () => {
+    const { error } = annotateFailure(
+      "ReferenceError: 'ui_storyboard_get_state' is not defined",
+      undefined,
+      "",
+      "return await ui_storyboard_get_state();"
+    );
+    expect(error).toContain("editor tool");
+    expect(error).toContain("`nodetool.storyboards`");
+  });
+
+  it("leaves other reference errors alone", () => {
+    const { error } = annotateFailure(
+      "ReferenceError: 'foo' is not defined",
+      undefined,
+      "",
+      "return foo;"
+    );
+    expect(error).toBe("ReferenceError: 'foo' is not defined");
+  });
+});

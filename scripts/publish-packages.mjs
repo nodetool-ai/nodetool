@@ -59,6 +59,25 @@ export function classifyPublishResult(status, output) {
   return "failed";
 }
 
+/** True when npm/Cloudflare rejected the upload due to rate limiting. */
+export function isRateLimitError(output) {
+  return /\bE429\b|\b429\s+too\s+many\s+requests\b|\btoo many requests\b|\brate limit exceeded\b/i.test(output);
+}
+
+/** Retry delay in milliseconds for rate-limited publish attempts. */
+export function rateLimitRetryDelayMs(attempt, output = "") {
+  const header = /retry-after\s*[:=]\s*(\d+)/i.exec(output);
+  if (header) {
+    const seconds = Number(header[1]);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, 60_000);
+    }
+  }
+  return Math.min(2000 * 2 ** attempt, 30_000);
+}
+
+const MAX_RATE_LIMIT_RETRIES = 4;
+
 /**
  * Concurrent `npm publish` calls. Each one spends most of its time on the
  * provenance signature and the registry upload, so a handful overlap well.
@@ -300,8 +319,23 @@ skipping versions already present on the registry.
       ];
       if (values["dry-run"]) args.push("--dry-run");
 
-      const res = await spawnCapture("npm", args, { cwd: ROOT });
-      const output = `${res.stdout}${res.stderr}`;
+      const delayMs = Number(process.env.NODETOOL_PUBLISH_DELAY_MS ?? "0");
+      if (delayMs > 0) {
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs));
+      }
+
+      let res;
+      let output = "";
+      for (let attempt = 0; ; attempt++) {
+        res = await spawnCapture("npm", args, { cwd: ROOT });
+        output = `${res.stdout}${res.stderr}`;
+        if (res.status === 0 || !isRateLimitError(output) || attempt >= MAX_RATE_LIMIT_RETRIES) {
+          break;
+        }
+        const waitMs = rateLimitRetryDelayMs(attempt, output);
+        console.warn(`retry   ${name}@${version} after ${waitMs}ms (rate limited, attempt ${attempt + 1}/${MAX_RATE_LIMIT_RETRIES})`);
+        await new Promise((resolveWait) => setTimeout(resolveWait, waitMs));
+      }
 
       switch (classifyPublishResult(res.status, output)) {
         case "published":

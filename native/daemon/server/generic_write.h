@@ -15,6 +15,8 @@
 // Generic write engine for `rows.write` (daemon-generic-store.md sections 3.3,
 // 3.4, 3.5, and T2 + T3). Stateless free function running on the write worker
 // thread that owns `db`.
+namespace nodetool::daemon::server::assetmanage { class DraftAssetReferences; }
+
 namespace nodetool::daemon::server::genericwrite {
 
 struct Request {
@@ -22,6 +24,7 @@ struct Request {
     std::string defaultWriterId;
     std::string input; // raw JSON object body
     std::uint64_t maxReplyBytes = wire::Limits{}.maxPayloadBytes;
+    std::shared_ptr<const assetmanage::DraftAssetReferences> drafts;
 };
 
 RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const DescriptorRegistry& registry,

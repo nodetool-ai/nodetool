@@ -15,7 +15,14 @@ import {
 } from "./endpoint.js";
 import { BACKLOG_FULL, ClientErrorCode, DaemonError, NOT_LISTENING } from "./errors.js";
 import { boundsAfterWelcome, boundsBeforeWelcome, encodeFrame, FrameDecoder, FrameType, type Frame } from "./frame.js";
-import { daemonBinary, launchDaemon, processGone, stopped } from "./launch.js";
+import {
+  daemonResolutionError,
+  launchDaemon,
+  processGone,
+  resolveDaemonService,
+  stopped,
+  type ResolvedService
+} from "./launch.js";
 import {
   helloHeader,
   isVersionNewer,
@@ -70,6 +77,8 @@ export interface DiscoveryInput {
   retireTimeoutMs?: number;
   /** close() of the client: discovery stops, starts no daemon and rejects with `closed`. */
   signal?: AbortSignal;
+  /** Optional immutable environment snapshot for daemon discovery and cold-start launch (`ASTRA2-3`). */
+  env?: Readonly<NodeJS.ProcessEnv>;
   /** Optional single-handle Windows pipe connector override (primarily for tests). */
   connectWindowsPipe?: WindowsPipeConnector;
 }
@@ -313,6 +322,13 @@ function text(result: Record<string, unknown>, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
+function readDaemonVersionDetail(details: unknown): string {
+  if (typeof details !== "object" || details === null || Array.isArray(details) || !("daemonVersion" in details)) {
+    return "";
+  }
+  return typeof details.daemonVersion === "string" ? details.daemonVersion : "";
+}
+
 type RetireOutcome =
   | { outcome: "retired" }
   | { outcome: "refused"; error: DaemonError }
@@ -429,7 +445,10 @@ export async function requestRetire(
           if (frame.type === FrameType.goodbye) {
             try {
               const bye = parseGoodbye(frame.header);
-              if (bye.error) {
+              // Only `incompatible` refuses retirement; `shutting_down` or plain
+              // `goodbye` indicates an in-progress drain, so keep waiting for EOF
+              // (matching `waitRetire` in native/daemon/client/src/discovery.cpp).
+              if (bye.error && bye.error.code === "incompatible") {
                 finish({ outcome: "refused", error: goodbyeError(bye.error, bye.reason) });
                 return;
               }
@@ -460,16 +479,38 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
   let deadline = performance.now() + input.startTimeoutMs;
   let launches = 0;
   let retireAttempts = 0;
+  let retiredDaemonVersion = "";
+  let relaunchedAfterRetire = false;
   let lastWinner = "";
   let last = new DaemonError(ClientErrorCode.noDaemon, `no NodeTool daemon serves ${input.endpoint.database}`, undefined, true);
   const successorVersion = input.hello.client.daemonVersion;
   const retireTimeoutMs = input.retireTimeoutMs ?? DRAIN_WAIT_MS;
+  const launchEnv: Readonly<NodeJS.ProcessEnv> | undefined =
+    input.env !== undefined ? Object.freeze({ ...input.env }) : undefined;
 
-  const tryRetireOlder = async (): Promise<boolean> => {
+  const resolveSuccessor = (): ResolvedService =>
+    resolveDaemonService(
+      input.daemonPath,
+      launchEnv !== undefined
+        ? { requireCompanionAssets: true, env: launchEnv }
+        : { requireCompanionAssets: true }
+    );
+
+  const tryRetireOlder = async (runningVersion: string): Promise<boolean> => {
     if (!input.start || !successorVersion || retireAttempts >= MAX_RETIRE_ATTEMPTS) {
       return false;
     }
-    if (daemonBinary(input.daemonPath) === null) {
+    // OPUS-9: After retiring once and launching our own resolved binary, do not
+    // retire again if the newly launched daemon's version did not increase.
+    if (
+      relaunchedAfterRetire &&
+      retiredDaemonVersion.length > 0 &&
+      !isVersionNewer(runningVersion, retiredDaemonVersion)
+    ) {
+      return false;
+    }
+    const candidate = resolveSuccessor();
+    if (candidate.status !== "found") {
       return false;
     }
     retireAttempts += 1;
@@ -481,6 +522,8 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
       input.connectWindowsPipe
     );
     if (outcome.outcome === "retired") {
+      retiredDaemonVersion = runningVersion;
+      relaunchedAfterRetire = false;
       deadline = performance.now() + input.startTimeoutMs;
       return true;
     }
@@ -491,15 +534,21 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
     session: Connected | DaemonError
   ): Promise<{ action: "return"; connected: Connected } | { action: "continue" } | { action: "error"; error: DaemonError }> => {
     if (!(session instanceof DaemonError)) {
+      const runningVersion = session.welcome.daemon.version;
+      const versionStalledAfterRelaunch =
+        relaunchedAfterRetire &&
+        retiredDaemonVersion.length > 0 &&
+        !isVersionNewer(runningVersion, retiredDaemonVersion);
       if (
+        !versionStalledAfterRelaunch &&
         successorVersion &&
-        isVersionNewer(successorVersion, session.welcome.daemon.version) &&
+        isVersionNewer(successorVersion, runningVersion) &&
         retireAttempts < MAX_RETIRE_ATTEMPTS &&
         input.start &&
-        daemonBinary(input.daemonPath) !== null
+        resolveSuccessor().status === "found"
       ) {
         session.socket.destroy();
-        if (await tryRetireOlder()) {
+        if (await tryRetireOlder(runningVersion)) {
           return { action: "continue" };
         }
         // Running daemon could not be retired (e.g. timed out or refused); reconnect and use it since protocols overlap.
@@ -512,7 +561,12 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
       return { action: "return", connected: session };
     }
     if (session.code === "incompatible") {
-      if (await tryRetireOlder()) {
+      const runningVersion = readDaemonVersionDetail(session.details);
+      const runningKnownOlder =
+        runningVersion.length > 0 &&
+        Boolean(successorVersion) &&
+        isVersionNewer(successorVersion, runningVersion);
+      if (runningKnownOlder && (await tryRetireOlder(runningVersion))) {
         return { action: "continue" };
       }
       throw session;
@@ -550,14 +604,21 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
     if (launches >= input.maxLaunches || performance.now() >= deadline) {
       throw new DaemonError(ClientErrorCode.startFailed, `the NodeTool daemon did not start: ${last.message}`, undefined, true);
     }
-    const binary = daemonBinary(input.daemonPath);
-    if (binary === null) {
-      throw new DaemonError(ClientErrorCode.daemonNotFound, "the nodetool-daemon executable was not found");
+    const resolvedDaemon = resolveSuccessor();
+    if (resolvedDaemon.status !== "found") {
+      throw daemonResolutionError(resolvedDaemon);
     }
     launches += 1;
     let result: Record<string, unknown> | null;
     try {
-      result = await launchDaemon(binary, input.endpoint.database, input.daemonArgs, deadline, signal);
+      result = await launchDaemon(
+        resolvedDaemon.executable,
+        input.endpoint.database,
+        input.daemonArgs,
+        deadline,
+        signal,
+        launchEnv !== undefined ? { env: launchEnv } : undefined
+      );
     } catch (error) {
       if (!(error instanceof DaemonError) || error.code !== ClientErrorCode.startFailed) {
         throw error;
@@ -571,6 +632,9 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
     }
     const kind = text(result, "result");
     if (kind === "serving") {
+      if (retireAttempts > 0) {
+        relaunchedAfterRetire = true;
+      }
       continue;
     }
     if (kind === "lost_race") {

@@ -384,7 +384,8 @@ describe("OpenRouterProvider", () => {
         expect.objectContaining({
           model: "openai/dall-e-3",
           prompt: "A cat in a hat"
-        })
+        }),
+        { signal: undefined }
       );
     });
 
@@ -419,7 +420,113 @@ describe("OpenRouterProvider", () => {
       });
 
       expect(result).toBeInstanceOf(Uint8Array);
-      expect(mockFetch).toHaveBeenCalledWith("https://example.com/image.png");
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://example.com/image.png",
+        expect.objectContaining({ redirect: "manual" })
+      );
+    });
+
+    it("forwards params.signal to images.generate and image URL fetch", async () => {
+      const controller = new AbortController();
+      const mockFetch = vi.fn().mockResolvedValue(new Response(new Uint8Array([1, 2, 3])));
+      const imageGenerate = vi.fn().mockResolvedValue({
+        data: [{ url: "https://example.com/image.png" }]
+      });
+
+      const provider = new OpenRouterProvider(
+        { OPENROUTER_API_KEY: "k" },
+        {
+          client: {
+            chat: { completions: { create: vi.fn() } },
+            images: { generate: imageGenerate }
+          } as any,
+          fetchFn: mockFetch as any
+        }
+      );
+
+      const result = await provider.textToImage({
+        model: {
+          id: "openai/dall-e-3",
+          name: "GPT-Image 3",
+          provider: "openrouter"
+        },
+        prompt: "A cat",
+        signal: controller.signal
+      });
+
+      expect(Array.from(result)).toEqual([1, 2, 3]);
+      expect(imageGenerate).toHaveBeenCalledWith(
+        expect.objectContaining({ model: "openai/dall-e-3", prompt: "A cat" }),
+        { signal: controller.signal }
+      );
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://example.com/image.png",
+        expect.objectContaining({ signal: controller.signal, redirect: "manual" })
+      );
+    });
+
+    it("refuses unsafe private or non-https image URLs via safeFetch", async () => {
+      const mockFetch = vi.fn();
+      const imageGenerate = vi.fn().mockResolvedValue({
+        data: [{ url: "http://169.254.169.254/latest/meta-data" }]
+      });
+
+      const provider = new OpenRouterProvider(
+        { OPENROUTER_API_KEY: "k" },
+        {
+          client: {
+            chat: { completions: { create: vi.fn() } },
+            images: { generate: imageGenerate }
+          } as any,
+          fetchFn: mockFetch as any
+        }
+      );
+
+      await expect(
+        provider.textToImage({
+          model: {
+            id: "openai/dall-e-3",
+            name: "GPT-Image 3",
+            provider: "openrouter"
+          },
+          prompt: "A cat"
+        })
+      ).rejects.toThrow(/Refusing to fetch unsafe URL/);
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it("rejects oversized image URL responses via readBoundedResponseBytes", async () => {
+      const mockFetch = vi.fn().mockResolvedValue(
+        new Response(null, {
+          status: 200,
+          headers: { "content-length": String(200 * 1024 * 1024) }
+        })
+      );
+      const imageGenerate = vi.fn().mockResolvedValue({
+        data: [{ url: "https://example.com/huge.png" }]
+      });
+
+      const provider = new OpenRouterProvider(
+        { OPENROUTER_API_KEY: "k" },
+        {
+          client: {
+            chat: { completions: { create: vi.fn() } },
+            images: { generate: imageGenerate }
+          } as any,
+          fetchFn: mockFetch as any
+        }
+      );
+
+      await expect(
+        provider.textToImage({
+          model: {
+            id: "openai/dall-e-3",
+            name: "GPT-Image 3",
+            provider: "openrouter"
+          },
+          prompt: "A cat"
+        })
+      ).rejects.toThrow(/exceeds .* limit/);
     });
 
     it("throws on empty prompt for textToImage", async () => {

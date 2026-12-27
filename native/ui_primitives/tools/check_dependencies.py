@@ -323,9 +323,11 @@ def module_policy(module):
         }
     if module.name == 'storyboard':
         return {
-            'subdirs': {'../ui_primitives', '../media', '../model-picker'},
+            'qt': {'Network'},
+            'subdirs': {'../document-client', '../ui_primitives', '../media', '../model-picker'},
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Media', 'NodeTool.ModelPicker', 'NodeTool.Storyboard'},
             'targets': {
+                'nodetool_document_service_client',
                 'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
                 'nodetool_media', 'nodetool_mediaplugin',
                 'nodetool_model_picker', 'nodetool_model_pickerplugin',

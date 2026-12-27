@@ -72,7 +72,16 @@ export function cacheFileNameFor(
 /** Bearer header for URLs on our own API host — never for foreign origins. */
 function authHeadersFor(url: string): Record<string, string> {
   const host = getApiHost();
-  if (!host || !url.startsWith(host)) {return {};}
+  if (!host) {return {};}
+  try {
+    const parsedHost = new URL(host);
+    const parsedUrl = new URL(url);
+    if (parsedHost.origin === 'null' || parsedUrl.origin !== parsedHost.origin) {
+      return {};
+    }
+  } catch {
+    return {};
+  }
   const token = useAuthStore.getState().session?.access_token;
   return token ? { Authorization: `Bearer ${token}` } : {};
 }

@@ -1260,12 +1260,12 @@ export const HARNESSES: HarnessEntry[] = [
   {
     id: "release-pins",
     title: "Release catalog integrity, install measurement and packing order",
-    command: "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/pin-catalog.test.mjs scripts/__tests__/publish-packages.test.mjs scripts/__tests__/install-pins.test.mjs scripts/__tests__/staging-release.test.mjs scripts/__tests__/publish-tarballs.test.mjs",
+    command: "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/pin-catalog.test.mjs scripts/__tests__/publish-packages.test.mjs scripts/__tests__/install-pins.test.mjs scripts/__tests__/staging-release.test.mjs scripts/__tests__/publish-tarballs.test.mjs scripts/__tests__/daemon-packages.test.mjs scripts/__tests__/daemon-notices.test.mjs scripts/__tests__/native-services.test.mjs scripts/__tests__/native-service-notices.test.mjs scripts/__tests__/guest-notices.test.mjs",
     kind: "meta",
     capabilities: ["gated:pr"],
     docs: "docs/harnesses.md § Release catalog pins",
     selfcheck: {
-      command: "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/pin-catalog.test.mjs scripts/__tests__/publish-packages.test.mjs scripts/__tests__/install-pins.test.mjs scripts/__tests__/staging-release.test.mjs scripts/__tests__/publish-tarballs.test.mjs",
+      command: "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/pin-catalog.test.mjs scripts/__tests__/publish-packages.test.mjs scripts/__tests__/install-pins.test.mjs scripts/__tests__/staging-release.test.mjs scripts/__tests__/publish-tarballs.test.mjs scripts/__tests__/daemon-packages.test.mjs scripts/__tests__/daemon-notices.test.mjs scripts/__tests__/native-services.test.mjs scripts/__tests__/native-service-notices.test.mjs scripts/__tests__/guest-notices.test.mjs",
       cost: "cheap"
     }
   },
@@ -1968,6 +1968,24 @@ export const HARNESSES: HarnessEntry[] = [
     kind: "execution",
     capabilities: [],
     docs: "docs/harnesses.md § Native graph runner"
+  },
+  {
+    id: "native-runtime",
+    title: "Native services catalog/locator/process, native-runtime graph-runner client, and document-service runtime client",
+    command:
+      "npm run test --workspace=packages/native-runtime && " +
+      "npm run test --workspace=packages/service-runtime && " +
+      "npm run test --workspace=packages/native-services",
+    kind: "execution",
+    capabilities: ["no-db"],
+    docs: "packages/native-runtime/README.md",
+    selfcheck: {
+      command:
+        "npm run test --workspace=packages/native-runtime && " +
+        "npm run test --workspace=packages/service-runtime && " +
+        "npm run test --workspace=packages/native-services",
+      cost: "cheap"
+    }
   },
   {
     id: "native-host",
@@ -3125,6 +3143,8 @@ export const SURFACES: SurfaceEntry[] = [
       "demo/scripts/build-pattern-cast-media.mjs",
       "demo/scripts/record-comfy-challenge.mjs",
       "demo/scripts/record-new-design-showcase.mjs",
+      "demo/scripts/record-beat-sheet-demo.mjs",
+      "demo/scripts/record-step2-3-guided.mjs",
       "demo/webpack-stubs/"
     ]
   },
@@ -3162,7 +3182,14 @@ export const SURFACES: SurfaceEntry[] = [
       "scripts/__tests__/publish-packages.test.mjs",
       "scripts/__tests__/install-pins.test.mjs",
       "scripts/__tests__/staging-release.test.mjs",
-      "scripts/__tests__/publish-tarballs.test.mjs"
+      "scripts/__tests__/publish-tarballs.test.mjs",
+      "scripts/__tests__/daemon-packages.test.mjs",
+      "scripts/__tests__/daemon-notices.test.mjs",
+      "scripts/__tests__/native-services.test.mjs",
+      "scripts/__tests__/native-service-notices.test.mjs",
+      "scripts/__tests__/guest-notices.test.mjs",
+      ".github/workflows/daemon-packages.yml",
+      ".github/workflows/native-service-packages.yml"
     ]
   },
   {
@@ -3658,6 +3685,12 @@ export const SURFACES: SurfaceEntry[] = [
       "lists the check as manual work."
   },
   {
+    id: "native-runtime",
+    title: "Native services, native runtime package wrapper, graph-runner client, and document-service runtime",
+    harnesses: ["native-runtime"],
+    paths: ["packages/native-services/", "packages/native-runtime/", "packages/service-runtime/"]
+  },
+  {
     id: "native-guest-contract",
     title: "Native graph runner guest bundle and module contract",
     harnesses: ["native-guest-contract"],
@@ -3822,7 +3855,11 @@ export const UNCLAIMED_PATHS: Record<string, string> = {
     "checks every directory ships, shipped-skill-names.test.ts checks the " +
     "calls each one names against the registry, and check-agents-docs.mjs " +
     "checks the frontmatter name, the one-document rule and the " +
-    ".claude/skills symlinks."
+    ".claude/skills symlinks.",
+  "wrong-stack-explainer/":
+    "Static HTML explainer for the wrong.systems integration plan, opened " +
+    "by hand in a browser. Nothing builds, imports or ships it, and no " +
+    "harness drives it."
 };
 
 /**

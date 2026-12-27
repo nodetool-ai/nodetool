@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { Writable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createGamePreviewHandler, GamePreviewBuilder, isLoopbackHost, startGamePreviewServer, type GamePreviewDeps } from "../src/commands/game-preview.js";
+import { isLoopbackHost } from "@nodetool-ai/cli-common/preview-access";
+import { createGamePreviewHandler, GamePreviewBuilder, startGamePreviewServer, type GamePreviewDeps } from "../src/commands/game-preview.js";
 
 let dir: string;
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), "game-preview-test-")); });

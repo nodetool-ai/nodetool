@@ -196,6 +196,8 @@ describe("harness registry", () => {
       "demo/scripts/build-pattern-cast-media.mjs",
       "demo/scripts/record-comfy-challenge.mjs",
       "demo/scripts/record-new-design-showcase.mjs",
+      "demo/scripts/record-beat-sheet-demo.mjs",
+      "demo/scripts/record-step2-3-guided.mjs",
       "demo/webpack-stubs/"
     ]);
 

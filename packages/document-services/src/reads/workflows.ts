@@ -39,7 +39,12 @@ export async function getWorkflow(
   id: string,
   minimum: WorkflowRole = "viewer"
 ): Promise<{ workflow: Workflow; role: WorkflowRole } | null> {
-  const workflow = await Workflow.get<Workflow>(id);
+  const workflow =
+    minimum === "owner"
+      ? await Workflow.getForUser<Workflow>(userId, id)
+      : minimum === "editor"
+        ? await Workflow.findForEdit(userId, id)
+        : await Workflow.find(userId, id);
   if (!workflow) return null;
   const role = await workflowRole(workflow, userId);
   if (!role || ROLE_RANK[role] < ROLE_RANK[minimum]) return null;

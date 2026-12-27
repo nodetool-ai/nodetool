@@ -87,6 +87,8 @@
     { "path": "packages/server-core" },
     { "path": "packages/server-minimal" },
     { "path": "packages/daemon-client" },
+    { "path": "packages/native-services" },
+    { "path": "packages/native-runtime" },
     { "path": "packages/daemon-store" },
     { "path": "packages/generation-services" },
     { "path": "packages/sidecar" },

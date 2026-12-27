@@ -285,7 +285,7 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
     return value;
   }
 
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
+  if (/^[a-z]:[\\/]/i.test(raw) || !/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
     return rawOriginal;
   }
 
