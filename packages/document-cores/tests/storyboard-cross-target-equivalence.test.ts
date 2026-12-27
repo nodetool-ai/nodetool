@@ -27,6 +27,11 @@ const STORYBOARD_CLI_PATH = resolve(
   REPO_ROOT,
   "native/document-cores/build/document_cores_storyboard_cli"
 );
+const REQUIRE_NATIVE_CORES = process.env.NODETOOL_REQUIRE_NATIVE_CORES === "1";
+const HAS_NAPI_ADDON = existsSync(NAPI_ADDON_PATH);
+const HAS_NATIVE_TARGETS = existsSync(STORYBOARD_CLI_PATH) && HAS_NAPI_ADDON;
+const RUN_NATIVE_TARGETS = HAS_NATIVE_TARGETS || REQUIRE_NATIVE_CORES;
+const RUN_NAPI_CHECKS = HAS_NAPI_ADDON || REQUIRE_NATIVE_CORES;
 
 type StoryboardCliCommand =
   | { action: "init"; initialJson: string }
@@ -108,12 +113,7 @@ function runCommandsOnStoryboardModule(
 
 describe("Storyboard core three-target equivalence (static C++20 vs N-API vs WASM)", () => {
   it("produces byte-identical outcomes across all 45 canonical storyboard ops, idSeed determinism, batch rollback, and de_DE.UTF-8 locale", async () => {
-    expect(existsSync(STORYBOARD_CLI_PATH)).toBe(true);
-    expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
-
-    const napiCore = await loadStoryboardCore({ napiPath: NAPI_ADDON_PATH });
     const wasmCore = await loadStoryboardWasmCore();
-    expect(napiCore.backend).toBe("napi");
     expect(wasmCore.backend).toBe("wasm");
 
     const seed = "0123456789abcdef0123456789abcdef";
@@ -431,15 +431,23 @@ describe("Storyboard core three-target equivalence (static C++20 vs N-API vs WAS
       { action: "getSnapshot", indent: 0 },
     ];
 
-    const cppResults = runStaticStoryboardCli(commands);
-    const napiResults = runCommandsOnStoryboardModule(napiCore, commands);
     const wasmResults = runCommandsOnStoryboardModule(wasmCore, commands);
 
-    expect(cppResults[0]?.applied).toBe("de_DE.UTF-8");
+    if (RUN_NATIVE_TARGETS) {
+      expect(existsSync(STORYBOARD_CLI_PATH)).toBe(true);
+      expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
+      const napiCore = await loadStoryboardCore({ napiPath: NAPI_ADDON_PATH });
+      expect(napiCore.backend).toBe("napi");
 
-    for (let i = 1; i < commands.length; i++) {
-      expect(napiResults[i], `N-API vs C++ mismatch at command #${i}`).toEqual(cppResults[i]);
-      expect(wasmResults[i], `WASM vs C++ mismatch at command #${i}`).toEqual(cppResults[i]);
+      const cppResults = runStaticStoryboardCli(commands);
+      const napiResults = runCommandsOnStoryboardModule(napiCore, commands);
+
+      expect(cppResults[0]?.applied).toBe("de_DE.UTF-8");
+
+      for (let i = 1; i < commands.length; i++) {
+        expect(napiResults[i], `N-API vs C++ mismatch at command #${i}`).toEqual(cppResults[i]);
+        expect(wasmResults[i], `WASM vs C++ mismatch at command #${i}`).toEqual(cppResults[i]);
+      }
     }
 
     // Spot-check idSeed determinism, failedIndex rollback, and post-dispose status
@@ -465,7 +473,11 @@ describe("Storyboard core three-target equivalence (static C++20 vs N-API vs WAS
 
   it("supports undo/redo inverseDelta round-trips and stateless helpers identically across N-API and WASM", async () => {
     const seed = "fedcba9876543210fedcba9876543210";
-    const napiMod = await loadStoryboardCore({ napiPath: NAPI_ADDON_PATH });
+    let napiMod: StoryboardCoreModule | null = null;
+    if (RUN_NAPI_CHECKS) {
+      expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
+      napiMod = await loadStoryboardCore({ napiPath: NAPI_ADDON_PATH });
+    }
     const wasmMod = await loadStoryboardCore({ preferBackend: "wasm" });
 
     const initial = JSON.stringify({
@@ -495,9 +507,11 @@ describe("Storyboard core three-target equivalence (static C++20 vs N-API vs WAS
       { op: "setBoardMeta", name: "Wrapped Board v2", timelineId: "tl_2" },
     ]);
 
-    const napiBatch = napiMod.evaluateStoryboardBatch(initial, batchOps, seed);
     const wasmBatch = wasmMod.evaluateStoryboardBatch(initial, batchOps, seed);
-    expect(napiBatch).toEqual(wasmBatch);
+    if (napiMod !== null) {
+      const napiBatch = napiMod.evaluateStoryboardBatch(initial, batchOps, seed);
+      expect(napiBatch).toEqual(wasmBatch);
+    }
 
     const parsed = JSON.parse(wasmBatch.json) as {
       ok: boolean;
@@ -508,14 +522,18 @@ describe("Storyboard core three-target equivalence (static C++20 vs N-API vs WAS
     expect(parsed.ok).toBe(true);
 
     const afterDocStr = JSON.stringify(parsed.document);
-    const fwdNapi = napiMod.applyStoryboardDelta(initial, JSON.stringify(parsed.delta));
     const fwdWasm = wasmMod.applyStoryboardDelta(initial, JSON.stringify(parsed.delta));
-    expect(fwdNapi).toEqual(fwdWasm);
+    if (napiMod !== null) {
+      const fwdNapi = napiMod.applyStoryboardDelta(initial, JSON.stringify(parsed.delta));
+      expect(fwdNapi).toEqual(fwdWasm);
+    }
     expect(JSON.stringify(JSON.parse(fwdWasm.json).document)).toBe(afterDocStr);
 
-    const undoNapi = napiMod.applyStoryboardDelta(afterDocStr, JSON.stringify(parsed.inverseDelta));
     const undoWasm = wasmMod.applyStoryboardDelta(afterDocStr, JSON.stringify(parsed.inverseDelta));
-    expect(undoNapi).toEqual(undoWasm);
+    if (napiMod !== null) {
+      const undoNapi = napiMod.applyStoryboardDelta(afterDocStr, JSON.stringify(parsed.inverseDelta));
+      expect(undoNapi).toEqual(undoWasm);
+    }
     expect(JSON.parse(undoWasm.json).document).toEqual(JSON.parse(initial));
 
     const h = await createStoryboardHandle(initial, { preferBackend: "wasm" });

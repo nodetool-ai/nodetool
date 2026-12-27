@@ -27,6 +27,11 @@ const WORKFLOW_CLI_PATH = resolve(
   REPO_ROOT,
   "native/document-cores/build/document_cores_workflow_cli"
 );
+const REQUIRE_NATIVE_CORES = process.env.NODETOOL_REQUIRE_NATIVE_CORES === "1";
+const HAS_NAPI_ADDON = existsSync(NAPI_ADDON_PATH);
+const HAS_NATIVE_TARGETS = existsSync(WORKFLOW_CLI_PATH) && HAS_NAPI_ADDON;
+const RUN_NATIVE_TARGETS = HAS_NATIVE_TARGETS || REQUIRE_NATIVE_CORES;
+const RUN_NAPI_CHECKS = HAS_NAPI_ADDON || REQUIRE_NATIVE_CORES;
 
 type WorkflowCliCommand =
   | { action: "init"; initialJson: string }
@@ -190,12 +195,7 @@ const FULL_CONTRACTS = JSON.stringify({
 
 describe("Workflow core three-target equivalence (static C++20 vs N-API vs WASM)", () => {
   it("produces byte-identical outcomes across ALL 34 canonical workflow ops, idSeed determinism, NodeTypeContract families, batch rollback, and de_DE.UTF-8 locale", async () => {
-    expect(existsSync(WORKFLOW_CLI_PATH)).toBe(true);
-    expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
-
-    const napiCore = await loadWorkflowCore({ napiPath: NAPI_ADDON_PATH });
     const wasmCore = await loadWasmWorkflowCore();
-    expect(napiCore.backend).toBe("napi");
     expect(wasmCore.backend).toBe("wasm");
 
     const seed = "0123456789abcdef0123456789abcdef";
@@ -589,15 +589,23 @@ describe("Workflow core three-target equivalence (static C++20 vs N-API vs WASM)
       { action: "getSnapshot", indent: 0 },
     ];
 
-    const cppResults = runStaticWorkflowCli(commands);
-    const napiResults = runCommandsOnWorkflowModule(napiCore, commands);
     const wasmResults = runCommandsOnWorkflowModule(wasmCore, commands);
 
-    expect(cppResults[0]?.applied).toBe("de_DE.UTF-8");
+    if (RUN_NATIVE_TARGETS) {
+      expect(existsSync(WORKFLOW_CLI_PATH)).toBe(true);
+      expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
+      const napiCore = await loadWorkflowCore({ napiPath: NAPI_ADDON_PATH });
+      expect(napiCore.backend).toBe("napi");
 
-    for (let i = 1; i < commands.length; i++) {
-      expect(napiResults[i], `N-API vs C++ mismatch at command #${i}`).toEqual(cppResults[i]);
-      expect(wasmResults[i], `WASM vs C++ mismatch at command #${i}`).toEqual(cppResults[i]);
+      const cppResults = runStaticWorkflowCli(commands);
+      const napiResults = runCommandsOnWorkflowModule(napiCore, commands);
+
+      expect(cppResults[0]?.applied).toBe("de_DE.UTF-8");
+
+      for (let i = 1; i < commands.length; i++) {
+        expect(napiResults[i], `N-API vs C++ mismatch at command #${i}`).toEqual(cppResults[i]);
+        expect(wasmResults[i], `WASM vs C++ mismatch at command #${i}`).toEqual(cppResults[i]);
+      }
     }
 
     // Spot-check critical invariants on the verified shared outputs
@@ -673,7 +681,11 @@ describe("Workflow core three-target equivalence (static C++20 vs N-API vs WASM)
 
   it("supports undo/redo round-trips via inverseDelta/applyDelta and stateless helpers identically across N-API and WASM", async () => {
     const seed = "fedcba9876543210fedcba9876543210";
-    const napiMod = await loadWorkflowCore({ napiPath: NAPI_ADDON_PATH });
+    let napiMod: WorkflowCoreModule | null = null;
+    if (RUN_NAPI_CHECKS) {
+      expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
+      napiMod = await loadWorkflowCore({ napiPath: NAPI_ADDON_PATH });
+    }
     const wasmMod = await loadWorkflowCore({ preferBackend: "wasm" });
 
     const initial = JSON.stringify({
@@ -693,9 +705,11 @@ describe("Workflow core three-target equivalence (static C++20 vs N-API vs WASM)
       { op: "setWorkflowMeta", name: "Grouped", tags: ["t1"] },
     ]);
 
-    const napiBatch = napiMod.evaluateWorkflowBatch(initial, batchOps, seed, FULL_CONTRACTS);
     const wasmBatch = wasmMod.evaluateWorkflowBatch(initial, batchOps, seed, FULL_CONTRACTS);
-    expect(napiBatch).toEqual(wasmBatch);
+    if (napiMod !== null) {
+      const napiBatch = napiMod.evaluateWorkflowBatch(initial, batchOps, seed, FULL_CONTRACTS);
+      expect(napiBatch).toEqual(wasmBatch);
+    }
 
     const parsedBatch = JSON.parse(wasmBatch.json) as {
       ok: boolean;
@@ -707,15 +721,19 @@ describe("Workflow core three-target equivalence (static C++20 vs N-API vs WASM)
 
     // Apply forward delta to initial doc -> matches batch document byte-for-byte
     const afterDocStr = JSON.stringify(parsedBatch.document);
-    const fwdNapi = napiMod.applyWorkflowDelta(initial, JSON.stringify(parsedBatch.delta));
     const fwdWasm = wasmMod.applyWorkflowDelta(initial, JSON.stringify(parsedBatch.delta));
-    expect(fwdNapi).toEqual(fwdWasm);
+    if (napiMod !== null) {
+      const fwdNapi = napiMod.applyWorkflowDelta(initial, JSON.stringify(parsedBatch.delta));
+      expect(fwdNapi).toEqual(fwdWasm);
+    }
     expect(JSON.stringify(JSON.parse(fwdWasm.json).document)).toBe(afterDocStr);
 
     // Apply inverse delta to after doc -> restores initial doc byte-for-byte
-    const undoNapi = napiMod.applyWorkflowDelta(afterDocStr, JSON.stringify(parsedBatch.inverseDelta));
     const undoWasm = wasmMod.applyWorkflowDelta(afterDocStr, JSON.stringify(parsedBatch.inverseDelta));
-    expect(undoNapi).toEqual(undoWasm);
+    if (napiMod !== null) {
+      const undoNapi = napiMod.applyWorkflowDelta(afterDocStr, JSON.stringify(parsedBatch.inverseDelta));
+      expect(undoNapi).toEqual(undoWasm);
+    }
     expect(JSON.parse(undoWasm.json).document).toEqual(JSON.parse(initial));
 
     // Top-level convenience wrappers work cleanly via WASM fallback

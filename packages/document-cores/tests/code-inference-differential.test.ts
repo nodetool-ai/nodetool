@@ -18,6 +18,7 @@ import {
   NT_DOC_STATUS,
   loadWasmWorkflowCore,
   loadWorkflowCore,
+  type WorkflowCoreModule,
 } from "../src/index.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -26,6 +27,9 @@ const NAPI_ADDON_PATH = resolve(
   REPO_ROOT,
   "native/document-cores/build/nodetool_document_cores_napi.node"
 );
+const REQUIRE_NATIVE_CORES = process.env.NODETOOL_REQUIRE_NATIVE_CORES === "1";
+const HAS_NAPI_ADDON = existsSync(NAPI_ADDON_PATH);
+const RUN_NAPI_CHECKS = HAS_NAPI_ADDON || REQUIRE_NATIVE_CORES;
 
 interface CppReturnShape {
   keys: string[];
@@ -297,15 +301,21 @@ const DIFFERENTIAL_CORPUS: readonly CorpusCase[] = [
 
 describe("C++20 code_inference differential corpus vs packages/node-sdk/src/code-analysis.ts (acorn)", () => {
   it("matches acorn analysis across the entire corpus on both N-API and WASM", async () => {
-    expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
-    const napiCore = await loadWorkflowCore({ napiPath: NAPI_ADDON_PATH });
+    let napiCore: WorkflowCoreModule | null = null;
+    if (RUN_NAPI_CHECKS) {
+      expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
+      napiCore = await loadWorkflowCore({ napiPath: NAPI_ADDON_PATH });
+    }
     const wasmCore = await loadWasmWorkflowCore();
 
     for (const tc of DIFFERENTIAL_CORPUS) {
-      const napiRes = napiCore.analyzeCode(tc.code);
       const wasmRes = wasmCore.analyzeCode(tc.code);
-      expect(napiRes.status, `${tc.name} N-API status`).toBe(NT_DOC_STATUS.OK);
-      expect(wasmRes, `${tc.name} WASM vs N-API byte parity`).toEqual(napiRes);
+      expect(wasmRes.status, `${tc.name} WASM status`).toBe(NT_DOC_STATUS.OK);
+      if (napiCore !== null) {
+        const napiRes = napiCore.analyzeCode(tc.code);
+        expect(napiRes.status, `${tc.name} N-API status`).toBe(NT_DOC_STATUS.OK);
+        expect(wasmRes, `${tc.name} WASM vs N-API byte parity`).toEqual(napiRes);
+      }
 
       const cpp = JSON.parse(wasmRes.json) as CppCodeAnalysis;
       const acornParsed = acornParseCodeBody(tc.code);

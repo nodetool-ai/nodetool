@@ -34,6 +34,11 @@ const EXTRA_CLI_PATH = resolve(
   REPO_ROOT,
   "native/document-cores/build/document_cores_extra_cli"
 );
+const REQUIRE_NATIVE_CORES = process.env.NODETOOL_REQUIRE_NATIVE_CORES === "1";
+const HAS_NAPI_ADDON = existsSync(NAPI_ADDON_PATH);
+const HAS_NATIVE_TARGETS = existsSync(EXTRA_CLI_PATH) && HAS_NAPI_ADDON;
+const RUN_NATIVE_TARGETS = HAS_NATIVE_TARGETS || REQUIRE_NATIVE_CORES;
+const RUN_NAPI_CHECKS = HAS_NAPI_ADDON || REQUIRE_NATIVE_CORES;
 
 type ExtraCliCommand =
   | { action: "create"; kind: ExtraDocumentKindInput; initialJson?: string }
@@ -171,12 +176,7 @@ function assertThreeTargetParity(
 
 describe("Phase 5 extra cores three-target equivalence (static C++20 vs N-API vs WASM)", () => {
   it("matches byte-for-byte across all 6 document kinds, base64 rejection, idSeed determinism, batch rollback, and de_DE.UTF-8 locale", async () => {
-    expect(existsSync(EXTRA_CLI_PATH)).toBe(true);
-    expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
-
-    const napiCore = await loadExtraCore({ napiPath: NAPI_ADDON_PATH });
     const wasmCore = await loadExtraWasmCore();
-    expect(napiCore.backend).toBe("napi");
     expect(wasmCore.backend).toBe("wasm");
 
     const seed = "0123456789abcdef0123456789abcdef";
@@ -354,22 +354,30 @@ describe("Phase 5 extra cores three-target equivalence (static C++20 vs N-API vs
       { action: "getSnapshot", indent: 0 },
     ];
 
-    const staticRes = runStaticExtraCli(commands);
-    const napiRes = runCommandsOnExtraModule(napiCore, commands);
     const wasmRes = runCommandsOnExtraModule(wasmCore, commands);
 
-    assertThreeTargetParity(staticRes, napiRes, wasmRes, commands);
+    if (RUN_NATIVE_TARGETS) {
+      expect(existsSync(EXTRA_CLI_PATH)).toBe(true);
+      expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
+      const napiCore = await loadExtraCore({ napiPath: NAPI_ADDON_PATH });
+      expect(napiCore.backend).toBe("napi");
+
+      const staticRes = runStaticExtraCli(commands);
+      const napiRes = runCommandsOnExtraModule(napiCore, commands);
+
+      assertThreeTargetParity(staticRes, napiRes, wasmRes, commands);
+    }
 
     // Spot-check key invariants in parsed output.
-    const badBase64Env = JSON.parse(staticRes[2].json ?? "{}") as { ok: boolean; error?: { code: string } };
+    const badBase64Env = JSON.parse(wasmRes[2].json ?? "{}") as { ok: boolean; error?: { code: string } };
     expect(badBase64Env.ok).toBe(false);
     expect(badBase64Env.error?.code).toBe("inline_base64_rejected");
 
-    const badBlobEnv = JSON.parse(staticRes[5].json ?? "{}") as { ok: boolean; error?: { code: string } };
+    const badBlobEnv = JSON.parse(wasmRes[5].json ?? "{}") as { ok: boolean; error?: { code: string } };
     expect(badBlobEnv.ok).toBe(false);
     expect(badBlobEnv.error?.code).toBe("inline_base64_rejected");
 
-    const failedBatchEnv = JSON.parse(staticRes[8].json ?? "{}") as {
+    const failedBatchEnv = JSON.parse(wasmRes[8].json ?? "{}") as {
       ok: boolean;
       error?: { failedIndex?: number };
     };
@@ -377,13 +385,17 @@ describe("Phase 5 extra cores three-target equivalence (static C++20 vs N-API vs
     expect(failedBatchEnv.error?.failedIndex).toBe(1);
 
     // Post-dispose check.
-    expect(staticRes.at(-1)?.status).toBe(NT_DOC_STATUS.ERR_DISPOSED);
+    expect(wasmRes.at(-1)?.status).toBe(NT_DOC_STATUS.ERR_DISPOSED);
   });
 
   it("round-trips undo/redo deltas, unified diffs, and RFC 6902 patches identically across N-API and WASM", async () => {
     const optsNapi = { napiPath: NAPI_ADDON_PATH };
     const optsWasm = { preferBackend: "wasm" as const };
     const seed = "abcdef0123456789abcdef0123456789";
+
+    if (RUN_NAPI_CHECKS) {
+      expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
+    }
 
     // Text-document unified-diff undo/redo round-trip.
     const initialTextDoc = JSON.stringify({ text: "first\nsecond\nthird" });
@@ -393,11 +405,13 @@ describe("Phase 5 extra cores three-target equivalence (static C++20 vs N-API vs
       endLine: 2,
       lines: ["SECOND_A", "SECOND_B"],
     });
-    const napiStep = await evaluateExtraOp("text-document", initialTextDoc, textOp, seed, 0, optsNapi);
     const wasmStep = await evaluateExtraOp("text-document", initialTextDoc, textOp, seed, 0, optsWasm);
-    expect(napiStep).toEqual(wasmStep);
+    if (RUN_NAPI_CHECKS) {
+      const napiStep = await evaluateExtraOp("text-document", initialTextDoc, textOp, seed, 0, optsNapi);
+      expect(napiStep).toEqual(wasmStep);
+    }
 
-    const parsedStep = JSON.parse(napiStep.json) as {
+    const parsedStep = JSON.parse(wasmStep.json) as {
       ok: boolean;
       document: { text: string };
       delta: { unifiedDiff: string };
@@ -406,51 +420,63 @@ describe("Phase 5 extra cores three-target equivalence (static C++20 vs N-API vs
     expect(parsedStep.ok).toBe(true);
     expect(parsedStep.document.text).toBe("first\nSECOND_A\nSECOND_B\nthird");
 
-    const undoneNapi = await applyExtraDelta(
-      "text-document",
-      JSON.stringify(parsedStep.document),
-      JSON.stringify(parsedStep.inverseDelta),
-      optsNapi
-    );
     const undoneWasm = await applyExtraDelta(
       "text-document",
       JSON.stringify(parsedStep.document),
       JSON.stringify(parsedStep.inverseDelta),
       optsWasm
     );
-    expect(undoneNapi).toEqual(undoneWasm);
-    expect((JSON.parse(undoneNapi.json) as { document: { text: string } }).document.text).toBe(
+    if (RUN_NAPI_CHECKS) {
+      const undoneNapi = await applyExtraDelta(
+        "text-document",
+        JSON.stringify(parsedStep.document),
+        JSON.stringify(parsedStep.inverseDelta),
+        optsNapi
+      );
+      expect(undoneNapi).toEqual(undoneWasm);
+    }
+    expect((JSON.parse(undoneWasm.json) as { document: { text: string } }).document.text).toBe(
       "first\nsecond\nthird"
     );
 
     // Unified diff invert + apply round-trip.
-    const diffRes = await computeUnifiedDiff("a\nb", "a\nB\n", 1, optsNapi);
     const diffResWasm = await computeUnifiedDiff("a\nb", "a\nB\n", 1, optsWasm);
-    expect(diffRes).toEqual(diffResWasm);
-    const { unifiedDiff } = JSON.parse(diffRes.json) as { unifiedDiff: string };
+    if (RUN_NAPI_CHECKS) {
+      const diffRes = await computeUnifiedDiff("a\nb", "a\nB\n", 1, optsNapi);
+      expect(diffRes).toEqual(diffResWasm);
+    }
+    const { unifiedDiff } = JSON.parse(diffResWasm.json) as { unifiedDiff: string };
 
-    const invRes = await invertUnifiedDiff(unifiedDiff, optsNapi);
     const invResWasm = await invertUnifiedDiff(unifiedDiff, optsWasm);
-    expect(invRes).toEqual(invResWasm);
-    const { inverseDiff } = JSON.parse(invRes.json) as { inverseDiff: string };
+    if (RUN_NAPI_CHECKS) {
+      const invRes = await invertUnifiedDiff(unifiedDiff, optsNapi);
+      expect(invRes).toEqual(invResWasm);
+    }
+    const { inverseDiff } = JSON.parse(invResWasm.json) as { inverseDiff: string };
 
-    const backNapi = await applyUnifiedDiff("a\nB\n", inverseDiff, optsNapi);
     const backWasm = await applyUnifiedDiff("a\nB\n", inverseDiff, optsWasm);
-    expect(backNapi).toEqual(backWasm);
-    expect((JSON.parse(backNapi.json) as { text: string }).text).toBe("a\nb");
+    if (RUN_NAPI_CHECKS) {
+      const backNapi = await applyUnifiedDiff("a\nB\n", inverseDiff, optsNapi);
+      expect(backNapi).toEqual(backWasm);
+    }
+    expect((JSON.parse(backWasm.json) as { text: string }).text).toBe("a\nb");
 
     // RFC 6902 JSON Patch compute + apply + inverse round-trip.
     const docBefore = JSON.stringify({ title: "v1", items: [1, 2, 3], nested: { flag: false } });
     const docAfter = JSON.stringify({ title: "v2", items: [1, 4, 3, 5], nested: { flag: true } });
-    const patchNapi = await computeJsonPatch(docBefore, docAfter, optsNapi);
     const patchWasm = await computeJsonPatch(docBefore, docAfter, optsWasm);
-    expect(patchNapi).toEqual(patchWasm);
-    const { patch } = JSON.parse(patchNapi.json) as { patch: unknown[] };
+    if (RUN_NAPI_CHECKS) {
+      const patchNapi = await computeJsonPatch(docBefore, docAfter, optsNapi);
+      expect(patchNapi).toEqual(patchWasm);
+    }
+    const { patch } = JSON.parse(patchWasm.json) as { patch: unknown[] };
 
-    const appliedNapi = await applyJsonPatch(docBefore, JSON.stringify(patch), optsNapi);
     const appliedWasm = await applyJsonPatch(docBefore, JSON.stringify(patch), optsWasm);
-    expect(appliedNapi).toEqual(appliedWasm);
-    const appliedEnv = JSON.parse(appliedNapi.json) as {
+    if (RUN_NAPI_CHECKS) {
+      const appliedNapi = await applyJsonPatch(docBefore, JSON.stringify(patch), optsNapi);
+      expect(appliedNapi).toEqual(appliedWasm);
+    }
+    const appliedEnv = JSON.parse(appliedWasm.json) as {
       ok: boolean;
       document: unknown;
       inversePatch: unknown[];
@@ -458,23 +484,26 @@ describe("Phase 5 extra cores three-target equivalence (static C++20 vs N-API vs
     expect(appliedEnv.ok).toBe(true);
     expect(appliedEnv.document).toEqual(JSON.parse(docAfter));
 
-    const revertedNapi = await applyJsonPatch(
-      JSON.stringify(appliedEnv.document),
-      JSON.stringify(appliedEnv.inversePatch),
-      optsNapi
-    );
     const revertedWasm = await applyJsonPatch(
       JSON.stringify(appliedEnv.document),
       JSON.stringify(appliedEnv.inversePatch),
       optsWasm
     );
-    expect(revertedNapi).toEqual(revertedWasm);
-    expect((JSON.parse(revertedNapi.json) as { document: unknown }).document).toEqual(
+    if (RUN_NAPI_CHECKS) {
+      const revertedNapi = await applyJsonPatch(
+        JSON.stringify(appliedEnv.document),
+        JSON.stringify(appliedEnv.inversePatch),
+        optsNapi
+      );
+      expect(revertedNapi).toEqual(revertedWasm);
+    }
+    expect((JSON.parse(revertedWasm.json) as { document: unknown }).document).toEqual(
       JSON.parse(docBefore)
     );
 
     // Handle lifecycle idempotency across N-API and WASM.
-    for (const opts of [optsNapi, optsWasm]) {
+    const lifecycleTargets = RUN_NAPI_CHECKS ? [optsNapi, optsWasm] : [optsWasm];
+    for (const opts of lifecycleTargets) {
       const h = await createExtraHandle("image_document", undefined, opts);
       expect(h.isDisposed()).toBe(false);
       const batch = await evaluateExtraBatch(

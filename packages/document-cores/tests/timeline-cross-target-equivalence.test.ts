@@ -28,6 +28,11 @@ const TIMELINE_CLI_PATH = resolve(
   REPO_ROOT,
   "native/document-cores/build/document_cores_timeline_cli"
 );
+const REQUIRE_NATIVE_CORES = process.env.NODETOOL_REQUIRE_NATIVE_CORES === "1";
+const HAS_NAPI_ADDON = existsSync(NAPI_ADDON_PATH);
+const HAS_NATIVE_TARGETS = existsSync(TIMELINE_CLI_PATH) && HAS_NAPI_ADDON;
+const RUN_NATIVE_TARGETS = HAS_NATIVE_TARGETS || REQUIRE_NATIVE_CORES;
+const RUN_NAPI_CHECKS = HAS_NAPI_ADDON || REQUIRE_NATIVE_CORES;
 
 type TimelineCliCommand =
   | { action: "init"; initialJson: string }
@@ -113,12 +118,7 @@ function runCommandsOnTimelineModule(
 
 describe("Timeline core three-target equivalence (static C++20 vs N-API vs WASM)", () => {
   it("produces byte-identical outcomes across all canonical timeline op families, idSeed determinism, batch rollback, disjoint domains, and de_DE.UTF-8 locale", async () => {
-    expect(existsSync(TIMELINE_CLI_PATH)).toBe(true);
-    expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
-
-    const napiCore = await loadTimelineCore({ napiPath: NAPI_ADDON_PATH });
     const wasmCore = await loadTimelineWasmCore();
-    expect(napiCore.backend).toBe("napi");
     expect(wasmCore.backend).toBe("wasm");
 
     const seed = "0123456789abcdef0123456789abcdef";
@@ -376,15 +376,23 @@ describe("Timeline core three-target equivalence (static C++20 vs N-API vs WASM)
       { action: "getSnapshot", indent: 0 },
     ];
 
-    const cppResults = runStaticTimelineCli(commands);
-    const napiResults = runCommandsOnTimelineModule(napiCore, commands);
     const wasmResults = runCommandsOnTimelineModule(wasmCore, commands);
 
-    expect(cppResults[0]?.applied).toBe("de_DE.UTF-8");
+    if (RUN_NATIVE_TARGETS) {
+      expect(existsSync(TIMELINE_CLI_PATH)).toBe(true);
+      expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
+      const napiCore = await loadTimelineCore({ napiPath: NAPI_ADDON_PATH });
+      expect(napiCore.backend).toBe("napi");
 
-    for (let i = 1; i < commands.length; i++) {
-      expect(napiResults[i], `N-API vs C++ mismatch at command #${i}`).toEqual(cppResults[i]);
-      expect(wasmResults[i], `WASM vs C++ mismatch at command #${i}`).toEqual(cppResults[i]);
+      const cppResults = runStaticTimelineCli(commands);
+      const napiResults = runCommandsOnTimelineModule(napiCore, commands);
+
+      expect(cppResults[0]?.applied).toBe("de_DE.UTF-8");
+
+      for (let i = 1; i < commands.length; i++) {
+        expect(napiResults[i], `N-API vs C++ mismatch at command #${i}`).toEqual(cppResults[i]);
+        expect(wasmResults[i], `WASM vs C++ mismatch at command #${i}`).toEqual(cppResults[i]);
+      }
     }
 
     // Spot-check idSeed determinism
@@ -429,7 +437,11 @@ describe("Timeline core three-target equivalence (static C++20 vs N-API vs WASM)
 
   it("supports undo/redo inverseDelta round-trips, disjoint markers vs clips rebase simulation, and stateless helpers identically across N-API and WASM", async () => {
     const seed = "fedcba9876543210fedcba9876543210";
-    const napiMod = await loadTimelineCore({ napiPath: NAPI_ADDON_PATH });
+    let napiMod: TimelineCoreModule | null = null;
+    if (RUN_NAPI_CHECKS) {
+      expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
+      napiMod = await loadTimelineCore({ napiPath: NAPI_ADDON_PATH });
+    }
     const wasmMod = await loadTimelineCore({ preferBackend: "wasm" });
 
     const initial = JSON.stringify({
@@ -453,15 +465,19 @@ describe("Timeline core three-target equivalence (static C++20 vs N-API vs WASM)
     const clipOp = JSON.stringify({ op: "moveClips", clipId: "c1", deltaMs: 500 });
     const markerOp = JSON.stringify({ op: "markers.add", id: "m2", timeMs: 2500, label: "Cue" });
 
-    const indNapi = napiMod.areTimelineOpsIndependent(clipOp, markerOp);
     const indWasm = wasmMod.areTimelineOpsIndependent(clipOp, markerOp);
-    expect(indNapi).toEqual(indWasm);
+    if (napiMod !== null) {
+      const indNapi = napiMod.areTimelineOpsIndependent(clipOp, markerOp);
+      expect(indNapi).toEqual(indWasm);
+    }
     expect(JSON.parse(indWasm.json).independent).toBe(true);
 
     // Apply clipOp on rev 0 -> rev 1
-    const r1Napi = napiMod.evaluateTimelineOp(initial, clipOp, seed, 0);
     const r1Wasm = wasmMod.evaluateTimelineOp(initial, clipOp, seed, 0);
-    expect(r1Napi).toEqual(r1Wasm);
+    if (napiMod !== null) {
+      const r1Napi = napiMod.evaluateTimelineOp(initial, clipOp, seed, 0);
+      expect(r1Napi).toEqual(r1Wasm);
+    }
     const r1Parsed = JSON.parse(r1Wasm.json) as {
       ok: boolean;
       domain: string;
@@ -475,9 +491,11 @@ describe("Timeline core three-target equivalence (static C++20 vs N-API vs WASM)
 
     // Rebase markerOp onto rev 1 -> rev 2
     const rev1Doc = JSON.stringify(r1Parsed.document);
-    const r2Napi = napiMod.evaluateTimelineOp(rev1Doc, markerOp, seed, 1);
     const r2Wasm = wasmMod.evaluateTimelineOp(rev1Doc, markerOp, seed, 1);
-    expect(r2Napi).toEqual(r2Wasm);
+    if (napiMod !== null) {
+      const r2Napi = napiMod.evaluateTimelineOp(rev1Doc, markerOp, seed, 1);
+      expect(r2Napi).toEqual(r2Wasm);
+    }
     const r2Parsed = JSON.parse(r2Wasm.json) as {
       ok: boolean;
       domain: string;
@@ -493,9 +511,15 @@ describe("Timeline core three-target equivalence (static C++20 vs N-API vs WASM)
     // Undo rev 2 -> rev 1 -> rev 0 via inverseDelta
     const rev2Doc = JSON.stringify(r2Parsed.document);
     const undo2 = wasmMod.applyTimelineDelta(rev2Doc, JSON.stringify(r2Parsed.inverseDelta));
+    if (napiMod !== null) {
+      expect(napiMod.applyTimelineDelta(rev2Doc, JSON.stringify(r2Parsed.inverseDelta))).toEqual(undo2);
+    }
     expect(JSON.parse(undo2.json).document).toEqual(r1Parsed.document);
 
-    const undo1 = napiMod.applyTimelineDelta(rev1Doc, JSON.stringify(r1Parsed.inverseDelta));
+    const undo1 = wasmMod.applyTimelineDelta(rev1Doc, JSON.stringify(r1Parsed.inverseDelta));
+    if (napiMod !== null) {
+      expect(napiMod.applyTimelineDelta(rev1Doc, JSON.stringify(r1Parsed.inverseDelta))).toEqual(undo1);
+    }
     expect(JSON.parse(undo1.json).document).toEqual(JSON.parse(initial));
 
     // Redo rev 0 -> rev 1 -> rev 2 via forward deltas

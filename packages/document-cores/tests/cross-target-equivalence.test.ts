@@ -25,6 +25,11 @@ const SMOKE_CLI_PATH = resolve(
   REPO_ROOT,
   "native/document-cores/build/document_cores_smoke_cli"
 );
+const REQUIRE_NATIVE_CORES = process.env.NODETOOL_REQUIRE_NATIVE_CORES === "1";
+const HAS_NAPI_ADDON = existsSync(NAPI_ADDON_PATH);
+const HAS_NATIVE_TARGETS = existsSync(SMOKE_CLI_PATH) && HAS_NAPI_ADDON;
+const RUN_NATIVE_TARGETS = HAS_NATIVE_TARGETS || REQUIRE_NATIVE_CORES;
+const RUN_NAPI_CHECKS = HAS_NAPI_ADDON || REQUIRE_NATIVE_CORES;
 
 type CliCommand =
   | { action: "init"; initialJson: string }
@@ -149,13 +154,7 @@ describe("Three-target C++20 / N-API / WASM equivalence", () => {
   });
 
   it("produces byte-identical savejson::stringify, jsNumber, SHA-256 idSeed, op reducer, and C ABI exception envelopes across static C++20, N-API, and WASM", async () => {
-    expect(existsSync(SMOKE_CLI_PATH)).toBe(true);
-    expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
-
-    const napiCore = await loadDocumentCore({ napiPath: NAPI_ADDON_PATH });
     const wasmCore = await loadWasmDocumentCore();
-    expect(napiCore.backend).toBe("napi");
-    expect(napiCore.abiVersion).toBe(8);
     expect(wasmCore.backend).toBe("wasm");
 
     const idSeed = "0123456789abcdef0123456789abcdef";
@@ -268,22 +267,32 @@ describe("Three-target C++20 / N-API / WASM equivalence", () => {
       { action: "getSnapshot", indent: 0 },
     ];
 
-    const cppResults = runStaticCppCli(commands);
-    const napiResults = runCommandsOnModule(napiCore, commands);
     const wasmResults = runCommandsOnModule(wasmCore, commands);
 
-    // Confirm comma-decimal locale actually activated in static C++20 binary on this host.
-    expect(cppResults[0]?.applied).toBe("de_DE.UTF-8");
+    if (RUN_NATIVE_TARGETS) {
+      expect(existsSync(SMOKE_CLI_PATH)).toBe(true);
+      expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
 
-    // Every single command after setLocale must produce byte-identical { status, json }
-    // across static C++20, N-API, and WASM!
-    for (let i = 1; i < commands.length; i++) {
-      expect(napiResults[i], `N-API vs C++ mismatch at command #${i} (${commands[i]?.action})`).toEqual(
-        cppResults[i]
-      );
-      expect(wasmResults[i], `WASM vs C++ mismatch at command #${i} (${commands[i]?.action})`).toEqual(
-        cppResults[i]
-      );
+      const napiCore = await loadDocumentCore({ napiPath: NAPI_ADDON_PATH });
+      expect(napiCore.backend).toBe("napi");
+      expect(napiCore.abiVersion).toBe(8);
+
+      const cppResults = runStaticCppCli(commands);
+      const napiResults = runCommandsOnModule(napiCore, commands);
+
+      // Confirm comma-decimal locale actually activated in static C++20 binary on this host.
+      expect(cppResults[0]?.applied).toBe("de_DE.UTF-8");
+
+      // Every single command after setLocale must produce byte-identical { status, json }
+      // across static C++20, N-API, and WASM!
+      for (let i = 1; i < commands.length; i++) {
+        expect(napiResults[i], `N-API vs C++ mismatch at command #${i} (${commands[i]?.action})`).toEqual(
+          cppResults[i]
+        );
+        expect(wasmResults[i], `WASM vs C++ mismatch at command #${i} (${commands[i]?.action})`).toEqual(
+          cppResults[i]
+        );
+      }
     }
 
     // Cross-check jsNumber outputs against V8 expected strings.
@@ -333,20 +342,25 @@ describe("Three-target C++20 / N-API / WASM equivalence", () => {
   });
 
   it("supports stateless helpers identically across N-API and WASM without leaking handles", async () => {
-    const napiCore = await loadDocumentCore({ napiPath: NAPI_ADDON_PATH });
     const wasmCore = await loadWasmDocumentCore();
 
     const seed = "fedcba9876543210fedcba9876543210";
-    expect(napiCore.mintId(seed, 3, 2)).toEqual(wasmCore.mintId(seed, 3, 2));
-    expect(napiCore.jsNumber(1e-6)).toEqual(wasmCore.jsNumber(1e-6));
-    expect(napiCore.formatJson('{"b":2,"0":1}', 0)).toEqual(
-      wasmCore.formatJson('{"b":2,"0":1}', 0)
-    );
+    const wasmMint = wasmCore.mintId(seed, 3, 2);
+    const wasmNum = wasmCore.jsNumber(1e-6);
+    const wasmFmt = wasmCore.formatJson('{"b":2,"0":1}', 0);
 
     const op = JSON.stringify({ type: "addItem", label: "Stateless" });
-    const napiApplied = napiCore.applyOpStateless("", op, seed, 0);
     const wasmApplied = wasmCore.applyOpStateless("", op, seed, 0);
-    expect(napiApplied).toEqual(wasmApplied);
     expect(JSON.parse(wasmApplied.json).idMap.item).toBe(sha256MintOracle(seed, 0, 0));
+
+    if (RUN_NAPI_CHECKS) {
+      expect(existsSync(NAPI_ADDON_PATH)).toBe(true);
+      const napiCore = await loadDocumentCore({ napiPath: NAPI_ADDON_PATH });
+      expect(napiCore.mintId(seed, 3, 2)).toEqual(wasmMint);
+      expect(napiCore.jsNumber(1e-6)).toEqual(wasmNum);
+      expect(napiCore.formatJson('{"b":2,"0":1}', 0)).toEqual(wasmFmt);
+      const napiApplied = napiCore.applyOpStateless("", op, seed, 0);
+      expect(napiApplied).toEqual(wasmApplied);
+    }
   });
 });
