@@ -17,6 +17,6 @@
     "script/script_core.cpp",
     "script/script_c_abi.cpp"
   ],
-  "wasmBytes": 567809,
-  "jsBytes": 16995
+  "wasmBytes": 568014,
+  "jsBytes": 17247
 }

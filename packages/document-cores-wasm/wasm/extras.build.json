@@ -24,6 +24,6 @@
     "extras/extras_core.cpp",
     "extras/extras_c_abi.cpp"
   ],
-  "wasmBytes": 980329,
-  "jsBytes": 16767
+  "wasmBytes": 980531,
+  "jsBytes": 17013
 }

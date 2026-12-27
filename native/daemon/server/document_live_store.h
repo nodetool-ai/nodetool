@@ -9,6 +9,7 @@
 #include "nodetool/core/folder_roots.h"
 #include "nodetool/daemon/wire/messages.h"
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -37,6 +38,7 @@ inline constexpr std::int64_t kSketchUndoLimit = 30;
 inline constexpr std::int64_t kMaxUndoBytes = 16LL * 1024LL * 1024LL;
 inline constexpr std::int64_t kRevisionDeltasKept = 64;
 inline constexpr std::int64_t kMutationsKeptPerDoc = 128;
+inline constexpr std::chrono::seconds kDefaultUndoBlobGcMinAge{60};
 
 // Normalizes wire kind aliases ("sketch" -> "image_document"). Nullopt for unknown kinds.
 std::optional<std::string_view> normalizeKind(std::string_view kind) noexcept;
@@ -102,20 +104,35 @@ void appendLegacyRevisionDelta(sqlite3* db, std::string_view canonicalKind, cons
                                const std::string& mutationId, const std::string& actorInstance,
                                const std::string& createdAt);
 
+// Collects candidate undo-blob hashes referenced by a single `document_undo_entries` row.
+// When `blobBaseDir` is non-null, `snapshot_ref` blobs belonging to `image_document`/`sketch`
+// are also inspected for nested `ntlayer:<sha256>` hashes.
+void collectUndoRowBlobHashes(std::string_view docKind, std::string_view payloadFormat,
+                              std::string_view forwardPayload, std::string_view inversePayload,
+                              const std::filesystem::path* blobBaseDir,
+                              std::unordered_set<std::string>& out);
+
 // Sweeps unreferenced `.nodetool/undo-blobs/<sha256>` files for one project under FolderLock
 // (or directly when `folderLockAlreadyHeld` is true), preserving any blob still referenced by
 // any remaining `document_undo_entries` row or any active `image_documents` /
-// `image_document_versions` `ntlayer:<sha256>` ref. Returns the number of swept files.
+// `image_document_versions` / `nodetool_deleted_documents` `ntlayer:<sha256>` ref.
+// Hashes in `justRemovedHashes` are swept immediately when no longer live; all other
+// unreferenced 64-hex files must be at least `minAge` old before deletion.
+// Returns the number of swept files.
 std::size_t sweepUnreferencedUndoBlobs(sqlite3* db, const std::filesystem::path& database,
                                        const std::string& userId, const std::string& projectId,
-                                       bool folderLockAlreadyHeld = false);
+                                       bool folderLockAlreadyHeld = false,
+                                       const std::unordered_set<std::string>& justRemovedHashes = {},
+                                       std::chrono::seconds minAge = kDefaultUndoBlobGcMinAge);
 
 // Sweeps unreferenced `.nodetool/undo-blobs/<sha256>` files across multiple projects,
 // acquiring FolderLock for each project not listed in `alreadyLockedProjects`.
 std::size_t sweepUnreferencedUndoBlobsForProjects(sqlite3* db, const std::filesystem::path& database,
                                                   const std::string& userId,
                                                   const std::set<std::string>& projectIds,
-                                                  const std::set<std::string>& alreadyLockedProjects = {});
+                                                  const std::set<std::string>& alreadyLockedProjects = {},
+                                                  const std::unordered_set<std::string>& justRemovedHashes = {},
+                                                  std::chrono::seconds minAge = kDefaultUndoBlobGcMinAge);
 
 // Shared helpers for cross-store consistency (CPP-61, CPP-64, CPP-66, CPP-124, CPP-140).
 bool isLowerHex64(std::string_view s) noexcept;

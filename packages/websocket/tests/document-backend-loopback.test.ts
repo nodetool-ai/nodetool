@@ -1771,7 +1771,11 @@ if (phase5Probe.supported) {
     it("image_document/sketch: inline-base64 rejection, applyOp + idSeed, applyBatch + failedIndex rollback, undo/redo + getDeltasSince, checkpoint, and uiHint", async () => {
       const sketchId = await harness.seedSketch();
       const seed = makeHexId("00000000", 9811);
-      const blobRef = `ntlayer:${"b".repeat(64)}`;
+      const blobHash = "b".repeat(64);
+      const blobRef = `ntlayer:${blobHash}`;
+      const undoBlobsDir = join(harness.projectRoot, ".nodetool", "undo-blobs");
+      await mkdir(undoBlobsDir, { recursive: true });
+      await writeFile(join(undoBlobsDir, blobHash), Buffer.from("raster-blob-fixture", "utf8"));
 
       await expect(
         harness.backend.applyOp({

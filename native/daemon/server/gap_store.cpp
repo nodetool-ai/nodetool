@@ -3823,13 +3823,26 @@ bool deleteTextDocumentVersionsIfPresent(sqlite3* db, const std::string& assetId
 }
 
 // CPP-129: matches asset_manage.cpp::Write::deleteAssetRowInTx self-owned live history cleanup.
-bool deleteSelfOwnedLiveHistoryInTx(sqlite3* db, const std::string& assetId, bool& prunedUndoOut) {
+bool deleteSelfOwnedLiveHistoryInTx(sqlite3* db, const std::string& assetId, bool& prunedUndoOut,
+                                    std::unordered_set<std::string>* removedBlobHashesOut = nullptr) {
     prunedUndoOut = false;
     for (const char* histTable : {"document_undo_entries", "document_revision_deltas", "document_mutations"}) {
         Statement hasTable(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
         const bool present = hasTable.text(histTable).row();
         if (hasTable.failed()) return false;
         if (!present) continue;
+        if (removedBlobHashesOut != nullptr && std::string_view(histTable) == "document_undo_entries") {
+            Statement q(db, "SELECT kind, payload_format, forward_payload, inverse_payload "
+                            "FROM document_undo_entries "
+                            "WHERE kind IN ('model3d', 'text-document') AND document_id = ?");
+            q.text(assetId);
+            while (q.row()) {
+                documentlive::collectUndoRowBlobHashes(q.columnText(0), q.columnText(1),
+                                                       q.columnText(2), q.columnText(3),
+                                                       nullptr, *removedBlobHashesOut);
+            }
+            if (q.failed()) return false;
+        }
         const std::string delSql = std::string("DELETE FROM ") + histTable +
                                    " WHERE kind IN ('model3d', 'text-document') AND document_id = ?";
         Statement del(db, delSql.c_str());
@@ -4046,7 +4059,8 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
                 return refuse(ErrorCode::Internal, std::string("failed to delete text versions: ") + sqlite3_errmsg(db.get()));
             }
             bool prunedUndo = false;
-            if (!deleteSelfOwnedLiveHistoryInTx(db.get(), entry.id, prunedUndo)) {
+            std::unordered_set<std::string> prunedBlobHashes;
+            if (!deleteSelfOwnedLiveHistoryInTx(db.get(), entry.id, prunedUndo, &prunedBlobHashes)) {
                 return refuse(ErrorCode::Internal, std::string("failed to delete asset live history: ") + sqlite3_errmsg(db.get()));
             }
             Statement del(db.get(), "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?");
@@ -4057,8 +4071,9 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             if (!tx.commit()) return refuse(ErrorCode::Internal, "the prune transaction could not commit");
             if (deleted) {
                 ++pruned;
-                if (prunedUndo) {
-                    (void)documentlive::sweepUnreferencedUndoBlobs(db.get(), database, request.userId, folder->projectId, false);
+                if (prunedUndo && !prunedBlobHashes.empty()) {
+                    (void)documentlive::sweepUnreferencedUndoBlobs(db.get(), database, request.userId,
+                                                                     folder->projectId, false, prunedBlobHashes);
                 }
                 derivedToClean.emplace_back(entry.id, entry.contentType);
                 out.events.push_back(eventOf("asset", entry.id, folder->projectId, wire::Change::Deleted, nowIso(), request.userId));
@@ -4511,6 +4526,7 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
         }
 
         bool prunedAnyUndo = false;
+        std::unordered_set<std::string> prunedBlobHashes;
         for (const auto& p : plannedPrunes) {
             if (livePlacements.contains(p.workspacePath)) continue;
             if (!isAssetUnreferenced(db.get(), request.userId, p.id)) continue;
@@ -4518,7 +4534,7 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
                 return failed(refuse(ErrorCode::Internal, std::string("reconciliation version delete failed: ") + sqlite3_errmsg(db.get())));
             }
             bool prunedUndo = false;
-            if (!deleteSelfOwnedLiveHistoryInTx(db.get(), p.id, prunedUndo)) {
+            if (!deleteSelfOwnedLiveHistoryInTx(db.get(), p.id, prunedUndo, &prunedBlobHashes)) {
                 return failed(refuse(ErrorCode::Internal, std::string("reconciliation live history delete failed: ") + sqlite3_errmsg(db.get())));
             }
             if (prunedUndo) prunedAnyUndo = true;
@@ -4550,8 +4566,9 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
         }
 
         if (!tx.commit()) return failed(refuse(ErrorCode::Internal, "the rescan transaction could not commit"));
-        if (prunedAnyUndo) {
-            (void)documentlive::sweepUnreferencedUndoBlobs(db.get(), database, request.userId, folder->projectId, false);
+        if (prunedAnyUndo && !prunedBlobHashes.empty()) {
+            (void)documentlive::sweepUnreferencedUndoBlobs(db.get(), database, request.userId,
+                                                             folder->projectId, false, prunedBlobHashes);
         }
     }
 

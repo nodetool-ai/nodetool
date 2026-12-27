@@ -57,6 +57,18 @@ export interface WorkflowDocumentHandle {
     contractsJson?: string
   ): DocumentCoreCallResult;
   applyDelta(deltaJson: string): DocumentCoreCallResult;
+  applyOpCompact(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number,
+    contractsJson?: string
+  ): DocumentCoreCallResult;
+  applyBatchCompact(
+    opsJson: string,
+    idSeed: string,
+    contractsJson?: string
+  ): DocumentCoreCallResult;
+  applyDeltaCompact(deltaJson: string): DocumentCoreCallResult;
   getSnapshot(indent?: number): DocumentCoreCallResult;
   analyzeCode(code: string): DocumentCoreCallResult;
   isDisposed(): boolean;
@@ -95,6 +107,13 @@ export interface ScriptDocumentHandle {
   ): DocumentCoreCallResult;
   applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
   applyDelta(deltaJson: string): DocumentCoreCallResult;
+  applyOpCompact(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatchCompact(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDeltaCompact(deltaJson: string): DocumentCoreCallResult;
   getSnapshot(indent?: number): DocumentCoreCallResult;
   isDisposed(): boolean;
   dispose(): void;
@@ -129,6 +148,13 @@ export interface StoryboardDocumentHandle {
   ): DocumentCoreCallResult;
   applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
   applyDelta(deltaJson: string): DocumentCoreCallResult;
+  applyOpCompact(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatchCompact(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDeltaCompact(deltaJson: string): DocumentCoreCallResult;
   getSnapshot(indent?: number): DocumentCoreCallResult;
   isDisposed(): boolean;
   dispose(): void;
@@ -163,6 +189,13 @@ export interface TimelineDocumentHandle {
   ): DocumentCoreCallResult;
   applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
   applyDelta(deltaJson: string): DocumentCoreCallResult;
+  applyOpCompact(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatchCompact(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDeltaCompact(deltaJson: string): DocumentCoreCallResult;
   getSnapshot(indent?: number): DocumentCoreCallResult;
   isDisposed(): boolean;
   dispose(): void;
@@ -210,6 +243,13 @@ export interface ExtraDocumentHandle {
   ): DocumentCoreCallResult;
   applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
   applyDelta(deltaJson: string): DocumentCoreCallResult;
+  applyOpCompact(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatchCompact(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDeltaCompact(deltaJson: string): DocumentCoreCallResult;
   getSnapshot(indent?: number): DocumentCoreCallResult;
   isDisposed(): boolean;
   dispose(): void;

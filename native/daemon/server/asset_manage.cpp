@@ -522,7 +522,8 @@ private:
     std::string createProjectDirectory(const Index& index, const std::string& parent, const std::string& name) const;
     std::string moveProjectDirectory(const std::string& projectId, const std::string& from, const std::string& to);
     std::vector<std::string> deleteProjectDirectory(const DirectoryRef& ref, bool clearUndoReferences,
-                                                    std::set<std::string>& gcProjects);
+                                                    std::set<std::string>& gcProjects,
+                                                    std::unordered_set<std::string>& gcHashes);
     void collectFolderTree(const Asset& folder, std::set<std::string>& visited, std::vector<Asset>& tree);
     void requireDeletable(const Asset& asset) const;
     struct PendingFileDeletion {
@@ -530,7 +531,7 @@ private:
         std::string relPath;
     };
     std::optional<PendingFileDeletion> prepareAssetFileDeletion(const Asset& asset) const;
-    bool deleteAssetRowInTx(const Asset& asset);
+    bool deleteAssetRowInTx(const Asset& asset, std::unordered_set<std::string>* removedBlobHashesOut = nullptr);
     void emitUndoHistoryInvalidations(const std::vector<UndoReferenceHit>& undoHits);
     void collectUndoHitProjects(const std::vector<UndoReferenceHit>& undoHits, std::set<std::string>& gcProjects) const;
     void cleanupDeletedAssetFiles(const Asset& asset, const std::optional<PendingFileDeletion>& fileDeletion) const;
@@ -1039,13 +1040,28 @@ std::optional<Write::PendingFileDeletion> Write::prepareAssetFileDeletion(const 
     return PendingFileDeletion{index.folder(), asset.file()};
 }
 
-bool Write::deleteAssetRowInTx(const Asset& asset) {
+bool Write::deleteAssetRowInTx(const Asset& asset, std::unordered_set<std::string>* removedBlobHashesOut) {
     bool prunedUndo = false;
     if (tableExists(m_db, "text_document_versions")) {
         execute(m_db, "DELETE FROM text_document_versions WHERE asset_id = ?", {asset.id}, "the versions");
     }
     for (const char* histTable : {"document_undo_entries", "document_revision_deltas", "document_mutations"}) {
         if (tableExists(m_db, histTable)) {
+            if (removedBlobHashesOut != nullptr && std::string_view(histTable) == "document_undo_entries") {
+                Statement q(m_db, "SELECT kind, payload_format, forward_payload, inverse_payload "
+                                  "FROM document_undo_entries "
+                                  "WHERE kind IN ('model3d', 'text-document') AND document_id = ?");
+                q.text(asset.id);
+                while (q.row()) {
+                    const Row r = q.all();
+                    documentlive::collectUndoRowBlobHashes(savesql::textOf(r, "kind"),
+                                                           savesql::textOf(r, "payload_format"),
+                                                           savesql::textOf(r, "forward_payload"),
+                                                           savesql::textOf(r, "inverse_payload"),
+                                                           nullptr, *removedBlobHashesOut);
+                }
+                store::requireOk(m_db, q, "asset undo blob hash scan");
+            }
             execute(m_db,
                     std::string("DELETE FROM ") + histTable +
                         " WHERE kind IN ('model3d', 'text-document') AND document_id = ?",
@@ -1216,7 +1232,8 @@ void Write::removeEmptyDirectory(const Index& index, const std::string& path) co
 // its file, the folder rows that spell it, and the directory when nothing is
 // left in it.
 std::vector<std::string> Write::deleteProjectDirectory(const DirectoryRef& ref, bool clearUndoReferences,
-                                                       std::set<std::string>& gcProjects) {
+                                                       std::set<std::string>& gcProjects,
+                                                       std::unordered_set<std::string>& gcHashes) {
     const Index index = loadIndex(ref.projectId);
     std::vector<const Asset*> tree;
     for (const Asset& asset : index.assets) {
@@ -1248,11 +1265,11 @@ std::vector<std::string> Write::deleteProjectDirectory(const DirectoryRef& ref, 
         if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
         if (clearUndoReferences && !undoHits.empty()) {
             collectUndoHitProjects(undoHits, gcProjects);
-            pruneDocumentUndoReferences(m_db, m_userId, undoHits);
+            pruneDocumentUndoReferences(m_db, m_userId, undoHits, &gcHashes);
             prunedAnyUndo = true;
         }
         for (const auto& [asset, _] : prepared) {
-            if (deleteAssetRowInTx(*asset)) {
+            if (deleteAssetRowInTx(*asset, &gcHashes)) {
                 prunedAnyUndo = true;
                 gcProjects.insert(store::answeredProject(m_userId, asset->projectId));
             }
@@ -1606,11 +1623,12 @@ GapOutcome Write::remove() {
     }
     std::vector<std::string> deleted;
     std::set<std::string> gcProjects;
+    std::unordered_set<std::string> gcHashes;
     if (const auto ref = parseDirectoryId(*id)) {
         if (!ownsProject(m_db, m_userId, ref->projectId)) throw refuse(ErrorCode::NotFound, "Folder not found");
         requireScope(ref->projectId, "Folder");
         const auto folderLocks = lockProjects({ref->projectId});
-        deleted = deleteProjectDirectory(*ref, clearUndoReferences, gcProjects);
+        deleted = deleteProjectDirectory(*ref, clearUndoReferences, gcProjects, gcHashes);
         deleted.push_back(*id);
     } else {
         // CPP-7: acquire & reverify folder locks covering the live asset / folder tree membership.
@@ -1643,7 +1661,7 @@ GapOutcome Write::remove() {
             }
             store::requireOk(m_db, query, "the read of the folder rows");
             std::set<std::string> seen;
-            deleted = deleteProjectDirectory({asset.projectId, pathOfFolder(index, asset.id, seen)}, clearUndoReferences, gcProjects);
+            deleted = deleteProjectDirectory({asset.projectId, pathOfFolder(index, asset.id, seen)}, clearUndoReferences, gcProjects, gcHashes);
         } else if (asset.isFolder()) {
             std::set<std::string> visited;
             std::vector<Asset> tree;
@@ -1662,14 +1680,14 @@ GapOutcome Write::remove() {
                 if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
                 if (clearUndoReferences && !undoHits.empty()) {
                     collectUndoHitProjects(undoHits, gcProjects);
-                    pruneDocumentUndoReferences(m_db, m_userId, undoHits);
+                    pruneDocumentUndoReferences(m_db, m_userId, undoHits, &gcHashes);
                 }
                 for (const auto& [member, _] : prepared) {
                     if (member.isFolder()) {
                         execute(m_db, "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?", {member.id, m_userId},
                                 "the delete of the folder");
                     } else {
-                        if (deleteAssetRowInTx(member)) {
+                        if (deleteAssetRowInTx(member, &gcHashes)) {
                             gcProjects.insert(store::answeredProject(m_userId, member.projectId));
                         }
                     }
@@ -1692,9 +1710,9 @@ GapOutcome Write::remove() {
                 if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
                 if (clearUndoReferences && !undoHits.empty()) {
                     collectUndoHitProjects(undoHits, gcProjects);
-                    pruneDocumentUndoReferences(m_db, m_userId, undoHits);
+                    pruneDocumentUndoReferences(m_db, m_userId, undoHits, &gcHashes);
                 }
-                if (deleteAssetRowInTx(asset)) {
+                if (deleteAssetRowInTx(asset, &gcHashes)) {
                     gcProjects.insert(store::answeredProject(m_userId, asset.projectId));
                 }
                 if (!transaction.commit()) throw refuse(ErrorCode::Internal, "the asset deletion was not committed");
@@ -1707,8 +1725,8 @@ GapOutcome Write::remove() {
             deleted.push_back(asset.id);
         }
     }
-    if (!gcProjects.empty()) {
-        (void)documentlive::sweepUnreferencedUndoBlobsForProjects(m_db, m_database, m_userId, gcProjects);
+    if (!gcProjects.empty() && !gcHashes.empty()) {
+        (void)documentlive::sweepUnreferencedUndoBlobsForProjects(m_db, m_database, m_userId, gcProjects, {}, gcHashes);
     }
     m_out.result = {{"deleted_asset_ids", deleted}};
     return std::move(m_out);

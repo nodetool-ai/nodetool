@@ -57,6 +57,18 @@ export interface WorkflowDocumentHandle {
     contractsJson?: string
   ): DocumentCoreCallResult;
   applyDelta(deltaJson: string): DocumentCoreCallResult;
+  applyOpCompact(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number,
+    contractsJson?: string
+  ): DocumentCoreCallResult;
+  applyBatchCompact(
+    opsJson: string,
+    idSeed: string,
+    contractsJson?: string
+  ): DocumentCoreCallResult;
+  applyDeltaCompact(deltaJson: string): DocumentCoreCallResult;
   getSnapshot(indent?: number): DocumentCoreCallResult;
   analyzeCode(code: string): DocumentCoreCallResult;
   isDisposed(): boolean;
@@ -95,6 +107,13 @@ export interface ScriptDocumentHandle {
   ): DocumentCoreCallResult;
   applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
   applyDelta(deltaJson: string): DocumentCoreCallResult;
+  applyOpCompact(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatchCompact(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDeltaCompact(deltaJson: string): DocumentCoreCallResult;
   getSnapshot(indent?: number): DocumentCoreCallResult;
   isDisposed(): boolean;
   dispose(): void;
@@ -129,6 +148,13 @@ export interface StoryboardDocumentHandle {
   ): DocumentCoreCallResult;
   applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
   applyDelta(deltaJson: string): DocumentCoreCallResult;
+  applyOpCompact(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatchCompact(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDeltaCompact(deltaJson: string): DocumentCoreCallResult;
   getSnapshot(indent?: number): DocumentCoreCallResult;
   isDisposed(): boolean;
   dispose(): void;
@@ -163,6 +189,13 @@ export interface TimelineDocumentHandle {
   ): DocumentCoreCallResult;
   applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
   applyDelta(deltaJson: string): DocumentCoreCallResult;
+  applyOpCompact(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatchCompact(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDeltaCompact(deltaJson: string): DocumentCoreCallResult;
   getSnapshot(indent?: number): DocumentCoreCallResult;
   isDisposed(): boolean;
   dispose(): void;
@@ -210,6 +243,13 @@ export interface ExtraDocumentHandle {
   ): DocumentCoreCallResult;
   applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
   applyDelta(deltaJson: string): DocumentCoreCallResult;
+  applyOpCompact(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatchCompact(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDeltaCompact(deltaJson: string): DocumentCoreCallResult;
   getSnapshot(indent?: number): DocumentCoreCallResult;
   isDisposed(): boolean;
   dispose(): void;
@@ -324,6 +364,26 @@ interface EmscriptenWorkflowInstance extends EmscriptenMemoryRuntime {
     contractsLen: number
   ): number;
   _nt_wf_apply_delta(handlePtr: number, deltaPtr: number, deltaLen: number): number;
+  _nt_wf_apply_op_compact(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint,
+    contractsPtr: number,
+    contractsLen: number
+  ): number;
+  _nt_wf_apply_batch_compact(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number,
+    contractsPtr: number,
+    contractsLen: number
+  ): number;
+  _nt_wf_apply_delta_compact(handlePtr: number, deltaPtr: number, deltaLen: number): number;
   _nt_wf_get_snapshot(handlePtr: number, indent: number): number;
   _nt_wf_analyze_code(handlePtr: number, codePtr: number, codeLen: number): number;
   _nt_wf_last_output_ptr(handlePtr: number): number;
@@ -352,6 +412,22 @@ interface EmscriptenScriptInstance extends EmscriptenMemoryRuntime {
     seedLen: number
   ): number;
   _nt_script_apply_delta(handlePtr: number, deltaPtr: number, deltaLen: number): number;
+  _nt_script_apply_op_compact(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint
+  ): number;
+  _nt_script_apply_batch_compact(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number
+  ): number;
+  _nt_script_apply_delta_compact(handlePtr: number, deltaPtr: number, deltaLen: number): number;
   _nt_script_get_snapshot(handlePtr: number, indent: number): number;
   _nt_script_last_output_ptr(handlePtr: number): number;
   _nt_script_last_output_len(handlePtr: number): number;
@@ -379,6 +455,22 @@ interface EmscriptenStoryboardInstance extends EmscriptenMemoryRuntime {
     seedLen: number
   ): number;
   _nt_sb_apply_delta(handlePtr: number, deltaPtr: number, deltaLen: number): number;
+  _nt_sb_apply_op_compact(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint
+  ): number;
+  _nt_sb_apply_batch_compact(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number
+  ): number;
+  _nt_sb_apply_delta_compact(handlePtr: number, deltaPtr: number, deltaLen: number): number;
   _nt_sb_get_snapshot(handlePtr: number, indent: number): number;
   _nt_sb_last_output_ptr(handlePtr: number): number;
   _nt_sb_last_output_len(handlePtr: number): number;
@@ -406,6 +498,22 @@ interface EmscriptenTimelineInstance extends EmscriptenMemoryRuntime {
     seedLen: number
   ): number;
   _nt_tl_apply_delta(handlePtr: number, deltaPtr: number, deltaLen: number): number;
+  _nt_tl_apply_op_compact(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint
+  ): number;
+  _nt_tl_apply_batch_compact(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number
+  ): number;
+  _nt_tl_apply_delta_compact(handlePtr: number, deltaPtr: number, deltaLen: number): number;
   _nt_tl_get_snapshot(handlePtr: number, indent: number): number;
   _nt_tl_are_ops_independent(
     handlePtr: number,
@@ -440,6 +548,22 @@ interface EmscriptenExtraInstance extends EmscriptenMemoryRuntime {
     seedLen: number
   ): number;
   _nt_extra_apply_delta(handlePtr: number, deltaPtr: number, deltaLen: number): number;
+  _nt_extra_apply_op_compact(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint
+  ): number;
+  _nt_extra_apply_batch_compact(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number
+  ): number;
+  _nt_extra_apply_delta_compact(handlePtr: number, deltaPtr: number, deltaLen: number): number;
   _nt_extra_get_snapshot(handlePtr: number, indent: number): number;
   _nt_extra_apply_json_patch(
     handlePtr: number,
@@ -499,18 +623,52 @@ const handleRegistry: FinalizationRegistry<FinalizerToken> | null =
       })
     : null;
 
+const INT32_MIN = -2147483648;
+const INT32_MAX = 2147483647;
+
+const toWellFormedNative = (
+  String.prototype as { toWellFormed?: (this: string) => string }
+).toWellFormed;
+
+function toWellFormedString(text: string): string {
+  if (typeof toWellFormedNative === "function") {
+    return toWellFormedNative.call(text);
+  }
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < text.length) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          out += text[i] + text[i + 1];
+          i += 1;
+          continue;
+        }
+      }
+      out += "\uFFFD";
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      out += "\uFFFD";
+    } else {
+      out += text[i];
+    }
+  }
+  return out;
+}
+
 function withUtf8Buffer<T>(
   instance: EmscriptenMemoryRuntime,
   text: string,
   fn: (ptr: number, byteLen: number) => T
 ): T {
-  const byteLen = instance.lengthBytesUTF8(text);
+  const normalized = toWellFormedString(text);
+  const byteLen = instance.lengthBytesUTF8(normalized);
   const ptr = instance._malloc(byteLen + 1);
   if (ptr === 0) {
     throw new Error("WASM linear memory allocation failed");
   }
   try {
-    instance.stringToUTF8(text, ptr, byteLen + 1);
+    instance.stringToUTF8(normalized, ptr, byteLen + 1);
     return fn(ptr, byteLen);
   } finally {
     instance._free(ptr);
@@ -572,10 +730,30 @@ function readExtraOutput(instance: EmscriptenExtraInstance, handlePtr: number): 
 }
 
 function toNonNegativeBigInt(value: number, name: string): bigint {
-  if (!Number.isInteger(value) || value < 0) {
+  if (typeof value !== "number") {
+    throw new TypeError(`${name} must be a non-negative integer`);
+  }
+  if (!Number.isSafeInteger(value) || value < 0) {
     throw new RangeError(`${name} must be a non-negative safe integer`);
   }
   return BigInt(value);
+}
+
+function toInt32OrDefault(
+  value: number | undefined,
+  defaultVal: number,
+  name: string
+): number {
+  if (value === undefined) {
+    return defaultVal;
+  }
+  if (typeof value !== "number") {
+    throw new TypeError(`${name} must be an integer`);
+  }
+  if (!Number.isInteger(value) || value < INT32_MIN || value > INT32_MAX) {
+    throw new RangeError(`${name} must be a finite 32-bit integer`);
+  }
+  return value === 0 ? 0 : value;
 }
 
 function createSmokeWasmHandle(
@@ -628,7 +806,8 @@ function createSmokeWasmHandle(
       if (token.ptr === 0) {
         return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
       }
-      const status = instance._nt_doc_smoke_get_snapshot(token.ptr, indent);
+      const normalizedIndent = toInt32OrDefault(indent, 0, "indent");
+      const status = instance._nt_doc_smoke_get_snapshot(token.ptr, normalizedIndent);
       return { status, json: readSmokeOutput(instance, token.ptr) };
     },
 
@@ -654,12 +833,13 @@ function createSmokeWasmHandle(
       if (token.ptr === 0) {
         return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
       }
+      const normalizedIndent = toInt32OrDefault(indent, 0, "indent");
       return withUtf8Buffer(instance, jsonText, (jsonPtr, jsonLen) => {
         const status = instance._nt_doc_smoke_format_json(
           token.ptr,
           jsonPtr,
           jsonLen,
-          indent
+          normalizedIndent
         );
         return { status, json: readSmokeOutput(instance, token.ptr) };
       });
@@ -783,11 +963,77 @@ function createWorkflowWasmHandle(
       });
     },
 
+    applyOpCompact(
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0,
+      contractsJson = ""
+    ): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) =>
+          withUtf8Buffer(instance, contractsJson, (cPtr, cLen) => {
+            const status = instance._nt_wf_apply_op_compact(
+              token.ptr,
+              opPtr,
+              opLen,
+              seedPtr,
+              seedLen,
+              batchBig,
+              cPtr,
+              cLen
+            );
+            return { status, json: readWorkflowOutput(instance, token.ptr) };
+          })
+        )
+      );
+    },
+
+    applyBatchCompact(
+      opsJson: string,
+      idSeed: string,
+      contractsJson = ""
+    ): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) =>
+          withUtf8Buffer(instance, contractsJson, (cPtr, cLen) => {
+            const status = instance._nt_wf_apply_batch_compact(
+              token.ptr,
+              opsPtr,
+              opsLen,
+              seedPtr,
+              seedLen,
+              cPtr,
+              cLen
+            );
+            return { status, json: readWorkflowOutput(instance, token.ptr) };
+          })
+        )
+      );
+    },
+
+    applyDeltaCompact(deltaJson: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_wf_apply_delta_compact(token.ptr, dPtr, dLen);
+        return { status, json: readWorkflowOutput(instance, token.ptr) };
+      });
+    },
+
     getSnapshot(indent = 0): DocumentCoreCallResult {
       if (token.ptr === 0) {
         return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
       }
-      const status = instance._nt_wf_get_snapshot(token.ptr, indent);
+      const normalizedIndent = toInt32OrDefault(indent, 0, "indent");
+      const status = instance._nt_wf_get_snapshot(token.ptr, normalizedIndent);
       return { status, json: readWorkflowOutput(instance, token.ptr) };
     },
 
@@ -894,11 +1140,60 @@ function createScriptWasmHandle(
       });
     },
 
+    applyOpCompact(opJson: string, idSeed: string, batchOpIndex = 0): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_script_apply_op_compact(
+            token.ptr,
+            opPtr,
+            opLen,
+            seedPtr,
+            seedLen,
+            batchBig
+          );
+          return { status, json: readScriptOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyBatchCompact(opsJson: string, idSeed: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_script_apply_batch_compact(
+            token.ptr,
+            opsPtr,
+            opsLen,
+            seedPtr,
+            seedLen
+          );
+          return { status, json: readScriptOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyDeltaCompact(deltaJson: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_script_apply_delta_compact(token.ptr, dPtr, dLen);
+        return { status, json: readScriptOutput(instance, token.ptr) };
+      });
+    },
+
     getSnapshot(indent = 0): DocumentCoreCallResult {
       if (token.ptr === 0) {
         return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
       }
-      const status = instance._nt_script_get_snapshot(token.ptr, indent);
+      const normalizedIndent = toInt32OrDefault(indent, 0, "indent");
+      const status = instance._nt_script_get_snapshot(token.ptr, normalizedIndent);
       return { status, json: readScriptOutput(instance, token.ptr) };
     },
 
@@ -995,11 +1290,60 @@ function createStoryboardWasmHandle(
       });
     },
 
+    applyOpCompact(opJson: string, idSeed: string, batchOpIndex = 0): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_sb_apply_op_compact(
+            token.ptr,
+            opPtr,
+            opLen,
+            seedPtr,
+            seedLen,
+            batchBig
+          );
+          return { status, json: readStoryboardOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyBatchCompact(opsJson: string, idSeed: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_sb_apply_batch_compact(
+            token.ptr,
+            opsPtr,
+            opsLen,
+            seedPtr,
+            seedLen
+          );
+          return { status, json: readStoryboardOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyDeltaCompact(deltaJson: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_sb_apply_delta_compact(token.ptr, dPtr, dLen);
+        return { status, json: readStoryboardOutput(instance, token.ptr) };
+      });
+    },
+
     getSnapshot(indent = 0): DocumentCoreCallResult {
       if (token.ptr === 0) {
         return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
       }
-      const status = instance._nt_sb_get_snapshot(token.ptr, indent);
+      const normalizedIndent = toInt32OrDefault(indent, 0, "indent");
+      const status = instance._nt_sb_get_snapshot(token.ptr, normalizedIndent);
       return { status, json: readStoryboardOutput(instance, token.ptr) };
     },
 
@@ -1096,11 +1440,60 @@ function createTimelineWasmHandle(
       });
     },
 
+    applyOpCompact(opJson: string, idSeed: string, batchOpIndex = 0): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_tl_apply_op_compact(
+            token.ptr,
+            opPtr,
+            opLen,
+            seedPtr,
+            seedLen,
+            batchBig
+          );
+          return { status, json: readTimelineOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyBatchCompact(opsJson: string, idSeed: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_tl_apply_batch_compact(
+            token.ptr,
+            opsPtr,
+            opsLen,
+            seedPtr,
+            seedLen
+          );
+          return { status, json: readTimelineOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyDeltaCompact(deltaJson: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_tl_apply_delta_compact(token.ptr, dPtr, dLen);
+        return { status, json: readTimelineOutput(instance, token.ptr) };
+      });
+    },
+
     getSnapshot(indent = 0): DocumentCoreCallResult {
       if (token.ptr === 0) {
         return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
       }
-      const status = instance._nt_tl_get_snapshot(token.ptr, indent);
+      const normalizedIndent = toInt32OrDefault(indent, 0, "indent");
+      const status = instance._nt_tl_get_snapshot(token.ptr, normalizedIndent);
       return { status, json: readTimelineOutput(instance, token.ptr) };
     },
 
@@ -2079,11 +2472,60 @@ function createExtraWasmHandle(
       });
     },
 
+    applyOpCompact(opJson: string, idSeed: string, batchOpIndex = 0): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_extra_apply_op_compact(
+            token.ptr,
+            opPtr,
+            opLen,
+            seedPtr,
+            seedLen,
+            batchBig
+          );
+          return { status, json: readExtraOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyBatchCompact(opsJson: string, idSeed: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_extra_apply_batch_compact(
+            token.ptr,
+            opsPtr,
+            opsLen,
+            seedPtr,
+            seedLen
+          );
+          return { status, json: readExtraOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyDeltaCompact(deltaJson: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_extra_apply_delta_compact(token.ptr, dPtr, dLen);
+        return { status, json: readExtraOutput(instance, token.ptr) };
+      });
+    },
+
     getSnapshot(indent = 0): DocumentCoreCallResult {
       if (token.ptr === 0) {
         return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
       }
-      const status = instance._nt_extra_get_snapshot(token.ptr, indent);
+      const normalizedIndent = toInt32OrDefault(indent, 0, "indent");
+      const status = instance._nt_extra_get_snapshot(token.ptr, normalizedIndent);
       return { status, json: readExtraOutput(instance, token.ptr) };
     },
 
@@ -2262,6 +2704,7 @@ export async function loadExtraWasmCore(
       afterText: string,
       contextLines = 3
     ): DocumentCoreCallResult {
+      const normalizedContextLines = toInt32OrDefault(contextLines, 3, "contextLines");
       return runStatelessExtra(instance, "text-document", "", (ptr) =>
         withUtf8Buffer(instance, beforeText, (bPtr, bLen) =>
           withUtf8Buffer(instance, afterText, (aPtr, aLen) => {
@@ -2271,7 +2714,7 @@ export async function loadExtraWasmCore(
               bLen,
               aPtr,
               aLen,
-              contextLines
+              normalizedContextLines
             );
             return { status, json: readExtraOutput(instance, ptr) };
           })

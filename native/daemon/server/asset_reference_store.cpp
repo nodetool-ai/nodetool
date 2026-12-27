@@ -388,10 +388,40 @@ std::vector<UndoReferenceHit> requireAssetsUnreferenced(
 void pruneDocumentUndoReferences(
     sqlite3* db,
     const std::string& userId,
-    const std::vector<UndoReferenceHit>& undoHits) {
+    const std::vector<UndoReferenceHit>& undoHits,
+    std::unordered_set<std::string>* removedBlobHashesOut) {
     if (undoHits.empty() || !tableExists(db, "document_undo_entries")) return;
+    const auto collectRange = [&](const UndoReferenceHit& hit, std::string_view state, std::string_view cmp,
+                                  std::int64_t seqBound) {
+        if (removedBlobHashesOut == nullptr) return;
+        std::optional<std::filesystem::path> blobBase;
+        bool resolvedBase = false;
+        Statement q(db, std::string("SELECT kind, payload_format, forward_payload, inverse_payload "
+                                    "FROM document_undo_entries "
+                                    "WHERE user_id = ? AND kind = ? AND document_id = ? AND state = '") +
+                            std::string(state) + "' AND seq " + std::string(cmp) + " ?");
+        q.text(userId).text(hit.kind).text(hit.documentId).integer(seqBound);
+        while (q.row()) {
+            const savesql::Row r = q.all();
+            const std::string docKind = savesql::textOf(r, "kind");
+            const std::string fmt = savesql::textOf(r, "payload_format");
+            const std::filesystem::path* basePtr = nullptr;
+            if (fmt == "snapshot_ref" && (docKind == "image_document" || docKind == "sketch")) {
+                if (!resolvedBase) {
+                    blobBase = documentlive::resolveUndoBlobBaseForDoc(db, userId, hit.kind, hit.documentId);
+                    resolvedBase = true;
+                }
+                if (blobBase) basePtr = &*blobBase;
+            }
+            documentlive::collectUndoRowBlobHashes(docKind, fmt, savesql::textOf(r, "forward_payload"),
+                                                   savesql::textOf(r, "inverse_payload"), basePtr,
+                                                   *removedBlobHashesOut);
+        }
+        store::requireOk(db, q, "undo reference blob hash scan");
+    };
     for (const auto& hit : undoHits) {
         if (hit.maxAppliedSeq) {
+            collectRange(hit, "applied", "<=", *hit.maxAppliedSeq);
             Statement del(db, "DELETE FROM document_undo_entries "
                               "WHERE user_id = ? AND kind = ? AND document_id = ? AND state = 'applied' AND seq <= ?");
             if (!del.text(userId).text(hit.kind).text(hit.documentId).integer(*hit.maxAppliedSeq).done()) {
@@ -400,6 +430,7 @@ void pruneDocumentUndoReferences(
             }
         }
         if (hit.minUndoneSeq) {
+            collectRange(hit, "undone", ">=", *hit.minUndoneSeq);
             Statement del(db, "DELETE FROM document_undo_entries "
                               "WHERE user_id = ? AND kind = ? AND document_id = ? AND state = 'undone' AND seq >= ?");
             if (!del.text(userId).text(hit.kind).text(hit.documentId).integer(*hit.minUndoneSeq).done()) {

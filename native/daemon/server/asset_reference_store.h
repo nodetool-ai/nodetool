@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 struct sqlite3;
@@ -45,6 +46,7 @@ std::vector<UndoReferenceHit> requireAssetsUnreferenced(
 void pruneDocumentUndoReferences(
     sqlite3* db,
     const std::string& userId,
-    const std::vector<UndoReferenceHit>& undoHits);
+    const std::vector<UndoReferenceHit>& undoHits,
+    std::unordered_set<std::string>* removedBlobHashesOut = nullptr);
 
 } // namespace nodetool::daemon::server::assetmanage

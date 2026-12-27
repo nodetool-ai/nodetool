@@ -437,6 +437,21 @@ function finalizeExtraDocument(
   };
 }
 
+function sanitizeModel3dDeltaBlobHash(
+  payload: Record<string, unknown>
+): Record<string, unknown> {
+  if (!("blobSha256" in payload)) {
+    return payload;
+  }
+  const next: Record<string, unknown> = { ...payload };
+  const digest = next["blobSha256"];
+  delete next["blobSha256"];
+  if (isString(digest) && next["sceneHash"] === undefined) {
+    next["sceneHash"] = digest;
+  }
+  return next;
+}
+
 function mapTransitionResult(
   kind: SupportedNativeKind,
   res: DocumentCoreCallResult,
@@ -453,13 +468,19 @@ function mapTransitionResult(
         nextDocument: envelope["document"],
         nextDocumentJson: JSON.stringify(envelope["document"])
       };
-  const delta = isRecord(envelope["delta"])
-    ? (envelope["delta"] as DocumentDelta)
+  const rawDelta = isRecord(envelope["delta"]) ? envelope["delta"] : undefined;
+  const delta = rawDelta
+    ? ((kind === "model3d"
+        ? sanitizeModel3dDeltaBlobHash(rawDelta)
+        : rawDelta) as DocumentDelta)
     : undefined;
   const rawInverseDelta = isRecord(envelope["inverseDelta"])
     ? envelope["inverseDelta"]
     : { kind };
-  const inverseDelta: Record<string, unknown> = { ...rawInverseDelta };
+  const inverseDelta: Record<string, unknown> =
+    kind === "model3d"
+      ? sanitizeModel3dDeltaBlobHash(rawInverseDelta)
+      : { ...rawInverseDelta };
   // Preserve pre-edit baseline for coalesced `groupId` undo on unified-diff kinds
   // (`jsscript` / `text-document`), where a coalesced follow-up edit keeps the
   // first entry's `inverse_payload` intact while advancing the document text.
@@ -1265,8 +1286,10 @@ function composeExtraDeltas(
       if (meta && (Object.keys(meta.set).length > 0 || meta.unset.length > 0)) {
         composed["meta"] = meta;
       }
-      if (isString(next["blobSha256"])) {
-        composed["blobSha256"] = next["blobSha256"];
+      if (isString(next["sceneHash"])) {
+        composed["sceneHash"] = next["sceneHash"];
+      } else if (isString(next["blobSha256"])) {
+        composed["sceneHash"] = next["blobSha256"];
       }
       return JSON.stringify(composed);
     }

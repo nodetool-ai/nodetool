@@ -2578,8 +2578,12 @@ void carbonCriticalRegressions() {
     const std::string softLayerBytes = "SOFT_DELETED_LAYER_BYTES";
     const std::string softLayerHash = wire::sha256Hex(softLayerBytes);
     const std::string garbageHash = wire::sha256Hex("UNREFERENCED_GARBAGE");
+    const std::string freshStagedHash = wire::sha256Hex("FRESH_STAGED_LAYER_BYTES");
     { std::ofstream(blobDir / softLayerHash, std::ios::binary) << softLayerBytes; }
     { std::ofstream(blobDir / garbageHash, std::ios::binary) << "UNREFERENCED_GARBAGE"; }
+    { std::ofstream(blobDir / freshStagedHash, std::ios::binary) << "FRESH_STAGED_LAYER_BYTES"; }
+    // Backdate garbageHash past the 60s mtime grace window so it represents a stale orphan.
+    fs::last_write_time(blobDir / garbageHash, fs::file_time_type::clock::now() - std::chrono::seconds(120));
     const std::string deletedPayload = R"({"id":"sk-del","document":{"layers":[{"blobRef":"ntlayer:)" + softLayerHash + R"("}]}})";
     execSql(f.database,
             "INSERT INTO nodetool_deleted_documents (id, kind, document_id, user_id, project_id, name, payload, deleted_at, purge_at) VALUES ('" +
@@ -2629,7 +2633,8 @@ void carbonCriticalRegressions() {
                                bytes("TEMP_V1")).wait(),
                   "temp model3d commitPatch before delete");
     (void)okValue(client->call("assets.delete", {{"id", tempId}}).wait(), "trigger GC via asset delete");
-    require(!fs::exists(blobDir / garbageHash), "GC removed unreferenced garbage blob");
+    require(!fs::exists(blobDir / garbageHash), "GC removed expired (>60s) unreferenced garbage blob");
+    require(fs::exists(blobDir / freshStagedHash), "GC preserved freshly staged (0ms) unreferenced blob");
     require(fs::exists(blobDir / softLayerHash), "GC retained soft-deleted sketch ntlayer blob");
     require(fs::exists(blobDir / sh0) && fs::exists(blobDir / sh1), "GC retained blobSha256 snapshot_ref blobs");
     (void)okValue(client->call("documents.undo",
@@ -2678,6 +2683,186 @@ void carbonCriticalRegressions() {
     finish(f);
 }
 
+// 18. F1 & F6 regressions:
+//     - Freshly staged (0ms-old) `.nodetool/undo-blobs/<sha256>` survives concurrent GC triggered by
+//       another asset's delete or a non-blob workflow undo-cap prune, while blobs owned by deleted
+//       entries and expired (>60s) unknown orphans are swept cleanly.
+//     - Dangling `ntlayer:<missing-64-hex>` refs are rejected with Validation (`missing_undo_blob`)
+//       on `applyOp`, `applyBatch`, and `commitPatch` instead of committing a broken reference.
+void undoBlobToctouAndDanglingRef() {
+    const Fixture f = makeFixture("doclive-f1-f6", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string sketchId = hex32();
+    const std::string modelId = hex32();
+    const std::string wfId = hex32();
+    const std::string now = "2026-12-27T12:00:00.000Z";
+    const fs::path blobDir = f.folder("1") / ".nodetool" / "undo-blobs";
+    const fs::path oraPath = f.folder("1") / "Sketches" / "Toctou.sketch.ora";
+    const fs::path glbPath = f.folder("1") / "Models" / "Toctou.glb";
+    fs::create_directories(blobDir);
+    fs::create_directories(oraPath.parent_path());
+    fs::create_directories(glbPath.parent_path());
+    const std::string initOra = "ORA_TOCTOU_V0";
+    const std::string glbV0 = "GLB_TOCTOU_V0";
+    const std::string glbV1 = "GLB_TOCTOU_V1";
+    const std::string hV0 = wire::sha256Hex(glbV0);
+    const std::string hV1 = wire::sha256Hex(glbV1);
+    { std::ofstream(oraPath, std::ios::binary) << initOra; }
+    { std::ofstream(glbPath, std::ios::binary) << glbV0; }
+
+    execSql(f.database,
+            "INSERT INTO image_documents (id, user_id, project_id, name, width, height, background_color, document, "
+            "revision, file_path, file_hash, created_at, updated_at) VALUES ('" +
+                sketchId + "', '1', '" + projId + "', 'Toctou', 512, 512, '#ffffff', "
+                "'{\"sketch\":{\"version\":3,\"canvas\":{\"width\":512,\"height\":512,\"backgroundColor\":\"#ffffff\"},\"layers\":[],\"activeLayerId\":\"\",\"maskLayerId\":null},\"layerBindings\":[]}', "
+                "0, 'Sketches/Toctou.sketch.ora', '" + wire::sha256Hex(initOra) + "', '" + now + "', '" + now + "');");
+    execSql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, size, workspace_path, content_hash, revision, created_at, updated_at) VALUES ('" +
+                modelId + "', '1', '" + projId + "', 'Toctou.glb', 'model/gltf-binary', " +
+                std::to_string(glbV0.size()) + ", 'Models/Toctou.glb', '" + hV0 + "', 0, '" + now + "', '" + now + "');");
+    execSql(f.database,
+            "INSERT INTO nodetool_workflows (id, user_id, name, description, tags, graph, settings, access, project_id, schema_version, revision, created_at, updated_at) VALUES ('" +
+                wfId + "', '1', 'PruneFlow', '', '[]', '{\"nodes\":[],\"edges\":[]}', '{}', 'private', '" +
+                projId + "', 1, 0, '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+
+    // 1. Reject dangling ntlayer:<missing-64-hex> on applyOp, applyBatch, and commitPatch.
+    const std::string missingHash = wire::sha256Hex("NEVER_STAGED_LAYER");
+    const auto missingOp = client->call("documents.applyOp",
+                                        {{"kind", "image_document"},
+                                         {"id", sketchId},
+                                         {"op",
+                                          {{"op", "addLayer"},
+                                           {"layer",
+                                            {{"name", "Ghost"},
+                                             {"type", "raster"},
+                                             {"blobRef", "ntlayer:" + missingHash}}}}},
+                                         {"expectedRevision", 0},
+                                         {"mutationId", hex32()}}).wait();
+    require(!missingOp && missingOp.error().code == Errc::Invalid,
+            "applyOp rejects dangling ntlayer ref with Invalid (Validation)");
+    require(missingOp.error().message.find("missing undo blob") != std::string::npos,
+            "applyOp missing blob error reports missing undo blob");
+
+    const auto missingBatch = client->call("documents.applyBatch",
+                                           {{"kind", "image_document"},
+                                            {"id", sketchId},
+                                            {"ops",
+                                             {{{"op", "addLayer"},
+                                               {"layer",
+                                                {{"name", "GhostBatch"},
+                                                 {"type", "raster"},
+                                                 {"blobRef", "ntlayer:" + missingHash}}}}}},
+                                            {"expectedRevision", 0},
+                                            {"mutationId", hex32()}}).wait();
+    require(!missingBatch && missingBatch.error().code == Errc::Invalid,
+            "applyBatch rejects dangling ntlayer ref with Invalid (Validation)");
+
+    const std::string danglingPatchDoc =
+        R"({"sketch":{"version":3,"canvas":{"width":512,"height":512,"backgroundColor":"#ffffff"},"layers":[{"id":"l1","name":"GhostPatch","type":"raster","blobRef":"ntlayer:)" +
+        missingHash + R"("}],"activeLayerId":"l1","maskLayerId":null},"layerBindings":[]})";
+    const auto missingPatch = client->call("documents.commitPatch",
+                                           {{"kind", "image_document"},
+                                            {"id", sketchId},
+                                            {"expectedRevision", 0},
+                                            {"mutationId", hex32()},
+                                            {"payloadFormat", "patch"},
+                                            {"nextDocumentJson", danglingPatchDoc},
+                                            {"forwardPayload", "[]"},
+                                            {"inversePayload", "[]"}}).wait();
+    require(!missingPatch && missingPatch.error().code == Errc::Invalid,
+            "commitPatch rejects dangling ntlayer ref with Invalid (Validation)");
+
+    const Json snapAfterRefusals = decodeReply(okValue(
+        client->call("documents.getSnapshot", {{"kind", "image_document"}, {"id", sketchId}}).wait(),
+        "sketch snap after dangling refusals"));
+    require(snapAfterRefusals.at("revision") == 0, "dangling ref refusals left sketch revision unchanged");
+
+    // 2. Stage a 0ms-old ntlayer blob AND a >60s-old unknown orphan, then delete a model3d with snapshot_ref blobs.
+    const std::string freshBytes = "FRESH_STAGED_TOCTOU_BYTES";
+    const std::string freshHash = wire::sha256Hex(freshBytes);
+    const std::string staleOrphanBytes = "STALE_ORPHAN_BYTES";
+    const std::string staleOrphanHash = wire::sha256Hex(staleOrphanBytes);
+    { std::ofstream(blobDir / freshHash, std::ios::binary) << freshBytes; }
+    { std::ofstream(blobDir / staleOrphanHash, std::ios::binary) << staleOrphanBytes; }
+    fs::last_write_time(blobDir / staleOrphanHash, fs::file_time_type::clock::now() - std::chrono::seconds(120));
+
+    (void)okValue(client->call("documents.commitPatch",
+                               {{"kind", "model3d"},
+                                {"id", modelId},
+                                {"expectedRevision", 0},
+                                {"mutationId", hex32()},
+                                {"payloadFormat", "snapshot_ref"},
+                                {"forwardPayload", hV1},
+                                {"inversePayload", hV0}},
+                               bytes(glbV1)).wait(),
+                  "model3d commitPatch before delete");
+    require(fs::exists(blobDir / hV0) && fs::exists(blobDir / hV1), "model3d snapshot blobs stored");
+
+    // Also push an expired-cap workflow edit (F6): non-blob workflow undo prune must NOT sweep staleOrphanHash or freshHash.
+    std::string seedUndoSql = "BEGIN; UPDATE nodetool_workflows SET revision = 100 WHERE id = '" + wfId + "';";
+    for (int i = 1; i <= 100; ++i) {
+        seedUndoSql +=
+            "INSERT INTO document_undo_entries (id, kind, document_id, user_id, actor_user_id, seq, state, "
+            "mutation_id, base_revision, result_revision, label, actor_instance, payload_format, "
+            "forward_payload, inverse_payload, payload_bytes, created_at) VALUES ('" +
+            hex32() + "', 'workflow', '" + wfId + "', '1', '1', " + std::to_string(i) +
+            ", 'applied', '" + hex32() + "', " + std::to_string(i - 1) + ", " + std::to_string(i) +
+            ", 'seed', 'inst', 'delta', '{}', '{}', 4, '" + now + "');";
+    }
+    seedUndoSql += "COMMIT;";
+    execSql(f.database, seedUndoSql);
+    const Json contracts = {
+        {"nodetool.constant.String",
+         {{"properties", {{{"name", "value"}, {"type", {{"type", "str"}}}, {"default", ""}}}},
+          {"outputs", {{{"name", "output"}, {"type", {{"type", "str"}}}}}},
+          {"inline_fields", {"value"}},
+          {"input_fields", Json::array()},
+          {"supports_dynamic_inputs", false},
+          {"supports_dynamic_outputs", false}}},
+    };
+    const std::string wfMut = hex32();
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "workflow"},
+                                {"id", wfId},
+                                {"op",
+                                 {{"op", "addNode"},
+                                  {"node", {{"type", "nodetool.constant.String"}, {"data", {{"value", "x"}}}}}}},
+                                {"expectedRevision", 100},
+                                {"mutationId", wfMut},
+                                {"idSeed", wfMut},
+                                {"nodeTypeContracts", contracts}}).wait(),
+                  "workflow undo-cap prune without blobs");
+    require(fs::exists(blobDir / staleOrphanHash) && fs::exists(blobDir / freshHash),
+            "F6 non-blob workflow undo-cap prune skipped undo-blob directory GC");
+
+    // Delete model3d -> immediately sweeps its own dead blobs (hV0, hV1) + stale orphan (>60s), keeps freshHash (0ms)!
+    (void)okValue(client->call("assets.delete", {{"id", modelId}}).wait(), "delete model3d triggers scoped GC");
+    require(!fs::exists(blobDir / hV0) && !fs::exists(blobDir / hV1),
+            "deleted model3d snapshot blobs swept immediately");
+    require(!fs::exists(blobDir / staleOrphanHash), "expired (>60s) unknown orphan blob swept");
+    require(fs::exists(blobDir / freshHash), "freshly staged (0ms) blob survived concurrent asset delete GC");
+
+    // 3. Committing addLayer referencing the survived freshHash now succeeds.
+    const Json okLayer = decodeReply(okValue(client->call("documents.applyOp",
+                                                          {{"kind", "image_document"},
+                                                           {"id", sketchId},
+                                                           {"op",
+                                                            {{"op", "addLayer"},
+                                                             {"layer",
+                                                              {{"name", "Survived"},
+                                                               {"type", "raster"},
+                                                               {"blobRef", "ntlayer:" + freshHash}}}}},
+                                                           {"expectedRevision", 0},
+                                                           {"mutationId", hex32()}}).wait(),
+                                             "sketch addLayer succeeds with survived staged blob"));
+    require(okLayer.at("revision") == 1, "sketch revision advanced after staged blob commit");
+
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -2697,7 +2882,8 @@ int main(int argc, char** argv) try {
                                  {"application-live-e2e", applicationLiveEndToEnd},
                                  {"jsscript-live-e2e", jsscriptLiveEndToEnd},
                                  {"astra-r1-regressions", astraR1Regressions},
-                                 {"carbon-critical-regressions", carbonCriticalRegressions}});
+                                 {"carbon-critical-regressions", carbonCriticalRegressions},
+                                 {"undo-blob-toctou-and-dangling-ref", undoBlobToctouAndDanglingRef}});
 } catch (...) {
     return EXIT_FAILURE;
 }

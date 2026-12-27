@@ -810,7 +810,8 @@ Json runPatch(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op
 }
 
 Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op, std::string_view where,
-               assetmanage::AssetReferenceCheck::Ids& deletedAssets, std::set<std::string>& undoGcProjects) {
+               assetmanage::AssetReferenceCheck::Ids& deletedAssets, std::set<std::string>& undoGcProjects,
+               std::unordered_set<std::string>& undoGcHashes) {
     const std::string id = textMember(op, "id");
     const auto whereIt = op.find("where");
     const bool hasId = !id.empty();
@@ -906,6 +907,35 @@ Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& o
             }
         }
         for (const ChildCascade& child : desc.children) {
+            if (child.table == "document_undo_entries") {
+                std::string selSql = "SELECT kind, payload_format, forward_payload, inverse_payload FROM " +
+                                     child.table + " WHERE " + child.column + " = ?";
+                if (child.filterColumn && child.filterValue) {
+                    selSql += " AND " + *child.filterColumn + " = ?";
+                }
+                Statement q(ctx.db, selSql);
+                q.text(rowId);
+                if (child.filterColumn && child.filterValue) q.text(*child.filterValue);
+                std::optional<std::filesystem::path> blobBase;
+                bool resolvedBase = false;
+                while (q.row()) {
+                    const Row r = q.all();
+                    const std::string docKind = savesql::textOf(r, "kind");
+                    const std::string fmt = savesql::textOf(r, "payload_format");
+                    const std::filesystem::path* basePtr = nullptr;
+                    if (fmt == "snapshot_ref" && (docKind == "image_document" || docKind == "sketch")) {
+                        if (!resolvedBase) {
+                            blobBase = documentlive::resolveUndoBlobBaseForDoc(ctx.db, ctx.userId, docKind, rowId);
+                            resolvedBase = true;
+                        }
+                        if (blobBase) basePtr = &*blobBase;
+                    }
+                    documentlive::collectUndoRowBlobHashes(docKind, fmt, savesql::textOf(r, "forward_payload"),
+                                                           savesql::textOf(r, "inverse_payload"), basePtr,
+                                                           undoGcHashes);
+                }
+                store::requireOk(ctx.db, q, "child cascade undo blob scan");
+            }
             if (child.filterColumn && child.filterValue) {
                 Statement delChild(ctx.db, "DELETE FROM " + child.table + " WHERE " + child.column + " = ? AND " +
                                                *child.filterColumn + " = ?");
@@ -923,6 +953,21 @@ Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& o
             for (const char* histTable : {"document_undo_entries", "document_revision_deltas", "document_mutations"}) {
                 Statement hasTable(ctx.db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
                 if (!hasTable.text(histTable).row()) continue;
+                if (std::string_view(histTable) == "document_undo_entries") {
+                    Statement q(ctx.db, "SELECT kind, payload_format, forward_payload, inverse_payload "
+                                        "FROM document_undo_entries "
+                                        "WHERE kind IN ('model3d', 'text-document') AND document_id = ?");
+                    q.text(rowId);
+                    while (q.row()) {
+                        const Row r = q.all();
+                        documentlive::collectUndoRowBlobHashes(savesql::textOf(r, "kind"),
+                                                               savesql::textOf(r, "payload_format"),
+                                                               savesql::textOf(r, "forward_payload"),
+                                                               savesql::textOf(r, "inverse_payload"),
+                                                               nullptr, undoGcHashes);
+                    }
+                    store::requireOk(ctx.db, q, "asset live history undo blob scan");
+                }
                 Statement delHist(ctx.db, std::string("DELETE FROM ") + histTable +
                                               " WHERE kind IN ('model3d', 'text-document') AND document_id = ?");
                 if (!delHist.text(rowId).done()) refuseSqlWrite(ctx.db, desc, "live history delete");
@@ -1209,6 +1254,7 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
         Json results = Json::array();
         assetmanage::AssetReferenceCheck::Ids deletedAssets;
         std::set<std::string> undoGcProjects;
+        std::unordered_set<std::string> undoGcHashes;
         for (std::size_t i = 0; i < ops.size(); ++i) {
             const Ordered& op = ops[i];
             const std::string where = "ops[" + std::to_string(i) + "]";
@@ -1231,7 +1277,7 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
                     results.push_back(runPatch(ctx, desc, op, where, false));
                 } else if (hasDelete) {
                     const TableDescriptor& desc = resolveDescriptor(registry, textMember(op, "delete"), RowOperation::Delete, where);
-                    results.push_back(runDelete(ctx, desc, op, where, deletedAssets, undoGcProjects));
+                    results.push_back(runDelete(ctx, desc, op, where, deletedAssets, undoGcProjects, undoGcHashes));
                 } else if (hasReplaceRefs) {
                     results.push_back(runReplaceRefs(ctx, op, where));
                 } else {
@@ -1400,8 +1446,9 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
                 pruneDocumentMutations(db, database, request.userId);
                 prunedThisCommit = true;
             }
-            if (!undoGcProjects.empty()) {
-                (void)documentlive::sweepUnreferencedUndoBlobsForProjects(db, database, request.userId, undoGcProjects);
+            if (!undoGcProjects.empty() && !undoGcHashes.empty()) {
+                (void)documentlive::sweepUnreferencedUndoBlobsForProjects(db, database, request.userId,
+                                                                         undoGcProjects, {}, undoGcHashes);
             }
         } catch (...) { // NOLINT(bugprone-empty-catch): commit is already durable; journal cleanup & prune are best-effort
         }

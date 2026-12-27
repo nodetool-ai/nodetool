@@ -705,24 +705,9 @@ std::unordered_set<std::string> collectLiveUndoBlobHashes(sqlite3* db, const fs:
         Statement q(db, "SELECT kind, payload_format, forward_payload, inverse_payload FROM document_undo_entries");
         while (q.row()) {
             const Row r = q.all();
-            const std::string docKind = savesql::textOf(r, "kind");
-            const std::string fmt = savesql::textOf(r, "payload_format");
-            const std::string fwd = savesql::textOf(r, "forward_payload");
-            const std::string inv = savesql::textOf(r, "inverse_payload");
-            collectNtLayerHashes(fwd, live);
-            collectNtLayerHashes(inv, live);
-            if (fmt == "snapshot_ref") {
-                for (const std::string* payload : {&fwd, &inv}) {
-                    if (auto h = extractSnapshotBlobHash(*payload)) {
-                        live.insert(*h);
-                        if (docKind == "image_document" || docKind == "sketch") {
-                            if (const auto blobBytes = loadUndoBlob(blobBaseDir, *h)) {
-                                collectNtLayerHashes(*blobBytes, live);
-                            }
-                        }
-                    }
-                }
-            }
+            collectUndoRowBlobHashes(savesql::textOf(r, "kind"), savesql::textOf(r, "payload_format"),
+                                     savesql::textOf(r, "forward_payload"), savesql::textOf(r, "inverse_payload"),
+                                     &blobBaseDir, live);
         }
         store::requireOk(db, q, "undo blob GC scan");
     }
@@ -751,13 +736,28 @@ std::unordered_set<std::string> collectLiveUndoBlobHashes(sqlite3* db, const fs:
     return live;
 }
 
-bool dirHasCandidateUndoBlobs(const fs::path& dir) noexcept {
+bool dirHasSweepableUndoBlobs(const fs::path& dir,
+                              const std::unordered_set<std::string>& justRemovedHashes,
+                              std::chrono::seconds minAge) noexcept {
     std::error_code ec;
     if (!fs::is_directory(fs::symlink_status(dir, ec))) return false;
+    if (!justRemovedHashes.empty()) {
+        for (const std::string& h : justRemovedHashes) {
+            if (!isLowerHex64(h)) continue;
+            std::error_code stEc;
+            if (fs::is_regular_file(fs::symlink_status(dir / h, stEc)) && !stEc) return true;
+        }
+    }
+    const auto fileNow = fs::file_time_type::clock::now();
     for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-        const auto st = fs::symlink_status(it->path(), ec);
-        if (ec || !fs::is_regular_file(st)) continue;
-        if (isLowerHex64(wire::pathUtf8(it->path().filename()))) return true;
+        std::error_code stEc;
+        const auto st = fs::symlink_status(it->path(), stEc);
+        if (stEc || !fs::is_regular_file(st)) continue;
+        if (!isLowerHex64(wire::pathUtf8(it->path().filename()))) continue;
+        if (minAge.count() <= 0) return true;
+        std::error_code mtimeEc;
+        const auto mtime = fs::last_write_time(it->path(), mtimeEc);
+        if (!mtimeEc && mtime + minAge <= fileNow) return true;
     }
     return false;
 }
@@ -1048,7 +1048,30 @@ void appendRevisionDelta(sqlite3* db, std::string_view canonicalKind, const std:
     }
 }
 
-bool pruneUndoEntries(sqlite3* db, std::string_view canonicalKind, const std::string& docId) {
+struct UndoPruneResult {
+    bool prunedAny = false;
+    std::unordered_set<std::string> candidateBlobHashes;
+    bool mayAffectBlobs() const noexcept { return !candidateBlobHashes.empty(); }
+};
+
+const fs::path* resolveBlobBaseLazily(sqlite3* db, const fs::path& database, const std::string& userId,
+                                      const std::string& projectId, std::string_view docKind,
+                                      std::string_view payloadFormat,
+                                      std::optional<fs::path>& cachedBase, bool& attempted) {
+    if (payloadFormat != "snapshot_ref" || (docKind != "image_document" && docKind != "sketch")) {
+        return nullptr;
+    }
+    if (!attempted) {
+        const auto folder = store::folderOf(db, userId, projectId);
+        cachedBase = folder ? folder->folder : database.parent_path();
+        attempted = true;
+    }
+    return cachedBase ? &*cachedBase : nullptr;
+}
+
+void pruneUndoEntries(sqlite3* db, const fs::path& database, const std::string& userId,
+                      const std::string& projectId, std::string_view canonicalKind,
+                      const std::string& docId, UndoPruneResult& out) {
     const std::int64_t limit = undoLimitFor(canonicalKind);
     struct UndoMeta {
         std::string id;
@@ -1075,13 +1098,28 @@ bool pruneUndoEntries(sqlite3* db, std::string_view canonicalKind, const std::st
         totalBytes -= applied[dropCount].bytes;
         ++dropCount;
     }
+    std::optional<fs::path> cachedBase;
+    bool resolvedBase = false;
     for (std::size_t i = 0; i < dropCount; ++i) {
+        Statement rowQ(db, "SELECT kind, payload_format, forward_payload, inverse_payload "
+                           "FROM document_undo_entries WHERE id = ? LIMIT 1");
+        if (rowQ.text(applied[i].id).row()) {
+            const Row r = rowQ.all();
+            const std::string docKind = savesql::textOf(r, "kind");
+            const std::string fmt = savesql::textOf(r, "payload_format");
+            const fs::path* basePtr = resolveBlobBaseLazily(db, database, userId, projectId, docKind, fmt,
+                                                            cachedBase, resolvedBase);
+            collectUndoRowBlobHashes(docKind, fmt, savesql::textOf(r, "forward_payload"),
+                                     savesql::textOf(r, "inverse_payload"), basePtr, out.candidateBlobHashes);
+        }
+        store::requireOk(db, rowQ, "undo prune blob scan");
+
         Statement del(db, "DELETE FROM document_undo_entries WHERE id = ?");
         if (!del.text(applied[i].id).done()) {
             throw store::refuse(ErrorCode::Internal, std::string("failed pruning undo entry: ") + sqlite3_errmsg(db));
         }
+        out.prunedAny = true;
     }
-    return dropCount > 0;
 }
 
 Ordered buildExtraReplaceOp(ExtraDocumentKind kind, const Ordered& afterDoc) {
@@ -1140,25 +1178,45 @@ std::optional<Ordered> extractJsonPatchOpsArray(std::string_view payload) {
     return std::nullopt;
 }
 
-bool pushUndoEntry(sqlite3* db, std::string_view canonicalKind, const std::string& docId,
-                   const std::string& ownerUserId, const std::string& actorUserId,
-                   const std::string& actorInstance, const std::string& mutationId,
-                   std::int64_t baseRev, std::int64_t resultRev, const std::string& label,
-                   const std::string& groupId, std::string_view payloadFormat,
-                   const std::string& forwardPayload, const std::string& inversePayload,
-                   const std::string& nowIso,
-                   const Ordered* beforeDoc = nullptr,
-                   const Ordered* afterDoc = nullptr,
-                   const std::string* beforeText = nullptr,
-                   const std::string* afterText = nullptr) {
-    bool prunedRows = false;
-    // 1. Clear redo branch.
+UndoPruneResult pushUndoEntry(sqlite3* db, const fs::path& database, const std::string& projectId,
+                              std::string_view canonicalKind, const std::string& docId,
+                              const std::string& ownerUserId, const std::string& actorUserId,
+                              const std::string& actorInstance, const std::string& mutationId,
+                              std::int64_t baseRev, std::int64_t resultRev, const std::string& label,
+                              const std::string& groupId, std::string_view payloadFormat,
+                              const std::string& forwardPayload, const std::string& inversePayload,
+                              const std::string& nowIso,
+                              const Ordered* beforeDoc = nullptr,
+                              const Ordered* afterDoc = nullptr,
+                              const std::string* beforeText = nullptr,
+                              const std::string* afterText = nullptr) {
+    UndoPruneResult out;
+    std::optional<fs::path> cachedBase;
+    bool resolvedBase = false;
+    // 1. Collect any blob hashes referenced by the undone redo branch, then clear it only if present.
     {
-        Statement clearRedo(db, "DELETE FROM document_undo_entries WHERE kind = ? AND document_id = ? AND state = 'undone'");
-        if (!clearRedo.text(std::string(canonicalKind)).text(docId).done()) {
-            throw store::refuse(ErrorCode::Internal, std::string("failed clearing redo branch: ") + sqlite3_errmsg(db));
+        bool hasUndone = false;
+        Statement undoneQ(db, "SELECT kind, payload_format, forward_payload, inverse_payload "
+                              "FROM document_undo_entries WHERE kind = ? AND document_id = ? AND state = 'undone'");
+        undoneQ.text(std::string(canonicalKind)).text(docId);
+        while (undoneQ.row()) {
+            hasUndone = true;
+            const Row r = undoneQ.all();
+            const std::string docKind = savesql::textOf(r, "kind");
+            const std::string fmt = savesql::textOf(r, "payload_format");
+            const fs::path* basePtr = resolveBlobBaseLazily(db, database, ownerUserId, projectId, docKind, fmt,
+                                                            cachedBase, resolvedBase);
+            collectUndoRowBlobHashes(docKind, fmt, savesql::textOf(r, "forward_payload"),
+                                     savesql::textOf(r, "inverse_payload"), basePtr, out.candidateBlobHashes);
         }
-        if (sqlite3_changes(db) > 0) prunedRows = true;
+        store::requireOk(db, undoneQ, "redo branch blob scan");
+        if (hasUndone) {
+            Statement clearRedo(db, "DELETE FROM document_undo_entries WHERE kind = ? AND document_id = ? AND state = 'undone'");
+            if (!clearRedo.text(std::string(canonicalKind)).text(docId).done()) {
+                throw store::refuse(ErrorCode::Internal, std::string("failed clearing redo branch: ") + sqlite3_errmsg(db));
+            }
+            if (sqlite3_changes(db) > 0) out.prunedAny = true;
+        }
     }
 
     // 2. Check 500 ms coalescing for matching (actor_user_id, actor_instance, group_id).
@@ -1372,7 +1430,12 @@ bool pushUndoEntry(sqlite3* db, std::string_view canonicalKind, const std::strin
                     composedInverse = savesql::textOf(prev, "inverse_payload");
                     canCoalesce = true;
                     // Intermediate snapshot blob replaced by newer forward snapshot may now be unreferenced.
-                    prunedRows = true;
+                    const fs::path* basePtr = resolveBlobBaseLazily(db, database, ownerUserId, projectId,
+                                                                    canonicalKind, prevFormat, cachedBase, resolvedBase);
+                    collectUndoRowBlobHashes(canonicalKind, prevFormat, savesql::textOf(prev, "forward_payload"),
+                                             savesql::textOf(prev, "inverse_payload"), basePtr,
+                                             out.candidateBlobHashes);
+                    out.prunedAny = true;
                 }
                 if (canCoalesce) {
                     const std::int64_t payloadBytes = static_cast<std::int64_t>(composedForward.size() + composedInverse.size());
@@ -1439,8 +1502,8 @@ bool pushUndoEntry(sqlite3* db, std::string_view canonicalKind, const std::strin
         }
     }
 
-    if (pruneUndoEntries(db, canonicalKind, docId)) prunedRows = true;
-    return prunedRows;
+    pruneUndoEntries(db, database, ownerUserId, projectId, canonicalKind, docId, out);
+    return out;
 }
 
 std::optional<RowWriteOutcome> checkIdempotentMutation(sqlite3* db, std::string_view canonicalKind,
@@ -1777,7 +1840,8 @@ void mapExtraCoreFailure(const nodetool::document_cores::extras::ExtraOpOutcome&
                         std::move(data));
 }
 
-void persistImageDocumentRow(sqlite3* db, const Row& priorRow, const std::string& userId, const std::string& docId,
+void persistImageDocumentRow(sqlite3* db, const fs::path& database, const Row& priorRow,
+                             const std::string& userId, const std::string& docId,
                              const Ordered& nextDoc, std::int64_t nextRev, const std::string& nextUpdatedAt) {
     const std::string serialized = savejson::stringify(nextDoc, 0);
     // Validate sketch constraints (no inline base64 data: URLs, strict ntlayer:<64-hex> blobRefs).
@@ -1785,6 +1849,36 @@ void persistImageDocumentRow(sqlite3* db, const Row& priorRow, const std::string
     const auto initRes = validator.init(serialized);
     if (!initRes.ok) {
         mapExtraCoreFailure(initRes);
+    }
+
+    // F1b: refuse committing newly introduced dangling ntlayer:<sha256> refs whose blob files are missing.
+    std::unordered_set<std::string> nextBlobHashes;
+    collectNtLayerHashes(serialized, nextBlobHashes);
+    if (!nextBlobHashes.empty()) {
+        std::unordered_set<std::string> priorBlobHashes;
+        collectNtLayerHashes(savesql::textOf(priorRow, "document"), priorBlobHashes);
+        bool hasNewRef = false;
+        for (const std::string& hash : nextBlobHashes) {
+            if (!priorBlobHashes.contains(hash)) {
+                hasNewRef = true;
+                break;
+            }
+        }
+        if (hasNewRef) {
+            const std::string projectId = store::answeredProject(userId, savesql::textOf(priorRow, "project_id"));
+            const auto folder = store::folderOf(db, userId, projectId);
+            const fs::path dir = undoBlobDir(folder ? folder->folder : database.parent_path());
+            for (const std::string& hash : nextBlobHashes) {
+                if (priorBlobHashes.contains(hash)) continue;
+                std::error_code ec;
+                const auto st = fs::symlink_status(dir / hash, ec);
+                if (ec || !fs::is_regular_file(st)) {
+                    throw store::refuse(ErrorCode::Validation,
+                                        "missing undo blob for ntlayer:" + hash,
+                                        {{"code", "missing_undo_blob"}, {"blobHash", hash}});
+                }
+            }
+        }
     }
 
     const Ordered& root = (nextDoc.contains("sketch") && nextDoc["sketch"].is_object()) ? nextDoc["sketch"] : nextDoc;
@@ -1989,8 +2083,8 @@ void updateAuthoritativeRow(sqlite3* db, const LoadedDoc& loaded, const std::str
     }
 }
 
-void persistColumnDocumentRow(sqlite3* db, const LoadedDoc& loaded, const std::string& userId,
-                              const std::string& nextDocJson, std::int64_t nextRev,
+void persistColumnDocumentRow(sqlite3* db, const fs::path& database, const LoadedDoc& loaded,
+                              const std::string& userId, const std::string& nextDocJson, std::int64_t nextRev,
                               const std::string& nextUpdatedAt, const std::string& actorInstance) {
     if (loaded.kind == "workflow") {
         const Ordered parsed = parseOrderedStrictOrCorrupt(nextDocJson, "workflow document");
@@ -2029,7 +2123,7 @@ void persistColumnDocumentRow(sqlite3* db, const LoadedDoc& loaded, const std::s
         if (!parsed.is_object()) {
             throw store::refuse(ErrorCode::Validation, "image_document document must be a JSON object");
         }
-        persistImageDocumentRow(db, loaded.row, userId, loaded.id, parsed, nextRev, nextUpdatedAt);
+        persistImageDocumentRow(db, database, loaded.row, userId, loaded.id, parsed, nextRev, nextUpdatedAt);
         return;
     }
     // CPP-125: persist row-backed metadata columns for application (name, description) and jsscript (name).
@@ -2527,11 +2621,11 @@ void persistExtraCoreDocument(sqlite3* db, const fs::path& database, const Folde
                               std::shared_ptr<filebatch::Hooks> hooks) {
     switch (extraKind) {
         case ExtraDocumentKind::ImageDocument:
-            persistImageDocumentRow(db, loaded.row, userId, loaded.id, nextDoc, nextRev, nextUpdatedAt);
+            persistImageDocumentRow(db, database, loaded.row, userId, loaded.id, nextDoc, nextRev, nextUpdatedAt);
             return;
         case ExtraDocumentKind::Application:
         case ExtraDocumentKind::JsScript:
-            persistColumnDocumentRow(db, loaded, userId, savejson::stringify(nextDoc, 0), nextRev, nextUpdatedAt, actorInstance);
+            persistColumnDocumentRow(db, database, loaded, userId, savejson::stringify(nextDoc, 0), nextRev, nextUpdatedAt, actorInstance);
             return;
         case ExtraDocumentKind::Game: {
             const std::string bytes = savejson::stringify(nextDoc, 0);
@@ -2914,8 +3008,8 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
         }
 
         const bool deltaOmitted = forwardDelta.size() > kMaxInlineDeltaBytes;
-        const bool prunedUndo = pushUndoEntry(
-            db, kind, loaded.id, request.userId, request.userId, actorInstance, mutationId,
+        const UndoPruneResult prunedUndo = pushUndoEntry(
+            db, database, loaded.projectId, kind, loaded.id, request.userId, request.userId, actorInstance, mutationId,
             loaded.revision, nextRev, label, groupId, "delta", forwardDelta, inverseDelta, nextUpdatedAt,
             beforeDocForCoalesce, afterDocForCoalesce);
         appendRevisionDelta(db, kind, loaded.id, request.userId, loaded.revision, nextRev, "apply",
@@ -2948,8 +3042,9 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             }
             preparedFiles.reset();
         }
-        if (prunedUndo) {
-            (void)sweepUnreferencedUndoBlobs(db, database, request.userId, loaded.projectId, false);
+        if (prunedUndo.mayAffectBlobs()) {
+            (void)sweepUnreferencedUndoBlobs(db, database, request.userId, loaded.projectId, false,
+                                             prunedUndo.candidateBlobHashes);
         }
 
         RowWriteOutcome out;
@@ -3240,13 +3335,13 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
                 effectiveInversePayload = formatSnapshotPayload(inversePayload, storedBeforeHash);
                 effectiveForwardPayload = formatSnapshotPayload(forwardPayload, storedAfterHash);
             }
-            persistColumnDocumentRow(db, loaded, request.userId, serializedNext, nextRev, nextUpdatedAt, actorInstance);
+            persistColumnDocumentRow(db, database, loaded, request.userId, serializedNext, nextRev, nextUpdatedAt, actorInstance);
         }
 
         const std::size_t deltaBytes = rawDeltaJson ? rawDeltaJson->size() : 0U;
         const bool deltaOmitted = rawDeltaJson.has_value() && deltaBytes > kMaxInlineDeltaBytes;
-        const bool prunedUndo = pushUndoEntry(
-            db, kind, loaded.id, request.userId, request.userId, actorInstance, mutationId,
+        const UndoPruneResult prunedUndo = pushUndoEntry(
+            db, database, loaded.projectId, kind, loaded.id, request.userId, request.userId, actorInstance, mutationId,
             loaded.revision, nextRev, label, groupId, payloadFormat, effectiveForwardPayload, effectiveInversePayload,
             nextUpdatedAt, nullptr, nullptr, beforeTextForCoalesce, afterTextForCoalesce);
         appendRevisionDelta(db, kind, loaded.id, request.userId, loaded.revision, nextRev, "apply",
@@ -3278,8 +3373,9 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
             }
             preparedFiles.reset();
         }
-        if (prunedUndo) {
-            (void)sweepUnreferencedUndoBlobs(db, database, request.userId, loaded.projectId, false);
+        if (prunedUndo.mayAffectBlobs()) {
+            (void)sweepUnreferencedUndoBlobs(db, database, request.userId, loaded.projectId, false,
+                                             prunedUndo.candidateBlobHashes);
         }
 
         RowWriteOutcome out;
@@ -3539,7 +3635,7 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
                 const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
                 const Ordered nextDoc = applyJsonPatchPayload(currentDoc, applyPayload);
                 const std::string serialized = savejson::stringify(nextDoc, 0);
-                persistColumnDocumentRow(db, loaded, request.userId, serialized, nextRev, nextUpdatedAt, actorInstance);
+                persistColumnDocumentRow(db, database, loaded, request.userId, serialized, nextRev, nextUpdatedAt, actorInstance);
             }
         } else if (payloadFormat == "snapshot_ref") {
             // CPP-68: snapshot_ref undo/redo payloads cannot be applied directly by document cores; omit inline delta.
@@ -3572,7 +3668,7 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
                 if (!restored.is_object()) {
                     throw store::refuse(ErrorCode::Corrupt, "undo snapshot blob is not valid JSON");
                 }
-                persistColumnDocumentRow(db, loaded, request.userId, savejson::stringify(restored, 0), nextRev, nextUpdatedAt, actorInstance);
+                persistColumnDocumentRow(db, database, loaded, request.userId, savejson::stringify(restored, 0), nextRev, nextUpdatedAt, actorInstance);
             }
         } else {
             throw store::refuse(ErrorCode::Unsupported, "unsupported undo payload_format: " + payloadFormat);
@@ -4197,10 +4293,32 @@ void appendLegacyRevisionDelta(sqlite3* db, std::string_view canonicalKind, cons
                         mutationId, actorInstance, std::nullopt, true, 0, createdAt);
 }
 
+void collectUndoRowBlobHashes(std::string_view docKind, std::string_view payloadFormat,
+                              std::string_view forwardPayload, std::string_view inversePayload,
+                              const fs::path* blobBaseDir,
+                              std::unordered_set<std::string>& out) {
+    collectNtLayerHashes(forwardPayload, out);
+    collectNtLayerHashes(inversePayload, out);
+    if (payloadFormat == "snapshot_ref") {
+        for (const std::string_view payload : {forwardPayload, inversePayload}) {
+            if (auto h = extractSnapshotBlobHash(payload)) {
+                out.insert(*h);
+                if (blobBaseDir != nullptr && (docKind == "image_document" || docKind == "sketch")) {
+                    if (const auto blobBytes = loadUndoBlob(*blobBaseDir, *h)) {
+                        collectNtLayerHashes(*blobBytes, out);
+                    }
+                }
+            }
+        }
+    }
+}
+
 std::size_t sweepUnreferencedUndoBlobsForProjects(sqlite3* db, const fs::path& database,
                                                   const std::string& userId,
                                                   const std::set<std::string>& projectIds,
-                                                  const std::set<std::string>& alreadyLockedProjects) {
+                                                  const std::set<std::string>& alreadyLockedProjects,
+                                                  const std::unordered_set<std::string>& justRemovedHashes,
+                                                  std::chrono::seconds minAge) {
     if (projectIds.empty()) return 0;
 
     struct TargetDir {
@@ -4215,7 +4333,7 @@ std::size_t sweepUnreferencedUndoBlobsForProjects(sqlite3* db, const fs::path& d
         const fs::path dir = undoBlobDir(folder ? folder->folder : database.parent_path());
         const std::string key = wire::pathUtf8(dir.lexically_normal());
         if (!seenDirs.insert(key).second) continue;
-        if (!dirHasCandidateUndoBlobs(dir)) continue;
+        if (!dirHasSweepableUndoBlobs(dir, justRemovedHashes, minAge)) continue;
         targets.push_back({folder ? folder->projectId : std::string(), dir});
     }
     if (targets.empty()) return 0;
@@ -4228,7 +4346,7 @@ std::size_t sweepUnreferencedUndoBlobsForProjects(sqlite3* db, const fs::path& d
                          std::chrono::steady_clock::now() + std::chrono::seconds(5));
             if (!lock->held()) continue;
         }
-        if (!dirHasCandidateUndoBlobs(target.dir)) continue;
+        if (!dirHasSweepableUndoBlobs(target.dir, justRemovedHashes, minAge)) continue;
 
         // CPP-63: abort the entire sweep on any SQLite scan error rather than deleting still-referenced blobs.
         std::unordered_set<std::string> liveHashes;
@@ -4237,6 +4355,23 @@ std::size_t sweepUnreferencedUndoBlobsForProjects(sqlite3* db, const fs::path& d
         } catch (const std::exception&) {
             continue;
         }
+
+        // Immediately unlink dead blobs known to have been unreferenced by the caller's prune/delete.
+        for (const std::string& h : justRemovedHashes) {
+            if (!isLowerHex64(h) || liveHashes.contains(h)) continue;
+            const fs::path p = target.dir / h;
+            std::error_code stEc;
+            const auto st = fs::symlink_status(p, stEc);
+            if (stEc || !fs::is_regular_file(st)) continue;
+            std::error_code rmEc;
+            if (fs::remove(p, rmEc) && !rmEc) {
+                ++sweptTotal;
+            }
+        }
+
+        // Sweep unknown unreferenced blobs only after `minAge` has elapsed so freshly staged
+        // blobs from Node (before commit) are never deleted by a concurrent GC sweep.
+        const auto fileNow = fs::file_time_type::clock::now();
         std::error_code ec;
         for (auto it = fs::directory_iterator(target.dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
             std::error_code stEc;
@@ -4244,7 +4379,12 @@ std::size_t sweepUnreferencedUndoBlobsForProjects(sqlite3* db, const fs::path& d
             if (stEc || !fs::is_regular_file(st)) continue;
             const std::string name = wire::pathUtf8(it->path().filename());
             if (!isLowerHex64(name)) continue;
-            if (liveHashes.contains(name)) continue;
+            if (liveHashes.contains(name) || justRemovedHashes.contains(name)) continue;
+            if (minAge.count() > 0) {
+                std::error_code mtimeEc;
+                const auto mtime = fs::last_write_time(it->path(), mtimeEc);
+                if (mtimeEc || mtime + minAge > fileNow) continue;
+            }
             std::error_code rmEc;
             if (fs::remove(it->path(), rmEc) && !rmEc) {
                 ++sweptTotal;
@@ -4256,7 +4396,9 @@ std::size_t sweepUnreferencedUndoBlobsForProjects(sqlite3* db, const fs::path& d
 
 std::size_t sweepUnreferencedUndoBlobs(sqlite3* db, const fs::path& database,
                                        const std::string& userId, const std::string& projectId,
-                                       bool folderLockAlreadyHeld) {
+                                       bool folderLockAlreadyHeld,
+                                       const std::unordered_set<std::string>& justRemovedHashes,
+                                       std::chrono::seconds minAge) {
     std::set<std::string> alreadyLocked;
     if (folderLockAlreadyHeld) {
         if (const auto folder = store::folderOf(db, userId, projectId)) {
@@ -4265,7 +4407,8 @@ std::size_t sweepUnreferencedUndoBlobs(sqlite3* db, const fs::path& database,
             alreadyLocked.insert(projectId);
         }
     }
-    return sweepUnreferencedUndoBlobsForProjects(db, database, userId, {projectId}, alreadyLocked);
+    return sweepUnreferencedUndoBlobsForProjects(db, database, userId, {projectId}, alreadyLocked,
+                                                 justRemovedHashes, minAge);
 }
 
 // ---- Shared Cross-Store Helpers (CPP-61, CPP-64, CPP-66, CPP-124, CPP-140) --

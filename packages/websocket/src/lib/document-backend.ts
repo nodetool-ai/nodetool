@@ -59,6 +59,7 @@ import {
   type DocumentDaemonClient,
   type DocumentPatchReducerRegistry,
   type LiveDocumentRow,
+  type PreparedLiveMutation,
   type StoredDocumentMutation,
   type StoredUndoEntry,
   type WorkspaceDocumentPersistenceAdapter,
@@ -106,6 +107,7 @@ import {
   getDbType,
   getPortableDb,
   imageDocuments,
+  inTransaction,
   isDaemonDb,
   jsScripts,
   lockAccessEpochs,
@@ -169,6 +171,7 @@ import {
   gcUnreferencedUndoBlobs,
   pinUndoBlobHashes,
   resolveUndoBlobStoreForProject,
+  sha256HexOfBytes,
   withUndoBlobProjectLock,
   type GcUnreferencedUndoBlobsResult,
   type UndoBlobStore
@@ -778,6 +781,65 @@ interface ActiveLiveOwnerContext {
   projectId?: string;
 }
 
+type PreparedMutationToken =
+  | { readonly kind: "none" }
+  | { readonly kind: "image_document" }
+  | {
+      readonly kind: "game";
+      readonly versionId: string;
+    }
+  | {
+      readonly kind: "model3d";
+      readonly nextHash?: string;
+      readonly nextSize?: number;
+    }
+  | {
+      readonly kind: "text-document";
+      readonly nextHash: string;
+      readonly nextSize: number;
+    };
+
+function asPreparedMutationToken(raw: unknown): PreparedMutationToken | null {
+  if (!isRecord(raw) || typeof raw["kind"] !== "string") {
+    return null;
+  }
+  const kind = raw["kind"];
+  if (
+    kind === "none" ||
+    kind === "image_document" ||
+    kind === "game" ||
+    kind === "model3d" ||
+    kind === "text-document"
+  ) {
+    return raw as unknown as PreparedMutationToken;
+  }
+  return null;
+}
+
+/**
+ * Wrap an `UndoBlobStore` so every `writeUndoBlob` synchronously pins its
+ * SHA-256 hash *before* writing bytes to storage. Used on fallback paths that
+ * are already inside an open DB transaction where acquiring
+ * `withUndoBlobProjectLock` would invert lock order against GC.
+ */
+function createPinningUndoBlobStore(
+  store: UndoBlobStore,
+  userId: string,
+  projectId: string,
+  unpins: Array<() => void>
+): UndoBlobStore {
+  return {
+    async writeUndoBlob(bytes: Uint8Array): Promise<string> {
+      const sha256 = sha256HexOfBytes(bytes);
+      unpins.push(pinUndoBlobHashes(userId, projectId, [sha256]));
+      return store.writeUndoBlob(bytes);
+    },
+    readUndoBlob: (sha256) => store.readUndoBlob(sha256),
+    deleteUndoBlob: (sha256) => store.deleteUndoBlob(sha256),
+    listUndoBlobHashes: () => store.listUndoBlobHashes()
+  };
+}
+
 /**
  * Production Drizzle persistence adapter for `WorkspaceDocumentBackend`.
  * Uses `getPortableDb()` and Drizzle query builders so every read, write,
@@ -803,6 +865,7 @@ export class DrizzleDocumentPersistence
   >();
   private readonly activeOwner = new AsyncLocalStorage<ActiveLiveOwnerContext>();
   private readonly suppressAutoGc = new AsyncLocalStorage<boolean>();
+  private readonly heldFileLocks = new AsyncLocalStorage<Set<string>>();
   private readonly fileLocks = new Map<string, Promise<void>>();
   private readonly dirtyMaterializeTimers = new Map<
     string,
@@ -816,6 +879,10 @@ export class DrizzleDocumentPersistence
     fn: () => Promise<T>
   ): Promise<T> {
     const key = `${kind}:${id}`;
+    const held = this.heldFileLocks.getStore();
+    if (held?.has(key)) {
+      return fn();
+    }
     const prev = this.fileLocks.get(key) ?? Promise.resolve();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -824,14 +891,24 @@ export class DrizzleDocumentPersistence
     const chained = prev.catch(() => undefined).then(() => gate);
     this.fileLocks.set(key, chained);
     await prev.catch(() => undefined);
+    const nextHeld = new Set(held);
+    nextHeld.add(key);
     try {
-      return await fn();
+      return await this.heldFileLocks.run(nextHeld, fn);
     } finally {
       release();
       if (this.fileLocks.get(key) === chained) {
         this.fileLocks.delete(key);
       }
     }
+  }
+
+  async withDocumentMutationLock<T>(
+    kind: LiveDocumentKind,
+    id: string,
+    run: () => Promise<T>
+  ): Promise<T> {
+    return this.withDocumentFileLock(kind, id, run);
   }
 
   private scheduleDirtyMaterialization(
@@ -1156,6 +1233,396 @@ export class DrizzleDocumentPersistence
       );
     }
     return rows[0].id;
+  }
+
+  /**
+   * DB-only row header read for verifying revision, ownership, and project scope
+   * inside `withTransaction` without touching workspace files.
+   */
+  async loadRowHeader(
+    kind: LiveDocumentKind,
+    rawId: string
+  ): Promise<LiveDocumentRow | null> {
+    if (kind !== "game" && kind !== "model3d" && kind !== "text-document") {
+      return this.loadRow(kind, rawId);
+    }
+    const id = await this.resolveIdForKind(kind, rawId);
+    if (id === null) {
+      return null;
+    }
+    const db = getPortableDb();
+    if (kind === "game") {
+      const [row] = await db
+        .select()
+        .from(games)
+        .where(eq(games.id, id))
+        .limit(1);
+      if (!row) return null;
+      const projectId = answeredProjectId(row.user_id, row.project_id);
+      this.recordActiveOwner(row.user_id, projectId);
+      return {
+        id: row.id,
+        kind,
+        userId: row.user_id,
+        projectId,
+        revision: row.revision ?? 0,
+        updatedAt: row.updated_at,
+        schemaVersion: 1,
+        document: {},
+        rawRow: row
+      };
+    }
+    const [row] = await db
+      .select()
+      .from(assets)
+      .where(eq(assets.id, id))
+      .limit(1);
+    if (!row) return null;
+    const projectId = answeredProjectId(row.user_id, row.project_id);
+    this.recordActiveOwner(row.user_id, projectId);
+    return {
+      id: row.id,
+      kind,
+      userId: row.user_id,
+      projectId,
+      revision: row.revision ?? 0,
+      updatedAt: row.updated_at,
+      schemaVersion: 1,
+      document: {
+        id: row.id,
+        user_id: row.user_id,
+        project_id: projectId,
+        name: row.name,
+        content_type: row.content_type,
+        metadata: row.metadata ?? null,
+        workspace_path: row.workspace_path,
+        content_hash: row.content_hash
+      },
+      rawRow: new Asset(row as Record<string, unknown>)
+    };
+  }
+
+  /**
+   * Stage undo-blob externalization, content-addressed blob writes + pinning
+   * (acquiring and releasing `withUndoBlobProjectLock` strictly before any DB
+   * transaction opens), and workspace file writes with rollback compensation.
+   */
+  async prepareMutation(
+    args: CommitLiveMutationArgs
+  ): Promise<PreparedLiveMutation> {
+    const db = getPortableDb();
+    const unpins: Array<() => void> = [];
+    const rollbackActions: Array<() => Promise<void>> = [];
+    const commitActions: Array<(result: CommitLiveMutationResult) => Promise<void>> = [];
+    let rolledBack = false;
+    let committed = false;
+
+    const releaseAllPins = (): void => {
+      while (unpins.length > 0) {
+        unpins.pop()!();
+      }
+    };
+
+    const runRollback = async (): Promise<void> => {
+      if (rolledBack || committed) {
+        return;
+      }
+      rolledBack = true;
+      for (let i = rollbackActions.length - 1; i >= 0; i -= 1) {
+        try {
+          await rollbackActions[i]();
+        } catch (rollbackError) {
+          log.error("File rollback failed after DB transaction error", {
+            kind: args.kind,
+            id: args.id,
+            error:
+              rollbackError instanceof Error
+                ? rollbackError.message
+                : String(rollbackError)
+          });
+        }
+      }
+      releaseAllPins();
+    };
+
+    const runCommit = async (result: CommitLiveMutationResult): Promise<void> => {
+      if (committed || rolledBack) {
+        return;
+      }
+      committed = true;
+      releaseAllPins();
+      for (const action of commitActions) {
+        try {
+          await action(result);
+        } catch (postError) {
+          log.warn("Post-commit staged action failed", {
+            kind: args.kind,
+            id: args.id,
+            error:
+              postError instanceof Error ? postError.message : String(postError)
+          });
+        }
+      }
+    };
+
+    try {
+      let nextDocument: unknown = args.nextDocument;
+      let nextDocumentJson = args.nextDocumentJson;
+      let token: PreparedMutationToken = { kind: "none" };
+
+      if (args.kind === "image_document") {
+        const [existingRow] = await db
+          .select({
+            user_id: imageDocuments.user_id,
+            project_id: imageDocuments.project_id
+          })
+          .from(imageDocuments)
+          .where(eq(imageDocuments.id, args.id))
+          .limit(1);
+        if (existingRow && isRecord(nextDocument)) {
+          const projectId = answeredProjectId(
+            existingRow.user_id,
+            existingRow.project_id
+          );
+          const store = await this.resolveUndoBlobStoreFor(
+            existingRow.user_id,
+            projectId
+          );
+          if (store) {
+            const docToExternalize = nextDocument;
+            await withUndoBlobProjectLock(
+              existingRow.user_id,
+              projectId,
+              async () => {
+                const ext = await externalizeSketchLayerBlobs(
+                  docToExternalize,
+                  store
+                );
+                if (ext.externalizedCount > 0) {
+                  unpins.push(
+                    pinUndoBlobHashes(
+                      existingRow.user_id,
+                      projectId,
+                      ext.hashes
+                    )
+                  );
+                  nextDocument = ext.document;
+                  nextDocumentJson = JSON.stringify(ext.document);
+                }
+              }
+            );
+          }
+        }
+        token = { kind: "image_document" };
+      } else if (args.kind === "game") {
+        const [existingRow] = await db
+          .select()
+          .from(games)
+          .where(eq(games.id, args.id))
+          .limit(1);
+        if (!existingRow) {
+          throw new DocumentNotFoundError(`Game "${args.id}" not found`);
+        }
+        const projectId = answeredProjectId(
+          existingRow.user_id,
+          existingRow.project_id
+        );
+        const workspace = await this.resolveWorkspaceFor({
+          kind: "game",
+          userId: existingRow.user_id,
+          projectId,
+          workspaceId: existingRow.workspace_id
+        });
+        if (!workspace) {
+          throw new DocumentUnavailableError(
+            `Workspace storage is unavailable for game "${existingRow.id}"`
+          );
+        }
+        const bytes =
+          args.fileBytes ?? utf8Encoder.encode(args.nextDocumentJson);
+        const versionId = newGameDraftVersionId(
+          sha256HexBytes(bytes),
+          existingRow.draft_updated_at
+        );
+        const versionPath = gameDraftVersionPath(
+          existingRow.source_root,
+          versionId
+        );
+        await this.withDocumentFileLock("game", existingRow.id, async () => {
+          await workspace.write(versionPath, bytes, "application/json");
+          rollbackActions.push(async () => {
+            await workspace.delete(versionPath);
+          });
+        });
+        commitActions.push(async (result) => {
+          await this.withDocumentFileLock("game", existingRow.id, async () => {
+            const [latest] = await getPortableDb()
+              .select({ revision: games.revision })
+              .from(games)
+              .where(eq(games.id, args.id))
+              .limit(1);
+            if (!latest || latest.revision !== result.revision) {
+              return;
+            }
+            await workspace.write(
+              joinGameDraftPath(existingRow.source_root),
+              bytes,
+              "application/json"
+            );
+          });
+        });
+        token = { kind: "game", versionId };
+      } else if (args.kind === "model3d") {
+        let nextHash: string | undefined;
+        let nextSize: number | undefined;
+        if (args.fileBytes) {
+          const [existingRow] = await db
+            .select()
+            .from(assets)
+            .where(eq(assets.id, args.id))
+            .limit(1);
+          if (!existingRow) {
+            throw new DocumentNotFoundError(
+              `Model3D asset "${args.id}" not found`
+            );
+          }
+          if (!existingRow.workspace_path) {
+            throw new DocumentValidationError(
+              `Model3D asset "${existingRow.id}" has no workspace_path`
+            );
+          }
+          const projectId = answeredProjectId(
+            existingRow.user_id,
+            existingRow.project_id
+          );
+          const [workspace, undoBlobStore] = await Promise.all([
+            this.resolveWorkspaceFor({
+              kind: "model3d",
+              userId: existingRow.user_id,
+              projectId
+            }),
+            this.resolveUndoBlobStoreFor(existingRow.user_id, projectId)
+          ]);
+          if (!workspace) {
+            throw new DocumentUnavailableError(
+              `Workspace storage is unavailable for model3d "${existingRow.id}"`
+            );
+          }
+          const targetPath = existingRow.workspace_path;
+          const contentType = existingRow.content_type || "model/gltf-binary";
+          const fileBytes = args.fileBytes;
+          await this.withDocumentFileLock(
+            "model3d",
+            existingRow.id,
+            async () => {
+              const priorBytes = await workspace.read(targetPath);
+              if (args.transitionType === "apply" && undoBlobStore) {
+                await withUndoBlobProjectLock(
+                  existingRow.user_id,
+                  projectId,
+                  async () => {
+                    const hashesToPin: string[] = [];
+                    if (priorBytes && priorBytes.byteLength > 0) {
+                      hashesToPin.push(
+                        await undoBlobStore.writeUndoBlob(priorBytes)
+                      );
+                    }
+                    hashesToPin.push(
+                      await undoBlobStore.writeUndoBlob(fileBytes)
+                    );
+                    unpins.push(
+                      pinUndoBlobHashes(
+                        existingRow.user_id,
+                        projectId,
+                        hashesToPin
+                      )
+                    );
+                  }
+                );
+              }
+              await workspace.write(targetPath, fileBytes, contentType);
+              rollbackActions.push(async () => {
+                if (priorBytes !== null) {
+                  await workspace.write(targetPath, priorBytes, contentType);
+                } else {
+                  await workspace.delete(targetPath);
+                }
+              });
+            }
+          );
+          nextHash = sha256HexBytes(fileBytes);
+          nextSize = fileBytes.byteLength;
+        }
+        token = { kind: "model3d", nextHash, nextSize };
+      } else if (args.kind === "text-document") {
+        const [existingRow] = await db
+          .select()
+          .from(assets)
+          .where(eq(assets.id, args.id))
+          .limit(1);
+        if (!existingRow) {
+          throw new DocumentNotFoundError(
+            `Text document asset "${args.id}" not found`
+          );
+        }
+        if (!existingRow.workspace_path) {
+          throw new DocumentValidationError(
+            `Text document asset "${existingRow.id}" has no workspace_path`
+          );
+        }
+        const projectId = answeredProjectId(
+          existingRow.user_id,
+          existingRow.project_id
+        );
+        const workspace = await this.resolveWorkspaceFor({
+          kind: "text-document",
+          userId: existingRow.user_id,
+          projectId
+        });
+        if (!workspace) {
+          throw new DocumentUnavailableError(
+            `Workspace storage is unavailable for text document "${existingRow.id}"`
+          );
+        }
+        const bytes =
+          args.fileBytes ??
+          utf8Encoder.encode(extractTextContent(args.nextDocument));
+        const nextHash = sha256HexBytes(bytes);
+        const targetPath = existingRow.workspace_path;
+        const contentType = existingRow.content_type || "text/plain";
+        await this.withDocumentFileLock(
+          "text-document",
+          existingRow.id,
+          async () => {
+            const priorBytes = await workspace.read(targetPath);
+            await workspace.write(targetPath, bytes, contentType);
+            rollbackActions.push(async () => {
+              if (priorBytes !== null) {
+                await workspace.write(targetPath, priorBytes, contentType);
+              } else {
+                await workspace.delete(targetPath);
+              }
+            });
+          }
+        );
+        token = {
+          kind: "text-document",
+          nextHash,
+          nextSize: bytes.byteLength
+        };
+      }
+
+      return {
+        nextDocument,
+        nextDocumentJson,
+        token,
+        commit: runCommit,
+        rollback: runRollback
+      };
+    } catch (error) {
+      await runRollback();
+      throw error;
+    }
   }
 
   async loadRow(
@@ -1716,7 +2183,7 @@ export class DrizzleDocumentPersistence
     }
     const db = getPortableDb();
     const nowMs = this.now();
-    const prevRow = await this.loadRow(args.kind, args.id);
+    const prevRow = await this.loadRowHeader(args.kind, args.id);
     const coalesceCreatedAt = new Date(nowMs).toISOString();
     const wallIso = coalesceCreatedAt;
     const updatedAt = prevRow?.updatedAt
@@ -1728,7 +2195,11 @@ export class DrizzleDocumentPersistence
     const nextRevision = args.baseRevision + 1;
 
     // 1. Update the authoritative document row (marking file_hash = NULL for column-backed JSON + sketch kinds).
-    await this.updateDocumentRow(args, nextRevision, updatedAt);
+    const effectiveNextDoc = await this.updateDocumentRow(
+      args,
+      nextRevision,
+      updatedAt
+    );
 
     // 2. Update `document_undo_entries` (stack + 500 ms groupId coalescing + retention/byte pruning).
     let shouldGcUndoBlobs = false;
@@ -1871,11 +2342,21 @@ export class DrizzleDocumentPersistence
     });
     await this.pruneRevisionDeltas(args.kind, args.id);
 
-    // 4. Reload updated row, compute history, and persist `document_mutations` replay envelope (prune to 128).
-    const updatedRow = await this.loadRow(args.kind, args.id);
-    if (!updatedRow) {
+    // 4. Reload updated row header (DB-only, no fs I/O inside SQLite tx), compute history,
+    // and persist `document_mutations` replay envelope (prune to 128).
+    const updatedHeader = await this.loadRowHeader(args.kind, args.id);
+    if (!updatedHeader) {
       throw new DocumentNotFoundError(`Document ${args.kind}:${args.id} not found`);
     }
+    const updatedRow: LiveDocumentRow =
+      args.kind === "game" ||
+      args.kind === "model3d" ||
+      args.kind === "text-document"
+        ? {
+            ...updatedHeader,
+            document: effectiveNextDoc
+          }
+        : updatedHeader;
     const history = await this.getHistorySummary(args.kind, args.id);
 
     const replayOutcome: DocumentMutationOutcome = {
@@ -1961,7 +2442,7 @@ export class DrizzleDocumentPersistence
   async commitCheckpoint(
     args: CommitCheckpointArgs
   ): Promise<DocumentCheckpointOutcome> {
-    const row = await this.loadRow(args.kind, args.id);
+    const row = args.loadedRow ?? (await this.loadRow(args.kind, args.id));
     if (!row) {
       throw new DocumentNotFoundError(`Document ${args.kind}:${args.id} not found`);
     }
@@ -2256,9 +2737,10 @@ export class DrizzleDocumentPersistence
     args: CommitLiveMutationArgs,
     nextRevision: number,
     updatedAt: string
-  ): Promise<void> {
+  ): Promise<unknown> {
     const db = getPortableDb();
     const writer = args.actorInstance.length > 0 ? args.actorInstance : null;
+    const preparedToken = asPreparedMutationToken(args.prepared);
 
     switch (args.kind) {
       case "workflow": {
@@ -2283,7 +2765,7 @@ export class DrizzleDocumentPersistence
             last_writer_instance: writer
           })
           .where(eq(workflows.id, args.id));
-        return;
+        return args.nextDocument;
       }
       case "timeline": {
         const [existingRow] = await db
@@ -2313,7 +2795,7 @@ export class DrizzleDocumentPersistence
             last_writer_instance: writer
           })
           .where(eq(timelineSequences.id, args.id));
-        return;
+        return args.nextDocument;
       }
       case "script": {
         const update = extractScriptRowUpdate(
@@ -2336,7 +2818,7 @@ export class DrizzleDocumentPersistence
             file_hash: null
           })
           .where(eq(scripts.id, args.id));
-        return;
+        return args.nextDocument;
       }
       case "storyboard": {
         const update = extractStoryboardRowUpdate(
@@ -2356,40 +2838,49 @@ export class DrizzleDocumentPersistence
             file_hash: null
           })
           .where(eq(storyboards.id, args.id));
-        return;
+        return args.nextDocument;
       }
       case "image_document": {
         let nextDoc: unknown = args.nextDocument;
         let nextJson = args.nextDocumentJson;
-        const [existingRow] = await db
-          .select({
-            user_id: imageDocuments.user_id,
-            project_id: imageDocuments.project_id
-          })
-          .from(imageDocuments)
-          .where(eq(imageDocuments.id, args.id))
-          .limit(1);
-        if (existingRow) {
-          const projectId = answeredProjectId(
-            existingRow.user_id,
-            existingRow.project_id
-          );
-          const store = await this.resolveUndoBlobStoreFor(
-            existingRow.user_id,
-            projectId
-          );
-          if (store && isRecord(nextDoc)) {
-            await withUndoBlobProjectLock(
+        if (preparedToken?.kind !== "image_document") {
+          const [existingRow] = await db
+            .select({
+              user_id: imageDocuments.user_id,
+              project_id: imageDocuments.project_id
+            })
+            .from(imageDocuments)
+            .where(eq(imageDocuments.id, args.id))
+            .limit(1);
+          if (existingRow) {
+            const projectId = answeredProjectId(
               existingRow.user_id,
-              projectId,
-              async () => {
-                const ext = await externalizeSketchLayerBlobs(nextDoc, store);
+              existingRow.project_id
+            );
+            const store = await this.resolveUndoBlobStoreFor(
+              existingRow.user_id,
+              projectId
+            );
+            if (store && isRecord(nextDoc)) {
+              const docToExternalize = nextDoc;
+              const externalizeWork = async (
+                activeStore: UndoBlobStore,
+                unpins?: Array<() => void>
+              ): Promise<void> => {
+                const ext = await externalizeSketchLayerBlobs(
+                  docToExternalize,
+                  activeStore
+                );
                 if (ext.externalizedCount > 0) {
-                  const unpin = pinUndoBlobHashes(
-                    existingRow.user_id,
-                    projectId,
-                    ext.hashes
-                  );
+                  const unpin = unpins
+                    ? () => {
+                        while (unpins.length > 0) unpins.pop()!();
+                      }
+                    : pinUndoBlobHashes(
+                        existingRow.user_id,
+                        projectId,
+                        ext.hashes
+                      );
                   this.txPostCommit.getStore()?.push(async () => {
                     unpin();
                   });
@@ -2398,9 +2889,30 @@ export class DrizzleDocumentPersistence
                   });
                   nextDoc = ext.document;
                   nextJson = JSON.stringify(ext.document);
+                } else if (unpins) {
+                  while (unpins.length > 0) unpins.pop()!();
                 }
+              };
+              if (inTransaction()) {
+                // Never acquire `withUndoBlobProjectLock` inside an open DB tx (AB-BA deadlock).
+                const unpins: Array<() => void> = [];
+                await externalizeWork(
+                  createPinningUndoBlobStore(
+                    store,
+                    existingRow.user_id,
+                    projectId,
+                    unpins
+                  ),
+                  unpins
+                );
+              } else {
+                await withUndoBlobProjectLock(
+                  existingRow.user_id,
+                  projectId,
+                  () => externalizeWork(store)
+                );
               }
-            );
+            }
           }
         }
         const update = extractImageDocumentRowUpdate(nextDoc, nextJson);
@@ -2419,7 +2931,7 @@ export class DrizzleDocumentPersistence
             file_hash: null
           })
           .where(eq(imageDocuments.id, args.id));
-        return;
+        return nextDoc;
       }
       case "application": {
         const update = extractApplicationRowUpdate(
@@ -2439,7 +2951,7 @@ export class DrizzleDocumentPersistence
             file_hash: null
           })
           .where(eq(applications.id, args.id));
-        return;
+        return args.nextDocument;
       }
       case "jsscript": {
         const update = extractJsScriptRowUpdate(
@@ -2456,9 +2968,21 @@ export class DrizzleDocumentPersistence
             file_hash: null
           })
           .where(eq(jsScripts.id, args.id));
-        return;
+        return args.nextDocument;
       }
       case "game": {
+        if (preparedToken?.kind === "game") {
+          await db
+            .update(games)
+            .set({
+              draft_version_id: preparedToken.versionId,
+              revision: nextRevision,
+              draft_updated_at: updatedAt,
+              updated_at: updatedAt
+            })
+            .where(eq(games.id, args.id));
+          return args.nextDocument;
+        }
         const [existingRow] = await db
           .select()
           .from(games)
@@ -2530,7 +3054,7 @@ export class DrizzleDocumentPersistence
         } else {
           await mirrorRefresh();
         }
-        return;
+        return args.nextDocument;
       }
       case "model3d": {
         const [existingRow] = await db
@@ -2541,8 +3065,16 @@ export class DrizzleDocumentPersistence
         if (!existingRow) {
           throw new DocumentNotFoundError(`Model3D asset "${args.id}" not found`);
         }
-        let nextHash = args.fileBytes ? sha256HexBytes(args.fileBytes) : undefined;
-        let nextSize: number | undefined = args.fileBytes?.byteLength;
+        let nextHash =
+          preparedToken?.kind === "model3d"
+            ? preparedToken.nextHash
+            : args.fileBytes
+              ? sha256HexBytes(args.fileBytes)
+              : undefined;
+        let nextSize: number | undefined =
+          preparedToken?.kind === "model3d"
+            ? preparedToken.nextSize
+            : args.fileBytes?.byteLength;
         let nextMetadata = existingRow.metadata ?? null;
         if (isRecord(args.nextDocument) && isRecord(args.nextDocument["scene"])) {
           const baseMeta = isRecord(nextMetadata) ? { ...nextMetadata } : {};
@@ -2550,7 +3082,7 @@ export class DrizzleDocumentPersistence
           delete baseMeta["model3d_scene"];
           nextMetadata = baseMeta;
         }
-        if (args.fileBytes) {
+        if (preparedToken?.kind !== "model3d" && args.fileBytes) {
           if (!existingRow.workspace_path) {
             throw new DocumentValidationError(
               `Model3D asset "${existingRow.id}" has no workspace_path`
@@ -2579,28 +3111,50 @@ export class DrizzleDocumentPersistence
             const priorBytes = await workspace.read(targetPath);
             // Preserve prior `.glb` bytes in the undo-blob store BEFORE overwriting live bytes (D5 §2).
             if (args.transitionType === "apply" && undoBlobStore) {
-              await withUndoBlobProjectLock(
-                existingRow.user_id,
-                projectId,
-                async () => {
-                  const hashesToPin: string[] = [];
-                  if (priorBytes && priorBytes.byteLength > 0) {
-                    hashesToPin.push(await undoBlobStore.writeUndoBlob(priorBytes));
-                  }
-                  hashesToPin.push(await undoBlobStore.writeUndoBlob(args.fileBytes!));
-                  const unpin = pinUndoBlobHashes(
+              const writeAndPin = async (
+                activeStore: UndoBlobStore,
+                unpins?: Array<() => void>
+              ): Promise<void> => {
+                const hashesToPin: string[] = [];
+                if (priorBytes && priorBytes.byteLength > 0) {
+                  hashesToPin.push(await activeStore.writeUndoBlob(priorBytes));
+                }
+                hashesToPin.push(await activeStore.writeUndoBlob(args.fileBytes!));
+                const unpin = unpins
+                  ? () => {
+                      while (unpins.length > 0) unpins.pop()!();
+                    }
+                  : pinUndoBlobHashes(
+                      existingRow.user_id,
+                      projectId,
+                      hashesToPin
+                    );
+                this.txPostCommit.getStore()?.push(async () => {
+                  unpin();
+                });
+                this.txRollback.getStore()?.push(async () => {
+                  unpin();
+                });
+              };
+              if (inTransaction()) {
+                // Never acquire `withUndoBlobProjectLock` inside an open DB tx (AB-BA deadlock).
+                const unpins: Array<() => void> = [];
+                await writeAndPin(
+                  createPinningUndoBlobStore(
+                    undoBlobStore,
                     existingRow.user_id,
                     projectId,
-                    hashesToPin
-                  );
-                  this.txPostCommit.getStore()?.push(async () => {
-                    unpin();
-                  });
-                  this.txRollback.getStore()?.push(async () => {
-                    unpin();
-                  });
-                }
-              );
+                    unpins
+                  ),
+                  unpins
+                );
+              } else {
+                await withUndoBlobProjectLock(
+                  existingRow.user_id,
+                  projectId,
+                  () => writeAndPin(undoBlobStore)
+                );
+              }
             }
             await workspace.write(targetPath, args.fileBytes!, contentType);
             this.txRollback.getStore()?.push(async () => {
@@ -2626,9 +3180,21 @@ export class DrizzleDocumentPersistence
             })
           })
           .where(eq(assets.id, args.id));
-        return;
+        return args.nextDocument;
       }
       case "text-document": {
+        if (preparedToken?.kind === "text-document") {
+          await db
+            .update(assets)
+            .set({
+              revision: nextRevision,
+              updated_at: updatedAt,
+              content_hash: preparedToken.nextHash,
+              size: preparedToken.nextSize
+            })
+            .where(eq(assets.id, args.id));
+          return args.nextDocument;
+        }
         const [existingRow] = await db
           .select()
           .from(assets)
@@ -2688,6 +3254,7 @@ export class DrizzleDocumentPersistence
             size: bytes.byteLength
           })
           .where(eq(assets.id, args.id));
+        return args.nextDocument;
       }
     }
   }

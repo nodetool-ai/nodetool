@@ -206,6 +206,16 @@ export interface LiveDocumentRow {
   readonly rawRow?: unknown;
 }
 
+export interface PreparedLiveMutation {
+  readonly nextDocument: unknown;
+  readonly nextDocumentJson: string;
+  readonly token: unknown;
+  /** Runs after DB commit succeeds (outside `withTransaction`). */
+  commit(result: CommitLiveMutationResult): Promise<void>;
+  /** Runs if DB transaction fails or replays without committing (outside `withTransaction`). */
+  rollback(): Promise<void>;
+}
+
 export interface StoredDocumentMutation {
   readonly mutationId: string;
   readonly requestHash: string;
@@ -268,6 +278,8 @@ export interface CommitLiveMutationArgs {
   };
   /** Present on `undo` / `redo` transitions (flips entry state in place). */
   readonly flipUndoEntrySeq?: number;
+  /** Opaque staging token returned by `persistence.prepareMutation`. */
+  readonly prepared?: unknown;
 }
 
 export interface CommitLiveMutationResult {
@@ -286,10 +298,32 @@ export interface CommitCheckpointArgs {
   readonly saveType?: "autosave" | "manual" | "checkpoint";
   readonly materializedFileBytes?: Uint8Array;
   readonly materializedFileHash?: string;
+  /** Optional row snapshot loaded outside the transaction for DB-only checkpointing. */
+  readonly loadedRow?: LiveDocumentRow;
 }
 
 export interface WorkspaceDocumentPersistenceAdapter {
   loadRow(kind: LiveDocumentKind, id: string): Promise<LiveDocumentRow | null>;
+  /** Optional DB-only header read for verifying revision/ownership inside `withTransaction`. */
+  loadRowHeader?(
+    kind: LiveDocumentKind,
+    id: string
+  ): Promise<LiveDocumentRow | null>;
+  /**
+   * Optional per-document async lock wrapping pre-transaction staging, file I/O,
+   * the DB-only transaction, and rollback compensation.
+   */
+  withDocumentMutationLock?<T>(
+    kind: LiveDocumentKind,
+    id: string,
+    run: () => Promise<T>
+  ): Promise<T>;
+  /**
+   * Optional pre-transaction staging hook for undo-blob externalization,
+   * content-addressed blob writes + pinning (strictly outside `withTransaction`),
+   * and file writes with rollback compensation.
+   */
+  prepareMutation?(args: CommitLiveMutationArgs): Promise<PreparedLiveMutation>;
   findMutation(
     kind: LiveDocumentKind,
     documentId: string,
@@ -676,6 +710,36 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
     return result;
   }
 
+  private async withMutationLock<T>(
+    kind: LiveDocumentKind,
+    id: string,
+    run: () => Promise<T>
+  ): Promise<T> {
+    if (this.persistence.withDocumentMutationLock) {
+      return this.persistence.withDocumentMutationLock(kind, id, run);
+    }
+    return run();
+  }
+
+  private async loadRowHeader(
+    kind: LiveDocumentKind,
+    id: string
+  ): Promise<LiveDocumentRow | null> {
+    if (this.persistence.loadRowHeader) {
+      return this.persistence.loadRowHeader(kind, id);
+    }
+    return this.persistence.loadRow(kind, id);
+  }
+
+  private async prepareMutationOutsideTx(
+    args: CommitLiveMutationArgs
+  ): Promise<PreparedLiveMutation | null> {
+    if (!this.persistence.prepareMutation) {
+      return null;
+    }
+    return this.persistence.prepareMutation(args);
+  }
+
   private async checkIdempotentReplay(
     kind: LiveDocumentKind,
     id: string,
@@ -920,14 +984,14 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       requiresMutationId: req.requiresMutationId ?? ""
     });
 
-    const initialRow = await this.persistence.loadRow(kind, req.id);
-    if (!initialRow || !(await this.mayEditRow(initialRow, req.userId))) {
+    const header0 = await this.loadRowHeader(kind, req.id);
+    if (!header0 || !(await this.mayEditRow(header0, req.userId))) {
       throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
     }
-    this.checkScope(req.scope, initialRow);
+    this.checkScope(req.scope, header0);
     const replayedBefore = await this.checkIdempotentReplay(
       kind,
-      initialRow.id,
+      header0.id,
       req.mutationId,
       requestHash
     );
@@ -935,209 +999,327 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       return replayedBefore;
     }
 
-    const txResult = await this.runInTransaction(async () => {
-      await this.lockRow(kind, initialRow.id);
-      await this.lockEpochs(kind, initialRow);
-
-      const replayedInTx = await this.checkIdempotentReplay(
-        kind,
-        initialRow.id,
-        req.mutationId,
-        requestHash
-      );
-      if (replayedInTx) {
-        return { kind: "replayed" as const, outcome: replayedInTx };
-      }
-
-      const now = await this.persistence.loadRow(kind, initialRow.id);
-      if (!now || !(await this.mayEditRow(now, req.userId))) {
-        throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
-      }
-      this.checkScope(req.scope, now);
-      if (now.projectId !== initialRow.projectId) {
-        throw new DocumentConflictError(
-          "revision_conflict",
-          "Document project changed concurrently",
-          { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
-        );
-      }
-
-      if (req.requiresMutationId !== undefined) {
-        const dep = await this.persistence.findMutation(
+    const txResult = await this.withMutationLock(kind, header0.id, async () => {
+      const maxAttempts = req.allowIndependent === true ? 3 : 1;
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        const initialRow = await this.persistence.loadRow(kind, header0.id);
+        if (!initialRow || !(await this.mayEditRow(initialRow, req.userId))) {
+          throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+        }
+        this.checkScope(req.scope, initialRow);
+        const replayed = await this.checkIdempotentReplay(
           kind,
-          now.id,
-          req.requiresMutationId
+          initialRow.id,
+          req.mutationId,
+          requestHash
         );
-        if (!dep) {
-          throw new DocumentConflictError(
-            "dependency_failed",
-            `Required mutation "${req.requiresMutationId}" has not been committed`,
-            {
-              currentRevision: now.revision,
-              currentUpdatedAt: now.updatedAt,
-              details: { requiresMutationId: req.requiresMutationId }
+        if (replayed) {
+          return { kind: "replayed" as const, outcome: replayed };
+        }
+
+        if (req.requiresMutationId !== undefined) {
+          const dep = await this.persistence.findMutation(
+            kind,
+            initialRow.id,
+            req.requiresMutationId
+          );
+          if (!dep) {
+            throw new DocumentConflictError(
+              "dependency_failed",
+              `Required mutation "${req.requiresMutationId}" has not been committed`,
+              {
+                currentRevision: initialRow.revision,
+                currentUpdatedAt: initialRow.updatedAt,
+                details: { requiresMutationId: req.requiresMutationId }
+              }
+            );
+          }
+        }
+
+        let transition: DocumentCoreTransitionResult;
+        let rebasedFrom: number | undefined;
+        if (initialRow.revision !== req.expectedRevision) {
+          if (
+            req.allowIndependent === true &&
+            this.evaluator?.supportsKind(kind) &&
+            this.evaluator.tryRebaseIndependentOp
+          ) {
+            const since = await this.persistence.listRevisionDeltasSince(
+              kind,
+              initialRow.id,
+              req.expectedRevision
+            );
+            if (since.fullReloadRequired) {
+              throw new DocumentConflictError(
+                "revision_conflict",
+                `Expected revision ${req.expectedRevision}, current revision is ${initialRow.revision}`,
+                {
+                  currentRevision: initialRow.revision,
+                  currentUpdatedAt: initialRow.updatedAt
+                }
+              );
             }
-          );
-        }
-      }
-
-      let transition: DocumentCoreTransitionResult;
-      let rebasedFrom: number | undefined;
-      if (now.revision !== req.expectedRevision) {
-        if (
-          req.allowIndependent === true &&
-          this.evaluator?.supportsKind(kind) &&
-          this.evaluator.tryRebaseIndependentOp
-        ) {
-          const since = await this.persistence.listRevisionDeltasSince(
-            kind,
-            now.id,
-            req.expectedRevision
-          );
-          if (since.fullReloadRequired) {
+            const rebased = await this.evaluator.tryRebaseIndependentOp({
+              kind,
+              document: initialRow.document,
+              op: req.op,
+              idSeed,
+              batchOpIndex: 0,
+              nodeTypeContracts: req.nodeTypeContracts,
+              allowIndependent: true,
+              baseRevision: req.expectedRevision,
+              currentRevision: initialRow.revision,
+              interveningDeltas: since.deltas
+            });
+            if (!rebased) {
+              throw new DocumentConflictError(
+                "revision_conflict",
+                `Expected revision ${req.expectedRevision}, current revision is ${initialRow.revision}`,
+                {
+                  currentRevision: initialRow.revision,
+                  currentUpdatedAt: initialRow.updatedAt
+                }
+              );
+            }
+            transition = rebased;
+            rebasedFrom = req.expectedRevision;
+          } else {
             throw new DocumentConflictError(
               "revision_conflict",
-              `Expected revision ${req.expectedRevision}, current revision is ${now.revision}`,
-              { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
+              `Expected revision ${req.expectedRevision}, current revision is ${initialRow.revision}`,
+              {
+                currentRevision: initialRow.revision,
+                currentUpdatedAt: initialRow.updatedAt
+              }
             );
           }
-          const rebased = await this.evaluator.tryRebaseIndependentOp({
-            kind,
-            document: now.document,
-            op: req.op,
-            idSeed,
-            batchOpIndex: 0,
-            nodeTypeContracts: req.nodeTypeContracts,
-            allowIndependent: true,
-            baseRevision: req.expectedRevision,
-            currentRevision: now.revision,
-            interveningDeltas: since.deltas
-          });
-          if (!rebased) {
-            throw new DocumentConflictError(
-              "revision_conflict",
-              `Expected revision ${req.expectedRevision}, current revision is ${now.revision}`,
-              { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
-            );
-          }
-          transition = rebased;
-          rebasedFrom = req.expectedRevision;
         } else {
-          throw new DocumentConflictError(
-            "revision_conflict",
-            `Expected revision ${req.expectedRevision}, current revision is ${now.revision}`,
-            { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
-          );
+          transition = await this.evaluateOp(kind, initialRow, req, idSeed);
         }
-      } else {
-        transition = await this.evaluateOp(kind, now, req, idSeed);
-      }
 
-      if (!transition.ok) {
-        throwEvaluatorFailure(transition);
-      }
-      if (!transition.changed) {
-        const history = await this.persistence.getHistorySummary(kind, now.id);
-        return {
-          kind: "replayed" as const,
-          outcome: {
+        if (!transition.ok) {
+          throwEvaluatorFailure(transition);
+        }
+        if (!transition.changed) {
+          const history = await this.persistence.getHistorySummary(
             kind,
-            id: now.id,
-            baseRevision: now.revision,
-            revision: now.revision,
-            ...(rebasedFrom !== undefined && { rebasedFrom }),
-            updatedAt: now.updatedAt,
-            history,
-            ...(transition.idMap !== undefined && { idMap: transition.idMap }),
-            replayed: false
+            initialRow.id
+          );
+          return {
+            kind: "replayed" as const,
+            outcome: {
+              kind,
+              id: initialRow.id,
+              baseRevision: initialRow.revision,
+              revision: initialRow.revision,
+              ...(rebasedFrom !== undefined && { rebasedFrom }),
+              updatedAt: initialRow.updatedAt,
+              history,
+              ...(transition.idMap !== undefined && { idMap: transition.idMap }),
+              replayed: false
+            }
+          };
+        }
+
+        const deltaEnv = this.prepareDeltaEnvelope(transition.delta);
+        const baseCommitArgs: CommitLiveMutationArgs = {
+          kind,
+          id: initialRow.id,
+          ownerUserId: initialRow.userId,
+          actorUserId: req.userId,
+          actorInstance: req.editingInstance ?? "",
+          transitionType: "apply",
+          baseRevision: initialRow.revision,
+          rebasedFrom,
+          mutationId: req.mutationId,
+          requestHash,
+          nextDocument: transition.nextDocument,
+          nextDocumentJson: transition.nextDocumentJson,
+          fileBytes: transition.fileBytes,
+          delta: deltaEnv.outcomeDelta,
+          deltaOmitted: deltaEnv.deltaOmitted,
+          deltaBytes: deltaEnv.deltaBytes,
+          replayDeltaOmitted: deltaEnv.replayDeltaOmitted,
+          idMap: transition.idMap,
+          undoEntry: {
+            payloadFormat: transition.payloadFormat,
+            forwardPayload: transition.forwardPayload,
+            inversePayload: transition.inversePayload,
+            label: req.label ?? "",
+            groupId: req.groupId,
+            composeForward: this.evaluator?.composeForwardPayload
+              ? (earlierForwardPayload, earlierInversePayload) =>
+                  this.evaluator!.composeForwardPayload!({
+                    kind,
+                    payloadFormat: transition.payloadFormat,
+                    earlierForwardPayload,
+                    ...(earlierInversePayload !== undefined && {
+                      earlierInversePayload
+                    }),
+                    nextForwardPayload: transition.forwardPayload,
+                    intermediateDocument: initialRow.document,
+                    nextDocument: transition.nextDocument
+                  })
+              : undefined,
+            composeInverse: this.evaluator?.composeInversePayload
+              ? (earlierInversePayload) =>
+                  this.evaluator!.composeInversePayload!({
+                    kind,
+                    payloadFormat: transition.payloadFormat,
+                    earlierInversePayload,
+                    nextInversePayload: transition.inversePayload,
+                    intermediateDocument: initialRow.document,
+                    afterDocument: transition.nextDocument
+                  })
+              : undefined
           }
         };
-      }
 
-      const attach = await this.runCheckSaveAttach({
-        kind,
-        row: now,
-        userId: req.userId,
-        nextDocument: transition.nextDocument,
-        nextDocumentJson: transition.nextDocumentJson
-      });
-      await this.runAdmitRefs(kind, now.id, attach.toAdmit);
+        // Stage blobs, pin hashes (acquiring+releasing undo-blob lock), and write files
+        // strictly outside `withTransaction` so SQLite transactions remain DB-only and
+        // cannot AB-BA deadlock with `gcUnreferencedUndoBlobs`.
+        const prepared = await this.prepareMutationOutsideTx(baseCommitArgs);
+        const effectiveNextDoc = prepared
+          ? prepared.nextDocument
+          : transition.nextDocument;
+        const effectiveNextJson = prepared
+          ? prepared.nextDocumentJson
+          : transition.nextDocumentJson;
 
-      const deltaEnv = this.prepareDeltaEnvelope(transition.delta);
-      const committed = await this.persistence.commitMutation({
-        kind,
-        id: now.id,
-        ownerUserId: now.userId,
-        actorUserId: req.userId,
-        actorInstance: req.editingInstance ?? "",
-        transitionType: "apply",
-        baseRevision: now.revision,
-        rebasedFrom,
-        mutationId: req.mutationId,
-        requestHash,
-        nextDocument: transition.nextDocument,
-        nextDocumentJson: transition.nextDocumentJson,
-        fileBytes: transition.fileBytes,
-        delta: deltaEnv.outcomeDelta,
-        deltaOmitted: deltaEnv.deltaOmitted,
-        deltaBytes: deltaEnv.deltaBytes,
-        replayDeltaOmitted: deltaEnv.replayDeltaOmitted,
-        idMap: transition.idMap,
-        undoEntry: {
-          payloadFormat: transition.payloadFormat,
-          forwardPayload: transition.forwardPayload,
-          inversePayload: transition.inversePayload,
-          label: req.label ?? "",
-          groupId: req.groupId,
-          composeForward: this.evaluator?.composeForwardPayload
-            ? (earlierForwardPayload, earlierInversePayload) =>
-                this.evaluator!.composeForwardPayload!({
-                  kind,
-                  payloadFormat: transition.payloadFormat,
-                  earlierForwardPayload,
-                  ...(earlierInversePayload !== undefined && {
-                    earlierInversePayload
-                  }),
-                  nextForwardPayload: transition.forwardPayload,
-                  intermediateDocument: now.document,
-                  nextDocument: transition.nextDocument
-                })
-            : undefined,
-          composeInverse: this.evaluator?.composeInversePayload
-            ? (earlierInversePayload) =>
-                this.evaluator!.composeInversePayload!({
-                  kind,
-                  payloadFormat: transition.payloadFormat,
-                  earlierInversePayload,
-                  nextInversePayload: transition.inversePayload,
-                  intermediateDocument: now.document,
-                  afterDocument: transition.nextDocument
-                })
-            : undefined
+        let attemptResult:
+          | { kind: "replayed"; outcome: DocumentMutationOutcome }
+          | { kind: "retry" }
+          | {
+              kind: "committed";
+              outcome: DocumentMutationOutcome;
+              committed: CommitLiveMutationResult;
+              nextDocument: unknown;
+              refs?: readonly string[];
+            };
+        try {
+          attemptResult = await this.runInTransaction(async () => {
+            await this.lockRow(kind, initialRow.id);
+            await this.lockEpochs(kind, initialRow);
+
+            const replayedInTx = await this.checkIdempotentReplay(
+              kind,
+              initialRow.id,
+              req.mutationId,
+              requestHash
+            );
+            if (replayedInTx) {
+              return { kind: "replayed" as const, outcome: replayedInTx };
+            }
+
+            const now = await this.loadRowHeader(kind, initialRow.id);
+            if (!now || !(await this.mayEditRow(now, req.userId))) {
+              throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+            }
+            this.checkScope(req.scope, now);
+            if (now.projectId !== initialRow.projectId) {
+              throw new DocumentConflictError(
+                "revision_conflict",
+                "Document project changed concurrently",
+                { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
+              );
+            }
+
+            if (req.requiresMutationId !== undefined) {
+              const dep = await this.persistence.findMutation(
+                kind,
+                now.id,
+                req.requiresMutationId
+              );
+              if (!dep) {
+                throw new DocumentConflictError(
+                  "dependency_failed",
+                  `Required mutation "${req.requiresMutationId}" has not been committed`,
+                  {
+                    currentRevision: now.revision,
+                    currentUpdatedAt: now.updatedAt,
+                    details: { requiresMutationId: req.requiresMutationId }
+                  }
+                );
+              }
+            }
+
+            if (now.revision !== initialRow.revision) {
+              if (req.allowIndependent === true && attempt + 1 < maxAttempts) {
+                return { kind: "retry" as const };
+              }
+              throw new DocumentConflictError(
+                "revision_conflict",
+                `Expected revision ${req.expectedRevision}, current revision is ${now.revision}`,
+                { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
+              );
+            }
+
+            const attach = await this.runCheckSaveAttach({
+              kind,
+              row: now,
+              userId: req.userId,
+              nextDocument: effectiveNextDoc,
+              nextDocumentJson: effectiveNextJson
+            });
+            await this.runAdmitRefs(kind, now.id, attach.toAdmit);
+
+            const committed = await this.persistence.commitMutation({
+              ...baseCommitArgs,
+              nextDocument: effectiveNextDoc,
+              nextDocumentJson: effectiveNextJson,
+              ...(prepared ? { prepared: prepared.token } : {})
+            });
+
+            const outcome: DocumentMutationOutcome = {
+              kind,
+              id: now.id,
+              baseRevision: now.revision,
+              revision: committed.revision,
+              ...(rebasedFrom !== undefined && { rebasedFrom }),
+              updatedAt: committed.updatedAt,
+              ...(deltaEnv.outcomeDelta !== undefined && {
+                delta: deltaEnv.outcomeDelta
+              }),
+              ...(deltaEnv.deltaOmitted && { deltaOmitted: true }),
+              history: committed.history,
+              ...(transition.idMap !== undefined && { idMap: transition.idMap }),
+              replayed: false
+            };
+
+            return {
+              kind: "committed" as const,
+              outcome,
+              committed,
+              nextDocument: effectiveNextDoc,
+              refs: attach.refs
+            };
+          });
+        } catch (error) {
+          await prepared?.rollback();
+          throw error;
         }
-      });
 
-      const outcome: DocumentMutationOutcome = {
-        kind,
-        id: now.id,
-        baseRevision: now.revision,
-        revision: committed.revision,
-        ...(rebasedFrom !== undefined && { rebasedFrom }),
-        updatedAt: committed.updatedAt,
-        ...(deltaEnv.outcomeDelta !== undefined && { delta: deltaEnv.outcomeDelta }),
-        ...(deltaEnv.deltaOmitted && { deltaOmitted: true }),
-        history: committed.history,
-        ...(transition.idMap !== undefined && { idMap: transition.idMap }),
-        replayed: false
-      };
-
-      return {
-        kind: "committed" as const,
-        outcome,
-        row: committed.updatedRow,
-        nextDocument: transition.nextDocument,
-        refs: attach.refs
-      };
+        if (attemptResult.kind === "retry") {
+          await prepared?.rollback();
+          continue;
+        }
+        if (attemptResult.kind === "replayed") {
+          await prepared?.rollback();
+          return attemptResult;
+        }
+        await prepared?.commit(attemptResult.committed);
+        return {
+          kind: "committed" as const,
+          outcome: attemptResult.outcome,
+          row: attemptResult.committed.updatedRow,
+          nextDocument: attemptResult.nextDocument,
+          refs: attemptResult.refs
+        };
+      }
+      throw new DocumentConflictError(
+        "revision_conflict",
+        `Expected revision ${req.expectedRevision}; concurrent edits prevented rebase`
+      );
     });
 
     if (txResult.kind === "replayed") {
@@ -1186,14 +1368,14 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       groupId: req.groupId ?? ""
     });
 
-    const initialRow = await this.persistence.loadRow(kind, req.id);
-    if (!initialRow || !(await this.mayEditRow(initialRow, req.userId))) {
+    const header0 = await this.loadRowHeader(kind, req.id);
+    if (!header0 || !(await this.mayEditRow(header0, req.userId))) {
       throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
     }
-    this.checkScope(req.scope, initialRow);
+    this.checkScope(req.scope, header0);
     const replayedBefore = await this.checkIdempotentReplay(
       kind,
-      initialRow.id,
+      header0.id,
       req.mutationId,
       requestHash
     );
@@ -1201,47 +1383,49 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       return replayedBefore;
     }
 
-    const txResult = await this.runInTransaction(async () => {
-      await this.lockRow(kind, initialRow.id);
-      await this.lockEpochs(kind, initialRow);
-
-      const replayedInTx = await this.checkIdempotentReplay(
+    const txResult = await this.withMutationLock(kind, header0.id, async () => {
+      const initialRow = await this.persistence.loadRow(kind, header0.id);
+      if (!initialRow || !(await this.mayEditRow(initialRow, req.userId))) {
+        throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+      }
+      this.checkScope(req.scope, initialRow);
+      const replayed = await this.checkIdempotentReplay(
         kind,
         initialRow.id,
         req.mutationId,
         requestHash
       );
-      if (replayedInTx) {
-        return { kind: "replayed" as const, outcome: replayedInTx };
+      if (replayed) {
+        return { kind: "replayed" as const, outcome: replayed };
       }
-
-      const now = await this.persistence.loadRow(kind, initialRow.id);
-      if (!now || !(await this.mayEditRow(now, req.userId))) {
-        throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
-      }
-      this.checkScope(req.scope, now);
-      if (now.projectId !== initialRow.projectId || now.revision !== req.expectedRevision) {
+      if (initialRow.revision !== req.expectedRevision) {
         throw new DocumentConflictError(
           "revision_conflict",
-          `Expected revision ${req.expectedRevision}, current revision is ${now.revision}`,
-          { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
+          `Expected revision ${req.expectedRevision}, current revision is ${initialRow.revision}`,
+          {
+            currentRevision: initialRow.revision,
+            currentUpdatedAt: initialRow.updatedAt
+          }
         );
       }
 
-      const transition = await this.evaluateBatch(kind, now, req, idSeed);
+      const transition = await this.evaluateBatch(kind, initialRow, req, idSeed);
       if (!transition.ok) {
         throwEvaluatorFailure(transition);
       }
       if (!transition.changed) {
-        const history = await this.persistence.getHistorySummary(kind, now.id);
+        const history = await this.persistence.getHistorySummary(
+          kind,
+          initialRow.id
+        );
         return {
           kind: "replayed" as const,
           outcome: {
             kind,
-            id: now.id,
-            baseRevision: now.revision,
-            revision: now.revision,
-            updatedAt: now.updatedAt,
+            id: initialRow.id,
+            baseRevision: initialRow.revision,
+            revision: initialRow.revision,
+            updatedAt: initialRow.updatedAt,
             history,
             ...(transition.idMap !== undefined && { idMap: transition.idMap }),
             replayed: false
@@ -1249,24 +1433,15 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
         };
       }
 
-      const attach = await this.runCheckSaveAttach({
-        kind,
-        row: now,
-        userId: req.userId,
-        nextDocument: transition.nextDocument,
-        nextDocumentJson: transition.nextDocumentJson
-      });
-      await this.runAdmitRefs(kind, now.id, attach.toAdmit);
-
       const deltaEnv = this.prepareDeltaEnvelope(transition.delta);
-      const committed = await this.persistence.commitMutation({
+      const baseCommitArgs: CommitLiveMutationArgs = {
         kind,
-        id: now.id,
-        ownerUserId: now.userId,
+        id: initialRow.id,
+        ownerUserId: initialRow.userId,
         actorUserId: req.userId,
         actorInstance: req.editingInstance ?? "",
         transitionType: "apply",
-        baseRevision: now.revision,
+        baseRevision: initialRow.revision,
         mutationId: req.mutationId,
         requestHash,
         nextDocument: transition.nextDocument,
@@ -1293,7 +1468,7 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
                     earlierInversePayload
                   }),
                   nextForwardPayload: transition.forwardPayload,
-                  intermediateDocument: now.document,
+                  intermediateDocument: initialRow.document,
                   nextDocument: transition.nextDocument
                 })
             : undefined,
@@ -1304,32 +1479,116 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
                   payloadFormat: transition.payloadFormat,
                   earlierInversePayload,
                   nextInversePayload: transition.inversePayload,
-                  intermediateDocument: now.document,
+                  intermediateDocument: initialRow.document,
                   afterDocument: transition.nextDocument
                 })
             : undefined
         }
-      });
-
-      const outcome: DocumentMutationOutcome = {
-        kind,
-        id: now.id,
-        baseRevision: now.revision,
-        revision: committed.revision,
-        updatedAt: committed.updatedAt,
-        ...(deltaEnv.outcomeDelta !== undefined && { delta: deltaEnv.outcomeDelta }),
-        ...(deltaEnv.deltaOmitted && { deltaOmitted: true }),
-        history: committed.history,
-        ...(transition.idMap !== undefined && { idMap: transition.idMap }),
-        replayed: false
       };
 
+      const prepared = await this.prepareMutationOutsideTx(baseCommitArgs);
+      const effectiveNextDoc = prepared
+        ? prepared.nextDocument
+        : transition.nextDocument;
+      const effectiveNextJson = prepared
+        ? prepared.nextDocumentJson
+        : transition.nextDocumentJson;
+
+      let result:
+        | { kind: "replayed"; outcome: DocumentMutationOutcome }
+        | {
+            kind: "committed";
+            outcome: DocumentMutationOutcome;
+            committed: CommitLiveMutationResult;
+            nextDocument: unknown;
+            refs?: readonly string[];
+          };
+      try {
+        result = await this.runInTransaction(async () => {
+          await this.lockRow(kind, initialRow.id);
+          await this.lockEpochs(kind, initialRow);
+
+          const replayedInTx = await this.checkIdempotentReplay(
+            kind,
+            initialRow.id,
+            req.mutationId,
+            requestHash
+          );
+          if (replayedInTx) {
+            return { kind: "replayed" as const, outcome: replayedInTx };
+          }
+
+          const now = await this.loadRowHeader(kind, initialRow.id);
+          if (!now || !(await this.mayEditRow(now, req.userId))) {
+            throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+          }
+          this.checkScope(req.scope, now);
+          if (
+            now.projectId !== initialRow.projectId ||
+            now.revision !== req.expectedRevision
+          ) {
+            throw new DocumentConflictError(
+              "revision_conflict",
+              `Expected revision ${req.expectedRevision}, current revision is ${now.revision}`,
+              { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
+            );
+          }
+
+          const attach = await this.runCheckSaveAttach({
+            kind,
+            row: now,
+            userId: req.userId,
+            nextDocument: effectiveNextDoc,
+            nextDocumentJson: effectiveNextJson
+          });
+          await this.runAdmitRefs(kind, now.id, attach.toAdmit);
+
+          const committed = await this.persistence.commitMutation({
+            ...baseCommitArgs,
+            nextDocument: effectiveNextDoc,
+            nextDocumentJson: effectiveNextJson,
+            ...(prepared ? { prepared: prepared.token } : {})
+          });
+
+          const outcome: DocumentMutationOutcome = {
+            kind,
+            id: now.id,
+            baseRevision: now.revision,
+            revision: committed.revision,
+            updatedAt: committed.updatedAt,
+            ...(deltaEnv.outcomeDelta !== undefined && {
+              delta: deltaEnv.outcomeDelta
+            }),
+            ...(deltaEnv.deltaOmitted && { deltaOmitted: true }),
+            history: committed.history,
+            ...(transition.idMap !== undefined && { idMap: transition.idMap }),
+            replayed: false
+          };
+
+          return {
+            kind: "committed" as const,
+            outcome,
+            committed,
+            nextDocument: effectiveNextDoc,
+            refs: attach.refs
+          };
+        });
+      } catch (error) {
+        await prepared?.rollback();
+        throw error;
+      }
+
+      if (result.kind === "replayed") {
+        await prepared?.rollback();
+        return result;
+      }
+      await prepared?.commit(result.committed);
       return {
         kind: "committed" as const,
-        outcome,
-        row: committed.updatedRow,
-        nextDocument: transition.nextDocument,
-        refs: attach.refs
+        outcome: result.outcome,
+        row: result.committed.updatedRow,
+        nextDocument: result.nextDocument,
+        refs: result.refs
       };
     });
 
@@ -1380,14 +1639,14 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       groupId: req.groupId ?? ""
     });
 
-    const initialRow = await this.persistence.loadRow(kind, req.id);
-    if (!initialRow || !(await this.mayEditRow(initialRow, req.userId))) {
+    const header0 = await this.loadRowHeader(kind, req.id);
+    if (!header0 || !(await this.mayEditRow(header0, req.userId))) {
       throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
     }
-    this.checkScope(req.scope, initialRow);
+    this.checkScope(req.scope, header0);
     const replayedBefore = await this.checkIdempotentReplay(
       kind,
-      initialRow.id,
+      header0.id,
       req.mutationId,
       requestHash
     );
@@ -1395,34 +1654,33 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       return replayedBefore;
     }
 
-    const txResult = await this.runInTransaction(async () => {
-      await this.lockRow(kind, initialRow.id);
-      await this.lockEpochs(kind, initialRow);
-
-      const replayedInTx = await this.checkIdempotentReplay(
+    const txResult = await this.withMutationLock(kind, header0.id, async () => {
+      const initialRow = await this.persistence.loadRow(kind, header0.id);
+      if (!initialRow || !(await this.mayEditRow(initialRow, req.userId))) {
+        throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+      }
+      this.checkScope(req.scope, initialRow);
+      const replayed = await this.checkIdempotentReplay(
         kind,
         initialRow.id,
         req.mutationId,
         requestHash
       );
-      if (replayedInTx) {
-        return { kind: "replayed" as const, outcome: replayedInTx };
+      if (replayed) {
+        return { kind: "replayed" as const, outcome: replayed };
       }
-
-      const now = await this.persistence.loadRow(kind, initialRow.id);
-      if (!now || !(await this.mayEditRow(now, req.userId))) {
-        throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
-      }
-      this.checkScope(req.scope, now);
-      if (now.projectId !== initialRow.projectId || now.revision !== req.expectedRevision) {
+      if (initialRow.revision !== req.expectedRevision) {
         throw new DocumentConflictError(
           "revision_conflict",
-          `Expected revision ${req.expectedRevision}, current revision is ${now.revision}`,
-          { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
+          `Expected revision ${req.expectedRevision}, current revision is ${initialRow.revision}`,
+          {
+            currentRevision: initialRow.revision,
+            currentUpdatedAt: initialRow.updatedAt
+          }
         );
       }
 
-      let nextDocument: unknown = now.document;
+      let nextDocument: unknown = initialRow.document;
       let nextDocumentJson: string;
       let forwardPayload = req.forwardPayload;
       let inversePayload = req.inversePayload;
@@ -1433,10 +1691,10 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
         );
       }
       const validated = await reducer.validatePatch({
-        document: now.document,
+        document: initialRow.document,
         request: req,
-        userId: now.userId,
-        projectId: now.projectId
+        userId: initialRow.userId,
+        projectId: initialRow.projectId
       });
       if (!validated.ok) {
         throw new DocumentValidationError(validated.message);
@@ -1446,24 +1704,15 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       forwardPayload = validated.forwardPayload ?? req.forwardPayload;
       inversePayload = validated.inversePayload ?? req.inversePayload;
 
-      const attach = await this.runCheckSaveAttach({
-        kind,
-        row: now,
-        userId: req.userId,
-        nextDocument,
-        nextDocumentJson
-      });
-      await this.runAdmitRefs(kind, now.id, attach.toAdmit);
-
       const deltaEnv = this.prepareDeltaEnvelope(req.delta);
-      const committed = await this.persistence.commitMutation({
+      const baseCommitArgs: CommitLiveMutationArgs = {
         kind,
-        id: now.id,
-        ownerUserId: now.userId,
+        id: initialRow.id,
+        ownerUserId: initialRow.userId,
         actorUserId: req.userId,
         actorInstance: req.editingInstance ?? "",
         transitionType: "apply",
-        baseRevision: now.revision,
+        baseRevision: initialRow.revision,
         mutationId: req.mutationId,
         requestHash,
         nextDocument,
@@ -1480,26 +1729,108 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
           label: req.label ?? "",
           groupId: req.groupId
         }
-      });
-
-      const outcome: DocumentMutationOutcome = {
-        kind,
-        id: now.id,
-        baseRevision: now.revision,
-        revision: committed.revision,
-        updatedAt: committed.updatedAt,
-        ...(deltaEnv.outcomeDelta !== undefined && { delta: deltaEnv.outcomeDelta }),
-        ...(deltaEnv.deltaOmitted && { deltaOmitted: true }),
-        history: committed.history,
-        replayed: false
       };
 
+      const prepared = await this.prepareMutationOutsideTx(baseCommitArgs);
+      const effectiveNextDoc = prepared ? prepared.nextDocument : nextDocument;
+      const effectiveNextJson = prepared
+        ? prepared.nextDocumentJson
+        : nextDocumentJson;
+
+      let result:
+        | { kind: "replayed"; outcome: DocumentMutationOutcome }
+        | {
+            kind: "committed";
+            outcome: DocumentMutationOutcome;
+            committed: CommitLiveMutationResult;
+            nextDocument: unknown;
+            refs?: readonly string[];
+          };
+      try {
+        result = await this.runInTransaction(async () => {
+          await this.lockRow(kind, initialRow.id);
+          await this.lockEpochs(kind, initialRow);
+
+          const replayedInTx = await this.checkIdempotentReplay(
+            kind,
+            initialRow.id,
+            req.mutationId,
+            requestHash
+          );
+          if (replayedInTx) {
+            return { kind: "replayed" as const, outcome: replayedInTx };
+          }
+
+          const now = await this.loadRowHeader(kind, initialRow.id);
+          if (!now || !(await this.mayEditRow(now, req.userId))) {
+            throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+          }
+          this.checkScope(req.scope, now);
+          if (
+            now.projectId !== initialRow.projectId ||
+            now.revision !== req.expectedRevision
+          ) {
+            throw new DocumentConflictError(
+              "revision_conflict",
+              `Expected revision ${req.expectedRevision}, current revision is ${now.revision}`,
+              { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
+            );
+          }
+
+          const attach = await this.runCheckSaveAttach({
+            kind,
+            row: now,
+            userId: req.userId,
+            nextDocument: effectiveNextDoc,
+            nextDocumentJson: effectiveNextJson
+          });
+          await this.runAdmitRefs(kind, now.id, attach.toAdmit);
+
+          const committed = await this.persistence.commitMutation({
+            ...baseCommitArgs,
+            nextDocument: effectiveNextDoc,
+            nextDocumentJson: effectiveNextJson,
+            ...(prepared ? { prepared: prepared.token } : {})
+          });
+
+          const outcome: DocumentMutationOutcome = {
+            kind,
+            id: now.id,
+            baseRevision: now.revision,
+            revision: committed.revision,
+            updatedAt: committed.updatedAt,
+            ...(deltaEnv.outcomeDelta !== undefined && {
+              delta: deltaEnv.outcomeDelta
+            }),
+            ...(deltaEnv.deltaOmitted && { deltaOmitted: true }),
+            history: committed.history,
+            replayed: false
+          };
+
+          return {
+            kind: "committed" as const,
+            outcome,
+            committed,
+            nextDocument: effectiveNextDoc,
+            refs: attach.refs
+          };
+        });
+      } catch (error) {
+        await prepared?.rollback();
+        throw error;
+      }
+
+      if (result.kind === "replayed") {
+        await prepared?.rollback();
+        return result;
+      }
+      await prepared?.commit(result.committed);
       return {
         kind: "committed" as const,
-        outcome,
-        row: committed.updatedRow,
-        nextDocument,
-        refs: attach.refs
+        outcome: result.outcome,
+        row: result.committed.updatedRow,
+        nextDocument: result.nextDocument,
+        refs: result.refs
       };
     });
 
@@ -1555,14 +1886,14 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       allowCrossUserUndo: req.allowCrossUserUndo ?? false
     });
 
-    const initialRow = await this.persistence.loadRow(kind, req.id);
-    if (!initialRow || !(await this.mayEditRow(initialRow, req.userId))) {
+    const header0 = await this.loadRowHeader(kind, req.id);
+    if (!header0 || !(await this.mayEditRow(header0, req.userId))) {
       throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
     }
-    this.checkScope(req.scope, initialRow);
+    this.checkScope(req.scope, header0);
     const replayedBefore = await this.checkIdempotentReplay(
       kind,
-      initialRow.id,
+      header0.id,
       req.mutationId,
       requestHash
     );
@@ -1570,64 +1901,67 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
       return replayedBefore;
     }
 
-    const txResult = await this.runInTransaction(async () => {
-      await this.lockRow(kind, initialRow.id);
-      await this.lockEpochs(kind, initialRow);
-
-      const replayedInTx = await this.checkIdempotentReplay(
+    const txResult = await this.withMutationLock(kind, header0.id, async () => {
+      const initialRow = await this.persistence.loadRow(kind, header0.id);
+      if (!initialRow || !(await this.mayEditRow(initialRow, req.userId))) {
+        throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+      }
+      this.checkScope(req.scope, initialRow);
+      const replayed = await this.checkIdempotentReplay(
         kind,
         initialRow.id,
         req.mutationId,
         requestHash
       );
-      if (replayedInTx) {
-        return { kind: "replayed" as const, outcome: replayedInTx };
+      if (replayed) {
+        return { kind: "replayed" as const, outcome: replayed };
       }
-
-      const now = await this.persistence.loadRow(kind, initialRow.id);
-      if (!now || !(await this.mayEditRow(now, req.userId))) {
-        throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
-      }
-      this.checkScope(req.scope, now);
-      if (now.projectId !== initialRow.projectId || now.revision !== req.expectedRevision) {
+      if (initialRow.revision !== req.expectedRevision) {
         throw new DocumentConflictError(
           "revision_conflict",
-          `Expected revision ${req.expectedRevision}, current revision is ${now.revision}`,
-          { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
+          `Expected revision ${req.expectedRevision}, current revision is ${initialRow.revision}`,
+          {
+            currentRevision: initialRow.revision,
+            currentUpdatedAt: initialRow.updatedAt
+          }
         );
       }
 
-      const entry =
+      const initialEntry =
         direction === "undo"
-          ? await this.persistence.getTopUndoEntry(kind, now.id)
-          : await this.persistence.getTopRedoEntry(kind, now.id);
+          ? await this.persistence.getTopUndoEntry(kind, initialRow.id)
+          : await this.persistence.getTopRedoEntry(kind, initialRow.id);
 
-      if (!entry) {
+      if (!initialEntry) {
         if (req.targetSeq !== undefined || req.targetMutationId !== undefined) {
           throw new DocumentConflictError(
             "undo_target_changed",
             `No ${direction} entry matches the requested target`,
-            { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
+            {
+              currentRevision: initialRow.revision,
+              currentUpdatedAt: initialRow.updatedAt
+            }
           );
         }
         throw new DocumentValidationError(`Nothing to ${direction}`);
       }
 
       if (
-        (req.targetSeq !== undefined && entry.seq !== req.targetSeq) ||
-        (req.targetMutationId !== undefined && entry.mutationId !== req.targetMutationId)
+        (req.targetSeq !== undefined && initialEntry.seq !== req.targetSeq) ||
+        (req.targetMutationId !== undefined &&
+          initialEntry.mutationId !== req.targetMutationId)
       ) {
         throw new DocumentConflictError(
           "undo_target_changed",
           `Top ${direction} entry changed before request landed`,
           {
-            currentRevision: now.revision,
-            currentUpdatedAt: now.updatedAt,
+            currentRevision: initialRow.revision,
+            currentUpdatedAt: initialRow.updatedAt,
             details: {
               expectedTargetSeq: req.targetSeq,
-              actualSeq: entry.seq,
+              actualSeq: initialEntry.seq,
               expectedTargetMutationId: req.targetMutationId,
-              actualMutationId: entry.mutationId
+              actualMutationId: initialEntry.mutationId
             }
           }
         );
@@ -1635,44 +1969,37 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
 
       if (
         direction === "undo" &&
-        entry.actorUserId !== req.userId &&
+        initialEntry.actorUserId !== req.userId &&
         req.allowCrossUserUndo !== true
       ) {
         throw new DocumentConflictError(
           "cross_user_undo_confirmation_required",
           "Top undo entry was authored by another collaborator; explicit confirmation is required",
           {
-            currentRevision: now.revision,
-            currentUpdatedAt: now.updatedAt,
+            currentRevision: initialRow.revision,
+            currentUpdatedAt: initialRow.updatedAt,
             details: {
-              actorUserId: entry.actorUserId,
-              topUndoSeq: entry.seq,
-              topUndoMutationId: entry.mutationId
+              actorUserId: initialEntry.actorUserId,
+              topUndoSeq: initialEntry.seq,
+              topUndoMutationId: initialEntry.mutationId
             }
           }
         );
       }
 
       const payload =
-        direction === "undo" ? entry.inversePayload : entry.forwardPayload;
+        direction === "undo"
+          ? initialEntry.inversePayload
+          : initialEntry.forwardPayload;
       const applied = await this.evaluateUndoPayload(
         kind,
-        now,
-        entry.payloadFormat,
+        initialRow,
+        initialEntry.payloadFormat,
         payload
       );
       if (!applied.ok) {
         throwEvaluatorFailure(applied);
       }
-
-      const attach = await this.runCheckSaveAttach({
-        kind,
-        row: now,
-        userId: req.userId,
-        nextDocument: applied.nextDocument,
-        nextDocumentJson: applied.nextDocumentJson
-      });
-      await this.runAdmitRefs(kind, now.id, attach.toAdmit);
 
       const deltaEnv = applied.deltaOmitted
         ? {
@@ -1682,14 +2009,14 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
             replayDeltaOmitted: true
           }
         : this.prepareDeltaEnvelope(applied.delta);
-      const committed = await this.persistence.commitMutation({
+      const baseCommitArgs: CommitLiveMutationArgs = {
         kind,
-        id: now.id,
-        ownerUserId: now.userId,
+        id: initialRow.id,
+        ownerUserId: initialRow.userId,
         actorUserId: req.userId,
         actorInstance: req.editingInstance ?? "",
         transitionType: direction,
-        baseRevision: now.revision,
+        baseRevision: initialRow.revision,
         mutationId: req.mutationId,
         requestHash,
         nextDocument: applied.nextDocument,
@@ -1699,27 +2026,131 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
         deltaOmitted: deltaEnv.deltaOmitted,
         deltaBytes: deltaEnv.deltaBytes,
         replayDeltaOmitted: deltaEnv.replayDeltaOmitted,
-        flipUndoEntrySeq: entry.seq
-      });
-
-      const outcome: DocumentMutationOutcome = {
-        kind,
-        id: now.id,
-        baseRevision: now.revision,
-        revision: committed.revision,
-        updatedAt: committed.updatedAt,
-        ...(deltaEnv.outcomeDelta !== undefined && { delta: deltaEnv.outcomeDelta }),
-        ...(deltaEnv.deltaOmitted && { deltaOmitted: true }),
-        history: committed.history,
-        replayed: false
+        flipUndoEntrySeq: initialEntry.seq
       };
 
+      const prepared = await this.prepareMutationOutsideTx(baseCommitArgs);
+      const effectiveNextDoc = prepared
+        ? prepared.nextDocument
+        : applied.nextDocument;
+      const effectiveNextJson = prepared
+        ? prepared.nextDocumentJson
+        : applied.nextDocumentJson;
+
+      let result:
+        | { kind: "replayed"; outcome: DocumentMutationOutcome }
+        | {
+            kind: "committed";
+            outcome: DocumentMutationOutcome;
+            committed: CommitLiveMutationResult;
+            nextDocument: unknown;
+            refs?: readonly string[];
+          };
+      try {
+        result = await this.runInTransaction(async () => {
+          await this.lockRow(kind, initialRow.id);
+          await this.lockEpochs(kind, initialRow);
+
+          const replayedInTx = await this.checkIdempotentReplay(
+            kind,
+            initialRow.id,
+            req.mutationId,
+            requestHash
+          );
+          if (replayedInTx) {
+            return { kind: "replayed" as const, outcome: replayedInTx };
+          }
+
+          const now = await this.loadRowHeader(kind, initialRow.id);
+          if (!now || !(await this.mayEditRow(now, req.userId))) {
+            throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+          }
+          this.checkScope(req.scope, now);
+          if (
+            now.projectId !== initialRow.projectId ||
+            now.revision !== req.expectedRevision
+          ) {
+            throw new DocumentConflictError(
+              "revision_conflict",
+              `Expected revision ${req.expectedRevision}, current revision is ${now.revision}`,
+              { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
+            );
+          }
+
+          const entry =
+            direction === "undo"
+              ? await this.persistence.getTopUndoEntry(kind, now.id)
+              : await this.persistence.getTopRedoEntry(kind, now.id);
+
+          if (!entry || entry.seq !== initialEntry.seq) {
+            throw new DocumentConflictError(
+              "undo_target_changed",
+              `Top ${direction} entry changed before request landed`,
+              {
+                currentRevision: now.revision,
+                currentUpdatedAt: now.updatedAt,
+                details: {
+                  expectedTargetSeq: initialEntry.seq,
+                  actualSeq: entry?.seq
+                }
+              }
+            );
+          }
+
+          const attach = await this.runCheckSaveAttach({
+            kind,
+            row: now,
+            userId: req.userId,
+            nextDocument: effectiveNextDoc,
+            nextDocumentJson: effectiveNextJson
+          });
+          await this.runAdmitRefs(kind, now.id, attach.toAdmit);
+
+          const committed = await this.persistence.commitMutation({
+            ...baseCommitArgs,
+            nextDocument: effectiveNextDoc,
+            nextDocumentJson: effectiveNextJson,
+            ...(prepared ? { prepared: prepared.token } : {})
+          });
+
+          const outcome: DocumentMutationOutcome = {
+            kind,
+            id: now.id,
+            baseRevision: now.revision,
+            revision: committed.revision,
+            updatedAt: committed.updatedAt,
+            ...(deltaEnv.outcomeDelta !== undefined && {
+              delta: deltaEnv.outcomeDelta
+            }),
+            ...(deltaEnv.deltaOmitted && { deltaOmitted: true }),
+            history: committed.history,
+            replayed: false
+          };
+
+          return {
+            kind: "committed" as const,
+            outcome,
+            committed,
+            nextDocument: effectiveNextDoc,
+            refs: attach.refs
+          };
+        });
+      } catch (error) {
+        await prepared?.rollback();
+        throw error;
+      }
+
+      if (result.kind === "replayed") {
+        await prepared?.rollback();
+        return result;
+      }
+      await prepared?.commit(result.committed);
       return {
         kind: "committed" as const,
-        outcome,
-        row: committed.updatedRow,
-        nextDocument: applied.nextDocument,
-        refs: attach.refs
+        outcome: result.outcome,
+        row: result.committed.updatedRow,
+        nextDocument: result.nextDocument,
+        refs: result.refs
       };
     });
 
@@ -1755,41 +2186,65 @@ export class WorkspaceDocumentBackend implements DocumentBackend {
     req: DocumentCheckpointRequest
   ): Promise<DocumentCheckpointOutcome> {
     const kind = this.normalizeKind(req.kind);
-    const initialRow = await this.persistence.loadRow(kind, req.id);
-    if (!initialRow || !(await this.mayEditRow(initialRow, req.userId))) {
+    const header0 = await this.loadRowHeader(kind, req.id);
+    if (!header0 || !(await this.mayEditRow(header0, req.userId))) {
       throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
     }
-    this.checkScope(req.scope, initialRow);
+    this.checkScope(req.scope, header0);
 
-    return this.runInTransaction(async () => {
-      await this.lockRow(kind, initialRow.id);
-      await this.lockEpochs(kind, initialRow);
-
-      const now = await this.persistence.loadRow(kind, initialRow.id);
-      if (!now || !(await this.mayEditRow(now, req.userId))) {
+    return this.withMutationLock(kind, header0.id, async () => {
+      const initialRow = await this.persistence.loadRow(kind, header0.id);
+      if (!initialRow || !(await this.mayEditRow(initialRow, req.userId))) {
         throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
       }
-      this.checkScope(req.scope, now);
+      this.checkScope(req.scope, initialRow);
       if (
         req.expectedRevision !== undefined &&
-        now.revision !== req.expectedRevision
+        initialRow.revision !== req.expectedRevision
       ) {
         throw new DocumentConflictError(
           "revision_conflict",
-          `Checkpoint expected revision ${req.expectedRevision}, current revision is ${now.revision}`,
-          { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
+          `Checkpoint expected revision ${req.expectedRevision}, current revision is ${initialRow.revision}`,
+          {
+            currentRevision: initialRow.revision,
+            currentUpdatedAt: initialRow.updatedAt
+          }
         );
       }
 
-      return this.persistence.commitCheckpoint({
-        kind,
-        id: now.id,
-        userId: req.userId,
-        expectedRevision: req.expectedRevision,
-        name: req.name,
-        saveType: req.saveType,
-        materializedFileBytes: req.materializedFileBytes,
-        materializedFileHash: req.materializedFileHash
+      return this.runInTransaction(async () => {
+        await this.lockRow(kind, initialRow.id);
+        await this.lockEpochs(kind, initialRow);
+
+        const now = await this.loadRowHeader(kind, initialRow.id);
+        if (!now || !(await this.mayEditRow(now, req.userId))) {
+          throw new DocumentNotFoundError(`Document ${kind}:${req.id} not found`);
+        }
+        this.checkScope(req.scope, now);
+        if (
+          now.projectId !== initialRow.projectId ||
+          now.revision !== initialRow.revision ||
+          (req.expectedRevision !== undefined &&
+            now.revision !== req.expectedRevision)
+        ) {
+          throw new DocumentConflictError(
+            "revision_conflict",
+            `Checkpoint expected revision ${req.expectedRevision ?? initialRow.revision}, current revision is ${now.revision}`,
+            { currentRevision: now.revision, currentUpdatedAt: now.updatedAt }
+          );
+        }
+
+        return this.persistence.commitCheckpoint({
+          kind,
+          id: now.id,
+          userId: req.userId,
+          expectedRevision: req.expectedRevision,
+          name: req.name,
+          saveType: req.saveType,
+          materializedFileBytes: req.materializedFileBytes,
+          materializedFileHash: req.materializedFileHash,
+          loadedRow: initialRow
+        });
       });
     });
   }

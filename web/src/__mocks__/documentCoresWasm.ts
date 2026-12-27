@@ -95,6 +95,30 @@ interface EmscriptenWorkflowInstance extends EmscriptenMemoryRuntime {
     deltaPtr: number,
     deltaLen: number
   ): number;
+  _nt_wf_apply_op_compact(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint,
+    contractsPtr: number,
+    contractsLen: number
+  ): number;
+  _nt_wf_apply_batch_compact(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number,
+    contractsPtr: number,
+    contractsLen: number
+  ): number;
+  _nt_wf_apply_delta_compact(
+    handlePtr: number,
+    deltaPtr: number,
+    deltaLen: number
+  ): number;
   _nt_wf_get_snapshot(handlePtr: number, indent: number): number;
   _nt_wf_analyze_code(
     handlePtr: number,
@@ -131,6 +155,26 @@ interface EmscriptenScriptInstance extends EmscriptenMemoryRuntime {
     deltaPtr: number,
     deltaLen: number
   ): number;
+  _nt_script_apply_op_compact(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint
+  ): number;
+  _nt_script_apply_batch_compact(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number
+  ): number;
+  _nt_script_apply_delta_compact(
+    handlePtr: number,
+    deltaPtr: number,
+    deltaLen: number
+  ): number;
   _nt_script_get_snapshot(handlePtr: number, indent: number): number;
   _nt_script_last_output_ptr(handlePtr: number): number;
   _nt_script_last_output_len(handlePtr: number): number;
@@ -162,6 +206,26 @@ interface EmscriptenStoryboardInstance extends EmscriptenMemoryRuntime {
     deltaPtr: number,
     deltaLen: number
   ): number;
+  _nt_sb_apply_op_compact(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint
+  ): number;
+  _nt_sb_apply_batch_compact(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number
+  ): number;
+  _nt_sb_apply_delta_compact(
+    handlePtr: number,
+    deltaPtr: number,
+    deltaLen: number
+  ): number;
   _nt_sb_get_snapshot(handlePtr: number, indent: number): number;
   _nt_sb_last_output_ptr(handlePtr: number): number;
   _nt_sb_last_output_len(handlePtr: number): number;
@@ -189,6 +253,26 @@ interface EmscriptenTimelineInstance extends EmscriptenMemoryRuntime {
     seedLen: number
   ): number;
   _nt_tl_apply_delta(
+    handlePtr: number,
+    deltaPtr: number,
+    deltaLen: number
+  ): number;
+  _nt_tl_apply_op_compact(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint
+  ): number;
+  _nt_tl_apply_batch_compact(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number
+  ): number;
+  _nt_tl_apply_delta_compact(
     handlePtr: number,
     deltaPtr: number,
     deltaLen: number
@@ -227,6 +311,26 @@ interface EmscriptenExtraInstance extends EmscriptenMemoryRuntime {
     seedLen: number
   ): number;
   _nt_extra_apply_delta(
+    handlePtr: number,
+    deltaPtr: number,
+    deltaLen: number
+  ): number;
+  _nt_extra_apply_op_compact(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint
+  ): number;
+  _nt_extra_apply_batch_compact(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number
+  ): number;
+  _nt_extra_apply_delta_compact(
     handlePtr: number,
     deltaPtr: number,
     deltaLen: number
@@ -438,6 +542,70 @@ function createHandle(
       });
     },
 
+    applyOpCompact(
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0,
+      contractsJson = ""
+    ): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) =>
+          withUtf8Buffer(instance, contractsJson, (cPtr, cLen) => {
+            const status = instance._nt_wf_apply_op_compact(
+              ptr,
+              opPtr,
+              opLen,
+              seedPtr,
+              seedLen,
+              BigInt(batchOpIndex),
+              cPtr,
+              cLen
+            );
+            return { status, json: readOutput(instance, ptr) };
+          })
+        )
+      );
+    },
+
+    applyBatchCompact(
+      opsJson: string,
+      idSeed: string,
+      contractsJson = ""
+    ): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) =>
+          withUtf8Buffer(instance, contractsJson, (cPtr, cLen) => {
+            const status = instance._nt_wf_apply_batch_compact(
+              ptr,
+              opsPtr,
+              opsLen,
+              seedPtr,
+              seedLen,
+              cPtr,
+              cLen
+            );
+            return { status, json: readOutput(instance, ptr) };
+          })
+        )
+      );
+    },
+
+    applyDeltaCompact(deltaJson: string): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_wf_apply_delta_compact(ptr, dPtr, dLen);
+        return { status, json: readOutput(instance, ptr) };
+      });
+    },
+
     getSnapshot(indent = 0): DocumentCoreCallResult {
       if (ptr === 0) {
         return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
@@ -542,6 +710,60 @@ function createScriptHandleInternal(
       });
     },
 
+    applyOpCompact(
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0
+    ): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_script_apply_op_compact(
+            ptr,
+            opPtr,
+            opLen,
+            seedPtr,
+            seedLen,
+            BigInt(batchOpIndex)
+          );
+          return { status, json: readScriptOutput(instance, ptr) };
+        })
+      );
+    },
+
+    applyBatchCompact(
+      opsJson: string,
+      idSeed: string
+    ): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_script_apply_batch_compact(
+            ptr,
+            opsPtr,
+            opsLen,
+            seedPtr,
+            seedLen
+          );
+          return { status, json: readScriptOutput(instance, ptr) };
+        })
+      );
+    },
+
+    applyDeltaCompact(deltaJson: string): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_script_apply_delta_compact(ptr, dPtr, dLen);
+        return { status, json: readScriptOutput(instance, ptr) };
+      });
+    },
+
     getSnapshot(indent = 0): DocumentCoreCallResult {
       if (ptr === 0) {
         return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
@@ -636,6 +858,60 @@ function createStoryboardHandleInternal(
       });
     },
 
+    applyOpCompact(
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0
+    ): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_sb_apply_op_compact(
+            ptr,
+            opPtr,
+            opLen,
+            seedPtr,
+            seedLen,
+            BigInt(batchOpIndex)
+          );
+          return { status, json: readStoryboardOutput(instance, ptr) };
+        })
+      );
+    },
+
+    applyBatchCompact(
+      opsJson: string,
+      idSeed: string
+    ): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_sb_apply_batch_compact(
+            ptr,
+            opsPtr,
+            opsLen,
+            seedPtr,
+            seedLen
+          );
+          return { status, json: readStoryboardOutput(instance, ptr) };
+        })
+      );
+    },
+
+    applyDeltaCompact(deltaJson: string): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_sb_apply_delta_compact(ptr, dPtr, dLen);
+        return { status, json: readStoryboardOutput(instance, ptr) };
+      });
+    },
+
     getSnapshot(indent = 0): DocumentCoreCallResult {
       if (ptr === 0) {
         return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
@@ -726,6 +1002,60 @@ function createTimelineHandleInternal(
       }
       return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
         const status = instance._nt_tl_apply_delta(ptr, dPtr, dLen);
+        return { status, json: readTimelineOutput(instance, ptr) };
+      });
+    },
+
+    applyOpCompact(
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0
+    ): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_tl_apply_op_compact(
+            ptr,
+            opPtr,
+            opLen,
+            seedPtr,
+            seedLen,
+            BigInt(batchOpIndex)
+          );
+          return { status, json: readTimelineOutput(instance, ptr) };
+        })
+      );
+    },
+
+    applyBatchCompact(
+      opsJson: string,
+      idSeed: string
+    ): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_tl_apply_batch_compact(
+            ptr,
+            opsPtr,
+            opsLen,
+            seedPtr,
+            seedLen
+          );
+          return { status, json: readTimelineOutput(instance, ptr) };
+        })
+      );
+    },
+
+    applyDeltaCompact(deltaJson: string): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_tl_apply_delta_compact(ptr, dPtr, dLen);
         return { status, json: readTimelineOutput(instance, ptr) };
       });
     },
@@ -832,6 +1162,60 @@ function createExtraHandleInternal(
       }
       return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
         const status = instance._nt_extra_apply_delta(ptr, dPtr, dLen);
+        return { status, json: readExtraOutput(instance, ptr) };
+      });
+    },
+
+    applyOpCompact(
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0
+    ): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_extra_apply_op_compact(
+            ptr,
+            opPtr,
+            opLen,
+            seedPtr,
+            seedLen,
+            BigInt(batchOpIndex)
+          );
+          return { status, json: readExtraOutput(instance, ptr) };
+        })
+      );
+    },
+
+    applyBatchCompact(
+      opsJson: string,
+      idSeed: string
+    ): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_extra_apply_batch_compact(
+            ptr,
+            opsPtr,
+            opsLen,
+            seedPtr,
+            seedLen
+          );
+          return { status, json: readExtraOutput(instance, ptr) };
+        })
+      );
+    },
+
+    applyDeltaCompact(deltaJson: string): DocumentCoreCallResult {
+      if (ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_extra_apply_delta_compact(ptr, dPtr, dLen);
         return { status, json: readExtraOutput(instance, ptr) };
       });
     },
