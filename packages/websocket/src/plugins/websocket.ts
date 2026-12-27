@@ -36,6 +36,8 @@ import {
   SESSION_REVOKED_CLOSE_CODE,
   trackNativeSessionSocket
 } from "../oauth/native-session.js";
+import { isAdmin } from "../lib/admin.js";
+import { isCloudProfile } from "../lib/cloud-profile.js";
 
 const log = createLogger("nodetool.websocket.ws");
 
@@ -59,6 +61,8 @@ export interface WebSocketPluginOptions {
    * worker subsystem; enables `scope: "worker"` model downloads on /ws/download.
    */
   workerManager?: WorkerManager;
+  /** True on multi-user servers where authentication is enforced (Supabase/OIDC). */
+  enforceAuth?: boolean;
 }
 
 async function resolveProvider(providerId: string, userId: string) {
@@ -69,7 +73,9 @@ async function resolveProvider(providerId: string, userId: string) {
   }, userId);
 }
 
-const isProduction = process.env["NODETOOL_ENV"] === "production";
+function isProductionEnv(): boolean {
+  return (process.env["NODETOOL_ENV"] ?? "").toLowerCase() === "production";
+}
 
 /**
  * Drive a download that runs outside the HF download manager to completion,
@@ -131,7 +137,8 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
     apiOptions,
     sdkLiveRunnerRegistry,
     frontendRendererRegistry,
-    workerManager
+    workerManager,
+    enforceAuth = false
   } = opts;
   const graphNodeTypeResolver = createGraphNodeTypeResolver(registry);
 
@@ -283,10 +290,33 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
       });
   });
 
-  // Download WebSocket endpoint — local development only
-  if (!isProduction) {
-    // Download WebSocket (HuggingFace model downloads)
-    app.get("/ws/download", { websocket: true }, (socket, req) => {
+  // Download WebSocket endpoint — disabled in production and on the cloud
+  // profile, and restricted to admins on auth-enforced multi-user servers.
+  app.get(
+    "/ws/download",
+    {
+      websocket: true,
+      preHandler: async (req, reply) => {
+        if (isProductionEnv() || isCloudProfile()) {
+          reply.code(404).send({ error: "Not found" });
+          return reply;
+        }
+        if (req.appSession || req.authKind === "guest") {
+          reply.code(403).send({ error: "Forbidden" });
+          return reply;
+        }
+        if (enforceAuth && !req.userId) {
+          reply.code(401).send({ error: "Unauthorized" });
+          return reply;
+        }
+        const userId = req.userId ?? "1";
+        if (!(await isAdmin(userId))) {
+          reply.code(403).send({ error: "Admin access required" });
+          return reply;
+        }
+      }
+    },
+    (socket, req) => {
       socket.on("error", (error: Error) => {
         log.error("Download WebSocket error", error);
       });
@@ -442,8 +472,8 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
           }
         }
       });
-    });
-  }
+    }
+  );
 };
 
 export default websocketPlugin;

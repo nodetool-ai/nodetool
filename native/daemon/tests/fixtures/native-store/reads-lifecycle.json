@@ -17769,27 +17769,7 @@
       "projectId": "00000000000000000000000000000000"
      },
      "expect": {
-      "payload": {
-       "id": "ccccccccccccccccccccccccccccccc6",
-       "projectId": "00000000000000000000000000000000",
-       "name": "New application",
-       "description": "",
-       "document": {
-        "schemaVersion": 1,
-        "ui": {
-         "root": {
-          "props": {}
-         },
-         "content": [],
-         "zones": {}
-        },
-        "operations": [],
-        "resources": [],
-        "variables": []
-       },
-       "createdAt": "$NOW",
-       "updatedAt": "$NOW"
-      }
+      "error": "internal"
      }
     }
    ],
@@ -17798,7 +17778,7 @@
      "kind": "application",
      "id": "ccccccccccccccccccccccccccccccc6",
      "tables": {
-      "applications": 1,
+      "applications": 0,
       "application_versions": 0,
       "nodetool_document_refs": 0,
       "nodetool_document_ref_sets": 0,

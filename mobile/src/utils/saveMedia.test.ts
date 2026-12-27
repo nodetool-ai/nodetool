@@ -135,6 +135,73 @@ describe('saveMediaToLibrary', () => {
     );
   });
 
+  it('never sends the token to a lookalike prefix domain', async () => {
+    setCachedApiHost('https://api.nodetool.ai');
+    useAuthStore.setState({
+      session: { access_token: 'tok-123' } as never,
+    });
+
+    await saveMediaToLibrary({
+      url: 'https://api.nodetool.ai.evil.com/api/assets/1',
+      contentType: 'image/png',
+      name: 'shot',
+    });
+
+    expect(mockedFs.downloadAsync).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      { headers: {} }
+    );
+  });
+
+  it('never sends the token to an @-spoofed URL', async () => {
+    setCachedApiHost('https://api.nodetool.ai');
+    useAuthStore.setState({
+      session: { access_token: 'tok-123' } as never,
+    });
+
+    await saveMediaToLibrary({
+      url: 'https://api.nodetool.ai@evil.com/api/assets/1',
+      contentType: 'image/png',
+      name: 'shot',
+    });
+
+    expect(mockedFs.downloadAsync).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      { headers: {} }
+    );
+  });
+
+  it('never sends the token when ports differ or URL parsing fails', async () => {
+    setCachedApiHost('http://10.0.0.5:7777');
+    useAuthStore.setState({
+      session: { access_token: 'tok-123' } as never,
+    });
+
+    await saveMediaToLibrary({
+      url: 'http://10.0.0.5:7778/api/assets/1',
+      contentType: 'image/png',
+      name: 'shot',
+    });
+    expect(mockedFs.downloadAsync).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.any(String),
+      { headers: {} }
+    );
+
+    await saveMediaToLibrary({
+      url: 'not a valid url',
+      contentType: 'image/png',
+      name: 'shot',
+    });
+    expect(mockedFs.downloadAsync).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.any(String),
+      { headers: {} }
+    );
+  });
+
   it('rejects unsupported content types before touching permissions', async () => {
     await expect(
       saveMediaToLibrary({

@@ -273,7 +273,7 @@ describe("S3StorageAdapter list", () => {
     const adapter = new S3StorageAdapter({ bucket: "b", client });
     const result = await adapter.list("files");
     expect(result.entries.map((e) => e.key)).toEqual(["a.txt", "b.txt"]);
-    expect(calls[0]).toMatchObject({ prefix: "files" });
+    expect(calls[0]).toMatchObject({ prefix: "files/" });
     expect(calls[1]).toMatchObject({ continuationToken: "tok" });
   });
 
@@ -304,11 +304,53 @@ describe("S3StorageAdapter list", () => {
     expect(result.entries[0].modifiedAt).toBe(0);
   });
 
-  it("passes a bare prefix (no trailing slash) without a delimiter", async () => {
+  it("scopes non-empty prefix to a trailing slash boundary even without a delimiter", async () => {
     const client = makeClient();
     const adapter = new S3StorageAdapter({ bucket: "b", client });
     await adapter.list("dir");
-    expect(client.listObjectsV2).toHaveBeenCalledWith({ bucket: "b", prefix: "dir" });
+    expect(client.listObjectsV2).toHaveBeenCalledWith({ bucket: "b", prefix: "dir/" });
+  });
+
+  it("isolates sibling prefixes in flat list both with and without an adapter prefix", async () => {
+    const keys = [
+      "user1/a.txt",
+      "user1/sub/b.txt",
+      "user10/secret.txt",
+      "runs/r1/dir/inside.txt",
+      "runs/r1/dir2/sibling.txt"
+    ];
+    const client = makeClient({
+      listObjectsV2: vi.fn(async (input) => ({
+        contents: keys
+          .filter((k) => !input.prefix || k.startsWith(input.prefix))
+          .map((k) => ({ key: k, size: 1, lastModified: new Date(1) })),
+        commonPrefixes: [],
+        isTruncated: false
+      }))
+    });
+
+    const rootAdapter = new S3StorageAdapter({ bucket: "b", client });
+    const user1 = await rootAdapter.list("user1");
+    expect(user1.entries.map((e) => e.key)).toEqual([
+      "user1/a.txt",
+      "user1/sub/b.txt"
+    ]);
+    expect(client.listObjectsV2).toHaveBeenLastCalledWith({
+      bucket: "b",
+      prefix: "user1/"
+    });
+
+    const prefixedAdapter = new S3StorageAdapter({
+      bucket: "b",
+      prefix: "runs/r1",
+      client
+    });
+    const dir = await prefixedAdapter.list("dir");
+    expect(dir.entries.map((e) => e.key)).toEqual(["dir/inside.txt"]);
+    expect(client.listObjectsV2).toHaveBeenLastCalledWith({
+      bucket: "b",
+      prefix: "runs/r1/dir/"
+    });
   });
 
   it("lists root for '' and '/' without an adapter prefix", async () => {
