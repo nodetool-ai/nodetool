@@ -28,15 +28,60 @@ vi.mock("../src/lib/document-refs.js", () => ({
 
 vi.mock("@nodetool-ai/models", async (orig) => {
   const actual = await orig<typeof import("@nodetool-ai/models")>();
+  const workflowGet = vi.fn();
+  const collaboratorFindFor = vi.fn();
+  const collaboratorListFor = vi.fn(async () => []);
+  const hasCollaborator = async (
+    workflowId: string,
+    userId: string,
+    requiredRole?: "editor"
+  ): Promise<boolean> => {
+    const grant = (await collaboratorFindFor(workflowId, userId)) as
+      | { role?: string }
+      | null
+      | undefined;
+    if (grant) {
+      return requiredRole ? grant.role === requiredRole : true;
+    }
+    const grants = (await collaboratorListFor(workflowId, userId)) as
+      | Array<{ role?: string }>
+      | undefined;
+    if (!Array.isArray(grants) || grants.length === 0) return false;
+    return requiredRole
+      ? grants.some((entry) => entry.role === requiredRole)
+      : true;
+  };
   return {
     ...actual,
     // Collaborator names come from the user directory; these tests have none.
     getUserAccounts: vi.fn(async () => new Map()),
     Workflow: {
       ...actual.Workflow,
-      get: vi.fn(),
+      get: workflowGet,
+      getExact: vi.fn(async (id: string) => (await workflowGet(id)) ?? null),
+      getForUser: vi.fn(async (userId: string, id: string) => {
+        const wf = (await workflowGet(id)) as { user_id?: string } | null | undefined;
+        return wf && wf.user_id === userId ? wf : null;
+      }),
       getMany: vi.fn(),
-      find: vi.fn(),
+      find: vi.fn(async (userId: string, id: string) => {
+        const wf = (await workflowGet(id)) as
+          | { id: string; user_id?: string; access?: string }
+          | null
+          | undefined;
+        if (!wf) return null;
+        if (wf.user_id === userId || wf.access === "public") return wf;
+        return (await hasCollaborator(wf.id, userId)) ? wf : null;
+      }),
+      findForEdit: vi.fn(async (userId: string, id: string) => {
+        const wf = (await workflowGet(id)) as
+          | { id: string; user_id?: string }
+          | null
+          | undefined;
+        if (!wf) return null;
+        if (wf.user_id === userId) return wf;
+        return (await hasCollaborator(wf.id, userId, "editor")) ? wf : null;
+      }),
       paginate: vi.fn(),
       paginateSummaries: vi.fn(),
       getManyByIds: vi.fn(),
@@ -70,11 +115,11 @@ vi.mock("@nodetool-ai/models", async (orig) => {
     ),
     WorkflowCollaborator: {
       ...actual.WorkflowCollaborator,
-      findFor: vi.fn(),
+      findFor: collaboratorFindFor,
       grantedWorkflowIds: vi.fn(),
       listForWorkflow: vi.fn(),
       listForUser: vi.fn(),
-      listFor: vi.fn(async () => []),
+      listFor: collaboratorListFor,
       findInvitation: vi.fn(),
       invite: vi.fn(),
       redeem: vi.fn(),
