@@ -3,6 +3,7 @@ import {
   mayUseServerCredential,
   registerUserCredentialKey
 } from "@nodetool-ai/config";
+import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { externalMcpAccessFor } from "../external-mcp-access.js";
 import type { BaseProvider } from "./base-provider.js";
 import { creditAccountFor } from "./provider-credits.js";
@@ -247,7 +248,7 @@ export async function getProvider(
 
   const ProviderClass = await loadProviderClass(providerId);
   // Only host callers supply the owner. Never read it from a model or workflow.
-  if (providerId === "kling_mcp") kwargs._userId = userId;
+  if (providerId === PROVIDER_IDS.KLING_MCP) kwargs._userId = userId;
   const provider = new ProviderClass(kwargs);
   const secretKey = getProviderSecretKey(providerId);
   const credential = secretKey ? kwargs[secretKey] : undefined;
@@ -292,7 +293,7 @@ export async function isProviderConfigured(
     return false;
   }
 
-  if (providerId === "kling_mcp") {
+  if (providerId === PROVIDER_IDS.KLING_MCP) {
     const access = externalMcpAccessFor({ userId });
     if (!access) return false;
     try {

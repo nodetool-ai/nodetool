@@ -2309,7 +2309,7 @@ export class ProcessingContext implements RuntimeNodeContext {
   async isProviderConfigured(providerId: string): Promise<boolean> {
     const { isProviderConfigured: check } =
       await import("./providers/builtin-registry.js");
-    return check(providerId, (key) => this.getSecret(key));
+    return check(providerId, (key) => this.getSecret(key), this.userId);
   }
 
   // -----------------------------------------------------------------------

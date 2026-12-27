@@ -45,6 +45,7 @@ import type { TjsModelRef } from "@nodetool-ai/transformers-js-nodes";
 import type { UnifiedModel } from "@nodetool-ai/protocol";
 import {
   MODEL_SEARCH_KINDS,
+  PROVIDER_IDS,
   imageModelMatchesTasks,
   videoModelMatchesTasks
 } from "@nodetool-ai/protocol";
@@ -894,7 +895,7 @@ export async function getAllModels(userId: string): Promise<UnifiedModel[]> {
 
   const localProviderIds = availableIds.filter(
     (providerId) =>
-      providerId === "kling_mcp" ||
+      providerId === PROVIDER_IDS.KLING_MCP ||
       getRegisteredProvider(providerId)?.metadata.access !== "remote_api"
   );
   all.push(...(await collectProviderCatalogModels(userId, localProviderIds)));

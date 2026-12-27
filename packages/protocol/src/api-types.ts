@@ -1324,6 +1324,7 @@ export const PROVIDER_IDS = {
   VGENV: "vgenv",
   TOAPIS: "toapis",
   KLING: "kling",
+  KLING_MCP: "kling_mcp",
   BFL: "bfl",
   GIKY: "giky",
   PIXELDOJO: "pixeldojo",

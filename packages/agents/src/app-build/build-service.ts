@@ -103,8 +103,8 @@ async function loadConfiguredProviders(
   await Promise.all(
     listRegisteredProviderIds().map(async (id) => {
       try {
-        if (await isProviderConfigured(id, secretFor)) {
-          providers[id] = await getProvider(id, secretFor);
+        if (await isProviderConfigured(id, secretFor, userId)) {
+          providers[id] = await getProvider(id, secretFor, userId);
         }
       } catch (err) {
         log.debug("Skipping unconfigured provider for app build", {

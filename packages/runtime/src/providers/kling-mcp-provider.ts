@@ -1,8 +1,9 @@
+import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { z } from "zod";
 import { externalMcpAccessFor, type ExternalMcpAccess } from "../external-mcp-access.js";
 import { recordGenerationReceiptAsync } from "../generation-receipt.js";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
-import { sleep } from "./http-transport.js";
+import { fetchWithRetry, sleep } from "./http-transport.js";
 import { sniffImageMime } from "./image-mime.js";
 import { safeFetch } from "./safe-url.js";
 import type {
@@ -172,17 +173,25 @@ export function klingResult(data: unknown, video: boolean): string | undefined {
     const found = klingResult(row[field], video);
     if (found) return found;
   }
+  return undefined;
 }
 
 export class KlingMcpProvider extends BaseProvider {
-  private readonly api: ExternalMcpAccess;
+  private readonly userId: string | undefined;
   private discovery?: Promise<z.infer<typeof identity>>;
 
-  constructor(options: Record<string, unknown>) {
-    super("kling_mcp");
-    const api = externalMcpAccessFor({ userId: z.string().min(1).parse(options._userId) });
+  constructor(options: Record<string, unknown> = {}) {
+    super(PROVIDER_IDS.KLING_MCP);
+    this.userId =
+      typeof options._userId === "string" && options._userId.length > 0
+        ? options._userId
+        : undefined;
+  }
+
+  private access(): ExternalMcpAccess {
+    const api = this.userId ? externalMcpAccessFor({ userId: this.userId }) : null;
     if (!api) throw new Error("Kling MCP requires a connected NodeTool session");
-    this.api = api;
+    return api;
   }
 
   protected override declaredCapabilities(): readonly ProviderCapability[] {
@@ -199,9 +208,10 @@ export class KlingMcpProvider extends BaseProvider {
   }
 
   private async models() {
-    if (!(await this.api.servers()).some((s) => s.id === server))
+    const api = this.access();
+    if (!(await api.servers()).some((s) => s.id === server))
       throw new Error("Enable kling_ai in external MCP servers");
-    this.discovery ??= invoke(this.api, "who_am_i", {})
+    this.discovery ??= invoke(api, "who_am_i", {})
       .then((x) => identity.parse(x))
       .catch((error: unknown) => {
         this.discovery = undefined;
@@ -222,7 +232,7 @@ export class KlingMcpProvider extends BaseProvider {
         const row: VideoModel = rows.get(id) ?? {
           id,
           name: "Kling MCP · " + id,
-          provider: "kling_mcp",
+          provider: PROVIDER_IDS.KLING_MCP,
           supportedTasks: [],
           resolutions: values(video ? "resolution" : "img_resolution"),
           aspectRatios: values("aspect_ratio")
@@ -253,6 +263,7 @@ export class KlingMcpProvider extends BaseProvider {
     images: Uint8Array[] = [],
     videos: Uint8Array[] = []
   ) {
+    const api = this.access();
     const entry = (await this.models())[tool]?.models.find(
       (m) => modelId(tool, m.model) === p.model.id
     );
@@ -284,16 +295,15 @@ export class KlingMcpProvider extends BaseProvider {
       inputs.push({
         name: r.slot.name,
         inputType: "URL",
-        url: await upload(this.api, r.bytes, r.video, p.signal)
+        url: await upload(api, r.bytes, r.video, p.signal)
       });
     }
+    const payload: Record<string, unknown> = { model: entry.model, arguments: args };
+    if (inputs.length > 0) {
+      payload.inputs = inputs;
+    }
     // Submit once. A retry here could spend the user's credits twice.
-    const job = await invoke(
-      this.api,
-      tool,
-      { model: entry.model, arguments: args, ...(inputs.length ? { inputs } : {}) },
-      p.signal
-    );
+    const job = await invoke(api, tool, payload, p.signal);
     const generationId = z
       .string()
       .min(1)
@@ -301,10 +311,20 @@ export class KlingMcpProvider extends BaseProvider {
     await recordGenerationReceiptAsync({ provider_request_id: generationId });
     const deadline = Date.now() + 1000 * (("timeoutSeconds" in p && p.timeoutSeconds) || 1800);
     while (Date.now() < deadline) {
-      const state = await invoke(this.api, "query_tasks", { generationId }, p.signal);
+      const state = await invoke(api, "query_tasks", { generationId }, p.signal);
       const url = klingResult(state, tasks[tool].endsWith("video"));
       if (url) {
-        const result = await safeFetch(url, { signal: p.signal });
+        // The result is already billed, so transient CDN failures retry the download.
+        const result = await fetchWithRetry(url, { signal: p.signal }, {
+          fetchImpl: async (input, init) => {
+            const response = await safeFetch(String(input), init);
+            if (!response.ok) return response;
+            return new Response(await response.arrayBuffer(), {
+              status: response.status,
+              headers: response.headers
+            });
+          }
+        });
         if (!result.ok) throw new Error("Kling download failed with HTTP " + result.status);
         return new Uint8Array(await result.arrayBuffer());
       }

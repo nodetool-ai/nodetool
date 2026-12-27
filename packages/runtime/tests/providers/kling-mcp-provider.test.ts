@@ -1,3 +1,4 @@
+import { ProcessingContext } from "../../src/context.js";
 import { getProvider, isProviderConfigured } from "../../src/providers/builtin-registry.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setExternalMcpResolver, type ExternalMcpAccess } from "../../src/external-mcp-access.js";
@@ -53,7 +54,10 @@ describe("Kling AI MCP", () => {
   it("scopes access to an enabled server owned by the current user", async () => {
     const { call, provider } = setup(false);
     await expect(provider.getAvailableVideoModels()).rejects.toThrow("Enable kling_ai");
-    expect(() => new KlingMcpProvider({ _userId: "bob" })).toThrow("connected");
+    await expect(new KlingMcpProvider({ _userId: "bob" }).getAvailableVideoModels()).rejects.toThrow(
+      "connected"
+    );
+    await expect(new KlingMcpProvider().getAvailableVideoModels()).rejects.toThrow("connected");
     expect(call).not.toHaveBeenCalled();
   });
   it("discovers only advertised tasks without submitting a job", async () => {
@@ -106,6 +110,29 @@ describe("Kling AI MCP", () => {
     expect(recordGenerationReceiptAsync).toHaveBeenCalledWith({ provider_request_id: "job" });
     expect(vi.mocked(safeFetch).mock.calls[1][0]).toBe("https://example.com/clip");
   });
+  it("retries transient result download errors without resubmitting the job", async () => {
+    const { call, provider } = setup();
+    call
+      .mockResolvedValueOnce(reply(catalog))
+      .mockResolvedValueOnce(reply({ ticket: "test", upload_url: "https://example.com/upload" }))
+      .mockResolvedValueOnce(reply({ generation_id: "job" }))
+      .mockResolvedValueOnce(
+        reply({
+          tasks: [{ status: "succeeded", resources: [{ url: "https://example.com/clip" }] }]
+        })
+      );
+    vi.mocked(safeFetch)
+      .mockResolvedValueOnce(Response.json({ url: "https://example.com/frame" }))
+      .mockResolvedValueOnce(
+        new Response("busy", { status: 503, headers: { "Retry-After": "0" } })
+      )
+      .mockResolvedValueOnce(new Response(new Uint8Array([3, 4])));
+    expect(
+      await provider.imageToVideo(image, { model, prompt: "pan", durationSeconds: 5 })
+    ).toEqual(new Uint8Array([3, 4]));
+    expect(call.mock.calls.filter((c) => c[1] === "image_to_video")).toHaveLength(1);
+    expect(vi.mocked(safeFetch)).toHaveBeenCalledTimes(3);
+  });
   it("rejects unsupported options before sending references", async () => {
     const { call, provider } = setup();
     call.mockResolvedValue(reply(catalog));
@@ -120,17 +147,21 @@ describe("Kling AI MCP", () => {
     ).toBeUndefined();
     expect(() => klingResult({ tasks: [{ status: "failed" }] }, true)).toThrow("failed");
   });
-});
-it("registers kling_mcp per user without reading the API key", async () => {
-  const { call } = setup();
-  call.mockResolvedValue(reply(catalog));
-  const secret = vi.fn(async () => null);
-  expect(await isProviderConfigured("kling_mcp", secret, "alice")).toBe(true);
-  expect(await isProviderConfigured("kling_mcp", secret, "bob")).toBe(false);
-  expect(await isProviderConfigured("kling_mcp", secret)).toBe(false);
-  const p = await getProvider("kling_mcp", secret, "alice");
-  expect(await p.getAvailableVideoModels()).toMatchObject([
-    { id: model.id, provider: "kling_mcp" }
-  ]);
-  expect(secret).not.toHaveBeenCalled();
+  it("registers kling_mcp per user without reading the API key", async () => {
+    const { call } = setup();
+    call.mockResolvedValue(reply(catalog));
+    const secret = vi.fn(async () => null);
+    expect(await isProviderConfigured("kling_mcp", secret, "alice")).toBe(true);
+    expect(await isProviderConfigured("kling_mcp", secret, "bob")).toBe(false);
+    expect(await isProviderConfigured("kling_mcp", secret)).toBe(false);
+    const aliceCtx = new ProcessingContext({ userId: "alice" });
+    const bobCtx = new ProcessingContext({ userId: "bob" });
+    expect(await aliceCtx.isProviderConfigured("kling_mcp")).toBe(true);
+    expect(await bobCtx.isProviderConfigured("kling_mcp")).toBe(false);
+    const p = await getProvider("kling_mcp", secret, "alice");
+    expect(await p.getAvailableVideoModels()).toMatchObject([
+      { id: model.id, provider: "kling_mcp" }
+    ]);
+    expect(secret).not.toHaveBeenCalled();
+  });
 });

@@ -842,7 +842,8 @@ export async function runWorkflow(
   const preflightIssues = await collectPreflightIssues(runnableGraph, {
     catalogs: options.catalogs,
     params,
-    resolveSecret: (key) => getSecret(key, userId)
+    resolveSecret: (key) => getSecret(key, userId),
+    userId
   });
   if (preflightIssues.length > 0) {
     return {
