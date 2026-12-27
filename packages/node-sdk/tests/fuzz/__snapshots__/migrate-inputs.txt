@@ -287,5 +287,7 @@ surface-same-position-twice changed=false [] "(nodetool, nodetool.text.a, tools.
 surface-no-mention changed=false [] "return { a: 1 };"
 surface-substring-only changed=false [] "const mynodetool = 1; toolset(); return mynodetool;"
 surface-nodetool-call changed=true [a] "nodetool(inputs.a); tools(b); new nodetool.Foo(); tools.a.b.c;"
+surface-single-member changed=true [a] "nodetool.text.concat(inputs.a);"
+surface-export-specifier changed=false [] "const a = 1, b = 2, c = 3;\nexport { a as nodetool, b as tools, c as __toolNames };"
 surface-nodetool-assign changed=false [] "nodetool.x = 1; tools.y = 2; nodetool = 3;"
 single-name changed=true [a] "return { n: inputs.a + text };"
