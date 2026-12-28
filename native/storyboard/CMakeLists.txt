@@ -131,6 +131,23 @@ if(BUILD_TESTING)
         Qt6::Core
         Qt6::Test)
     add_test(NAME tst_storyboardmodels COMMAND tst_storyboardmodels)
+    qt_add_executable(tst_storyboardqml
+        tests/StoryWorkspaceFixture.h
+        tests/StoryWorkspaceFixture.cpp
+        tests/tst_storyboardqml.cpp)
+    target_link_libraries(tst_storyboardqml PRIVATE
+        nodetool_storyboard
+        nodetool_storyboardplugin
+        nodetool_media
+        nodetool_mediaplugin
+        nodetool_model_picker
+        nodetool_model_pickerplugin
+        Qt6::Test
+        Qt6::Quick)
+    nodetool_use_ui_primitives(tst_storyboardqml)
+    add_test(NAME tst_storyboardqml COMMAND tst_storyboardqml)
+    set_tests_properties(tst_storyboardqml PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     qt_add_executable(nt_storyboard_markdown_oracle tests/StoryboardMarkdownOracle.cpp)
     target_link_libraries(nt_storyboard_markdown_oracle PRIVATE nodetool_storyboard_markdown Qt6::Core)
     add_test(NAME storyboard_markdown_oracle
