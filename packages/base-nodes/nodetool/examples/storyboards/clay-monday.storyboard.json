@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Clay Monday",
-  "description": "A claymation character drags himself out of bed and makes coffee.",
+  "description": "Pip is melting faster than he can reach his morning coffee.",
   "tags": [
     "animation",
     "claymation",
@@ -12,7 +12,7 @@
       "type": "screenplay",
       "id": "clay-monday-screenplay",
       "title": "Clay Monday",
-      "brief": "A claymation character drags himself out of bed and makes coffee. The stop-motion look forgives imperfect motion and stays consistent.",
+      "brief": "Pip has to reach his coffee before he melts into a puddle. Let the drawer catch the mug. Hold on his eyes as a single drop forms on the rim.",
       "style_bible": "Stop-motion claymation, visible thumbprints, slightly choppy 12 fps feel. Soft warm morning light through the round window.",
       "aspect_ratio": "16:9",
       "script_id": null,
@@ -21,8 +21,8 @@
           "type": "shot",
           "id": "clay-monday-shot-1",
           "index": 0,
-          "slug": "alarm",
-          "action": "Pip asleep in bed under a felt cover; a round alarm clock on the nightstand.",
+          "slug": "wake up",
+          "action": "Pip climbs out of bed. His feet stick to the floor.",
           "camera": {
             "framing": "wide shot",
             "movement": "static"
@@ -33,13 +33,13 @@
           "entity_ids": [],
           "keyframe": {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/clay-monday/alarm.jpg",
+            "uri": "package://nodetool-base/storyboards/clay-monday/wake-up.jpg",
             "asset_id": null
           },
           "keyframe_versions": [
             {
               "type": "image",
-              "uri": "package://nodetool-base/storyboards/clay-monday/alarm.jpg",
+              "uri": "package://nodetool-base/storyboards/clay-monday/wake-up.jpg",
               "asset_id": null
             }
           ],
@@ -51,8 +51,8 @@
           "type": "shot",
           "id": "clay-monday-shot-2",
           "index": 1,
-          "slug": "out of bed",
-          "action": "Pip flopped face down on the floor beside the bed.",
+          "slug": "out of reach",
+          "action": "Pip stretches toward the yellow mug. His face starts to sag.",
           "camera": {
             "framing": "medium shot",
             "movement": "static"
@@ -63,13 +63,13 @@
           "entity_ids": [],
           "keyframe": {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/clay-monday/out-of-bed.jpg",
+            "uri": "package://nodetool-base/storyboards/clay-monday/out-of-reach.jpg",
             "asset_id": null
           },
           "keyframe_versions": [
             {
               "type": "image",
-              "uri": "package://nodetool-base/storyboards/clay-monday/out-of-bed.jpg",
+              "uri": "package://nodetool-base/storyboards/clay-monday/out-of-reach.jpg",
               "asset_id": null
             }
           ],
@@ -81,25 +81,25 @@
           "type": "shot",
           "id": "clay-monday-shot-3",
           "index": 2,
-          "slug": "the kettle",
-          "action": "Pip shuffling to a tiny kettle on the counter.",
+          "slug": "meltdown",
+          "action": "Pip bumps the bedside table and melts into a puddle. A drawer slides out and catches the mug.",
           "camera": {
-            "framing": "medium shot",
-            "movement": "pan right"
+            "framing": "wide shot",
+            "movement": "static"
           },
-          "motion": "pan-right",
+          "motion": "hold",
           "duration_seconds": 3,
           "duration_source": "manual",
           "entity_ids": [],
           "keyframe": {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/clay-monday/the-kettle.jpg",
+            "uri": "package://nodetool-base/storyboards/clay-monday/meltdown.jpg",
             "asset_id": null
           },
           "keyframe_versions": [
             {
               "type": "image",
-              "uri": "package://nodetool-base/storyboards/clay-monday/the-kettle.jpg",
+              "uri": "package://nodetool-base/storyboards/clay-monday/meltdown.jpg",
               "asset_id": null
             }
           ],
@@ -111,8 +111,8 @@
           "type": "shot",
           "id": "clay-monday-shot-4",
           "index": 3,
-          "slug": "the pour",
-          "action": "Coffee pouring into a yellow mug, sculpted clay steam.",
+          "slug": "one drop",
+          "action": "Pip watches a drop of coffee fall from the rim and land between his eyes.",
           "camera": {
             "framing": "close-up",
             "movement": "static"
@@ -123,13 +123,13 @@
           "entity_ids": [],
           "keyframe": {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/clay-monday/the-pour.jpg",
+            "uri": "package://nodetool-base/storyboards/clay-monday/one-drop.jpg",
             "asset_id": null
           },
           "keyframe_versions": [
             {
               "type": "image",
-              "uri": "package://nodetool-base/storyboards/clay-monday/the-pour.jpg",
+              "uri": "package://nodetool-base/storyboards/clay-monday/one-drop.jpg",
               "asset_id": null
             }
           ],
@@ -141,25 +141,25 @@
           "type": "shot",
           "id": "clay-monday-shot-5",
           "index": 4,
-          "slug": "first sip",
-          "action": "Pip sipping from the yellow mug.",
+          "slug": "wide awake",
+          "action": "Pip springs back into shape and straightens his collar. One orange curl pops up.",
           "camera": {
-            "framing": "close-up",
-            "movement": "push in"
+            "framing": "medium shot",
+            "movement": "static"
           },
-          "motion": "push-in",
+          "motion": "hold",
           "duration_seconds": 3,
           "duration_source": "manual",
           "entity_ids": [],
           "keyframe": {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/clay-monday/first-sip.jpg",
+            "uri": "package://nodetool-base/storyboards/clay-monday/wide-awake.jpg",
             "asset_id": null
           },
           "keyframe_versions": [
             {
               "type": "image",
-              "uri": "package://nodetool-base/storyboards/clay-monday/first-sip.jpg",
+              "uri": "package://nodetool-base/storyboards/clay-monday/wide-awake.jpg",
               "asset_id": null
             }
           ],
@@ -174,8 +174,8 @@
         "type": "shot",
         "id": "clay-monday-shot-1",
         "index": 0,
-        "slug": "alarm",
-        "action": "Pip asleep in bed under a felt cover; a round alarm clock on the nightstand.",
+        "slug": "wake up",
+        "action": "Pip climbs out of bed. His feet stick to the floor.",
         "camera": {
           "framing": "wide shot",
           "movement": "static"
@@ -186,13 +186,13 @@
         "entity_ids": [],
         "keyframe": {
           "type": "image",
-          "uri": "package://nodetool-base/storyboards/clay-monday/alarm.jpg",
+          "uri": "package://nodetool-base/storyboards/clay-monday/wake-up.jpg",
           "asset_id": null
         },
         "keyframe_versions": [
           {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/clay-monday/alarm.jpg",
+            "uri": "package://nodetool-base/storyboards/clay-monday/wake-up.jpg",
             "asset_id": null
           }
         ],
@@ -204,8 +204,8 @@
         "type": "shot",
         "id": "clay-monday-shot-2",
         "index": 1,
-        "slug": "out of bed",
-        "action": "Pip flopped face down on the floor beside the bed.",
+        "slug": "out of reach",
+        "action": "Pip stretches toward the yellow mug. His face starts to sag.",
         "camera": {
           "framing": "medium shot",
           "movement": "static"
@@ -216,13 +216,13 @@
         "entity_ids": [],
         "keyframe": {
           "type": "image",
-          "uri": "package://nodetool-base/storyboards/clay-monday/out-of-bed.jpg",
+          "uri": "package://nodetool-base/storyboards/clay-monday/out-of-reach.jpg",
           "asset_id": null
         },
         "keyframe_versions": [
           {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/clay-monday/out-of-bed.jpg",
+            "uri": "package://nodetool-base/storyboards/clay-monday/out-of-reach.jpg",
             "asset_id": null
           }
         ],
@@ -234,25 +234,25 @@
         "type": "shot",
         "id": "clay-monday-shot-3",
         "index": 2,
-        "slug": "the kettle",
-        "action": "Pip shuffling to a tiny kettle on the counter.",
+        "slug": "meltdown",
+        "action": "Pip bumps the bedside table and melts into a puddle. A drawer slides out and catches the mug.",
         "camera": {
-          "framing": "medium shot",
-          "movement": "pan right"
+          "framing": "wide shot",
+          "movement": "static"
         },
-        "motion": "pan-right",
+        "motion": "hold",
         "duration_seconds": 3,
         "duration_source": "manual",
         "entity_ids": [],
         "keyframe": {
           "type": "image",
-          "uri": "package://nodetool-base/storyboards/clay-monday/the-kettle.jpg",
+          "uri": "package://nodetool-base/storyboards/clay-monday/meltdown.jpg",
           "asset_id": null
         },
         "keyframe_versions": [
           {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/clay-monday/the-kettle.jpg",
+            "uri": "package://nodetool-base/storyboards/clay-monday/meltdown.jpg",
             "asset_id": null
           }
         ],
@@ -264,8 +264,8 @@
         "type": "shot",
         "id": "clay-monday-shot-4",
         "index": 3,
-        "slug": "the pour",
-        "action": "Coffee pouring into a yellow mug, sculpted clay steam.",
+        "slug": "one drop",
+        "action": "Pip watches a drop of coffee fall from the rim and land between his eyes.",
         "camera": {
           "framing": "close-up",
           "movement": "static"
@@ -276,13 +276,13 @@
         "entity_ids": [],
         "keyframe": {
           "type": "image",
-          "uri": "package://nodetool-base/storyboards/clay-monday/the-pour.jpg",
+          "uri": "package://nodetool-base/storyboards/clay-monday/one-drop.jpg",
           "asset_id": null
         },
         "keyframe_versions": [
           {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/clay-monday/the-pour.jpg",
+            "uri": "package://nodetool-base/storyboards/clay-monday/one-drop.jpg",
             "asset_id": null
           }
         ],
@@ -294,25 +294,25 @@
         "type": "shot",
         "id": "clay-monday-shot-5",
         "index": 4,
-        "slug": "first sip",
-        "action": "Pip sipping from the yellow mug.",
+        "slug": "wide awake",
+        "action": "Pip springs back into shape and straightens his collar. One orange curl pops up.",
         "camera": {
-          "framing": "close-up",
-          "movement": "push in"
+          "framing": "medium shot",
+          "movement": "static"
         },
-        "motion": "push-in",
+        "motion": "hold",
         "duration_seconds": 3,
         "duration_source": "manual",
         "entity_ids": [],
         "keyframe": {
           "type": "image",
-          "uri": "package://nodetool-base/storyboards/clay-monday/first-sip.jpg",
+          "uri": "package://nodetool-base/storyboards/clay-monday/wide-awake.jpg",
           "asset_id": null
         },
         "keyframe_versions": [
           {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/clay-monday/first-sip.jpg",
+            "uri": "package://nodetool-base/storyboards/clay-monday/wide-awake.jpg",
             "asset_id": null
           }
         ],
@@ -321,7 +321,7 @@
         "status": "keyframe_ready"
       }
     ],
-    "brief": "A claymation character drags himself out of bed and makes coffee. The stop-motion look forgives imperfect motion and stays consistent.",
+    "brief": "Pip has to reach his coffee before he melts into a puddle. Let the drawer catch the mug. Hold on his eyes as a single drop forms on the rim.",
     "style": "Stop-motion claymation, visible thumbprints, slightly choppy 12 fps feel. Soft warm morning light through the round window.",
     "entityIds": [],
     "aspectRatio": "16:9",

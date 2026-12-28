@@ -633,10 +633,10 @@ const BASE_STORYBOARDS = [
     slug: "clay-monday",
     name: "Clay Monday",
     description:
-      "A claymation character drags himself out of bed and makes coffee.",
+      "Pip is melting faster than he can reach his morning coffee.",
     tags: ["animation", "claymation", "comedy"],
     brief:
-      "A claymation character drags himself out of bed and makes coffee. The stop-motion look forgives imperfect motion and stays consistent.",
+      "Pip has to reach his coffee before he melts into a puddle. Let the drawer catch the mug. Hold on his eyes as a single drop forms on the rim.",
     style:
       "Stop-motion claymation, visible thumbprints, slightly choppy 12 fps feel. Soft warm morning light through the round window.",
     aspectRatio: "16:9",
@@ -649,69 +649,68 @@ const BASE_STORYBOARDS = [
       }
     ],
     continuity:
-      "Same clay character: sky-blue pyjamas, orange hair. Same yellow mug. Visible clay texture in every shot.",
-    music: "Plucky pizzicato strings",
+      "Same clay character: sky-blue pyjamas, orange hair. The yellow mug stays tipped on the open drawer after it falls. Visible clay texture in every shot.",
+    music: "No music",
     shots: [
       {
-        slug: "alarm",
-        action:
-          "Pip asleep in bed under a felt cover; a round alarm clock on the nightstand.",
+        slug: "wake up",
+        action: "Pip climbs out of bed. His feet stick to the floor.",
         motion: "hold",
         camera: {
           framing: "wide shot",
           movement: "static"
         },
         durationSeconds: 3,
-        beat: "The alarm clock rattles and hops on the nightstand.",
-        sound: "tinny alarm ring"
+        beat: "He looks down at his feet.",
+        sound: "alarm ring"
       },
       {
-        slug: "out of bed",
-        action: "Pip flopped face down on the floor beside the bed.",
+        slug: "out of reach",
+        action: "Pip stretches toward the yellow mug. His face starts to sag.",
         motion: "hold",
         camera: {
           framing: "medium shot",
           movement: "static"
         },
         durationSeconds: 3,
-        beat: "He rolls out of bed and flops onto the floor.",
-        sound: "soft clay flop"
+        beat: "His fingers stop just short of the mug.",
+        sound: "rubbery stretch"
       },
       {
-        slug: "the kettle",
-        action: "Pip shuffling to a tiny kettle on the counter.",
-        motion: "pan-right",
+        slug: "meltdown",
+        action: "Pip bumps the bedside table and melts into a puddle. A drawer slides out and catches the mug.",
+        motion: "hold",
         camera: {
-          framing: "medium shot",
-          movement: "pan right"
+          framing: "wide shot",
+          movement: "static"
         },
         durationSeconds: 3,
-        beat: "He shuffles over and presses the kettle switch.",
-        sound: "kettle click, rising whistle"
+        beat: "Two eyes blink in the puddle beneath the tipped mug.",
+        sound: "soft splat"
       },
       {
-        slug: "the pour",
-        action: "Coffee pouring into a yellow mug, sculpted clay steam.",
+        slug: "one drop",
+        action: "Pip watches a drop of coffee fall from the rim and land between his eyes.",
         motion: "hold",
         camera: {
           framing: "close-up",
           movement: "static"
         },
         durationSeconds: 3,
-        beat: "Coffee pours; clay steam curls up.",
-        sound: "pour"
+        beat: "His pupils follow the drop.",
+        sound: "single plop"
       },
       {
-        slug: "first sip",
-        action: "Pip sipping from the yellow mug.",
-        motion: "push-in",
+        slug: "wide awake",
+        action: "Pip springs back into shape and straightens his collar. One orange curl pops up.",
+        motion: "hold",
         camera: {
-          framing: "close-up",
-          movement: "push in"
+          framing: "medium shot",
+          movement: "static"
         },
         durationSeconds: 3,
-        beat: "He sips; his eyes pop wide open and his hair stands up.",
-        sound: "slurp, boing"
+        beat: "He holds a straight face as the curl springs loose.",
+        sound: "springy pop"
       }
     ]
   },
