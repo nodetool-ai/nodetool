@@ -92,9 +92,9 @@ private slots:
         QVERIFY(!save.restoringEarlier());
         QCOMPARE(QJsonValue(model.clipsJson()), backup.value("clips"));  // json-boundary: whole-document comparison
         QTRY_VERIFY_WITH_TIMEOUT(!model.timeline().clips.front().mediaPath.empty() &&
-                                     !model.timeline().clips.front().mediaPath.starts_with("pending://"), 3000);
+                                     model.timeline().clips.front().pictureLoadState == nt::MediaLoadState::Ready, 3000);
         QTRY_VERIFY_WITH_TIMEOUT(!model.timeline().clips.front().generatedMattePath.empty() &&
-                                     !model.timeline().clips.front().generatedMattePath.starts_with("pending://"), 3000);
+                                     model.timeline().clips.front().matteLoadState == nt::MediaLoadState::Ready, 3000);
         QVERIFY(QFile::exists(QString::fromStdString(model.timeline().clips.front().mediaPath)));
         QVERIFY(QFile::exists(QString::fromStdString(model.timeline().clips.front().generatedMattePath)));
         QVERIFY(model.resolvedMediaPaths().contains(QString::fromStdString(model.timeline().clips.front().mediaPath)));

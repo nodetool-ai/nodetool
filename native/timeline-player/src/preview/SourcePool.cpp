@@ -106,7 +106,7 @@ void SourcePool::update(const Timeline& timeline, double timeMs, const std::set<
     };
     std::vector<Want> wants;
     for (const Clip& clip : timeline.clips) {
-        if (clip.mediaPath.empty() || (!clip.media.picture && clip.mediaPath.starts_with("pending://")) ||
+        if (!clip.pictureReady() ||
             clip.hidden || !isVisualMediaType(clip.mediaType) || clip.mediaType == MediaType::Model3d) continue;
         const Track* track = timeline.findTrack(clip.trackId);
         if (!track || !track->visible) continue;

@@ -402,7 +402,18 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
         assetsReport.append(entry);
     }
     for (auto& clip : tl.clips) {
-        if (needsPicture(clip.mediaType)) { clip.mediaPath = "pending://" + clip.id; }
+        if (needsPicture(clip.mediaType)) {
+            clip.pictureLoadState = MediaLoadState::Pending;
+            clip.mediaPath.clear();
+        }
+        if (needsAudio(clip.mediaType)) {
+            clip.audioLoadState = MediaLoadState::Pending;
+            clip.audioPath.clear();
+        }
+        if (!nt::doc::generatedMatteAssetId(clip.node.get()).isEmpty()) {
+            clip.matteLoadState = MediaLoadState::Pending;
+            clip.generatedMattePath.clear();
+        }
     }
     // The result and model binding can finish independently.
     std::shared_ptr<nodetool::MediaStore> session = options.media;

@@ -45,6 +45,7 @@ function(nt_server_tests)
         SOURCES tests/tst_autosavehost.cpp DEFINES NT_AUTOSAVE_BENCH)
     set_tests_properties(bench_autosavehost PROPERTIES LABELS benchmark RUN_SERIAL TRUE ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_timelinemedia LIBS nodetool_timeline_player_server Qt6::Test)
+    nt_qt_test(tst_generationtarget LIBS timeline_server Qt6::Test)
     nt_qt_test(tst_servertimelineloader LIBS nodetool_timeline_player_server Qt6::Test)
     set_tests_properties(tst_servertimelineloader PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_timeline_host SOURCES src/server/tst_timeline_host.cpp

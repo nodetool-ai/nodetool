@@ -93,7 +93,7 @@ private slots:
         QVERIFY(model.replaceClips(base.value("clips").toArray()));
         QTRY_COMPARE_WITH_TIMEOUT(save.baseUpdatedAt(), QString("u1"), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(!model.timeline().clips.front().mediaPath.empty() &&
-                                 !model.timeline().clips.front().mediaPath.starts_with("pending://"), 5000);
+                                 model.timeline().clips.front().pictureLoadState == nt::MediaLoadState::Ready, 5000);
         const QString path = QString::fromStdString(model.timeline().clips.front().mediaPath);
         QVERIFY(QFile::exists(path));
         save.assetCache().evict(1, {});
@@ -408,7 +408,7 @@ private slots:
         TimelineModel probeModel;
         probeModel.setTimeline(*fetched.timeline);
         QTRY_VERIFY_WITH_TIMEOUT(!probeModel.timeline().clips[0].mediaPath.empty() &&
-                                 !probeModel.timeline().clips[0].mediaPath.starts_with("pending://") &&
+                                 probeModel.timeline().clips[0].pictureLoadState == nt::MediaLoadState::Ready &&
                                  !probeModel.timeline().clips[0].audioPath.empty(), 5000);
         const auto replacement = probeModel.timeline().clips[0];
         QVERIFY(QFile::exists(QString::fromStdString(replacement.mediaPath)));

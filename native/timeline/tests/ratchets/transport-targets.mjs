@@ -29,25 +29,17 @@ const SERVER_SAVE_TARGET_BASELINES = {
   "timeline/src/aiassist/AssistController.cpp": 7,
   "timeline/src/aiassist/AssistantSession.cpp": 5,
   "timeline/src/aiassist/ProductionReview.cpp": 2,
-  "timeline/src/assets/AssetBrowser.cpp": 2,
-  "timeline/src/assets/ClipMediaResolver.cpp": 2,
   "timeline/src/edit/sourceEdit/SourceMonitor.cpp": 1,
-  "timeline/src/entities/EntityLibrary.cpp": 1,
   "timeline/src/export/FrameExporter.cpp": 2,
   "timeline/src/interchange/PremiereTransfer.cpp": 1,
   "timeline/src/music/MusicCleanup.cpp": 1,
   "timeline/src/music/MusicCleanupActions.cpp": 1,
   "timeline/src/music/MusicSetup.cpp": 1,
-  "timeline/src/projectfiles/TimelineProjectFiles.cpp": 3,
   "timeline/src/providersettings/TimelineProviderSource.cpp": 1,
-  "timeline/src/reference/ReferenceController.cpp": 1,
   "timeline/src/remix/clip/RemixBackend.cpp": 1,
 };
 
-const FAKE_MEDIA_URI_BASELINES = {
-  "timeline-player/src/server/ServerTimeline.cpp": 1,
-  "timeline-player/src/server/ServerTimelineMedia.cpp": 2,
-};
+const FAKE_MEDIA_URI_BASELINES = {};
 
 const SERVER_SAVE_TARGET_RE = /\bserverSaveTarget\s*\(/g;
 const FAKE_MEDIA_URI_PRODUCER_RE = /mediaPath\s*=\s*"(?:pending|error):\/\//g;

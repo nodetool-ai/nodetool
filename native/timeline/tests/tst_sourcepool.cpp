@@ -725,6 +725,40 @@ private slots:
         QCOMPARE(s2->decoder().softwareThreads(), expectedMulti);
         QCOMPARE(s3->decoder().softwareThreads(), expectedMulti);
     }
+
+    void skipsPendingAndFailedClipsWithoutOpeningDecoders() {
+        Timeline tl;
+        Track track;
+        track.id = "v1";
+        track.type = TrackType::Video;
+        tl.tracks.push_back(track);
+
+        Clip pending;
+        pending.id = "clip-pending";
+        pending.trackId = "v1";
+        pending.mediaType = MediaType::Video;
+        pending.startMs = 0.0;
+        pending.durationMs = 4000.0;
+        pending.pictureLoadState = MediaLoadState::Pending;
+        tl.clips.push_back(pending);
+
+        Clip failed;
+        failed.id = "clip-failed";
+        failed.trackId = "v1";
+        failed.mediaType = MediaType::Image;
+        failed.startMs = 0.0;
+        failed.durationMs = 4000.0;
+        failed.pictureLoadState = MediaLoadState::Failed;
+        failed.pictureLoadError = "NotFound";
+        tl.clips.push_back(failed);
+
+        SourcePool pool;
+        pool.update(tl, 500.0, {"clip-pending", "clip-failed"});
+        QCOMPARE(pool.openDecoders(), 0);
+        QVERIFY(pool.sourceFor("clip-pending") == nullptr);
+        QVERIFY(pool.sourceFor("clip-failed") == nullptr);
+        QVERIFY(pool.report().empty());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestSourcePool)

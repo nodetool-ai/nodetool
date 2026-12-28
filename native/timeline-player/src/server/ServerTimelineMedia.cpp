@@ -222,12 +222,20 @@ private:
     }
     void failAll(const h::Error& error) {
         const QPointer<Binding> self(this);
+        const std::string code = mediaErrorCode(error.code).toStdString();
         for (auto& clip : m_clips) {
             clip.media = {};
-            clip.mediaPath = "error://" + mediaErrorCode(error.code).toStdString() + "/" + clip.id;
+            clip.mediaPath.clear();
             clip.audioPath.clear();
             clip.originalMediaPath.clear();
             clip.generatedMattePath.clear();
+            clip.pictureLoadState = MediaLoadState::Failed;
+            clip.pictureLoadError = code;
+            clip.audioLoadState = MediaLoadState::Failed;
+            clip.audioLoadError = code;
+            clip.matteLoadState = MediaLoadState::Failed;
+            clip.matteLoadError = code;
+            clip.mediaRequestGeneration = m_generation;
             m_report->state(clip, "error", &error);
             m_update(clip);
             if (!self) { return; }
@@ -280,9 +288,16 @@ private:
             }));
     }
     void error(std::size_t index, h::MediaUse use, bool asPicture, const h::Error& error) {
+        const std::string code = mediaErrorCode(error.code).toStdString();
+        m_clips[index].mediaRequestGeneration = m_generation;
         if (use == h::MediaUse::Export && !asPicture) {
+            m_clips[index].media.matte = {};
+            m_clips[index].generatedMattePath.clear();
+            m_clips[index].matteLoadState = MediaLoadState::Failed;
+            m_clips[index].matteLoadError = code;
             m_report->matteError(m_clips[index], error);
             if (--m_remaining[index] == 0) { m_report->state(m_clips[index], "ready"); }
+            m_update(m_clips[index]);
             return;
         }
         m_report->state(m_clips[index], "error", &error);
@@ -290,13 +305,25 @@ private:
         if (use == h::MediaUse::Audio && m_clips[index].mediaType == MediaType::Video) {
             m_clips[index].media.audio = {};
             m_clips[index].audioPath.clear();
+            m_clips[index].audioLoadState = MediaLoadState::Failed;
+            m_clips[index].audioLoadError = code;
         } else {
-            m_clips[index].mediaPath = "error://" + mediaErrorCode(error.code).toStdString() + "/" + m_clips[index].id;
+            m_clips[index].media.picture = {};
+            m_clips[index].mediaPath.clear();
+            m_clips[index].pictureLoadState = MediaLoadState::Failed;
+            m_clips[index].pictureLoadError = code;
+            if (use == h::MediaUse::Audio) {
+                m_clips[index].media.audio = {};
+                m_clips[index].audioPath.clear();
+                m_clips[index].audioLoadState = MediaLoadState::Failed;
+                m_clips[index].audioLoadError = code;
+            }
         }
         m_update(m_clips[index]);
     }
     void ready(std::size_t index, h::MediaUse use, std::shared_ptr<const h::MediaLease> lease) {
         auto& clip = m_clips[index];
+        clip.mediaRequestGeneration = m_generation;
         const auto path = m_media->compatibilityPath(*lease);
         const std::string key = path.empty() ? std::string(lease->cacheKey()) : path.string();
         if (use == h::MediaUse::Picture) {
@@ -306,6 +333,8 @@ private:
             }
             clip.media.picture = std::move(lease);
             clip.mediaPath = key;
+            clip.pictureLoadState = MediaLoadState::Ready;
+            clip.pictureLoadError.clear();
         } else if (use == h::MediaUse::Audio) {
             if (lease->variant() == h::MediaVariant::Original || lease->variant() == h::MediaVariant::Package) {
                 clip.media.original = lease;
@@ -313,9 +342,13 @@ private:
             }
             clip.media.audio = std::move(lease);
             clip.audioPath = key;
+            clip.audioLoadState = MediaLoadState::Ready;
+            clip.audioLoadError.clear();
         } else {
             clip.media.matte = std::move(lease);
             clip.generatedMattePath = key;
+            clip.matteLoadState = MediaLoadState::Ready;
+            clip.matteLoadError.clear();
         }
         if (--m_remaining[index] == 0) { m_report->state(clip, "ready"); }
         m_update(clip);
@@ -335,6 +368,12 @@ private:
     std::shared_ptr<Report> m_report;
     std::vector<unsigned> m_remaining;
     bool m_stopped = false;
+    std::uint64_t m_generation = nextGeneration();
+    static std::uint64_t nextGeneration() noexcept {
+        // native-rules #14: static monotonic generation counter
+        static std::atomic<std::uint64_t> counter{1};
+        return counter.fetch_add(1, std::memory_order_relaxed);
+    }
     static constexpr int kRetryMs = 100;
 };
 // Immutable plan. All mutation belongs to the binding on the model thread.

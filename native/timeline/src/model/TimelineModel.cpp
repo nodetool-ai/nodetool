@@ -341,12 +341,6 @@ Root rootFromInMemoryTimeline(const nt::Timeline& tl) {
     return std::make_shared<const Document>(std::move(doc));
 }
 
-QString mediaKeyFromJson(const QJsonObject& raw) {
-    return raw.value(u"mediaType").toString() + QChar(0x1f) + raw.value(u"mediaPath").toString() + QChar(0x1f) +
-           raw.value(u"originalMediaPath").toString() + QChar(0x1f) + raw.value(u"audioPath").toString() +
-           QChar(0x1f) + raw.value(u"currentAssetId").toString();
-}
-
 // D4, D6, D10: QUndoCommand storing two immutable Root pointers.
 // Undo and redo simply swap the root; no JSON and no replay function are held.
 // Rebases the roots of a whole undo history onto a new server document (Astra F1).
@@ -813,11 +807,17 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
         if (!c.generatedMattePath.empty() && !matteId.isEmpty()) {
             m_mattes.insert(matteId, c.generatedMattePath);
         }
-        if (!c.mediaPath.empty() || !c.originalMediaPath.empty() || !c.audioPath.empty()) {
+        if (!c.mediaPath.empty() || !c.originalMediaPath.empty() || !c.audioPath.empty() ||
+            c.pictureLoadState != nt::MediaLoadState::Unresolved ||
+            c.audioLoadState != nt::MediaLoadState::Unresolved ||
+            c.matteLoadState != nt::MediaLoadState::Unresolved) {
             const QString key = (i < nextRoot->clips.size() && nextRoot->clips[i].get().id.toStdString() == c.id)
                 ? nt::app::mediaKey(nextRoot->clips[i].get())
                 : (hasNode(c) ? nt::app::mediaKey(c.node.get()) : QString());
-            m_media.insert(key, {c.mediaPath, c.originalMediaPath, c.audioPath, c.media});
+            m_media.insert(key, {c.mediaPath, c.originalMediaPath, c.audioPath, c.media,
+                                 c.pictureLoadState, c.audioLoadState, c.matteLoadState,
+                                 c.pictureLoadError, c.audioLoadError, c.matteLoadError,
+                                 c.mediaRequestGeneration});
         }
     }
 
@@ -1661,25 +1661,37 @@ void TimelineModel::registerMedia(const nt::Clip& incoming) {
     const QString key = nt::app::mediaKey(media.node.get());
     const auto previous = m_media.constFind(key);
     const bool incomingLease = media.media.picture || media.media.audio || media.media.original || media.media.matte;
-    if (previous != m_media.constEnd() && !incomingLease && media.mediaPath.starts_with("pending://") &&
+    if (previous != m_media.constEnd() && previous->mediaRequestGeneration > 0 &&
+        media.mediaRequestGeneration > 0 && media.mediaRequestGeneration < previous->mediaRequestGeneration) {
+        return;
+    }
+    if (previous != m_media.constEnd() && !incomingLease && media.pictureLoadState == nt::MediaLoadState::Pending &&
         (previous->leases.picture || previous->leases.audio || previous->leases.original)) { return; }
     if (previous != m_media.constEnd() && incomingLease) {
-        if (!media.media.picture) {
+        if (!media.media.picture && media.pictureLoadState != nt::MediaLoadState::Failed) {
             media.media.picture = previous->leases.picture;
             media.mediaPath = previous->picture;
+            media.pictureLoadState = previous->pictureLoadState;
+            media.pictureLoadError = previous->pictureLoadError;
         }
-        if (!media.media.audio) {
+        if (!media.media.audio && media.audioLoadState != nt::MediaLoadState::Failed) {
             media.media.audio = previous->leases.audio;
             media.audioPath = previous->audio;
+            media.audioLoadState = previous->audioLoadState;
+            media.audioLoadError = previous->audioLoadError;
         }
         if (!media.media.original) {
             media.media.original = previous->leases.original;
             media.originalMediaPath = previous->originalPicture;
         }
     }
-    m_media.insert(key, {media.mediaPath, media.originalMediaPath, media.audioPath, media.media});
+    m_media.insert(key, {media.mediaPath, media.originalMediaPath, media.audioPath, media.media,
+                         media.pictureLoadState, media.audioLoadState, media.matteLoadState,
+                         media.pictureLoadError, media.audioLoadError, media.matteLoadError,
+                         media.mediaRequestGeneration});
     const QString matteId = nt::doc::generatedMatteAssetId(media.node.get());
-    const bool clearMatte = !incomingLease && media.mediaPath.starts_with("error://");
+    const bool clearMatte = media.matteLoadState == nt::MediaLoadState::Failed ||
+                            (!incomingLease && media.pictureLoadState == nt::MediaLoadState::Failed);
     if (!matteId.isEmpty() && !media.generatedMattePath.empty()) {
         m_mattes.insert(matteId, media.generatedMattePath);
     } else if (!matteId.isEmpty() && clearMatte) {
@@ -1697,14 +1709,29 @@ void TimelineModel::registerMedia(const nt::Clip& incoming) {
             if (clip.mediaPath != media.mediaPath) { clip.mediaPath = media.mediaPath; fields.insert(QStringLiteral("mediaPath")); }
             if (clip.originalMediaPath != media.originalMediaPath) { clip.originalMediaPath = media.originalMediaPath; fields.insert(QStringLiteral("originalMediaPath")); }
             if (clip.audioPath != media.audioPath) { clip.audioPath = media.audioPath; fields.insert(QStringLiteral("audioPath")); }
+            if (clip.pictureLoadState != media.pictureLoadState || clip.pictureLoadError != media.pictureLoadError) {
+                clip.pictureLoadState = media.pictureLoadState;
+                clip.pictureLoadError = media.pictureLoadError;
+                fields.insert(QStringLiteral("mediaPath"));
+            }
+            if (clip.audioLoadState != media.audioLoadState || clip.audioLoadError != media.audioLoadError) {
+                clip.audioLoadState = media.audioLoadState;
+                clip.audioLoadError = media.audioLoadError;
+                fields.insert(QStringLiteral("audioPath"));
+            }
+            clip.mediaRequestGeneration = media.mediaRequestGeneration;
         }
         const QString clipMatteId = sc.generatedMatte()
             ? sc.generatedMatte()->get().assetId
             : sc.extras.value(u"generatedMatte").toObject().value(u"assetId").toString();
         if (!matteId.isEmpty() && (!media.generatedMattePath.empty() || clearMatte) &&
-            clipMatteId == matteId && clip.generatedMattePath != media.generatedMattePath) {
-            clip.generatedMattePath = media.generatedMattePath;
-            fields.insert(QStringLiteral("generatedMattePath"));
+            clipMatteId == matteId) {
+            if (clip.generatedMattePath != media.generatedMattePath) {
+                clip.generatedMattePath = media.generatedMattePath;
+                fields.insert(QStringLiteral("generatedMattePath"));
+            }
+            clip.matteLoadState = media.matteLoadState;
+            clip.matteLoadError = media.matteLoadError;
         }
         if (!fields.isEmpty()) {
             m_runtimeClipChanges[sc.id].unite(fields);

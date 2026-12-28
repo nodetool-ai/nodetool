@@ -1,7 +1,7 @@
 #include "entities/EntityLibrary.h"
 #include "ai/catalog/ModelCatalog.h"
+#include "server/GenerationTarget.h"
 #include "server/SessionRpc.h"
-#include "server/ServerSource.h"
 #include "server/TimelineHostContext.h"
 #include "server/TimelineMediaHost.h"
 #include "assets/AssetImport.h"
@@ -31,7 +31,10 @@
 namespace {
 constexpr auto markerKey = "nodetool_entity";
 nt::server::SaveTarget targetFor(const QUrl& server, const QString& token) {
-    auto target = nt::server::serverSaveTarget().value_or(nt::server::SaveTarget{});
+    auto resolved = nt::server::generationTarget({});
+    auto target = (resolved && !nt::server::isLocalTarget(*resolved))
+        ? std::move(*resolved)
+        : nt::server::SaveTarget{};
     if (!server.isEmpty()) {
         // An explicit test server is independent of the open document's write proof.
         if (server != target.server || token != target.token) target = {};

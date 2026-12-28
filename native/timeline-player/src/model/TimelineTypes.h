@@ -83,6 +83,7 @@ struct ClipTransitionIn {
 
 enum class TrackType { Video, Audio, Overlay, Subtitle, Midi, Chord };
 enum class MediaType { Image, Video, Audio, Overlay, Text, Shape, Model3d, Group, Adjustment, Midi };
+enum class MediaLoadState { Unresolved, Pending, Ready, Failed };
 
 // One UI writer publishes a bounded return ramp. Render readers copy atomics
 // once per block with a sequence check, retaining their preceding copy on contention.
@@ -223,6 +224,22 @@ struct Clip {
     // Resolved for this session only; never serialized into the document.
     std::string generatedMattePath;
     ClipMedia media;
+    // Runtime media readiness per independently resolved slot. Never serialized
+    // into persisted timeline JSON, undo history, or schema::Document.
+    MediaLoadState pictureLoadState = MediaLoadState::Unresolved;
+    MediaLoadState audioLoadState = MediaLoadState::Unresolved;
+    MediaLoadState matteLoadState = MediaLoadState::Unresolved;
+    std::string pictureLoadError;
+    std::string audioLoadError;
+    std::string matteLoadError;
+    std::uint64_t mediaRequestGeneration = 0;
+
+    bool pictureReady() const noexcept {
+        if (pictureLoadState == MediaLoadState::Pending || pictureLoadState == MediaLoadState::Failed) {
+            return false;
+        }
+        return media.picture != nullptr || !mediaPath.empty();
+    }
     // Groups, animations, repeaters, mattes and the other scene fields,
     // parsed once from `node` (src/scene/ClipScene.h). Null: none of them.
     // Shared, because each copy of the row (a snapshot, an audio plan, a

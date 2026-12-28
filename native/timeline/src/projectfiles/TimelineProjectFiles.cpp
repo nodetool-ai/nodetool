@@ -7,8 +7,8 @@
 #include "assets/AssetMedia.h"
 #include "model/TimelineModel.h"
 #include "server/AutosaveController.h"
+#include "server/GenerationTarget.h"
 #include "server/SessionRpc.h"
-#include "server/ServerSource.h"
 #include "server/TimelineList/TimelineSession.h"
 #include "server/TimelineHostContext.h"
 #include "server/TimelineMediaHost.h"
@@ -47,9 +47,15 @@ QString localFolderFile(const QString& folderPath, const QString& relativePath) 
     return canonical;
 }
 
+std::optional<nt::server::SaveTarget> remoteProjectTarget() {
+    auto target = nt::server::generationTarget({});
+    if (target && !nt::server::isLocalTarget(*target)) { return target; }
+    return std::nullopt;
+}
+
 // The instance token a save to `server` expects, as TimelineProjectFiles::openFile pins it.
 QString expectedInstanceFor(const QUrl& server) {
-    if (const auto live = nt::server::serverSaveTarget();
+    if (const auto live = remoteProjectTarget();
         live && live->server.adjusted(QUrl::StripTrailingSlash) == server.adjusted(QUrl::StripTrailingSlash)) {
         return live->expectedInstance;
     }
@@ -549,7 +555,7 @@ bool TimelineFileDrop::place(QObject* object, const QString& dragText, const QLi
     Job job;
     job.name = name;
     job.contentType = standIn.contentType;
-    const auto live = nt::server::serverSaveTarget();
+    const auto live = remoteProjectTarget();
     if (const auto file = nt::assets::parseProjectFileDrag(dragText)) {
         job.projectId = file->projectId;
         job.path = file->path;
@@ -664,7 +670,7 @@ bool TimelineFileDrop::resolveFile(const QString& targetId, const QString& dragT
     Job job;
     job.name = name;
     job.contentType = standIn.contentType;
-    const auto live = nt::server::serverSaveTarget();
+    const auto live = remoteProjectTarget();
     if (const auto file = nt::assets::parseProjectFileDrag(dragText)) {
         job.projectId = file->projectId;
         job.path = file->path;

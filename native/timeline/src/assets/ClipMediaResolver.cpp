@@ -3,7 +3,7 @@
 #include "assets/AssetAudio.h"
 #include "assets/AssetDrop.h"
 #include "assets/AssetImport.h"
-#include "server/ServerSource.h"
+#include "server/GenerationTarget.h"
 #include "server/TimelineHostContext.h"
 #include "server/TimelineMediaHost.h"
 
@@ -18,6 +18,12 @@
 
 namespace {
 constexpr QLatin1StringView kObjectName("clipMediaResolver");
+
+std::optional<nt::server::SaveTarget> remoteResolverTarget() {
+    auto target = nt::server::generationTarget({});
+    if (target && !nt::server::isLocalTarget(*target)) { return target; }
+    return std::nullopt;
+}
 
 bool resolvable(const QString& mediaType) {
     return mediaType == u"video" || mediaType == u"image" || mediaType == u"audio" || mediaType == u"model3d";
@@ -77,7 +83,7 @@ ClipMediaResolver::ClipMediaResolver(TimelineModel& model, const nt::server::Ass
       m_model(&model),
       m_cachePath(cache.path()),
       m_protection(std::make_shared<nt::assets::MediaProtection>(cache)),
-      m_target(nt::server::serverSaveTarget()) {
+      m_target(remoteResolverTarget()) {
     setObjectName(kObjectName);
     connect(&model, &TimelineModel::documentReplaced, this, &ClipMediaResolver::documentReplaced);
     connect(&model, &TimelineModel::changed, this, &ClipMediaResolver::modelChanged);
@@ -141,7 +147,7 @@ std::shared_ptr<nt::server::TimelineHost> ClipMediaResolver::resolveHost() {
 }
 
 void ClipMediaResolver::refreshTarget() {
-    if (const auto live = nt::server::serverSaveTarget()) { m_target = live; }
+    if (const auto live = remoteResolverTarget()) { m_target = live; }
     if (m_cachedHost && (!m_target || !nt::server::matchesTarget(*m_cachedHost, *m_target))) {
         nt::server::retireTimelineHostAsync(std::exchange(m_cachedHost, {}));
         m_cachedHostKey.clear();

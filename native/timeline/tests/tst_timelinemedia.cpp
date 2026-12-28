@@ -45,6 +45,8 @@ public:
     void send(remote::Request request, remote::Sink, remote::Reply reply, std::stop_token) override {
         if (request.url.find("timeline.get") != std::string::npos) {
             reply(remote::Response{200, {}, envelope(document())});
+        } else if (request.url.ends_with("/ready")) {
+            reply(remote::Response{404, {}, "{}"});
         } else if (request.url.find("assets.get") != std::string::npos) {
             { const std::lock_guard lock(m_wire->mutex); ++m_wire->metadata; }
             reply(remote::Response{200, {}, envelope({{"get_url", "/held"}, {"content_type", "image/png"},
@@ -173,7 +175,10 @@ nt::Timeline timeline(const std::shared_ptr<h::MediaStore>& media, std::function
     auto parsed = nt::parseTimeline(document());
     if (!parsed.timeline.has_value()) { qFatal("invalid timeline fixture"); }
     auto result = std::move(*parsed.timeline);
-    for (auto& clip : result.clips) { clip.mediaPath = "pending://" + clip.id; }
+    for (auto& clip : result.clips) {
+        clip.pictureLoadState = nt::MediaLoadState::Pending;
+        clip.mediaPath.clear();
+    }
     QJsonArray report;
     for (const auto& clip : result.clips) { report.append(QJsonObject{{"clipId", QString::fromStdString(clip.id)}, {"state", "pending"}}); }
     result.pendingMedia = nt::server::timelineMedia(media, result.clips, {{"assets", report}}, std::move(signedOut));
@@ -189,7 +194,9 @@ nt::Timeline videoTimeline(const std::shared_ptr<h::MediaStore>& media) {
     auto parsed = nt::parseTimeline(source);
     if (!parsed.timeline.has_value()) { qFatal("invalid video timeline fixture"); }
     auto result = std::move(*parsed.timeline);
-    result.clips.front().mediaPath = "pending://movie";
+    result.clips.front().pictureLoadState = nt::MediaLoadState::Pending;
+    result.clips.front().audioLoadState = nt::MediaLoadState::Pending;
+    result.clips.front().mediaPath.clear();
     result.pendingMedia = nt::server::timelineMedia(media, result.clips,
         {{"assets", QJsonArray{QJsonObject{{"clipId", "movie"}, {"state", "pending"}}}}}, {});
     return result;
@@ -292,7 +299,8 @@ private slots:
         worker.join();
         QTRY_VERIFY(model.snapshot()->clips.back().media.picture);
         QVERIFY(!wrongThread.load());
-        QVERIFY(!model.snapshot()->clips.back().mediaPath.starts_with("pending://"));
+        QVERIFY(model.snapshot()->clips.back().pictureLoadState == nt::MediaLoadState::Ready);
+        QVERIFY(!model.snapshot()->clips.back().mediaPath.empty());
         QCOMPARE(host->resolves, 1);
         model.clear();
     }
@@ -364,7 +372,9 @@ private slots:
         model.setTimeline(std::move(document));
         QTRY_COMPARE(host->pending.size(), 2u);
         host->pending.front().completion.complete(h::Error{h::Errc::NotFound, "missing", {}});
-        QTRY_VERIFY(model.snapshot()->clips.back().mediaPath.starts_with("error://"));
+        QTRY_VERIFY(model.snapshot()->clips.back().pictureLoadState == nt::MediaLoadState::Failed);
+        QCOMPARE(model.snapshot()->clips.back().pictureLoadError, std::string("NotFound"));
+        QVERIFY(model.snapshot()->clips.back().mediaPath.empty());
         const auto entry = report->report().value("assets").toArray().last().toObject();
         QCOMPARE(entry.value("state").toString(), QString("error"));
         QCOMPARE(entry.value("code").toString(), QString("NotFound"));
@@ -427,7 +437,9 @@ private slots:
         StaticTimelineSource model;
         model.setTimeline(timeline(host));
         QTRY_COMPARE(host->pending.size(), 2u);
-        for (const auto& clip : model.snapshot()->clips) { QVERIFY(!clip.mediaPath.starts_with("error://")); }
+        for (const auto& clip : model.snapshot()->clips) {
+            QVERIFY(clip.pictureLoadState != nt::MediaLoadState::Failed);
+        }
         model.clear();
     }
     void closedBindingKeepsSharedHost() {
@@ -488,7 +500,8 @@ private slots:
         QTRY_VERIFY(model.snapshot()->clips.front().audioPath.empty());
         QTest::qWait(30);
         const auto& clip = model.snapshot()->clips.front();
-        QVERIFY2(!clip.mediaPath.starts_with("error://"), clip.mediaPath.c_str());
+        QCOMPARE(clip.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(clip.audioLoadState, nt::MediaLoadState::Failed);
         QVERIFY(clip.media.picture);
     }
     void signOutClearsAccountCache() {

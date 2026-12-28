@@ -812,6 +812,13 @@ void attachMediaPaths(const schema::TimelineClip& c,
         out.originalMediaPath = it->originalPicture;
         out.audioPath = it->audio;
         out.media = it->leases;
+        out.pictureLoadState = it->pictureLoadState;
+        out.audioLoadState = it->audioLoadState;
+        out.matteLoadState = it->matteLoadState;
+        out.pictureLoadError = it->pictureLoadError;
+        out.audioLoadError = it->audioLoadError;
+        out.matteLoadError = it->matteLoadError;
+        out.mediaRequestGeneration = it->mediaRequestGeneration;
     } else {
         const QString mp = c.extras.value(u"mediaPath").toString();
         const QString omp = c.extras.value(u"originalMediaPath").toString();
