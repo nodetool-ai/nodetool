@@ -65,7 +65,7 @@ void writeErrorEnvelope(
             err["failedIndex"] = static_cast<std::uint64_t>(*failedIndex);
         }
         env["error"] = std::move(err);
-        handle.setOutputOwned(savejson::stringify(env, 0));
+        handle.setOutputOwned(savejson::stringifyExact(env, 0));
     } catch (const std::bad_alloc&) {
         handle.setOutputStatic(kOomJson);
     } catch (...) {
@@ -110,7 +110,7 @@ std::string serializeWorkflowOutcome(const WorkflowOpOutcome& outcome, bool incl
     env["delta"] = outcome.delta;
     env["inverseDelta"] = outcome.inverseDelta;
     env["idMap"] = outcome.idMap;
-    return savejson::stringify(env, 0);
+    return savejson::stringifyExact(env, 0);
 }
 
 std::string serializeDeltaOutcome(const WorkflowApplyDeltaOutcome& outcome, bool includeDocument) {
@@ -122,7 +122,7 @@ std::string serializeDeltaOutcome(const WorkflowApplyDeltaOutcome& outcome, bool
         env["document"] = outcome.document;
     }
     env["inverseDelta"] = outcome.inverseDelta;
-    return savejson::stringify(env, 0);
+    return savejson::stringifyExact(env, 0);
 }
 
 nt_doc_status_t statusForErrorCode(std::string_view code) noexcept {
@@ -388,7 +388,7 @@ nt_doc_status_t nt_wf_get_snapshot(
         env["ok"] = true;
         env["revision"] = h.core->revision();
         env["snapshot"] = h.core->getSnapshot(indent);
-        h.setOutputOwned(savejson::stringify(env, 0));
+        h.setOutputOwned(savejson::stringifyExact(env, 0));
         return NT_DOC_OK;
     });
 }
@@ -431,7 +431,7 @@ nt_doc_status_t nt_wf_analyze_code(
         env["topLevelReturnShapes"] = std::move(retShapes);
         env["inferredInputs"] = res.inferredInputs;
         env["inferredOutputs"] = res.inferredOutputs;
-        h.setOutputOwned(savejson::stringify(env, 0));
+        h.setOutputOwned(savejson::stringifyExact(env, 0));
         return NT_DOC_OK;
     });
 }

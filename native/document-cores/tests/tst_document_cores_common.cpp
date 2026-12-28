@@ -487,6 +487,43 @@ void testUnifiedDiffAndLineSpliceFixes(TestContext& ctx) {
     ctx.expectEq("mixed line ending preserves replaced line terminator", mixedNoop.text, "a\r\nb\nc\r\n");
 }
 
+void testExactIntegerSerialization(TestContext& ctx) {
+    // Adjacent integers around 2^53 and signed/unsigned 64-bit extrema.
+    savejson::Ordered obj = savejson::Ordered::object();
+    obj["safeMax"] = static_cast<std::int64_t>(9007199254740991LL);
+    obj["pow53"] = static_cast<std::int64_t>(9007199254740992LL);
+    obj["pow53Plus1"] = static_cast<std::int64_t>(9007199254740993LL);
+    obj["negPow53Minus1"] = static_cast<std::int64_t>(-9007199254740993LL);
+    obj["i64Max"] = std::numeric_limits<std::int64_t>::max();
+    obj["i64Min"] = std::numeric_limits<std::int64_t>::min();
+    obj["u64Max"] = std::numeric_limits<std::uint64_t>::max();
+    obj["nested"] = savejson::Ordered::array({
+        static_cast<std::int64_t>(9007199254740993LL),
+        std::numeric_limits<std::uint64_t>::max(),
+    });
+
+    const std::string exact = savejson::stringifyExact(obj, 0);
+    ctx.expectEq(
+        "stringifyExact preserves exact 64-bit integers",
+        exact,
+        R"({"safeMax":9007199254740991,"pow53":9007199254740992,"pow53Plus1":9007199254740993,"negPow53Minus1":-9007199254740993,"i64Max":9223372036854775807,"i64Min":-9223372036854775808,"u64Max":18446744073709551615,"nested":[9007199254740993,18446744073709551615]})");
+
+    // Round-trip through parseStrict preserves exact integer values.
+    savejson::Ordered reparsed;
+    std::string err;
+    ctx.expectTrue("parseStrict reparses stringifyExact output", savejson::parseStrict(exact, reparsed, err));
+    ctx.expectTrue("reparsed pow53Plus1 exact", reparsed["pow53Plus1"].get<std::int64_t>() == 9007199254740993LL);
+    ctx.expectTrue("reparsed i64Max exact", reparsed["i64Max"].get<std::int64_t>() == std::numeric_limits<std::int64_t>::max());
+    ctx.expectTrue("reparsed i64Min exact", reparsed["i64Min"].get<std::int64_t>() == std::numeric_limits<std::int64_t>::min());
+    ctx.expectTrue("reparsed u64Max exact", reparsed["u64Max"].get<std::uint64_t>() == std::numeric_limits<std::uint64_t>::max());
+
+    // stringifyJsCompat (and compat stringify wrapper) preserves JS double rounding.
+    const std::string jsCompat = savejson::stringifyJsCompat(obj, 0);
+    ctx.expectEq("stringify wrapper matches stringifyJsCompat", savejson::stringify(obj, 0), jsCompat);
+    ctx.expectTrue("jsCompat rounds pow53Plus1 to 9007199254740992",
+                   jsCompat.find(R"("pow53Plus1":9007199254740992)") != std::string::npos);
+}
+
 } // namespace
 
 int main() {
@@ -499,6 +536,7 @@ int main() {
     testSmokeRevisionSyncAndBounds(ctx);
     testJsonPatchFixes(ctx);
     testUnifiedDiffAndLineSpliceFixes(ctx);
+    testExactIntegerSerialization(ctx);
 
     if (ctx.failures > 0) {
         std::cerr << ctx.failures << " test failure(s)\n";

@@ -29,7 +29,7 @@ bool isValidHex32(std::string_view s) noexcept {
 }
 
 std::string stringifyOrdered(const savejson::Ordered& value) {
-    return savejson::stringify(value, 0);
+    return savejson::stringifyExact(value, 0);
 }
 
 bool hasDeltaContent(const savejson::Ordered& delta) {

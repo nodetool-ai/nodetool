@@ -3214,7 +3214,7 @@ bool ScriptDocumentCore::applyDeltaPrepared(
 }
 
 std::string ScriptDocumentCore::getSnapshot(int indent) const {
-    return savejson::stringify(doc_, indent);
+    return savejson::stringifyExact(doc_, indent);
 }
 
 } // namespace nodetool::document_cores::script

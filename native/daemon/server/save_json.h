@@ -15,5 +15,7 @@ using nodetool::document_cores::savejson::Ordered;
 using nodetool::document_cores::savejson::parseStrict;
 using nodetool::document_cores::savejson::sanitizeUtf8;
 using nodetool::document_cores::savejson::stringify;
+using nodetool::document_cores::savejson::stringifyExact;
+using nodetool::document_cores::savejson::stringifyJsCompat;
 
 } // namespace nodetool::daemon::server::savejson

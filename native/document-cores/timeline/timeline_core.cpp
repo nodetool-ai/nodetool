@@ -8268,7 +8268,7 @@ std::string serializeOpOutcomeEnvelope(const TimelineOpOutcome& out, bool includ
     env["delta"] = out.delta;
     env["inverseDelta"] = out.inverseDelta;
     env["idMap"] = out.idMap;
-    return savejson::stringify(env, 0);
+    return savejson::stringifyExact(env, 0);
 }
 
 std::string serializeDeltaOutcomeEnvelope(const TimelineApplyDeltaOutcome& out, bool includeDocument) {
@@ -8283,7 +8283,7 @@ std::string serializeDeltaOutcomeEnvelope(const TimelineApplyDeltaOutcome& out, 
         env["document"] = out.document;
     }
     env["inverseDelta"] = out.inverseDelta;
-    return savejson::stringify(env, 0);
+    return savejson::stringifyExact(env, 0);
 }
 
 // Applies one op to `working` (outer root when wrapped, doc itself when bare),
@@ -8976,7 +8976,7 @@ TimelineApplyDeltaOutcome TimelineDocumentCore::applyDelta(
 }
 
 std::string TimelineDocumentCore::getSnapshot(int indent) const {
-    return savejson::stringify(doc_, indent);
+    return savejson::stringifyExact(doc_, indent);
 }
 
 } // namespace nodetool::document_cores::timeline

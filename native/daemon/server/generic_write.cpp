@@ -82,7 +82,7 @@ std::optional<Cell> cellOf(const ColumnDescriptor& col, const Ordered& value) {
         if (value.is_boolean()) return Cell(static_cast<std::int64_t>(value.get<bool>() ? 1 : 0));
         break;
     case JsonText:
-        return Cell(savejson::stringify(value));
+        return Cell(savejson::stringifyExact(value));
     }
     return std::nullopt;
 }

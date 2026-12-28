@@ -640,6 +640,16 @@ void testCarbonCrit11AmbiguousPrefixes(TestContext& ctx) {
         R"({"op":"trimClip","clipId":"000000000000","edge":"end","deltaMs":-100})",
         seed, 6);
     ctx.check(!missingTrimRes.ok && missingTrimRes.errorCode == "not_found", "sol-final-5 trimClip missing prefix returns not_found");
+
+    // P0.3: timeline snapshot preserves exact 64-bit integers beyond 2^53.
+    TimelineDocumentCore exactCore;
+    const std::string exactDoc =
+        R"({"id":"tl1","name":"Exact","fps":30,"tracks":[],"markers":[],"ext_i64":9007199254740993,"ext_max":9223372036854775807,"ext_u64":18446744073709551615})";
+    ctx.check(exactCore.init(exactDoc).ok, "exact int64 timeline init ok");
+    const std::string exactSnap = exactCore.getSnapshot(0);
+    ctx.check(exactSnap.find("9007199254740993") != std::string::npos, "timeline snapshot preserves 2^53+1");
+    ctx.check(exactSnap.find("9223372036854775807") != std::string::npos, "timeline snapshot preserves INT64_MAX");
+    ctx.check(exactSnap.find("18446744073709551615") != std::string::npos, "timeline snapshot preserves UINT64_MAX");
 }
 
 } // namespace

@@ -565,6 +565,18 @@ void testCarbonCrit6And7(TestContext& ctx) {
         ctx.expectTrue("crit7 setScriptSectionLines rev unchanged", core.revision() == revBefore);
         ctx.expectEq("crit7 setScriptSectionLines snap unchanged", core.getSnapshot(0), snapBefore);
     }
+
+    // P0.3: getSnapshot preserves exact 64-bit integers beyond 2^53.
+    {
+        ScriptDocumentCore exactCore;
+        const std::string exactDoc =
+            R"({"sections":[{"id":"s1","lines":[{"id":"l1","text":"hi","ext_i64":9007199254740993,"ext_max":9223372036854775807,"ext_u64":18446744073709551615}]}]})";
+        ctx.expectTrue("exact int64 script init ok", exactCore.init(exactDoc).ok);
+        const std::string exactSnap = exactCore.getSnapshot(0);
+        ctx.expectTrue("script snapshot preserves 2^53+1", exactSnap.find("9007199254740993") != std::string::npos);
+        ctx.expectTrue("script snapshot preserves INT64_MAX", exactSnap.find("9223372036854775807") != std::string::npos);
+        ctx.expectTrue("script snapshot preserves UINT64_MAX", exactSnap.find("18446744073709551615") != std::string::npos);
+    }
 }
 
 } // namespace

@@ -1073,7 +1073,7 @@ std::string serializeProjectJsonFile(std::string_view canonicalKind, const Row& 
         file["id"] = id;
         file["document"] = parseRequiredObj(savesql::textOf(row, "document"), "document");
     }
-    return savejson::stringify(file, 2) + "\n";
+    return savejson::stringifyExact(file, 2) + "\n";
 }
 
 // CPP-141: derives sanitized project-folder JSON filename matching document name while staying in the same folder.
@@ -1351,7 +1351,7 @@ Ordered buildExtraReplaceOp(ExtraDocumentKind kind, const Ordered& afterDoc) {
 std::string emptyExtraDeltaJson(ExtraDocumentKind kind) {
     Ordered d = Ordered::object();
     d["kind"] = std::string(nodetool::document_cores::extras::extraDocumentKindName(kind));
-    return savejson::stringify(d, 0);
+    return savejson::stringifyExact(d, 0);
 }
 
 // CPP-69: extracts RFC 6902 op array from either a bare array or `{"format":"json_patch","ops":[...]}` envelope.
@@ -1431,7 +1431,7 @@ UndoPruneResult pushUndoEntry(sqlite3* db, const fs::path& database, const std::
                 if (payloadFormat == "delta" && canonicalKind == "workflow" &&
                     beforeDoc != nullptr && afterDoc != nullptr) {
                     workflow_core prevCore;
-                    if (prevCore.init(savejson::stringify(*beforeDoc, 0)).ok) {
+                    if (prevCore.init(savejson::stringifyExact(*beforeDoc, 0)).ok) {
                         const auto undone = prevCore.applyDelta(savesql::textOf(prev, "inverse_payload"));
                         if (undone.ok) {
                             const Ordered& origDoc = prevCore.document();
@@ -1450,7 +1450,7 @@ UndoPruneResult pushUndoEntry(sqlite3* db, const fs::path& database, const std::
                                 const auto oIt = origDoc.find(key);
                                 const auto aIt = afterDoc->find(key);
                                 if (aIt != afterDoc->end()) {
-                                    if (oIt == origDoc.end() || savejson::stringify(*oIt, 0) != savejson::stringify(*aIt, 0)) {
+                                    if (oIt == origDoc.end() || savejson::stringifyExact(*oIt, 0) != savejson::stringifyExact(*aIt, 0)) {
                                         metaOp[key] = *aIt;
                                         hasMetaOp = true;
                                     }
@@ -1463,11 +1463,11 @@ UndoPruneResult pushUndoEntry(sqlite3* db, const fs::path& database, const std::
                                 ops.push_back(std::move(metaOp));
                             }
                             if (metaOk && !ops.empty()) {
-                                const auto net = prevCore.applyBatch(savejson::stringify(ops, 0), "");
+                                const auto net = prevCore.applyBatch(savejson::stringifyExact(ops, 0), "");
                                 if (net.ok) {
                                     if (net.changed) {
-                                        composedForward = savejson::stringify(net.delta, 0);
-                                        composedInverse = savejson::stringify(net.inverseDelta, 0);
+                                        composedForward = savejson::stringifyExact(net.delta, 0);
+                                        composedInverse = savejson::stringifyExact(net.inverseDelta, 0);
                                     } else {
                                         composedForward = R"({"kind":"workflow","nodes":{"removed":[],"upserted":[]},"edges":{"removed":[],"upserted":[]},"links":{"removed":[],"upserted":[]},"meta":{"set":{},"unset":[]}})";
                                         composedInverse = composedForward;
@@ -1484,7 +1484,7 @@ UndoPruneResult pushUndoEntry(sqlite3* db, const fs::path& database, const std::
                 } else if (payloadFormat == "delta" && canonicalKind == "script" &&
                            beforeDoc != nullptr && afterDoc != nullptr) {
                     script_core prevCore;
-                    if (prevCore.init(savejson::stringify(*beforeDoc, 0)).ok) {
+                    if (prevCore.init(savejson::stringifyExact(*beforeDoc, 0)).ok) {
                         const auto undone = prevCore.applyDelta(savesql::textOf(prev, "inverse_payload"));
                         if (undone.ok) {
                             const Ordered& origDoc = prevCore.document();
@@ -1504,11 +1504,11 @@ UndoPruneResult pushUndoEntry(sqlite3* db, const fs::path& database, const std::
                                 }
                             }
                             if (metaOk) {
-                                const auto net = prevCore.applyOp(savejson::stringify(replaceOp, 0), "", 0);
+                                const auto net = prevCore.applyOp(savejson::stringifyExact(replaceOp, 0), "", 0);
                                 if (net.ok) {
                                     if (net.changed) {
-                                        composedForward = savejson::stringify(net.delta, 0);
-                                        composedInverse = savejson::stringify(net.inverseDelta, 0);
+                                        composedForward = savejson::stringifyExact(net.delta, 0);
+                                        composedInverse = savejson::stringifyExact(net.inverseDelta, 0);
                                     } else {
                                         composedForward = R"({"kind":"script"})";
                                         composedInverse = composedForward;
@@ -1521,7 +1521,7 @@ UndoPruneResult pushUndoEntry(sqlite3* db, const fs::path& database, const std::
                 } else if (payloadFormat == "delta" && canonicalKind == "storyboard" &&
                            beforeDoc != nullptr && afterDoc != nullptr) {
                     storyboard_core prevCore;
-                    if (prevCore.init(savejson::stringify(*beforeDoc, 0)).ok) {
+                    if (prevCore.init(savejson::stringifyExact(*beforeDoc, 0)).ok) {
                         const auto undone = prevCore.applyDelta(savesql::textOf(prev, "inverse_payload"));
                         if (undone.ok) {
                             const Ordered& origDoc = prevCore.document();
@@ -1541,11 +1541,11 @@ UndoPruneResult pushUndoEntry(sqlite3* db, const fs::path& database, const std::
                                 }
                             }
                             if (metaOk) {
-                                const auto net = prevCore.applyOp(savejson::stringify(replaceOp, 0), "", 0);
+                                const auto net = prevCore.applyOp(savejson::stringifyExact(replaceOp, 0), "", 0);
                                 if (net.ok) {
                                     if (net.changed) {
-                                        composedForward = savejson::stringify(net.delta, 0);
-                                        composedInverse = savejson::stringify(net.inverseDelta, 0);
+                                        composedForward = savejson::stringifyExact(net.delta, 0);
+                                        composedInverse = savejson::stringifyExact(net.inverseDelta, 0);
                                     } else {
                                         composedForward = R"({"kind":"storyboard"})";
                                         composedInverse = composedForward;
@@ -1558,12 +1558,12 @@ UndoPruneResult pushUndoEntry(sqlite3* db, const fs::path& database, const std::
                 } else if (payloadFormat == "delta" && canonicalKind == "timeline" &&
                            beforeDoc != nullptr && afterDoc != nullptr) {
                     timeline_core prevCore;
-                    if (prevCore.init(savejson::stringify(*beforeDoc, 0)).ok) {
+                    if (prevCore.init(savejson::stringifyExact(*beforeDoc, 0)).ok) {
                         const auto undone = prevCore.applyDelta(savesql::textOf(prev, "inverse_payload"));
                         if (undone.ok) {
-                            composedForward = savejson::stringify(
+                            composedForward = savejson::stringifyExact(
                                 timeline_core::computeDelta(undone.document, *afterDoc, false), 0);
-                            composedInverse = savejson::stringify(
+                            composedInverse = savejson::stringifyExact(
                                 timeline_core::computeDelta(*afterDoc, undone.document, false), 0);
                             canCoalesce = true;
                         }
@@ -1571,15 +1571,15 @@ UndoPruneResult pushUndoEntry(sqlite3* db, const fs::path& database, const std::
                 } else if (payloadFormat == "delta" && beforeDoc != nullptr && afterDoc != nullptr) {
                     if (const auto extraKind = nodetool::document_cores::extras::parseExtraDocumentKind(canonicalKind)) {
                         ExtraDocumentCore prevCore(*extraKind);
-                        if (prevCore.init(savejson::stringify(*beforeDoc, 0)).ok) {
+                        if (prevCore.init(savejson::stringifyExact(*beforeDoc, 0)).ok) {
                             const auto undone = prevCore.applyDelta(savesql::textOf(prev, "inverse_payload"));
                             if (undone.ok) {
                                 const Ordered replaceOp = buildExtraReplaceOp(*extraKind, *afterDoc);
-                                const auto net = prevCore.applyOp(savejson::stringify(replaceOp, 0), "", 0);
+                                const auto net = prevCore.applyOp(savejson::stringifyExact(replaceOp, 0), "", 0);
                                 if (net.ok) {
                                     if (net.changed) {
-                                        composedForward = savejson::stringify(net.delta, 0);
-                                        composedInverse = savejson::stringify(net.inverseDelta, 0);
+                                        composedForward = savejson::stringifyExact(net.delta, 0);
+                                        composedInverse = savejson::stringifyExact(net.inverseDelta, 0);
                                     } else {
                                         composedForward = emptyExtraDeltaJson(*extraKind);
                                         composedInverse = composedForward;
@@ -1609,8 +1609,8 @@ UndoPruneResult pushUndoEntry(sqlite3* db, const fs::path& database, const std::
                             for (const auto& op : *nextF) cf.push_back(op);
                             Ordered ci = *nextI;
                             for (const auto& op : *prevI) ci.push_back(op);
-                            composedForward = savejson::stringify(cf, 0);
-                            composedInverse = savejson::stringify(ci, 0);
+                            composedForward = savejson::stringifyExact(cf, 0);
+                            composedInverse = savejson::stringifyExact(ci, 0);
                             canCoalesce = true;
                         }
                     }
@@ -1778,18 +1778,18 @@ void persistWorkflowRow(sqlite3* db, const Row& priorRow, const std::string& use
     std::optional<std::string> tagsJson = savesql::optionalText(priorRow, "tags");
     if (const auto it = nextDoc.find("tags"); it != nextDoc.end()) {
         if (it->is_null()) tagsJson = std::nullopt;
-        else if (it->is_array()) tagsJson = savejson::stringify(*it, 0);
+        else if (it->is_array()) tagsJson = savejson::stringifyExact(*it, 0);
     }
     std::optional<std::string> settingsJson = savesql::optionalText(priorRow, "settings");
     if (const auto it = nextDoc.find("settings"); it != nextDoc.end()) {
         if (it->is_null()) settingsJson = std::nullopt;
-        else if (it->is_object()) settingsJson = savejson::stringify(*it, 0);
+        else if (it->is_object()) settingsJson = savejson::stringifyExact(*it, 0);
     }
     const std::string access = nextDoc.contains("access") && nextDoc["access"].is_string()
                                    ? nextDoc["access"].get<std::string>()
                                    : savesql::optionalText(priorRow, "access").value_or("private");
     const std::string graphJson = nextDoc.contains("graph") && nextDoc["graph"].is_object()
-                                      ? savejson::stringify(nextDoc["graph"], 0)
+                                      ? savejson::stringifyExact(nextDoc["graph"], 0)
                                       : savesql::optionalText(priorRow, "graph").value_or(R"({"nodes":[],"edges":[]})");
 
     preservePublishedFileBaseline(db, "workflow", docId, priorRow, nextUpdatedAt);
@@ -1840,16 +1840,16 @@ void persistScriptRow(sqlite3* db, const Row& priorRow, const std::string& userI
     std::string innerJson;
     if (nextDoc.contains("document") && nextDoc["document"].is_object() &&
         !(nextDoc.contains("sections") && nextDoc["sections"].is_array())) {
-        innerJson = savejson::stringify(nextDoc["document"], 0);
+        innerJson = savejson::stringifyExact(nextDoc["document"], 0);
     } else if (nextDoc.contains("name") || nextDoc.contains("timelineId") || nextDoc.contains("storyboardId")) {
         Ordered clean = Ordered::object();
         for (const auto& [k, v] : nextDoc.items()) {
             if (k == "name" || k == "timelineId" || k == "storyboardId") continue;
             clean[k] = v;
         }
-        innerJson = savejson::stringify(clean, 0);
+        innerJson = savejson::stringifyExact(clean, 0);
     } else {
-        innerJson = savejson::stringify(nextDoc, 0);
+        innerJson = savejson::stringifyExact(nextDoc, 0);
     }
 
     preservePublishedFileBaseline(db, "script", docId, priorRow, nextUpdatedAt);
@@ -1881,16 +1881,16 @@ void persistStoryboardRow(sqlite3* db, const Row& priorRow, const std::string& u
     std::string innerJson;
     if (nextDoc.contains("document") && nextDoc["document"].is_object() &&
         !(nextDoc.contains("shots") && nextDoc["shots"].is_array())) {
-        innerJson = savejson::stringify(nextDoc["document"], 0);
+        innerJson = savejson::stringifyExact(nextDoc["document"], 0);
     } else if (nextDoc.contains("name") || nextDoc.contains("timelineId")) {
         Ordered clean = Ordered::object();
         for (const auto& [k, v] : nextDoc.items()) {
             if (k == "name" || k == "timelineId") continue;
             clean[k] = v;
         }
-        innerJson = savejson::stringify(clean, 0);
+        innerJson = savejson::stringifyExact(clean, 0);
     } else {
-        innerJson = savejson::stringify(nextDoc, 0);
+        innerJson = savejson::stringifyExact(nextDoc, 0);
     }
 
     preservePublishedFileBaseline(db, "storyboard", docId, priorRow, nextUpdatedAt);
@@ -1992,7 +1992,7 @@ void persistTimelineRow(sqlite3* db, const Row& priorRow, const std::string& use
     std::string innerJson;
     if (normalized.contains("document") && normalized["document"].is_object() &&
         !(normalized.contains("clips") && normalized["clips"].is_array())) {
-        innerJson = savejson::stringify(normalized["document"], 0);
+        innerJson = savejson::stringifyExact(normalized["document"], 0);
     } else {
         Ordered clean = Ordered::object();
         for (const auto& [k, v] : normalized.items()) {
@@ -2002,7 +2002,7 @@ void persistTimelineRow(sqlite3* db, const Row& priorRow, const std::string& use
             }
             clean[k] = v;
         }
-        innerJson = savejson::stringify(clean, 0);
+        innerJson = savejson::stringifyExact(clean, 0);
     }
 
     preservePublishedFileBaseline(db, "timeline", docId, priorRow, nextUpdatedAt);
@@ -2040,7 +2040,7 @@ void mapExtraCoreFailure(const nodetool::document_cores::extras::ExtraOpOutcome&
 void persistImageDocumentRow(sqlite3* db, const fs::path& database, const Row& priorRow,
                              const std::string& userId, const std::string& docId,
                              const Ordered& nextDoc, std::int64_t nextRev, const std::string& nextUpdatedAt) {
-    const std::string serialized = savejson::stringify(nextDoc, 0);
+    const std::string serialized = savejson::stringifyExact(nextDoc, 0);
     // Validate sketch constraints (no inline base64 data: URLs, strict ntlayer:<64-hex> blobRefs).
     ExtraDocumentCore validator(ExtraDocumentKind::ImageDocument);
     const auto initRes = validator.init(serialized);
@@ -2129,7 +2129,7 @@ void clearModel3dMetadataSceneIfPresent(sqlite3* db, const Row& priorRow, const 
     parsed.erase("scene");
     parsed.erase("model3d_scene");
     Statement upd(db, "UPDATE nodetool_assets SET metadata = ? WHERE id = ? AND user_id = ?");
-    if (!upd.text(savejson::stringify(parsed, 0)).text(docId).text(userId).done()) {
+    if (!upd.text(savejson::stringifyExact(parsed, 0)).text(docId).text(userId).done()) {
         throw store::refuse(ErrorCode::Internal,
                             std::string("failed clearing stale model3d metadata scene: ") + sqlite3_errmsg(db));
     }
@@ -2145,7 +2145,7 @@ void updateModel3dMetadataSceneOnly(sqlite3* db, const Row& priorRow, const std:
     meta["scene"] = sceneDoc;
     meta.erase("model3d_scene");
     Statement upd(db, "UPDATE nodetool_assets SET metadata = ? WHERE id = ? AND user_id = ?");
-    if (!upd.text(savejson::stringify(meta, 0)).text(docId).text(userId).done()) {
+    if (!upd.text(savejson::stringifyExact(meta, 0)).text(docId).text(userId).done()) {
         throw store::refuse(ErrorCode::Internal, std::string("failed updating model3d metadata scene: ") + sqlite3_errmsg(db));
     }
 }
@@ -2160,7 +2160,7 @@ void persistModel3dMetadataScene(sqlite3* db, const Row& priorRow, const std::st
     meta["scene"] = sceneDoc;
     meta.erase("model3d_scene");
     Statement upd(db, "UPDATE nodetool_assets SET metadata = ?, revision = ?, updated_at = ? WHERE id = ? AND user_id = ?");
-    if (!upd.text(savejson::stringify(meta, 0)).integer(nextRev).text(nextUpdatedAt).text(docId).text(userId).done()) {
+    if (!upd.text(savejson::stringifyExact(meta, 0)).integer(nextRev).text(nextUpdatedAt).text(docId).text(userId).done()) {
         throw store::refuse(ErrorCode::Internal, std::string("failed updating model3d metadata scene: ") + sqlite3_errmsg(db));
     }
 }
@@ -2508,7 +2508,7 @@ ReadOutcome handleGetSnapshot(sqlite3* db, const ReadRequest& request) {
     if (const auto cIt = input.find("__cursor"); cIt != input.end() && cIt->is_object()) {
         out["cursor"] = Ordered::parse(cIt->dump());
     }
-    std::string body = savejson::stringify(out, 0);
+    std::string body = savejson::stringifyExact(out, 0);
     if (body.size() > request.maxReplyBytes) {
         throw store::refuse(ErrorCode::TooLarge, "snapshot exceeds payload limit", {{"limit", request.maxReplyBytes}});
     }
@@ -2770,7 +2770,7 @@ std::string loadExtraCoreInitJson(sqlite3* db, const std::string& userId, const 
                 doc["description"] = nullptr;
             }
         }
-        return savejson::stringify(doc, 0);
+        return savejson::stringifyExact(doc, 0);
     }
     if (loaded.kind == "game") {
         const auto folder = resolveDocumentFolder(db, userId, loaded);
@@ -2795,7 +2795,7 @@ std::string loadExtraCoreInitJson(sqlite3* db, const std::string& userId, const 
                 *baseFileHashOut = wire::sha256Hex(*bytes);
             }
         }
-        return savejson::stringify(documentPayloadOf(db, userId, loaded), 0);
+        return savejson::stringifyExact(documentPayloadOf(db, userId, loaded), 0);
     }
     if (loaded.kind == "model3d") {
         const std::string rel = fileRelPathForAuthoritative(loaded.kind, loaded.row);
@@ -2818,10 +2818,10 @@ std::string loadExtraCoreInitJson(sqlite3* db, const std::string& userId, const 
             const Ordered meta = parseOrderedStrictOrCorrupt(*metaText, "model3d " + loaded.id + " metadata column");
             if (meta.is_object()) {
                 if (meta.contains("scene") && meta["scene"].is_object()) {
-                    return savejson::stringify(meta["scene"], 0);
+                    return savejson::stringifyExact(meta["scene"], 0);
                 }
                 if (meta.contains("model3d_scene") && meta["model3d_scene"].is_object()) {
-                    return savejson::stringify(meta["model3d_scene"], 0);
+                    return savejson::stringifyExact(meta["model3d_scene"], 0);
                 }
             }
         }
@@ -2844,10 +2844,10 @@ void persistExtraCoreDocument(sqlite3* db, const fs::path& database, const Folde
             return;
         case ExtraDocumentKind::Application:
         case ExtraDocumentKind::JsScript:
-            persistColumnDocumentRow(db, database, loaded, userId, savejson::stringify(nextDoc, 0), nextRev, nextUpdatedAt, actorInstance);
+            persistColumnDocumentRow(db, database, loaded, userId, savejson::stringifyExact(nextDoc, 0), nextRev, nextUpdatedAt, actorInstance);
             return;
         case ExtraDocumentKind::Game: {
-            const std::string bytes = savejson::stringify(nextDoc, 0);
+            const std::string bytes = savejson::stringifyExact(nextDoc, 0);
             const auto pub = publishAuthoritativeFile(db, database, roots, userId, loaded, mutationId, bytes, true, false,
                                                       baseFileHash, true,
                                                       preparedFiles, std::move(stagedRegistry), std::move(hooks));
@@ -2866,7 +2866,7 @@ void persistExtraCoreDocument(sqlite3* db, const fs::path& database, const Folde
         }
         case ExtraDocumentKind::Model3d: {
             if (model3dFileIsJson) {
-                const std::string bytes = savejson::stringify(nextDoc, 0);
+                const std::string bytes = savejson::stringifyExact(nextDoc, 0);
                 (void)publishAuthoritativeFile(db, database, roots, userId, loaded, mutationId, bytes, true, false,
                                                baseFileHash, true,
                                                preparedFiles, std::move(stagedRegistry), std::move(hooks));
@@ -2914,7 +2914,7 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
         if (!cIt->is_object()) {
             throw store::refuse(ErrorCode::Validation, "nodeTypeContracts must be an object");
         }
-        contractsJson = savejson::stringify(*cIt, 0);
+        contractsJson = savejson::stringifyExact(*cIt, 0);
     }
 
     std::string opOrOpsJson;
@@ -2928,20 +2928,20 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             if (!opOrOpsOrdered.is_object()) {
                 throw store::refuse(ErrorCode::Validation, "documents.applyOp payload must be a JSON object");
             }
-            opOrOpsJson = savejson::stringify(opOrOpsOrdered, 0);
+            opOrOpsJson = savejson::stringifyExact(opOrOpsOrdered, 0);
         } else if (const auto rawIt = body.find("opJson"); rawIt != body.end() && rawIt->is_string()) {
             opOrOpsOrdered = parseOrderedStrictOrCorrupt(rawIt->get_ref<const std::string&>(), "documents.applyOp opJson");
             if (!opOrOpsOrdered.is_object()) {
                 throw store::refuse(ErrorCode::Validation, "documents.applyOp opJson must be a JSON object");
             }
-            opOrOpsJson = savejson::stringify(opOrOpsOrdered, 0);
+            opOrOpsJson = savejson::stringifyExact(opOrOpsOrdered, 0);
         } else {
             const auto opIt = body.find("op");
             if (opIt == body.end() || !opIt->is_object()) {
                 throw store::refuse(ErrorCode::Validation, "documents.applyOp requires an op object");
             }
             opOrOpsOrdered = *opIt;
-            opOrOpsJson = savejson::stringify(opOrOpsOrdered, 0);
+            opOrOpsJson = savejson::stringifyExact(opOrOpsOrdered, 0);
         }
         hashFields = {
             {"method", "applyOp"},
@@ -2960,20 +2960,20 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             if (!opOrOpsOrdered.is_array() || opOrOpsOrdered.empty() || opOrOpsOrdered.size() > kMaxBatchOps) {
                 throw store::refuse(ErrorCode::Validation, "documents.applyBatch requires between 1 and 64 operations");
             }
-            opOrOpsJson = savejson::stringify(opOrOpsOrdered, 0);
+            opOrOpsJson = savejson::stringifyExact(opOrOpsOrdered, 0);
         } else if (const auto rawIt = body.find("opsJson"); rawIt != body.end() && rawIt->is_string()) {
             opOrOpsOrdered = parseOrderedStrictOrCorrupt(rawIt->get_ref<const std::string&>(), "documents.applyBatch opsJson");
             if (!opOrOpsOrdered.is_array() || opOrOpsOrdered.empty() || opOrOpsOrdered.size() > kMaxBatchOps) {
                 throw store::refuse(ErrorCode::Validation, "documents.applyBatch requires between 1 and 64 operations");
             }
-            opOrOpsJson = savejson::stringify(opOrOpsOrdered, 0);
+            opOrOpsJson = savejson::stringifyExact(opOrOpsOrdered, 0);
         } else {
             const auto opsIt = body.find("ops");
             if (opsIt == body.end() || !opsIt->is_array() || opsIt->empty() || opsIt->size() > kMaxBatchOps) {
                 throw store::refuse(ErrorCode::Validation, "documents.applyBatch requires between 1 and 64 operations");
             }
             opOrOpsOrdered = *opsIt;
-            opOrOpsJson = savejson::stringify(opOrOpsOrdered, 0);
+            opOrOpsJson = savejson::stringifyExact(opOrOpsOrdered, 0);
         }
         hashFields = {
             {"method", "applyBatch"},
@@ -3056,7 +3056,7 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
         if (kind == "workflow") {
             const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
             workflow_core core;
-            const auto initRes = core.init(savejson::stringify(currentDoc, 0));
+            const auto initRes = core.init(savejson::stringifyExact(currentDoc, 0));
             if (!initRes.ok) {
                 throw store::refuse(ErrorCode::Corrupt, "failed initializing workflow core: " + initRes.errorMessage);
             }
@@ -3067,10 +3067,10 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
                 mapWorkflowCoreFailure(res);
             }
             changed = res.changed;
-            forwardDelta = savejson::stringify(res.delta, 0);
-            inverseDelta = savejson::stringify(res.inverseDelta, 0);
+            forwardDelta = savejson::stringifyExact(res.delta, 0);
+            inverseDelta = savejson::stringifyExact(res.inverseDelta, 0);
             if (res.idMap.is_object() && !res.idMap.empty()) {
-                idMap = Json::parse(savejson::stringify(res.idMap, 0));
+                idMap = Json::parse(savejson::stringifyExact(res.idMap, 0));
             }
             afterDocStorage = res.document;
             if (changed) {
@@ -3082,7 +3082,7 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
             const Ordered env = buildCoreEnvelope(loaded, currentDoc);
             script_core core;
-            const auto initRes = core.init(savejson::stringify(env, 0));
+            const auto initRes = core.init(savejson::stringifyExact(env, 0));
             if (!initRes.ok) {
                 throw store::refuse(ErrorCode::Corrupt, "failed initializing script core: " + initRes.errorMessage);
             }
@@ -3093,10 +3093,10 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
                 mapScriptCoreFailure(res);
             }
             changed = res.changed;
-            forwardDelta = savejson::stringify(res.delta, 0);
-            inverseDelta = savejson::stringify(res.inverseDelta, 0);
+            forwardDelta = savejson::stringifyExact(res.delta, 0);
+            inverseDelta = savejson::stringifyExact(res.inverseDelta, 0);
             if (res.idMap.is_object() && !res.idMap.empty()) {
-                idMap = Json::parse(savejson::stringify(res.idMap, 0));
+                idMap = Json::parse(savejson::stringifyExact(res.idMap, 0));
             }
             afterDocStorage = res.document;
             if (changed) {
@@ -3108,7 +3108,7 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
             const Ordered env = buildCoreEnvelope(loaded, currentDoc);
             storyboard_core core;
-            const auto initRes = core.init(savejson::stringify(env, 0));
+            const auto initRes = core.init(savejson::stringifyExact(env, 0));
             if (!initRes.ok) {
                 throw store::refuse(ErrorCode::Corrupt, "failed initializing storyboard core: " + initRes.errorMessage);
             }
@@ -3119,10 +3119,10 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
                 mapStoryboardCoreFailure(res);
             }
             changed = res.changed;
-            forwardDelta = savejson::stringify(res.delta, 0);
-            inverseDelta = savejson::stringify(res.inverseDelta, 0);
+            forwardDelta = savejson::stringifyExact(res.delta, 0);
+            inverseDelta = savejson::stringifyExact(res.inverseDelta, 0);
             if (res.idMap.is_object() && !res.idMap.empty()) {
-                idMap = Json::parse(savejson::stringify(res.idMap, 0));
+                idMap = Json::parse(savejson::stringifyExact(res.idMap, 0));
             }
             afterDocStorage = res.document;
             if (changed) {
@@ -3133,7 +3133,7 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
         } else if (kind == "timeline") {
             beforeDocStorage = documentPayloadOf(db, request.userId, loaded);
             timeline_core core;
-            const auto initRes = core.init(savejson::stringify(beforeDocStorage, 0));
+            const auto initRes = core.init(savejson::stringifyExact(beforeDocStorage, 0));
             if (!initRes.ok) {
                 throw store::refuse(ErrorCode::Corrupt, "failed initializing timeline core: " + initRes.errorMessage);
             }
@@ -3144,15 +3144,15 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             }
             changed = res.changed;
             if (res.idMap.is_object() && !res.idMap.empty()) {
-                idMap = Json::parse(savejson::stringify(res.idMap, 0));
+                idMap = Json::parse(savejson::stringifyExact(res.idMap, 0));
             }
             afterDocStorage = res.document;
             if (changed) {
                 // CPP-126: normalize authoritative timeline metadata BEFORE computing forward/inverse deltas.
                 std::int64_t normFps = 0, normW = 0, normH = 0, normDur = 0;
                 normalizeTimelineDocForPersistence(loaded.row, afterDocStorage, normFps, normW, normH, normDur);
-                forwardDelta = savejson::stringify(timeline_core::computeDelta(beforeDocStorage, afterDocStorage, false), 0);
-                inverseDelta = savejson::stringify(timeline_core::computeDelta(afterDocStorage, beforeDocStorage, false), 0);
+                forwardDelta = savejson::stringifyExact(timeline_core::computeDelta(beforeDocStorage, afterDocStorage, false), 0);
+                inverseDelta = savejson::stringifyExact(timeline_core::computeDelta(afterDocStorage, beforeDocStorage, false), 0);
                 beforeDocForCoalesce = &beforeDocStorage;
                 afterDocForCoalesce = &afterDocStorage;
                 persistTimelineRow(db, loaded.row, request.userId, loaded.id, afterDocStorage, nextRev, nextUpdatedAt, actorInstance);
@@ -3174,14 +3174,14 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const fs::path& database, cons
             }
             changed = res.changed;
             if (changed) {
-                forwardDelta = savejson::stringify(res.delta, 0);
-                inverseDelta = savejson::stringify(res.inverseDelta, 0);
+                forwardDelta = savejson::stringifyExact(res.delta, 0);
+                inverseDelta = savejson::stringifyExact(res.inverseDelta, 0);
             } else {
                 forwardDelta = emptyExtraDeltaJson(*extraKind);
                 inverseDelta = forwardDelta;
             }
             if (res.idMap.is_object() && !res.idMap.empty()) {
-                idMap = Json::parse(savejson::stringify(res.idMap, 0));
+                idMap = Json::parse(savejson::stringifyExact(res.idMap, 0));
             }
             afterDocStorage = res.document;
             if (changed) {
@@ -3478,7 +3478,7 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
                         persistModel3dMetadataScene(db, loaded.row, request.userId, loaded.id, patched, nextRev, nextUpdatedAt);
                     } else {
                         hasExplicitBaseHash = true;
-                        bytesToWrite = savejson::stringify(patched, 0);
+                        bytesToWrite = savejson::stringifyExact(patched, 0);
                     }
                 } else {
                     if (const auto prior = readFileInFolder(folder->folder, relPath)) {
@@ -3487,7 +3487,7 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
                     hasExplicitBaseHash = true;
                     const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
                     const Ordered patched = applyJsonPatchPayload(currentDoc, forwardPayload);
-                    bytesToWrite = savejson::stringify(patched, 0);
+                    bytesToWrite = savejson::stringifyExact(patched, 0);
                 }
             } else {
                 const auto blobHash = extractSnapshotBlobHash(forwardPayload);
@@ -3538,11 +3538,11 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
                 if (!parsed.is_object()) {
                     throw store::refuse(ErrorCode::Validation, "nextDocumentJson must be a JSON object");
                 }
-                serializedNext = savejson::stringify(parsed, 0);
+                serializedNext = savejson::stringifyExact(parsed, 0);
             } else if (payloadFormat == "patch") {
                 const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
                 const Ordered patched = applyJsonPatchPayload(currentDoc, forwardPayload);
-                serializedNext = savejson::stringify(patched, 0);
+                serializedNext = savejson::stringifyExact(patched, 0);
             } else {
                 throw store::refuse(ErrorCode::Validation, "commitPatch requires nextDocumentJson for snapshot_ref");
             }
@@ -3559,7 +3559,7 @@ RowWriteOutcome handleCommitPatch(sqlite3* db, const fs::path& database, const F
                     }
                 }
                 // CPP-70: persist the exact stored blob digests instead of assuming caller's pre-reformat hash.
-                const std::string storedBeforeHash = storeUndoBlob(blobBase, savejson::stringify(currentDoc, 0));
+                const std::string storedBeforeHash = storeUndoBlob(blobBase, savejson::stringifyExact(currentDoc, 0));
                 const std::string storedAfterHash = storeUndoBlob(blobBase, serializedNext);
                 effectiveInversePayload = formatSnapshotPayload(inversePayload, storedBeforeHash);
                 effectiveForwardPayload = formatSnapshotPayload(forwardPayload, storedAfterHash);
@@ -3731,7 +3731,7 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
         if (payloadFormat == "delta" && kind == "workflow") {
             const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
             workflow_core core;
-            const auto initRes = core.init(savejson::stringify(currentDoc, 0));
+            const auto initRes = core.init(savejson::stringifyExact(currentDoc, 0));
             if (!initRes.ok) {
                 throw store::refuse(ErrorCode::Corrupt, "failed initializing workflow core: " + initRes.errorMessage);
             }
@@ -3746,7 +3746,7 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
             const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
             const Ordered env = buildCoreEnvelope(loaded, currentDoc);
             script_core core;
-            const auto initRes = core.init(savejson::stringify(env, 0));
+            const auto initRes = core.init(savejson::stringifyExact(env, 0));
             if (!initRes.ok) {
                 throw store::refuse(ErrorCode::Corrupt, "failed initializing script core: " + initRes.errorMessage);
             }
@@ -3761,7 +3761,7 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
             const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
             const Ordered env = buildCoreEnvelope(loaded, currentDoc);
             storyboard_core core;
-            const auto initRes = core.init(savejson::stringify(env, 0));
+            const auto initRes = core.init(savejson::stringifyExact(env, 0));
             if (!initRes.ok) {
                 throw store::refuse(ErrorCode::Corrupt, "failed initializing storyboard core: " + initRes.errorMessage);
             }
@@ -3775,7 +3775,7 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
         } else if (payloadFormat == "delta" && kind == "timeline") {
             const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
             timeline_core core;
-            const auto initRes = core.init(savejson::stringify(currentDoc, 0));
+            const auto initRes = core.init(savejson::stringifyExact(currentDoc, 0));
             if (!initRes.ok) {
                 throw store::refuse(ErrorCode::Corrupt, "failed initializing timeline core: " + initRes.errorMessage);
             }
@@ -3789,7 +3789,7 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
             std::int64_t normFps = 0, normW = 0, normH = 0, normDur = 0;
             normalizeTimelineDocForPersistence(loaded.row, nextDoc, normFps, normW, normH, normDur);
             persistTimelineRow(db, loaded.row, request.userId, loaded.id, nextDoc, nextRev, nextUpdatedAt, actorInstance);
-            emittedDelta = savejson::stringify(timeline_core::computeDelta(currentDoc, nextDoc, false), 0);
+            emittedDelta = savejson::stringifyExact(timeline_core::computeDelta(currentDoc, nextDoc, false), 0);
         } else if (payloadFormat == "delta" && nodetool::document_cores::extras::parseExtraDocumentKind(kind).has_value()) {
             const ExtraDocumentKind extraKind = *nodetool::document_cores::extras::parseExtraDocumentKind(kind);
             bool model3dFileIsJson = false;
@@ -3836,7 +3836,7 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
                         model3dMetaOnly = true;
                         persistModel3dMetadataScene(db, loaded.row, request.userId, loaded.id, patched, nextRev, nextUpdatedAt);
                     } else {
-                        bytesToWrite = savejson::stringify(patched, 0);
+                        bytesToWrite = savejson::stringifyExact(patched, 0);
                     }
                 } else {
                     const auto folder = resolveDocumentFolder(db, request.userId, loaded);
@@ -3848,7 +3848,7 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
                     }
                     const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
                     const Ordered patched = applyJsonPatchPayload(currentDoc, applyPayload);
-                    bytesToWrite = savejson::stringify(patched, 0);
+                    bytesToWrite = savejson::stringifyExact(patched, 0);
                 }
                 if (!model3dMetaOnly) {
                     const bool preservePriorBlob = (kind == "model3d" || kind == "game");
@@ -3863,7 +3863,7 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
             } else {
                 const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
                 const Ordered nextDoc = applyJsonPatchPayload(currentDoc, applyPayload);
-                const std::string serialized = savejson::stringify(nextDoc, 0);
+                const std::string serialized = savejson::stringifyExact(nextDoc, 0);
                 persistColumnDocumentRow(db, database, loaded, request.userId, serialized, nextRev, nextUpdatedAt, actorInstance);
             }
         } else if (payloadFormat == "snapshot_ref") {
@@ -3900,7 +3900,7 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
                 if (!restored.is_object()) {
                     throw store::refuse(ErrorCode::Corrupt, "undo snapshot blob is not valid JSON");
                 }
-                persistColumnDocumentRow(db, database, loaded, request.userId, savejson::stringify(restored, 0), nextRev, nextUpdatedAt, actorInstance);
+                persistColumnDocumentRow(db, database, loaded, request.userId, savejson::stringifyExact(restored, 0), nextRev, nextUpdatedAt, actorInstance);
             }
         } else {
             throw store::refuse(ErrorCode::Unsupported, "unsupported undo payload_format: " + payloadFormat);

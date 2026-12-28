@@ -67,7 +67,7 @@ void writeErrorEnvelope(
             err["failedIndex"] = static_cast<std::uint64_t>(*failedIndex);
         }
         env["error"] = std::move(err);
-        handle.setOutputOwned(savejson::stringify(env, 0));
+        handle.setOutputOwned(savejson::stringifyExact(env, 0));
     } catch (const std::bad_alloc&) {
         handle.setOutputStatic(kOomJson);
     } catch (...) {
@@ -327,7 +327,7 @@ nt_doc_status_t nt_tl_get_snapshot(
         env["ok"] = true;
         env["revision"] = h.core->revision();
         env["snapshot"] = h.core->getSnapshot(indent);
-        h.setOutputOwned(savejson::stringify(env, 0));
+        h.setOutputOwned(savejson::stringifyExact(env, 0));
         return NT_DOC_OK;
     });
 }
@@ -357,7 +357,7 @@ nt_doc_status_t nt_tl_are_ops_independent(
         env["independent"] = independent;
         env["domainA"] = std::string(domainToString(*domA));
         env["domainB"] = std::string(domainToString(*domB));
-        h.setOutputOwned(savejson::stringify(env, 0));
+        h.setOutputOwned(savejson::stringifyExact(env, 0));
         return NT_DOC_OK;
     });
 }

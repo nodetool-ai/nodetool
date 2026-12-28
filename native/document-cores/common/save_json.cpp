@@ -352,7 +352,12 @@ void newline(std::string& out, int indent, int depth) {
     out.append(static_cast<std::size_t>(indent) * static_cast<std::size_t>(depth), ' ');
 }
 
-void writeScalar(std::string& out, const Ordered& value) {
+enum class IntegerFormat {
+    Exact,
+    JsCompat,
+};
+
+void writeScalar(std::string& out, const Ordered& value, IntegerFormat intFormat) {
     switch (value.type()) {
     case Ordered::value_t::null:
     case Ordered::value_t::discarded:
@@ -367,8 +372,8 @@ void writeScalar(std::string& out, const Ordered& value) {
         return;
     case Ordered::value_t::number_integer: {
         const auto number = value.get<std::int64_t>();
-        // Beyond 2^53 JavaScript holds the nearest double.
-        if (std::abs(static_cast<double>(number)) > kMaxSafeInteger) {
+        if (intFormat == IntegerFormat::JsCompat &&
+            std::abs(static_cast<double>(number)) > kMaxSafeInteger) {
             out += jsNumber(static_cast<double>(number));
         } else {
             appendInt64(out, number);
@@ -377,7 +382,8 @@ void writeScalar(std::string& out, const Ordered& value) {
     }
     case Ordered::value_t::number_unsigned: {
         const auto number = value.get<std::uint64_t>();
-        if (static_cast<double>(number) > kMaxSafeInteger) {
+        if (intFormat == IntegerFormat::JsCompat &&
+            static_cast<double>(number) > kMaxSafeInteger) {
             out += jsNumber(static_cast<double>(number));
         } else {
             appendUint64(out, number);
@@ -434,7 +440,7 @@ WriteFrame makeObjectFrame(const Ordered& value, int depth) {
     return frame;
 }
 
-void write(std::string& out, const Ordered& root, int indent) {
+void write(std::string& out, const Ordered& root, int indent, IntegerFormat intFormat) {
     std::vector<WriteFrame> stack;
 
     const auto emitValue = [&](const Ordered& value, int depth) {
@@ -456,7 +462,7 @@ void write(std::string& out, const Ordered& root, int indent) {
             stack.push_back(makeObjectFrame(value, depth));
             return;
         }
-        writeScalar(out, value);
+        writeScalar(out, value, intFormat);
     };
 
     emitValue(root, 0);
@@ -754,11 +760,22 @@ std::string jsNumber(double value) {
     return out;
 }
 
-std::string stringify(const Ordered& value, int indent) {
+std::string stringifyExact(const Ordered& value, int indent) {
     const int clampedIndent = std::clamp(indent, 0, 10);
     std::string out;
-    write(out, value, clampedIndent);
+    write(out, value, clampedIndent, IntegerFormat::Exact);
     return out;
+}
+
+std::string stringifyJsCompat(const Ordered& value, int indent) {
+    const int clampedIndent = std::clamp(indent, 0, 10);
+    std::string out;
+    write(out, value, clampedIndent, IntegerFormat::JsCompat);
+    return out;
+}
+
+std::string stringify(const Ordered& value, int indent) {
+    return stringifyJsCompat(value, indent);
 }
 
 Ordered inOrderOf(const Json& value, const Ordered& preferred) {
