@@ -109,12 +109,12 @@ export default function NodeToolHero() {
         />
         <div className="rounded-2xl border border-white/10 bg-slate-950/60 p-2 shadow-2xl shadow-black/70">
           <HeroDemoPlayer
-            mediaBase="/hero-flow"
-            alt="NodeTool replaces one storyboard shot so the washer opens on its own, then plays the finished film."
+            mediaBase="/hero-other-side"
+            alt="NodeTool turns a prompt into a storyboard and timeline, then plays The Other Side."
           />
         </div>
         <p className="mt-4 text-pretty text-center text-sm text-slate-400">
-          In Midnight Laundry, the washer door opens on its own. Only shot 03 needed a new take.
+          In The Other Side, a woman spots her double through a washing machine door.
         </p>
       </div>
 
