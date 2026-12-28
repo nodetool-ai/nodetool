@@ -820,6 +820,44 @@ void migrationAdapterWalCancelInterruptsPromptly(const std::string& bundle) {
       )JS");
 }
 
+// Verifies that __host.sqlite.serialize() produces a valid SQLite database
+// image that reopens cleanly as a file database with identical tables and rows,
+// and that registered custom functions clean up cleanly when the engine drops.
+void serializeRoundTripsToFreshDatabase() {
+  TempDir root;
+  gr::HostOptions options;
+  options.sqliteDirectory = root.path.string();
+  std::vector<uint8_t> image;
+  {
+    Guest g(options);
+    CHECK(pass(g.run(R"JS(
+      const db = S.open(":memory:", false, false, 5000);
+      S.exec(db, "CREATE TABLE kv (k TEXT PRIMARY KEY, v INTEGER); INSERT INTO kv VALUES ('alpha', 7), ('beta', 42);");
+      S.registerFunction(db, "triple", 1, true, false, false, (x) => ["d", x * 3]);
+      const q = S.prepare(db, "SELECT triple(v) FROM kv WHERE k = 'beta'", false);
+      expect(S.query(q.id, [], "", false, 0)[0] === 126, "custom host function");
+      globalThis.__serialized = S.serialize(db, "main");
+      // Intentionally leave `db` open with registered function to verify
+      // Engine::addContextCleanup tears down callbacks before JS_FreeContext.
+    )JS")));
+    image = g.e->toBytes(g.e->get(g.e->global(), "__serialized"));
+  }
+  CHECK(image.size() >= 4096);
+  const fs::path dumpFile = root.path / "serialized.db";
+  {
+    std::ofstream out(dumpFile, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(image.data()), static_cast<std::streamsize>(image.size()));
+    CHECK(out.good());
+  }
+  Guest reopened(options);
+  CHECK(pass(reopened.run(R"JS(
+    const db = S.open("serialized.db", true, true, 5000);
+    const q = S.prepare(db, "SELECT k, v FROM kv ORDER BY k", false);
+    expect(JSON.stringify(S.query(q.id, [], "", false, 0)) === '["alpha",7,"beta",42]', "reopened serialized rows");
+    S.close(db);
+  )JS")));
+}
+
 // The better-sqlite3 wrapper (guest/host/sqlite.mjs) and the sqlite-vec
 // module, bundled with their test script.
 void wrapper(const std::string& bundle) {
@@ -858,6 +896,7 @@ int main(int argc, char** argv) {
       {"busyTimeoutBeforeWalWaitsOutReader", busyTimeoutBeforeWalWaitsOutReader},
       {"registeredConnectionWalCancelInterruptsPromptly", registeredConnectionWalCancelInterruptsPromptly},
       {"queryResetsStatementOnException", queryResetsStatementOnException},
+      {"serializeRoundTripsToFreshDatabase", serializeRoundTripsToFreshDatabase},
   };
   if (argc > 1) {
     tests.emplace_back("wrapper", [bundle = std::string(argv[1])] { wrapper(bundle); });

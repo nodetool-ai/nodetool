@@ -2377,6 +2377,219 @@ void testStartupReconciliationFailureBlocksOpen() {
     finish(f);
 }
 
+#if !defined(_WIN32)
+void testPythonWorkerFlagForwardingAndTokenRedaction() {
+    // Part 1: Daemon CLI flags -> SchedulerSupervisor -> nodetool-scheduler -> nodetool-graph-runner run,
+    // plus token redaction when the runner fails and echoes the token on stderr / job_update error.
+    {
+        const Fixture f = makeFixture("triggers-f2-python-cli", 0);
+        const fs::path argsFile = f.dir / "captured-args.txt";
+        const fs::path failMarker = f.dir / "fail.marker";
+        const std::string secretToken = "super-secret-daemon-py-token-777";
+        const fs::path fakeRunner = writeExecutableScript(
+            f.dir / "capture-python-runner.sh",
+            "#!/bin/sh\n"
+            ": > \"" + argsFile.string() + "\"\n"
+            "for arg in \"$@\"; do\n"
+            "  printf '%s\\n' \"$arg\" >> \"" + argsFile.string() + "\"\n"
+            "done\n"
+            "if [ -f \"" + failMarker.string() + "\" ]; then\n"
+            "  printf 'auth failure for token=%s\\n' \"" + secretToken + "\" >&2\n"
+            "  printf '{\"type\":\"job_update\",\"status\":\"failed\",\"error\":\"rejected token=%s\"}\\n' \"" + secretToken + "\"\n"
+            "  exit 1\n"
+            "fi\n"
+            "printf '{\"type\":\"job_update\",\"status\":\"completed\"}\\n'\n"
+            "exit 0\n");
+        {
+            std::ofstream out(f.dir / "guest.js", std::ios::binary | std::ios::trunc);
+            require(static_cast<bool>(out), "write guest.js for f2 cli test");
+            out << "// test guest bundle\n";
+        }
+
+        auto client = connect(f.database, "1",
+                              {"--idle-timeout-ms", "15000",
+                               "--trigger-sweep-ms", "200",
+                               "--graph-runner", fakeRunner.string(),
+                               "--python-worker-url", "wss://worker.local.test/ws",
+                               "--python-worker-token", secretToken,
+                               "--python-worker-cmd", "/opt/venv/bin/python"});
+
+        const Json wfBody{
+            {"name", "F2 Python CLI Forwarding WF"},
+            {"graph",
+             {{"nodes", Json::array({{{"id", "manual-1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+              {"edges", Json::array()}}},
+        };
+        const std::string wfId = createWorkflow(client, wfBody);
+        const auto listed = okValue(client->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "list f2 cli trigger");
+        const std::string regId = listed.result.at("triggers").at(0).at("id").get<std::string>();
+        (void)okValue(client->call("jobs.triggerStart", {{"id", regId}}).wait(), "start f2 cli trigger");
+
+        const auto firedOk = okValue(client->call("triggers.fire", {{"registrationId", regId}, {"payload", {{"k", 1}}}}).wait(), "fire f2 ok");
+        const std::string okJobId = firedOk.result.at("job_id").get<std::string>();
+
+        std::string okStatus;
+        require(waitFor([&] {
+            const auto jobReply = client->call("rows.get", {{"kind", "job"}, {"id", okJobId}}).wait();
+            if (!jobReply) return false;
+            const Json row = Json::parse(text(jobReply.value().payload), nullptr, false);
+            if (!row.is_object()) return false;
+            okStatus = row.value("status", std::string());
+            return okStatus == "completed" || okStatus == "failed" || okStatus == "cancelled";
+        }, milliseconds(15000)), "f2 ok job settled");
+        require(okStatus == "completed", "expected completed status, got " + okStatus);
+
+        std::vector<std::string> capturedArgs;
+        {
+            std::ifstream in(argsFile);
+            std::string line;
+            while (std::getline(in, line)) capturedArgs.push_back(line);
+        }
+        auto flagValue = [&](const std::string& flag) -> std::optional<std::string> {
+            for (std::size_t i = 0; i + 1 < capturedArgs.size(); ++i) {
+                if (capturedArgs[i] == flag) return capturedArgs[i + 1];
+            }
+            return std::nullopt;
+        };
+        require(flagValue("--python-worker-url") == std::optional<std::string>("wss://worker.local.test/ws"),
+                "expected --python-worker-url forwarded to graph-runner");
+        require(flagValue("--python-worker-token") == std::optional<std::string>(secretToken),
+                "expected --python-worker-token forwarded to graph-runner");
+        require(flagValue("--python-worker-cmd") == std::optional<std::string>("/opt/venv/bin/python"),
+                "expected --python-worker-cmd forwarded to graph-runner");
+
+        // Trigger a failing run that echoes the token and verify redaction in job.error and trigger.last_error.
+        {
+            std::ofstream marker(failMarker);
+            marker << "fail\n";
+        }
+        const auto firedFail = okValue(client->call("triggers.fire", {{"registrationId", regId}, {"payload", {{"k", 2}}}}).wait(), "fire f2 fail");
+        const std::string failJobId = firedFail.result.at("job_id").get<std::string>();
+
+        std::string failStatus;
+        std::string failError;
+        require(waitFor([&] {
+            const auto jobReply = client->call("rows.get", {{"kind", "job"}, {"id", failJobId}}).wait();
+            if (!jobReply) return false;
+            const Json row = Json::parse(text(jobReply.value().payload), nullptr, false);
+            if (!row.is_object()) return false;
+            failStatus = row.value("status", std::string());
+            if (row.contains("error") && row["error"].is_string()) failError = row["error"].get<std::string>();
+            return failStatus == "completed" || failStatus == "failed" || failStatus == "cancelled";
+        }, milliseconds(15000)), "f2 failing job settled");
+        require(failStatus == "failed", "expected failed status, got " + failStatus);
+        require(failError.find("[REDACTED]") != std::string::npos, "expected [REDACTED] in job error, got: " + failError);
+        require(failError.find(secretToken) == std::string::npos, "raw python worker token leaked into job error");
+
+        const auto afterFail = okValue(client->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "list after fail");
+        const std::string lastError = afterFail.result.at("triggers").at(0).at("last_error").get<std::string>();
+        require(lastError.find("[REDACTED]") != std::string::npos, "expected [REDACTED] in trigger last_error, got: " + lastError);
+        require(lastError.find(secretToken) == std::string::npos, "raw python worker token leaked into trigger last_error");
+
+        (void)okValue(client->call("jobs.triggerStop", {{"id", regId}}).wait(), "stop f2 cli trigger");
+        close(client);
+        finish(f);
+    }
+
+    // Part 2: Settings-backed Python worker configuration (`nodetool_settings`: python_worker_url,
+    // python_worker_token, python_worker_cmd) plumbed when daemon CLI/env flags are absent.
+    {
+        const Fixture f = makeFixture("triggers-f2-python-settings", 0);
+        const fs::path argsFile = f.dir / "captured-settings-args.txt";
+        const std::string settingsToken = "settings-secret-py-token-444";
+        const fs::path fakeRunner = writeExecutableScript(
+            f.dir / "capture-settings-runner.sh",
+            "#!/bin/sh\n"
+            ": > \"" + argsFile.string() + "\"\n"
+            "for arg in \"$@\"; do\n"
+            "  printf '%s\\n' \"$arg\" >> \"" + argsFile.string() + "\"\n"
+            "done\n"
+            "printf '{\"type\":\"job_update\",\"status\":\"completed\"}\\n'\n"
+            "exit 0\n");
+        {
+            std::ofstream out(f.dir / "guest.js", std::ios::binary | std::ios::trunc);
+            require(static_cast<bool>(out), "write guest.js for f2 settings test");
+            out << "// test guest bundle\n";
+        }
+
+        auto client = connect(f.database, "1",
+                              {"--idle-timeout-ms", "15000",
+                               "--trigger-sweep-ms", "200",
+                               "--graph-runner", fakeRunner.string()});
+
+        const std::string now = "2026-01-01T00:00:00.000Z";
+        const auto putSetting = [&](const std::string& key, const std::string& val) {
+            const Json body{
+                {"mutationId", hex32()},
+                {"ops", Json::array({{
+                    {"put", "setting"},
+                    {"values", {
+                        {"id", hex32()},
+                        {"user_id", "1"},
+                        {"key", key},
+                        {"value", val},
+                        {"created_at", now},
+                        {"updated_at", now},
+                    }},
+                }})},
+            };
+            (void)okValue(client->call("rows.write", Json::object(), bytes(body.dump())).wait(), "put setting " + key);
+        };
+        putSetting("python_worker_url", "ws://127.0.0.1:9123/ws");
+        putSetting("python_worker_token", settingsToken);
+        putSetting("python_worker_cmd", "/usr/local/bin/python3");
+
+        const Json wfBody{
+            {"name", "F2 Python Settings WF"},
+            {"graph",
+             {{"nodes", Json::array({{{"id", "manual-1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+              {"edges", Json::array()}}},
+        };
+        const std::string wfId = createWorkflow(client, wfBody);
+        const auto listed = okValue(client->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "list f2 settings trigger");
+        const std::string regId = listed.result.at("triggers").at(0).at("id").get<std::string>();
+        (void)okValue(client->call("jobs.triggerStart", {{"id", regId}}).wait(), "start f2 settings trigger");
+
+        const auto fired = okValue(client->call("triggers.fire", {{"registrationId", regId}, {"payload", {{"s", 1}}}}).wait(), "fire f2 settings");
+        const std::string jobId = fired.result.at("job_id").get<std::string>();
+
+        std::string status;
+        require(waitFor([&] {
+            const auto jobReply = client->call("rows.get", {{"kind", "job"}, {"id", jobId}}).wait();
+            if (!jobReply) return false;
+            const Json row = Json::parse(text(jobReply.value().payload), nullptr, false);
+            if (!row.is_object()) return false;
+            status = row.value("status", std::string());
+            return status == "completed" || status == "failed" || status == "cancelled";
+        }, milliseconds(15000)), "f2 settings job settled");
+        require(status == "completed", "expected completed status for settings test, got " + status);
+
+        std::vector<std::string> capturedArgs;
+        {
+            std::ifstream in(argsFile);
+            std::string line;
+            while (std::getline(in, line)) capturedArgs.push_back(line);
+        }
+        auto flagValue = [&](const std::string& flag) -> std::optional<std::string> {
+            for (std::size_t i = 0; i + 1 < capturedArgs.size(); ++i) {
+                if (capturedArgs[i] == flag) return capturedArgs[i + 1];
+            }
+            return std::nullopt;
+        };
+        require(flagValue("--python-worker-url") == std::optional<std::string>("ws://127.0.0.1:9123/ws"),
+                "expected settings python_worker_url forwarded to graph-runner");
+        require(flagValue("--python-worker-token") == std::optional<std::string>(settingsToken),
+                "expected settings python_worker_token forwarded to graph-runner");
+        require(flagValue("--python-worker-cmd") == std::optional<std::string>("/usr/local/bin/python3"),
+                "expected settings python_worker_cmd forwarded to graph-runner");
+
+        (void)okValue(client->call("jobs.triggerStop", {{"id", regId}}).wait(), "stop f2 settings trigger");
+        close(client);
+        finish(f);
+    }
+}
+#endif
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2463,6 +2676,10 @@ int main(int argc, char** argv) {
         std::cout << "PASS testDeliveryFailuresTruncationAndDebounceShutdown" << std::endl;
         testStartupReconciliationFailureBlocksOpen();
         std::cout << "PASS testStartupReconciliationFailureBlocksOpen" << std::endl;
+#if !defined(_WIN32)
+        testPythonWorkerFlagForwardingAndTokenRedaction();
+        std::cout << "PASS testPythonWorkerFlagForwardingAndTokenRedaction" << std::endl;
+#endif
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';
         return 1;

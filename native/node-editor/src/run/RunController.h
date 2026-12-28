@@ -95,6 +95,14 @@ public:
   // does, the caller ends the process with std::quick_exit.
   static std::size_t finishLocalRunJobs(std::chrono::steady_clock::time_point deadline);
   static bool isPersonalProject(const QString &projectId);
+  // Whether `nodeType` belongs to a known Python node pack (matching
+  // packages/protocol/src/python-packs.ts).
+  static bool isPythonNodeType(const QString &nodeType);
+  // Filters Python nodes (and edges incident to them) from a serialized
+  // {nodes, edges} graph JSON so GraphRunner::canRun() can validate the
+  // remaining non-Python nodes when the Python bridge is installed.
+  static QByteArray stripPythonNodesForLocalCheck(const QByteArray &graphJson,
+                                                  bool *hadPythonNodes = nullptr);
   bool localReady() const;
   // Whether `workflowJson` (a snapshot with "graph", or {nodes, edges}) of
   // `project` runs in process: the runner admits every node, its assets are

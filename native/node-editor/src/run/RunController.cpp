@@ -4,6 +4,7 @@
 #include <nodetool/app_host/sidecar.h>
 #include <nodetool/graph_runner.h>
 #include <nodetool/provider_bridge.h>
+#include <nodetool/python_bridge.h>
 #include <nodetool/qt/receiver.h>
 #include <nodetool/runs/local.h>
 #include <nodetool/runs/server.h>
@@ -72,6 +73,128 @@ QString localAssetDir() {
 }
 std::filesystem::path pathOf(const QString &path) { return std::filesystem::path(QFile::encodeName(path).toStdString()); }
 gr::SidecarEndpointResolver appSidecarResolver(QString dataDir);
+
+gr::PythonBridgeOptions pythonBridgeOptionsFromEnv() {
+  gr::PythonBridgeOptions pyOpts;
+  if (const auto url = qEnvironmentVariable("NODETOOL_PYTHON_WORKER_URL").trimmed(); !url.isEmpty()) {
+    pyOpts.wsUrl = url.toStdString();
+  } else if (const auto fallbackUrl = qEnvironmentVariable("NODETOOL_WORKER_URL").trimmed(); !fallbackUrl.isEmpty()) {
+    pyOpts.wsUrl = fallbackUrl.toStdString();
+  }
+  if (const auto token = qEnvironmentVariable("NODETOOL_PYTHON_WORKER_TOKEN").trimmed(); !token.isEmpty()) {
+    pyOpts.workerToken = token.toStdString();
+  } else if (const auto fallbackToken = qEnvironmentVariable("NODETOOL_WORKER_TOKEN").trimmed();
+             !fallbackToken.isEmpty()) {
+    pyOpts.workerToken = fallbackToken.toStdString();
+  }
+  if (const auto cmd = qEnvironmentVariable("NODETOOL_PYTHON_BRIDGE_CMD").trimmed(); !cmd.isEmpty()) {
+    pyOpts.command = cmd.toStdString();
+  }
+  return pyOpts;
+}
+
+// Pairs a gr::GraphRunner with its idempotent Python bridge shutdown hook so the
+// transport closes cleanly on either QCoreApplication::aboutToQuit or final runner
+// release. Thread-safe: the hook itself is thread-safe and idempotent; Qt disconnects
+// QMetaObject::Connection safely from any thread.
+struct RunnerTeardown {
+  std::shared_ptr<gr::GraphRunner> runner;
+  std::shared_ptr<std::function<void()>> shutdownHook;
+  QMetaObject::Connection quitConnection;
+
+  RunnerTeardown() = default;
+  RunnerTeardown(const RunnerTeardown &) = delete;
+  RunnerTeardown &operator=(const RunnerTeardown &) = delete;
+  RunnerTeardown(RunnerTeardown &&) = delete;
+  RunnerTeardown &operator=(RunnerTeardown &&) = delete;
+
+  ~RunnerTeardown() {
+    try {
+      if (quitConnection) {
+        QObject::disconnect(quitConnection);
+      }
+      // Destroy the GraphRunner before tearing down the Python bridge so active jobs
+      // finish cancelling before worker transports close (matching graph-runner/src/main.cpp).
+      runner.reset();
+      if (shutdownHook && *shutdownHook) {
+        (*shutdownHook)();
+      }
+    } catch (...) {
+      qWarning("RunnerTeardown::~RunnerTeardown caught exception during Python bridge cleanup");
+    }
+  }
+};
+
+std::shared_ptr<gr::GraphRunner> attachPythonBridgeShutdown(
+    std::shared_ptr<gr::GraphRunner> runner,
+    std::shared_ptr<std::function<void()>> shutdownHook) {
+  if (!runner) {
+    if (shutdownHook && *shutdownHook) {
+      (*shutdownHook)();
+    }
+    return {};
+  }
+  // Shared ownership: returned aliasing shared_ptr<gr::GraphRunner> extends RunnerTeardown's
+  // lifetime across all RunControllers and runs::local engines using this runner.
+  auto teardown = std::make_shared<RunnerTeardown>();
+  teardown->runner = std::move(runner);
+  teardown->shutdownHook = std::move(shutdownHook);
+  if (auto *app = QCoreApplication::instance()) {
+    std::weak_ptr<std::function<void()>> weakHook = teardown->shutdownHook;
+    teardown->quitConnection = QObject::connect(app, &QCoreApplication::aboutToQuit, [weakHook]() {
+      if (auto hook = weakHook.lock(); hook && *hook) {
+        (*hook)();
+      }
+    });
+  }
+  return std::shared_ptr<gr::GraphRunner>(teardown, teardown->runner.get());
+}
+
+bool canRunWithPythonBridge(const gr::GraphRunner &runner, const std::string &graphJson) {
+  if (runner.canRun(graphJson)) { return true; }
+  if (!runner.ready()) { return false; }
+  bool hadPythonNodes = false;
+  const QByteArray filtered =
+      RunController::stripPythonNodesForLocalCheck(QByteArray::fromStdString(graphJson), &hadPythonNodes);
+  return hadPythonNodes && !filtered.isEmpty() && runner.canRun(filtered.toStdString());
+}
+
+// Wraps runs::local::graphRunnerEngine so local admission recognizes Python nodes
+// handled by the installed python:* bridge while keeping GraphRunner::canRun() checks
+// for every non-Python node. Thread-safe: delegates to thread-safe runner and inner engine.
+class PythonBridgeAwareEngine final : public nodetool::runs::local::Engine {
+public:
+  explicit PythonBridgeAwareEngine(std::shared_ptr<gr::GraphRunner> runner)
+      : m_runner(std::move(runner)), m_inner(nodetool::runs::local::graphRunnerEngine(m_runner)) {}
+
+  bool ready() const override { return m_inner && m_inner->ready(); }
+  bool canRun(const std::string &graphJson) const override {
+    return m_runner && canRunWithPythonBridge(*m_runner, graphJson);
+  }
+  void submit(std::string jobId, std::string workflowId, std::string graphJson, std::string paramsJson,
+              Handler onMessage, std::string triggerEventJson = {}) override {
+    if (m_inner) {
+      m_inner->submit(std::move(jobId), std::move(workflowId), std::move(graphJson), std::move(paramsJson),
+                      std::move(onMessage), std::move(triggerEventJson));
+    }
+  }
+  bool cancel(const std::string &jobId) override { return m_inner && m_inner->cancel(jobId); }
+  bool updateNodeProperties(const std::string &jobId, const std::string &nodeId,
+                            const std::string &propertiesJson) override {
+    return m_inner && m_inner->updateNodeProperties(jobId, nodeId, propertiesJson);
+  }
+
+private:
+  // Shared ownership: keeps the process's local GraphRunner alive while the local runs
+  // backend submits/checks graphs on its lane thread.
+  std::shared_ptr<gr::GraphRunner> m_runner;
+  std::unique_ptr<nodetool::runs::local::Engine> m_inner;
+};
+
+std::unique_ptr<nodetool::runs::local::Engine> makeLocalEngine(std::shared_ptr<gr::GraphRunner> runner) {
+  return std::make_unique<PythonBridgeAwareEngine>(std::move(runner));
+}
+
 // One loaded guest serves every controller in the process. Controllers live on
 // the GUI thread, so the weak reference needs no lock.
 std::shared_ptr<gr::GraphRunner> sharedLocalRunner() {
@@ -90,13 +213,15 @@ std::shared_ptr<gr::GraphRunner> sharedLocalRunner() {
   // Image outputs stay in this process as pixels. Run messages carry a
   // local-media:// URI, so nothing encodes, copies or bounds them as data.
   const QString dataDir = nodetoolDataDir();
+  // Shared between RunnerTeardown and QCoreApplication::aboutToQuit for idempotent teardown.
+  auto pythonShutdown = std::make_shared<std::function<void()>>();
   auto runner = nodetool::runs::local::startRunner(
       bundle, pathOf(workspace), pathOf(assets),
       [store = LocalMediaStore::shared()](gr::OutputImage output) {
         return store->add(QString::fromStdString(output.run), output.width, output.height, std::move(output.rgba))
             .toStdString();
       },
-      [dataDir](gr::HostOptions &hostOptions) {
+      [dataDir, pythonShutdown](gr::HostOptions &hostOptions) {
         if (!dataDir.isEmpty()) {
           const QString sqliteDir = QDir(dataDir).filePath(QStringLiteral("sqlite"));
           if (QDir().mkpath(sqliteDir)) {
@@ -104,7 +229,9 @@ std::shared_ptr<gr::GraphRunner> sharedLocalRunner() {
           }
           (void)gr::installSidecarProviderBridge(hostOptions, appSidecarResolver(dataDir));
         }
+        (void)gr::installPythonBridge(hostOptions, pythonBridgeOptionsFromEnv(), pythonShutdown.get());
       });
+  runner = attachPythonBridgeShutdown(std::move(runner), std::move(pythonShutdown));
   shared = runner;
   return runner;
 }
@@ -239,6 +366,8 @@ void RunController::setLocalHost(const std::shared_ptr<EditorHost> &host) {
       const auto assets = localAssetDir();
       QDir().mkpath(workspace);
       QDir().mkpath(assets);
+      // Shared between RunnerTeardown and QCoreApplication::aboutToQuit for idempotent teardown.
+      auto pythonShutdown = std::make_shared<std::function<void()>>();
       auto daemonRunner = nodetool::runs::local::startRunner(
           bundle, pathOf(workspace), pathOf(assets),
           [store = LocalMediaStore::shared()](gr::OutputImage output) {
@@ -249,7 +378,7 @@ void RunController::setLocalHost(const std::shared_ptr<EditorHost> &host) {
 #ifdef NODETOOL_APP_HOST_DAEMON
               daemon,
 #endif
-              dataDir](gr::HostOptions &hostOptions) {
+              dataDir, pythonShutdown](gr::HostOptions &hostOptions) {
 #ifdef NODETOOL_APP_HOST_DAEMON
             if (daemon) {
               hostOptions.context.userId = std::string(daemon->userId());
@@ -266,7 +395,9 @@ void RunController::setLocalHost(const std::shared_ptr<EditorHost> &host) {
               }
               (void)gr::installSidecarProviderBridge(hostOptions, appSidecarResolver(dataDir));
             }
+            (void)gr::installPythonBridge(hostOptions, pythonBridgeOptionsFromEnv(), pythonShutdown.get());
           });
+      daemonRunner = attachPythonBridgeShutdown(std::move(daemonRunner), std::move(pythonShutdown));
       if (daemonRunner) {
         m_runner = std::move(daemonRunner);
         watchRunnerReady();
@@ -274,7 +405,7 @@ void RunController::setLocalHost(const std::shared_ptr<EditorHost> &host) {
     }
   }
   nodetool::runs::local::LocalOptions options;
-  options.engine = nodetool::runs::local::graphRunnerEngine(m_runner);
+  options.engine = makeLocalEngine(m_runner);
   // A local daemon host has no remote server to fall back to, and all stored
   // assets live on this machine (in the asset store or project folders).
   options.allowAnyProject = true;
@@ -301,11 +432,70 @@ bool RunController::isPersonalProject(const QString &projectId) {
   return nodetool::runs::isPersonalProject(projectId.toStdString());
 }
 
+bool RunController::isPythonNodeType(const QString &nodeType) {
+  const QString trimmed = nodeType.trimmed();
+  if (trimmed.isEmpty()) { return false; }
+  constexpr QLatin1StringView kPrefix("nodetool.nodes.");
+  const QString qualified = trimmed.startsWith(kPrefix) ? trimmed : (QString(kPrefix) + trimmed);
+  for (const QLatin1StringView ns : {QLatin1StringView("nodetool.nodes.mlx"),
+                                     QLatin1StringView("nodetool.nodes.huggingface")}) {
+    if (qualified == ns || (qualified.startsWith(ns) && qualified.size() > ns.size() &&
+                            qualified.at(ns.size()) == QLatin1Char('.'))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+QByteArray RunController::stripPythonNodesForLocalCheck(const QByteArray &graphJson, bool *hadPythonNodes) {
+  if (hadPythonNodes) { *hadPythonNodes = false; }
+  const QJsonDocument doc = QJsonDocument::fromJson(graphJson); // json-boundary: run graph eligibility filter
+  if (!doc.isObject()) { return {}; }
+  QJsonObject obj = doc.object(); // json-boundary: run graph eligibility filter
+  const QJsonValue nodesVal = obj.value(QStringLiteral("nodes")); // json-boundary: run graph eligibility filter
+  const QJsonValue edgesVal = obj.value(QStringLiteral("edges")); // json-boundary: run graph eligibility filter
+  if (!nodesVal.isArray() || !edgesVal.isArray()) { return {}; }
+  const QJsonArray nodes = nodesVal.toArray(); // json-boundary: run graph eligibility filter
+  QJsonArray keptNodes; // json-boundary: run graph eligibility filter
+  QSet<QString> pythonNodeIds;
+  bool foundPython = false;
+  for (const QJsonValue &entry : nodes) { // json-boundary: run graph eligibility filter
+    if (entry.isObject()) {
+      const QJsonObject nodeObj = entry.toObject(); // json-boundary: run graph eligibility filter
+      const QString type = nodeObj.value(QStringLiteral("type")).toString();
+      if (isPythonNodeType(type)) {
+        foundPython = true;
+        const QString id = nodeObj.value(QStringLiteral("id")).toString();
+        if (!id.isEmpty()) { pythonNodeIds.insert(id); }
+        continue;
+      }
+    }
+    keptNodes.append(entry);
+  }
+  if (hadPythonNodes) { *hadPythonNodes = foundPython; }
+  if (!foundPython) { return graphJson; }
+  QJsonArray keptEdges; // json-boundary: run graph eligibility filter
+  const QJsonArray edges = edgesVal.toArray(); // json-boundary: run graph eligibility filter
+  for (const QJsonValue &entry : edges) { // json-boundary: run graph eligibility filter
+    if (entry.isObject()) {
+      const QJsonObject edgeObj = entry.toObject(); // json-boundary: run graph eligibility filter
+      if (pythonNodeIds.contains(edgeObj.value(QStringLiteral("source")).toString()) ||
+          pythonNodeIds.contains(edgeObj.value(QStringLiteral("target")).toString())) {
+        continue;
+      }
+    }
+    keptEdges.append(entry);
+  }
+  obj.insert(QStringLiteral("nodes"), keptNodes);
+  obj.insert(QStringLiteral("edges"), keptEdges);
+  return QJsonDocument(obj).toJson(QJsonDocument::Compact); // json-boundary: filtered graph for canRun
+}
+
 RunController::RunController(QObject *parent) : QObject(parent), m_receiver(nodetool::qt::Receiver::create(this)) {
   m_runner = sharedLocalRunner();
   if (!m_runner) { return; }
   nodetool::runs::local::LocalOptions options;
-  options.engine = nodetool::runs::local::graphRunnerEngine(m_runner);
+  options.engine = makeLocalEngine(m_runner);
   options.assetDir = pathOf(localAssetDir());
   m_local = nodetool::runs::local::make(std::move(options));
   m_localEvents = m_local->watch(m_receiver, [self = QPointer<RunController>(this)](const nodetool::runs::RunEvent &event) {
@@ -342,7 +532,7 @@ bool RunController::localReady() const { return m_runner && m_runner->ready(); }
 bool RunController::runnerSupports(const QByteArray &workflowJson) const {
   if (!localReady()) { return false; }
   const auto graph = nodetool::runs::runGraph(nodetool::runs::bytesOf(workflowJson.toStdString()).view());
-  return graph && m_runner->canRun(graph.value().graph);
+  return graph && canRunWithPythonBridge(*m_runner, graph.value().graph);
 }
 
 bool RunController::admitsLocally(const QByteArray &workflowJson, const QString &project) const {

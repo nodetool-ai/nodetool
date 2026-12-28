@@ -299,6 +299,14 @@ if(PROJECT_IS_TOP_LEVEL)
   add_test(NAME test_python_bridge COMMAND test_python_bridge "${GR_PYTHON_E2E_GUEST}")
   set_tests_properties(test_python_bridge PROPERTIES TIMEOUT 120)
 
+  # CLI --control-stdin and --check-only / can-run tests.
+  add_executable(test_cli_control tests/test_cli_control.cpp)
+  target_link_libraries(test_cli_control PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
+  add_dependencies(test_cli_control nodetool-graph-runner)
+  target_compile_definitions(test_cli_control PRIVATE GR_RUNNER_CLI_PATH="$<TARGET_FILE:nodetool-graph-runner>")
+  add_test(NAME test_cli_control COMMAND test_cli_control)
+  set_tests_properties(test_cli_control PROPERTIES TIMEOUT 120)
+
   # The kernel library's own tests (native/kernels), so every runner build,
   # the sanitizer builds of CI included, runs them.
   add_executable(gr_kernels_tests ${CMAKE_CURRENT_LIST_DIR}/../kernels/tests/kernels_tests.cpp)

@@ -368,6 +368,49 @@ struct Statement {
   bool active = false;
 };
 
+struct State;
+
+// Registered custom SQLite scalar function backed by a JS callback.
+// Owned by State::functions; destroyed via SQLite xDestroy when overwritten
+// or when its database closes (always before JS_FreeContext).
+// Thread affinity: the guest worker thread only.
+struct CustomFunction {
+  State* state = nullptr;
+  js::Engine* engine = nullptr;
+  js::Value callback;
+  bool safeIntegers = false;
+};
+
+// Registered custom SQLite aggregate/window function backed by JS callbacks.
+// Owned by State::aggregates; destroyed via SQLite xDestroy when overwritten
+// or when its database closes (always before JS_FreeContext).
+// Thread affinity: the guest worker thread only.
+struct CustomAggregate {
+  State* state = nullptr;
+  js::Engine* engine = nullptr;
+  js::Value onStep;
+  js::Value onFinal;
+  js::Value onValue;
+  js::Value onInverse;
+  bool safeIntegers = false;
+  uint64_t nextSlotId = 1;
+};
+
+// POD handle stored in sqlite3_aggregate_context (zero-initialized by SQLite,
+// never destructed by SQLite; JS accumulator lives in guest/host/sqlite.mjs).
+struct AggregateSlot {
+  uint64_t id = 0;
+};
+
+// RAII deleter for memory allocated by SQLite (e.g. sqlite3_serialize).
+struct SqliteMemDeleter {
+  void operator()(unsigned char* ptr) const noexcept {
+    if (ptr != nullptr) sqlite3_free(ptr);
+  }
+};
+
+constexpr sqlite3_int64 kMaxSerializeBytes = sqlite3_int64{64} * 1024 * 1024;
+
 // Everything one guest context opened. Owned by the capability's functions,
 // so it closes when the engine that holds them is destroyed.
 // Thread affinity: the guest worker thread only; `connections` is shared with
@@ -383,20 +426,40 @@ struct State {
   std::shared_ptr<SqliteConnections> connections;
   // Optional test observer invoked inside busyWait on the guest thread.
   std::function<void(int)> onBusyWait;
-  // Declaration order ensures busyWaits outlives dbs, and dbs outlives statements.
+  // Declaration order ensures busyWaits/functions/aggregates outlive dbs, and
+  // dbs outlives statements.
   std::unordered_map<sqlite3*, std::unique_ptr<BusyWait>> busyWaits;
+  std::unordered_map<CustomFunction*, std::unique_ptr<CustomFunction>> functions;
+  std::unordered_map<CustomAggregate*, std::unique_ptr<CustomAggregate>> aggregates;
   std::unordered_map<int, UniqueDb> dbs;
+  std::unordered_map<int, int> activeExec;
   std::unordered_map<int, Statement> statements;
   int next = 1;
 
-  ~State() {
+  ~State() { closeAll(); }
+
+  void closeAll() {
     statements.clear();
     for (auto& [id, db] : dbs) {
       (void)id;
       if (connections && db) connections->remove(db.get());
     }
     dbs.clear();
+    functions.clear();
+    aggregates.clear();
     busyWaits.clear();
+    activeExec.clear();
+  }
+
+  bool isBusy(int id) const {
+    if (const auto execIt = activeExec.find(id); execIt != activeExec.end() && execIt->second > 0) {
+      return true;
+    }
+    for (const auto& [stmtId, s] : statements) {
+      (void)stmtId;
+      if (s.db == id && s.active) return true;
+    }
+    return false;
   }
 
   sqlite3* db(int id) {
@@ -412,11 +475,8 @@ struct State {
   void close(int id) {
     auto it = dbs.find(id);
     if (it == dbs.end()) return;
-    for (const auto& [stmtId, s] : statements) {
-      (void)stmtId;
-      if (s.db == id && s.active) {
-        fail("SQLITE_BUSY", "Cannot close database while a statement is executing");
-      }
+    if (isBusy(id)) {
+      fail("SQLITE_BUSY", "Cannot close database while a statement is executing");
     }
     for (auto s = statements.begin(); s != statements.end();) {
       if (s->second.db == id) {
@@ -428,6 +488,7 @@ struct State {
     sqlite3* raw = it->second.get();
     if (connections && raw != nullptr) connections->remove(raw);
     dbs.erase(it);
+    activeExec.erase(id);
     if (raw != nullptr) busyWaits.erase(raw);
   }
 };
@@ -831,6 +892,18 @@ js::Value fnExec(State& st, js::Engine& e, Args a) {
   const int dbId = toInt(e, a.at(0));
   const std::string sql = e.toString(a.at(1));
   sqlite3* db = st.db(dbId);
+  struct ExecGuard {
+    State& state;
+    int id;
+    ExecGuard(State& s, int dbIdIn) : state(s), id(dbIdIn) { ++state.activeExec[id]; }
+    ExecGuard(const ExecGuard&) = delete;
+    ExecGuard& operator=(const ExecGuard&) = delete;
+    ~ExecGuard() noexcept {
+      if (auto it = state.activeExec.find(id); it != state.activeExec.end() && --it->second <= 0) {
+        state.activeExec.erase(it);
+      }
+    }
+  } execGuard(st, dbId);
   const char* p = sql.c_str();
   for (;;) {
     while (skipped(*p)) ++p;
@@ -1020,6 +1093,311 @@ js::Value fnLoadExtension(State& st, js::Engine& e, Args a) {
   return e.undefined();
 }
 
+// --- serialize, custom functions and aggregates ------------------------------
+
+js::Value sqliteValueToJs(js::Engine& e, sqlite3_value* val, bool safe) {
+  switch (sqlite3_value_type(val)) {
+    case SQLITE_INTEGER:
+      if (safe) return bigInt(e, sqlite3_value_int64(val));
+      return e.number(static_cast<double>(sqlite3_value_int64(val)));
+    case SQLITE_FLOAT:
+      return e.number(sqlite3_value_double(val));
+    case SQLITE_TEXT: {
+      const auto* text = reinterpret_cast<const char*>(sqlite3_value_text(val));
+      return e.string(std::string_view(text ? text : "", sqlite3_value_bytes(val)));
+    }
+    case SQLITE_BLOB: {
+      const auto* data = static_cast<const uint8_t*>(sqlite3_value_blob(val));
+      return e.bytes(data, data ? sqlite3_value_bytes(val) : 0);
+    }
+    default:
+      return e.null();
+  }
+}
+
+void setSqliteResult(js::Engine& e, sqlite3_context* ctx, const js::Value& encoded) {
+  if (!e.isArray(encoded) || e.arrayLength(encoded) < 2) {
+    sqlite3_result_error(ctx, "TypeError: SQLite3 can only return numbers, strings, bigints, buffers, and null", -1);
+    return;
+  }
+  const std::string kind = e.toString(e.getIndex(encoded, 0));
+  const js::Value val = e.getIndex(encoded, 1);
+  if (kind.empty()) {
+    sqlite3_result_null(ctx);
+    return;
+  }
+  switch (kind[0]) {
+    case 'n':
+      sqlite3_result_null(ctx);
+      return;
+    case 'd': {
+      const double d = e.toNumber(val);
+      if (std::isnan(d)) sqlite3_result_null(ctx);
+      else sqlite3_result_double(ctx, d);
+      return;
+    }
+    case 'i': {
+      const std::string digits = e.toString(val);
+      errno = 0;
+      char* end = nullptr;
+      const long long n = std::strtoll(digits.c_str(), &end, 10);
+      if (errno == ERANGE || end == digits.c_str() || *end != '\0') {
+        sqlite3_result_error(ctx, "RangeError: The returned bigint is too big", -1);
+        return;
+      }
+      sqlite3_result_int64(ctx, n);
+      return;
+    }
+    case 's': {
+      const std::string text = e.toString(val);
+      sqlite3_result_text64(ctx, text.data(), text.size(), SQLITE_TRANSIENT, SQLITE_UTF8);
+      return;
+    }
+    case 'b': {
+      const std::vector<uint8_t> data = e.toBytes(val);
+      sqlite3_result_blob64(ctx, data.empty() ? "" : static_cast<const void*>(data.data()),
+                            data.size(), SQLITE_TRANSIENT);
+      return;
+    }
+    default:
+      sqlite3_result_error(ctx, "TypeError: SQLite3 can only return numbers, strings, bigints, buffers, and null", -1);
+      return;
+  }
+}
+
+void scalarFuncTrampoline(sqlite3_context* ctx, int argc, sqlite3_value** argv) noexcept {
+  auto* fn = static_cast<CustomFunction*>(sqlite3_user_data(ctx));
+  if (fn == nullptr || fn->engine == nullptr) {
+    sqlite3_result_error(ctx, "SQLite function context unavailable", -1);
+    return;
+  }
+  try {
+    js::Engine& e = *fn->engine;
+    std::vector<js::Value> jsArgs;
+    jsArgs.reserve(static_cast<size_t>(argc));
+    for (int i = 0; i < argc; ++i) {
+      jsArgs.push_back(sqliteValueToJs(e, argv[i], fn->safeIntegers));
+    }
+    const js::Value encoded = e.call(fn->callback, e.undefined(), jsArgs);
+    setSqliteResult(e, ctx, encoded);
+  } catch (const std::exception& err) {
+    const std::string msg = err.what();
+    sqlite3_result_error(ctx, msg.c_str(), static_cast<int>(msg.size()));
+  } catch (...) {
+    sqlite3_result_error(ctx, "SQLite function threw an unknown error", -1);
+  }
+}
+
+void destroyCustomFunction(void* userData) noexcept {
+  auto* fn = static_cast<CustomFunction*>(userData);
+  if (fn != nullptr && fn->state != nullptr) {
+    fn->state->functions.erase(fn);
+  }
+}
+
+void aggStepOrInverseTrampoline(sqlite3_context* ctx, int argc, sqlite3_value** argv, bool isInverse) noexcept {
+  auto* agg = static_cast<CustomAggregate*>(sqlite3_user_data(ctx));
+  if (agg == nullptr || agg->engine == nullptr) {
+    sqlite3_result_error(ctx, "SQLite aggregate context unavailable", -1);
+    return;
+  }
+  auto* slot = static_cast<AggregateSlot*>(sqlite3_aggregate_context(ctx, static_cast<int>(sizeof(AggregateSlot))));
+  if (slot == nullptr) {
+    sqlite3_result_error_nomem(ctx);
+    return;
+  }
+  if (slot->id == 0) slot->id = agg->nextSlotId++;
+  try {
+    js::Engine& e = *agg->engine;
+    std::vector<js::Value> jsArgs;
+    jsArgs.reserve(static_cast<size_t>(argc) + 1);
+    jsArgs.push_back(e.number(static_cast<double>(slot->id)));
+    for (int i = 0; i < argc; ++i) {
+      jsArgs.push_back(sqliteValueToJs(e, argv[i], agg->safeIntegers));
+    }
+    const js::Value& cb = isInverse ? agg->onInverse : agg->onStep;
+    (void)e.call(cb, e.undefined(), jsArgs);
+  } catch (const std::exception& err) {
+    const std::string msg = err.what();
+    sqlite3_result_error(ctx, msg.c_str(), static_cast<int>(msg.size()));
+  } catch (...) {
+    sqlite3_result_error(ctx, "SQLite aggregate callback threw an unknown error", -1);
+  }
+}
+
+void aggStepTrampoline(sqlite3_context* ctx, int argc, sqlite3_value** argv) noexcept {
+  aggStepOrInverseTrampoline(ctx, argc, argv, false);
+}
+
+void aggInverseTrampoline(sqlite3_context* ctx, int argc, sqlite3_value** argv) noexcept {
+  aggStepOrInverseTrampoline(ctx, argc, argv, true);
+}
+
+void aggFinalOrValueTrampoline(sqlite3_context* ctx, bool isFinal) noexcept {
+  auto* agg = static_cast<CustomAggregate*>(sqlite3_user_data(ctx));
+  if (agg == nullptr || agg->engine == nullptr) {
+    sqlite3_result_error(ctx, "SQLite aggregate context unavailable", -1);
+    return;
+  }
+  auto* slot = static_cast<AggregateSlot*>(sqlite3_aggregate_context(ctx, 0));
+  const uint64_t slotId = slot ? slot->id : 0;
+  if (isFinal && slot != nullptr) slot->id = 0;
+  try {
+    js::Engine& e = *agg->engine;
+    const js::Value& cb = isFinal ? agg->onFinal : agg->onValue;
+    const js::Value encoded = e.call(cb, e.undefined(), {e.number(static_cast<double>(slotId))});
+    setSqliteResult(e, ctx, encoded);
+  } catch (const std::exception& err) {
+    const std::string msg = err.what();
+    sqlite3_result_error(ctx, msg.c_str(), static_cast<int>(msg.size()));
+  } catch (...) {
+    sqlite3_result_error(ctx, "SQLite aggregate callback threw an unknown error", -1);
+  }
+}
+
+void aggFinalTrampoline(sqlite3_context* ctx) noexcept {
+  aggFinalOrValueTrampoline(ctx, true);
+}
+
+void aggValueTrampoline(sqlite3_context* ctx) noexcept {
+  aggFinalOrValueTrampoline(ctx, false);
+}
+
+void destroyCustomAggregate(void* userData) noexcept {
+  auto* agg = static_cast<CustomAggregate*>(userData);
+  if (agg != nullptr && agg->state != nullptr) {
+    agg->state->aggregates.erase(agg);
+  }
+}
+
+std::string quoteSqliteIdentifier(const std::string& ident) {
+  std::string out;
+  out.reserve(ident.size() + 2);
+  out.push_back('"');
+  for (const char c : ident) {
+    if (c == '"') out.push_back('"');
+    out.push_back(c);
+  }
+  out.push_back('"');
+  return out;
+}
+
+sqlite3_int64 readSchemaPragmaInt64(sqlite3* db, const std::string& schema, const char* pragmaName) {
+  const std::string sql = "PRAGMA " + quoteSqliteIdentifier(schema) + "." + pragmaName;
+  sqlite3_stmt* rawStmt = nullptr;
+  if (sqlite3_prepare_v2(db, sql.c_str(), -1, &rawStmt, nullptr) != SQLITE_OK) return 0;
+  UniqueStmt stmt(rawStmt);
+  if (sqlite3_step(stmt.get()) == SQLITE_ROW) {
+    return sqlite3_column_int64(stmt.get(), 0);
+  }
+  return 0;
+}
+
+js::Value fnSerialize(State& st, js::Engine& e, Args a) {
+  const int dbId = toInt(e, a.at(0));
+  const std::string schema = (a.size() > 1 && !e.isUndefined(a.at(1)) && !e.isNull(a.at(1)))
+                                 ? e.toString(a.at(1))
+                                 : std::string("main");
+  if (schema.empty()) fail("TypeError", "Expected the \"attached\" option to be a non-empty string");
+  sqlite3* db = st.db(dbId);
+  if (sqlite3_db_readonly(db, schema.c_str()) == -1) {
+    fail("SQLITE_ERROR", "no such database: " + schema);
+  }
+  // Pre-check page_count * page_size before sqlite3_serialize allocates memory.
+  const sqlite3_int64 pageCount = readSchemaPragmaInt64(db, schema, "page_count");
+  const sqlite3_int64 pageSize = readSchemaPragmaInt64(db, schema, "page_size");
+  if (pageCount > 0 && pageSize > 0 && pageCount > kMaxSerializeBytes / pageSize) {
+    fail("RangeError", "Serialized database exceeds maximum memory budget");
+  }
+  sqlite3_int64 size = 0;
+  std::unique_ptr<unsigned char, SqliteMemDeleter> serialized(
+      sqlite3_serialize(db, schema.c_str(), &size, 0));
+  if (!serialized) {
+    if (size == 0 && sqlite3_errcode(db) == SQLITE_OK) {
+      return e.bytes(nullptr, 0);
+    }
+    dbError(db);
+  }
+  if (size < 0 || size > kMaxSerializeBytes) {
+    fail("RangeError", "Serialized database exceeds maximum memory budget");
+  }
+  return e.bytes(serialized.get(), static_cast<size_t>(size));
+}
+
+js::Value fnRegisterFunction(State& st, js::Engine& e, Args a) {
+  const int dbId = toInt(e, a.at(0));
+  const std::string name = e.toString(a.at(1));
+  const int nArg = toInt(e, a.at(2));
+  const bool deterministic = e.toBoolean(a.at(3));
+  const bool directOnly = e.toBoolean(a.at(4));
+  const bool safeIntegers = e.toBoolean(a.at(5));
+  const js::Value& callback = a.at(6);
+  if (name.empty()) fail("TypeError", "Expected first argument to be a non-empty string");
+  if (nArg < -1 || nArg > 100) fail("RangeError", "Expected function argument count to be between -1 and 100");
+  if (!e.isFunction(callback)) fail("TypeError", "Expected function callback");
+  sqlite3* db = st.db(dbId);
+  if (st.isBusy(dbId)) fail("SQLITE_BUSY", "This database connection is busy executing a query");
+  const int flags = SQLITE_UTF8 | (deterministic ? SQLITE_DETERMINISTIC : 0) |
+                    (directOnly ? SQLITE_DIRECTONLY : 0);
+  auto fn = std::make_unique<CustomFunction>();
+  fn->state = &st;
+  fn->engine = &e;
+  fn->callback = callback;
+  fn->safeIntegers = safeIntegers;
+  CustomFunction* rawPtr = fn.get();
+  st.functions.emplace(rawPtr, std::move(fn));
+  const int rc = sqlite3_create_function_v2(db, name.c_str(), nArg, flags, rawPtr,
+                                            scalarFuncTrampoline, nullptr, nullptr, destroyCustomFunction);
+  if (rc != SQLITE_OK) dbError(db);
+  return e.undefined();
+}
+
+js::Value fnRegisterAggregate(State& st, js::Engine& e, Args a) {
+  const int dbId = toInt(e, a.at(0));
+  const std::string name = e.toString(a.at(1));
+  const int nArg = toInt(e, a.at(2));
+  const bool deterministic = e.toBoolean(a.at(3));
+  const bool directOnly = e.toBoolean(a.at(4));
+  const bool safeIntegers = e.toBoolean(a.at(5));
+  const js::Value& onStep = a.at(6);
+  const js::Value& onFinal = a.at(7);
+  const bool hasWindow = a.size() > 9 && e.isFunction(a.at(8)) && e.isFunction(a.at(9));
+  if (name.empty()) fail("TypeError", "Expected first argument to be a non-empty string");
+  if (nArg < -1 || nArg > 100) fail("RangeError", "Expected aggregate argument count to be between -1 and 100");
+  if (!e.isFunction(onStep) || !e.isFunction(onFinal)) {
+    fail("TypeError", "Expected aggregate step and final callbacks");
+  }
+  sqlite3* db = st.db(dbId);
+  if (st.isBusy(dbId)) fail("SQLITE_BUSY", "This database connection is busy executing a query");
+  const int flags = SQLITE_UTF8 | (deterministic ? SQLITE_DETERMINISTIC : 0) |
+                    (directOnly ? SQLITE_DIRECTONLY : 0);
+  auto agg = std::make_unique<CustomAggregate>();
+  agg->state = &st;
+  agg->engine = &e;
+  agg->onStep = onStep;
+  agg->onFinal = onFinal;
+  if (hasWindow) {
+    agg->onValue = a.at(8);
+    agg->onInverse = a.at(9);
+  }
+  agg->safeIntegers = safeIntegers;
+  CustomAggregate* rawPtr = agg.get();
+  st.aggregates.emplace(rawPtr, std::move(agg));
+  int rc = SQLITE_OK;
+  if (hasWindow) {
+    rc = sqlite3_create_window_function(db, name.c_str(), nArg, flags, rawPtr,
+                                        aggStepTrampoline, aggFinalTrampoline,
+                                        aggValueTrampoline, aggInverseTrampoline,
+                                        destroyCustomAggregate);
+  } else {
+    rc = sqlite3_create_function_v2(db, name.c_str(), nArg, flags, rawPtr,
+                                    nullptr, aggStepTrampoline, aggFinalTrampoline,
+                                    destroyCustomAggregate);
+  }
+  if (rc != SQLITE_OK) dbError(db);
+  return e.undefined();
+}
+
 }  // namespace
 
 void setSqliteBusyWaitHook(js::Engine& engine, std::function<void(int count)> onBusyWait) {
@@ -1054,6 +1432,10 @@ void installSqlite(js::Engine& engine, const js::Value& object, const HostOption
   state->queryOnly = options.sqliteQueryOnly;
   state->connections = options.sqliteConnections;
 
+  // Release connections and registered JS callbacks while the JS context is
+  // still alive (before JS_FreeContext) so JS values never outlive their context.
+  engine.addContextCleanup([state] { state->closeAll(); });
+
   const auto add = [&](const char* name, unsigned arity, Fn fn) {
     engine.set(object, name, engine.function(name, arity, [state, fn](js::Engine& e, Args a) {
                  return fn(*state, e, a);
@@ -1070,6 +1452,9 @@ void installSqlite(js::Engine& engine, const js::Value& object, const HostOption
   add("finalize", 1, fnFinalize);
   add("inTransaction", 1, fnInTransaction);
   add("loadExtension", 2, fnLoadExtension);
+  add("serialize", 2, fnSerialize);
+  add("registerFunction", 7, fnRegisterFunction);
+  add("registerAggregate", 10, fnRegisterAggregate);
 }
 
 }  // namespace gr::host

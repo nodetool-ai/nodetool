@@ -87,6 +87,24 @@ bool isExecutableFile(const fs::path& path) {
 #endif
 }
 
+std::string trimAscii(std::string_view input) {
+    const std::size_t first = input.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos) return {};
+    const std::size_t last = input.find_last_not_of(" \t\r\n");
+    return std::string(input.substr(first, last - first + 1));
+}
+
+std::string firstEnvNonEmpty(std::initializer_list<const char*> names) {
+    for (const char* name : names) {
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): startup-only env read
+        if (const char* env = std::getenv(name); env != nullptr && env[0] != '\0') {
+            std::string trimmed = trimAscii(env);
+            if (!trimmed.empty()) return trimmed;
+        }
+    }
+    return {};
+}
+
 struct PendingRpc {
     std::uint64_t id = 0;
     std::string method;
@@ -134,6 +152,15 @@ bool setCloexecChecked(int fd) noexcept {
 #endif
 
 #if defined(_WIN32)
+std::wstring utf8ToWide(std::string_view input) {
+    if (input.empty()) return {};
+    const int needed = MultiByteToWideChar(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), nullptr, 0);
+    if (needed <= 0) return {};
+    std::wstring out(static_cast<std::size_t>(needed), L'\0');
+    (void)MultiByteToWideChar(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), out.data(), needed);
+    return out;
+}
+
 std::wstring quoteWindowsArg(const std::wstring& arg) {
     if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
         return arg;
@@ -624,6 +651,18 @@ struct SchedulerSupervisor::Impl {
             argvStrings.push_back("--graph-runner");
             argvStrings.push_back(wire::pathUtf8(options.graphRunner));
         }
+        if (!options.pythonWorkerUrl.empty()) {
+            argvStrings.push_back("--python-worker-url");
+            argvStrings.push_back(options.pythonWorkerUrl);
+        }
+        if (!options.pythonWorkerToken.empty()) {
+            argvStrings.push_back("--python-worker-token");
+            argvStrings.push_back(options.pythonWorkerToken);
+        }
+        if (!options.pythonWorkerCmd.empty()) {
+            argvStrings.push_back("--python-worker-cmd");
+            argvStrings.push_back(options.pythonWorkerCmd);
+        }
         if (!options.backgroundSweeps) {
             argvStrings.push_back("--no-background-sweeps");
         }
@@ -764,6 +803,18 @@ struct SchedulerSupervisor::Impl {
         if (!options.graphRunner.empty()) {
             wargs.push_back(L"--graph-runner");
             wargs.push_back(options.graphRunner.wstring());
+        }
+        if (!options.pythonWorkerUrl.empty()) {
+            wargs.push_back(L"--python-worker-url");
+            wargs.push_back(utf8ToWide(options.pythonWorkerUrl));
+        }
+        if (!options.pythonWorkerToken.empty()) {
+            wargs.push_back(L"--python-worker-token");
+            wargs.push_back(utf8ToWide(options.pythonWorkerToken));
+        }
+        if (!options.pythonWorkerCmd.empty()) {
+            wargs.push_back(L"--python-worker-cmd");
+            wargs.push_back(utf8ToWide(options.pythonWorkerCmd));
         }
         if (!options.backgroundSweeps) {
             wargs.push_back(L"--no-background-sweeps");
@@ -1433,6 +1484,18 @@ Result<std::unique_ptr<SchedulerSupervisor>> SchedulerSupervisor::create(Options
     }
     if (options.graphRunner.empty()) {
         options.graphRunner = resolvedRunner;
+    }
+    options.pythonWorkerUrl = trimAscii(options.pythonWorkerUrl);
+    if (options.pythonWorkerUrl.empty()) {
+        options.pythonWorkerUrl = firstEnvNonEmpty({"NODETOOL_PYTHON_WORKER_URL", "NODETOOL_WORKER_URL"});
+    }
+    options.pythonWorkerToken = trimAscii(options.pythonWorkerToken);
+    if (options.pythonWorkerToken.empty()) {
+        options.pythonWorkerToken = firstEnvNonEmpty({"NODETOOL_PYTHON_WORKER_TOKEN", "NODETOOL_WORKER_TOKEN"});
+    }
+    options.pythonWorkerCmd = trimAscii(options.pythonWorkerCmd);
+    if (options.pythonWorkerCmd.empty()) {
+        options.pythonWorkerCmd = firstEnvNonEmpty({"NODETOOL_PYTHON_BRIDGE_CMD"});
     }
 
     auto impl = std::make_unique<Impl>();

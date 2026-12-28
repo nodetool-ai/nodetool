@@ -1950,4 +1950,44 @@ bool SchedulerStore::finishJobRow(const std::string& jobId, const std::string& s
     return false;
 }
 
+PythonWorkerSettings SchedulerStore::loadPythonWorkerSettings(const std::string& userId) {
+    PythonWorkerSettings out;
+    const auto rows = sqlQueryRows(
+        "SELECT key, value FROM nodetool_settings "
+        "WHERE user_id = ? AND key IN ("
+        "'NODETOOL_PYTHON_WORKER_URL', 'python_worker_url', 'NODETOOL_WORKER_URL', "
+        "'NODETOOL_PYTHON_WORKER_TOKEN', 'python_worker_token', 'NODETOOL_WORKER_TOKEN', "
+        "'NODETOOL_PYTHON_BRIDGE_CMD', 'python_worker_cmd')",
+        Json::array({userId}));
+    if (!rows || !rows->is_array()) return out;
+
+    auto trimAscii = [](std::string_view input) -> std::string {
+        const std::size_t first = input.find_first_not_of(" \t\r\n");
+        if (first == std::string_view::npos) return {};
+        const std::size_t last = input.find_last_not_of(" \t\r\n");
+        return std::string(input.substr(first, last - first + 1));
+    };
+
+    std::unordered_map<std::string, std::string> byKey;
+    for (const auto& row : *rows) {
+        const std::string k = colStr(row, 0);
+        const std::string v = trimAscii(colStr(row, 1));
+        if (!k.empty() && !v.empty()) {
+            byKey.emplace(k, v);
+        }
+    }
+    auto pick = [&](std::initializer_list<const char*> keys) -> std::string {
+        for (const char* k : keys) {
+            if (const auto it = byKey.find(k); it != byKey.end() && !it->second.empty()) {
+                return it->second;
+            }
+        }
+        return {};
+    };
+    out.url = pick({"NODETOOL_PYTHON_WORKER_URL", "python_worker_url", "NODETOOL_WORKER_URL"});
+    out.token = pick({"NODETOOL_PYTHON_WORKER_TOKEN", "python_worker_token", "NODETOOL_WORKER_TOKEN"});
+    out.cmd = pick({"NODETOOL_PYTHON_BRIDGE_CMD", "python_worker_cmd"});
+    return out;
+}
+
 } // namespace nodetool::daemon::scheduler

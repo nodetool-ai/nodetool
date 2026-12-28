@@ -3577,6 +3577,18 @@ Result<ServeOptions> parseServeArgs(std::span<const std::string> args) {
             options.graphRunner = wire::pathFromUtf8(value);
             continue;
         }
+        if (flag == "--python-worker-url") {
+            options.pythonWorkerUrl = value;
+            continue;
+        }
+        if (flag == "--python-worker-token") {
+            options.pythonWorkerToken = value;
+            continue;
+        }
+        if (flag == "--python-worker-cmd") {
+            options.pythonWorkerCmd = value;
+            continue;
+        }
         if (flag == "--scheduler") {
             options.schedulerPath = wire::pathFromUtf8(value);
             continue;
@@ -3888,6 +3900,9 @@ int serve(ServeOptions options) {
         schedOpts.database = endpoint.value().database;
         schedOpts.schedulerPath = options.schedulerPath;
         schedOpts.graphRunner = options.graphRunner;
+        schedOpts.pythonWorkerUrl = options.pythonWorkerUrl;
+        schedOpts.pythonWorkerToken = options.pythonWorkerToken;
+        schedOpts.pythonWorkerCmd = options.pythonWorkerCmd;
         schedOpts.sweepInterval = options.triggerSweepInterval;
         schedOpts.backgroundSweeps = true;
         auto created = SchedulerSupervisor::create(std::move(schedOpts));

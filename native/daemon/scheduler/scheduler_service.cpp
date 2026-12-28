@@ -95,6 +95,35 @@ bool isExecutableFile(const fs::path& path) {
 #endif
 }
 
+std::string trimAscii(std::string_view input) {
+    const std::size_t first = input.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos) return {};
+    const std::size_t last = input.find_last_not_of(" \t\r\n");
+    return std::string(input.substr(first, last - first + 1));
+}
+
+std::string firstEnvNonEmpty(std::initializer_list<const char*> names) {
+    for (const char* name : names) {
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): startup-only env read
+        if (const char* env = std::getenv(name); env != nullptr && env[0] != '\0') {
+            std::string trimmed = trimAscii(env);
+            if (!trimmed.empty()) return trimmed;
+        }
+    }
+    return {};
+}
+
+std::string redactSecret(std::string text, std::string_view secret) {
+    if (secret.empty() || text.empty()) return text;
+    constexpr std::string_view kRedacted = "[REDACTED]";
+    std::size_t pos = 0;
+    while ((pos = text.find(secret, pos)) != std::string::npos) {
+        text.replace(pos, secret.size(), kRedacted);
+        pos += kRedacted.size();
+    }
+    return text;
+}
+
 fs::path discoverGuestBundle(const fs::path& runnerPath) {
     // NOLINTNEXTLINE(concurrency-mt-unsafe): read-only env lookup
     if (const char* env = std::getenv("NODETOOL_GUEST_BUNDLE"); env != nullptr && env[0] != '\0') {
@@ -881,6 +910,18 @@ SpawnRunnerResult spawnGraphRunnerSubprocess(const TriggerJobSpec& spec) {
         args.push_back("--user");
         args.push_back(spec.userId);
     }
+    if (!spec.pythonWorkerUrl.empty()) {
+        args.push_back("--python-worker-url");
+        args.push_back(spec.pythonWorkerUrl);
+    }
+    if (!spec.pythonWorkerToken.empty()) {
+        args.push_back("--python-worker-token");
+        args.push_back(spec.pythonWorkerToken);
+    }
+    if (!spec.pythonWorkerCmd.empty()) {
+        args.push_back("--python-worker-cmd");
+        args.push_back(spec.pythonWorkerCmd);
+    }
 
     int stdoutPipe[2]{-1, -1};
     int stderrPipe[2]{-1, -1};
@@ -1075,6 +1116,18 @@ SpawnRunnerResult spawnGraphRunnerSubprocess(const TriggerJobSpec& spec) {
         wargs.push_back(L"--user");
         wargs.push_back(utf8ToWide(spec.userId));
     }
+    if (!spec.pythonWorkerUrl.empty()) {
+        wargs.push_back(L"--python-worker-url");
+        wargs.push_back(utf8ToWide(spec.pythonWorkerUrl));
+    }
+    if (!spec.pythonWorkerToken.empty()) {
+        wargs.push_back(L"--python-worker-token");
+        wargs.push_back(utf8ToWide(spec.pythonWorkerToken));
+    }
+    if (!spec.pythonWorkerCmd.empty()) {
+        wargs.push_back(L"--python-worker-cmd");
+        wargs.push_back(utf8ToWide(spec.pythonWorkerCmd));
+    }
 
     std::wstring cmdLine;
     for (std::size_t i = 0; i < wargs.size(); ++i) {
@@ -1138,7 +1191,8 @@ SpawnRunnerResult spawnGraphRunnerSubprocess(const TriggerJobSpec& spec) {
 #endif
 }
 
-TriggerJobResult waitForSpawnedRunner(SpawnedRunner&& spawned, const std::atomic<bool>& cancelFlag
+TriggerJobResult waitForSpawnedRunner(SpawnedRunner&& spawned, const std::atomic<bool>& cancelFlag,
+                                      std::string_view pythonWorkerToken = {}
 #if defined(NODETOOL_DAEMON_TEST_HOOKS)
                                       ,
                                       const std::function<void()>& onBeforeParseResultForTest = {}
@@ -1236,7 +1290,11 @@ TriggerJobResult waitForSpawnedRunner(SpawnedRunner&& spawned, const std::atomic
     const bool exitedNormally = WIFEXITED(waitStatus);
     const int exitCode = exitedNormally ? WEXITSTATUS(waitStatus) : -1;
     const int sigNum = WIFSIGNALED(waitStatus) ? WTERMSIG(waitStatus) : 0;
-    return parseRunnerOutput(stdoutBuf, stderrBuf, termSent, exitedNormally, exitCode, sigNum);
+    TriggerJobResult res = parseRunnerOutput(stdoutBuf, stderrBuf, termSent, exitedNormally, exitCode, sigNum);
+    if (res.error) {
+        *res.error = redactSecret(std::move(*res.error), pythonWorkerToken);
+    }
+    return res;
 #else
     auto drainPipe = [](HANDLE pipe, std::string& dst, bool& openFlag) {
         if (!openFlag || pipe == nullptr) return;
@@ -1300,7 +1358,11 @@ TriggerJobResult waitForSpawnedRunner(SpawnedRunner&& spawned, const std::atomic
         onBeforeParseResultForTest();
     }
 #endif
-    return parseRunnerOutput(stdoutBuf, stderrBuf, terminated, true, static_cast<int>(exitCode), 0);
+    TriggerJobResult res = parseRunnerOutput(stdoutBuf, stderrBuf, terminated, true, static_cast<int>(exitCode), 0);
+    if (res.error) {
+        *res.error = redactSecret(std::move(*res.error), pythonWorkerToken);
+    }
+    return res;
 #endif
 }
 
@@ -2456,6 +2518,15 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         spec.triggerEvent = triggerEvent;
         spec.dataDir = options.dataDir;
         spec.graphRunner = options.graphRunner;
+        spec.pythonWorkerUrl = options.pythonWorkerUrl;
+        spec.pythonWorkerToken = options.pythonWorkerToken;
+        spec.pythonWorkerCmd = options.pythonWorkerCmd;
+        if (spec.pythonWorkerUrl.empty() || spec.pythonWorkerToken.empty() || spec.pythonWorkerCmd.empty()) {
+            const PythonWorkerSettings stored = ownerStore.loadPythonWorkerSettings(reg.userId);
+            if (spec.pythonWorkerUrl.empty()) spec.pythonWorkerUrl = stored.url;
+            if (spec.pythonWorkerToken.empty()) spec.pythonWorkerToken = stored.token;
+            if (spec.pythonWorkerCmd.empty()) spec.pythonWorkerCmd = stored.cmd;
+        }
 
         const std::int64_t selfPid = static_cast<std::int64_t>(transport::selfPid());
         const std::string initialWorkerId = "scheduler:" + std::to_string(selfPid) + ":0";
@@ -2507,7 +2578,9 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
             SpawnRunnerResult spawned = spawnGraphRunnerSubprocess(payload->spec);
             if (!spawned.runner) {
                 (void)ownerStore.markInputProcessed(input.id, stamp);
-                const TriggerJobResult failRes{"failed", spawned.error.value_or("failed to start nodetool-graph-runner")};
+                std::string spawnErr = spawned.error.value_or("failed to start nodetool-graph-runner");
+                spawnErr = redactSecret(std::move(spawnErr), payload->spec.pythonWorkerToken);
+                const TriggerJobResult failRes{"failed", std::move(spawnErr)};
                 recordJobOutcome(ownerStore, jobId, wf->id, reg.id, reg.kind, wf->projectId, reg.userId, failRes, stamp);
                 refreshEnabledFlag();
                 return DispatchAttempt{jobId, false, false, std::nullopt};
@@ -2641,15 +2714,17 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
                         } else if (jobPayload->spawnedRunner) {
 #if defined(NODETOOL_DAEMON_TEST_HOOKS)
                             result = waitForSpawnedRunner(std::move(*jobPayload->spawnedRunner), *cancel,
+                                                          jobPayload->spec.pythonWorkerToken,
                                                           jobPayload->onBeforeParseHook);
 #else
-                            result = waitForSpawnedRunner(std::move(*jobPayload->spawnedRunner), *cancel);
+                            result = waitForSpawnedRunner(std::move(*jobPayload->spawnedRunner), *cancel,
+                                                          jobPayload->spec.pythonWorkerToken);
 #endif
                         } else {
                             result = TriggerJobResult{"failed", "missing spawned runner handle"};
                         }
                     } catch (const std::exception& ex) {
-                        result = TriggerJobResult{"failed", ex.what()};
+                        result = TriggerJobResult{"failed", redactSecret(ex.what(), jobPayload->spec.pythonWorkerToken)};
                     } catch (...) {
                         result = TriggerJobResult{"failed", "trigger job runner threw an unknown exception"};
                     }
@@ -3183,6 +3258,18 @@ Result<std::unique_ptr<SchedulerService>> SchedulerService::open(Options options
     }
     if (options.graphRunner.empty()) {
         options.graphRunner = discoverGraphRunner();
+    }
+    options.pythonWorkerUrl = trimAscii(options.pythonWorkerUrl);
+    if (options.pythonWorkerUrl.empty()) {
+        options.pythonWorkerUrl = firstEnvNonEmpty({"NODETOOL_PYTHON_WORKER_URL", "NODETOOL_WORKER_URL"});
+    }
+    options.pythonWorkerToken = trimAscii(options.pythonWorkerToken);
+    if (options.pythonWorkerToken.empty()) {
+        options.pythonWorkerToken = firstEnvNonEmpty({"NODETOOL_PYTHON_WORKER_TOKEN", "NODETOOL_WORKER_TOKEN"});
+    }
+    options.pythonWorkerCmd = trimAscii(options.pythonWorkerCmd);
+    if (options.pythonWorkerCmd.empty()) {
+        options.pythonWorkerCmd = firstEnvNonEmpty({"NODETOOL_PYTHON_BRIDGE_CMD"});
     }
 
     // Shared between SchedulerService, workerThread, and weak references in active job threads.

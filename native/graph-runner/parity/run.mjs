@@ -77,6 +77,26 @@ function fail(message) {
 // Every child process runs without network (its own empty network namespace),
 // with only these environment variables, from an empty working directory, so
 // no .env file, keychain, provider key or local server is reachable.
+function resolveHostFfmpeg() {
+  const configured = process.env.NODETOOL_FFMPEG_PATH?.trim();
+  if (configured && configured !== "none" && configured !== "0" && existsSync(configured)) {
+    return configured;
+  }
+  const bin = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
+  const dirs = [
+    ...(process.env.PATH ? process.env.PATH.split(process.platform === "win32" ? ";" : ":") : []),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/usr/bin"
+  ];
+  for (const dir of dirs) {
+    if (!dir) continue;
+    const candidate = join(dir, bin);
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
 function sandbox(work) {
   const home = join(work, "sandbox", "home");
   const cwd = join(work, "sandbox", "cwd");
@@ -84,11 +104,13 @@ function sandbox(work) {
   rmSync(join(work, "sandbox"), { recursive: true, force: true });
   for (const d of [home, cwd, tmp]) mkdirSync(d, { recursive: true });
   const lavapipe = "/usr/share/vulkan/icd.d/lvp_icd.json";
+  const ffmpegPath = resolveHostFfmpeg();
   const env = {
     PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
     HOME: home,
     TMPDIR: tmp,
     NODE_ENV: "test",
+    ...(ffmpegPath ? { NODETOOL_FFMPEG_PATH: ffmpegPath } : {}),
     // Dawn sees only the software Vulkan driver, never the real GPU.
     ...(existsSync(lavapipe) ? { VK_ICD_FILENAMES: lavapipe, VK_DRIVER_FILES: lavapipe } : {})
   };
@@ -199,6 +221,7 @@ function comparable(messages, workspace) {
   if (workspace) text = text.replaceAll(JSON.stringify(workspace).slice(1, -1), "$WORKSPACE");
   text = text.replace(/\b\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\b/g, "$TIME");
   text = text.replace(/cannot read property '([^'\\]+)' of (null|undefined)/g, "Cannot read properties of $2 (reading '$1')");
+  text = text.replace(/is not granted on backend \\"(?:server-context|native)\\"/g, 'is not granted on backend \\"$BACKEND\\"');
   return JSON.parse(text, function (_key, value) {
     if (value === null || typeof value !== "object" || typeof value.__bytes__ !== "string") return value;
     if (this.mimeType === "image/x-raw-rgba") return { __rgba__: value.__bytes__ };

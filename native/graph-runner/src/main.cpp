@@ -153,6 +153,8 @@ int usage(const char* message) {
                "      [--fake-providers] [--host-threads <n>]\n"
                "      [--python-worker-url <url>] [--python-worker-token <token>] [--python-worker-cmd <cmd>]\n"
                "      [--no-gpu] [--gpu-readback-intermediate] [--exit-on-stdin-close]\n"
+               "      [--control-stdin] [--check-only]\n"
+               "  nodetool-graph-runner can-run [--bundle <guest.js|guest.bin>] --graph <graph.json> [run options]\n"
                "  nodetool-graph-runner compile --bundle <guest.js> --out <guest.bin>\n");
   return 2;
 }
@@ -696,6 +698,275 @@ private:
   TerminationMonitor& monitor_;
 };
 
+// Reads newline-delimited JSON control commands from stdin (--control-stdin)
+// on a dedicated thread while a job runs:
+//   {"type":"update_node_properties","node_id":"<id>","properties":{...}}
+//   {"type":"cancel"}
+// When `exitOnEof` is true, EOF on stdin also invokes `onCancel` (preserving
+// --exit-on-stdin-close semantics without racing TerminationMonitor on stdin).
+//
+// Thread affinity: thread-safe. `State::mutex` guards `onUpdate`, `onCancel`,
+// and `activeHooks`; atomics guard `shutdown` and (on Windows) `exited`.
+class ControlStdinReader {
+public:
+  using UpdateHandler = std::function<void(const std::string& nodeId, const std::string& propertiesJson)>;
+  using CancelHandler = std::function<void()>;
+
+  ControlStdinReader(bool exitOnEof, CancelHandler onCancel)
+      : state_(std::make_shared<State>(exitOnEof, std::move(onCancel))) {
+    const auto state = state_;
+    reader_ = std::thread([state] { run(state); });
+  }
+
+  ~ControlStdinReader() { stop(); }
+  ControlStdinReader(const ControlStdinReader&) = delete;
+  ControlStdinReader& operator=(const ControlStdinReader&) = delete;
+
+  void setUpdateHandler(UpdateHandler handler) {
+    std::lock_guard lock(state_->mutex);
+    state_->onUpdate = std::move(handler);
+  }
+
+  void clearUpdateHandler() {
+    std::unique_lock lock(state_->mutex);
+    state_->onUpdate = nullptr;
+    state_->hookDone.wait(lock, [&] { return state_->activeHooks == 0; });
+  }
+
+  void stop() {
+    clearUpdateHandler();
+    {
+      std::unique_lock lock(state_->mutex);
+      state_->onCancel = nullptr;
+      state_->hookDone.wait(lock, [&] { return state_->activeHooks == 0; });
+    }
+    state_->shutdown.store(true, std::memory_order_release);
+#ifndef _WIN32
+    state_->wakePipe.notify();
+    if (reader_.joinable()) reader_.join();
+#else
+    if (reader_.joinable()) {
+      const HANDLE threadHandle = static_cast<HANDLE>(reader_.native_handle());
+      while (!state_->exited.load(std::memory_order_acquire)) {
+        CancelSynchronousIo(threadHandle);
+        WaitForSingleObject(threadHandle, 10);
+      }
+      reader_.join();
+    }
+#endif
+  }
+
+private:
+  static constexpr size_t kMaxControlLineBytes = size_t{16} * 1024U * 1024U;
+
+  // Shared between ControlStdinReader and its reader thread so the thread
+  // never captures a raw `this` pointer.
+  // Thread affinity: thread-safe. `mutex` guards `onUpdate`, `onCancel`, and
+  // `activeHooks`; atomics guard `shutdown` and (on Windows) `exited`.
+  struct State {
+    State(bool exitOnEofIn, CancelHandler cancelHandler)
+        : exitOnEof(exitOnEofIn), onCancel(std::move(cancelHandler)) {}
+
+    void invokeCancel() {
+      CancelHandler hook;
+      {
+        std::lock_guard lock(mutex);
+        hook = onCancel;
+        if (hook) ++activeHooks;
+      }
+      if (!hook) return;
+      struct ActiveGuard {
+        State& st;
+        ~ActiveGuard() {
+          std::lock_guard lock(st.mutex);
+          if (--st.activeHooks == 0) st.hookDone.notify_all();
+        }
+      } guard{*this};
+      hook();
+    }
+
+    void invokeUpdate(const std::string& nodeId, const std::string& propertiesJson) {
+      UpdateHandler hook;
+      {
+        std::lock_guard lock(mutex);
+        hook = onUpdate;
+        if (hook) ++activeHooks;
+      }
+      if (!hook) return;
+      struct ActiveGuard {
+        State& st;
+        ~ActiveGuard() {
+          std::lock_guard lock(st.mutex);
+          if (--st.activeHooks == 0) st.hookDone.notify_all();
+        }
+      } guard{*this};
+      hook(nodeId, propertiesJson);
+    }
+
+    const bool exitOnEof;
+    std::atomic<bool> shutdown{false};
+    std::mutex mutex;
+    std::condition_variable hookDone;  // notified when activeHooks reaches 0
+    int activeHooks = 0;               // guarded by mutex
+    UpdateHandler onUpdate;            // guarded by mutex
+    CancelHandler onCancel;            // guarded by mutex
+#ifndef _WIN32
+    UniquePipe wakePipe;
+#else
+    std::atomic<bool> exited{false};
+#endif
+  };
+
+  static void processLine(const std::shared_ptr<State>& state, std::string_view raw) {
+    while (!raw.empty() && (raw.back() == '\r' || raw.back() == ' ' || raw.back() == '\t')) raw.remove_suffix(1);
+    while (!raw.empty() && (raw.front() == ' ' || raw.front() == '\t')) raw.remove_prefix(1);
+    if (raw.empty()) return;
+    const auto msg = nlohmann::json::parse(raw, nullptr, /*allow_exceptions=*/false);
+    if (!msg.is_object() || !msg.contains("type") || !msg["type"].is_string()) {
+      std::fprintf(stderr, "WARN  | graph-runner | ignoring malformed control-stdin command\n");
+      return;
+    }
+    const std::string type = msg["type"].get<std::string>();
+    if (type == "cancel") {
+      state->invokeCancel();
+      return;
+    }
+    if (type == "update_node_properties") {
+      if (!msg.contains("node_id") || !msg["node_id"].is_string() ||
+          msg["node_id"].get<std::string>().empty() || !msg.contains("properties") ||
+          !msg["properties"].is_object()) {
+        std::fprintf(stderr, "WARN  | graph-runner | ignoring invalid update_node_properties command\n");
+        return;
+      }
+      state->invokeUpdate(msg["node_id"].get<std::string>(), msg["properties"].dump());
+      return;
+    }
+    std::fprintf(stderr, "WARN  | graph-runner | ignoring unknown control-stdin command type: %s\n", type.c_str());
+  }
+
+  static void consumeChunk(const std::shared_ptr<State>& state, std::string& buffer, bool& droppingOverlong,
+                           std::string_view chunk) {
+    size_t pos = 0;
+    while (pos < chunk.size()) {
+      const size_t nl = chunk.find('\n', pos);
+      const std::string_view part =
+          nl == std::string_view::npos ? chunk.substr(pos) : chunk.substr(pos, nl - pos);
+      if (droppingOverlong) {
+        if (nl != std::string_view::npos) droppingOverlong = false;
+      } else if (buffer.size() + part.size() > kMaxControlLineBytes) {
+        std::fprintf(stderr, "WARN  | graph-runner | control-stdin line exceeds %zu bytes, dropping\n",
+                     kMaxControlLineBytes);
+        buffer.clear();
+        droppingOverlong = (nl == std::string_view::npos);
+      } else {
+        buffer.append(part);
+        if (nl != std::string_view::npos) {
+          processLine(state, buffer);
+          buffer.clear();
+        }
+      }
+      if (nl == std::string_view::npos) break;
+      pos = nl + 1;
+    }
+  }
+
+  static void run(const std::shared_ptr<State>& state) {
+    std::string buffer;
+    bool droppingOverlong = false;
+    auto finishEof = [&] {
+      if (!droppingOverlong && !buffer.empty()) {
+        processLine(state, buffer);
+        buffer.clear();
+      }
+      if (state->exitOnEof && !state->shutdown.load(std::memory_order_acquire)) {
+        state->invokeCancel();
+      }
+    };
+#ifndef _WIN32
+    std::array<char, 8192> chunk{};
+    while (!state->shutdown.load(std::memory_order_acquire)) {
+      std::array<struct pollfd, 2> fds{};
+      nfds_t nfds = 0;
+      int wakeIdx = -1;
+      if (state->wakePipe.valid()) {
+        wakeIdx = static_cast<int>(nfds);
+        fds[nfds++] = {state->wakePipe.readFd(), POLLIN, 0};
+      }
+      const int stdinIdx = static_cast<int>(nfds);
+      fds[nfds++] = {STDIN_FILENO, POLLIN, 0};
+      const int timeoutMs = wakeIdx >= 0 ? -1 : 50;
+      const int pr = ::poll(fds.data(), nfds, timeoutMs);
+      if (pr < 0) {
+        if (errno == EINTR) continue;
+        finishEof();
+        return;
+      }
+      if (pr == 0) continue;
+      if (wakeIdx >= 0 && (static_cast<unsigned>(fds[wakeIdx].revents) & static_cast<unsigned>(POLLIN)) != 0u) {
+        return;
+      }
+      const unsigned ev = static_cast<unsigned>(fds[stdinIdx].revents);
+      if ((ev & (static_cast<unsigned>(POLLIN) | static_cast<unsigned>(POLLNVAL))) != 0u) {
+        const ssize_t n = ::read(STDIN_FILENO, chunk.data(), chunk.size());
+        if (n > 0) {
+          consumeChunk(state, buffer, droppingOverlong, std::string_view(chunk.data(), static_cast<size_t>(n)));
+          continue;
+        }
+        if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        finishEof();
+        return;
+      }
+      if ((ev & (static_cast<unsigned>(POLLHUP) | static_cast<unsigned>(POLLERR))) != 0u) {
+        finishEof();
+        return;
+      }
+    }
+#else
+    const auto markExited = [&state] { state->exited.store(true, std::memory_order_release); };
+    const HANDLE handle = GetStdHandle(STD_INPUT_HANDLE);
+    if (handle == INVALID_HANDLE_VALUE || handle == nullptr) {
+      finishEof();
+      markExited();
+      return;
+    }
+    std::array<char, 4096> chunk{};
+    DWORD bytesRead = 0;
+    while (!state->shutdown.load(std::memory_order_acquire)) {
+      const BOOL ok = ReadFile(handle, chunk.data(), static_cast<DWORD>(chunk.size()), &bytesRead, nullptr);
+      if (state->shutdown.load(std::memory_order_acquire)) {
+        markExited();
+        return;
+      }
+      if (!ok || bytesRead == 0) {
+        finishEof();
+        markExited();
+        return;
+      }
+      consumeChunk(state, buffer, droppingOverlong, std::string_view(chunk.data(), static_cast<size_t>(bytesRead)));
+    }
+    markExited();
+#endif
+  }
+
+  std::shared_ptr<State> state_;
+  std::thread reader_;
+};
+
+// RAII scope guard clearing a ControlStdinReader's update handler on scope exit.
+// Thread affinity: calling thread only.
+class ClearControlUpdateGuard {
+public:
+  explicit ClearControlUpdateGuard(ControlStdinReader* reader) noexcept : reader_(reader) {}
+  ~ClearControlUpdateGuard() {
+    if (reader_) reader_->clearUpdateHandler();
+  }
+  ClearControlUpdateGuard(const ClearControlUpdateGuard&) = delete;
+  ClearControlUpdateGuard& operator=(const ClearControlUpdateGuard&) = delete;
+
+private:
+  ControlStdinReader* reader_ = nullptr;
+};
+
 std::string absolute(const std::string& path) {
   std::error_code ec;
   auto p = std::filesystem::absolute(utf8Path(path), ec);
@@ -1146,9 +1417,10 @@ size_t peakResidentBytes() {
 
 // Runs one job and waits for its last message. Returns the status of its
 // first terminal job_update. Messages after that one are the job summary.
-std::string runOnce(gr::GraphRunner& runner, TerminationMonitor& monitor, const std::string& jobId,
-                    const std::string& workflowId, const std::string& graph, const std::string& params,
-                    const std::string& triggerEvent, bool print, bool printSummary, bool& stdoutBroken) {
+std::string runOnce(gr::GraphRunner& runner, TerminationMonitor& monitor, ControlStdinReader* controlReader,
+                    const std::string& jobId, const std::string& workflowId, const std::string& graph,
+                    const std::string& params, const std::string& triggerEvent, bool print, bool printSummary,
+                    bool& stdoutBroken) {
   if (monitor.stopRequested()) return "cancelled";
   std::mutex mutex;
   std::condition_variable done;
@@ -1156,6 +1428,12 @@ std::string runOnce(gr::GraphRunner& runner, TerminationMonitor& monitor, const 
   bool finished = false;
   ClearHookGuard clearHook{monitor};
   monitor.setCancelHook([&runner, &jobId] { (void)runner.cancel(jobId); });
+  ClearControlUpdateGuard clearControlUpdate{controlReader};
+  if (controlReader) {
+    controlReader->setUpdateHandler([&runner, &jobId](const std::string& nodeId, const std::string& propertiesJson) {
+      (void)runner.updateNodeProperties(jobId, nodeId, propertiesJson);
+    });
+  }
   runner.submit(jobId, workflowId, graph, params, [&](const std::string& message, bool last) {
     bool cancelNow = false;
     {
@@ -1297,6 +1575,8 @@ int main(int argc, char** argv) {
   bool explicitMedia = false;
   bool explicitMediaEncoders = false;
   bool exitOnStdinClose = false;
+  bool controlStdin = false;
+  bool checkOnly = (command == "can-run");
 
   host.gpu.enabled = true;
   // One process runs one bundle load's worth of jobs: a spare context would
@@ -1316,6 +1596,8 @@ int main(int argc, char** argv) {
     if (a == "--no-gpu") { host.gpu.enabled = false; continue; }
     if (a == "--gpu-readback-intermediate") { host.gpu.readbackIntermediate = true; continue; }
     if (a == "--exit-on-stdin-close") { exitOnStdinClose = true; continue; }
+    if (a == "--control-stdin") { controlStdin = true; continue; }
+    if (a == "--check-only") { checkOnly = true; continue; }
     if (a == "--allow-http") {
       host.allowHttpFetch = true;
       continue;
@@ -1555,7 +1837,8 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  if (command != "run") return usage(("unknown command " + command).c_str());
+  if (command != "run" && command != "can-run") return usage(("unknown command " + command).c_str());
+  if (checkOnly && benchLoad) return usage("--check-only and --bench-load cannot be used together");
   const std::string bundlePath = flags.count("bundle") ? flags["bundle"] : findDefaultBundle();
   if (bundlePath.empty()) {
     return usage("--bundle is required (or set NODETOOL_GUEST_BUNDLE, or place guest.bin/guest.js beside nodetool-graph-runner)");
@@ -1790,7 +2073,15 @@ int main(int argc, char** argv) {
   // (--graph, --bundle, --secrets); install handlers only right before the
   // TerminationMonitor starts watching the self-pipe.
   installPosixTerminationSignals();
-  TerminationMonitor monitor(exitOnStdinClose);
+  // When --control-stdin is active, ControlStdinReader owns STDIN_FILENO and
+  // forwards EOF to monitor.triggerStop(0) when --exit-on-stdin-close is set,
+  // avoiding a competing stdin reader thread in TerminationMonitor.
+  const bool useControlStdin = controlStdin && !checkOnly && !benchLoad;
+  TerminationMonitor monitor(exitOnStdinClose && !useControlStdin);
+  std::optional<ControlStdinReader> controlReader;
+  if (useControlStdin) {
+    controlReader.emplace(exitOnStdinClose, [&monitor] { monitor.triggerStop(0); });
+  }
 
   std::string status;
   bool stdoutBroken = false;
@@ -1808,6 +2099,13 @@ int main(int argc, char** argv) {
     if (!monitor.stopRequested()) {
       if (!loadReachedReady) {
         std::fprintf(stderr, "bundle load failed: %s\n", runner->loadError().c_str());
+      } else if (checkOnly) {
+        const std::string reason = runner->unsupportedReason(graph);
+        const bool canRun = reason.empty();
+        if (!writeStdoutLine(nlohmann::json{{"can_run", canRun}, {"reason", reason}}.dump())) {
+          stdoutBroken = true;
+        }
+        status = "completed";
       } else if (benchLoad) {
         // Resident size after load. The phase times are in the "load phases"
         // log line on stderr, which parity/bench-load.mjs reads.
@@ -1828,8 +2126,8 @@ int main(int argc, char** argv) {
             break;
           }
           auto start = std::chrono::steady_clock::now();
-          status = runOnce(*runner, monitor, jobId, workflowId, graph, params, triggerEvent, i == repeat - 1,
-                           printSummary, stdoutBroken);
+          status = runOnce(*runner, monitor, controlReader ? &*controlReader : nullptr, jobId, workflowId, graph,
+                           params, triggerEvent, i == repeat - 1, printSummary, stdoutBroken);
           std::fprintf(stderr, "INFO  | graph-runner | run %d %s in %.1f ms\n", i + 1, status.c_str(),
                        msSince(start));
           if (stdoutBroken || monitor.stopRequested()) break;
@@ -1847,8 +2145,10 @@ int main(int argc, char** argv) {
 #else
   const bool fastExit = runner.has_value() && loadReachedReady && runner->ready() && !hasModelsDb;
 #endif
-  // Stop and join the termination watcher thread strictly BEFORE touching or
-  // destroying `runner` so no callback can reference a destroyed GraphRunner.
+  // Stop and join the control-stdin and termination watcher threads strictly
+  // BEFORE touching or destroying `runner` so no callback can reference a
+  // destroyed GraphRunner.
+  if (controlReader) controlReader->stop();
   monitor.stop();
   auto shutdownProcessResources = [&]() -> gr::HostShutdownStatus {
     if (shutdownPythonBridge) shutdownPythonBridge();

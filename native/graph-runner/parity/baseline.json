@@ -1,7 +1,7 @@
 {
  "counts": {
-  "parity": 352,
-  "mismatch": 2,
+  "parity": 354,
+  "mismatch": 0,
   "native-unsupported": 0,
   "reference-unavailable": 83,
   "skipped": 40
@@ -723,9 +723,9 @@
    "reason": "1 case(s) match"
   },
   "nodetool.audio.MonoToStereo": {
-   "status": "mismatch",
+   "status": "parity",
    "package": "@nodetool-ai/audio-nodes",
-   "reason": "first divergence: [edge e2] first divergence at message 1 of 1 expected, 2 received\n  expected: {\"counter\":null,\"edge_id\":\"e2\",\"job_id\":\"job\",\"status\":\"completed\",\"type\":\"edge_update\"}\n  received: {\"counter\":1,\"edge_id\":\"e2\",\"job_id\":\"job\",\"status\":\"active\",\"type\":\"edge_update\"}\n  field counter: exp..."
+   "reason": "3 case(s) match"
   },
   "nodetool.audio.Normalize": {
    "status": "parity",
@@ -1308,9 +1308,9 @@
    "reason": "1 case(s) match; every reference run failed, so only the error path is covered"
   },
   "nodetool.entity.ListEntities": {
-   "status": "mismatch",
+   "status": "parity",
    "package": "@nodetool-ai/core-nodes",
-   "reason": "first divergence: [job] first divergence at message 2 of 2 expected, 2 received\n  expected: {\"error\":\"Node \\\"n\\\" failed: db.entities is not granted on backend \\\"server-context\\\"\",\"job_id\":\"job\",\"status\":\"failed\",\"type\":\"job_update\",\"workflow_id\":\"wf\"}\n  received: {\"error\":\"Node \\\"n\\\" failed: db.enti..."
+   "reason": "1 case(s) match; every reference run failed, so only the error path is covered"
   },
   "nodetool.entity.LoadEntity": {
    "status": "parity",
@@ -2010,7 +2010,7 @@
   "nodetool.variable.GetVariable": {
    "status": "parity",
    "package": "@nodetool-ai/core-nodes",
-   "reason": "1 case(s) match; every reference run failed, so only the error path is covered"
+   "reason": "2 case(s) match"
   },
   "nodetool.variable.SetVariable": {
    "status": "parity",
@@ -2080,17 +2080,17 @@
   "nodetool.video.Fps": {
    "status": "parity",
    "package": "@nodetool-ai/video-nodes",
-   "reason": "1 case(s) match; every reference run failed, so only the error path is covered"
+   "reason": "2 case(s) match"
   },
   "nodetool.video.FrameToVideo": {
    "status": "parity",
    "package": "@nodetool-ai/video-nodes",
-   "reason": "1 case(s) match; every reference run failed, so only the error path is covered"
+   "reason": "2 case(s) match"
   },
   "nodetool.video.GetVideoInfo": {
    "status": "parity",
    "package": "@nodetool-ai/video-nodes",
-   "reason": "1 case(s) match; every reference run failed, so only the error path is covered"
+   "reason": "2 case(s) match"
   },
   "nodetool.video.ImageToVideo": {
    "status": "reference-unavailable",
@@ -2100,7 +2100,7 @@
   "nodetool.video.Keyframe": {
    "status": "parity",
    "package": "@nodetool-ai/video-nodes",
-   "reason": "1 case(s) match; every reference run failed, so only the error path is covered"
+   "reason": "2 case(s) match"
   },
   "nodetool.video.LipSync": {
    "status": "reference-unavailable",
@@ -2150,7 +2150,7 @@
   "nodetool.video.SaveVideo": {
    "status": "parity",
    "package": "@nodetool-ai/video-nodes",
-   "reason": "1 case(s) match; every reference run failed, so only the error path is covered"
+   "reason": "2 case(s) match"
   },
   "nodetool.video.SetSpeed": {
    "status": "parity",

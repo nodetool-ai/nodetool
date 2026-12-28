@@ -25,6 +25,10 @@
 //   finalize(stmt)
 //   inTransaction(db) -> boolean
 //   loadExtension(db, name)                only "vec0", the built-in sqlite-vec
+//   serialize(db, schema) -> Uint8Array    serialized database bytes (capped at 64 MiB)
+//   registerFunction(db, name, nArg, deterministic, directOnly, safeIntegers, fn)
+//   registerAggregate(db, name, nArg, deterministic, directOnly, safeIntegers,
+//                     onStep, onFinal, onValue?, onInverse?)
 //
 // `values` holds one entry per parameter and `kinds` one character per entry:
 // n null, d number, i integer as a decimal string (a BigInt), s string,

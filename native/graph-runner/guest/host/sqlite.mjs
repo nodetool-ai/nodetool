@@ -51,12 +51,36 @@ function translate(err) {
   return err;
 }
 
+let pendingCallbackError = null;
+let hasPendingCallbackError = false;
+
+function captureCallbackError(err) {
+  if (!hasPendingCallbackError) {
+    pendingCallbackError = err;
+    hasPendingCallbackError = true;
+  }
+  throw err;
+}
+
 function call(name, ...args) {
   const sqlite = host();
+  const prevHas = hasPendingCallbackError;
+  const prevErr = pendingCallbackError;
+  hasPendingCallbackError = false;
+  pendingCallbackError = null;
   try {
     return sqlite[name](...args);
   } catch (err) {
+    if (hasPendingCallbackError) {
+      const cbErr = pendingCallbackError;
+      hasPendingCallbackError = prevHas;
+      pendingCallbackError = prevErr;
+      throw cbErr;
+    }
     throw translate(err);
+  } finally {
+    hasPendingCallbackError = prevHas;
+    pendingCallbackError = prevErr;
   }
 }
 
@@ -100,6 +124,44 @@ function toBlob(bytes) {
 
 function defineCell(row, name, value) {
   Object.defineProperty(row, name, { value, writable: true, enumerable: true, configurable: true });
+}
+
+function encodeReturn(value) {
+  if (typeof value === "number") return ["d", value];
+  if (typeof value === "string") return ["s", value];
+  if (typeof value === "bigint") return ["i", String(value)];
+  if (value === null || value === undefined) return ["n", null];
+  if (ArrayBuffer.isView(value)) {
+    return ["b", new Uint8Array(value.buffer, value.byteOffset, value.byteLength)];
+  }
+  throw new TypeError("SQLite3 can only return numbers, strings, bigints, buffers, and null");
+}
+
+function normalizeCallbackArgs(args) {
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] instanceof Uint8Array) args[i] = toBlob(args[i]);
+  }
+  return args;
+}
+
+function parseFunctionOptions(options, db) {
+  if (options == null) options = {};
+  if (typeof options !== "object") throw new TypeError("Expected options to be an object");
+  const varargs = booleanOption(options, "varargs");
+  const deterministic = booleanOption(options, "deterministic");
+  const directOnly = booleanOption(options, "directOnly");
+  const safeIntegers = "safeIntegers" in options ? booleanOption(options, "safeIntegers") : db.safe;
+  return { varargs, deterministic, directOnly, safeIntegers };
+}
+
+function validateFunctionArity(length) {
+  if (!Number.isInteger(length) || length < 0) {
+    throw new TypeError("Expected function.length to be a positive integer");
+  }
+  if (length > 100) {
+    throw new RangeError("User-defined functions cannot have more than 100 arguments");
+  }
+  return length;
 }
 
 const cppdb = Symbol("cppdb");
@@ -219,11 +281,96 @@ export default class Database {
   unsafeMode() {
     throw unavailable("Database.unsafeMode");
   }
-  function() {
-    throw unavailable("Database.function");
+  function(name, options, fn) {
+    if (typeof options === "function") {
+      fn = options;
+      options = {};
+    }
+    if (typeof name !== "string") throw new TypeError("Expected first argument to be a string");
+    if (typeof fn !== "function") throw new TypeError("Expected last argument to be a function");
+    if (!name) throw new TypeError("User-defined function name cannot be an empty string");
+    const db = openDb(this);
+    const { varargs, deterministic, directOnly, safeIntegers } = parseFunctionOptions(options, db);
+    const nArg = varargs ? -1 : validateFunctionArity(fn.length);
+    const wrapped = (...args) => {
+      try {
+        return encodeReturn(fn(...normalizeCallbackArgs(args)));
+      } catch (err) {
+        captureCallbackError(err);
+      }
+    };
+    call("registerFunction", db.id, name, nArg, deterministic, directOnly, safeIntegers, wrapped);
+    return this;
   }
-  aggregate() {
-    throw unavailable("Database.aggregate");
+  aggregate(name, options) {
+    if (typeof name !== "string") throw new TypeError("Expected first argument to be a string");
+    if (!name) throw new TypeError("User-defined function name cannot be an empty string");
+    if (options == null || typeof options !== "object") {
+      throw new TypeError("Expected second argument to be an options object");
+    }
+    const { start, step, inverse, result } = options;
+    if (typeof step !== "function") throw new TypeError('Expected the "step" option to be a function');
+    if (inverse !== undefined && typeof inverse !== "function") {
+      throw new TypeError('Expected the "inverse" option to be a function');
+    }
+    if (result !== undefined && typeof result !== "function") {
+      throw new TypeError('Expected the "result" option to be a function');
+    }
+    const db = openDb(this);
+    const { varargs, deterministic, directOnly, safeIntegers } = parseFunctionOptions(options, db);
+    const maxLen = inverse ? Math.max(step.length, inverse.length) : step.length;
+    const nArg = varargs ? -1 : validateFunctionArity(Math.max(0, maxLen - 1));
+    const slots = new Map();
+    const initValue = () => (typeof start === "function" ? start() : start);
+    const onStep = (slotId, ...args) => {
+      try {
+        let acc = slots.has(slotId) ? slots.get(slotId) : initValue();
+        const next = step(acc, ...normalizeCallbackArgs(args));
+        if (next !== undefined) acc = next;
+        slots.set(slotId, acc);
+      } catch (err) {
+        captureCallbackError(err);
+      }
+    };
+    const computeOutput = (acc) => {
+      const value = result ? result(acc) : acc;
+      return encodeReturn(value);
+    };
+    const onFinal = (slotId) => {
+      const existed = slotId !== 0 && slots.has(slotId);
+      const acc = existed ? slots.get(slotId) : undefined;
+      if (slotId !== 0) slots.delete(slotId);
+      if (hasPendingCallbackError) throw pendingCallbackError;
+      try {
+        return computeOutput(existed ? acc : initValue());
+      } catch (err) {
+        captureCallbackError(err);
+      }
+    };
+    if (inverse) {
+      const onValue = (slotId) => {
+        try {
+          const acc = slotId !== 0 && slots.has(slotId) ? slots.get(slotId) : initValue();
+          return computeOutput(acc);
+        } catch (err) {
+          captureCallbackError(err);
+        }
+      };
+      const onInverse = (slotId, ...args) => {
+        try {
+          let acc = slots.has(slotId) ? slots.get(slotId) : initValue();
+          const next = inverse(acc, ...normalizeCallbackArgs(args));
+          if (next !== undefined) acc = next;
+          slots.set(slotId, acc);
+        } catch (err) {
+          captureCallbackError(err);
+        }
+      };
+      call("registerAggregate", db.id, name, nArg, deterministic, directOnly, safeIntegers, onStep, onFinal, onValue, onInverse);
+    } else {
+      call("registerAggregate", db.id, name, nArg, deterministic, directOnly, safeIntegers, onStep, onFinal, null, null);
+    }
+    return this;
   }
   table() {
     throw unavailable("Database.table");
@@ -231,8 +378,15 @@ export default class Database {
   backup() {
     throw unavailable("Database.backup");
   }
-  serialize() {
-    throw unavailable("Database.serialize");
+  serialize(options) {
+    if (options == null) options = {};
+    if (typeof options !== "object") throw new TypeError("Expected first argument to be an options object");
+    const attached = "attached" in options ? options.attached : "main";
+    if (typeof attached !== "string" || !attached) {
+      throw new TypeError('Expected the "attached" option to be a non-empty string');
+    }
+    const bytes = call("serialize", openDb(this).id, attached);
+    return toBlob(bytes);
   }
 }
 

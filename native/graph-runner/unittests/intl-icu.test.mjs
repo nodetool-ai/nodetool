@@ -6,8 +6,49 @@ for (const locale of ["en-US", "de-DE", "sv-SE", "tr-TR", "ja-JP", "ar-EG"]) {
   for (const options of [{}, { numeric: true }, { sensitivity: "base" }, { caseFirst: "upper" }, { ignorePunctuation: true }]) {
     results.push(["z", "ä", "A", "a", "a-2", "a10", "a2", "İ", "i"].sort(new Intl.Collator(locale, options).compare));
   }
-  for (const options of [{}, { style: "percent", maximumFractionDigits: 1 }, { style: "currency", currency: "EUR" }, { minimumFractionDigits: 4 }]) {
+  for (const options of [
+    {},
+    { style: "percent", maximumFractionDigits: 1 },
+    { style: "currency", currency: "EUR" },
+    { minimumFractionDigits: 4 },
+    { style: "unit", unit: "meter", unitDisplay: "short" },
+    { style: "unit", unit: "kilometer-per-hour", unitDisplay: "long" },
+    { style: "unit", unit: "celsius", unitDisplay: "narrow" },
+    { notation: "scientific" },
+    { notation: "engineering" },
+    { notation: "compact", compactDisplay: "short" },
+    { notation: "compact", compactDisplay: "long" },
+    { minimumSignificantDigits: 2, maximumSignificantDigits: 4 },
+    { signDisplay: "always" },
+    { signDisplay: "exceptZero" },
+    { signDisplay: "never" },
+    { signDisplay: "negative" }
+  ]) {
     results.push(new Intl.NumberFormat(locale, options).format(1234.567));
+  }
+  for (const roundingMode of ["halfExpand", "ceil", "floor", "expand", "trunc", "halfCeil", "halfFloor", "halfTrunc", "halfEven"]) {
+    const nf = new Intl.NumberFormat(locale, { maximumFractionDigits: 0, roundingMode });
+    results.push([-2.5, -1.5, 1.5, 2.5].map((v) => nf.format(v)));
+  }
+  for (const signDisplay of ["auto", "always", "never", "exceptZero", "negative"]) {
+    const nf = new Intl.NumberFormat(locale, { signDisplay });
+    results.push([-5, -0, 0, 5].map((v) => nf.format(v)));
+  }
+  for (const type of ["cardinal", "ordinal"]) {
+    const pr = new Intl.PluralRules(locale, { type });
+    results.push(pr.resolvedOptions().pluralCategories);
+    results.push([0, 1, 2, 3, 4, 5, 11, 21, 22, 23, 100].map((v) => pr.select(v)));
+  }
+  results.push(new Intl.PluralRules(locale, { minimumFractionDigits: 1 }).select(1));
+  for (const granularity of ["grapheme", "word", "sentence"]) {
+    const seg = new Intl.Segmenter(locale, { granularity });
+    const sample = "Hello, world! 123 👨‍👩‍👧‍👦 Café. Second sentence.";
+    const segments = seg.segment(sample);
+    results.push(Array.from(segments, (s) => granularity === "word" ? [s.segment, s.index, s.isWordLike] : [s.segment, s.index]));
+    results.push(segments.containing(0)?.segment ?? null);
+    results.push(segments.containing(7)?.segment ?? null);
+    results.push(segments.containing(-1) ?? null);
+    results.push(segments.containing(sample.length) ?? null);
   }
   for (const numeric of ["auto", "always"]) {
     for (const value of [-2, -1, 0, 1, 2]) results.push(new Intl.RelativeTimeFormat(locale, { numeric }).format(value, "day"));

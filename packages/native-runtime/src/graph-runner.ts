@@ -194,6 +194,12 @@ export interface GraphRunnerCliOptions {
   readonly sidecarUrl?: string;
   /** Provider sidecar bearer token passed via `NODETOOL_SIDECAR_TOKEN` env (never argv). */
   readonly sidecarToken?: string;
+  /** Remote Python worker WebSocket URL passed via `--python-worker-url`. */
+  readonly pythonWorkerUrl?: string;
+  /** Bearer token for the Python worker passed via `--python-worker-token` (never logged or leaked in errors). */
+  readonly pythonWorkerToken?: string;
+  /** Explicit local Python worker command passed via `--python-worker-cmd`. */
+  readonly pythonWorkerCmd?: string;
   /** Workspace folder passed via `--workspace`. */
   readonly workspaceDir?: string;
   /** Extra readable root directories passed via repeatable `--read-root`. */
@@ -218,6 +224,10 @@ export interface GraphRunnerCliOptions {
   readonly gpu?: boolean;
   /** Pass `--gpu-readback-intermediate`. */
   readonly gpuReadbackIntermediate?: boolean;
+  /** Enable newline-delimited JSON control commands on stdin via `--control-stdin`. */
+  readonly controlStdin?: boolean;
+  /** Cancel and exit when stdin closes (EOF) via `--exit-on-stdin-close`. */
+  readonly exitOnStdinClose?: boolean;
 }
 
 export interface GraphRunnerRunArgsInput extends GraphRunnerCliOptions {
@@ -275,8 +285,65 @@ export interface GraphRunnerProcess {
   readonly guestBundle: string;
   readonly args: readonly string[];
   readonly result: Promise<GraphRunnerRunResult>;
-  /** Terminate the running child process gracefully (`SIGTERM`, then `SIGKILL`). */
+  /**
+   * Push live property updates to a running node over `--control-stdin`.
+   * Returns `true` when queued to an open control pipe, `false` otherwise.
+   */
+  updateNodeProperties(
+    nodeId: string,
+    properties: Record<string, unknown>
+  ): boolean;
+  /**
+   * Request cooperative cancellation over `--control-stdin` (`{"type":"cancel"}\n`).
+   * Returns `true` when queued to an open control pipe, `false` otherwise.
+   */
+  sendCancel(): boolean;
+  /** Terminate the running child process gracefully (`{"type":"cancel"}` when controlStdin is on, then `SIGTERM` and `SIGKILL`). */
   cancel(graceMs?: number): Promise<void>;
+}
+
+/** Alias for {@link GraphRunnerProcess}. */
+export type GraphRunnerRunHandle = GraphRunnerProcess;
+
+export interface CheckCanRunGraphOptions
+  extends GraphRunnerLocatorOptions,
+    Omit<
+      GraphRunnerCliOptions,
+      | "params"
+      | "triggerEvent"
+      | "jobId"
+      | "workflowId"
+      | "repeat"
+      | "jobSummary"
+      | "controlStdin"
+      | "exitOnStdinClose"
+    > {
+  /** Workflow graph object or raw JSON string (staged in a `0o600` temporary file for the check). */
+  readonly graph?: Readonly<Record<string, unknown>> | string;
+  /** Path to an existing workflow graph JSON file (mutually exclusive with `graph`). */
+  readonly graphPath?: string;
+  /**
+   * Inline secret key-value map staged to a `0o600` temporary JSON file and deleted
+   * on process exit (mutually exclusive with `secretsPath`).
+   */
+  readonly secrets?: Readonly<Record<string, string>>;
+  /** Working directory for the spawned `nodetool-graph-runner` process. */
+  readonly cwd?: string;
+  /** Environment override for the spawned process (defaults to `process.env`). */
+  readonly env?: NodeJS.ProcessEnv;
+  /** Maximum runtime in milliseconds before terminating the check with `timeout`. */
+  readonly timeoutMs?: number;
+  /** Cancellation signal; aborts reject with `GraphRunnerError("cancelled")`. */
+  readonly signal?: AbortSignal;
+  /** Grace period before escalating `SIGTERM` to `SIGKILL` (default 3000 ms). */
+  readonly killGraceMs?: number;
+  /** Callback invoked for each diagnostic line on stderr. */
+  readonly onStderrLine?: (line: string) => void;
+}
+
+export interface CheckCanRunGraphResult {
+  readonly canRun: boolean;
+  readonly reason: string;
 }
 
 export interface CompileGuestBundleOptions extends GraphRunnerLocatorOptions {
@@ -318,6 +385,8 @@ export interface GraphRunnerBenchLoadResult {
 }
 
 const DEFAULT_KILL_GRACE_MS = 3_000;
+const DEFAULT_CONTROL_CANCEL_GRACE_MS = 500;
+const MAX_CONTROL_STDIN_BUFFER_BYTES = 4 * 1024 * 1024;
 const DEFAULT_MAX_STDERR_BYTES = 64 * 1024;
 const TERMINAL_JOB_STATUSES = new Set<GraphRunnerJobStatus>([
   "completed",
@@ -331,6 +400,77 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isTerminalJobStatus(value: unknown): value is GraphRunnerJobStatus {
   return typeof value === "string" && TERMINAL_JOB_STATUSES.has(value as GraphRunnerJobStatus);
+}
+
+function validateOptionalNonEmptyString(value: unknown, optionName: string): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== "string" || !value.trim()) {
+    throw new GraphRunnerError(
+      "invalid_options",
+      `${optionName} must be a non-empty string`
+    );
+  }
+  return value.trim();
+}
+
+function collectSensitiveValues(options: {
+  readonly pythonWorkerToken?: string;
+  readonly sidecarToken?: string;
+  readonly secrets?: Readonly<Record<string, string>>;
+}): string[] {
+  const unique = new Set<string>();
+  const add = (value: string | undefined): void => {
+    if (typeof value !== "string") {
+      return;
+    }
+    const trimmed = value.trim();
+    if (trimmed.length > 0) {
+      unique.add(trimmed);
+    }
+    if (value.length > 0 && value !== trimmed) {
+      unique.add(value);
+    }
+  };
+  add(options.pythonWorkerToken);
+  add(options.sidecarToken);
+  if (options.secrets) {
+    for (const value of Object.values(options.secrets)) {
+      add(value);
+    }
+  }
+  return [...unique].sort((a, b) => b.length - a.length);
+}
+
+function redactSecrets(text: string, secrets: readonly string[]): string {
+  if (!text || secrets.length === 0) {
+    return text;
+  }
+  let redacted = text;
+  for (const secret of secrets) {
+    if (secret.length > 0 && redacted.includes(secret)) {
+      redacted = redacted.replaceAll(secret, "[REDACTED]");
+    }
+  }
+  return redacted;
+}
+
+function redactTokenInArgs(args: readonly string[], secrets: readonly string[]): string[] {
+  if (secrets.length === 0) {
+    return [...args];
+  }
+  const redacted: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === "--python-worker-token" && i + 1 < args.length) {
+      redacted.push(arg, "[REDACTED]");
+      i += 1;
+      continue;
+    }
+    redacted.push(redactSecrets(arg, secrets));
+  }
+  return redacted;
 }
 
 /**
@@ -403,6 +543,18 @@ export function buildGraphRunnerRunArgs(options: GraphRunnerRunArgsInput): strin
       "repeat must be an integer >= 1"
     );
   }
+  const pythonWorkerUrl = validateOptionalNonEmptyString(
+    options.pythonWorkerUrl,
+    "pythonWorkerUrl"
+  );
+  const pythonWorkerToken = validateOptionalNonEmptyString(
+    options.pythonWorkerToken,
+    "pythonWorkerToken"
+  );
+  const pythonWorkerCmd = validateOptionalNonEmptyString(
+    options.pythonWorkerCmd,
+    "pythonWorkerCmd"
+  );
 
   const args: string[] = ["run"];
   if (options.guestBundle) {
@@ -484,11 +636,26 @@ export function buildGraphRunnerRunArgs(options: GraphRunnerRunArgsInput): strin
   if (options.hostThreads !== undefined) {
     args.push("--host-threads", String(options.hostThreads));
   }
+  if (pythonWorkerUrl !== undefined) {
+    args.push("--python-worker-url", pythonWorkerUrl);
+  }
+  if (pythonWorkerToken !== undefined) {
+    args.push("--python-worker-token", pythonWorkerToken);
+  }
+  if (pythonWorkerCmd !== undefined) {
+    args.push("--python-worker-cmd", pythonWorkerCmd);
+  }
   if (options.gpu === false) {
     args.push("--no-gpu");
   }
   if (options.gpuReadbackIntermediate) {
     args.push("--gpu-readback-intermediate");
+  }
+  if (options.exitOnStdinClose) {
+    args.push("--exit-on-stdin-close");
+  }
+  if (options.controlStdin) {
+    args.push("--control-stdin");
   }
   return args;
 }
@@ -1053,16 +1220,18 @@ function terminateChild(
   return timer;
 }
 
-/**
- * Start a `nodetool-graph-runner run` subprocess with live NDJSON streaming
- * and cooperative cancellation.
- */
-export async function startGraphRun(
-  options: GraphRunnerRunOptions
-): Promise<GraphRunnerProcess> {
-  if (options.signal?.aborted) {
-    throw new GraphRunnerError("cancelled", "Graph runner execution was cancelled");
-  }
+interface StagedRunInputs {
+  readonly graphPath: string;
+  readonly secretsPath: string | undefined;
+  cleanup(): Promise<void>;
+}
+
+async function stageRunInputs(options: {
+  readonly graph?: Readonly<Record<string, unknown>> | string;
+  readonly graphPath?: string;
+  readonly secrets?: Readonly<Record<string, string>>;
+  readonly secretsPath?: string;
+}): Promise<StagedRunInputs> {
   const hasInlineGraph = options.graph !== undefined;
   const hasGraphPath = options.graphPath !== undefined;
   if (hasInlineGraph === hasGraphPath) {
@@ -1077,26 +1246,12 @@ export async function startGraphRun(
       "Provide at most one of secrets or secretsPath"
     );
   }
-  const maxStderrBytes = options.maxStderrBytes ?? DEFAULT_MAX_STDERR_BYTES;
-  if (!Number.isInteger(maxStderrBytes) || maxStderrBytes < 0) {
-    throw new GraphRunnerError(
-      "invalid_options",
-      "maxStderrBytes must be a non-negative integer"
-    );
-  }
-  const retainMessages = options.retainMessages !== false;
-  const { baseEnv, locatorEnv, locatorOptions } = deriveEffectiveRuntimeEnvs(options);
-  const { binary, guestBundle } = requireResolvedRuntime({
-    binary: options.binary,
-    guestBundle: options.guestBundle,
-    locatorOptions
-  });
 
   let tempDir: string | null = null;
   let effectiveGraphPath = options.graphPath ?? "";
   let effectiveSecretsPath = options.secretsPath;
 
-  const cleanupTempDir = async (): Promise<void> => {
+  const cleanup = async (): Promise<void> => {
     if (tempDir === null) {
       return;
     }
@@ -1107,7 +1262,6 @@ export async function startGraphRun(
     });
   };
 
-  let args: string[];
   try {
     if (hasInlineGraph || options.secrets !== undefined) {
       tempDir = await mkdtemp(join(tmpdir(), "nodetool-graph-runner-"));
@@ -1120,7 +1274,13 @@ export async function startGraphRun(
           typeof options.graph === "string"
             ? options.graph
             : JSON.stringify(options.graph);
-        await writeFile(effectiveGraphPath, graphJson, "utf8");
+        await writeFile(effectiveGraphPath, graphJson, {
+          encoding: "utf8",
+          mode: 0o600
+        });
+        if (process.platform !== "win32") {
+          await chmod(effectiveGraphPath, 0o600);
+        }
       }
       if (options.secrets !== undefined) {
         effectiveSecretsPath = join(tempDir, "secrets.json");
@@ -1129,24 +1289,32 @@ export async function startGraphRun(
           JSON.stringify(options.secrets),
           { encoding: "utf8", mode: 0o600 }
         );
+        if (process.platform !== "win32") {
+          await chmod(effectiveSecretsPath, 0o600);
+        }
       }
     }
-    args = buildGraphRunnerRunArgs({
-      ...options,
-      graphPath: effectiveGraphPath,
-      guestBundle,
-      secretsPath: effectiveSecretsPath
-    });
   } catch (error) {
-    await cleanupTempDir();
+    await cleanup();
     throw error;
   }
 
-  if (options.signal?.aborted) {
-    await cleanupTempDir();
-    throw new GraphRunnerError("cancelled", "Graph runner execution was cancelled");
-  }
+  return {
+    graphPath: effectiveGraphPath,
+    secretsPath: effectiveSecretsPath,
+    cleanup
+  };
+}
 
+function buildRunnerChildEnv(
+  options: GraphRunnerLocatorOptions &
+    Pick<GraphRunnerCliOptions, "dataDir" | "noDaemon" | "modelsDb" | "sidecarToken">,
+  binary: string,
+  guestBundle: string,
+  baseEnv: NodeJS.ProcessEnv,
+  locatorEnv: NodeJS.ProcessEnv,
+  locatorOptions: NativeRuntimeBinaryOptions
+): NodeJS.ProcessEnv {
   const hasCustomBinary = Boolean(options.binary?.trim());
   const hasCustomGuestBundle = Boolean(options.guestBundle?.trim());
   const defaultRunner = hasCustomBinary
@@ -1210,22 +1378,80 @@ export async function startGraphRun(
       delete childEnv.NODETOOL_GRAPH_RUNNER_PATH;
     }
   }
+  return childEnv;
+}
+
+/**
+ * Start a `nodetool-graph-runner run` subprocess with live NDJSON streaming
+ * and cooperative cancellation.
+ */
+export async function startGraphRun(
+  options: GraphRunnerRunOptions
+): Promise<GraphRunnerProcess> {
+  if (options.signal?.aborted) {
+    throw new GraphRunnerError("cancelled", "Graph runner execution was cancelled");
+  }
+  const maxStderrBytes = options.maxStderrBytes ?? DEFAULT_MAX_STDERR_BYTES;
+  if (!Number.isInteger(maxStderrBytes) || maxStderrBytes < 0) {
+    throw new GraphRunnerError(
+      "invalid_options",
+      "maxStderrBytes must be a non-negative integer"
+    );
+  }
+  const retainMessages = options.retainMessages !== false;
+  const { baseEnv, locatorEnv, locatorOptions } = deriveEffectiveRuntimeEnvs(options);
+  const { binary, guestBundle } = requireResolvedRuntime({
+    binary: options.binary,
+    guestBundle: options.guestBundle,
+    locatorOptions
+  });
+
+  const staged = await stageRunInputs(options);
+  let args: string[];
+  try {
+    args = buildGraphRunnerRunArgs({
+      ...options,
+      graphPath: staged.graphPath,
+      guestBundle,
+      secretsPath: staged.secretsPath
+    });
+  } catch (error) {
+    await staged.cleanup();
+    throw error;
+  }
+
+  if (options.signal?.aborted) {
+    await staged.cleanup();
+    throw new GraphRunnerError("cancelled", "Graph runner execution was cancelled");
+  }
+
+  const childEnv = buildRunnerChildEnv(
+    options,
+    binary,
+    guestBundle,
+    baseEnv,
+    locatorEnv,
+    locatorOptions
+  );
+  const sensitiveValues = collectSensitiveValues(options);
+  const controlStdin = options.controlStdin === true;
+  const keepStdinPipe = controlStdin || options.exitOnStdinClose === true;
 
   let child: ChildProcess;
   try {
     child = spawn(binary, args, {
       cwd: options.cwd,
       env: childEnv,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [keepStdinPipe ? "pipe" : "ignore", "pipe", "pipe"],
       windowsHide: true
     });
   } catch (error) {
-    await cleanupTempDir();
+    await staged.cleanup();
     const errno = error as NodeJS.ErrnoException;
     const missing = errno.code === "ENOENT" || errno.code === "EACCES";
     throw new GraphRunnerError(
       missing ? "binary_not_found" : "spawn_failed",
-      `Failed to spawn ${binary}: ${errno.message}`,
+      `Failed to spawn ${binary}: ${redactSecrets(errno.message, sensitiveValues)}`,
       { cause: error }
     );
   }
@@ -1234,18 +1460,95 @@ export async function startGraphRun(
   const summaryAccumulator = createMessageSummaryAccumulator(retainMessages);
   const stderrBuffer = createStderrTailBuffer(maxStderrBytes);
   let settled = false;
+  let stdinBroken = false;
   let abortedBySignal = false;
   let cancelledByCaller = false;
   let timedOut = false;
   let hasCallbackError = false;
   let callbackError: unknown = undefined;
+  let cancelGraceTimer: NodeJS.Timeout | undefined;
   let killTimer: NodeJS.Timeout | undefined;
   let timeoutTimer: NodeJS.Timeout | undefined;
 
-  const stopChild = (graceMs: number): void => {
-    if (killTimer === undefined) {
-      killTimer = terminateChild(child, graceMs);
+  if (child.stdin) {
+    child.stdin.on("error", () => {
+      stdinBroken = true;
+    });
+    child.stdin.on("close", () => {
+      stdinBroken = true;
+    });
+  }
+
+  const writeControlLine = (line: string): boolean => {
+    if (
+      !controlStdin ||
+      settled ||
+      stdinBroken ||
+      child.exitCode !== null ||
+      child.signalCode !== null
+    ) {
+      return false;
     }
+    const stdin = child.stdin;
+    if (!stdin || stdin.destroyed || stdin.writableEnded || !stdin.writable) {
+      return false;
+    }
+    if (stdin.writableNeedDrain && stdin.writableLength >= MAX_CONTROL_STDIN_BUFFER_BYTES) {
+      return false;
+    }
+    try {
+      stdin.write(line, "utf8", (err) => {
+        if (err) {
+          stdinBroken = true;
+        }
+      });
+      return true;
+    } catch {
+      stdinBroken = true;
+      return false;
+    }
+  };
+
+  const updateNodeProperties = (
+    nodeId: string,
+    properties: Record<string, unknown>
+  ): boolean => {
+    if (typeof nodeId !== "string" || nodeId.length === 0 || !isRecord(properties)) {
+      return false;
+    }
+    let payload: string;
+    try {
+      payload = `${JSON.stringify({
+        type: "update_node_properties",
+        node_id: nodeId,
+        properties
+      })}\n`;
+    } catch {
+      return false;
+    }
+    return writeControlLine(payload);
+  };
+
+  const sendCancel = (): boolean => writeControlLine('{"type":"cancel"}\n');
+
+  const stopChild = (graceMs: number, preferCooperativeCancel: boolean = false): void => {
+    if (killTimer !== undefined) {
+      return;
+    }
+    if (preferCooperativeCancel && controlStdin && cancelGraceTimer === undefined && sendCancel()) {
+      const cooperativeMs = Math.min(Math.max(0, graceMs), DEFAULT_CONTROL_CANCEL_GRACE_MS);
+      if (cooperativeMs > 0) {
+        cancelGraceTimer = setTimeout(() => {
+          cancelGraceTimer = undefined;
+          if (!settled && killTimer === undefined) {
+            killTimer = terminateChild(child, graceMs);
+          }
+        }, cooperativeMs);
+        cancelGraceTimer.unref();
+        return;
+      }
+    }
+    killTimer = terminateChild(child, graceMs);
   };
 
   const result = new Promise<GraphRunnerRunResult>((resolvePromise, rejectPromise) => {
@@ -1258,12 +1561,23 @@ export async function startGraphRun(
         clearTimeout(timeoutTimer);
         timeoutTimer = undefined;
       }
+      if (cancelGraceTimer !== undefined) {
+        clearTimeout(cancelGraceTimer);
+        cancelGraceTimer = undefined;
+      }
       if (killTimer !== undefined) {
         clearTimeout(killTimer);
         killTimer = undefined;
       }
+      if (child.stdin && !child.stdin.destroyed && !child.stdin.writableEnded) {
+        try {
+          child.stdin.end();
+        } catch {
+          // Best-effort pipe close during child teardown.
+        }
+      }
       options.signal?.removeEventListener("abort", onAbort);
-      void cleanupTempDir().finally(() => {
+      void staged.cleanup().finally(() => {
         if (outcome instanceof GraphRunnerError) {
           rejectPromise(outcome);
         } else {
@@ -1277,7 +1591,7 @@ export async function startGraphRun(
         return;
       }
       abortedBySignal = true;
-      stopChild(killGraceMs);
+      stopChild(killGraceMs, true);
     };
     options.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -1287,7 +1601,7 @@ export async function startGraphRun(
           return;
         }
         timedOut = true;
-        stopChild(killGraceMs);
+        stopChild(killGraceMs, false);
       }, options.timeoutMs);
       timeoutTimer.unref();
     }
@@ -1304,7 +1618,7 @@ export async function startGraphRun(
         } catch (err) {
           hasCallbackError = true;
           callbackError = err;
-          stopChild(killGraceMs);
+          stopChild(killGraceMs, false);
         }
       }
     });
@@ -1314,11 +1628,11 @@ export async function startGraphRun(
       ? createLinePump((line) => {
           if (options.onStderrLine && !hasCallbackError) {
             try {
-              options.onStderrLine(line);
+              options.onStderrLine(redactSecrets(line, sensitiveValues));
             } catch (err) {
               hasCallbackError = true;
               callbackError = err;
-              stopChild(killGraceMs);
+              stopChild(killGraceMs, false);
             }
           }
         }, maxStderrLineBytes)
@@ -1339,7 +1653,7 @@ export async function startGraphRun(
       finish(
         new GraphRunnerError(
           missing ? "binary_not_found" : "spawn_failed",
-          `Failed to start ${binary}: ${error.message}`,
+          `Failed to start ${binary}: ${redactSecrets(error.message, sensitiveValues)}`,
           { cause: error }
         )
       );
@@ -1350,10 +1664,10 @@ export async function startGraphRun(
       if (!hasCallbackError) {
         stderrPump?.flush();
       }
-      const stderr = stderrBuffer.toString();
+      const stderr = redactSecrets(stderrBuffer.toString(), sensitiveValues);
 
       if (hasCallbackError) {
-        const message = formatUnknownError(callbackError);
+        const message = redactSecrets(formatUnknownError(callbackError), sensitiveValues);
         finish(
           new GraphRunnerError("protocol_error", `Stream callback failed: ${message}`, {
             exitCode,
@@ -1409,7 +1723,7 @@ export async function startGraphRun(
         exitCode,
         signal,
         outputs: summary.outputs,
-        error: summary.error,
+        error: summary.error !== null ? redactSecrets(summary.error, sensitiveValues) : null,
         messages: summary.messages,
         stderr,
         binary,
@@ -1421,7 +1735,7 @@ export async function startGraphRun(
   const cancel = async (graceMs: number = killGraceMs): Promise<void> => {
     if (!settled && child.exitCode === null && child.signalCode === null) {
       cancelledByCaller = true;
-      stopChild(graceMs);
+      stopChild(graceMs, true);
     }
     await result.catch(() => {
       // Wait for process exit and cleanup without rethrowing from cancel().
@@ -1432,10 +1746,130 @@ export async function startGraphRun(
     pid: child.pid,
     binary,
     guestBundle,
-    args,
+    args: redactTokenInArgs(args, sensitiveValues),
     result,
+    updateNodeProperties,
+    sendCancel,
     cancel
   };
+}
+
+/**
+ * Ask `nodetool-graph-runner run --check-only` whether the graph can execute
+ * locally under the requested host grants.
+ */
+export async function checkCanRunGraph(
+  options: CheckCanRunGraphOptions
+): Promise<CheckCanRunGraphResult> {
+  if (options.signal?.aborted) {
+    throw new GraphRunnerError("cancelled", "Graph runner capability check was cancelled");
+  }
+  const { baseEnv, locatorEnv, locatorOptions } = deriveEffectiveRuntimeEnvs(options);
+  const { binary, guestBundle } = requireResolvedRuntime({
+    binary: options.binary,
+    guestBundle: options.guestBundle,
+    locatorOptions
+  });
+
+  const staged = await stageRunInputs(options);
+  const sensitiveValues = collectSensitiveValues(options);
+  try {
+    const runArgs = buildGraphRunnerRunArgs({
+      ...options,
+      graphPath: staged.graphPath,
+      guestBundle,
+      secretsPath: staged.secretsPath,
+      jobSummary: false,
+      controlStdin: false,
+      exitOnStdinClose: false
+    });
+    const args = ["run", "--check-only", ...runArgs.slice(1)];
+    const childEnv = buildRunnerChildEnv(
+      options,
+      binary,
+      guestBundle,
+      baseEnv,
+      locatorEnv,
+      locatorOptions
+    );
+    const res = await runSimpleCommand(binary, args, {
+      cwd: options.cwd,
+      env: childEnv,
+      timeoutMs: options.timeoutMs,
+      signal: options.signal,
+      killGraceMs: options.killGraceMs,
+      onStderrLine: options.onStderrLine
+        ? (line) => options.onStderrLine?.(redactSecrets(line, sensitiveValues))
+        : undefined
+    }).catch((error: unknown) => {
+      if (error instanceof GraphRunnerError) {
+        throw new GraphRunnerError(
+          error.code,
+          redactSecrets(error.message, sensitiveValues),
+          {
+            exitCode: error.exitCode,
+            signal: error.signal,
+            stderr: error.stderr !== undefined ? redactSecrets(error.stderr, sensitiveValues) : undefined,
+            cause: error.cause
+          }
+        );
+      }
+      throw error;
+    });
+
+    const stderr = redactSecrets(res.stderr, sensitiveValues);
+    if (res.exitCode === 2) {
+      throw new GraphRunnerError(
+        "usage_error",
+        stderr.trim() || "nodetool-graph-runner --check-only exited with usage error (status 2)",
+        { exitCode: res.exitCode, signal: res.signal, stderr }
+      );
+    }
+    if (res.exitCode !== 0 || res.signal !== null) {
+      throw new GraphRunnerError(
+        "protocol_error",
+        stderr.trim() ||
+          `nodetool-graph-runner --check-only failed (exit=${String(res.exitCode)}, signal=${String(res.signal)})`,
+        { exitCode: res.exitCode, signal: res.signal, stderr }
+      );
+    }
+    const lines = res.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("{"));
+    const lastLine = lines.at(-1);
+    if (lastLine === undefined) {
+      throw new GraphRunnerError(
+        "protocol_error",
+        "nodetool-graph-runner --check-only produced no JSON output",
+        { exitCode: res.exitCode, signal: res.signal, stderr }
+      );
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(lastLine);
+    } catch (error) {
+      throw new GraphRunnerError(
+        "protocol_error",
+        "nodetool-graph-runner --check-only produced invalid JSON",
+        { exitCode: res.exitCode, signal: res.signal, stderr, cause: error }
+      );
+    }
+    if (!isRecord(parsed) || typeof parsed["can_run"] !== "boolean") {
+      throw new GraphRunnerError(
+        "protocol_error",
+        "nodetool-graph-runner --check-only output is missing boolean can_run field",
+        { exitCode: res.exitCode, signal: res.signal, stderr }
+      );
+    }
+    const rawReason = typeof parsed["reason"] === "string" ? parsed["reason"] : "";
+    return {
+      canRun: parsed["can_run"],
+      reason: redactSecrets(rawReason, sensitiveValues)
+    };
+  } finally {
+    await staged.cleanup();
+  }
 }
 
 /** Execute a workflow graph with `nodetool-graph-runner run` and await its result. */

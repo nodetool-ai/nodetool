@@ -1,19 +1,33 @@
 #include "host/intl.h"
 #include "kernel/json.h"
+#include <unicode/brkiter.h>
 #include <unicode/coll.h>
-#include <unicode/unum.h>
+#include <unicode/currunit.h>
+#include <unicode/locid.h>
+#include <unicode/measunit.h>
+#include <unicode/numberformatter.h>
+#include <unicode/plurrule.h>
+#include <unicode/strenum.h>
+#include <unicode/ubrk.h>
+#include <unicode/ucurr.h>
 #include <unicode/udat.h>
 #include <unicode/udatpg.h>
-#include <unicode/ureldatefmt.h>
 #include <unicode/ulistformatter.h>
-#include <unicode/ustring.h>
-#include <unicode/locid.h>
 #include <unicode/uloc.h>
 #include <unicode/unistr.h>
-#include <memory>
-#include <limits>
+#include <unicode/unum.h>
+#include <unicode/ureldatefmt.h>
+#include <unicode/ustring.h>
 #include <algorithm>
+#include <array>
+#include <cctype>
+#include <limits>
+#include <map>
+#include <memory>
+#include <set>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace gr::host {
 namespace {
@@ -23,71 +37,307 @@ void status(UErrorCode error) {
 icu::Locale locale(const std::string& tag) {
   UErrorCode error = U_ZERO_ERROR;
   int32_t parsed = 0;
-  uloc_forLanguageTag(tag.c_str(),nullptr,0,&parsed,&error);
+  uloc_forLanguageTag(tag.c_str(), nullptr, 0, &parsed, &error);
   if (error == U_BUFFER_OVERFLOW_ERROR) error = U_ZERO_ERROR;
   status(error);
   if (parsed != static_cast<int32_t>(tag.size())) throw std::runtime_error("Intl: invalid locale " + tag);
-  auto result = icu::Locale::forLanguageTag(tag,error);
+  auto result = icu::Locale::forLanguageTag(tag, error);
   status(error);
   if (result.isBogus()) throw std::runtime_error("Intl: invalid locale " + tag);
   return result;
 }
-struct Collation { std::unique_ptr<icu::Collator> value; };
+struct Collation {
+  std::unique_ptr<icu::Collator> value;
+};
+
+int intOption(const Json& options, const char* key, int lo, int hi) {
+  const auto& v = options.at(key);
+  if (!v.is_number()) throw std::runtime_error(std::string("Intl: invalid ") + key);
+  const int n = v.get<int>();
+  if (n < lo || n > hi) throw std::runtime_error(std::string("Intl: invalid ") + key);
+  return n;
 }
+
+UNumberFormatRoundingMode parseRoundingMode(const Json& options) {
+  const auto mode = options.value("roundingMode", std::string("halfExpand"));
+  if (mode == "halfExpand") return UNUM_ROUND_HALFUP;
+  if (mode == "ceil") return UNUM_ROUND_CEILING;
+  if (mode == "floor") return UNUM_ROUND_FLOOR;
+  if (mode == "expand") return UNUM_ROUND_UP;
+  if (mode == "trunc") return UNUM_ROUND_DOWN;
+  if (mode == "halfCeil") return UNUM_ROUND_HALF_CEILING;
+  if (mode == "halfFloor") return UNUM_ROUND_HALF_FLOOR;
+  if (mode == "halfTrunc") return UNUM_ROUND_HALFDOWN;
+  if (mode == "halfEven") return UNUM_ROUND_HALFEVEN;
+  throw std::runtime_error("Intl: invalid roundingMode " + mode);
+}
+
+icu::number::UnlocalizedNumberFormatter applyPrecisionAndIntegerWidth(
+    icu::number::UnlocalizedNumberFormatter nf,
+    const Json& options,
+    int defaultMinFrac,
+    int defaultMaxFrac,
+    bool allowImplicitDefaultPrecision) {
+  if (options.contains("minimumIntegerDigits")) {
+    const int minInt = intOption(options, "minimumIntegerDigits", 1, 21);
+    nf = std::move(nf).integerWidth(icu::number::IntegerWidth::zeroFillTo(minInt));
+  }
+  const bool hasMinSig = options.contains("minimumSignificantDigits");
+  const bool hasMaxSig = options.contains("maximumSignificantDigits");
+  const bool hasMinFrac = options.contains("minimumFractionDigits");
+  const bool hasMaxFrac = options.contains("maximumFractionDigits");
+  if (hasMinSig || hasMaxSig) {
+    const int minSig = hasMinSig ? intOption(options, "minimumSignificantDigits", 1, 21) : 1;
+    const int maxSig = hasMaxSig ? intOption(options, "maximumSignificantDigits", 1, 21) : 21;
+    if (minSig > maxSig) {
+      throw std::runtime_error("Intl: maximumSignificantDigits is below minimumSignificantDigits");
+    }
+    nf = std::move(nf).precision(icu::number::Precision::minMaxSignificantDigits(minSig, maxSig));
+  } else if (hasMinFrac || hasMaxFrac) {
+    const int minFrac = hasMinFrac ? intOption(options, "minimumFractionDigits", 0, 100)
+                                   : std::min(defaultMinFrac, intOption(options, "maximumFractionDigits", 0, 100));
+    const int maxFrac = hasMaxFrac ? intOption(options, "maximumFractionDigits", 0, 100)
+                                   : std::max(defaultMaxFrac, minFrac);
+    if (minFrac > maxFrac) {
+      throw std::runtime_error("Intl: maximumFractionDigits is below minimumFractionDigits");
+    }
+    nf = std::move(nf).precision(icu::number::Precision::minMaxFraction(minFrac, maxFrac));
+  } else if (allowImplicitDefaultPrecision) {
+    nf = std::move(nf).precision(icu::number::Precision::minMaxFraction(defaultMinFrac, defaultMaxFrac));
+  }
+  return nf;
+}
+
+icu::number::LocalizedNumberFormatter buildNumberFormatter(const icu::Locale& loc, const Json& options) {
+  UErrorCode error = U_ZERO_ERROR;
+  auto nf = icu::number::NumberFormatter::with();
+
+  const auto style = options.value("style", std::string("decimal"));
+  const auto notation = options.value("notation", std::string("standard"));
+  const bool isCompact = (notation == "compact");
+
+  int defaultMinFrac = 0;
+  int defaultMaxFrac = isCompact ? 0 : 3;
+  bool allowImplicitDefaultPrecision = !isCompact;
+
+  if (style == "decimal") {
+    // defaults apply
+  } else if (style == "percent") {
+    nf = std::move(nf).unit(icu::MeasureUnit::getPercent()).scale(icu::number::Scale::powerOfTen(2));
+    defaultMaxFrac = 0;
+  } else if (style == "currency") {
+    if (!options.contains("currency") || !options.at("currency").is_string()) {
+      throw std::runtime_error("Intl: currency is required");
+    }
+    std::string currencyStr = options.at("currency").get<std::string>();
+    if (currencyStr.size() != 3 ||
+        !std::all_of(currencyStr.begin(), currencyStr.end(),
+                     [](unsigned char c) { return std::isalpha(c) != 0; })) {
+      throw std::runtime_error("Intl: invalid currency");
+    }
+    std::transform(currencyStr.begin(), currencyStr.end(), currencyStr.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    const auto currencyU = icu::UnicodeString::fromUTF8(currencyStr);
+    const icu::CurrencyUnit currencyUnit(currencyU.getBuffer(), error);
+    status(error);
+    nf = std::move(nf).unit(currencyUnit);
+
+    const auto currencyDisplay = options.value("currencyDisplay", std::string("symbol"));
+    UNumberUnitWidth width = UNUM_UNIT_WIDTH_SHORT;
+    if (currencyDisplay == "symbol") width = UNUM_UNIT_WIDTH_SHORT;
+    else if (currencyDisplay == "narrowSymbol") width = UNUM_UNIT_WIDTH_NARROW;
+    else if (currencyDisplay == "code") width = UNUM_UNIT_WIDTH_ISO_CODE;
+    else if (currencyDisplay == "name") width = UNUM_UNIT_WIDTH_FULL_NAME;
+    else throw std::runtime_error("Intl: invalid currencyDisplay " + currencyDisplay);
+    nf = std::move(nf).unitWidth(width);
+
+    const int32_t digits = ucurr_getDefaultFractionDigits(currencyUnit.getISOCurrency(), &error);
+    status(error);
+    defaultMinFrac = isCompact ? 0 : std::max<int>(0, digits);
+    defaultMaxFrac = isCompact ? 0 : std::max<int>(0, digits);
+    allowImplicitDefaultPrecision = false;
+  } else if (style == "unit") {
+    if (!options.contains("unit") || !options.at("unit").is_string()) {
+      throw std::runtime_error("Intl: unit is required");
+    }
+    const std::string unitId = options.at("unit").get<std::string>();
+    if (unitId.empty()) throw std::runtime_error("Intl: invalid unit");
+    const icu::MeasureUnit measureUnit =
+        icu::MeasureUnit::forIdentifier(icu::StringPiece(unitId.data(), static_cast<int32_t>(unitId.size())), error);
+    status(error);
+    nf = std::move(nf).unit(measureUnit);
+
+    const auto unitDisplay = options.value("unitDisplay", std::string("short"));
+    UNumberUnitWidth width = UNUM_UNIT_WIDTH_SHORT;
+    if (unitDisplay == "short") width = UNUM_UNIT_WIDTH_SHORT;
+    else if (unitDisplay == "narrow") width = UNUM_UNIT_WIDTH_NARROW;
+    else if (unitDisplay == "long") width = UNUM_UNIT_WIDTH_FULL_NAME;
+    else throw std::runtime_error("Intl: invalid unitDisplay " + unitDisplay);
+    nf = std::move(nf).unitWidth(width);
+  } else {
+    throw std::runtime_error("Intl: unsupported number style " + style);
+  }
+
+  if (notation == "standard") {
+    nf = std::move(nf).notation(icu::number::Notation::simple());
+  } else if (notation == "scientific") {
+    nf = std::move(nf).notation(icu::number::Notation::scientific());
+  } else if (notation == "engineering") {
+    nf = std::move(nf).notation(icu::number::Notation::engineering());
+  } else if (notation == "compact") {
+    const auto compactDisplay = options.value("compactDisplay", std::string("short"));
+    if (compactDisplay == "short") nf = std::move(nf).notation(icu::number::Notation::compactShort());
+    else if (compactDisplay == "long") nf = std::move(nf).notation(icu::number::Notation::compactLong());
+    else throw std::runtime_error("Intl: invalid compactDisplay " + compactDisplay);
+  } else {
+    throw std::runtime_error("Intl: invalid notation " + notation);
+  }
+
+  nf = applyPrecisionAndIntegerWidth(std::move(nf), options, defaultMinFrac, defaultMaxFrac,
+                                     allowImplicitDefaultPrecision);
+
+  UNumberGroupingStrategy groupingStrategy = isCompact ? UNUM_GROUPING_MIN2 : UNUM_GROUPING_AUTO;
+  if (options.contains("useGrouping")) {
+    const auto& grouping = options.at("useGrouping");
+    if (grouping.is_boolean()) {
+      groupingStrategy = grouping.get<bool>() ? UNUM_GROUPING_ON_ALIGNED : UNUM_GROUPING_OFF;
+    } else if (grouping.is_string()) {
+      const auto g = grouping.get<std::string>();
+      if (g == "min2") groupingStrategy = UNUM_GROUPING_MIN2;
+      else if (g == "auto") groupingStrategy = UNUM_GROUPING_AUTO;
+      else if (g == "always") groupingStrategy = UNUM_GROUPING_ON_ALIGNED;
+      else throw std::runtime_error("Intl: invalid useGrouping");
+    } else {
+      throw std::runtime_error("Intl: invalid useGrouping");
+    }
+  }
+  nf = std::move(nf).grouping(groupingStrategy);
+
+  const auto signDisplay = options.value("signDisplay", std::string("auto"));
+  const auto currencySign = options.value("currencySign", std::string("standard"));
+  if (currencySign != "standard" && currencySign != "accounting") {
+    throw std::runtime_error("Intl: invalid currencySign " + currencySign);
+  }
+  const bool accounting = (style == "currency" && currencySign == "accounting");
+  UNumberSignDisplay sign = UNUM_SIGN_AUTO;
+  if (signDisplay == "auto") sign = accounting ? UNUM_SIGN_ACCOUNTING : UNUM_SIGN_AUTO;
+  else if (signDisplay == "always") sign = accounting ? UNUM_SIGN_ACCOUNTING_ALWAYS : UNUM_SIGN_ALWAYS;
+  else if (signDisplay == "never") sign = UNUM_SIGN_NEVER;
+  else if (signDisplay == "exceptZero") sign = accounting ? UNUM_SIGN_ACCOUNTING_EXCEPT_ZERO : UNUM_SIGN_EXCEPT_ZERO;
+  else if (signDisplay == "negative") sign = accounting ? UNUM_SIGN_ACCOUNTING_NEGATIVE : UNUM_SIGN_NEGATIVE;
+  else throw std::runtime_error("Intl: invalid signDisplay " + signDisplay);
+  nf = std::move(nf).sign(sign);
+
+  nf = std::move(nf).roundingMode(parseRoundingMode(options));
+  return std::move(nf).locale(loc);
+}
+
+UPluralType parsePluralType(const std::string& type) {
+  if (type == "cardinal") return UPLURAL_TYPE_CARDINAL;
+  if (type == "ordinal") return UPLURAL_TYPE_ORDINAL;
+  throw std::runtime_error("Intl: invalid plural type " + type);
+}
+}  // namespace
+
 void installIntl(js::Engine& engine, const js::Value& object) {
-  engine.set(object,"number",engine.function("number",3,[](js::Engine& e,const std::vector<js::Value>& args) {
+  engine.set(object, "number", engine.function("number", 3, [](js::Engine& e, const std::vector<js::Value>& args) {
     const auto tag = locale(e.toString(args.at(0)));
     const auto options = Json::parse(e.toString(args.at(1)));
     const auto input = e.toString(args.at(2));
-    const auto style = options.value("style",std::string("decimal"));
-    UNumberFormatStyle formatStyle = UNUM_DECIMAL;
-    if (style == "percent") formatStyle = UNUM_PERCENT;
-    else if (style == "currency") formatStyle = UNUM_CURRENCY;
-    else if (style != "decimal") throw std::runtime_error("Intl: unsupported number style " + style);
+    const auto formatter = buildNumberFormatter(tag, options);
     UErrorCode error = U_ZERO_ERROR;
-    std::unique_ptr<UNumberFormat,decltype(&unum_close)> format(unum_open(formatStyle,nullptr,0,tag.getName(),nullptr,&error),unum_close); status(error);
-    if (style == "currency") {
-      if (!options.contains("currency")) throw std::runtime_error("Intl: currency is required");
-      auto currency = icu::UnicodeString::fromUTF8(options.at("currency").get<std::string>());
-      if (currency.length() != 3) throw std::runtime_error("Intl: invalid currency");
-      unum_setTextAttribute(format.get(),UNUM_CURRENCY_CODE,currency.getBuffer(),currency.length(),&error); status(error);
-    }
-    auto digit = [&](const char* key, UNumberFormatAttribute attr,int lo,int hi) {
-      if (!options.contains(key)) return;
-      int n = options.at(key).get<int>();
-      if (n < lo || n > hi) throw std::runtime_error(std::string("Intl: invalid ") + key);
-      unum_setAttribute(format.get(),attr,n);
-    };
-    if (options.contains("minimumFractionDigits") && !options.contains("maximumFractionDigits")) {
-      const int minimum = options.at("minimumFractionDigits").get<int>();
-      if (minimum > unum_getAttribute(format.get(),UNUM_MAX_FRACTION_DIGITS)) unum_setAttribute(format.get(),UNUM_MAX_FRACTION_DIGITS,minimum);
-    }
-    if (options.contains("minimumFractionDigits") && options.contains("maximumFractionDigits") &&
-        options.at("minimumFractionDigits").get<int>() > options.at("maximumFractionDigits").get<int>()) throw std::runtime_error("Intl: maximumFractionDigits is below minimumFractionDigits");
-    digit("minimumIntegerDigits",UNUM_MIN_INTEGER_DIGITS,1,21);
-    digit("minimumFractionDigits",UNUM_MIN_FRACTION_DIGITS,0,100);
-    digit("maximumFractionDigits",UNUM_MAX_FRACTION_DIGITS,0,100);
-    if (unum_getAttribute(format.get(),UNUM_MIN_FRACTION_DIGITS) > unum_getAttribute(format.get(),UNUM_MAX_FRACTION_DIGITS)) throw std::runtime_error("Intl: maximumFractionDigits is below minimumFractionDigits");
-    if (options.contains("useGrouping")) {
-      const auto& grouping = options.at("useGrouping");
-      if (grouping.is_boolean()) unum_setAttribute(format.get(),UNUM_GROUPING_USED,grouping.get<bool>());
-      else if (grouping == "min2") { unum_setAttribute(format.get(),UNUM_GROUPING_USED,true); unum_setAttribute(format.get(),UNUM_MINIMUM_GROUPING_DIGITS,2); }
-      else if (grouping != "auto" && grouping != "always") throw std::runtime_error("Intl: invalid useGrouping");
-    }
-    unum_setAttribute(format.get(),UNUM_ROUNDING_MODE,UNUM_ROUND_HALFUP);
     const bool special = input == "NaN" || input == "Infinity" || input == "-Infinity";
-    const double value = input == "NaN" ? std::numeric_limits<double>::quiet_NaN() : input == "-Infinity" ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity();
-    auto render = [&](UChar* output,int capacity) {
-      return special ? unum_formatDouble(format.get(),value,output,capacity,nullptr,&error)
-        : unum_formatDecimal(format.get(),input.c_str(),input.size(),output,capacity,nullptr,&error);
-    };
-    int length = render(nullptr,0);
-    if (error == U_BUFFER_OVERFLOW_ERROR) error = U_ZERO_ERROR; status(error);
-    std::vector<UChar> output(length+1);
-    render(output.data(),output.size()); status(error);
-    std::string result; icu::UnicodeString(output.data(),length).toUTF8String(result);
+    icu::number::FormattedNumber formatted;
+    if (special) {
+      const double value = input == "NaN"         ? std::numeric_limits<double>::quiet_NaN()
+                           : input == "-Infinity" ? -std::numeric_limits<double>::infinity()
+                                                  : std::numeric_limits<double>::infinity();
+      formatted = formatter.formatDouble(value, error);
+    } else {
+      formatted = formatter.formatDecimal(icu::StringPiece(input.data(), static_cast<int32_t>(input.size())), error);
+    }
+    status(error);
+    const icu::UnicodeString text = formatted.toString(error);
+    status(error);
+    std::string result;
+    text.toUTF8String(result);
     return e.string(result);
   }));
+  engine.set(object, "segment", engine.function("segment", 3, [](js::Engine& e, const std::vector<js::Value>& args) {
+    const auto tag = locale(e.toString(args.at(0)));
+    const auto granularity = e.toString(args.at(1));
+    const auto input = e.toString(args.at(2));
+    UErrorCode error = U_ZERO_ERROR;
+    std::unique_ptr<icu::BreakIterator> bi;
+    if (granularity == "grapheme") {
+      bi.reset(icu::BreakIterator::createCharacterInstance(tag, error));
+    } else if (granularity == "word") {
+      bi.reset(icu::BreakIterator::createWordInstance(tag, error));
+    } else if (granularity == "sentence") {
+      bi.reset(icu::BreakIterator::createSentenceInstance(tag, error));
+    } else {
+      throw std::runtime_error("Intl: invalid granularity " + granularity);
+    }
+    status(error);
+    const auto text = icu::UnicodeString::fromUTF8(input);
+    bi->setText(text);
+    const bool checkWordLike = (granularity == "word");
+    js::Value out = e.array();
+    size_t idx = 0;
+    int32_t start = bi->first();
+    for (int32_t end = bi->next(); end != icu::BreakIterator::DONE; start = end, end = bi->next()) {
+      const int wordLike = checkWordLike && bi->getRuleStatus() >= UBRK_WORD_NONE_LIMIT ? 1 : 0;
+      e.setIndex(out, idx++, e.number(static_cast<double>(start)));
+      e.setIndex(out, idx++, e.number(static_cast<double>(end)));
+      e.setIndex(out, idx++, e.number(static_cast<double>(wordLike)));
+    }
+    return out;
+  }));
+  engine.set(object, "plural", engine.function("plural", 3, [](js::Engine& e, const std::vector<js::Value>& args) {
+    const auto tag = locale(e.toString(args.at(0)));
+    const auto options = Json::parse(e.toString(args.at(1)));
+    const auto input = e.toString(args.at(2));
+    const UPluralType pluralType = parsePluralType(options.value("type", std::string("cardinal")));
+    auto nf = applyPrecisionAndIntegerWidth(icu::number::NumberFormatter::with(), options, 0, 3, true);
+    nf = std::move(nf).roundingMode(parseRoundingMode(options));
+    const auto formatter = std::move(nf).locale(tag);
+    UErrorCode error = U_ZERO_ERROR;
+    std::unique_ptr<icu::PluralRules> rules(icu::PluralRules::forLocale(tag, pluralType, error));
+    status(error);
+    if (input == "NaN" || input == "Infinity" || input == "-Infinity") {
+      return e.string("other");
+    }
+    const auto formatted =
+        formatter.formatDecimal(icu::StringPiece(input.data(), static_cast<int32_t>(input.size())), error);
+    status(error);
+    const icu::UnicodeString keyword = rules->select(formatted, error);
+    status(error);
+    std::string result;
+    keyword.toUTF8String(result);
+    return e.string(result);
+  }));
+  engine.set(object, "pluralCategories",
+             engine.function("pluralCategories", 2, [](js::Engine& e, const std::vector<js::Value>& args) {
+               const auto tag = locale(e.toString(args.at(0)));
+               const UPluralType pluralType = parsePluralType(e.toString(args.at(1)));
+               UErrorCode error = U_ZERO_ERROR;
+               std::unique_ptr<icu::PluralRules> rules(icu::PluralRules::forLocale(tag, pluralType, error));
+               status(error);
+               std::unique_ptr<icu::StringEnumeration> keywords(rules->getKeywords(error));
+               status(error);
+               std::set<std::string> present;
+               while (const char* kw = keywords->next(nullptr, error)) {
+                 status(error);
+                 present.emplace(kw);
+               }
+               status(error);
+               js::Value out = e.array();
+               size_t idx = 0;
+               for (const char* cat : {"zero", "one", "two", "few", "many", "other"}) {
+                 if (present.contains(cat)) e.setIndex(out, idx++, e.string(cat));
+               }
+               return out;
+             }));
   engine.set(object,"date",engine.function("date",3,[](js::Engine& e,const std::vector<js::Value>& args) {
     const auto tag = locale(e.toString(args.at(0)));
     const auto options = Json::parse(e.toString(args.at(1)));

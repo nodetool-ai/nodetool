@@ -1443,6 +1443,19 @@ std::string GraphRunner::unsupportedReason(const std::string& graphJson) const {
     return impl_->error.empty() ? "The local graph runner is loading"
                                 : "The local graph runner failed to load: " + impl_->error;
   }
+  const bool pythonGranted =
+      impl_->options.context.binaryAsyncOperations.contains("python:connect") ||
+      impl_->options.context.asyncOperations.contains("python:connect") ||
+      impl_->options.context.operations.contains("python:connect");
+  auto isPythonNodeType = [](std::string_view type) -> bool {
+    const std::string_view stripped =
+        type.starts_with("nodetool.nodes.") ? type.substr(15) : type;
+    auto matches = [&](std::string_view ns) {
+      return stripped == ns ||
+             (stripped.size() > ns.size() && stripped.starts_with(ns) && stripped[ns.size()] == '.');
+    };
+    return matches("mlx") || matches("huggingface");
+  };
   // normalizeGraph prunes editor-only nodes and the edges that touch them.
   std::set<std::string> pruned;
   for (const auto& node : graph["nodes"]) {
@@ -1454,6 +1467,9 @@ std::string GraphRunner::unsupportedReason(const std::string& graphJson) const {
     }
     if (!impl_->runnable.count(type)) {
       const auto missing = impl_->unavailable.find(type);
+      if (missing == impl_->unavailable.end() && pythonGranted && isPythonNodeType(type)) {
+        continue;
+      }
       return "Node type " + type + " does not run locally" +
              (missing == impl_->unavailable.end() ? "" : ": it needs " + missing->second);
     }

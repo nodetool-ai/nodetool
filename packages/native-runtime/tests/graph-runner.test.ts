@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   benchGraphRunnerLoad,
   buildGraphRunnerRunArgs,
+  checkCanRunGraph,
   compileGuestBundle,
   GraphRunnerError,
   isGraphRunnerAvailable,
@@ -156,6 +157,32 @@ describe("graph-runner argument builder and parsers", () => {
     expect(() =>
       buildGraphRunnerRunArgs({ graphPath: "/g.json", repeat: 0 })
     ).toThrow(/repeat/);
+    expect(() =>
+      buildGraphRunnerRunArgs({ graphPath: "/g.json", pythonWorkerUrl: "   " })
+    ).toThrow(/pythonWorkerUrl/);
+    expect(() =>
+      buildGraphRunnerRunArgs({ graphPath: "/g.json", pythonWorkerToken: "" })
+    ).toThrow(/pythonWorkerToken/);
+    expect(() =>
+      buildGraphRunnerRunArgs({ graphPath: "/g.json", pythonWorkerCmd: "\t\n" })
+    ).toThrow(/pythonWorkerCmd/);
+  });
+
+  it("forwards trimmed Python worker flags in buildGraphRunnerRunArgs", () => {
+    const args = buildGraphRunnerRunArgs({
+      graphPath: "/work/graph.json",
+      pythonWorkerUrl: "  wss://worker.example.test/ws  ",
+      pythonWorkerToken: "  secret-py-tok-123  ",
+      pythonWorkerCmd: "  /opt/venv/bin/python -m nodetool.worker --stdio  "
+    });
+    expect(args).toContain("--python-worker-url");
+    expect(args[args.indexOf("--python-worker-url") + 1]).toBe("wss://worker.example.test/ws");
+    expect(args).toContain("--python-worker-token");
+    expect(args[args.indexOf("--python-worker-token") + 1]).toBe("secret-py-tok-123");
+    expect(args).toContain("--python-worker-cmd");
+    expect(args[args.indexOf("--python-worker-cmd") + 1]).toBe(
+      "/opt/venv/bin/python -m nodetool.worker --stdio"
+    );
   });
 
   it("parses NDJSON processing messages and extracts summary outputs and errors", () => {
@@ -1186,5 +1213,406 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       runnerPath: "/explicit/env-runner",
       guestBundle: "/explicit/env-guest.js"
     });
+  });
+
+  it("F2: forwards Python worker flags to subprocess and redacts pythonWorkerToken in handle.args, stderr, and errors", async () => {
+    const captureDir = await makeTempDir("native-runtime-py-worker-");
+    const captureFile = join(captureDir, "captured.json");
+    const secretToken = "py-worker-top-secret-token-987654";
+
+    const okStub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const args = process.argv.slice(2);
+      const flag = (name) => {
+        const idx = args.indexOf(name);
+        return idx >= 0 ? args[idx + 1] : null;
+      };
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        url: flag("--python-worker-url"),
+        token: flag("--python-worker-token"),
+        cmd: flag("--python-worker-cmd")
+      }));
+      process.stderr.write("diag leak " + flag("--python-worker-token") + "\\n");
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const stderrLines: string[] = [];
+    const handle = await startGraphRun({
+      binary: okStub.runner,
+      graph: { nodes: [], edges: [] },
+      pythonWorkerUrl: "wss://py.example.test/ws",
+      pythonWorkerToken: secretToken,
+      pythonWorkerCmd: "/usr/bin/python3",
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      onStderrLine: (line) => stderrLines.push(line)
+    });
+
+    expect(handle.args).toContain("--python-worker-url");
+    expect(handle.args).toContain("--python-worker-cmd");
+    expect(handle.args).toContain("--python-worker-token");
+    expect(handle.args[handle.args.indexOf("--python-worker-token") + 1]).toBe("[REDACTED]");
+    expect(handle.args).not.toContain(secretToken);
+
+    const okResult = await handle.result;
+    expect(okResult.status).toBe("completed");
+    expect(okResult.stderr).toContain("[REDACTED]");
+    expect(okResult.stderr).not.toContain(secretToken);
+    expect(stderrLines).toEqual(["diag leak [REDACTED]"]);
+
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      url: "wss://py.example.test/ws",
+      token: secretToken,
+      cmd: "/usr/bin/python3"
+    });
+
+    const failStub = await createNodeStubRunner(`
+      const args = process.argv.slice(2);
+      const idx = args.indexOf("--python-worker-token");
+      const tok = idx >= 0 ? args[idx + 1] : "";
+      process.stderr.write("auth failed for token=" + tok + "\\n");
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "failed",
+        error: "worker rejected token=" + tok
+      }) + "\\n");
+      process.exit(1);
+    `);
+
+    const failResult = await runGraph({
+      binary: failStub.runner,
+      graph: { nodes: [], edges: [] },
+      pythonWorkerUrl: "wss://py.example.test/ws",
+      pythonWorkerToken: secretToken,
+      noDaemon: true,
+      env: { PATH: process.env.PATH }
+    });
+    expect(failResult.status).toBe("failed");
+    expect(failResult.error).toContain("[REDACTED]");
+    expect(failResult.error).not.toContain(secretToken);
+    expect(failResult.stderr).not.toContain(secretToken);
+
+    const usageStub = await createNodeStubRunner(`
+      const args = process.argv.slice(2);
+      const idx = args.indexOf("--python-worker-token");
+      const tok = idx >= 0 ? args[idx + 1] : "";
+      process.stderr.write("bad arg value " + tok + "\\n");
+      process.exit(2);
+    `);
+
+    let caughtUsage: unknown = null;
+    try {
+      await runGraph({
+        binary: usageStub.runner,
+        graph: { nodes: [], edges: [] },
+        pythonWorkerToken: secretToken,
+        noDaemon: true,
+        env: { PATH: process.env.PATH }
+      });
+    } catch (error) {
+      caughtUsage = error;
+    }
+    expect(caughtUsage).toBeInstanceOf(GraphRunnerError);
+    const usageErr = caughtUsage as GraphRunnerError;
+    expect(usageErr.code).toBe("usage_error");
+    expect(usageErr.message).toContain("[REDACTED]");
+    expect(usageErr.message).not.toContain(secretToken);
+    expect(usageErr.stderr).not.toContain(secretToken);
+  });
+
+  it("emits --control-stdin and --exit-on-stdin-close when requested", () => {
+    const args = buildGraphRunnerRunArgs({
+      graphPath: "/work/graph.json",
+      controlStdin: true,
+      exitOnStdinClose: true
+    });
+    expect(args).toContain("--control-stdin");
+    expect(args).toContain("--exit-on-stdin-close");
+
+    const plain = buildGraphRunnerRunArgs({ graphPath: "/work/graph.json" });
+    expect(plain).not.toContain("--control-stdin");
+    expect(plain).not.toContain("--exit-on-stdin-close");
+  });
+
+  it("supports controlStdin updateNodeProperties, sendCancel, and cooperative cancel before SIGTERM", async () => {
+    const captureDir = await makeTempDir("native-runtime-control-stdin-");
+    const captureFile = join(captureDir, "commands.json");
+    const controlStub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const readline = require("node:readline");
+      const received = [];
+      let gotSigterm = false;
+      process.on("SIGTERM", () => {
+        gotSigterm = true;
+        fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({ received, gotSigterm }));
+        process.exit(1);
+      });
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "running", job_id: "j-ctrl" }) + "\\n");
+      const rl = readline.createInterface({ input: process.stdin });
+      rl.on("line", (line) => {
+        const cmd = JSON.parse(line);
+        received.push(cmd);
+        if (cmd.type === "update_node_properties") {
+          process.stdout.write(JSON.stringify({
+            type: "node_update",
+            node_id: cmd.node_id,
+            status: "running",
+            properties: cmd.properties
+          }) + "\\n");
+        } else if (cmd.type === "cancel") {
+          fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({ received, gotSigterm }));
+          process.stdout.write(JSON.stringify({ type: "job_update", status: "cancelled", job_id: "j-ctrl" }) + "\\n");
+          process.exit(1);
+        }
+      });
+    `);
+
+    const messages: GraphRunnerMessage[] = [];
+    let onRunningResolve: (() => void) | undefined;
+    const runningSeen = new Promise<void>((resolve) => {
+      onRunningResolve = resolve;
+    });
+    let onUpdateResolve: (() => void) | undefined;
+    const updateSeen = new Promise<void>((resolve) => {
+      onUpdateResolve = resolve;
+    });
+
+    const handle = await startGraphRun({
+      binary: controlStub.runner,
+      graph: { nodes: [{ id: "synth-1", type: "nodetool.audio.Oscillator" }], edges: [] },
+      controlStdin: true,
+      exitOnStdinClose: true,
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      onMessage: (msg) => {
+        messages.push(msg);
+        if (msg.type === "job_update" && msg.status === "running") {
+          onRunningResolve?.();
+        }
+        if (msg.type === "node_update" && msg.node_id === "synth-1") {
+          onUpdateResolve?.();
+        }
+      }
+    });
+
+    expect(handle.args).toContain("--control-stdin");
+    expect(handle.args).toContain("--exit-on-stdin-close");
+
+    await runningSeen;
+    expect(handle.updateNodeProperties("synth-1", { frequency: 880, gain: 0.5 })).toBe(true);
+    await updateSeen;
+
+    // Cooperative cancel writes {"type":"cancel"} before SIGTERM fallback.
+    await handle.cancel(1_000);
+    const result = await handle.result;
+    expect(result.status).toBe("cancelled");
+
+    // Once exited, control writes return false safely.
+    expect(handle.updateNodeProperties("synth-1", { frequency: 440 })).toBe(false);
+    expect(handle.sendCancel()).toBe(false);
+
+    const captured = JSON.parse(await readFile(captureFile, "utf8")) as {
+      received: Array<Record<string, unknown>>;
+      gotSigterm: boolean;
+    };
+    expect(captured.gotSigterm).toBe(false);
+    expect(captured.received).toEqual([
+      {
+        type: "update_node_properties",
+        node_id: "synth-1",
+        properties: { frequency: 880, gain: 0.5 }
+      },
+      { type: "cancel" }
+    ]);
+
+    // When controlStdin is false, updateNodeProperties and sendCancel return false.
+    const plainStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+    const plainHandle = await startGraphRun({
+      binary: plainStub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      env: { PATH: process.env.PATH }
+    });
+    expect(plainHandle.updateNodeProperties("n1", { a: 1 })).toBe(false);
+    expect(plainHandle.sendCancel()).toBe(false);
+    await plainHandle.result;
+
+    // Explicit sendCancel() stops a cooperative child directly.
+    const cancelOnlyCapture = join(captureDir, "send-cancel.json");
+    const cancelOnlyStub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const readline = require("node:readline");
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "running" }) + "\\n");
+      const rl = readline.createInterface({ input: process.stdin });
+      rl.on("line", (line) => {
+        const cmd = JSON.parse(line);
+        if (cmd.type === "cancel") {
+          fs.writeFileSync(${JSON.stringify(cancelOnlyCapture)}, JSON.stringify(cmd));
+          process.stdout.write(JSON.stringify({ type: "job_update", status: "cancelled" }) + "\\n");
+          process.exit(1);
+        }
+      });
+    `);
+    let onCancelStubReady: (() => void) | undefined;
+    const cancelStubReady = new Promise<void>((resolve) => {
+      onCancelStubReady = resolve;
+    });
+    const cancelHandle = await startGraphRun({
+      binary: cancelOnlyStub.runner,
+      graph: { nodes: [], edges: [] },
+      controlStdin: true,
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      onMessage: () => onCancelStubReady?.()
+    });
+    await cancelStubReady;
+    expect(cancelHandle.sendCancel()).toBe(true);
+    const sendCancelRes = await cancelHandle.result;
+    expect(sendCancelRes.status).toBe("cancelled");
+    expect(JSON.parse(await readFile(cancelOnlyCapture, "utf8"))).toEqual({ type: "cancel" });
+
+    // If a child ignores stdin cancel, handle.cancel() falls back to SIGTERM.
+    const ignoringStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "running" }) + "\\n");
+      setInterval(() => {}, 1000);
+    `);
+    let onIgnoreReady: (() => void) | undefined;
+    const ignoreReady = new Promise<void>((resolve) => {
+      onIgnoreReady = resolve;
+    });
+    const ignoreHandle = await startGraphRun({
+      binary: ignoringStub.runner,
+      graph: { nodes: [], edges: [] },
+      controlStdin: true,
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      onMessage: () => onIgnoreReady?.()
+    });
+    await ignoreReady;
+    await ignoreHandle.cancel(80);
+    const ignoreRes = await ignoreHandle.result;
+    expect(ignoreRes.status).toBe("cancelled");
+  });
+
+  it("checks graph eligibility via checkCanRunGraph with grants, 0o600 temp cleanup, and redaction", async () => {
+    const captureDir = await makeTempDir("native-runtime-check-can-run-");
+    const captureFile = join(captureDir, "check-captured.json");
+    const secretToken = "py-check-token-xyz987";
+    const apiSecret = "sk-check-secret-abc321";
+
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const args = process.argv.slice(2);
+      const flag = (name) => {
+        const idx = args.indexOf(name);
+        return idx >= 0 ? args[idx + 1] : null;
+      };
+      const graphPath = flag("--graph");
+      const secretsPath = flag("--secrets");
+      const graphMode = graphPath ? (fs.statSync(graphPath).mode & 0o777) : null;
+      const secretsMode = secretsPath ? (fs.statSync(secretsPath).mode & 0o777) : null;
+      const graph = JSON.parse(fs.readFileSync(graphPath, "utf8"));
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        args,
+        graphPath,
+        secretsPath,
+        graphMode,
+        secretsMode
+      }));
+      const unsupported = graph.nodes.find((n) => n.type === "server.OnlyNode");
+      if (unsupported) {
+        process.stdout.write(JSON.stringify({
+          can_run: false,
+          reason: "Node type server.OnlyNode does not run locally"
+        }) + "\\n");
+        process.exit(0);
+      }
+      if (graph.nodes.some((n) => n.type === "crash.Node")) {
+        process.stderr.write("bundle failed with token=" + flag("--python-worker-token") + " secret=${apiSecret}\\n");
+        process.exit(1);
+      }
+      process.stdout.write(JSON.stringify({ can_run: true, reason: "" }) + "\\n");
+      process.exit(0);
+    `);
+
+    const ok = await checkCanRunGraph({
+      binary: stub.runner,
+      graph: { nodes: [{ id: "n1", type: "nodetool.text.Concat" }], edges: [] },
+      userId: "1",
+      noDaemon: true,
+      sqliteDir: "/tmp/sqlite",
+      workspaceDir: "/tmp/ws",
+      assetDir: "/tmp/assets",
+      allowHttp: true,
+      media: true,
+      pythonWorkerUrl: "wss://py.local/ws",
+      pythonWorkerToken: secretToken,
+      pythonWorkerCmd: "/usr/bin/python3",
+      secrets: { API_KEY: apiSecret },
+      env: { PATH: process.env.PATH }
+    });
+    expect(ok).toEqual({ canRun: true, reason: "" });
+
+    const captured = JSON.parse(await readFile(captureFile, "utf8")) as {
+      args: string[];
+      graphPath: string;
+      secretsPath: string;
+      graphMode: number;
+      secretsMode: number;
+    };
+    expect(captured.args.slice(0, 2)).toEqual(["run", "--check-only"]);
+    expect(captured.args).toContain("--bundle");
+    expect(captured.args).toContain("--graph");
+    expect(captured.args).toContain("--user");
+    expect(captured.args).toContain("--no-daemon");
+    expect(captured.args).toContain("--sqlite-dir");
+    expect(captured.args).toContain("--workspace");
+    expect(captured.args).toContain("--asset-dir");
+    expect(captured.args).toContain("--allow-http");
+    expect(captured.args).toContain("--allow-media");
+    expect(captured.args).toContain("--python-worker-url");
+    expect(captured.args).toContain("--python-worker-token");
+    expect(captured.args).toContain("--python-worker-cmd");
+    expect(captured.args).not.toContain("--job-summary");
+    expect(captured.args).not.toContain("--control-stdin");
+    expect(captured.graphMode).toBe(0o600);
+    expect(captured.secretsMode).toBe(0o600);
+    expect(existsSync(captured.graphPath)).toBe(false);
+    expect(existsSync(captured.secretsPath)).toBe(false);
+
+    const ineligible = await checkCanRunGraph({
+      binary: stub.runner,
+      graph: { nodes: [{ id: "n1", type: "server.OnlyNode" }], edges: [] },
+      noDaemon: true,
+      env: { PATH: process.env.PATH }
+    });
+    expect(ineligible).toEqual({
+      canRun: false,
+      reason: "Node type server.OnlyNode does not run locally"
+    });
+
+    let caughtCrash: unknown = null;
+    try {
+      await checkCanRunGraph({
+        binary: stub.runner,
+        graph: { nodes: [{ id: "n1", type: "crash.Node" }], edges: [] },
+        pythonWorkerToken: secretToken,
+        secrets: { API_KEY: apiSecret },
+        noDaemon: true,
+        env: { PATH: process.env.PATH }
+      });
+    } catch (error) {
+      caughtCrash = error;
+    }
+    expect(caughtCrash).toBeInstanceOf(GraphRunnerError);
+    const crashErr = caughtCrash as GraphRunnerError;
+    expect(crashErr.code).toBe("protocol_error");
+    expect(crashErr.message).toContain("[REDACTED]");
+    expect(crashErr.message).not.toContain(secretToken);
+    expect(crashErr.message).not.toContain(apiSecret);
+    expect(crashErr.stderr).not.toContain(secretToken);
+    expect(crashErr.stderr).not.toContain(apiSecret);
   });
 });

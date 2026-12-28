@@ -101,6 +101,10 @@ import { releaseBlockedReason } from "../lib/app-deployment-service.js";
 import { autoSaveAssets, primaryTextOutputName } from "./asset-autosave.js";
 import { createRuntimeContext } from "./model-interfaces.js";
 import { createAppRunFold } from "./app-run-fold.js";
+import {
+  tryCreateNativeGraphSession,
+  type ActiveJobSession
+} from "./native-graph-session.js";
 import { formatSanitizedError, sanitizeLargeText } from "./sanitize.js";
 import { createLogger } from "@nodetool-ai/config";
 import type { ClientSession } from "./client-session.js";
@@ -206,7 +210,7 @@ export interface ActiveJob {
   jobId: string;
   workflowId: string | null;
   context: ProcessingContext;
-  session: ExecutionSession;
+  session: ActiveJobSession;
   graph: HydratedGraphData;
   finished: boolean;
   status: "running" | "completed" | "failed" | "cancelled";
@@ -2192,15 +2196,39 @@ export class JobExecutionManager {
       await this.emitStartingCancellation(starting, appRun?.id);
       return;
     }
-    let session: ExecutionSession;
+    let session: ActiveJobSession;
     try {
-      session = await JobExecutionManager.raceStartupWithSignal(
-        ExecutionSession.create(sessionOptions),
+      const nativeSession = await JobExecutionManager.raceStartupWithSignal(
+        tryCreateNativeGraphSession({
+          graph,
+          context,
+          workspace,
+          userId,
+          jobId,
+          workflowId,
+          projectId,
+          params: req.params ?? {},
+          triggerEvent: req.trigger_event ?? null,
+          supervise: req.supervise,
+          appSession: this.session.appSession,
+          signal: starting.controller.signal
+        }),
         starting.controller.signal,
         (lateSession) => {
-          lateSession.cancel();
+          lateSession?.cancel();
         }
       );
+      if (nativeSession) {
+        session = nativeSession;
+      } else {
+        session = await JobExecutionManager.raceStartupWithSignal(
+          ExecutionSession.create(sessionOptions),
+          starting.controller.signal,
+          (lateSession) => {
+            lateSession.cancel();
+          }
+        );
+      }
     } catch (err) {
       if (starting.cancelled) {
         await finishAppTrace?.("cancelled");
@@ -2418,6 +2446,7 @@ export class JobExecutionManager {
       // A DB-only cancel (tRPC `jobs.cancel`) can finalize the row as cancelled
       // while the job is still executing in memory. Don't overwrite that with a
       // completed/failed status when the in-flight run finishes.
+      const measuredCost = this.runMeasuredCost(active);
       if (job) {
         if (job.status !== "cancelled") {
           if (active.status === "completed") {
@@ -2443,9 +2472,21 @@ export class JobExecutionManager {
           } else if (active.status === "cancelled") {
             job.markCancelled();
           }
+          job.cost = measuredCost;
+          if (typeof job.saveIfActive === "function") {
+            const saved = await job.saveIfActive();
+            const reloadedStatus = (job as Job).status;
+            if (!saved && reloadedStatus === "cancelled" && measuredCost !== null) {
+              job.cost = measuredCost;
+              await job.save();
+            }
+          } else {
+            await job.save();
+          }
+        } else if (measuredCost !== null) {
+          job.cost = measuredCost;
+          await job.save();
         }
-        job.cost = this.runMeasuredCost(active);
-        await job.save();
       }
     } catch (error) {
       this.session.logError("job persistence (final status) failed", error);
