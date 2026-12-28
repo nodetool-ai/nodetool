@@ -64,6 +64,9 @@ endif()
 if(NOT TARGET nodetool_entities)
     add_subdirectory(../entities entities)
 endif()
+if(NOT TARGET nodetool_qt_qml_json)
+    add_subdirectory(../qt-json ${CMAKE_CURRENT_BINARY_DIR}/qt-json)
+endif()
 # The C++ interfaces that editor QML components take as required properties,
 # with what they need and nothing of the editor window. A component test links
 # these, node_editor_qml and the UI primitives only.
@@ -104,7 +107,7 @@ add_library(node_editor_interfaces STATIC
 target_include_directories(node_editor_interfaces PUBLIC src)
 # nodetool_media_library for AssetLibrary, the Library panel's model.
 # node_editor_host for the panels that read through EditorHost (A2).
-target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema nodetool_output_values nodetool_media nodetool_media_library nodetool_workers nodetool_account_qt nodetool_project_folder_host nodetool_activity Qt6::Core Qt6::Gui)
+target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema nodetool_output_values nodetool_media nodetool_media_library nodetool_workers nodetool_account_qt nodetool_project_folder_host nodetool_activity nodetool_qt_qml_json Qt6::Core Qt6::Gui)
 # QML_FOREIGN in the module and qmllint read these types from the metatypes.
 qt_extract_metatypes(node_editor_interfaces)
 # The editor's QML as the NodeTool.NodeEditor module, compiled by qmlcachegen.
@@ -384,9 +387,6 @@ if(APPLE)
 endif()
 include(cmake/CodeInference.cmake)
 node_editor_ensure_optimistic_session()
-if(NOT TARGET nodetool_qt_qml_json)
-    add_subdirectory(../qt-json ${CMAKE_CURRENT_BINARY_DIR}/qt-json)
-endif()
 target_link_libraries(node_editor_core PUBLIC node_editor_run node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host nodetool_workflow_core node_editor_optimistic_session nodetool_qt_qml_json)
 target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_picker_host nodetool_model_pickerplugin nodetool_media nodetool_mediaplugin nodetool_entities nodetool_entitiesplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_run_trace nodetool_run_traceplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin nodetool_output_views nodetool_output_viewsplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Multimedia)
 qt_add_executable(nodetool-node-editor src/main.cpp)
