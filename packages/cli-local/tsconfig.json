@@ -24,6 +24,9 @@
     },
     {
       "path": "../daemon-client"
+    },
+    {
+      "path": "../native-services"
     }
   ]
 }

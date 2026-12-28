@@ -128,7 +128,7 @@ import {
 import {
   DaemonCapability,
   DaemonClient,
-  daemonBinary
+  hasDaemonBinaryOrThrow
 } from "@nodetool-ai/daemon-client";
 import {
   getSecret,
@@ -1564,7 +1564,7 @@ async function initializeDatabaseAndServices(
     enforceAuth,
     apiUserIds: configuredApiUsers,
     daemonEnv: process.env["NODETOOL_DAEMON"],
-    hasDaemonBinary: !postgresDatabaseUrl && daemonBinary() !== null
+    hasDaemonBinary: () => hasDaemonBinaryOrThrow()
   });
 
   if (backendDecision.backend === "postgres" && postgresDatabaseUrl) {
@@ -3598,6 +3598,7 @@ await app.register(websocketPlugin, {
   sdkLiveRunnerRegistry,
   frontendRendererRegistry,
   workerManager,
+  enforceAuth,
   getPythonBridgeReady,
   ensurePythonBridge: async () => {
     if (getPythonBridgeReady()) {

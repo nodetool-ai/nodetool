@@ -152,6 +152,7 @@ fs::path makeDummyGraphRunner(const fs::path& dir, const std::string& baseName) 
         require(static_cast<bool>(out), "failed to write guest.js in " + dir.string());
         out << "// dummy guest bundle for trigger tests\n";
     }
+    fs::create_directories(dir / "guest.assets");
     return runner;
 }
 
@@ -161,13 +162,27 @@ void testCronAndTimezones() {
     require(triggers::cronExprError("60 8 * * *").has_value(), "minute 60 rejected");
     require(triggers::cronExprError("*/0 * * * *").has_value(), "zero step rejected");
     require(!triggers::cronTimezoneError("UTC").has_value(), "UTC tz valid");
+    require(!triggers::cronTimezoneError("Z").has_value(), "Z tz valid");
     require(triggers::cronTimezoneError("Mars/Olympus_Mons").has_value(), "bogus tz rejected");
+
+    // Invalid timezone names must never accumulate in the static timezone cache (u09-04).
+    const std::size_t cacheBeforeInvalid = triggers::detail::cachedTimeZoneCountForTest();
+    for (int i = 0; i < 2000; ++i) {
+        const std::string bogus = "Invalid/Zone_" + std::to_string(i);
+        require(triggers::cronTimezoneError(bogus).has_value(), "bogus tz rejected in loop");
+    }
+    require(triggers::detail::cachedTimeZoneCountForTest() == cacheBeforeInvalid,
+            "invalid timezones must not grow timezone cache");
 
     const auto fri = mustIso("2026-01-02T08:00:00.000Z");
     const auto mon = triggers::nextCronFireMs("0 8 * * 1-5", "UTC", fri);
     require(mon.has_value(), "weekday cron next fire");
     require(triggers::isoFromMs(*mon) == "2026-01-05T08:00:00.000Z", "expected Monday 08:00Z, got " + triggers::isoFromMs(*mon));
 
+#if defined(_WIN32)
+    require(!triggers::cronTimezoneError("Europe/Berlin").has_value(), "Windows tzdb resolves Europe/Berlin");
+    require(!triggers::cronTimezoneError("America/New_York").has_value(), "Windows tzdb resolves America/New_York");
+#endif
     if (!triggers::cronTimezoneError("Europe/Berlin").has_value()) {
         const auto janAfter = mustIso("2026-01-10T06:00:00.000Z");
         const auto janFire = triggers::nextCronFireMs("0 8 * * *", "Europe/Berlin", janAfter);
@@ -189,6 +204,13 @@ void testCronAndTimezones() {
             require(nyWild.has_value() && triggers::isoFromMs(*nyWild) == "2026-03-08T07:30:00.000Z",
                     "NY spring-forward wildcard :30 skips missing 02:30 to 03:30 EDT (07:30Z), got " +
                         (nyWild ? triggers::isoFromMs(*nyWild) : "nullopt"));
+        }
+
+        if (!triggers::cronTimezoneError("Asia/Tokyo").has_value()) {
+            const auto tokyoAfter = mustIso("2026-05-01T22:00:00.000Z");
+            const auto tokyoFire = triggers::nextCronFireMs("0 8 * * *", "Asia/Tokyo", tokyoAfter);
+            require(tokyoFire.has_value() && triggers::isoFromMs(*tokyoFire) == "2026-05-01T23:00:00.000Z",
+                    "Tokyo 08:00 JST = 23:00Z prior day, got " + (tokyoFire ? triggers::isoFromMs(*tokyoFire) : "nullopt"));
         }
     }
 
@@ -661,8 +683,18 @@ void testRestartAndCrashRecoveryNoEditor() {
             std::ofstream out(f.work / "guest.js", std::ios::binary | std::ios::trunc);
             out << "// test guest bundle\n";
         }
+        // ASTRA2-7: guest.js without sibling guest.assets/ directory must still hide triggers.v1.
+        {
+            auto incomplete = connect(f.database, "1", {"--idle-timeout-ms", "2000", "--graph-runner", bundledRunner.string()});
+            require(!incomplete->supports(wire::capability::kTriggers),
+                    "ASTRA2-7: graph-runner with guest.js missing guest.assets/ hides triggers.v1");
+            close(incomplete);
+            stopDaemon(f.database);
+        }
+        fs::create_directories(f.work / "guest.assets");
         auto client = connect(f.database, "1", {"--idle-timeout-ms", "2000", "--graph-runner", bundledRunner.string()});
-        require(client->supports(wire::capability::kTriggers), "T13-6: graph-runner with sibling guest.js advertises triggers.v1");
+        require(client->supports(wire::capability::kTriggers),
+                "T13-6/ASTRA2-7: graph-runner with sibling guest.js and guest.assets/ advertises triggers.v1");
         close(client);
         finish(f);
     }
@@ -704,6 +736,7 @@ void testRestartAndCrashRecoveryNoEditor() {
             std::ofstream out(f.work / "guest.js", std::ios::binary | std::ios::trunc);
             out << "// test guest bundle\n";
         }
+        fs::create_directories(f.work / "guest.assets");
 
         auto client = connect(f.database, "1",
                               {"--idle-timeout-ms", "5000", "--trigger-sweep-ms", "150", "--graph-runner", fakeRunner.string()});
@@ -971,6 +1004,7 @@ void testOrphanRunnerCrashReconciliation() {
         std::ofstream out(f.dir / "guest.js", std::ios::binary | std::ios::trunc);
         out << "// test guest bundle\n";
     }
+    fs::create_directories(f.dir / "guest.assets");
 
     auto client = connect(f.database, "1",
                           {"--idle-timeout-ms", "15000", "--trigger-sweep-ms", "200", "--graph-runner", fakeRunner.string()});
@@ -1097,6 +1131,7 @@ void testMultiOwnerTriggers() {
         std::ofstream out(f.dir / "guest.js", std::ios::binary | std::ios::trunc);
         out << "// test guest bundle\n";
     }
+    fs::create_directories(f.dir / "guest.assets");
 
     auto alice = connect(f.database, "alice",
                          {"--idle-timeout-ms", "15000", "--trigger-sweep-ms", "150", "--graph-runner", fakeRunner.string()});

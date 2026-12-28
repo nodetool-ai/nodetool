@@ -74,7 +74,13 @@ import {
   resolveProjectId,
   resolveReadProjectId
 } from "./project-scope.js";
-import { storageRoutePathOfUrl } from "./storage-reference.js";
+import {
+  isSandboxStorageKey,
+  isStorageReference,
+  ownedStorageReference,
+  storageKeyOf,
+  storageRoutePathOfUrl
+} from "./storage-reference.js";
 import { hasTemporaryImageHandle } from "../tools/image-injection.js";
 
 // ---------------------------------------------------------------------------
@@ -236,6 +242,20 @@ function sanitizeFallbackDirectory(directory: string): string | null {
   return segments.join("/");
 }
 
+function sanitizeFallbackAssetName(name: string): string | null {
+  if (
+    !name ||
+    name === "." ||
+    name === ".." ||
+    name.includes("/") ||
+    name.includes("\\") ||
+    [...name].some((ch) => ch.charCodeAt(0) < 0x20)
+  ) {
+    return null;
+  }
+  return name;
+}
+
 const scopedAssetStorageKey = (
   run: Parameters<CapabilityImpl>[0],
   name: string,
@@ -249,10 +269,8 @@ const scopedAssetStorageKey = (
 
 const requiresStoredAssetOwnership = (value: string): boolean =>
   value.startsWith("asset://") ||
-  value.startsWith("/api/storage/") ||
-  value.startsWith("api/storage/") ||
-  storageRoutePathOfUrl(value) !== null ||
-  /^(?:memory|file|s3|supabase):\/\//i.test(value);
+  isStorageReference(value) ||
+  /^file:\/\//i.test(value);
 
 /**
  * Whether a reference names a key under the run's own project. Only the path
@@ -262,24 +280,15 @@ const requiresStoredAssetOwnership = (value: string): boolean =>
  */
 const isRunProjectStorageReference = (
   run: Parameters<CapabilityImpl>[0],
-  value: string
+  value: string,
+  projectId?: string
 ): boolean => {
-  const routePath = storageRoutePathOfUrl(value);
-  let rawKey: string;
-  if (value.startsWith("/api/storage/")) {
-    rawKey = value.slice("/api/storage/".length);
-  } else if (value.startsWith("api/storage/")) {
-    rawKey = value.slice("api/storage/".length);
-  } else if (routePath !== null) {
-    rawKey = routePath.slice("/api/storage/".length);
-  } else if (/^(?:memory|file|s3|supabase):\/\//i.test(value)) {
-    rawKey = value.slice(value.indexOf("://") + 3);
-  } else {
+  if (!isStorageReference(value) && !/^file:\/\//i.test(value)) {
     return false;
   }
   // An http(s) URL is read by its parsed pathname, where `%2e%2e` is already a
   // dot segment. A storage adapter decodes the key, so check it decoded too.
-  let key = rawKey.split(/[?#]/)[0] ?? "";
+  let key = storageKeyOf(value);
   try {
     key = decodeURIComponent(key);
   } catch {
@@ -288,8 +297,85 @@ const isRunProjectStorageReference = (
   if (key.split(/[\\/]/).some((segment) => segment === ".." || segment === ".")) {
     return false;
   }
-  return key.startsWith(`projects/${resolveProjectId(run, {})}/`);
+  const scope = projectId ?? resolveProjectId(run, {});
+  return key.startsWith(`projects/${scope}/`);
 };
+
+/**
+ * Validate caller-supplied asset/storage references against tenant & project
+ * ownership and rewrite validated storage references to `asset://<id>` so
+ * unrewritten bucket keys never reach `loadMediaRefBytes`.
+ */
+async function resolveOwnedAssetReference(
+  run: Parameters<CapabilityImpl>[0],
+  rawRef: string,
+  projectId?: string
+): Promise<{ ok: true; ref: string } | { ok: false; error: string }> {
+  const ref = rawRef.trim();
+  const effectiveProjectId = projectId ?? resolveProjectId(run, {});
+  if (isStorageReference(ref)) {
+    const owned = await ownedStorageReference(
+      run.context,
+      ref,
+      effectiveProjectId
+    );
+    if (!owned.ok) {
+      return { ok: false, error: owned.error };
+    }
+    if (owned.ref.startsWith("asset://")) {
+      const assetId = assetIdFromReference(owned.ref);
+      const asset = assetId
+        ? await findRunAsset(run, assetId, projectId)
+        : null;
+      if (!asset) {
+        return { ok: false, error: `Asset ${assetId ?? ref} was not found.` };
+      }
+      return { ok: true, ref: `asset://${asset.id}` };
+    }
+    let decodedKey = storageKeyOf(ref);
+    try {
+      decodedKey = decodeURIComponent(decodedKey);
+    } catch {
+      return { ok: false, error: `Asset ${ref} was not found.` };
+    }
+    if (
+      isRunProjectStorageReference(run, ref, projectId) ||
+      isSandboxStorageKey(decodedKey)
+    ) {
+      return { ok: true, ref: owned.ref };
+    }
+    const assetId = assetIdFromReference(ref);
+    const asset = assetId ? await findRunAsset(run, assetId, projectId) : null;
+    if (!asset) {
+      return { ok: false, error: `Asset ${assetId ?? ref} was not found.` };
+    }
+    if (
+      /^(?:memory|s3|supabase):\/\//i.test(ref) ||
+      storageRoutePathOfUrl(ref) !== null
+    ) {
+      return { ok: true, ref: `asset://${asset.id}` };
+    }
+    return { ok: true, ref };
+  }
+  if (ref.startsWith("asset://") || /^file:\/\//i.test(ref)) {
+    if (
+      /^file:\/\//i.test(ref) &&
+      isRunProjectStorageReference(run, ref, projectId)
+    ) {
+      return { ok: true, ref };
+    }
+    const assetId = assetIdFromReference(ref);
+    const asset = assetId ? await findRunAsset(run, assetId, projectId) : null;
+    if (!asset) {
+      return { ok: false, error: `Asset ${assetId ?? ref} was not found.` };
+    }
+    return {
+      ok: true,
+      ref: ref.startsWith("asset://") ? ref : `asset://${asset.id}`
+    };
+  }
+  return { ok: true, ref };
+}
 
 /**
  * Bytes for an agent-supplied reference, without ever reading the host disk.
@@ -605,24 +691,25 @@ const saveAsset: CapabilityExport = {
         // here instead of having the caller read them to base64 and pass
         // them back, which is what a model does when this path is missing.
         const sourceRef = source.trim();
-        if (
-          requiresStoredAssetOwnership(sourceRef) &&
-          !isRunProjectStorageReference(run, sourceRef)
-        ) {
-          const sourceAssetId = assetIdFromReference(sourceRef);
-          const readable =
-            sourceAssetId &&
-            ((await findRunAsset(run, sourceAssetId)) ||
-              (targetProjectId !== undefined &&
-                (await findRunAsset(run, sourceAssetId, targetProjectId))));
-          if (!readable) {
+        let resolvedSourceRef = sourceRef;
+        if (requiresStoredAssetOwnership(sourceRef)) {
+          let owned = await resolveOwnedAssetReference(run, sourceRef);
+          if (!owned.ok && targetProjectId !== undefined) {
+            owned = await resolveOwnedAssetReference(
+              run,
+              sourceRef,
+              targetProjectId
+            );
+          }
+          if (!owned.ok) {
             return {
               success: false,
               error: "Source not found in this project."
             };
           }
+          resolvedSourceRef = owned.ref;
         }
-        const fetched = await readSourceBytes(context, sourceRef);
+        const fetched = await readSourceBytes(context, resolvedSourceRef);
         if ("error" in fetched) {
           return { success: false, error: fetched.error };
         }
@@ -708,9 +795,16 @@ const saveAsset: CapabilityExport = {
           error: `Invalid directory path: ${targetDirectory}`
         };
       }
+      const safeName = sanitizeFallbackAssetName(name);
+      if (safeName === null) {
+        return {
+          success: false,
+          error: `Invalid asset name: ${name}`
+        };
+      }
       const key = scopedAssetStorageKey(
         run,
-        name,
+        safeName,
         targetProjectId,
         safeDirectory
       );
@@ -761,15 +855,24 @@ const readAsset: CapabilityExport = {
       // Storage-only hosts keep their fallback files under the run's project,
       // so a filename can never cross a project boundary.
       const looksLikeUri = name.includes("://") || name.startsWith("/api/");
-      if (!looksLikeUri && context.storage) {
+      const safeFallbackPath = !looksLikeUri
+        ? sanitizeFallbackDirectory(name)
+        : null;
+      if (!looksLikeUri && safeFallbackPath === null) {
+        return {
+          success: false,
+          error: `Invalid asset name: ${name}`
+        };
+      }
+      if (!looksLikeUri && safeFallbackPath && context.storage) {
         const hasExplicitProject =
           params["project_id"] !== undefined && params["project_id"] !== null;
         const candidateKeys = hasExplicitProject
-          ? [scopedAssetStorageKey(run, name, scope.projectId)]
+          ? [scopedAssetStorageKey(run, safeFallbackPath, scope.projectId)]
           : [
-              scopedAssetStorageKey(run, name),
+              scopedAssetStorageKey(run, safeFallbackPath),
               ...(scope.projectId !== resolveProjectId(run, {})
-                ? [scopedAssetStorageKey(run, name, scope.projectId)]
+                ? [scopedAssetStorageKey(run, safeFallbackPath, scope.projectId)]
                 : [])
             ];
         for (const key of candidateKeys) {
@@ -794,18 +897,20 @@ const readAsset: CapabilityExport = {
         // A bare name is tried as an asset id in canonical form:
         // `loadMediaRefBytes` reads `asset_id` only when there is no uri, so
         // handing it both a raw name and the id would resolve neither.
-        const ref = looksLikeUri
-          ? { uri: name }
-          : { uri: `asset://${name}`, asset_id: name };
+        const lookupInput = looksLikeUri ? name.trim() : `asset://${name}`;
         try {
-          const assetId = assetIdFromReference(name);
-          if (
-            assetId &&
-            !isRunProjectStorageReference(run, name) &&
-            !(await findRunAsset(run, assetId, scope.projectId))
-          ) {
-            throw new Error(`Asset ${assetId} was not found`);
+          const owned = await resolveOwnedAssetReference(
+            run,
+            lookupInput,
+            scope.projectId
+          );
+          if (!owned.ok) {
+            throw new Error(owned.error);
           }
+          const ref =
+            looksLikeUri || owned.ref !== lookupInput
+              ? { uri: owned.ref }
+              : { uri: `asset://${name}`, asset_id: name };
           data = await loadReferenceBytes(context, ref);
           if (data) matchedUri = name;
         } catch {

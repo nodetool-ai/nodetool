@@ -373,6 +373,59 @@ int sandboxRegressions() {
     try { Object.getOwnPropertyDescriptor(URL.prototype, 'href').set.call(new URL('https://example.com/')); }
     catch (e) { return e.name === 'TypeError'; } return false;
   )JS");
+  check("u09_01.encodeIntoTransfer", R"JS(
+    const dst = new Uint8Array(16);
+    const source = { toString() { dst.buffer.transfer(); return 'abc'; } };
+    try {
+      new TextEncoder().encodeInto(source, dst);
+      return false;
+    } catch (e) {
+      if (e.name !== 'TypeError') return false;
+    }
+    if (typeof ArrayBuffer.prototype.resize === 'function') {
+      const rab = new ArrayBuffer(16, { maxByteLength: 32 });
+      const view = new Uint8Array(rab);
+      const shrinkSource = { toString() { rab.resize(2); return 'abcdef'; } };
+      const res = new TextEncoder().encodeInto(shrinkSource, view);
+      if (res.read !== 2 || res.written !== 2 || view[0] !== 97 || view[1] !== 98) return false;
+    }
+    return true;
+  )JS");
+  {
+    try {
+      for (const int tailBytes : {64, 128, 256, 512, 1024}) {
+        auto opts = engine->object();
+        engine->set(opts, "code", engine->string(
+            "const chunks = [];\n"
+            "try { while (true) chunks.push(new Uint8Array(4096)); } catch {}\n"
+            "try { while (true) chunks.push(new Uint8Array(" + std::to_string(tailBytes) + ")); } catch {}\n"
+            "chunks.pop();\n"
+            "const pending = [];\n"
+            "try {\n"
+            "  for (let i = 0; i < 64; ++i) pending.push(output('k', i));\n"
+            "} catch {}\n"
+            "return true;\n"));
+        auto limits = engine->object();
+        engine->set(limits, "memoryLimitBytes", engine->number(1024 * 1024));
+        engine->set(opts, "limits", limits);
+        auto id = engine->call(engine->get(sandbox, "start"), sandbox, {opts});
+        auto output = engine->call(engine->get(sandbox, "step"), sandbox, {id});
+        auto result = Json::parse(engine->toString(output));
+        for (int ev = 0; ev < 128 && !result.value("done", false) && result.contains("event"); ++ev) {
+          const auto token = result.at("event").at("token").get<double>();
+          engine->call(engine->get(sandbox, "resume"), sandbox,
+                       {id, engine->number(token), engine->string("null"), engine->boolean(false)});
+          output = engine->call(engine->get(sandbox, "step"), sandbox, {id});
+          result = Json::parse(engine->toString(output));
+        }
+        engine->call(engine->get(sandbox, "close"), sandbox, {id});
+      }
+      std::cout << "PASS u09_03.asyncBridgeOom\n";
+    } catch (const std::exception& error) {
+      ++failures;
+      std::cerr << "FAIL u09_03.asyncBridgeOom: " << error.what() << '\n';
+    }
+  }
   return failures ? 1 : 0;
 }
 

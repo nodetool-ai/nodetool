@@ -309,6 +309,8 @@ export const MODULES = {
   [`${RT}/provider-transport`]: {
     provider: "host/runtime.mjs",
     exports: {
+      downloadWithRetry: realRuntime("providers/http-transport.js"),
+      fetchWithRetry: realRuntime("providers/http-transport.js"),
       imageRefFromBytes: realRuntime("providers/image-ref.js"),
       sleep: realRuntime("providers/http-transport.js")
     }

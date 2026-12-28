@@ -1,133 +1,37 @@
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
-  dirname,
-  join,
-  posix as posixPath,
-  resolve,
-  win32 as win32Path
-} from "node:path";
+  binaryFilename,
+  platformPackageName
+} from "@nodetool-ai/native-services/catalog";
+import {
+  resolveService,
+  type ResolvedService,
+  type ResolvedServiceInvalid
+} from "@nodetool-ai/native-services/locator";
+import {
+  buildOneShotServiceEnv,
+  clampTimeoutMs,
+  cleanupDirectoryWithRetry,
+  DEFAULT_MAX_STDERR_BYTES,
+  DEFAULT_MAX_STDOUT_BYTES,
+  DEFAULT_POST_EXIT_CLOSE_GRACE_MS,
+  MAX_TIMEOUT_MS,
+  runOneShotProcess
+} from "@nodetool-ai/native-services/process";
 import type { Diagnostic, RealtimePlan } from "./Types.js";
 
-type DaemonClientModule = Pick<
-  typeof import("@nodetool-ai/daemon-client"),
-  "daemonBundledBinary" | "daemonPlatformPackageName"
->;
+export type { ResolvedService };
 
-let cachedRequireFromHere: NodeRequire | undefined;
-let cachedDaemonClient: DaemonClientModule | undefined;
-
-function getRequireFromHere(): NodeRequire {
-  cachedRequireFromHere ??= createRequire(import.meta.url);
-  return cachedRequireFromHere;
-}
-
-function getErrorCode(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null || !("code" in error)) {
-    return undefined;
-  }
-  return typeof error.code === "string" ? error.code : undefined;
-}
-
-function isModuleNotFoundError(error: unknown): boolean {
-  const code = getErrorCode(error);
-  return code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND";
-}
-
-function isDaemonClientModule(value: unknown): value is DaemonClientModule {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "daemonBundledBinary" in value &&
-    typeof value.daemonBundledBinary === "function" &&
-    "daemonPlatformPackageName" in value &&
-    typeof value.daemonPlatformPackageName === "function"
-  );
-}
-
-function loadDaemonClient(): DaemonClientModule | null {
-  if (cachedDaemonClient !== undefined) {
-    return cachedDaemonClient;
-  }
-  const req = getRequireFromHere();
-  let resolvedPath: string;
-  try {
-    resolvedPath = req.resolve("@nodetool-ai/daemon-client");
-  } catch (error) {
-    if (isModuleNotFoundError(error)) {
-      return null;
-    }
-    throw error;
-  }
-  const loaded: unknown = req(resolvedPath);
-  if (!isDaemonClientModule(loaded)) {
-    throw new TypeError(
-      "@nodetool-ai/daemon-client did not export daemonBundledBinary and daemonPlatformPackageName"
-    );
-  }
-  cachedDaemonClient = loaded;
-  return loaded;
-}
-
-function findPackageRoot(entryPath: string, packageName: string): string | null {
-  let dir = dirname(entryPath);
-  for (;;) {
-    const manifest = join(dir, "package.json");
-    if (existsSync(manifest)) {
-      try {
-        const parsed: unknown = JSON.parse(readFileSync(manifest, "utf8"));
-        if (
-          typeof parsed === "object" &&
-          parsed !== null &&
-          "name" in parsed &&
-          parsed.name === packageName
-        ) {
-          return dir;
-        }
-      } catch {
-        // Keep walking if an intermediate directory has an unreadable package.json.
-      }
-    }
-    const parent = dirname(dir);
-    if (parent === dir) {
-      return null;
-    }
-    dir = parent;
-  }
-}
-
-function defaultResolvePackageDir(packageName: string): string | null {
-  const req = getRequireFromHere();
-  try {
-    return dirname(req.resolve(`${packageName}/package.json`));
-  } catch (error) {
-    if (getErrorCode(error) === "ERR_PACKAGE_PATH_NOT_EXPORTED") {
-      try {
-        return findPackageRoot(req.resolve(packageName), packageName);
-      } catch (fallbackError) {
-        if (isModuleNotFoundError(fallbackError)) {
-          return null;
-        }
-        throw fallbackError;
-      }
-    }
-    if (isModuleNotFoundError(error)) {
-      return null;
-    }
-    throw error;
-  }
-}
-
-export const REALTIME_EXECUTABLE_NAME =
-  process.platform === "win32" ? "nodetool-realtime.exe" : "nodetool-realtime";
+export const REALTIME_EXECUTABLE_NAME = binaryFilename(
+  "nodetool-realtime",
+  process.platform
+);
 
 const DEFAULT_OFFLINE_TIMEOUT_MS = 60_000;
-const DEFAULT_MAX_STDOUT_BYTES = 1024 * 1024;
-const DEFAULT_MAX_STDERR_BYTES = 256 * 1024;
-const MAX_TIMEOUT_MS = 2_147_483_647;
+const DEFAULT_REALTIME_KILL_GRACE_MS = 1_000;
+const DEFAULT_MAX_BENCH_PROTOCOL_STDOUT_BYTES = 4 * 1024 * 1024;
 const BENCH_PROFILES = new Set<RealtimeBenchProfile>([
   "idle",
   "busy",
@@ -142,7 +46,14 @@ export interface RealtimeBinaryOptions {
   arch?: string;
   execPath?: string;
   env?: NodeJS.ProcessEnv;
+  invocationDir?: string;
+  managedHostRoot?: string;
+  managedHostExecutable?: string;
+  expectedVersion?: string;
   exists?: (path: string) => boolean;
+  isFile?: (path: string) => boolean;
+  isExecutable?: (path: string) => boolean;
+  readFile?: (path: string) => string;
   resolvePackageDir?: (packageName: string) => string | null;
 }
 
@@ -164,6 +75,23 @@ export class RealtimeBinaryNotFoundError extends Error {
   }
 }
 
+export class RealtimeBinaryInvalidError extends Error {
+  readonly code = "EINVAL";
+  readonly reason: ResolvedServiceInvalid["reason"];
+  readonly source: ResolvedServiceInvalid["source"];
+  readonly executable?: string;
+
+  constructor(resolved: ResolvedServiceInvalid) {
+    super(`Invalid nodetool-realtime binary (${resolved.reason}): ${resolved.detail}`);
+    this.name = "RealtimeBinaryInvalidError";
+    this.reason = resolved.reason;
+    this.source = resolved.source;
+    if (resolved.executable !== undefined) {
+      this.executable = resolved.executable;
+    }
+  }
+}
+
 export type RealtimePlanSource =
   | { readonly plan: RealtimePlan; readonly planPath?: never }
   | { readonly planPath: string; readonly plan?: never };
@@ -173,12 +101,17 @@ export interface RealtimeProcessOptions {
   readonly binaryOptions?: RealtimeBinaryOptions;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
+  /** Parent environment filtered through the one-shot allowlist (defaults to `process.env`). */
   readonly env?: NodeJS.ProcessEnv;
+  /** Additional non-sidecar env var names to forward from `env` / `process.env`. */
+  readonly allowEnvKeys?: readonly string[];
   readonly cwd?: string;
   /** Maximum stdout bytes retained in the returned result (default 1 MiB, keeping the tail). */
   readonly maxStdoutBytes?: number;
   /** Maximum stderr bytes retained in the returned result (default 256 KiB, keeping the tail). */
   readonly maxStderrBytes?: number;
+  /** Maximum time to wait for stdio pipes to close after child exit (default 2000 ms). */
+  readonly pipeCloseGraceMs?: number;
 }
 
 export interface RealtimeOfflineCliOptions {
@@ -403,98 +336,84 @@ export interface RealtimeWavData {
   readonly samples: Float32Array;
 }
 
+/** Options accepted by the strict typed `resolveRealtimeService()` adapter. */
+export type ResolveRealtimeServiceOptions = RealtimeBinaryOptions;
+
 /** Optional npm package name holding the prebuilt daemon/realtime bundle for one platform/arch pair. */
 export function realtimePlatformPackageName(
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch
 ): string {
-  return `@nodetool-ai/daemon-${platform}-${arch}`;
+  return platformPackageName("nodetool-realtime", platform, arch);
 }
 
 function executableNameFor(platform: NodeJS.Platform): string {
-  return platform === "win32" ? "nodetool-realtime.exe" : "nodetool-realtime";
+  return binaryFilename("nodetool-realtime", platform);
 }
 
 /**
- * Locate the `nodetool-realtime` binary: explicit path,
- * `NODETOOL_REALTIME_PATH`, beside the current executable, macOS bundle
- * `../Helpers`, then the optional platform package
- * `@nodetool-ai/daemon-<platform>-<arch>`. Returns null when absent.
+ * Resolve `nodetool-realtime` as a typed `ResolvedService` through
+ * `@nodetool-ai/native-services/locator` (host-anchored).
+ */
+export function resolveRealtimeService(
+  explicitPath?: string,
+  options?: ResolveRealtimeServiceOptions
+): ResolvedService {
+  return resolveService("nodetool-realtime", {
+    explicitPath,
+    invocationDir: options?.invocationDir,
+    managedHostRoot: options?.managedHostRoot,
+    managedHostExecutable: options?.managedHostExecutable,
+    platform: options?.platform,
+    arch: options?.arch,
+    execPath: options?.execPath,
+    env: options?.env,
+    resolveFrom: import.meta.url,
+    resolvePackageDir: options?.resolvePackageDir,
+    expectedVersion: options?.expectedVersion,
+    exists: options?.exists,
+    isFile: options?.isFile,
+    isExecutable: options?.isExecutable,
+    readFile: options?.readFile
+  });
+}
+
+/**
+ * Locate the validated `nodetool-realtime` binary through strict
+ * `resolveRealtimeService()`: explicit path, `NODETOOL_REALTIME_PATH`, beside
+ * the current executable, macOS bundle `../Helpers`, then the optional
+ * platform package `@nodetool-ai/daemon-<platform>-<arch>`. Returns null when
+ * absent or invalid (never returning relative, bare, missing, or
+ * non-executable overrides).
  */
 export function realtimeBinary(
   explicitPath?: string,
   options?: RealtimeBinaryOptions
 ): string | null {
-  const trimmedExplicit = explicitPath?.trim();
-  if (trimmedExplicit) {
-    return trimmedExplicit;
-  }
-  const env = options?.env ?? process.env;
-  const fromEnv = env.NODETOOL_REALTIME_PATH?.trim();
-  if (fromEnv) {
-    return fromEnv;
-  }
-  const platform = options?.platform ?? process.platform;
-  const arch = options?.arch ?? process.arch;
-  const exe = executableNameFor(platform);
-  const pathOps =
-    platform === "win32"
-      ? win32Path
-      : platform === process.platform
-        ? { dirname, join }
-        : posixPath;
-  const exists = options?.exists ?? existsSync;
-  const self = pathOps.dirname(options?.execPath ?? process.execPath);
-  const beside = pathOps.join(self, exe);
-  if (exists(beside)) {
-    return beside;
-  }
-  if (platform === "darwin") {
-    const helper = pathOps.join(pathOps.dirname(self), "Helpers", exe);
-    if (exists(helper)) {
-      return helper;
-    }
-  }
-  const daemonClient = loadDaemonClient();
-  if (daemonClient) {
-    const fromDaemonClient = daemonClient.daemonBundledBinary("nodetool-realtime", {
-      platform,
-      arch,
-      exists,
-      resolvePackageDir: options?.resolvePackageDir
-    });
-    if (fromDaemonClient !== null || options?.resolvePackageDir !== undefined) {
-      return fromDaemonClient;
-    }
-  }
-  const resolvePackageDir = options?.resolvePackageDir ?? defaultResolvePackageDir;
-  const pkgDir = resolvePackageDir(realtimePlatformPackageName(platform, arch));
-  if (pkgDir !== null) {
-    const inBin = pathOps.join(pkgDir, "bin", exe);
-    if (exists(inBin)) {
-      return inBin;
-    }
-    const atRoot = pathOps.join(pkgDir, exe);
-    if (exists(atRoot)) {
-      return atRoot;
-    }
-  }
-  return null;
+  const resolved = resolveRealtimeService(explicitPath, options);
+  return resolved.status === "found" ? resolved.executable : null;
 }
 
-/** Resolve `nodetool-realtime` or throw `RealtimeBinaryNotFoundError`. */
+/**
+ * Resolve `nodetool-realtime` through strict `resolveRealtimeService()`,
+ * throwing `RealtimeBinaryInvalidError` on invalid overrides/installations or
+ * `RealtimeBinaryNotFoundError` when unavailable.
+ */
 export function requireRealtimeBinary(
   explicitPath?: string,
   options?: RealtimeBinaryOptions
 ): string {
-  const binary = realtimeBinary(explicitPath, options);
-  if (!binary) {
-    throw new RealtimeBinaryNotFoundError(
-      options?.platform ?? process.platform,
-      options?.arch ?? process.arch
-    );
+  const resolved = resolveRealtimeService(explicitPath, options);
+  if (resolved.status === "found") {
+    return resolved.executable;
   }
-  return binary;
+  if (resolved.status === "invalid") {
+    throw new RealtimeBinaryInvalidError(resolved);
+  }
+  throw new RealtimeBinaryNotFoundError(
+    options?.platform ?? process.platform,
+    options?.arch ?? process.arch
+  );
 }
 
 function formatClockParam(
@@ -789,6 +708,8 @@ interface ExecResult {
   readonly signal: NodeJS.Signals | null;
   readonly stdout: string;
   readonly stderr: string;
+  readonly protocolStdout?: string;
+  readonly protocolStdoutTruncated?: boolean;
 }
 
 function createAbortError(): Error {
@@ -834,14 +755,6 @@ class RealtimeTimeoutError extends Error {
   }
 }
 
-function normalizeTimeoutMs(timeoutMs: number | undefined): number | undefined {
-  const resolved = timeoutMs ?? DEFAULT_OFFLINE_TIMEOUT_MS;
-  if (!Number.isFinite(resolved) || resolved <= 0) {
-    return undefined;
-  }
-  return Math.min(resolved, MAX_TIMEOUT_MS);
-}
-
 function defaultOfflineTimeoutMs(
   duration: string | number | undefined,
   fps: string | number | undefined
@@ -876,15 +789,26 @@ function normalizeMaxOutputBytes(
   return value;
 }
 
-function createUtf8TailBuffer(maxBytes: number): {
+function normalizePipeCloseGraceMs(value: number | undefined): number {
+  if (value === undefined) {
+    return DEFAULT_POST_EXIT_CLOSE_GRACE_MS;
+  }
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError("pipeCloseGraceMs must be a finite non-negative number");
+  }
+  return Math.min(value, MAX_TIMEOUT_MS);
+}
+
+function createBoundedUtf8HeadBuffer(maxBytes: number): {
   push(chunk: Buffer | string): void;
-  toString(): string;
+  toResult(): { readonly text: string; readonly truncated: boolean };
 } {
   const chunks: Buffer[] = [];
   let totalBytes = 0;
+  let truncated = false;
   return {
     push(chunk: Buffer | string): void {
-      if (maxBytes <= 0 || chunk.length === 0) {
+      if (truncated || chunk.length === 0) {
         return;
       }
       const buf = Buffer.isBuffer(chunk)
@@ -893,49 +817,42 @@ function createUtf8TailBuffer(maxBytes: number): {
       if (buf.length === 0) {
         return;
       }
-      if (buf.length >= maxBytes) {
+      if (totalBytes + buf.length > maxBytes) {
         chunks.length = 0;
-        chunks.push(buf.subarray(buf.length - maxBytes));
-        totalBytes = maxBytes;
+        totalBytes = 0;
+        truncated = true;
         return;
       }
       chunks.push(buf);
       totalBytes += buf.length;
-      while (totalBytes > maxBytes && chunks.length > 0) {
-        const overflow = totalBytes - maxBytes;
-        const first = chunks[0]!;
-        if (first.length <= overflow) {
-          chunks.shift();
-          totalBytes -= first.length;
-        } else {
-          chunks[0] = first.subarray(overflow);
-          totalBytes -= overflow;
-        }
-      }
     },
-    toString(): string {
-      if (chunks.length === 0) {
-        return "";
+    toResult(): { readonly text: string; readonly truncated: boolean } {
+      if (truncated || chunks.length === 0) {
+        return { text: "", truncated };
       }
       const combined =
         chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, totalBytes);
-      let start = 0;
-      // Drop orphaned UTF-8 continuation bytes after tail truncation.
-      while (start < combined.length && (combined[start]! & 0xc0) === 0x80) {
-        start += 1;
-      }
-      return combined.subarray(start).toString("utf8");
+      return { text: combined.toString("utf8"), truncated: false };
     }
   };
 }
 
-function execRealtime(
+async function execRealtime(
   binaryPath: string,
   args: readonly string[],
   options: Pick<
     RealtimeProcessOptions,
-    "timeoutMs" | "signal" | "env" | "cwd" | "maxStdoutBytes" | "maxStderrBytes"
-  >
+    | "timeoutMs"
+    | "signal"
+    | "env"
+    | "allowEnvKeys"
+    | "cwd"
+    | "maxStdoutBytes"
+    | "maxStderrBytes"
+    | "pipeCloseGraceMs"
+  > & {
+    readonly maxProtocolStdoutBytes?: number;
+  }
 ): Promise<ExecResult> {
   const maxStdoutBytes = normalizeMaxOutputBytes(
     options.maxStdoutBytes,
@@ -947,119 +864,68 @@ function execRealtime(
     DEFAULT_MAX_STDERR_BYTES,
     "maxStderrBytes"
   );
-  return new Promise((resolvePromise, rejectPromise) => {
-    const signal = options.signal;
-    if (signal?.aborted) {
-      rejectPromise(createAbortError());
-      return;
-    }
+  const pipeCloseGraceMs = normalizePipeCloseGraceMs(options.pipeCloseGraceMs);
+  if (options.signal?.aborted) {
+    throw createAbortError();
+  }
 
-    const child = spawn(binaryPath, [...args], {
-      cwd: options.cwd,
-      env: options.env ?? process.env,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true
-    });
-
-    const stdoutBuffer = createUtf8TailBuffer(maxStdoutBytes);
-    const stderrBuffer = createUtf8TailBuffer(maxStderrBytes);
-    let settled = false;
-    let pendingError: Error | null = null;
-    let killTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const cleanup = (): void => {
-      if (timeoutTimer !== undefined) {
-        clearTimeout(timeoutTimer);
-      }
-      if (killTimer !== undefined) {
-        clearTimeout(killTimer);
-      }
-      signal?.removeEventListener("abort", onAbort);
-    };
-
-    const killChild = (): void => {
-      if (
-        killTimer === undefined &&
-        child.exitCode === null &&
-        child.signalCode === null
-      ) {
-        child.kill("SIGTERM");
-        killTimer = setTimeout(() => {
-          if (child.exitCode === null && child.signalCode === null) {
-            child.kill("SIGKILL");
-          }
-        }, 1_000);
-      }
-    };
-
-    const cancelWith = (error: Error): void => {
-      if (settled || pendingError !== null) {
-        return;
-      }
-      pendingError = error;
-      if (timeoutTimer !== undefined) {
-        clearTimeout(timeoutTimer);
-      }
-      signal?.removeEventListener("abort", onAbort);
-      killChild();
-    };
-
-    const finishResolve = (result: ExecResult): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      cleanup();
-      resolvePromise(result);
-    };
-
-    const finishReject = (error: Error): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      cleanup();
-      rejectPromise(error);
-    };
-
-    const onAbort = (): void => {
-      cancelWith(createAbortError());
-    };
-
-    signal?.addEventListener("abort", onAbort, { once: true });
-
-    const timeoutMs = normalizeTimeoutMs(options.timeoutMs);
-    const timeoutTimer =
-      timeoutMs !== undefined
-        ? setTimeout(() => {
-            cancelWith(new RealtimeTimeoutError(timeoutMs));
-          }, timeoutMs)
-        : undefined;
-
-    child.stdout.on("data", (chunk: Buffer | string) => {
-      stdoutBuffer.push(chunk);
-    });
-    child.stderr.on("data", (chunk: Buffer | string) => {
-      stderrBuffer.push(chunk);
-    });
-    child.once("error", (error: Error) => {
-      if (child.pid === undefined || pendingError === null) {
-        finishReject(pendingError ?? error);
-      }
-    });
-    child.once("close", (exitCode, termSignal) => {
-      if (pendingError !== null) {
-        finishReject(pendingError);
-      } else {
-        finishResolve({
-          exitCode,
-          signal: termSignal,
-          stdout: stdoutBuffer.toString(),
-          stderr: stderrBuffer.toString()
-        });
-      }
-    });
+  const timeoutMs = clampTimeoutMs(options.timeoutMs ?? DEFAULT_OFFLINE_TIMEOUT_MS);
+  const childEnv = buildOneShotServiceEnv({
+    baseEnv: options.env ?? process.env,
+    allowExtraKeys: options.allowEnvKeys
   });
+
+  const protocolStdoutBuffer =
+    options.maxProtocolStdoutBytes !== undefined
+      ? createBoundedUtf8HeadBuffer(options.maxProtocolStdoutBytes)
+      : null;
+  let sawProtocolLine = false;
+
+  const result = await runOneShotProcess({
+    binary: binaryPath,
+    args,
+    cwd: options.cwd,
+    env: childEnv,
+    stdin: "ignore",
+    timeoutMs,
+    signal: options.signal,
+    killGraceMs: DEFAULT_REALTIME_KILL_GRACE_MS,
+    postExitCloseGraceMs: pipeCloseGraceMs,
+    maxStdoutBytes,
+    maxStderrBytes,
+    ...(protocolStdoutBuffer !== null && options.maxProtocolStdoutBytes !== undefined
+      ? {
+          maxLineBytes: options.maxProtocolStdoutBytes,
+          onStdoutLine: (line: string): void => {
+            if (sawProtocolLine) {
+              protocolStdoutBuffer.push("\n");
+            }
+            sawProtocolLine = true;
+            protocolStdoutBuffer.push(line);
+          }
+        }
+      : undefined)
+  });
+
+  if (result.timedOut) {
+    throw new RealtimeTimeoutError(timeoutMs ?? DEFAULT_OFFLINE_TIMEOUT_MS);
+  }
+  if (result.aborted) {
+    throw createAbortError();
+  }
+
+  const protocolResult = protocolStdoutBuffer?.toResult();
+  return {
+    exitCode: result.exitCode,
+    signal: result.signal,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    protocolStdout: protocolResult?.text,
+    protocolStdoutTruncated:
+      protocolResult !== undefined
+        ? protocolResult.truncated || result.lineOverflowed
+        : undefined
+  };
 }
 
 function parseManifest(raw: string): RealtimeOfflineManifest {
@@ -1179,10 +1045,11 @@ function extractBudgetMisses(
 export async function runRealtimeOffline(
   options: RunRealtimeOfflineOptions
 ): Promise<RealtimeOfflineResult> {
-  const binaryPath = requireRealtimeBinary(
-    options.binaryPath,
-    options.binaryOptions
-  );
+  const binaryOptions: RealtimeBinaryOptions | undefined =
+    options.binaryOptions?.env !== undefined || options.env === undefined
+      ? options.binaryOptions
+      : { ...options.binaryOptions, env: options.env };
+  const binaryPath = requireRealtimeBinary(options.binaryPath, binaryOptions);
   let stagingDir: string | undefined;
   const ensureStagingDir = async (): Promise<string> => {
     if (!stagingDir) {
@@ -1278,7 +1145,7 @@ export async function runRealtimeOffline(
     };
   } finally {
     if (stagingDir) {
-      await rm(stagingDir, { recursive: true, force: true });
+      await cleanupDirectoryWithRetry(stagingDir, { bestEffort: true });
     }
   }
 }
@@ -1298,9 +1165,11 @@ export async function checkRealtimePlan(
       timeoutMs: options.timeoutMs,
       signal: options.signal,
       env: options.env,
+      allowEnvKeys: options.allowEnvKeys,
       cwd: options.cwd,
       maxStdoutBytes: options.maxStdoutBytes,
       maxStderrBytes: options.maxStderrBytes,
+      pipeCloseGraceMs: options.pipeCloseGraceMs,
       duration: options.duration ?? "0.01",
       fps: options.fps ?? "60",
       nullAudio: options.nullAudio ?? true,
@@ -1333,7 +1202,7 @@ export async function checkRealtimePlan(
       stderr: result.stderr
     };
   } finally {
-    await rm(tempRoot, { recursive: true, force: true });
+    await cleanupDirectoryWithRetry(tempRoot, { bestEffort: true });
   }
 }
 
@@ -1345,10 +1214,11 @@ export async function checkRealtimePlan(
 export async function runRealtimeBench(
   options: RunRealtimeBenchOptions
 ): Promise<RealtimeBenchResult> {
-  const binaryPath = requireRealtimeBinary(
-    options.binaryPath,
-    options.binaryOptions
-  );
+  const binaryOptions: RealtimeBinaryOptions | undefined =
+    options.binaryOptions?.env !== undefined || options.env === undefined
+      ? options.binaryOptions
+      : { ...options.binaryOptions, env: options.env };
+  const binaryPath = requireRealtimeBinary(options.binaryPath, binaryOptions);
   let stagingDir: string | undefined;
   const ensureStagingDir = async (): Promise<string> => {
     if (!stagingDir) {
@@ -1408,14 +1278,20 @@ export async function runRealtimeBench(
     const exec = await execRealtime(binaryPath, args, {
       ...options,
       cwd: baseDir,
-      timeoutMs
+      timeoutMs,
+      maxProtocolStdoutBytes: DEFAULT_MAX_BENCH_PROTOCOL_STDOUT_BYTES
     });
-    const report = parseBenchReport(exec.stdout);
+    const report = exec.protocolStdoutTruncated
+      ? null
+      : parseBenchReport(exec.protocolStdout ?? exec.stdout);
 
     if (exec.exitCode === 0) {
       if (!report) {
+        const detail = exec.protocolStdoutTruncated
+          ? `stdout exceeded protocol report limit (${DEFAULT_MAX_BENCH_PROTOCOL_STDOUT_BYTES} bytes)`
+          : exec.stdout;
         throw new Error(
-          `nodetool-realtime live bench exited 0 without a valid JSON report:\n${exec.stdout}`
+          `nodetool-realtime live bench exited 0 without a valid JSON report:\n${detail}`
         );
       }
       return {
@@ -1443,7 +1319,7 @@ export async function runRealtimeBench(
     };
   } finally {
     if (stagingDir) {
-      await rm(stagingDir, { recursive: true, force: true });
+      await cleanupDirectoryWithRetry(stagingDir, { bestEffort: true });
     }
   }
 }

@@ -50,6 +50,7 @@
     "@nodetool-ai/model-pricing": "*",
     "@nodetool-ai/model3d": "*",
     "@nodetool-ai/models": "*",
+    "@nodetool-ai/native-services": "*",
     "@nodetool-ai/node-catalog": "*",
     "@nodetool-ai/node-sdk": "*",
     "@nodetool-ai/nodes-utils": "*",
@@ -81,6 +82,7 @@
     "@nodetool-ai/pack-core": "*"
   },
   "devDependencies": {
+    "@nodetool-ai/service-runtime": "*",
     "@types/node": "^22.0.0",
     "jose": "^6.2.3",
     "typescript": "npm:@typescript/typescript6@6.0.2",
@@ -166,9 +168,13 @@
     "realtime"
   ],
   "peerDependencies": {
+    "@nodetool-ai/service-runtime": "*",
     "sharp": "^0.35.3"
   },
   "peerDependenciesMeta": {
+    "@nodetool-ai/service-runtime": {
+      "optional": true
+    },
     "sharp": {
       "optional": true
     }

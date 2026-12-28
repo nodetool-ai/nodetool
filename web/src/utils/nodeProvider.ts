@@ -25,6 +25,7 @@ const namespaceToSecretKey: Record<string, string> = {
   kie: "KIE_API_KEY",
   topaz: "TOPAZ_API_KEY",
   reve: "REVE_API_KEY",
+  imagineart: "IMAGINE_API_KEY",
   fal: "FAL_API_KEY",
   elevenlabs: "ELEVENLABS_API_KEY",
   search: "SERPAPI_API_KEY",

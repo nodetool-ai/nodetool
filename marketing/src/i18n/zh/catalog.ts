@@ -18,7 +18,7 @@ export const ZH_STORYBOARD_CATEGORIES: Record<StoryboardCategory, Line> = {
 };
 
 export const ZH_STORYBOARDS: Record<string, Line> = {
-  "bowl-time": { title: "开饭时间", body: "狗听到狗粮落进碗里的声音，全家都知道了。" },
+  "bowl-time": { title: "开饭时间", body: "老金毛撞见猫偷吃自己的晚饭。它跑不过猫，却知道猫要回哪儿。" },
   "clay-monday": { title: "黏土星期一", body: "一个黏土动画角色挣扎着起床，给自己煮咖啡。" },
   "clockwork-heart": { title: "发条之心", body: "微距镜头深入一颗黄铜机械心脏，看它开始跳动。" },
   "cold-brew-pour": { title: "冷萃倾倒", body: "一支冰冷萃咖啡广告，围绕一次缓慢的倾倒和第一口冰凉。" },
@@ -29,7 +29,7 @@ export const ZH_STORYBOARDS: Record<string, Line> = {
   "dust-ballet": { title: "尘埃芭蕾", body: "舞者在废弃剧院里独舞，光线从屋顶的破洞照进来。" },
   "fox-in-snow": { title: "雪中狐狸", body: "一只红狐听到雪下的老鼠，一头扎进雪里。" },
   "ink-dragon": { title: "水墨龙", body: "一滴黑墨在水中晕开，化作一条水墨龙。" },
-  "mars-greenhouse": { title: "火星温室", body: "宇航员在火星温室里发现第一颗成熟的番茄。" },
+  "mars-greenhouse": { title: "火星风暴", body: "沙尘暴撕开了一名女子在火星上的家，她必须在空气耗尽前自救。" },
   "morning-syrup": { title: "清晨糖浆", body: "一支松饼广告，围绕一次完美的枫糖浆倾倒。" },
   "mountain-pass-drift": { title: "山口漂移", body: "夜里一辆车在发夹弯漂移，车灯划破浓雾。" },
   "movement-in-gold": { title: "金色机芯", body: "把一块奢华腕表拍成一台活的机械，从齿轮到手腕。" },

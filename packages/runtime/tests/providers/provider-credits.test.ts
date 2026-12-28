@@ -166,6 +166,17 @@ describe("fetchProviderCredit", () => {
     expect((await read("giky", { usd: null, unlimited_key: true })).credit).toBeNull();
   });
 
+  it("reads the Studio Router USD balance, or what a capped key has left", async () => {
+    const { credit, fetchImpl } = await read("studiorouter", { balance_usd: 12.5, held_usd: 0, spent_usd: 3 });
+    expect(credit).toMatchObject({ state: "available", remaining: 12.5, unit: "currency", currency: "USD" });
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://api.studiorouter.com/v1/balance");
+    expect(init.headers).toMatchObject({ Authorization: "Bearer key-123" });
+    expect((await read("studiorouter", { balance_usd: 0 })).credit?.state).toBe("exhausted");
+    expect((await read("studiorouter", { balance_usd: 12.5, key: { remaining_usd: 2 } })).credit?.remaining).toBe(2);
+    expect((await read("studiorouter", { balance_usd: 12.5, key: { remaining_usd: null } })).credit?.remaining).toBe(12.5);
+  });
+
   it("answers null for a provider without an endpoint, and never throws", async () => {
     const fetchImpl = vi.fn().mockRejectedValue(new Error("boom"));
     expect(await fetchProviderCredit("openai", "k", { fetchImpl: fetchImpl as unknown as typeof fetch })).toBeNull();
@@ -176,7 +187,7 @@ describe("fetchProviderCredit", () => {
   it("covers the providers the findings table lists", () => {
     expect(creditEndpointProviderIds().sort()).toEqual([
       "atlascloud", "bfl", "comfy_cloud", "deepseek", "elevenlabs", "evolink", "fal_ai", "giky",
-      "kie", "meshy", "moonshot", "openrouter", "topaz"
+      "kie", "meshy", "moonshot", "openrouter", "studiorouter", "topaz"
     ]);
   });
 });

@@ -5,7 +5,6 @@
 
 import { useEffect, useRef } from "react";
 import useGlobalChatStore from "../../stores/GlobalChatStore";
-import type { MessageContent } from "../../stores/ApiTypes";
 import {
   isAudioContent,
   isImageContent,
@@ -63,7 +62,7 @@ export const useAutoAddGeneratedMediaToCanvas = (): void => {
       // The most recent assistant reply decides the turn: add its media, or
       // bail if it wasn't a media generation.
       if (!isMediaOnlyContent(message.content)) return;
-      const fresh = (message.content as MessageContent[])
+      const fresh = message.content
         .filter(
           (c): c is MediaContentBlock =>
             isImageContent(c) || isVideoContent(c) || isAudioContent(c)

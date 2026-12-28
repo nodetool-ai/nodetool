@@ -20,6 +20,12 @@ export const JA_STORYBOARD_LABELS: StoryboardLabels = {
   },
   brief: "ブリーフ",
   style: "ビジュアルスタイル",
+  references: "参照画像",
+  referencesBody:
+    "この映像は、次の {count} 枚の画像をもとに Seedance 2.6 でレンダリングしました。画像ごとに役割は一つです。",
+  referenceAlt: "参照画像：{title}",
+  summaryFromReferences:
+    "{shots} ショット、{seconds} 秒。静止画はそれぞれ完成した映像の一コマで、横の指示が動作とカメラを説明しています。",
   openTitle: "ショットを一つ変えて、もう一度レンダリング",
   openBody:
     "この絵コンテは作例として NodeTool に同梱されています。Studio で開き、どのショットでも指示を書き換えて、新しいバージョンをレンダリングできます。",

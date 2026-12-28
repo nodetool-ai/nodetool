@@ -9490,6 +9490,22 @@
           "button": "获取 bf16.ai API 密钥",
           "tooltip": "前往 bf16.ai API 密钥页面"
         },
+        "KUNAVO_API_KEY": {
+          "button": "获取 Kunavo API 密钥",
+          "tooltip": "前往 Kunavo API 密钥页面"
+        },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "获取 TrustedRouter API 密钥",
+          "tooltip": "前往 TrustedRouter API 密钥页面"
+        },
+        "AIGROW_API_KEY": {
+          "button": "获取 AIGROW API 密钥",
+          "tooltip": "前往 AIGROW API 密钥页面"
+        },
+        "SIDEHOP_API_KEY": {
+          "button": "获取 Sidehop API 密钥",
+          "tooltip": "前往 Sidehop API 密钥页面"
+        },
         "HF_TOKEN": {
           "button": "获取 Hugging Face 令牌",
           "tooltip": "前往 Hugging Face 令牌页面"

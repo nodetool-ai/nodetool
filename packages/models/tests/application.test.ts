@@ -32,6 +32,7 @@ import { WorkflowVersion } from "../src/workflow-version.js";
 import { JsScript } from "../src/js-script.js";
 import { JsScriptVersion } from "../src/js-script-version.js";
 import { jsScriptVersions } from "../src/schema/js-script-versions.js";
+import { Project } from "../src/project.js";
 
 const documentWith = (workflowId = "wf1") => {
   const doc = createEmptyDocument("Demo");
@@ -387,6 +388,70 @@ describe("application ids", () => {
     );
     expect(() => normalizeApplicationId("")).toThrow(InvalidApplicationIdError);
     expect(normalizeApplicationId("  app_1.b-2  ")).toBe("app_1.b-2");
+  });
+
+  it("enforces project ownership and tombstone checks in createUnique and uses exact id check on insert failure", async () => {
+    initTestDb({ strictProjects: true });
+    const ownProject = await Project.create<Project>({
+      user_id: "u1",
+      name: "Own"
+    });
+    const foreignProject = await Project.create<Project>({
+      user_id: "u2",
+      name: "Foreign"
+    });
+    const tombstonedProject = await Project.create<Project>({
+      user_id: "u1",
+      name: "Deleted",
+      deleted_at: new Date().toISOString()
+    });
+
+    await expect(
+      Application.createUnique({
+        id: "app-missing-proj",
+        user_id: "u1",
+        project_id: "does-not-exist",
+        document: JSON.stringify(documentWith())
+      })
+    ).rejects.toThrow("Project not found");
+
+    await expect(
+      Application.createUnique({
+        id: "app-foreign-proj",
+        user_id: "u1",
+        project_id: foreignProject.id,
+        document: JSON.stringify(documentWith())
+      })
+    ).rejects.toThrow("Project not found");
+
+    await expect(
+      Application.createUnique({
+        id: "app-deleted-proj",
+        user_id: "u1",
+        project_id: tombstonedProject.id,
+        document: JSON.stringify(documentWith())
+      })
+    ).rejects.toThrow("Project has been deleted");
+
+    const sharedPrefix = "abcdef012345";
+    const created = await Application.createUnique({
+      id: `${sharedPrefix}00000000000000000001`,
+      user_id: "u1",
+      project_id: ownProject.id,
+      document: JSON.stringify(documentWith())
+    });
+    expect(created.project_id).toBe(ownProject.id);
+
+    // A non-collision insert failure (missing NOT NULL user_id) with an ID
+    // matching another row's 12-hex prefix must rethrow the DB error, not
+    // misreport ApplicationIdInUseError.
+    await expect(
+      Application.createUnique({
+        id: sharedPrefix,
+        project_id: "default",
+        document: JSON.stringify(documentWith())
+      })
+    ).rejects.not.toBeInstanceOf(ApplicationIdInUseError);
   });
 });
 

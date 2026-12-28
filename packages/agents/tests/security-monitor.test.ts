@@ -106,6 +106,26 @@ describe("parseVerdict", () => {
     expect(v?.block).toBe(true);
     expect(v?.tier).toBe("hard");
   });
+
+  it("does not fail open on XML tag fallback when tier is hard or soft (u05-05)", () => {
+    const hard = parseVerdict(
+      "<block>block</block><tier>hard</tier><severity>critical</severity><reason>exfil</reason>"
+    );
+    expect(hard).toEqual({
+      block: true,
+      tier: "hard",
+      severity: "critical",
+      reason: "exfil"
+    });
+
+    const soft = parseVerdict("<block>no</block><tier>soft</tier>");
+    expect(soft).toEqual({
+      block: true,
+      tier: "soft",
+      severity: "low",
+      reason: ""
+    });
+  });
 });
 
 describe("SecurityMonitor.review", () => {

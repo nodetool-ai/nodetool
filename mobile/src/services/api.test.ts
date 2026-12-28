@@ -22,9 +22,16 @@ jest.mock('../stores/AuthStore', () => ({
   },
 }));
 
-// The tRPC client is never exercised by these tests, but api.ts imports it.
+// The tRPC client is only exercised by getThreadMessages below.
+const mockMessagesListQuery = jest.fn();
 jest.mock('../trpc/client', () => ({
-  createMobileTRPCClient: jest.fn(),
+  createMobileTRPCClient: jest.fn(() => ({
+    messages: {
+      list: {
+        query: (...args: unknown[]) => mockMessagesListQuery(...args),
+      },
+    },
+  })),
 }));
 
 interface MockResponseInit {
@@ -267,5 +274,29 @@ describe('ApiService.resolveUrl', () => {
 
   it('returns null for empty input', () => {
     expect(apiService.resolveUrl(undefined)).toBeNull();
+  });
+});
+
+describe('ApiService.getThreadMessages', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('queries tRPC messages.list with reverse: true and returns chronological order', async () => {
+    const newest = { id: 'm2', role: 'assistant', content: 'Hi', thread_id: 't1' };
+    const oldest = { id: 'm1', role: 'user', content: 'Hello', thread_id: 't1' };
+    mockMessagesListQuery.mockResolvedValueOnce({
+      messages: [newest, oldest],
+      next: null,
+    });
+
+    const result = await apiService.getThreadMessages('t1');
+
+    expect(mockMessagesListQuery).toHaveBeenCalledWith({
+      thread_id: 't1',
+      limit: 100,
+      reverse: true,
+    });
+    expect(result).toEqual([oldest, newest]);
   });
 });

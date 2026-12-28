@@ -149,9 +149,9 @@ table on `/pricing`, models on `/models`, the node canvas on
 
 Two rules produced that order:
 
-**Show the revision.** The English hero reel shows how one note changes
-shot 03 of *Midnight Laundry*. The woman stays seated and the washer door
-opens on its own. The rest of the cut stays in place.
+**Show how the film takes shape.** The English homepage reel follows
+*The Other Side* from a question through the storyboard and timeline to the
+finished film. A woman sees her double through a washing machine door.
 
 **Keep the homepage useful on its own.** The overview cards summarize what
 people can do. The download note explains provider accounts and local models.

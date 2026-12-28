@@ -577,23 +577,79 @@ describe("TextToVideoGeminiNode", () => {
     await expect(node.process()).rejects.toThrow("No video generated");
   });
 
-  it("throws on poll error", async () => {
-    const node = new TextToVideoGeminiNode();
-    // First call: start operation (not done)
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({ name: "operations/op2", done: false })
-    );
-    // Poll call: error
-    mockFetch.mockResolvedValueOnce(jsonResponse("poll error", 500));
+  it("throws on poll error after retries are exhausted", async () => {
+    vi.useFakeTimers();
+    try {
+      const node = new TextToVideoGeminiNode();
+      // First call: start operation (not done)
+      mockFetch.mockResolvedValueOnce(
+        jsonResponse({ name: "operations/op2", done: false })
+      );
+      // Poll calls: persistent 500s exhaust fetchWithRetry
+      mockFetch.mockImplementation(() =>
+        Promise.resolve(jsonResponse("poll error", 500))
+      );
 
-    node.assign({
-      prompt: "cat"
-    });
+      node.assign({
+        prompt: "cat"
+      });
 
-    node.setDynamic("_secrets", secrets._secrets);
+      node.setDynamic("_secrets", secrets._secrets);
 
-    await expect(node.process()).rejects.toThrow("Gemini poll error 500");
-  }, 15000);
+      const error = node.process().then(() => null, (err) => err);
+      await vi.runAllTimersAsync();
+      expect(String(await error)).toContain("Gemini poll error 500");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries transient poll and download failures without resubmitting the video job", async () => {
+    vi.useFakeTimers();
+    try {
+      const node = new TextToVideoGeminiNode();
+      const videoUrl = "https://generativelanguage.googleapis.com/v1beta/files/v1:download";
+      const calls = { submit: 0, poll: 0, download: 0 };
+      mockFetch.mockImplementation(async (input: unknown) => {
+        const url = String(input);
+        if (url.includes(":predictLongRunning")) {
+          calls.submit++;
+          return jsonResponse({ name: "operations/op3", done: false });
+        }
+        if (url.includes("operations/op3")) {
+          calls.poll++;
+          if (calls.poll === 1) return jsonResponse("unavailable", 503);
+          return jsonResponse({
+            done: true,
+            response: { generatedVideos: [{ video: { uri: videoUrl } }] }
+          });
+        }
+        if (url === videoUrl) {
+          calls.download++;
+          if (calls.download === 1) {
+            return new Response(
+              new ReadableStream({
+                start: (controller) => controller.error(new TypeError("terminated"))
+              })
+            );
+          }
+          return new Response("clip");
+        }
+        throw new Error(`unexpected fetch to ${url}`);
+      });
+
+      node.assign({ prompt: "cat" });
+      node.setDynamic("_secrets", secrets._secrets);
+
+      const resultPromise = node.process();
+      await vi.runAllTimersAsync();
+      const result = await resultPromise;
+      expect(Buffer.from(result.output.data, "base64").toString()).toBe("clip");
+      expect(calls).toEqual({ submit: 1, poll: 2, download: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("throws when no video object in generatedVideos", async () => {
     const node = new TextToVideoGeminiNode();

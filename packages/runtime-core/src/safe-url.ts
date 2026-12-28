@@ -225,12 +225,24 @@ export function isSafePublicHttpsUrl(url: string): boolean {
 }
 
 /**
+ * Thrown when a URL violates the outbound egress policy (non-https, internal
+ * host, or redirect to an unsafe target). Non-transient: retry loops rethrow
+ * it immediately.
+ */
+export class UnsafeUrlError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsafeUrlError";
+  }
+}
+
+/**
  * Throw if `url` is not a safe public https URL (see {@link isSafePublicHttpsUrl}).
  * Use before `fetch`ing any provider-supplied download URL.
  */
 export function assertSafePublicHttpsUrl(url: string): void {
   if (!isSafePublicHttpsUrl(url)) {
-    throw new Error(
+    throw new UnsafeUrlError(
       `Refusing to fetch unsafe URL (must be https to a public host): ${url}`
     );
   }

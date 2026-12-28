@@ -11,6 +11,7 @@ import { queryClient } from '../queryClient';
 // documentStore → backends → trpc/client imports this store back. The cycle is
 // safe: each side only reads the other inside functions, never at load time.
 import { resetDocumentStores } from '../documents/documentStore';
+import { webSocketService } from '../services/WebSocketService';
 import { isNonEmptyString, isRecord } from '../utils/typePredicates';
 
 type AuthState = 'init' | 'loading' | 'logged_in' | 'logged_out' | 'error';
@@ -47,6 +48,10 @@ interface AuthStore {
  * can't see the previous user's threads, messages, or cached queries.
  */
 async function resetClientState(): Promise<void> {
+  webSocketService.disconnect();
+  // Open documents hold the previous account's bodies and tokens.
+  resetDocumentStores();
+  queryClient.clear();
   try {
     // Lazy import to avoid a circular dependency between auth and chat.
     const chatModule = await import('./ChatStore');
@@ -61,9 +66,6 @@ async function resetClientState(): Promise<void> {
   } catch (err) {
     console.warn('[AuthStore] failed to reset chat state', err);
   }
-  // Open documents hold the previous account's bodies and tokens.
-  resetDocumentStores();
-  queryClient.clear();
 }
 
 /** Removes the AppState → token auto-refresh binding made by `initialize`. */
@@ -85,53 +87,15 @@ function formatAuthError(error: unknown, fallback: string): string {
   return fallback;
 }
 
-export const useAuthStore = create<AuthStore>((set, get) => ({
-  session: null,
-  user: null,
-  state: 'init',
-  error: null,
-  _authSubscription: null,
-
-  initialize: async () => {
-    get().cleanup();
-
+export const useAuthStore = create<AuthStore>((set, get) => {
+  const attachAuthListeners = (): void => {
     if (!isSupabaseConfigured) {
-      set({
-        state: 'logged_in',
-        session: null,
-        user: null,
-        error: null,
-        _authSubscription: null,
-      });
       return;
     }
-
-    unbindAuthRefresh?.();
-    unbindAuthRefresh = bindAuthRefreshToAppState();
-
-    GoogleSignin.configure({
-      webClientId: GOOGLE_WEB_CLIENT_ID,
-      iosClientId: GOOGLE_IOS_CLIENT_ID,
-    });
-
-    set({ state: 'loading', error: null });
-    try {
-      const {
-        data: { session },
-        error,
-      } = await supabase.auth.getSession();
-
-      if (error) {
-        throw error;
-      }
-
-      set({
-        session,
-        user: session?.user ?? null,
-        state: session ? 'logged_in' : 'logged_out',
-        error: null,
-      });
-
+    if (!unbindAuthRefresh) {
+      unbindAuthRefresh = bindAuthRefreshToAppState();
+    }
+    if (!get()._authSubscription) {
       const {
         data: { subscription },
       } = supabase.auth.onAuthStateChange((_event, newSession) => {
@@ -142,52 +106,105 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           error: null,
         });
       });
-
       set({ _authSubscription: subscription });
-    } catch (error: unknown) {
-      set({
-        state: 'error',
-        error: formatAuthError(error, 'Failed to initialize authentication'),
-        session: null,
-        user: null,
-      });
     }
-  },
+  };
 
-  signInWithGoogle: async () => {
-    set({ state: 'loading', error: null });
-    try {
-      await GoogleSignin.hasPlayServices();
-      const response = await GoogleSignin.signIn();
+  return {
+    session: null,
+    user: null,
+    state: 'init',
+    error: null,
+    _authSubscription: null,
 
-      if (!response.data?.idToken) {
-        throw new Error('No ID token returned from Google Sign-In');
+    initialize: async () => {
+      get().cleanup();
+
+      if (!isSupabaseConfigured) {
+        set({
+          state: 'logged_in',
+          session: null,
+          user: null,
+          error: null,
+          _authSubscription: null,
+        });
+        return;
       }
 
-      console.log('[AUTH] Got Google ID token, exchanging with Supabase...');
-      const { data: sessionData, error } = await supabase.auth.signInWithIdToken({
-        provider: 'google',
-        token: response.data.idToken,
-        nonce: '',
+      unbindAuthRefresh = bindAuthRefreshToAppState();
+
+      GoogleSignin.configure({
+        webClientId: GOOGLE_WEB_CLIENT_ID,
+        iosClientId: GOOGLE_IOS_CLIENT_ID,
       });
 
-      if (error) {
-        throw error;
+      set({ state: 'loading', error: null });
+      try {
+        const {
+          data: { session },
+          error,
+        } = await supabase.auth.getSession();
+
+        if (error) {
+          throw error;
+        }
+
+        set({
+          session,
+          user: session?.user ?? null,
+          state: session ? 'logged_in' : 'logged_out',
+          error: null,
+        });
+
+        attachAuthListeners();
+      } catch (error: unknown) {
+        set({
+          state: 'error',
+          error: formatAuthError(error, 'Failed to initialize authentication'),
+          session: null,
+          user: null,
+        });
       }
+    },
 
-      set({
-        session: sessionData.session,
-        user: sessionData.user,
-        state: sessionData.session ? 'logged_in' : 'logged_out',
-        error: null,
-      });
-    } catch (error: unknown) {
-      set({
-        state: 'error',
-        error: formatAuthError(error, 'Failed to sign in with Google'),
-      });
-    }
-  },
+    signInWithGoogle: async () => {
+      set({ state: 'loading', error: null });
+      try {
+        await GoogleSignin.hasPlayServices();
+        const response = await GoogleSignin.signIn();
+
+        if (!response.data?.idToken) {
+          throw new Error('No ID token returned from Google Sign-In');
+        }
+
+        console.log('[AUTH] Got Google ID token, exchanging with Supabase...');
+        const { data: sessionData, error } = await supabase.auth.signInWithIdToken({
+          provider: 'google',
+          token: response.data.idToken,
+          nonce: '',
+        });
+
+        if (error) {
+          throw error;
+        }
+
+        if (sessionData.session) {
+          attachAuthListeners();
+        }
+
+        set({
+          session: sessionData.session,
+          user: sessionData.user,
+          state: sessionData.session ? 'logged_in' : 'logged_out',
+          error: null,
+        });
+      } catch (error: unknown) {
+        set({
+          state: 'error',
+          error: formatAuthError(error, 'Failed to sign in with Google'),
+        });
+      }
+    },
 
   signOut: async () => {
     set({ state: 'loading', error: null });
@@ -269,5 +286,10 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       subscription.unsubscribe();
       set({ _authSubscription: null });
     }
+    if (unbindAuthRefresh) {
+      unbindAuthRefresh();
+      unbindAuthRefresh = null;
+    }
   },
-}));
+  };
+});
