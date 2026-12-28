@@ -9490,6 +9490,10 @@
           "button": "Hent API-nøkkel fra Kunavo",
           "tooltip": "Gå til Kunavo-plattformen for å få API-nøkkelen din"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "Få TrustedRouter API-nøkkel",
+          "tooltip": "Gå til TrustedRouter-plattformen for å få API-nøkkelen din"
+        },
         "AIGROW_API_KEY": {
           "button": "Få AIGROW API-nøkkel",
           "tooltip": "Gå til AIGROW-plattformen for å få API-nøkkelen din"

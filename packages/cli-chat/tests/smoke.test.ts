@@ -53,6 +53,7 @@ describe("cli settings and provider helpers", () => {
       "ATLARA_API_KEY",
       "BF16_API_KEY",
       "KUNAVO_API_KEY",
+      "TRUSTEDROUTER_API_KEY",
       "AIGROW_API_KEY",
       "HF_TOKEN",
       "REPLICATE_API_TOKEN",

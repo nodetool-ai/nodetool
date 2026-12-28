@@ -9494,6 +9494,10 @@
           "button": "Get Kunavo API key",
           "tooltip": "Open the Kunavo API keys page"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "Get TrustedRouter API key",
+          "tooltip": "Go to TrustedRouter API keys page"
+        },
         "AIGROW_API_KEY": {
           "button": "Get AIGROW API key",
           "tooltip": "Go to AIGROW API keys page"

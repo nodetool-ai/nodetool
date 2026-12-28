@@ -11,7 +11,7 @@ export const storyboards: LocalizedPageContent = {
     kicker: "AI 故事板生成器",
     h1: "先看成片，再看每一个镜头。",
     lead: "NodeTool 是开源的 AI 故事板生成器。它把一份简报拆成场景和镜头，为每个镜头渲染一张静帧和一段片段，再组装成你可以编辑的时间线。这里有 {storyboardCount} 部短片，每一部都附带它背后的故事板，列出每个镜头的机位、时长和导演说明。在 NodeTool 中打开任何一部，就能修改其中的镜头。",
-    note: "{storyboardCount} 部影片 · 10 到 15 秒 · 16:9、9:16、21:9",
+    note: "{storyboardCount} 部影片 · 10 到 28 秒 · 16:9、9:16、21:9",
     secondary: { label: "浏览影片", href: "#films" },
   },
   sections: [

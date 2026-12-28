@@ -3,6 +3,8 @@ import {
   type OpenAICompatProviderOptions
 } from "./openai-compat-provider.js";
 import { bytesToImageDataUri as bytesToDataUri } from "./image-mime.js";
+import { downloadWithRetry, fetchWithRetry } from "./http-transport.js";
+import { safeFetch } from "./safe-url.js";
 import type {
   ImageModel,
   ImageToImageParams,
@@ -242,11 +244,15 @@ export class XAIProvider extends OpenAICompatProvider {
       return Uint8Array.from(Buffer.from(item.b64_json, "base64"));
     }
     if (item?.url) {
-      const fetched = await this._xaiFetch(item.url);
+      const { response: fetched, bytes } = await downloadWithRetry(
+        item.url,
+        {},
+        (input, init) => safeFetch(String(input), init, 5, this._xaiFetch)
+      );
       if (!fetched.ok) {
         throw new Error(`xAI image fetch failed: ${fetched.status}`);
       }
-      return new Uint8Array(await fetched.arrayBuffer());
+      return bytes;
     }
     throw new Error("xAI image generation returned no image data.");
   }
@@ -360,9 +366,10 @@ export class XAIProvider extends OpenAICompatProvider {
     const start = Date.now();
 
     for (;;) {
-      const pollResponse = await this._xaiFetch(
+      const pollResponse = await fetchWithRetry(
         `${XAI_BASE_URL}/videos/${requestId}`,
-        { headers: { Authorization: `Bearer ${this.apiKey}` } }
+        { headers: { Authorization: `Bearer ${this.apiKey}` } },
+        { fetchImpl: this._xaiFetch }
       );
       if (!pollResponse.ok) {
         throw new Error(`xAI video poll failed: ${pollResponse.status}`);
@@ -378,11 +385,15 @@ export class XAIProvider extends OpenAICompatProvider {
         if (!url) {
           throw new Error("xAI video result did not contain a video url");
         }
-        const fetched = await this._xaiFetch(url);
-        if (!fetched.ok) {
-          throw new Error(`xAI video fetch failed: ${fetched.status}`);
+        const { response, bytes } = await downloadWithRetry(
+          url,
+          {},
+          (input, init) => safeFetch(String(input), init, 5, this._xaiFetch)
+        );
+        if (!response.ok) {
+          throw new Error(`xAI video fetch failed: ${response.status}`);
         }
-        return new Uint8Array(await fetched.arrayBuffer());
+        return bytes;
       }
       if (data.status === "failed" || data.status === "expired") {
         throw new Error(

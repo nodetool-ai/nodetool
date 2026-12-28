@@ -9776,6 +9776,10 @@
           "button": "Получить API-ключ Kunavo",
           "tooltip": "Перейти на страницу API-ключей Kunavo"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "Получить API-ключ TrustedRouter",
+          "tooltip": "Перейти на страницу API-ключей TrustedRouter"
+        },
         "AIGROW_API_KEY": {
           "button": "Получить API-ключ AIGROW",
           "tooltip": "Перейти на страницу API-ключей AIGROW"

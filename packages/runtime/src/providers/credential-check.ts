@@ -183,6 +183,12 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://api.kunavo.com/v1/models",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  // /v1/models is public on TrustedRouter; /v1/key answers 401 without a valid key.
+  TRUSTEDROUTER_API_KEY: {
+    label: "TrustedRouter",
+    url: () => "https://api.trustedrouter.com/v1/key",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   // /v1/models is public without a key on AIGROW, but answers 401 to a wrong one.
   AIGROW_API_KEY: {
     label: "AIGROW",
@@ -252,6 +258,13 @@ const PROBES: Record<string, CredentialProbe> = {
   PIXELDOJO_API_KEY: {
     label: "PixelDojo",
     url: () => "https://pixeldojo.ai/api/v1/credits",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
+  // GET /v1/balance reads the prepaid balance and needs a valid key
+  // (https://api.studiorouter.com/openapi.json).
+  STUDIOROUTER_API_KEY: {
+    label: "Studio Router",
+    url: () => "https://api.studiorouter.com/v1/balance",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
   BYTEPLUS_ARK_API_KEY: {

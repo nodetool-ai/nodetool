@@ -971,6 +971,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "TRUSTEDROUTER_API_KEY",
+                  "group": "TrustedRouter",
+                  "description": "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "AIGROW_API_KEY",
                   "group": "AIGROW",
                   "description": "AIGROW API key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aigrow.gg/dashboard/api",
@@ -1529,6 +1538,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "IMAGINE_API_KEY",
+                  "group": "ImagineArt",
+                  "description": "ImagineArt API key for image and video generation. Get yours at https://platform.imagine.art",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "ATLASCLOUD_API_KEY",
                   "group": "AtlasCloud",
                   "description": "AtlasCloud.ai API key for chat models (DeepSeek, Qwen, GPT, Claude, Gemini) plus hosted image (GPT Image, Nano Banana, Seedream) and video (Seedance, Veo, Kling, Wan) generation. Get yours at https://www.atlascloud.ai/",
@@ -1613,6 +1631,15 @@
                   "env_var": "TOAPIS_API_KEY",
                   "group": "ToAPIs",
                   "description": "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "STUDIOROUTER_API_KEY",
+                  "group": "Studio Router",
+                  "description": "Studio Router API key for image and video generation. Get yours at https://studiorouter.com/",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -2702,6 +2729,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "TRUSTEDROUTER_API_KEY",
+                  "group": "TrustedRouter",
+                  "description": "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "AIGROW_API_KEY",
                   "group": "AIGROW",
                   "description": "AIGROW API key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aigrow.gg/dashboard/api",
@@ -3260,6 +3296,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "IMAGINE_API_KEY",
+                  "group": "ImagineArt",
+                  "description": "ImagineArt API key for image and video generation. Get yours at https://platform.imagine.art",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "ATLASCLOUD_API_KEY",
                   "group": "AtlasCloud",
                   "description": "AtlasCloud.ai API key for chat models (DeepSeek, Qwen, GPT, Claude, Gemini) plus hosted image (GPT Image, Nano Banana, Seedream) and video (Seedance, Veo, Kling, Wan) generation. Get yours at https://www.atlascloud.ai/",
@@ -3344,6 +3389,15 @@
                   "env_var": "TOAPIS_API_KEY",
                   "group": "ToAPIs",
                   "description": "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "STUDIOROUTER_API_KEY",
+                  "group": "Studio Router",
+                  "description": "Studio Router API key for image and video generation. Get yours at https://studiorouter.com/",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -4515,6 +4569,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "TRUSTEDROUTER_API_KEY",
+                  "group": "TrustedRouter",
+                  "description": "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "AIGROW_API_KEY",
                   "group": "AIGROW",
                   "description": "AIGROW API key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aigrow.gg/dashboard/api",
@@ -5073,6 +5136,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "IMAGINE_API_KEY",
+                  "group": "ImagineArt",
+                  "description": "ImagineArt API key for image and video generation. Get yours at https://platform.imagine.art",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "ATLASCLOUD_API_KEY",
                   "group": "AtlasCloud",
                   "description": "AtlasCloud.ai API key for chat models (DeepSeek, Qwen, GPT, Claude, Gemini) plus hosted image (GPT Image, Nano Banana, Seedream) and video (Seedance, Veo, Kling, Wan) generation. Get yours at https://www.atlascloud.ai/",
@@ -5157,6 +5229,15 @@
                   "env_var": "TOAPIS_API_KEY",
                   "group": "ToAPIs",
                   "description": "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "STUDIOROUTER_API_KEY",
+                  "group": "Studio Router",
+                  "description": "Studio Router API key for image and video generation. Get yours at https://studiorouter.com/",
                   "enum": null,
                   "value": null,
                   "is_secret": true

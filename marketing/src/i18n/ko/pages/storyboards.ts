@@ -11,7 +11,7 @@ export const storyboards: LocalizedPageContent = {
     kicker: "AI 스토리보드 생성기",
     h1: "완성된 영화를 먼저, 그다음 모든 샷.",
     lead: "NodeTool은 오픈소스 AI 스토리보드 생성기입니다. 브리프를 장면과 샷으로 나누고, 샷마다 스틸 이미지와 클립을 렌더링해 직접 편집할 수 있는 타임라인으로 조립합니다. 여기에는 영화 {storyboardCount}편이 있고, 모두 샷별 카메라, 길이, 연출 노트가 담긴 스토리보드가 함께 있습니다. NodeTool에서 어느 영화든 열어 샷을 직접 고칠 수 있습니다.",
-    note: "영화 {storyboardCount}편 · 10~15초 · 16:9, 9:16, 21:9",
+    note: "영화 {storyboardCount}편 · 10~28초 · 16:9, 9:16, 21:9",
     secondary: { label: "영화 둘러보기", href: "#films" },
   },
   sections: [

@@ -36,6 +36,12 @@ export type StoryboardLabels = {
   categories: Record<StoryboardCategory, string>;
   brief: string;
   style: string;
+  /** Boards with reference images only; see data/storyboardReferences.ts. */
+  references: string;
+  referencesBody: string;
+  referenceAlt: string;
+  /** Replaces `viewer.summary` when the film came from reference images. */
+  summaryFromReferences: string;
   openTitle: string;
   openBody: string;
   /** "See how the {editor} turns the shots into a timeline, or read the {guide}." */
@@ -160,6 +166,12 @@ export const EN_STORYBOARD_LABELS: StoryboardLabels = {
   categories: { commercial: "Commercials", film: "Film", animation: "Animation", nature: "Nature" },
   brief: "The brief",
   style: "Visual style",
+  references: "The references",
+  referencesBody:
+    "The film was rendered from these {count} images with Seedance 2.6. Each image has one job.",
+  referenceAlt: "Reference image: {title}",
+  summaryFromReferences:
+    "{shots} shots, {seconds} seconds. Each still is a frame from the finished film. The direction beside it describes the action and the camera.",
   openTitle: "Change a shot, render again",
   openBody:
     "This storyboard ships as an example in NodeTool. Open it in the Studio, edit the direction for any shot, and render a new take.",

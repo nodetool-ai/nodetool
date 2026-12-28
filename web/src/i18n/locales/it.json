@@ -9631,6 +9631,10 @@
           "button": "Ottieni la chiave API Kunavo",
           "tooltip": "Vai alla piattaforma Kunavo per ottenere la tua chiave API"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "Ottieni la chiave API TrustedRouter",
+          "tooltip": "Vai alla piattaforma TrustedRouter per ottenere la tua chiave API"
+        },
         "AIGROW_API_KEY": {
           "button": "Ottieni la chiave API AIGROW",
           "tooltip": "Vai alla piattaforma AIGROW per ottenere la tua chiave API"

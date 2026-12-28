@@ -12,6 +12,8 @@
  * See `packages/AGENTS.md` § External-API Wrapper Nodes for the rules themselves.
  */
 
+import { UnsafeUrlError } from "./safe-url.js";
+
 /** Statuses that mean "the request may work if attempted again". */
 export const RETRYABLE_STATUS: ReadonlySet<number> = new Set([
   429, 500, 502, 503, 504
@@ -107,7 +109,7 @@ export async function fetchWithRetry(
       resp = await doFetch(url, init);
     } catch (err) {
       init.signal?.throwIfAborted();
-      if (attempt === attempts) throw err;
+      if (err instanceof UnsafeUrlError || attempt === attempts) throw err;
       await sleep(delay, init.signal ?? undefined);
       delay = Math.min(delay * 2, MAX_BACKOFF_MS);
       continue;
@@ -121,6 +123,27 @@ export async function fetchWithRetry(
     delay = Math.min(delay * 2, MAX_BACKOFF_MS);
   }
   return last as Response;
+}
+
+/**
+ * GET a finished, billed result under {@link fetchWithRetry}. The body is read
+ * inside the retry, so a connection that breaks halfway starts the download
+ * again. `bytes` is empty when `response` is not ok.
+ */
+export async function downloadWithRetry(
+  url: string,
+  init: RequestInit,
+  fetchImpl: typeof fetch
+): Promise<{ response: Response; bytes: Uint8Array }> {
+  let bytes = new Uint8Array();
+  const response = await fetchWithRetry(url, init, {
+    fetchImpl: async (input, requestInit) => {
+      const res = await fetchImpl(input, requestInit);
+      if (res.ok) bytes = new Uint8Array(await res.arrayBuffer());
+      return res;
+    }
+  });
+  return { response, bytes };
 }
 
 /**
