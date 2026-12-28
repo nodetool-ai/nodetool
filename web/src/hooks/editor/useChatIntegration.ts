@@ -5,6 +5,7 @@ import { useChatViewThread } from "../chat/useChatViewThread";
 import useThreadModel from "../chat/useThreadModel";
 import type {
   MessageContent,
+  MessageTextContent,
   Message
 } from "../../stores/ApiTypes";
 import { setEditorAdapter } from "../../lib/tools/builtin/editorTools";
@@ -291,7 +292,7 @@ BLOCKED: setTimeout, setInterval, setImmediate, eval, Function, require, import,
 
       const composed = `${instruction}\n\n${textToProcess}`;
       const content: MessageContent[] = [
-        { type: "text", text: composed } as MessageContent
+        { type: "text", text: composed }
       ];
 
       try {
@@ -305,7 +306,7 @@ BLOCKED: setTimeout, setInterval, setImmediate, eval, Function, require, import,
             monacoRange
           };
         }
-        await sendMessage({
+        const message: Message & { workflow_assistant: boolean } = {
           type: "message",
           name: "",
           role: "user",
@@ -313,7 +314,8 @@ BLOCKED: setTimeout, setInterval, setImmediate, eval, Function, require, import,
           model: selectedModel?.id,
           content,
           workflow_assistant: true
-        } as Message);
+        };
+        await sendMessage(message);
       } catch {
         /* empty */
       }
@@ -359,9 +361,9 @@ BLOCKED: setTimeout, setInterval, setImmediate, eval, Function, require, import,
         responseText = content;
       } else if (Array.isArray(content)) {
         const textItem = content.find(
-          (c) => (c as { type?: string }).type === "text"
+          (c): c is MessageTextContent => c.type === "text"
         );
-        responseText = (textItem as { text?: string } | undefined)?.text || "";
+        responseText = textItem?.text || "";
       }
       if (!responseText) {
         return;

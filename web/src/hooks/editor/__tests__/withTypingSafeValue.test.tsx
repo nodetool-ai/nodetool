@@ -48,6 +48,8 @@ const LibraryEditor = ({
   useEffect(() => {
     editor = new FakeEditor(defaultValue ?? "");
     editor.listener = (value) => onChange?.(value);
+    // SAFETY: FakeEditor and the minimal monaco stub implement only the
+    // members withTypingSafeValue calls, so neither is a real Monaco type.
     onMount?.(editor as never, { editor: { EditorOption: {} } } as never);
     // Mount once, as Monaco does.
     // eslint-disable-next-line react-hooks/exhaustive-deps

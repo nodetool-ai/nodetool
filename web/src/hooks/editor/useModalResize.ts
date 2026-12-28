@@ -63,7 +63,7 @@ export function useModalResize(options: UseModalResizeOptions = {}) {
   useEffect(() => {
     return () => {
       try {
-        (saveHeightToStorage as { cancel?: () => void }).cancel?.();
+        saveHeightToStorage.cancel();
       } catch {
         /* empty */
       }
