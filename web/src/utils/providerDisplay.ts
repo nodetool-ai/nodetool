@@ -130,6 +130,7 @@ const PROVIDER_ALIAS_NAMES: Record<string, string> = {
   bf16: "bf16.ai",
   trustedrouter: "TrustedRouter",
   aigrow: "AIGROW",
+  sidehop: "Sidehop",
   cheaperinference: "Cheaper Inference",
   atlascloud: "AtlasCloud",
   comfy_cloud: "Comfy Cloud",
@@ -308,7 +309,8 @@ const PROVIDER_URLS: Record<string, string> = {
   suno: "https://suno.com",
   bf16: "https://bf16.ai",
   trustedrouter: "https://trustedrouter.com/?utm_source=nodetool",
-  aigrow: "https://aigrow.gg"
+  aigrow: "https://aigrow.gg",
+  sidehop: "https://sidehop.com/"
 };
 
 /** Returns an external URL for a given provider name when known; otherwise null. */

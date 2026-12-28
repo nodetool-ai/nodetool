@@ -58,6 +58,7 @@ One key reaches models from many companies.
 | [Kunavo](#kunavo) | ✅ | | | | | | |
 | [TrustedRouter](#trustedrouter) | ✅ | | | | | | |
 | [AIGROW](#aigrow) | ✅ | | | | | | |
+| [Sidehop](#sidehop) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -280,6 +281,10 @@ TrustedRouter is an OpenAI-compatible router for open and commercial chat models
 ### AIGROW
 
 AIGROW is an OpenAI-compatible API at `https://aigrow.gg/v1` for Claude, GPT, Gemini, and other chat models on one key, for example `claude-haiku-5.5`. Text only here. Cloud only, keyed by `AIGROW_API_KEY`. Get a key at [AIGROW](https://aigrow.gg/dashboard/api). See the [AIGROW guide](https://aigrow.gg/ai-api/guide).
+
+### Sidehop
+
+[Sidehop](https://sidehop.com/) is an OpenAI-compatible API at `https://api.sidehop.com/v1` serving open and uncensored models (GLM, DeepSeek, Kimi, Qwen, gpt-oss, Gemma, and others) through one key, paid from prepaid credits. Text only. Cloud only, keyed by `SIDEHOP_API_KEY`. Get a key at [Sidehop](https://sidehop.com/dashboard/settings/keys/). See the [Sidehop docs](https://sidehop.com/docs/) and the [model list](https://sidehop.com/models/).
 
 ### Evolink
 

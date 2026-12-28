@@ -1293,6 +1293,7 @@ export const PROVIDER_IDS = {
   KUNAVO: "kunavo",
   TRUSTEDROUTER: "trustedrouter",
   AIGROW: "aigrow",
+  SIDEHOP: "sidehop",
   TOGETHER: "together",
   ALIBABA: "alibaba",
   // ByteDance BytePlus ModelArk: Seed chat, Seedream images, Seedance video.

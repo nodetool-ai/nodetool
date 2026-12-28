@@ -9502,6 +9502,10 @@
           "button": "Get AIGROW API key",
           "tooltip": "Go to AIGROW API keys page"
         },
+        "SIDEHOP_API_KEY": {
+          "button": "Get Sidehop API key",
+          "tooltip": "Go to Sidehop API keys page"
+        },
         "HF_TOKEN": {
           "button": "Get Hugging Face token",
           "tooltip": "Go to Hugging Face tokens page"

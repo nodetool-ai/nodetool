@@ -9639,6 +9639,10 @@
           "button": "Obtenir la clé API AIGROW",
           "tooltip": "Accédez à la plateforme AIGROW pour obtenir votre clé API"
         },
+        "SIDEHOP_API_KEY": {
+          "button": "Obtenir la clé API Sidehop",
+          "tooltip": "Accédez à la plateforme Sidehop pour obtenir votre clé API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Obtenir la clé de route API",
           "tooltip": "Accédez à la page Clés API API Route"

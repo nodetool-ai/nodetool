@@ -55,6 +55,8 @@ describe("providerDisplay", () => {
       expect(getProviderUrl("bf16")).toBe("https://bf16.ai");
       expect(getProviderDisplayName("trustedrouter")).toBe("TrustedRouter");
       expect(getProviderUrl("aigrow")).toBe("https://aigrow.gg");
+      expect(getProviderDisplayName("sidehop")).toBe("Sidehop");
+      expect(getProviderUrl("sidehop")).toBe("https://sidehop.com/");
       expect(getProviderDisplayName(undefined)).toBe("");
     });
   });

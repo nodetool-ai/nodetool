@@ -9502,6 +9502,10 @@
           "button": "AIGROW-API-Schlüssel abrufen",
           "tooltip": "Zur AIGROW-API-Schlüsselseite"
         },
+        "SIDEHOP_API_KEY": {
+          "button": "Sidehop-API-Schlüssel abrufen",
+          "tooltip": "Zur Sidehop-API-Schlüsselseite"
+        },
         "HF_TOKEN": {
           "button": "Hugging-Face-Token abrufen",
           "tooltip": "Zur Hugging-Face-Token-Seite"
