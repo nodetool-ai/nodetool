@@ -7,7 +7,10 @@ vi.mock("../../src/generation-receipt.js", () => ({
   recordGenerationReceipt: vi.fn(),
   recordGenerationReceiptAsync: vi.fn(async () => {})
 }));
-vi.mock("../../src/providers/safe-url.js", () => ({ safeFetch: vi.fn() }));
+vi.mock("../../src/providers/safe-url.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/providers/safe-url.js")>()),
+  safeFetch: vi.fn()
+}));
 
 const API = "https://loopling.ai/v1";
 const VIDEO_URL = "https://storage.example/clip.mp4?signature=abc";

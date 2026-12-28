@@ -39,7 +39,7 @@ inline constexpr std::array<std::string_view, 2> kEnum75{"international", "china
 inline constexpr std::array<std::string_view, 2> kEnum76{"true", "false"};
 
 // Every entry, in the order of settingCatalog().
-inline constexpr std::array<Definition, 176> kCatalog{{
+inline constexpr std::array<Definition, 178> kCatalog{{
     {"nodetool", "FONT_PATH", "Folders", "Location of font folder used by image processing nodes like RenderText. If not specified, the system will use default fonts.", {}, false, false},
     {"nodetool", "BLENDER_PATH", "Folders", "Path to the Blender executable used by the nodetool.blender nodes. If not specified, the nodes look for blender on PATH and in the well-known install locations.", {}, false, false},
     {"nodetool", "MODEL_FOLDERS", "Folders", "Extra folders the llama.cpp local and stable-diffusion.cpp providers search for models, subfolders included, such as a ComfyUI models folder. Separate several folders with ; (semicolon). llama.cpp lists every GGUF language model. stable-diffusion.cpp lists single-file .safetensors checkpoints that include their VAE and text encoders, as in ComfyUI's checkpoints folder.", {}, false, false},
@@ -131,6 +131,7 @@ inline constexpr std::array<Definition, 176> kCatalog{{
     {"nodetool", "ATLARA_API_KEY", "Atlara", "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai", {}, false, true},
     {"nodetool", "BF16_API_KEY", "bf16.ai", "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys", {}, false, true},
     {"nodetool", "KUNAVO_API_KEY", "Kunavo", "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys", {}, false, true},
+    {"nodetool", "TRUSTEDROUTER_API_KEY", "TrustedRouter", "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool", {}, false, true},
     {"nodetool", "ANTHROPIC_API_KEY", "Anthropic", "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys", {}, false, true},
     {"nodetool", "DASHSCOPE_API_KEY", "Alibaba Cloud", "Alibaba Cloud Model Studio (DashScope) API key for Qwen chat, Qwen-Image and Wan image generation, Wan video, and Qwen TTS. Get yours at https://modelstudio.console.alibabacloud.com/", {}, false, true},
     {"nodetool", "DASHSCOPE_BASE_URL", "Alibaba Cloud", "Base URL for Alibaba Cloud Model Studio's OpenAI-compatible endpoint. Overrides DASHSCOPE_REGION. Model Studio keys are region-scoped; set DASHSCOPE_REGION for the Singapore or Beijing endpoint, or this for any other (default: https://dashscope-intl.aliyuncs.com/compatible-mode/v1, the international/Singapore region). Media generation uses the same host's native /api/v1 endpoint", {}, false, false},
@@ -198,6 +199,7 @@ inline constexpr std::array<Definition, 176> kCatalog{{
     {"nodetool", "COMFY_API_KEY", "Comfy Cloud", "Comfy Cloud API key for running ComfyUI workflows on cloud.comfy.org. Get yours at https://platform.comfy.org", {}, false, true},
     {"nodetool", "TOPAZ_API_KEY", "Topaz", "Topaz Labs API key for image and video enhancement. Get yours at https://developer.topazlabs.com/", {}, false, true},
     {"nodetool", "REVE_API_KEY", "Reve", "Reve API key for image creation, editing, and remix. Get yours at https://api.reve.com/", {}, false, true},
+    {"nodetool", "IMAGINE_API_KEY", "ImagineArt", "ImagineArt API key for image and video generation. Get yours at https://platform.imagine.art", {}, false, true},
     {"nodetool", "ATLASCLOUD_API_KEY", "AtlasCloud", "AtlasCloud.ai API key for chat models (DeepSeek, Qwen, GPT, Claude, Gemini) plus hosted image (GPT Image, Nano Banana, Seedream) and video (Seedance, Veo, Kling, Wan) generation. Get yours at https://www.atlascloud.ai/", {}, false, true},
     {"nodetool", "HIGGSFIELD_API_KEY_ID", "Higgsfield", "Higgsfield API key ID. Get credentials at https://platform.higgsfield.ai/", {}, false, true},
     {"nodetool", "HIGGSFIELD_API_KEY_SECRET", "Higgsfield", "Higgsfield API key secret. Get credentials at https://platform.higgsfield.ai/", {}, false, true},

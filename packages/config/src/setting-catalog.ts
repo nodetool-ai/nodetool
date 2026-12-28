@@ -586,6 +586,11 @@ sec(
   "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys"
 );
 sec(
+  "TRUSTEDROUTER_API_KEY",
+  "TrustedRouter",
+  "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool"
+);
+sec(
   "ANTHROPIC_API_KEY",
   "Anthropic",
   "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys"
@@ -914,6 +919,11 @@ sec(
   "REVE_API_KEY",
   "Reve",
   "Reve API key for image creation, editing, and remix. Get yours at https://api.reve.com/"
+);
+sec(
+  "IMAGINE_API_KEY",
+  "ImagineArt",
+  "ImagineArt API key for image and video generation. Get yours at https://platform.imagine.art"
 );
 sec(
   "ATLASCLOUD_API_KEY",

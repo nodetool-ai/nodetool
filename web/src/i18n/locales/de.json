@@ -9494,6 +9494,10 @@
           "button": "Kunavo-API-Schlüssel abrufen",
           "tooltip": "Zur Kunavo-API-Schlüsselseite"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "TrustedRouter-API-Schlüssel abrufen",
+          "tooltip": "Zur TrustedRouter-API-Schlüsselseite"
+        },
         "HF_TOKEN": {
           "button": "Hugging-Face-Token abrufen",
           "tooltip": "Zur Hugging-Face-Token-Seite"

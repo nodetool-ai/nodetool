@@ -703,6 +703,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://api.reve.com/"
   },
   {
+    key: "IMAGINE_API_KEY",
+    providerId: PROVIDER_IDS.IMAGINEART,
+    name: "ImagineArt",
+    description: "Image and video generation with ImagineArt 2.0 and Happy Wan.",
+    section: "media",
+    makes: ["pictures", "video"],
+    docsUrl: "https://docs.imagine.art/api/generations"
+  },
+  {
     key: "MESHY_API_KEY",
     providerId: PROVIDER_IDS.MESHY,
     name: "Meshy",
@@ -857,6 +866,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     section: "gateways",
     makes: ["chat"],
     docsUrl: "https://kunavo.com/docs/chat"
+  },
+  {
+    key: "TRUSTEDROUTER_API_KEY",
+    providerId: PROVIDER_IDS.TRUSTEDROUTER,
+    name: "TrustedRouter",
+    description: "Open and commercial chat models on one key through an OpenAI-compatible router.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://trustedrouter.com/docs?utm_source=nodetool"
   },
   {
     key: "SERPAPI_API_KEY",

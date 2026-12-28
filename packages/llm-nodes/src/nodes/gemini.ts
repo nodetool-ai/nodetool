@@ -7,7 +7,11 @@ import {
   safeFetch
 } from "@nodetool-ai/runtime";
 import type { HostFetchInit, ProcessingContext } from "@nodetool-ai/runtime";
-import { sleep } from "@nodetool-ai/runtime/provider-transport";
+import {
+  downloadWithRetry,
+  fetchWithRetry,
+  sleep
+} from "@nodetool-ai/runtime/provider-transport";
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import {
   modelIdOf,
@@ -69,7 +73,11 @@ function apiKeyEndpoint(
         signal
       }),
     getVideoOperation: (_model, operationName, signal) =>
-      request(`${GEMINI_API_BASE}/${operationName}?key=${apiKey}`, { signal }),
+      fetchWithRetry(
+        `${GEMINI_API_BASE}/${operationName}?key=${apiKey}`,
+        { signal },
+        { fetchImpl: (input) => request(String(input), { signal }) }
+      ),
     mediaHeaders: async (uri) =>
       new URL(uri).hostname === "generativelanguage.googleapis.com"
         ? { "x-goog-api-key": apiKey }
@@ -914,13 +922,19 @@ async function extractVideoFromResponse(
       return Buffer.from(bytes).toString("base64");
     }
     const headers = await endpoint.mediaHeaders(videoUri);
-    const dlRes = context?.host
-      ? await context.host.io.fetch(videoUri, { headers })
-      : await safeFetch(videoUri, { headers });
+    const signal = context?.signal;
+    const { response: dlRes, bytes } = await downloadWithRetry(
+      videoUri,
+      { headers, signal },
+      (input) =>
+        context?.host
+          ? context.host.io.fetch(String(input), { headers, signal })
+          : safeFetch(String(input), { headers, signal })
+    );
     if (!dlRes.ok) {
       throw new Error(`${endpoint.label} video download failed ${dlRes.status}`);
     }
-    return Buffer.from(await dlRes.arrayBuffer()).toString("base64");
+    return Buffer.from(bytes).toString("base64");
   }
 
   throw new Error("No video bytes in response");

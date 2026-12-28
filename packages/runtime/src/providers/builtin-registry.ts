@@ -243,6 +243,11 @@ registerBuiltinProvider(
   { REVE_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.IMAGINEART,
+  () => import("./imagineart-provider.js").then((m) => m.ImagineArtProvider),
+  { IMAGINE_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.ATLASCLOUD,
   () => import("./atlascloud-provider.js").then((m) => m.AtlasCloudProvider),
   { ATLASCLOUD_API_KEY: "" }
@@ -382,6 +387,12 @@ registerBuiltinProvider(
   PROVIDER_IDS.KUNAVO,
   () => import("./kunavo-provider.js").then((m) => m.KunavoProvider),
   { KUNAVO_API_KEY: "" }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.TRUSTEDROUTER,
+  () =>
+    import("./trustedrouter-provider.js").then((m) => m.TrustedRouterProvider),
+  { TRUSTEDROUTER_API_KEY: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,

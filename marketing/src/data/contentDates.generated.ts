@@ -51,8 +51,8 @@ export const contentDates: {
       "hash": "d01f34601af23f0e"
     },
     "/storyboards/bowl-time": {
-      "date": "2026-10-06",
-      "hash": "00ebbd3964b4a5f9"
+      "date": "2026-12-28",
+      "hash": "312a30a17fa3c824"
     },
     "/storyboards/clay-monday": {
       "date": "2026-10-06",

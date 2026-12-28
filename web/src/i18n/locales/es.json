@@ -9631,6 +9631,10 @@
           "button": "Obtener la clave API de Kunavo",
           "tooltip": "Vaya a la plataforma Kunavo para obtener su clave API"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "Obtener la clave API de TrustedRouter",
+          "tooltip": "Vaya a la plataforma TrustedRouter para obtener su clave API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Obtener clave de ruta API",
           "tooltip": "Ir a la página de claves API de ruta API"
