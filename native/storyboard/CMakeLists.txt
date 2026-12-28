@@ -73,7 +73,9 @@ qt_add_qml_module(nodetool_storyboard
         src/StoryWorkspace.h
         src/StoryWorkspace.cpp
         src/StoryboardMarkdownBridge.h
-        src/StoryboardMarkdownBridge.cpp)
+        src/StoryboardMarkdownBridge.cpp
+        src/StoryboardTextDraft.h
+        src/StoryboardTextDraft.cpp)
 target_link_libraries(nodetool_storyboard PRIVATE nodetool_document_service_client nodetool_script_core PUBLIC
     nodetool_storyboard_core
     nodetool_ui_primitives

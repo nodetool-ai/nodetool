@@ -9,9 +9,11 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <deque>
+#include <functional>
 #include <memory>
 
 namespace nt::documentservice { class DocumentServiceClient; }
+class StoryboardTextDraft;
 
 // UI thread only.
 // Keeps unsubmitted edits only. The controller owns loaded resources, transport
@@ -23,8 +25,10 @@ namespace nt::documentservice { class DocumentServiceClient; }
 class StoryWorkspace : public QObject {
     Q_OBJECT
     QML_ELEMENT
+    Q_MOC_INCLUDE("StoryboardTextDraft.h")
     Q_PROPERTY(QObject* controller READ controller WRITE setController NOTIFY changed)
     Q_PROPERTY(QVariantMap resource READ resource NOTIFY resourceChanged)
+    Q_PROPERTY(StoryboardTextDraft* textDraft READ textDraft CONSTANT)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QVariantList linkedResources READ linkedResources NOTIFY changed)
@@ -45,6 +49,17 @@ public:
     bool serviceMode() const { return bool(m_service); }
     bool serviceAvailable() const;
     bool serviceCanEdit() const;
+    bool servicePending() const;
+    qint64 serviceRevision() const;
+    quint64 documentGeneration() const { return m_documentGeneration; }
+    bool saving() const;
+    StoryboardTextDraft* textDraft() const { return m_textDraft.get(); }
+    QJsonObject activeResourceJson() const { return activeResource(); }
+    bool replaceResourceGuarded(const QJsonObject& edited,
+                                const QString& expectedDocId,
+                                qint64 expectedServiceRevision,
+                                quint64 expectedLocalGeneration,
+                                std::function<void()> onServiceApplied = {});
     bool canUndo() const;
     bool projectSaveEnabled() const;
     bool serviceEditsRetained() const;
@@ -103,6 +118,7 @@ public:
 signals:
     void changed();
     void resourceChanged();
+    void saveFinished(bool ok, const QString& error);
 private slots:
     void observe();
     void draftAssetsSettled(const QString& draftId, const QString& error);
@@ -121,6 +137,7 @@ private:
     };
     QString key() const;
     QJsonObject current() const;
+    QJsonObject activeResource() const;
     QJsonObject controllerResource() const;
     bool retain(const QJsonObject& edited, const QString& error, bool recordHistory = true);
     bool keepDraft(const QJsonObject& edited, const QJsonObject& base, bool recordHistory = true);
@@ -156,6 +173,8 @@ private:
     void serviceStateChanged();
     QPointer<QObject> m_controller;
     std::unique_ptr<nt::documentservice::DocumentServiceClient> m_service;
+    std::unique_ptr<StoryboardTextDraft> m_textDraft;
+    quint64 m_documentGeneration = 0;
     QJsonObject m_serviceResource;
     QJsonObject m_serviceObservedResource;
     QHash<QString, Draft> m_drafts;

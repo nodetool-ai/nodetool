@@ -129,6 +129,7 @@ public:
     QStringList shotOrder() const { return m_shotOrder; }
 
     QAbstractListModel* diagnosticsModel() { return &m_diagnosticsModel; }
+    const StoryboardMarkdownDiagnosticsModel& diagnostics() const { return m_diagnosticsModel; }
     QAbstractListModel* outlineModel() { return &m_outlineModel; }
 
     // Serialize a storyboard document map (and optional entities map keyed by id) to Markdown.

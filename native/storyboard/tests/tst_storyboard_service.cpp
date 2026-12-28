@@ -1,4 +1,5 @@
 #include "StoryWorkspace.h"
+#include "StoryboardTextDraft.h"
 
 #include <QFile>
 #include <QJsonArray>
@@ -765,6 +766,46 @@ server.listen(0, '127.0.0.1', () => {
         QCOMPARE(controller.writes, 1);
         QTRY_VERIFY(!left.dirty());
         QCOMPARE(controller.result().value(QStringLiteral("name")).toString(), QStringLiteral("Collaborative Cut"));
+
+        // 9. Queued Markdown draft conflict: a peer edit advances revision while left's textDraft
+        //    still holds an older base revision; apply() must refuse and enter Conflict without
+        //    overwriting the peer's edit.
+        auto* leftDraft = left.textDraft();
+        QVERIFY(leftDraft != nullptr);
+        leftDraft->reloadFromWorkspace();
+        QCOMPARE(leftDraft->stateName(), QStringLiteral("clean"));
+        const QString staleEditMd = leftDraft->markdown() + QStringLiteral("\n### Stale shot {#stale1}\nShould not overwrite.\n");
+        leftDraft->setMarkdown(staleEditMd);
+        leftDraft->parseNow();
+        QCOMPARE(leftDraft->stateName(), QStringLiteral("dirty"));
+        QVERIFY(leftDraft->canApply());
+
+        // Peer mutates the board first.
+        QTRY_VERIFY(right.serviceCanEdit());
+        QVERIFY(right.patchBoard(QStringLiteral("brief"), QStringLiteral("Peer updated brief")));
+        QTRY_COMPARE(docOf(left).value(u"brief").toString(), QStringLiteral("Peer updated brief"));
+
+        QCOMPARE(leftDraft->stateName(), QStringLiteral("conflict"));
+        QVERIFY(!leftDraft->apply());
+        QCOMPARE(docOf(left).value(u"brief").toString(), QStringLiteral("Peer updated brief"));
+
+        // Reloading resolves the conflict and allows a fresh guarded apply to succeed.
+        leftDraft->reloadFromWorkspace();
+        QCOMPARE(leftDraft->stateName(), QStringLiteral("clean"));
+        const QString freshEditMd = leftDraft->markdown() + QStringLiteral("\n### Fresh shot {#fresh1}\nFresh action.\n");
+        leftDraft->setMarkdown(freshEditMd);
+        leftDraft->parseNow();
+        QVERIFY(leftDraft->canApply());
+        QVERIFY(leftDraft->apply());
+        QTRY_COMPARE(leftDraft->stateName(), QStringLiteral("clean"));
+        QTRY_VERIFY(shotsOf(right).size() >= 5);
+
+        // Blocking parse warning (e.g. bad duration) puts draft in Invalid and blocks apply().
+        leftDraft->setMarkdown(leftDraft->markdown() + QStringLiteral("\n### Bad shot {#bad1}\nAction.\n- **Duration:** not-a-number\n"));
+        QVERIFY(!leftDraft->parseNow());
+        QCOMPARE(leftDraft->stateName(), QStringLiteral("invalid"));
+        QVERIFY(!leftDraft->canApply());
+        QVERIFY(!leftDraft->apply());
 
         server.terminate();
         QVERIFY(server.waitForFinished());

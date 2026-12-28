@@ -22,6 +22,7 @@ public:
     int replaceCount = 0;
     int saveCount = 0;
     bool rejectReplace = false;
+    bool rejectSave = false;
     QJsonObject lastReplaced;
 
     Q_INVOKABLE bool replaceResource(const QJsonObject& edited) {
@@ -37,7 +38,7 @@ public:
 
     Q_INVOKABLE bool save() {
         ++saveCount;
-        return true;
+        return !rejectSave;
     }
 
 signals:
@@ -190,6 +191,15 @@ private slots:
         bridge.parse(bridge.markdown() + QStringLiteral("\n### Third {#s3}\nCut to black.\n"), doc);
         QVERIFY(!bridge.applyToWorkspace(&rejectingWorkspace));
         QVERIFY(bridge.dirty());
+
+        // Rejected save must not mark the bridge clean or emit documentApplied.
+        FakeStoryWorkspace failingSaveWorkspace(initialResource, false);
+        failingSaveWorkspace.rejectSave = true;
+        QSignalSpy failedSpy(&bridge, &StoryboardMarkdownBridge::documentApplied);
+        QVERIFY(!bridge.applyToWorkspace(&failingSaveWorkspace));
+        QCOMPARE(failingSaveWorkspace.saveCount, 1);
+        QVERIFY(bridge.dirty());
+        QCOMPARE(failedSpy.count(), 0);
     }
 };
 

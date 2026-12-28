@@ -1,5 +1,6 @@
 #include "StoryDrafts.h"
 #include "StoryWorkspace.h"
+#include "StoryboardTextDraft.h"
 #include <QJsonArray>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -47,6 +48,62 @@ signals:
     void changed();
 private:
     QVariantMap m_result;
+};
+
+class AsyncStoryController : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap result READ result NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+public:
+    explicit AsyncStoryController(QJsonObject initial, QObject* parent = nullptr)
+        : QObject(parent), m_result(std::move(initial)) {}
+    QVariantMap result() const { return m_result.toVariantMap(); }
+    bool busy() const { return m_busy; }
+    QString error() const { return m_error; }
+    int saveStarts = 0;
+    bool failStart = false;
+    bool deferCompletion = false;
+    QJsonObject pendingSaved;
+
+    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited) {
+        ++saveStarts;
+        if (failStart) {
+            m_error = QStringLiteral("Disk full");
+            emit changed();
+            return false;
+        }
+        m_error.clear();
+        if (deferCompletion) {
+            pendingSaved = edited;
+            m_busy = true;
+            emit changed();
+            return true;
+        }
+        m_result = edited;
+        emit changed();
+        return true;
+    }
+    void finishDeferred(bool ok) {
+        m_busy = false;
+        if (ok) {
+            m_result = pendingSaved;
+            m_error.clear();
+        } else {
+            m_error = QStringLiteral("Network timeout");
+        }
+        emit changed();
+    }
+    void applyExternal(const QJsonObject& external) {
+        m_result = external;
+        emit changed();
+    }
+signals:
+    void changed();
+private:
+    QJsonObject m_result;
+    bool m_busy = false;
+    QString m_error;
 };
 
 class FakeStoryMediaBrowser : public QObject {
@@ -603,6 +660,159 @@ private slots:
         QVERIFY(ok.toBool());
         QCOMPARE(inst->property("pickedId").toString(), QStringLiteral("ent-elena"));
         QCOMPARE(inst->property("pickedText").toString(), QStringLiteral("Close-up of @Elena "));
+    }
+    void jsonNullAndLegacyCameraPatching() {
+        QJsonObject legacy = board();
+        auto doc = legacy.value(QStringLiteral("document")).toObject();
+        auto shots = doc.value(QStringLiteral("shots")).toArray();
+        auto firstShot = shots.at(0).toObject();
+        firstShot.insert(QStringLiteral("camera"), QStringLiteral("Extreme wide, low at the waterline"));
+        shots[0] = firstShot;
+        doc.insert(QStringLiteral("shots"), shots);
+        legacy.insert(QStringLiteral("document"), doc);
+
+        FakeStoryController controller(legacy);
+        StoryWorkspace workspace;
+        workspace.setController(&controller);
+
+        // Explicit JSON null serializes as "null"; Undefined remains "[]".
+        QCOMPARE(workspace.json(QJsonValue::Null), QStringLiteral("null"));
+        QCOMPARE(workspace.json(QJsonValue::Undefined), QStringLiteral("[]"));
+
+        // Editing a legacy string-camera board via editStoryboard succeeds and preserves movement.
+        QVERIFY(workspace.editStoryboard(
+            QStringLiteral("patchShotField"),
+            QJsonObject{{QStringLiteral("shotId"), shotId},
+                        {QStringLiteral("field"), QStringLiteral("camera.lens")},
+                        {QStringLiteral("value"), QStringLiteral("35mm")}}));
+        const auto updatedCam = QJsonObject::fromVariantMap(workspace.resource())
+            .value(QStringLiteral("document")).toObject()
+            .value(QStringLiteral("shots")).toArray().at(0).toObject()
+            .value(QStringLiteral("camera")).toObject();
+        QCOMPARE(updatedCam.value(QStringLiteral("movement")).toString(),
+                 QStringLiteral("Extreme wide, low at the waterline"));
+        QCOMPARE(updatedCam.value(QStringLiteral("lens")).toString(), QStringLiteral("35mm"));
+
+        // patchJson preserves scalar null explicitly (e.g. clearing location_id).
+        QVERIFY(workspace.patchJson(shotId, QStringLiteral("location_id"), QStringLiteral("null")));
+        const auto nullLoc = QJsonObject::fromVariantMap(workspace.resource())
+            .value(QStringLiteral("document")).toObject()
+            .value(QStringLiteral("shots")).toArray().at(0).toObject()
+            .value(QStringLiteral("location_id"));
+        QVERIFY(nullLoc.isNull());
+    }
+    void textDraftSurvivesViewSwitchAndGuardedSaveLifecycle() {
+        QQmlEngine engine;
+        AsyncStoryController controller(board());
+        StoryWorkspace workspace;
+        workspace.setController(&controller);
+        FakeStoryRenders renders;
+        FakeStoryMediaBrowser browser;
+
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import NodeTool.Storyboard
+            StoryboardBoard { width: 960; height: 720 }
+        )", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> instance(component.createWithInitialProperties({
+            {QStringLiteral("workspace"), QVariant::fromValue(&workspace)},
+            {QStringLiteral("controller"), QVariant::fromValue(&controller)},
+            {QStringLiteral("renders"), QVariant::fromValue(&renders)},
+            {QStringLiteral("mediaBrowser"), QVariant::fromValue(&browser)},
+        }));
+        QVERIFY2(instance != nullptr, qPrintable(component.errorString()));
+
+        // 1. Switch to text view, edit via textDraft, switch away (destroying Loader item) and back.
+        instance->setProperty("viewMode", QStringLiteral("text"));
+        QCoreApplication::processEvents();
+        auto* textLoader = instance->findChild<QObject*>(QStringLiteral("storyboardTextViewLoader"));
+        QVERIFY(textLoader != nullptr);
+        auto* textView = textLoader->property("item").value<QObject*>();
+        QVERIFY(textView != nullptr);
+
+        auto* draft = workspace.textDraft();
+        QVERIFY(draft != nullptr);
+        const QString originalMd = draft->markdown();
+        const QString editedMd = originalMd + QStringLiteral("\n### Second shot {#s2}\nRain falls.\n");
+        draft->setMarkdown(editedMd);
+        QVERIFY(draft->parseNow());
+        QVERIFY(draft->dirty());
+        QCOMPARE(draft->stateName(), QStringLiteral("dirty"));
+
+        // Destroy text view by switching to board view, then return to text view.
+        instance->setProperty("viewMode", QStringLiteral("board"));
+        QCoreApplication::processEvents();
+        QVERIFY(textLoader->property("item").value<QObject*>() == nullptr);
+        QCOMPARE(draft->markdown(), editedMd);
+        QVERIFY(draft->dirty());
+
+        instance->setProperty("viewMode", QStringLiteral("text"));
+        QCoreApplication::processEvents();
+        textView = textLoader->property("item").value<QObject*>();
+        QVERIFY(textView != nullptr);
+        QCOMPARE(textView->property("markdownText").toString(), editedMd);
+        QVERIFY(textView->property("dirty").toBool());
+
+        // 2. Concurrent external update flags Conflict and blocks stale Apply without overwriting.
+        QJsonObject concurrent = board();
+        auto concDoc = concurrent.value(QStringLiteral("document")).toObject();
+        concDoc.insert(QStringLiteral("brief"), QStringLiteral("External edit"));
+        concurrent.insert(QStringLiteral("document"), concDoc);
+        controller.applyExternal(concurrent);
+        QCOMPARE(draft->stateName(), QStringLiteral("conflict"));
+        QVERIFY(draft->conflict());
+        QVERIFY(!draft->canApply());
+        QVERIFY(!draft->apply());
+        QCOMPARE(QJsonObject::fromVariantMap(workspace.resource())
+                     .value(QStringLiteral("document")).toObject().value(QStringLiteral("brief")).toString(),
+                 QStringLiteral("External edit"));
+
+        // Reload clears conflict and picks up external brief.
+        draft->reloadFromWorkspace();
+        QCOMPARE(draft->stateName(), QStringLiteral("clean"));
+        QVERIFY(!draft->conflict());
+
+        // 3. Rejected save enters SaveFailed, keeps mutation in workspace, and retrySave succeeds
+        //    without pushing a duplicate undo entry.
+        const QString v2Md = draft->markdown() + QStringLiteral("\n### Third shot {#s3}\nDoor closes.\n");
+        draft->setMarkdown(v2Md);
+        QVERIFY(draft->parseNow());
+        controller.failStart = true;
+        QVERIFY(!draft->apply());
+        QCOMPARE(draft->stateName(), QStringLiteral("saveFailed"));
+        QVERIFY(draft->canRetrySave());
+        QVERIFY(workspace.canUndo());
+        const int startsBeforeRetry = controller.saveStarts;
+
+        controller.failStart = false;
+        QVERIFY(draft->retrySave());
+        QCOMPARE(controller.saveStarts, startsBeforeRetry + 1);
+        QCOMPARE(draft->stateName(), QStringLiteral("clean"));
+        // Only ONE undo entry was recorded across apply + retrySave.
+        QVERIFY(workspace.undo());
+        QVERIFY(!workspace.canUndo());
+        QVERIFY(workspace.redo());
+        QVERIFY(!workspace.dirty());
+        draft->reloadFromWorkspace();
+
+        // 4. Delayed save stays Saving; typing during save keeps newer text Dirty after completion.
+        controller.deferCompletion = true;
+        const QString v3Md = draft->markdown() + QStringLiteral("\n### Fourth shot {#s4}\nFog lifts.\n");
+        draft->setMarkdown(v3Md);
+        QVERIFY(draft->parseNow());
+        QVERIFY(draft->apply());
+        QCOMPARE(draft->stateName(), QStringLiteral("saving"));
+
+        const QString v4Md = v3Md + QStringLiteral("\n### Fifth shot {#s5}\nSun rises.\n");
+        draft->setMarkdown(v4Md);
+        QCOMPARE(draft->stateName(), QStringLiteral("saving"));
+
+        controller.finishDeferred(true);
+        QCOMPARE(draft->stateName(), QStringLiteral("dirty"));
+        QVERIFY(draft->dirty());
+        QCOMPARE(draft->markdown(), v4Md);
     }
 };
 QTEST_MAIN(StoryDraftTest)

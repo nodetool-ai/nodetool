@@ -138,7 +138,17 @@ bool DocumentServiceClient::editBatch(const QJsonArray& edits, const QString& la
 }
 
 bool DocumentServiceClient::enqueueEdit(QJsonObject request, EditCheck check, EditApplied applied) {
-    if (m_editPolicy == EditPolicy::Single) { return mutate(std::move(request)); }
+    if (m_editPolicy == EditPolicy::Single) {
+        if (!ready() || pending() || m_editsBlocked) { return false; }
+        if (check && !check()) {
+            m_error = tr("The document changed before this edit could be sent.");
+            emit stateChanged();
+            return false;
+        }
+        if (!mutate(std::move(request))) { return false; }
+        m_singleApplied = std::move(applied);
+        return true;
+    }
     m_edits.enqueue({std::move(request), std::move(check), std::move(applied)});
     if (m_socket.state() == QAbstractSocket::UnconnectedState) {
         retainEdits(tr("Disconnected from the document service."));
@@ -292,6 +302,7 @@ void DocumentServiceClient::receive(const QJsonObject& response) {
         }
         const bool automation = pendingAutomation();
         m_pendingId.clear();
+        m_singleApplied = {};
         m_timeout.stop();
         const auto code = response.value(u"code").toString();
         if (m_sendingEdit) {
@@ -366,6 +377,8 @@ void DocumentServiceClient::receive(const QJsonObject& response) {
         if (m_sendingEdit) {
             m_sendingEdit = false;
             applied = m_edits.dequeue().applied;
+        } else if (m_singleApplied) {
+            applied = std::exchange(m_singleApplied, {});
         }
         m_pendingId.clear();
         m_timeout.stop();
@@ -382,6 +395,7 @@ void DocumentServiceClient::receive(const QJsonObject& response) {
 void DocumentServiceClient::synchronize(const QString& error) {
     if (m_sendingEdit) { retainEdits(error); }
     m_pendingId.clear();
+    m_singleApplied = {};
     m_waitingForSnapshot = true;
     m_error = error;
     m_timeout.start();
@@ -395,6 +409,7 @@ void DocumentServiceClient::fail(const QString& error) {
     m_waitingForSnapshot = false;
     m_receivedCommands = false;
     m_pendingId.clear();
+    m_singleApplied = {};
     m_error = m_automationPasses.isEmpty() ? error : tr("%1 Automation recording is retained.").arg(error);
     m_socket.abort();
     emit stateChanged();

@@ -84,6 +84,7 @@ private:
         EditApplied applied;
     };
     QQueue<QueuedEdit> m_edits;
+    EditApplied m_singleApplied;
     QString m_editError;
     bool m_editsBlocked = false;
     bool m_sendingEdit = false;

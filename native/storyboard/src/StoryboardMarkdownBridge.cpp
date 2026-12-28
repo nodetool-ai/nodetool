@@ -369,9 +369,11 @@ bool StoryboardMarkdownBridge::applyToWorkspace(QObject* workspace) {
     const bool serviceMode = workspace->property("serviceMode").toBool();
     if (!serviceMode) {
         bool saved = false;
-        QMetaObject::invokeMethod(
+        const bool saveInvoked = QMetaObject::invokeMethod(
             workspace, "save", Qt::DirectConnection, Q_RETURN_ARG(bool, saved));
-        Q_UNUSED(saved);
+        if (!saveInvoked || !saved) {
+            return false;
+        }
     }
 
     m_baseDocument = m_parsedDocument;

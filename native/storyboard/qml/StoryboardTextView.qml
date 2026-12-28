@@ -6,9 +6,9 @@ import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
 import "shotDraft.js" as Draft
 
-// Markdown text editor view over StoryboardMarkdownBridge.
-// Displays live parse diagnostics, Apply/Revert controls, optional debounced auto-sync,
-// and a virtualized shot outline sidebar.
+// Markdown text editor view backed by workspace.textDraft (or a local
+// StoryboardMarkdownBridge fallback when hosted without a StoryWorkspace).
+// Draft state survives view destruction when StoryboardBoard switches viewMode.
 Item {
     id: root
     objectName: "storyboardTextView"
@@ -20,18 +20,24 @@ Item {
     property int debounceMs: 500
     property bool outlineVisible: true
 
-    readonly property bool dirty: bridge.dirty
-    readonly property int warningCount: bridge.warningCount
-    readonly property int shotCount: bridge.shotCount
-    readonly property int sceneCount: bridge.sceneCount
-    readonly property string markdownText: bridge.markdown
-    readonly property StoryboardMarkdownBridge markdownBridge: bridge
+    readonly property StoryboardTextDraft textDraft: (root.workspace && root.workspace.textDraft) ? root.workspace.textDraft : null
+    readonly property bool hasWorkspaceDraft: textDraft !== null
+    readonly property QtObject activeSource: hasWorkspaceDraft ? textDraft : fallbackBridge
+
+    readonly property bool dirty: activeSource.dirty
+    readonly property bool conflict: hasWorkspaceDraft ? textDraft.conflict : _fallbackConflict
+    readonly property string draftState: hasWorkspaceDraft ? textDraft.stateName : (fallbackBridge.dirty ? (fallbackBridge.hasWarnings ? "invalid" : "dirty") : "clean")
+    readonly property int warningCount: activeSource.warningCount
+    readonly property int shotCount: activeSource.shotCount
+    readonly property int sceneCount: activeSource.sceneCount
+    readonly property string markdownText: activeSource.markdown
+    readonly property StoryboardMarkdownBridge markdownBridge: hasWorkspaceDraft ? textDraft.bridge : fallbackBridge
 
     signal documentApplied(var patch)
     signal shotSelected(string shotId)
 
-    property bool _externalUpdatePending: false
-    property bool _applyingInternal: false
+    property bool _fallbackConflict: false
+    property bool _applyingFallback: false
     property bool _diagnosticsExpanded: false
 
     function currentDocumentMap() {
@@ -61,16 +67,29 @@ Item {
         return out
     }
 
+    function syncEntities() {
+        if (hasWorkspaceDraft) {
+            textDraft.setEntities(currentEntitiesMap())
+        }
+    }
+
     function syncFromWorkspace(force) {
-        if (_applyingInternal) {
+        if (hasWorkspaceDraft) {
+            syncEntities()
+            if (force) {
+                textDraft.reloadFromWorkspace()
+            }
             return
         }
-        if (bridge.dirty && !force) {
-            _externalUpdatePending = true
+        if (_applyingFallback) {
             return
         }
-        _externalUpdatePending = false
-        bridge.loadDocument(currentDocumentMap(), currentEntitiesMap())
+        if (fallbackBridge.dirty && !force) {
+            _fallbackConflict = true
+            return
+        }
+        _fallbackConflict = false
+        fallbackBridge.loadDocument(currentDocumentMap(), currentEntitiesMap())
     }
 
     function applyChanges() {
@@ -79,35 +98,80 @@ Item {
         }
         parseTimer.stop()
         autoSyncTimer.stop()
-        bridge.parse(editorArea.text, currentDocumentMap(), currentEntitiesMap())
-        _applyingInternal = true
-        const ok = root.workspace ? bridge.applyToWorkspace(root.workspace) : bridge.apply()
-        _applyingInternal = false
+        if (hasWorkspaceDraft) {
+            syncEntities()
+            if (editorArea.text !== textDraft.markdown) {
+                textDraft.markdown = editorArea.text
+            }
+            return textDraft.apply()
+        }
+        if (_fallbackConflict) {
+            return false
+        }
+        if (!fallbackBridge.parse(editorArea.text, currentDocumentMap(), currentEntitiesMap())) {
+            return false
+        }
+        _applyingFallback = true
+        const ok = root.workspace ? fallbackBridge.applyToWorkspace(root.workspace) : fallbackBridge.apply()
+        _applyingFallback = false
         if (ok) {
-            _externalUpdatePending = false
+            _fallbackConflict = false
         }
         return ok
     }
 
+    function retrySave() {
+        if (root.readOnly || !hasWorkspaceDraft) {
+            return false
+        }
+        return textDraft.retrySave()
+    }
+
     function jumpToLine(line) {
-        const offset = bridge.lineOffsetForLine(line)
+        const offset = activeSource.lineOffsetForLine(line)
         editorArea.cursorPosition = offset
         editorArea.forceActiveFocus()
     }
 
-    onWorkspaceChanged: syncFromWorkspace(true)
-    Component.onCompleted: syncFromWorkspace(true)
+    onWorkspaceChanged: {
+        if (hasWorkspaceDraft) {
+            syncEntities()
+        } else {
+            syncFromWorkspace(true)
+        }
+    }
+    onMediaBrowserChanged: syncEntities()
+    Component.onCompleted: {
+        if (hasWorkspaceDraft) {
+            syncEntities()
+        } else {
+            syncFromWorkspace(true)
+        }
+    }
 
     Connections {
         target: root.workspace
+        enabled: !root.hasWorkspaceDraft
         function onResourceChanged() {
             root.syncFromWorkspace(false)
         }
     }
 
+    Connections {
+        target: root.textDraft
+        enabled: root.hasWorkspaceDraft
+        function onDocumentApplied(patch) {
+            root.documentApplied(patch)
+        }
+    }
+
     StoryboardMarkdownBridge {
-        id: bridge
-        onDocumentApplied: patch => root.documentApplied(patch)
+        id: fallbackBridge
+        onDocumentApplied: patch => {
+            if (!root.hasWorkspaceDraft) {
+                root.documentApplied(patch)
+            }
+        }
     }
 
     Timer {
@@ -115,8 +179,15 @@ Item {
         interval: Ui.Metrics.motionNormal
         repeat: false
         onTriggered: {
-            bridge.parse(editorArea.text, root.currentDocumentMap(), root.currentEntitiesMap())
-            if (root.autoSync && !root.readOnly && bridge.dirty && !bridge.hasWarnings) {
+            let clean = false
+            if (root.hasWorkspaceDraft) {
+                root.syncEntities()
+                clean = root.textDraft.parseNow()
+            } else {
+                clean = fallbackBridge.parse(editorArea.text, root.currentDocumentMap(), root.currentEntitiesMap())
+            }
+            if (root.autoSync && !root.readOnly && clean && root.dirty && !root.conflict &&
+                root.draftState !== "saveFailed" && root.draftState !== "applying" && root.draftState !== "saving") {
                 autoSyncTimer.restart()
             }
         }
@@ -127,13 +198,29 @@ Item {
         interval: Math.max(Ui.Metrics.motionNormal, root.debounceMs)
         repeat: false
         onTriggered: {
-            if (root.autoSync && !root.readOnly && bridge.dirty && !bridge.hasWarnings) {
+            if (root.autoSync && !root.readOnly && root.dirty && !root.conflict &&
+                !root.activeSource.hasWarnings && root.draftState !== "saveFailed") {
                 root.applyChanges()
             }
         }
     }
 
     readonly property bool showOutlinePane: root.outlineVisible && width >= Ui.Metrics.dialogWidth
+    readonly property string chipLabel: {
+        if (root.draftState === "conflict") return "Conflict"
+        if (root.draftState === "saveFailed") return "Save failed"
+        if (root.draftState === "applying") return "Applying…"
+        if (root.draftState === "saving") return "Saving…"
+        if (root.draftState === "invalid") return "Parse warnings"
+        if (root.dirty) return "Unsaved changes"
+        return "Synced"
+    }
+    readonly property int chipTone: {
+        if (root.draftState === "conflict" || root.draftState === "saveFailed") return Ui.Text.Error
+        if (root.draftState === "applying" || root.draftState === "saving") return Ui.Text.Secondary
+        if (root.dirty || root.draftState === "invalid") return Ui.Text.Warning
+        return Ui.Text.Success
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -160,8 +247,8 @@ Item {
                 }
 
                 Ui.Text {
-                    text: bridge.shotCount + (bridge.shotCount === 1 ? " shot" : " shots") +
-                        " · " + bridge.sceneCount + (bridge.sceneCount === 1 ? " scene" : " scenes")
+                    text: root.shotCount + (root.shotCount === 1 ? " shot" : " shots") +
+                        " · " + root.sceneCount + (root.sceneCount === 1 ? " scene" : " scenes")
                     role: Ui.Typography.SansCaption
                     tone: Ui.Text.Secondary
                     textFormat: Text.PlainText
@@ -170,8 +257,8 @@ Item {
                 Ui.Chip {
                     objectName: "markdownSyncChip"
                     variant: Ui.Chip.Tone
-                    text: bridge.dirty ? "Unsaved changes" : "Synced"
-                    tone: bridge.dirty ? Ui.Text.Warning : Ui.Text.Success
+                    text: root.chipLabel
+                    tone: root.chipTone
                 }
 
                 Item {
@@ -186,7 +273,8 @@ Item {
                     accessibleName: "Automatically sync valid Markdown edits to the board"
                     onCheckedChangedByUser: next => {
                         root.autoSync = next
-                        if (next && bridge.dirty && !bridge.hasWarnings) {
+                        if (next && root.dirty && !root.conflict && !root.activeSource.hasWarnings &&
+                            root.draftState !== "saveFailed") {
                             autoSyncTimer.restart()
                         } else if (!next) {
                             autoSyncTimer.stop()
@@ -201,12 +289,16 @@ Item {
                     variant: Ui.EditorButton.Flat
                     iconName: "undo"
                     text: "Revert"
-                    enabled: bridge.dirty
+                    enabled: root.dirty && root.draftState !== "applying" && root.draftState !== "saving"
                     onClicked: {
                         parseTimer.stop()
                         autoSyncTimer.stop()
-                        bridge.reset()
-                        root._externalUpdatePending = false
+                        if (root.hasWorkspaceDraft) {
+                            root.textDraft.discard()
+                        } else {
+                            fallbackBridge.reset()
+                            root._fallbackConflict = false
+                        }
                     }
                 }
 
@@ -216,9 +308,17 @@ Item {
                     density: Ui.EditorButton.Compact
                     variant: Ui.EditorButton.Primary
                     iconName: "sync"
-                    text: "Apply"
-                    enabled: bridge.dirty
-                    onClicked: root.applyChanges()
+                    text: (root.hasWorkspaceDraft && root.textDraft.canRetrySave) ? "Retry save" : "Apply"
+                    enabled: root.hasWorkspaceDraft
+                        ? (root.textDraft.canRetrySave || root.textDraft.canApply)
+                        : (fallbackBridge.dirty && !root._fallbackConflict && !fallbackBridge.hasWarnings)
+                    onClicked: {
+                        if (root.hasWorkspaceDraft && root.textDraft.canRetrySave) {
+                            root.retrySave()
+                        } else {
+                            root.applyChanges()
+                        }
+                    }
                 }
 
                 Ui.ToolbarIconButton {
@@ -238,11 +338,35 @@ Item {
             Layout.leftMargin: Ui.Metrics.lg
             Layout.rightMargin: Ui.Metrics.lg
             Layout.topMargin: Ui.Metrics.sm
-            visible: root._externalUpdatePending
-            status: Ui.Status.Info
-            message: "The storyboard changed outside the Markdown editor."
+            visible: root.conflict
+            status: Ui.Status.Warning
+            message: (root.hasWorkspaceDraft && root.textDraft.statusError !== "")
+                ? root.textDraft.statusError
+                : "The storyboard changed outside the Markdown editor. Reload before applying."
             actionText: "Reload"
             onActionTriggered: root.syncFromWorkspace(true)
+        }
+
+        // Save failure notice when mutation was applied or rejected during persistence
+        Ui.Banner {
+            objectName: "markdownSaveFailedBanner"
+            Layout.fillWidth: true
+            Layout.leftMargin: Ui.Metrics.lg
+            Layout.rightMargin: Ui.Metrics.lg
+            Layout.topMargin: Ui.Metrics.sm
+            visible: root.hasWorkspaceDraft && root.draftState === "saveFailed"
+            status: Ui.Status.Error
+            message: (root.hasWorkspaceDraft && root.textDraft.statusError !== "")
+                ? root.textDraft.statusError
+                : "Save was not confirmed. Your draft is retained."
+            actionText: (root.hasWorkspaceDraft && root.textDraft.canRetrySave) ? "Retry save" : "Reload"
+            onActionTriggered: {
+                if (root.hasWorkspaceDraft && root.textDraft.canRetrySave) {
+                    root.retrySave()
+                } else {
+                    root.syncFromWorkspace(true)
+                }
+            }
         }
 
         // Live parse diagnostics banner
@@ -252,11 +376,11 @@ Item {
             Layout.leftMargin: Ui.Metrics.lg
             Layout.rightMargin: Ui.Metrics.lg
             Layout.topMargin: Ui.Metrics.sm
-            visible: bridge.hasWarnings
+            visible: root.activeSource.hasWarnings
             status: Ui.Status.Warning
-            message: bridge.warningCount === 1
-                ? bridge.firstDiagnostic
-                : (bridge.warningCount + " parse warnings — " + bridge.firstDiagnostic)
+            message: root.warningCount === 1
+                ? root.activeSource.firstDiagnostic
+                : (root.warningCount + " parse warnings — " + root.activeSource.firstDiagnostic)
             actionText: root._diagnosticsExpanded ? "Hide list" : "Show all"
             onActionTriggered: root._diagnosticsExpanded = !root._diagnosticsExpanded
         }
@@ -268,7 +392,7 @@ Item {
             Layout.leftMargin: Ui.Metrics.lg
             Layout.rightMargin: Ui.Metrics.lg
             Layout.topMargin: Ui.Metrics.xs
-            visible: bridge.hasWarnings && root._diagnosticsExpanded
+            visible: root.activeSource.hasWarnings && root._diagnosticsExpanded
             variant: Ui.Surface.Overlay
             implicitHeight: Math.min(Ui.Metrics.touch * 4, diagnosticsList.contentHeight + Ui.Metrics.sm)
 
@@ -281,7 +405,7 @@ Item {
                 reuseItems: true
                 cacheBuffer: Ui.Metrics.touch * 4
                 boundsBehavior: Flickable.StopAtBounds
-                model: bridge.diagnosticsModel
+                model: root.activeSource.diagnosticsModel
                 ScrollBar.vertical: Ui.ScrollBar {}
 
                 delegate: Ui.ListRow {
@@ -340,18 +464,23 @@ Item {
                     variant: Ui.TextArea.Code
                     role: Ui.Typography.MonoCode
                     readOnly: root.readOnly
-                    value: bridge.markdown
+                    value: root.activeSource.markdown
                     placeholderText: "# Film Title\n\n## INT. LOCATION - DAY\n\n### Opening shot\nDescribe the visual action here.\n\n- **Duration:** 4s"
                     accessibleName: "Storyboard Markdown source"
                     onValuePreviewed: next => {
-                        bridge.setMarkdown(next)
+                        root.activeSource.markdown = next
                         parseTimer.restart()
                         autoSyncTimer.stop()
                     }
                     onValueCommitted: next => {
-                        bridge.setMarkdown(next)
+                        root.activeSource.markdown = next
                         parseTimer.stop()
-                        bridge.parse(next, root.currentDocumentMap(), root.currentEntitiesMap())
+                        if (root.hasWorkspaceDraft) {
+                            root.syncEntities()
+                            root.textDraft.parseNow()
+                        } else {
+                            fallbackBridge.parse(next, root.currentDocumentMap(), root.currentEntitiesMap())
+                        }
                     }
                 }
             }
@@ -383,7 +512,7 @@ Item {
                             anchors.right: parent.right
                             anchors.rightMargin: Ui.Metrics.md
                             anchors.verticalCenter: parent.verticalCenter
-                            text: bridge.shotCount + (bridge.shotCount === 1 ? " shot" : " shots")
+                            text: root.shotCount + (root.shotCount === 1 ? " shot" : " shots")
                             role: Ui.Typography.MonoCaption
                             tone: Ui.Text.Secondary
                             textFormat: Text.PlainText
@@ -415,7 +544,7 @@ Item {
                             reuseItems: true
                             cacheBuffer: Ui.Metrics.touch * 6
                             boundsBehavior: Flickable.StopAtBounds
-                            model: bridge.outlineModel
+                            model: root.activeSource.outlineModel
                             ScrollBar.vertical: Ui.ScrollBar {}
 
                             delegate: Ui.ListRow {
