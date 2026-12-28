@@ -1,4 +1,6 @@
 #include "StoryWorkspaceFixture.h"
+#include "common/save_json.h"
+#include "qt-json/OrderedJson.h"
 
 #include <QJsonArray>
 
@@ -51,6 +53,20 @@ void DeterministicStoryController::reopenFromDisk() {
     m_result = m_persisted;
     m_error.clear();
     emit changed();
+}
+
+QByteArray DeterministicStoryController::persistedJsonBytes() const {
+    const auto ord = nt::qtjson::toOrdered(m_persisted);
+    if (!ord) {
+        return {};
+    }
+    const std::string dumped = nodetool::document_cores::savejson::stringifyExact(ord.value, 0);
+    return QByteArray(dumped.data(), static_cast<qsizetype>(dumped.size()));
+}
+
+QJsonObject DeterministicStoryController::parseBoardJsonBytes(const QByteArray& bytes) {
+    const auto parsed = nt::qtjson::parseJsonValue(bytes);
+    return (parsed && parsed.value.isObject()) ? parsed.value.toObject() : QJsonObject{};
 }
 
 StoryWorkspaceFixture::StoryWorkspaceFixture(QJsonObject initialBoard)

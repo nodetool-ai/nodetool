@@ -41,6 +41,7 @@ public:
     int count() const { return static_cast<int>(m_rows.size()); }
 
     Q_INVOKABLE nt::storyboard::SceneView sceneAt(int row) const;
+    Q_INVOKABLE nt::storyboard::SceneView sceneById(const QString& sceneId) const;
     Q_INVOKABLE int indexOfScene(const QString& sceneId) const;
 
     void sync(const QString& documentId, const nt::storyboard::StoryboardProjection& projection);

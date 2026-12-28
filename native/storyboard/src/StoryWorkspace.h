@@ -36,6 +36,8 @@ class StoryWorkspace : public QObject {
     Q_PROPERTY(StoryboardShotModel* shotModel READ shotModel CONSTANT)
     Q_PROPERTY(StoryboardSceneModel* sceneModel READ sceneModel CONSTANT)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
+    Q_PROPERTY(bool hasPendingTextDraft READ hasPendingTextDraft NOTIFY changed)
+    Q_PROPERTY(bool hasUnsavedChanges READ hasUnsavedChanges NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QVariantList linkedResources READ linkedResources NOTIFY changed)
     Q_PROPERTY(QStringList entityIds READ entityIds NOTIFY changed)
@@ -93,6 +95,8 @@ public:
     void setController(QObject* controller);
     QVariantMap resource() const;
     bool dirty() const;
+    bool hasPendingTextDraft() const;
+    bool hasUnsavedChanges() const;
     QString error() const;
     QStringList entityIds() const;
     QVariantList linkedResources() const;
@@ -207,6 +211,9 @@ private:
     QString m_observedError;
     bool m_observedBusy = false;
     bool m_hasObserved = false;
+    bool m_observedTextDraftPending = false;
+    quint64 m_saveFinishedSeq = 0;
+    void emitSaveFinished(bool ok, const QString& error);
     mutable QByteArray m_cachedScope;
     mutable QString m_cachedScopeHash;
 };

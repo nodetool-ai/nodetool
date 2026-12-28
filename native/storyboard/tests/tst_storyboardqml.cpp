@@ -8,6 +8,7 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QtTest>
 
@@ -15,6 +16,7 @@ Q_IMPORT_QML_PLUGIN(NodeTool_StoryboardPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_MediaPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
 
+using nt::storyboard::test::DeterministicStoryController;
 using nt::storyboard::test::StoryWorkspaceFixture;
 
 namespace {
@@ -55,6 +57,37 @@ signals:
     void originalsChanged();
 };
 
+void typeIntoMarkdownEditor(QQuickWindow& window, QQuickItem* editor, const QString& textToAppend) {
+    QVERIFY(editor != nullptr);
+    editor->forceActiveFocus();
+    QCoreApplication::processEvents();
+    QVERIFY(editor->hasActiveFocus());
+
+    const int startLen = editor->property("text").toString().size();
+    editor->setProperty("cursorPosition", startLen);
+
+    const QStringList lines = textToAppend.split(QLatin1Char('\n'));
+    for (int i = 0; i < lines.size(); ++i) {
+        if (i > 0) {
+            QTest::keyClick(&window, Qt::Key_Return);
+        }
+        for (const QChar ch : lines.at(i)) {
+            QTest::keyClick(&window, ch.toLatin1());
+        }
+    }
+    QCoreApplication::processEvents();
+    QVERIFY(editor->hasActiveFocus());
+    QCOMPARE(editor->property("cursorPosition").toInt(), startLen + textToAppend.size());
+}
+
+void clickQuickItem(QQuickWindow& window, QQuickItem* item) {
+    QVERIFY(item != nullptr);
+    QTRY_VERIFY(item->isVisible() && item->isEnabled() && item->width() > 0 && item->height() > 0);
+    const QPoint center = item->mapToScene(QPointF(item->width() * 0.5, item->height() * 0.5)).toPoint();
+    QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center);
+    QCoreApplication::processEvents();
+}
+
 } // namespace
 
 // End-to-end production QML integration test (P3.2) exercising the real
@@ -78,6 +111,11 @@ private slots:
         QCOMPARE(workspace.shotModel()->shotAt(0).cameraMovement,
                  QStringLiteral("Extreme wide, low at the waterline"));
 
+        QQuickWindow window;
+        window.resize(1024, 760);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
         QQmlEngine engine;
         QQmlComponent comp(&engine);
         comp.setData(R"(
@@ -93,6 +131,11 @@ private slots:
             {QStringLiteral("mediaBrowser"), QVariant::fromValue(&browser)},
         }));
         QVERIFY2(board != nullptr, qPrintable(comp.errorString()));
+        auto* boardItem = qobject_cast<QQuickItem*>(board.get());
+        QVERIFY(boardItem != nullptr);
+        boardItem->setParentItem(window.contentItem());
+        boardItem->setSize(QSizeF(1024, 760));
+        QCoreApplication::processEvents();
 
         // 1. Switch to Beat Sheet and Cut Preview: both see all 2 shots via real Qt sequences/models.
         board->setProperty("viewMode", QStringLiteral("beats"));
@@ -107,17 +150,24 @@ private slots:
         QVERIFY(previewLoader && previewLoader->property("item").value<QObject*>());
         QCOMPARE(previewLoader->property("item").value<QObject*>()->property("shotCount").toInt(), 2);
 
-        // 2. Switch to Text View, edit Markdown, switch to Board View (unloads Text View), switch back.
+        // 2. Switch to Text View, drive storyboardMarkdownEditor via real Qt key events,
+        //    switch to Board View (unloads Text View), and switch back.
         board->setProperty("viewMode", QStringLiteral("text"));
         QCoreApplication::processEvents();
         auto* textLoader = board->findChild<QObject*>(QStringLiteral("storyboardTextViewLoader"));
-        QVERIFY(textLoader && textLoader->property("item").value<QObject*>());
+        QVERIFY(textLoader != nullptr);
+        auto* textView = textLoader->property("item").value<QObject*>();
+        QVERIFY(textView != nullptr);
         auto* draft = workspace.textDraft();
         QVERIFY(draft != nullptr);
-        const QString editedMd = draft->markdown() + QStringLiteral("\n### Boat departs {#sh-3}\nRipples fade.\n");
-        draft->setMarkdown(editedMd);
-        QVERIFY(draft->parseNow());
-        QCOMPARE(draft->stateName(), QStringLiteral("dirty"));
+
+        auto* editor = textView->findChild<QQuickItem*>(QStringLiteral("storyboardMarkdownEditor"));
+        const QString baseMd = draft->markdown();
+        const QString appended1 = QStringLiteral("\n### Boat departs {#sh-3}\nRipples fade.\n");
+        typeIntoMarkdownEditor(window, editor, appended1);
+        const QString editedMd = baseMd + appended1;
+        QCOMPARE(draft->markdown(), editedMd);
+        QTRY_COMPARE(draft->stateName(), QStringLiteral("dirty"));
 
         board->setProperty("viewMode", QStringLiteral("board"));
         QCoreApplication::processEvents();
@@ -129,35 +179,86 @@ private slots:
         QVERIFY(reloadedTextView != nullptr);
         QCOMPARE(reloadedTextView->property("markdownText").toString(), editedMd);
         QVERIFY(reloadedTextView->property("dirty").toBool());
+        auto* reloadedEditor = reloadedTextView->findChild<QQuickItem*>(QStringLiteral("storyboardMarkdownEditor"));
+        QVERIFY(reloadedEditor != nullptr);
+        QCOMPARE(reloadedEditor->property("text").toString(), editedMd);
 
-        // 3. Inject concurrent external update -> Conflict blocks Apply without overwriting.
+        // 3. Inject concurrent external update -> Conflict disables Apply and blocks overwrite.
         QJsonObject concurrent = controller.resultJson();
         auto concDoc = concurrent.value(u"document").toObject();
         concDoc.insert(QStringLiteral("brief"), QStringLiteral("Concurrent external brief"));
         concurrent.insert(QStringLiteral("document"), concDoc);
         controller.injectExternalUpdate(concurrent);
         QCOMPARE(draft->stateName(), QStringLiteral("conflict"));
-        QVERIFY(!draft->apply());
+        auto* applyBtn = reloadedTextView->findChild<QQuickItem*>(QStringLiteral("markdownApplyButton"));
+        QVERIFY(applyBtn != nullptr);
+        QVERIFY(!applyBtn->isEnabled());
         QCOMPARE(workspace.activeResourceJson().value(u"document").toObject().value(u"brief").toString(),
                  QStringLiteral("Concurrent external brief"));
 
-        // 4. Reload resolves conflict; apply + fail save + retrySave succeeds cleanly.
+        // Reload resolves conflict; type new shot in storyboardMarkdownEditor and click markdownApplyButton.
         draft->reloadFromWorkspace();
         QCOMPARE(draft->stateName(), QStringLiteral("clean"));
-        const QString finalMd = draft->markdown() + QStringLiteral("\n### Pier night {#sh-3}\nMist rolls in.\n");
-        draft->setMarkdown(finalMd);
-        QVERIFY(draft->parseNow());
+        const QString appended2 = QStringLiteral("\n### Pier night {#sh-3}\nMist rolls in.\n");
+        typeIntoMarkdownEditor(window, reloadedEditor, appended2);
+        QTRY_COMPARE(draft->stateName(), QStringLiteral("dirty"));
 
-        controller.failNextSaveStart = true;
-        QVERIFY(!draft->apply());
+        // 4. Deferred save failure -> UI shows Retry save -> clicking markdownApplyButton retries ->
+        //    typing during in-flight save keeps newer text Dirty -> clicking markdownRevertButton reverts cleanly.
+        controller.deferSaves = true;
+        clickQuickItem(window, applyBtn);
+        QCOMPARE(draft->stateName(), QStringLiteral("saving"));
+
+        controller.finishDeferredSave(false, QStringLiteral("Simulated network timeout"));
         QCOMPARE(draft->stateName(), QStringLiteral("saveFailed"));
         QVERIFY(draft->canRetrySave());
+        QCOMPARE(applyBtn->property("text").toString(), QStringLiteral("Retry save"));
+        QVERIFY(applyBtn->isEnabled());
 
-        QVERIFY(draft->retrySave());
-        QCOMPARE(draft->stateName(), QStringLiteral("clean"));
+        // Click the Retry save button in QML.
+        const QString confirmedMd = draft->markdown();
+        clickQuickItem(window, applyBtn);
+        QCOMPARE(draft->stateName(), QStringLiteral("saving"));
+
+        // Type another edit while the deferred retry save is still in flight.
+        const QString inFlightAppend = QStringLiteral("\n### Dawn fog {#sh-4}\nBirds call.\n");
+        typeIntoMarkdownEditor(window, reloadedEditor, inFlightAppend);
+        QCOMPARE(draft->stateName(), QStringLiteral("saving"));
+
+        // Deferred save completes for sh-3 -> newer sh-4 edit remains Dirty.
+        controller.finishDeferredSave(true);
+        QCOMPARE(draft->stateName(), QStringLiteral("dirty"));
         QCOMPARE(workspace.shotModel()->count(), 3);
+        QCOMPARE(draft->markdown(), confirmedMd + inFlightAppend);
 
-        // 5. Patch legacy shot's camera.lens -> normalizes & preserves legacy movement + int64 extension.
+        // Blur editor to exercise onValueCommitted, then click Revert button in QML ->
+        // restores confirmed sh-3 text and outline cleanly.
+        boardItem->forceActiveFocus();
+        QCoreApplication::processEvents();
+        auto* revertBtn = reloadedTextView->findChild<QQuickItem*>(QStringLiteral("markdownRevertButton"));
+        clickQuickItem(window, revertBtn);
+        QCOMPARE(draft->stateName(), QStringLiteral("clean"));
+        QCOMPARE(draft->markdown(), confirmedMd);
+        QCOMPARE(reloadedEditor->property("text").toString(), confirmedMd);
+        QCOMPARE(draft->shotCount(), 3);
+
+        // 5. Loader destruction while a deferred save is in flight still confirms cleanly.
+        const QString appended4 = QStringLiteral("\n### Morning shore {#sh-4}\nSun breaks.\n");
+        typeIntoMarkdownEditor(window, reloadedEditor, appended4);
+        QTRY_COMPARE(draft->stateName(), QStringLiteral("dirty"));
+        clickQuickItem(window, applyBtn);
+        QCOMPARE(draft->stateName(), QStringLiteral("saving"));
+
+        board->setProperty("viewMode", QStringLiteral("board"));
+        QCoreApplication::processEvents();
+        QVERIFY(textLoader->property("item").value<QObject*>() == nullptr);
+
+        controller.finishDeferredSave(true);
+        QCOMPARE(draft->stateName(), QStringLiteral("clean"));
+        QCOMPARE(workspace.shotModel()->count(), 4);
+        controller.deferSaves = false;
+
+        // 6. Patch legacy shot's camera.lens -> normalizes & preserves legacy movement + int64 extension.
         QVERIFY(workspace.editStoryboard(
             QStringLiteral("patchShotField"),
             QJsonObject{{QStringLiteral("shotId"), QStringLiteral("sh-1")},
@@ -168,21 +269,35 @@ private slots:
                  QStringLiteral("Extreme wide, low at the waterline"));
         QCOMPARE(workspace.shotModel()->shotAt(0).cameraLens, QStringLiteral("35mm"));
 
-        // 6. Reopen from persisted state & verify exact int64 survived, then undo restores previous state.
-        controller.reopenFromDisk();
-        const QJsonObject persistedShot0 = workspace.activeResourceJson()
+        // Same-session undo restores previous camera state cleanly; redo returns to the saved state.
+        QVERIFY(workspace.canUndo());
+        QVERIFY(workspace.undo());
+        QVERIFY(workspace.dirty());
+        QCOMPARE(workspace.shotModel()->shotAt(0).cameraMovement,
+                 QStringLiteral("Extreme wide, low at the waterline"));
+        QCOMPARE(workspace.shotModel()->shotAt(0).cameraLens, QString());
+        QVERIFY(workspace.redo());
+        QVERIFY(!workspace.dirty());
+
+        // 7. Real reopen from serialized JSON bytes into a brand-new workspace and board instance.
+        const QByteArray persistedBytes = controller.persistedJsonBytes();
+        QVERIFY(!persistedBytes.isEmpty());
+        const QJsonObject reloadedBoardJson = DeterministicStoryController::parseBoardJsonBytes(persistedBytes);
+        QVERIFY(!reloadedBoardJson.isEmpty());
+
+        StoryWorkspaceFixture reopenedFixture(reloadedBoardJson);
+        auto& reopenedWs = reopenedFixture.workspace();
+        QCOMPARE(reopenedWs.shotModel()->count(), 4);
+        const QJsonObject persistedShot0 = reopenedWs.activeResourceJson()
             .value(u"document").toObject().value(u"shots").toArray().at(0).toObject();
         QCOMPARE(persistedShot0.value(u"custom_seed").toInteger(), qint64(9007199254740993LL));
         QCOMPARE(persistedShot0.value(u"camera").toObject().value(u"movement").toString(),
                  QStringLiteral("Extreme wide, low at the waterline"));
         QCOMPARE(persistedShot0.value(u"camera").toObject().value(u"lens").toString(),
                  QStringLiteral("35mm"));
-
-        QVERIFY(workspace.canUndo());
-        QVERIFY(workspace.undo());
-        QCOMPARE(workspace.shotModel()->shotAt(0).cameraMovement,
+        QCOMPARE(reopenedWs.shotModel()->shotAt(0).cameraMovement,
                  QStringLiteral("Extreme wide, low at the waterline"));
-        QCOMPARE(workspace.shotModel()->shotAt(0).cameraLens, QString());
+        QCOMPARE(reopenedWs.shotModel()->shotAt(0).cameraLens, QStringLiteral("35mm"));
     }
 };
 

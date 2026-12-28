@@ -108,6 +108,15 @@ Item {
                 const id = sv.id
                 const clipAsset = sv.clipAssetId
                 const stillAsset = sv.keyframeAssetId
+                const hasClip = clipAsset !== ""
+                const hasStill = stillAsset !== ""
+                if (hasClip) {
+                    clips += 1
+                } else if (hasStill) {
+                    stills += 1
+                } else {
+                    unrendered += 1
+                }
                 if (root.mediaBrowser) {
                     if (stillAsset !== "") root.mediaBrowser.requestThumbnail(stillAsset)
                     if (clipAsset !== "") root.mediaBrowser.requestThumbnail(clipAsset)
@@ -127,14 +136,11 @@ Item {
                     clipDurationMs: sv.clipDurationMs,
                     clipAssetId: clipAsset,
                     stillAssetId: stillAsset,
-                    hasClip: sv.hasClip,
-                    hasStill: sv.hasKeyframe
+                    hasClip: hasClip,
+                    hasStill: hasStill
                 })
             }
             cursor = typedShots.totalDurationSeconds
-            clips = typedShots.clipCount
-            stills = typedShots.stillCount
-            unrendered = typedShots.unrenderedCount
         } else {
             const rawShots = doc ? Draft.listOf(doc.shots) : []
             const groups = Draft.sceneOrder(rawShots)
@@ -238,8 +244,8 @@ Item {
         _currentStillAssetId = entry.stillAssetId
         _currentDurationSeconds = entry.durationSeconds
         _currentClipDurationMs = entry.clipDurationMs
-        _currentHasClip = entry.hasClip
-        _currentHasStill = entry.hasStill
+        _currentHasClip = entry.hasClip && entry.clipAssetId !== ""
+        _currentHasStill = entry.hasStill && entry.stillAssetId !== ""
 
         if (root.mediaBrowser) {
             if (entry.stillAssetId !== "") {
@@ -461,7 +467,7 @@ Item {
                     id: clipLoader
                     objectName: "cutPreviewClipLoader"
                     anchors.fill: parent
-                    active: root.visible && root._currentHasClip && !!root.clipPlayer
+                    active: root.visible && root._currentHasClip && root._currentClipAssetId !== "" && !!root.clipPlayer
                     sourceComponent: root.clipPlayer
                     onLoaded: {
                         item.durationMs = Qt.binding(() => root._currentClipDurationMs)

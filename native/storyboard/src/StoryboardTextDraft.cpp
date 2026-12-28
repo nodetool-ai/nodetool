@@ -51,7 +51,7 @@ bool StoryboardTextDraft::canApply() const {
     if (m_state == State::Invalid || hasBlockingWarnings()) {
         return false;
     }
-    return m_markdown != m_confirmedMarkdown || m_state == State::Dirty ||
+    return m_markdown != m_confirmedMarkdown || m_mutationAccepted || m_state == State::Dirty ||
            (m_state == State::SaveFailed && !m_mutationAccepted);
 }
 
@@ -82,12 +82,102 @@ bool StoryboardTextDraft::isBaseCurrent(const QJsonObject& activeResource) const
     return m_workspace->documentGeneration() == m_baseLocalGeneration;
 }
 
+void StoryboardTextDraft::parkActiveDraft() {
+    if (m_documentId.isEmpty()) {
+        return;
+    }
+    if (!dirty()) {
+        m_parkedDrafts.remove(m_documentId);
+        return;
+    }
+    ParkedDraft parked;
+    parked.baseDocument = m_baseDocument;
+    parked.baseServiceRevision = m_baseServiceRevision;
+    parked.baseLocalGeneration = m_baseLocalGeneration;
+    parked.markdown = m_markdown;
+    parked.confirmedMarkdown = m_confirmedMarkdown;
+    parked.submittedMarkdown = m_submittedMarkdown;
+    parked.submittedDocument = m_submittedDocument;
+    parked.draftGeneration = m_draftGeneration;
+    parked.submittedGeneration = m_submittedGeneration;
+    parked.state = busy() ? (m_mutationAccepted ? State::SaveFailed : State::Dirty) : m_state;
+    parked.hasConflict = m_hasConflict;
+    parked.mutationAccepted = m_mutationAccepted;
+    parked.retainedServiceEdit = m_retainedServiceEdit;
+    parked.statusError = m_statusError;
+    m_parkedDrafts.insert(m_documentId, std::move(parked));
+}
+
+bool StoryboardTextDraft::restoreParkedDraft(const QString& documentId, const QJsonObject& resource) {
+    const QJsonObject doc = resource.value(u"document").toObject();
+    const bool isStoryboard = !documentId.isEmpty() && doc.value(u"shots").isArray();
+    if (!isStoryboard || !m_parkedDrafts.contains(documentId)) {
+        return false;
+    }
+
+    const ParkedDraft parked = m_parkedDrafts.take(documentId);
+    m_documentId = documentId;
+    m_baseDocument = parked.baseDocument;
+    m_confirmedMarkdown = parked.confirmedMarkdown;
+    m_submittedMarkdown = parked.submittedMarkdown;
+    m_submittedDocument = parked.submittedDocument;
+    m_draftGeneration = parked.draftGeneration;
+    m_submittedGeneration = parked.submittedGeneration;
+    m_hasConflict = parked.hasConflict;
+    m_mutationAccepted = parked.mutationAccepted;
+    m_serviceApplied = false;
+    m_retainedServiceEdit = parked.retainedServiceEdit;
+    m_statusError = parked.statusError;
+
+    const bool unchangedBase = (doc == m_baseDocument);
+    if (unchangedBase) {
+        m_baseServiceRevision = m_workspace ? m_workspace->serviceRevision() : -1;
+        m_baseLocalGeneration = m_workspace ? m_workspace->documentGeneration() : 0;
+    } else {
+        m_baseServiceRevision = parked.baseServiceRevision;
+        m_baseLocalGeneration = parked.baseLocalGeneration;
+        m_hasConflict = true;
+        if (m_statusError.isEmpty()) {
+            m_statusError = QStringLiteral("The storyboard changed since this draft was edited. Reload before applying.");
+        }
+    }
+
+    const bool textChanged = m_markdown != parked.markdown;
+    m_markdown = parked.markdown;
+    m_bridge.confirmBaseline(m_confirmedMarkdown, m_baseDocument);
+    m_bridge.setMarkdown(m_markdown);
+    parseAgainstBase();
+
+    State nextState = parked.state;
+    if (m_hasConflict) {
+        nextState = State::Conflict;
+    } else if (hasBlockingWarnings()) {
+        nextState = State::Invalid;
+    } else if (nextState == State::SaveFailed) {
+        nextState = State::SaveFailed;
+    } else if (m_markdown != m_confirmedMarkdown || m_mutationAccepted) {
+        nextState = State::Dirty;
+    } else {
+        nextState = State::Clean;
+    }
+
+    if (textChanged) {
+        emit markdownChanged();
+    }
+    m_state = nextState;
+    emit stateChanged();
+    return true;
+}
+
 void StoryboardTextDraft::resetToWorkspace(const QJsonObject& resource) {
     const QString id = resource.value(u"id").toString();
     const QJsonObject doc = resource.value(u"document").toObject();
     const bool isStoryboard = !id.isEmpty() && doc.value(u"shots").isArray();
 
     m_documentId = isStoryboard ? id : QString{};
+    if (!m_documentId.isEmpty()) {
+        m_parkedDrafts.remove(m_documentId);
+    }
     m_baseDocument = isStoryboard ? doc : QJsonObject{};
     m_baseServiceRevision = m_workspace ? m_workspace->serviceRevision() : -1;
     m_baseLocalGeneration = m_workspace ? m_workspace->documentGeneration() : 0;
@@ -145,7 +235,8 @@ void StoryboardTextDraft::setMarkdown(const QString& text) {
     m_bridge.setMarkdown(text);
 
     if (m_state == State::SaveFailed) {
-        m_mutationAccepted = false;
+        // Keep m_mutationAccepted intact: editing text (even back to the last
+        // persisted text) does not revert an accepted workspace mutation.
         m_statusError.clear();
     }
 
@@ -185,11 +276,11 @@ bool StoryboardTextDraft::parseNow() {
             setState(State::Conflict);
         } else if (blocking) {
             setState(State::Invalid);
-        } else if (m_markdown != m_confirmedMarkdown) {
+        } else if (m_markdown != m_confirmedMarkdown || m_mutationAccepted) {
             if (m_state != State::SaveFailed) {
                 setState(State::Dirty);
             }
-        } else if (!m_mutationAccepted) {
+        } else {
             setState(State::Clean);
         }
         emit stateChanged();
@@ -254,7 +345,7 @@ bool StoryboardTextDraft::apply() {
                 self->m_hasConflict = false;
                 self->m_mutationAccepted = false;
                 self->m_statusError.clear();
-                self->m_bridge.markClean();
+                self->m_bridge.confirmBaseline(submittedMd, self->m_baseDocument);
                 if (self->m_draftGeneration == submittedGen && self->m_markdown == self->m_confirmedMarkdown) {
                     self->setState(State::Clean);
                 } else {
@@ -283,7 +374,6 @@ bool StoryboardTextDraft::apply() {
     }
 
     // Local / server controller mode: apply to workspace draft, then wait for save confirmation.
-    m_mutationAccepted = false;
     m_saveHandledSync = false;
     setState(State::Applying);
 
@@ -307,9 +397,30 @@ bool StoryboardTextDraft::apply() {
         return false;
     }
 
-    m_mutationAccepted = true;
     m_baseDocument = submittedDoc;
     m_baseLocalGeneration = m_workspace->documentGeneration();
+
+    // If the edit reverted the workspace back to the exact persisted baseline,
+    // there is nothing left to save.
+    if (!m_workspace->dirty()) {
+        m_confirmedMarkdown = submittedMd;
+        m_baseDocument = m_workspace->activeResourceJson().value(u"document").toObject();
+        m_mutationAccepted = false;
+        m_hasConflict = false;
+        m_statusError.clear();
+        m_bridge.confirmBaseline(submittedMd, m_baseDocument);
+        if (m_draftGeneration == submittedGen && m_markdown == m_confirmedMarkdown) {
+            setState(State::Clean);
+        } else {
+            parseAgainstBase();
+            setState(hasBlockingWarnings() ? State::Invalid : State::Dirty);
+        }
+        emit stateChanged();
+        emit documentApplied(submittedDoc.toVariantMap());
+        return true;
+    }
+
+    m_mutationAccepted = true;
     setState(State::Saving);
 
     const bool saveStarted = m_workspace->save();
@@ -367,7 +478,7 @@ void StoryboardTextDraft::discard() {
     if (!m_workspace) {
         return;
     }
-    if (m_hasConflict || m_state == State::Conflict || m_state == State::SaveFailed) {
+    if (m_hasConflict || m_state == State::Conflict || m_state == State::SaveFailed || m_mutationAccepted) {
         reloadFromWorkspace();
         return;
     }
@@ -398,13 +509,16 @@ void StoryboardTextDraft::onWorkspaceResourceChanged() {
     const QString activeId = active.value(u"id").toString();
 
     if (activeId != m_documentId) {
-        resetToWorkspace(active);
+        parkActiveDraft();
+        if (!restoreParkedDraft(activeId, active)) {
+            resetToWorkspace(active);
+        }
         return;
     }
     if (m_state == State::Applying || m_state == State::Saving) {
         return;
     }
-    if (m_state == State::Clean && m_markdown == m_confirmedMarkdown) {
+    if (m_state == State::Clean && m_markdown == m_confirmedMarkdown && !m_mutationAccepted) {
         resetToWorkspace(active);
         return;
     }
@@ -460,7 +574,7 @@ void StoryboardTextDraft::onWorkspaceSaveFinished(bool ok, const QString& error)
         m_mutationAccepted = false;
         m_hasConflict = false;
         m_statusError.clear();
-        m_bridge.markClean();
+        m_bridge.confirmBaseline(m_confirmedMarkdown, m_baseDocument);
         if (m_draftGeneration == m_submittedGeneration && m_markdown == m_confirmedMarkdown) {
             setState(State::Clean);
         } else {
@@ -470,6 +584,13 @@ void StoryboardTextDraft::onWorkspaceSaveFinished(bool ok, const QString& error)
         emit stateChanged();
         emit documentApplied(m_submittedDocument.toVariantMap());
     } else {
+        if (m_workspace) {
+            const QJsonObject activeDoc = m_workspace->activeResourceJson().value(u"document").toObject();
+            if (activeDoc == m_submittedDocument) {
+                m_baseDocument = activeDoc;
+                m_baseLocalGeneration = m_workspace->documentGeneration();
+            }
+        }
         m_statusError = !error.isEmpty()
             ? error
             : (m_workspace && !m_workspace->error().isEmpty()

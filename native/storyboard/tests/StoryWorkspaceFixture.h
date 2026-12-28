@@ -9,6 +9,7 @@
 
 #include "StoryWorkspace.h"
 
+#include <QByteArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
@@ -41,6 +42,9 @@ public:
     void finishDeferredSave(bool ok, const QString& errorMessage = {});
     void injectExternalUpdate(QJsonObject next);
     void reopenFromDisk();
+    QByteArray persistedJsonBytes() const;
+
+    static QJsonObject parseBoardJsonBytes(const QByteArray& bytes);
 
 signals:
     void changed();

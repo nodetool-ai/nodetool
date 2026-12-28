@@ -127,13 +127,13 @@ public:
 };
 
 inline QString extractAssetId(const QJsonObject& mediaRef) {
-    const QString id = mediaRef.value(u"asset_id").toString();
+    const QString id = mediaRef.value(u"asset_id").toString().trimmed();
     if (!id.isEmpty()) {
         return id;
     }
-    const QString uri = mediaRef.value(u"uri").toString();
+    const QString uri = mediaRef.value(u"uri").toString().trimmed();
     if (uri.startsWith(QLatin1String("asset://"))) {
-        return uri.mid(8);
+        return uri.mid(8).trimmed();
     }
     return {};
 }
@@ -278,7 +278,7 @@ inline StoryboardProjection projectStoryboardDocument(const QJsonObject& doc) {
                 const QJsonObject kf = s.value(u"keyframe").toObject();
                 view.keyframeAssetId = extractAssetId(kf);
                 view.keyframeUri = kf.value(u"uri").toString();
-                view.hasKeyframe = !view.keyframeAssetId.isEmpty() || !view.keyframeUri.isEmpty();
+                view.hasKeyframe = !view.keyframeAssetId.isEmpty();
             }
             if (s.value(u"clip").isObject()) {
                 const QJsonObject cl = s.value(u"clip").toObject();
@@ -287,7 +287,7 @@ inline StoryboardProjection projectStoryboardDocument(const QJsonObject& doc) {
                 const double durMs = cl.value(u"duration_ms").toDouble(0.0);
                 const double durSec = cl.value(u"duration").toDouble(0.0);
                 view.clipDurationMs = durMs > 0.0 ? durMs : ((durSec > 0.0 ? durSec : view.durationSeconds) * 1000.0);
-                view.hasClip = !view.clipAssetId.isEmpty() || !view.clipUri.isEmpty();
+                view.hasClip = !view.clipAssetId.isEmpty();
             }
 
             view.mediaStatus = computeMediaStatus(view);

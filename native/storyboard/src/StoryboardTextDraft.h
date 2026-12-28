@@ -8,6 +8,7 @@
 
 #include "StoryboardMarkdownBridge.h"
 
+#include <QHash>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
@@ -59,7 +60,8 @@ public:
     State state() const { return m_state; }
     QString stateName() const;
     QString markdown() const { return m_markdown; }
-    bool dirty() const { return m_state != State::Clean || m_markdown != m_confirmedMarkdown; }
+    bool dirty() const { return m_state != State::Clean || m_markdown != m_confirmedMarkdown || m_mutationAccepted; }
+    bool hasAnyDirtyDraft() const { return dirty() || !m_parkedDrafts.isEmpty(); }
     bool conflict() const { return m_hasConflict || m_state == State::Conflict; }
     bool busy() const { return m_state == State::Applying || m_state == State::Saving; }
     bool canApply() const;
@@ -101,6 +103,25 @@ private slots:
     void onWorkspaceSaveFinished(bool ok, const QString& error);
 
 private:
+    struct ParkedDraft {
+        QJsonObject baseDocument;
+        qint64 baseServiceRevision = -1;
+        quint64 baseLocalGeneration = 0;
+        QString markdown;
+        QString confirmedMarkdown;
+        QString submittedMarkdown;
+        QJsonObject submittedDocument;
+        quint64 draftGeneration = 0;
+        quint64 submittedGeneration = 0;
+        State state = State::Dirty;
+        bool hasConflict = false;
+        bool mutationAccepted = false;
+        bool retainedServiceEdit = false;
+        QString statusError;
+    };
+
+    void parkActiveDraft();
+    bool restoreParkedDraft(const QString& documentId, const QJsonObject& resource);
     void resetToWorkspace(const QJsonObject& resource);
     bool parseAgainstBase();
     bool hasBlockingWarnings() const;
@@ -133,4 +154,5 @@ private:
     bool m_serviceApplied = false;
     bool m_retainedServiceEdit = false;
     QString m_statusError;
+    QHash<QString, ParkedDraft> m_parkedDrafts;
 };

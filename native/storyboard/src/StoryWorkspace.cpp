@@ -25,16 +25,6 @@ constexpr std::size_t kMaxLocalHistory = 64;
 using nodetool::document_cores::savejson::Ordered;
 using nodetool::document_cores::storyboard::StoryboardDocumentCore;
 
-Ordered toOrdered(const QJsonValue& value) {
-    auto res = nt::qtjson::toOrdered(value);
-    return res ? std::move(res.value) : Ordered(nullptr);
-}
-
-QJsonValue fromOrdered(const Ordered& value) {
-    auto res = nt::qtjson::toQJson(value);
-    return res ? std::move(res.value) : QJsonValue::Null;
-}
-
 std::string dumpExactJson(const Ordered& value) {
     return nodetool::document_cores::savejson::stringifyExact(value, 0);
 }
@@ -57,12 +47,17 @@ bool applyStoryboardDelta(QJsonObject& resource, const QJsonObject& frame) {
             }
         }
     }
+    auto resOrd = nt::qtjson::toOrdered(resource);
+    auto deltaOrd = nt::qtjson::toOrdered(delta);
+    if (!resOrd || !deltaOrd) { return false; }
     StoryboardDocumentCore core;
-    const auto initRes = core.init(dumpExactJson(toOrdered(resource)));
+    const auto initRes = core.init(dumpExactJson(resOrd.value));
     if (!initRes.ok) { return false; }
-    const auto res = core.applyDelta(dumpExactJson(toOrdered(delta)));
+    const auto res = core.applyDelta(dumpExactJson(deltaOrd.value));
     if (!res.ok) { return false; }
-    resource = fromOrdered(res.document).toObject();
+    auto outJson = nt::qtjson::toQJson(res.document);
+    if (!outJson || !outJson.value.isObject()) { return false; }
+    resource = outJson.value.toObject();
     return true;
 }
 
@@ -181,6 +176,13 @@ StoryWorkspace::StoryWorkspace(QObject* parent) : QObject(parent) {
     m_sceneModel = std::make_unique<StoryboardSceneModel>(this);
     m_textDraft = std::make_unique<StoryboardTextDraft>(this);
     connect(this, &StoryWorkspace::resourceChanged, this, &StoryWorkspace::syncProjectionModels);
+    connect(m_textDraft.get(), &StoryboardTextDraft::stateChanged, this, [this] {
+        const bool pending = hasPendingTextDraft();
+        if (pending != m_observedTextDraftPending) {
+            m_observedTextDraftPending = pending;
+            emit changed();
+        }
+    });
 }
 
 void StoryWorkspace::syncProjectionModels() {
@@ -201,7 +203,7 @@ StoryWorkspace::~StoryWorkspace() { releaseDraftProtection(); }
 
 bool StoryWorkspace::openDocumentService(int port, const QString& token) {
     if (m_service || port < 1 || port > 65535 || token.isEmpty() || token.size() > 128 ||
-        busy() || !m_submitting.isEmpty() || dirty()) {
+        busy() || !m_submitting.isEmpty() || hasUnsavedChanges()) {
         return false;
     }
     releaseDraftProtection();
@@ -266,6 +268,12 @@ bool StoryWorkspace::dispatchServiceStoryboardOp(const QString& operation, const
 
 bool StoryWorkspace::editStoryboard(const QString& operation, const QJsonObject& payload) {
     if (operation.trimmed().isEmpty()) { return false; }
+    auto opOrd = nt::qtjson::toOrdered(payload);
+    if (!opOrd || !opOrd.value.is_object()) {
+        m_error = !opOrd ? opOrd.error : QStringLiteral("Storyboard edit payload must be an object.");
+        emit changed();
+        return false;
+    }
     if (m_service) { return dispatchServiceStoryboardOp(operation, payload); }
     const auto active = activeResource();
     if (!active.value(u"document").toObject().value(u"shots").isArray()) {
@@ -273,15 +281,16 @@ bool StoryWorkspace::editStoryboard(const QString& operation, const QJsonObject&
         emit changed();
         return false;
     }
-    Ordered op = toOrdered(payload);
-    if (!op.is_object()) {
-        m_error = QStringLiteral("Storyboard edit payload must be an object.");
+    auto activeOrd = nt::qtjson::toOrdered(active);
+    if (!activeOrd) {
+        m_error = activeOrd.error;
         emit changed();
         return false;
     }
+    Ordered op = std::move(opOrd.value);
     op["op"] = operation.toStdString();
     StoryboardDocumentCore core;
-    const auto initRes = core.init(dumpExactJson(toOrdered(active)));
+    const auto initRes = core.init(dumpExactJson(activeOrd.value));
     if (!initRes.ok) {
         m_error = QString::fromStdString(initRes.errorMessage);
         emit changed();
@@ -298,7 +307,13 @@ bool StoryWorkspace::editStoryboard(const QString& operation, const QJsonObject&
         emit changed();
         return true;
     }
-    return retain(fromOrdered(res.document).toObject(), {});
+    auto outJson = nt::qtjson::toQJson(res.document);
+    if (!outJson || !outJson.value.isObject()) {
+        m_error = !outJson ? outJson.error : QStringLiteral("Invalid storyboard document.");
+        emit changed();
+        return false;
+    }
+    return retain(outJson.value.toObject(), {});
 }
 QVariantMap StoryWorkspace::scriptTextDrafts() const {
     QVariantMap values;
@@ -577,6 +592,16 @@ bool StoryWorkspace::dirty() const {
     const auto draftKey = key();
     return !m_pendingDraft.isEmpty() || m_drafts.contains(draftKey) || !m_jsonDrafts.value(draftKey).isEmpty();
 }
+bool StoryWorkspace::hasPendingTextDraft() const {
+    return m_textDraft && m_textDraft->hasAnyDirtyDraft();
+}
+bool StoryWorkspace::hasUnsavedChanges() const {
+    return dirty() || hasPendingTextDraft();
+}
+void StoryWorkspace::emitSaveFinished(bool ok, const QString& error) {
+    ++m_saveFinishedSeq;
+    emit saveFinished(ok, error);
+}
 bool StoryWorkspace::retain(const QJsonObject& edited, const QString& error, bool recordHistory) {
     if (m_service) { return false; }
     m_error = error;
@@ -638,7 +663,7 @@ void StoryWorkspace::attachConfiguredService() {
         m_serviceKey.clear();
         m_attachmentKey.clear();
     }
-    if (m_service || dirty() || requestedKey == m_attachmentKey) { return; }
+    if (m_service || hasUnsavedChanges() || requestedKey == m_attachmentKey) { return; }
     auto endpoint = m_controller->property("documentServiceEndpoint").toMap();
     if (endpoint.isEmpty()) {
         const auto mapping = QJsonDocument::fromJson(qgetenv("NODETOOL_STORY_DOCUMENT_SERVICES")).object();
@@ -670,7 +695,7 @@ void StoryWorkspace::attachConfiguredService() {
         [self, requestedKey, projectSave](quint16 port, const QString& token) {
             if (!self || self->key() != requestedKey) { return; }
             self->m_projectWriteRequested = projectSave;
-            if (!self->openDocumentService(port, token) && !self->dirty()) {
+            if (!self->openDocumentService(port, token) && !self->hasUnsavedChanges()) {
                 self->m_attachmentError = QStringLiteral("The shared document service could not open this document.");
                 emit self->changed();
             }
@@ -739,7 +764,7 @@ void StoryWorkspace::draftAssetsSettled(const QString& draftId, const QString& e
         m_pendingDraftBase = base;
         m_pendingDraftRecordHistory = recordHistory;
         if (m_error != error) { m_error = error; emit changed(); }
-        if (submit) { emit saveFinished(false, m_error); }
+        if (submit) { emitSaveFinished(false, m_error); }
         return;
     }
     m_error.clear();
@@ -749,10 +774,21 @@ void StoryWorkspace::draftAssetsSettled(const QString& draftId, const QString& e
         if (m_service && m_service->revision() != serviceRevision) {
             m_error = QStringLiteral("The shared document changed while checking its assets. Save again to use the current revision.");
             emit changed();
-            emit saveFinished(false, m_error);
+            emitSaveFinished(false, m_error);
             return;
         }
-        save();
+        if (!m_service && !dirty()) {
+            emitSaveFinished(true, {});
+            return;
+        }
+        const quint64 seqBefore = m_saveFinishedSeq;
+        if (!save() && m_saveFinishedSeq == seqBefore) {
+            if (m_error.isEmpty()) {
+                m_error = QStringLiteral("Save could not start. Your draft is retained.");
+                emit changed();
+            }
+            emitSaveFinished(false, m_error);
+        }
     }
 }
 bool StoryWorkspace::patchShot(const QString& id, const QString& field, const QJsonValue& value) {
@@ -1073,7 +1109,7 @@ bool StoryWorkspace::save() {
         for (const auto& raw : m_jsonDrafts.value(key())) {
             if (!raw.error.isEmpty()) { m_error = raw.error; emit changed(); return false; }
         }
-        if (!m_drafts.contains(key())) { m_jsonDrafts.remove(key()); emit changed(); emit saveFinished(true, {}); return true; }
+        if (!m_drafts.contains(key())) { m_jsonDrafts.remove(key()); emit changed(); emitSaveFinished(true, {}); return true; }
         draft = m_drafts.value(key());
         if (draft.base != current()) { m_error = "The document changed remotely. Copy your draft before discarding it and reopening the document."; emit changed(); return false; }
     }
@@ -1157,7 +1193,7 @@ void StoryWorkspace::observe() {
         ++m_documentGeneration;
     }
     if (submissionSettled) {
-        emit saveFinished(saveConfirmed, saveError);
+        emitSaveFinished(saveConfirmed, saveError);
     }
     emit resourceChanged(); emit changed();
 }

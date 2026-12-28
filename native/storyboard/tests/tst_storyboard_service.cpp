@@ -54,12 +54,12 @@ private:
 // UI thread only. Simulates the controller's asynchronous daemon lease contract.
 class DraftAssetController : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QVariantMap result READ result CONSTANT)
+    Q_PROPERTY(QVariantMap result READ result NOTIFY changed)
 public:
-    QVariantMap result() const {
-        return QJsonObject{{"id", "board"}, {"updatedAt", "rev1"},
-            {"document", QJsonObject{{"shots", QJsonArray{QJsonObject{{"id", "shot"}}}}}}}.toVariantMap();
-    }
+    DraftAssetController()
+        : m_board(QJsonObject{{"id", "board"}, {"updatedAt", "rev1"},
+            {"document", QJsonObject{{"shots", QJsonArray{QJsonObject{{"id", "shot"}, {"action", "Opening"}}}}}}}) {}
+    QVariantMap result() const { return m_board.toVariantMap(); }
 
     Q_INVOKABLE QString draftScope() const { return QStringLiteral("test"); }
     Q_INVOKABLE QVariantList linkedResources() const { return {}; }
@@ -80,9 +80,14 @@ public:
         ++released;
         return true;
     }
-    Q_INVOKABLE bool saveRegisteredDraft(const QJsonObject&, const QString& id) {
+    Q_INVOKABLE bool saveRegisteredDraft(const QJsonObject& edited, const QString& id) {
+        if (failSaveSilently) { return false; }
         if (lease != id || confirmed.isEmpty()) { return false; }
         ++saved;
+        if (commitOnSave) {
+            m_board = edited;
+            emit changed();
+        }
         return true;
     }
     void settle(const QString& error = {}) {
@@ -95,10 +100,15 @@ public:
     QByteArray confirmed;
     int released = 0;
     int saved = 0;
+    bool failSaveSilently = false;
+    bool commitOnSave = false;
 
 signals:
     void changed();
     void draftAssetsSettled(const QString& id, const QString& error);
+
+private:
+    QJsonObject m_board;
 };
 
 class StoryboardServiceTest : public QObject {
@@ -136,6 +146,42 @@ private slots:
             QCOMPARE(controller.saved, 1);
         }
         QCOMPARE(controller.released, 1);
+    }
+
+    void deferredAssetRegistrationRejectionTransitionsTextDraftToSaveFailed() {
+        DraftAssetController controller;
+        controller.commitOnSave = true;
+        StoryWorkspace workspace;
+        workspace.setController(&controller);
+        controller.settle();
+
+        auto* draft = workspace.textDraft();
+        QVERIFY(draft != nullptr);
+        const QString nextMd = draft->markdown() + QStringLiteral("\n### Second shot {#shot2}\nStorm arrives.\n");
+        draft->setMarkdown(nextMd);
+        QVERIFY(draft->parseNow());
+
+        // Apply enters Saving while waiting for draft asset registration to settle.
+        QVERIFY(draft->apply());
+        QCOMPARE(draft->stateName(), QStringLiteral("saving"));
+
+        // Synchronous save rejection after assets settle must emit saveFinished(false, ...)
+        // once and move the text draft out of Saving into SaveFailed.
+        controller.failSaveSilently = true;
+        QSignalSpy saveSpy(&workspace, &StoryWorkspace::saveFinished);
+        controller.settle();
+        QCOMPARE(saveSpy.count(), 1);
+        QCOMPARE(saveSpy.first().at(0).toBool(), false);
+        QCOMPARE(draft->stateName(), QStringLiteral("saveFailed"));
+        QVERIFY(draft->canRetrySave());
+
+        // Once the controller accepts saves again, retrySave completes cleanly.
+        controller.failSaveSilently = false;
+        QVERIFY(draft->retrySave());
+        QCOMPARE(draft->stateName(), QStringLiteral("clean"));
+        QCOMPARE(controller.saved, 1);
+        QCOMPARE(QJsonObject::fromVariantMap(controller.result())
+                     .value(u"document").toObject().value(u"shots").toArray().size(), 2);
     }
 
     void configuredScriptHistory() {

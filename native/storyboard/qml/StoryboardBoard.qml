@@ -36,14 +36,125 @@ Item {
     signal scriptRequested(string scriptId)
     signal placeShotRequested(string shotId)
 
+    readonly property StoryboardShotModel shotModel: (workspace && workspace.shotModel) ? workspace.shotModel : null
+    readonly property StoryboardSceneModel sceneModel: (workspace && workspace.sceneModel) ? workspace.sceneModel : null
+    readonly property int shotCount: shotModel ? shotModel.count : shots.length
+    property int projectionRevision: 0
+
     readonly property var resource: workspace.resource || ({})
     readonly property var document: resource.document || ({})
     readonly property var shots: document.shots || []
-    readonly property var scenes: (document.screenplay || {}).scenes || []
-    readonly property var groups: Draft.sceneOrder(shots).map((group, index) => ({
-        sceneId: group.sceneId, number: index + 1, shots: group.shots,
-        slugline: (scenes.find(scene => scene.id === group.sceneId) || {}).slugline || ""
-    }))
+
+    function shotCardRecord(sv) {
+        const kf = sv.hasKeyframe ? { asset_id: sv.keyframeAssetId, uri: sv.keyframeUri } : null
+        const cl = sv.hasClip ? { asset_id: sv.clipAssetId, uri: sv.clipUri, duration: sv.clipDurationMs / 1000 } : null
+        return {
+            id: sv.id,
+            scene_id: sv.sceneId,
+            index: sv.index,
+            slug: sv.slug,
+            action: sv.action,
+            dialogue: sv.dialogue,
+            narration: sv.narration,
+            motion: sv.motion,
+            end_state: sv.endState,
+            sound: sv.sound,
+            notes: sv.notes,
+            duration_seconds: sv.durationSeconds,
+            render_mode: sv.renderMode,
+            status: sv.status,
+            failure_reason: sv.failureReason,
+            keyframe: kf,
+            clip: cl,
+            covered_by: sv.hasCoveredBy ? ({}) : null,
+            script_line_ids: sv.scriptLineIds,
+            entity_ids: sv.entityIds,
+            location_id: sv.locationId,
+            caption: sv.caption,
+            sceneNumber: sv.sceneNumber,
+            shotNumberInScene: sv.shotNumberInScene,
+            isGenerating: sv.isGenerating,
+            hasKeyframe: sv.hasKeyframe,
+            hasClip: sv.hasClip
+        }
+    }
+
+    function rawShotById(shotId) {
+        if (!shotId) return null
+        const list = shots
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i] && list[i].id === shotId) return list[i]
+        }
+        return null
+    }
+
+    function firstKeyframeRef() {
+        void projectionRevision
+        if (shotModel) {
+            const total = shotModel.count
+            for (let i = 0; i < total; ++i) {
+                const sv = shotModel.shotAt(i)
+                if (sv.hasKeyframe) {
+                    return { asset_id: sv.keyframeAssetId, uri: sv.keyframeUri }
+                }
+            }
+            return null
+        }
+        for (let i = 0; i < ordered.length; ++i) {
+            if (ordered[i] && ordered[i].keyframe) return ordered[i].keyframe
+        }
+        return null
+    }
+
+    readonly property bool hasAnyKeyframe: {
+        void projectionRevision
+        return firstKeyframeRef() !== null
+    }
+
+    readonly property var groups: {
+        void projectionRevision
+        if (shotModel && sceneModel) {
+            const result = []
+            const sceneTotal = sceneModel.count
+            const shotTotal = shotModel.count
+            let cursor = 0
+            for (let g = 0; g < sceneTotal; ++g) {
+                const sc = sceneModel.sceneAt(g)
+                const list = []
+                for (let s = 0; s < sc.shotCount && cursor < shotTotal; ++s) {
+                    list.push(shotCardRecord(shotModel.shotAt(cursor)))
+                    cursor += 1
+                }
+                result.push({
+                    sceneId: sc.id,
+                    number: sc.number,
+                    shots: list,
+                    slugline: sc.slugline
+                })
+            }
+            return result
+        }
+        const rawScenes = (document.screenplay || {}).scenes || []
+        const orderedGroups = Draft.sceneOrder(shots)
+        const fallback = []
+        for (let index = 0; index < orderedGroups.length; ++index) {
+            const group = orderedGroups[index]
+            let slugline = ""
+            for (let i = 0; i < rawScenes.length; ++i) {
+                if (rawScenes[i] && rawScenes[i].id === group.sceneId) {
+                    slugline = rawScenes[i].slugline || ""
+                    break
+                }
+            }
+            fallback.push({
+                sceneId: group.sceneId,
+                number: index + 1,
+                shots: group.shots,
+                slugline: slugline
+            })
+        }
+        return fallback
+    }
     readonly property var ordered: groups.reduce((list, group) => list.concat(group.shots), [])
     readonly property var orderIndex: {
         const result = {}
@@ -62,38 +173,116 @@ Item {
         return true
     }
     readonly property var captions: {
+        void projectionRevision
         const result = {}
+        if (shotModel) {
+            const total = shotModel.count
+            for (let i = 0; i < total; ++i) {
+                const sv = shotModel.shotAt(i)
+                result[sv.id] = sv.caption
+            }
+            return result
+        }
         for (const group of groups) group.shots.forEach((shot, index) => result[shot.id] = "Scene " + group.number + " | Shot " + (index + 1))
         return result
     }
     readonly property bool searching: query.trim() !== ""
     readonly property var visibleGroups: {
-        const words = query.toLowerCase().split(/\s+/).filter(word => word !== "")
+        const rawWords = query.toLowerCase().split(/\s+/)
+        const words = []
+        for (let w = 0; w < rawWords.length; ++w) {
+            if (rawWords[w] !== "") words.push(rawWords[w])
+        }
         if (words.length === 0) return groups
-        return groups.map(group => Object.assign({}, group, {shots: group.shots.filter(shot => {
-            const text = [captions[shot.id], shot.slug, shot.action, shot.dialogue, shot.narration, shot.motion, shot.end_state,
-                          shot.sound, shot.notes, shot.script_text_snapshot, group.slugline].filter(part => typeof part === "string" && part !== "").join("\n").toLowerCase()
-            return words.every(word => text.includes(word))
-        })})).filter(group => group.shots.length > 0)
+        const out = []
+        for (let g = 0; g < groups.length; ++g) {
+            const group = groups[g]
+            const matched = []
+            for (let s = 0; s < group.shots.length; ++s) {
+                const shot = group.shots[s]
+                const parts = [captions[shot.id], shot.slug, shot.action, shot.dialogue, shot.narration, shot.motion,
+                               shot.end_state, shot.sound, shot.notes, shot.script_text_snapshot, group.slugline]
+                const clean = []
+                for (let p = 0; p < parts.length; ++p) {
+                    if (typeof parts[p] === "string" && parts[p] !== "") clean.push(parts[p])
+                }
+                const text = clean.join("\n").toLowerCase()
+                let allMatch = true
+                for (let w = 0; w < words.length; ++w) {
+                    if (!text.includes(words[w])) { allMatch = false; break }
+                }
+                if (allMatch) matched.push(shot)
+            }
+            if (matched.length > 0) {
+                out.push(Object.assign({}, group, {shots: matched}))
+            }
+        }
+        return out
     }
     readonly property int visibleCount: visibleGroups.reduce((count, group) => count + group.shots.length, 0)
-    readonly property var activeShot: shots.find(shot => shot.id === selectedShotId) || null
-    readonly property var pendingStills: shots.filter(shot => (shot.render_mode || "keyframe") === "keyframe" && !shot.keyframe && !Draft.isGenerating(shot))
-    readonly property var pendingClips: shots.filter(shot => !shot.clip && !Draft.isGenerating(shot) && ((shot.render_mode || "keyframe") !== "keyframe" || !!shot.keyframe))
+    readonly property var activeShot: {
+        void projectionRevision
+        if (selectedShotId === "") return null
+        if (shotModel) {
+            const row = shotModel.indexOfShot(selectedShotId)
+            return row >= 0 ? shotCardRecord(shotModel.shotAt(row)) : null
+        }
+        return rawShotById(selectedShotId)
+    }
+    readonly property var pendingStills: {
+        void projectionRevision
+        const out = []
+        if (shotModel) {
+            const total = shotModel.count
+            for (let i = 0; i < total; ++i) {
+                const sv = shotModel.shotAt(i)
+                if (sv.renderMode === "keyframe" && !sv.hasKeyframe && !sv.isGenerating) out.push(sv)
+            }
+            return out
+        }
+        for (let i = 0; i < shots.length; ++i) {
+            const shot = shots[i]
+            if ((shot.render_mode || "keyframe") === "keyframe" && !shot.keyframe && !Draft.isGenerating(shot)) out.push(shot)
+        }
+        return out
+    }
+    readonly property var pendingClips: {
+        void projectionRevision
+        const out = []
+        if (shotModel) {
+            const total = shotModel.count
+            for (let i = 0; i < total; ++i) {
+                const sv = shotModel.shotAt(i)
+                if (!sv.hasClip && !sv.isGenerating && (sv.renderMode !== "keyframe" || sv.hasKeyframe)) out.push(sv)
+            }
+            return out
+        }
+        for (let i = 0; i < shots.length; ++i) {
+            const shot = shots[i]
+            if (!shot.clip && !Draft.isGenerating(shot) && ((shot.render_mode || "keyframe") !== "keyframe" || !!shot.keyframe)) out.push(shot)
+        }
+        return out
+    }
     readonly property real ratio: {
         const parts = (document.aspectRatio || "16:9").split(":").map(Number)
         return parts.length === 2 && parts[0] > 0 && parts[1] > 0 ? parts[0] / parts[1] : 16 / 9
     }
     readonly property string summary: {
-        const names = (document.entityIds || []).map(id => entityName(id)).filter(name => name !== "")
-        return [shots.length + (shots.length === 1 ? " shot" : " shots"),
-                (document.style || "").trim() !== "" ? document.style.trim() + " style" : "",
-                names.length > 0 ? "entity: " + names.join(", ") : ""].filter(part => part !== "").join(" · ")
+        const names = []
+        const entityIds = document.entityIds || []
+        for (let i = 0; i < entityIds.length; ++i) {
+            const n = entityName(entityIds[i])
+            if (n !== "") names.push(n)
+        }
+        const parts = [shotCount + (shotCount === 1 ? " shot" : " shots")]
+        if ((document.style || "").trim() !== "") parts.push(document.style.trim() + " style")
+        if (names.length > 0) parts.push("entity: " + names.join(", "))
+        return parts.join(" · ")
     }
 
     property string query: ""
     property string selectedShotId: ""
-    property bool settingsOpen: shots.length === 0
+    property bool settingsOpen: shotCount === 0
     property bool stillsOnly: false
     // The minimum card width in characters, as the web size slider.
     property int cardSize: 36
@@ -275,7 +464,7 @@ Item {
     // Renders read the saved board, so each waits until no save is open.
     function openRender(kind, shotIds) {
         renderDialog.active = true
-        const first = shots.find(shot => shot.id === shotIds[0]) || {}
+        const first = rawShotById(shotIds[0]) || {}
         const mode = kind === "image" ? "image" : (first.render_mode || "keyframe") === "keyframe" ? "image_to_video" : "video"
         renderDialog.shotIds = shotIds
         if (renderDialog.item) {
@@ -322,6 +511,10 @@ Item {
         }
     }
     Connections {
+        target: board.workspace
+        function onResourceChanged() { board.projectionRevision += 1 }
+    }
+    Connections {
         target: board.controller
         function onChanged() { if (board.renderQueue.length > 0 || board.pendingBatchJson !== "") Qt.callLater(board.runQueue) }
     }
@@ -346,10 +539,26 @@ Item {
         dropTargetId = target
     }
     function dropDragged() {
-        const target = shots.find(shot => shot.id === dropTargetId)
-        if (canMove && target && dragShotId !== "") {
-            const group = groups.find(entry => entry.shots.some(shot => shot.id === target.id))
-            commit(workspace.moveShot(dragShotId, target.scene_id || "", group.shots.findIndex(shot => shot.id === target.id)))
+        if (canMove && dropTargetId !== "" && dragShotId !== "") {
+            if (shotModel) {
+                const row = shotModel.indexOfShot(dropTargetId)
+                if (row >= 0) {
+                    const target = shotModel.shotAt(row)
+                    commit(workspace.moveShot(dragShotId, target.sceneId, Math.max(0, target.shotNumberInScene - 1)))
+                }
+            } else {
+                const target = rawShotById(dropTargetId)
+                if (target) {
+                    let pos = 0
+                    for (let g = 0; g < groups.length; ++g) {
+                        const list = groups[g].shots
+                        for (let s = 0; s < list.length; ++s) {
+                            if (list[s].id === target.id) { pos = s; break }
+                        }
+                    }
+                    commit(workspace.moveShot(dragShotId, target.scene_id || "", pos))
+                }
+            }
         }
         dragShotId = ""
         dropTargetId = ""
@@ -396,7 +605,15 @@ Item {
         objectName: "shotDeleteDialog"
         title: "Delete shot?"
         width: Math.min(Ui.Metrics.dialogWidth, board.width)
-        readonly property var target: board.shots.find(shot => shot.id === board.deleteShotId) || null
+        readonly property var target: {
+            void board.projectionRevision
+            if (board.deleteShotId === "") return null
+            if (board.shotModel) {
+                const row = board.shotModel.indexOfShot(board.deleteShotId)
+                return row >= 0 ? board.shotModel.shotAt(row) : null
+            }
+            return board.rawShotById(board.deleteShotId)
+        }
         contentItem: ColumnLayout {
             Ui.Text {
                 Layout.fillWidth: true
@@ -506,11 +723,21 @@ Item {
                     item.shotEditRequested.connect(id => board.editShotRequested(id))
                     item.addShotRequested.connect(sceneId => {
                         let lastShotId = ""
-                        const allGroups = board.groups
-                        for (let i = 0; i < allGroups.length; ++i) {
-                            if (allGroups[i].sceneId === sceneId && allGroups[i].shots.length > 0) {
-                                lastShotId = allGroups[i].shots[allGroups[i].shots.length - 1].id
-                                break
+                        if (board.sceneModel) {
+                            const sceneIdx = board.sceneModel.indexOfScene(sceneId)
+                            if (sceneIdx >= 0) {
+                                const sc = board.sceneModel.sceneAt(sceneIdx)
+                                if (sc.shotIds && sc.shotIds.length > 0) {
+                                    lastShotId = sc.shotIds[sc.shotIds.length - 1]
+                                }
+                            }
+                        } else {
+                            const allGroups = board.groups
+                            for (let i = 0; i < allGroups.length; ++i) {
+                                if (allGroups[i].sceneId === sceneId && allGroups[i].shots.length > 0) {
+                                    lastShotId = allGroups[i].shots[allGroups[i].shots.length - 1].id
+                                    break
+                                }
                             }
                         }
                         board.addShot(lastShotId)
@@ -604,7 +831,7 @@ Item {
             }
             Flow {
                 Layout.fillWidth: true
-                visible: board.shots.length > 0 || board.localEdits || board.serviceMode
+                visible: board.shotCount > 0 || board.localEdits || board.serviceMode
                 spacing: Ui.Metrics.md
                 Ui.EditorButton {
                     objectName: "storyboardSaveProject"
@@ -644,11 +871,14 @@ Item {
                 }
                 Ui.EditorButton {
                     objectName: "storyboardSlideshow"
-                    visible: board.shots.length > 0
+                    visible: board.shotCount > 0
                     iconName: "playArrow"
                     text: "Slideshow"
-                    enabled: board.ordered.some(shot => !!shot.keyframe)
-                    onClicked: viewer.openTake("image", (board.ordered.find(shot => !!shot.keyframe) || {}).keyframe)
+                    enabled: board.hasAnyKeyframe
+                    onClicked: {
+                        const kf = board.firstKeyframeRef()
+                        if (kf) viewer.openTake("image", kf)
+                    }
                 }
                 Ui.EditorButton {
                     objectName: "storyboardRenderStills"
@@ -668,7 +898,7 @@ Item {
                 }
                 Ui.EditorButton {
                     objectName: "storyboardSendToTimeline"
-                    visible: board.localEdits && board.shots.length > 0
+                    visible: board.localEdits && board.shotCount > 0
                     iconName: "movieOutlined"
                     text: "Send to timeline"
                     enabled: !board.workspace.dirty && !board.controller.busy && !!board.resource.id
@@ -837,11 +1067,11 @@ Item {
             Flow {
                 objectName: "storyboardShotToolbar"
                 Layout.fillWidth: true
-                visible: board.shots.length > 0 || board.localEdits
+                visible: board.shotCount > 0 || board.localEdits
                 spacing: Ui.Metrics.md
                 Ui.TextField {
                     objectName: "storyboardSearch"
-                    visible: board.shots.length > 0
+                    visible: board.shotCount > 0
                     width: Math.min(content.width, Ui.Metrics.xl * 20)
                     value: board.query
                     placeholderText: "Search shots"
@@ -853,7 +1083,7 @@ Item {
                     visible: board.searching
                     height: Ui.Metrics.standard
                     verticalAlignment: Text.AlignVCenter
-                    text: board.visibleCount + " of " + board.shots.length + " shots"
+                    text: board.visibleCount + " of " + board.shotCount + " shots"
                     role: Ui.Typography.SansCaption
                     tone: Ui.Text.Secondary
                 }
@@ -866,7 +1096,7 @@ Item {
                     onClicked: board.addShot("")
                 }
                 Row {
-                    visible: board.shots.length > 0
+                    visible: board.shotCount > 0
                     spacing: Ui.Metrics.none
                     Accessible.role: Accessible.Grouping
                     Accessible.name: "Card media"
@@ -883,7 +1113,7 @@ Item {
                     }
                 }
                 Row {
-                    visible: board.shots.length > 0 && !scroll.compact
+                    visible: board.shotCount > 0 && !scroll.compact
                     spacing: Ui.Metrics.sm
                     Ui.Text { anchors.verticalCenter: parent.verticalCenter; text: "Size"; role: Ui.Typography.SansCaption; tone: Ui.Text.Secondary }
                     Ui.Slider {
@@ -903,13 +1133,13 @@ Item {
             Ui.EmptyState {
                 objectName: "storyboardEmpty"
                 Layout.fillWidth: true
-                visible: board.shots.length === 0
+                visible: board.shotCount === 0
                 title: "No shots yet"
                 message: !board.localEdits ? "This storyboard has no shots." : "Add a shot to start your storyboard."
             }
             Ui.EmptyState {
                 Layout.fillWidth: true
-                visible: board.shots.length > 0 && board.visibleGroups.length === 0
+                visible: board.shotCount > 0 && board.visibleGroups.length === 0
                 title: "No matching shots"
                 message: "Try a different search."
             }
@@ -979,10 +1209,10 @@ Item {
                                         id: shotCard
                                         width: parent.width
                                         shot: slot.modelData
-                                        cardIndex: board.orderIndex[slot.modelData.id] || 0
+                                        cardIndex: board.shotModel ? slot.modelData.index : (board.orderIndex[slot.modelData.id] || 0)
                                         animateIn: slot.fresh
                                         boardDocument: board.document
-                                        caption: board.captions[slot.modelData.id] || ""
+                                        caption: board.shotModel ? slot.modelData.caption : (board.captions[slot.modelData.id] || "")
                                         mediaBrowser: board.mediaBrowser
                                         clipPlayer: board.clipPlayer
                                         selected: board.selectedShotId === slot.modelData.id

@@ -402,3 +402,10 @@ void StoryboardMarkdownBridge::markClean() {
     }
     setDirty(false);
 }
+
+void StoryboardMarkdownBridge::confirmBaseline(const QString& syncedMarkdown, const QJsonObject& baseDocument) {
+    m_syncedMarkdown = syncedMarkdown;
+    m_baseDocument = baseDocument;
+    m_hasBaseDocument = !m_baseDocument.isEmpty();
+    setDirty(m_markdown != m_syncedMarkdown);
+}

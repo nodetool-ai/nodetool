@@ -416,7 +416,8 @@ public:
             return true;
         }
         if (storyWorkspace_) {
-            return storyWorkspace_->property("dirty").toBool();
+            return storyWorkspace_->property("hasUnsavedChanges").toBool()
+                || storyWorkspace_->property("dirty").toBool();
         }
         if (inlineChild_ && childParent_) {
             return childParent_->hasUnsavedChanges() || hasUnsyncedChildGraph();

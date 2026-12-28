@@ -4,7 +4,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
-import "shotDraft.js" as Draft
 
 // Markdown text editor view backed by workspace.textDraft (or a local
 // StoryboardMarkdownBridge fallback when hosted without a StoryWorkspace).
@@ -21,6 +20,8 @@ Item {
     property bool outlineVisible: true
 
     readonly property StoryboardTextDraft textDraft: (root.workspace && root.workspace.textDraft) ? root.workspace.textDraft : null
+    readonly property StoryboardShotModel shotModel: (root.workspace && root.workspace.shotModel) ? root.workspace.shotModel : null
+    readonly property StoryboardSceneModel sceneModel: (root.workspace && root.workspace.sceneModel) ? root.workspace.sceneModel : null
     readonly property bool hasWorkspaceDraft: textDraft !== null
     readonly property QtObject activeSource: hasWorkspaceDraft ? textDraft : fallbackBridge
 
@@ -40,20 +41,22 @@ Item {
     property bool _applyingFallback: false
     property bool _diagnosticsExpanded: false
 
-    function currentDocumentMap() {
+    // Compatibility fallback only for mock workspaces without StoryboardTextDraft.
+    function fallbackDocumentMap() {
         const res = root.workspace ? root.workspace.resource : null
         return (res && res.document) ? res.document : ({})
     }
 
     function currentEntitiesMap() {
         const out = {}
-        const res = root.workspace ? root.workspace.resource : null
-        const doc = res && res.document ? res.document : null
-        const ids = doc ? Draft.listOf(doc.entityIds) : []
         if (!root.mediaBrowser || !root.mediaBrowser.details) {
             return out
         }
-        for (let i = 0; i < ids.length; ++i) {
+        const ids = (root.workspace && root.workspace.entityIds !== undefined)
+            ? root.workspace.entityIds
+            : (fallbackDocumentMap().entityIds || [])
+        const count = ids && typeof ids.length === "number" ? ids.length : 0
+        for (let i = 0; i < count; ++i) {
             const id = String(ids[i] || "")
             const detail = root.mediaBrowser.details[id]
             if (id !== "" && detail) {
@@ -89,7 +92,7 @@ Item {
             return
         }
         _fallbackConflict = false
-        fallbackBridge.loadDocument(currentDocumentMap(), currentEntitiesMap())
+        fallbackBridge.loadDocument(fallbackDocumentMap(), currentEntitiesMap())
     }
 
     function applyChanges() {
@@ -108,7 +111,7 @@ Item {
         if (_fallbackConflict) {
             return false
         }
-        if (!fallbackBridge.parse(editorArea.text, currentDocumentMap(), currentEntitiesMap())) {
+        if (!fallbackBridge.parse(editorArea.text, fallbackDocumentMap(), currentEntitiesMap())) {
             return false
         }
         _applyingFallback = true
@@ -184,7 +187,7 @@ Item {
                 root.syncEntities()
                 clean = root.textDraft.parseNow()
             } else {
-                clean = fallbackBridge.parse(editorArea.text, root.currentDocumentMap(), root.currentEntitiesMap())
+                clean = fallbackBridge.parse(editorArea.text, root.fallbackDocumentMap(), root.currentEntitiesMap())
             }
             if (root.autoSync && !root.readOnly && clean && root.dirty && !root.conflict &&
                 root.draftState !== "saveFailed" && root.draftState !== "applying" && root.draftState !== "saving") {
@@ -479,7 +482,7 @@ Item {
                             root.syncEntities()
                             root.textDraft.parseNow()
                         } else {
-                            fallbackBridge.parse(next, root.currentDocumentMap(), root.currentEntitiesMap())
+                            fallbackBridge.parse(next, root.fallbackDocumentMap(), root.currentEntitiesMap())
                         }
                     }
                 }

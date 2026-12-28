@@ -2,6 +2,22 @@
 
 #include <QSet>
 
+namespace {
+
+bool hasUniqueNonEmptySceneIds(const QVector<nt::storyboard::SceneView>& rows) {
+    QSet<QString> seen;
+    seen.reserve(rows.size());
+    for (const auto& row : rows) {
+        if (row.id.isEmpty() || seen.contains(row.id)) {
+            return false;
+        }
+        seen.insert(row.id);
+    }
+    return true;
+}
+
+} // namespace
+
 StoryboardSceneModel::StoryboardSceneModel(QObject* parent) : QAbstractListModel(parent) {}
 
 int StoryboardSceneModel::rowCount(const QModelIndex& parent) const {
@@ -49,6 +65,11 @@ nt::storyboard::SceneView StoryboardSceneModel::sceneAt(int row) const {
     return m_rows.at(row);
 }
 
+nt::storyboard::SceneView StoryboardSceneModel::sceneById(const QString& sceneId) const {
+    const int row = indexOfScene(sceneId);
+    return (row >= 0 && row < m_rows.size()) ? m_rows.at(row) : nt::storyboard::SceneView{};
+}
+
 int StoryboardSceneModel::indexOfScene(const QString& sceneId) const {
     return m_rowById.value(sceneId, -1);
 }
@@ -57,7 +78,10 @@ void StoryboardSceneModel::rebuildIndex() {
     m_rowById.clear();
     m_rowById.reserve(m_rows.size());
     for (int i = 0; i < m_rows.size(); ++i) {
-        m_rowById.insert(m_rows.at(i).id, i);
+        const QString& id = m_rows.at(i).id;
+        if (!id.isEmpty() && !m_rowById.contains(id)) {
+            m_rowById.insert(id, i);
+        }
     }
 }
 
@@ -83,7 +107,8 @@ void StoryboardSceneModel::sync(const QString& documentId, const nt::storyboard:
     const bool docChanged = documentId != m_documentId;
     m_documentId = documentId;
 
-    if (docChanged) {
+    const bool canReconcile = !docChanged && hasUniqueNonEmptySceneIds(m_rows) && hasUniqueNonEmptySceneIds(next);
+    if (!canReconcile) {
         beginResetModel();
         m_rows = next;
         rebuildIndex();
@@ -100,7 +125,12 @@ void StoryboardSceneModel::sync(const QString& documentId, const nt::storyboard:
     for (int i = static_cast<int>(m_rows.size()) - 1; i >= 0; --i) {
         if (!nextIds.contains(m_rows.at(i).id)) {
             beginRemoveRows({}, i, i);
+            const QString removedId = m_rows.at(i).id;
             m_rows.removeAt(i);
+            m_rowById.remove(removedId);
+            for (int k = i; k < m_rows.size(); ++k) {
+                m_rowById[m_rows.at(k).id] = k;
+            }
             endRemoveRows();
         }
     }
@@ -117,12 +147,18 @@ void StoryboardSceneModel::sync(const QString& documentId, const nt::storyboard:
         if (existing < 0) {
             beginInsertRows({}, target, target);
             m_rows.insert(target, desired);
+            for (int k = target; k < m_rows.size(); ++k) {
+                m_rowById[m_rows.at(k).id] = k;
+            }
             endInsertRows();
         } else {
             if (existing != target) {
                 beginMoveRows({}, existing, existing, {}, target);
                 auto moved = m_rows.takeAt(existing);
                 m_rows.insert(target, std::move(moved));
+                for (int k = target; k <= existing; ++k) {
+                    m_rowById[m_rows.at(k).id] = k;
+                }
                 endMoveRows();
             }
             const auto roles = changedRoles(m_rows.at(target), desired);
@@ -134,6 +170,5 @@ void StoryboardSceneModel::sync(const QString& documentId, const nt::storyboard:
         }
     }
 
-    rebuildIndex();
     if (prevCount != count()) emit countChanged();
 }

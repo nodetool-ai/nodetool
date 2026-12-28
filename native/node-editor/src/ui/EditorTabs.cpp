@@ -656,6 +656,11 @@ bool EditorWindow::confirmTabClose(bool closeAfterSave) {
     if (choice != QMessageBox::Save) {
         return false;
     }
+    if (storyEditor_ && storyEditor_->metaObject()->indexOfMethod("savePendingEdits()") >= 0) {
+        // The save (or guarded Markdown apply/retry) confirms later, so the tab stays open with the draft.
+        QMetaObject::invokeMethod(storyEditor_, "savePendingEdits", Qt::DirectConnection);
+        return false;
+    }
     if (storyWorkspace_) {
         // The save confirms later, so the tab stays open with the draft.
         QMetaObject::invokeMethod(storyWorkspace_, "save");

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import NodeTool.Timeline
+import NodeTool.Storyboard
 import NodeTool.UiPrimitives as Ui
 
 // The timeline Inspector's half of the storyboard <-> timeline clip link
@@ -45,13 +46,17 @@ InspectorSection {
     defaultOpen: true
     visible: linked || canLink
 
-    function formatShotLabel(shot) {
-        const idx = Number(shot.index) || 0
+    function formatShotLabelValues(indexVal, slugVal, actionVal) {
+        const idx = Number(indexVal) || 0
         const num = idx + 1 < 10 ? "0" + (idx + 1) : String(idx + 1)
-        const slug = String(shot.slug || "").trim()
-        const action = String(shot.action || "").trim()
+        const slug = String(slugVal || "").trim()
+        const action = String(actionVal || "").trim()
         const name = slug !== "" ? slug : (action !== "" ? action.slice(0, 48) : "Untitled shot")
         return "SH " + num + " · " + name
+    }
+
+    function formatShotLabel(shot) {
+        return formatShotLabelValues(shot.index, shot.slug, shot.action)
     }
 
     function editorAbove() {
@@ -72,8 +77,24 @@ InspectorSection {
         }
     }
 
+    function resolveFromShotModel(boardId, shotModel) {
+        if (!shotModel || String(boardId || "") !== storyboardBoardId || storyboardShotId === "") return
+        const row = shotModel.indexOfShot(storyboardShotId)
+        if (row < 0) return
+        const sv = shotModel.shotAt(row)
+        resolvedBoardId = storyboardBoardId
+        resolvedShotId = storyboardShotId
+        resolvedShotLabel = formatShotLabelValues(sv.index, sv.slug, sv.action)
+    }
+
     function resolveFromBoard(board) {
-        if (!board || String(board.id || "") !== storyboardBoardId) return
+        if (!board) return
+        if (board.shotModel) {
+            const res = board.resource || ({})
+            resolveFromShotModel(res.id || "", board.shotModel)
+            return
+        }
+        if (String(board.id || "") !== storyboardBoardId) return
         const doc = board.document || {}
         const shots = doc.shots || []
         for (let i = 0; i < shots.length; ++i) {
@@ -110,10 +131,14 @@ InspectorSection {
                 timeline: root.timelineModel
                 documentOnly: true
                 linkedResourcesActive: false
-                onChanged: {
-                    if (!busy && result && typeof result === "object" && !root.isList(result)) {
-                        root.resolveFromBoard(result)
-                    }
+            }
+            StoryWorkspace {
+                id: lookupWorkspace
+                objectName: "clipStoryboardLookupWorkspace"
+                controller: lookupDocs
+                onResourceChanged: {
+                    const res = lookupWorkspace.resource || ({})
+                    root.resolveFromShotModel(res.id || "", lookupWorkspace.shotModel)
                 }
             }
             function fetchBoard() {
@@ -126,9 +151,8 @@ InspectorSection {
                 target: root
                 function onStoryboardBoardIdChanged() { lookupHost.fetchBoard() }
                 function onStoryboardShotIdChanged() {
-                    if (lookupDocs.result && typeof lookupDocs.result === "object") {
-                        root.resolveFromBoard(lookupDocs.result)
-                    }
+                    const res = lookupWorkspace.resource || ({})
+                    root.resolveFromShotModel(res.id || "", lookupWorkspace.shotModel)
                 }
             }
         }
@@ -183,7 +207,6 @@ InspectorSection {
             property int shotsRevision: 0
 
             ListModel { id: boardListModel }
-            ListModel { id: shotListModel }
 
             AssistController {
                 id: pickerDocs
@@ -195,10 +218,15 @@ InspectorSection {
                     if (busy) return
                     if (root.isList(result)) {
                         dialog.loadBoardList(result)
-                    } else if (result && typeof result === "object" && String(result.id || "") === dialog.selectedBoardId && dialog.selectedBoardId !== "") {
-                        dialog.loadBoardShots(result)
                     }
                 }
+            }
+
+            StoryWorkspace {
+                id: pickerWorkspace
+                objectName: "linkShotWorkspace"
+                controller: pickerDocs
+                onResourceChanged: dialog.shotsRevision = dialog.shotsRevision + 1
             }
 
             ShotWorkflow {
@@ -212,7 +240,6 @@ InspectorSection {
                 selectedShotId = ""
                 linkError = ""
                 boardListModel.clear()
-                shotListModel.clear()
                 boardsRevision = boardsRevision + 1
                 shotsRevision = shotsRevision + 1
                 open()
@@ -232,25 +259,6 @@ InspectorSection {
                 boardsRevision = boardsRevision + 1
             }
 
-            function loadBoardShots(board) {
-                shotListModel.clear()
-                const doc = board && board.document ? board.document : {}
-                const rawShots = doc.shots || []
-                const sorted = []
-                for (let i = 0; i < rawShots.length; ++i) {
-                    if (rawShots[i] && rawShots[i].id) sorted.push(rawShots[i])
-                }
-                sorted.sort((a, b) => (Number(a.index) || 0) - (Number(b.index) || 0))
-                for (let i = 0; i < sorted.length; ++i) {
-                    const shot = sorted[i]
-                    shotListModel.append({
-                        shotId: String(shot.id),
-                        label: root.formatShotLabel(shot)
-                    })
-                }
-                shotsRevision = shotsRevision + 1
-            }
-
             function boardSelectOptions() {
                 void boardsRevision
                 const placeholder = pickerDocs.busy && boardListModel.count === 0
@@ -268,17 +276,21 @@ InspectorSection {
 
             function shotSelectOptions() {
                 void shotsRevision
+                const res = pickerWorkspace.resource || ({})
+                const loadedId = String(res.id || "")
+                const sm = pickerWorkspace.shotModel
+                const count = (selectedBoardId !== "" && loadedId === selectedBoardId && sm) ? sm.count : 0
                 const placeholder = selectedBoardId === ""
                     ? "Choose a storyboard first"
-                    : pickerDocs.busy && shotListModel.count === 0
+                    : pickerDocs.busy && count === 0
                         ? "Loading shots…"
-                        : shotListModel.count === 0
+                        : count === 0
                             ? "No shots on this storyboard"
                             : "Choose a shot"
                 const options = [{value: "", label: placeholder}]
-                for (let i = 0; i < shotListModel.count; ++i) {
-                    const row = shotListModel.get(i)
-                    options.push({value: row.shotId, label: row.label})
+                for (let i = 0; i < count; ++i) {
+                    const sv = sm.shotAt(i)
+                    options.push({value: sv.id, label: root.formatShotLabelValues(sv.index, sv.slug, sv.action)})
                 }
                 return options
             }
@@ -287,7 +299,6 @@ InspectorSection {
                 selectedBoardId = nextBoardId
                 selectedShotId = ""
                 linkError = ""
-                shotListModel.clear()
                 shotsRevision = shotsRevision + 1
                 if (nextBoardId !== "" && root.timelineModel) {
                     pickerDocs.openStoryboard(nextBoardId)

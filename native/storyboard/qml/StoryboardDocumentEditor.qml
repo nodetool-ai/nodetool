@@ -20,7 +20,8 @@ Ui.Surface {
     property string selectedShotId: ""
     readonly property alias workspace: drafts
     readonly property QtObject activeRenders: editor.renders || fallbackRenders
-    readonly property bool hasPendingEdits: shotEditorLoader.item ? Boolean(shotEditorLoader.item.dirty) : false
+    readonly property bool hasPendingEdits: (shotEditorLoader.item ? Boolean(shotEditorLoader.item.dirty) : false)
+        || drafts.hasPendingTextDraft
 
     signal entityRequested(string entityId)
     signal createEntityRequested()
@@ -34,6 +35,23 @@ Ui.Surface {
             return Boolean(shotEditorLoader.item.commit())
         }
         return false
+    }
+    function savePendingEdits(): bool {
+        if (shotEditorLoader.item && shotEditorLoader.item.dirty) {
+            if (!shotEditorLoader.item.commit()) {
+                return false
+            }
+        }
+        if (drafts.textDraft && drafts.textDraft.dirty) {
+            if (drafts.textDraft.canRetrySave) {
+                return Boolean(drafts.textDraft.retrySave())
+            }
+            if (drafts.textDraft.canApply) {
+                return Boolean(drafts.textDraft.apply())
+            }
+            return false
+        }
+        return Boolean(drafts.save())
     }
 
     StoryWorkspace {

@@ -117,13 +117,6 @@ Item {
 
     function syncFromWorkspace() {
         rowsModel.clear()
-        const res = root.workspace ? root.workspace.resource : null
-        const doc = res && res.document ? res.document : null
-        const rawShots = doc ? Draft.listOf(doc.shots) : []
-        const rawScenes = doc && doc.screenplay ? Draft.listOf(doc.screenplay.scenes) : []
-        const sluglines = sceneSluglineMap(rawScenes)
-        const groups = Draft.sceneOrder(rawShots)
-
         const rawWords = String(root.query || "").trim().toLowerCase().split(/\s+/)
         const words = []
         for (let w = 0; w < rawWords.length; ++w) {
@@ -133,103 +126,209 @@ Item {
         }
 
         let totalDuration = 0
-        let runningTime = 0
         let globalShotNumber = 0
         let visibleShots = 0
         let visibleScenes = 0
 
-        for (let g = 0; g < groups.length; ++g) {
-            const group = groups[g]
-            const sceneNumber = g + 1
-            const sceneId = String(group.sceneId || "")
-            const slugline = sluglines[sceneId] || ""
-            const matchedEntries = []
-            let sceneDuration = 0
+        const typedShots = (root.workspace && root.workspace.shotModel) ? root.workspace.shotModel : null
+        const typedScenes = (root.workspace && root.workspace.sceneModel) ? root.workspace.sceneModel : null
 
-            for (let s = 0; s < group.shots.length; ++s) {
-                const shot = group.shots[s]
-                globalShotNumber += 1
-                const duration = Number(shot.duration_seconds) > 0 ? Number(shot.duration_seconds) : 0
-                const startAt = runningTime
-                runningTime += duration
-                totalDuration += duration
+        if (typedShots && typedScenes) {
+            const sceneTotal = typedScenes.count
+            const shotTotal = typedShots.count
+            let shotCursor = 0
 
-                const titleText = String(shot.slug || "").trim()
-                const actionText = String(shot.action || "").trim()
-                const motionText = String(shot.motion || "").trim()
-                const dialogueText = String(shot.dialogue || "").trim()
-                const notesText = String(shot.notes || "").trim()
-                const haystack = (
-                    "scene " + sceneNumber + " shot " + globalShotNumber + "\n" +
-                    slugline + "\n" + titleText + "\n" + actionText + "\n" +
-                    motionText + "\n" + dialogueText + "\n" + notesText
-                ).toLowerCase()
+            for (let g = 0; g < sceneTotal; ++g) {
+                const sc = typedScenes.sceneAt(g)
+                const sceneNumber = sc.number
+                const sceneId = sc.id
+                const slugline = sc.slugline
+                const sceneShotTotal = sc.shotCount
+                const matchedEntries = []
+                let sceneDuration = 0
 
-                if (words.length > 0 && !matchesWords(haystack, words)) {
+                for (let s = 0; s < sceneShotTotal && shotCursor < shotTotal; ++s) {
+                    const sv = typedShots.shotAt(shotCursor)
+                    shotCursor += 1
+                    globalShotNumber += 1
+                    const duration = sv.durationSeconds
+                    const startAt = sv.startSeconds
+                    totalDuration += duration
+
+                    const titleText = sv.slug.trim()
+                    const actionText = sv.action.trim()
+                    const motionText = sv.motion.trim()
+                    const dialogueText = sv.dialogue.trim()
+                    const notesText = sv.notes.trim()
+                    const haystack = (
+                        "scene " + sceneNumber + " shot " + globalShotNumber + "\n" +
+                        slugline + "\n" + titleText + "\n" + actionText + "\n" +
+                        motionText + "\n" + dialogueText + "\n" + notesText
+                    ).toLowerCase()
+
+                    if (words.length > 0 && !matchesWords(haystack, words)) {
+                        continue
+                    }
+
+                    const thumbId = sv.clipAssetId !== "" ? sv.clipAssetId : sv.keyframeAssetId
+                    if (thumbId !== "" && root.mediaBrowser) {
+                        root.mediaBrowser.requestThumbnail(thumbId)
+                    }
+
+                    sceneDuration += duration
+                    matchedEntries.push({
+                        rowType: "shot",
+                        shotId: sv.id,
+                        sceneId: sceneId,
+                        sceneNumber: sceneNumber,
+                        sceneSlugline: slugline,
+                        shotNumber: globalShotNumber,
+                        shotInScene: sv.shotNumberInScene,
+                        sceneShotCount: sceneShotTotal,
+                        title: titleText !== "" ? titleText : "Shot " + globalShotNumber,
+                        action: actionText,
+                        motion: motionText,
+                        durationSeconds: duration,
+                        startTimeSeconds: startAt,
+                        statusLabel: sv.mediaStatus,
+                        thumbnailAssetId: thumbId,
+                        canMoveEarlier: s > 0,
+                        canMoveLater: s < sceneShotTotal - 1
+                    })
+                }
+
+                if (matchedEntries.length === 0) {
                     continue
                 }
 
-                const previewRef = (shot.clip && (shot.clip.uri || shot.clip.asset_id))
-                    ? shot.clip
-                    : (shot.keyframe && (shot.keyframe.uri || shot.keyframe.asset_id))
-                        ? shot.keyframe
-                        : null
-                const thumbId = assetIdOf(previewRef)
-                if (thumbId !== "" && root.mediaBrowser) {
-                    root.mediaBrowser.requestThumbnail(thumbId)
-                }
-
-                sceneDuration += duration
-                const statusLabel = statusLabelFor(shot)
-                matchedEntries.push({
-                    rowType: "shot",
-                    shotId: String(shot.id || ""),
+                visibleScenes += 1
+                visibleShots += matchedEntries.length
+                rowsModel.append({
+                    rowType: "scene",
+                    shotId: "",
                     sceneId: sceneId,
                     sceneNumber: sceneNumber,
                     sceneSlugline: slugline,
-                    shotNumber: globalShotNumber,
-                    shotInScene: s + 1,
-                    sceneShotCount: group.shots.length,
-                    title: titleText !== "" ? titleText : "Shot " + globalShotNumber,
-                    action: actionText,
-                    motion: motionText,
-                    durationSeconds: duration,
-                    startTimeSeconds: startAt,
-                    statusLabel: statusLabel,
-                    thumbnailAssetId: thumbId,
-                    canMoveEarlier: s > 0,
-                    canMoveLater: s < group.shots.length - 1
+                    shotNumber: 0,
+                    shotInScene: 0,
+                    sceneShotCount: matchedEntries.length,
+                    title: slugline !== "" ? slugline : "Scene " + sceneNumber,
+                    action: "",
+                    motion: "",
+                    durationSeconds: sceneDuration,
+                    startTimeSeconds: 0,
+                    statusLabel: "",
+                    thumbnailAssetId: "",
+                    canMoveEarlier: false,
+                    canMoveLater: false
                 })
+
+                for (let m = 0; m < matchedEntries.length; ++m) {
+                    rowsModel.append(matchedEntries[m])
+                }
             }
+        } else {
+            const res = root.workspace ? root.workspace.resource : null
+            const doc = res && res.document ? res.document : null
+            const rawShots = doc ? Draft.listOf(doc.shots) : []
+            const rawScenes = doc && doc.screenplay ? Draft.listOf(doc.screenplay.scenes) : []
+            const sluglines = sceneSluglineMap(rawScenes)
+            const groups = Draft.sceneOrder(rawShots)
+            let runningTime = 0
 
-            if (matchedEntries.length === 0) {
-                continue
-            }
+            for (let g = 0; g < groups.length; ++g) {
+                const group = groups[g]
+                const sceneNumber = g + 1
+                const sceneId = String(group.sceneId || "")
+                const slugline = sluglines[sceneId] || ""
+                const matchedEntries = []
+                let sceneDuration = 0
 
-            visibleScenes += 1
-            visibleShots += matchedEntries.length
-            rowsModel.append({
-                rowType: "scene",
-                shotId: "",
-                sceneId: sceneId,
-                sceneNumber: sceneNumber,
-                sceneSlugline: slugline,
-                shotNumber: 0,
-                shotInScene: 0,
-                sceneShotCount: matchedEntries.length,
-                title: slugline !== "" ? slugline : "Scene " + sceneNumber,
-                action: "",
-                motion: "",
-                durationSeconds: sceneDuration,
-                startTimeSeconds: 0,
-                statusLabel: "",
-                thumbnailAssetId: "",
-                canMoveEarlier: false,
-                canMoveLater: false
-            })
+                for (let s = 0; s < group.shots.length; ++s) {
+                    const shot = group.shots[s]
+                    globalShotNumber += 1
+                    const duration = Number(shot.duration_seconds) > 0 ? Number(shot.duration_seconds) : 0
+                    const startAt = runningTime
+                    runningTime += duration
+                    totalDuration += duration
 
-            for (let m = 0; m < matchedEntries.length; ++m) {
-                rowsModel.append(matchedEntries[m])
+                    const titleText = String(shot.slug || "").trim()
+                    const actionText = String(shot.action || "").trim()
+                    const motionText = String(shot.motion || "").trim()
+                    const dialogueText = String(shot.dialogue || "").trim()
+                    const notesText = String(shot.notes || "").trim()
+                    const haystack = (
+                        "scene " + sceneNumber + " shot " + globalShotNumber + "\n" +
+                        slugline + "\n" + titleText + "\n" + actionText + "\n" +
+                        motionText + "\n" + dialogueText + "\n" + notesText
+                    ).toLowerCase()
+
+                    if (words.length > 0 && !matchesWords(haystack, words)) {
+                        continue
+                    }
+
+                    const previewRef = (shot.clip && (shot.clip.uri || shot.clip.asset_id))
+                        ? shot.clip
+                        : (shot.keyframe && (shot.keyframe.uri || shot.keyframe.asset_id))
+                            ? shot.keyframe
+                            : null
+                    const thumbId = assetIdOf(previewRef)
+                    if (thumbId !== "" && root.mediaBrowser) {
+                        root.mediaBrowser.requestThumbnail(thumbId)
+                    }
+
+                    sceneDuration += duration
+                    const statusLabel = statusLabelFor(shot)
+                    matchedEntries.push({
+                        rowType: "shot",
+                        shotId: String(shot.id || ""),
+                        sceneId: sceneId,
+                        sceneNumber: sceneNumber,
+                        sceneSlugline: slugline,
+                        shotNumber: globalShotNumber,
+                        shotInScene: s + 1,
+                        sceneShotCount: group.shots.length,
+                        title: titleText !== "" ? titleText : "Shot " + globalShotNumber,
+                        action: actionText,
+                        motion: motionText,
+                        durationSeconds: duration,
+                        startTimeSeconds: startAt,
+                        statusLabel: statusLabel,
+                        thumbnailAssetId: thumbId,
+                        canMoveEarlier: s > 0,
+                        canMoveLater: s < group.shots.length - 1
+                    })
+                }
+
+                if (matchedEntries.length === 0) {
+                    continue
+                }
+
+                visibleScenes += 1
+                visibleShots += matchedEntries.length
+                rowsModel.append({
+                    rowType: "scene",
+                    shotId: "",
+                    sceneId: sceneId,
+                    sceneNumber: sceneNumber,
+                    sceneSlugline: slugline,
+                    shotNumber: 0,
+                    shotInScene: 0,
+                    sceneShotCount: matchedEntries.length,
+                    title: slugline !== "" ? slugline : "Scene " + sceneNumber,
+                    action: "",
+                    motion: "",
+                    durationSeconds: sceneDuration,
+                    startTimeSeconds: 0,
+                    statusLabel: "",
+                    thumbnailAssetId: "",
+                    canMoveEarlier: false,
+                    canMoveLater: false
+                })
+
+                for (let m = 0; m < matchedEntries.length; ++m) {
+                    rowsModel.append(matchedEntries[m])
+                }
             }
         }
 

@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import NodeTool.Timeline
+import NodeTool.Storyboard
 import NodeTool.Media
 import NodeTool.UiPrimitives as Ui
 import "../assets/AssetContext.js" as Context
@@ -20,14 +21,18 @@ Ui.Surface {
     property PlaybackClock clock: null
     property QtObject gestures: null
     property QtObject mediaBrowser: null
+    property StoryWorkspace workspace: null
     property string boardId: ""
     property string boardUpdatedAt: ""
     property string boardName: ""
     property string statusError: ""
     property int boardListRevision: 0
 
+    readonly property StoryWorkspace activeWorkspace: dock.workspace ? dock.workspace : localWorkspace
+    readonly property StoryboardShotModel shotModel: activeWorkspace.shotModel
+    readonly property StoryboardSceneModel sceneModel: activeWorkspace.sceneModel
     readonly property alias placer: shotPlacer
-    readonly property int shotCount: shotListModel.count
+    readonly property int shotCount: shotModel ? shotModel.count : 0
 
     signal shotPlaced(string shotId, string clipId)
 
@@ -45,7 +50,17 @@ Ui.Surface {
     }
 
     ListModel { id: boardListModel }
-    ListModel { id: shotListModel }
+
+    StoryWorkspace {
+        id: localWorkspace
+        objectName: "timelineStoryboardDockWorkspace"
+        controller: docs
+    }
+
+    Connections {
+        target: dock.activeWorkspace
+        function onResourceChanged() { dock.syncFromWorkspace() }
+    }
 
     ProductionReview {
         id: shotPlacer
@@ -85,33 +100,54 @@ Ui.Surface {
             if (busy) return
             if (result && typeof result === "object" && typeof result.length === "number") {
                 dock.loadBoards(result)
-            } else if (result && typeof result === "object" && result.document) {
-                dock.setBoardData(result)
             }
         }
     }
 
-    function assetIdOf(ref) {
-        if (!ref) return ""
-        if (ref.asset_id) return String(ref.asset_id)
-        const uri = String(ref.uri || "")
-        return uri.startsWith("asset://") ? uri.slice(8) : ""
-    }
-
-    function formatShotTitle(shot) {
-        const idx = Number(shot.index) || 0
+    function formatShotTitleValues(shotIndex, slug, action) {
+        const idx = Number(shotIndex) || 0
         const num = idx + 1 < 10 ? "0" + (idx + 1) : String(idx + 1)
-        const slug = String(shot.slug || "").trim()
-        const action = String(shot.action || "").trim()
-        const name = slug !== "" ? slug : (action !== "" ? action.slice(0, 48) : "Untitled shot")
+        const cleanSlug = String(slug || "").trim()
+        const cleanAction = String(action || "").trim()
+        const name = cleanSlug !== "" ? cleanSlug : (cleanAction !== "" ? cleanAction.slice(0, 48) : "Untitled shot")
         return "SH " + num + " · " + name
     }
 
-    function formatDuration(shot) {
-        const clipDur = shot.clip && Number(shot.clip.duration) > 0 ? Number(shot.clip.duration) : 0
-        const shotDur = Number(shot.duration_seconds) > 0 ? Number(shot.duration_seconds) : 0
-        const seconds = clipDur > 0 ? clipDur : shotDur
+    function formatDurationValues(clipDurationMs, durationSeconds) {
+        const clipSec = Number(clipDurationMs) > 0 ? Number(clipDurationMs) / 1000 : 0
+        const shotSec = Number(durationSeconds) > 0 ? Number(durationSeconds) : 0
+        const seconds = clipSec > 0 ? clipSec : shotSec
         return seconds > 0 ? seconds.toFixed(1) + "s" : ""
+    }
+
+    function requestShotThumbnails() {
+        if (!dock.mediaBrowser || !dock.shotModel) return
+        const total = dock.shotModel.count
+        for (let i = 0; i < total; ++i) {
+            const sv = dock.shotModel.shotAt(i)
+            const thumbAsset = sv.keyframeAssetId !== "" ? sv.keyframeAssetId : sv.clipAssetId
+            if (thumbAsset !== "") {
+                dock.mediaBrowser.requestThumbnail(thumbAsset)
+            }
+        }
+    }
+
+    function syncFromWorkspace() {
+        const res = activeWorkspace ? activeWorkspace.resource : null
+        if (!res || !res.document || !res.id) {
+            state.setBoard(null)
+            if (dock.workspace) {
+                boardId = ""
+                boardUpdatedAt = ""
+                boardName = ""
+            }
+            return
+        }
+        state.setBoard(res)
+        boardId = String(res.id || "")
+        boardUpdatedAt = String(res.updatedAt || "")
+        boardName = String(res.name || "Untitled storyboard")
+        requestShotThumbnails()
     }
 
     function loadBoards(rows) {
@@ -153,7 +189,6 @@ Ui.Surface {
 
     function setBoardData(board) {
         state.setBoard(board)
-        shotListModel.clear()
         if (!board || !board.document) {
             boardId = ""
             boardUpdatedAt = ""
@@ -163,33 +198,17 @@ Ui.Surface {
         boardId = String(board.id || "")
         boardUpdatedAt = String(board.updatedAt || "")
         boardName = String(board.name || "Untitled storyboard")
-        const rawShots = board.document.shots || []
-        const sorted = []
-        for (let i = 0; i < rawShots.length; ++i) {
-            if (rawShots[i] && rawShots[i].id) sorted.push(rawShots[i])
+        if (!dock.workspace) {
+            docs.updateResource(board)
         }
-        sorted.sort((a, b) => (Number(a.index) || 0) - (Number(b.index) || 0))
-        for (let i = 0; i < sorted.length; ++i) {
-            const shot = sorted[i]
-            const clipAsset = assetIdOf(shot.clip)
-            const keyframeAsset = assetIdOf(shot.keyframe)
-            const thumbAsset = keyframeAsset !== "" ? keyframeAsset : clipAsset
-            const hasMedia = clipAsset !== "" || keyframeAsset !== ""
-            if (thumbAsset !== "" && dock.mediaBrowser) {
-                dock.mediaBrowser.requestThumbnail(thumbAsset)
-            }
-            shotListModel.append({
-                shotId: String(shot.id),
-                title: formatShotTitle(shot),
-                durationLabel: hasMedia ? formatDuration(shot) : "Unrendered",
-                thumbAssetId: thumbAsset,
-                hasMedia: hasMedia
-            })
-        }
+        requestShotThumbnails()
     }
 
+    onMediaBrowserChanged: requestShotThumbnails()
+    onWorkspaceChanged: syncFromWorkspace()
+
     function placeShotAtPlayhead(shotId) {
-        const board = state.boardObject()
+        const board = state.boardObject() || (activeWorkspace ? activeWorkspace.resource : null)
         if (!board || !dock.timeline || shotId === "") return false
         statusError = ""
         lastPlacedShotId = shotId
@@ -206,7 +225,8 @@ Ui.Surface {
             const region = Context.itemNamed(host, "tracksRegion")
             if (!dock.gestures && region && region.gestures) dock.gestures = region.gestures
         }
-        if (dock.visible && dock.timeline && boardListModel.count === 0 && shotListModel.count === 0) {
+        dock.syncFromWorkspace()
+        if (dock.visible && dock.timeline && !dock.workspace && boardListModel.count === 0 && dock.shotCount === 0) {
             docs.listStoryboards()
         }
     })
@@ -229,7 +249,7 @@ Ui.Surface {
 
         Ui.Text {
             Layout.fillWidth: true
-            visible: shotListModel.count > 0
+            visible: dock.shotCount > 0
             role: Ui.Typography.SansCaption
             tone: Ui.Text.Secondary
             wrapMode: Text.WordWrap
@@ -247,7 +267,7 @@ Ui.Surface {
         Ui.EmptyState {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: shotListModel.count === 0 && !docs.busy
+            visible: dock.shotCount === 0 && !docs.busy
             title: dock.boardId === "" ? "No storyboards" : "No shots yet"
             message: dock.boardId === "" ? "Create or open a storyboard to place shots onto the timeline." : "Render shots on the storyboard to drag or place them here."
         }
@@ -257,24 +277,32 @@ Ui.Surface {
             objectName: "timelineStoryboardShotGrid"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: shotListModel.count > 0
+            visible: dock.shotCount > 0
             clip: true
             reuseItems: true
             readonly property int columns: Math.max(1, Math.floor(width / (Ui.Metrics.xl * 10)))
             cellWidth: Math.floor(width / columns)
             cellHeight: Math.round((cellWidth - Ui.Metrics.sm) * 9 / 16) + Ui.Metrics.touch + Ui.Metrics.md
             cacheBuffer: cellHeight * 2
-            model: shotListModel
+            model: dock.shotModel
             ScrollBar.vertical: Ui.ScrollBar {}
 
             delegate: Item {
                 id: tileRoot
                 required property int index
                 required property string shotId
-                required property string title
-                required property string durationLabel
-                required property string thumbAssetId
-                required property bool hasMedia
+                required property int shotIndex
+                required property string slug
+                required property string action
+                required property real durationSeconds
+                required property real clipDurationMs
+                required property string clipAssetId
+                required property string keyframeAssetId
+
+                readonly property string thumbAssetId: keyframeAssetId !== "" ? keyframeAssetId : clipAssetId
+                readonly property bool hasMedia: clipAssetId !== "" || keyframeAssetId !== ""
+                readonly property string title: dock.formatShotTitleValues(shotIndex, slug, action)
+                readonly property string durationLabel: hasMedia ? dock.formatDurationValues(clipDurationMs, durationSeconds) : "Unrendered"
 
                 objectName: "timelineStoryboardTile_" + shotId
                 width: shotGrid.cellWidth
@@ -300,7 +328,7 @@ Ui.Surface {
                     property string shotId: tileRoot.shotId
                     property string shotTitle: tileRoot.title
                     property bool hasMedia: tileRoot.hasMedia
-                    function boardResource() { return state.boardObject() }
+                    function boardResource() { return state.boardObject() || (dock.activeWorkspace ? dock.activeWorkspace.resource : null) }
                 }
 
                 Item {

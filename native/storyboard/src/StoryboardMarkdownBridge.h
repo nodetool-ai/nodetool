@@ -164,6 +164,10 @@ public:
     // Mark current markdown as synced with the board.
     Q_INVOKABLE void markClean();
 
+    // Confirm a specific synced baseline (markdown + document) without overwriting
+    // a newer in-progress editing buffer in m_markdown.
+    void confirmBaseline(const QString& syncedMarkdown, const QJsonObject& baseDocument);
+
 signals:
     void markdownChanged();
     void dirtyChanged();
