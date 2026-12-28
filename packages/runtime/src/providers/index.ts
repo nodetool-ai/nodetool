@@ -197,6 +197,7 @@ export { ToapisProvider } from "./toapis-provider.js";
 export { KlingProvider } from "./kling-provider.js";
 export { BflProvider } from "./bfl-provider.js";
 export { GikyProvider } from "./giky-provider.js";
+export { LooplingProvider } from "./loopling-provider.js";
 export { PixelDojoProvider } from "./pixeldojo-provider.js";
 export { StudioRouterProvider } from "./studiorouter-provider.js";
 export { ClaudeAgentProvider } from "./claude-agent-provider.js";

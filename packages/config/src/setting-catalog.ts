@@ -952,6 +952,7 @@ sec("VGENV_API_KEY", "vgenv", "vgenv API key for MiniMax H3 video generation. Ge
 sec("KLING_API_KEY", "Kling AI", "Kling AI API key for Kling video and image generation. See https://kling.ai/document-api/api/get-started/authentication");
 sec("BFL_API_KEY", "Black Forest Labs", "Black Forest Labs API key for FLUX image and video generation. Get yours at https://dashboard.bfl.ai/");
 sec("GIKY_API_KEY", "Giky", "Giky API key for Seedance 2.5 first/last-frame video, billed to your prepaid Giky balance. Get yours at https://gikyapi.com/");
+sec("LOOPLING_API_KEY", "loopling", "loopling API key for text-to-video and image-to-video, billed to your loopling account. Get yours at https://loopling.ai/developers/keys");
 sec("PIXELDOJO_API_KEY", "PixelDojo", "PixelDojo API key for P-Image and P-Video image and video generation, billed to your PixelDojo credits. Get yours at https://pixeldojo.ai/api-platform/api-keys");
 sec("TOAPIS_API_KEY", "ToAPIs", "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/");
 sec("STUDIOROUTER_API_KEY", "Studio Router", "Studio Router API key for image and video generation. Get yours at https://studiorouter.com/");
