@@ -10,6 +10,104 @@
 
 export const FILM_STORYBOARDS = [
   {
+    slug: "bowl-time",
+    name: "Bowl Time",
+    description:
+      "An old golden retriever catches the cat eating his dinner. She can outrun him, but he knows where she’s headed.",
+    tags: ["advertising", "pets", "food", "comedy"],
+    brief:
+      "Play the theft of a dog’s dinner like a heist. Let the cat win the chase. When she comes back for more, the dog has beaten her to the bowl. Save the last bite for her.",
+    style:
+      "Keep the camera at dog height. Let afternoon light fall across the worn floorboards. Use the crunch of kibble, the jingle of a collar and claws on wood to set the pace.",
+    aspectRatio: "16:9",
+    shots: [
+      {
+        slug: "afternoon nap",
+        action: "An old golden retriever snores on the rug in a patch of sunlight.",
+        motion: "hold",
+        camera: { framing: "wide shot", movement: "static" },
+        durationSeconds: 1.458
+      },
+      {
+        slug: "the thief",
+        action: "A tabby takes a mouthful of kibble from his bowl. A collar jingles. She looks up.",
+        motion: "hold",
+        camera: { framing: "close-up", movement: "static" },
+        durationSeconds: 2.0
+      },
+      {
+        slug: "caught",
+        action: "The dog fills the doorway. The cat takes one more crunch.",
+        motion: "hold",
+        camera: { framing: "over the shoulder", movement: "static" },
+        durationSeconds: 1.917
+      },
+      {
+        slug: "over the bowl",
+        action: "The cat clears the bowl and darts through the left doorway. The dog follows.",
+        motion: "hold",
+        camera: { framing: "low wide shot", movement: "static" },
+        durationSeconds: 0.958
+      },
+      {
+        slug: "close behind",
+        action: "The dog gains on her as they race past the coats.",
+        motion: "handheld",
+        camera: { framing: "side view", movement: "lateral tracking" },
+        durationSeconds: 0.875
+      },
+      {
+        slug: "the turn",
+        action: "His paws skid on the floorboards as he takes the corner.",
+        motion: "handheld",
+        camera: { framing: "low tracking shot", movement: "following the dog" },
+        durationSeconds: 1.5
+      },
+      {
+        slug: "under the table",
+        action: "She slips under the coffee table. He catches the edge.",
+        motion: "handheld",
+        camera: { framing: "wide shot", movement: "handheld" },
+        durationSeconds: 1.084
+      },
+      {
+        slug: "books go flying",
+        action: "Books scatter across the rug at his feet.",
+        motion: "handheld",
+        camera: { framing: "low medium shot", movement: "handheld" },
+        durationSeconds: 0.75
+      },
+      {
+        slug: "out of reach",
+        action: "The cat watches from the top of the bookcase. He stretches up on his hind legs.",
+        motion: "hold",
+        camera: { framing: "low angle", movement: "static" },
+        durationSeconds: 1.375
+      },
+      {
+        slug: "a better idea",
+        action: "He stops panting and looks toward the kitchen.",
+        motion: "hold",
+        camera: { framing: "close-up", movement: "static" },
+        durationSeconds: 2.208
+      },
+      {
+        slug: "back at the bowl",
+        action: "The cat tiptoes in. The dog is already there with one paw on the bowl.",
+        motion: "hold",
+        camera: { framing: "wide shot", movement: "static" },
+        durationSeconds: 3.583
+      },
+      {
+        slug: "the last bite",
+        action: "He eats while she waits. Then he nudges the bowl toward her and lets her finish.",
+        motion: "hold",
+        camera: { framing: "medium shot", movement: "static" },
+        durationSeconds: 5.75
+      }
+    ]
+  },
+  {
     slug: "mars-greenhouse",
     name: "Storm on Mars",
     description:

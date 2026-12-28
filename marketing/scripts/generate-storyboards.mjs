@@ -109,11 +109,12 @@ const files = fs
 for (const name of files) {
   const slug = name.replace(/\.storyboard\.json$/, "");
   const localFilm = path.join(ASSETS, slug, `${slug}.mp4`);
+  // The fifth Bowl Time cut replaced a cached film at the same object key.
+  const version = slug === "bowl-time" ? "?v=5" : "";
+  const filmUrl = `${MEDIA_BASE}/${slug}/${slug}.mp4${version}`;
   // Films are not in git. A fresh render sits locally until it is uploaded,
   // otherwise ffprobe and ffmpeg read the published film over HTTPS.
-  const film = fs.existsSync(localFilm)
-    ? localFilm
-    : `${MEDIA_BASE}/${slug}/${slug}.mp4`;
+  const film = fs.existsSync(localFilm) ? localFilm : filmUrl;
   const bundle = JSON.parse(fs.readFileSync(path.join(BUNDLES, name), "utf8"));
   const doc = bundle.document;
   let facts;
@@ -183,7 +184,7 @@ for (const name of files) {
     ),
     bundle: name,
     video: {
-      src: `${MEDIA_BASE}/${slug}/${slug}.mp4`,
+      src: filmUrl,
       poster: {
         src: `/storyboards/${slug}/poster.jpg`,
         width: poster.width,

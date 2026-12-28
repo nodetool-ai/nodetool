@@ -1454,9 +1454,33 @@
       "sha256": "940373a8f59df0c39261961c4c2b9c68047ea41487436b9cb8b15bdfeeb43472",
       "size": 440340
     },
+    "storyboards/bowl-time/a-better-idea.jpg": {
+      "sha256": "6c0fa543cb1b0bbafcccfe2fd9b0267814b88b51370cc92e665590535c3cc966",
+      "size": 136444
+    },
+    "storyboards/bowl-time/afternoon-nap.jpg": {
+      "sha256": "ebb17892198fae00d742fe30c608ecfceccaa8cecf5ed1e0d95723a2e5f0fe26",
+      "size": 174907
+    },
+    "storyboards/bowl-time/back-at-the-bowl.jpg": {
+      "sha256": "94c59455339703ba65c09552f135ed2e685e87dcc732d7c5cee0038ac9fd0cc4",
+      "size": 252523
+    },
+    "storyboards/bowl-time/books-go-flying.jpg": {
+      "sha256": "48e4375119a51a146a76c4a544eef99cb4533adcdef94507806e7e3ee8fee835",
+      "size": 133611
+    },
+    "storyboards/bowl-time/caught.jpg": {
+      "sha256": "4a9937398be4509c03afad994a2407c8001cfa0c178c45d61864571401dd0277",
+      "size": 139379
+    },
     "storyboards/bowl-time/clean-bowl.jpg": {
       "sha256": "79c6d8d53c5d44d23ad3f519be746262988757f44990832ae90febd554214c12",
       "size": 63722
+    },
+    "storyboards/bowl-time/close-behind.jpg": {
+      "sha256": "2caaaa0b692c99043b6c1c1546deccfb776e78beb9dec4ea474f86d3a9be3763",
+      "size": 62735
     },
     "storyboards/bowl-time/happy-eating.jpg": {
       "sha256": "b920b6e1a53377ff9b6f725f6a33678b509933bce82fd867498e72db69a21823",
@@ -1466,9 +1490,33 @@
       "sha256": "6cb2c35fa1009e0aea87d7ff4a4c2c0663530709072537a1f79ae689b36162a7",
       "size": 78398
     },
+    "storyboards/bowl-time/out-of-reach.jpg": {
+      "sha256": "24c66cc5ab4aa6bee385863370a23dc849ba258e31c471080b5b21a30d5bdecf",
+      "size": 117676
+    },
+    "storyboards/bowl-time/over-the-bowl.jpg": {
+      "sha256": "73e232d3153ae381fce3c45fabb906dfc5ee70ee012f1557919c0f4de58e845c",
+      "size": 182178
+    },
     "storyboards/bowl-time/sleepy-dog.jpg": {
       "sha256": "5e125fc63071211e624d755079020708bd8ae1dae7e109269e133acc51828135",
       "size": 61852
+    },
+    "storyboards/bowl-time/the-last-bite.jpg": {
+      "sha256": "6d67cb8d412a86be9990c2bd573081d4d0ad2a10f7ab6efc516e579d112cd48a",
+      "size": 209627
+    },
+    "storyboards/bowl-time/the-thief.jpg": {
+      "sha256": "b5eddbb2dfeef823f1f368b167340ba731a4a2834af1954546fab3eca8f152a6",
+      "size": 107543
+    },
+    "storyboards/bowl-time/the-turn.jpg": {
+      "sha256": "0f7733391ef4afca64d3d1ba98f02b836af60a8615d3f498bcb065a4976f3316",
+      "size": 86520
+    },
+    "storyboards/bowl-time/under-the-table.jpg": {
+      "sha256": "be100ecee15c4bc000e74875a730340472651381d68dcb3a1e95022be6a2cd44",
+      "size": 213320
     },
     "storyboards/clay-monday/alarm.jpg": {
       "sha256": "9e12ac79bd7345b021f0b5f4fbf83915f0c973377971314a5904b56fd5799cdc",
