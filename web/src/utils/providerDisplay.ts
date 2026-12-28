@@ -124,6 +124,7 @@ const PROVIDER_ALIAS_NAMES: Record<string, string> = {
   gemini_vertex: "Gemini (Google Cloud)",
   api_route: "API Route",
   toapis: "ToAPIs",
+  studiorouter: "Studio Router",
   standardcompute: "Standard Compute",
   uberllm: "MartLLM",
   bf16: "bf16.ai",

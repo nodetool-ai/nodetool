@@ -649,6 +649,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Job output URLs are screened; uploads, submissions and polls use pixeldojo.ai with redirects refused."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/studiorouter-provider.ts",
+    "Studio Router image and video result downloads",
+    "provider-response",
+    "Job output URLs are screened; the model list, uploads, job creation and polls use api.studiorouter.com."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/byteplus-provider.ts",
     "BytePlus Seedance video result downloads",
     "provider-response",

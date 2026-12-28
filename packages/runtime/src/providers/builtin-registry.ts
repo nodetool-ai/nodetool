@@ -280,6 +280,11 @@ registerBuiltinProvider(
   { TOAPIS_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.STUDIOROUTER,
+  () => import("./studiorouter-provider.js").then((m) => m.StudioRouterProvider),
+  { STUDIOROUTER_API_KEY: "" }
+);
+registerBuiltinProvider(
   "kling_mcp",
   () => import("./kling-mcp-provider.js").then((m) => m.KlingMcpProvider),
   {},

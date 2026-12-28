@@ -199,6 +199,7 @@ export { BflProvider } from "./bfl-provider.js";
 export { GikyProvider } from "./giky-provider.js";
 export { LooplingProvider } from "./loopling-provider.js";
 export { PixelDojoProvider } from "./pixeldojo-provider.js";
+export { StudioRouterProvider } from "./studiorouter-provider.js";
 export { ClaudeAgentProvider } from "./claude-agent-provider.js";
 export { AntigravityProvider } from "./antigravity-provider.js";
 export { CopilotProvider } from "./copilot-provider.js";

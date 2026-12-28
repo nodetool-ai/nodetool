@@ -200,6 +200,10 @@ describe("checkCredential region settings", () => {
     expect(await probedUrl("BFL_API_KEY", {})).toBe("https://api.bfl.ai/v1/credits");
   });
 
+  it("probes the Studio Router balance", async () => {
+    expect(await probedUrl("STUDIOROUTER_API_KEY", {})).toBe("https://api.studiorouter.com/v1/balance");
+  });
+
   it("probes the Giky balance", async () => {
     expect(await probedUrl("GIKY_API_KEY", {})).toBe("https://gikyapi.com/v1/balance");
   });
