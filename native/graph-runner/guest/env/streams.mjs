@@ -1,4 +1,5 @@
 // WHATWG Web Streams for the QuickJS guest and `node:stream/web`.
+import "./abort-controller-bootstrap.mjs";
 import {
   ByteLengthQueuingStrategy,
   CountQueuingStrategy,

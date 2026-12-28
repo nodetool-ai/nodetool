@@ -225,6 +225,18 @@ function serializeAndUserFunctions() {
   expect(db.serialize({ attached: "main" }).length === bytes.length, "serialize attached main");
   expect(caught(() => db.serialize({ attached: "missing" }))?.code === "SQLITE_ERROR", "serialize unknown schema");
   expect(caught(() => db.serialize({ attached: "" })) instanceof TypeError, "serialize empty attached");
+  // ASTRA-F-CPP-9: serialize() pins a read snapshot without disturbing caller transaction state.
+  expect(!db.inTransaction, "autocommit before serialize");
+  expect(db.serialize().length === bytes.length, "serialize in autocommit");
+  expect(!db.inTransaction, "autocommit preserved after serialize");
+  db.exec("BEGIN");
+  db.prepare("INSERT INTO items (grp, val, label) VALUES (?, ?, ?)").run("c", 99, "tx");
+  expect(db.inTransaction, "in transaction before serialize");
+  const txBytes = db.serialize();
+  expect(db.inTransaction, "caller transaction preserved after serialize");
+  expect(txBytes instanceof Uint8Array && txBytes.length >= 4096, "serialize inside transaction");
+  db.exec("ROLLBACK");
+  expect(!db.inTransaction, "rolled back after serialize");
 
   // db.function()
   expect(db.function("add2", (a, b) => a + b) === db, "function returns db for chaining");
@@ -323,5 +335,6 @@ for (const test of [crud, blobsAndBigInts, transactions, pragmas, errors, files,
     problems.push(`${test.name} threw ${err?.name}: ${err?.message}`);
   }
 }
+globalThis.__Database = Database;
 globalThis.__DatabaseSync = DatabaseSync;
 globalThis.wrapperResult = problems.length === 0 ? "ok" : problems.join("; ");

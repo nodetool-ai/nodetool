@@ -2378,13 +2378,43 @@ void testStartupReconciliationFailureBlocksOpen() {
 }
 
 #if !defined(_WIN32)
+class ScopedEnvVarGuard {
+public:
+    ScopedEnvVarGuard(std::string name, std::optional<std::string> value) : m_name(std::move(name)) {
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): test-local process env isolation
+        if (const char* prev = std::getenv(m_name.c_str()); prev != nullptr) {
+            m_prev = std::string(prev);
+        }
+        apply(value);
+    }
+    ~ScopedEnvVarGuard() { apply(m_prev); }
+    ScopedEnvVarGuard(const ScopedEnvVarGuard&) = delete;
+    ScopedEnvVarGuard& operator=(const ScopedEnvVarGuard&) = delete;
+
+private:
+    void apply(const std::optional<std::string>& v) {
+        if (v) {
+            // NOLINTNEXTLINE(concurrency-mt-unsafe): test-local process env isolation
+            (void)::setenv(m_name.c_str(), v->c_str(), 1);
+        } else {
+            // NOLINTNEXTLINE(concurrency-mt-unsafe): test-local process env isolation
+            (void)::unsetenv(m_name.c_str());
+        }
+    }
+
+    std::string m_name;
+    std::optional<std::string> m_prev;
+};
+
 void testPythonWorkerFlagForwardingAndTokenRedaction() {
     // Part 1: Daemon CLI flags -> SchedulerSupervisor -> nodetool-scheduler -> nodetool-graph-runner run,
-    // plus token redaction when the runner fails and echoes the token on stderr / job_update error.
+    // verifying token travels via NODETOOL_PYTHON_WORKER_TOKEN env (NEVER in argv, ASTRA-F-CPP-2),
+    // plus boundary-spanning stderr redaction across 512 B and 2 MiB truncation points (ASTRA-F-CPP-5).
     {
         const Fixture f = makeFixture("triggers-f2-python-cli", 0);
         const fs::path argsFile = f.dir / "captured-args.txt";
-        const fs::path failMarker = f.dir / "fail.marker";
+        const fs::path envTokenFile = f.dir / "captured-env-token.txt";
+        const fs::path failModeFile = f.dir / "fail.mode";
         const std::string secretToken = "super-secret-daemon-py-token-777";
         const fs::path fakeRunner = writeExecutableScript(
             f.dir / "capture-python-runner.sh",
@@ -2393,10 +2423,23 @@ void testPythonWorkerFlagForwardingAndTokenRedaction() {
             "for arg in \"$@\"; do\n"
             "  printf '%s\\n' \"$arg\" >> \"" + argsFile.string() + "\"\n"
             "done\n"
-            "if [ -f \"" + failMarker.string() + "\" ]; then\n"
-            "  printf 'auth failure for token=%s\\n' \"" + secretToken + "\" >&2\n"
-            "  printf '{\"type\":\"job_update\",\"status\":\"failed\",\"error\":\"rejected token=%s\"}\\n' \"" + secretToken + "\"\n"
-            "  exit 1\n"
+            "printf '%s' \"${NODETOOL_PYTHON_WORKER_TOKEN:-}\" > \"" + envTokenFile.string() + "\"\n"
+            "if [ -f \"" + failModeFile.string() + "\" ]; then\n"
+            "  MODE=$(cat \"" + failModeFile.string() + "\")\n"
+            "  if [ \"$MODE\" = \"json\" ]; then\n"
+            "    printf 'auth failure for token=%s\\n' \"" + secretToken + "\" >&2\n"
+            "    printf '{\"type\":\"job_update\",\"status\":\"failed\",\"error\":\"rejected token=%s\"}\\n' \"" + secretToken + "\"\n"
+            "    exit 1\n"
+            "  elif [ \"$MODE\" = \"stderr512\" ]; then\n"
+            "    awk -v tok=\"" + secretToken + "\" 'BEGIN { s=\"\"; for(i=0;i<500;i++) s=s \"x\"; printf \"%s%s-tail\\n\", s, tok }' >&2\n"
+            "    exit 1\n"
+            "  elif [ \"$MODE\" = \"stderr2m\" ]; then\n"
+            "    awk -v tok=\"" + secretToken + "\" 'BEGIN { p=\"\"; for(i=0;i<1024;i++) p=p \"a\"; "
+            "      for(i=0;i<1024;i++) printf \"%s\", p; "
+            "      printf \"MID-%s-END\\n\", tok; "
+            "      for(i=0;i<1100;i++) printf \"%s\", p; }' >&2\n"
+            "    exit 1\n"
+            "  fi\n"
             "fi\n"
             "printf '{\"type\":\"job_update\",\"status\":\"completed\"}\\n'\n"
             "exit 0\n");
@@ -2445,6 +2488,11 @@ void testPythonWorkerFlagForwardingAndTokenRedaction() {
             std::string line;
             while (std::getline(in, line)) capturedArgs.push_back(line);
         }
+        std::string capturedEnvToken;
+        {
+            std::ifstream in(envTokenFile);
+            std::getline(in, capturedEnvToken);
+        }
         auto flagValue = [&](const std::string& flag) -> std::optional<std::string> {
             for (std::size_t i = 0; i + 1 < capturedArgs.size(); ++i) {
                 if (capturedArgs[i] == flag) return capturedArgs[i + 1];
@@ -2453,38 +2501,57 @@ void testPythonWorkerFlagForwardingAndTokenRedaction() {
         };
         require(flagValue("--python-worker-url") == std::optional<std::string>("wss://worker.local.test/ws"),
                 "expected --python-worker-url forwarded to graph-runner");
-        require(flagValue("--python-worker-token") == std::optional<std::string>(secretToken),
-                "expected --python-worker-token forwarded to graph-runner");
+        require(!flagValue("--python-worker-token").has_value(),
+                "ASTRA-F-CPP-2: --python-worker-token must NOT be passed on graph-runner argv");
+        for (const auto& arg : capturedArgs) {
+            require(arg.find(secretToken) == std::string::npos,
+                    "ASTRA-F-CPP-2: raw bearer token leaked in graph-runner argv");
+        }
+        require(capturedEnvToken == secretToken,
+                "ASTRA-F-CPP-2: expected NODETOOL_PYTHON_WORKER_TOKEN in graph-runner env, got: " + capturedEnvToken);
         require(flagValue("--python-worker-cmd") == std::optional<std::string>("/opt/venv/bin/python"),
                 "expected --python-worker-cmd forwarded to graph-runner");
 
-        // Trigger a failing run that echoes the token and verify redaction in job.error and trigger.last_error.
-        {
-            std::ofstream marker(failMarker);
-            marker << "fail\n";
+        // Trigger failing runs across JSON error, 512-byte stderr boundary, and >2 MiB stderr boundary.
+        const std::string tokenPrefix = secretToken.substr(0, 12);
+        const std::string tokenSuffix = secretToken.substr(secretToken.size() - 12);
+        int payloadSeq = 2;
+        for (const std::string mode : {"json", "stderr512", "stderr2m"}) {
+            {
+                std::ofstream marker(failModeFile, std::ios::trunc);
+                marker << mode;
+            }
+            const auto firedFail = okValue(
+                client->call("triggers.fire", {{"registrationId", regId}, {"payload", {{"k", payloadSeq++}}}}).wait(),
+                "fire f2 fail " + mode);
+            const std::string failJobId = firedFail.result.at("job_id").get<std::string>();
+
+            std::string failStatus;
+            std::string failError;
+            require(waitFor([&] {
+                const auto jobReply = client->call("rows.get", {{"kind", "job"}, {"id", failJobId}}).wait();
+                if (!jobReply) return false;
+                const Json row = Json::parse(text(jobReply.value().payload), nullptr, false);
+                if (!row.is_object()) return false;
+                failStatus = row.value("status", std::string());
+                if (row.contains("error") && row["error"].is_string()) failError = row["error"].get<std::string>();
+                return failStatus == "completed" || failStatus == "failed" || failStatus == "cancelled";
+            }, milliseconds(15000)), "f2 failing job settled (" + mode + ")");
+            require(failStatus == "failed", "expected failed status for " + mode + ", got " + failStatus);
+            require(failError.find(secretToken) == std::string::npos, "raw token leaked in job error (" + mode + ")");
+            require(failError.find(tokenPrefix) == std::string::npos, "token prefix leaked in job error (" + mode + "): " + failError);
+            require(failError.find(tokenSuffix) == std::string::npos, "token suffix leaked in job error (" + mode + "): " + failError);
+            if (mode == "json" || mode == "stderr512") {
+                require(failError.find("[REDACTED]") != std::string::npos,
+                        "expected [REDACTED] in job error (" + mode + "), got: " + failError);
+            }
+
+            const auto afterFail = okValue(client->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "list after fail " + mode);
+            const std::string lastError = afterFail.result.at("triggers").at(0).at("last_error").get<std::string>();
+            require(lastError.find(secretToken) == std::string::npos, "raw token leaked into trigger last_error (" + mode + ")");
+            require(lastError.find(tokenPrefix) == std::string::npos, "token prefix leaked into trigger last_error (" + mode + ")");
+            require(lastError.find(tokenSuffix) == std::string::npos, "token suffix leaked into trigger last_error (" + mode + ")");
         }
-        const auto firedFail = okValue(client->call("triggers.fire", {{"registrationId", regId}, {"payload", {{"k", 2}}}}).wait(), "fire f2 fail");
-        const std::string failJobId = firedFail.result.at("job_id").get<std::string>();
-
-        std::string failStatus;
-        std::string failError;
-        require(waitFor([&] {
-            const auto jobReply = client->call("rows.get", {{"kind", "job"}, {"id", failJobId}}).wait();
-            if (!jobReply) return false;
-            const Json row = Json::parse(text(jobReply.value().payload), nullptr, false);
-            if (!row.is_object()) return false;
-            failStatus = row.value("status", std::string());
-            if (row.contains("error") && row["error"].is_string()) failError = row["error"].get<std::string>();
-            return failStatus == "completed" || failStatus == "failed" || failStatus == "cancelled";
-        }, milliseconds(15000)), "f2 failing job settled");
-        require(failStatus == "failed", "expected failed status, got " + failStatus);
-        require(failError.find("[REDACTED]") != std::string::npos, "expected [REDACTED] in job error, got: " + failError);
-        require(failError.find(secretToken) == std::string::npos, "raw python worker token leaked into job error");
-
-        const auto afterFail = okValue(client->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "list after fail");
-        const std::string lastError = afterFail.result.at("triggers").at(0).at("last_error").get<std::string>();
-        require(lastError.find("[REDACTED]") != std::string::npos, "expected [REDACTED] in trigger last_error, got: " + lastError);
-        require(lastError.find(secretToken) == std::string::npos, "raw python worker token leaked into trigger last_error");
 
         (void)okValue(client->call("jobs.triggerStop", {{"id", regId}}).wait(), "stop f2 cli trigger");
         close(client);
@@ -2493,9 +2560,17 @@ void testPythonWorkerFlagForwardingAndTokenRedaction() {
 
     // Part 2: Settings-backed Python worker configuration (`nodetool_settings`: python_worker_url,
     // python_worker_token, python_worker_cmd) plumbed when daemon CLI/env flags are absent.
+    // ASTRA-F-CPP-18: isolate from all supported worker env variable aliases via RAII scope guards.
     {
+        ScopedEnvVarGuard clearPyUrl("NODETOOL_PYTHON_WORKER_URL", std::nullopt);
+        ScopedEnvVarGuard clearUrl("NODETOOL_WORKER_URL", std::nullopt);
+        ScopedEnvVarGuard clearPyTok("NODETOOL_PYTHON_WORKER_TOKEN", std::nullopt);
+        ScopedEnvVarGuard clearTok("NODETOOL_WORKER_TOKEN", std::nullopt);
+        ScopedEnvVarGuard clearCmd("NODETOOL_PYTHON_BRIDGE_CMD", std::nullopt);
+
         const Fixture f = makeFixture("triggers-f2-python-settings", 0);
         const fs::path argsFile = f.dir / "captured-settings-args.txt";
+        const fs::path envTokenFile = f.dir / "captured-settings-env-token.txt";
         const std::string settingsToken = "settings-secret-py-token-444";
         const fs::path fakeRunner = writeExecutableScript(
             f.dir / "capture-settings-runner.sh",
@@ -2504,6 +2579,7 @@ void testPythonWorkerFlagForwardingAndTokenRedaction() {
             "for arg in \"$@\"; do\n"
             "  printf '%s\\n' \"$arg\" >> \"" + argsFile.string() + "\"\n"
             "done\n"
+            "printf '%s' \"${NODETOOL_PYTHON_WORKER_TOKEN:-}\" > \"" + envTokenFile.string() + "\"\n"
             "printf '{\"type\":\"job_update\",\"status\":\"completed\"}\\n'\n"
             "exit 0\n");
         {
@@ -2570,6 +2646,11 @@ void testPythonWorkerFlagForwardingAndTokenRedaction() {
             std::string line;
             while (std::getline(in, line)) capturedArgs.push_back(line);
         }
+        std::string capturedEnvToken;
+        {
+            std::ifstream in(envTokenFile);
+            std::getline(in, capturedEnvToken);
+        }
         auto flagValue = [&](const std::string& flag) -> std::optional<std::string> {
             for (std::size_t i = 0; i + 1 < capturedArgs.size(); ++i) {
                 if (capturedArgs[i] == flag) return capturedArgs[i + 1];
@@ -2578,8 +2659,14 @@ void testPythonWorkerFlagForwardingAndTokenRedaction() {
         };
         require(flagValue("--python-worker-url") == std::optional<std::string>("ws://127.0.0.1:9123/ws"),
                 "expected settings python_worker_url forwarded to graph-runner");
-        require(flagValue("--python-worker-token") == std::optional<std::string>(settingsToken),
-                "expected settings python_worker_token forwarded to graph-runner");
+        require(!flagValue("--python-worker-token").has_value(),
+                "ASTRA-F-CPP-2: settings --python-worker-token must NOT be passed on graph-runner argv");
+        for (const auto& arg : capturedArgs) {
+            require(arg.find(settingsToken) == std::string::npos,
+                    "ASTRA-F-CPP-2: raw settings bearer token leaked in graph-runner argv");
+        }
+        require(capturedEnvToken == settingsToken,
+                "ASTRA-F-CPP-2: expected settings token in NODETOOL_PYTHON_WORKER_TOKEN env");
         require(flagValue("--python-worker-cmd") == std::optional<std::string>("/usr/local/bin/python3"),
                 "expected settings python_worker_cmd forwarded to graph-runner");
 
@@ -2589,6 +2676,88 @@ void testPythonWorkerFlagForwardingAndTokenRedaction() {
     }
 }
 #endif
+
+// ASTRA-F-CPP-6 & ASTRA-F-CPP-7:
+//   - Normally returned errors from an injected JobRunnerFn are redacted before settlement.
+//   - SchedulerStore::loadPythonWorkerSettings distinguishes empty settings from query errors.
+void testInjectedRunnerRedactionAndSettingsErrorPropagation() {
+    const Fixture f = makeFixture("triggers-f2-injected-redaction", 0);
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000"});
+
+    // 1. Empty settings returns ok with empty fields.
+    {
+        sched::SchedulerStore store(*client);
+        const auto emptyRes = store.loadPythonWorkerSettings("1");
+        require(emptyRes.has_value(), "ASTRA-F-CPP-7: empty settings query must succeed");
+        require(emptyRes.value().url.empty() && emptyRes.value().token.empty() && emptyRes.value().cmd.empty(),
+                "ASTRA-F-CPP-7: empty settings must have empty fields");
+    }
+
+    // 2. Injected JobRunnerFn returning a failed TriggerJobResult with the secret token gets redacted.
+    {
+        const std::string injectedToken = "injected-runner-secret-token-999";
+        const Json wfBody{
+            {"name", "Injected Runner Redaction WF"},
+            {"graph",
+             {{"nodes", Json::array({{{"id", "manual-1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+              {"edges", Json::array()}}},
+        };
+        const std::string wfId = createWorkflow(client, wfBody);
+
+        sched::SchedulerService::Options svcOpts;
+        svcOpts.client = client;
+        svcOpts.dataDir = f.dir;
+        svcOpts.backgroundSweeps = false;
+        svcOpts.pythonWorkerToken = injectedToken;
+        svcOpts.jobRunner = [](const sched::TriggerJobSpec& spec, const std::atomic<bool>&) -> sched::TriggerJobResult {
+            return sched::TriggerJobResult{"failed", "injected runner failed with token=" + spec.pythonWorkerToken};
+        };
+        auto svcRes = sched::SchedulerService::open(std::move(svcOpts));
+        require(svcRes.has_value(), "open SchedulerService for injected redaction test");
+        auto svc = std::move(svcRes).value();
+
+        const Json listed = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfId, std::move(cb)); }).result;
+        const std::string regId = listed.at("triggers").at(0).at("id").get<std::string>();
+        (void)syncRpc([&](auto cb) { svc->startTrigger("1", regId, std::move(cb)); });
+        const Json fired = syncRpc([&](auto cb) { svc->fireTrigger("1", regId, Json{{"x", 1}}, std::nullopt, std::move(cb)); }).result;
+        const std::string jobId = fired.at("job_id").get<std::string>();
+
+        std::string status;
+        std::string errMsg;
+        require(waitFor([&] {
+            const auto jobReply = client->call("rows.get", {{"kind", "job"}, {"id", jobId}}).wait();
+            if (!jobReply) return false;
+            const Json row = Json::parse(text(jobReply.value().payload), nullptr, false);
+            if (!row.is_object()) return false;
+            status = row.value("status", std::string());
+            if (row.contains("error") && row["error"].is_string()) errMsg = row["error"].get<std::string>();
+            return status == "completed" || status == "failed" || status == "cancelled";
+        }, milliseconds(15000)), "injected job settled");
+        require(status == "failed", "expected failed status from injected runner");
+        require(errMsg.find("[REDACTED]") != std::string::npos,
+                "ASTRA-F-CPP-6: expected [REDACTED] in injected job error, got: " + errMsg);
+        require(errMsg.find(injectedToken) == std::string::npos,
+                "ASTRA-F-CPP-6: raw token leaked in injected job error");
+
+        const Json after = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfId, std::move(cb)); }).result;
+        const std::string lastError = after.at("triggers").at(0).at("last_error").get<std::string>();
+        require(lastError.find("[REDACTED]") != std::string::npos,
+                "ASTRA-F-CPP-6: expected [REDACTED] in trigger last_error");
+        require(lastError.find(injectedToken) == std::string::npos,
+                "ASTRA-F-CPP-6: raw token leaked into trigger last_error");
+
+        svc->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+    }
+
+    // 3. Failed lookup (disconnected client) returns an error instead of empty settings.
+    close(client);
+    {
+        sched::SchedulerStore store(*client);
+        const auto failRes = store.loadPythonWorkerSettings("1");
+        require(!failRes.has_value(), "ASTRA-F-CPP-7: failed settings query must return an error, not empty settings");
+    }
+    finish(f);
+}
 
 } // namespace
 
@@ -2680,6 +2849,8 @@ int main(int argc, char** argv) {
         testPythonWorkerFlagForwardingAndTokenRedaction();
         std::cout << "PASS testPythonWorkerFlagForwardingAndTokenRedaction" << std::endl;
 #endif
+        testInjectedRunnerRedactionAndSettingsErrorPropagation();
+        std::cout << "PASS testInjectedRunnerRedactionAndSettingsErrorPropagation" << std::endl;
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';
         return 1;

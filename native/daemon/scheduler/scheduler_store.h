@@ -201,7 +201,7 @@ public:
 
     Result<std::optional<TriggerWorkflowRow>> loadWorkflowResult(const std::string& userId, const std::string& workflowId);
     std::optional<TriggerWorkflowRow> loadWorkflow(const std::string& userId, const std::string& workflowId);
-    PythonWorkerSettings loadPythonWorkerSettings(const std::string& userId);
+    Result<PythonWorkerSettings> loadPythonWorkerSettings(const std::string& userId);
 
     bool createJobRow(const std::string& jobId, const std::string& userId, const std::string& workflowId, const std::string& projectId,
                       const std::string& name, const std::string& graphJson, const nlohmann::json& params, const std::string& nowIso,

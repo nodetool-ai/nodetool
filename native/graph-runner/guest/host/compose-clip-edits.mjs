@@ -3,7 +3,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "./fs-promises.mjs";
 import { tmpdir } from "./os.mjs";
 import * as path from "./path.mjs";
-import { packetTimes, probeMedia, transformMedia } from "./media-native.mjs";
+import { packetTiming, probeMedia, transformMedia } from "./media-native.mjs";
 
 const LENGTH_TOLERANCE_SECONDS = 0.25;
 const WINDOW_TOLERANCE_SECONDS = 0.01;
@@ -45,12 +45,35 @@ function chooseOutputFps(video, frameCount, durationSeconds) {
   return Math.max(1, Math.min(MAX_CLIP_EDIT_FPS, Math.round(average)));
 }
 
-function measureDuration(probe, sortedTimes) {
+function measureDuration(probe, timing) {
+  const { sortedTimes, maxPacketEnd, lastPacketDuration, trackMetadataEnd } = timing;
   const video = probe.video;
   if (!video || sortedTimes.length === 0) return 0;
   const minPts = sortedTimes[0] ?? 0;
   const maxPts = sortedTimes[sortedTimes.length - 1] ?? minPts;
   const ptsSpan = Math.max(0, maxPts - minPts);
+
+  // Prefer actual video packet presentation end (pts + duration) when available,
+  // preserving legitimately held final frames on CFR and VFR tracks while
+  // ignoring excess audio-track length.
+  if (
+    lastPacketDuration > 0 &&
+    maxPacketEnd !== null &&
+    Number.isFinite(maxPacketEnd) &&
+    maxPacketEnd > maxPts
+  ) {
+    return maxPacketEnd - minPts;
+  }
+
+  // Fall back to video-track metadata duration before container-level duration.
+  if (
+    trackMetadataEnd !== null &&
+    Number.isFinite(trackMetadataEnd) &&
+    trackMetadataEnd > maxPts
+  ) {
+    return trackMetadataEnd - minPts;
+  }
+
   let estimated = ptsSpan;
   if (
     video.constantFrameRate &&
@@ -81,11 +104,11 @@ function measureDuration(probe, sortedTimes) {
 
 async function pictureOf(bytes, signal) {
   let probe;
-  let times;
+  let timingRaw;
   try {
-    [probe, times] = await Promise.all([
+    [probe, timingRaw] = await Promise.all([
       probeMedia(bytes, { signal }),
-      packetTimes(bytes, { signal, maxPackets: MAX_CLIP_EDIT_FRAMES + 1 })
+      packetTiming(bytes, { signal, maxPackets: MAX_CLIP_EDIT_FRAMES + 1 })
     ]);
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -93,14 +116,40 @@ async function pictureOf(bytes, signal) {
   }
   const video = probe?.video;
   if (!video) throw new ClipEditInputError("The clip has no readable video stream.");
-  const sortedTimes = Array.isArray(times) ? times.filter(Number.isFinite).sort((a, b) => a - b) : [];
+  const rawTimes = Array.isArray(timingRaw)
+    ? timingRaw
+    : Array.isArray(timingRaw?.times)
+      ? timingRaw.times
+      : [];
+  const sortedTimes = rawTimes.filter(Number.isFinite).sort((a, b) => a - b);
   if (sortedTimes.length > MAX_CLIP_EDIT_FRAMES) {
     throw new ClipEditInputError("The clip exceeds the maximum allowed frame budget.");
   }
   if (sortedTimes.length === 0) {
     throw new ClipEditInputError("The clip has no readable video stream.");
   }
-  const durationSeconds = measureDuration(probe, sortedTimes);
+  const timing = {
+    sortedTimes,
+    maxPacketEnd:
+      typeof timingRaw?.maxPacketEnd === "number" && Number.isFinite(timingRaw.maxPacketEnd)
+        ? timingRaw.maxPacketEnd
+        : null,
+    lastPacketDuration:
+      typeof timingRaw?.lastPacketDuration === "number" && Number.isFinite(timingRaw.lastPacketDuration)
+        ? timingRaw.lastPacketDuration
+        : 0,
+    trackMetadataEnd:
+      typeof timingRaw?.trackMetadataEnd === "number" && Number.isFinite(timingRaw.trackMetadataEnd)
+        ? timingRaw.trackMetadataEnd
+        : null,
+    audioEndSeconds:
+      typeof timingRaw?.audioEndSeconds === "number" &&
+      Number.isFinite(timingRaw.audioEndSeconds) &&
+      timingRaw.audioEndSeconds > 0
+        ? timingRaw.audioEndSeconds
+        : null
+  };
+  const durationSeconds = measureDuration(probe, timing);
   const minPts = sortedTimes[0] ?? 0;
   const firstVideoTimestampSeconds = minPts > 0 ? minPts : 0;
   const outputFps = chooseOutputFps(video, sortedTimes.length, durationSeconds);
@@ -117,7 +166,9 @@ async function pictureOf(bytes, signal) {
   return {
     durationSeconds,
     firstVideoTimestampSeconds,
-    audioDurationSeconds: probe.audio && Number.isFinite(probe.durationSec) ? probe.durationSec : null,
+    audioDurationSeconds:
+      timing.audioEndSeconds ??
+      (probe.audio && Number.isFinite(probe.durationSec) ? probe.durationSec : null),
     outputFps,
     width,
     height,
@@ -157,12 +208,18 @@ async function renderPieces({ pieces, fps, width, height, audio, outPath, signal
     }
   }
 
+  const totalFrames = pieces.reduce((sum, piece) => sum + piece.frames, 0);
+  const targetDurationSec = totalFrames / fps;
+
   await transformMedia({
     inputs,
     outPath,
     video: { graph: chains.join(";"), output: "outv" },
     audio: audioPlan,
     ...(audioCodec ? { audioCodec } : {}),
+    fps,
+    skipFpsFilter: true,
+    maxDurationSec: targetDurationSec,
     videoEncoder: {
       codec: "libx264",
       pixelFormat: "yuv420p",
@@ -170,7 +227,7 @@ async function renderPieces({ pieces, fps, width, height, audio, outPath, signal
     },
     format: "mp4",
     muxerOptions: { movflags: "+faststart" },
-    shortest: Boolean(audio),
+    shortest: false,
     signal
   });
 }

@@ -366,8 +366,9 @@ V invoke(E& e, Args a, const std::shared_ptr<State>& s) {
           } else if (t->dimension == WGPUTextureDimension_3D) {
             viewDim = WGPUTextureViewDimension_3D;
           } else {
-            const uint64_t impliedLayers = e.isUndefined(layerCountVal) ? (maxLayers - baseLayer) : num(e, layerCountVal);
-            viewDim = (impliedLayers > 1) ? WGPUTextureViewDimension_2DArray : WGPUTextureViewDimension_2D;
+            // Per WebGPU GPUTexture.createView defaults, a 2D texture with depthOrArrayLayers > 1
+            // defaults to "2d-array" even when a single array layer is requested.
+            viewDim = (t->depth > 1) ? WGPUTextureViewDimension_2DArray : WGPUTextureViewDimension_2D;
           }
           const uint64_t defaultLayers =
               (viewDim == WGPUTextureViewDimension_2D || viewDim == WGPUTextureViewDimension_3D)
@@ -493,8 +494,17 @@ V invoke(E& e, Args a, const std::shared_ptr<State>& s) {
       const auto w=field(e,extent,"width"), h=field(e,extent,"height",1), depth=field(e,extent,"depthOrArrayLayers",1);
       const auto srcMip = a.size() > 7 ? num(e, arg(7)) : 0;
       const auto dstMip = a.size() > 8 ? num(e, arg(8)) : 0;
-      if(enc->active||enc->used||(src==dst && srcMip==dstMip)||src->format!=dst->format||!(src->usage&WGPUTextureUsage_CopySrc)||!(dst->usage&WGPUTextureUsage_CopyDst)) throw std::runtime_error("WebGPU texture copy state/format/usage invalid");
+      if(enc->active||enc->used||src->format!=dst->format||!(src->usage&WGPUTextureUsage_CopySrc)||!(dst->usage&WGPUTextureUsage_CopyDst)) throw std::runtime_error("WebGPU texture copy state/format/usage invalid");
       auto from=textureCopy(e,arg(3),src,w,h,depth,srcMip), to=textureCopy(e,arg(5),dst,w,h,depth,dstMip);
+      if (src == dst && srcMip == dstMip) {
+        const bool subresourcesOverlap =
+            (src->dimension == WGPUTextureDimension_3D) ||
+            (static_cast<uint64_t>(from.origin.z) < static_cast<uint64_t>(to.origin.z) + depth &&
+             static_cast<uint64_t>(to.origin.z) < static_cast<uint64_t>(from.origin.z) + depth);
+        if (subresourcesOverlap) {
+          throw std::runtime_error("WebGPU texture copy source and destination subresources overlap");
+        }
+      }
       WGPUExtent3D size={(uint32_t)w,(uint32_t)h,(uint32_t)depth};
       enc->dependencies.push_back(src); enc->dependencies.push_back(dst);
       wgpuCommandEncoderCopyTextureToTexture((WGPUCommandEncoder)enc->handle,&from,&to,&size);

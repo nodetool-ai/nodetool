@@ -4058,6 +4058,98 @@ struct PacketTimes final : JobPayload {
   bool none = false;
   std::vector<double> times;
 };
+// packetTiming's result: video packet PTS, max packet presentation end, final
+// packet duration, video stream metadata duration, and primary audio end
+// (ASTRA-F-GUEST-27). Null when the input has no video stream.
+// Thread affinity: none. Created on the CPU lane, read and destroyed on the worker.
+struct PacketTiming final : JobPayload {
+  bool none = false;
+  std::vector<double> times;
+  std::optional<double> maxPacketEnd;
+  double lastPacketDuration = 0.0;
+  std::optional<double> trackMetadataEnd;
+  std::optional<double> audioEndSeconds;
+};
+
+std::unique_ptr<PacketTiming> collectPacketTiming(AVFormatContext *fmt,
+                                                  AVPacket *pkt,
+                                                  int videoStream,
+                                                  size_t maxPackets,
+                                                  MediaStop &stop) {
+  auto result = std::make_unique<PacketTiming>();
+  if (videoStream < 0 || !fmt) {
+    result->none = true;
+    return result;
+  }
+  const AVStream *vs = fmt->streams[videoStream];
+  const auto vtb = vs->time_base;
+  if (vs->duration != AV_NOPTS_VALUE && vs->duration > 0) {
+    const double startSec =
+        (vs->start_time != AV_NOPTS_VALUE && vs->start_time > 0)
+            ? vs->start_time * av_q2d(vtb)
+            : 0.0;
+    result->trackMetadataEnd = startSec + vs->duration * av_q2d(vtb);
+  }
+  const int audioStream =
+      av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+  AVRational atb{1, 1};
+  if (audioStream >= 0) {
+    const AVStream *as = fmt->streams[audioStream];
+    atb = as->time_base;
+    if (as->duration != AV_NOPTS_VALUE && as->duration > 0) {
+      const double aStart =
+          (as->start_time != AV_NOPTS_VALUE && as->start_time > 0)
+              ? as->start_time * av_q2d(atb)
+              : 0.0;
+      result->audioEndSeconds = aStart + as->duration * av_q2d(atb);
+    }
+  }
+  while (result->times.size() < maxPackets) {
+    stop.check();
+    const int r = av_read_frame(fmt, pkt);
+    if (r == AVERROR_EOF)
+      break;
+    check(r);
+    if (pkt->stream_index == videoStream && pkt->pts != AV_NOPTS_VALUE) {
+      const double ptsSec = pkt->pts * av_q2d(vtb);
+      result->times.push_back(ptsSec);
+      if (pkt->duration > 0) {
+        const double durSec = pkt->duration * av_q2d(vtb);
+        const double endSec = ptsSec + durSec;
+        if (!result->maxPacketEnd || endSec > *result->maxPacketEnd) {
+          result->maxPacketEnd = endSec;
+        }
+        result->lastPacketDuration = durSec;
+      }
+    } else if (audioStream >= 0 && pkt->stream_index == audioStream &&
+               pkt->pts != AV_NOPTS_VALUE) {
+      const double aPts = pkt->pts * av_q2d(atb);
+      const double aDur = pkt->duration > 0 ? pkt->duration * av_q2d(atb) : 0.0;
+      const double aEnd = aPts + aDur;
+      if (!result->audioEndSeconds || aEnd > *result->audioEndSeconds) {
+        result->audioEndSeconds = aEnd;
+      }
+    }
+    av_packet_unref(pkt);
+  }
+  return result;
+}
+
+js::Value parse(ResultConversion &conversion, const std::string &text);
+
+js::Value packetTimingToJs(ResultConversion &c) {
+  auto *result = static_cast<PacketTiming *>(c.payload());
+  if (result->none)
+    return c.engine().null();
+  Json obj = {
+      {"times", result->times},
+      {"maxPacketEnd", result->maxPacketEnd ? Json(*result->maxPacketEnd) : Json(nullptr)},
+      {"lastPacketDuration", result->lastPacketDuration},
+      {"trackMetadataEnd", result->trackMetadataEnd ? Json(*result->trackMetadataEnd) : Json(nullptr)},
+      {"audioEndSeconds", result->audioEndSeconds ? Json(*result->audioEndSeconds) : Json(nullptr)},
+  };
+  return parse(c, obj.dump());
+}
 // resolveCopyStart's result: keyframe-aligned copy start time in seconds and
 // exact source-stream timebase ticks (ASTRA-R4-GR-3).
 // Thread affinity: none. Created on the CPU lane, read and destroyed on the
@@ -5297,6 +5389,57 @@ void installMedia(js::Engine &e, const js::Value &object,
           return parse(c, Json(result->times).dump());
         },
         true, std::move(reservation));
+  });
+  bind("packetTiming", [s](auto &en, const auto &a) {
+    s->poll();
+    AsyncRun &run = s->run();
+    Reservation reservation = run.reserve();
+    const double requested = en.toNumber(a.at(1));
+    const size_t max =
+        !(requested > 0) ? 0
+        : requested >= double(s->limits->maxFrames)
+            ? s->limits->maxFrames
+            : size_t(requested);
+    std::stop_token extraStop =
+        a.size() > 2 ? s->cancelTokenFromJs(en, a[2]) : std::stop_token{};
+    if (en.isBytes(a.at(0))) {
+      if (en.byteLength(a.at(0)) > s->limits->maxBytes)
+        throw std::runtime_error("native media input byte quota exceeded");
+      std::vector<uint8_t> bytes =
+          snapshotBytes(en, a.at(0), "Media packetTiming bytes", reservation);
+      const uint64_t byteCount = bytes.size();
+      return run.submit(
+          run.executor(),
+          makeMediaJob(
+              "packetTiming", s->hooks(),
+              JobCost{byteCount, checkedMul(max, sizeof(double)), 0}, {},
+              [limits = s->limits, bytes = std::move(bytes),
+               max](MediaStop stop) mutable {
+                MemoryInput mem;
+                mem.open(*limits, stop, std::move(bytes));
+                return JobOutcome::value(collectPacketTiming(
+                    mem.format.get(), mem.packet.get(), mem.stream, max, stop));
+              },
+              std::move(extraStop)),
+          &packetTimingToJs, true, std::move(reservation));
+    }
+    const auto resolved = s->path(pathArgument(en, a.at(0), reservation));
+    std::vector<ResourceLease> leases;
+    s->staging->lease(resolved, leases);
+    return run.submit(
+        run.executor(),
+        makeMediaJob(
+            "packetTiming", s->hooks(),
+            JobCost{resolved.size(), checkedMul(max, sizeof(double)), 0},
+            std::move(leases),
+            [limits = s->limits, resolved, max](MediaStop stop) {
+              Input i;
+              i.open(*limits, stop, resolved, false, 0, false);
+              return JobOutcome::value(collectPacketTiming(
+                  i.format.get(), i.packet.get(), i.stream, max, stop));
+            },
+            std::move(extraStop)),
+        &packetTimingToJs, true, std::move(reservation));
   });
   // Resolves with the reader's id once its inputs and graph are open. A
   // reader that fails to open is retired, so its id never reaches the guest.

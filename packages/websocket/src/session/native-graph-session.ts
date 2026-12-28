@@ -7,7 +7,7 @@
  * disabled, unavailable, or `run --check-only` reports `can_run: false`.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   createLogger,
@@ -18,28 +18,40 @@ import {
   getPostgresDatabaseUrl,
   isSharedServer
 } from "@nodetool-ai/config";
-import { settleRegisteredRunTrace } from "@nodetool-ai/execution";
+import {
+  assertPreflight,
+  attachRunCostLedger,
+  nodeTypeLookup,
+  settleRegisteredRunTrace,
+  type RunCostLedgerHandle
+} from "@nodetool-ai/execution";
 import { isDaemonDb } from "@nodetool-ai/models";
 import {
   checkCanRunGraph,
+  collectSensitiveValues,
   GraphRunnerError,
   isGraphRunnerAvailable,
+  redactSensitiveText,
   resolveGraphRunnerRuntime,
+  sanitizeDiagnosticMessage,
   startGraphRun,
   type CheckCanRunGraphOptions,
   type CheckCanRunGraphResult,
   type GraphRunnerLocatorOptions,
   type GraphRunnerMessage,
+  type GraphRunnerOutputControl,
   type GraphRunnerProcess,
   type GraphRunnerRunOptions,
   type GraphRunnerRuntimePaths,
-  type GraphRunnerTriggerEvent
+  type GraphRunnerTriggerEvent,
+  type GraphRunnerValidationIssue
 } from "@nodetool-ai/native-runtime";
 import type {
   HydratedGraphData,
   ProcessingMessage
 } from "@nodetool-ai/protocol";
 import type { ProcessingContext, Workspace } from "@nodetool-ai/runtime";
+import type { UpdateNodePropertiesResult } from "../job-run-registry.js";
 import { isRecord, isString } from "../lib/wire-values.js";
 import { resolveSessionModelInterfaces } from "./model-interfaces.js";
 
@@ -47,7 +59,14 @@ const log = createLogger("nodetool.websocket.native-graph-session");
 
 const CAN_RUN_CACHE_MAX_ENTRIES = 256;
 const CAN_RUN_CACHE_TTL_MS = 60_000;
+const CAN_RUN_NEGATIVE_CACHE_TTL_MS = 10_000;
 const CAN_RUN_CHECK_TIMEOUT_MS = 15_000;
+const MAX_CONCURRENT_CAN_RUN_PROBES = 8;
+
+const RELAY_HIGH_WATER = 256;
+const RELAY_LOW_WATER = 128;
+const RELAY_MAX_QUEUED_MESSAGES = 1024;
+
 const TERMINAL_JOB_STATUSES = new Set([
   "completed",
   "failed",
@@ -55,10 +74,40 @@ const TERMINAL_JOB_STATUSES = new Set([
   "error"
 ]);
 
+const WORKSPACE_NODE_PREFIXES = [
+  "nodetool.workspace.",
+  "nodetool.os.",
+  "nodetool.fs.",
+  "nodetool.file.",
+  "lib.os.",
+  "lib.fs.",
+  "lib.file.",
+  "nodetool.document.",
+  "nodetool.script.",
+  "nodetool.code.",
+  "nodetool.game.",
+  "nodetool.blender."
+] as const;
+
+const WORKSPACE_NODE_EXACT = new Set([
+  "nodetool.input.FilePathInput",
+  "nodetool.input.FolderPathInput",
+  "nodetool.input.DocumentFileInput",
+  "nodetool.triggers.FileWatchTrigger"
+]);
+
+const WORKSPACE_LEAF_PATTERN =
+  /^(?:Save|Write|Read|Append|Delete|Remove|Copy|Move|List|Watch)[A-Z]|(?:File|Folder|Directory|Workspace)(?:$|[A-Z])/;
+
+export { redactSensitiveText };
+
 export interface ActiveJobRunResult {
   status: "completed" | "failed" | "cancelled";
   error?: string;
   outputs?: Record<string, unknown[]>;
+  errorCode?: string;
+  validationIssues?: GraphRunnerValidationIssue[];
+  missingPack?: Record<string, unknown>;
 }
 
 /**
@@ -77,7 +126,9 @@ export interface ActiveJobSession {
   updateNodeProperties(
     nodeId: string,
     properties: Record<string, unknown>
-  ): boolean;
+  ): UpdateNodePropertiesResult;
+  /** Optional backpressure notification from the WebSocket relay drain loop. */
+  onMessageDrained?(drainedCount?: number): void;
 }
 
 export interface NativeGraphRunnerAdapter {
@@ -147,11 +198,26 @@ interface CanRunCacheEntry {
   readonly expiresAt: number;
 }
 
+interface InFlightCanRunEntry {
+  readonly controller: AbortController;
+  readonly promise: Promise<CheckCanRunGraphResult>;
+  waiters: number;
+}
+
 const canRunCache = new Map<string, CanRunCacheEntry>();
+const inFlightCanRun = new Map<string, InFlightCanRunEntry>();
+let activeProbeSlots = 0;
+const probeSlotWaiters: Array<() => void> = [];
 
 /** Clear the in-process `can-run` capability cache (intended for tests). */
 export function clearNativeCanRunCache(): void {
   canRunCache.clear();
+  for (const entry of inFlightCanRun.values()) {
+    entry.controller.abort();
+  }
+  inFlightCanRun.clear();
+  activeProbeSlots = 0;
+  probeSlotWaiters.length = 0;
 }
 
 /** Return true when both `nodetool-graph-runner` and its guest bundle are discoverable. */
@@ -161,67 +227,124 @@ export function isNativeGraphRunnerAvailable(
   return isGraphRunnerAvailable(options);
 }
 
-function collectSensitiveValues(
-  secrets: Readonly<Record<string, string>> | undefined,
-  pythonWorkerToken: string | undefined
-): string[] {
-  const unique = new Set<string>();
-  const add = (value: string | undefined): void => {
-    if (typeof value !== "string") return;
-    const trimmed = value.trim();
-    if (trimmed.length > 0) unique.add(trimmed);
-    if (value.length > 0 && value !== trimmed) unique.add(value);
+function createAbortError(message = "Job startup cancelled"): Error {
+  const err = new Error(message);
+  err.name = "AbortError";
+  return err;
+}
+
+function assertNotAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+}
+
+function raceWithAbort<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal
+): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  if (signal.aborted) {
+    void promise.catch(() => {});
+    return Promise.reject(createAbortError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      void promise.catch(() => {});
+      reject(createAbortError());
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+async function acquireProbeSlot(signal?: AbortSignal): Promise<() => void> {
+  assertNotAborted(signal);
+  if (activeProbeSlots < MAX_CONCURRENT_CAN_RUN_PROBES) {
+    activeProbeSlots += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      activeProbeSlots = Math.max(0, activeProbeSlots - 1);
+      const next = probeSlotWaiters.shift();
+      next?.();
+    };
+  }
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const wake = (): void => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener("abort", onAbort);
+      activeProbeSlots += 1;
+      resolve();
+    };
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      const idx = probeSlotWaiters.indexOf(wake);
+      if (idx >= 0) {
+        probeSlotWaiters.splice(idx, 1);
+      }
+      reject(createAbortError());
+    };
+    probeSlotWaiters.push(wake);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    activeProbeSlots = Math.max(0, activeProbeSlots - 1);
+    const next = probeSlotWaiters.shift();
+    next?.();
   };
-  add(pythonWorkerToken);
-  if (secrets) {
-    for (const value of Object.values(secrets)) {
-      add(value);
-    }
-  }
-  return [...unique].sort((a, b) => b.length - a.length);
 }
 
-export function redactSensitiveText(
-  text: string,
-  sensitiveValues: readonly string[]
-): string {
-  if (!text || sensitiveValues.length === 0) {
-    return text;
+/**
+ * Shared provider configuration and model-selection preflight invoked before
+ * either the native graph-runner or the TypeScript `ExecutionSession` starts.
+ */
+export async function runExecutionPreflight(
+  graph: { nodes?: unknown; edges?: unknown },
+  options: {
+    readonly context: ProcessingContext;
+    readonly params?: Record<string, unknown>;
+    readonly signal?: AbortSignal;
   }
-  let out = text;
-  for (const secret of sensitiveValues) {
-    if (secret.length > 0 && out.includes(secret)) {
-      out = out.replaceAll(secret, "[REDACTED]");
-    }
-  }
-  return out;
-}
-
-function redactMessageRecord(
-  msg: Record<string, unknown>,
-  sensitiveValues: readonly string[]
-): Record<string, unknown> {
-  if (sensitiveValues.length === 0) {
-    return { ...msg };
-  }
-  const copy: Record<string, unknown> = { ...msg };
-  for (const key of ["error", "traceback", "message", "content"] as const) {
-    const val = copy[key];
-    if (typeof val === "string" && val.length > 0) {
-      copy[key] = redactSensitiveText(val, sensitiveValues);
-    }
-  }
-  if (isRecord(copy["error_detail"])) {
-    const detail = { ...copy["error_detail"] };
-    if (typeof detail["message"] === "string") {
-      detail["message"] = redactSensitiveText(
-        detail["message"],
-        sensitiveValues
-      );
-    }
-    copy["error_detail"] = detail;
-  }
-  return copy;
+): Promise<void> {
+  assertNotAborted(options.signal);
+  const providerConfiguration = options.context.hasProviderResolver
+    ? () => []
+    : undefined;
+  await raceWithAbort(
+    assertPreflight(graph, {
+      params: options.params,
+      providerConfiguration,
+      resolveSecret: (key) => options.context.getSecret(key)
+    }),
+    options.signal
+  );
+  assertNotAborted(options.signal);
 }
 
 function graphUsesUiToolCallbacks(graph: HydratedGraphData): boolean {
@@ -250,9 +373,67 @@ function graphUsesUiToolCallbacks(graph: HydratedGraphData): boolean {
   return false;
 }
 
-function graphHasStreamingInputNodes(graph: HydratedGraphData): boolean {
+function isExternalInputNode(
+  node: HydratedGraphData["nodes"][number]
+): boolean {
+  return (
+    typeof node.type === "string" &&
+    (node.type.startsWith("nodetool.input.") || node.type === "test.Input")
+  );
+}
+
+/**
+ * Match `WorkflowRunner._dispatchInputs`: external input nodes with
+ * `is_streaming_output === true` (e.g. `nodetool.input.RealtimeAudioInput`)
+ * keep their outgoing data edges open for `pushInput()` / `finishInputStream()`.
+ * Also reject nodes explicitly marked `is_streaming_input === true`.
+ */
+function graphHasExternalStreamingInputNodes(
+  graph: HydratedGraphData
+): boolean {
+  const nodesWithIncomingEdges = new Set<string>();
+  for (const edge of graph.edges) {
+    if (typeof edge.target === "string" && edge.target.length > 0) {
+      nodesWithIncomingEdges.add(edge.target);
+    }
+  }
   for (const node of graph.nodes) {
     if (node.is_streaming_input === true) {
+      return true;
+    }
+    if (
+      isExternalInputNode(node) &&
+      !nodesWithIncomingEdges.has(node.id) &&
+      node.is_streaming_output === true
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when any node in `graph` reads or writes workspace/filesystem paths.
+ * When the WebSocket host passed `workspace: null` (explicitly no workspace),
+ * such graphs must stay on the TypeScript runner so file operations fail with
+ * "no workspace configured" rather than silently using the native CLI's
+ * default workspace directory.
+ */
+function graphUsesWorkspace(graph: HydratedGraphData): boolean {
+  for (const node of graph.nodes) {
+    const type = typeof node.type === "string" ? node.type : "";
+    if (!type) continue;
+    if (WORKSPACE_NODE_EXACT.has(type)) {
+      return true;
+    }
+    for (const prefix of WORKSPACE_NODE_PREFIXES) {
+      if (type.startsWith(prefix)) {
+        return true;
+      }
+    }
+    const dot = type.lastIndexOf(".");
+    const leaf = dot >= 0 ? type.slice(dot + 1) : type;
+    if (WORKSPACE_LEAF_PATTERN.test(leaf)) {
       return true;
     }
   }
@@ -316,10 +497,16 @@ export function evaluateNativeGraphEligibility(
   if (input.workspace !== null && input.workspace.localDir === null) {
     return { eligible: false, reason: "virtual_workspace" };
   }
-  if (input.hasUiToolCallbacks === true || graphUsesUiToolCallbacks(input.graph)) {
+  if (input.workspace === null && graphUsesWorkspace(input.graph)) {
+    return { eligible: false, reason: "no_workspace" };
+  }
+  if (
+    input.hasUiToolCallbacks === true ||
+    graphUsesUiToolCallbacks(input.graph)
+  ) {
     return { eligible: false, reason: "ui_tool_callbacks" };
   }
-  if (graphHasStreamingInputNodes(input.graph)) {
+  if (graphHasExternalStreamingInputNodes(input.graph)) {
     return { eligible: false, reason: "streaming_input_node" };
   }
 
@@ -340,17 +527,23 @@ interface ResolvedPythonWorkerConfig {
 
 async function readFirstSetting(
   context: ProcessingContext,
-  keys: readonly string[]
+  keys: readonly string[],
+  signal?: AbortSignal
 ): Promise<string | undefined> {
   if (typeof context.getSetting !== "function") return undefined;
   for (const key of keys) {
+    assertNotAborted(signal);
     try {
-      const value = await context.getSetting(key);
+      const value = await raceWithAbort(context.getSetting(key), signal);
+      assertNotAborted(signal);
       const trimmed = typeof value === "string" ? value.trim() : "";
       if (trimmed.length > 0) {
         return trimmed;
       }
-    } catch {
+    } catch (err) {
+      if (signal?.aborted || isAbortError(err)) {
+        throw err;
+      }
       // Best-effort setting lookup; fall through to next candidate key.
     }
   }
@@ -359,16 +552,22 @@ async function readFirstSetting(
 
 async function readFirstSecret(
   context: ProcessingContext,
-  keys: readonly string[]
+  keys: readonly string[],
+  signal?: AbortSignal
 ): Promise<string | undefined> {
   for (const key of keys) {
+    assertNotAborted(signal);
     try {
-      const value = await context.getSecret(key);
+      const value = await raceWithAbort(context.getSecret(key), signal);
+      assertNotAborted(signal);
       const trimmed = typeof value === "string" ? value.trim() : "";
       if (trimmed.length > 0) {
         return trimmed;
       }
-    } catch {
+    } catch (err) {
+      if (signal?.aborted || isAbortError(err)) {
+        throw err;
+      }
       // Best-effort secret lookup; fall through to next candidate key.
     }
   }
@@ -377,8 +576,10 @@ async function readFirstSecret(
 
 async function resolvePythonWorkerConfig(
   context: ProcessingContext,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal
 ): Promise<ResolvedPythonWorkerConfig> {
+  assertNotAborted(signal);
   const envUrl =
     env["NODETOOL_PYTHON_WORKER_URL"]?.trim() ||
     env["NODETOOL_WORKER_URL"]?.trim() ||
@@ -391,27 +592,31 @@ async function resolvePythonWorkerConfig(
 
   const pythonWorkerUrl =
     envUrl ??
-    (await readFirstSetting(context, [
-      "NODETOOL_PYTHON_WORKER_URL",
-      "python_worker_url"
-    ]));
+    (await readFirstSetting(
+      context,
+      ["NODETOOL_PYTHON_WORKER_URL", "python_worker_url"],
+      signal
+    ));
   const pythonWorkerToken =
     envToken ??
-    (await readFirstSecret(context, [
-      "NODETOOL_PYTHON_WORKER_TOKEN",
-      "python_worker_token"
-    ])) ??
-    (await readFirstSetting(context, [
-      "NODETOOL_PYTHON_WORKER_TOKEN",
-      "python_worker_token"
-    ]));
+    (await readFirstSecret(
+      context,
+      ["NODETOOL_PYTHON_WORKER_TOKEN", "python_worker_token"],
+      signal
+    )) ??
+    (await readFirstSetting(
+      context,
+      ["NODETOOL_PYTHON_WORKER_TOKEN", "python_worker_token"],
+      signal
+    ));
   const pythonWorkerCmd =
     envCmd ??
     (!isSharedServer(env)
-      ? await readFirstSetting(context, [
-          "NODETOOL_PYTHON_BRIDGE_CMD",
-          "python_worker_cmd"
-        ])
+      ? await readFirstSetting(
+          context,
+          ["NODETOOL_PYTHON_BRIDGE_CMD", "python_worker_cmd"],
+          signal
+        )
       : undefined);
 
   return {
@@ -423,34 +628,46 @@ async function resolvePythonWorkerConfig(
 
 async function collectUserSecretsForNativeRun(
   context: ProcessingContext,
-  userId: string
+  userId: string,
+  signal?: AbortSignal
 ): Promise<Record<string, string> | undefined> {
+  assertNotAborted(signal);
   const listSecretKeys = resolveSessionModelInterfaces(userId).listSecretKeys;
   if (!listSecretKeys) {
     return undefined;
   }
   let keys: string[];
   try {
-    keys = await listSecretKeys({ userId });
-  } catch {
+    keys = await raceWithAbort(listSecretKeys({ userId }), signal);
+  } catch (err) {
+    if (signal?.aborted || isAbortError(err)) {
+      throw err;
+    }
     // DB-free or test contexts without a secret table run without staged secrets.
     return undefined;
   }
+  assertNotAborted(signal);
   if (!Array.isArray(keys) || keys.length === 0) {
     return undefined;
   }
   const secrets: Record<string, string> = {};
   for (const key of keys) {
+    assertNotAborted(signal);
     if (typeof key !== "string" || key.length === 0) continue;
     try {
-      const value = await context.getSecret(key);
+      const value = await raceWithAbort(context.getSecret(key), signal);
+      assertNotAborted(signal);
       if (typeof value === "string" && value.length > 0) {
         secrets[key] = value;
       }
-    } catch {
+    } catch (err) {
+      if (signal?.aborted || isAbortError(err)) {
+        throw err;
+      }
       // Skip individual unreadable secret keys instead of failing the run.
     }
   }
+  assertNotAborted(signal);
   return Object.keys(secrets).length > 0 ? secrets : undefined;
 }
 
@@ -470,8 +687,10 @@ interface ResolvedNativeGrants {
 async function resolveNativeRunnerGrants(
   context: ProcessingContext,
   workspace: Workspace | null,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal
 ): Promise<ResolvedNativeGrants> {
+  assertNotAborted(signal);
   const useDaemon = isDaemonDb() && env["NODETOOL_DAEMON"] !== "0";
   let dataDir: string | undefined;
   let noDaemon: boolean | undefined;
@@ -501,7 +720,8 @@ async function resolveNativeRunnerGrants(
     assetDir = undefined;
   }
 
-  const pyWorker = await resolvePythonWorkerConfig(context, env);
+  const pyWorker = await resolvePythonWorkerConfig(context, env, signal);
+  assertNotAborted(signal);
 
   const grants: {
     dataDir?: string;
@@ -527,11 +747,21 @@ async function resolveNativeRunnerGrants(
   return grants;
 }
 
+function fileIdentityToken(filePath: string): string | null {
+  try {
+    const st = statSync(filePath);
+    return `${st.size}:${st.mtimeMs}:${st.ino}`;
+  } catch {
+    return null;
+  }
+}
+
 function buildCanRunCacheKey(
   binary: string,
   guestBundle: string,
   graph: HydratedGraphData,
-  grants: ResolvedNativeGrants
+  grants: ResolvedNativeGrants,
+  env: NodeJS.ProcessEnv
 ): string {
   const nodeTypes = [
     ...new Set(
@@ -542,17 +772,24 @@ function buildCanRunCacheKey(
   ].sort();
   return JSON.stringify({
     binary,
+    binaryId: fileIdentityToken(binary),
     guestBundle,
+    guestBundleId: fileIdentityToken(guestBundle),
     nodeTypes,
     dataDir: grants.dataDir ?? null,
     noDaemon: grants.noDaemon ?? false,
+    daemonEnv: env["NODETOOL_DAEMON"] ?? null,
     sqliteDir: grants.sqliteDir ?? null,
     workspaceDir: grants.workspaceDir ?? null,
     assetDir: grants.assetDir ?? null,
     allowHttp: grants.allowHttp,
     media: grants.media,
-    hasPythonUrl: Boolean(grants.pythonWorkerUrl),
-    hasPythonCmd: Boolean(grants.pythonWorkerCmd)
+    sidecarUrl: env["NODETOOL_SIDECAR_URL"]?.trim() || null,
+    hasSidecarToken: Boolean(env["NODETOOL_SIDECAR_TOKEN"]?.trim()),
+    fakeProviders: env["NODETOOL_FAKE_PROVIDERS"]?.trim() || null,
+    pythonWorkerUrl: grants.pythonWorkerUrl ?? null,
+    pythonWorkerCmd: grants.pythonWorkerCmd ?? null,
+    hasPythonToken: Boolean(grants.pythonWorkerToken)
   });
 }
 
@@ -573,9 +810,102 @@ function writeCachedCanRun(key: string, result: CheckCanRunGraphResult): void {
       canRunCache.delete(oldest);
     }
   }
+  const ttlMs = result.canRun
+    ? CAN_RUN_CACHE_TTL_MS
+    : CAN_RUN_NEGATIVE_CACHE_TTL_MS;
   canRunCache.set(key, {
     result,
-    expiresAt: Date.now() + CAN_RUN_CACHE_TTL_MS
+    expiresAt: Date.now() + ttlMs
+  });
+}
+
+async function probeCanRunDeduplicated(
+  cacheKey: string,
+  signal: AbortSignal | undefined,
+  runProbe: (probeSignal: AbortSignal) => Promise<CheckCanRunGraphResult>
+): Promise<CheckCanRunGraphResult> {
+  const cached = readCachedCanRun(cacheKey);
+  if (cached !== null) {
+    return cached;
+  }
+  assertNotAborted(signal);
+
+  let entry = inFlightCanRun.get(cacheKey);
+  if (!entry) {
+    const controller = new AbortController();
+    const promise = (async (): Promise<CheckCanRunGraphResult> => {
+      const releaseSlot = await acquireProbeSlot(controller.signal);
+      try {
+        const res = await runProbe(controller.signal);
+        writeCachedCanRun(cacheKey, res);
+        return res;
+      } finally {
+        releaseSlot();
+      }
+    })().finally(() => {
+      if (inFlightCanRun.get(cacheKey)?.promise === promise) {
+        inFlightCanRun.delete(cacheKey);
+      }
+    });
+    // Avoid unhandled rejection if all waiters abort before the probe settles.
+    void promise.catch(() => {});
+    entry = {
+      controller,
+      promise,
+      waiters: 0
+    };
+    inFlightCanRun.set(cacheKey, entry);
+  }
+
+  entry.waiters += 1;
+  let decremented = false;
+  const releaseWaiter = (cancelled: boolean): void => {
+    if (decremented) return;
+    decremented = true;
+    entry.waiters = Math.max(0, entry.waiters - 1);
+    if (cancelled && entry.waiters === 0) {
+      entry.controller.abort();
+    }
+  };
+
+  if (!signal) {
+    try {
+      return await entry.promise;
+    } finally {
+      releaseWaiter(false);
+    }
+  }
+
+  if (signal.aborted) {
+    releaseWaiter(true);
+    throw createAbortError();
+  }
+
+  return new Promise<CheckCanRunGraphResult>((resolve, reject) => {
+    let settled = false;
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      releaseWaiter(true);
+      reject(createAbortError());
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    entry.promise.then(
+      (res) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        releaseWaiter(false);
+        resolve(res);
+      },
+      (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        releaseWaiter(false);
+        reject(err);
+      }
+    );
   });
 }
 
@@ -595,6 +925,155 @@ function buildNodeInfoMap(
   return map;
 }
 
+function isReplaceableProgressMessage(
+  msg: ProcessingMessage
+): msg is Extract<ProcessingMessage, { type: "node_progress" }> {
+  return (
+    msg.type === "node_progress" &&
+    typeof msg.node_id === "string" &&
+    msg.node_id.length > 0 &&
+    (msg.chunk === undefined || msg.chunk === "")
+  );
+}
+
+/**
+ * Bounded relay buffer bridging native child stdout to `ProcessingContext`.
+ * Pauses child stdout above the high-water mark, coalesces replaceable numeric
+ * `node_progress` frames per node while queued, and resumes once the WebSocket
+ * relay loop drains below the low-water mark.
+ */
+class NativeMessageRelay {
+  private readonly context: ProcessingContext;
+  private readonly queue: ProcessingMessage[] = [];
+  private readonly progressIndexByNode = new Map<string, number>();
+  private outputControl: GraphRunnerOutputControl | null = null;
+  private inContextCount = 0;
+  private paused = false;
+  private closed = false;
+
+  constructor(context: ProcessingContext) {
+    this.context = context;
+  }
+
+  attachOutputControl(control: GraphRunnerOutputControl): void {
+    this.outputControl = control;
+  }
+
+  enqueue(msg: ProcessingMessage, control?: GraphRunnerOutputControl): void {
+    if (control) {
+      this.outputControl = control;
+    }
+    if (this.closed) {
+      this.context.postMessage(msg);
+      return;
+    }
+    if (
+      typeof this.context.hasMessages === "function" &&
+      !this.context.hasMessages()
+    ) {
+      this.inContextCount = 0;
+    }
+
+    if (this.queue.length === 0 && this.inContextCount < RELAY_HIGH_WATER) {
+      this.inContextCount += 1;
+      this.context.postMessage(msg);
+      if (this.inContextCount >= RELAY_HIGH_WATER) {
+        this.pauseChildOutput();
+      }
+      return;
+    }
+
+    if (isReplaceableProgressMessage(msg)) {
+      const nodeId = String(msg.node_id);
+      const existingIdx = this.progressIndexByNode.get(nodeId);
+      if (existingIdx !== undefined && existingIdx < this.queue.length) {
+        this.queue[existingIdx] = msg;
+        return;
+      }
+      this.progressIndexByNode.set(nodeId, this.queue.length);
+      this.queue.push(msg);
+    } else {
+      if (this.queue.length >= RELAY_MAX_QUEUED_MESSAGES) {
+        // Evict the oldest replaceable progress frame first if at hard cap.
+        const progressIdx = this.queue.findIndex((item) =>
+          isReplaceableProgressMessage(item)
+        );
+        if (progressIdx >= 0) {
+          this.queue.splice(progressIdx, 1);
+          this.rebuildProgressIndex();
+        }
+      }
+      this.queue.push(msg);
+    }
+
+    if (this.inContextCount + this.queue.length >= RELAY_HIGH_WATER) {
+      this.pauseChildOutput();
+    }
+  }
+
+  onDrained(drainedCount = 1): void {
+    const count = Math.max(1, drainedCount);
+    this.inContextCount = Math.max(0, this.inContextCount - count);
+    if (
+      typeof this.context.hasMessages === "function" &&
+      !this.context.hasMessages()
+    ) {
+      this.inContextCount = 0;
+    }
+
+    while (this.queue.length > 0 && this.inContextCount < RELAY_HIGH_WATER) {
+      const next = this.queue.shift();
+      if (!next) break;
+      this.inContextCount += 1;
+      this.context.postMessage(next);
+    }
+    this.rebuildProgressIndex();
+
+    if (
+      this.paused &&
+      this.inContextCount + this.queue.length <= RELAY_LOW_WATER
+    ) {
+      this.resumeChildOutput();
+    }
+  }
+
+  flushAndResume(): void {
+    this.closed = true;
+    while (this.queue.length > 0) {
+      const next = this.queue.shift();
+      if (!next) break;
+      this.inContextCount += 1;
+      this.context.postMessage(next);
+    }
+    this.progressIndexByNode.clear();
+    this.resumeChildOutput();
+  }
+
+  private rebuildProgressIndex(): void {
+    this.progressIndexByNode.clear();
+    for (let i = 0; i < this.queue.length; i += 1) {
+      const item = this.queue[i];
+      if (item && isReplaceableProgressMessage(item)) {
+        this.progressIndexByNode.set(String(item.node_id), i);
+      }
+    }
+  }
+
+  private pauseChildOutput(): void {
+    if (!this.paused && this.outputControl) {
+      this.paused = true;
+      this.outputControl.pauseOutput();
+    }
+  }
+
+  private resumeChildOutput(): void {
+    if (this.paused && this.outputControl) {
+      this.paused = false;
+      this.outputControl.resumeOutput();
+    }
+  }
+}
+
 function normalizeRunnerMessage(
   raw: GraphRunnerMessage,
   opts: {
@@ -604,22 +1083,42 @@ function normalizeRunnerMessage(
     sensitiveValues: readonly string[];
   }
 ): ProcessingMessage | null {
+  // Validate child-reported job_id before delivery so unexpected foreign job
+  // identities cannot pollute the WebSocket delivery registry.
+  const rawJobId = raw["job_id"];
+  if (
+    typeof rawJobId === "string" &&
+    rawJobId.length > 0 &&
+    rawJobId !== opts.jobId &&
+    rawJobId !== "job"
+  ) {
+    log.warn("Dropping native runner message with unexpected job_id", {
+      expectedJobId: opts.jobId,
+      receivedJobId: redactSensitiveText(rawJobId, opts.sensitiveValues),
+      type: raw.type
+    });
+    return null;
+  }
+
   if (
     raw.type === "job_update" &&
     typeof raw["status"] === "string" &&
     TERMINAL_JOB_STATUSES.has(raw["status"])
   ) {
     // Terminal job_update is emitted once by streamJobMessages after all
-    // node/output frames drain and executePromise settles with final outputs.
+    // node/output frames drain and executePromise settles with final outputs
+    // and captured terminal metadata (validation_issues, error_code, etc.).
     return null;
   }
 
-  const msg = redactMessageRecord(
+  const msg = sanitizeDiagnosticMessage(
     raw as Record<string, unknown>,
     opts.sensitiveValues
   );
-  msg["job_id"] ??= opts.jobId;
-  msg["workflow_id"] ??= opts.workflowId;
+  // Stamp authoritative WebSocket job and workflow identities unconditionally
+  // so inline runs (`workflowId === null`) never leak the CLI's default `"wf"`.
+  msg["job_id"] = opts.jobId;
+  msg["workflow_id"] = opts.workflowId;
 
   const nodeId = isString(msg["node_id"]) ? msg["node_id"] : "";
   const nodeInfo = nodeId ? opts.nodeInfoById.get(nodeId) : undefined;
@@ -668,6 +1167,8 @@ export class NativeGraphSession implements ActiveJobSession {
   readonly result: Promise<ActiveJobRunResult>;
 
   private readonly handle: GraphRunnerProcess;
+  private readonly relay: NativeMessageRelay;
+  private readonly knownNodeIds: ReadonlySet<string>;
   private _cancelReason: string | null = null;
 
   constructor(init: {
@@ -676,10 +1177,19 @@ export class NativeGraphSession implements ActiveJobSession {
     handle: GraphRunnerProcess;
     context: ProcessingContext;
     sensitiveValues: readonly string[];
+    relay: NativeMessageRelay;
+    knownNodeIds: ReadonlySet<string>;
+    detachLedger: RunCostLedgerHandle | null;
   }) {
     this.jobId = init.jobId;
     this.workflowId = init.workflowId;
     this.handle = init.handle;
+    this.relay = init.relay;
+    this.knownNodeIds = init.knownNodeIds;
+    this.relay.attachOutputControl({
+      pauseOutput: () => init.handle.pauseOutput?.(),
+      resumeOutput: () => init.handle.resumeOutput?.()
+    });
 
     const settleTrace = async (
       status: "completed" | "failed" | "cancelled",
@@ -707,7 +1217,6 @@ export class NativeGraphSession implements ActiveJobSession {
     const cleanupScratch = async (): Promise<void> => {
       try {
         await init.context.workspace?.cleanupScratch?.();
-        await init.context.cleanupHostScratch();
       } catch (err) {
         log.warn("Workspace scratch cleanup failed", {
           jobId: this.jobId,
@@ -717,23 +1226,66 @@ export class NativeGraphSession implements ActiveJobSession {
           )
         });
       }
+      try {
+        await init.context.cleanupHostScratch();
+      } catch (err) {
+        log.warn("Host scratch cleanup failed", {
+          jobId: this.jobId,
+          error: redactSensitiveText(
+            err instanceof Error ? err.message : String(err),
+            init.sensitiveValues
+          )
+        });
+      }
+    };
+
+    const settleLedger = async (): Promise<void> => {
+      if (!init.detachLedger) return;
+      try {
+        await init.detachLedger.settled();
+      } catch (err) {
+        log.warn("Cost ledger settlement failed", {
+          jobId: this.jobId,
+          error: redactSensitiveText(
+            err instanceof Error ? err.message : String(err),
+            init.sensitiveValues
+          )
+        });
+      } finally {
+        init.detachLedger();
+      }
     };
 
     this.result = init.handle.result
       .then(
         async (res): Promise<ActiveJobRunResult> => {
+          this.relay.flushAndResume();
           const error =
             res.error !== null && res.error.length > 0
               ? redactSensitiveText(res.error, init.sensitiveValues)
               : undefined;
+          const validationIssues = res.validationIssues?.map((issue) => ({
+            ...issue,
+            message: redactSensitiveText(issue.message, init.sensitiveValues)
+          }));
+          const errorCode =
+            typeof res.errorCode === "string" && res.errorCode.length > 0
+              ? res.errorCode
+              : undefined;
+          const missingPack = res.missingPack ?? undefined;
           await settleTrace(res.status, error);
           return {
             status: res.status,
             ...(error !== undefined && { error }),
+            ...(errorCode !== undefined && { errorCode }),
+            ...(validationIssues !== undefined &&
+              validationIssues.length > 0 && { validationIssues }),
+            ...(missingPack !== undefined && { missingPack }),
             outputs: res.outputs
           };
         },
         async (err: unknown): Promise<ActiveJobRunResult> => {
+          this.relay.flushAndResume();
           if (err instanceof GraphRunnerError && err.code === "cancelled") {
             await settleTrace("cancelled", null);
             return { status: "cancelled" };
@@ -748,7 +1300,11 @@ export class NativeGraphSession implements ActiveJobSession {
           };
         }
       )
-      .finally(() => cleanupScratch());
+      .finally(async () => {
+        this.relay.flushAndResume();
+        await settleLedger();
+        await cleanupScratch();
+      });
   }
 
   get cancelReason(): string | null {
@@ -757,22 +1313,37 @@ export class NativeGraphSession implements ActiveJobSession {
 
   cancel(reason?: string): void {
     this._cancelReason = reason ?? this._cancelReason ?? "cancelled";
+    this.relay.flushAndResume();
     void this.handle.cancel();
   }
 
   async pushInput(): Promise<void> {
-    // Graphs containing streaming input nodes route to ExecutionSession.
+    log.warn("pushInput called on NativeGraphSession (unsupported)", {
+      jobId: this.jobId
+    });
   }
 
   finishInputStream(): void {
-    // Graphs containing streaming input nodes route to ExecutionSession.
+    log.warn("finishInputStream called on NativeGraphSession (unsupported)", {
+      jobId: this.jobId
+    });
   }
 
   updateNodeProperties(
     nodeId: string,
     properties: Record<string, unknown>
-  ): boolean {
-    return this.handle.updateNodeProperties(nodeId, properties);
+  ): UpdateNodePropertiesResult {
+    if (!this.knownNodeIds.has(nodeId)) {
+      return { applied: false, queued: false };
+    }
+    const queued = this.handle.updateNodeProperties(nodeId, properties);
+    // Native --control-stdin does not yet emit request-correlated application
+    // acknowledgements, so distinguish queued from synchronously applied.
+    return { applied: false, queued };
+  }
+
+  onMessageDrained(drainedCount = 1): void {
+    this.relay.onDrained(drainedCount);
   }
 }
 
@@ -808,60 +1379,77 @@ export async function tryCreateNativeGraphSession(
     return null;
   }
 
-  if (options.signal?.aborted) {
-    const err = new Error("Job startup cancelled");
-    err.name = "AbortError";
-    throw err;
-  }
+  assertNotAborted(options.signal);
 
   const grants = await resolveNativeRunnerGrants(
     options.context,
     options.workspace,
-    env
+    env,
+    options.signal
   );
+  assertNotAborted(options.signal);
+
   const baseSensitiveValues = collectSensitiveValues(
-    undefined,
-    grants.pythonWorkerToken
+    {
+      pythonWorkerToken: grants.pythonWorkerToken,
+      extraValues:
+        typeof options.context.getResolvedSecretValues === "function"
+          ? options.context.getResolvedSecretValues()
+          : undefined
+    },
+    env
   );
 
   const cacheKey = buildCanRunCacheKey(
     eligibility.runtimePaths.binary,
     eligibility.runtimePaths.guestBundle,
     options.graph,
-    grants
+    grants,
+    env
   );
 
-  let canRunResult = readCachedCanRun(cacheKey);
-  if (canRunResult === null) {
-    try {
-      canRunResult = await adapter.checkCanRun({
-        binary: eligibility.runtimePaths.binary,
-        guestBundle: eligibility.runtimePaths.guestBundle,
-        locatorOptions: {
-          ...options.locatorOptions?.locatorOptions,
-          env: options.locatorOptions?.locatorOptions?.env ?? env
-        },
-        graph: options.graph as unknown as Record<string, unknown>,
-        userId: options.userId,
-        ...grants,
-        env,
-        signal: options.signal,
-        timeoutMs: CAN_RUN_CHECK_TIMEOUT_MS
-      });
-      writeCachedCanRun(cacheKey, canRunResult);
-    } catch (err) {
-      if (options.signal?.aborted || isAbortError(err)) {
-        throw err;
-      }
-      log.warn("Native graph-runner check-only failed; falling back to TS runner", {
-        jobId: options.jobId,
-        error: redactSensitiveText(
-          err instanceof Error ? err.message : String(err),
-          baseSensitiveValues
-        )
-      });
-      return null;
+  let canRunResult: CheckCanRunGraphResult;
+  try {
+    canRunResult = await probeCanRunDeduplicated(
+      cacheKey,
+      options.signal,
+      (probeSignal) =>
+        adapter.checkCanRun({
+          binary: eligibility.runtimePaths.binary,
+          guestBundle: eligibility.runtimePaths.guestBundle,
+          locatorOptions: {
+            ...options.locatorOptions?.locatorOptions,
+            env: options.locatorOptions?.locatorOptions?.env ?? env
+          },
+          graph: { nodes: options.graph.nodes, edges: options.graph.edges },
+          userId: options.userId,
+          ...grants,
+          env,
+          signal: probeSignal,
+          timeoutMs: CAN_RUN_CHECK_TIMEOUT_MS,
+          onCleanupError: (cleanupErr) => {
+            log.warn("Native graph-runner probe staged cleanup failed", {
+              jobId: options.jobId,
+              error: redactSensitiveText(
+                cleanupErr.message,
+                baseSensitiveValues
+              )
+            });
+          }
+        })
+    );
+  } catch (err) {
+    if (options.signal?.aborted || isAbortError(err)) {
+      throw err;
     }
+    log.warn("Native graph-runner check-only failed; falling back to TS runner", {
+      jobId: options.jobId,
+      error: redactSensitiveText(
+        err instanceof Error ? err.message : String(err),
+        baseSensitiveValues
+      )
+    });
+    return null;
   }
 
   if (!canRunResult.canRun) {
@@ -872,21 +1460,51 @@ export async function tryCreateNativeGraphSession(
     return null;
   }
 
-  if (options.signal?.aborted) {
-    const err = new Error("Job startup cancelled");
-    err.name = "AbortError";
-    throw err;
-  }
+  assertNotAborted(options.signal);
 
   const secrets = await collectUserSecretsForNativeRun(
     options.context,
-    options.userId
+    options.userId,
+    options.signal
   );
+  assertNotAborted(options.signal);
+
   const sensitiveValues = collectSensitiveValues(
-    secrets,
-    grants.pythonWorkerToken
+    {
+      secrets,
+      pythonWorkerToken: grants.pythonWorkerToken,
+      extraValues:
+        typeof options.context.getResolvedSecretValues === "function"
+          ? options.context.getResolvedSecretValues()
+          : undefined
+    },
+    env
   );
   const nodeInfoById = buildNodeInfoMap(options.graph);
+  const knownNodeIds = new Set<string>(nodeInfoById.keys());
+  const relay = new NativeMessageRelay(options.context);
+
+  const detachLedger: RunCostLedgerHandle | null =
+    typeof options.context.addMessageListener === "function"
+      ? attachRunCostLedger(options.context, {
+          userId: options.userId,
+          appRunContext: options.context.appRunContext ?? undefined,
+          workflowId: options.workflowId,
+          projectId: options.projectId ?? null,
+          documentId: null,
+          nodeType: nodeTypeLookup(options.graph.nodes),
+          resolveSecret: (key) => options.context.getSecret(key)
+        })
+      : null;
+
+  const cleanupStartupLedger = async (): Promise<void> => {
+    if (!detachLedger) return;
+    try {
+      await detachLedger.settled();
+    } finally {
+      detachLedger();
+    }
+  };
 
   const runOptions: {
     binary: string;
@@ -913,10 +1531,16 @@ export async function tryCreateNativeGraphSession(
     jobSummary: boolean;
     controlStdin: boolean;
     exitOnStdinClose: boolean;
+    strictProtocol: boolean;
     retainMessages: boolean;
+    signal?: AbortSignal;
     env: NodeJS.ProcessEnv;
-    onMessage: (rawMsg: GraphRunnerMessage) => void;
+    onMessage: (
+      rawMsg: GraphRunnerMessage,
+      control?: GraphRunnerOutputControl
+    ) => void;
     onStderrLine: (line: string) => void;
+    onCleanupError: (error: Error) => void;
   } = {
     binary: eligibility.runtimePaths.binary,
     guestBundle: eligibility.runtimePaths.guestBundle,
@@ -924,7 +1548,7 @@ export async function tryCreateNativeGraphSession(
       ...options.locatorOptions?.locatorOptions,
       env: options.locatorOptions?.locatorOptions?.env ?? env
     },
-    graph: options.graph as unknown as Record<string, unknown>,
+    graph: { nodes: options.graph.nodes, edges: options.graph.edges },
     params: options.params,
     jobId: options.jobId,
     userId: options.userId,
@@ -932,9 +1556,10 @@ export async function tryCreateNativeGraphSession(
     jobSummary: true,
     controlStdin: true,
     exitOnStdinClose: true,
+    strictProtocol: true,
     retainMessages: false,
     env,
-    onMessage: (rawMsg) => {
+    onMessage: (rawMsg, control) => {
       const normalized = normalizeRunnerMessage(rawMsg, {
         jobId: options.jobId,
         workflowId: options.workflowId,
@@ -942,7 +1567,7 @@ export async function tryCreateNativeGraphSession(
         sensitiveValues
       });
       if (normalized !== null) {
-        options.context.postMessage(normalized);
+        relay.enqueue(normalized, control);
       }
     },
     onStderrLine: (line) => {
@@ -953,17 +1578,30 @@ export async function tryCreateNativeGraphSession(
           line: redacted
         });
       }
+    },
+    onCleanupError: (cleanupErr) => {
+      log.warn("Native graph-runner staged cleanup failed", {
+        jobId: options.jobId,
+        error: redactSensitiveText(cleanupErr.message, sensitiveValues)
+      });
     }
   };
   if (secrets !== undefined) runOptions.secrets = secrets;
   if (options.triggerEvent) runOptions.triggerEvent = options.triggerEvent;
   if (options.workflowId) runOptions.workflowId = options.workflowId;
   if (options.projectId) runOptions.projectId = options.projectId;
+  if (options.signal) runOptions.signal = options.signal;
+
+  if (options.signal?.aborted) {
+    await cleanupStartupLedger();
+    throw createAbortError();
+  }
 
   let handle: GraphRunnerProcess;
   try {
     handle = await adapter.startRun(runOptions);
   } catch (err) {
+    await cleanupStartupLedger();
     if (options.signal?.aborted || isAbortError(err)) {
       throw err;
     }
@@ -978,10 +1616,10 @@ export async function tryCreateNativeGraphSession(
   }
 
   if (options.signal?.aborted) {
+    relay.flushAndResume();
     void handle.cancel();
-    const err = new Error("Job startup cancelled");
-    err.name = "AbortError";
-    throw err;
+    await cleanupStartupLedger();
+    throw createAbortError();
   }
 
   log.info("Routing interactive workflow run to native graph-runner", {
@@ -994,6 +1632,9 @@ export async function tryCreateNativeGraphSession(
     workflowId: options.workflowId,
     handle,
     context: options.context,
-    sensitiveValues
+    sensitiveValues,
+    relay,
+    knownNodeIds,
+    detachLedger
   });
 }

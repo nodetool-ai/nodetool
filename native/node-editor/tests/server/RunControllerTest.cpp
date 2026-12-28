@@ -252,7 +252,7 @@ private slots:
     QCOMPARE(retries.first().at(1).toInt(), base.delayMs(0, 0.5));
   }
 
-  void recognizesPythonNodeTypesAndFiltersGraphForCanRun() {
+  void recognizesPythonNodeTypes() {
     QVERIFY(RunController::isPythonNodeType(QStringLiteral("huggingface.text.Generate")));
     QVERIFY(RunController::isPythonNodeType(QStringLiteral("nodetool.nodes.huggingface.vision.Upscale")));
     QVERIFY(RunController::isPythonNodeType(QStringLiteral("mlx.Generate")));
@@ -262,32 +262,6 @@ private slots:
     QVERIFY(!RunController::isPythonNodeType(QStringLiteral("huggingface_extra.Fake")));
     QVERIFY(!RunController::isPythonNodeType(QStringLiteral("x.Node")));
     QVERIFY(!RunController::isPythonNodeType(QString()));
-
-    const QByteArray mixedGraph = R"({
-      "nodes": [
-        {"id": "in1", "type": "nodetool.input.StringInput", "data": {}},
-        {"id": "py1", "type": "huggingface.text.Generate", "data": {}},
-        {"id": "out1", "type": "nodetool.output.StringOutput", "data": {}}
-      ],
-      "edges": [
-        {"id": "e1", "source": "in1", "target": "py1"},
-        {"id": "e2", "source": "py1", "target": "out1"},
-        {"id": "e3", "source": "in1", "target": "out1"}
-      ]
-    })";
-    bool hadPython = false;
-    const QByteArray filtered = RunController::stripPythonNodesForLocalCheck(mixedGraph, &hadPython);
-    QVERIFY(hadPython);
-    const QJsonObject filteredObj = QJsonDocument::fromJson(filtered).object();
-    QCOMPARE(filteredObj.value(QStringLiteral("nodes")).toArray().size(), 2);
-    QCOMPARE(filteredObj.value(QStringLiteral("edges")).toArray().size(), 1);
-    QCOMPARE(filteredObj.value(QStringLiteral("edges")).toArray().first().toObject().value(QStringLiteral("id")).toString(),
-             QStringLiteral("e3"));
-
-    const QByteArray pureTsGraph = R"({"nodes":[{"id":"n1","type":"x.Node","data":{}}],"edges":[]})";
-    bool tsHadPython = true;
-    (void)RunController::stripPythonNodesForLocalCheck(pureTsGraph, &tsHadPython);
-    QVERIFY(!tsHadPython);
   }
 
   void admitsLocalGraphsWithPythonNodesWhenBridgeInstalled() {

@@ -1,5 +1,6 @@
 import "../host/media-native-bootstrap.mjs";
 import "./webassembly.mjs";
+import "./abort-controller-bootstrap.mjs";
 // The JavaScript environment node code expects beyond what QuickJS-ng
 // provides, installed as globals before any other module of the guest runs
 // (entry.mjs imports this first). QuickJS-ng itself supplies queueMicrotask,

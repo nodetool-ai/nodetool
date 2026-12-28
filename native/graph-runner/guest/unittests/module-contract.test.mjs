@@ -4,9 +4,11 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MODULES, NODE_EXCEPTIONS, REASONS } from "../module-contract.mjs";
+import { contractPlugin } from "../module-contract-build.mjs";
 import { localAdmission } from "../local-nodes.mjs";
-import { setTimeout as delay, setImmediate as immediate } from "../host/timers-promises.mjs";
+import { setTimeout as delay, setImmediate as immediate, setInterval as interval } from "../host/timers-promises.mjs";
 import { AbortController } from "../env/abort-controller.mjs";
+import { build } from "esbuild";
 
 const guestDir = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -102,6 +104,78 @@ test("timers/promises setTimeout and setImmediate resolve values and honor Abort
 
   const ac = new AbortController();
   ac.abort("cancelled");
-  await assert.rejects(() => delay(50, "x", { signal: ac.signal }), (e) => e === "cancelled");
-  await assert.rejects(() => immediate("x", { signal: ac.signal }), (e) => e === "cancelled");
+  await assert.rejects(
+    () => delay(50, "x", { signal: ac.signal }),
+    (e) => e instanceof Error && e.name === "AbortError" && e.code === "ABORT_ERR" && e.cause === "cancelled"
+  );
+  await assert.rejects(
+    () => immediate("x", { signal: ac.signal }),
+    (e) => e instanceof Error && e.name === "AbortError" && e.code === "ABORT_ERR" && e.cause === "cancelled"
+  );
+
+  // ASTRA-F-GUEST-33: setInterval honors AbortError with cause and cleans up on break.
+  const ac2 = new AbortController();
+  let ticks = 0;
+  for await (const val of interval(10, "tick", { signal: ac2.signal })) {
+    assert.equal(val, "tick");
+    ticks += 1;
+    if (ticks === 2) break;
+  }
+  assert.equal(ticks, 2);
+
+  const ac3 = new AbortController();
+  ac3.abort("stop-interval");
+  await assert.rejects(async () => {
+    for await (const _v of interval(10, "tick", { signal: ac3.signal })) {
+      // unreachable
+    }
+  }, (e) => e instanceof Error && e.name === "AbortError" && e.code === "ABORT_ERR" && e.cause === "stop-interval");
+});
+
+test("ASTRA-F-GUEST-24: CJS require() and ESM import of events and stream both receive constructible classes via contractPlugin", async () => {
+  const result = await build({
+    stdin: {
+      contents: `
+        const EventsCjs = require("events");
+        const NodeEventsCjs = require("node:events");
+        const StreamCjs = require("stream");
+        const NodeStreamCjs = require("node:stream");
+        import EventsEsm, { EventEmitter } from "node:events";
+        import StreamEsm, { Readable, Writable } from "node:stream";
+        export const report = {
+          eventsCjsType: typeof EventsCjs,
+          nodeEventsCjsType: typeof NodeEventsCjs,
+          eventsConstructed: new EventsCjs() instanceof EventEmitter,
+          eventsStaticOnce: typeof EventsCjs.once,
+          eventsEsmSame: EventsEsm === EventEmitter,
+          streamCjsType: typeof StreamCjs,
+          nodeStreamCjsType: typeof NodeStreamCjs,
+          streamConstructed: new StreamCjs() instanceof StreamEsm,
+          streamReadable: StreamCjs.Readable === Readable,
+          streamWritable: StreamCjs.Writable === Writable
+        };
+      `,
+      resolveDir: guestDir,
+      loader: "js"
+    },
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    write: false,
+    plugins: [contractPlugin()]
+  });
+  const code = result.outputFiles[0].text;
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(code, "utf8").toString("base64")}`);
+  assert.deepEqual(mod.report, {
+    eventsCjsType: "function",
+    nodeEventsCjsType: "function",
+    eventsConstructed: true,
+    eventsStaticOnce: "function",
+    eventsEsmSame: true,
+    streamCjsType: "function",
+    nodeStreamCjsType: "function",
+    streamConstructed: true,
+    streamReadable: true,
+    streamWritable: true
+  });
 });

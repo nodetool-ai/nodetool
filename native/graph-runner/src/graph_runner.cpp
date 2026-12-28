@@ -138,6 +138,14 @@ constexpr auto kCollectIdleDelay = std::chrono::milliseconds(100);
 // support). Controlled node classes are excluded at load time.
 const std::set<std::string> kRejectedTypes = {};
 
+// One live property change on its way from updateNodeProperties() to the
+// worker. A plain value: the caller thread builds it and the worker takes
+// it out of Impl::liveUpdates (or Job::pendingUpdates while queued).
+struct LiveUpdate {
+  std::string nodeId;
+  Json properties;
+};
+
 // native-rules #9: shared by caller and worker thread, no affinity comment
 struct Job {
   std::string id;
@@ -152,14 +160,9 @@ struct Job {
   std::atomic<bool> finished{false};
   // The CancelState generation of the run. Guarded by Impl::mutex.
   uint64_t generation = 0;
-};
-
-// One live property change on its way from updateNodeProperties() to the
-// worker. A plain value: the caller thread builds it and the worker takes
-// it out of Impl::liveUpdates.
-struct LiveUpdate {
-  std::string nodeId;
-  Json properties;
+  // Property updates queued for this job before it becomes `Impl::active`
+  // (ASTRA-F-CPP-4). Guarded by Impl::mutex.
+  std::deque<LiveUpdate> pendingUpdates;
 };
 
 // One service call outside a workflow job, handed from a caller thread to the
@@ -839,6 +842,13 @@ void GraphRunner::Impl::work() {
         if (!cancelledBeforeStart && context) {
           active = job;
           job->generation = cancelState.beginRun();
+          if (!job->pendingUpdates.empty()) {
+            liveUpdates.insert(liveUpdates.end(),
+                               std::make_move_iterator(job->pendingUpdates.begin()),
+                               std::make_move_iterator(job->pendingUpdates.end()));
+            job->pendingUpdates.clear();
+            liveUpdatesPending = !liveUpdates.empty();
+          }
         }
       } else {
         break;
@@ -1085,6 +1095,30 @@ void GraphRunner::Impl::runJob(Job& job) {
       }
     };
     try {
+      // Apply any startup updates already queued before runner.run() begins so
+      // single-shot nodes and external input nodes observe them on first pass (ASTRA-F-CPP-4).
+      std::deque<LiveUpdate> startupUpdates;
+      {
+        std::lock_guard lock(mutex);
+        startupUpdates.swap(liveUpdates);
+        liveUpdatesPending = false;
+      }
+      if (!startupUpdates.empty() && graph.is_object() && graph.contains("nodes") && graph["nodes"].is_array()) {
+        for (const auto& update : startupUpdates) {
+          if (!update.properties.is_object()) continue;
+          for (auto& node : graph["nodes"]) {
+            if (!node.is_object() || node.value("id", std::string()) != update.nodeId) continue;
+            Json& target = (node.contains("properties") && node["properties"].is_object())
+                               ? node["properties"]
+                               : (node.contains("data") && node["data"].is_object())
+                                     ? node["data"]
+                                     : (node["properties"] = Json::object());
+            for (const auto& [k, v] : update.properties.items()) {
+              target[k] = v;
+            }
+          }
+        }
+      }
       guest.begin(job.id, job.workflowId);
       auto task = runner.run(std::move(graph), std::move(params));
       // Pending timers and jobs keep the run going until its task finishes,
@@ -1447,15 +1481,6 @@ std::string GraphRunner::unsupportedReason(const std::string& graphJson) const {
       impl_->options.context.binaryAsyncOperations.contains("python:connect") ||
       impl_->options.context.asyncOperations.contains("python:connect") ||
       impl_->options.context.operations.contains("python:connect");
-  auto isPythonNodeType = [](std::string_view type) -> bool {
-    const std::string_view stripped =
-        type.starts_with("nodetool.nodes.") ? type.substr(15) : type;
-    auto matches = [&](std::string_view ns) {
-      return stripped == ns ||
-             (stripped.size() > ns.size() && stripped.starts_with(ns) && stripped[ns.size()] == '.');
-    };
-    return matches("mlx") || matches("huggingface");
-  };
   // normalizeGraph prunes editor-only nodes and the edges that touch them.
   std::set<std::string> pruned;
   for (const auto& node : graph["nodes"]) {
@@ -1568,11 +1593,21 @@ bool GraphRunner::updateNodeProperties(const std::string& jobId, const std::stri
   if (!properties.is_object()) return false;
   std::lock_guard lock(impl_->mutex);
   const auto& job = impl_->active;
-  if (!job || job->id != jobId || job->finished || job->cancelRequested) return false;
-  impl_->liveUpdates.push_back({nodeId, std::move(properties)});
-  impl_->liveUpdatesPending = true;
-  if (impl_->workerLoop) impl_->workerLoop->wake();
-  return true;
+  if (job && job->id == jobId && !job->finished && !job->cancelRequested) {
+    impl_->liveUpdates.push_back({nodeId, std::move(properties)});
+    impl_->liveUpdatesPending = true;
+    if (impl_->workerLoop) impl_->workerLoop->wake();
+    return true;
+  }
+  // Buffer updates targeting a submitted job still waiting in the queue so
+  // startup updates are never dropped between submit() and worker pickup (ASTRA-F-CPP-4).
+  for (auto& queued : impl_->queue) {
+    if (queued && queued->id == jobId && !queued->finished && !queued->cancelRequested) {
+      queued->pendingUpdates.push_back({nodeId, std::move(properties)});
+      return true;
+    }
+  }
+  return false;
 }
 
 uint64_t GraphRunner::callAsync(std::string service, std::string requestJson,

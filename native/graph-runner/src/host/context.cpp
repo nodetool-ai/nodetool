@@ -4,11 +4,14 @@
 #include "kernel/async_jobs.h"
 #include "kernel/job_inputs.h"
 #include <array>
+#include <climits>
 #include <cmath>
-#include <random>
+#include <map>
 #include <memory>
+#include <random>
 #include <set>
 #include <stdexcept>
+#include <stop_token>
 
 namespace gr::host {
 void checkGrantMaps(const ContextOptions& options) {
@@ -56,7 +59,42 @@ void installContext(js::Engine& e, const js::Value& object, const ContextOptions
   // asynchronous call waiting to settle, so the call count and limits are
   // one budget.
   auto rules = std::make_shared<ContextCallRules>(options);
-  e.addRunCleanup([rules] { rules->resetCalls(); });
+  // Per-call cancellation tokens backing JS AbortSignal for callAsync (ASTRA-F-GUEST-13).
+  // Thread affinity: engine worker thread only; jobs hold copyable stop_tokens.
+  struct ContextCancels {
+    int nextId = 0;
+    std::map<int, std::stop_source> sources;
+  };
+  // Shared by cancelToken, cancel, callAsync, and run cleanup on the worker thread.
+  auto cancels = std::make_shared<ContextCancels>();
+  e.addRunCleanup([rules, cancels] {
+    rules->resetCalls();
+    for (auto& [id, src] : cancels->sources) {
+      (void)id;
+      src.request_stop();
+    }
+    cancels->sources.clear();
+  });
+  e.set(object, "cancelToken", e.function("cancelToken", 0, [cancels](js::Engine& en, const std::vector<js::Value>&) {
+    if (cancels->sources.size() >= 4096) {
+      throw std::runtime_error("Context cancel token quota exceeded");
+    }
+    const int id = ++cancels->nextId;
+    cancels->sources.emplace(id, std::stop_source{});
+    return en.number(id);
+  }));
+  e.set(object, "cancel", e.function("cancel", 1, [cancels](js::Engine& en, const std::vector<js::Value>& args) {
+    if (args.empty() || !en.isNumber(args[0])) return en.undefined();
+    const double raw = en.toNumber(args[0]);
+    if (!std::isfinite(raw) || raw < 1.0 || raw > static_cast<double>(INT_MAX) || raw != std::floor(raw)) {
+      return en.undefined();
+    }
+    const auto it = cancels->sources.find(static_cast<int>(raw));
+    if (it != cancels->sources.end()) {
+      it->second.request_stop();
+    }
+    return en.undefined();
+  }));
   e.set(object,"randomBytes",e.function("randomBytes",1,[](js::Engine& en,const std::vector<js::Value>& args){
     const auto n=args.empty()?0:en.toNumber(args[0]);
     if(!std::isfinite(n) || n<0 || n>65536 || std::trunc(n)!=n)throw std::runtime_error("Random byte length must be an integer from 0 to 65536");
@@ -134,8 +172,8 @@ void installContext(js::Engine& e, const js::Value& object, const ContextOptions
   // Returns a promise. Request-side failures throw at the call, as call()
   // does. The callback runs on the run's I/O lane, and its outcome settles
   // the promise as a macrotask, after the response checks on the worker.
-  e.set(object, "callAsync", e.function("callAsync", 2, [grants, asyncGrants, binaryGrantNames, rules, binding](js::Engine& en, const std::vector<js::Value>& args) {
-    if (args.size() < 2 || args.size() > 3) {
+  e.set(object, "callAsync", e.function("callAsync", 2, [grants, asyncGrants, binaryGrantNames, rules, binding, cancels](js::Engine& en, const std::vector<js::Value>& args) {
+    if (args.size() < 2 || args.size() > 4) {
       throw std::invalid_argument("Context call requires operation and JSON payload");
     }
     const auto operation = en.toString(args[0]);
@@ -159,7 +197,7 @@ void installContext(js::Engine& e, const js::Value& object, const ContextOptions
     }
     size_t totalBytes = payload.text.size();
     rules->checkRequestSize(totalBytes);
-    if (args.size() == 3 && !en.isUndefined(args[2]) && !en.isNull(args[2])) {
+    if (args.size() >= 3 && !en.isUndefined(args[2]) && !en.isNull(args[2])) {
       if (!binaryGrantNames.contains(operation)) {
         throw std::runtime_error("ProcessingContext service '" + operation + "' is not granted for binary payloads");
       }
@@ -183,6 +221,19 @@ void installContext(js::Engine& e, const js::Value& object, const ContextOptions
       }
       rules->checkRequestSize(totalBytes);
     }
+    std::stop_token extraStop;
+    if (args.size() >= 4 && !en.isUndefined(args[3]) && !en.isNull(args[3])) {
+      if (!en.isNumber(args[3])) {
+        throw std::invalid_argument("Context cancelToken must be an integer");
+      }
+      const double raw = en.toNumber(args[3]);
+      if (std::isfinite(raw) && raw >= 1.0 && raw <= static_cast<double>(INT_MAX) && raw == std::floor(raw)) {
+        const auto it = cancels->sources.find(static_cast<int>(raw));
+        if (it != cancels->sources.end()) {
+          extraStop = it->second.get_token();
+        }
+      }
+    }
     if (!run) throw std::runtime_error("Asynchronous context calls need a running graph");
     nodetool::jobs::JobExecutor& io = *binding->io();
     // Cleanup keeps running through the run's cancellation; every other call
@@ -190,7 +241,7 @@ void installContext(js::Engine& e, const js::Value& object, const ContextOptions
     const bool cancellable = !ContextCallRules::isCleanup(operation);
     return run->submit(io,
                        makeContextJob(operation, std::move(payload), callback, io.stopRelay(), run->identity(),
-                                      grants->maxPayloadBytes),
+                                      grants->maxPayloadBytes, std::move(extraStop)),
                        [rules, operation](ResultConversion& conversion) {
                          auto* response = static_cast<ContextResponse*>(conversion.payload());
                          rules->checkResponse(operation, response->bytes);

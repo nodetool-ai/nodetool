@@ -37,9 +37,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
+#include <cmath>
 #include <cstring>
 #include <exception>
+#include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -150,9 +154,20 @@ using BodyReserver = void (*)(std::vector<uint8_t>&, std::size_t, uint64_t);
 // Fetches `start` on the calling thread through a local nodetool::net::Client,
 // streaming chunks directly into HttpResponse::body so peak memory stays within
 // a single body buffer. Returns nullopt when `stop` was requested.
+struct HttpGetOptions {
+  std::vector<std::pair<std::string, std::string>> headers;
+  std::string redirect = "follow";
+  std::stop_token extraStop;
+};
+
+char lowerAsciiByte(unsigned char c) noexcept {
+  return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : static_cast<char>(c);
+}
+
 std::optional<HttpResponse> fetchWithReserver(const std::string& start, const HttpFetchPolicy& policy,
-                                              const std::stop_token& stop, BodyReserver reserver) {
-  if (stop.stop_requested()) {
+                                              const std::stop_token& stop, BodyReserver reserver,
+                                              const HttpGetOptions& getOpts = {}) {
+  if (stop.stop_requested() || getOpts.extraStop.stop_requested()) {
     return std::nullopt;
   }
   if (policy.urlAllowed == nullptr || !policy.urlAllowed(start)) {
@@ -161,6 +176,16 @@ std::optional<HttpResponse> fetchWithReserver(const std::string& start, const Ht
   const auto egress = makeEgressPolicy(policy);
   if (egress->classify(start).kind == nodetool::net::EgressRoute::Kind::Refused) {
     refuse(start);
+  }
+
+  std::stop_source combinedSource;
+  std::optional<std::stop_callback<std::function<void()>>> runStopLink;
+  std::optional<std::stop_callback<std::function<void()>>> extraStopLink;
+  std::stop_token effectiveStop = stop;
+  if (getOpts.extraStop.stop_possible()) {
+    runStopLink.emplace(stop, [&combinedSource] { combinedSource.request_stop(); });
+    extraStopLink.emplace(getOpts.extraStop, [&combinedSource] { combinedSource.request_stop(); });
+    effectiveStop = combinedSource.get_token();
   }
 
   const uint64_t maxBytes = policy.maxBodyBytes;
@@ -184,8 +209,17 @@ std::optional<HttpResponse> fetchWithReserver(const std::string& start, const Ht
   nodetool::net::Request request;
   request.method = "GET";
   request.url = start;
-  request.headers.push_back({"User-Agent", "nodetool-graph-runner"});
-  request.maxRedirects = kMaxRedirects;
+  bool hasUserAgent = false;
+  for (const auto& [name, value] : getOpts.headers) {
+    std::string lower = name;
+    std::transform(lower.begin(), lower.end(), lower.begin(), lowerAsciiByte);
+    if (lower == "user-agent") hasUserAgent = true;
+    request.headers.push_back({name, value});
+  }
+  if (!hasUserAgent) {
+    request.headers.push_back({"User-Agent", "nodetool-graph-runner"});
+  }
+  request.maxRedirects = (getOpts.redirect == "follow") ? kMaxRedirects : 0;
   request.connectTimeout = kConnectTimeout;
   request.timeout = kRequestTimeout;
   request.maxResponseBytes = maxBytes;
@@ -195,10 +229,10 @@ std::optional<HttpResponse> fetchWithReserver(const std::string& start, const Ht
     response.body.clear();
     return true;
   };
-  handlers.onData = [&response, &bodyTooLarge, &sinkError, maxBytes, stop, effectiveReserver](
+  handlers.onData = [&response, &bodyTooLarge, &sinkError, maxBytes, effectiveStop, effectiveReserver](
                         std::span<const std::byte> chunk,
                         nodetool::net::StreamControl) noexcept -> nodetool::net::SinkAction {
-    if (stop.stop_requested()) {
+    if (effectiveStop.stop_requested()) {
       return nodetool::net::SinkAction::Abort;
     }
     if (chunk.empty()) {
@@ -222,7 +256,7 @@ std::optional<HttpResponse> fetchWithReserver(const std::string& start, const Ht
   };
 
   nodetool::Result<nodetool::net::ResponseHead> result =
-      client.stream(std::move(request), std::move(handlers), stop).wait(stop);
+      client.stream(std::move(request), std::move(handlers), effectiveStop).wait(effectiveStop);
   // Join the worker thread before reading `response`, `bodyTooLarge`, or `sinkError`
   // so early wakeups from `stop` cannot race with an in-flight stream callback.
   (void)client.shutdown();
@@ -235,7 +269,7 @@ std::optional<HttpResponse> fetchWithReserver(const std::string& start, const Ht
   }
   if (!result) {
     const nodetool::Error& err = result.error();
-    if (stop.stop_requested() || err.code == nodetool::Errc::Cancelled) {
+    if (effectiveStop.stop_requested() || err.code == nodetool::Errc::Cancelled) {
       return std::nullopt;
     }
     const std::string& subject = err.subject.empty() ? start : err.subject;
@@ -252,17 +286,26 @@ std::optional<HttpResponse> fetchWithReserver(const std::string& start, const Ht
   }
 
   const nodetool::net::ResponseHead& head = result.value();
+  if (getOpts.redirect == "error" && head.status >= 300 && head.status < 400) {
+    throw std::runtime_error("Redirect refused while fetching: " + start);
+  }
   response.status = head.status;
-  response.url = head.finalUrl;
+  response.url = head.finalUrl.empty() ? start : head.finalUrl;
   if (const auto contentType = head.header("content-type"); contentType.has_value()) {
     response.contentType.assign(contentType->data(), contentType->size());
+  }
+  response.headerEntries.reserve(head.headers.size());
+  for (const auto& header : head.headers) {
+    std::string lower = header.name;
+    std::transform(lower.begin(), lower.end(), lower.begin(), lowerAsciiByte);
+    response.headerEntries.emplace_back(std::move(lower), header.value);
   }
   return response;
 }
 
 std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolicy& policy,
-                                  const std::stop_token& stop) {
-  return fetchWithReserver(start, policy, stop, &reserveBounded);
+                                  const std::stop_token& stop, const HttpGetOptions& getOpts = {}) {
+  return fetchWithReserver(start, policy, stop, &reserveBounded, getOpts);
 }
 
 // Thread affinity: the network lane thread that runs it, or the worker in
@@ -270,7 +313,8 @@ std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolic
 // the transfer's client, response and stop live inside run().
 class HttpGetJob final : public NativeJob {
 public:
-  HttpGetJob(std::string url, HttpFetchPolicy policy) : url_(std::move(url)), policy_(policy) {}
+  HttpGetJob(std::string url, HttpFetchPolicy policy, HttpGetOptions getOpts = {})
+      : url_(std::move(url)), policy_(policy), getOpts_(std::move(getOpts)) {}
 
   nodetool::jobs::JobCost cost() const override {
     const uint64_t outputBytes = nodetool::jobs::checkedAdd(policy_.maxBodyBytes, kResponseMetadataBytes);
@@ -281,10 +325,10 @@ public:
   }
 
   JobOutcome run(std::stop_token stop) override {
-    if (stop.stop_requested()) {
+    if (stop.stop_requested() || getOpts_.extraStop.stop_requested()) {
       return JobOutcome::stopped();
     }
-    std::optional<HttpResponse> response = fetch(url_, policy_, stop);
+    std::optional<HttpResponse> response = fetch(url_, policy_, stop, getOpts_);
     if (!response) {
       return JobOutcome{JobOutcome::Kind::Stopped, nullptr, "The fetch was cancelled"};
     }
@@ -294,6 +338,7 @@ public:
 private:
   std::string url_;
   HttpFetchPolicy policy_;
+  HttpGetOptions getOpts_;
 };
 
 js::Value responseObject(js::Engine& en, const HttpResponse& r, js::Value body) {
@@ -301,6 +346,14 @@ js::Value responseObject(js::Engine& en, const HttpResponse& r, js::Value body) 
   en.set(out, "status", en.number(double(r.status)));
   en.set(out, "url", en.string(r.url));
   en.set(out, "contentType", en.string(r.contentType));
+  js::Value entries = en.array(r.headerEntries.size());
+  for (size_t i = 0; i < r.headerEntries.size(); ++i) {
+    js::Value pair = en.array(2);
+    en.setIndex(pair, 0, en.string(r.headerEntries[i].first));
+    en.setIndex(pair, 1, en.string(r.headerEntries[i].second));
+    en.setIndex(entries, i, pair);
+  }
+  en.set(out, "headerEntries", entries);
   en.set(out, "body", std::move(body));
   return out;
 }
@@ -351,9 +404,44 @@ void installHttp(js::Engine& e, const js::Value& object, const HostOptions& opti
   e.set(object, "bound", e.function("bound", 0, [binding](js::Engine& en, const std::vector<js::Value>&) {
     return en.boolean(binding->run() != nullptr);
   }));
-  // Cancellable: the run's cancellation rejects it with an AbortError and
-  // stops the transfer.
-  e.set(object, "getAsync", e.function("getAsync", 1, [refuseOff, binding](js::Engine& en, const std::vector<js::Value>& a) {
+  // Per-call cancellation tokens backing JS AbortSignal for getAsync (ASTRA-F-GUEST-13).
+  // Thread affinity: engine worker thread only; jobs hold copyable stop_tokens.
+  struct HttpCancels {
+    int nextId = 0;
+    std::map<int, std::stop_source> sources;
+  };
+  // Shared by cancelToken, cancel, getAsync, and run cleanup on the worker thread.
+  auto cancels = std::make_shared<HttpCancels>();
+  e.addRunCleanup([cancels] {
+    for (auto& [id, src] : cancels->sources) {
+      (void)id;
+      src.request_stop();
+    }
+    cancels->sources.clear();
+  });
+  e.set(object, "cancelToken", e.function("cancelToken", 0, [cancels](js::Engine& en, const std::vector<js::Value>&) {
+    if (cancels->sources.size() >= 4096) {
+      throw std::runtime_error("HTTP cancel token quota exceeded");
+    }
+    const int id = ++cancels->nextId;
+    cancels->sources.emplace(id, std::stop_source{});
+    return en.number(id);
+  }));
+  e.set(object, "cancel", e.function("cancel", 1, [cancels](js::Engine& en, const std::vector<js::Value>& a) {
+    if (a.empty() || !en.isNumber(a[0])) return en.undefined();
+    const double raw = en.toNumber(a[0]);
+    if (!std::isfinite(raw) || raw < 1.0 || raw > static_cast<double>(INT_MAX) || raw != std::floor(raw)) {
+      return en.undefined();
+    }
+    const auto it = cancels->sources.find(static_cast<int>(raw));
+    if (it != cancels->sources.end()) {
+      it->second.request_stop();
+    }
+    return en.undefined();
+  }));
+  // Cancellable: the run's cancellation or per-call cancelToken rejects it with an
+  // AbortError and stops the transfer.
+  e.set(object, "getAsync", e.function("getAsync", 1, [refuseOff, binding, cancels](js::Engine& en, const std::vector<js::Value>& a) {
     refuseOff();
     AsyncRun* run = binding->run();
     nodetool::jobs::JobExecutor* network = binding->network();
@@ -371,6 +459,59 @@ void installHttp(js::Engine& e, const js::Value& object, const HostOptions& opti
     if (!isSafePublicHttpsUrl(url)) {
       refuse(url);
     }
+    HttpGetOptions getOpts;
+    if (a.size() >= 2 && !en.isUndefined(a[1]) && !en.isNull(a[1])) {
+      if (!en.isObject(a[1])) {
+        throw std::invalid_argument("http.getAsync options must be an object");
+      }
+      const js::Value opts = a[1];
+      const js::Value tokenVal = en.get(opts, "cancelToken");
+      if (!en.isUndefined(tokenVal) && !en.isNull(tokenVal)) {
+        if (!en.isNumber(tokenVal)) {
+          throw std::invalid_argument("http.getAsync cancelToken must be an integer");
+        }
+        const double raw = en.toNumber(tokenVal);
+        if (std::isfinite(raw) && raw >= 1.0 && raw <= static_cast<double>(INT_MAX) && raw == std::floor(raw)) {
+          const auto it = cancels->sources.find(static_cast<int>(raw));
+          if (it != cancels->sources.end()) {
+            getOpts.extraStop = it->second.get_token();
+          }
+        }
+      }
+      const js::Value redirectVal = en.get(opts, "redirect");
+      if (!en.isUndefined(redirectVal) && !en.isNull(redirectVal)) {
+        const std::string mode = en.toString(redirectVal);
+        if (mode != "follow" && mode != "manual" && mode != "error") {
+          throw std::invalid_argument("Unsupported redirect mode: " + mode);
+        }
+        getOpts.redirect = mode;
+      }
+      const js::Value headersVal = en.get(opts, "headers");
+      if (!en.isUndefined(headersVal) && !en.isNull(headersVal)) {
+        auto addHeader = [&getOpts](const std::string& name, const std::string& value) {
+          if (name.find('\r') != std::string::npos || name.find('\n') != std::string::npos ||
+              value.find('\r') != std::string::npos || value.find('\n') != std::string::npos) {
+            throw std::invalid_argument("Invalid HTTP header containing CR/LF");
+          }
+          getOpts.headers.emplace_back(name, value);
+        };
+        if (en.isArray(headersVal)) {
+          const size_t n = en.arrayLength(headersVal);
+          for (size_t i = 0; i < n; ++i) {
+            const js::Value pair = en.getIndex(headersVal, i);
+            if (en.isArray(pair) && en.arrayLength(pair) >= 2) {
+              addHeader(en.toString(en.getIndex(pair, 0)), en.toString(en.getIndex(pair, 1)));
+            }
+          }
+        } else if (en.isObject(headersVal)) {
+          for (const auto& k : en.ownKeys(headersVal)) {
+            addHeader(k, en.toString(en.get(headersVal, k)));
+          }
+        } else {
+          throw std::invalid_argument("http.getAsync headers must be an object or array of pairs");
+        }
+      }
+    }
     auto convert = [](ResultConversion& conversion) -> js::Value {
       auto* r = dynamic_cast<HttpResponse*>(conversion.payload());
       if (!r) {
@@ -380,7 +521,8 @@ void installHttp(js::Engine& e, const js::Value& object, const HostOptions& opti
       js::Value body = conversion.adoptBytes(std::move(r->body));
       return responseObject(conversion.engine(), *r, std::move(body));
     };
-    return run->submit(*network, makeHttpGetJob(std::move(url)), convert, true, std::move(reservation));
+    return run->submit(*network, std::make_unique<HttpGetJob>(std::move(url), HttpFetchPolicy{}, std::move(getOpts)),
+                       convert, true, std::move(reservation));
   }));
 }
 
@@ -695,9 +837,11 @@ bool installSafeHttpRequestImpl(HostOptions& options) {
         }
 
         nlohmann::json headersJson = nlohmann::json::object();
+        nlohmann::json headerEntriesJson = nlohmann::json::array();
         for (const auto& header : head.headers) {
           std::string lower = header.name;
           std::transform(lower.begin(), lower.end(), lower.begin(), toLowerAsciiChar);
+          headerEntriesJson.push_back(nlohmann::json::array({lower, header.value}));
           if (headersJson.contains(lower)) {
             headersJson[lower] = headersJson[lower].get<std::string>() + ", " + header.value;
           } else {
@@ -709,6 +853,7 @@ bool installSafeHttpRequestImpl(HostOptions& options) {
             {"statusText", head.statusText},
             {"url", head.finalUrl.empty() ? url : head.finalUrl},
             {"headers", std::move(headersJson)},
+            {"headerEntries", std::move(headerEntriesJson)},
             {"body", {{"__blob__", 0}}},
         };
         std::vector<ContextBlob> blobs;

@@ -214,6 +214,26 @@ export async function packetTimes(source, options = {}) {
       : host().packetTimes(normalized, maxPackets)
   );
 }
+export async function packetTiming(source, options = {}) {
+  const normalized = normalizeProbeSource(source);
+  const maxPackets = options.maxPackets ?? 1000000;
+  if (typeof host().packetTiming === "function") {
+    return withHostCancel(options.signal, (cancelToken) =>
+      cancelToken !== undefined
+        ? host().packetTiming(normalized, maxPackets, cancelToken)
+        : host().packetTiming(normalized, maxPackets)
+    );
+  }
+  const times = await packetTimes(normalized, options);
+  if (times === null || times === undefined) return null;
+  return {
+    times,
+    maxPacketEnd: null,
+    lastPacketDuration: 0,
+    trackMetadataEnd: null,
+    audioEndSeconds: null
+  };
+}
 export async function openRgbaFrameReader(options) {
   poll(options.signal);
   const id = await host().openFilter({
@@ -969,7 +989,10 @@ export async function transformMedia(opts) {
     typeof opts._outputDurationSec === "number" &&
     Number.isFinite(opts._outputDurationSec)
       ? Math.max(0, opts._outputDurationSec)
-      : null;
+      : typeof opts.maxDurationSec === "number" &&
+          Number.isFinite(opts.maxDurationSec)
+        ? Math.max(0, opts.maxDurationSec)
+        : null;
   let effectiveInputs = inputs;
   if (isVideoCopy) {
     const copyIdx = videoPlan.copy;
@@ -1348,11 +1371,16 @@ async function encodePicture(plan, inputs, outPath, opts, signal, sourceInputPat
   if (!selectedVideo && !("graph" in plan)) {
     throw new Error(`${first?.filePath ?? "input"} has no video stream`);
   }
-  const fps = selectedVideo?.nominalFps || selectedVideo?.averageFps || 30;
+  const explicitFps =
+    typeof opts.fps === "number" && Number.isFinite(opts.fps) && opts.fps > 0
+      ? opts.fps
+      : null;
+  const fps = explicitFps ?? (selectedVideo?.nominalFps || selectedVideo?.averageFps || 30);
+  const omitFpsFilter = opts.preserveTimestamps === true || opts.skipFpsFilter === true;
   const candidates = await resolveVideoEncoderCandidates(opts.videoEncoder ?? DEFAULT_VIDEO_ENCODER);
   const [primarySpec, ...fallbackSpecs] = candidates;
   if (typeof host().runPipeline === "function") {
-    const filter = planFilter(plan, "video", inputs, `fps=${fps}`);
+    const filter = planFilter(plan, "video", inputs, omitFpsFilter ? "" : `fps=${fps}`);
     await withHostCancel(signal, (cancelToken) =>
       host().runPipeline({
         filter,
@@ -1370,7 +1398,12 @@ async function encodePicture(plan, inputs, outPath, opts, signal, sourceInputPat
     );
     return;
   }
-  const filter = planFilter(plan, "video", inputs, `fps=${fps},format=rgba`);
+  const filter = planFilter(
+    plan,
+    "video",
+    inputs,
+    omitFpsFilter ? "format=rgba" : `fps=${fps},format=rgba`
+  );
   const run = await openFilterComplex({
     ...filter,
     signal
@@ -1472,7 +1505,8 @@ export async function lastFramePng(opts) {
   }
 }
 
-// Re-encode a file's video stream through native transformMedia.
+// Re-encode a file's video stream through native transformMedia, preserving
+// input timestamps (no forced fps filter) so VFR sources remain variable-rate.
 export async function transcodeVideo(opts) {
   await transformMedia({
     inputs: [{ filePath: opts.inputPath }],
@@ -1480,6 +1514,7 @@ export async function transcodeVideo(opts) {
     video: { filter: "null" },
     audio: null,
     videoEncoder: opts.spec,
+    preserveTimestamps: true,
     format: opts.format,
     muxerOptions: opts.muxerOptions,
     signal: opts.signal

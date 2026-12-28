@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -373,10 +374,15 @@ struct State;
 // Registered custom SQLite scalar function backed by a JS callback.
 // Owned by State::functions; destroyed via SQLite xDestroy when overwritten
 // or when its database closes (always before JS_FreeContext).
+// When registered with a guest-owned callback key (`callbackKey` non-empty),
+// `callback` is empty so native state never retains JS references across calls
+// (ASTRA-F-CPP-3).
 // Thread affinity: the guest worker thread only.
 struct CustomFunction {
   State* state = nullptr;
   js::Engine* engine = nullptr;
+  int dbId = 0;
+  std::string callbackKey;
   js::Value callback;
   bool safeIntegers = false;
 };
@@ -384,10 +390,15 @@ struct CustomFunction {
 // Registered custom SQLite aggregate/window function backed by JS callbacks.
 // Owned by State::aggregates; destroyed via SQLite xDestroy when overwritten
 // or when its database closes (always before JS_FreeContext).
+// When registered with a guest-owned callback key (`callbackKey` non-empty),
+// the JS Value fields stay empty so native state never retains JS references
+// across calls (ASTRA-F-CPP-3).
 // Thread affinity: the guest worker thread only.
 struct CustomAggregate {
   State* state = nullptr;
   js::Engine* engine = nullptr;
+  int dbId = 0;
+  std::string callbackKey;
   js::Value onStep;
   js::Value onFinal;
   js::Value onValue;
@@ -433,6 +444,10 @@ struct State {
   std::unordered_map<CustomAggregate*, std::unique_ptr<CustomAggregate>> aggregates;
   std::unordered_map<int, UniqueDb> dbs;
   std::unordered_map<int, int> activeExec;
+  // Transient per-call JS callback tables passed by guest/host/sqlite.mjs during
+  // prepare/exec/run/query only. Empty whenever no SQLite call is on the stack,
+  // so native state never pins a JS Database across GC cycles (ASTRA-F-CPP-3).
+  std::unordered_map<int, js::Value> activeCallbacks;
   std::unordered_map<int, Statement> statements;
   int next = 1;
 
@@ -445,6 +460,7 @@ struct State {
       if (connections && db) connections->remove(db.get());
     }
     dbs.clear();
+    activeCallbacks.clear();
     functions.clear();
     aggregates.clear();
     busyWaits.clear();
@@ -888,10 +904,46 @@ js::Value fnClose(State& st, js::Engine& e, Args a) {
 
 bool skipped(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == ';'; }
 
+// Stack-scoped binding of the guest-owned callback table for a database during
+// a single synchronous SQLite call (prepare/exec/run/query).
+// Thread affinity: the guest worker thread only.
+struct ActiveCallbacksGuard {
+  State& state;
+  int dbId = 0;
+  bool active = false;
+  bool hadPrevious = false;
+  js::Value previous;
+
+  ActiveCallbacksGuard(State& s, js::Engine& e, int id, const js::Value* maybeTable)
+      : state(s), dbId(id) {
+    if (maybeTable != nullptr && e.isObject(*maybeTable)) {
+      if (auto it = state.activeCallbacks.find(dbId); it != state.activeCallbacks.end()) {
+        hadPrevious = true;
+        previous = std::move(it->second);
+        it->second = *maybeTable;
+      } else {
+        state.activeCallbacks.emplace(dbId, *maybeTable);
+      }
+      active = true;
+    }
+  }
+  ActiveCallbacksGuard(const ActiveCallbacksGuard&) = delete;
+  ActiveCallbacksGuard& operator=(const ActiveCallbacksGuard&) = delete;
+  ~ActiveCallbacksGuard() noexcept {
+    if (!active) return;
+    if (hadPrevious) {
+      state.activeCallbacks[dbId] = std::move(previous);
+    } else {
+      state.activeCallbacks.erase(dbId);
+    }
+  }
+};
+
 js::Value fnExec(State& st, js::Engine& e, Args a) {
   const int dbId = toInt(e, a.at(0));
   const std::string sql = e.toString(a.at(1));
   sqlite3* db = st.db(dbId);
+  ActiveCallbacksGuard cbGuard(st, e, dbId, a.size() > 2 ? &a.at(2) : nullptr);
   struct ExecGuard {
     State& state;
     int id;
@@ -945,6 +997,7 @@ js::Value fnPrepare(State& st, js::Engine& e, Args a) {
   const std::string sql = e.toString(a.at(1));
   const bool pragma = a.size() > 2 && e.toBoolean(a.at(2));
   sqlite3* db = st.db(dbId);
+  ActiveCallbacksGuard cbGuard(st, e, dbId, a.size() > 3 ? &a.at(3) : nullptr);
   sqlite3_stmt* rawStmt = nullptr;
   const char* tail = nullptr;
   if (sqlite3_prepare_v3(db, sql.c_str(), static_cast<int>(sql.size()) + 1,
@@ -996,6 +1049,7 @@ js::Value fnPrepare(State& st, js::Engine& e, Args a) {
 js::Value fnRun(State& st, js::Engine& e, Args a) {
   Statement& stmt = st.statement(toInt(e, a.at(0)));
   sqlite3* db = st.db(stmt.db);
+  ActiveCallbacksGuard cbGuard(st, e, stmt.db, a.size() > 4 ? &a.at(4) : nullptr);
   StatementResetGuard guard(stmt);
   bindValues(e, db, stmt.handle.get(), a.at(1), e.toString(a.at(2)));
   const bool safe = e.toBoolean(a.at(3));
@@ -1019,6 +1073,7 @@ js::Value fnQuery(State& st, js::Engine& e, Args a) {
   Statement& stmt = st.statement(toInt(e, a.at(0)));
   sqlite3* db = st.db(stmt.db);
   if (!stmt.reader) fail("TypeError", "This statement does not return data. Use run() instead");
+  ActiveCallbacksGuard cbGuard(st, e, stmt.db, a.size() > 5 ? &a.at(5) : nullptr);
   StatementResetGuard guard(stmt);
   bindValues(e, db, stmt.handle.get(), a.at(1), e.toString(a.at(2)));
   const bool safe = e.toBoolean(a.at(3));
@@ -1165,24 +1220,62 @@ void setSqliteResult(js::Engine& e, sqlite3_context* ctx, const js::Value& encod
   }
 }
 
+js::Value resolveScalarCallback(const CustomFunction& fn, js::Engine& e) {
+  if (!fn.callbackKey.empty()) {
+    const auto it = fn.state->activeCallbacks.find(fn.dbId);
+    if (it == fn.state->activeCallbacks.end()) {
+      throw std::runtime_error("SQLite function callback registry unavailable");
+    }
+    const js::Value cb = e.get(it->second, fn.callbackKey);
+    if (!e.isFunction(cb)) {
+      throw std::runtime_error("SQLite function callback not found");
+    }
+    return cb;
+  }
+  return fn.callback;
+}
+
+js::Value resolveAggregateCallback(const CustomAggregate& agg, js::Engine& e, const char* slotName,
+                                     const js::Value& directCb) {
+  if (!agg.callbackKey.empty()) {
+    const auto it = agg.state->activeCallbacks.find(agg.dbId);
+    if (it == agg.state->activeCallbacks.end()) {
+      throw std::runtime_error("SQLite aggregate callback registry unavailable");
+    }
+    const js::Value entry = e.get(it->second, agg.callbackKey);
+    if (!e.isObject(entry)) {
+      throw std::runtime_error("SQLite aggregate callback entry not found");
+    }
+    const js::Value cb = e.get(entry, slotName);
+    if (!e.isFunction(cb)) {
+      throw std::runtime_error("SQLite aggregate callback not found");
+    }
+    return cb;
+  }
+  return directCb;
+}
+
 void scalarFuncTrampoline(sqlite3_context* ctx, int argc, sqlite3_value** argv) noexcept {
   auto* fn = static_cast<CustomFunction*>(sqlite3_user_data(ctx));
-  if (fn == nullptr || fn->engine == nullptr) {
+  if (fn == nullptr || fn->engine == nullptr || fn->state == nullptr) {
     sqlite3_result_error(ctx, "SQLite function context unavailable", -1);
     return;
   }
   try {
     js::Engine& e = *fn->engine;
+    const js::Value cb = resolveScalarCallback(*fn, e);
     std::vector<js::Value> jsArgs;
     jsArgs.reserve(static_cast<size_t>(argc));
     for (int i = 0; i < argc; ++i) {
       jsArgs.push_back(sqliteValueToJs(e, argv[i], fn->safeIntegers));
     }
-    const js::Value encoded = e.call(fn->callback, e.undefined(), jsArgs);
+    const js::Value encoded = e.call(cb, e.undefined(), jsArgs);
     setSqliteResult(e, ctx, encoded);
+  } catch (const std::bad_alloc&) {
+    sqlite3_result_error_nomem(ctx);
   } catch (const std::exception& err) {
-    const std::string msg = err.what();
-    sqlite3_result_error(ctx, msg.c_str(), static_cast<int>(msg.size()));
+    const char* msg = err.what();
+    sqlite3_result_error(ctx, msg != nullptr ? msg : "SQLite function threw an error", -1);
   } catch (...) {
     sqlite3_result_error(ctx, "SQLite function threw an unknown error", -1);
   }
@@ -1197,7 +1290,7 @@ void destroyCustomFunction(void* userData) noexcept {
 
 void aggStepOrInverseTrampoline(sqlite3_context* ctx, int argc, sqlite3_value** argv, bool isInverse) noexcept {
   auto* agg = static_cast<CustomAggregate*>(sqlite3_user_data(ctx));
-  if (agg == nullptr || agg->engine == nullptr) {
+  if (agg == nullptr || agg->engine == nullptr || agg->state == nullptr) {
     sqlite3_result_error(ctx, "SQLite aggregate context unavailable", -1);
     return;
   }
@@ -1209,17 +1302,20 @@ void aggStepOrInverseTrampoline(sqlite3_context* ctx, int argc, sqlite3_value** 
   if (slot->id == 0) slot->id = agg->nextSlotId++;
   try {
     js::Engine& e = *agg->engine;
+    const js::Value cb =
+        resolveAggregateCallback(*agg, e, isInverse ? "inverse" : "step", isInverse ? agg->onInverse : agg->onStep);
     std::vector<js::Value> jsArgs;
     jsArgs.reserve(static_cast<size_t>(argc) + 1);
     jsArgs.push_back(e.number(static_cast<double>(slot->id)));
     for (int i = 0; i < argc; ++i) {
       jsArgs.push_back(sqliteValueToJs(e, argv[i], agg->safeIntegers));
     }
-    const js::Value& cb = isInverse ? agg->onInverse : agg->onStep;
     (void)e.call(cb, e.undefined(), jsArgs);
+  } catch (const std::bad_alloc&) {
+    sqlite3_result_error_nomem(ctx);
   } catch (const std::exception& err) {
-    const std::string msg = err.what();
-    sqlite3_result_error(ctx, msg.c_str(), static_cast<int>(msg.size()));
+    const char* msg = err.what();
+    sqlite3_result_error(ctx, msg != nullptr ? msg : "SQLite aggregate callback threw an error", -1);
   } catch (...) {
     sqlite3_result_error(ctx, "SQLite aggregate callback threw an unknown error", -1);
   }
@@ -1235,7 +1331,7 @@ void aggInverseTrampoline(sqlite3_context* ctx, int argc, sqlite3_value** argv) 
 
 void aggFinalOrValueTrampoline(sqlite3_context* ctx, bool isFinal) noexcept {
   auto* agg = static_cast<CustomAggregate*>(sqlite3_user_data(ctx));
-  if (agg == nullptr || agg->engine == nullptr) {
+  if (agg == nullptr || agg->engine == nullptr || agg->state == nullptr) {
     sqlite3_result_error(ctx, "SQLite aggregate context unavailable", -1);
     return;
   }
@@ -1244,12 +1340,15 @@ void aggFinalOrValueTrampoline(sqlite3_context* ctx, bool isFinal) noexcept {
   if (isFinal && slot != nullptr) slot->id = 0;
   try {
     js::Engine& e = *agg->engine;
-    const js::Value& cb = isFinal ? agg->onFinal : agg->onValue;
+    const js::Value cb =
+        resolveAggregateCallback(*agg, e, isFinal ? "final" : "value", isFinal ? agg->onFinal : agg->onValue);
     const js::Value encoded = e.call(cb, e.undefined(), {e.number(static_cast<double>(slotId))});
     setSqliteResult(e, ctx, encoded);
+  } catch (const std::bad_alloc&) {
+    sqlite3_result_error_nomem(ctx);
   } catch (const std::exception& err) {
-    const std::string msg = err.what();
-    sqlite3_result_error(ctx, msg.c_str(), static_cast<int>(msg.size()));
+    const char* msg = err.what();
+    sqlite3_result_error(ctx, msg != nullptr ? msg : "SQLite aggregate callback threw an error", -1);
   } catch (...) {
     sqlite3_result_error(ctx, "SQLite aggregate callback threw an unknown error", -1);
   }
@@ -1285,12 +1384,16 @@ std::string quoteSqliteIdentifier(const std::string& ident) {
 sqlite3_int64 readSchemaPragmaInt64(sqlite3* db, const std::string& schema, const char* pragmaName) {
   const std::string sql = "PRAGMA " + quoteSqliteIdentifier(schema) + "." + pragmaName;
   sqlite3_stmt* rawStmt = nullptr;
-  if (sqlite3_prepare_v2(db, sql.c_str(), -1, &rawStmt, nullptr) != SQLITE_OK) return 0;
+  if (sqlite3_prepare_v2(db, sql.c_str(), -1, &rawStmt, nullptr) != SQLITE_OK) dbError(db);
   UniqueStmt stmt(rawStmt);
-  if (sqlite3_step(stmt.get()) == SQLITE_ROW) {
-    return sqlite3_column_int64(stmt.get(), 0);
+  const int rc = sqlite3_step(stmt.get());
+  if (rc != SQLITE_ROW) {
+    if (rc != SQLITE_DONE) dbError(db);
+    fail("SQLITE_ERROR", std::string("PRAGMA ") + schema + "." + pragmaName + " returned no rows");
   }
-  return 0;
+  const sqlite3_int64 value = sqlite3_column_int64(stmt.get(), 0);
+  if (sqlite3_finalize(stmt.release()) != SQLITE_OK) dbError(db);
+  return value;
 }
 
 js::Value fnSerialize(State& st, js::Engine& e, Args a) {
@@ -1303,10 +1406,37 @@ js::Value fnSerialize(State& st, js::Engine& e, Args a) {
   if (sqlite3_db_readonly(db, schema.c_str()) == -1) {
     fail("SQLITE_ERROR", "no such database: " + schema);
   }
-  // Pre-check page_count * page_size before sqlite3_serialize allocates memory.
+  // Pin a consistent read snapshot across page_count/page_size preflight and
+  // sqlite3_serialize without disturbing an existing caller transaction (ASTRA-F-CPP-9).
+  // Thread affinity: the guest worker thread only.
+  struct ReadSnapshotGuard {
+    sqlite3* handle = nullptr;
+    bool startedTx = false;
+    explicit ReadSnapshotGuard(sqlite3* dbHandle) : handle(dbHandle) {
+      if (sqlite3_get_autocommit(handle) != 0) {
+        if (sqlite3_exec(handle, "BEGIN DEFERRED", nullptr, nullptr, nullptr) != SQLITE_OK) {
+          dbError(handle);
+        }
+        startedTx = true;
+      }
+    }
+    ReadSnapshotGuard(const ReadSnapshotGuard&) = delete;
+    ReadSnapshotGuard& operator=(const ReadSnapshotGuard&) = delete;
+    ~ReadSnapshotGuard() noexcept {
+      if (startedTx && handle != nullptr && sqlite3_get_autocommit(handle) == 0) {
+        (void)sqlite3_exec(handle, "ROLLBACK", nullptr, nullptr, nullptr);
+      }
+    }
+  } snapshotGuard(db);
+
+  // Pre-check page_count * page_size on the pinned snapshot before
+  // sqlite3_serialize allocates memory.
   const sqlite3_int64 pageCount = readSchemaPragmaInt64(db, schema, "page_count");
   const sqlite3_int64 pageSize = readSchemaPragmaInt64(db, schema, "page_size");
-  if (pageCount > 0 && pageSize > 0 && pageCount > kMaxSerializeBytes / pageSize) {
+  if (pageCount < 0 || pageSize <= 0) {
+    fail("SQLITE_ERROR", "Invalid database page geometry for serialization");
+  }
+  if (pageCount > kMaxSerializeBytes / pageSize) {
     fail("RangeError", "Serialized database exceeds maximum memory budget");
   }
   sqlite3_int64 size = 0;
@@ -1331,10 +1461,11 @@ js::Value fnRegisterFunction(State& st, js::Engine& e, Args a) {
   const bool deterministic = e.toBoolean(a.at(3));
   const bool directOnly = e.toBoolean(a.at(4));
   const bool safeIntegers = e.toBoolean(a.at(5));
-  const js::Value& callback = a.at(6);
+  const js::Value& callbackOrKey = a.at(6);
   if (name.empty()) fail("TypeError", "Expected first argument to be a non-empty string");
   if (nArg < -1 || nArg > 100) fail("RangeError", "Expected function argument count to be between -1 and 100");
-  if (!e.isFunction(callback)) fail("TypeError", "Expected function callback");
+  const bool isKey = e.isString(callbackOrKey);
+  if (!isKey && !e.isFunction(callbackOrKey)) fail("TypeError", "Expected function callback");
   sqlite3* db = st.db(dbId);
   if (st.isBusy(dbId)) fail("SQLITE_BUSY", "This database connection is busy executing a query");
   const int flags = SQLITE_UTF8 | (deterministic ? SQLITE_DETERMINISTIC : 0) |
@@ -1342,7 +1473,13 @@ js::Value fnRegisterFunction(State& st, js::Engine& e, Args a) {
   auto fn = std::make_unique<CustomFunction>();
   fn->state = &st;
   fn->engine = &e;
-  fn->callback = callback;
+  fn->dbId = dbId;
+  if (isKey) {
+    fn->callbackKey = e.toString(callbackOrKey);
+    if (fn->callbackKey.empty()) fail("TypeError", "Expected non-empty callback key");
+  } else {
+    fn->callback = callbackOrKey;
+  }
   fn->safeIntegers = safeIntegers;
   CustomFunction* rawPtr = fn.get();
   st.functions.emplace(rawPtr, std::move(fn));
@@ -1359,13 +1496,19 @@ js::Value fnRegisterAggregate(State& st, js::Engine& e, Args a) {
   const bool deterministic = e.toBoolean(a.at(3));
   const bool directOnly = e.toBoolean(a.at(4));
   const bool safeIntegers = e.toBoolean(a.at(5));
-  const js::Value& onStep = a.at(6);
-  const js::Value& onFinal = a.at(7);
-  const bool hasWindow = a.size() > 9 && e.isFunction(a.at(8)) && e.isFunction(a.at(9));
+  const js::Value& stepOrKey = a.at(6);
   if (name.empty()) fail("TypeError", "Expected first argument to be a non-empty string");
   if (nArg < -1 || nArg > 100) fail("RangeError", "Expected aggregate argument count to be between -1 and 100");
-  if (!e.isFunction(onStep) || !e.isFunction(onFinal)) {
-    fail("TypeError", "Expected aggregate step and final callbacks");
+  const bool isKey = e.isString(stepOrKey);
+  bool hasWindow = false;
+  if (isKey) {
+    hasWindow = a.size() > 7 && e.toBoolean(a.at(7));
+  } else {
+    const js::Value& onFinal = a.at(7);
+    if (!e.isFunction(stepOrKey) || !e.isFunction(onFinal)) {
+      fail("TypeError", "Expected aggregate step and final callbacks");
+    }
+    hasWindow = a.size() > 9 && e.isFunction(a.at(8)) && e.isFunction(a.at(9));
   }
   sqlite3* db = st.db(dbId);
   if (st.isBusy(dbId)) fail("SQLITE_BUSY", "This database connection is busy executing a query");
@@ -1374,11 +1517,17 @@ js::Value fnRegisterAggregate(State& st, js::Engine& e, Args a) {
   auto agg = std::make_unique<CustomAggregate>();
   agg->state = &st;
   agg->engine = &e;
-  agg->onStep = onStep;
-  agg->onFinal = onFinal;
-  if (hasWindow) {
-    agg->onValue = a.at(8);
-    agg->onInverse = a.at(9);
+  agg->dbId = dbId;
+  if (isKey) {
+    agg->callbackKey = e.toString(stepOrKey);
+    if (agg->callbackKey.empty()) fail("TypeError", "Expected non-empty aggregate callback key");
+  } else {
+    agg->onStep = stepOrKey;
+    agg->onFinal = a.at(7);
+    if (hasWindow) {
+      agg->onValue = a.at(8);
+      agg->onInverse = a.at(9);
+    }
   }
   agg->safeIntegers = safeIntegers;
   CustomAggregate* rawPtr = agg.get();

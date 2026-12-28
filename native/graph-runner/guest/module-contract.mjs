@@ -528,7 +528,7 @@ export const MODULES = {
   "node:dns": { whole: unavailable("server-only", "performs direct DNS lookups") },
   "node:diagnostics_channel": { whole: pure("Node's diagnostics channels") },
   "node:events": {
-    provider: "host/events.mjs",
+    provider: "shims/events.cjs",
     wrap: true,
     exports: {
       EventEmitter: impl("host/events.mjs"),
@@ -549,7 +549,7 @@ export const MODULES = {
     }
   },
   "node:stream": {
-    provider: "host/stream.mjs",
+    provider: "shims/stream.cjs",
     wrap: true,
     exports: {
       Duplex: impl("host/stream.mjs"),

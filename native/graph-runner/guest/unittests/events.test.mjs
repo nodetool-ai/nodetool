@@ -61,5 +61,8 @@ test("events.once resolves with emitted args and rejects on error or AbortSignal
   const ee3 = new EventEmitter();
   const ac = new AbortController();
   ac.abort("stop");
-  await assert.rejects(() => once(ee3, "ready", { signal: ac.signal }), (e) => e === "stop");
+  await assert.rejects(
+    () => once(ee3, "ready", { signal: ac.signal }),
+    (e) => e instanceof Error && e.name === "AbortError" && e.code === "ABORT_ERR" && e.cause === "stop"
+  );
 });

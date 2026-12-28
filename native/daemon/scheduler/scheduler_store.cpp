@@ -1950,16 +1950,19 @@ bool SchedulerStore::finishJobRow(const std::string& jobId, const std::string& s
     return false;
 }
 
-PythonWorkerSettings SchedulerStore::loadPythonWorkerSettings(const std::string& userId) {
-    PythonWorkerSettings out;
-    const auto rows = sqlQueryRows(
+Result<PythonWorkerSettings> SchedulerStore::loadPythonWorkerSettings(const std::string& userId) {
+    // ASTRA-F-CPP-7: distinguish failed settings lookup from an empty settings set.
+    const auto rows = sqlQueryRowsResult(
         "SELECT key, value FROM nodetool_settings "
         "WHERE user_id = ? AND key IN ("
         "'NODETOOL_PYTHON_WORKER_URL', 'python_worker_url', 'NODETOOL_WORKER_URL', "
         "'NODETOOL_PYTHON_WORKER_TOKEN', 'python_worker_token', 'NODETOOL_WORKER_TOKEN', "
         "'NODETOOL_PYTHON_BRIDGE_CMD', 'python_worker_cmd')",
         Json::array({userId}));
-    if (!rows || !rows->is_array()) return out;
+    if (!rows) return rows.error();
+    if (!rows.value().is_array()) {
+        return Error{Errc::Internal, "malformed Python worker settings response", {}};
+    }
 
     auto trimAscii = [](std::string_view input) -> std::string {
         const std::size_t first = input.find_first_not_of(" \t\r\n");
@@ -1969,7 +1972,7 @@ PythonWorkerSettings SchedulerStore::loadPythonWorkerSettings(const std::string&
     };
 
     std::unordered_map<std::string, std::string> byKey;
-    for (const auto& row : *rows) {
+    for (const auto& row : rows.value()) {
         const std::string k = colStr(row, 0);
         const std::string v = trimAscii(colStr(row, 1));
         if (!k.empty() && !v.empty()) {
@@ -1984,6 +1987,7 @@ PythonWorkerSettings SchedulerStore::loadPythonWorkerSettings(const std::string&
         }
         return {};
     };
+    PythonWorkerSettings out;
     out.url = pick({"NODETOOL_PYTHON_WORKER_URL", "python_worker_url", "NODETOOL_WORKER_URL"});
     out.token = pick({"NODETOOL_PYTHON_WORKER_TOKEN", "python_worker_token", "NODETOOL_WORKER_TOKEN"});
     out.cmd = pick({"NODETOOL_PYTHON_BRIDGE_CMD", "python_worker_cmd"});

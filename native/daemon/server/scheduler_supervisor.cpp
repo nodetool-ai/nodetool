@@ -20,6 +20,7 @@
 #include <vector>
 
 #if defined(__APPLE__)
+#include <crt_externs.h>
 #include <mach-o/dyld.h>
 #endif
 
@@ -30,6 +31,9 @@
 #include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if !defined(__APPLE__)
+extern char** environ;
+#endif
 #else
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -49,6 +53,63 @@ using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
 using wire::ErrorCode;
 using wire::WireError;
+
+#if !defined(_WIN32)
+std::vector<std::string> buildChildEnvWithToken(const std::string& pythonWorkerToken) {
+    std::vector<std::string> envStrings;
+#if defined(__APPLE__)
+    char** const rawEnv = *_NSGetEnviron();
+#else
+    char** const rawEnv = environ;
+#endif
+    if (rawEnv != nullptr) {
+        for (char** p = rawEnv; *p != nullptr; ++p) {
+            const std::string_view entry(*p);
+            if (entry.starts_with("NODETOOL_PYTHON_WORKER_TOKEN=") ||
+                entry.starts_with("NODETOOL_WORKER_TOKEN=")) {
+                continue;
+            }
+            envStrings.emplace_back(entry);
+        }
+    }
+    if (!pythonWorkerToken.empty()) {
+        envStrings.push_back("NODETOOL_PYTHON_WORKER_TOKEN=" + pythonWorkerToken);
+    }
+    return envStrings;
+}
+#else
+std::vector<wchar_t> buildWideChildEnvWithToken(const std::wstring& pythonWorkerToken) {
+    std::vector<std::wstring> entries;
+    if (LPWCH raw = GetEnvironmentStringsW(); raw != nullptr) {
+        for (const wchar_t* p = raw; *p != L'\0';) {
+            const std::wstring entry(p);
+            p += entry.size() + 1;
+            const std::size_t eq = entry.find(L'=');
+            if (eq != std::wstring::npos && eq > 0) {
+                std::wstring key = entry.substr(0, eq);
+                for (wchar_t& ch : key) {
+                    if (ch >= L'a' && ch <= L'z') ch = static_cast<wchar_t>(ch - L'a' + L'A');
+                }
+                if (key == L"NODETOOL_PYTHON_WORKER_TOKEN" || key == L"NODETOOL_WORKER_TOKEN") {
+                    continue;
+                }
+            }
+            entries.push_back(entry);
+        }
+        FreeEnvironmentStringsW(raw);
+    }
+    if (!pythonWorkerToken.empty()) {
+        entries.push_back(L"NODETOOL_PYTHON_WORKER_TOKEN=" + pythonWorkerToken);
+    }
+    std::vector<wchar_t> block;
+    for (const auto& e : entries) {
+        block.insert(block.end(), e.begin(), e.end());
+        block.push_back(L'\0');
+    }
+    block.push_back(L'\0');
+    return block;
+}
+#endif
 
 fs::path currentExecutableDir() {
 #if defined(__APPLE__)
@@ -655,10 +716,8 @@ struct SchedulerSupervisor::Impl {
             argvStrings.push_back("--python-worker-url");
             argvStrings.push_back(options.pythonWorkerUrl);
         }
-        if (!options.pythonWorkerToken.empty()) {
-            argvStrings.push_back("--python-worker-token");
-            argvStrings.push_back(options.pythonWorkerToken);
-        }
+        // ASTRA-F-CPP-2: pass options.pythonWorkerToken via child environment
+        // (NODETOOL_PYTHON_WORKER_TOKEN) instead of argv.
         if (!options.pythonWorkerCmd.empty()) {
             argvStrings.push_back("--python-worker-cmd");
             argvStrings.push_back(options.pythonWorkerCmd);
@@ -699,6 +758,11 @@ struct SchedulerSupervisor::Impl {
         argv.reserve(argvStrings.size() + 1);
         for (auto& s : argvStrings) argv.push_back(s.data());
         argv.push_back(nullptr);
+        std::vector<std::string> envStrings = buildChildEnvWithToken(options.pythonWorkerToken);
+        std::vector<char*> envp;
+        envp.reserve(envStrings.size() + 1);
+        for (auto& s : envStrings) envp.push_back(s.data());
+        envp.push_back(nullptr);
         const char* exePath = argv[0];
         long maxFd = ::sysconf(_SC_OPEN_MAX);
         if (maxFd < 0 || maxFd > 65536) maxFd = 65536;
@@ -718,7 +782,7 @@ struct SchedulerSupervisor::Impl {
             (void)::dup2(inPipe[0], STDIN_FILENO);
             (void)::dup2(outPipe[1], STDOUT_FILENO);
             for (int fd = 3; fd < maxFd; ++fd) (void)::close(fd);
-            ::execv(exePath, argv.data());
+            ::execve(exePath, argv.data(), envp.data());
             ::_exit(127);
         }
 
@@ -808,10 +872,8 @@ struct SchedulerSupervisor::Impl {
             wargs.push_back(L"--python-worker-url");
             wargs.push_back(utf8ToWide(options.pythonWorkerUrl));
         }
-        if (!options.pythonWorkerToken.empty()) {
-            wargs.push_back(L"--python-worker-token");
-            wargs.push_back(utf8ToWide(options.pythonWorkerToken));
-        }
+        // ASTRA-F-CPP-2: pass options.pythonWorkerToken via child environment
+        // (NODETOOL_PYTHON_WORKER_TOKEN) instead of command line.
         if (!options.pythonWorkerCmd.empty()) {
             wargs.push_back(L"--python-worker-cmd");
             wargs.push_back(utf8ToWide(options.pythonWorkerCmd));
@@ -825,6 +887,7 @@ struct SchedulerSupervisor::Impl {
             cmd += quoteWindowsArg(wargs[i]);
         }
 
+        std::vector<wchar_t> envBlock = buildWideChildEnvWithToken(utf8ToWide(options.pythonWorkerToken));
         STARTUPINFOW si{};
         si.cb = sizeof(si);
         si.dwFlags = STARTF_USESTDHANDLES;
@@ -833,7 +896,7 @@ struct SchedulerSupervisor::Impl {
         si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
         PROCESS_INFORMATION pi{};
         const BOOL ok = CreateProcessW(options.schedulerPath.c_str(), cmd.data(), nullptr, nullptr, TRUE,
-                                       CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+                                       CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, envBlock.data(), nullptr, &si, &pi);
         CloseHandle(inRead);
         CloseHandle(outWrite);
         if (ok == 0) {

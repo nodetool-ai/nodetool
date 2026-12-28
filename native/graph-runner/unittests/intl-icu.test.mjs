@@ -76,5 +76,47 @@ if (host) {
   host.collator = createCollator;
   if (collators !== 4) throw new Error(`localeCompare built ${collators} collators for 4 locale and options pairs`);
 }
+// ASTRA-F-CPP-13: Segmenter offsets remain exact across unmatched UTF-16 surrogates.
+for (const granularity of ["grapheme", "word", "sentence"]) {
+  const seg = new Intl.Segmenter("en-US", { granularity });
+  for (const sample of ["\uD800A", "\uDC00B", "\uD800hello world", "\uDC00\uD800C"]) {
+    const segs = seg.segment(sample);
+    results.push(Array.from(segs, (s) => granularity === "word"
+      ? [s.segment.length, s.segment.charCodeAt(0), s.index, s.isWordLike]
+      : [s.segment.length, s.segment.charCodeAt(0), s.index]));
+    results.push(segs.containing(0)?.index ?? null);
+    results.push(segs.containing(1)?.index ?? null);
+  }
+}
+// ASTRA-F-CPP-14: Out-of-range / narrowing digit options throw RangeError.
+const throwsRange = (fn) => {
+  try { fn(); return "ok"; } catch (e) { return e instanceof RangeError ? "RangeError" : e?.name ?? "other"; }
+};
+results.push(throwsRange(() => new Intl.NumberFormat("en-US", { minimumIntegerDigits: 4294967297 })));
+results.push(throwsRange(() => new Intl.NumberFormat("en-US", { minimumFractionDigits: 4294967297 })));
+results.push(throwsRange(() => new Intl.NumberFormat("en-US", { minimumIntegerDigits: 1e20 })));
+results.push(throwsRange(() => new Intl.NumberFormat("en-US", { maximumFractionDigits: Infinity })));
+results.push(throwsRange(() => new Intl.PluralRules("en-US", { minimumIntegerDigits: 4294967297 })));
+// ASTRA-F-CPP-15: Compact notation with explicit fraction precision uses standard fraction defaults.
+results.push(new Intl.NumberFormat("en-US", { notation: "compact", minimumFractionDigits: 0 }).format(1234.56));
+results.push(new Intl.NumberFormat("en-US", { notation: "compact", style: "currency", currency: "USD", minimumFractionDigits: 0 }).format(1234.56));
+// ASTRA-F-CPP-16: Unsanctioned ICU units are rejected with RangeError.
+results.push(throwsRange(() => new Intl.NumberFormat("en-US", { style: "unit", unit: "parsec" })));
+results.push(throwsRange(() => new Intl.NumberFormat("en-US", { style: "unit", unit: "parsec-per-second" })));
+results.push(throwsRange(() => new Intl.NumberFormat("en-US", { style: "unit", unit: "meter-per-second-per-second" })));
+// ASTRA-F-GUEST-30: NumberFormat resolvedOptions and formatToParts agree with ICU formatting.
+results.push(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).resolvedOptions());
+results.push(new Intl.NumberFormat("en-US", { style: "currency", currency: "JPY" }).resolvedOptions());
+results.push(new Intl.NumberFormat("en-US", { notation: "compact" }).resolvedOptions());
+results.push(new Intl.NumberFormat("en-US", { notation: "compact", minimumFractionDigits: 0 }).resolvedOptions());
+results.push(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).formatToParts(-1234.56));
+results.push(new Intl.NumberFormat("en-US", { notation: "compact" }).formatToParts(1234));
+results.push(new Intl.NumberFormat("en-US", { style: "unit", unit: "kilometer-per-hour" }).formatToParts(12.5));
+// ASTRA-F-GUEST-31: Locale lists canonicalize, dedup, validate all entries, and filter unsupported locales.
+results.push(Intl.Segmenter.supportedLocalesOf(["en-us", "EN-US", "xx-ZZ", "de-DE"]));
+results.push(Intl.PluralRules.supportedLocalesOf(["en-us", "EN-US", "xx-ZZ", "de-DE"]));
+results.push(Intl.NumberFormat.supportedLocalesOf(["en-us", "EN-US", "xx-ZZ", "de-DE"]));
+results.push(throwsRange(() => new Intl.Segmenter(["en-US", "not_valid_locale!!!"])));
+results.push(throwsRange(() => Intl.Segmenter.supportedLocalesOf(["en-US", "not_valid_locale!!!"])));
 globalThis.G6_RESULTS = JSON.stringify(results);
 globalThis.__nodetool = {};

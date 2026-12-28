@@ -2,6 +2,21 @@
 
 let globalDefaultMaxListeners = 10;
 
+export class AbortError extends Error {
+  constructor(cause) {
+    super("The operation was aborted", cause !== undefined ? { cause } : undefined);
+    this.name = "AbortError";
+    this.code = "ABORT_ERR";
+    if (cause !== undefined && this.cause !== cause) {
+      this.cause = cause;
+    }
+  }
+}
+
+export function createAbortError(signal) {
+  return new AbortError(signal?.reason);
+}
+
 function checkListener(listener) {
   if (typeof listener !== "function") {
     throw new TypeError(`The "listener" argument must be of type Function. Received ${typeof listener}`);
@@ -51,7 +66,7 @@ export class EventEmitter {
   }
 
   addListener(eventName, listener) {
-    return this.#add(eventName, listener, false);
+    return this.on(eventName, listener);
   }
 
   on(eventName, listener) {
@@ -77,11 +92,11 @@ export class EventEmitter {
   }
 
   once(eventName, listener) {
-    return this.#add(eventName, this.#wrapOnce(eventName, listener), false);
+    return this.on(eventName, this.#wrapOnce(eventName, listener));
   }
 
   prependOnceListener(eventName, listener) {
-    return this.#add(eventName, this.#wrapOnce(eventName, listener), true);
+    return this.prependListener(eventName, this.#wrapOnce(eventName, listener));
   }
 
   removeListener(eventName, listener) {
@@ -175,7 +190,7 @@ export class EventEmitter {
 export function once(emitter, name, options = {}) {
   const signal = options?.signal;
   if (signal?.aborted) {
-    return Promise.reject(signal.reason ?? Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+    return Promise.reject(createAbortError(signal));
   }
   return new Promise((resolve, reject) => {
     const isTarget = typeof emitter.addEventListener === "function" && typeof emitter.once !== "function";
@@ -189,7 +204,7 @@ export function once(emitter, name, options = {}) {
     };
     const onAbort = () => {
       cleanup();
-      reject(signal.reason ?? Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+      reject(createAbortError(signal));
     };
     const cleanup = () => {
       if (isTarget) {

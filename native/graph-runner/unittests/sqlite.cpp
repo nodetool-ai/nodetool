@@ -858,6 +858,62 @@ void serializeRoundTripsToFreshDatabase() {
   )JS")));
 }
 
+// ASTRA-F-CPP-3: a Database whose scalar and aggregate callbacks close over
+// the Database itself must still be collectible by GC (triggering
+// FinalizationRegistry -> S.close(id)) without an explicit db.close().
+void selfReferencingCallbacksDoNotPinDatabase(const std::string& bundle) {
+  std::ifstream in(bundle, std::ios::binary);
+  CHECK(in.good());
+  if (!in.good()) return;
+  std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  TempDir root;
+  gr::HostOptions options;
+  options.sqliteDirectory = root.path.string();
+  Guest g(options);
+  try {
+    g.e->evaluateScript(source, bundle);
+  } catch (const js::JsError& err) {
+    std::fprintf(stderr, "  bundle threw: %s\n", err.what());
+    CHECK(false);
+    return;
+  }
+  CHECK(pass(g.run(R"JS(
+    const origOpen = S.open;
+    let openedId = -1;
+    S.open = (...args) => {
+      openedId = origOpen(...args);
+      return openedId;
+    };
+    (() => {
+      const db = new globalThis.__Database(":memory:");
+      db.exec("CREATE TABLE nums (v INTEGER); INSERT INTO nums VALUES (2), (3);");
+      // Both callbacks intentionally close over `db` to form a cycle.
+      db.function("selfAdd", (x) => (db.open ? x + 10 : -1));
+      db.aggregate("selfSum", {
+        start: 0,
+        step: (acc, v) => (db.open ? acc + v : -1),
+        result: (acc) => (db.open ? acc : -1)
+      });
+      expect(db.prepare("SELECT selfAdd(5)").pluck().get() === 15, "self-referencing scalar works");
+      expect(db.prepare("SELECT selfSum(v) FROM nums").pluck().get() === 5, "self-referencing aggregate works");
+      // Intentionally drop `db` without calling db.close().
+    })();
+    S.open = origOpen;
+    globalThis.__leakedDbId = openedId;
+    expect(openedId > 0, "captured opened db id");
+  )JS")));
+  // Force full GC and drain FinalizationRegistry cleanup jobs.
+  for (int i = 0; i < 4; ++i) {
+    g.e->collectGarbage();
+    g.e->drainJobs();
+  }
+  CHECK(pass(g.run(R"JS(
+    expect(thrown(() => S.prepare(globalThis.__leakedDbId, "SELECT 1", false)) ===
+           "TypeError: The database connection is not open",
+           "self-referencing db closed by FinalizationRegistry after GC");
+  )JS")));
+}
+
 // The better-sqlite3 wrapper (guest/host/sqlite.mjs) and the sqlite-vec
 // module, bundled with their test script.
 void wrapper(const std::string& bundle) {
@@ -900,6 +956,8 @@ int main(int argc, char** argv) {
   };
   if (argc > 1) {
     tests.emplace_back("wrapper", [bundle = std::string(argv[1])] { wrapper(bundle); });
+    tests.emplace_back("selfReferencingCallbacksDoNotPinDatabase",
+                       [bundle = std::string(argv[1])] { selfReferencingCallbacksDoNotPinDatabase(bundle); });
     tests.emplace_back("migrationAdapterWalCancelInterruptsPromptly",
                        [bundle = std::string(argv[1])] { migrationAdapterWalCancelInterruptsPromptly(bundle); });
   }

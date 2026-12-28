@@ -59,6 +59,7 @@ struct HttpResponse final : nodetool::jobs::JobPayload {
   long status = 0;
   std::string url;
   std::string contentType;
+  std::vector<std::pair<std::string, std::string>> headerEntries;
   std::vector<uint8_t> body;
 };
 

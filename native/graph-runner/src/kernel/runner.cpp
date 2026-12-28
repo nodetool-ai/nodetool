@@ -523,7 +523,14 @@ void Runner::cancel() {
 
 bool Runner::updateNodeProperties(const std::string& nodeId, const Json& properties) {
   const auto it = executors_.find(nodeId);
-  return it != executors_.end() && it->second->applyProperties(properties);
+  if (it != executors_.end()) {
+    return it->second->applyProperties(properties);
+  }
+  if (!executorsInitialized_) {
+    pendingPropertyUpdates_[nodeId].push_back(properties);
+    return true;
+  }
+  return false;
 }
 
 void Runner::validateNodes() {
@@ -661,6 +668,12 @@ Executor& Runner::resolveExecutor(const Node& node) {
   created = statefulExecutor(std::move(created), node, options_.executionPolicy, [this] { return cancelled_; });
   Executor& ref = *created;
   executors_[node.id] = std::move(created);
+  if (const auto pendingIt = pendingPropertyUpdates_.find(node.id); pendingIt != pendingPropertyUpdates_.end()) {
+    for (const auto& patch : pendingIt->second) {
+      (void)ref.applyProperties(patch);
+    }
+    pendingPropertyUpdates_.erase(pendingIt);
+  }
   return ref;
 }
 
@@ -687,6 +700,7 @@ Task<void> Runner::initializeGraph() {
                                node.type + ") failed to initialize: " + *error);
     }
   }
+  executorsInitialized_ = true;
 }
 
 Task<void> Runner::dispatchInputs(Json params) {

@@ -21,6 +21,7 @@
 #include <vector>
 
 #if defined(__APPLE__)
+#include <crt_externs.h>
 #include <mach-o/dyld.h>
 #endif
 
@@ -34,6 +35,9 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if !defined(__APPLE__)
+extern char** environ;
+#endif
 #if defined(__linux__)
 #include <sys/syscall.h>
 #endif
@@ -123,6 +127,89 @@ std::string redactSecret(std::string text, std::string_view secret) {
     }
     return text;
 }
+
+// Appends a streamed chunk while redacting `secret` across chunk boundaries
+// BEFORE applying the ring-buffer size cap (ASTRA-F-CPP-5).
+void appendOutputRedacted(std::string& dst, std::string_view chunk, std::string_view secret,
+                          std::size_t maxBytes, std::size_t keepBytes) {
+    if (!chunk.empty()) {
+        const std::size_t prevSize = dst.size();
+        dst.append(chunk.data(), chunk.size());
+        if (!secret.empty()) {
+            constexpr std::string_view kRedacted = "[REDACTED]";
+            const std::size_t scanFrom =
+                prevSize >= secret.size() ? (prevSize - (secret.size() - 1)) : 0;
+            std::size_t pos = scanFrom;
+            while ((pos = dst.find(secret, pos)) != std::string::npos) {
+                dst.replace(pos, secret.size(), kRedacted);
+                pos += kRedacted.size();
+            }
+        }
+    }
+    if (dst.size() > maxBytes) {
+        const std::size_t keep = std::max(keepBytes, secret.size());
+        if (dst.size() > keep) {
+            dst.erase(0, dst.size() - keep);
+        }
+    }
+}
+
+#if !defined(_WIN32)
+std::vector<std::string> buildRunnerChildEnv(const std::string& pythonWorkerToken) {
+    std::vector<std::string> envStrings;
+#if defined(__APPLE__)
+    char** const rawEnv = *_NSGetEnviron();
+#else
+    char** const rawEnv = environ;
+#endif
+    if (rawEnv != nullptr) {
+        for (char** p = rawEnv; *p != nullptr; ++p) {
+            const std::string_view entry(*p);
+            if (entry.starts_with("NODETOOL_PYTHON_WORKER_TOKEN=") ||
+                entry.starts_with("NODETOOL_WORKER_TOKEN=")) {
+                continue;
+            }
+            envStrings.emplace_back(entry);
+        }
+    }
+    if (!pythonWorkerToken.empty()) {
+        envStrings.push_back("NODETOOL_PYTHON_WORKER_TOKEN=" + pythonWorkerToken);
+    }
+    return envStrings;
+}
+#else
+std::vector<wchar_t> buildWideRunnerChildEnv(const std::wstring& pythonWorkerToken) {
+    std::vector<std::wstring> entries;
+    if (LPWCH raw = GetEnvironmentStringsW(); raw != nullptr) {
+        for (const wchar_t* p = raw; *p != L'\0';) {
+            const std::wstring entry(p);
+            p += entry.size() + 1;
+            const std::size_t eq = entry.find(L'=');
+            if (eq != std::wstring::npos && eq > 0) {
+                std::wstring key = entry.substr(0, eq);
+                for (wchar_t& ch : key) {
+                    if (ch >= L'a' && ch <= L'z') ch = static_cast<wchar_t>(ch - L'a' + L'A');
+                }
+                if (key == L"NODETOOL_PYTHON_WORKER_TOKEN" || key == L"NODETOOL_WORKER_TOKEN") {
+                    continue;
+                }
+            }
+            entries.push_back(entry);
+        }
+        FreeEnvironmentStringsW(raw);
+    }
+    if (!pythonWorkerToken.empty()) {
+        entries.push_back(L"NODETOOL_PYTHON_WORKER_TOKEN=" + pythonWorkerToken);
+    }
+    std::vector<wchar_t> block;
+    for (const auto& e : entries) {
+        block.insert(block.end(), e.begin(), e.end());
+        block.push_back(L'\0');
+    }
+    block.push_back(L'\0');
+    return block;
+}
+#endif
 
 fs::path discoverGuestBundle(const fs::path& runnerPath) {
     // NOLINTNEXTLINE(concurrency-mt-unsafe): read-only env lookup
@@ -587,10 +674,13 @@ void terminateOrphanRunner(std::int64_t runnerPid) {
 }
 
 TriggerJobResult parseRunnerOutput(const std::string& stdoutBuf, const std::string& stderrBuf, bool terminationSent,
-                                   bool exitedNormally, int exitCode, int signalNum) {
+                                   bool exitedNormally, int exitCode, int signalNum,
+                                   std::string_view secretToRedact = {}) {
     // ASTRA-R4-CORE-4: inspect terminal output and successful exit status BEFORE treating
     // shutdown/cancellation as "cancelled" so a subprocess that already completed its work
     // never loses durable trigger accounting (run_count, max_runs, last_fired_at).
+    // ASTRA-F-CPP-5: redact secrets BEFORE truncating stderr to 512 bytes.
+    const std::string redactedStderr = redactSecret(stderrBuf, secretToRedact);
     std::optional<std::string> terminalStatus;
     std::optional<std::string> terminalError;
     std::istringstream lines(stdoutBuf);
@@ -605,11 +695,11 @@ TriggerJobResult parseRunnerOutput(const std::string& stdoutBuf, const std::stri
             if (st == "completed" || st == "failed" || st == "cancelled") {
                 terminalStatus = st;
                 if (msg.contains("error") && msg["error"].is_string() && !msg["error"].get<std::string>().empty()) {
-                    terminalError = msg["error"].get<std::string>();
+                    terminalError = redactSecret(msg["error"].get<std::string>(), secretToRedact);
                 }
             }
         } else if (msg.value("type", std::string()) == "error" && msg.contains("error") && msg["error"].is_string()) {
-            terminalError = msg["error"].get<std::string>();
+            terminalError = redactSecret(msg["error"].get<std::string>(), secretToRedact);
         }
     }
 
@@ -621,7 +711,9 @@ TriggerJobResult parseRunnerOutput(const std::string& stdoutBuf, const std::stri
             return TriggerJobResult{"cancelled", std::nullopt};
         }
         if (*terminalStatus == "failed" && !terminalError) {
-            terminalError = stderrBuf.empty() ? "Workflow run failed" : stderrBuf.substr(0, std::min<std::size_t>(stderrBuf.size(), 512));
+            terminalError = redactedStderr.empty()
+                                ? "Workflow run failed"
+                                : redactedStderr.substr(0, std::min<std::size_t>(redactedStderr.size(), 512));
         }
         return TriggerJobResult{*terminalStatus, terminalError};
     }
@@ -638,8 +730,8 @@ TriggerJobResult parseRunnerOutput(const std::string& stdoutBuf, const std::stri
     } else if (signalNum > 0) {
         errMsg = "nodetool-graph-runner killed by signal " + std::to_string(signalNum);
     }
-    if (!stderrBuf.empty()) {
-        errMsg += ": " + stderrBuf.substr(0, std::min<std::size_t>(stderrBuf.size(), 512));
+    if (!redactedStderr.empty()) {
+        errMsg += ": " + redactedStderr.substr(0, std::min<std::size_t>(redactedStderr.size(), 512));
     }
     return TriggerJobResult{"failed", std::move(errMsg)};
 }
@@ -914,10 +1006,8 @@ SpawnRunnerResult spawnGraphRunnerSubprocess(const TriggerJobSpec& spec) {
         args.push_back("--python-worker-url");
         args.push_back(spec.pythonWorkerUrl);
     }
-    if (!spec.pythonWorkerToken.empty()) {
-        args.push_back("--python-worker-token");
-        args.push_back(spec.pythonWorkerToken);
-    }
+    // ASTRA-F-CPP-2: pass spec.pythonWorkerToken via child environment
+    // (NODETOOL_PYTHON_WORKER_TOKEN) instead of CLI argv.
     if (!spec.pythonWorkerCmd.empty()) {
         args.push_back("--python-worker-cmd");
         args.push_back(spec.pythonWorkerCmd);
@@ -960,6 +1050,11 @@ SpawnRunnerResult spawnGraphRunnerSubprocess(const TriggerJobSpec& spec) {
     argv.reserve(args.size() + 1);
     for (auto& arg : args) argv.push_back(arg.data());
     argv.push_back(nullptr);
+    std::vector<std::string> envStrings = buildRunnerChildEnv(spec.pythonWorkerToken);
+    std::vector<char*> envp;
+    envp.reserve(envStrings.size() + 1);
+    for (auto& entry : envStrings) envp.push_back(entry.data());
+    envp.push_back(nullptr);
     const char* runnerExe = argv[0];
     long maxFd = ::sysconf(_SC_OPEN_MAX);
     if (maxFd < 0 || maxFd > 65536) maxFd = 65536;
@@ -1044,7 +1139,7 @@ SpawnRunnerResult spawnGraphRunnerSubprocess(const TriggerJobSpec& spec) {
         if (got != 1 || go != 'G') {
             ::_exit(0);
         }
-        ::execv(runnerExe, argv.data());
+        ::execve(runnerExe, argv.data(), envp.data());
         ::_exit(127);
     }
 
@@ -1120,10 +1215,8 @@ SpawnRunnerResult spawnGraphRunnerSubprocess(const TriggerJobSpec& spec) {
         wargs.push_back(L"--python-worker-url");
         wargs.push_back(utf8ToWide(spec.pythonWorkerUrl));
     }
-    if (!spec.pythonWorkerToken.empty()) {
-        wargs.push_back(L"--python-worker-token");
-        wargs.push_back(utf8ToWide(spec.pythonWorkerToken));
-    }
+    // ASTRA-F-CPP-2: pass spec.pythonWorkerToken via child environment
+    // (NODETOOL_PYTHON_WORKER_TOKEN) instead of CLI command line.
     if (!spec.pythonWorkerCmd.empty()) {
         wargs.push_back(L"--python-worker-cmd");
         wargs.push_back(utf8ToWide(spec.pythonWorkerCmd));
@@ -1135,6 +1228,7 @@ SpawnRunnerResult spawnGraphRunnerSubprocess(const TriggerJobSpec& spec) {
         cmdLine += quoteWindowsArg(wargs[i]);
     }
     const std::wstring exeWide = spec.graphRunner.wstring();
+    std::vector<wchar_t> envBlock = buildWideRunnerChildEnv(utf8ToWide(spec.pythonWorkerToken));
 
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -1147,7 +1241,8 @@ SpawnRunnerResult spawnGraphRunnerSubprocess(const TriggerJobSpec& spec) {
     // W2-2: create suspended and attach to a kill-on-close Job Object so a scheduler crash
     // before PID + input claim are persisted terminates the runner before it runs user code.
     const BOOL ok = CreateProcessW(exeWide.c_str(), cmdLine.data(), nullptr, nullptr, TRUE,
-                                   CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, nullptr, &si, &pi);
+                                   CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+                                   envBlock.data(), nullptr, &si, &pi);
     CloseHandle(stdoutWrite);
     CloseHandle(stderrWrite);
     if (ok == 0) {
@@ -1213,15 +1308,13 @@ TriggerJobResult waitForSpawnedRunner(SpawnedRunner&& spawned, const std::atomic
     int waitStatus = 0;
     bool reaped = false;
 
-    const auto drainFd = [](int fd, std::string& dst, bool& openFlag) {
+    const auto drainFd = [pythonWorkerToken](int fd, std::string& dst, bool& openFlag) {
         std::array<char, 4096> chunk{};
         for (;;) {
             const ssize_t n = ::read(fd, chunk.data(), chunk.size());
             if (n > 0) {
-                dst.append(chunk.data(), static_cast<std::size_t>(n));
-                if (dst.size() > kMaxOutputBytes) {
-                    dst.erase(0, dst.size() - kKeepOutputBytes);
-                }
+                appendOutputRedacted(dst, std::string_view(chunk.data(), static_cast<std::size_t>(n)),
+                                     pythonWorkerToken, kMaxOutputBytes, kKeepOutputBytes);
             } else if (n == 0) {
                 openFlag = false;
                 break;
@@ -1290,13 +1383,14 @@ TriggerJobResult waitForSpawnedRunner(SpawnedRunner&& spawned, const std::atomic
     const bool exitedNormally = WIFEXITED(waitStatus);
     const int exitCode = exitedNormally ? WEXITSTATUS(waitStatus) : -1;
     const int sigNum = WIFSIGNALED(waitStatus) ? WTERMSIG(waitStatus) : 0;
-    TriggerJobResult res = parseRunnerOutput(stdoutBuf, stderrBuf, termSent, exitedNormally, exitCode, sigNum);
+    TriggerJobResult res =
+        parseRunnerOutput(stdoutBuf, stderrBuf, termSent, exitedNormally, exitCode, sigNum, pythonWorkerToken);
     if (res.error) {
         *res.error = redactSecret(std::move(*res.error), pythonWorkerToken);
     }
     return res;
 #else
-    auto drainPipe = [](HANDLE pipe, std::string& dst, bool& openFlag) {
+    auto drainPipe = [pythonWorkerToken](HANDLE pipe, std::string& dst, bool& openFlag) {
         if (!openFlag || pipe == nullptr) return;
         std::array<char, 4096> chunk{};
         for (;;) {
@@ -1312,10 +1406,8 @@ TriggerJobResult waitForSpawnedRunner(SpawnedRunner&& spawned, const std::atomic
                 openFlag = false;
                 break;
             }
-            dst.append(chunk.data(), static_cast<std::size_t>(readBytes));
-            if (dst.size() > kMaxOutputBytes) {
-                dst.erase(0, dst.size() - kKeepOutputBytes);
-            }
+            appendOutputRedacted(dst, std::string_view(chunk.data(), static_cast<std::size_t>(readBytes)),
+                                 pythonWorkerToken, kMaxOutputBytes, kKeepOutputBytes);
         }
     };
 
@@ -1358,7 +1450,8 @@ TriggerJobResult waitForSpawnedRunner(SpawnedRunner&& spawned, const std::atomic
         onBeforeParseResultForTest();
     }
 #endif
-    TriggerJobResult res = parseRunnerOutput(stdoutBuf, stderrBuf, terminated, true, static_cast<int>(exitCode), 0);
+    TriggerJobResult res =
+        parseRunnerOutput(stdoutBuf, stderrBuf, terminated, true, static_cast<int>(exitCode), 0, pythonWorkerToken);
     if (res.error) {
         *res.error = redactSecret(std::move(*res.error), pythonWorkerToken);
     }
@@ -2522,7 +2615,16 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         spec.pythonWorkerToken = options.pythonWorkerToken;
         spec.pythonWorkerCmd = options.pythonWorkerCmd;
         if (spec.pythonWorkerUrl.empty() || spec.pythonWorkerToken.empty() || spec.pythonWorkerCmd.empty()) {
-            const PythonWorkerSettings stored = ownerStore.loadPythonWorkerSettings(reg.userId);
+            // ASTRA-F-CPP-7: fail/defer dispatch explicitly when settings lookup fails
+            // rather than falling back to empty worker configuration.
+            const Result<PythonWorkerSettings> storedRes = ownerStore.loadPythonWorkerSettings(reg.userId);
+            if (!storedRes) {
+                const std::string err =
+                    "failed to load Python worker settings: " + storedRes.error().message;
+                (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_error", err}});
+                return {{}, false, false, wire::WireError::make(ErrorCode::Internal, err)};
+            }
+            const PythonWorkerSettings& stored = storedRes.value();
             if (spec.pythonWorkerUrl.empty()) spec.pythonWorkerUrl = stored.url;
             if (spec.pythonWorkerToken.empty()) spec.pythonWorkerToken = stored.token;
             if (spec.pythonWorkerCmd.empty()) spec.pythonWorkerCmd = stored.cmd;
@@ -2724,9 +2826,14 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
                             result = TriggerJobResult{"failed", "missing spawned runner handle"};
                         }
                     } catch (const std::exception& ex) {
-                        result = TriggerJobResult{"failed", redactSecret(ex.what(), jobPayload->spec.pythonWorkerToken)};
+                        result = TriggerJobResult{"failed", ex.what()};
                     } catch (...) {
                         result = TriggerJobResult{"failed", "trigger job runner threw an unknown exception"};
+                    }
+                    // ASTRA-F-CPP-6: redact result.error across EVERY execution branch
+                    // (including normally returned failures from injected JobRunnerFn).
+                    if (result.error) {
+                        *result.error = redactSecret(std::move(*result.error), jobPayload->spec.pythonWorkerToken);
                     }
 
                     try {

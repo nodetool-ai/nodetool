@@ -7,6 +7,7 @@ import {
   createHash,
   createHmac,
   pbkdf2Sync,
+  randomBytes,
   randomInt,
   timingSafeEqual
 } from "../host/crypto.mjs";
@@ -148,4 +149,151 @@ test("createHash and createHmac continue to match Node crypto", () => {
     createHmac("sha512", "k").update("msg").digest("hex"),
     nodeCrypto.createHmac("sha512", "k").update("msg").digest("hex")
   );
+  // ASTRA-F-GUEST-25: createHmac respects options.encoding for string keys.
+  assert.equal(
+    createHmac("sha256", "ff", { encoding: "hex" }).update("hi").digest("hex"),
+    nodeCrypto.createHmac("sha256", "ff", { encoding: "hex" }).update("hi").digest("hex")
+  );
+});
+
+test("ASTRA-F-GUEST-1: CBC isolates caller-owned Buffers mutated after update()", () => {
+  const key = nodeCrypto.randomBytes(16);
+  const iv = nodeCrypto.randomBytes(16);
+  const ivCopy = Buffer.from(iv);
+
+  const gc = createCipheriv("aes-128-cbc", key, iv);
+  iv.fill(0x00); // mutate IV immediately after construction
+
+  const chunk = Buffer.from("abc");
+  const u1 = gc.update(chunk);
+  chunk.fill(0x5a); // mutate pending plaintext buffer immediately after update()
+  const f1 = gc.final();
+  const guestCt = Buffer.concat([u1, f1]);
+
+  const nc = nodeCrypto.createCipheriv("aes-128-cbc", key, ivCopy);
+  const nodeCt = Buffer.concat([nc.update(Buffer.from("abc")), nc.final()]);
+  assert.deepEqual(guestCt, nodeCt);
+
+  // Decrypt path: mutate ciphertext chunk after update()
+  const gd = createDecipheriv("aes-128-cbc", key, ivCopy);
+  const ctMut = Buffer.from(nodeCt);
+  const d1 = gd.update(ctMut);
+  ctMut.fill(0xff);
+  const d2 = gd.final();
+  assert.equal(Buffer.concat([d1, d2]).toString("utf8"), "abc");
+});
+
+test("ASTRA-F-GUEST-2: Cipher stateful output encoding preserves base64 and split UTF-8 across chunks", () => {
+  const key = nodeCrypto.randomBytes(16);
+  const iv = nodeCrypto.randomBytes(16);
+
+  // 16 bytes of CBC plaintext -> 32 bytes ciphertext across update() + final()
+  const plain16 = Buffer.from("0123456789abcdef", "utf8");
+  const gc = createCipheriv("aes-128-cbc", key, iv);
+  const b64Guest = gc.update(plain16, undefined, "base64") + gc.final("base64");
+  const nc = nodeCrypto.createCipheriv("aes-128-cbc", key, iv);
+  const b64Node = nc.update(plain16, undefined, "base64") + nc.final("base64");
+  assert.equal(b64Guest, b64Node);
+  assert.equal(Buffer.from(b64Guest, "base64").length, 32);
+
+  // Split multibyte UTF-8 ("café 😀") across GCM decryption update() chunks
+  const gcmIv = nodeCrypto.randomBytes(12);
+  const text = "café 😀!";
+  const textBytes = Buffer.from(text, "utf8");
+  const gcmEnc = createCipheriv("aes-128-gcm", key, gcmIv);
+  const ct = Buffer.concat([gcmEnc.update(textBytes), gcmEnc.final()]);
+  const tag = gcmEnc.getAuthTag();
+
+  const gcmDec = createDecipheriv("aes-128-gcm", key, gcmIv);
+  gcmDec.setAuthTag(tag);
+  let out = "";
+  for (let i = 0; i < ct.length; i++) {
+    out += gcmDec.update(ct.subarray(i, i + 1), undefined, "utf8");
+  }
+  out += gcmDec.final("utf8");
+  assert.equal(out, text);
+});
+
+test("ASTRA-F-GUEST-3: GCM isolates mutable AAD, ciphertext, and authTag Buffers", () => {
+  const key = nodeCrypto.randomBytes(16);
+  const iv = nodeCrypto.randomBytes(12);
+  const origAad = Buffer.from("hdr-7");
+  const origPt = Buffer.from("short-pt");
+
+  const nc = nodeCrypto.createCipheriv("aes-128-gcm", key, iv);
+  nc.setAAD(origAad);
+  const expectedCt = Buffer.concat([nc.update(origPt), nc.final()]);
+  const expectedTag = nc.getAuthTag();
+
+  // Encrypt with mutated AAD
+  const aadBuf = Buffer.from(origAad);
+  const gc = createCipheriv("aes-128-gcm", key, iv);
+  gc.setAAD(aadBuf);
+  aadBuf.fill(0x21);
+  const guestCt = Buffer.concat([gc.update(origPt), gc.final()]);
+  assert.deepEqual(guestCt, expectedCt);
+  assert.deepEqual(gc.getAuthTag(), expectedTag);
+
+  // Decrypt with mutated AAD, ciphertext, and authTag buffers
+  const decAad = Buffer.from(origAad);
+  const decCt = Buffer.from(expectedCt);
+  const decTag = Buffer.from(expectedTag);
+  const gd = createDecipheriv("aes-128-gcm", key, iv);
+  gd.setAAD(decAad);
+  decAad.fill(0x00);
+  gd.setAuthTag(decTag);
+  decTag.fill(0x00);
+  const pt1 = gd.update(decCt);
+  decCt.fill(0x00);
+  const pt2 = gd.final();
+  assert.deepEqual(Buffer.concat([pt1, pt2]), origPt);
+});
+
+test("ASTRA-F-GUEST-26: randomInt callback throwing on success is only invoked once", () => {
+  let calls = 0;
+  let caught = null;
+  const scheduled = [];
+  const origQueueMicrotask = globalThis.queueMicrotask;
+  globalThis.queueMicrotask = (fn) => scheduled.push(fn);
+  try {
+    randomInt(10, (err, value) => {
+      calls += 1;
+      assert.equal(err, null);
+      assert.ok(Number.isInteger(value));
+      throw new Error("user-callback-boom");
+    });
+    assert.equal(scheduled.length, 1);
+    try {
+      scheduled[0]();
+    } catch (err) {
+      caught = err;
+    }
+  } finally {
+    globalThis.queueMicrotask = origQueueMicrotask;
+  }
+  assert.equal(calls, 1);
+  assert.match(caught?.message ?? "", /user-callback-boom/);
+});
+
+test("ASTRA-F-GUEST-34: native randomBytes chunks requests larger than 65536 bytes", () => {
+  const prevHost = globalThis.__host;
+  const requestedSizes = [];
+  globalThis.__host = {
+    context: {
+      randomBytes(n) {
+        if (n > 65536) throw new RangeError("entropy request exceeds 65536 bytes");
+        requestedSizes.push(n);
+        return new Uint8Array(n).fill(0xab);
+      }
+    }
+  };
+  try {
+    const big = randomBytes(65537);
+    assert.equal(big.length, 65537);
+    assert.deepEqual(requestedSizes, [65536, 1]);
+    assert.equal(big[0], 0xab);
+    assert.equal(big[65536], 0xab);
+  } finally {
+    globalThis.__host = prevHost;
+  }
 });

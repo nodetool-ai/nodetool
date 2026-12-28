@@ -54,6 +54,25 @@ function toBytes(value, encoding) {
   throw new TypeError("Expected a string, ArrayBuffer, or ArrayBufferView");
 }
 
+function copyBytes(bytes, start = 0, end = bytes.length) {
+  const view = bytes.subarray(start, end);
+  const out = new Uint8Array(view.length);
+  out.set(view);
+  return out;
+}
+
+function encodeBase64Raw(bytes, urlSafe, pad) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  const b64 = btoa(bin);
+  if (urlSafe) {
+    return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+  return pad ? b64 : b64.replace(/=+$/g, "");
+}
+
 function formatOutput(bytes, encoding) {
   if (encoding === undefined || encoding === null || encoding === "buffer") {
     return globalThis.Buffer ? globalThis.Buffer.from(bytes) : bytes;
@@ -66,12 +85,7 @@ function formatOutput(bytes, encoding) {
     return new TextDecoder().decode(bytes);
   }
   if (enc === "base64" || enc === "base64url") {
-    let bin = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    }
-    const b64 = btoa(bin);
-    return enc === "base64url" ? b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "") : b64;
+    return encodeBase64Raw(bytes, enc === "base64url", enc === "base64");
   }
   if (enc === "latin1" || enc === "binary") {
     let out = "";
@@ -79,6 +93,45 @@ function formatOutput(bytes, encoding) {
     return out;
   }
   throw new Error(`Encoding '${encoding}' is not implemented`);
+}
+
+function createOutputEncoder() {
+  let b64Pending = new Uint8Array(0);
+  let utf8Decoder = null;
+  let activeEncoding = null;
+
+  return {
+    push(bytes, encoding, isFinal = false) {
+      if (encoding === undefined || encoding === null || encoding === "buffer") {
+        if (isFinal && b64Pending.length > 0) {
+          const combined = concatBytes(b64Pending, bytes);
+          b64Pending = new Uint8Array(0);
+          return globalThis.Buffer ? globalThis.Buffer.from(combined) : combined;
+        }
+        return globalThis.Buffer ? globalThis.Buffer.from(bytes) : bytes;
+      }
+      const enc = String(encoding).toLowerCase();
+      if (enc === "base64" || enc === "base64url") {
+        const combined = b64Pending.length > 0 ? concatBytes(b64Pending, bytes) : bytes;
+        const urlSafe = enc === "base64url";
+        if (isFinal) {
+          b64Pending = new Uint8Array(0);
+          return combined.length === 0 ? "" : encodeBase64Raw(combined, urlSafe, !urlSafe);
+        }
+        const fullLen = combined.length - (combined.length % 3);
+        b64Pending = copyBytes(combined, fullLen);
+        return fullLen === 0 ? "" : encodeBase64Raw(combined.subarray(0, fullLen), urlSafe, false);
+      }
+      if (enc === "utf8" || enc === "utf-8") {
+        if (!utf8Decoder || activeEncoding !== "utf8") {
+          utf8Decoder = new TextDecoder("utf-8");
+          activeEncoding = "utf8";
+        }
+        return utf8Decoder.decode(bytes, { stream: !isFinal });
+      }
+      return formatOutput(bytes, enc);
+    }
+  };
 }
 
 function encoder(state) {
@@ -112,19 +165,33 @@ export function randomUUID() {
   throw new Error("Native entropy is not installed");
 }
 
+const MAX_ENTROPY_CHUNK = 65536;
+
 export function randomBytes(length) {
   if (!Number.isInteger(length) || length < 0) {
     throw new RangeError(`The value of "size" is out of range. Received ${length}`);
   }
   const native = globalThis.__host?.context?.randomBytes;
   if (native) {
-    const out = native(length);
+    if (length === 0) {
+      const empty = new Uint8Array(0);
+      return globalThis.Buffer ? globalThis.Buffer.from(empty) : empty;
+    }
+    if (length <= MAX_ENTROPY_CHUNK) {
+      const out = copyBytes(toBytes(native(length)));
+      return globalThis.Buffer ? globalThis.Buffer.from(out) : out;
+    }
+    const out = new Uint8Array(length);
+    for (let offset = 0; offset < length; offset += MAX_ENTROPY_CHUNK) {
+      const chunkLen = Math.min(MAX_ENTROPY_CHUNK, length - offset);
+      out.set(toBytes(native(chunkLen)), offset);
+    }
     return globalThis.Buffer ? globalThis.Buffer.from(out) : out;
   }
   if (typeof globalThis.crypto?.getRandomValues === "function") {
     const out = new Uint8Array(length);
-    for (let offset = 0; offset < length; offset += 65536) {
-      globalThis.crypto.getRandomValues(out.subarray(offset, Math.min(length, offset + 65536)));
+    for (let offset = 0; offset < length; offset += MAX_ENTROPY_CHUNK) {
+      globalThis.crypto.getRandomValues(out.subarray(offset, Math.min(length, offset + MAX_ENTROPY_CHUNK)));
     }
     return globalThis.Buffer ? globalThis.Buffer.from(out) : out;
   }
@@ -135,8 +202,8 @@ export function createHash(algorithm) {
   return encoder(getHash(algorithm).create());
 }
 
-export function createHmac(algorithm, key) {
-  return encoder(hmac.create(getHash(algorithm), toBytes(key)));
+export function createHmac(algorithm, key, options) {
+  return encoder(hmac.create(getHash(algorithm), toBytes(key, options?.encoding)));
 }
 
 export function timingSafeEqual(a, b) {
@@ -197,11 +264,14 @@ export function randomInt(min, max, callback) {
   };
   if (typeof callback === "function") {
     queueMicrotask(() => {
+      let value;
       try {
-        callback(null, compute());
+        value = compute();
       } catch (err) {
         callback(err);
+        return;
       }
+      callback(null, value);
     });
     return undefined;
   }
@@ -419,8 +489,8 @@ function writeLengthBlock(aadBytes, cipherBytes) {
 }
 
 function concatBytes(a, b) {
-  if (a.length === 0) return b;
-  if (b.length === 0) return a;
+  if (a.length === 0) return copyBytes(b);
+  if (b.length === 0) return copyBytes(a);
   const out = new Uint8Array(a.length + b.length);
   out.set(a, 0);
   out.set(b, a.length);
@@ -460,10 +530,11 @@ function parseCipherArgs(algorithm, key, iv) {
 
 function createAesCbc(encrypt, keyBytes, ivBytes) {
   const { rk, nr } = expandAesKey(keyBytes);
-  let prev = ivBytes.slice();
+  let prev = copyBytes(ivBytes);
   let pending = new Uint8Array(0);
   let autoPadding = true;
   let finalized = false;
+  const outputEncoder = createOutputEncoder();
 
   return {
     setAutoPadding(enabled = true) {
@@ -485,8 +556,8 @@ function createAesCbc(encrypt, keyBytes, ivBytes) {
           out.set(enc, off);
           prev = enc;
         }
-        pending = buf.slice(fullLen);
-        return formatOutput(out, outputEncoding);
+        pending = copyBytes(buf, fullLen);
+        return outputEncoder.push(out, outputEncoding, false);
       }
 
       // Decrypt: hold back at least one full block when autoPadding is on so final() can strip padding.
@@ -498,10 +569,10 @@ function createAesCbc(encrypt, keyBytes, ivBytes) {
         const ct = buf.subarray(off, off + 16);
         const dec = aesDecryptBlock(ct, rk, nr);
         for (let i = 0; i < 16; i++) out[off + i] = dec[i] ^ prev[i];
-        prev = ct.slice();
+        prev = copyBytes(ct);
       }
-      pending = buf.slice(fullLen);
-      return formatOutput(out, outputEncoding);
+      pending = copyBytes(buf, fullLen);
+      return outputEncoder.push(out, outputEncoding, false);
     },
     final(outputEncoding) {
       if (finalized) throw new Error("Cipher/Decipher already finalized");
@@ -512,7 +583,7 @@ function createAesCbc(encrypt, keyBytes, ivBytes) {
           if (pending.length !== 0) {
             throw new Error("Wrong final block length");
           }
-          return formatOutput(new Uint8Array(0), outputEncoding);
+          return outputEncoder.push(new Uint8Array(0), outputEncoding, true);
         }
         const padLen = 16 - pending.length;
         const block = new Uint8Array(16);
@@ -522,12 +593,12 @@ function createAesCbc(encrypt, keyBytes, ivBytes) {
         const enc = aesEncryptBlock(block, rk, nr);
         prev = enc;
         pending = new Uint8Array(0);
-        return formatOutput(enc, outputEncoding);
+        return outputEncoder.push(enc, outputEncoding, true);
       }
 
       if (pending.length === 0) {
         if (autoPadding) throw new Error("Bad decrypt: missing final block");
-        return formatOutput(new Uint8Array(0), outputEncoding);
+        return outputEncoder.push(new Uint8Array(0), outputEncoding, true);
       }
       if (pending.length % 16 !== 0) {
         throw new Error("Wrong final block length");
@@ -537,12 +608,12 @@ function createAesCbc(encrypt, keyBytes, ivBytes) {
         const ct = pending.subarray(off, off + 16);
         const dec = aesDecryptBlock(ct, rk, nr);
         for (let i = 0; i < 16; i++) out[off + i] = dec[i] ^ prev[i];
-        prev = ct.slice();
+        prev = copyBytes(ct);
       }
       pending = new Uint8Array(0);
 
       if (!autoPadding) {
-        return formatOutput(out, outputEncoding);
+        return outputEncoder.push(out, outputEncoding, true);
       }
       const padLen = out[out.length - 1];
       if (padLen < 1 || padLen > 16 || padLen > out.length) {
@@ -553,7 +624,7 @@ function createAesCbc(encrypt, keyBytes, ivBytes) {
           throw new Error("Bad decrypt: invalid PKCS#7 padding");
         }
       }
-      return formatOutput(out.subarray(0, out.length - padLen), outputEncoding);
+      return outputEncoder.push(out.subarray(0, out.length - padLen), outputEncoding, true);
     }
   };
 }
@@ -565,16 +636,17 @@ function createAesGcm(encrypt, keyBytes, ivBytes, options = {}) {
   }
   const { rk, nr } = expandAesKey(keyBytes);
   const h = aesEncryptBlock(new Uint8Array(16), rk, nr);
+  const ownedIv = copyBytes(ivBytes);
 
   let j0;
-  if (ivBytes.length === 12) {
+  if (ownedIv.length === 12) {
     j0 = new Uint8Array(16);
-    j0.set(ivBytes, 0);
+    j0.set(ownedIv, 0);
     j0[15] = 1;
   } else {
     j0 = new Uint8Array(16);
-    ghashPadded(j0, h, ivBytes);
-    ghashUpdate(j0, h, writeLengthBlock(0, ivBytes.length));
+    ghashPadded(j0, h, ownedIv);
+    ghashUpdate(j0, h, writeLengthBlock(0, ownedIv.length));
   }
 
   let counter = inc32(j0);
@@ -590,6 +662,7 @@ function createAesGcm(encrypt, keyBytes, ivBytes, options = {}) {
   let authTag = null;
   let expectedTag = null;
   let finalized = false;
+  const outputEncoder = createOutputEncoder();
 
   const flushAad = () => {
     if (aadFinalized) return;
@@ -607,7 +680,7 @@ function createAesGcm(encrypt, keyBytes, ivBytes, options = {}) {
     for (let off = 0; off < fullLen; off += 16) {
       ghashUpdate(ghashState, h, buf.subarray(off, off + 16));
     }
-    cipherPending = buf.slice(fullLen);
+    cipherPending = copyBytes(buf, fullLen);
   };
 
   const api = {
@@ -622,7 +695,7 @@ function createAesGcm(encrypt, keyBytes, ivBytes, options = {}) {
       for (let off = 0; off < fullLen; off += 16) {
         ghashUpdate(ghashState, h, buf.subarray(off, off + 16));
       }
-      aadPending = buf.slice(fullLen);
+      aadPending = copyBytes(buf, fullLen);
       return this;
     },
     setAutoPadding() {
@@ -642,7 +715,7 @@ function createAesGcm(encrypt, keyBytes, ivBytes, options = {}) {
         out[i] = input[i] ^ keystream[keystreamOffset++];
       }
       feedCipherGhash(encrypt ? out : input);
-      return formatOutput(out, outputEncoding);
+      return outputEncoder.push(out, outputEncoding, false);
     },
     final(outputEncoding) {
       if (finalized) throw new Error("Cipher/Decipher already finalized");
@@ -659,13 +732,13 @@ function createAesGcm(encrypt, keyBytes, ivBytes, options = {}) {
       const computedTag = fullTag.subarray(0, authTagLength);
 
       if (encrypt) {
-        authTag = computedTag.slice();
-        return formatOutput(new Uint8Array(0), outputEncoding);
+        authTag = copyBytes(computedTag);
+        return outputEncoder.push(new Uint8Array(0), outputEncoding, true);
       }
       if (!expectedTag || expectedTag.length !== authTagLength || !timingSafeEqual(expectedTag, computedTag)) {
         throw new Error("Unsupported state or unable to authenticate data");
       }
-      return formatOutput(new Uint8Array(0), outputEncoding);
+      return outputEncoder.push(new Uint8Array(0), outputEncoding, true);
     }
   };
 
@@ -674,7 +747,7 @@ function createAesGcm(encrypt, keyBytes, ivBytes, options = {}) {
       if (!finalized || !authTag) {
         throw new Error("Attempting to get auth tag in unsupported state");
       }
-      return globalThis.Buffer ? globalThis.Buffer.from(authTag) : authTag.slice();
+      return globalThis.Buffer ? globalThis.Buffer.from(authTag) : copyBytes(authTag);
     };
   } else {
     api.setAuthTag = function (tag, encoding) {
@@ -685,7 +758,7 @@ function createAesGcm(encrypt, keyBytes, ivBytes, options = {}) {
       if (!VALID_GCM_TAG_LENGTHS.has(bytes.length)) {
         throw new TypeError(`Invalid authentication tag length: ${bytes.length}`);
       }
-      expectedTag = bytes.slice();
+      expectedTag = copyBytes(bytes);
       return this;
     };
   }

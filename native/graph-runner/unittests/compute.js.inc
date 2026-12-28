@@ -110,6 +110,10 @@ R"JS((async () => {
     const slice1 = new Uint8Array(rb3d.getMappedRange());
     assert(Array.from(slice1.slice(0, 4)).join(',') === '21,22,23,24', '3d slice z=1 pixel 0');
     assert(Array.from(slice1.slice(256, 260)).join(',') === '29,30,31,32', '3d slice z=1 row 1');
+    // ASTRA-F-CPP-12: copying between distinct Z slices of the same 3D mip still overlaps the single 3D mip subresource.
+    await rejects(() => d.createCommandEncoder().copyTextureToTexture(
+      { texture: tex3d, origin: [0, 0, 0] }, { texture: tex3d, origin: [0, 0, 1] }, [2, 2, 1]
+    ), '3d same-mip copy must reject');
     rb3d.unmap(); rb3d.destroy(); tex3d.destroy();
 
     // 2D array texture with mipLevelCount = 3 and 2d-array / 2d views.
@@ -122,8 +126,36 @@ R"JS((async () => {
     assert(arrTex.depthOrArrayLayers === 3 && arrTex.mipLevelCount === 3, '2d array mip props');
     assert(!!arrTex.createView({ dimension: '2d-array', baseArrayLayer: 1, arrayLayerCount: 2, baseMipLevel: 0, mipLevelCount: 2 }), '2d-array view');
     assert(!!arrTex.createView({ dimension: '2d', baseArrayLayer: 2, arrayLayerCount: 1, baseMipLevel: 1, mipLevelCount: 1 }), 'single-layer 2d mip view');
+    // ASTRA-F-CPP-11: omitting `dimension` on a multi-layer 2D texture defaults to "2d-array" even for arrayLayerCount: 1.
+    const defaultSingleLayerView = arrTex.createView({ baseArrayLayer: 2, arrayLayerCount: 1, baseMipLevel: 1, mipLevelCount: 1 });
+    const arrBgl = d.createBindGroupLayout({
+      entries: [{ binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '2d-array' } }]
+    });
+    assert(!!d.createBindGroup({ layout: arrBgl, entries: [{ binding: 0, resource: defaultSingleLayerView }] }),
+           'single-layer default view binds as 2d-array');
     const mip1Bytes = new Uint8Array([41,42,43,44, 45,46,47,48, 49,50,51,52, 53,54,55,56]);
     d.queue.writeTexture({ texture: arrTex, mipLevel: 1, origin: [0, 0, 2] }, mip1Bytes, { bytesPerRow: 8, rowsPerImage: 2 }, [2, 2, 1]);
+    // ASTRA-F-CPP-12: copying between distinct array layers of the same mip is valid; overlapping layers reject.
+    {
+      const encLayerCopy = d.createCommandEncoder();
+      encLayerCopy.copyTextureToTexture(
+        { texture: arrTex, mipLevel: 1, origin: [0, 0, 2] },
+        { texture: arrTex, mipLevel: 1, origin: [0, 0, 0] },
+        [2, 2, 1]
+      );
+      const rbCopy = d.createBuffer({ size: 512, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      encLayerCopy.copyTextureToBuffer({ texture: arrTex, mipLevel: 1, origin: [0, 0, 0] }, { buffer: rbCopy, bytesPerRow: 256, rowsPerImage: 2 }, [2, 2, 1]);
+      d.queue.submit([encLayerCopy.finish()]);
+      await rbCopy.mapAsync(GPUMapMode.READ);
+      const copied = new Uint8Array(rbCopy.getMappedRange());
+      assert(Array.from(copied.slice(0, 4)).join(',') === '41,42,43,44', 'distinct array layer copy pixel 0');
+      rbCopy.unmap(); rbCopy.destroy();
+      await rejects(() => d.createCommandEncoder().copyTextureToTexture(
+        { texture: arrTex, mipLevel: 0, origin: [0, 0, 0] },
+        { texture: arrTex, mipLevel: 0, origin: [0, 0, 1] },
+        [4, 4, 2]
+      ), 'overlapping array layer copy must reject');
+    }
     const rbMip = d.createBuffer({ size: 512, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     const encMip = d.createCommandEncoder();
     encMip.copyTextureToBuffer({ texture: arrTex, mipLevel: 1, origin: [0, 0, 2] }, { buffer: rbMip, bytesPerRow: 256, rowsPerImage: 2 }, [2, 2, 1]);

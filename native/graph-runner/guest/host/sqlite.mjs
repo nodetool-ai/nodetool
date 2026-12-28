@@ -164,6 +164,10 @@ function validateFunctionArity(length) {
   return length;
 }
 
+function callbackKey(name, nArg) {
+  return `${name.replace(/[A-Z]/g, (c) => c.toLowerCase())}\x1f${nArg}`;
+}
+
 const cppdb = Symbol("cppdb");
 
 export default class Database {
@@ -194,10 +198,25 @@ export default class Database {
       throw new TypeError('Expected the "verbose" option to be a function');
     }
     const id = call("open", filename, readonly, fileMustExist, timeout);
+    // Use an isolated empty object as the FinalizationRegistry unregister token
+    // (never `this[cppdb]`, which holds user callbacks that may close over `this`;
+    // QuickJS strongly marks unregister tokens so passing `this[cppdb]` would
+    // root the cycle and prevent collection — ASTRA-F-CPP-3).
+    const unregisterToken = {};
     Object.defineProperty(this, cppdb, {
-      value: { id, name: filenameGiven, memory: anonymous, readonly, open: true, safe: false, verbose }
+      value: {
+        id,
+        name: filenameGiven,
+        memory: anonymous,
+        readonly,
+        open: true,
+        safe: false,
+        verbose,
+        callbacks: Object.create(null),
+        unregisterToken
+      }
     });
-    databaseFinalizer?.register(this, id, this[cppdb]);
+    databaseFinalizer?.register(this, id, unregisterToken);
   }
 
   get name() {
@@ -225,7 +244,7 @@ export default class Database {
     if (typeof sql !== "string") throw new TypeError("Expected first argument to be a string");
     const db = openDb(this);
     db.verbose?.(sql);
-    call("exec", db.id, sql);
+    call("exec", db.id, sql, db.callbacks);
     return this;
   }
 
@@ -273,7 +292,8 @@ export default class Database {
     if (db.open) {
       call("close", db.id);
       db.open = false;
-      databaseFinalizer?.unregister(db);
+      db.callbacks = Object.create(null);
+      databaseFinalizer?.unregister(db.unregisterToken);
     }
     return this;
   }
@@ -292,6 +312,7 @@ export default class Database {
     const db = openDb(this);
     const { varargs, deterministic, directOnly, safeIntegers } = parseFunctionOptions(options, db);
     const nArg = varargs ? -1 : validateFunctionArity(fn.length);
+    const key = callbackKey(name, nArg);
     const wrapped = (...args) => {
       try {
         return encodeReturn(fn(...normalizeCallbackArgs(args)));
@@ -299,7 +320,8 @@ export default class Database {
         captureCallbackError(err);
       }
     };
-    call("registerFunction", db.id, name, nArg, deterministic, directOnly, safeIntegers, wrapped);
+    call("registerFunction", db.id, name, nArg, deterministic, directOnly, safeIntegers, key);
+    db.callbacks[key] = wrapped;
     return this;
   }
   aggregate(name, options) {
@@ -320,6 +342,7 @@ export default class Database {
     const { varargs, deterministic, directOnly, safeIntegers } = parseFunctionOptions(options, db);
     const maxLen = inverse ? Math.max(step.length, inverse.length) : step.length;
     const nArg = varargs ? -1 : validateFunctionArity(Math.max(0, maxLen - 1));
+    const key = callbackKey(name, nArg);
     const slots = new Map();
     const initValue = () => (typeof start === "function" ? start() : start);
     const onStep = (slotId, ...args) => {
@@ -366,9 +389,11 @@ export default class Database {
           captureCallbackError(err);
         }
       };
-      call("registerAggregate", db.id, name, nArg, deterministic, directOnly, safeIntegers, onStep, onFinal, onValue, onInverse);
+      call("registerAggregate", db.id, name, nArg, deterministic, directOnly, safeIntegers, key, true);
+      db.callbacks[key] = { step: onStep, final: onFinal, value: onValue, inverse: onInverse };
     } else {
-      call("registerAggregate", db.id, name, nArg, deterministic, directOnly, safeIntegers, onStep, onFinal, null, null);
+      call("registerAggregate", db.id, name, nArg, deterministic, directOnly, safeIntegers, key, false);
+      db.callbacks[key] = { step: onStep, final: onFinal };
     }
     return this;
   }
@@ -462,7 +487,7 @@ class Statement {
   constructor(database, source, pragma) {
     if (typeof source !== "string") throw new TypeError("Expected first argument to be a string");
     const db = openDb(database);
-    const info = call("prepare", db.id, source, pragma);
+    const info = call("prepare", db.id, source, pragma, db.callbacks);
     this.#db = db;
     this.#id = info.id;
     this.#params = info.params;
@@ -485,7 +510,7 @@ class Statement {
   run(...args) {
     const [values, kinds] = this.#bind(args);
     this.#db.verbose?.(this.source);
-    return call("run", this.#id, values, kinds, this.#safe);
+    return call("run", this.#id, values, kinds, this.#safe, this.#db.callbacks);
   }
 
   get(...args) {
@@ -606,7 +631,7 @@ class Statement {
   #query(args, limit) {
     const [values, kinds] = this.#bind(args);
     this.#db.verbose?.(this.source);
-    const cells = call("query", this.#id, values, kinds, this.#safe, limit);
+    const cells = call("query", this.#id, values, kinds, this.#safe, limit, this.#db.callbacks);
     const columns = cells.columns;
     const width = columns.length;
     const rows = [];

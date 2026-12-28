@@ -236,6 +236,23 @@ const TYPES = {
       output_correlation: { output: { kind: "iteration", source: "__execution__", group: "stream" } }
     }
   },
+  "test.OneShotFactor": {
+    nodeType: "test.OneShotFactor",
+    propertyTypes: { factor: "int" },
+    outputs: { output: "int" },
+    supportsDynamicInputs: false,
+    descriptorDefaults: {
+      name: "OneShotFactor",
+      is_streaming_input: false,
+      is_streaming_output: false,
+      is_controlled: false,
+      is_join_node: false,
+      is_trigger: false,
+      retry_safe: false,
+      input_mode: "buffered",
+      output_correlation: {}
+    }
+  },
   "test.WaitCancel": {
     nodeType: "test.WaitCancel",
     propertyTypes: {},
@@ -296,6 +313,15 @@ globalThis.__nodetool = {
         input_mode: "streaming",
         output_correlation: { output: { kind: "iteration", source: "__execution__", group: "stream" } },
         has_run: true
+      });
+    }
+    if (n.type === "test.OneShotFactor") {
+      return JSON.stringify({
+        is_streaming_input: false,
+        is_streaming_output: false,
+        input_mode: "buffered",
+        output_correlation: {},
+        has_run: false
       });
     }
     if (n.type === "test.WaitCancel") {
@@ -434,6 +460,74 @@ void testCheckOnlyAndCanRun(const std::string& cliPath, const TempDir& dir, cons
     CHECK(res.is_object() && res.value("can_run", true) == false &&
           res.value("reason", std::string()).find("huggingface.image.Flux") != std::string::npos);
   }
+
+  // ASTRA-F-CPP-1: an admitted Python node whose type is not discovered by the
+  // worker MUST fail execution instead of being silently omitted by normalizeGraph.
+  {
+    ChildProcess proc;
+    CHECK(spawnCli({
+        cliPath, "run", "--no-daemon", "--no-gpu", "--no-media",
+        "--bundle", bundle.string(), "--graph", pyGraph.string()
+    }, proc));
+    proc.closeStdin();
+    std::string buf, line;
+    bool sawFailed = false;
+    std::string failErr;
+    while (readLineWithTimeout(proc.stdoutFd, buf, line, 15000)) {
+      const Json msg = Json::parse(line, nullptr, false);
+      if (!msg.is_object()) continue;
+      if (msg.value("type", std::string()) == "job_update" &&
+          msg.value("status", std::string()) == "failed") {
+        sawFailed = true;
+        failErr = msg.value("error", std::string());
+        break;
+      }
+    }
+    const int rc = proc.waitExit(15000);
+    CHECK(sawFailed);
+    CHECK(failErr.find("huggingface.image.Flux") != std::string::npos);
+    CHECK(rc == 1);
+  }
+}
+
+// ASTRA-F-CPP-4: update_node_properties sent immediately after launch (before
+// bundle load and before job activation) must be buffered and applied to even a
+// fast one-shot node.
+void testStartupPropertyUpdateBeforeActivation(const std::string& cliPath, const TempDir& dir, const fs::path& bundle) {
+  const fs::path graphFile = dir.path / "oneshot.json";
+  writeTextFile(graphFile, Json{
+      {"nodes", {{{"id", "n1"}, {"type", "test.OneShotFactor"}, {"properties", {{"factor", 3}}}},
+                 {{"id", "out"}, {"type", "nodetool.output.Output"}, {"properties", {{"name", "val"}}}}}},
+      {"edges", {{{"id", "e1"}, {"source", "n1"}, {"sourceHandle", "output"}, {"target", "out"}, {"targetHandle", "value"}}}}
+  }.dump());
+
+  ChildProcess proc;
+  CHECK(spawnCli({
+      cliPath, "run", "--control-stdin", "--no-daemon", "--no-gpu", "--no-media",
+      "--bundle", bundle.string(), "--graph", graphFile.string()
+  }, proc));
+  // Send the update immediately after fork/exec, before waiting for any stdout.
+  CHECK(writeAll(proc.stdinFd, "{\"type\":\"update_node_properties\",\"node_id\":\"n1\",\"properties\":{\"factor\":42}}\n"));
+  proc.closeStdin();
+
+  std::string buf, line;
+  bool saw42 = false;
+  bool sawCompleted = false;
+  while (readLineWithTimeout(proc.stdoutFd, buf, line, 15000)) {
+    const Json msg = Json::parse(line, nullptr, false);
+    if (!msg.is_object()) continue;
+    if (msg.value("type", std::string()) == "output_update" && msg.value("node_id", std::string()) == "out") {
+      if (msg.contains("value") && msg["value"] == 42) saw42 = true;
+    }
+    if (msg.value("type", std::string()) == "job_update" && msg.value("status", std::string()) == "completed") {
+      sawCompleted = true;
+      break;
+    }
+  }
+  const int rc = proc.waitExit(15000);
+  CHECK(saw42);
+  CHECK(sawCompleted);
+  CHECK(rc == 0);
 }
 
 void testControlStdinUpdateNodeProperties(const std::string& cliPath, const TempDir& dir, const fs::path& bundle) {
@@ -554,17 +648,21 @@ void testControlStdinExitOnStdinClose(const std::string& cliPath, const TempDir&
 }  // namespace
 
 int main() {
-#ifndef _WIN32
+#ifdef _WIN32
+  std::printf("SKIP: test_cli_control requires POSIX subprocess harness\n");
+  return 77;
+#else
   const std::string cliPath = GR_RUNNER_CLI_PATH;
   TempDir dir;
   const fs::path bundle = dir.path / "guest.js";
   writeTextFile(bundle, kTestGuestBundle);
 
   testCheckOnlyAndCanRun(cliPath, dir, bundle);
+  testStartupPropertyUpdateBeforeActivation(cliPath, dir, bundle);
   testControlStdinUpdateNodeProperties(cliPath, dir, bundle);
   testControlStdinCancelCommand(cliPath, dir, bundle);
   testControlStdinExitOnStdinClose(cliPath, dir, bundle);
-#endif
   std::printf("%d checks, %d failures\n", gChecks, gFailures);
-  return gFailures == 0 ? 0 : 1;
+  return (gChecks > 0 && gFailures == 0) ? 0 : 1;
+#endif
 }

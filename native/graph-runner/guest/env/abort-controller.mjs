@@ -64,11 +64,25 @@ function createAbortEvent(target) {
   };
 }
 
+const HAS_WEAK_REF = typeof WeakRef === "function";
+const DEPENDENT_CLEANUP_REGISTRY =
+  typeof FinalizationRegistry === "function"
+    ? new FinalizationRegistry((cleanups) => {
+        for (const fn of cleanups) {
+          try {
+            fn();
+          } catch {}
+        }
+      })
+    : null;
+
 export class AbortSignal {
   #aborted = false;
   #reason = undefined;
   #onabort = null;
   #listeners = new Map();
+  #dependents = new Set();
+  #sourceCleanups = null;
 
   constructor(token) {
     if (token !== INTERNAL) {
@@ -173,13 +187,57 @@ export class AbortSignal {
     return !event.defaultPrevented;
   }
 
+  #detachFromSources() {
+    if (!this.#sourceCleanups) return;
+    const cleanups = this.#sourceCleanups;
+    this.#sourceCleanups = null;
+    if (DEPENDENT_CLEANUP_REGISTRY) {
+      DEPENDENT_CLEANUP_REGISTRY.unregister(this);
+    }
+    for (const fn of cleanups) {
+      try {
+        fn();
+      } catch {}
+    }
+  }
+
+  // Mark this signal and all live transitive dependents aborted BEFORE
+  // dispatching any public "abort" events, so observer calls such as
+  // stopImmediatePropagation() can never block composite signal propagation.
+  #collectAndMarkAborted(reason, abortedOrder) {
+    if (this.#aborted) return;
+    this.#aborted = true;
+    this.#reason = reason;
+    this.#detachFromSources();
+    abortedOrder.push(this);
+
+    if (this.#dependents.size === 0) return;
+    const refs = [...this.#dependents];
+    this.#dependents.clear();
+    for (const ref of refs) {
+      const dep = HAS_WEAK_REF ? ref.deref() : ref;
+      if (dep && !dep.#aborted) {
+        dep.#collectAndMarkAborted(reason, abortedOrder);
+      }
+    }
+  }
+
+  #addDependent(ref) {
+    this.#dependents.add(ref);
+    return () => {
+      this.#dependents.delete(ref);
+    };
+  }
+
   /** @internal */
   _abort(reason) {
     if (this.#aborted) return;
-    this.#aborted = true;
-    this.#reason = reason === undefined ? createAbortError() : reason;
-    const event = createAbortEvent(this);
-    this.dispatchEvent(event);
+    const resolvedReason = reason === undefined ? createAbortError() : reason;
+    const abortedOrder = [];
+    this.#collectAndMarkAborted(resolvedReason, abortedOrder);
+    for (const signal of abortedOrder) {
+      signal.dispatchEvent(createAbortEvent(signal));
+    }
   }
 
   static abort(reason) {
@@ -206,6 +264,7 @@ export class AbortSignal {
       throw new TypeError("AbortSignal.any requires an iterable of AbortSignal objects");
     }
     const inputList = [];
+    const seen = new Set();
     for (const s of signals) {
       if (
         !s ||
@@ -215,7 +274,10 @@ export class AbortSignal {
       ) {
         throw new TypeError("AbortSignal.any received a non-AbortSignal value");
       }
-      inputList.push(s);
+      if (!seen.has(s)) {
+        seen.add(s);
+        inputList.push(s);
+      }
     }
 
     const composite = new AbortSignal(INTERNAL);
@@ -225,20 +287,29 @@ export class AbortSignal {
         return composite;
       }
     }
+    if (inputList.length === 0) return composite;
 
-    const subscriptions = [];
-    const onSourceAbort = (source) => {
-      for (const [other, fn] of subscriptions) {
-        other.removeEventListener("abort", fn);
-      }
-      subscriptions.length = 0;
-      composite._abort(source.reason);
-    };
-
+    const ref = HAS_WEAK_REF ? new WeakRef(composite) : composite;
+    const cleanups = [];
     for (const s of inputList) {
-      const fn = () => onSourceAbort(s);
-      subscriptions.push([s, fn]);
-      s.addEventListener("abort", fn, { once: true });
+      if (s instanceof AbortSignal) {
+        cleanups.push(s.#addDependent(ref));
+      } else {
+        const onForeignAbort = () => {
+          const target = HAS_WEAK_REF ? ref.deref() : ref;
+          if (!target) {
+            s.removeEventListener("abort", onForeignAbort);
+            return;
+          }
+          target._abort(s.reason);
+        };
+        s.addEventListener("abort", onForeignAbort, { once: true });
+        cleanups.push(() => s.removeEventListener("abort", onForeignAbort));
+      }
+    }
+    composite.#sourceCleanups = cleanups;
+    if (DEPENDENT_CLEANUP_REGISTRY) {
+      DEPENDENT_CLEANUP_REGISTRY.register(composite, cleanups, composite);
     }
     return composite;
   }

@@ -80,6 +80,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -733,6 +734,15 @@ public:
     state_->hookDone.wait(lock, [&] { return state_->activeHooks == 0; });
   }
 
+  // Drains any `update_node_properties` commands received before an update
+  // handler was installed (ASTRA-F-CPP-4).
+  std::deque<std::pair<std::string, std::string>> takePendingUpdates() {
+    std::lock_guard lock(state_->mutex);
+    std::deque<std::pair<std::string, std::string>> out;
+    out.swap(state_->pendingUpdates);
+    return out;
+  }
+
   void stop() {
     clearUpdateHandler();
     {
@@ -758,6 +768,7 @@ public:
 
 private:
   static constexpr size_t kMaxControlLineBytes = size_t{16} * 1024U * 1024U;
+  static constexpr size_t kMaxPendingUpdates = 4096;
 
   // Shared between ControlStdinReader and its reader thread so the thread
   // never captures a raw `this` pointer.
@@ -790,9 +801,17 @@ private:
       {
         std::lock_guard lock(mutex);
         hook = onUpdate;
-        if (hook) ++activeHooks;
+        if (!hook) {
+          if (pendingUpdates.size() < kMaxPendingUpdates) {
+            pendingUpdates.emplace_back(nodeId, propertiesJson);
+          } else {
+            std::fprintf(stderr, "WARN  | graph-runner | startup update buffer full, dropping update for %s\n",
+                         nodeId.c_str());
+          }
+          return;
+        }
+        ++activeHooks;
       }
-      if (!hook) return;
       struct ActiveGuard {
         State& st;
         ~ActiveGuard() {
@@ -810,6 +829,8 @@ private:
     int activeHooks = 0;               // guarded by mutex
     UpdateHandler onUpdate;            // guarded by mutex
     CancelHandler onCancel;            // guarded by mutex
+    // Startup property updates buffered before runOnce installs onUpdate (ASTRA-F-CPP-4).
+    std::deque<std::pair<std::string, std::string>> pendingUpdates;  // guarded by mutex
 #ifndef _WIN32
     UniquePipe wakePipe;
 #else
@@ -1415,6 +1436,33 @@ size_t peakResidentBytes() {
 }
 #endif
 
+// Applies buffered startup `update_node_properties` patches to the serialized
+// graph JSON before submission so even single-shot nodes receive them (ASTRA-F-CPP-4).
+std::string applyStartupUpdatesToGraph(const std::string& graphJson,
+                                       const std::deque<std::pair<std::string, std::string>>& updates) {
+  if (updates.empty()) return graphJson;
+  nlohmann::json parsed = nlohmann::json::parse(graphJson, nullptr, /*allow_exceptions=*/false);
+  if (!parsed.is_object() || !parsed.contains("nodes") || !parsed["nodes"].is_array()) return graphJson;
+  bool modified = false;
+  for (const auto& [nodeId, propsJson] : updates) {
+    nlohmann::json patch = nlohmann::json::parse(propsJson, nullptr, /*allow_exceptions=*/false);
+    if (!patch.is_object()) continue;
+    for (auto& node : parsed["nodes"]) {
+      if (!node.is_object() || node.value("id", std::string()) != nodeId) continue;
+      nlohmann::json& target = (node.contains("properties") && node["properties"].is_object())
+                                   ? node["properties"]
+                                   : (node.contains("data") && node["data"].is_object())
+                                         ? node["data"]
+                                         : (node["properties"] = nlohmann::json::object());
+      for (const auto& [k, v] : patch.items()) {
+        target[k] = v;
+      }
+      modified = true;
+    }
+  }
+  return modified ? parsed.dump() : graphJson;
+}
+
 // Runs one job and waits for its last message. Returns the status of its
 // first terminal job_update. Messages after that one are the job summary.
 std::string runOnce(gr::GraphRunner& runner, TerminationMonitor& monitor, ControlStdinReader* controlReader,
@@ -1428,13 +1476,43 @@ std::string runOnce(gr::GraphRunner& runner, TerminationMonitor& monitor, Contro
   bool finished = false;
   ClearHookGuard clearHook{monitor};
   monitor.setCancelHook([&runner, &jobId] { (void)runner.cancel(jobId); });
+
+  // Buffer any update_node_properties arriving during the submit() handoff window
+  // so no startup update can be dropped before the job enters the runner queue (ASTRA-F-CPP-4).
+  struct SubmitHandoff {
+    std::mutex mu;
+    bool submitted = false;
+    std::deque<std::pair<std::string, std::string>> queued;
+  } handoff;
+  std::string graphForRun = graph;
   ClearControlUpdateGuard clearControlUpdate{controlReader};
   if (controlReader) {
-    controlReader->setUpdateHandler([&runner, &jobId](const std::string& nodeId, const std::string& propertiesJson) {
-      (void)runner.updateNodeProperties(jobId, nodeId, propertiesJson);
-    });
+    // Install the handler first, then drain anything that arrived before it was installed.
+    controlReader->setUpdateHandler(
+        [&runner, &jobId, &handoff](const std::string& nodeId, const std::string& propertiesJson) {
+          {
+            std::lock_guard lock(handoff.mu);
+            if (!handoff.submitted) {
+              handoff.queued.emplace_back(nodeId, propertiesJson);
+              return;
+            }
+          }
+          if (!runner.updateNodeProperties(jobId, nodeId, propertiesJson)) {
+            std::fprintf(stderr, "WARN  | graph-runner | update_node_properties for node %s rejected (job not active)\n",
+                         nodeId.c_str());
+          }
+        });
+    std::deque<std::pair<std::string, std::string>> preUpdates = controlReader->takePendingUpdates();
+    {
+      std::lock_guard lock(handoff.mu);
+      while (!handoff.queued.empty()) {
+        preUpdates.push_back(std::move(handoff.queued.front()));
+        handoff.queued.pop_front();
+      }
+    }
+    graphForRun = applyStartupUpdatesToGraph(graph, preUpdates);
   }
-  runner.submit(jobId, workflowId, graph, params, [&](const std::string& message, bool last) {
+  runner.submit(jobId, workflowId, graphForRun, params, [&](const std::string& message, bool last) {
     bool cancelNow = false;
     {
       std::lock_guard lock(mutex);
@@ -1465,6 +1543,20 @@ std::string runOnce(gr::GraphRunner& runner, TerminationMonitor& monitor, Contro
       (void)runner.cancel(jobId);
     }
   }, triggerEvent);
+  if (controlReader) {
+    std::deque<std::pair<std::string, std::string>> inFlight;
+    {
+      std::lock_guard lock(handoff.mu);
+      handoff.submitted = true;
+      inFlight.swap(handoff.queued);
+    }
+    for (const auto& [nodeId, propertiesJson] : inFlight) {
+      if (!runner.updateNodeProperties(jobId, nodeId, propertiesJson)) {
+        std::fprintf(stderr, "WARN  | graph-runner | update_node_properties for node %s rejected (job not active)\n",
+                     nodeId.c_str());
+      }
+    }
+  }
   if (monitor.stopRequested()) (void)runner.cancel(jobId);
   std::unique_lock lock(mutex);
   done.wait(lock, [&] { return finished; });
@@ -1523,11 +1615,14 @@ int main(int argc, char** argv) {
   // child processes.
   const std::string envSidecarUrl = envVar("NODETOOL_SIDECAR_URL");
   const std::string envSidecarToken = envVar("NODETOOL_SIDECAR_TOKEN");
-  const std::string envPythonWorkerUrl = envVar("NODETOOL_WORKER_URL");
-  const std::string envPythonWorkerToken = envVar("NODETOOL_WORKER_TOKEN");
+  std::string envPythonWorkerUrl = envVar("NODETOOL_PYTHON_WORKER_URL");
+  if (envPythonWorkerUrl.empty()) envPythonWorkerUrl = envVar("NODETOOL_WORKER_URL");
+  std::string envPythonWorkerToken = envVar("NODETOOL_PYTHON_WORKER_TOKEN");
+  if (envPythonWorkerToken.empty()) envPythonWorkerToken = envVar("NODETOOL_WORKER_TOKEN");
   const std::string envPythonBridgeCmd = envVar("NODETOOL_PYTHON_BRIDGE_CMD");
   unsetEnvVar("NODETOOL_SIDECAR_TOKEN");
   unsetEnvVar("NODETOOL_SIDECAR_URL");
+  unsetEnvVar("NODETOOL_PYTHON_WORKER_TOKEN");
   unsetEnvVar("NODETOOL_WORKER_TOKEN");
 
   std::vector<std::string> cliArgs;

@@ -25,10 +25,13 @@ import {
 import {
   clearNativeCanRunCache,
   evaluateNativeGraphEligibility,
+  NativeGraphSession,
   tryCreateNativeGraphSession,
   type NativeGraphRunnerAdapter
 } from "../src/session/native-graph-session.js";
-import { initTestDb, Job, Secret } from "@nodetool-ai/models";
+import { executeRawQuery, initTestDb, Job, Secret } from "@nodetool-ai/models";
+import { findRunForSource } from "@nodetool-ai/execution";
+import type { GraphRunnerProcess } from "@nodetool-ai/native-runtime";
 import type { HydratedGraphData } from "@nodetool-ai/protocol";
 import type { ProcessingContext, Workspace } from "@nodetool-ai/runtime";
 
@@ -323,6 +326,331 @@ describe("Native graph runner eligibility & caching", () => {
     expect(second).toBeNull();
     expect(checkCanRun).toHaveBeenCalledTimes(1);
   });
+
+  it("ASTRA-F-TS-1: rejects external streaming input nodes using is_streaming_output (RealtimeAudioInput metadata)", () => {
+    const realtimeAudioGraph: HydratedGraphData = {
+      nodes: [
+        {
+          id: "audio_in",
+          type: "nodetool.input.RealtimeAudioInput",
+          name: "Realtime Audio Input",
+          properties: { name: "audio" },
+          is_streaming_input: false,
+          is_streaming_output: true,
+          is_controlled: false,
+          is_join_node: false,
+          is_trigger: false,
+          retry_safe: false
+        },
+        {
+          id: "n2",
+          type: "nodetool.text.Concat",
+          name: "Concat",
+          properties: {},
+          is_streaming_input: false,
+          is_streaming_output: false,
+          is_controlled: false,
+          is_join_node: false,
+          is_trigger: false,
+          retry_safe: false
+        }
+      ],
+      edges: [
+        {
+          id: "e1",
+          source: "audio_in",
+          sourceHandle: "audio",
+          target: "n2",
+          targetHandle: "a",
+          edge_type: "data"
+        }
+      ]
+    };
+
+    expect(
+      evaluateNativeGraphEligibility({
+        graph: realtimeAudioGraph,
+        context: fakeCtx,
+        workspace: null,
+        env: {},
+        adapter: availableAdapter
+      })
+    ).toEqual({ eligible: false, reason: "streaming_input_node" });
+  });
+
+  it("ASTRA-F-TS-18: gates workspace-dependent graphs across null, local, and virtual workspaces", () => {
+    const fileGraph: HydratedGraphData = {
+      nodes: [
+        {
+          id: "save1",
+          type: "nodetool.text.SaveText",
+          name: "Save Text",
+          properties: { filename: "out.txt" },
+          is_streaming_input: false,
+          is_streaming_output: false,
+          is_controlled: false,
+          is_join_node: false,
+          is_trigger: false,
+          retry_safe: false
+        }
+      ],
+      edges: []
+    };
+
+    expect(
+      evaluateNativeGraphEligibility({
+        graph: fileGraph,
+        context: fakeCtx,
+        workspace: null,
+        env: {},
+        adapter: availableAdapter
+      })
+    ).toEqual({ eligible: false, reason: "no_workspace" });
+
+    expect(
+      evaluateNativeGraphEligibility({
+        graph: fileGraph,
+        context: fakeCtx,
+        workspace: { localDir: "/tmp/local-project" } as unknown as Workspace,
+        env: {},
+        adapter: availableAdapter
+      })
+    ).toMatchObject({ eligible: true });
+
+    expect(
+      evaluateNativeGraphEligibility({
+        graph: fileGraph,
+        context: fakeCtx,
+        workspace: { localDir: null } as unknown as Workspace,
+        env: {},
+        adapter: availableAdapter
+      })
+    ).toEqual({ eligible: false, reason: "virtual_workspace" });
+  });
+
+  it("ASTRA-F-TS-10: invalidates can-run cache when sidecar config or binary/bundle identity changes", async () => {
+    const dir = await makeTempDir("ws-cache-key-");
+    const runner = join(dir, "nodetool-graph-runner");
+    const guest = join(dir, "guest.js");
+    await writeFile(runner, "v1", "utf8");
+    await writeFile(guest, "bundle-v1", "utf8");
+
+    const checkCanRun = vi.fn(async () => ({ canRun: false, reason: "no sidecar" }));
+    const adapter: NativeGraphRunnerAdapter = {
+      resolveRuntime: () => ({ binary: runner, guestBundle: guest }),
+      isAvailable: () => true,
+      checkCanRun,
+      startRun: vi.fn()
+    };
+
+    const baseOpts = {
+      graph: simpleGraph,
+      context: fakeCtx,
+      workspace: null,
+      userId: "1",
+      jobId: "k1",
+      workflowId: "wf",
+      projectId: null,
+      params: {},
+      adapter
+    };
+
+    await tryCreateNativeGraphSession({ ...baseOpts, env: {} });
+    expect(checkCanRun).toHaveBeenCalledTimes(1);
+
+    // Same env and files hits cache
+    await tryCreateNativeGraphSession({ ...baseOpts, jobId: "k2", env: {} });
+    expect(checkCanRun).toHaveBeenCalledTimes(1);
+
+    // Enabling sidecar URL misses cache
+    await tryCreateNativeGraphSession({
+      ...baseOpts,
+      jobId: "k3",
+      env: { NODETOOL_SIDECAR_URL: "http://127.0.0.1:9999" }
+    });
+    expect(checkCanRun).toHaveBeenCalledTimes(2);
+
+    // Replacing executable content at the same path misses cache
+    await writeFile(runner, "v2-replaced-binary-content", "utf8");
+    await tryCreateNativeGraphSession({ ...baseOpts, jobId: "k4", env: {} });
+    expect(checkCanRun).toHaveBeenCalledTimes(3);
+
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("ASTRA-F-TS-11: deduplicates concurrent can-run probes and cancels individual waiters independently", async () => {
+    let resolveProbe: ((res: { canRun: boolean; reason: string }) => void) | undefined;
+    let probeSignalAborted = false;
+    const checkCanRun = vi.fn(
+      (opts: { signal?: AbortSignal }) =>
+        new Promise<{ canRun: boolean; reason: string }>((resolve) => {
+          opts.signal?.addEventListener("abort", () => {
+            probeSignalAborted = true;
+          });
+          resolveProbe = resolve;
+        })
+    );
+    const adapter: NativeGraphRunnerAdapter = {
+      ...availableAdapter,
+      checkCanRun
+    };
+
+    const ac1 = new AbortController();
+    const ac2 = new AbortController();
+
+    const p1 = tryCreateNativeGraphSession({
+      graph: simpleGraph,
+      context: fakeCtx,
+      workspace: null,
+      userId: "1",
+      jobId: "dedupe-1",
+      workflowId: "wf",
+      projectId: null,
+      params: {},
+      env: {},
+      signal: ac1.signal,
+      adapter
+    });
+    const p2 = tryCreateNativeGraphSession({
+      graph: simpleGraph,
+      context: fakeCtx,
+      workspace: null,
+      userId: "1",
+      jobId: "dedupe-2",
+      workflowId: "wf",
+      projectId: null,
+      params: {},
+      env: {},
+      signal: ac2.signal,
+      adapter
+    });
+
+    await waitForCondition(() => checkCanRun.mock.calls.length === 1);
+    expect(checkCanRun).toHaveBeenCalledTimes(1);
+
+    // Cancel only waiter 1; the shared probe must remain alive for waiter 2
+    ac1.abort();
+    await expect(p1).rejects.toMatchObject({ name: "AbortError" });
+    expect(probeSignalAborted).toBe(false);
+
+    resolveProbe?.({ canRun: false, reason: "ineligible" });
+    expect(await p2).toBeNull();
+    expect(checkCanRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("ASTRA-F-TS-4: aborts during suspended secret collection without ever invoking startRun", async () => {
+    await initTestDb();
+    await Secret.upsert({
+      userId: "1",
+      key: "SUSPENDED_SECRET",
+      value: "top-secret-value"
+    });
+
+    let secretLookupStarted: (() => void) | undefined;
+    const lookupStartedPromise = new Promise<void>((resolve) => {
+      secretLookupStarted = resolve;
+    });
+    const suspendedCtx = {
+      hasProviderResolver: false,
+      modelInterfaces: {},
+      getSecret: vi.fn(
+        () =>
+          new Promise<string | null>(() => {
+            secretLookupStarted?.();
+          })
+      ),
+      postMessage: () => {},
+      cleanupHostScratch: async () => {}
+    } as unknown as ProcessingContext;
+
+    const startRun = vi.fn();
+    const adapter: NativeGraphRunnerAdapter = {
+      ...availableAdapter,
+      checkCanRun: vi.fn(async () => ({ canRun: true, reason: "" })),
+      startRun
+    };
+
+    const ac = new AbortController();
+    const creation = tryCreateNativeGraphSession({
+      graph: simpleGraph,
+      context: suspendedCtx,
+      workspace: null,
+      userId: "1",
+      jobId: "cancel-secret-1",
+      workflowId: "wf",
+      projectId: null,
+      params: {},
+      env: {},
+      signal: ac.signal,
+      adapter
+    });
+
+    await lookupStartedPromise;
+    ac.abort();
+
+    await expect(creation).rejects.toMatchObject({ name: "AbortError" });
+    expect(startRun).not.toHaveBeenCalled();
+  });
+
+  it("ASTRA-F-TS-19: runs host scratch cleanup independently even if workspace scratch cleanup throws", async () => {
+    const cleanupHostScratch = vi.fn(async () => {});
+    const ctx = {
+      workspace: {
+        cleanupScratch: vi.fn(async () => {
+          throw new Error("workspace cleanup failed");
+        })
+      },
+      cleanupHostScratch,
+      postMessage: () => {},
+      hasMessages: () => false
+    } as unknown as ProcessingContext;
+
+    const fakeHandle: GraphRunnerProcess = {
+      pid: 123,
+      binary: "/bin/runner",
+      guestBundle: "/bin/guest.js",
+      args: ["run"],
+      result: Promise.resolve({
+        status: "completed",
+        exitCode: 0,
+        signal: null,
+        outputs: {},
+        error: null,
+        messages: [],
+        stderr: "",
+        binary: "/bin/runner",
+        guestBundle: "/bin/guest.js"
+      }),
+      updateNodeProperties: () => false,
+      sendCancel: () => false,
+      pauseOutput: () => {},
+      resumeOutput: () => {},
+      cancel: async () => {}
+    };
+
+    const adapter: NativeGraphRunnerAdapter = {
+      ...availableAdapter,
+      checkCanRun: vi.fn(async () => ({ canRun: true, reason: "" })),
+      startRun: vi.fn(async () => fakeHandle)
+    };
+
+    const nativeSession = await tryCreateNativeGraphSession({
+      graph: simpleGraph,
+      context: ctx,
+      workspace: null,
+      userId: "1",
+      jobId: "scratch-indep-1",
+      workflowId: null,
+      projectId: null,
+      params: {},
+      env: {},
+      adapter
+    });
+    expect(nativeSession).toBeInstanceOf(NativeGraphSession);
+    const res = await nativeSession!.result;
+    expect(res.status).toBe("completed");
+    expect(cleanupHostScratch).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe.skipIf(process.platform === "win32")(
@@ -454,6 +782,7 @@ describe.skipIf(process.platform === "win32")(
       );
 
       // Push live parameter change over WebSocket command router.
+      // Native --control-stdin distinguishes queued from synchronously applied.
       const updateReply = await session.commands.handle(
         "update_node_properties",
         {
@@ -462,7 +791,18 @@ describe.skipIf(process.platform === "win32")(
           properties: { frequency: 880 }
         }
       );
-      expect(updateReply).toEqual({ applied: true });
+      expect(updateReply).toEqual({ applied: false, queued: true });
+
+      // Unknown node_id must be rejected without writing to stdin.
+      const unknownReply = await session.commands.handle(
+        "update_node_properties",
+        {
+          job_id: "job-native-ok",
+          node_id: "nonexistent-node",
+          properties: { frequency: 100 }
+        }
+      );
+      expect(unknownReply).toEqual({ applied: false, queued: false });
 
       await waitForCondition(() =>
         decodeAll(ws).some(
@@ -729,7 +1069,9 @@ describe.skipIf(process.platform === "win32")(
         };
         const graphPath = flag("--graph");
         const secretsPath = flag("--secrets");
-        const pyToken = flag("--python-worker-token");
+        const argvPyToken = flag("--python-worker-token");
+        const envPyToken = process.env.NODETOOL_PYTHON_WORKER_TOKEN || null;
+        const envSidecarToken = process.env.NODETOOL_SIDECAR_TOKEN || null;
         const secretsObj = secretsPath ? JSON.parse(fs.readFileSync(secretsPath, "utf8")) : {};
         fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
           graphPath,
@@ -737,10 +1079,11 @@ describe.skipIf(process.platform === "win32")(
           graphMode: graphPath ? (fs.statSync(graphPath).mode & 0o777) : null,
           secretsMode: secretsPath ? (fs.statSync(secretsPath).mode & 0o777) : null,
           hasSecretKey: secretsObj.OPENAI_API_KEY === ${JSON.stringify(apiSecretValue)},
-          hasPyToken: pyToken === ${JSON.stringify(pythonTokenValue)}
+          hasArgvPyToken: argvPyToken !== null,
+          hasEnvPyToken: envPyToken === ${JSON.stringify(pythonTokenValue)}
         }));
         const jobId = flag("--job-id") || "job";
-        const leakedErr = "Auth failure key=" + secretsObj.OPENAI_API_KEY + " token=" + pyToken;
+        const leakedErr = "Auth failure key=" + secretsObj.OPENAI_API_KEY + " token=" + envPyToken + " sidecar=" + envSidecarToken;
         process.stderr.write("stderr leak: " + leakedErr + "\\n");
         process.stdout.write(JSON.stringify({ type: "job_update", status: "running", job_id: jobId }) + "\\n");
         process.stdout.write(JSON.stringify({
@@ -750,6 +1093,11 @@ describe.skipIf(process.platform === "win32")(
           node_type: "nodetool.llm.Generate",
           status: "error",
           error: leakedErr,
+          error_detail: {
+            code: "provider_auth",
+            provider: "openai",
+            nested: { hint: "bad token " + envSidecarToken }
+          },
           job_id: jobId
         }) + "\\n");
         process.stdout.write(JSON.stringify({
@@ -761,11 +1109,13 @@ describe.skipIf(process.platform === "win32")(
         process.exit(1);
       `);
 
+      const sidecarTokenValue = "sidecar-secret-token-778899";
       setEnv("NODETOOL_GRAPH_RUNNER_PATH", stub.runner);
       setEnv("NODETOOL_GUEST_BUNDLE", stub.guest);
       setEnv("NODETOOL_NATIVE_GRAPH_RUNNER", undefined);
       setEnv("NODETOOL_PYTHON_WORKER_URL", "wss://worker.local/ws");
       setEnv("NODETOOL_PYTHON_WORKER_TOKEN", pythonTokenValue);
+      setEnv("NODETOOL_SIDECAR_TOKEN", sidecarTokenValue);
 
       session = new WebSocketClientSession({
         resolveExecutor: () => ({
@@ -797,23 +1147,26 @@ describe.skipIf(process.platform === "win32")(
         graphMode: number;
         secretsMode: number;
         hasSecretKey: boolean;
-        hasPyToken: boolean;
+        hasArgvPyToken: boolean;
+        hasEnvPyToken: boolean;
       };
       expect(meta.graphMode).toBe(0o600);
       expect(meta.secretsMode).toBe(0o600);
       expect(meta.hasSecretKey).toBe(true);
-      expect(meta.hasPyToken).toBe(true);
+      expect(meta.hasArgvPyToken).toBe(false);
+      expect(meta.hasEnvPyToken).toBe(true);
 
       // Temp files and temp dir must be removed after failure.
       expect(existsSync(meta.graphPath)).toBe(false);
       expect(existsSync(meta.secretsPath)).toBe(false);
       expect(existsSync(dirname(meta.graphPath))).toBe(false);
 
-      // Outbound WS frames must never leak secrets or pythonWorkerToken.
+      // Outbound WS frames must never leak secrets, pythonWorkerToken, or sidecarToken (even in nested error_detail).
       const serializedFrames = JSON.stringify(decodeAll(ws));
       expect(serializedFrames).toContain("[REDACTED]");
       expect(serializedFrames).not.toContain(apiSecretValue);
       expect(serializedFrames).not.toContain(pythonTokenValue);
+      expect(serializedFrames).not.toContain(sidecarTokenValue);
 
       // Persisted jobs.error must be failed and fully redacted.
       const persisted = await Job.get<Job>("job-native-secret-err");
@@ -821,6 +1174,481 @@ describe.skipIf(process.platform === "win32")(
       expect(persisted?.error).toContain("[REDACTED]");
       expect(persisted?.error).not.toContain(apiSecretValue);
       expect(persisted?.error).not.toContain(pythonTokenValue);
+      expect(persisted?.error).not.toContain(sidecarTokenValue);
+    });
+
+    it("ASTRA-F-TS-2: decodes tagged native image/audio bytes for WebSocket asset normalization and persistence", async () => {
+      // Minimal valid 1x1 PNG bytes
+      const pngBytes = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
+        "base64"
+      );
+      const stub = await createStubGraphRunner(`
+        const args = process.argv.slice(2);
+        if (args.includes("--check-only")) {
+          process.stdout.write(JSON.stringify({ can_run: true, reason: "" }) + "\\n");
+          process.exit(0);
+        }
+        const jobIdx = args.indexOf("--job-id");
+        const jobId = jobIdx >= 0 ? args[jobIdx + 1] : "job";
+        const pngB64 = ${JSON.stringify(pngBytes.toString("base64"))};
+        process.stdout.write(JSON.stringify({ type: "job_update", status: "running", job_id: jobId }) + "\\n");
+        process.stdout.write(JSON.stringify({
+          type: "output_update",
+          node_id: "out1",
+          node_name: "img",
+          output_name: "output",
+          output_type: "image",
+          value: { type: "image", data: { __bytes__: pngB64 } },
+          metadata: {},
+          job_id: jobId
+        }) + "\\n");
+        process.stdout.write(JSON.stringify({
+          type: "job_update",
+          status: "completed",
+          job_id: jobId,
+          result: {
+            outputs: {
+              img: [{ type: "image", data: { __bytes__: pngB64 } }]
+            }
+          }
+        }) + "\\n");
+        process.exit(0);
+      `);
+
+      setEnv("NODETOOL_GRAPH_RUNNER_PATH", stub.runner);
+      setEnv("NODETOOL_GUEST_BUNDLE", stub.guest);
+      setEnv("NODETOOL_NATIVE_GRAPH_RUNNER", undefined);
+
+      session = new WebSocketClientSession({
+        resolveExecutor: () => ({
+          async process() {
+            throw new Error("TS runner should not run");
+          }
+        })
+      });
+      await session.connect(ws);
+
+      await session.jobs.runJob({
+        job_id: "job-native-binary",
+        workflow_id: "wf-native-binary",
+        graph: {
+          nodes: [
+            { id: "n1", type: "nodetool.image.Blank", name: "Blank", data: {} },
+            { id: "out1", type: "nodetool.output.ImageOutput", name: "img", data: { name: "img" } }
+          ],
+          edges: [
+            { id: "e1", source: "n1", sourceHandle: "output", target: "out1", targetHandle: "value" }
+          ]
+        }
+      });
+
+      await waitForCondition(() => !session.jobs.hasActiveJob("job-native-binary"));
+
+      const frames = decodeAll(ws);
+      const outputFrame = frames.find((m) => m.type === "output_update") as
+        | { value?: { uri?: string; data?: unknown } }
+        | undefined;
+      expect(outputFrame?.value?.uri).toBeTruthy();
+      expect(outputFrame?.value?.uri).toMatch(/^(\/api\/storage\/|data:image\/png;base64,)/);
+
+      const terminal = frames.find(
+        (m) => m.type === "job_update" && m.status === "completed"
+      ) as { result?: { outputs?: { img?: Array<{ uri?: string }> } } } | undefined;
+      expect(terminal?.result?.outputs?.img?.[0]?.uri).toMatch(
+        /^(\/api\/storage\/|data:image\/png;base64,)/
+      );
+
+      const persisted = await Job.get<Job>("job-native-binary");
+      expect(persisted?.status).toBe("completed");
+      const persistedImg = (
+        persisted?.runOutputs()?.["img"] as Array<Record<string, unknown>> | undefined
+      )?.[0];
+      expect(persistedImg?.["uri"]).toBeTruthy();
+      expect(persistedImg?.["data"]).toBeUndefined();
+    });
+
+    it("ASTRA-F-TS-3 & ASTRA-F-TS-17: runs shared preflight before native execution and settles workflow trace on failure", async () => {
+      const markerDir = await makeTempDir("ws-native-preflight-");
+      const markerFile = join(markerDir, "native-ran.txt");
+      const stub = await createStubGraphRunner(`
+        const fs = require("node:fs");
+        fs.writeFileSync(${JSON.stringify(markerFile)}, "ran");
+        process.stdout.write(JSON.stringify({ can_run: true, reason: "" }) + "\\n");
+        process.exit(0);
+      `);
+
+      setEnv("NODETOOL_GRAPH_RUNNER_PATH", stub.runner);
+      setEnv("NODETOOL_GUEST_BUNDLE", stub.guest);
+      setEnv("NODETOOL_NATIVE_GRAPH_RUNNER", undefined);
+
+      const upstreamSpy = vi.fn(async () => ({ output: "upstream-ran" }));
+      session = new WebSocketClientSession({
+        resolveExecutor: () => ({ process: upstreamSpy })
+      });
+      await session.connect(ws);
+
+      await session.jobs.runJob({
+        job_id: "job-preflight-refused",
+        workflow_id: "wf-preflight",
+        graph: {
+          nodes: [
+            { id: "n1", type: "nodetool.text.Concat", name: "Upstream", data: {} },
+            {
+              id: "n2",
+              type: "nodetool.image.TextToImage",
+              name: "Gen",
+              data: {
+                model: {
+                  type: "image_model",
+                  provider: "nonexistent_provider_xyz",
+                  id: "fake-model-id"
+                }
+              }
+            }
+          ],
+          edges: [
+            { id: "e1", source: "n1", sourceHandle: "output", target: "n2", targetHandle: "prompt" }
+          ]
+        }
+      });
+
+      await waitForCondition(() =>
+        decodeAll(ws).some(
+          (m) => m.type === "job_update" && m.status === "failed"
+        )
+      );
+
+      expect(upstreamSpy).not.toHaveBeenCalled();
+      expect(existsSync(markerFile)).toBe(false);
+
+      const persisted = await Job.get<Job>("job-preflight-refused");
+      expect(persisted?.status).toBe("failed");
+
+      // Registered workflow trace must be settled as failed (not left running).
+      const runTrace = await findRunForSource("1", "workflow", "job-preflight-refused");
+      expect(runTrace).not.toBeNull();
+      expect(runTrace?.status).toBe("failed");
+    });
+
+    it("ASTRA-F-TS-7: records provider cost ledger entries for native runs (including after cancellation)", async () => {
+      const stub = await createStubGraphRunner(`
+        const readline = require("node:readline");
+        const args = process.argv.slice(2);
+        if (args.includes("--check-only")) {
+          process.stdout.write(JSON.stringify({ can_run: true, reason: "" }) + "\\n");
+          process.exit(0);
+        }
+        const jobIdx = args.indexOf("--job-id");
+        const jobId = jobIdx >= 0 ? args[jobIdx + 1] : "job";
+        process.stdout.write(JSON.stringify({ type: "job_update", status: "running", job_id: jobId }) + "\\n");
+        process.stdout.write(JSON.stringify({
+          type: "node_update",
+          node_id: "n1",
+          node_name: "PaidGen",
+          node_type: "nodetool.image.TextToImage",
+          status: "completed",
+          provider_cost: {
+            provider: "fal",
+            amount: 0.04,
+            unit: "USD",
+            model: "fal-ai/flux/schnell",
+            currency: "USD"
+          },
+          job_id: jobId
+        }) + "\\n");
+        const rl = readline.createInterface({ input: process.stdin });
+        rl.on("line", (line) => {
+          const cmd = JSON.parse(line);
+          if (cmd.type === "cancel") {
+            process.stdout.write(JSON.stringify({ type: "job_update", status: "cancelled", job_id: jobId }) + "\\n");
+            process.exit(1);
+          }
+        });
+      `);
+
+      setEnv("NODETOOL_GRAPH_RUNNER_PATH", stub.runner);
+      setEnv("NODETOOL_GUEST_BUNDLE", stub.guest);
+      setEnv("NODETOOL_NATIVE_GRAPH_RUNNER", undefined);
+
+      session = new WebSocketClientSession({
+        resolveExecutor: () => ({
+          async process() {
+            throw new Error("TS runner should not run");
+          }
+        })
+      });
+      await session.connect(ws);
+
+      await session.jobs.runJob({
+        job_id: "job-native-cost-cancel",
+        workflow_id: "wf-native-cost",
+        graph: {
+          nodes: [
+            { id: "n1", type: "nodetool.image.TextToImage", name: "PaidGen", data: {} }
+          ],
+          edges: []
+        }
+      });
+
+      await waitForCondition(() =>
+        decodeAll(ws).some(
+          (m) => m.type === "node_update" && m.node_id === "n1" && m.status === "completed"
+        )
+      );
+
+      await session.jobs.cancelJob("job-native-cost-cancel", "wf-native-cost");
+      await waitForCondition(() => !session.jobs.hasActiveJob("job-native-cost-cancel"));
+
+      const persisted = await Job.get<Job>("job-native-cost-cancel");
+      expect(persisted?.status).toBe("cancelled");
+      expect(persisted?.cost).toBeCloseTo(0.04, 6);
+
+      // Cost ledger row must have been written via attachRunCostLedger and settled before completion.
+      const ledgerRows = await executeRawQuery(
+        "SELECT provider, cost FROM nodetool_predictions WHERE user_id = ? AND provider = ?",
+        ["1", "fal"]
+      );
+      expect(ledgerRows.rows.length).toBeGreaterThanOrEqual(1);
+      expect(Number(ledgerRows.rows[0]?.["cost"])).toBeCloseTo(0.04, 6);
+    });
+
+    it("ASTRA-F-TS-9: falls back to TypeScript ExecutionSession when native spawn fails asynchronously with ENOENT", async () => {
+      const dir = await makeTempDir("ws-native-enoent-");
+      const missingBinary = join(dir, "vanished-runner");
+      const guest = join(dir, "guest.js");
+      await writeFile(guest, "// stub\n", "utf8");
+
+      // Create the runner for the initial probe, then remove it right after check-only!
+      await writeFile(
+        missingBinary,
+        `#!${process.execPath}\nconst fs = require("node:fs");\nprocess.stdout.write(JSON.stringify({ can_run: true, reason: "" }) + "\\n");\nfs.unlinkSync(${JSON.stringify(missingBinary)});\nprocess.exit(0);\n`,
+        { encoding: "utf8", mode: 0o755 }
+      );
+      await chmod(missingBinary, 0o755);
+
+      setEnv("NODETOOL_GRAPH_RUNNER_PATH", missingBinary);
+      setEnv("NODETOOL_GUEST_BUNDLE", guest);
+      setEnv("NODETOOL_NATIVE_GRAPH_RUNNER", undefined);
+
+      const tsExecutorSpy = vi.fn(async () => ({ output: "ts-fallback-after-enoent" }));
+      session = new WebSocketClientSession({
+        resolveExecutor: () => ({ process: tsExecutorSpy })
+      });
+      await session.connect(ws);
+
+      await session.jobs.runJob({
+        job_id: "job-enoent-fallback",
+        workflow_id: "wf-enoent",
+        graph: {
+          nodes: [{ id: "n1", type: "nodetool.text.Concat", name: "Concat", data: {} }],
+          edges: []
+        }
+      });
+
+      await waitForCondition(() => !session.jobs.hasActiveJob("job-enoent-fallback"));
+      expect(tsExecutorSpy).toHaveBeenCalledTimes(1);
+      const persisted = await Job.get<Job>("job-enoent-fallback");
+      expect(persisted?.status).toBe("completed");
+    });
+
+    it("ASTRA-F-TS-13 & ASTRA-F-TS-14: preserves validation_issues/error_code on terminal frame and stamps authoritative workflow_id=null on inline runs", async () => {
+      const stub = await createStubGraphRunner(`
+        const args = process.argv.slice(2);
+        if (args.includes("--check-only")) {
+          process.stdout.write(JSON.stringify({ can_run: true, reason: "" }) + "\\n");
+          process.exit(0);
+        }
+        const jobIdx = args.indexOf("--job-id");
+        const jobId = jobIdx >= 0 ? args[jobIdx + 1] : "job";
+        // Simulate C++ CLI default workflow_id="wf" for inline runs AND a foreign job_id frame
+        process.stdout.write(JSON.stringify({ type: "job_update", status: "running", job_id: jobId, workflow_id: "wf" }) + "\\n");
+        process.stdout.write(JSON.stringify({ type: "node_update", node_id: "n1", status: "running", job_id: "foreign-job-id", workflow_id: "wf" }) + "\\n");
+        process.stdout.write(JSON.stringify({ type: "node_update", node_id: "n1", status: "running", job_id: jobId, workflow_id: "wf" }) + "\\n");
+        process.stdout.write(JSON.stringify({
+          type: "job_update",
+          status: "failed",
+          job_id: jobId,
+          workflow_id: "wf",
+          error: "Validation failed",
+          error_code: "validation_error",
+          validation_issues: [
+            { node_id: "n1", node_type: "nodetool.text.Concat", property: "a", message: "is required" }
+          ]
+        }) + "\\n");
+        process.exit(1);
+      `);
+
+      setEnv("NODETOOL_GRAPH_RUNNER_PATH", stub.runner);
+      setEnv("NODETOOL_GUEST_BUNDLE", stub.guest);
+      setEnv("NODETOOL_NATIVE_GRAPH_RUNNER", undefined);
+
+      session = new WebSocketClientSession({
+        resolveExecutor: () => ({
+          async process() {
+            throw new Error("TS runner should not run");
+          }
+        })
+      });
+      await session.connect(ws);
+
+      // Inline run with NO workflow_id
+      await session.jobs.runJob({
+        job_id: "job-inline-validation",
+        graph: {
+          nodes: [{ id: "n1", type: "nodetool.text.Concat", name: "Concat", data: {} }],
+          edges: []
+        }
+      });
+
+      await waitForCondition(() => !session.jobs.hasActiveJob("job-inline-validation"));
+
+      const frames = decodeAll(ws);
+      // Foreign job_id frame must have been dropped.
+      expect(frames.some((m) => m.job_id === "foreign-job-id")).toBe(false);
+
+      // Every frame for this inline job must carry workflow_id: null (never "wf").
+      const jobFrames = frames.filter((m) => m.job_id === "job-inline-validation");
+      expect(jobFrames.length).toBeGreaterThanOrEqual(2);
+      for (const frame of jobFrames) {
+        expect(frame.workflow_id).toBeNull();
+      }
+
+      // Single terminal failure frame preserves validation_issues and error_code.
+      const failedFrames = jobFrames.filter(
+        (m) => m.type === "job_update" && m.status === "failed"
+      );
+      expect(failedFrames).toHaveLength(1);
+      expect(failedFrames[0]?.error_code).toBe("validation_error");
+      expect(failedFrames[0]?.validation_issues).toEqual([
+        {
+          node_id: "n1",
+          node_type: "nodetool.text.Concat",
+          property: "a",
+          message: "is required"
+        }
+      ]);
+    });
+
+    it("ASTRA-F-TS-5: superseded execution cannot overwrite replacement job row or active-job entry", async () => {
+      setEnv("NODETOOL_NATIVE_GRAPH_RUNNER", "0");
+
+      let releaseFirst: (() => void) | undefined;
+      let firstStarted: (() => void) | undefined;
+      const firstStartedPromise = new Promise<void>((resolve) => {
+        firstStarted = resolve;
+      });
+      let secondStarted: (() => void) | undefined;
+      const secondStartedPromise = new Promise<void>((resolve) => {
+        secondStarted = resolve;
+      });
+      let releaseSecond: (() => void) | undefined;
+
+      let callCount = 0;
+      const execFn = vi.fn(async () => {
+        callCount += 1;
+        if (callCount === 1) {
+          firstStarted?.();
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+          return { output: "from-first" };
+        }
+        secondStarted?.();
+        await new Promise<void>((resolve) => {
+          releaseSecond = resolve;
+        });
+        return { output: "from-second" };
+      });
+
+      session = new WebSocketClientSession({
+        resolveExecutor: () => ({ process: execFn })
+      });
+      await session.connect(ws);
+
+      const graph = {
+        nodes: [{ id: "n1", type: "nodetool.text.Concat", name: "Concat", data: {} }],
+        edges: []
+      };
+
+      // Start execution A under shared job_id
+      await session.jobs.runJob({
+        job_id: "shared-reopen-job",
+        workflow_id: "wf-reopen",
+        concurrent: true,
+        graph
+      });
+      await firstStartedPromise;
+
+      // Start replacement execution B with the SAME job_id (reopens registry + activeJobs)
+      await session.jobs.runJob({
+        job_id: "shared-reopen-job",
+        workflow_id: "wf-reopen",
+        concurrent: true,
+        graph
+      });
+      await secondStartedPromise;
+
+      // Let execution A finish its asynchronous teardown while B is still running!
+      releaseFirst?.();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+
+      // B must STILL be registered in activeJobs and its DB row must STILL be running!
+      expect(session.jobs.hasActiveJob("shared-reopen-job")).toBe(true);
+      const midRow = await Job.get<Job>("shared-reopen-job");
+      expect(midRow?.status).toBe("running");
+
+      // Now let B complete; its completed status must persist cleanly!
+      releaseSecond?.();
+      await waitForCondition(() => !session.jobs.hasActiveJob("shared-reopen-job"));
+
+      const finalRow = await Job.get<Job>("shared-reopen-job");
+      expect(finalRow?.status).toBe("completed");
+    });
+
+    it("ASTRA-F-TS-17: settles registered workflow trace when cancelled during native capability probe", async () => {
+      const stub = await createStubGraphRunner(`
+        // Hang during --check-only until killed by abort
+        setInterval(() => {}, 1000);
+      `);
+
+      setEnv("NODETOOL_GRAPH_RUNNER_PATH", stub.runner);
+      setEnv("NODETOOL_GUEST_BUNDLE", stub.guest);
+      setEnv("NODETOOL_NATIVE_GRAPH_RUNNER", undefined);
+
+      session = new WebSocketClientSession({
+        resolveExecutor: () => ({
+          async process() {
+            throw new Error("should not execute");
+          }
+        })
+      });
+      await session.connect(ws);
+
+      const runPromise = session.jobs.runJob({
+        job_id: "job-cancel-during-probe",
+        workflow_id: "wf-cancel-probe",
+        graph: {
+          nodes: [{ id: "n1", type: "nodetool.text.Concat", name: "Concat", data: {} }],
+          edges: []
+        }
+      });
+
+      // Wait until the DB job row exists (probing has started), then cancel it.
+      const deadline = Date.now() + 5_000;
+      while (Date.now() < deadline) {
+        if ((await Job.get<Job>("job-cancel-during-probe")) !== null) break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+      await session.jobs.cancelJob("job-cancel-during-probe", "wf-cancel-probe");
+      await runPromise;
+
+      const persisted = await Job.get<Job>("job-cancel-during-probe");
+      expect(persisted?.status).toBe("cancelled");
+
+      const runTrace = await findRunForSource("1", "workflow", "job-cancel-during-probe");
+      expect(runTrace).not.toBeNull();
+      expect(runTrace?.status).toBe("cancelled");
     });
   }
 );

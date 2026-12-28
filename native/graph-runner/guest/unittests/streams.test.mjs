@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import {
   ByteLengthQueuingStrategy,
   CountQueuingStrategy,
@@ -10,6 +14,8 @@ import {
   WritableStream,
   installStreams
 } from "../env/streams.mjs";
+
+const guestDir = dirname(dirname(fileURLToPath(import.meta.url)));
 
 test("ReadableStream -> TransformStream -> WritableStream pipeline", async () => {
   const readable = new ReadableStream(
@@ -110,4 +116,45 @@ test("installStreams installs Web Streams globals on target", () => {
   ]) {
     assert.equal(typeof target[name], "function", `missing ${name}`);
   }
+});
+
+test("ASTRA-F-GUEST-11: bundled env/streams initializes AbortController before web-streams-polyfill so controller.signal works", async () => {
+  const result = await build({
+    entryPoints: [join(guestDir, "env", "streams.mjs")],
+    bundle: true,
+    format: "iife",
+    globalName: "__StreamsMod",
+    platform: "browser",
+    write: false
+  });
+  const code = result.outputFiles[0].text;
+  // Fresh VM realm WITHOUT preinstalled AbortController / AbortSignal (like QuickJS).
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    queueMicrotask,
+    TextEncoder,
+    TextDecoder,
+    DOMException
+  };
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(code, ctx);
+  assert.equal(typeof sandbox.AbortController, "function");
+  assert.equal(typeof sandbox.AbortSignal, "function");
+
+  const signalCheck = vm.runInContext(
+    `(() => {
+      let seenSignal = null;
+      const ws = new __StreamsMod.WritableStream({
+        start(controller) {
+          seenSignal = controller.signal;
+        }
+      });
+      return Boolean(seenSignal && seenSignal.aborted === false);
+    })()`,
+    ctx
+  );
+  assert.equal(signalCheck, true);
 });

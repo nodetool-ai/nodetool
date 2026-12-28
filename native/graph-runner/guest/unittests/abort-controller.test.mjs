@@ -100,3 +100,33 @@ test("installAbortController installs globals on a target object", () => {
   assert.equal(target.AbortController, AbortController);
   assert.equal(target.AbortSignal, AbortSignal);
 });
+
+test("ASTRA-F-GUEST-16: AbortSignal.any propagates despite stopImmediatePropagation and nests cleanly", () => {
+  const source = new AbortController();
+  let sourceListenerSawCompositeAborted = false;
+  source.signal.addEventListener("abort", (ev) => {
+    sourceListenerSawCompositeAborted = composite.aborted;
+    ev.stopImmediatePropagation();
+  });
+
+  const composite = AbortSignal.any([source.signal]);
+  const nested = AbortSignal.any([composite]);
+
+  let compositeFired = 0;
+  let nestedFired = 0;
+  composite.addEventListener("abort", () => {
+    compositeFired += 1;
+  });
+  nested.addEventListener("abort", () => {
+    nestedFired += 1;
+  });
+
+  source.abort("reason-stop-immediate");
+  assert.equal(sourceListenerSawCompositeAborted, true);
+  assert.equal(composite.aborted, true);
+  assert.equal(composite.reason, "reason-stop-immediate");
+  assert.equal(nested.aborted, true);
+  assert.equal(nested.reason, "reason-stop-immediate");
+  assert.equal(compositeFired, 1);
+  assert.equal(nestedFired, 1);
+});
