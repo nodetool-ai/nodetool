@@ -53,25 +53,42 @@ private:
     bool m_closed = false;
 };
 
+bool isValidPackageRef(const QString& text) {
+    if (!text.startsWith(u"package://")) { return false; }
+    const QString rest = text.mid(10);
+    const int slash = rest.indexOf(u'/');
+    return slash > 0 && slash < rest.size() - 1;
+}
 h::MediaRef reference(QString text) {
-    if (text.startsWith("package://")) { return {h::MediaRef::Kind::Package, text.toStdString()}; }
-    if (text.startsWith("asset://")) { text.remove(0, 8); }
+    text = text.trimmed();
+    if (text.startsWith(u"package://")) { return {h::MediaRef::Kind::Package, text.toStdString()}; }
+    if (text.startsWith(u"asset://")) { text.remove(0, 8); }
     return {h::MediaRef::Kind::Asset, text.toStdString()};
 }
 QString primaryReference(const Clip& clip) {
     if (clip.mediaType != MediaType::Image && clip.mediaType != MediaType::Video &&
         clip.mediaType != MediaType::Audio && clip.mediaType != MediaType::Model3d) { return {}; }
     const auto status = clip.node.get().statusOr();
-    if (status != "generated" && status != "stale" && status != "locked" && status != "generating") { return {}; }
-    const auto text = clip.node.get().currentAssetIdOr();
-    return text.startsWith("package://") || !assetIdForReference(text).isEmpty() ? text : QString{};
+    if (status != u"generated" && status != u"stale" && status != u"locked" && status != u"generating") { return {}; }
+    const auto text = clip.node.get().currentAssetIdOr().trimmed();
+    return isValidPackageRef(text) || !assetIdForReference(text).isEmpty() ? text : QString{};
 }
 QString matteReference(const Clip& clip) {
     const auto& node = clip.node.get();
-    const auto matte = node.generatedMatte() ? node.generatedMatte()->get().toJson() : node.extras.value(u"generatedMatte").toObject(); // json-boundary: legacy matte fields can be in extras.
-    if (matte.value("status").toString("ready") != "ready" || !matte.value("mediaPath").toString().isEmpty()) { return {}; }
-    const auto text = nt::doc::generatedMatteAssetId(node);
-    return text.startsWith("package://") || !assetIdForReference(text).isEmpty() ? text : QString{};
+    QString status = QStringLiteral("ready");
+    QString mediaPath;
+    if (node.generatedMatte()) {
+        const auto& matte = node.generatedMatte()->get();
+        status = matte.statusOr(QStringLiteral("ready"));
+        mediaPath = matte.extras.value(u"mediaPath").toString();
+    } else {
+        const QJsonObject matte = node.extras.value(u"generatedMatte").toObject();
+        status = matte.value(u"status").toString(QStringLiteral("ready"));
+        mediaPath = matte.value(u"mediaPath").toString();
+    }
+    if (status != u"ready" || !mediaPath.isEmpty()) { return {}; }
+    const auto text = nt::doc::generatedMatteAssetId(node).trimmed();
+    return isValidPackageRef(text) || !assetIdForReference(text).isEmpty() ? text : QString{};
 }
 // Thread-safe report. Lease delivery updates a keyed row, snapshots build JSON on demand.
 struct Report {
@@ -224,19 +241,47 @@ private:
         const QPointer<Binding> self(this);
         const std::string code = mediaErrorCode(error.code).toStdString();
         for (auto& clip : m_clips) {
-            clip.media = {};
-            clip.mediaPath.clear();
-            clip.audioPath.clear();
-            clip.originalMediaPath.clear();
-            clip.generatedMattePath.clear();
-            clip.pictureLoadState = MediaLoadState::Failed;
-            clip.pictureLoadError = code;
-            clip.audioLoadState = MediaLoadState::Failed;
-            clip.audioLoadError = code;
-            clip.matteLoadState = MediaLoadState::Failed;
-            clip.matteLoadError = code;
-            clip.mediaRequestGeneration = m_generation;
-            m_report->state(clip, "error", &error);
+            const bool hasPrimary = !primaryReference(clip).isEmpty();
+            const bool hasMatte = !matteReference(clip).isEmpty();
+            bool touched = false;
+            if ((hasPrimary || clip.pictureLoadState == MediaLoadState::Pending || clip.media.picture) &&
+                (clip.mediaType == MediaType::Image || clip.mediaType == MediaType::Video ||
+                 clip.mediaType == MediaType::Model3d)) {
+                clip.media.picture = {};
+                clip.media.original = {};
+                clip.mediaPath.clear();
+                clip.originalMediaPath.clear();
+                clip.pictureLoadState = MediaLoadState::Failed;
+                clip.pictureLoadError = code;
+                clip.pictureRequestGeneration = m_generation;
+                touched = true;
+            }
+            if ((hasPrimary || clip.audioLoadState == MediaLoadState::Pending || clip.media.audio) &&
+                (clip.mediaType == MediaType::Audio || clip.mediaType == MediaType::Video)) {
+                clip.media.audio = {};
+                clip.media.original = {};
+                clip.audioPath.clear();
+                clip.originalMediaPath.clear();
+                clip.audioLoadState = MediaLoadState::Failed;
+                clip.audioLoadError = code;
+                clip.audioRequestGeneration = m_generation;
+                touched = true;
+            }
+            if (hasMatte || clip.matteLoadState == MediaLoadState::Pending || clip.media.matte) {
+                clip.media.matte = {};
+                clip.generatedMattePath.clear();
+                clip.matteLoadState = MediaLoadState::Failed;
+                clip.matteLoadError = code;
+                clip.matteRequestGeneration = m_generation;
+                touched = true;
+            }
+            if (!touched) { continue; }
+            if (hasPrimary || clip.pictureLoadState == MediaLoadState::Failed ||
+                clip.audioLoadState == MediaLoadState::Failed) {
+                m_report->state(clip, "error", &error);
+            } else {
+                m_report->matteError(clip, error);
+            }
             m_update(clip);
             if (!self) { return; }
         }
@@ -245,20 +290,76 @@ private:
         std::stable_sort(m_clips.begin(), m_clips.end(), [this](const Clip& a, const Clip& b) {
             return distance(a) < distance(b);
         });
+        const QPointer<Binding> self(this);
         for (std::size_t i = 0; i < m_clips.size(); ++i) {
-            const auto& clip = m_clips[i];
+            auto& clip = m_clips[i];
             const auto priority = priorityOf(clip);
             const auto text = primaryReference(clip);
+            bool unqueuedChanged = false;
             if (!text.isEmpty()) {
                 if (clip.mediaType == MediaType::Image || clip.mediaType == MediaType::Video || clip.mediaType == MediaType::Model3d) {
+                    clip.pictureRequestGeneration = m_generation;
                     request(i, reference(text), h::MediaUse::Picture, priority);
                 }
                 if (clip.mediaType == MediaType::Audio || clip.mediaType == MediaType::Video) {
+                    clip.audioRequestGeneration = m_generation;
                     request(i, reference(text), h::MediaUse::Audio, priority);
+                }
+            } else if (clip.pictureLoadState == MediaLoadState::Pending ||
+                       clip.audioLoadState == MediaLoadState::Pending) {
+                const QString status = clip.node.get().statusOr();
+                const bool noAssetExpected = status == u"draft" || status == u"queued";
+                const auto targetState = noAssetExpected ? MediaLoadState::Unresolved : MediaLoadState::Failed;
+                const std::string err = noAssetExpected ? std::string() : std::string("Invalid");
+                if (clip.pictureLoadState == MediaLoadState::Pending) {
+                    clip.pictureLoadState = targetState;
+                    clip.pictureLoadError = err;
+                    clip.pictureRequestGeneration = m_generation;
+                    unqueuedChanged = true;
+                }
+                if (clip.audioLoadState == MediaLoadState::Pending) {
+                    clip.audioLoadState = targetState;
+                    clip.audioLoadError = err;
+                    clip.audioRequestGeneration = m_generation;
+                    unqueuedChanged = true;
                 }
             }
             const auto matte = matteReference(clip);
-            if (!matte.isEmpty()) { request(i, reference(matte), h::MediaUse::Export, priority); }
+            if (!matte.isEmpty()) {
+                clip.matteRequestGeneration = m_generation;
+                request(i, reference(matte), h::MediaUse::Export, priority);
+            } else if (clip.matteLoadState == MediaLoadState::Pending) {
+                const auto& node = clip.node.get();
+                const QString matteId = nt::doc::generatedMatteAssetId(node).trimmed();
+                QString matteStatus = QStringLiteral("ready");
+                QString matteMediaPath;
+                if (node.generatedMatte()) {
+                    const auto& m = node.generatedMatte()->get();
+                    matteStatus = m.statusOr(QStringLiteral("ready"));
+                    matteMediaPath = m.extras.value(u"mediaPath").toString();
+                } else {
+                    const QJsonObject m = node.extras.value(u"generatedMatte").toObject();
+                    matteStatus = m.value(u"status").toString(QStringLiteral("ready"));
+                    matteMediaPath = m.value(u"mediaPath").toString();
+                }
+                if (!matteMediaPath.isEmpty() && matteStatus == u"ready") {
+                    clip.matteLoadState = MediaLoadState::Ready;
+                    clip.matteLoadError.clear();
+                } else if (!matteId.isEmpty() &&
+                           (matteStatus == u"ready" || matteStatus == u"failed" || matteStatus == u"missing")) {
+                    clip.matteLoadState = MediaLoadState::Failed;
+                    clip.matteLoadError = "Invalid";
+                } else {
+                    clip.matteLoadState = MediaLoadState::Unresolved;
+                    clip.matteLoadError.clear();
+                }
+                clip.matteRequestGeneration = m_generation;
+                unqueuedChanged = true;
+            }
+            if (unqueuedChanged) {
+                m_update(clip);
+                if (!self) { return; }
+            }
         }
     }
     void request(std::size_t index, h::MediaRef ref, h::MediaUse use, h::Priority priority, bool asPicture = false) {
@@ -289,12 +390,12 @@ private:
     }
     void error(std::size_t index, h::MediaUse use, bool asPicture, const h::Error& error) {
         const std::string code = mediaErrorCode(error.code).toStdString();
-        m_clips[index].mediaRequestGeneration = m_generation;
         if (use == h::MediaUse::Export && !asPicture) {
             m_clips[index].media.matte = {};
             m_clips[index].generatedMattePath.clear();
             m_clips[index].matteLoadState = MediaLoadState::Failed;
             m_clips[index].matteLoadError = code;
+            m_clips[index].matteRequestGeneration = m_generation;
             m_report->matteError(m_clips[index], error);
             if (--m_remaining[index] == 0) { m_report->state(m_clips[index], "ready"); }
             m_update(m_clips[index]);
@@ -307,23 +408,28 @@ private:
             m_clips[index].audioPath.clear();
             m_clips[index].audioLoadState = MediaLoadState::Failed;
             m_clips[index].audioLoadError = code;
+            m_clips[index].audioRequestGeneration = m_generation;
         } else {
-            m_clips[index].media.picture = {};
-            m_clips[index].mediaPath.clear();
-            m_clips[index].pictureLoadState = MediaLoadState::Failed;
-            m_clips[index].pictureLoadError = code;
+            if (use == h::MediaUse::Picture || asPicture || m_clips[index].mediaType != MediaType::Audio) {
+                m_clips[index].media.picture = {};
+                m_clips[index].mediaPath.clear();
+                m_clips[index].pictureLoadState = MediaLoadState::Failed;
+                m_clips[index].pictureLoadError = code;
+                m_clips[index].pictureRequestGeneration = m_generation;
+            }
             if (use == h::MediaUse::Audio) {
                 m_clips[index].media.audio = {};
                 m_clips[index].audioPath.clear();
                 m_clips[index].audioLoadState = MediaLoadState::Failed;
                 m_clips[index].audioLoadError = code;
+                m_clips[index].audioRequestGeneration = m_generation;
             }
         }
+        --m_remaining[index];
         m_update(m_clips[index]);
     }
     void ready(std::size_t index, h::MediaUse use, std::shared_ptr<const h::MediaLease> lease) {
         auto& clip = m_clips[index];
-        clip.mediaRequestGeneration = m_generation;
         const auto path = m_media->compatibilityPath(*lease);
         const std::string key = path.empty() ? std::string(lease->cacheKey()) : path.string();
         if (use == h::MediaUse::Picture) {
@@ -335,6 +441,7 @@ private:
             clip.mediaPath = key;
             clip.pictureLoadState = MediaLoadState::Ready;
             clip.pictureLoadError.clear();
+            clip.pictureRequestGeneration = m_generation;
         } else if (use == h::MediaUse::Audio) {
             if (lease->variant() == h::MediaVariant::Original || lease->variant() == h::MediaVariant::Package) {
                 clip.media.original = lease;
@@ -344,11 +451,13 @@ private:
             clip.audioPath = key;
             clip.audioLoadState = MediaLoadState::Ready;
             clip.audioLoadError.clear();
+            clip.audioRequestGeneration = m_generation;
         } else {
             clip.media.matte = std::move(lease);
             clip.generatedMattePath = key;
             clip.matteLoadState = MediaLoadState::Ready;
             clip.matteLoadError.clear();
+            clip.matteRequestGeneration = m_generation;
         }
         if (--m_remaining[index] == 0) { m_report->state(clip, "ready"); }
         m_update(clip);

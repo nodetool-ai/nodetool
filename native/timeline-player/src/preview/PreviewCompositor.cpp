@@ -1161,7 +1161,15 @@ PreviewCompositorRenderer::TapResult PreviewCompositorRenderer::renderSceneTap(Q
                             usedIds.insert(id->second);
                             auto second = clip;
                             second.id = id->second;
+                            if (request.mediaPath == clip.generatedMattePath && clip.media.matte) {
+                                second.media.picture = clip.media.matte;
+                            } else if (request.mediaPath != clip.mediaPath) {
+                                second.media.picture.reset();
+                            }
                             second.mediaPath = request.mediaPath;
+                            second.pictureLoadState = request.mediaPath.empty()
+                                ? nt::MediaLoadState::Unresolved
+                                : nt::MediaLoadState::Ready;
                             second.hidden = false;
                             writableTimeline().clips.push_back(std::move(second));
                         }

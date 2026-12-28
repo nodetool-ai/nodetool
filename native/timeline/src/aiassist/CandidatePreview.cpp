@@ -22,8 +22,15 @@ nt::Clip localMedia(const QString& path, const QJsonObject& raw) {
     media.mediaType = type == "image" ? nt::MediaType::Image
         : type == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;
     const auto file = path.toStdString();
-    if (media.mediaType != nt::MediaType::Audio) { media.mediaPath = file; media.originalMediaPath = file; }
-    if (media.mediaType != nt::MediaType::Image) { media.audioPath = file; }
+    if (media.mediaType != nt::MediaType::Audio) {
+        media.mediaPath = file;
+        media.originalMediaPath = file;
+        media.pictureLoadState = nt::MediaLoadState::Ready;
+    }
+    if (media.mediaType != nt::MediaType::Image) {
+        media.audioPath = file;
+        media.audioLoadState = nt::MediaLoadState::Ready;
+    }
     return media;
 }
 }
@@ -186,6 +193,9 @@ bool CandidatePreview::start(const PendingPreview& request) {
                 }
                 if (!audioMedia.media.audio) {
                     audioMedia.media.audio = audioMedia.media.original ? audioMedia.media.original : audioMedia.media.picture;
+                }
+                if (!audioMedia.audioPath.empty() || audioMedia.media.audio) {
+                    audioMedia.audioLoadState = nt::MediaLoadState::Ready;
                 }
                 self->m_preview->registerMedia(audioMedia);
             }

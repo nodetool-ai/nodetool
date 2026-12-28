@@ -155,6 +155,7 @@ void SourcePool::update(const Timeline& timeline, double timeMs, const std::set<
         }
     }
     const auto takeAdoptable = [&](const std::string& mediaPath, bool image) -> std::unique_ptr<FfmpegSource> {
+        if (mediaPath.empty()) return nullptr;
         const bool swOnly = m_softwareOnly.count(mediaPath) != 0;
         for (auto it = retiring.begin(); it != retiring.end(); ++it) {
             if (!it->decoder || it->mediaPath != mediaPath || it->image != image) continue;

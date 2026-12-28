@@ -1,3 +1,4 @@
+#include "model/DocumentFields.h"
 #include "model/StaticTimelineSource.h"
 #include "model/TimelineJson.h"
 #include "server/ServerTimeline.h"
@@ -546,6 +547,103 @@ private slots:
         QTRY_VERIFY(lease.expired());
         QVERIFY(!model.snapshot()->clips.back().media.picture);
         QCOMPARE(report->report().value("assets").toArray().first().toObject().value("code").toString(), QString("SignedOut"));
+    }
+    void invalidAndAbsentRefsNeverStayPending() {
+        const QString validId(32, 'a');
+        const QString matteId(32, 'b');
+        const QJsonObject raw{
+            {"id", "seq"}, {"fps", 30}, {"width", 64}, {"height", 64}, {"durationMs", 5000},
+            {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}}}},
+            {"clips", QJsonArray{
+                // Missing currentAssetId on a generated video -> Failed (never Pending).
+                QJsonObject{{"id", "missing-id"}, {"trackId", "v"}, {"mediaType", "video"},
+                    {"status", "generated"}, {"startMs", 0}, {"durationMs", 1000}},
+                // Invalid currentAssetId -> Failed (never Pending).
+                QJsonObject{{"id", "invalid-id"}, {"trackId", "v"}, {"mediaType", "video"},
+                    {"status", "generated"}, {"currentAssetId", "not-a-valid-ref"},
+                    {"startMs", 1000}, {"durationMs", 1000}},
+                // Draft clip expects no asset -> Unresolved (never Pending).
+                QJsonObject{{"id", "draft-clip"}, {"trackId", "v"}, {"mediaType", "video"},
+                    {"status", "draft"}, {"startMs", 2000}, {"durationMs", 1000}},
+                // Valid primary + invalid matte -> primary Pending, matte Failed.
+                QJsonObject{{"id", "bad-matte"}, {"trackId", "v"}, {"mediaType", "image"},
+                    {"status", "generated"}, {"currentAssetId", validId},
+                    {"generatedMatte", QJsonObject{{"assetId", "not-a-matte"}, {"status", "ready"}}},
+                    {"startMs", 3000}, {"durationMs", 1000}},
+                // Valid primary + generating matte -> primary Pending, matte Unresolved.
+                QJsonObject{{"id", "gen-matte"}, {"trackId", "v"}, {"mediaType", "image"},
+                    {"status", "generated"}, {"currentAssetId", validId},
+                    {"generatedMatte", QJsonObject{{"assetId", matteId}, {"status", "generating"}}},
+                    {"startMs", 4000}, {"durationMs", 1000}},
+            }}};
+        QTemporaryDir cache;
+        auto host = std::make_shared<Store>();
+        nt::server::ServerOpenOptions options;
+        options.server = QUrl("http://127.0.0.1:7777");
+        options.timelineId = "seq";
+        options.cacheRoot = nt::server::AssetCacheRoot(cache.path());
+        options.media = host;
+        auto opened = nt::server::resolveTimelineDocumentMedia(options, raw);
+        if (!opened.timeline.has_value()) { QFAIL(qPrintable(opened.error)); }
+        const auto& tl = *opened.timeline;
+        const auto* missingClip = tl.findClip("missing-id");
+        const auto* invalidClip = tl.findClip("invalid-id");
+        const auto* draftClip = tl.findClip("draft-clip");
+        const auto* badMatteClip = tl.findClip("bad-matte");
+        const auto* genMatteClip = tl.findClip("gen-matte");
+        QVERIFY(missingClip && invalidClip && draftClip && badMatteClip && genMatteClip);
+
+        QCOMPARE(missingClip->pictureLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(missingClip->audioLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(missingClip->pictureLoadError, std::string("Invalid"));
+        QCOMPARE(missingClip->audioLoadError, std::string("Invalid"));
+
+        QCOMPARE(invalidClip->pictureLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(invalidClip->audioLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(invalidClip->pictureLoadError, std::string("Invalid"));
+
+        QCOMPARE(draftClip->pictureLoadState, nt::MediaLoadState::Unresolved);
+        QCOMPARE(draftClip->audioLoadState, nt::MediaLoadState::Unresolved);
+        QVERIFY(draftClip->pictureLoadError.empty());
+
+        QCOMPARE(badMatteClip->pictureLoadState, nt::MediaLoadState::Pending);
+        QCOMPARE(badMatteClip->matteLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(badMatteClip->matteLoadError, std::string("Invalid"));
+
+        QCOMPARE(genMatteClip->pictureLoadState, nt::MediaLoadState::Pending);
+        QCOMPARE(genMatteClip->matteLoadState, nt::MediaLoadState::Unresolved);
+        QVERIFY(genMatteClip->matteLoadError.empty());
+
+        // Binding must queue only the two genuinely valid primary requests (no matte requests).
+        StaticTimelineSource model;
+        model.setTimeline(tl);
+        QTRY_COMPARE(host->pending.size(), 2u);
+        for (const auto& req : host->pending) {
+            QCOMPARE(req.ref.id, validId.toStdString());
+            QCOMPARE(req.request.use, h::MediaUse::Picture);
+        }
+        model.clear();
+
+        // Direct timelineMedia() binding with mistakenly-Pending invalid slots also settles them.
+        auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline.has_value());
+        auto direct = std::move(*parsed.timeline);
+        for (auto& clip : direct.clips) {
+            clip.pictureLoadState = nt::MediaLoadState::Pending;
+            clip.audioLoadState = nt::MediaLoadState::Pending;
+            if (!nt::doc::generatedMatteAssetId(clip.node.get()).isEmpty()) {
+                clip.matteLoadState = nt::MediaLoadState::Pending;
+            }
+        }
+        auto directHost = std::make_shared<Store>();
+        direct.pendingMedia = nt::server::timelineMedia(directHost, direct.clips, {}, {});
+        model.setTimeline(std::move(direct));
+        QTRY_COMPARE(directHost->pending.size(), 2u);
+        QTRY_COMPARE(model.snapshot()->findClip("invalid-id")->pictureLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(model.snapshot()->findClip("draft-clip")->pictureLoadState, nt::MediaLoadState::Unresolved);
+        QCOMPARE(model.snapshot()->findClip("bad-matte")->matteLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(model.snapshot()->findClip("gen-matte")->matteLoadState, nt::MediaLoadState::Unresolved);
+        model.clear();
     }
 };
 int main(int argc, char** argv) {

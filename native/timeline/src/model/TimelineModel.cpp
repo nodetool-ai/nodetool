@@ -808,16 +808,21 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
             m_mattes.insert(matteId, c.generatedMattePath);
         }
         if (!c.mediaPath.empty() || !c.originalMediaPath.empty() || !c.audioPath.empty() ||
+            !c.generatedMattePath.empty() ||
+            c.media.picture || c.media.audio || c.media.original || c.media.matte ||
             c.pictureLoadState != nt::MediaLoadState::Unresolved ||
             c.audioLoadState != nt::MediaLoadState::Unresolved ||
-            c.matteLoadState != nt::MediaLoadState::Unresolved) {
+            c.matteLoadState != nt::MediaLoadState::Unresolved ||
+            c.pictureRequestGeneration != 0 ||
+            c.audioRequestGeneration != 0 ||
+            c.matteRequestGeneration != 0) {
             const QString key = (i < nextRoot->clips.size() && nextRoot->clips[i].get().id.toStdString() == c.id)
                 ? nt::app::mediaKey(nextRoot->clips[i].get())
                 : (hasNode(c) ? nt::app::mediaKey(c.node.get()) : QString());
-            m_media.insert(key, {c.mediaPath, c.originalMediaPath, c.audioPath, c.media,
+            m_media.insert(key, {c.mediaPath, c.originalMediaPath, c.audioPath, c.generatedMattePath, c.media,
                                  c.pictureLoadState, c.audioLoadState, c.matteLoadState,
                                  c.pictureLoadError, c.audioLoadError, c.matteLoadError,
-                                 c.mediaRequestGeneration});
+                                 c.pictureRequestGeneration, c.audioRequestGeneration, c.matteRequestGeneration});
         }
     }
 
@@ -1657,81 +1662,225 @@ bool TimelineModel::setProjectId(const QString& projectId) {
 }
 
 void TimelineModel::registerMedia(const nt::Clip& incoming) {
-    nt::Clip media = incoming;
-    const QString key = nt::app::mediaKey(media.node.get());
+    struct MediaSlot {
+        std::string path;
+        std::shared_ptr<const nodetool::MediaLease> lease;
+        nt::MediaLoadState state = nt::MediaLoadState::Unresolved;
+        std::string error;
+        std::uint64_t generation = 0;
+
+        bool hasMedia() const noexcept {
+            return lease != nullptr ||
+                   (!path.empty() && state != nt::MediaLoadState::Pending && state != nt::MediaLoadState::Failed);
+        }
+        bool activelyReported() const noexcept {
+            return lease != nullptr || !path.empty() || state != nt::MediaLoadState::Unresolved || generation != 0;
+        }
+    };
+    const auto normalizeSlot = [](MediaSlot slot) {
+        if (slot.state == nt::MediaLoadState::Unresolved && (slot.lease != nullptr || !slot.path.empty())) {
+            slot.state = nt::MediaLoadState::Ready;
+        }
+        return slot;
+    };
+    const auto mergeSlot = [](const MediaSlot& prev, const MediaSlot& in, bool partialUpdate) -> MediaSlot {
+        if (prev.generation > 0 && in.generation > 0 && in.generation < prev.generation) {
+            return prev;
+        }
+        if (partialUpdate && !in.activelyReported()) {
+            return prev;
+        }
+        if (in.state == nt::MediaLoadState::Pending && !in.lease && in.path.empty() && prev.hasMedia()) {
+            MediaSlot kept = prev;
+            kept.generation = std::max(prev.generation, in.generation);
+            return kept;
+        }
+        MediaSlot merged = in;
+        merged.generation = std::max(prev.generation, in.generation);
+        return merged;
+    };
+
+    const QString key = nt::app::mediaKey(incoming.node.get());
     const auto previous = m_media.constFind(key);
-    const bool incomingLease = media.media.picture || media.media.audio || media.media.original || media.media.matte;
-    if (previous != m_media.constEnd() && previous->mediaRequestGeneration > 0 &&
-        media.mediaRequestGeneration > 0 && media.mediaRequestGeneration < previous->mediaRequestGeneration) {
-        return;
-    }
-    if (previous != m_media.constEnd() && !incomingLease && media.pictureLoadState == nt::MediaLoadState::Pending &&
-        (previous->leases.picture || previous->leases.audio || previous->leases.original)) { return; }
-    if (previous != m_media.constEnd() && incomingLease) {
-        if (!media.media.picture && media.pictureLoadState != nt::MediaLoadState::Failed) {
-            media.media.picture = previous->leases.picture;
-            media.mediaPath = previous->picture;
-            media.pictureLoadState = previous->pictureLoadState;
-            media.pictureLoadError = previous->pictureLoadError;
+    const MediaSlot inPicture = normalizeSlot(
+        {incoming.mediaPath, incoming.media.picture, incoming.pictureLoadState, incoming.pictureLoadError,
+         incoming.pictureRequestGeneration});
+    const MediaSlot inAudio = normalizeSlot(
+        {incoming.audioPath, incoming.media.audio, incoming.audioLoadState, incoming.audioLoadError,
+         incoming.audioRequestGeneration});
+    const MediaSlot inMatte = normalizeSlot(
+        {incoming.generatedMattePath, incoming.media.matte, incoming.matteLoadState, incoming.matteLoadError,
+         incoming.matteRequestGeneration});
+    const bool hasIncomingOriginal = incoming.media.original != nullptr || !incoming.originalMediaPath.empty();
+    const bool partialUpdate =
+        inPicture.activelyReported() || inAudio.activelyReported() || inMatte.activelyReported() || hasIncomingOriginal;
+
+    nt::app::ResolvedMediaPaths merged;
+    if (previous != m_media.constEnd()) {
+        const MediaSlot prevPicture{previous->picture, previous->leases.picture, previous->pictureLoadState,
+                                    previous->pictureLoadError, previous->pictureRequestGeneration};
+        const MediaSlot prevAudio{previous->audio, previous->leases.audio, previous->audioLoadState,
+                                  previous->audioLoadError, previous->audioRequestGeneration};
+        const MediaSlot prevMatte{previous->matte, previous->leases.matte, previous->matteLoadState,
+                                  previous->matteLoadError, previous->matteRequestGeneration};
+        const MediaSlot picture = mergeSlot(prevPicture, inPicture, partialUpdate);
+        const MediaSlot audio = mergeSlot(prevAudio, inAudio, partialUpdate);
+        const MediaSlot matte = mergeSlot(prevMatte, inMatte, partialUpdate);
+
+        const bool pictureStale = prevPicture.generation > 0 && inPicture.generation > 0 &&
+                                  inPicture.generation < prevPicture.generation;
+        const bool audioStale = prevAudio.generation > 0 && inAudio.generation > 0 &&
+                                inAudio.generation < prevAudio.generation;
+
+        merged.picture = picture.path;
+        merged.leases.picture = picture.lease;
+        merged.pictureLoadState = picture.state;
+        merged.pictureLoadError = picture.error;
+        merged.pictureRequestGeneration = picture.generation;
+
+        merged.audio = audio.path;
+        merged.leases.audio = audio.lease;
+        merged.audioLoadState = audio.state;
+        merged.audioLoadError = audio.error;
+        merged.audioRequestGeneration = audio.generation;
+
+        merged.matte = matte.path;
+        merged.leases.matte = matte.lease;
+        merged.matteLoadState = matte.state;
+        merged.matteLoadError = matte.error;
+        merged.matteRequestGeneration = matte.generation;
+
+        if (hasIncomingOriginal && !(pictureStale && audioStale)) {
+            merged.originalPicture = incoming.originalMediaPath;
+            merged.leases.original = incoming.media.original;
+        } else if (!partialUpdate ||
+                   (picture.state == nt::MediaLoadState::Failed && !audio.hasMedia()) ||
+                   (audio.state == nt::MediaLoadState::Failed && !picture.hasMedia())) {
+            merged.originalPicture.clear();
+            merged.leases.original.reset();
+        } else {
+            merged.originalPicture = previous->originalPicture;
+            merged.leases.original = previous->leases.original;
         }
-        if (!media.media.audio && media.audioLoadState != nt::MediaLoadState::Failed) {
-            media.media.audio = previous->leases.audio;
-            media.audioPath = previous->audio;
-            media.audioLoadState = previous->audioLoadState;
-            media.audioLoadError = previous->audioLoadError;
-        }
-        if (!media.media.original) {
-            media.media.original = previous->leases.original;
-            media.originalMediaPath = previous->originalPicture;
+    } else {
+        merged.picture = inPicture.path;
+        merged.leases.picture = inPicture.lease;
+        merged.pictureLoadState = inPicture.state;
+        merged.pictureLoadError = inPicture.error;
+        merged.pictureRequestGeneration = inPicture.generation;
+
+        merged.originalPicture = incoming.originalMediaPath;
+        merged.leases.original = incoming.media.original;
+
+        merged.audio = inAudio.path;
+        merged.leases.audio = inAudio.lease;
+        merged.audioLoadState = inAudio.state;
+        merged.audioLoadError = inAudio.error;
+        merged.audioRequestGeneration = inAudio.generation;
+
+        merged.matte = inMatte.path;
+        merged.leases.matte = inMatte.lease;
+        merged.matteLoadState = inMatte.state;
+        merged.matteLoadError = inMatte.error;
+        merged.matteRequestGeneration = inMatte.generation;
+    }
+
+    m_media.insert(key, merged);
+    const QString matteId = nt::doc::generatedMatteAssetId(incoming.node.get());
+    if (!matteId.isEmpty()) {
+        if (!merged.matte.empty()) {
+            m_mattes.insert(matteId, merged.matte);
+        } else if (merged.matteLoadState == nt::MediaLoadState::Failed ||
+                   (!partialUpdate && merged.matteLoadState == nt::MediaLoadState::Unresolved)) {
+            m_mattes.remove(matteId);
         }
     }
-    m_media.insert(key, {media.mediaPath, media.originalMediaPath, media.audioPath, media.media,
-                         media.pictureLoadState, media.audioLoadState, media.matteLoadState,
-                         media.pictureLoadError, media.audioLoadError, media.matteLoadError,
-                         media.mediaRequestGeneration});
-    const QString matteId = nt::doc::generatedMatteAssetId(media.node.get());
-    const bool clearMatte = media.matteLoadState == nt::MediaLoadState::Failed ||
-                            (!incomingLease && media.pictureLoadState == nt::MediaLoadState::Failed);
-    if (!matteId.isEmpty() && !media.generatedMattePath.empty()) {
-        m_mattes.insert(matteId, media.generatedMattePath);
-    } else if (!matteId.isEmpty() && clearMatte) {
-        m_mattes.remove(matteId);
-    }
+
     // D19: update resolved media paths on m_timeline without changing m_root.
     auto next = std::make_shared<nt::Timeline>(*m_timeline);
     bool anyChanged = false;
+    bool anyGenerationChanged = false;
     for (std::size_t i = 0; i < next->clips.size() && i < m_root->clips.size(); ++i) {
         auto& clip = next->clips[i];
         const auto& sc = m_root->clips[i].get();
+        const QString clipKey = nt::app::mediaKey(sc);
         QSet<QString> fields;
-        if (nt::app::mediaKey(sc) == key) {
-            clip.media = media.media;
-            if (clip.mediaPath != media.mediaPath) { clip.mediaPath = media.mediaPath; fields.insert(QStringLiteral("mediaPath")); }
-            if (clip.originalMediaPath != media.originalMediaPath) { clip.originalMediaPath = media.originalMediaPath; fields.insert(QStringLiteral("originalMediaPath")); }
-            if (clip.audioPath != media.audioPath) { clip.audioPath = media.audioPath; fields.insert(QStringLiteral("audioPath")); }
-            if (clip.pictureLoadState != media.pictureLoadState || clip.pictureLoadError != media.pictureLoadError) {
-                clip.pictureLoadState = media.pictureLoadState;
-                clip.pictureLoadError = media.pictureLoadError;
+        if (clipKey == key) {
+            const bool pictureLeaseChanged = clip.media.picture != merged.leases.picture;
+            const bool originalLeaseChanged = clip.media.original != merged.leases.original;
+            const bool audioLeaseChanged = clip.media.audio != merged.leases.audio;
+            const bool matteLeaseChanged = clip.media.matte != merged.leases.matte;
+            clip.media = merged.leases;
+            if (clip.mediaPath != merged.picture || pictureLeaseChanged) {
+                clip.mediaPath = merged.picture;
                 fields.insert(QStringLiteral("mediaPath"));
             }
-            if (clip.audioLoadState != media.audioLoadState || clip.audioLoadError != media.audioLoadError) {
-                clip.audioLoadState = media.audioLoadState;
-                clip.audioLoadError = media.audioLoadError;
+            if (clip.originalMediaPath != merged.originalPicture || originalLeaseChanged) {
+                clip.originalMediaPath = merged.originalPicture;
+                fields.insert(QStringLiteral("originalMediaPath"));
+            }
+            if (clip.audioPath != merged.audio || audioLeaseChanged) {
+                clip.audioPath = merged.audio;
                 fields.insert(QStringLiteral("audioPath"));
             }
-            clip.mediaRequestGeneration = media.mediaRequestGeneration;
-        }
-        const QString clipMatteId = sc.generatedMatte()
-            ? sc.generatedMatte()->get().assetId
-            : sc.extras.value(u"generatedMatte").toObject().value(u"assetId").toString();
-        if (!matteId.isEmpty() && (!media.generatedMattePath.empty() || clearMatte) &&
-            clipMatteId == matteId) {
-            if (clip.generatedMattePath != media.generatedMattePath) {
-                clip.generatedMattePath = media.generatedMattePath;
+            if (clip.pictureLoadState != merged.pictureLoadState ||
+                clip.pictureLoadError != merged.pictureLoadError) {
+                clip.pictureLoadState = merged.pictureLoadState;
+                clip.pictureLoadError = merged.pictureLoadError;
+                fields.insert(QStringLiteral("mediaPath"));
+            }
+            if (clip.audioLoadState != merged.audioLoadState ||
+                clip.audioLoadError != merged.audioLoadError) {
+                clip.audioLoadState = merged.audioLoadState;
+                clip.audioLoadError = merged.audioLoadError;
+                fields.insert(QStringLiteral("audioPath"));
+            }
+            if (clip.generatedMattePath != merged.matte || matteLeaseChanged) {
+                clip.generatedMattePath = merged.matte;
                 fields.insert(QStringLiteral("generatedMattePath"));
             }
-            clip.matteLoadState = media.matteLoadState;
-            clip.matteLoadError = media.matteLoadError;
+            if (clip.matteLoadState != merged.matteLoadState ||
+                clip.matteLoadError != merged.matteLoadError) {
+                clip.matteLoadState = merged.matteLoadState;
+                clip.matteLoadError = merged.matteLoadError;
+                fields.insert(QStringLiteral("generatedMattePath"));
+            }
+            if (clip.pictureRequestGeneration != merged.pictureRequestGeneration ||
+                clip.audioRequestGeneration != merged.audioRequestGeneration ||
+                clip.matteRequestGeneration != merged.matteRequestGeneration) {
+                clip.pictureRequestGeneration = merged.pictureRequestGeneration;
+                clip.audioRequestGeneration = merged.audioRequestGeneration;
+                clip.matteRequestGeneration = merged.matteRequestGeneration;
+                anyGenerationChanged = true;
+            }
+        } else if (!matteId.isEmpty() && inMatte.activelyReported() &&
+                   nt::doc::generatedMatteAssetId(sc) == matteId) {
+            const MediaSlot clipPrevMatte{clip.generatedMattePath, clip.media.matte, clip.matteLoadState,
+                                          clip.matteLoadError, clip.matteRequestGeneration};
+            const MediaSlot clipMergedMatte = mergeSlot(clipPrevMatte, inMatte, true);
+            const bool matteLeaseChanged = clip.media.matte != clipMergedMatte.lease;
+            clip.media.matte = clipMergedMatte.lease;
+            if (clip.generatedMattePath != clipMergedMatte.path || matteLeaseChanged) {
+                clip.generatedMattePath = clipMergedMatte.path;
+                fields.insert(QStringLiteral("generatedMattePath"));
+            }
+            if (clip.matteLoadState != clipMergedMatte.state ||
+                clip.matteLoadError != clipMergedMatte.error) {
+                clip.matteLoadState = clipMergedMatte.state;
+                clip.matteLoadError = clipMergedMatte.error;
+                fields.insert(QStringLiteral("generatedMattePath"));
+            }
+            if (clip.matteRequestGeneration != clipMergedMatte.generation) {
+                clip.matteRequestGeneration = clipMergedMatte.generation;
+                anyGenerationChanged = true;
+            }
+            if (const auto otherIt = m_media.find(clipKey); otherIt != m_media.end()) {
+                otherIt->matte = clipMergedMatte.path;
+                otherIt->leases.matte = clipMergedMatte.lease;
+                otherIt->matteLoadState = clipMergedMatte.state;
+                otherIt->matteLoadError = clipMergedMatte.error;
+                otherIt->matteRequestGeneration = clipMergedMatte.generation;
+            }
         }
         if (!fields.isEmpty()) {
             m_runtimeClipChanges[sc.id].unite(fields);
@@ -1739,10 +1888,11 @@ void TimelineModel::registerMedia(const nt::Clip& incoming) {
             anyChanged = true;
         }
     }
-    if (!anyChanged) { return; }
+    if (!anyChanged && !anyGenerationChanged) { return; }
     next->revision = nt::nextTimelineRevision();
     m_timeline = std::move(next);
     m_tracks->rebind(m_timeline.get());
+    if (!anyChanged) { return; }
     {
         const Measurement measurement(*this, "signal_fanout");
         notifyChanges(false);
@@ -1756,6 +1906,7 @@ QSet<QString> TimelineModel::resolvedMediaPaths() const {
         if (!media.picture.empty()) paths.insert(QString::fromStdString(media.picture));
         if (!media.originalPicture.empty()) paths.insert(QString::fromStdString(media.originalPicture));
         if (!media.audio.empty()) paths.insert(QString::fromStdString(media.audio));
+        if (!media.matte.empty()) paths.insert(QString::fromStdString(media.matte));
     }
     for (const auto& matte : m_mattes) {
         if (!matte.empty()) paths.insert(QString::fromStdString(matte));
@@ -1766,20 +1917,30 @@ QSet<QString> TimelineModel::resolvedMediaPaths() const {
 void TimelineModel::registerMatteMedia(const QString& assetId, const std::string& path) {
     if (assetId.isEmpty()) { return; }
     m_mattes.insert(assetId, path);
+    const nt::MediaLoadState nextMatteState =
+        path.empty() ? nt::MediaLoadState::Unresolved : nt::MediaLoadState::Ready;
     // D19: update matte path without changing m_root.
     auto next = std::make_shared<nt::Timeline>(*m_timeline);
     bool anyChanged = false;
     for (std::size_t i = 0; i < next->clips.size() && i < m_root->clips.size(); ++i) {
         auto& clip = next->clips[i];
         const auto& sc = m_root->clips[i].get();
-        const QString clipMatteId = sc.generatedMatte()
-            ? sc.generatedMatte()->get().assetId
-            : sc.extras.value(u"generatedMatte").toObject().value(u"assetId").toString();
-        if (clipMatteId == assetId && clip.generatedMattePath != path) {
-            clip.generatedMattePath = path;
-            m_runtimeClipChanges[sc.id].insert(QStringLiteral("generatedMattePath"));
-            m_runtimeChangedTracks.insert(sc.trackId);
-            anyChanged = true;
+        const QString clipMatteId = nt::doc::generatedMatteAssetId(sc);
+        if (clipMatteId == assetId) {
+            if (const auto it = m_media.find(nt::app::mediaKey(sc)); it != m_media.end()) {
+                it->matte = path;
+                it->matteLoadState = nextMatteState;
+                it->matteLoadError.clear();
+            }
+            if (clip.generatedMattePath != path || clip.matteLoadState != nextMatteState ||
+                !clip.matteLoadError.empty()) {
+                clip.generatedMattePath = path;
+                clip.matteLoadState = nextMatteState;
+                clip.matteLoadError.clear();
+                m_runtimeClipChanges[sc.id].insert(QStringLiteral("generatedMattePath"));
+                m_runtimeChangedTracks.insert(sc.trackId);
+                anyChanged = true;
+            }
         }
     }
     if (!anyChanged) { return; }

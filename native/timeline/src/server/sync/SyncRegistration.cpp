@@ -43,12 +43,21 @@ const bool registered = [] {
                 }
             }
             if (source) {
-                // ServerTimeline sets these paths beyond parsed JSON.
+                // ServerTimeline sets these paths and load states beyond parsed JSON.
                 clip.mediaPath = source->mediaPath;
                 clip.originalMediaPath = source->originalMediaPath;
                 clip.audioPath = source->audioPath;
                 clip.generatedMattePath = source->generatedMattePath;
                 clip.media = source->media;
+                clip.pictureLoadState = source->pictureLoadState;
+                clip.audioLoadState = source->audioLoadState;
+                clip.matteLoadState = source->matteLoadState;
+                clip.pictureLoadError = source->pictureLoadError;
+                clip.audioLoadError = source->audioLoadError;
+                clip.matteLoadError = source->matteLoadError;
+                clip.pictureRequestGeneration = source->pictureRequestGeneration;
+                clip.audioRequestGeneration = source->audioRequestGeneration;
+                clip.matteRequestGeneration = source->matteRequestGeneration;
             }
         }
         // The delta from the draft to the adopted document rebases undo, so a

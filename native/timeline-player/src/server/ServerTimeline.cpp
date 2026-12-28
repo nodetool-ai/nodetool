@@ -331,14 +331,19 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     }
     Timeline tl = std::move(*parsed.timeline);
 
-    // Which clips need which asset.
+    // Which clips need which asset. Derive initial slot load states from the
+    // exact same validated references that ServerTimelineMedia::acquire() queues
+    // so invalid or intentionally absent slots never remain Pending forever.
     std::set<QString> needs;
     QJsonArray missing;
     int mediaClips = 0;
+    const auto expectsNoAsset = [](const QString& status) {
+        return status == u"draft" || status == u"queued";
+    };
     for (size_t i = 0; i < tl.clips.size(); ++i) {
-        const Clip& clip = tl.clips[i];
+        Clip& clip = tl.clips[i];
         const schema::TimelineClip& node = clip.node.get();
-        const QString matteId = nt::doc::generatedMatteAssetId(node);
+        const QString matteId = nt::doc::generatedMatteAssetId(node).trimmed();
         QString matteStatus = QStringLiteral("ready");
         QString matteMediaPath;
         if (node.generatedMatte()) {
@@ -350,11 +355,44 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
             matteStatus = matte.value(u"status").toString(QStringLiteral("ready"));
             matteMediaPath = matte.value(u"mediaPath").toString();
         }
-        if (matteStatus == "ready" && !matteId.isEmpty() && matteMediaPath.isEmpty()) {
+        if (matteId.isEmpty()) {
+            clip.matteLoadState = (!matteMediaPath.isEmpty() && matteStatus == u"ready")
+                ? MediaLoadState::Ready
+                : MediaLoadState::Unresolved;
+            clip.matteLoadError.clear();
+        } else if (!matteMediaPath.isEmpty()) {
+            if (matteStatus == u"ready") {
+                clip.matteLoadState = MediaLoadState::Ready;
+                clip.matteLoadError.clear();
+            } else if (matteStatus == u"failed" || matteStatus == u"missing") {
+                clip.matteLoadState = MediaLoadState::Failed;
+                clip.matteLoadError = "Invalid";
+                clip.generatedMattePath.clear();
+            } else {
+                clip.matteLoadState = MediaLoadState::Unresolved;
+                clip.matteLoadError.clear();
+                clip.generatedMattePath.clear();
+            }
+        } else if (matteStatus != u"ready") {
+            clip.generatedMattePath.clear();
+            if (matteStatus == u"failed" || matteStatus == u"missing") {
+                clip.matteLoadState = MediaLoadState::Failed;
+                clip.matteLoadError = "Invalid";
+            } else {
+                clip.matteLoadState = MediaLoadState::Unresolved;
+                clip.matteLoadError.clear();
+            }
+        } else {
             const auto ref = parseRef(matteId);
             if (ref.kind != AssetRef::Invalid) {
                 needs.insert(ref.id);
+                clip.matteLoadState = MediaLoadState::Pending;
+                clip.matteLoadError.clear();
+                clip.generatedMattePath.clear();
             } else {
+                clip.matteLoadState = MediaLoadState::Failed;
+                clip.matteLoadError = "Invalid";
+                clip.generatedMattePath.clear();
                 missing.append(QJsonObject{{QStringLiteral("clipId"), QString::fromStdString(clip.id)},
                     {QStringLiteral("assetId"), matteId}, {QStringLiteral("kind"), QStringLiteral("generatedMatte")},
                     {QStringLiteral("reason"), QStringLiteral("not an asset id or package URI")}});
@@ -364,9 +402,24 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
         const bool aud = needsAudio(clip.mediaType);
         if (!pic && !aud) continue;
         ++mediaClips;
-        const QString refText = clip.node.get().currentAssetIdOr();
+        const QString refText = clip.node.get().currentAssetIdOr().trimmed();
         const QString status = clip.node.get().statusOr();
+        const auto setPrimary = [&](MediaLoadState state, const std::string& err) {
+            if (pic) {
+                clip.pictureLoadState = state;
+                clip.pictureLoadError = err;
+                clip.mediaPath.clear();
+            }
+            if (aud) {
+                clip.audioLoadState = state;
+                clip.audioLoadError = err;
+                clip.audioPath.clear();
+            }
+        };
         if (refText.isEmpty() || !showsAsset(status)) {
+            const bool noAssetExpected = !showsAsset(status) && expectsNoAsset(status);
+            setPrimary(noAssetExpected ? MediaLoadState::Unresolved : MediaLoadState::Failed,
+                       noAssetExpected ? std::string() : std::string("Invalid"));
             missing.append(QJsonObject{{QStringLiteral("clipId"), QString::fromStdString(clip.id)},
                                        {QStringLiteral("assetId"), refText},
                                        {QStringLiteral("reason"),
@@ -376,17 +429,20 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
         }
         const AssetRef ref = parseRef(refText);
         if (ref.kind == AssetRef::Invalid) {
+            setPrimary(MediaLoadState::Failed, "Invalid");
             missing.append(QJsonObject{{QStringLiteral("clipId"), QString::fromStdString(clip.id)},
                                        {QStringLiteral("assetId"), refText},
                                        {QStringLiteral("reason"), QStringLiteral("not an asset id or package URI")}});
             continue;
         }
         needs.insert(ref.id);
+        setPrimary(MediaLoadState::Pending, {});
     }
 
     std::map<std::string, QJsonObject> missingByClip;
     for (const auto& value : missing) {
         const auto error = value.toObject();
+        if (error.value(u"kind").toString() == u"generatedMatte") { continue; }
         missingByClip.try_emplace(error.value("clipId").toString().toStdString(), error);
     }
     QJsonArray assetsReport;
@@ -400,20 +456,6 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
             entry.insert("error", error->second.value("reason"));
         }
         assetsReport.append(entry);
-    }
-    for (auto& clip : tl.clips) {
-        if (needsPicture(clip.mediaType)) {
-            clip.pictureLoadState = MediaLoadState::Pending;
-            clip.mediaPath.clear();
-        }
-        if (needsAudio(clip.mediaType)) {
-            clip.audioLoadState = MediaLoadState::Pending;
-            clip.audioPath.clear();
-        }
-        if (!nt::doc::generatedMatteAssetId(clip.node.get()).isEmpty()) {
-            clip.matteLoadState = MediaLoadState::Pending;
-            clip.generatedMattePath.clear();
-        }
     }
     // The result and model binding can finish independently.
     std::shared_ptr<nodetool::MediaStore> session = options.media;
@@ -444,6 +486,21 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
         if (store) {
             session = shareMediaStore(std::move(store).value());
         } else {
+            const std::string code = mediaErrorCode(store.error().code).toStdString();
+            for (auto& clip : tl.clips) {
+                if (clip.pictureLoadState == MediaLoadState::Pending) {
+                    clip.pictureLoadState = MediaLoadState::Failed;
+                    clip.pictureLoadError = code;
+                }
+                if (clip.audioLoadState == MediaLoadState::Pending) {
+                    clip.audioLoadState = MediaLoadState::Failed;
+                    clip.audioLoadError = code;
+                }
+                if (clip.matteLoadState == MediaLoadState::Pending) {
+                    clip.matteLoadState = MediaLoadState::Failed;
+                    clip.matteLoadError = code;
+                }
+            }
             for (auto entry = assetsReport.begin(); entry != assetsReport.end(); ++entry) {
                 auto error = entry->toObject();
                 error.insert("state", "error");

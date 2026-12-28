@@ -83,6 +83,7 @@ struct ResolvedMediaPaths {
     std::string picture;
     std::string originalPicture;
     std::string audio;
+    std::string matte;
     nt::ClipMedia leases;
     nt::MediaLoadState pictureLoadState = nt::MediaLoadState::Unresolved;
     nt::MediaLoadState audioLoadState = nt::MediaLoadState::Unresolved;
@@ -90,7 +91,9 @@ struct ResolvedMediaPaths {
     std::string pictureLoadError;
     std::string audioLoadError;
     std::string matteLoadError;
-    std::uint64_t mediaRequestGeneration = 0;
+    std::uint64_t pictureRequestGeneration = 0;
+    std::uint64_t audioRequestGeneration = 0;
+    std::uint64_t matteRequestGeneration = 0;
 };
 
 // Projects `nextRoot` into an immutable `nt::Timeline` for the player and legacy readers,

@@ -845,6 +845,7 @@ private slots:
         clip.trackId = "t";
         clip.durationMs = 15000;
         clip.mediaPath = media("numbered-a-2160p30-hevc.mp4");
+        clip.pictureLoadState = MediaLoadState::Ready;
         tl.clips.push_back(clip);
         SourcePool pool;
         // One render frame: the pool update, then the clip's decoder.

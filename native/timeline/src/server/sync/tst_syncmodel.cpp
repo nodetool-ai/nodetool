@@ -10,6 +10,7 @@
 #include "server/CacheRoot.h"
 #include "server/sync/DocumentApplier.h"
 #include "TestHttpServer.h"
+#include <nodetool/media/media.h>
 
 #include <QFile>
 #include <QDirIterator>
@@ -384,6 +385,8 @@ private slots:
         QVERIFY(loaded.timeline);
         loaded.timeline->clips[0].mediaPath = "/resolved/asset-a.mp4";
         loaded.timeline->clips[0].audioPath = "/resolved/asset-a-audio.mp4";
+        loaded.timeline->clips[0].pictureLoadState = nt::MediaLoadState::Ready;
+        loaded.timeline->clips[0].audioLoadState = nt::MediaLoadState::Ready;
         TimelineModel model;
         model.setTimeline(*loaded.timeline);
         auto server = base;
@@ -474,8 +477,12 @@ private slots:
         QVERIFY(loaded.timeline);
         loaded.timeline->clips[0].mediaPath = "/resolved/original.mov";
         loaded.timeline->clips[0].audioPath = "/resolved/audio.mov";
+        loaded.timeline->clips[0].pictureLoadState = nt::MediaLoadState::Ready;
+        loaded.timeline->clips[0].audioLoadState = nt::MediaLoadState::Ready;
         loaded.timeline->clips[1].mediaPath = "/local/other.mov";
         loaded.timeline->clips[1].audioPath = "/local/other-audio.mov";
+        loaded.timeline->clips[1].pictureLoadState = nt::MediaLoadState::Ready;
+        loaded.timeline->clips[1].audioLoadState = nt::MediaLoadState::Ready;
         model.setTimeline(*loaded.timeline);
         auto server = *loaded.timeline;
         server.clips.pop_back(); // draft-only clip falls back to current id
@@ -490,6 +497,273 @@ private slots:
         QCOMPARE(model.timeline().clips[0].audioPath, std::string("/resolved/audio.mov"));
         QCOMPARE(model.timeline().clips[1].mediaPath, std::string("/local/other.mov"));
         QCOMPARE(model.timeline().clips[1].audioPath, std::string("/local/other-audio.mov"));
+    }
+    void failedMatteWithEmptyPathUpdatesLiveTimeline() {
+        const QString primaryId(32, u'a');
+        const QString matteId(32, u'b');
+        const QJsonObject raw{
+            {"id", "seq"}, {"name", "Matte fail"}, {"fps", 30}, {"width", 640}, {"height", 360},
+            {"durationMs", 2000}, {"updatedAt", "u0"},
+            {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}, {"name", "Video"}}}},
+            {"clips", QJsonArray{QJsonObject{
+                {"id", "c1"}, {"trackId", "v"}, {"name", "Clip"}, {"mediaType", "video"},
+                {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}},
+                {"currentAssetId", primaryId},
+                {"generatedMatte", QJsonObject{{"assetId", matteId}, {"status", "ready"}}},
+                {"startMs", 0}, {"durationMs", 1000}}}}};
+        auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
+        QVERIFY(parsed.timeline);
+        parsed.timeline->clips[0].mediaPath = "/resolved/video.mp4";
+        parsed.timeline->clips[0].audioPath = "/resolved/video.mp4";
+        parsed.timeline->clips[0].pictureLoadState = nt::MediaLoadState::Ready;
+        parsed.timeline->clips[0].audioLoadState = nt::MediaLoadState::Ready;
+        parsed.timeline->clips[0].matteLoadState = nt::MediaLoadState::Pending;
+        parsed.timeline->clips[0].generatedMattePath.clear();
+
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        QCOMPARE(model.timeline().clips[0].matteLoadState, nt::MediaLoadState::Pending);
+        QVERIFY(model.timeline().clips[0].generatedMattePath.empty());
+
+        QSignalSpy sourceSpy(&model, &TimelineSource::sourceChanged);
+        QSignalSpy changeSpy(&model, &TimelineModel::changed);
+
+        nt::Clip failed = model.timeline().clips[0];
+        failed.generatedMattePath.clear();
+        failed.media.matte.reset();
+        failed.matteLoadState = nt::MediaLoadState::Failed;
+        failed.matteLoadError = "NotFound";
+        failed.matteRequestGeneration = 1;
+        model.registerMedia(failed);
+
+        QVERIFY(sourceSpy.count() >= 1);
+        QVERIFY(changeSpy.count() >= 1);
+        const auto& live = model.timeline().clips[0];
+        QCOMPARE(live.matteLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(live.matteLoadError, std::string("NotFound"));
+        QVERIFY(live.generatedMattePath.empty());
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(live.audioLoadState, nt::MediaLoadState::Ready);
+    }
+    void matteIdentityAndPartialLeasePreservation() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto makeLease = [&](const QString& name) {
+            const QString path = dir.filePath(name);
+            QFile file(path);
+            if (!file.open(QIODevice::WriteOnly)) { qFatal("cannot create test lease file"); }
+            file.write(name.toUtf8());
+            file.close();
+            auto opened = nodetool::MediaLease::openLocal(path.toStdString());
+            if (!opened) { qFatal("cannot open local lease"); }
+            return std::pair{path.toStdString(),
+                             std::make_shared<const nodetool::MediaLease>(std::move(opened).value())};
+        };
+        const auto [p1Path, p1Lease] = makeLease("p1.mp4");
+        const auto [p2Path, p2Lease] = makeLease("p2.mp4");
+        const auto [a1Path, a1Lease] = makeLease("a1.wav");
+        const auto [m1Path, m1Lease] = makeLease("m1.mp4");
+        const auto [m2Path, m2Lease] = makeLease("m2.mp4");
+
+        const QString primaryId(32, u'a');
+        const QString matte1Id(32, u'1');
+        const QString matte2Id(32, u'2');
+        const QJsonObject raw{
+            {"id", "seq"}, {"name", "Matte isolation"}, {"fps", 30}, {"width", 640}, {"height", 360},
+            {"durationMs", 3000}, {"updatedAt", "u0"},
+            {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}, {"name", "Video"}}}},
+            {"clips", QJsonArray{
+                QJsonObject{{"id", "c1"}, {"trackId", "v"}, {"name", "C1"}, {"mediaType", "video"},
+                    {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}},
+                    {"currentAssetId", primaryId},
+                    {"generatedMatte", QJsonObject{{"assetId", matte1Id}, {"status", "ready"}}},
+                    {"startMs", 0}, {"durationMs", 1000}},
+                QJsonObject{{"id", "c2"}, {"trackId", "v"}, {"name", "C2"}, {"mediaType", "video"},
+                    {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}},
+                    {"currentAssetId", primaryId},
+                    {"generatedMatte", QJsonObject{{"assetId", matte2Id}, {"status", "ready"}}},
+                    {"startMs", 1000}, {"durationMs", 1000}}}}};
+        auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+
+        // Register c1 with matte 1: must NOT overwrite c2's matte lease or path.
+        nt::Clip c1Ready = model.timeline().clips[0];
+        c1Ready.mediaPath = p1Path;
+        c1Ready.audioPath = a1Path;
+        c1Ready.generatedMattePath = m1Path;
+        c1Ready.media.picture = p1Lease;
+        c1Ready.media.audio = a1Lease;
+        c1Ready.media.matte = m1Lease;
+        c1Ready.pictureLoadState = nt::MediaLoadState::Ready;
+        c1Ready.audioLoadState = nt::MediaLoadState::Ready;
+        c1Ready.matteLoadState = nt::MediaLoadState::Ready;
+        c1Ready.pictureRequestGeneration = 1;
+        c1Ready.audioRequestGeneration = 1;
+        c1Ready.matteRequestGeneration = 1;
+        model.registerMedia(c1Ready);
+
+        QCOMPARE(model.timeline().clips[0].media.matte, m1Lease);
+        QCOMPARE(model.timeline().clips[0].generatedMattePath, m1Path);
+        QVERIFY(!model.timeline().clips[1].media.matte);
+        QVERIFY(model.timeline().clips[1].generatedMattePath.empty());
+
+        // Register c2 with matte 2: must keep c1's matte 1 untouched.
+        nt::Clip c2Ready = model.timeline().clips[1];
+        c2Ready.mediaPath = p1Path;
+        c2Ready.audioPath = a1Path;
+        c2Ready.generatedMattePath = m2Path;
+        c2Ready.media.picture = p1Lease;
+        c2Ready.media.audio = a1Lease;
+        c2Ready.media.matte = m2Lease;
+        c2Ready.pictureLoadState = nt::MediaLoadState::Ready;
+        c2Ready.audioLoadState = nt::MediaLoadState::Ready;
+        c2Ready.matteLoadState = nt::MediaLoadState::Ready;
+        c2Ready.pictureRequestGeneration = 1;
+        c2Ready.audioRequestGeneration = 1;
+        c2Ready.matteRequestGeneration = 1;
+        model.registerMedia(c2Ready);
+
+        QCOMPARE(model.timeline().clips[0].media.matte, m1Lease);
+        QCOMPARE(model.timeline().clips[0].generatedMattePath, m1Path);
+        QCOMPARE(model.timeline().clips[1].media.matte, m2Lease);
+        QCOMPARE(model.timeline().clips[1].generatedMattePath, m2Path);
+
+        // Picture-only refresh on c1 must preserve its ready audio and matte leases/paths/states.
+        nt::Clip picOnly;
+        picOnly.node = model.timeline().clips[0].node;
+        picOnly.mediaType = nt::MediaType::Video;
+        picOnly.mediaPath = p2Path;
+        picOnly.media.picture = p2Lease;
+        picOnly.pictureLoadState = nt::MediaLoadState::Ready;
+        picOnly.pictureRequestGeneration = 2;
+        model.registerMedia(picOnly);
+
+        const auto& after = model.timeline().clips[0];
+        QCOMPARE(after.media.picture, p2Lease);
+        QCOMPARE(after.mediaPath, p2Path);
+        QCOMPARE(after.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(after.media.audio, a1Lease);
+        QCOMPARE(after.audioPath, a1Path);
+        QCOMPARE(after.audioLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(after.media.matte, m1Lease);
+        QCOMPARE(after.generatedMattePath, m1Path);
+        QCOMPARE(after.matteLoadState, nt::MediaLoadState::Ready);
+    }
+    void perSlotGenerationAndPendingRefreshHighWaterMark() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto makeLease = [&](const QString& name) {
+            const QString path = dir.filePath(name);
+            QFile file(path);
+            if (!file.open(QIODevice::WriteOnly)) { qFatal("cannot create test lease file"); }
+            file.write(name.toUtf8());
+            file.close();
+            auto opened = nodetool::MediaLease::openLocal(path.toStdString());
+            if (!opened) { qFatal("cannot open local lease"); }
+            return std::pair{path.toStdString(),
+                             std::make_shared<const nodetool::MediaLease>(std::move(opened).value())};
+        };
+        const auto [p1Path, p1Lease] = makeLease("gen1.mp4");
+        const auto [p2Path, p2Lease] = makeLease("gen2.mp4");
+        const auto [p3Path, p3Lease] = makeLease("gen3.mp4");
+        const auto [m1Path, m1Lease] = makeLease("matte1.mp4");
+        const auto [m5Path, m5Lease] = makeLease("matte5.mp4");
+
+        const QString primaryId(32, u'a');
+        const QString matteId(32, u'b');
+        const QJsonObject raw{
+            {"id", "seq"}, {"name", "Generations"}, {"fps", 30}, {"width", 640}, {"height", 360},
+            {"durationMs", 2000}, {"updatedAt", "u0"},
+            {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}, {"name", "Video"}}}},
+            {"clips", QJsonArray{QJsonObject{
+                {"id", "c1"}, {"trackId", "v"}, {"name", "C1"}, {"mediaType", "video"},
+                {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}},
+                {"currentAssetId", primaryId},
+                {"generatedMatte", QJsonObject{{"assetId", matteId}, {"status", "ready"}}},
+                {"startMs", 0}, {"durationMs", 1000}}}}};
+        auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        const auto clipNode = model.timeline().clips[0].node;
+
+        // 1. Register ready picture & matte at generation 1.
+        nt::Clip gen1;
+        gen1.node = clipNode;
+        gen1.mediaType = nt::MediaType::Video;
+        gen1.mediaPath = p1Path;
+        gen1.media.picture = p1Lease;
+        gen1.pictureLoadState = nt::MediaLoadState::Ready;
+        gen1.pictureRequestGeneration = 1;
+        gen1.generatedMattePath = m1Path;
+        gen1.media.matte = m1Lease;
+        gen1.matteLoadState = nt::MediaLoadState::Ready;
+        gen1.matteRequestGeneration = 1;
+        model.registerMedia(gen1);
+
+        QCOMPARE(model.timeline().clips[0].media.picture, p1Lease);
+        QCOMPARE(model.timeline().clips[0].pictureRequestGeneration, std::uint64_t{1});
+
+        // 2. Pending refresh at generation 3 suppresses blanking p1, but MUST record generation 3.
+        nt::Clip pendingGen3;
+        pendingGen3.node = clipNode;
+        pendingGen3.mediaType = nt::MediaType::Video;
+        pendingGen3.pictureLoadState = nt::MediaLoadState::Pending;
+        pendingGen3.pictureRequestGeneration = 3;
+        model.registerMedia(pendingGen3);
+
+        QCOMPARE(model.timeline().clips[0].media.picture, p1Lease);
+        QCOMPARE(model.timeline().clips[0].pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(model.timeline().clips[0].pictureRequestGeneration, std::uint64_t{3});
+
+        // 3. Delayed generation-2 completion MUST be rejected because generation 3 already started.
+        nt::Clip staleGen2;
+        staleGen2.node = clipNode;
+        staleGen2.mediaType = nt::MediaType::Video;
+        staleGen2.mediaPath = p2Path;
+        staleGen2.media.picture = p2Lease;
+        staleGen2.pictureLoadState = nt::MediaLoadState::Ready;
+        staleGen2.pictureRequestGeneration = 2;
+        model.registerMedia(staleGen2);
+
+        QCOMPARE(model.timeline().clips[0].media.picture, p1Lease);
+        QCOMPARE(model.timeline().clips[0].mediaPath, p1Path);
+        QCOMPARE(model.timeline().clips[0].pictureRequestGeneration, std::uint64_t{3});
+
+        // 4. Independent matte completion at generation 5 succeeds without blocking picture gen 3.
+        nt::Clip matteGen5;
+        matteGen5.node = clipNode;
+        matteGen5.mediaType = nt::MediaType::Video;
+        matteGen5.generatedMattePath = m5Path;
+        matteGen5.media.matte = m5Lease;
+        matteGen5.matteLoadState = nt::MediaLoadState::Ready;
+        matteGen5.matteRequestGeneration = 5;
+        model.registerMedia(matteGen5);
+
+        QCOMPARE(model.timeline().clips[0].media.matte, m5Lease);
+        QCOMPARE(model.timeline().clips[0].matteRequestGeneration, std::uint64_t{5});
+        QCOMPARE(model.timeline().clips[0].media.picture, p1Lease);
+
+        // 5. Real picture completion at generation 3 succeeds and does not regress matte gen 5.
+        nt::Clip readyGen3;
+        readyGen3.node = clipNode;
+        readyGen3.mediaType = nt::MediaType::Video;
+        readyGen3.mediaPath = p3Path;
+        readyGen3.media.picture = p3Lease;
+        readyGen3.pictureLoadState = nt::MediaLoadState::Ready;
+        readyGen3.pictureRequestGeneration = 3;
+        readyGen3.matteLoadState = nt::MediaLoadState::Pending;
+        readyGen3.matteRequestGeneration = 3;
+        model.registerMedia(readyGen3);
+
+        QCOMPARE(model.timeline().clips[0].media.picture, p3Lease);
+        QCOMPARE(model.timeline().clips[0].mediaPath, p3Path);
+        QCOMPARE(model.timeline().clips[0].pictureRequestGeneration, std::uint64_t{3});
+        QCOMPARE(model.timeline().clips[0].media.matte, m5Lease);
+        QCOMPARE(model.timeline().clips[0].generatedMattePath, m5Path);
+        QCOMPARE(model.timeline().clips[0].matteRequestGeneration, std::uint64_t{5});
     }
 };
 QTEST_MAIN(TestSyncModel)

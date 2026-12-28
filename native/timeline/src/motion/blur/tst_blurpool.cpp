@@ -93,7 +93,7 @@ private slots:
         std::set<std::string> required;
         for (int i = 0; i < 16; ++i) {
             nt::Clip clip; clip.id = std::to_string(i); clip.trackId = "v"; clip.mediaType = nt::MediaType::Video;
-            clip.mediaPath = path.toStdString(); clip.startMs = 0; clip.durationMs = 500;
+            clip.mediaPath = path.toStdString(); clip.pictureLoadState = nt::MediaLoadState::Ready; clip.startMs = 0; clip.durationMs = 500;
             required.insert(clip.id); timeline.clips.push_back(std::move(clip));
         }
         nt::SourcePool pool;

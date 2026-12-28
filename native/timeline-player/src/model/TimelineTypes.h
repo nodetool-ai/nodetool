@@ -232,13 +232,16 @@ struct Clip {
     std::string pictureLoadError;
     std::string audioLoadError;
     std::string matteLoadError;
-    std::uint64_t mediaRequestGeneration = 0;
+    std::uint64_t pictureRequestGeneration = 0;
+    std::uint64_t audioRequestGeneration = 0;
+    std::uint64_t matteRequestGeneration = 0;
 
     bool pictureReady() const noexcept {
         if (pictureLoadState == MediaLoadState::Pending || pictureLoadState == MediaLoadState::Failed) {
             return false;
         }
-        return media.picture != nullptr || !mediaPath.empty();
+        return media.picture != nullptr ||
+               (pictureLoadState == MediaLoadState::Ready && !mediaPath.empty());
     }
     // Groups, animations, repeaters, mattes and the other scene fields,
     // parsed once from `node` (src/scene/ClipScene.h). Null: none of them.
