@@ -241,6 +241,13 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://gikyapi.com/v1/balance",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  // GET /v1/me names the account behind the key and is free to call
+  // (https://loopling.ai/developers/docs).
+  LOOPLING_API_KEY: {
+    label: "loopling",
+    url: () => "https://loopling.ai/v1/me",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   // GET /api/v1/credits reads the balance and needs a valid key
   // (https://pixeldojo.ai/llm.txt).
   PIXELDOJO_API_KEY: {

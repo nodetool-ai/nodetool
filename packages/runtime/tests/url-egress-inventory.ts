@@ -637,6 +637,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Task outputs URLs are screened; uploads, task creation, polls and cancel use gikyapi.com."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/loopling-provider.ts",
+    "loopling video result downloads",
+    "provider-response",
+    "video.url is screened; the model list, uploads, submissions, polls and cancel use loopling.ai."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/pixeldojo-provider.ts",
     "PixelDojo image and video result downloads",
     "provider-response",

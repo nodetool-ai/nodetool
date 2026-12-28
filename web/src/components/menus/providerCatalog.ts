@@ -676,6 +676,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://gikyapi.com/docs/"
   },
   {
+    key: "LOOPLING_API_KEY",
+    providerId: PROVIDER_IDS.LOOPLING,
+    name: "loopling",
+    description: "Seedance, Kling, PixVerse and other video models, billed to your loopling account.",
+    section: "media",
+    makes: ["video"],
+    docsUrl: "https://loopling.ai/developers/docs"
+  },
+  {
     key: "PIXELDOJO_API_KEY",
     providerId: PROVIDER_IDS.PIXELDOJO,
     name: "PixelDojo",

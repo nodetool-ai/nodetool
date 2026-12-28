@@ -298,6 +298,11 @@ registerBuiltinProvider(
   { GIKY_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.LOOPLING,
+  () => import("./loopling-provider.js").then((m) => m.LooplingProvider),
+  { LOOPLING_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.PIXELDOJO,
   () => import("./pixeldojo-provider.js").then((m) => m.PixelDojoProvider),
   { PIXELDOJO_API_KEY: "" }
