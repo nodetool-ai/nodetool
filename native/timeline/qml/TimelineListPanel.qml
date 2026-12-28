@@ -139,6 +139,7 @@ Rectangle {
         }
         Ui.TextField {
             id: rename
+            objectName: "timelineRenameField"
             x: Ui.Metrics.iconLg + row.iconGap
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - x
@@ -146,9 +147,41 @@ Rectangle {
             value: row.document.name
             accessibleName: "Timeline name"
             density: Ui.EditorButton.Compact
-            onVisibleChanged: { if (visible) { forceActiveFocus(); selectAll() } }
-            onValueCommitted: value => row.renamed(value)
-            onEditCanceled: row.renameCancelled()
+            function commitRename(proposed: string): void {
+                if (!row.editing) return
+                editing = false
+                const trimmed = proposed.trim()
+                if (trimmed === "" || trimmed === (row.document.name || "")) {
+                    if (text !== value) text = value
+                    row.renameCancelled()
+                } else {
+                    row.renamed(proposed)
+                }
+            }
+            function cancelRename(): void {
+                if (!row.editing) return
+                editing = false
+                if (text !== value) text = value
+                row.renameCancelled()
+            }
+            onVisibleChanged: {
+                if (visible) {
+                    editing = false
+                    if (text !== value) text = value
+                    forceActiveFocus()
+                    selectAll()
+                }
+            }
+            onValueCommitted: value => commitRename(value)
+            onAccepted: commitRename(text)
+            onEditCanceled: cancelRename()
+            onActiveFocusChanged: if (!activeFocus && row.editing) commitRename(text)
+            Keys.onEscapePressed: event => {
+                if (row.editing) {
+                    cancelRename()
+                    event.accepted = true
+                }
+            }
         }
     }
     component DocumentListPanel: Item {
@@ -268,9 +301,11 @@ Rectangle {
                     onRenameRequested: panel.editingId = entry.modelData.id
                     onDeleteRequested: panel.requestDelete(entry.modelData.id)
                     onRenamed: name => {
-                        if (panel.editingId !== entry.modelData.id) return
+                        const id = entry.modelData.id
+                        if (panel.editingId !== id) return
                         panel.editingId = ""
-                        if (panel.listController) panel.listController.renameTimeline(entry.modelData.id, name)
+                        const controller = panel.listController
+                        if (controller) Qt.callLater(() => controller.renameTimeline(id, name))
                     }
                     onRenameCancelled: panel.editingId = ""
                 }
@@ -348,7 +383,15 @@ Rectangle {
         }
         Ui.ContextMenu {
             id: contextMenu
-            Ui.MenuItem { text: "Rename"; onTriggered: panel.editingId = panel.menuId }
+            Ui.MenuItem {
+                text: "Rename"
+                onTriggered: {
+                    const targetId = panel.menuId
+                    contextMenu.returnFocusTo = null
+                    contextMenu.dismiss()
+                    Qt.callLater(() => { panel.editingId = targetId })
+                }
+            }
             Ui.MenuItem {
                 text: "Delete"
                 enabled: panel.canDelete

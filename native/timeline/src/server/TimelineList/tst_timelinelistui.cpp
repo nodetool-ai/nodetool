@@ -1217,6 +1217,272 @@ Item {
             QVERIFY(!list.host());
         }
     }
+
+    void documentBarInlineRenameSubmitsCancelsAndPersists() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const auto restoreEnv = qScopeGuard([] { nt::server::clearActiveServerTarget(); });
+
+        QMutex postMutex;
+        QJsonObject lastUpdate;
+        int updateRev = 0;
+        TestHttpServer server;
+        QVERIFY(server.base().port() > 0);
+        server.setPost([&](const QByteArray& path, const QByteArray& body) -> QByteArray {
+            if (path == "/trpc/timeline.update") {
+                QMutexLocker lock(&postMutex);
+                lastUpdate = QJsonDocument::fromJson(body).object();
+                ++updateRev;
+                return QStringLiteral(R"({"result":{"data":{"updatedAt":"2026-01-01T00:0%1:00.000Z"}}})")
+                    .arg(updateRev)
+                    .toUtf8();
+            }
+            return R"({"result":{"data":{}}})";
+        });
+
+        const nt::server::AssetCacheRoot cacheRoot(tempDir.filePath("cache"));
+        nt::server::setActiveServerTarget(server.base(), QStringLiteral("t1"), {}, cacheRoot.path());
+
+        TimelineModel model;
+        auto parsed = nt::parseTimelineJson(
+            R"({"id":"t1","name":"First Cut","projectId":"p1","width":640,"height":360,"fps":30,"durationMs":6000,"updatedAt":"2026-01-01T00:00:00.000Z","tracks":[],"clips":[],"markers":[]})");
+        QVERIFY(parsed.timeline);
+        model.setTimeline(std::move(*parsed.timeline));
+
+        PlaybackClock clock;
+        nt::server::TimelineSession session(model, clock, cacheRoot);
+        session.attachInitialServer(QStringLiteral("2026-01-01T00:00:00.000Z"));
+        QVERIFY(session.autosaveController());
+        session.autosaveController()->setExternalSync(false);
+        session.autosaveController()->setAutosave(false);
+
+        QQmlEngine engine;
+        m_testCache.install(engine);
+        engine.rootContext()->setContextProperty(QStringLiteral("nativeSession"), &session);
+        QQuickWindow window;
+        auto editor = make(engine, "TimelineEditor", {{"timeline", QVariant::fromValue(&model)},
+                                                      {"clock", QVariant::fromValue(&clock)}});
+        QVERIFY(editor);
+        show(window, editor.get(), 1400, 800);
+        session.setWindow(&window);
+
+        auto* bar = item(editor.get(), "documentBar");
+        auto* titleBtn = item(bar, "documentTitle");
+        auto* titleEdit = item(bar, "documentTitleEdit");
+        QVERIFY(bar && titleBtn && titleEdit);
+
+        const auto openEdit = [&] {
+            polishAncestors(titleBtn);
+            QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
+                              titleBtn->mapToScene({titleBtn->width() / 2, titleBtn->height() / 2}).toPoint());
+            QTRY_VERIFY(bar->property("editingTitle").toBool());
+            QTRY_VERIFY(titleEdit->hasActiveFocus());
+        };
+        const auto typeText = [&](const QString& text) {
+            for (const QChar ch : text) {
+                QTest::keyClick(&window, ch.toLatin1());
+            }
+        };
+
+        // Pressing Return, Escape, or clicking empty bar space without editing exits cleanly.
+        openEdit();
+        QTest::keyClick(&window, Qt::Key_Return);
+        QTRY_VERIFY(!bar->property("editingTitle").toBool());
+        QCOMPARE(model.name(), QStringLiteral("First Cut"));
+
+        openEdit();
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QTRY_VERIFY(!bar->property("editingTitle").toBool());
+        QCOMPARE(model.name(), QStringLiteral("First Cut"));
+
+        openEdit();
+        polishAncestors(bar);
+        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
+                          bar->mapToScene({bar->width() / 2, bar->height() / 2}).toPoint());
+        QTRY_VERIFY(!bar->property("editingTitle").toBool());
+
+        // Typing a new name and pressing Return commits, updates window title, and marks autosave dirty.
+        openEdit();
+        typeText(QStringLiteral("Director Cut"));
+        QTest::keyClick(&window, Qt::Key_Return);
+        QTRY_VERIFY(!bar->property("editingTitle").toBool());
+        QCOMPARE(model.name(), QStringLiteral("Director Cut"));
+        QCOMPARE(titleBtn->property("text").toString(), QStringLiteral("Director Cut"));
+        QCOMPARE(window.title(), QStringLiteral("NodeTool Timeline — Director Cut"));
+        QVERIFY(session.autosaveController()->dirty());
+
+        const auto saved = session.autosaveController()->saveNow();
+        QVERIFY2(saved.ok, qPrintable(saved.error));
+        QVERIFY(!session.autosaveController()->dirty());
+        {
+            QMutexLocker lock(&postMutex);
+            QCOMPARE(lastUpdate.value(u"name").toString(), QStringLiteral("Director Cut"));
+            QVERIFY(!lastUpdate.value(u"document").toObject().contains(QStringLiteral("name")));
+        }
+
+        // Keypad Enter submits as well.
+        openEdit();
+        typeText(QStringLiteral("Keypad Cut"));
+        QTest::keyClick(&window, Qt::Key_Enter);
+        QTRY_VERIFY(!bar->property("editingTitle").toBool());
+        QCOMPARE(model.name(), QStringLiteral("Keypad Cut"));
+
+        // Clicking outside on empty bar space commits the edit.
+        openEdit();
+        typeText(QStringLiteral("Blur Cut"));
+        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
+                          bar->mapToScene({bar->width() / 2, bar->height() / 2}).toPoint());
+        QTRY_VERIFY(!bar->property("editingTitle").toBool());
+        QCOMPARE(model.name(), QStringLiteral("Blur Cut"));
+
+        // Submitting blank text exits edit mode and resets the field to the current name.
+        openEdit();
+        typeText(QStringLiteral("   "));
+        QTest::keyClick(&window, Qt::Key_Return);
+        QTRY_VERIFY(!bar->property("editingTitle").toBool());
+        QCOMPARE(model.name(), QStringLiteral("Blur Cut"));
+        QCOMPARE(titleEdit->property("text").toString(), QStringLiteral("Blur Cut"));
+
+        // Escape after typing cancels and keeps the current name.
+        openEdit();
+        typeText(QStringLiteral("Discarded"));
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QTRY_VERIFY(!bar->property("editingTitle").toBool());
+        QCOMPARE(model.name(), QStringLiteral("Blur Cut"));
+    }
+
+    void timelineListPopupRenameSubmitsAndCancelsCleanly() {
+        QTemporaryDir folderDir;
+        QVERIFY(folderDir.isValid());
+
+        QString storedName = QStringLiteral("Opening");
+        TestHttpServer server;
+        QVERIFY(server.base().port() > 0);
+        server.setJson([&](const QByteArray& path, const QUrl&) -> QByteArray {
+            if (path == "/trpc/projects.list") {
+                const QJsonArray projects{
+                    QJsonObject{{"id", "p1"}, {"name", "Film"}, {"isPersonal", true},
+                                {"folder", QJsonObject{{"workspace_id", "ws1"}, {"path", folderDir.path()}, {"is_accessible", true}}}},
+                };
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", projects}}}}).toJson(QJsonDocument::Compact);
+            }
+            if (path == "/trpc/projects.documents") {
+                return QByteArray(R"({"result":{"data":[]}})");
+            }
+            if (path == "/trpc/timeline.list") {
+                const QJsonArray rows{
+                    QJsonObject{{"id", "t1"}, {"name", storedName}, {"updatedAt", "2026-10-26T12:00:00Z"}},
+                };
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", rows}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray(R"({"result":{"data":[]}})");
+        });
+        server.setPost([&](const QByteArray& path, const QByteArray& body) -> QByteArray {
+            if (path == "/trpc/timeline.update") {
+                const auto obj = QJsonDocument::fromJson(body).object();
+                if (obj.value(u"id").toString() == QStringLiteral("t1") && !obj.value(u"name").toString().isEmpty()) {
+                    storedName = obj.value(u"name").toString();
+                }
+                return R"({"result":{"data":{"updatedAt":"2026-10-26T12:01:00Z"}}})";
+            }
+            return QByteArray(R"({"result":{"data":{}}})");
+        });
+
+        qputenv("NODETOOL_SERVER_URL", server.base().toString().toUtf8());
+        const auto restore = qScopeGuard([] { qunsetenv("NODETOOL_SERVER_URL"); });
+
+        TimelineModel model;
+        auto parsed = nt::parseTimelineJson(
+            R"({"id":"t1","projectId":"p1","name":"Opening","width":640,"height":360,"fps":30,"tracks":[],"clips":[],"markers":[]})");
+        QVERIFY(parsed.timeline);
+        model.setTimeline(std::move(*parsed.timeline));
+        PlaybackClock clock;
+        QQmlEngine engine;
+        m_testCache.install(engine);
+        auto editor = make(engine, "TimelineEditor", {{"timeline", QVariant::fromValue(&model)},
+                                                      {"clock", QVariant::fromValue(&clock)}});
+        QVERIFY(editor);
+        QQuickWindow window;
+        show(window, editor.get(), 1280, 800);
+
+        auto* openBtn = item(editor.get(), "openTimelineButton");
+        QVERIFY(openBtn);
+        polishAncestors(openBtn);
+        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
+                          openBtn->mapToScene({openBtn->width() / 2, openBtn->height() / 2}).toPoint());
+        QTRY_VERIFY(item(window.contentItem(), "TimelineListPanel"));
+        auto* panel = item(window.contentItem(), "TimelineListPanel");
+        QTRY_VERIFY(item(panel, "TimelineListItem_t1"));
+        auto* row = item(panel, "TimelineListItem_t1");
+        auto* renameField = item(row, "timelineRenameField");
+        QVERIFY(renameField);
+
+        // Press F2 to start rename; Escape without editing cancels rename while keeping the popup open.
+        row->forceActiveFocus();
+        QTest::keyClick(&window, Qt::Key_F2);
+        QTRY_VERIFY(row->property("editing").toBool());
+        QTRY_VERIFY(renameField->hasActiveFocus());
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QTRY_VERIFY(!row->property("editing").toBool());
+        QVERIFY(item(window.contentItem(), "TimelineListPanel") &&
+                item(window.contentItem(), "TimelineListPanel")->isVisible());
+
+        // Press F2 then Return without editing closes the rename field cleanly.
+        row->forceActiveFocus();
+        QTest::keyClick(&window, Qt::Key_F2);
+        QTRY_VERIFY(row->property("editing").toBool());
+        QTRY_VERIFY(renameField->hasActiveFocus());
+        QTest::keyClick(&window, Qt::Key_Return);
+        QTRY_VERIFY(!row->property("editing").toBool());
+
+        // Press F2, type a new title, and press Return: submits rename and syncs the open TimelineModel.
+        row->forceActiveFocus();
+        QTest::keyClick(&window, Qt::Key_F2);
+        QTRY_VERIFY(row->property("editing").toBool());
+        QTRY_VERIFY(renameField->hasActiveFocus());
+        for (const QChar ch : QStringLiteral("Popup Renamed")) {
+            QTest::keyClick(&window, ch.toLatin1());
+        }
+        QTest::keyClick(&window, Qt::Key_Return);
+        QTRY_COMPARE(storedName, QStringLiteral("Popup Renamed"));
+        QTRY_COMPARE(model.name(), QStringLiteral("Popup Renamed"));
+        // Reloading the list replaces the delegate, so re-query the row before inspecting it.
+        QTRY_VERIFY(item(panel, "TimelineListItem_t1"));
+        auto* renamedRow = item(panel, "TimelineListItem_t1");
+        QVERIFY(!renamedRow->property("editing").toBool());
+
+        // Right-click context menu -> Rename keeps focus on the inline rename field and submits on Return.
+        polishAncestors(renamedRow);
+        QTest::mouseClick(&window, Qt::RightButton, Qt::NoModifier,
+                          renamedRow->mapToScene({renamedRow->width() / 2, renamedRow->height() / 2}).toPoint());
+        QQuickItem* renameMenuItem = nullptr;
+        QTRY_VERIFY((renameMenuItem = [&]() -> QQuickItem* {
+            QQuickItem* found = nullptr;
+            const std::function<void(QQuickItem*)> walk = [&](QQuickItem* node) {
+                if (!node || found) return;
+                if (node->isVisible() && node->property("text").toString() == QStringLiteral("Rename")) {
+                    found = node;
+                    return;
+                }
+                for (auto* child : node->childItems()) walk(child);
+            };
+            walk(window.contentItem());
+            return found;
+        }()) != nullptr);
+        polishAncestors(renameMenuItem);
+        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
+                          renameMenuItem->mapToScene({renameMenuItem->width() / 2, renameMenuItem->height() / 2}).toPoint());
+        QTRY_VERIFY(renamedRow->property("editing").toBool());
+        auto* menuRenameField = item(renamedRow, "timelineRenameField");
+        QVERIFY(menuRenameField);
+        QTRY_VERIFY(menuRenameField->hasActiveFocus());
+        for (const QChar ch : QStringLiteral("Menu Renamed")) {
+            QTest::keyClick(&window, ch.toLatin1());
+        }
+        QTest::keyClick(&window, Qt::Key_Return);
+        QTRY_COMPARE(storedName, QStringLiteral("Menu Renamed"));
+        QTRY_COMPARE(model.name(), QStringLiteral("Menu Renamed"));
+    }
 };
 QTEST_MAIN(TestTimelineListUi)
 #include "tst_timelinelistui.moc"

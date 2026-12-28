@@ -48,6 +48,9 @@ std::atomic<int> liveWorkers{0};
 
 QJsonObject saveContentOf(const QJsonObject& raw) {
     QJsonObject content{{QStringLiteral("document"), documentForSave(raw)}};
+    if (const auto name = raw.value(QStringLiteral("name")); name.isString() && !name.toString().isEmpty()) {
+        content.insert(QStringLiteral("name"), name);
+    }
     for (const auto* key : {"fps", "width", "height"}) {
         content.insert(QLatin1String(key), raw.value(QLatin1String(key)));
     }
@@ -57,27 +60,31 @@ QJsonObject saveContentOf(const QJsonObject& raw) {
 QJsonObject rawOf(const nt::schema::Root& root) { return root ? root->toJson() : QJsonObject{}; }
 
 // The typed save projection: the document with the sequence-row fields that a
-// save does not send cleared. fps, width and height stay, as in saveContent.
+// save does not send cleared. name, fps, width and height stay, as in saveContent.
 nt::schema::Document saveProjection(const nt::schema::Document& doc) {
     auto projected = doc;
     projected.editCold([](auto& cold) {
         cold.id.clear();
         cold.projectId.clear();
         cold.workflowId.reset();
-        cold.name.clear();
         cold.durationMs = 0;
         cold.createdAt.clear();
         cold.updatedAt.clear();
         cold.schemaVersion.reset();
     });
     using Field = nt::schema::Document::Field;
-    for (const Field field : {Field::Id, Field::ProjectId, Field::Name, Field::DurationMs, Field::CreatedAt, Field::UpdatedAt}) {
+    for (const Field field : {Field::Id, Field::ProjectId, Field::DurationMs, Field::CreatedAt, Field::UpdatedAt}) {
         projected.setOmitted(field);
     }
     // A row key with a wrong JSON type is in `extras` (D2). The save drops it too.
-    for (const char* key : {"id", "projectId", "workflowId", "name", "durationMs", "createdAt", "updatedAt",
+    for (const char* key : {"id", "projectId", "workflowId", "durationMs", "createdAt", "updatedAt",
                             "schemaVersion"}) {
         projected.extras.remove(QLatin1String(key));
+    }
+    if (!projected.has(Field::Name) || projected.nameOr().isEmpty()) {
+        projected.editCold([](auto& cold) { cold.name.clear(); });
+        projected.setOmitted(Field::Name);
+        projected.extras.remove(QStringLiteral("name"));
     }
     return projected;
 }
