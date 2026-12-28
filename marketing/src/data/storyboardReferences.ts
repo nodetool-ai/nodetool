@@ -27,6 +27,62 @@ export interface StoryboardReference extends ReferenceText {
 }
 
 const REFERENCES: Readonly<Record<string, readonly ReferenceEntry[]>> = {
+  "bowl-time": [
+    {
+      image: "/storyboards/bowl-time/references/dog.jpg",
+      text: {
+        en: { title: "The retriever", use: "His grey muzzle, heavy build and worn red collar with a brass tag." },
+        zh: { title: "金毛犬", use: "灰白的口鼻、壮实的身材和挂着黄铜牌的旧红项圈。" },
+        ja: { title: "ゴールデンレトリバー", use: "白くなった口元、がっしりした体、真鍮の札が付いた古い赤い首輪。" },
+        ko: { title: "골든 리트리버", use: "희끗한 주둥이와 다부진 몸집, 황동 인식표가 달린 낡은 빨간 목줄." }
+      }
+    },
+    {
+      image: "/storyboards/bowl-time/references/cat.jpg",
+      text: {
+        en: { title: "The tabby", use: "Her narrow frame, grey stripes, white paws and nicked left ear." },
+        zh: { title: "虎斑猫", use: "纤细的身形、灰色条纹、白爪和左耳的缺口。" },
+        ja: { title: "キジトラ猫", use: "細い体、灰色の縞模様、白い足先、左耳の切れ込み。" },
+        ko: { title: "줄무늬 고양이", use: "날씬한 몸과 회색 줄무늬, 하얀 발끝과 살짝 찢어진 왼쪽 귀." }
+      }
+    },
+    {
+      image: "/storyboards/bowl-time/references/bowl.jpg",
+      text: {
+        en: { title: "The bowl", use: "The dent in the steel rim and the size of the brown kibble." },
+        zh: { title: "食盆", use: "钢盆边缘的凹痕和棕色狗粮的颗粒大小。" },
+        ja: { title: "器", use: "ステンレスの器の縁のへこみと、茶色いフードの粒の大きさ。" },
+        ko: { title: "밥그릇", use: "스테인리스 그릇 가장자리의 찌그러진 자국과 갈색 사료 알갱이의 크기." }
+      }
+    },
+    {
+      image: "/storyboards/bowl-time/references/kitchen.jpg",
+      text: {
+        en: { title: "The kitchen", use: "The bowl sits on the tiles between two doorways. Each animal takes a different way back." },
+        zh: { title: "厨房", use: "食盆放在两扇门之间的地砖上。猫和狗各从一扇门回来。" },
+        ja: { title: "キッチン", use: "二つの出入り口の間のタイルに器を置きます。犬と猫は別々の入口から戻ります。" },
+        ko: { title: "주방", use: "두 출입구 사이의 타일 위에 밥그릇이 놓입니다. 개와 고양이는 서로 다른 문으로 돌아옵니다." }
+      }
+    },
+    {
+      image: "/storyboards/bowl-time/references/hall.jpg",
+      text: {
+        en: { title: "The hallway", use: "The narrow passage and the bare floorboards where the dog loses his footing." },
+        zh: { title: "走廊", use: "狭长的过道和让狗打滑的木地板。" },
+        ja: { title: "廊下", use: "細長い通路と、犬が足を滑らせる板張りの床。" },
+        ko: { title: "복도", use: "길고 좁은 통로와 개가 미끄러지는 나무 바닥." }
+      }
+    },
+    {
+      image: "/storyboards/bowl-time/references/living.jpg",
+      text: {
+        en: { title: "The living room", use: "The rug where he sleeps, the low table in his path and the bookcase she escapes to." },
+        zh: { title: "客厅", use: "狗睡觉的地毯、挡路的矮桌和猫躲上去的书架。" },
+        ja: { title: "リビング", use: "犬が眠るラグ、行く手をふさぐローテーブル、猫が逃げ込む本棚。" },
+        ko: { title: "거실", use: "개가 잠든 러그와 앞을 가로막는 낮은 탁자, 고양이가 피신하는 책장." }
+      }
+    }
+  ],
   "mars-greenhouse": [
     {
       image: "/storyboards/mars-greenhouse/references/woman.jpg",

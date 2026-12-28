@@ -685,6 +685,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "URL out of a task-result body."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/xai-provider.ts",
+    "xAI image and video result downloads",
+    "provider-response",
+    "Image data[].url and video.url out of provider response bodies."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/gemini-provider.ts",
     "Gemini file / media URIs",
     "provider-response",

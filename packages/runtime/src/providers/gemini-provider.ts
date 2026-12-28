@@ -1109,6 +1109,17 @@ export class GeminiProvider extends BaseProvider {
     return this.isApiHost(hostname) ? this.authHeaders() : undefined;
   }
 
+  /**
+   * Download a media URI returned by Gemini or Vertex AI. Attaches API
+   * credentials only to this provider's own host and retries transient errors.
+   */
+  override downloadMedia(
+    url: string,
+    signal?: AbortSignal
+  ): Promise<Uint8Array> {
+    return this.downloadGeminiMedia(url, signal);
+  }
+
   async hasToolSupport(_model: string): Promise<boolean> {
     return true;
   }

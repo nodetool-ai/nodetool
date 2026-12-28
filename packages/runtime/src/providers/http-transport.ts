@@ -12,6 +12,8 @@
  * See `packages/AGENTS.md` § External-API Wrapper Nodes for the rules themselves.
  */
 
+import { UnsafeUrlError } from "./safe-url.js";
+
 /** Statuses that mean "the request may work if attempted again". */
 export const RETRYABLE_STATUS: ReadonlySet<number> = new Set([
   429, 500, 502, 503, 504
@@ -107,7 +109,7 @@ export async function fetchWithRetry(
       resp = await doFetch(url, init);
     } catch (err) {
       init.signal?.throwIfAborted();
-      if (attempt === attempts) throw err;
+      if (err instanceof UnsafeUrlError || attempt === attempts) throw err;
       await sleep(delay, init.signal ?? undefined);
       delay = Math.min(delay * 2, MAX_BACKOFF_MS);
       continue;

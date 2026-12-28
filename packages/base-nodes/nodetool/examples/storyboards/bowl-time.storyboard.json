@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Bowl Time",
-  "description": "A dog hears the kibble hit the bowl and the whole house knows it.",
+  "description": "An old golden retriever catches the cat eating his dinner. She can outrun him, but he knows where she’s headed.",
   "tags": [
     "advertising",
     "pets",
@@ -13,8 +13,8 @@
       "type": "screenplay",
       "id": "bowl-time-screenplay",
       "title": "Bowl Time",
-      "brief": "A pet food ad told from the dog's point of view of dinner time. A sleepy golden retriever hears one sound and bursts into joyful action, ending with one clean bowl.",
-      "style_bible": "Warm family-brand commercial, soft natural kitchen light, golden tones, slightly low camera at dog height, playful and clean.",
+      "brief": "Play the theft of a dog’s dinner like a heist. Let the cat win the chase. When she comes back for more, the dog has beaten her to the bowl. Save the last bite for her.",
+      "style_bible": "Keep the camera at dog height. Let afternoon light fall across the worn floorboards. Use the crunch of kibble, the jingle of a collar and claws on wood to set the pace.",
       "aspect_ratio": "16:9",
       "script_id": null,
       "shots": [
@@ -22,25 +22,25 @@
           "type": "shot",
           "id": "bowl-time-shot-1",
           "index": 0,
-          "slug": "sleepy-dog",
-          "action": "The golden retriever dozes alone on a rug in the living room in a patch of afternoon sun, eyes closed, both soft floppy ears hanging down relaxed against his head. No people and no bowl in the shot.",
+          "slug": "afternoon nap",
+          "action": "An old golden retriever snores on the rug in a patch of sunlight.",
           "camera": {
-            "framing": "low-angle medium shot",
-            "movement": "static at dog height"
+            "framing": "wide shot",
+            "movement": "static"
           },
           "motion": "hold",
-          "duration_seconds": 4,
+          "duration_seconds": 1.458,
           "duration_source": "manual",
           "entity_ids": [],
           "keyframe": {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/bowl-time/sleepy-dog.jpg",
+            "uri": "package://nodetool-base/storyboards/bowl-time/afternoon-nap.jpg",
             "asset_id": null
           },
           "keyframe_versions": [
             {
               "type": "image",
-              "uri": "package://nodetool-base/storyboards/bowl-time/sleepy-dog.jpg",
+              "uri": "package://nodetool-base/storyboards/bowl-time/afternoon-nap.jpg",
               "asset_id": null
             }
           ],
@@ -52,25 +52,25 @@
           "type": "shot",
           "id": "bowl-time-shot-2",
           "index": 1,
-          "slug": "kibble-sound",
-          "action": "Kibble pours from a scoop at the top edge of the frame into a plain ceramic bowl on the wooden floor, bouncing and rattling as it fills. Only the bowl and the falling kibble are in frame, with no people and no dog.",
+          "slug": "the thief",
+          "action": "A tabby takes a mouthful of kibble from his bowl. A collar jingles. She looks up.",
           "camera": {
             "framing": "close-up",
-            "movement": "static, slow motion"
+            "movement": "static"
           },
           "motion": "hold",
-          "duration_seconds": 4,
+          "duration_seconds": 2,
           "duration_source": "manual",
           "entity_ids": [],
           "keyframe": {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/bowl-time/kibble-sound.jpg",
+            "uri": "package://nodetool-base/storyboards/bowl-time/the-thief.jpg",
             "asset_id": null
           },
           "keyframe_versions": [
             {
               "type": "image",
-              "uri": "package://nodetool-base/storyboards/bowl-time/kibble-sound.jpg",
+              "uri": "package://nodetool-base/storyboards/bowl-time/the-thief.jpg",
               "asset_id": null
             }
           ],
@@ -82,25 +82,25 @@
           "type": "shot",
           "id": "bowl-time-shot-3",
           "index": 2,
-          "slug": "happy-eating",
-          "action": "The dog sits alone in front of the bowl with a wagging tail and digs in, kibble crunching as he eats happily. No people in the shot.",
+          "slug": "caught",
+          "action": "The dog fills the doorway. The cat takes one more crunch.",
           "camera": {
-            "framing": "close-up",
-            "movement": "slow push in"
+            "framing": "over the shoulder",
+            "movement": "static"
           },
-          "motion": "push-in",
-          "duration_seconds": 5,
+          "motion": "hold",
+          "duration_seconds": 1.917,
           "duration_source": "manual",
           "entity_ids": [],
           "keyframe": {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/bowl-time/happy-eating.jpg",
+            "uri": "package://nodetool-base/storyboards/bowl-time/caught.jpg",
             "asset_id": null
           },
           "keyframe_versions": [
             {
               "type": "image",
-              "uri": "package://nodetool-base/storyboards/bowl-time/happy-eating.jpg",
+              "uri": "package://nodetool-base/storyboards/bowl-time/caught.jpg",
               "asset_id": null
             }
           ],
@@ -112,25 +112,265 @@
           "type": "shot",
           "id": "bowl-time-shot-4",
           "index": 3,
-          "slug": "clean-bowl",
-          "action": "The empty bowl sits spotless on the floor while the dog looks up at the camera with a hopeful grin and a tilted head.",
+          "slug": "over the bowl",
+          "action": "The cat clears the bowl and darts through the left doorway. The dog follows.",
           "camera": {
-            "framing": "medium close-up",
+            "framing": "low wide shot",
             "movement": "static"
           },
           "motion": "hold",
-          "duration_seconds": 2,
+          "duration_seconds": 0.958,
           "duration_source": "manual",
           "entity_ids": [],
           "keyframe": {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/bowl-time/clean-bowl.jpg",
+            "uri": "package://nodetool-base/storyboards/bowl-time/over-the-bowl.jpg",
             "asset_id": null
           },
           "keyframe_versions": [
             {
               "type": "image",
-              "uri": "package://nodetool-base/storyboards/bowl-time/clean-bowl.jpg",
+              "uri": "package://nodetool-base/storyboards/bowl-time/over-the-bowl.jpg",
+              "asset_id": null
+            }
+          ],
+          "clip": null,
+          "clip_versions": [],
+          "status": "keyframe_ready"
+        },
+        {
+          "type": "shot",
+          "id": "bowl-time-shot-5",
+          "index": 4,
+          "slug": "close behind",
+          "action": "The dog gains on her as they race past the coats.",
+          "camera": {
+            "framing": "side view",
+            "movement": "lateral tracking"
+          },
+          "motion": "handheld",
+          "duration_seconds": 0.875,
+          "duration_source": "manual",
+          "entity_ids": [],
+          "keyframe": {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/close-behind.jpg",
+            "asset_id": null
+          },
+          "keyframe_versions": [
+            {
+              "type": "image",
+              "uri": "package://nodetool-base/storyboards/bowl-time/close-behind.jpg",
+              "asset_id": null
+            }
+          ],
+          "clip": null,
+          "clip_versions": [],
+          "status": "keyframe_ready"
+        },
+        {
+          "type": "shot",
+          "id": "bowl-time-shot-6",
+          "index": 5,
+          "slug": "the turn",
+          "action": "His paws skid on the floorboards as he takes the corner.",
+          "camera": {
+            "framing": "low tracking shot",
+            "movement": "following the dog"
+          },
+          "motion": "handheld",
+          "duration_seconds": 1.5,
+          "duration_source": "manual",
+          "entity_ids": [],
+          "keyframe": {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/the-turn.jpg",
+            "asset_id": null
+          },
+          "keyframe_versions": [
+            {
+              "type": "image",
+              "uri": "package://nodetool-base/storyboards/bowl-time/the-turn.jpg",
+              "asset_id": null
+            }
+          ],
+          "clip": null,
+          "clip_versions": [],
+          "status": "keyframe_ready"
+        },
+        {
+          "type": "shot",
+          "id": "bowl-time-shot-7",
+          "index": 6,
+          "slug": "under the table",
+          "action": "She slips under the coffee table. He catches the edge.",
+          "camera": {
+            "framing": "wide shot",
+            "movement": "handheld"
+          },
+          "motion": "handheld",
+          "duration_seconds": 1.084,
+          "duration_source": "manual",
+          "entity_ids": [],
+          "keyframe": {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/under-the-table.jpg",
+            "asset_id": null
+          },
+          "keyframe_versions": [
+            {
+              "type": "image",
+              "uri": "package://nodetool-base/storyboards/bowl-time/under-the-table.jpg",
+              "asset_id": null
+            }
+          ],
+          "clip": null,
+          "clip_versions": [],
+          "status": "keyframe_ready"
+        },
+        {
+          "type": "shot",
+          "id": "bowl-time-shot-8",
+          "index": 7,
+          "slug": "books go flying",
+          "action": "Books scatter across the rug at his feet.",
+          "camera": {
+            "framing": "low medium shot",
+            "movement": "handheld"
+          },
+          "motion": "handheld",
+          "duration_seconds": 0.75,
+          "duration_source": "manual",
+          "entity_ids": [],
+          "keyframe": {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/books-go-flying.jpg",
+            "asset_id": null
+          },
+          "keyframe_versions": [
+            {
+              "type": "image",
+              "uri": "package://nodetool-base/storyboards/bowl-time/books-go-flying.jpg",
+              "asset_id": null
+            }
+          ],
+          "clip": null,
+          "clip_versions": [],
+          "status": "keyframe_ready"
+        },
+        {
+          "type": "shot",
+          "id": "bowl-time-shot-9",
+          "index": 8,
+          "slug": "out of reach",
+          "action": "The cat watches from the top of the bookcase. He stretches up on his hind legs.",
+          "camera": {
+            "framing": "low angle",
+            "movement": "static"
+          },
+          "motion": "hold",
+          "duration_seconds": 1.375,
+          "duration_source": "manual",
+          "entity_ids": [],
+          "keyframe": {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/out-of-reach.jpg",
+            "asset_id": null
+          },
+          "keyframe_versions": [
+            {
+              "type": "image",
+              "uri": "package://nodetool-base/storyboards/bowl-time/out-of-reach.jpg",
+              "asset_id": null
+            }
+          ],
+          "clip": null,
+          "clip_versions": [],
+          "status": "keyframe_ready"
+        },
+        {
+          "type": "shot",
+          "id": "bowl-time-shot-10",
+          "index": 9,
+          "slug": "a better idea",
+          "action": "He stops panting and looks toward the kitchen.",
+          "camera": {
+            "framing": "close-up",
+            "movement": "static"
+          },
+          "motion": "hold",
+          "duration_seconds": 2.208,
+          "duration_source": "manual",
+          "entity_ids": [],
+          "keyframe": {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/a-better-idea.jpg",
+            "asset_id": null
+          },
+          "keyframe_versions": [
+            {
+              "type": "image",
+              "uri": "package://nodetool-base/storyboards/bowl-time/a-better-idea.jpg",
+              "asset_id": null
+            }
+          ],
+          "clip": null,
+          "clip_versions": [],
+          "status": "keyframe_ready"
+        },
+        {
+          "type": "shot",
+          "id": "bowl-time-shot-11",
+          "index": 10,
+          "slug": "back at the bowl",
+          "action": "The cat tiptoes in. The dog is already there with one paw on the bowl.",
+          "camera": {
+            "framing": "wide shot",
+            "movement": "static"
+          },
+          "motion": "hold",
+          "duration_seconds": 3.583,
+          "duration_source": "manual",
+          "entity_ids": [],
+          "keyframe": {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/back-at-the-bowl.jpg",
+            "asset_id": null
+          },
+          "keyframe_versions": [
+            {
+              "type": "image",
+              "uri": "package://nodetool-base/storyboards/bowl-time/back-at-the-bowl.jpg",
+              "asset_id": null
+            }
+          ],
+          "clip": null,
+          "clip_versions": [],
+          "status": "keyframe_ready"
+        },
+        {
+          "type": "shot",
+          "id": "bowl-time-shot-12",
+          "index": 11,
+          "slug": "the last bite",
+          "action": "He eats while she waits. Then he nudges the bowl toward her and lets her finish.",
+          "camera": {
+            "framing": "medium shot",
+            "movement": "static"
+          },
+          "motion": "hold",
+          "duration_seconds": 5.75,
+          "duration_source": "manual",
+          "entity_ids": [],
+          "keyframe": {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/the-last-bite.jpg",
+            "asset_id": null
+          },
+          "keyframe_versions": [
+            {
+              "type": "image",
+              "uri": "package://nodetool-base/storyboards/bowl-time/the-last-bite.jpg",
               "asset_id": null
             }
           ],
@@ -145,25 +385,25 @@
         "type": "shot",
         "id": "bowl-time-shot-1",
         "index": 0,
-        "slug": "sleepy-dog",
-        "action": "The golden retriever dozes alone on a rug in the living room in a patch of afternoon sun, eyes closed, both soft floppy ears hanging down relaxed against his head. No people and no bowl in the shot.",
+        "slug": "afternoon nap",
+        "action": "An old golden retriever snores on the rug in a patch of sunlight.",
         "camera": {
-          "framing": "low-angle medium shot",
-          "movement": "static at dog height"
+          "framing": "wide shot",
+          "movement": "static"
         },
         "motion": "hold",
-        "duration_seconds": 4,
+        "duration_seconds": 1.458,
         "duration_source": "manual",
         "entity_ids": [],
         "keyframe": {
           "type": "image",
-          "uri": "package://nodetool-base/storyboards/bowl-time/sleepy-dog.jpg",
+          "uri": "package://nodetool-base/storyboards/bowl-time/afternoon-nap.jpg",
           "asset_id": null
         },
         "keyframe_versions": [
           {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/bowl-time/sleepy-dog.jpg",
+            "uri": "package://nodetool-base/storyboards/bowl-time/afternoon-nap.jpg",
             "asset_id": null
           }
         ],
@@ -175,25 +415,25 @@
         "type": "shot",
         "id": "bowl-time-shot-2",
         "index": 1,
-        "slug": "kibble-sound",
-        "action": "Kibble pours from a scoop at the top edge of the frame into a plain ceramic bowl on the wooden floor, bouncing and rattling as it fills. Only the bowl and the falling kibble are in frame, with no people and no dog.",
+        "slug": "the thief",
+        "action": "A tabby takes a mouthful of kibble from his bowl. A collar jingles. She looks up.",
         "camera": {
           "framing": "close-up",
-          "movement": "static, slow motion"
+          "movement": "static"
         },
         "motion": "hold",
-        "duration_seconds": 4,
+        "duration_seconds": 2,
         "duration_source": "manual",
         "entity_ids": [],
         "keyframe": {
           "type": "image",
-          "uri": "package://nodetool-base/storyboards/bowl-time/kibble-sound.jpg",
+          "uri": "package://nodetool-base/storyboards/bowl-time/the-thief.jpg",
           "asset_id": null
         },
         "keyframe_versions": [
           {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/bowl-time/kibble-sound.jpg",
+            "uri": "package://nodetool-base/storyboards/bowl-time/the-thief.jpg",
             "asset_id": null
           }
         ],
@@ -205,25 +445,25 @@
         "type": "shot",
         "id": "bowl-time-shot-3",
         "index": 2,
-        "slug": "happy-eating",
-        "action": "The dog sits alone in front of the bowl with a wagging tail and digs in, kibble crunching as he eats happily. No people in the shot.",
+        "slug": "caught",
+        "action": "The dog fills the doorway. The cat takes one more crunch.",
         "camera": {
-          "framing": "close-up",
-          "movement": "slow push in"
+          "framing": "over the shoulder",
+          "movement": "static"
         },
-        "motion": "push-in",
-        "duration_seconds": 5,
+        "motion": "hold",
+        "duration_seconds": 1.917,
         "duration_source": "manual",
         "entity_ids": [],
         "keyframe": {
           "type": "image",
-          "uri": "package://nodetool-base/storyboards/bowl-time/happy-eating.jpg",
+          "uri": "package://nodetool-base/storyboards/bowl-time/caught.jpg",
           "asset_id": null
         },
         "keyframe_versions": [
           {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/bowl-time/happy-eating.jpg",
+            "uri": "package://nodetool-base/storyboards/bowl-time/caught.jpg",
             "asset_id": null
           }
         ],
@@ -235,25 +475,265 @@
         "type": "shot",
         "id": "bowl-time-shot-4",
         "index": 3,
-        "slug": "clean-bowl",
-        "action": "The empty bowl sits spotless on the floor while the dog looks up at the camera with a hopeful grin and a tilted head.",
+        "slug": "over the bowl",
+        "action": "The cat clears the bowl and darts through the left doorway. The dog follows.",
         "camera": {
-          "framing": "medium close-up",
+          "framing": "low wide shot",
           "movement": "static"
         },
         "motion": "hold",
-        "duration_seconds": 2,
+        "duration_seconds": 0.958,
         "duration_source": "manual",
         "entity_ids": [],
         "keyframe": {
           "type": "image",
-          "uri": "package://nodetool-base/storyboards/bowl-time/clean-bowl.jpg",
+          "uri": "package://nodetool-base/storyboards/bowl-time/over-the-bowl.jpg",
           "asset_id": null
         },
         "keyframe_versions": [
           {
             "type": "image",
-            "uri": "package://nodetool-base/storyboards/bowl-time/clean-bowl.jpg",
+            "uri": "package://nodetool-base/storyboards/bowl-time/over-the-bowl.jpg",
+            "asset_id": null
+          }
+        ],
+        "clip": null,
+        "clip_versions": [],
+        "status": "keyframe_ready"
+      },
+      {
+        "type": "shot",
+        "id": "bowl-time-shot-5",
+        "index": 4,
+        "slug": "close behind",
+        "action": "The dog gains on her as they race past the coats.",
+        "camera": {
+          "framing": "side view",
+          "movement": "lateral tracking"
+        },
+        "motion": "handheld",
+        "duration_seconds": 0.875,
+        "duration_source": "manual",
+        "entity_ids": [],
+        "keyframe": {
+          "type": "image",
+          "uri": "package://nodetool-base/storyboards/bowl-time/close-behind.jpg",
+          "asset_id": null
+        },
+        "keyframe_versions": [
+          {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/close-behind.jpg",
+            "asset_id": null
+          }
+        ],
+        "clip": null,
+        "clip_versions": [],
+        "status": "keyframe_ready"
+      },
+      {
+        "type": "shot",
+        "id": "bowl-time-shot-6",
+        "index": 5,
+        "slug": "the turn",
+        "action": "His paws skid on the floorboards as he takes the corner.",
+        "camera": {
+          "framing": "low tracking shot",
+          "movement": "following the dog"
+        },
+        "motion": "handheld",
+        "duration_seconds": 1.5,
+        "duration_source": "manual",
+        "entity_ids": [],
+        "keyframe": {
+          "type": "image",
+          "uri": "package://nodetool-base/storyboards/bowl-time/the-turn.jpg",
+          "asset_id": null
+        },
+        "keyframe_versions": [
+          {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/the-turn.jpg",
+            "asset_id": null
+          }
+        ],
+        "clip": null,
+        "clip_versions": [],
+        "status": "keyframe_ready"
+      },
+      {
+        "type": "shot",
+        "id": "bowl-time-shot-7",
+        "index": 6,
+        "slug": "under the table",
+        "action": "She slips under the coffee table. He catches the edge.",
+        "camera": {
+          "framing": "wide shot",
+          "movement": "handheld"
+        },
+        "motion": "handheld",
+        "duration_seconds": 1.084,
+        "duration_source": "manual",
+        "entity_ids": [],
+        "keyframe": {
+          "type": "image",
+          "uri": "package://nodetool-base/storyboards/bowl-time/under-the-table.jpg",
+          "asset_id": null
+        },
+        "keyframe_versions": [
+          {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/under-the-table.jpg",
+            "asset_id": null
+          }
+        ],
+        "clip": null,
+        "clip_versions": [],
+        "status": "keyframe_ready"
+      },
+      {
+        "type": "shot",
+        "id": "bowl-time-shot-8",
+        "index": 7,
+        "slug": "books go flying",
+        "action": "Books scatter across the rug at his feet.",
+        "camera": {
+          "framing": "low medium shot",
+          "movement": "handheld"
+        },
+        "motion": "handheld",
+        "duration_seconds": 0.75,
+        "duration_source": "manual",
+        "entity_ids": [],
+        "keyframe": {
+          "type": "image",
+          "uri": "package://nodetool-base/storyboards/bowl-time/books-go-flying.jpg",
+          "asset_id": null
+        },
+        "keyframe_versions": [
+          {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/books-go-flying.jpg",
+            "asset_id": null
+          }
+        ],
+        "clip": null,
+        "clip_versions": [],
+        "status": "keyframe_ready"
+      },
+      {
+        "type": "shot",
+        "id": "bowl-time-shot-9",
+        "index": 8,
+        "slug": "out of reach",
+        "action": "The cat watches from the top of the bookcase. He stretches up on his hind legs.",
+        "camera": {
+          "framing": "low angle",
+          "movement": "static"
+        },
+        "motion": "hold",
+        "duration_seconds": 1.375,
+        "duration_source": "manual",
+        "entity_ids": [],
+        "keyframe": {
+          "type": "image",
+          "uri": "package://nodetool-base/storyboards/bowl-time/out-of-reach.jpg",
+          "asset_id": null
+        },
+        "keyframe_versions": [
+          {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/out-of-reach.jpg",
+            "asset_id": null
+          }
+        ],
+        "clip": null,
+        "clip_versions": [],
+        "status": "keyframe_ready"
+      },
+      {
+        "type": "shot",
+        "id": "bowl-time-shot-10",
+        "index": 9,
+        "slug": "a better idea",
+        "action": "He stops panting and looks toward the kitchen.",
+        "camera": {
+          "framing": "close-up",
+          "movement": "static"
+        },
+        "motion": "hold",
+        "duration_seconds": 2.208,
+        "duration_source": "manual",
+        "entity_ids": [],
+        "keyframe": {
+          "type": "image",
+          "uri": "package://nodetool-base/storyboards/bowl-time/a-better-idea.jpg",
+          "asset_id": null
+        },
+        "keyframe_versions": [
+          {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/a-better-idea.jpg",
+            "asset_id": null
+          }
+        ],
+        "clip": null,
+        "clip_versions": [],
+        "status": "keyframe_ready"
+      },
+      {
+        "type": "shot",
+        "id": "bowl-time-shot-11",
+        "index": 10,
+        "slug": "back at the bowl",
+        "action": "The cat tiptoes in. The dog is already there with one paw on the bowl.",
+        "camera": {
+          "framing": "wide shot",
+          "movement": "static"
+        },
+        "motion": "hold",
+        "duration_seconds": 3.583,
+        "duration_source": "manual",
+        "entity_ids": [],
+        "keyframe": {
+          "type": "image",
+          "uri": "package://nodetool-base/storyboards/bowl-time/back-at-the-bowl.jpg",
+          "asset_id": null
+        },
+        "keyframe_versions": [
+          {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/back-at-the-bowl.jpg",
+            "asset_id": null
+          }
+        ],
+        "clip": null,
+        "clip_versions": [],
+        "status": "keyframe_ready"
+      },
+      {
+        "type": "shot",
+        "id": "bowl-time-shot-12",
+        "index": 11,
+        "slug": "the last bite",
+        "action": "He eats while she waits. Then he nudges the bowl toward her and lets her finish.",
+        "camera": {
+          "framing": "medium shot",
+          "movement": "static"
+        },
+        "motion": "hold",
+        "duration_seconds": 5.75,
+        "duration_source": "manual",
+        "entity_ids": [],
+        "keyframe": {
+          "type": "image",
+          "uri": "package://nodetool-base/storyboards/bowl-time/the-last-bite.jpg",
+          "asset_id": null
+        },
+        "keyframe_versions": [
+          {
+            "type": "image",
+            "uri": "package://nodetool-base/storyboards/bowl-time/the-last-bite.jpg",
             "asset_id": null
           }
         ],
@@ -262,8 +742,8 @@
         "status": "keyframe_ready"
       }
     ],
-    "brief": "A pet food ad told from the dog's point of view of dinner time. A sleepy golden retriever hears one sound and bursts into joyful action, ending with one clean bowl.",
-    "style": "Warm family-brand commercial, soft natural kitchen light, golden tones, slightly low camera at dog height, playful and clean.",
+    "brief": "Play the theft of a dog’s dinner like a heist. Let the cat win the chase. When she comes back for more, the dog has beaten her to the bowl. Save the last bite for her.",
+    "style": "Keep the camera at dog height. Let afternoon light fall across the worn floorboards. Use the crunch of kibble, the jingle of a collar and claws on wood to set the pace.",
     "entityIds": [],
     "aspectRatio": "16:9",
     "directorModel": null,

@@ -19,7 +19,7 @@ export const KO_STORYBOARD_CATEGORIES: Record<StoryboardCategory, Line> = {
 };
 
 export const KO_STORYBOARDS: Record<string, Line> = {
-  "bowl-time": { title: "밥 시간", body: "사료가 그릇에 떨어지는 소리를 들은 개, 그리고 온 집안이 알게 됩니다." },
+  "bowl-time": { title: "밥 시간", body: "나이 든 골든 리트리버가 자기 저녁밥을 훔쳐 먹는 고양이를 발견합니다. 달리기로는 못 이겨도 고양이가 어디로 갈지는 압니다." },
   "clay-monday": { title: "클레이 먼데이", body: "점토 애니메이션 캐릭터가 힘겹게 침대에서 일어나 커피를 내립니다." },
   "clockwork-heart": { title: "태엽 심장", body: "황동 기계 심장이 뛰기 시작하는 순간까지, 매크로 시점으로 들어갑니다." },
   "cold-brew-pour": { title: "콜드브루 푸어", body: "천천히 붓는 한 번의 푸어와 첫 모금의 차가움으로 만든 아이스 콜드브루 광고." },

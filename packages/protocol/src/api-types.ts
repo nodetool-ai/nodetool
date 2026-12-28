@@ -1320,6 +1320,7 @@ export const PROVIDER_IDS = {
   ASSEMBLYAI: "assemblyai",
   TOPAZ: "topaz",
   REVE: "reve",
+  IMAGINEART: "imagineart",
   ATLASCLOUD: "atlascloud",
   HIGGSFIELD: "higgsfield",
   USEAPI: "useapi",
