@@ -586,6 +586,11 @@ sec(
   "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys"
 );
 sec(
+  "TRUSTEDROUTER_API_KEY",
+  "TrustedRouter",
+  "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool"
+);
+sec(
   "ANTHROPIC_API_KEY",
   "Anthropic",
   "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys"

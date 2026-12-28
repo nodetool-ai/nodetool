@@ -9490,6 +9490,10 @@
           "button": "Kunavo API キーを取得する",
           "tooltip": "Kunavo プラットフォームに移動して API キーを取得します"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "TrustedRouter API キーを取得する",
+          "tooltip": "TrustedRouter プラットフォームに移動して API キーを取得します"
+        },
         "API_ROUTE_API_KEY": {
           "button": "APIルートキーの取得",
           "tooltip": "API ルートの API キー ページに移動する"

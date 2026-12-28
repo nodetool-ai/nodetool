@@ -379,6 +379,12 @@ registerBuiltinProvider(
   { KUNAVO_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.TRUSTEDROUTER,
+  () =>
+    import("./trustedrouter-provider.js").then((m) => m.TrustedRouterProvider),
+  { TRUSTEDROUTER_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,
   () => import("./together-provider.js").then((m) => m.TogetherProvider),
   { TOGETHER_API_KEY: "" }

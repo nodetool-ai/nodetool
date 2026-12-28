@@ -56,6 +56,7 @@ One key reaches models from many companies.
 | [Atlara](#atlara) | ✅ | | | | | | |
 | [bf16.ai](#bf16ai) | ✅ | | | | | | |
 | [Kunavo](#kunavo) | ✅ | | | | | | |
+| [TrustedRouter](#trustedrouter) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -267,6 +268,10 @@ bf16.ai is an OpenAI-compatible API at `https://api.bf16.ai/v1` serving uncensor
 ### Kunavo
 
 Use Claude and GPT chat models with [Kunavo](https://kunavo.com/docs/chat). Create an [API key](https://kunavo.com/app/keys) and set `KUNAVO_API_KEY`. NodeTool lists chat models from `https://api.kunavo.com/v1/models` and sends requests to `/v1/chat/completions`. The model picker excludes image, video and audio routes.
+
+### TrustedRouter
+
+TrustedRouter is an OpenAI-compatible router for open and commercial chat models (Claude, GPT, Gemini, Grok, DeepSeek, Qwen, Kimi, GLM, and others) on one key. The picker lists the chat models from its [public model list](https://api.trustedrouter.com/v1/models). Text only here. Cloud only, keyed by `TRUSTEDROUTER_API_KEY`. Requests send `X-Title: NodeTool`. Get a key at [TrustedRouter](https://trustedrouter.com/console/api-keys?utm_source=nodetool). See the [TrustedRouter docs](https://trustedrouter.com/docs?utm_source=nodetool).
 
 ### Evolink
 

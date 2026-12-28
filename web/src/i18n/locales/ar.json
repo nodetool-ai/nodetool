@@ -10058,6 +10058,10 @@
           "button": "احصل على مفتاح Kunavo API",
           "tooltip": "انتقل إلى صفحة مفاتيح Kunavo API"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "احصل على مفتاح TrustedRouter API",
+          "tooltip": "انتقل إلى صفحة مفاتيح TrustedRouter API"
+        },
         "HF_TOKEN": {
           "button": "احصل على Hugging Face token",
           "tooltip": "انتقل إلى صفحة Hugging Face tokens."

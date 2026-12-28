@@ -971,6 +971,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "TRUSTEDROUTER_API_KEY",
+                  "group": "TrustedRouter",
+                  "description": "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "ANTHROPIC_API_KEY",
                   "group": "Anthropic",
                   "description": "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys",
@@ -2687,6 +2696,15 @@
                   "env_var": "KUNAVO_API_KEY",
                   "group": "Kunavo",
                   "description": "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "TRUSTEDROUTER_API_KEY",
+                  "group": "TrustedRouter",
+                  "description": "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -4491,6 +4509,15 @@
                   "env_var": "KUNAVO_API_KEY",
                   "group": "Kunavo",
                   "description": "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "TRUSTEDROUTER_API_KEY",
+                  "group": "TrustedRouter",
+                  "description": "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool",
                   "enum": null,
                   "value": null,
                   "is_secret": true
