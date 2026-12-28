@@ -14,7 +14,7 @@ Ui.Dialog {
     property bool overwritePending: false
     property string overwriteTargetPath: ""
 
-    readonly property var availableFormatOptions: {
+    function formatOptions(supported) {
         const all = [
             { label: qsTr("Markdown (.md)"), value: "md" },
             { label: qsTr("Plain Text (.txt)"), value: "txt" },
@@ -22,14 +22,16 @@ Ui.Dialog {
             { label: qsTr("PDF (.pdf)"), value: "pdf" },
             { label: qsTr("Google Doc"), value: "google_doc" }
         ]
-        const supported = root.controller.supportedSaveAsFormats
         if (!supported || supported.length === 0) {
             return all
         }
         const filtered = []
         for (let i = 0; i < all.length; ++i) {
-            if (supported.indexOf(all[i].value) >= 0) {
-                filtered.push(all[i])
+            for (let j = 0; j < supported.length; ++j) {
+                if (supported[j] === all[i].value) {
+                    filtered.push(all[i])
+                    break
+                }
             }
         }
         return filtered.length > 0 ? filtered : all
@@ -54,7 +56,7 @@ Ui.Dialog {
 
     function openWithDefaults(): void {
         root.resetStatus()
-        const opts = root.availableFormatOptions
+        const opts = root.formatOptions(root.controller.supportedSaveAsFormats)
         root.format = opts.length > 0 ? opts[0].value : "md"
         nameField.value = root.controller.title
         nameField.text = root.controller.title
@@ -114,7 +116,7 @@ Ui.Dialog {
                 Layout.fillWidth: true
                 accessibleName: qsTr("Export format")
                 value: root.format
-                options: root.availableFormatOptions
+                options: root.formatOptions(root.controller.supportedSaveAsFormats)
                 onValueCommitted: v => {
                     root.format = String(v)
                     root.resetStatus()

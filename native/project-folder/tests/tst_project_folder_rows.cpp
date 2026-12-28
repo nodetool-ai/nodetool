@@ -154,7 +154,7 @@ private slots:
     QVERIFY(QFileInfo::exists(QDir(oldDir.path()).filePath(".nodetool/open.lock")));
 
     folder.locate(QUrl::fromLocalFile(newDir.path()));
-    QCOMPARE(folder.folderPath(), newDir.path());
+    QTRY_COMPARE(folder.folderPath(), newDir.path());
     QCOMPARE(folder.lock()->state(), QString("writing"));
     QVERIFY(QFileInfo::exists(QDir(newDir.path()).filePath(".nodetool/open.lock")));
     QVERIFY(!QFileInfo::exists(QDir(oldDir.path()).filePath(".nodetool/open.lock")));

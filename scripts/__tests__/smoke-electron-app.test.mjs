@@ -71,13 +71,18 @@ describe("resolveUnpackedLayout", () => {
     expect(fromApp.resourcesDir).toBe("/tmp/dist/mac-arm64/Nodetool.app/Contents/Resources");
   });
 
-  test("resolves Linux layout and falls back to capitalized Nodetool binary", () => {
+  test("resolves Linux layout and falls back to nodetool-electron or capitalized Nodetool binary", () => {
     const lower = resolveUnpackedLayout("/tmp/dist/linux-unpacked", "linux", {
       exists: (p) => p === "/tmp/dist/linux-unpacked/nodetool",
     });
     expect(lower.resourcesDir).toBe("/tmp/dist/linux-unpacked/resources");
     expect(lower.executablePath).toBe("/tmp/dist/linux-unpacked/nodetool");
     expect(lower.daemonBinary).toBe("/tmp/dist/linux-unpacked/resources/daemon/nodetool-daemon");
+
+    const electronName = resolveUnpackedLayout("/tmp/dist/linux-unpacked", "linux", {
+      exists: (p) => p === "/tmp/dist/linux-unpacked/nodetool-electron",
+    });
+    expect(electronName.executablePath).toBe("/tmp/dist/linux-unpacked/nodetool-electron");
 
     const upper = resolveUnpackedLayout("/tmp/dist/linux-unpacked", "linux", {
       exists: (p) => p === "/tmp/dist/linux-unpacked/Nodetool",
