@@ -152,9 +152,21 @@ var MOVEMENT = ["static", "slow push in", "slow pull out", "push in slow", "pull
                 "low-angle hero rise", "overhead spiral"]
 var EQUIPMENT = ["handheld", "tripod", "steadicam", "gimbal", "dolly", "slider", "crane", "drone"]
 
+// Normalize JS arrays and Qt QVariantList/QStringList sequence wrappers to a plain JS array.
+function listOf(value) {
+    if (!value || typeof value === "string") return []
+    if (Array.isArray(value)) return value
+    if (typeof value.length === "number") {
+        var out = []
+        for (var i = 0; i < value.length; ++i) out.push(value[i])
+        return out
+    }
+    return []
+}
+
 // Shots grouped by scene in board order, as sceneOrder in the web app.
 function sceneOrder(shots) {
-    var sorted = shots.map(function (shot, position) { return {shot: shot, position: position} })
+    var sorted = listOf(shots).map(function (shot, position) { return {shot: shot, position: position} })
     sorted.sort(function (a, b) { return ((a.shot.index || 0) - (b.shot.index || 0)) || (a.position - b.position) })
     var groups = [], byKey = {}
     sorted.forEach(function (entry) {

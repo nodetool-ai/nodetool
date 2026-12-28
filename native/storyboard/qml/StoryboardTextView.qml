@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
+import "shotDraft.js" as Draft
 
 // Markdown text editor view over StoryboardMarkdownBridge.
 // Displays live parse diagnostics, Apply/Revert controls, optional debounced auto-sync,
@@ -42,7 +43,7 @@ Item {
         const out = {}
         const res = root.workspace ? root.workspace.resource : null
         const doc = res && res.document ? res.document : null
-        const ids = doc && Array.isArray(doc.entityIds) ? doc.entityIds : []
+        const ids = doc ? Draft.listOf(doc.entityIds) : []
         if (!root.mediaBrowser || !root.mediaBrowser.details) {
             return out
         }

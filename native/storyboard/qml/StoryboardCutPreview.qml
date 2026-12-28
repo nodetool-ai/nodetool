@@ -92,7 +92,7 @@ Item {
 
         const res = root.workspace ? root.workspace.resource : null
         const doc = res && res.document ? res.document : null
-        const rawShots = doc && Array.isArray(doc.shots) ? doc.shots : []
+        const rawShots = doc ? Draft.listOf(doc.shots) : []
         root._aspectRatio = parseAspectRatio(doc ? doc.aspectRatio : "16:9")
 
         const groups = Draft.sceneOrder(rawShots)
@@ -206,6 +206,9 @@ Item {
 
         if (root.mediaBrowser) {
             if (entry.stillAssetId !== "") {
+                if (typeof root.mediaBrowser.requestOriginal === "function") {
+                    root.mediaBrowser.requestOriginal(entry.stillAssetId)
+                }
                 root.mediaBrowser.requestThumbnail(entry.stillAssetId)
             }
             if (entry.clipAssetId !== "") {
@@ -294,6 +297,18 @@ Item {
     }
 
     onWorkspaceChanged: syncFromWorkspace()
+    onMediaBrowserChanged: {
+        if (root.mediaBrowser && shotsModel.count > 0) {
+            for (let i = 0; i < shotsModel.count; ++i) {
+                const entry = shotsModel.get(i)
+                if (entry.stillAssetId !== "") root.mediaBrowser.requestThumbnail(entry.stillAssetId)
+                if (entry.clipAssetId !== "") root.mediaBrowser.requestThumbnail(entry.clipAssetId)
+            }
+            if (root._currentStillAssetId !== "" && typeof root.mediaBrowser.requestOriginal === "function") {
+                root.mediaBrowser.requestOriginal(root._currentStillAssetId)
+            }
+        }
+    }
     Component.onCompleted: syncFromWorkspace()
     Component.onDestruction: playing = false
 
@@ -416,6 +431,9 @@ Item {
                         item.assetId = Qt.binding(() => root._currentClipAssetId)
                         if (item.autoPlay !== undefined) {
                             item.autoPlay = Qt.binding(() => root.playing)
+                        }
+                        if (item.showControls !== undefined) {
+                            item.showControls = false
                         }
                         if (root.playing) {
                             if (typeof item.setPlaying === "function") {

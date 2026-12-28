@@ -105,11 +105,9 @@ Item {
 
     function sceneSluglineMap(scenes) {
         const map = {}
-        if (!Array.isArray(scenes)) {
-            return map
-        }
-        for (let i = 0; i < scenes.length; ++i) {
-            const sc = scenes[i]
+        const list = Draft.listOf(scenes)
+        for (let i = 0; i < list.length; ++i) {
+            const sc = list[i]
             if (sc && sc.id) {
                 map[String(sc.id)] = String(sc.slugline || "")
             }
@@ -121,8 +119,8 @@ Item {
         rowsModel.clear()
         const res = root.workspace ? root.workspace.resource : null
         const doc = res && res.document ? res.document : null
-        const rawShots = doc && Array.isArray(doc.shots) ? doc.shots : []
-        const rawScenes = doc && doc.screenplay && Array.isArray(doc.screenplay.scenes) ? doc.screenplay.scenes : []
+        const rawShots = doc ? Draft.listOf(doc.shots) : []
+        const rawScenes = doc && doc.screenplay ? Draft.listOf(doc.screenplay.scenes) : []
         const sluglines = sceneSluglineMap(rawScenes)
         const groups = Draft.sceneOrder(rawShots)
 
@@ -267,6 +265,7 @@ Item {
     }
 
     onWorkspaceChanged: syncFromWorkspace()
+    onMediaBrowserChanged: if (root.mediaBrowser && rowsModel.count > 0) syncFromWorkspace()
     onQueryChanged: syncFromWorkspace()
     Component.onCompleted: syncFromWorkspace()
 

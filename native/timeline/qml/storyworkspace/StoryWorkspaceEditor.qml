@@ -1114,6 +1114,7 @@ Ui.Surface {
             property string assetId: ""
             property real durationMs: 0
             property bool autoPlay: false
+            property bool showControls: true
             readonly property bool ready: item ? item.ready : false
             function togglePlay() { if (item) item.togglePlay() }
             function setPlaying(shouldPlay) { if (item && typeof item.setPlaying === "function") item.setPlaying(shouldPlay) }
@@ -1123,6 +1124,7 @@ Ui.Surface {
                 item.durationMs = Qt.binding(() => clipLoader.durationMs)
                 item.assetId = Qt.binding(() => clipLoader.assetId)
                 item.autoPlay = Qt.binding(() => clipLoader.autoPlay)
+                item.showControls = Qt.binding(() => clipLoader.showControls)
             }
         }
     }

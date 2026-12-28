@@ -12,6 +12,7 @@ Item {
     property string assetId: ""
     property real durationMs: 0
     property bool autoPlay: false
+    property bool showControls: true
     readonly property bool ready: review.ready
     readonly property bool busy: review.busy
     readonly property string error: review.error
@@ -22,6 +23,7 @@ Item {
         else if (!shouldPlay && review.previewClock.playing) review.togglePlay()
     }
 
+    onTimelineChanged: load()
     onAssetIdChanged: load()
     Component.onCompleted: load()
     Component.onDestruction: review.close()
@@ -68,7 +70,7 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: Ui.Metrics.sm
-        visible: review.ready
+        visible: review.ready && player.showControls
         spacing: Ui.Metrics.sm
         Ui.ToolbarIconButton {
             objectName: "shotClipPlay"
