@@ -21,12 +21,21 @@ import { skipToken, useQueries, useQuery } from "@tanstack/react-query";
 import { useAssetStore } from "../stores/AssetStore";
 import { useImageThumbnail } from "./useImageThumbnail";
 import { assetIdFromLocator } from "../utils/mediaRef";
+import { cloudAssetUrl } from "../lib/cloud/cloudMedia";
+import { CLOUD_WINDOW } from "../lib/cloud/cloudWindow";
 import {
   asResolvedMediaUrl,
   resolveStaticMediaUri
 } from "../utils/resolveMediaUri";
 import type { ResolvedMediaUrl } from "../utils/resolveMediaUri";
 import { isString } from "../utils/typePredicates";
+
+const resolveAssetUrl = (
+  url: string | null | undefined
+): ResolvedMediaUrl | undefined =>
+  CLOUD_WINDOW
+    ? (cloudAssetUrl(url, CLOUD_WINDOW.server) ?? undefined)
+    : (asResolvedMediaUrl(url) ?? undefined);
 
 /**
  * How long a resolved asset record stays fresh.
@@ -124,8 +133,8 @@ export function useResolvedMedia(source: MediaLocator): ResolvedMedia {
     };
   }
   return {
-    url: asResolvedMediaUrl(asset?.get_url) ?? undefined,
-    thumbUrl: asResolvedMediaUrl(asset?.thumb_url) ?? undefined,
+    url: resolveAssetUrl(asset?.get_url),
+    thumbUrl: resolveAssetUrl(asset?.thumb_url),
     contentType: asset?.content_type ?? undefined,
     // A disabled query reports `pending` forever, so gate on the id path.
     pending: needsAsset && isPending && !isError
@@ -180,7 +189,7 @@ export function useResolvedMediaUris(
   return staticUrls.map((staticUrl, i) =>
     staticUrl !== null
       ? (asResolvedMediaUrl(staticUrl) ?? undefined)
-      : (asResolvedMediaUrl(results[i]?.data?.get_url) ?? undefined)
+      : resolveAssetUrl(results[i]?.data?.get_url)
   );
 }
 

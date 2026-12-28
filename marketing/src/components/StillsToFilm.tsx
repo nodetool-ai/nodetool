@@ -1,7 +1,7 @@
 "use client";
 /**
- * The homepage cost argument, told by scrolling. One real board (Mars
- * Greenhouse) renders shot by shot as stills, each still is approved and
+ * The homepage cost argument, told by scrolling. One real board (Fox
+ * in Snow) renders shot by shot as stills, each still is approved and
  * becomes a clip, and the board turns into the finished film. A running bill
  * under the board counts what each stage costs at catalog prices, so the
  * reader sees the cheap stage happen first.
@@ -20,7 +20,8 @@ import { STAGE_COSTS, usd } from "../data/stageCosts";
 import { usePrefersReducedMotion } from "../lib/useGridParallax";
 import { useNearViewport } from "../lib/useNearViewport";
 
-const SLUG = "mars-greenhouse";
+/** A board whose clips were rendered from its stills, as the copy says. */
+const SLUG = "fox-in-snow";
 
 /** Progress windows, as fractions of the scroll through the section. */
 const RENDER_START = 0.02;

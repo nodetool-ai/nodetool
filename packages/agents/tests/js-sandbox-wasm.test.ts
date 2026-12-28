@@ -75,11 +75,8 @@ describe("sandbox WASM boundary", () => {
   );
 
   it(
-    "gives a pack module that grabs the dispatcher nothing beyond the run's surface",
+    "hides __nodetoolWasmDispatch from statically imported pack top-level code while keeping declared WASM calls working",
     async () => {
-      // Authored pack JavaScript evaluates while the entry's static graph
-      // links — before the binding is deleted — so it can capture the
-      // dispatcher. The dispatcher's own checks are what stop it.
       const probeSource = `const grabbed = globalThis.__nodetoolWasmDispatch;
 export const reach = async (key, name, args) => {
   if (typeof grabbed !== "function") return "no dispatcher";
@@ -110,20 +107,16 @@ export const reach = async (key, name, args) => {
       };
       const result = await run(
         `import { reach } from "@acme/nodetool-ref/probe";
+import { add } from ${JSON.stringify(REFERENCE_SPECIFIER)};
 return [
   await reach("@evil/pack/x", "add", [1, 2]),
-  await reach(${JSON.stringify(REFERENCE_SPECIFIER)}, "spin", []),
-  await reach(${JSON.stringify(REFERENCE_SPECIFIER)}, "add", [1, 2])
+  await reach(${JSON.stringify(REFERENCE_SPECIFIER)}, "add", [1, 2]),
+  await add(1, 2)
 ].join(" | ");`,
         modules
       );
       expect(result.success).toBe(true);
-      const text = String(result.result);
-      expect(text).toContain("is not a WASM sandbox module this run serves");
-      // `spin` is declared, so reaching it is allowed — and bounded.
-      expect(text).toContain("per-call timeout");
-      // Nothing beyond the run's declared surface: the declared call still works.
-      expect(text.endsWith("3")).toBe(true);
+      expect(result.result).toBe("no dispatcher | no dispatcher | 3");
     },
     TIMEOUT_MS
   );

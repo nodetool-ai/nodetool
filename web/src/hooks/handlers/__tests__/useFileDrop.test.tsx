@@ -1,4 +1,5 @@
 import { renderHook, act, waitFor } from "@testing-library/react";
+import { asMock, stub, type PartialMembers } from "../../../test-utils/doubles";
 import type { Asset } from "../../../stores/ApiTypes";
 import { useFileDrop } from "../useFileDrop";
 
@@ -32,31 +33,36 @@ import {
   extractFiles
 } from "../../../lib/dragdrop";
 
-const mockDeserialize = deserializeDragData as jest.MockedFunction<
-  typeof deserializeDragData
->;
-const mockHasExternalFiles = hasExternalFiles as jest.MockedFunction<
-  typeof hasExternalFiles
->;
-const mockExtractFiles = extractFiles as jest.MockedFunction<
-  typeof extractFiles
->;
+const mockDeserialize = asMock(deserializeDragData);
+const mockHasExternalFiles = asMock(hasExternalFiles);
+const mockExtractFiles = asMock(extractFiles);
 
 beforeEach(() => {
   jest.clearAllMocks();
 });
 
-function createMockDragEvent(overrides?: Record<string, any>) {
-  return {
+/** The hook indexes `items` and reads `length`, as it would on an array. */
+function itemList(
+  ...items: PartialMembers<DataTransferItem>[]
+): DataTransferItemList {
+  return Object.assign(
+    items.map((item) => stub<DataTransferItem>(item)),
+    { add: jest.fn(), clear: jest.fn(), remove: jest.fn() }
+  );
+}
+
+function createMockDragEvent(
+  overrides?: { dataTransfer?: PartialMembers<DataTransfer> }
+) {
+  return stub<React.DragEvent<HTMLDivElement>>({
     preventDefault: jest.fn(),
     stopPropagation: jest.fn(),
-    dataTransfer: {
+    dataTransfer: overrides?.dataTransfer ?? {
       items: [],
       files: { length: 0 },
       getData: jest.fn(() => "")
-    },
-    ...overrides
-  } as any;
+    }
+  });
 }
 
 describe("useFileDrop", () => {
@@ -90,12 +96,12 @@ describe("useFileDrop", () => {
 
     mockDeserialize.mockReturnValue({
       type: "asset",
-      payload: {
+      payload: stub<Asset>({
         id: "123",
         name: "photo.png",
         content_type: "image/png",
         get_url: "http://example.com/photo.png"
-      } as any
+      })
     });
 
     const { result } = renderHook(() =>
@@ -121,12 +127,12 @@ describe("useFileDrop", () => {
 
     mockDeserialize.mockReturnValue({
       type: "asset",
-      payload: {
+      payload: stub<Asset>({
         id: "456",
         name: "song.mp3",
         content_type: "audio/mp3",
         get_url: "http://example.com/song.mp3"
-      } as any
+      })
     });
 
     const { result } = renderHook(() =>
@@ -154,12 +160,12 @@ describe("useFileDrop", () => {
 
     mockDeserialize.mockReturnValue({
       type: "asset",
-      payload: {
+      payload: stub<Asset>({
         id: "789",
         name: "video.mp4",
         content_type: "video/mp4",
         get_url: "http://example.com/video.mp4"
-      } as any
+      })
     });
 
     const { result } = renderHook(() =>
@@ -181,12 +187,12 @@ describe("useFileDrop", () => {
 
     mockDeserialize.mockReturnValue({
       type: "asset",
-      payload: {
+      payload: stub<Asset>({
         id: "doc1",
         name: "doc.pdf",
         content_type: "application/pdf",
         get_url: "http://example.com/doc.pdf"
-      } as any
+      })
     });
 
     const { result } = renderHook(() =>
@@ -277,12 +283,12 @@ describe("useFileDrop", () => {
 
     mockDeserialize.mockReturnValue({
       type: "asset",
-      payload: {
+      payload: stub<Asset>({
         id: "doc2",
         name: "notes.md",
         content_type: "text/markdown",
         get_url: "http://example.com/notes.md"
-      } as any
+      })
     });
 
     const { result } = renderHook(() =>
@@ -311,12 +317,10 @@ describe("useFileDrop", () => {
       result.current.onDrop(
         createMockDragEvent({
           dataTransfer: {
-            items: [
-              {
-                kind: "string",
-                getAsString: (cb: (s: string) => void) => cb("{}")
-              }
-            ],
+            items: itemList({
+              kind: "string",
+              getAsString: (cb: (s: string) => void) => cb("{}")
+            }),
             files: { length: 0 },
             getData: jest.fn(() => "")
           }
@@ -340,13 +344,13 @@ describe("useFileDrop", () => {
       result.current.onDrop(
         createMockDragEvent({
           dataTransfer: {
-            items: [
+            items: itemList(
               {
                 kind: "string",
                 getAsString: (cb: (s: string) => void) => cb("dropped text")
               },
               { kind: "file", getAsString: jest.fn() }
-            ],
+            ),
             files: { length: 0 },
             getData: jest.fn(() => "")
           }
@@ -501,12 +505,12 @@ describe("useFileDrop", () => {
     const onChangeAsset = jest.fn();
     mockDeserialize.mockReturnValue({
       type: "asset",
-      payload: {
+      payload: stub<Asset>({
         id: "pdf1",
         name: "doc.pdf",
         content_type: "application/pdf",
         get_url: "http://example.com/doc.pdf"
-      } as any
+      })
     });
 
     const { result } = renderHook(() =>
@@ -527,12 +531,12 @@ describe("useFileDrop", () => {
     onChangeAsset.mockClear();
     mockDeserialize.mockReturnValue({
       type: "asset",
-      payload: {
+      payload: stub<Asset>({
         id: "zip1",
         name: "archive.zip",
         content_type: "application/zip",
         get_url: "http://example.com/archive.zip"
-      } as any
+      })
     });
 
     act(() => {
@@ -613,11 +617,11 @@ describe("useFileDrop", () => {
       payload: ["doc", "img-1", "img-2"],
       metadata: {
         count: 3,
-        assets: [
+        assets: stub<Asset[]>([
           { id: "img-2", content_type: "image/png", get_url: "/img-2.png" },
           { id: "doc", content_type: "application/pdf", get_url: "/doc.pdf" },
           { id: "img-1", content_type: "image/jpeg", get_url: "/img-1.jpg" }
-        ] as unknown as Asset[]
+        ])
       }
     });
 
@@ -643,9 +647,9 @@ describe("useFileDrop", () => {
       payload: ["doc"],
       metadata: {
         count: 1,
-        assets: [
+        assets: stub<Asset[]>([
           { id: "doc", content_type: "application/pdf", get_url: "/doc.pdf" }
-        ] as unknown as Asset[]
+        ])
       }
     });
 

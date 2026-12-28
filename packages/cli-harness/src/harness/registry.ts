@@ -1971,17 +1971,19 @@ export const HARNESSES: HarnessEntry[] = [
   },
   {
     id: "native-runtime",
-    title: "Native runtime locator, graph-runner client, and document-service runtime client",
+    title: "Native services catalog/locator/process, native-runtime graph-runner client, and document-service runtime client",
     command:
       "npm run test --workspace=packages/native-runtime && " +
-      "npm run test --workspace=packages/service-runtime",
+      "npm run test --workspace=packages/service-runtime && " +
+      "npm run test --workspace=packages/native-services",
     kind: "execution",
     capabilities: ["no-db"],
     docs: "packages/native-runtime/README.md",
     selfcheck: {
       command:
         "npm run test --workspace=packages/native-runtime && " +
-        "npm run test --workspace=packages/service-runtime",
+        "npm run test --workspace=packages/service-runtime && " +
+        "npm run test --workspace=packages/native-services",
       cost: "cheap"
     }
   },
@@ -3684,9 +3686,9 @@ export const SURFACES: SurfaceEntry[] = [
   },
   {
     id: "native-runtime",
-    title: "Native runtime package wrapper, graph-runner client, and document-service runtime",
+    title: "Native services, native runtime package wrapper, graph-runner client, and document-service runtime",
     harnesses: ["native-runtime"],
-    paths: ["packages/native-runtime/", "packages/service-runtime/"]
+    paths: ["packages/native-services/", "packages/native-runtime/", "packages/service-runtime/"]
   },
   {
     id: "native-guest-contract",

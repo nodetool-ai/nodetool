@@ -11,7 +11,6 @@
  * installs).
  */
 
-import { existsSync } from "node:fs";
 import type { PatchScriptInput } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 import type { PatchStoryboardInput } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import type { PatchTimelineInput } from "@nodetool-ai/protocol/api-schemas/timeline.js";
@@ -19,9 +18,11 @@ import type {
   AllProjectSaveModels,
   AssetDraftDaemon,
   AssetDraftHandle,
+  DocumentBinaryInvalidReason,
   DocumentProjectUpdateArgs,
   DocumentServiceEndpoint,
   DocumentServiceEvent,
+  DocumentServiceExitInfo,
   DocumentServiceKind,
   DocumentServiceRequest,
   DocumentSessionHandle,
@@ -33,7 +34,8 @@ import type {
   ProjectSaveModels,
   SaveToProjectResult,
   SharedDocumentHandle,
-  TimelineProjectUpdateArgs
+  TimelineProjectUpdateArgs,
+  UnconfirmedDocumentServiceTerminationError
 } from "@nodetool-ai/service-runtime";
 import { createNodeSaveHost } from "./node-host.js";
 import type { ProjectScope } from "./reads/scope.js";
@@ -117,8 +119,10 @@ export type {
   AllProjectSaveModels,
   AssetDraftDaemon,
   AssetDraftHandle,
+  DocumentBinaryInvalidReason,
   DocumentServiceEndpoint,
   DocumentServiceEvent,
+  DocumentServiceExitInfo,
   DocumentServiceKind,
   DocumentServiceRequest,
   DocumentSessionHandle,
@@ -129,8 +133,34 @@ export type {
   ProjectRowRef,
   ProjectSaveModels,
   SaveToProjectResult,
-  SharedDocumentHandle
+  SharedDocumentHandle,
+  UnconfirmedDocumentServiceTerminationError
 };
+
+/**
+ * Type guard for startup or teardown failures where `@nodetool-ai/service-runtime`
+ * could not confirm child termination and attached an `exitConfirmed` promise.
+ */
+export function isUnconfirmedDocumentServiceTerminationError(
+  cause: unknown
+): cause is UnconfirmedDocumentServiceTerminationError {
+  if (typeof cause !== "object" || cause === null) {
+    return false;
+  }
+  if (!("terminationUnconfirmed" in cause) || cause.terminationUnconfirmed !== true) {
+    return false;
+  }
+  if (!("exitConfirmed" in cause)) {
+    return false;
+  }
+  const { exitConfirmed } = cause;
+  return (
+    (typeof exitConfirmed === "object" || typeof exitConfirmed === "function") &&
+    exitConfirmed !== null &&
+    "then" in exitConfirmed &&
+    typeof exitConfirmed.then === "function"
+  );
+}
 
 /** Daemon capability required for connection-scoped draft asset protection. */
 export const DRAFT_ASSETS_CAPABILITY = "documents.draft-assets.v1";
@@ -150,21 +180,27 @@ export type NativeDocumentServiceStatus =
       readonly available: false;
       readonly binaryPath: null;
       readonly reason: NativeDocumentServiceUnavailableReason;
+      readonly invalidReason?: DocumentBinaryInvalidReason;
       readonly error?: string;
     };
 
+export interface ProbeNativeDocumentServiceOptions {
+  readonly binary?: string;
+  /** Documented absolute invocation directory used once to resolve a relative `binary`. */
+  readonly invocationDir?: string;
+}
+
 /**
  * Probe whether `timeline-document-service` can be launched on this host.
- * Never throws; returns a structured unavailable reason on unsupported
- * platforms, missing optional native packages, or incompatible binaries.
+ * Routes both explicit `binary` arguments and `NODETOOL_DOCUMENT_SERVICE_PATH`
+ * overrides through strict `resolveDocumentService()` validation, rejecting
+ * relative, bare, missing, or non-executable executables without checking CWD.
+ * Never throws; returns a structured unavailable reason (and `invalidReason`
+ * when an authoritative override or installation is invalid).
  */
-export async function probeNativeDocumentService(options?: {
-  readonly binary?: string;
-}): Promise<NativeDocumentServiceStatus> {
-  const explicit = options?.binary?.trim();
-  if (explicit && !existsSync(explicit)) {
-    return { available: false, binaryPath: null, reason: "binary_unavailable" };
-  }
+export async function probeNativeDocumentService(
+  options?: ProbeNativeDocumentServiceOptions
+): Promise<NativeDocumentServiceStatus> {
   let runtime: ServiceRuntimeModule;
   try {
     runtime = await loadServiceRuntime();
@@ -179,14 +215,38 @@ export async function probeNativeDocumentService(options?: {
       error: cause instanceof Error ? cause.message : String(cause)
     };
   }
-  if (explicit) {
-    return { available: true, binaryPath: explicit, reason: "available" };
-  }
   try {
-    const resolved = runtime.findDocumentBinary();
-    if (resolved !== null) {
-      return { available: true, binaryPath: resolved, reason: "available" };
+    const resolved = runtime.resolveDocumentBinary({
+      binary: options?.binary,
+      invocationDir: options?.invocationDir
+    });
+    if (resolved.status === "found") {
+      return { available: true, binaryPath: resolved.executable, reason: "available" };
     }
+    if (resolved.status === "invalid") {
+      const reason: NativeDocumentServiceUnavailableReason =
+        resolved.source === "npm-package" &&
+        (resolved.reason === "protocol_mismatch" ||
+          resolved.reason === "version_mismatch")
+          ? "incompatible_package"
+          : "binary_unavailable";
+      return {
+        available: false,
+        binaryPath: null,
+        reason,
+        invalidReason: resolved.reason,
+        error: resolved.detail
+      };
+    }
+    return {
+      available: false,
+      binaryPath: null,
+      reason:
+        resolved.reason === "unsupported_target"
+          ? "unsupported_platform"
+          : "binary_unavailable",
+      error: resolved.detail
+    };
   } catch (cause) {
     return {
       available: false,
@@ -195,20 +255,6 @@ export async function probeNativeDocumentService(options?: {
       error: cause instanceof Error ? cause.message : String(cause)
     };
   }
-  try {
-    runtime.binaryName();
-  } catch {
-    return {
-      available: false,
-      binaryPath: null,
-      reason: "unsupported_platform"
-    };
-  }
-  return {
-    available: false,
-    binaryPath: null,
-    reason: "binary_unavailable"
-  };
 }
 
 export interface DocumentServiceSaveModelsOptions {
@@ -305,6 +351,8 @@ export interface OpenNativeDocumentSessionOptions<
   /** Open a dedicated shared-owner subscription (`openSharedDocument`) instead of pooling. */
   readonly shared?: boolean;
   readonly binary?: string;
+  /** Documented absolute invocation directory used once to resolve a relative `binary`. */
+  readonly invocationDir?: string;
 }
 
 export interface CommitNativeDocumentSessionOptions<
@@ -347,6 +395,7 @@ export interface UnavailableNativeDocumentSession {
   readonly available: false;
   readonly binaryPath: null;
   readonly reason: NativeDocumentServiceUnavailableReason;
+  readonly invalidReason?: DocumentBinaryInvalidReason;
   readonly error?: string;
 }
 
@@ -357,14 +406,17 @@ export type NativeDocumentSessionResult<
 /**
  * Open a native `timeline-document-service` session for `timeline`,
  * `storyboard`, or `script`. Returns `{ available: false, reason }` without
- * throwing when the native binary is unavailable on this host.
+ * throwing when the native binary is unavailable or invalid on this host.
  */
 export async function openNativeDocumentSession<
   K extends DocumentServiceKind = DocumentServiceKind
 >(
   options: OpenNativeDocumentSessionOptions<K>
 ): Promise<NativeDocumentSessionResult<K>> {
-  const status = await probeNativeDocumentService({ binary: options.binary });
+  const status = await probeNativeDocumentService({
+    binary: options.binary,
+    invocationDir: options.invocationDir
+  });
   if (!status.available) {
     return status;
   }

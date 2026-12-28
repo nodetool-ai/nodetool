@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -122,21 +122,133 @@ describe("probeNativeDocumentService", () => {
 
   it("reports unavailable cleanly for a missing explicit binary path", async () => {
     const missing = join(makeTempDir("nt-probe-"), "missing-binary");
-    expect(await probeNativeDocumentService({ binary: missing })).toEqual({
+    expect(await probeNativeDocumentService({ binary: missing })).toMatchObject({
       available: false,
       binaryPath: null,
-      reason: "binary_unavailable"
+      reason: "binary_unavailable",
+      invalidReason: "invalid_override"
     });
   });
 
-  it("reports available for an explicit existing path", async () => {
-    const file = join(makeTempDir("nt-probe-"), "fake-binary");
-    writeFileSync(file, "");
+  it("reports available for an explicit executable path and rejects non-executable files", async () => {
+    const dir = makeTempDir("nt-probe-");
+    const file = join(dir, "fake-binary");
+    writeFileSync(file, "#!/bin/sh\nexit 0\n");
+    if (process.platform !== "win32") {
+      chmodSync(file, 0o644);
+      expect(await probeNativeDocumentService({ binary: file })).toMatchObject({
+        available: false,
+        binaryPath: null,
+        reason: "binary_unavailable",
+        invalidReason: "not_executable"
+      });
+      chmodSync(file, 0o755);
+    }
     expect(await probeNativeDocumentService({ binary: file })).toEqual({
       available: true,
       binaryPath: file,
       reason: "available"
     });
+  });
+
+  it("ASTRA2-9: rejects relative, bare, missing, and non-executable explicit binary paths before spawn even with a CWD decoy", async () => {
+    const decoyDir = makeTempDir("nt-probe-cwd-decoy-");
+    const seed = join(decoyDir, "seed.json");
+    const state = join(decoyDir, "state");
+    const marker = join(decoyDir, "decoy-spawned.txt");
+    const exeName =
+      process.platform === "win32"
+        ? "timeline-document-service.exe"
+        : "timeline-document-service";
+    const decoyBin = join(decoyDir, exeName);
+    const nonExecBin = join(decoyDir, "non-exec-doc");
+    writeFileSync(seed, JSON.stringify({ tracks: [], clips: [] }));
+    writeFileSync(
+      decoyBin,
+      `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "RAN");\nprocess.exit(0);\n`,
+      "utf8"
+    );
+    writeFileSync(nonExecBin, "not executable\n", "utf8");
+    if (process.platform !== "win32") {
+      chmodSync(decoyBin, 0o755);
+      chmodSync(nonExecBin, 0o644);
+    }
+
+    const origCwd = process.cwd();
+    const prevPath = process.env.PATH;
+    const pathSep = process.platform === "win32" ? ";" : ":";
+    process.chdir(decoyDir);
+    process.env.PATH = `${decoyDir}${pathSep}${prevPath ?? ""}`;
+    try {
+      for (const badBinary of [`./${exeName}`, exeName, decoyDir, join(decoyDir, "missing")]) {
+        expect(await probeNativeDocumentService({ binary: badBinary })).toMatchObject({
+          available: false,
+          binaryPath: null,
+          reason: "binary_unavailable",
+          invalidReason: "invalid_override"
+        });
+        expect(
+          await openNativeDocumentSession({
+            kind: "timeline",
+            file: seed,
+            state,
+            binary: badBinary
+          })
+        ).toMatchObject({
+          available: false,
+          binaryPath: null,
+          reason: "binary_unavailable",
+          invalidReason: "invalid_override"
+        });
+      }
+
+      if (process.platform !== "win32") {
+        expect(
+          await openNativeDocumentSession({
+            kind: "timeline",
+            file: seed,
+            state,
+            binary: nonExecBin
+          })
+        ).toMatchObject({
+          available: false,
+          binaryPath: null,
+          reason: "binary_unavailable",
+          invalidReason: "not_executable"
+        });
+      }
+
+      // Relative invocationDir is rejected.
+      expect(
+        await probeNativeDocumentService({
+          binary: `./${exeName}`,
+          invocationDir: "."
+        })
+      ).toMatchObject({
+        available: false,
+        binaryPath: null,
+        reason: "binary_unavailable",
+        invalidReason: "invalid_override"
+      });
+
+      // Explicit relative binary paired with explicit absolute invocationDir resolves to absolute path.
+      expect(
+        await probeNativeDocumentService({
+          binary: `./${exeName}`,
+          invocationDir: decoyDir
+        })
+      ).toEqual({
+        available: true,
+        binaryPath: decoyBin,
+        reason: "available"
+      });
+
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      process.chdir(origCwd);
+      if (prevPath === undefined) delete process.env.PATH;
+      else process.env.PATH = prevPath;
+    }
   });
 
   it("degrades gracefully without throwing when optional native package is absent", async () => {
@@ -169,11 +281,95 @@ describe("openNativeDocumentSession fallback", () => {
       state: join(dir, "state.json"),
       binary: join(dir, "no-such-binary")
     });
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       available: false,
       binaryPath: null,
-      reason: "binary_unavailable"
+      reason: "binary_unavailable",
+      invalidReason: "invalid_override"
     });
+  });
+
+  it("ASTRA2-8: preserves terminationUnconfirmed and exitConfirmed when startup fails with unconfirmed termination", async () => {
+    vi.resetModules();
+    const dir = makeTempDir("nt-doc-unconfirmed-");
+    const seed = join(dir, "seed.json");
+    const fakeBin = join(dir, "fake-doc-service");
+    writeFileSync(seed, JSON.stringify({ tracks: [], clips: [] }));
+    writeFileSync(fakeBin, "#!/bin/sh\nexit 0\n");
+    if (process.platform !== "win32") {
+      chmodSync(fakeBin, 0o755);
+    }
+
+    let resolveExit!: (info: { code: number | null; signal: NodeJS.Signals | null }) => void;
+    const exitConfirmed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+      (resolvePromise) => {
+        resolveExit = resolvePromise;
+      }
+    );
+    const startupError = new Error("Incompatible document service endpoint");
+    const terminationError = new Error("kill EPERM");
+    const unconfirmedErr = Object.assign(
+      new Error("Incompatible document service endpoint (child termination unconfirmed: kill EPERM)", {
+        cause: startupError
+      }),
+      {
+        terminationUnconfirmed: true as const,
+        terminationError,
+        startupError,
+        exitConfirmed
+      }
+    );
+
+    try {
+      vi.doMock("@nodetool-ai/service-runtime", () => ({
+        resolveDocumentBinary: () => ({
+          status: "found",
+          service: "timeline-document-service",
+          source: "explicit",
+          executable: fakeBin,
+          installationRoot: dir,
+          assets: {}
+        }),
+        findDocumentBinary: () => fakeBin,
+        binaryName: () => "@nodetool-ai/native-runtime-darwin-arm64",
+        openDocument: async () => {
+          throw unconfirmedErr;
+        },
+        openSharedDocument: async () => {
+          throw unconfirmedErr;
+        }
+      }));
+      const fresh = await import("../src/native-session.js");
+
+      for (const shared of [false, true]) {
+        let caught: unknown = null;
+        try {
+          await fresh.openNativeDocumentSession({
+            kind: "timeline",
+            file: seed,
+            state: join(dir, `state-${String(shared)}`),
+            shared,
+            binary: fakeBin
+          });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBe(unconfirmedErr);
+        expect(fresh.isUnconfirmedDocumentServiceTerminationError(caught)).toBe(true);
+        if (fresh.isUnconfirmedDocumentServiceTerminationError(caught)) {
+          expect(caught.terminationUnconfirmed).toBe(true);
+          expect(caught.exitConfirmed).toBe(exitConfirmed);
+          expect(caught.terminationError).toBe(terminationError);
+          expect(caught.startupError).toBe(startupError);
+        }
+      }
+
+      resolveExit({ code: 0, signal: null });
+      await expect(exitConfirmed).resolves.toEqual({ code: 0, signal: null });
+    } finally {
+      vi.doUnmock("@nodetool-ai/service-runtime");
+      vi.resetModules();
+    }
   });
 });
 
@@ -234,10 +430,11 @@ describe("openNativeAssetDraft", () => {
       },
       async call(method, _params, payload, options) {
         options?.assertWelcome?.(this.welcome);
-        calls.push({
-          method,
-          ...(payload ? { doc: JSON.parse(Buffer.from(payload).toString("utf8")) } : {})
-        });
+        const entry: { method: string; doc?: unknown } = { method };
+        if (payload) {
+          entry.doc = JSON.parse(Buffer.from(payload).toString("utf8"));
+        }
+        calls.push(entry);
         return { result: { ok: true } };
       }
     };

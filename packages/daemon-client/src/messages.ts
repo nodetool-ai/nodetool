@@ -321,44 +321,139 @@ export function retireHeader(successorVersion: string, reason = "upgrade"): Reco
   return { reason, successorVersion };
 }
 
-interface ParsedSemver {
-  core: number[];
-  prerelease: string;
+interface SemverPrereleaseId {
+  readonly text: string;
+  readonly numeric: boolean;
 }
+
+interface ParsedSemver {
+  readonly major: number;
+  readonly minor: number;
+  readonly patch: number;
+  readonly prerelease: readonly SemverPrereleaseId[];
+}
+
+const SEMVER_ASCII_DIGITS = /^[0-9]+$/;
+const SEMVER_IDENTIFIER = /^[0-9A-Za-z-]+$/;
 
 function parseSemver(raw: string): ParsedSemver | null {
-  if (!raw) return null;
-  const withoutBuild = raw.includes("+") ? raw.slice(0, raw.indexOf("+")) : raw;
-  const dash = withoutBuild.indexOf("-");
-  const corePart = dash === -1 ? withoutBuild : withoutBuild.slice(0, dash);
-  const prerelease = dash === -1 ? "" : withoutBuild.slice(dash + 1);
-  if (!corePart) return null;
-  const parts = corePart.split(".");
-  const core: number[] = [];
-  for (const part of parts) {
-    if (!/^\d+$/.test(part)) return null;
-    const n = Number(part);
-    if (!Number.isSafeInteger(n)) return null;
-    core.push(n);
+  if (!raw || raw !== raw.trim()) {
+    return null;
   }
-  return { core, prerelease };
+  let rest = raw;
+  const plus = rest.indexOf("+");
+  if (plus !== -1) {
+    const build = rest.slice(plus + 1);
+    if (!build) {
+      return null;
+    }
+    for (const seg of build.split(".")) {
+      if (!seg || !SEMVER_IDENTIFIER.test(seg)) {
+        return null;
+      }
+    }
+    rest = rest.slice(0, plus);
+  }
+
+  let corePart = rest;
+  const prerelease: SemverPrereleaseId[] = [];
+  const dash = rest.indexOf("-");
+  if (dash !== -1) {
+    corePart = rest.slice(0, dash);
+    const prePart = rest.slice(dash + 1);
+    if (!prePart) {
+      return null;
+    }
+    for (const seg of prePart.split(".")) {
+      if (!seg || !SEMVER_IDENTIFIER.test(seg)) {
+        return null;
+      }
+      const numeric = SEMVER_ASCII_DIGITS.test(seg);
+      if (numeric && seg.length > 1 && seg.startsWith("0")) {
+        return null;
+      }
+      prerelease.push({ text: seg, numeric });
+    }
+  }
+
+  const coreParts = corePart.split(".");
+  if (coreParts.length !== 3) {
+    return null;
+  }
+  const coreNums: number[] = [];
+  for (const part of coreParts) {
+    if (!part || !SEMVER_ASCII_DIGITS.test(part) || (part.length > 1 && part.startsWith("0"))) {
+      return null;
+    }
+    const n = Number(part);
+    if (!Number.isSafeInteger(n)) {
+      return null;
+    }
+    coreNums.push(n);
+  }
+  return { major: coreNums[0], minor: coreNums[1], patch: coreNums[2], prerelease };
 }
 
-/** Semver comparison matching `daemon.cpp` `isVersionNewer`: true iff `candidate` > `current`. */
+function compareNumericIdentifiers(a: string, b: string): number {
+  if (a.length !== b.length) {
+    return a.length > b.length ? 1 : -1;
+  }
+  if (a === b) {
+    return 0;
+  }
+  return a > b ? 1 : -1;
+}
+
+/**
+ * Strict SemVer 2.0.0 comparison matching `daemon.cpp` and `discovery.cpp`
+ * `isVersionNewer`: true iff both inputs are valid 3-part SemVer 2.0.0 strings
+ * and `candidate` > `current` (ignoring `+build` metadata and comparing
+ * all-digit prerelease identifiers numerically, `ASTRA2-17`).
+ */
 export function isVersionNewer(candidate: string, current: string): boolean {
   const a = parseSemver(candidate);
   const b = parseSemver(current);
-  if (!a || !b) return false;
-  const len = Math.max(a.core.length, b.core.length);
-  for (let i = 0; i < len; i += 1) {
-    const av = a.core[i] ?? 0;
-    const bv = b.core[i] ?? 0;
-    if (av !== bv) return av > bv;
+  if (!a || !b) {
+    return false;
   }
-  if (a.prerelease === b.prerelease) return false;
-  if (a.prerelease === "") return true;
-  if (b.prerelease === "") return false;
-  return a.prerelease > b.prerelease;
+  if (a.major !== b.major) {
+    return a.major > b.major;
+  }
+  if (a.minor !== b.minor) {
+    return a.minor > b.minor;
+  }
+  if (a.patch !== b.patch) {
+    return a.patch > b.patch;
+  }
+  const aHasPre = a.prerelease.length > 0;
+  const bHasPre = b.prerelease.length > 0;
+  if (!aHasPre && !bHasPre) {
+    return false;
+  }
+  if (!aHasPre) {
+    return true;
+  }
+  if (!bHasPre) {
+    return false;
+  }
+  const shared = Math.min(a.prerelease.length, b.prerelease.length);
+  for (let i = 0; i < shared; i += 1) {
+    const ai = a.prerelease[i];
+    const bi = b.prerelease[i];
+    if (ai.text === bi.text) {
+      continue;
+    }
+    if (ai.numeric && bi.numeric) {
+      return compareNumericIdentifiers(ai.text, bi.text) > 0;
+    }
+    if (ai.numeric !== bi.numeric) {
+      // SemVer 2.0.0 §11.4.3: numeric identifiers always have lower precedence than non-numeric.
+      return !ai.numeric;
+    }
+    return ai.text > bi.text;
+  }
+  // SemVer 2.0.0 §11.4.4: a larger set of pre-release fields has higher precedence.
+  return a.prerelease.length > b.prerelease.length;
 }
 
 function readLimits(value: unknown): Limits {

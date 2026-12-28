@@ -119,6 +119,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | OpenAI media input | `packages/llm-nodes/src/nodes/openai.ts` | workflow |
 | Together image and endpoint result downloads | `packages/runtime/src/providers/together-provider.ts` | provider response |
 | MartLLM generated image downloads | `packages/runtime/src/providers/uberllm-provider.ts` | provider response |
+| OpenRouter generated image downloads | `packages/runtime/src/providers/openrouter-provider.ts` | provider response |
 | OpenAI provider image URI fetch | `packages/runtime/src/providers/openai-provider.ts` | workflow |
 | Ollama provider image URI fetch | `packages/runtime/src/providers/ollama-provider.ts` | workflow |
 | Local headless Chrome screenshot capture | `packages/agents/src/capabilities/local-browser.ts` | model |
@@ -134,9 +135,12 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | Z.ai GLM-Image and CogVideoX result downloads | `packages/runtime/src/providers/zai-provider.ts` | provider response |
 | Alibaba Model Studio Wan, Qwen-Image and Qwen TTS result downloads | `packages/runtime/src/providers/alibaba-provider.ts` | provider response |
 | Kling AI video and image result downloads | `packages/runtime/src/providers/kling-provider.ts` | provider response |
+| Kling AI MCP reference uploads and result downloads | `packages/runtime/src/providers/kling-mcp-provider.ts` | provider response |
 | Black Forest Labs FLUX image and video result downloads | `packages/runtime/src/providers/bfl-provider.ts` | provider response |
 | Giky Seedance video result downloads | `packages/runtime/src/providers/giky-provider.ts` | provider response |
+| loopling video result downloads | `packages/runtime/src/providers/loopling-provider.ts` | provider response |
 | PixelDojo image and video result downloads | `packages/runtime/src/providers/pixeldojo-provider.ts` | provider response |
+| Studio Router image and video result downloads | `packages/runtime/src/providers/studiorouter-provider.ts` | provider response |
 | BytePlus Seedance video result downloads | `packages/runtime/src/providers/byteplus-provider.ts` | provider response |
 | KIE endpoint result downloads (`downloadMedia`) | `packages/runtime/src/providers/kie-endpoint.ts` | provider response |
 | KIE media input upload | `packages/kie-nodes/src/kie-base.ts` | workflow |
@@ -147,7 +151,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | default provider `downloadMedia` for endpoint results | `packages/runtime/src/providers/base-provider.ts` | provider response |
 | sidecar provider bridge `downloadMedia` fallback | `packages/sidecar/src/provider-bridge.ts` | provider response |
 | shared streaming provider result download | `packages/runtime/src/providers/result-download.ts` | provider response |
-| provider result downloads | `packages/runtime/src/providers/{fal,replicate,kie,topaz,meshy,rodin,minimax,evolink,gemini,anthropic}-provider.ts` | provider response |
+| provider result downloads | `packages/runtime/src/providers/{fal,replicate,kie,topaz,meshy,rodin,minimax,evolink,xai,gemini,anthropic}-provider.ts` | provider response |
 | durable FAL output recovery | `packages/generation-services/src/recovery-adapters.ts` | provider response |
 | MCP OAuth Client ID Metadata Document fetch | `packages/websocket/src/oauth/cimd.ts` | model/client (an MCP client's self-hosted `client_id` URL) |
 | external MCP server (HTTP transport) | `packages/websocket/src/external-mcp.ts` | operator (a user's own MCP server URL; guarded under the cloud profile, loopback allowed on a local install) |
@@ -156,8 +160,8 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | Azure OpenAI provider | `packages/runtime/src/providers/azure-openai-provider.ts` | operator (a user's own Azure resource endpoint; guarded under the cloud profile, private endpoints allowed on a local install) |
 | Amazon Bedrock chat media | `packages/runtime/src/providers/bedrock-provider.ts` | chat client (https URLs on image and document parts; API calls use the fixed regional AWS host) |
 
-The provider row is eleven files, each downloading a URL a provider's response
-named — plus one reading a URL the caller's own message named
+The provider row covers provider result downloads, each reading a URL a
+provider's response named, plus one reading a URL the caller's own message named
 (`video-frame-fallback.ts`, which fetches a video content part so libav can
 sample stills from it for a model that cannot read video):
 
@@ -169,6 +173,7 @@ sample stills from it for a model that cannot read video):
 - `packages/runtime/src/providers/rodin-provider.ts`
 - `packages/runtime/src/providers/minimax-provider.ts`
 - `packages/runtime/src/providers/evolink-provider.ts`
+- `packages/runtime/src/providers/xai-provider.ts`
 - `packages/runtime/src/providers/gemini-provider.ts`
 - `packages/runtime/src/providers/anthropic-provider.ts`
 - `packages/runtime/src/providers/video-frame-fallback.ts`

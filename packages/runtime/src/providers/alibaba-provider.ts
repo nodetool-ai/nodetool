@@ -72,6 +72,19 @@ export function resolveAlibabaBaseURL(override?: string, region?: string | null)
   return trimTrailingSlashes(raw);
 }
 
+const TOKEN_PLAN_HOSTS = new Set([
+  "token-plan.ap-southeast-1.maas.aliyuncs.com",
+  "token-plan.cn-beijing.maas.aliyuncs.com"
+]);
+
+function isTokenPlanHost(baseURL: string): boolean {
+  try {
+    return TOKEN_PLAN_HOSTS.has(new URL(baseURL).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Model families served through the OpenAI-compatible endpoint that Alibaba's
  * function-calling documentation excludes — sending `tools` to them answers
@@ -262,7 +275,7 @@ export class AlibabaProvider extends OpenAICompatProvider {
   }
 
   override async getAvailableVideoModels(): Promise<VideoModel[]> {
-    return wanVideoModels();
+    return wanVideoModels(isTokenPlanHost(this.compatBaseURL));
   }
 
   override async getAvailableTTSModels(): Promise<TTSModel[]> {

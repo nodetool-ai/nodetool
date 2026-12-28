@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { DaemonCapability, DaemonClient, LOCAL_USER_ID, daemonBinary } from "@nodetool-ai/daemon-client";
+import { DaemonCapability, DaemonClient, LOCAL_USER_ID, hasDaemonBinaryOrThrow } from "@nodetool-ai/daemon-client";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
 import { createCoreExecutionHost } from "@nodetool-ai/nodes-core";
 import { OpenAITextProvider, createLocalWorkspace, type TextProvider } from "@nodetool-ai/runtime-core";
@@ -54,7 +54,9 @@ export function resolveMinimalServerBackend(
   const daemonDisabled = env.NODETOOL_DAEMON === "0";
   const daemonEnabled = env.NODETOOL_DAEMON === "1";
   const binaryAvailable =
-    input.hasDaemonBinary ?? daemonBinary(input.daemonPath, { env }) !== null;
+    singleUser && !daemonDisabled && !daemonEnabled
+      ? (input.hasDaemonBinary ?? hasDaemonBinaryOrThrow(input.daemonPath, { env }))
+      : false;
   const useDaemon = singleUser && !daemonDisabled && (daemonEnabled || binaryAvailable);
   return {
     directory,

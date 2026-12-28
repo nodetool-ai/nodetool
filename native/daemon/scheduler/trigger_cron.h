@@ -85,4 +85,9 @@ std::optional<std::string> nextFireAtIso(const ScheduleRowView& row, TimeZoneCac
 // Interval seconds for an interval schedule registration, or nullopt for cron/other kinds or invalid config.
 std::optional<double> scheduleIntervalSeconds(const ScheduleRowView& row);
 
+namespace detail {
+// Returns the number of cached timezone entries (used by unit tests to verify cache bounds).
+std::size_t cachedTimeZoneCountForTest();
+} // namespace detail
+
 } // namespace nodetool::daemon::server::triggers

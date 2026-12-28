@@ -21,8 +21,35 @@ import type {
   PermissionResponse,
   PermissionStatus,
 } from 'expo-modules-core';
+jest.mock('expo-image-picker', () => ({
+  requestCameraPermissionsAsync: jest.fn().mockResolvedValue({ status: 'granted' }),
+  requestMediaLibraryPermissionsAsync: jest.fn().mockResolvedValue({ status: 'granted' }),
+  launchImageLibraryAsync: jest.fn().mockResolvedValue({
+    canceled: false,
+    assets: [{ uri: 'file:///test/image.jpg', type: 'image', fileName: 'test.jpg' }],
+  }),
+  launchCameraAsync: jest.fn().mockResolvedValue({
+    canceled: false,
+    assets: [{ uri: 'file:///test/photo.jpg', type: 'image', fileName: 'photo.jpg' }],
+  }),
+}));
+
+jest.mock('expo-file-system/legacy', () => ({
+  cacheDirectory: 'file:///cache/',
+  documentDirectory: 'file:///documents/',
+  downloadAsync: jest.fn().mockResolvedValue({ uri: 'file:///cache/download.png', status: 200 }),
+  deleteAsync: jest.fn().mockResolvedValue(undefined),
+  readAsStringAsync: jest.fn(),
+  EncodingType: { Base64: 'base64' },
+}));
+
+import { Alert } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import { ChatComposer } from './ChatComposer';
 import { ChatStatus } from '../../types';
+import { apiService } from '../../services/api';
 
 const speech = jest.mocked(ExpoSpeechRecognitionModule);
 
@@ -528,5 +555,239 @@ describe('ChatComposer', () => {
         expect(screen.queryByTestId(absent)).toBeNull();
       });
     }
+  });
+
+  describe('Attachments and externalFiles', () => {
+    it('sends externalFiles when provided and clears them on success', async () => {
+      const onExternalFilesChange = jest.fn();
+      const externalFiles = [
+        {
+          name: 'shot.png',
+          type: 'image/png',
+          dataUri: 'data:image/png;base64,Zm9v',
+        },
+      ];
+
+      render(
+        <ChatComposer
+          status="connected"
+          onSendMessage={mockOnSendMessage}
+          externalFiles={externalFiles}
+          onExternalFilesChange={onExternalFilesChange}
+        />
+      );
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('send-button'));
+      });
+
+      expect(mockOnSendMessage).toHaveBeenCalledWith(
+        [
+          {
+            type: 'image_url',
+            image: { type: 'image', uri: 'data:image/png;base64,Zm9v' },
+          },
+        ],
+        '',
+        undefined
+      );
+      expect(onExternalFilesChange).toHaveBeenCalledWith([]);
+    });
+
+    it('requests base64 for camera photos and sends the dataUri', async () => {
+      jest
+        .mocked(ImagePicker.requestCameraPermissionsAsync)
+        .mockResolvedValueOnce({ status: 'granted', granted: true, canAskAgain: true, expires: 'never' } as never);
+      const launchCamera = jest.mocked(ImagePicker.launchCameraAsync);
+      launchCamera.mockResolvedValueOnce({
+        canceled: false,
+        assets: [
+          {
+            uri: 'file:///tmp/camera.jpg',
+            mimeType: 'image/jpeg',
+            fileName: 'camera.jpg',
+            fileSize: 123,
+            base64: 'cGhvdG8=',
+            width: 100,
+            height: 100,
+            assetId: null,
+            type: 'image',
+          },
+        ],
+      });
+
+      render(<ChatComposer status="connected" onSendMessage={mockOnSendMessage} />);
+
+      fireEvent.press(screen.getByLabelText('Attach file'));
+      await act(async () => {
+        fireEvent.press(screen.getByLabelText('Take photo'));
+      });
+
+      expect(launchCamera).toHaveBeenCalledWith(
+        expect.objectContaining({ base64: true })
+      );
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('send-button'));
+      });
+
+      expect(mockOnSendMessage).toHaveBeenCalledWith(
+        [
+          {
+            type: 'image_url',
+            image: { type: 'image', uri: 'data:image/jpeg;base64,cGhvdG8=' },
+          },
+        ],
+        '',
+        undefined
+      );
+    });
+
+    it('uploads picked documents and sends an asset:// ref instead of file://', async () => {
+      const uploadSpy = jest
+        .spyOn(apiService, 'uploadAsset')
+        .mockResolvedValueOnce({ id: 'doc-asset-1' } as never);
+      const getDocument = jest.mocked(DocumentPicker.getDocumentAsync);
+      getDocument.mockResolvedValueOnce({
+        canceled: false,
+        assets: [
+          {
+            uri: 'file:///tmp/report.pdf',
+            name: 'report.pdf',
+            mimeType: 'application/pdf',
+            size: 2048,
+            lastModified: 0,
+          },
+        ],
+      });
+
+      try {
+        render(<ChatComposer status="connected" onSendMessage={mockOnSendMessage} />);
+
+        fireEvent.press(screen.getByLabelText('Attach file'));
+        await act(async () => {
+          fireEvent.press(screen.getByLabelText('Choose file'));
+        });
+
+        expect(uploadSpy).toHaveBeenCalledWith({
+          uri: 'file:///tmp/report.pdf',
+          name: 'report.pdf',
+          contentType: 'application/pdf',
+          parentId: '',
+        });
+
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('send-button'));
+        });
+
+        expect(mockOnSendMessage).toHaveBeenCalledWith(
+          [
+            {
+              type: 'document',
+              document: {
+                type: 'document',
+                uri: 'asset://doc-asset-1.pdf',
+                title: 'report.pdf',
+              },
+            },
+          ],
+          '',
+          undefined
+        );
+      } finally {
+        uploadSpy.mockRestore();
+      }
+    });
+
+    it('falls back to base64 data URI when upload fails and readAsStringAsync succeeds', async () => {
+      const uploadSpy = jest
+        .spyOn(apiService, 'uploadAsset')
+        .mockRejectedValueOnce(new Error('Upload failed'));
+      jest.mocked(FileSystem.readAsStringAsync).mockResolvedValueOnce('JVBERi0=');
+      const getDocument = jest.mocked(DocumentPicker.getDocumentAsync);
+      getDocument.mockResolvedValueOnce({
+        canceled: false,
+        assets: [
+          {
+            uri: 'file:///tmp/report.pdf',
+            name: 'report.pdf',
+            mimeType: 'application/pdf',
+            size: 2048,
+            lastModified: 0,
+          },
+        ],
+      });
+
+      try {
+        render(<ChatComposer status="connected" onSendMessage={mockOnSendMessage} />);
+
+        fireEvent.press(screen.getByLabelText('Attach file'));
+        await act(async () => {
+          fireEvent.press(screen.getByLabelText('Choose file'));
+        });
+
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('send-button'));
+        });
+
+        expect(mockOnSendMessage).toHaveBeenCalledWith(
+          [
+            {
+              type: 'document',
+              document: {
+                type: 'document',
+                uri: 'data:application/pdf;base64,JVBERi0=',
+                title: 'report.pdf',
+              },
+            },
+          ],
+          '',
+          undefined
+        );
+      } finally {
+        uploadSpy.mockRestore();
+      }
+    });
+
+    it('alerts and does not attach local file:// URI when upload and read both fail', async () => {
+      const uploadSpy = jest
+        .spyOn(apiService, 'uploadAsset')
+        .mockRejectedValueOnce(new Error('Upload failed'));
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      jest
+        .mocked(FileSystem.readAsStringAsync)
+        .mockRejectedValueOnce(new Error('Read failed'));
+      const getDocument = jest.mocked(DocumentPicker.getDocumentAsync);
+      getDocument.mockResolvedValueOnce({
+        canceled: false,
+        assets: [
+          {
+            uri: 'file:///tmp/report.pdf',
+            name: 'report.pdf',
+            mimeType: 'application/pdf',
+            size: 2048,
+            lastModified: 0,
+          },
+        ],
+      });
+
+      try {
+        render(<ChatComposer status="connected" onSendMessage={mockOnSendMessage} />);
+
+        fireEvent.press(screen.getByLabelText('Attach file'));
+        await act(async () => {
+          fireEvent.press(screen.getByLabelText('Choose file'));
+        });
+
+        expect(alertSpy).toHaveBeenCalledWith(
+          'Attachment failed',
+          expect.stringMatching(/could not upload/i)
+        );
+        expect(screen.getByTestId('send-button').props.accessibilityState.disabled).toBe(true);
+      } finally {
+        uploadSpy.mockRestore();
+        alertSpy.mockRestore();
+      }
+    });
   });
 });

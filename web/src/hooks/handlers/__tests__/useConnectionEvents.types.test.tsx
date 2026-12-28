@@ -129,7 +129,7 @@ describe("useConnectionEvents type checks during the drag", () => {
   });
 
   it("accepts dropping a reconnected edge back on its own handle", () => {
-    const edge: Edge = { id: "e1", ...connect("dst", "text") } as Edge;
+    const edge: Edge = { id: "e1", ...connect("dst", "text") };
     expect(render([edge])(connect("dst", "text"))).toBe(true);
   });
 

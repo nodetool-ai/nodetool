@@ -366,6 +366,14 @@ export class GraphBuilder {
     }
 
     // Cycle detection via Kahn's algorithm
+    if (this.topologicalOrder().length < this._nodes.size) {
+      errors.push("Graph contains a cycle.");
+    }
+
+    return errors;
+  }
+
+  private topologicalOrder(): string[] {
     const inDegree = new Map<string, number>();
     const adjList = new Map<string, string[]>();
     for (const id of this._nodes.keys()) {
@@ -384,21 +392,17 @@ export class GraphBuilder {
     for (const [id, deg] of inDegree) {
       if (deg === 0) queue.push(id);
     }
-    let visited = 0;
+    const sorted: string[] = [];
     while (queue.length > 0) {
       const id = queue.shift()!;
-      visited++;
+      sorted.push(id);
       for (const neighbor of adjList.get(id) ?? []) {
         const newDeg = (inDegree.get(neighbor) ?? 1) - 1;
         inDegree.set(neighbor, newDeg);
         if (newDeg === 0) queue.push(neighbor);
       }
     }
-    if (visited < this._nodes.size) {
-      errors.push("Graph contains a cycle.");
-    }
-
-    return errors;
+    return sorted;
   }
 
   /**
@@ -414,33 +418,7 @@ export class GraphBuilder {
     }
     this._built = true;
 
-    // Topological sort for deterministic node ordering
-    const inDegree = new Map<string, number>();
-    const adjList = new Map<string, string[]>();
-    for (const id of this._nodes.keys()) {
-      inDegree.set(id, 0);
-      adjList.set(id, []);
-    }
-    for (const edge of this._edges) {
-      adjList.get(edge.source)!.push(edge.target);
-      inDegree.set(edge.target, (inDegree.get(edge.target) ?? 0) + 1);
-    }
-
-    const queue: string[] = [];
-    for (const [id, deg] of inDegree) {
-      if (deg === 0) queue.push(id);
-    }
-    const sorted: string[] = [];
-    while (queue.length > 0) {
-      const id = queue.shift()!;
-      sorted.push(id);
-      for (const neighbor of adjList.get(id) ?? []) {
-        const newDeg = (inDegree.get(neighbor) ?? 1) - 1;
-        inDegree.set(neighbor, newDeg);
-        if (newDeg === 0) queue.push(neighbor);
-      }
-    }
-
+    const sorted = this.topologicalOrder();
     const nodes = sorted.map((id) => this._nodes.get(id)!);
     const edges = [...this._edges];
 

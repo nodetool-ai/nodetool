@@ -427,6 +427,7 @@ export const useClipboardContentPaste = () => {
         const result = await window.api.clipboard.readFileBuffer(filePath);
         if (!result) return false;
         const fileName = filePath.split(/[/\\]/).pop() || `file.${ext}`;
+        // SAFETY: the IPC buffer is ArrayBuffer-backed; the DOM lib types BlobPart as ArrayBuffer-only.
         const file = new File([result.buffer as BlobPart], fileName, {
           type: result.mimeType
         });

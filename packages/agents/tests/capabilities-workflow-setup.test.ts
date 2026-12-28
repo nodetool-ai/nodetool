@@ -17,6 +17,7 @@ import { BaseProvider } from "@nodetool-ai/runtime";
 import type { ProcessingContext, ProviderId } from "@nodetool-ai/runtime";
 import { NodeRegistry } from "@nodetool-ai/node-sdk";
 import { Workflow, WorkflowVersion, initTestDb } from "@nodetool-ai/models";
+import { shortResourceId } from "@nodetool-ai/protocol";
 import { readWorkflowSetup } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 import { createCapabilityRun, UNGATED } from "../src/capabilities/invoke.js";
 import { capabilityCategoryFor } from "../src/capabilities/registry.js";
@@ -638,5 +639,54 @@ describe("build_workflow_from_plan", () => {
       workflow_id: workflow.id
     })) as { error?: string };
     expect(result.error).toContain("no plan");
+  });
+
+  it("writes WorkflowVersion under the resolved full workflow id when called with a short id (u05-10)", async () => {
+    const workflow = await makeWorkflow();
+    const shortId = shortResourceId(workflow.id);
+    expect(shortId).not.toBe(workflow.id);
+
+    await run().invoke("plan_workflow", {
+      workflow_id: shortId,
+      plan: PLAN
+    });
+    await run().invoke("build_workflow_from_plan", {
+      workflow_id: shortId
+    });
+    await run().invoke("build_workflow_from_plan", {
+      workflow_id: shortId
+    });
+
+    const fullVersions = await WorkflowVersion.listForWorkflow(workflow.id);
+    expect(fullVersions.map((v) => v.version)).toEqual([2, 1]);
+    expect(await WorkflowVersion.listForWorkflow(shortId)).toHaveLength(0);
+  });
+
+  it("refuses setup capabilities for a workflow in another project when projectId is set (u05-11)", async () => {
+    const workflow = await Workflow.create<Workflow>({
+      user_id: "u1",
+      project_id: "project-a",
+      name: "W",
+      description: "",
+      access: "private",
+      graph: { nodes: [], edges: [] },
+      run_mode: "workflow"
+    });
+    const otherProjectRun = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      nodeRegistry: registry,
+      projectId: "project-b"
+    });
+
+    for (const [cap, args] of [
+      ["set_workflow_setup", { workflow_id: workflow.id, brief: "x" }],
+      ["plan_workflow", { workflow_id: workflow.id, plan: PLAN }],
+      ["update_workflow_plan_step", { workflow_id: workflow.id, step_id: "compose", title: "y" }],
+      ["build_workflow_from_plan", { workflow_id: workflow.id }]
+    ] as const) {
+      const res = (await otherProjectRun.invoke(cap, args)) as { error?: string };
+      expect(res.error).toContain("was not found");
+    }
   });
 });

@@ -430,6 +430,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     note: "An image answer that returns a URL instead of b64_json. A URL on MartLLM's own origin is downloaded with the provider transport; any other host goes through safeFetch."
   },
   {
+    file: "packages/runtime/src/providers/openrouter-provider.ts",
+    owner: "OpenRouter generated image downloads",
+    inputSource: "provider-response",
+    schemes: ["https"],
+    authScope: "none",
+    redirects: "checked-per-hop",
+    dnsRebinding: "deployment-egress",
+    policy: "guarded",
+    guardedBy: ["safeFetch"],
+    note: "Downloads provider-returned image URLs when generateImage returns a URL instead of b64_json, using safeFetch and readBoundedResponseBytes."
+  },
+  {
     file: "packages/runtime/src/providers/custom-openai-provider.ts",
     owner: "custom OpenAI-compatible provider",
     inputSource: "operator",
@@ -607,6 +619,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Task result URLs are screened; create and poll use the fixed API host picked by KLING_REGION."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/kling-mcp-provider.ts",
+    "Kling AI MCP reference uploads and result downloads",
+    "provider-response",
+    "Upload ticket URLs (redirects disabled) and task result URLs from Kling MCP replies are screened."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/bfl-provider.ts",
     "Black Forest Labs FLUX image and video result downloads",
     "provider-response",
@@ -619,10 +637,22 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Task outputs URLs are screened; uploads, task creation, polls and cancel use gikyapi.com."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/loopling-provider.ts",
+    "loopling video result downloads",
+    "provider-response",
+    "video.url is screened; the model list, uploads, submissions, polls and cancel use loopling.ai."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/pixeldojo-provider.ts",
     "PixelDojo image and video result downloads",
     "provider-response",
     "Job output URLs are screened; uploads, submissions and polls use pixeldojo.ai with redirects refused."
+  ),
+  guardedSafeFetch(
+    "packages/runtime/src/providers/studiorouter-provider.ts",
+    "Studio Router image and video result downloads",
+    "provider-response",
+    "Job output URLs are screened; the model list, uploads, job creation and polls use api.studiorouter.com."
   ),
   guardedSafeFetch(
     "packages/runtime/src/providers/byteplus-provider.ts",
@@ -659,6 +689,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Evolink result download",
     "provider-response",
     "URL out of a task-result body."
+  ),
+  guardedSafeFetch(
+    "packages/runtime/src/providers/xai-provider.ts",
+    "xAI image and video result downloads",
+    "provider-response",
+    "Image data[].url and video.url out of provider response bodies."
   ),
   guardedSafeFetch(
     "packages/runtime/src/providers/gemini-provider.ts",

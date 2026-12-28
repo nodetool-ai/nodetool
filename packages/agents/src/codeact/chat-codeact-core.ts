@@ -450,7 +450,11 @@ async function defaultAdmitCodeAction(
     description: executeCodeDescription(args)
   });
 
-  if (answer === "deny") {
+  const approved =
+    answer === "allow" ||
+    answer === "allow_for_chat" ||
+    answer === "allow_always";
+  if (!approved) {
     return {
       allowed: false,
       error:
