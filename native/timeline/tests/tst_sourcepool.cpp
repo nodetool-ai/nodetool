@@ -773,13 +773,35 @@ private slots:
         QVERIFY(!unresolved.pictureReady());
         tl.clips.push_back(unresolved);
 
+        // Unresolved clip with a non-null picture lease must NOT open a decoder (UI-F13).
+        auto lease = nodetool::MediaLease::openLocal(media("numbered-a-1080p30.mp4"));
+        QVERIFY(lease);
+        Clip unresolvedLease;
+        unresolvedLease.id = "clip-unresolved-lease";
+        unresolvedLease.trackId = "v1";
+        unresolvedLease.mediaType = MediaType::Video;
+        unresolvedLease.startMs = 0.0;
+        unresolvedLease.durationMs = 4000.0;
+        unresolvedLease.media.picture = std::make_shared<const nodetool::MediaLease>(std::move(lease).value());
+        QCOMPARE(unresolvedLease.pictureLoadState, MediaLoadState::Unresolved);
+        QVERIFY(!unresolvedLease.pictureReady());
+        tl.clips.push_back(unresolvedLease);
+
         SourcePool pool;
-        pool.update(tl, 500.0, {"clip-pending", "clip-failed", "clip-unresolved"});
+        pool.update(tl, 500.0, {"clip-pending", "clip-failed", "clip-unresolved", "clip-unresolved-lease"});
         QCOMPARE(pool.openDecoders(), 0);
         QVERIFY(pool.sourceFor("clip-pending") == nullptr);
         QVERIFY(pool.sourceFor("clip-failed") == nullptr);
         QVERIFY(pool.sourceFor("clip-unresolved") == nullptr);
+        QVERIFY(pool.sourceFor("clip-unresolved-lease") == nullptr);
         QVERIFY(pool.report().empty());
+
+        // Marking the lease-backed clip Ready allows the decoder to open even without mediaPath.
+        tl.clips.back().pictureLoadState = MediaLoadState::Ready;
+        QVERIFY(tl.clips.back().pictureReady());
+        pool.update(tl, 500.0, {"clip-unresolved-lease"});
+        QCOMPARE(pool.openDecoders(), 1);
+        QVERIFY(dynamic_cast<FfmpegSource*>(pool.sourceFor("clip-unresolved-lease")) != nullptr);
     }
 };
 

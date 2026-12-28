@@ -245,6 +245,8 @@ nt::Clip resolveDroppedMedia(nodetool::MediaStore& media, const QJsonObject& ass
         if (acquired.ok()) {
             clip.mediaPath = acquired.path;
             clip.media.picture = acquired.lease;
+            clip.pictureLoadState = nt::MediaLoadState::Ready;
+            clip.pictureLoadError.clear();
             if (acquired.lease->variant() == nodetool::MediaVariant::Original ||
                 acquired.lease->variant() == nodetool::MediaVariant::Package) {
                 clip.originalMediaPath = acquired.path;
@@ -263,6 +265,8 @@ nt::Clip resolveDroppedMedia(nodetool::MediaStore& media, const QJsonObject& ass
         if (acquired.ok()) {
             clip.audioPath = acquired.path;
             clip.media.audio = acquired.lease;
+            clip.audioLoadState = nt::MediaLoadState::Ready;
+            clip.audioLoadError.clear();
             if (picture && clip.originalMediaPath.empty()) {
                 clip.originalMediaPath = acquired.path;
                 clip.media.original = acquired.lease;
@@ -289,6 +293,12 @@ nt::Clip resolveDroppedMedia(nodetool::MediaStore& media, const QJsonObject& ass
         clip.audioPath.clear();
         clip.originalMediaPath.clear();
         clip.media = {};
+        if (picture) {
+            clip.pictureLoadState = nt::MediaLoadState::Failed;
+        }
+        if (audio) {
+            clip.audioLoadState = nt::MediaLoadState::Failed;
+        }
     }
     return clip;
 }

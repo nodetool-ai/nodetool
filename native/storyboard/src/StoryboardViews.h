@@ -8,11 +8,14 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 #include <QtQmlIntegration/qqmlintegration.h>
+
+#include <cmath>
 
 namespace nt::storyboard {
 
@@ -58,6 +61,17 @@ struct ShotView {
     Q_PROPERTY(QStringList scriptLineIds MEMBER scriptLineIds CONSTANT)
     Q_PROPERTY(QStringList lookPresetIds MEMBER lookPresetIds CONSTANT)
     Q_PROPERTY(QString locationId MEMBER locationId CONSTANT)
+    Q_PROPERTY(QString stillModelId MEMBER stillModelId CONSTANT)
+    Q_PROPERTY(QString stillModelProvider MEMBER stillModelProvider CONSTANT)
+    Q_PROPERTY(QString clipModelId MEMBER clipModelId CONSTANT)
+    Q_PROPERTY(QString clipModelProvider MEMBER clipModelProvider CONSTANT)
+    Q_PROPERTY(double costEstimate MEMBER costEstimate CONSTANT)
+    Q_PROPERTY(QString scriptTextSnapshot MEMBER scriptTextSnapshot CONSTANT)
+    Q_PROPERTY(QStringList keyframeVersionAssetIds MEMBER keyframeVersionAssetIds CONSTANT)
+    Q_PROPERTY(QStringList keyframeVersionUris MEMBER keyframeVersionUris CONSTANT)
+    Q_PROPERTY(QStringList clipVersionAssetIds MEMBER clipVersionAssetIds CONSTANT)
+    Q_PROPERTY(QStringList clipVersionUris MEMBER clipVersionUris CONSTANT)
+    Q_PROPERTY(QList<double> clipVersionDurations MEMBER clipVersionDurations CONSTANT)
 public:
     QString id;
     QString sceneId;
@@ -98,6 +112,17 @@ public:
     QStringList scriptLineIds;
     QStringList lookPresetIds;
     QString locationId;
+    QString stillModelId;
+    QString stillModelProvider;
+    QString clipModelId;
+    QString clipModelProvider;
+    double costEstimate = 0.0;
+    QString scriptTextSnapshot;
+    QStringList keyframeVersionAssetIds;
+    QStringList keyframeVersionUris;
+    QStringList clipVersionAssetIds;
+    QStringList clipVersionUris;
+    QList<double> clipVersionDurations;
 
     bool operator==(const ShotView& other) const = default;
 };
@@ -148,6 +173,41 @@ inline QStringList stringListFromArray(const QJsonArray& arr) {
         }
     }
     return out;
+}
+
+inline void projectMediaVersions(
+    const QJsonArray& arr,
+    bool isClip,
+    double fallbackDurationSec,
+    QStringList& assetIdsOut,
+    QStringList& urisOut,
+    QList<double>* durationsOut) {
+    assetIdsOut.reserve(arr.size());
+    urisOut.reserve(arr.size());
+    if (durationsOut != nullptr) {
+        durationsOut->reserve(arr.size());
+    }
+    for (const auto& entry : arr) {
+        if (!entry.isObject()) {
+            continue;
+        }
+        const QJsonObject obj = entry.toObject();
+        const QString assetId = extractAssetId(obj);
+        const QString uri = obj.value(u"uri").toString();
+        if (assetId.isEmpty() && uri.isEmpty()) {
+            continue;
+        }
+        assetIdsOut.append(assetId);
+        urisOut.append(uri);
+        if (isClip && durationsOut != nullptr) {
+            const double durMs = obj.value(u"duration_ms").toDouble(0.0);
+            const double durSec = obj.value(u"duration").toDouble(0.0);
+            const double resolvedSec = durSec > 0.0
+                ? durSec
+                : (durMs > 0.0 ? durMs / 1000.0 : fallbackDurationSec);
+            durationsOut->append(resolvedSec > 0.0 ? resolvedSec : 0.0);
+        }
+    }
 }
 
 inline QString computeMediaStatus(const ShotView& shot) {
@@ -295,6 +355,37 @@ inline StoryboardProjection projectStoryboardDocument(const QJsonObject& doc) {
             view.scriptLineIds = stringListFromArray(s.value(u"script_line_ids").toArray());
             view.lookPresetIds = stringListFromArray(s.value(u"look_preset_ids").toArray());
             view.locationId = s.value(u"location_id").toString();
+            if (s.value(u"still_model").isObject()) {
+                const QJsonObject sm = s.value(u"still_model").toObject();
+                view.stillModelId = sm.value(u"id").toString();
+                view.stillModelProvider = sm.value(u"provider").toString();
+            }
+            if (s.value(u"clip_model").isObject()) {
+                const QJsonObject cm = s.value(u"clip_model").toObject();
+                view.clipModelId = cm.value(u"id").toString();
+                view.clipModelProvider = cm.value(u"provider").toString();
+            }
+            const double cost = s.value(u"cost_estimate").toDouble(0.0);
+            view.costEstimate = (std::isfinite(cost) && cost > 0.0) ? cost : 0.0;
+            view.scriptTextSnapshot = s.value(u"script_text_snapshot").toString();
+            if (s.value(u"keyframe_versions").isArray()) {
+                projectMediaVersions(
+                    s.value(u"keyframe_versions").toArray(),
+                    false,
+                    view.durationSeconds,
+                    view.keyframeVersionAssetIds,
+                    view.keyframeVersionUris,
+                    nullptr);
+            }
+            if (s.value(u"clip_versions").isArray()) {
+                projectMediaVersions(
+                    s.value(u"clip_versions").toArray(),
+                    true,
+                    view.durationSeconds,
+                    view.clipVersionAssetIds,
+                    view.clipVersionUris,
+                    &view.clipVersionDurations);
+            }
 
             if (view.hasClip) {
                 ++result.clipCount;

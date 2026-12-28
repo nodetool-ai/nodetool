@@ -192,6 +192,8 @@ QList<int> StoryboardShotModel::changedRoles(const nt::storyboard::ShotView& a, 
     if (!roles.isEmpty()) {
         roles.append(ViewRole);
         roles.append(Qt::DisplayRole);
+    } else if (a != b) {
+        roles.append(ViewRole);
     }
     return roles;
 }

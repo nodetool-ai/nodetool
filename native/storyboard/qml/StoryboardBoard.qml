@@ -43,11 +43,36 @@ Item {
 
     readonly property var resource: workspace.resource || ({})
     readonly property var document: resource.document || ({})
-    readonly property var shots: document.shots || []
+    readonly property var shots: (shotModel && sceneModel) ? [] : (document.shots || [])
 
     function shotCardRecord(sv) {
         const kf = sv.hasKeyframe ? { asset_id: sv.keyframeAssetId, uri: sv.keyframeUri } : null
         const cl = sv.hasClip ? { asset_id: sv.clipAssetId, uri: sv.clipUri, duration: sv.clipDurationMs / 1000 } : null
+        const stillModel = (sv.stillModelId !== "" && sv.stillModelProvider !== "")
+            ? { id: sv.stillModelId, provider: sv.stillModelProvider } : null
+        const clipModel = (sv.clipModelId !== "" && sv.clipModelProvider !== "")
+            ? { id: sv.clipModelId, provider: sv.clipModelProvider } : null
+        let kfVersions = null
+        if (sv.keyframeVersionAssetIds && sv.keyframeVersionAssetIds.length > 0) {
+            kfVersions = []
+            for (let i = 0; i < sv.keyframeVersionAssetIds.length; ++i) {
+                kfVersions.push({
+                    asset_id: sv.keyframeVersionAssetIds[i],
+                    uri: sv.keyframeVersionUris[i] || ""
+                })
+            }
+        }
+        let clVersions = null
+        if (sv.clipVersionAssetIds && sv.clipVersionAssetIds.length > 0) {
+            clVersions = []
+            for (let i = 0; i < sv.clipVersionAssetIds.length; ++i) {
+                clVersions.push({
+                    asset_id: sv.clipVersionAssetIds[i],
+                    uri: sv.clipVersionUris[i] || "",
+                    duration: sv.clipVersionDurations[i] || 0
+                })
+            }
+        }
         return {
             id: sv.id,
             scene_id: sv.sceneId,
@@ -60,12 +85,18 @@ Item {
             end_state: sv.endState,
             sound: sv.sound,
             notes: sv.notes,
+            script_text_snapshot: sv.scriptTextSnapshot,
             duration_seconds: sv.durationSeconds,
             render_mode: sv.renderMode,
             status: sv.status,
             failure_reason: sv.failureReason,
+            still_model: stillModel,
+            clip_model: clipModel,
+            cost_estimate: sv.costEstimate,
             keyframe: kf,
             clip: cl,
+            keyframe_versions: kfVersions,
+            clip_versions: clVersions,
             covered_by: sv.hasCoveredBy ? ({}) : null,
             script_line_ids: sv.scriptLineIds,
             entity_ids: sv.entityIds,
@@ -77,6 +108,16 @@ Item {
             hasKeyframe: sv.hasKeyframe,
             hasClip: sv.hasClip
         }
+    }
+
+    function shotRecordById(shotId) {
+        void projectionRevision
+        if (!shotId) return null
+        if (shotModel) {
+            const row = shotModel.indexOfShot(shotId)
+            return row >= 0 ? shotCardRecord(shotModel.shotAt(row)) : null
+        }
+        return rawShotById(shotId)
     }
 
     function rawShotById(shotId) {
@@ -220,15 +261,7 @@ Item {
         return out
     }
     readonly property int visibleCount: visibleGroups.reduce((count, group) => count + group.shots.length, 0)
-    readonly property var activeShot: {
-        void projectionRevision
-        if (selectedShotId === "") return null
-        if (shotModel) {
-            const row = shotModel.indexOfShot(selectedShotId)
-            return row >= 0 ? shotCardRecord(shotModel.shotAt(row)) : null
-        }
-        return rawShotById(selectedShotId)
-    }
+    readonly property var activeShot: selectedShotId === "" ? null : shotRecordById(selectedShotId)
     readonly property var pendingStills: {
         void projectionRevision
         const out = []
@@ -464,7 +497,7 @@ Item {
     // Renders read the saved board, so each waits until no save is open.
     function openRender(kind, shotIds) {
         renderDialog.active = true
-        const first = rawShotById(shotIds[0]) || {}
+        const first = shotRecordById(shotIds[0]) || {}
         const mode = kind === "image" ? "image" : (first.render_mode || "keyframe") === "keyframe" ? "image_to_video" : "video"
         renderDialog.shotIds = shotIds
         if (renderDialog.item) {
@@ -596,7 +629,7 @@ Item {
     }
     ShotMediaViewer {
         id: viewer
-        shots: board.shots
+        shots: board.ordered
         mediaBrowser: board.mediaBrowser
         clipPlayer: board.clipPlayer
     }

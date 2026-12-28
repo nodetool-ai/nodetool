@@ -11,6 +11,10 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <private/qjsvalue_p.h>
+#include <private/qv4object_p.h>
+#include <private/qv4variantassociationobject_p.h>
+
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -75,6 +79,49 @@ QString exoticJsConstructorName(const QJSValue& js) {
                 if (isExoticBuiltInConstructorName(name)) {
                     return name;
                 }
+            }
+        }
+        proto = proto.prototype();
+    }
+    return {};
+}
+
+// Validates the engine-side QV4 VTable brand of a JS object (immune to
+// Object.setPrototypeOf(obj, null) and iterators whose constructor is Object)
+// while keeping ordinary JS objects, null-prototype dictionaries, and Qt
+// QVariantMap/QVariantHash association wrappers accepted.
+QString exoticJsObjectName(const QJSValue& js) {
+    const QString ctorExotic = exoticJsConstructorName(js);
+    const QV4::Object* obj = QJSValuePrivate::asManagedType<QV4::Object>(&js);
+    if (obj != nullptr) {
+        const QV4::VTable* vt = obj->vtable();
+        if (vt == QV4::VariantAssociationObject::staticVTable()) {
+            return {};
+        }
+        if (vt != QV4::Object::staticVTable()) {
+            if (!ctorExotic.isEmpty()) {
+                return ctorExotic;
+            }
+            if (vt != nullptr && vt->className != nullptr && vt->className[0] != '\0') {
+                return QString::fromLatin1(vt->className);
+            }
+            return QStringLiteral("ExoticObject");
+        }
+    }
+    if (!ctorExotic.isEmpty()) {
+        return ctorExotic;
+    }
+    QJSValue proto = js.prototype();
+    for (int hop = 0; hop < 8 && proto.isObject() && !proto.isNull(); ++hop) {
+        const QV4::Object* protoObj = QJSValuePrivate::asManagedType<QV4::Object>(&proto);
+        if (protoObj != nullptr) {
+            const QV4::VTable* pvt = protoObj->vtable();
+            if (pvt != QV4::Object::staticVTable() &&
+                pvt != QV4::VariantAssociationObject::staticVTable()) {
+                if (pvt != nullptr && pvt->className != nullptr && pvt->className[0] != '\0') {
+                    return QString::fromLatin1(pvt->className);
+                }
+                return QStringLiteral("ExoticObject");
             }
         }
         proto = proto.prototype();
@@ -238,7 +285,8 @@ JsonResult<QVariant> unwrapJsValue(const QJSValue& js, std::size_t depth, std::v
         }
         return unwrapVariantDepth(boxed, depth, ancestors);
     }
-    if (js.isArray()) {
+    const QV4::Object* v4Obj = QJSValuePrivate::asManagedType<QV4::Object>(&js);
+    if (js.isArray() || (v4Obj != nullptr && v4Obj->isV4SequenceType())) {
         if (depth >= kMaxJsonDepth) {
             return JsonResult<QVariant>::failure(QStringLiteral("JS array nesting depth exceeds maximum."));
         }
@@ -261,7 +309,7 @@ JsonResult<QVariant> unwrapJsValue(const QJSValue& js, std::size_t depth, std::v
         return JsonResult<QVariant>::success(out);
     }
     if (js.isObject()) {
-        const QString exoticName = exoticJsConstructorName(js);
+        const QString exoticName = exoticJsObjectName(js);
         if (!exoticName.isEmpty()) {
             return JsonResult<QVariant>::failure(
                 QStringLiteral("Non-JSON JS object (%1) at QML boundary.").arg(exoticName));

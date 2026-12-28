@@ -149,13 +149,19 @@ public:
         h::Completion<h::MediaLease> completion;
     };
     std::vector<Pending> pending;
+    std::vector<h::Completion<void>> pendingResolves;
+    bool holdResolves = false;
     int resolves = 0;
     int busy = 0;
     h::Op<void> resolve(std::span<const h::MediaRef>, h::Priority) override {
         ++resolves;
         h::Completion<void> completion;
         auto op = completion.operation();
-        completion.complete({});
+        if (holdResolves) {
+            pendingResolves.push_back(std::move(completion));
+        } else {
+            completion.complete({});
+        }
         return op;
     }
     h::Op<h::MediaLease> acquire(h::MediaRef ref, h::MediaRequest request) override {
@@ -644,6 +650,147 @@ private slots:
         QCOMPARE(model.snapshot()->findClip("bad-matte")->matteLoadState, nt::MediaLoadState::Failed);
         QCOMPARE(model.snapshot()->findClip("gen-matte")->matteLoadState, nt::MediaLoadState::Unresolved);
         model.clear();
+    }
+    void overlappingBindingsPublishPendingGenerations() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto writeMedia = [&](const QString& name) {
+            const QString path = dir.filePath(name);
+            QFile file(path);
+            if (!file.open(QIODevice::WriteOnly)) { qFatal("cannot create test media file"); }
+            file.write(name.toUtf8());
+            file.close();
+            return path.toStdString();
+        };
+        const std::string p1Path = writeMedia("gen1.png");
+        const std::string p2Path = writeMedia("gen2.png");
+        const std::string p5Path = writeMedia("gen5.png");
+        auto p1Open = h::MediaLease::openLocal(p1Path);
+        auto p2Open = h::MediaLease::openLocal(p2Path);
+        auto p5Open = h::MediaLease::openLocal(p5Path);
+        QVERIFY(p1Open.has_value());
+        QVERIFY(p2Open.has_value());
+        QVERIFY(p5Open.has_value());
+        const std::string p1Key(p1Open.value().cacheKey());
+        const std::string p2Key(p2Open.value().cacheKey());
+        const std::string p5Key(p5Open.value().cacheKey());
+        QVERIFY(!p1Key.empty());
+        QVERIFY(p2Key != p1Key);
+        QVERIFY(p5Key != p1Key);
+
+        const QJsonObject raw{
+            {"id", "seq"}, {"fps", 30}, {"width", 64}, {"height", 64}, {"durationMs", 1000},
+            {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}}}},
+            {"clips", QJsonArray{QJsonObject{
+                {"id", "hero"}, {"trackId", "v"}, {"mediaType", "image"}, {"status", "generated"},
+                {"currentAssetId", QString(32, 'a')}, {"startMs", 0}, {"durationMs", 1000}}}}};
+        auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline.has_value());
+        const auto baseClips = parsed.timeline->clips;
+
+        QObject owner;
+        nt::Clip live = baseClips.front();
+        std::uint64_t highWaterGen = 0;
+        int rejectedCount = 0;
+        int deliveredCount = 0;
+        const auto applyUpdate = [&](const nt::Clip& incoming) {
+            ++deliveredCount;
+            if (highWaterGen > 0 && incoming.pictureRequestGeneration > 0 &&
+                incoming.pictureRequestGeneration < highWaterGen) {
+                ++rejectedCount;
+                return;
+            }
+            if (incoming.pictureLoadState == nt::MediaLoadState::Pending &&
+                !incoming.media.picture && incoming.mediaPath.empty() &&
+                live.pictureReady()) {
+                highWaterGen = std::max(highWaterGen, incoming.pictureRequestGeneration);
+                live.pictureRequestGeneration = highWaterGen;
+                return;
+            }
+            live = incoming;
+            highWaterGen = std::max(highWaterGen, incoming.pictureRequestGeneration);
+            live.pictureRequestGeneration = highWaterGen;
+        };
+
+        // 1. Binding gen 1 publishes its pending generation immediately on bind(), then becomes Ready.
+        auto store1 = std::make_shared<Store>();
+        auto binding1 = nt::server::timelineMedia(store1, baseClips, {}, {})->bind(owner, applyUpdate, 0.0);
+        const std::uint64_t gen1 = highWaterGen;
+        QVERIFY(gen1 > 0);
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Pending);
+        QTRY_COMPARE(store1->pending.size(), 1u);
+        store1->pending.front().completion.complete(std::move(p1Open));
+        QTRY_COMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(live.mediaPath, p1Key);
+        QVERIFY(live.media.picture != nullptr);
+        const auto p1Lease = live.media.picture;
+
+        // 2. Binding gen 2 starts (delayed acquire): advances highWaterGen while keeping gen 1 picture Ready.
+        auto store2 = std::make_shared<Store>();
+        auto binding2 = nt::server::timelineMedia(store2, baseClips, {}, {})->bind(owner, applyUpdate, 0.0);
+        const std::uint64_t gen2 = highWaterGen;
+        QVERIFY(gen2 > gen1);
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(live.media.picture, p1Lease);
+        QTRY_COMPARE(store2->pending.size(), 1u);
+
+        // 3. Binding gen 3 starts with resolve() still held: MUST publish gen 3 immediately before resolve finishes.
+        auto store3 = std::make_shared<Store>();
+        store3->holdResolves = true;
+        auto binding3 = nt::server::timelineMedia(store3, baseClips, {}, {})->bind(owner, applyUpdate, 0.0);
+        const std::uint64_t gen3 = highWaterGen;
+        QVERIFY(gen3 > gen2);
+        QCOMPARE(store3->pendingResolves.size(), 1u);
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(live.media.picture, p1Lease);
+
+        // 4. Delayed gen 2 completion arrives before gen 3 resolves: rejected because gen2 < gen3.
+        const int beforeGen2 = deliveredCount;
+        store2->pending.front().completion.complete(std::move(p2Open));
+        QTRY_VERIFY(deliveredCount > beforeGen2);
+        QCOMPARE(rejectedCount, 1);
+        QCOMPARE(live.media.picture, p1Lease);
+        QCOMPARE(live.mediaPath, p1Key);
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(highWaterGen, gen3);
+
+        // 5. Delayed gen 4 failure after gen 5 starts (with gen 5 resolve held) cannot clear usable picture.
+        auto store4 = std::make_shared<Store>();
+        auto binding4 = nt::server::timelineMedia(store4, baseClips, {}, {})->bind(owner, applyUpdate, 0.0);
+        const std::uint64_t gen4 = highWaterGen;
+        QVERIFY(gen4 > gen3);
+        QTRY_COMPARE(store4->pending.size(), 1u);
+
+        auto store5 = std::make_shared<Store>();
+        store5->holdResolves = true;
+        auto binding5 = nt::server::timelineMedia(store5, baseClips, {}, {})->bind(owner, applyUpdate, 0.0);
+        const std::uint64_t gen5 = highWaterGen;
+        QVERIFY(gen5 > gen4);
+        QCOMPARE(store5->pendingResolves.size(), 1u);
+
+        const int beforeGen4Fail = deliveredCount;
+        store4->pending.front().completion.complete(h::Error{h::Errc::NotFound, "stale-failure", {}});
+        QTRY_VERIFY(deliveredCount > beforeGen4Fail);
+        QCOMPARE(rejectedCount, 2);
+        QCOMPARE(live.media.picture, p1Lease);
+        QCOMPARE(live.mediaPath, p1Key);
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QVERIFY(live.pictureLoadError.empty());
+        QCOMPARE(highWaterGen, gen5);
+
+        // 6. Release gen 5 resolve and complete gen 5: updates live picture cleanly.
+        store5->pendingResolves.front().complete({});
+        QTRY_COMPARE(store5->pending.size(), 1u);
+        store5->pending.front().completion.complete(std::move(p5Open));
+        QTRY_COMPARE(live.mediaPath, p5Key);
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(live.pictureRequestGeneration, gen5);
+
+        binding5.reset();
+        binding4.reset();
+        binding3.reset();
+        binding2.reset();
+        binding1.reset();
     }
 };
 int main(int argc, char** argv) {

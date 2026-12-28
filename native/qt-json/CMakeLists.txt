@@ -9,7 +9,8 @@ if(NOT TARGET nodetool_document_cores_common)
     set(BUILD_TESTING "${_qt_json_saved_build_testing}")
 endif()
 
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Qml)
+set(QT_NO_PRIVATE_MODULE_WARNING ON)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Qml QmlPrivate)
 
 qt_add_library(nodetool_qt_json STATIC
     OrderedJson.h
@@ -27,7 +28,9 @@ qt_add_library(nodetool_qt_qml_json STATIC
 target_link_libraries(nodetool_qt_qml_json PUBLIC
     nodetool_qt_json
     Qt6::Core
-    Qt6::Qml)
+    Qt6::Qml
+    PRIVATE
+    Qt6::QmlPrivate)
 target_include_directories(nodetool_qt_qml_json PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/..)

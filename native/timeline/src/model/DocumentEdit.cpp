@@ -642,9 +642,7 @@ schema::Root reconcile(const schema::Root& oldRoot, const schema::Root& freshRoo
     return std::make_shared<const schema::Document>(std::move(out));
 }
 
-namespace {
-
-QString primaryMediaKey(const schema::TimelineClip& clip) {
+QString mediaKey(const schema::TimelineClip& clip) {
     const QString mediaType = !clip.has(schema::TimelineClip::Field::MediaType)
         ? clip.extras.value(u"mediaType").toString()
         : schema::toJsonString(clip.mediaType);
@@ -654,15 +652,9 @@ QString primaryMediaKey(const schema::TimelineClip& clip) {
            clip.currentAssetId().value_or(QString());
 }
 
-}  // namespace
-
-QString mediaKey(const schema::TimelineClip& clip) {
-    QString key = primaryMediaKey(clip);
-    const QString matteId = nt::doc::generatedMatteAssetId(clip);
-    if (!matteId.isEmpty()) {
-        key += QChar(0x1f) + matteId;
-    }
-    return key;
+QString matteMediaKey(const QString& matteAssetId) {
+    if (matteAssetId.isEmpty()) { return {}; }
+    return QStringLiteral("\x1dmatte\x1f") + matteAssetId;
 }
 
 schema::Document parseAndNormalizeDocument(const QJsonObject& raw) {
@@ -815,61 +807,57 @@ void attachMediaPaths(const schema::TimelineClip& c,
                       const QHash<QString, ResolvedMediaPaths>& media,
                       const QHash<QString, std::string>& mattes,
                       nt::Clip& out) {
-    const QString matteId = nt::doc::generatedMatteAssetId(c);
-    const auto it = media.constFind(mediaKey(c));
-    if (it != media.constEnd()) {
-        out.mediaPath = it->picture;
-        out.originalMediaPath = it->originalPicture;
-        out.audioPath = it->audio;
-        out.generatedMattePath = it->matte;
-        out.media = it->leases;
-        out.pictureLoadState = it->pictureLoadState;
-        out.audioLoadState = it->audioLoadState;
-        out.matteLoadState = it->matteLoadState;
-        out.pictureLoadError = it->pictureLoadError;
-        out.audioLoadError = it->audioLoadError;
-        out.matteLoadError = it->matteLoadError;
-        out.pictureRequestGeneration = it->pictureRequestGeneration;
-        out.audioRequestGeneration = it->audioRequestGeneration;
-        out.matteRequestGeneration = it->matteRequestGeneration;
+    // Primary media (picture, original, audio) is keyed strictly by primary mediaKey(c).
+    const auto primaryIt = media.constFind(mediaKey(c));
+    if (primaryIt != media.constEnd()) {
+        out.mediaPath = primaryIt->picture;
+        out.originalMediaPath = primaryIt->originalPicture;
+        out.audioPath = primaryIt->audio;
+        out.media.picture = primaryIt->leases.picture;
+        out.media.original = primaryIt->leases.original;
+        out.media.audio = primaryIt->leases.audio;
+        out.pictureLoadState = primaryIt->pictureLoadState;
+        out.audioLoadState = primaryIt->audioLoadState;
+        out.pictureLoadError = primaryIt->pictureLoadError;
+        out.audioLoadError = primaryIt->audioLoadError;
+        out.pictureRequestGeneration = primaryIt->pictureRequestGeneration;
+        out.audioRequestGeneration = primaryIt->audioRequestGeneration;
     } else {
-        const auto primaryIt = !matteId.isEmpty() ? media.constFind(primaryMediaKey(c)) : media.constEnd();
-        if (primaryIt != media.constEnd()) {
-            out.mediaPath = primaryIt->picture;
-            out.originalMediaPath = primaryIt->originalPicture;
-            out.audioPath = primaryIt->audio;
-            out.media.picture = primaryIt->leases.picture;
-            out.media.original = primaryIt->leases.original;
-            out.media.audio = primaryIt->leases.audio;
-            out.pictureLoadState = primaryIt->pictureLoadState;
-            out.audioLoadState = primaryIt->audioLoadState;
-            out.pictureLoadError = primaryIt->pictureLoadError;
-            out.audioLoadError = primaryIt->audioLoadError;
-            out.pictureRequestGeneration = primaryIt->pictureRequestGeneration;
-            out.audioRequestGeneration = primaryIt->audioRequestGeneration;
-        } else {
-            const QString mp = c.extras.value(u"mediaPath").toString();
-            const QString omp = c.extras.value(u"originalMediaPath").toString();
-            const QString ap = c.extras.value(u"audioPath").toString();
-            if (!mp.isEmpty()) {
-                out.mediaPath = mp.toStdString();
-                out.pictureLoadState = nt::MediaLoadState::Ready;
-            }
-            if (!omp.isEmpty()) out.originalMediaPath = omp.toStdString();
-            if (!ap.isEmpty()) {
-                out.audioPath = ap.toStdString();
-                out.audioLoadState = nt::MediaLoadState::Ready;
-            }
+        const QString mp = c.extras.value(u"mediaPath").toString();
+        const QString omp = c.extras.value(u"originalMediaPath").toString();
+        const QString ap = c.extras.value(u"audioPath").toString();
+        if (!mp.isEmpty()) {
+            out.mediaPath = mp.toStdString();
+            out.pictureLoadState = nt::MediaLoadState::Ready;
+        }
+        if (!omp.isEmpty()) out.originalMediaPath = omp.toStdString();
+        if (!ap.isEmpty()) {
+            out.audioPath = ap.toStdString();
+            out.audioLoadState = nt::MediaLoadState::Ready;
         }
     }
-    if (!matteId.isEmpty() && out.generatedMattePath.empty() &&
-        out.matteLoadState != nt::MediaLoadState::Failed &&
-        out.matteLoadState != nt::MediaLoadState::Pending) {
-        const auto matteIt = mattes.constFind(matteId);
-        if (matteIt != mattes.constEnd() && !matteIt->empty()) {
-            out.generatedMattePath = *matteIt;
-            if (out.matteLoadState == nt::MediaLoadState::Unresolved) {
-                out.matteLoadState = nt::MediaLoadState::Ready;
+
+    // Matte media is keyed independently by matte assetId so matte edits never disconnect
+    // ready primary leases and clips sharing primary media never clobber each other's mattes.
+    const QString matteId = nt::doc::generatedMatteAssetId(c);
+    if (!matteId.isEmpty()) {
+        const auto matteEntry = media.constFind(matteMediaKey(matteId));
+        if (matteEntry != media.constEnd()) {
+            out.generatedMattePath = matteEntry->matte;
+            out.media.matte = matteEntry->leases.matte;
+            out.matteLoadState = matteEntry->matteLoadState;
+            out.matteLoadError = matteEntry->matteLoadError;
+            out.matteRequestGeneration = matteEntry->matteRequestGeneration;
+        }
+        if (out.generatedMattePath.empty() &&
+            out.matteLoadState != nt::MediaLoadState::Failed &&
+            out.matteLoadState != nt::MediaLoadState::Pending) {
+            const auto matteIt = mattes.constFind(matteId);
+            if (matteIt != mattes.constEnd() && !matteIt->empty()) {
+                out.generatedMattePath = *matteIt;
+                if (out.matteLoadState == nt::MediaLoadState::Unresolved) {
+                    out.matteLoadState = nt::MediaLoadState::Ready;
+                }
             }
         }
     }

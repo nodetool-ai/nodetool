@@ -188,8 +188,8 @@ void ClipMediaResolver::adoptLoadedClips() {
 
 void ClipMediaResolver::modelChanged(const ChangeSet& changes) {
     if (changes.clipFieldsChanged({"currentAssetId", "mediaType", "status", "linkId"})) { m_dirty = true; }
-    if (m_dirty || changes.clipFieldsChanged({"mediaPath", "audioPath", "originalMediaPath", "generatedMattePath",
-                                              "versions"})) {
+    if (m_dirty || changes.clipFieldsChanged({"mediaPath", "audioPath", "originalMediaPath", "generatedMatte",
+                                              "generatedMattePath", "versions"})) {
         // One lease swap and one look after a burst of edits, not one per edit.
         m_protectDue = true;
         scheduleTick();

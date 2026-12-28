@@ -390,9 +390,18 @@ void writeScalar(std::string& out, const Ordered& value, IntegerFormat intFormat
         }
         return;
     }
-    case Ordered::value_t::number_float:
-        out += jsNumber(value.get<double>());
+    case Ordered::value_t::number_float: {
+        const double number = value.get<double>();
+        std::string formatted = jsNumber(number);
+        if (intFormat == IntegerFormat::Exact &&
+            std::isfinite(number) &&
+            std::abs(number) > kMaxSafeInteger &&
+            formatted.find_first_of(".eE") == std::string::npos) {
+            formatted += ".0";
+        }
+        out += formatted;
         return;
+    }
     case Ordered::value_t::array:
     case Ordered::value_t::object:
         return;

@@ -8,6 +8,7 @@
 #include "playback/PlaybackClock.h"
 #include "server/AutosaveController.h"
 #include "server/CacheRoot.h"
+#include "server/ServerTimelineMedia.h"
 #include "server/sync/DocumentApplier.h"
 #include "TestHttpServer.h"
 #include <nodetool/media/media.h>
@@ -764,6 +765,307 @@ private slots:
         QCOMPARE(model.timeline().clips[0].media.matte, m5Lease);
         QCOMPARE(model.timeline().clips[0].generatedMattePath, m5Path);
         QCOMPARE(model.timeline().clips[0].matteRequestGeneration, std::uint64_t{5});
+    }
+    void changingOrRemovingMattePreservesLeaseBackedPrimaryMedia() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto makeLease = [&](const QString& name) {
+            const QString path = dir.filePath(name);
+            QFile file(path);
+            if (!file.open(QIODevice::WriteOnly)) { qFatal("cannot create test lease file"); }
+            file.write(name.toUtf8());
+            file.close();
+            auto opened = nodetool::MediaLease::openLocal(path.toStdString());
+            if (!opened) { qFatal("cannot open local lease"); }
+            return std::pair{path.toStdString(),
+                             std::make_shared<const nodetool::MediaLease>(std::move(opened).value())};
+        };
+        const auto [p1Path, p1Lease] = makeLease("primary-proxy.mp4");
+        const auto [o1Path, o1Lease] = makeLease("primary-orig.mp4");
+        const auto [a1Path, a1Lease] = makeLease("primary-audio.wav");
+        const auto [m1Path, m1Lease] = makeLease("matte-1.mp4");
+        const auto [m2Path, m2Lease] = makeLease("matte-2.mp4");
+
+        const QString primaryId(32, u'a');
+        const QString matte1Id(32, u'1');
+        const QString matte2Id(32, u'2');
+        // Server-backed clip with generated matte M1 and NO serialized local media paths.
+        const QJsonObject raw{
+            {"id", "seq"}, {"name", "Matte edit"}, {"fps", 30}, {"width", 640}, {"height", 360},
+            {"durationMs", 2000}, {"updatedAt", "u0"},
+            {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}, {"name", "Video"}}}},
+            {"clips", QJsonArray{QJsonObject{
+                {"id", "c1"}, {"trackId", "v"}, {"name", "C1"}, {"mediaType", "video"},
+                {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}},
+                {"currentAssetId", primaryId},
+                {"generatedMatte", QJsonObject{{"assetId", matte1Id}, {"status", "ready"}}},
+                {"startMs", 0}, {"durationMs", 1000}}}}};
+        auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+
+        // 1. Picture, original, audio, and matte M1 leases all become Ready.
+        nt::Clip ready = model.timeline().clips[0];
+        ready.mediaPath = p1Path;
+        ready.originalMediaPath = o1Path;
+        ready.audioPath = a1Path;
+        ready.generatedMattePath = m1Path;
+        ready.media.picture = p1Lease;
+        ready.media.original = o1Lease;
+        ready.media.audio = a1Lease;
+        ready.media.matte = m1Lease;
+        ready.pictureLoadState = nt::MediaLoadState::Ready;
+        ready.audioLoadState = nt::MediaLoadState::Ready;
+        ready.matteLoadState = nt::MediaLoadState::Ready;
+        ready.pictureRequestGeneration = 1;
+        ready.audioRequestGeneration = 1;
+        ready.matteRequestGeneration = 1;
+        model.registerMedia(ready);
+
+        QCOMPARE(model.timeline().clips[0].media.picture, p1Lease);
+        QCOMPARE(model.timeline().clips[0].media.original, o1Lease);
+        QCOMPARE(model.timeline().clips[0].media.audio, a1Lease);
+        QCOMPARE(model.timeline().clips[0].media.matte, m1Lease);
+
+        // 2. Replace matte M1 with matte M2 via a document edit: primary leases MUST survive.
+        const auto replacedRoot = nt::app::updateClip(model.root(), QStringLiteral("c1"), [&](nt::schema::TimelineClip clip) {
+            nt::schema::ClipGeneratedMatte matte;
+            if (clip.generatedMatte()) { matte = clip.generatedMatte()->get(); }
+            matte = matte.withAssetId(matte2Id);
+            matte.status = nt::schema::ClipGeneratedMatteStatus::Ready;
+            clip.editCold([&](auto& cold) { cold.generatedMatte = nt::schema::Box<nt::schema::ClipGeneratedMatte>(std::move(matte)); });
+            return clip;
+        });
+        QVERIFY(model.replaceRoot(replacedRoot));
+        {
+            const auto& c = model.timeline().clips[0];
+            QCOMPARE(c.media.picture, p1Lease);
+            QCOMPARE(c.media.original, o1Lease);
+            QCOMPARE(c.media.audio, a1Lease);
+            QCOMPARE(c.mediaPath, p1Path);
+            QCOMPARE(c.originalMediaPath, o1Path);
+            QCOMPARE(c.audioPath, a1Path);
+            QCOMPARE(c.pictureLoadState, nt::MediaLoadState::Ready);
+            QCOMPARE(c.audioLoadState, nt::MediaLoadState::Ready);
+            QVERIFY(!c.media.matte);
+            QVERIFY(c.generatedMattePath.empty());
+            QCOMPARE(c.matteLoadState, nt::MediaLoadState::Unresolved);
+        }
+
+        // Register matte M2 lease and verify it composes with the preserved primary leases.
+        nt::Clip m2Ready;
+        m2Ready.node = model.timeline().clips[0].node;
+        m2Ready.mediaType = nt::MediaType::Video;
+        m2Ready.generatedMattePath = m2Path;
+        m2Ready.media.matte = m2Lease;
+        m2Ready.matteLoadState = nt::MediaLoadState::Ready;
+        m2Ready.matteRequestGeneration = 2;
+        model.registerMedia(m2Ready);
+        {
+            const auto& c = model.timeline().clips[0];
+            QCOMPARE(c.media.picture, p1Lease);
+            QCOMPARE(c.media.audio, a1Lease);
+            QCOMPARE(c.media.matte, m2Lease);
+            QCOMPARE(c.generatedMattePath, m2Path);
+            QCOMPARE(c.matteLoadState, nt::MediaLoadState::Ready);
+        }
+
+        // 3. Remove generatedMatte completely via a document edit: primary leases MUST survive.
+        const auto removedRoot = nt::app::updateClip(model.root(), QStringLiteral("c1"), [](nt::schema::TimelineClip clip) {
+            clip.editCold([](auto& cold) { cold.generatedMatte.reset(); });
+            nt::schema::dropExtrasKey(clip.extras, QStringLiteral("generatedMatte"));
+            return clip;
+        });
+        QVERIFY(model.replaceRoot(removedRoot));
+        {
+            const auto& c = model.timeline().clips[0];
+            QCOMPARE(c.media.picture, p1Lease);
+            QCOMPARE(c.media.original, o1Lease);
+            QCOMPARE(c.media.audio, a1Lease);
+            QCOMPARE(c.mediaPath, p1Path);
+            QCOMPARE(c.originalMediaPath, o1Path);
+            QCOMPARE(c.audioPath, a1Path);
+            QCOMPARE(c.pictureLoadState, nt::MediaLoadState::Ready);
+            QCOMPARE(c.audioLoadState, nt::MediaLoadState::Ready);
+            QVERIFY(!c.media.matte);
+            QVERIFY(c.generatedMattePath.empty());
+            QCOMPARE(c.matteLoadState, nt::MediaLoadState::Unresolved);
+        }
+
+        // 4. Restoring M1 (e.g. undo) re-attaches cached M1 lease while keeping primary leases.
+        const auto restoredRoot = nt::app::updateClip(model.root(), QStringLiteral("c1"), [&](nt::schema::TimelineClip clip) {
+            nt::schema::ClipGeneratedMatte matte;
+            matte = matte.withAssetId(matte1Id);
+            matte.status = nt::schema::ClipGeneratedMatteStatus::Ready;
+            clip.editCold([&](auto& cold) { cold.generatedMatte = nt::schema::Box<nt::schema::ClipGeneratedMatte>(std::move(matte)); });
+            return clip;
+        });
+        QVERIFY(model.replaceRoot(restoredRoot));
+        {
+            const auto& c = model.timeline().clips[0];
+            QCOMPARE(c.media.picture, p1Lease);
+            QCOMPARE(c.media.audio, a1Lease);
+            QCOMPARE(c.media.matte, m1Lease);
+            QCOMPARE(c.generatedMattePath, m1Path);
+            QCOMPARE(c.matteLoadState, nt::MediaLoadState::Ready);
+        }
+    }
+    void overlappingServerMediaBindingsRejectDelayedStaleCompletionAndFailure() {
+        namespace h = nodetool;
+        struct ControlledStore final : public h::MediaStore {
+            struct Pending {
+                h::MediaRef ref;
+                h::MediaRequest request;
+                h::Completion<h::MediaLease> completion;
+            };
+            std::vector<Pending> pending;
+            std::vector<h::Completion<void>> pendingResolves;
+            bool holdResolves = false;
+            h::Op<void> resolve(std::span<const h::MediaRef>, h::Priority) override {
+                h::Completion<void> completion;
+                auto op = completion.operation();
+                if (holdResolves) {
+                    pendingResolves.push_back(std::move(completion));
+                } else {
+                    completion.complete({});
+                }
+                return op;
+            }
+            h::Op<h::MediaLease> acquire(h::MediaRef ref, h::MediaRequest request) override {
+                Pending item{std::move(ref), request, {}};
+                auto op = item.completion.operation();
+                pending.push_back(std::move(item));
+                return op;
+            }
+            void prefetch(h::MediaRef, h::MediaRequest) override {}
+            h::Subscription watchProgress(std::shared_ptr<h::Receiver>,
+                                          std::function<void(const h::MediaProgress&)>) override { return {}; }
+        };
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto writeMedia = [&](const QString& name) {
+            const QString path = dir.filePath(name);
+            QFile file(path);
+            if (!file.open(QIODevice::WriteOnly)) { qFatal("cannot create test media file"); }
+            file.write(name.toUtf8());
+            file.close();
+            return path.toStdString();
+        };
+        const std::string p1Path = writeMedia("overlap-1.png");
+        const std::string p2Path = writeMedia("overlap-2.png");
+        const std::string p5Path = writeMedia("overlap-5.png");
+        auto p1Open = h::MediaLease::openLocal(p1Path);
+        auto p2Open = h::MediaLease::openLocal(p2Path);
+        auto p5Open = h::MediaLease::openLocal(p5Path);
+        QVERIFY(p1Open.has_value());
+        QVERIFY(p2Open.has_value());
+        QVERIFY(p5Open.has_value());
+        const std::string p1Key(p1Open.value().cacheKey());
+        const std::string p2Key(p2Open.value().cacheKey());
+        const std::string p5Key(p5Open.value().cacheKey());
+        QVERIFY(!p1Key.empty());
+        QVERIFY(p2Key != p1Key);
+        QVERIFY(p5Key != p1Key);
+
+        const QJsonObject raw{
+            {"id", "seq"}, {"name", "Overlap"}, {"fps", 30}, {"width", 64}, {"height", 64},
+            {"durationMs", 1000}, {"updatedAt", "u0"},
+            {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}, {"name", "Video"}}}},
+            {"clips", QJsonArray{QJsonObject{
+                {"id", "c1"}, {"trackId", "v"}, {"name", "C1"}, {"mediaType", "image"},
+                {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}},
+                {"currentAssetId", QString(32, u'a')},
+                {"startMs", 0}, {"durationMs", 1000}}}}};
+        auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        const auto clips = model.timeline().clips;
+        int callbackCount = 0;
+        const auto bindToModel = [&](const std::shared_ptr<ControlledStore>& store) {
+            return nt::server::timelineMedia(store, clips, {}, {})->bind(
+                model, [&model, &callbackCount](const nt::Clip& media) {
+                    ++callbackCount;
+                    model.registerMedia(media);
+                }, 0.0);
+        };
+
+        // 1. Binding 1 becomes Ready with p1.
+        auto store1 = std::make_shared<ControlledStore>();
+        auto b1 = bindToModel(store1);
+        const std::uint64_t gen1 = model.timeline().clips[0].pictureRequestGeneration;
+        QVERIFY(gen1 > 0);
+        QTRY_COMPARE(store1->pending.size(), 1u);
+        store1->pending.front().completion.complete(std::move(p1Open));
+        QTRY_COMPARE(model.timeline().clips[0].pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(model.timeline().clips[0].mediaPath, p1Key);
+        const auto p1Lease = model.timeline().clips[0].media.picture;
+        QVERIFY(p1Lease != nullptr);
+
+        // 2. Binding 2 starts (delayed acquire): model preserves p1 and records gen2.
+        auto store2 = std::make_shared<ControlledStore>();
+        auto b2 = bindToModel(store2);
+        const std::uint64_t gen2 = model.timeline().clips[0].pictureRequestGeneration;
+        QVERIFY(gen2 > gen1);
+        QCOMPARE(model.timeline().clips[0].media.picture, p1Lease);
+        QCOMPARE(model.timeline().clips[0].pictureLoadState, nt::MediaLoadState::Ready);
+        QTRY_COMPARE(store2->pending.size(), 1u);
+
+        // 3. Binding 3 starts (resolve held): model preserves p1 and advances to gen3 immediately.
+        auto store3 = std::make_shared<ControlledStore>();
+        store3->holdResolves = true;
+        auto b3 = bindToModel(store3);
+        const std::uint64_t gen3 = model.timeline().clips[0].pictureRequestGeneration;
+        QVERIFY(gen3 > gen2);
+        QCOMPARE(model.timeline().clips[0].media.picture, p1Lease);
+        QCOMPARE(model.timeline().clips[0].pictureLoadState, nt::MediaLoadState::Ready);
+
+        // 4. Delayed Binding 2 completion MUST NOT overwrite p1 or regress gen3.
+        const int beforeGen2 = callbackCount;
+        store2->pending.front().completion.complete(std::move(p2Open));
+        QTRY_VERIFY(callbackCount > beforeGen2);
+        QCOMPARE(model.timeline().clips[0].media.picture, p1Lease);
+        QCOMPARE(model.timeline().clips[0].mediaPath, p1Key);
+        QCOMPARE(model.timeline().clips[0].pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(model.timeline().clips[0].pictureRequestGeneration, gen3);
+
+        // 5. Delayed Binding 4 failure after Binding 5 starts MUST NOT clear usable p1.
+        auto store4 = std::make_shared<ControlledStore>();
+        auto b4 = bindToModel(store4);
+        const std::uint64_t gen4 = model.timeline().clips[0].pictureRequestGeneration;
+        QVERIFY(gen4 > gen3);
+        QTRY_COMPARE(store4->pending.size(), 1u);
+
+        auto store5 = std::make_shared<ControlledStore>();
+        store5->holdResolves = true;
+        auto b5 = bindToModel(store5);
+        const std::uint64_t gen5 = model.timeline().clips[0].pictureRequestGeneration;
+        QVERIFY(gen5 > gen4);
+
+        const int beforeGen4 = callbackCount;
+        store4->pending.front().completion.complete(h::Error{h::Errc::NotFound, "stale-fail", {}});
+        QTRY_VERIFY(callbackCount > beforeGen4);
+        QCOMPARE(model.timeline().clips[0].media.picture, p1Lease);
+        QCOMPARE(model.timeline().clips[0].mediaPath, p1Key);
+        QCOMPARE(model.timeline().clips[0].pictureLoadState, nt::MediaLoadState::Ready);
+        QVERIFY(model.timeline().clips[0].pictureLoadError.empty());
+        QCOMPARE(model.timeline().clips[0].pictureRequestGeneration, gen5);
+
+        // 6. Binding 5 resolves and completes with p5: live model transitions to p5 cleanly.
+        store5->pendingResolves.front().complete({});
+        QTRY_COMPARE(store5->pending.size(), 1u);
+        store5->pending.front().completion.complete(std::move(p5Open));
+        QTRY_COMPARE(model.timeline().clips[0].mediaPath, p5Key);
+        QCOMPARE(model.timeline().clips[0].pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(model.timeline().clips[0].pictureRequestGeneration, gen5);
+
+        b5.reset();
+        b4.reset();
+        b3.reset();
+        b2.reset();
+        b1.reset();
     }
 };
 QTEST_MAIN(TestSyncModel)

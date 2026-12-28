@@ -95,6 +95,20 @@ private slots:
                  "new DataView(new ArrayBuffer(4))",
                  "new Map([['a', 1]])",
                  "new Set([1, 2])",
+                 "new WeakMap()",
+                 "new WeakSet()",
+                 "new Promise(() => {})",
+                 "new Map([['key', 42]]).entries()",
+                 "new Set([1]).values()",
+                 "[1, 2].values()",
+                 "(function*() { yield 1; })()",
+                 "(() => { const m = new Map([['key', 42]]); Object.setPrototypeOf(m, null); return m; })()",
+                 "(() => { const s = new Set([1]); Object.setPrototypeOf(s, null); return s; })()",
+                 "(() => { const it = new Map([['key', 42]]).entries(); Object.setPrototypeOf(it, null); return it; })()",
+                 "(() => { const u = new Uint8Array([1, 2]); Object.setPrototypeOf(u, null); return u; })()",
+                 "(() => { const b = new ArrayBuffer(4); Object.setPrototypeOf(b, null); return b; })()",
+                 "(() => { const p = new Promise(() => {}); Object.setPrototypeOf(p, null); return p; })()",
+                 "Object.create(Object.setPrototypeOf(new Map([['key', 42]]), null))",
                  "new RegExp('abc')",
                  "new Error('boom')",
                  "new Number(1)",
@@ -110,7 +124,8 @@ private slots:
         const auto dtRes = qmlVariantToJson(QVariant::fromValue(QDateTime::fromSecsSinceEpoch(0)));
         QVERIFY(!dtRes.ok());
 
-        // Plain object with own property named "constructor" and null-prototype objects remain valid.
+        // Plain object with own property named "constructor", null-prototype objects,
+        // and Qt QVariantMap/QVariantList wrappers remain valid.
         const QJSValue plainCtorProp = engine.evaluate(QStringLiteral("({ constructor: { name: 'Date' }, ok: true })"));
         const auto plainCtorRes = qmlVariantToJson(QVariant::fromValue(plainCtorProp));
         QVERIFY2(plainCtorRes.ok(), qPrintable(plainCtorRes.error));
@@ -120,6 +135,22 @@ private slots:
         const auto nullProtoRes = qmlVariantToJson(QVariant::fromValue(nullProto));
         QVERIFY2(nullProtoRes.ok(), qPrintable(nullProtoRes.error));
         QCOMPARE(nullProtoRes.value.toObject().value(QStringLiteral("a")).toInt(), 7);
+
+        const QJSValue emptyNullProto = engine.evaluate(QStringLiteral("Object.create(null)"));
+        const auto emptyNullProtoRes = qmlVariantToJson(QVariant::fromValue(emptyNullProto));
+        QVERIFY2(emptyNullProtoRes.ok(), qPrintable(emptyNullProtoRes.error));
+        QVERIFY(emptyNullProtoRes.value.isObject() && emptyNullProtoRes.value.toObject().isEmpty());
+
+        const QJSValue wrappedMap = engine.toScriptValue(QVariantMap{{QStringLiteral("k"), 9}});
+        const auto wrappedMapRes = qmlVariantToJson(QVariant::fromValue(wrappedMap));
+        QVERIFY2(wrappedMapRes.ok(), qPrintable(wrappedMapRes.error));
+        QCOMPARE(wrappedMapRes.value.toObject().value(QStringLiteral("k")).toInt(), 9);
+
+        const QJSValue wrappedList = engine.toScriptValue(QVariantList{1, QStringLiteral("two")});
+        const auto wrappedListRes = qmlVariantToJson(QVariant::fromValue(wrappedList));
+        QVERIFY2(wrappedListRes.ok(), qPrintable(wrappedListRes.error));
+        QCOMPARE(wrappedListRes.value.toArray().size(), 2);
+        QCOMPARE(wrappedListRes.value.toArray().at(1).toString(), QStringLiteral("two"));
     }
 };
 

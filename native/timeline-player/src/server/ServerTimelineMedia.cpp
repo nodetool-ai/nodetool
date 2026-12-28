@@ -184,6 +184,11 @@ public:
             add(matteReference(clip));
         }
         const QPointer<Binding> self(this);
+        connect(&model, &QObject::destroyed, this, [self] {
+            if (self) { self->stop(); }
+        });
+        publishPending();
+        if (!self || m_stopped) { return; }
         m_progress = m_media->watchProgress(m_receiver, [report = m_report](const h::MediaProgress& progress) {
             report->progress(progress);
         });
@@ -193,9 +198,6 @@ public:
                 if (!result) { self->failAll(result.error()); return; }
                 self->acquire();
             }));
-        connect(&model, &QObject::destroyed, this, [self] {
-            if (self) { self->stop(); }
-        });
         connect(&m_sessionTimer, &QTimer::timeout, this, [self] {
             if (!self) { return; }
             if (self->m_signedOut && self->m_signedOut()) {
@@ -284,6 +286,53 @@ private:
             }
             m_update(clip);
             if (!self) { return; }
+        }
+    }
+    // Publish each requested slot's pending generation before asynchronous resolution
+    // or acquisition can complete, so the live model advances its high-water generation
+    // immediately while preserving any currently usable leases.
+    void publishPending() {
+        const QPointer<Binding> self(this);
+        for (std::size_t i = 0; i < m_clips.size(); ++i) {
+            auto& clip = m_clips[i];
+            const bool hasPrimary = !primaryReference(clip).isEmpty();
+            const bool hasMatte = !matteReference(clip).isEmpty();
+            bool publish = false;
+            if (hasPrimary) {
+                if (clip.mediaType == MediaType::Image || clip.mediaType == MediaType::Video ||
+                    clip.mediaType == MediaType::Model3d) {
+                    clip.media.picture = {};
+                    clip.media.original = {};
+                    clip.mediaPath.clear();
+                    clip.originalMediaPath.clear();
+                    clip.pictureLoadState = MediaLoadState::Pending;
+                    clip.pictureLoadError.clear();
+                    clip.pictureRequestGeneration = m_generation;
+                    publish = true;
+                }
+                if (clip.mediaType == MediaType::Audio || clip.mediaType == MediaType::Video) {
+                    clip.media.audio = {};
+                    clip.media.original = {};
+                    clip.audioPath.clear();
+                    clip.originalMediaPath.clear();
+                    clip.audioLoadState = MediaLoadState::Pending;
+                    clip.audioLoadError.clear();
+                    clip.audioRequestGeneration = m_generation;
+                    publish = true;
+                }
+            }
+            if (hasMatte) {
+                clip.media.matte = {};
+                clip.generatedMattePath.clear();
+                clip.matteLoadState = MediaLoadState::Pending;
+                clip.matteLoadError.clear();
+                clip.matteRequestGeneration = m_generation;
+                publish = true;
+            }
+            if (publish) {
+                m_update(clip);
+                if (!self || m_stopped) { return; }
+            }
         }
     }
     void acquire() {

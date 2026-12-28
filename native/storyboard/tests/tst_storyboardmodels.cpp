@@ -392,6 +392,66 @@ private slots:
         QCOMPARE(proj.stillCount, 1);
         QCOMPARE(proj.unrenderedCount, 1);
     }
+
+    void projectsRenderAndViewerMetadataAndNotifiesViewRoleOnModelOnlyChange() {
+        QJsonObject doc{
+            {QStringLiteral("shots"), QJsonArray{
+                QJsonObject{
+                    {QStringLiteral("id"), QStringLiteral("s-meta")},
+                    {QStringLiteral("scene_id"), QStringLiteral("sc1")},
+                    {QStringLiteral("action"), QStringLiteral("Hero shot")},
+                    {QStringLiteral("duration_seconds"), 5.0},
+                    {QStringLiteral("still_model"), QJsonObject{{QStringLiteral("id"), QStringLiteral("flux-pro")}, {QStringLiteral("provider"), QStringLiteral("fal")}}},
+                    {QStringLiteral("clip_model"), QJsonObject{{QStringLiteral("id"), QStringLiteral("veo-3")}, {QStringLiteral("provider"), QStringLiteral("google")}}},
+                    {QStringLiteral("cost_estimate"), 0.42},
+                    {QStringLiteral("script_text_snapshot"), QStringLiteral("HERO walks through fog.")},
+                    {QStringLiteral("keyframe"), QJsonObject{{QStringLiteral("asset_id"), QStringLiteral("img-2")}, {QStringLiteral("uri"), QStringLiteral("asset://img-2")}}},
+                    {QStringLiteral("keyframe_versions"), QJsonArray{
+                        QJsonObject{{QStringLiteral("asset_id"), QStringLiteral("img-1")}, {QStringLiteral("uri"), QStringLiteral("asset://img-1")}},
+                        QJsonObject{{QStringLiteral("uri"), QStringLiteral("asset://img-2")}},
+                    }},
+                    {QStringLiteral("clip"), QJsonObject{{QStringLiteral("asset_id"), QStringLiteral("vid-1")}, {QStringLiteral("uri"), QStringLiteral("asset://vid-1")}, {QStringLiteral("duration"), 4.5}}},
+                    {QStringLiteral("clip_versions"), QJsonArray{
+                        QJsonObject{{QStringLiteral("asset_id"), QStringLiteral("vid-1")}, {QStringLiteral("uri"), QStringLiteral("asset://vid-1")}, {QStringLiteral("duration_ms"), 4500.0}},
+                    }},
+                },
+            }},
+        };
+
+        const auto proj1 = nt::storyboard::projectStoryboardDocument(doc);
+        QCOMPARE(proj1.shots.size(), 1);
+        const auto& v1 = proj1.shots.at(0);
+        QCOMPARE(v1.stillModelId, QStringLiteral("flux-pro"));
+        QCOMPARE(v1.stillModelProvider, QStringLiteral("fal"));
+        QCOMPARE(v1.clipModelId, QStringLiteral("veo-3"));
+        QCOMPARE(v1.clipModelProvider, QStringLiteral("google"));
+        QCOMPARE(v1.costEstimate, 0.42);
+        QCOMPARE(v1.scriptTextSnapshot, QStringLiteral("HERO walks through fog."));
+        QCOMPARE(v1.keyframeVersionAssetIds.size(), 2);
+        QCOMPARE(v1.keyframeVersionAssetIds.at(0), QStringLiteral("img-1"));
+        QCOMPARE(v1.keyframeVersionAssetIds.at(1), QStringLiteral("img-2"));
+        QCOMPARE(v1.keyframeVersionUris.at(1), QStringLiteral("asset://img-2"));
+        QCOMPARE(v1.clipVersionAssetIds.size(), 1);
+        QCOMPARE(v1.clipVersionAssetIds.at(0), QStringLiteral("vid-1"));
+        QCOMPARE(v1.clipVersionDurations.at(0), 4.5);
+
+        // Updating only still_model must update ShotView in StoryboardShotModel and emit dataChanged(ViewRole).
+        StoryboardShotModel model;
+        QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        model.sync(QStringLiteral("doc-meta"), proj1);
+
+        QSignalSpy dataSpy(&model, &QAbstractItemModel::dataChanged);
+        QJsonArray updatedShots = doc.value(u"shots").toArray();
+        QJsonObject s0 = updatedShots.at(0).toObject();
+        s0.insert(QStringLiteral("still_model"), QJsonObject{{QStringLiteral("id"), QStringLiteral("gpt-image-1")}, {QStringLiteral("provider"), QStringLiteral("openai")}});
+        updatedShots[0] = s0;
+        doc.insert(QStringLiteral("shots"), updatedShots);
+
+        model.sync(QStringLiteral("doc-meta"), nt::storyboard::projectStoryboardDocument(doc));
+        QCOMPARE(dataSpy.count(), 1);
+        QCOMPARE(model.shotAt(0).stillModelId, QStringLiteral("gpt-image-1"));
+        QCOMPARE(model.shotAt(0).stillModelProvider, QStringLiteral("openai"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestStoryboardModels)

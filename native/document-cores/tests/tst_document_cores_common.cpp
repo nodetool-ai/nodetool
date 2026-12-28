@@ -522,6 +522,69 @@ void testExactIntegerSerialization(TestContext& ctx) {
     ctx.expectEq("stringify wrapper matches stringifyJsCompat", savejson::stringify(obj, 0), jsCompat);
     ctx.expectTrue("jsCompat rounds pow53Plus1 to 9007199254740992",
                    jsCompat.find(R"("pow53Plus1":9007199254740992)") != std::string::npos);
+
+    // Core-F2: stringifyExact retains floating-point syntax (.0) for integral doubles
+    // outside the safe integer range so parseStrict reloads the exact double instead of
+    // rejecting >uint64 tokens or misparsing shortened Ryu integers.
+    savejson::Ordered floats = savejson::Ordered::object();
+    floats["safe"] = 9007199254740991.0;
+    floats["zero"] = 0.0;
+    floats["one"] = 1.0;
+    floats["pow54Plus8"] = 18014398509481992.0;
+    floats["two63"] = 9223372036854775808.0;
+    floats["negTwo63"] = -9223372036854775809.0;
+    floats["belowInt64Min"] = -9223372036854777856.0;
+    floats["e20"] = 1e20;
+    floats["e21"] = 1e21;
+    floats["nan"] = std::numeric_limits<double>::quiet_NaN();
+    floats["inf"] = std::numeric_limits<double>::infinity();
+
+    const std::string exactFloats = savejson::stringifyExact(floats, 0);
+    ctx.expectEq(
+        "stringifyExact formats large integral doubles with .0 and leaves safe/exp/nonfinite unchanged",
+        exactFloats,
+        R"({"safe":9007199254740991,"zero":0,"one":1,"pow54Plus8":18014398509481990.0,"two63":9223372036854776000.0,"negTwo63":-9223372036854776000.0,"belowInt64Min":-9223372036854778000.0,"e20":100000000000000000000.0,"e21":1e+21,"nan":null,"inf":null})");
+
+    savejson::Ordered reparsedFloats;
+    ctx.expectTrue("parseStrict reloads stringifyExact large doubles",
+                   savejson::parseStrict(exactFloats, reparsedFloats, err));
+    ctx.expectTrue("reparsed pow54Plus8 is exact double (not 18014398509481990)",
+                   reparsedFloats["pow54Plus8"].is_number_float() &&
+                   reparsedFloats["pow54Plus8"].get<double>() == 18014398509481992.0);
+    ctx.expectTrue("reparsed two63 is exact 2^63 double (not 9223372036854776000)",
+                   reparsedFloats["two63"].is_number_float() &&
+                   reparsedFloats["two63"].get<double>() == 9223372036854775808.0);
+    ctx.expectTrue("reparsed negTwo63 is exact -2^63 double",
+                   reparsedFloats["negTwo63"].is_number_float() &&
+                   reparsedFloats["negTwo63"].get<double>() == -9223372036854775808.0);
+    ctx.expectTrue("reparsed belowInt64Min is exact double",
+                   reparsedFloats["belowInt64Min"].is_number_float() &&
+                   reparsedFloats["belowInt64Min"].get<double>() == -9223372036854777856.0);
+    ctx.expectTrue("reparsed 1e20 is exact double",
+                   reparsedFloats["e20"].is_number_float() &&
+                   reparsedFloats["e20"].get<double>() == 1e20);
+    ctx.expectTrue("reparsed 1e21 is exact double",
+                   reparsedFloats["e21"].is_number_float() &&
+                   reparsedFloats["e21"].get<double>() == 1e21);
+
+    // Snapshot round-trip starting from parsed JSON text with 1e20 and -9223372036854775809.0.
+    savejson::Ordered parsedSrc;
+    ctx.expectTrue("parseStrict accepts 1e20 and -9223372036854775809.0 JSON",
+                   savejson::parseStrict(R"({"shots":[],"x":1e20,"y":9223372036854775808.0,"z":-9223372036854775809.0})",
+                                         parsedSrc, err));
+    const std::string snapExact = savejson::stringifyExact(parsedSrc, 0);
+    savejson::Ordered parsedAgain;
+    ctx.expectTrue("parseStrict reloads snapshot with 1e20/2^63/-2^63",
+                   savejson::parseStrict(snapExact, parsedAgain, err));
+    ctx.expectTrue("snapshot round-trip is semantically equal",
+                   savejson::jsonSemanticEqual(parsedSrc, parsedAgain));
+
+    // stringifyJsCompat remains unchanged for 1e20 and 2^63.
+    const std::string jsCompatFloats = savejson::stringifyJsCompat(floats, 0);
+    ctx.expectTrue("stringifyJsCompat keeps 1e20 without .0",
+                   jsCompatFloats.find(R"("e20":100000000000000000000,)") != std::string::npos);
+    ctx.expectTrue("stringifyJsCompat keeps 2^63 without .0",
+                   jsCompatFloats.find(R"("two63":9223372036854776000,)") != std::string::npos);
 }
 
 void testExactMixedNumericEqualityAndIntegerOverflow(TestContext& ctx) {
