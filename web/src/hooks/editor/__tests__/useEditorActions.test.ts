@@ -2,6 +2,8 @@ import { renderHook, act } from "@testing-library/react";
 import { useState } from "react";
 import { useEditorActions } from "../useEditorActions";
 
+type EditorActionParams = Parameters<typeof useEditorActions>[0];
+
 function setup() {
   const undo = jest.fn();
   const redo = jest.fn();
@@ -16,12 +18,18 @@ function setup() {
     currentMatch: dir === "next" ? 2 : 1
   }));
 
-  const undoFnRef = { current: undo } as any;
-  const redoFnRef = { current: redo } as any;
-  const formatCodeBlockFnRef = { current: format } as any;
-  const findFnRef = { current: find } as any;
-  const replaceFnRef = { current: replace } as any;
-  const navigateFnRef = { current: navigate } as any;
+  const undoFnRef: EditorActionParams["undoFnRef"] = { current: undo };
+  const redoFnRef: EditorActionParams["redoFnRef"] = { current: redo };
+  const formatCodeBlockFnRef: EditorActionParams["formatCodeBlockFnRef"] = {
+    current: format
+  };
+  const findFnRef: EditorActionParams["findFnRef"] = { current: find };
+  const replaceFnRef: EditorActionParams["replaceFnRef"] = {
+    current: replace
+  };
+  const navigateFnRef: EditorActionParams["navigateFnRef"] = {
+    current: navigate
+  };
 
   return {
     undo,
@@ -52,8 +60,8 @@ describe("useEditorActions", () => {
       return {
         state: { wrap, visible, results },
         actions: useEditorActions({
-          setWordWrapEnabled: setWrap as any,
-          setFindReplaceVisible: setVisible as any,
+          setWordWrapEnabled: setWrap,
+          setFindReplaceVisible: setVisible,
           setSearchResults: setResults,
           undoFnRef: helpers.undoFnRef,
           redoFnRef: helpers.redoFnRef,
