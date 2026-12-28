@@ -685,6 +685,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://pixeldojo.ai/api-platform"
   },
   {
+    key: "FLATKEY_API_KEY",
+    providerId: PROVIDER_IDS.FLATKEY,
+    name: "Flatkey",
+    description: "Seedream and Gemini images, and Seedance, MiniMax H3, Wan and HappyWan video, billed to your Flatkey balance.",
+    section: "media",
+    makes: ["pictures", "video"],
+    docsUrl: "https://docs.flatkey.ai/"
+  },
+  {
     key: "REVE_API_KEY",
     providerId: PROVIDER_IDS.REVE,
     name: "Reve",

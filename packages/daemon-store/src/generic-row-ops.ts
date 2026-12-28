@@ -189,6 +189,7 @@ export const DEFAULT_SECRET_SETTING_KEYS: ReadonlySet<string> = new Set([
   "BFL_API_KEY",
   "GIKY_API_KEY",
   "PIXELDOJO_API_KEY",
+  "FLATKEY_API_KEY",
   "TOAPIS_API_KEY",
   "MESHY_API_KEY",
   "RODIN_API_KEY",

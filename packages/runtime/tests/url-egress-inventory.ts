@@ -643,6 +643,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Job output URLs are screened; uploads, submissions and polls use pixeldojo.ai with redirects refused."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/flatkey-provider.ts",
+    "Flatkey video result downloads",
+    "provider-response",
+    "metadata.url from a task body is screened; uploads, image requests, task creation and polls use router.flatkey.ai with redirects refused."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/byteplus-provider.ts",
     "BytePlus Seedance video result downloads",
     "provider-response",

@@ -134,6 +134,7 @@ The provider card in **Settings → Models & Providers** shows remaining credit 
 | Evolink | `GET /v1/credits` | The smaller of the key's and the account's remaining credits. |
 | Comfy Cloud | `GET cloud.comfy.org/api/billing/usage/timeseries` | `summary.balance`, in cents. |
 | Giky | `GET /v1/balance` | Prepaid balance in USD. An unlimited key reports nothing. |
+| Flatkey | `GET /v1/credits` | Account balance in USD. |
 
 ### Failure classification
 

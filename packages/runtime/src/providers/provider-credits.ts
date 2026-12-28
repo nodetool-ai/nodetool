@@ -339,6 +339,15 @@ const CREDIT_ENDPOINTS: Record<string, CreditFetcher> = {
     return creditFromAmount({ label: "Giky", remaining, unit: "currency", currency: "USD" });
   },
 
+  // `remaining` is the account's balance in USD
+  // (https://docs.flatkey.ai/guides/api-access#check-your-balance).
+  flatkey: async (value, fetchImpl, signal) => {
+    const body = await getJson(fetchImpl, "https://router.flatkey.ai/v1/credits", { Authorization: `Bearer ${value}` }, signal);
+    const remaining = num(body?.remaining);
+    if (remaining === undefined) return null;
+    return creditFromAmount({ label: "Flatkey", remaining, unit: "currency", currency: "USD" });
+  },
+
   // One credit is $0.01 (https://docs.bfl.ai/quick_start/pricing.md).
   bfl: async (value, fetchImpl, signal) => {
     const body = await getJson(fetchImpl, "https://api.bfl.ai/v1/credits", { "x-key": value }, signal);
