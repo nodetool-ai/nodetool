@@ -115,7 +115,7 @@ test.describe("marketing smoke", () => {
     // removing one.
     await expect(page.locator("#content h2")).toHaveText([
       "Made it once? Run it again.",
-      "Three 15-second films, with the brief behind each.",
+      "Three short films, with the brief behind each.",
       "From people making things with NodeTool.",
       "Approve the still before you pay for the clip.",
       "Frequently asked questions",

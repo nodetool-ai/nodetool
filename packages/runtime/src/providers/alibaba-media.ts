@@ -6,6 +6,8 @@
  * listing endpoint, so these models are listed by hand from the API
  * references:
  *
+ * - HappyWan: https://help.aliyun.com/en/model-studio/happywan-video-generation-api-reference
+ * - Wan 3.0 video: https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-api-reference
  * - Wan 2.7 text-to-video: https://help.aliyun.com/en/model-studio/text-to-video-api-reference
  * - Wan 2.1-2.6 text-to-video: https://help.aliyun.com/en/model-studio/legacy-wan-text-to-video-api-reference
  * - Wan 2.7 image-to-video: https://help.aliyun.com/en/model-studio/image-to-video-general-api-reference
@@ -63,6 +65,8 @@ interface WanVideoSpec {
   resolutions: string[];
   durations: number[];
   endFrame: "optional" | "none";
+  negativePrompt: boolean;
+  seed: boolean;
 }
 
 const range = (from: number, to: number): number[] =>
@@ -76,18 +80,22 @@ const WAN_VIDEO_SPECS: readonly WanVideoSpec[] = [
     name: "HappyWan",
     task: "both",
     protocol: "wan27",
-    resolutions: ["720P", "1080P"],
+    resolutions: ["480P", "720P", "1080P"],
     durations: range(2, 45),
-    endFrame: "optional"
+    endFrame: "optional",
+    negativePrompt: false,
+    seed: false
   },
   {
     id: "wan3.0-video",
     name: "Wan 3.0 Video",
     task: "both",
     protocol: "wan27",
-    resolutions: ["720P", "1080P"],
-    durations: range(2, 15),
-    endFrame: "optional"
+    resolutions: ["480P", "720P", "1080P"],
+    durations: range(2, 30),
+    endFrame: "optional",
+    negativePrompt: false,
+    seed: true
   },
   {
     id: "wan2.7-t2v",
@@ -96,7 +104,9 @@ const WAN_VIDEO_SPECS: readonly WanVideoSpec[] = [
     protocol: "wan27",
     resolutions: ["720P", "1080P"],
     durations: range(2, 15),
-    endFrame: "none"
+    endFrame: "none",
+    negativePrompt: true,
+    seed: true
   },
   {
     id: "wan2.6-t2v",
@@ -105,7 +115,9 @@ const WAN_VIDEO_SPECS: readonly WanVideoSpec[] = [
     protocol: "legacy",
     resolutions: ["720P", "1080P"],
     durations: range(2, 15),
-    endFrame: "none"
+    endFrame: "none",
+    negativePrompt: true,
+    seed: true
   },
   {
     id: "wan2.5-t2v-preview",
@@ -114,7 +126,9 @@ const WAN_VIDEO_SPECS: readonly WanVideoSpec[] = [
     protocol: "legacy",
     resolutions: ["480P", "720P", "1080P"],
     durations: [5, 10],
-    endFrame: "none"
+    endFrame: "none",
+    negativePrompt: true,
+    seed: true
   },
   {
     id: "wan2.7-i2v",
@@ -123,7 +137,9 @@ const WAN_VIDEO_SPECS: readonly WanVideoSpec[] = [
     protocol: "wan27",
     resolutions: ["720P", "1080P"],
     durations: range(2, 15),
-    endFrame: "optional"
+    endFrame: "optional",
+    negativePrompt: true,
+    seed: true
   },
   {
     id: "wan2.6-i2v",
@@ -132,7 +148,9 @@ const WAN_VIDEO_SPECS: readonly WanVideoSpec[] = [
     protocol: "legacy",
     resolutions: ["720P", "1080P"],
     durations: range(2, 15),
-    endFrame: "none"
+    endFrame: "none",
+    negativePrompt: true,
+    seed: true
   },
   {
     id: "wan2.6-i2v-flash",
@@ -141,7 +159,9 @@ const WAN_VIDEO_SPECS: readonly WanVideoSpec[] = [
     protocol: "legacy",
     resolutions: ["720P", "1080P"],
     durations: range(2, 15),
-    endFrame: "none"
+    endFrame: "none",
+    negativePrompt: true,
+    seed: true
   },
   {
     id: "wan2.5-i2v-preview",
@@ -150,7 +170,9 @@ const WAN_VIDEO_SPECS: readonly WanVideoSpec[] = [
     protocol: "legacy",
     resolutions: ["480P", "720P", "1080P"],
     durations: [5, 10],
-    endFrame: "none"
+    endFrame: "none",
+    negativePrompt: true,
+    seed: true
   }
 ];
 
@@ -266,14 +288,16 @@ function commonParameters(
   if (spec.id === "happywan") parameters.reference_task_type = "auto";
   const duration = pickDuration(spec, req.durationSeconds);
   if (duration !== undefined) parameters.duration = duration;
-  if (req.seed != null && req.seed >= 0) parameters.seed = req.seed;
+  if (spec.seed && req.seed != null && req.seed >= 0) parameters.seed = req.seed;
   return parameters;
 }
 
-function textInput(req: WanVideoRequest): Record<string, unknown> {
+function textInput(spec: WanVideoSpec, req: WanVideoRequest): Record<string, unknown> {
   const input: Record<string, unknown> = {};
   if (req.prompt) input.prompt = req.prompt;
-  if (req.negativePrompt) input.negative_prompt = req.negativePrompt;
+  if (spec.negativePrompt && req.negativePrompt) {
+    input.negative_prompt = req.negativePrompt;
+  }
   return input;
 }
 
@@ -293,7 +317,7 @@ export function textToVideoBody(
     const sizes = LEGACY_T2V_SIZES[resolution];
     parameters.size = sizes[ratio] ?? sizes["16:9"];
   }
-  return { model: modelId, input: textInput(req), parameters };
+  return { model: modelId, input: textInput(spec, req), parameters };
 }
 
 /** Body for a Wan image-to-video task, the image sent as a Base64 data URI. */
@@ -307,7 +331,7 @@ export function imageToVideoBody(
   }
   const parameters = commonParameters(spec, req);
   parameters.resolution = pickResolution(spec, req.resolution);
-  const input = textInput(req);
+  const input = textInput(spec, req);
   if (spec.protocol === "wan27") {
     const media = [{ type: "first_frame", url: bytesToImageDataUri(req.firstFrame) }];
     if (req.lastFrame?.length) {

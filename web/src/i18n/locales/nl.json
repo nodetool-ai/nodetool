@@ -9490,6 +9490,10 @@
           "button": "Verkrijg de Kunavo API-sleutel",
           "tooltip": "Ga naar het Kunavo-platform om uw API-sleutel op te halen"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "Verkrijg de TrustedRouter API-sleutel",
+          "tooltip": "Ga naar het TrustedRouter-platform om uw API-sleutel op te halen"
+        },
         "API_ROUTE_API_KEY": {
           "button": "API-routesleutel ophalen",
           "tooltip": "Ga naar de pagina API Route API-sleutels"

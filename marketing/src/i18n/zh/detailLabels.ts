@@ -20,6 +20,12 @@ export const ZH_STORYBOARD_LABELS: StoryboardLabels = {
   },
   brief: "简报",
   style: "视觉风格",
+  references: "参考图",
+  referencesBody:
+    "影片由 Seedance 2.6 根据这 {count} 张图片渲染而成。每张图片只负责一件事。",
+  referenceAlt: "参考图：{title}",
+  summaryFromReferences:
+    "{shots} 个镜头，共 {seconds} 秒。每张静帧都取自完成的影片，旁边的指示描述动作和镜头。",
   openTitle: "改一个镜头，再渲染一次",
   openBody: "这个故事板作为示例随 NodeTool 提供。在 Studio 中打开它，修改任意镜头的指示，然后渲染一个新版本。",
   openLinks: "看看 {editor} 如何把这些镜头变成时间线，或阅读 {guide}。",
