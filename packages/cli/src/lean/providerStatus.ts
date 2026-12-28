@@ -35,6 +35,7 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
   { id: "assemblyai", name: "AssemblyAI", credentials: ["ASSEMBLYAI_API_KEY"] },
   { id: "topaz", name: "Topaz Labs", credentials: ["TOPAZ_API_KEY"] },
   { id: "reve", name: "Reve", credentials: ["REVE_API_KEY"] },
+  { id: "imagineart", name: "ImagineArt", credentials: ["IMAGINE_API_KEY"] },
   { id: "atlascloud", name: "AtlasCloud", credentials: ["ATLASCLOUD_API_KEY"] },
   { id: "higgsfield", name: "Higgsfield", credentials: ["HIGGSFIELD_API_KEY_ID", "HIGGSFIELD_API_KEY_SECRET"] },
   { id: "useapi", name: "useapi.net", credentials: ["USEAPI_API_TOKEN"] },
