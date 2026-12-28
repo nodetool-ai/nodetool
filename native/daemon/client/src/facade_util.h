@@ -4,12 +4,51 @@
 
 #include <nodetool/documents/documents.h>
 
+#include <atomic>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <utility>
 
 // Helpers shared by the service backends. Stateless.
 namespace nodetool::daemon::detail {
+
+// Thread-safe RAII guard for lambdas posted to a `Lane`.
+// Held via shared_ptr by the posted lambda (and briefly by the caller across
+// `work->post`). If `work->post` fails, the caller disarms the guard and
+// completes with the exact post error. If an accepted job is discarded without
+// running (e.g. `Lane::shutdown` or `Lane::stop`), destroying the lambda drops
+// the last reference outside the lane mutex, running `onAbandon` (such as
+// discarding a stage handle) and completing `completion` with `Cancelled`.
+template<class T>
+class QueuedWorkGuard {
+public:
+    explicit QueuedWorkGuard(Completion<T> completion, std::function<void()> onAbandon = {})
+        : m_completion(std::move(completion)), m_onAbandon(std::move(onAbandon)) {}
+    QueuedWorkGuard(const QueuedWorkGuard&) = delete;
+    QueuedWorkGuard& operator=(const QueuedWorkGuard&) = delete;
+    QueuedWorkGuard(QueuedWorkGuard&&) = delete;
+    QueuedWorkGuard& operator=(QueuedWorkGuard&&) = delete;
+
+    void disarm() noexcept { m_armed.store(false, std::memory_order_release); }
+
+    ~QueuedWorkGuard() noexcept {
+        if (!m_armed.exchange(false, std::memory_order_acq_rel)) return;
+        try {
+            if (m_onAbandon) m_onAbandon();
+        } catch (...) { // NOLINT(bugprone-empty-catch): noexcept destructor
+        }
+        try {
+            m_completion.complete(nodetool::detail::cancelled());
+        } catch (...) { // NOLINT(bugprone-empty-catch): noexcept destructor
+        }
+    }
+
+private:
+    Completion<T> m_completion;
+    std::function<void()> m_onAbandon;
+    std::atomic<bool> m_armed{true};
+};
 
 template<class T> Op<T> failedOp(Error error) {
     Completion<T> completion;

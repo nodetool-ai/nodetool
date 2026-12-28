@@ -523,6 +523,217 @@ private slots:
         QCOMPARE(loaded.blocks()->blockSourceAt(1), QStringLiteral("Friendly world paragraph."));
     }
 
+    void atomicSaveExportCloseFlushRestoringAndResetCancellation() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+
+        // ASTRA-NAT-APP-5: failed saveLocalFile must not truncate existing file and must keep dirty state.
+        const QString targetPath = tempDir.filePath(QStringLiteral("keep.md"));
+        {
+            QFile seed(targetPath);
+            QVERIFY(seed.open(QIODevice::WriteOnly));
+            seed.write("# Last valid version\n");
+        }
+        DocumentController ctrl;
+        QVERIFY(ctrl.loadLocalFile(targetPath));
+        ctrl.setSourceMarkdown(QStringLiteral("# Unsaved edit\n"));
+        QVERIFY(ctrl.dirty());
+
+        // Attempting to save into a nonexistent directory fails without touching keep.md or clearing dirty.
+        const QString badPath = tempDir.filePath(QStringLiteral("missing-dir/keep.md"));
+        QVERIFY(!ctrl.saveLocalFile(badPath));
+        QVERIFY(!ctrl.lastLocalSaveError().isEmpty());
+        QVERIFY(ctrl.dirty());
+        {
+            QFile check(targetPath);
+            QVERIFY(check.open(QIODevice::ReadOnly));
+            QCOMPARE(check.readAll(), QByteArray("# Last valid version\n"));
+        }
+
+        // ASTRA-NAT-APP-12: exportLocalFile writes copy without changing document identity or dirty state.
+        const QString exportPath = tempDir.filePath(QStringLiteral("exported.md"));
+        QVERIFY(ctrl.exportLocalFile(exportPath));
+        QCOMPARE(ctrl.fileName(), QStringLiteral("keep.md"));
+        QVERIFY(ctrl.dirty());
+        {
+            QFile check(exportPath);
+            QVERIFY(check.open(QIODevice::ReadOnly));
+            QCOMPARE(check.readAll(), QByteArray("# Unsaved edit\n"));
+        }
+
+        // ASTRA-NAT-APP-7: restoring state blocks source edits and undo/redo until cleared.
+        ctrl.setRestoring(true);
+        QVERIFY(ctrl.restoring());
+        ctrl.setSourceMarkdown(QStringLiteral("# Should be ignored during restore\n"));
+        QCOMPARE(ctrl.sourceMarkdown(), QStringLiteral("# Unsaved edit\n"));
+        ctrl.setRestoring(false);
+        QVERIFY(!ctrl.restoring());
+
+        // ASTRA-NAT-APP-4: requestCloseFlush flushes pending edits and emits closeFlushFinished.
+        int saveCalls = 0;
+        ctrl.setSaveCallback([&](const DocumentSaveRequest &, SaveCompletion done) {
+            ++saveCalls;
+            DocumentSaveResult res;
+            res.ok = true;
+            res.updatedAt = QStringLiteral("t-close");
+            done(res);
+        });
+        QSignalSpy closeFlushSpy(&ctrl, &DocumentController::closeFlushFinished);
+        ctrl.requestCloseFlush();
+        QCOMPARE(saveCalls, 1);
+        QCOMPARE(closeFlushSpy.count(), 1);
+        QCOMPARE(closeFlushSpy.at(0).at(0).toBool(), true);
+        QVERIFY(!ctrl.dirty());
+
+        // ASTRA-NAT-APP-9: resetting DocumentSyncController invokes pending flush callbacks with cancellation.
+        SaveCompletion heldSave;
+        ctrl.setSaveCallback([&](const DocumentSaveRequest &, SaveCompletion done) {
+            heldSave = std::move(done);
+        });
+        ctrl.setSourceMarkdown(QStringLiteral("# Pending before switch\n"));
+        bool flushCalled = false;
+        bool flushOk = true;
+        QString flushError;
+        ctrl.flushAsync([&](bool ok, const QString &error) {
+            flushCalled = true;
+            flushOk = ok;
+            flushError = error;
+        });
+        QVERIFY(heldSave != nullptr);
+        QVERIFY(!flushCalled);
+
+        // Loading a new document resets sync and must complete the cancelled flush callback.
+        ctrl.loadDocument(QStringLiteral("doc-next"), QStringLiteral("next.md"), QStringLiteral("# Next\n"), QStringLiteral("t1"));
+        QVERIFY(flushCalled);
+        QVERIFY(!flushOk);
+        QVERIFY(!flushError.isEmpty());
+    }
+
+    // ASTRA-R2-NAT-3: DocumentSyncController preserves expectedContentHash across saves and
+    // recovers from disk-only conflicts (same updatedAt, different contentHash) by refreshing
+    // the hash on fetchLatest and retrying with the reconciled baseline.
+    void syncControllerTracksContentHashAndRecoversDiskOnlyConflict() {
+        DocumentController ctrl;
+        ctrl.loadDocument(
+            QStringLiteral("md-asset-1"),
+            QStringLiteral("notes.md"),
+            QStringLiteral("# Title\n\nLocal line."),
+            QStringLiteral("2026-12-28T00:00:00.000Z"));
+        ctrl.setExpectedContentHash(QStringLiteral("hash-v1"));
+        QCOMPARE(ctrl.syncController()->contentHash(), std::optional<QString>(QStringLiteral("hash-v1")));
+
+        QVector<std::optional<QString>> sentHashes;
+        int saveAttempt = 0;
+        ctrl.setSaveCallback([&](const DocumentSaveRequest &req, SaveCompletion done) {
+            ++saveAttempt;
+            sentHashes.append(req.expectedContentHash);
+            DocumentSaveResult res;
+            if (saveAttempt == 1) {
+                // External disk edit occurred while DB updated_at stayed identical.
+                res.ok = false;
+                res.conflict = true;
+                res.error = QStringLiteral("Changed on disk");
+            } else {
+                res.ok = true;
+                res.updatedAt = QStringLiteral("2026-12-28T00:00:01.000Z");
+                res.contentHash = QStringLiteral("hash-v3");
+            }
+            done(res);
+        });
+        ctrl.setFetchLatestCallback([](FetchLatestCompletion done) {
+            DocumentFetchResult fetched;
+            fetched.ok = true;
+            // Same updatedAt as before, but new raw file hash from disk!
+            fetched.updatedAt = QStringLiteral("2026-12-28T00:00:00.000Z");
+            fetched.markdown = QStringLiteral("# Title\n\nLocal line.\n\nExternal paragraph.");
+            fetched.contentHash = QStringLiteral("hash-external");
+            done(fetched);
+        });
+
+        ctrl.blocks()->updateBlockSource(0, QStringLiteral("# Updated Title"));
+        bool flushed = false;
+        bool ok = false;
+        ctrl.flushAsync([&](bool success, const QString &) {
+            flushed = true;
+            ok = success;
+        });
+        QVERIFY(flushed && ok);
+        QCOMPARE(saveAttempt, 2);
+        QCOMPARE(sentHashes.size(), 2);
+        QCOMPARE(sentHashes.at(0), std::optional<QString>(QStringLiteral("hash-v1")));
+        QCOMPARE(sentHashes.at(1), std::optional<QString>(QStringLiteral("hash-external")));
+        QCOMPARE(ctrl.syncController()->contentHash(), std::optional<QString>(QStringLiteral("hash-v3")));
+        QVERIFY(ctrl.sourceMarkdown().contains(QStringLiteral("Updated Title")));
+        QVERIFY(ctrl.sourceMarkdown().contains(QStringLiteral("External paragraph.")));
+    }
+
+    // ASTRA-R2-NAT-4: Snapshot restoration blocks all alternate mutation paths (proposals,
+    // conflicts, block model edits, multi-block delete, assist replacement) and defers
+    // incoming direct-apply proposals until restoration loads and clears m_restoring.
+    void restoringBlocksAllMutationPathsAndDefersDirectApplyProposals() {
+        DocumentController ctrl;
+        ctrl.loadDocument(
+            QStringLiteral("doc-r4"),
+            QStringLiteral("spec.md"),
+            QStringLiteral("# Heading\n\nBody paragraph."),
+            QStringLiteral("t1"));
+
+        // Stage a proposal and a conflict before entering restoring state.
+        ctrl.receiveProposal(
+            QStringLiteral("p-existing"),
+            QStringLiteral("doc-r4"),
+            QStringLiteral("th-1"),
+            QStringLiteral("turn-1"),
+            QStringLiteral("# Heading\n\nBody paragraph."),
+            QStringLiteral("# Heading\n\nProposal edit."));
+        QVERIFY(ctrl.hasProposal());
+
+        ctrl.blocks()->updateBlockSource(1, QStringLiteral("Local draft edit."));
+        ctrl.handleExternalUpdate(QStringLiteral("t2"), QStringLiteral("# Heading\n\nExternal conflict edit."));
+        QVERIFY(ctrl.hasConflicts());
+        const QString conflictBlockId = ctrl.blocks()->blockIdAt(1);
+        const QString beforeRestoreMarkdown = ctrl.blocks()->serialize();
+
+        ctrl.setDirectApply(true);
+        ctrl.setRestoring(true);
+
+        // Alternate mutation paths must all be blocked while restoring.
+        QVERIFY(!ctrl.acceptProposal(true));
+        QVERIFY(ctrl.hasProposal());
+        ctrl.acceptConflictIncoming(conflictBlockId);
+        QVERIFY(ctrl.hasConflicts());
+        ctrl.keepConflictDraft(conflictBlockId);
+        QVERIFY(ctrl.hasConflicts());
+        ctrl.blocks()->updateBlockSource(0, QStringLiteral("# Mutated during restore"));
+        ctrl.setMultiBlockSelection(0, 1);
+        ctrl.deleteMultiBlockSelection();
+        QVERIFY(!ctrl.applyAssistReplacement(QStringLiteral("Assist during restore")));
+        QCOMPARE(ctrl.blocks()->serialize(), beforeRestoreMarkdown);
+
+        // An incoming direct-apply proposal during restoration must NOT mutate yet,
+        // and must survive loadDocument() to apply once setRestoring(false) runs.
+        ctrl.receiveProposal(
+            QStringLiteral("p-deferred"),
+            QStringLiteral("doc-r4"),
+            QStringLiteral("th-1"),
+            QStringLiteral("turn-2"),
+            QStringLiteral("# Restored Heading\n\nRestored body."),
+            QStringLiteral("# Restored Heading\n\nDeferred proposal applied."));
+        QCOMPARE(ctrl.blocks()->serialize(), beforeRestoreMarkdown);
+
+        // Simulate restore reload followed by clearing restoring state.
+        ctrl.loadDocument(
+            QStringLiteral("doc-r4"),
+            QStringLiteral("spec.md"),
+            QStringLiteral("# Restored Heading\n\nRestored body."),
+            QStringLiteral("t3"));
+        QCOMPARE(ctrl.blocks()->serialize(), QStringLiteral("# Restored Heading\n\nRestored body."));
+
+        ctrl.setRestoring(false);
+        QCOMPARE(ctrl.blocks()->serialize(), QStringLiteral("# Restored Heading\n\nDeferred proposal applied."));
+        QVERIFY(ctrl.dirty());
+    }
+
     void qmlModuleInstantiatesCleanly() {
         QQmlEngine engine;
         QQmlComponent component(&engine);

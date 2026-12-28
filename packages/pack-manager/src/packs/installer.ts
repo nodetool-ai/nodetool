@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acquireInstallLock } from "../install-lock.js";
@@ -7,9 +7,9 @@ import { installerNpmVersion, runInstallerNpm } from "../npm-runner.js";
 import { prepareInstallSelection, type InstallPacksRequest, type DesiredPackState, type InstallSelection, type PackOperation } from "./install-selection.js";
 import { assertLiveInstallAuthorization, assertInstallAuthorizationScope, type InstallAuthorization } from "../commands/pack-install-authorization.js";
 import { projectPins, verifyProjectTree } from "./install-verification.js";
-import { writeDesiredState } from "./install-state.js";
+import { DesiredStatePostCommitError, writeDesiredState } from "./install-state.js";
 import { readInstallTree, type TreePackage } from "./install-tree.js";
-import { activateGeneration, createGeneration, keepFailedGeneration, otherCoreVersionProjects, projectManifest, pruneGenerations } from "./project.js";
+import { activateGeneration, createGeneration, currentProject, keepFailedGeneration, otherCoreVersionProjects, projectManifest, pruneGenerations } from "./project.js";
 import { z } from "zod";
 import { isRuntimePackageId, missingRuntimePackageDetails } from "@nodetool-ai/protocol/missing-runtime-package";
 
@@ -28,6 +28,10 @@ export interface InstallerOperations {
   readonly npm: typeof runInstallerNpm;
   /** Resolves with a report of the copies each pack's host-shared dependencies resolved to. */
   readonly loadCheck: (target: LoadCheckTarget, packs: readonly string[], signal?: AbortSignal) => Promise<string | void>;
+  /** Optional override for persisting desired pack state (for testing commit/cleanup boundaries). */
+  readonly writeDesiredState?: typeof writeDesiredState;
+  /** Optional override for switching the active generation pointer (for testing rollback failures). */
+  readonly activateGeneration?: typeof activateGeneration;
 }
 
 export interface PackTransactionResult {
@@ -128,12 +132,28 @@ export async function runPackTransaction(request: InstallPacksRequest, authoriza
     if (operation === "remove" && selection.current === null) {
       return { desired: selection.previous, selection };
     }
+    const warn = request.onWarning ?? ((warning: string) => process.stderr.write(`${warning}\n`));
+    const persistDesiredState = operations.writeDesiredState ?? writeDesiredState;
+    const switchActiveGeneration = operations.activateGeneration ?? activateGeneration;
+    const onStateCleanupError = (cleanupErr: unknown): void => {
+      const detail = cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr);
+      warn(`Failed to clean up desired-state lock after commit: ${detail}`);
+    };
     if (unchanged) {
-      await writeDesiredState(request.stateFile, desired);
+      try {
+        await persistDesiredState(request.stateFile, desired, { onCleanupError: onStateCleanupError });
+      } catch (err) {
+        if (err instanceof DesiredStatePostCommitError) {
+          onStateCleanupError(err.cause ?? err);
+        } else {
+          throw err;
+        }
+      }
       return { desired, selection };
     }
     await operations.npmVersion(selection.root, request.signal, request.onWarning);
     const generation = await createGeneration(selection.root);
+    let activated = false;
     try {
       await writeFile(join(generation, "package.json"), JSON.stringify(projectManifest(selection.requested, pins.roots), null, 2) + "\n");
       if (selection.current && operation !== "repair") {
@@ -155,20 +175,71 @@ export async function runPackTransaction(request: InstallPacksRequest, authoriza
         const report = await operations.loadCheck({ cliRoot: mode.cliRoot, cliBoundary: cliBoundaryFor(mode), projectRoot: generation }, ids, request.signal);
         if (report && request.verbose) { process.stderr.write(`${report}\n`); }
       }
-      await activateGeneration(selection.root, generation);
+      // Commit boundary: active generation pointer and desired-state file must
+      // remain consistent. If persisting desired state fails before committing,
+      // roll back the pointer before marking the generation failed. Post-commit
+      // lock cleanup errors are reported as warnings without rolling back.
+      await switchActiveGeneration(selection.root, generation);
+      activated = true;
+      try {
+        await persistDesiredState(request.stateFile, desired, { onCleanupError: onStateCleanupError });
+      } catch (stateErr) {
+        if (stateErr instanceof DesiredStatePostCommitError) {
+          onStateCleanupError(stateErr.cause ?? stateErr);
+        } else {
+          throw stateErr;
+        }
+      }
     } catch (cause) {
-      await keepFailedGeneration(selection.root, generation, cause);
-      (request.onWarning ?? ((warning: string) => process.stderr.write(`${warning}\n`)))(
-        `The failed install is kept for inspection at ${generation} until the next successful install.`);
-      throw cause;
+      let failure: unknown = cause;
+      let generationStillActive = false;
+      if (activated) {
+        try {
+          if (selection.current !== null) {
+            await switchActiveGeneration(selection.root, selection.current);
+          } else {
+            await unlink(join(selection.root, "current.json")).catch((error: unknown) => {
+              if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) { throw error; }
+            });
+          }
+        } catch (rollbackError) {
+          const causeMessage = cause instanceof Error ? cause.message : String(cause);
+          const rollbackMessage = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
+          failure = new Error(`${causeMessage} (rollback to previous generation also failed: ${rollbackMessage})`, { cause });
+          try {
+            generationStillActive = currentProject(selection.root) === generation;
+          } catch {
+            // Pointer is unreadable; conservatively treat the new generation as still active.
+            generationStillActive = true;
+          }
+        }
+      }
+      if (generationStillActive) {
+        warn(`Generation ${generation} remains active after rollback failed and was not marked as failed.`);
+      } else {
+        await keepFailedGeneration(selection.root, generation, failure);
+        warn(`The failed install is kept for inspection at ${generation} until the next successful install.`);
+      }
+      throw failure;
     }
-    await pruneGenerations(selection.root, [generation, selection.current]);
-    await writeDesiredState(request.stateFile, desired);
-    const others = await otherCoreVersionProjects(selection.root);
-    if (others.length) {
-      (request.onWarning ?? ((warning: string) => process.stderr.write(`${warning}\n`)))(
-        `Pack projects of other core versions remain: ${others.map(other => other.coreVersion).join(", ")}. ` +
-        "Remove them with \"nodetool packs prune\" once no other CLI install uses those versions.");
+    // Post-commit maintenance: failures here cannot undo the committed install
+    // or removal, so report them as warnings without failing the transaction.
+    try {
+      await pruneGenerations(selection.root, [generation, selection.current]);
+    } catch (pruneError) {
+      const detail = pruneError instanceof Error ? pruneError.message : String(pruneError);
+      warn(`Failed to prune older pack generations: ${detail}`);
+    }
+    try {
+      const others = await otherCoreVersionProjects(selection.root);
+      if (others.length) {
+        warn(
+          `Pack projects of other core versions remain: ${others.map(other => other.coreVersion).join(", ")}. ` +
+          "Remove them with \"nodetool packs prune\" once no other CLI install uses those versions.");
+      }
+    } catch (enumError) {
+      const detail = enumError instanceof Error ? enumError.message : String(enumError);
+      warn(`Failed to check pack projects of other core versions: ${detail}`);
     }
     return { desired, selection };
   } finally { await release(); }

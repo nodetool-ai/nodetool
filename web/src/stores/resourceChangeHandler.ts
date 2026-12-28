@@ -670,19 +670,20 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
       if (event === "created") {
         void openCreatedWorkflowTab(resource.id);
       }
-      let editorOwnsWorkflow = false;
+      let liveHandledWorkflow = false;
+      let reloaderHandledWorkflow = false;
       if (event === "updated") {
         // Server-backed workflows using WASM `OptimisticDocumentSession` patch
         // incremental deltas in place without full-graph reloads or 3-way merge.
-        editorOwnsWorkflow = dispatchWorkflowLiveResourceChange(update);
-        if (!editorOwnsWorkflow) {
+        liveHandledWorkflow = dispatchWorkflowLiveResourceChange(update);
+        if (!liveHandledWorkflow) {
           // Legacy unversioned update against a live-session workflow triggers
           // delta/snapshot catch-up from the confirmed revision (ASTRA-DOC-WEB-11).
-          editorOwnsWorkflow = reconcileWorkflowLiveSession(resource.id);
+          liveHandledWorkflow = reconcileWorkflowLiveSession(resource.id);
         }
-        if (!editorOwnsWorkflow) {
+        if (!liveHandledWorkflow) {
           // Offline/unattached fallback: merge against cached base before invalidation.
-          editorOwnsWorkflow =
+          reloaderHandledWorkflow =
             workflowResourceReloader?.(
               resource.id,
               isString(resource.etag) ? resource.etag : undefined,
@@ -690,7 +691,18 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
             ) ?? false;
         }
       }
-      if (!editorOwnsWorkflow) {
+      if (liveHandledWorkflow) {
+        // Live sessions update the open canvas in place without refreshing the
+        // TanStack Query detail cache; invalidate the exact detail key so other
+        // readers and quick reopens never observe stale server state.
+        queueInvalidation(
+          `exact:${JSON.stringify(["workflow", resource.id])}`,
+          {
+            queryKey: ["workflow", resource.id],
+            exact: true
+          }
+        );
+      } else if (!reloaderHandledWorkflow) {
         invalidateQueryKey(["workflow", resource.id]);
       }
       invalidateQueryKey(["workflow", resource.id, "versions"]);

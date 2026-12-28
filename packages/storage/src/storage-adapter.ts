@@ -84,6 +84,19 @@ export interface StorageAdapter {
   delete(uri: string): Promise<boolean>;
 
   /**
+   * Conditionally delete an entry only when its current bytes (and optional
+   * modification timestamp) match the caller's expected snapshot.
+   *
+   * Returns `"deleted"` when removed, `"mismatch"` when another writer
+   * replaced the object (leaving it intact), or `"missing"` when absent.
+   * Optional so adapters without atomic conditional delete need not implement it.
+   */
+  deleteIfMatch?(
+    uri: string,
+    expected: { bytes: Uint8Array; modifiedAt?: number }
+  ): Promise<"deleted" | "mismatch" | "missing">;
+
+  /**
    * Stat an entry by URI. Returns null if it doesn't exist, and also when
    * the backend could not be asked.
    */

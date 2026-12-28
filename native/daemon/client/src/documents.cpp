@@ -6,6 +6,7 @@
 #include "nodetool/daemon/wire/paths.h"
 
 #include <nodetool/documents/document_writer.h>
+#include <nodetool/documents/sketch_file.h>
 
 #include <algorithm>
 #include <array>
@@ -774,6 +775,18 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
         proceedAfterProjectLookup();
     }
 
+    Result<Json> buildOldFileRemoveOp() const {
+        if (!oldExpectedFileHash.has_value() || oldExpectedFileHash->empty()) {
+            return Error{Errc::Conflict,
+                         "cannot remove workflow file in source project without a known file hash baseline; "
+                         "flush or reconcile before moving: " +
+                             storedFilePath,
+                         "file_hash",
+                         true};
+        }
+        return Json{{"remove", wire::pathUtf8(oldAbsFilePath)}, {"expectHash", *oldExpectedFileHash}};
+    }
+
     void handleResolvedOldProject(const Json& oldProj) {
         auto extracted = extractProjectFolder(oldProj);
         if (extracted && extracted.value().has_value()) {
@@ -788,6 +801,14 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
     }
 
     void proceedAfterProjectLookup() {
+        // Require a known publication baseline before relocating a workflow with an existing source file.
+        if (removeOldFile) {
+            if (auto checkedRm = buildOldFileRemoveOp(); !checkedRm) {
+                completion.complete(std::move(checkedRm).error());
+                return;
+            }
+        }
+
         // Folderless target project: submit row-only write (plus optional old-file removal on move).
         if (folderPath.empty()) {
             Json finalSet = baseSetFields;
@@ -798,11 +819,12 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
             }
             Json files = Json::array();
             if (removeOldFile) {
-                Json rmOp = {{"remove", wire::pathUtf8(oldAbsFilePath)}};
-                if (oldExpectedFileHash.has_value() && !oldExpectedFileHash->empty()) {
-                    rmOp["expectHash"] = *oldExpectedFileHash;
+                auto rmOp = buildOldFileRemoveOp();
+                if (!rmOp) {
+                    completion.complete(std::move(rmOp).error());
+                    return;
                 }
-                files.push_back(std::move(rmOp));
+                files.push_back(std::move(rmOp).value());
             }
             submitWrite(std::move(finalSet), std::move(files), {}, true);
             return;
@@ -872,8 +894,10 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
 
     void allocateFirstPathOnWorkLane() {
         auto self = shared_from_this();
-        auto queued = work->post(Priority::Interactive, [self](std::stop_token stop) {
+        auto guard = std::make_shared<daemon::detail::QueuedWorkGuard<SaveResult>>(completion);
+        auto queued = work->post(Priority::Interactive, [self, guard](std::stop_token stop) {
             if (stop.stop_requested() || self->isCancelled()) {
+                guard->disarm();
                 self->completion.complete(nodetool::detail::cancelled());
                 return;
             }
@@ -887,11 +911,13 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
             auto allocated = allocateDocumentFilePath(self->spec->kind, effectiveName, self->takenFileNamesLower,
                                                       self->recordedPathsLower);
             if (!allocated) {
+                guard->disarm();
                 self->completion.complete(allocated.error());
                 return;
             }
             const auto rel = safeRelativeKeyPath(allocated.value());
             if (!rel) {
+                guard->disarm();
                 self->completion.complete(Error{Errc::Invalid,
                                                 "allocated project file path is not safe: " + allocated.value(),
                                                 "file_path"});
@@ -900,12 +926,17 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
             self->filePath = std::move(allocated).value();
             self->relKeyPath = *rel;
             if (stop.stop_requested() || self->isCancelled()) {
+                guard->disarm();
                 self->completion.complete(nodetool::detail::cancelled());
                 return;
             }
+            guard->disarm();
             self->stageAndPublish();
         });
-        if (!queued) completion.complete(queued.error());
+        if (!queued) {
+            guard->disarm();
+            completion.complete(queued.error());
+        }
     }
 
     void stageAndPublish() {
@@ -964,6 +995,8 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
                 if (currentData.width.has_value()) finalSet["width"] = *currentData.width;
                 if (currentData.height.has_value()) finalSet["height"] = *currentData.height;
                 if (currentData.backgroundColor.has_value()) finalSet["background_color"] = *currentData.backgroundColor;
+                finalSet["workflow_id"] =
+                    currentData.workflowId.has_value() ? Json(*currentData.workflowId) : Json(nullptr);
             }
         }
     }
@@ -988,28 +1021,39 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
 
         // N27 + sketch OpenRaster: run formatting (including libvips rendering/zip) and
         // staging file I/O on the document work lane, never on the client IO thread.
+        struct StagePayload {
+            std::shared_ptr<Client> client;
+            std::string handle;
+            std::string stagePath;
+        };
+        auto payload = std::make_shared<StagePayload>(StagePayload{client, handle, stagePath});
         auto self = shared_from_this();
-        auto queued = work->post(Priority::Interactive, [self, handle, stagePath](std::stop_token stop) {
+        auto guard = std::make_shared<daemon::detail::QueuedWorkGuard<SaveResult>>(
+            completion, [payload]() { discardStageHandleQuietly(payload->client, payload->handle); });
+        auto queued = work->post(Priority::Interactive, [self, guard, payload](std::stop_token stop) {
             if (stop.stop_requested() || self->isCancelled()) {
-                discardStageHandleQuietly(self->client, handle);
+                guard->disarm();
+                discardStageHandleQuietly(self->client, payload->handle);
                 self->completion.complete(nodetool::detail::cancelled());
                 return;
             }
             auto formatted = formatDocumentProjectFile(self->spec->kind, self->currentData);
             if (!formatted) {
-                discardStageHandleQuietly(self->client, handle);
+                guard->disarm();
+                discardStageHandleQuietly(self->client, payload->handle);
                 self->completion.complete(formatted.error());
                 return;
             }
             const std::string& fileText = formatted.value();
             {
-                std::ofstream outFile(wire::pathFromUtf8(stagePath), std::ios::binary | std::ios::trunc);
+                std::ofstream outFile(wire::pathFromUtf8(payload->stagePath), std::ios::binary | std::ios::trunc);
                 outFile.write(fileText.data(), static_cast<std::streamsize>(fileText.size()));
                 outFile.flush();
                 if (!outFile.good()) {
-                    discardStageHandleQuietly(self->client, handle);
+                    guard->disarm();
+                    discardStageHandleQuietly(self->client, payload->handle);
                     self->completion.complete(
-                        Error{Errc::Internal, "failed to write staged project file", stagePath});
+                        Error{Errc::Internal, "failed to write staged project file", payload->stagePath});
                     return;
                 }
             }
@@ -1017,7 +1061,8 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
 
             // Re-check cancellation after blocking staging I/O before submitting rows.write (N27).
             if (stop.stop_requested() || self->isCancelled()) {
-                discardStageHandleQuietly(self->client, handle);
+                guard->disarm();
+                discardStageHandleQuietly(self->client, payload->handle);
                 self->completion.complete(nodetool::detail::cancelled());
                 return;
             }
@@ -1030,25 +1075,30 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
 
             Json files = Json::array();
             if (self->removeOldFile) {
-                Json rmOp = {{"remove", wire::pathUtf8(self->oldAbsFilePath)}};
-                if (self->oldExpectedFileHash.has_value() && !self->oldExpectedFileHash->empty()) {
-                    rmOp["expectHash"] = *self->oldExpectedFileHash;
+                auto rmOp = self->buildOldFileRemoveOp();
+                if (!rmOp) {
+                    guard->disarm();
+                    discardStageHandleQuietly(self->client, payload->handle);
+                    self->completion.complete(std::move(rmOp).error());
+                    return;
                 }
-                files.push_back(std::move(rmOp));
+                files.push_back(std::move(rmOp).value());
             }
             const std::filesystem::path absTarget = self->folderPath / self->relKeyPath;
             files.push_back({
                 {"publish", wire::pathUtf8(absTarget)},
-                {"staged", handle},
+                {"staged", payload->handle},
                 {"expectHash",
                  (self->expectedFileHash.has_value() && !self->expectedFileHash->empty())
                      ? Json(*self->expectedFileHash)
                      : Json(nullptr)},
             });
-            self->submitWrite(std::move(finalSet), std::move(files), handle, true);
+            guard->disarm();
+            self->submitWrite(std::move(finalSet), std::move(files), payload->handle, true);
         });
         if (!queued) {
-            discardStageHandleQuietly(client, handle);
+            guard->disarm();
+            discardStageHandleQuietly(client, payload->handle);
             completion.complete(queued.error());
         }
     }
@@ -1118,6 +1168,22 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
                 completion.complete(err);
                 return;
             }
+            const bool isOldFileConflict =
+                removeOldFile && fileChanged->path == wire::pathUtf8(oldAbsFilePath);
+            // A recorded file_path with a missing file_hash means the row is dirty (pending live flush)
+            // or unreconciled. Never treat an existing file on disk as a newer external edit against
+            // dirty DB state, or a metadata-only save would revert committed live edits.
+            if (!isOldFileConflict && !isFirstPublish && storedFileHash.empty() &&
+                fileChanged->actualHash.has_value()) {
+                completion.complete(Error{Errc::Conflict,
+                                          std::string(spec->wireName) +
+                                              " has unflushed live edits or no recorded file hash baseline; "
+                                              "flush or retry save (" +
+                                              filePath + ")",
+                                          err.subject,
+                                          true});
+                return;
+            }
             if (fileRetryCount >= kMaxFileChangedRetries) {
                 completion.complete(Error{Errc::Conflict,
                                           std::string(spec->wireName) + " file on disk changed repeatedly during save: " +
@@ -1154,10 +1220,12 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
     // on the document work lane, then retry against the observed hash.
     void handleFileChangedOnWorkLane(FileChangedInfo info, Error originalErr) {
         auto self = shared_from_this();
+        auto guard = std::make_shared<daemon::detail::QueuedWorkGuard<SaveResult>>(completion);
         auto queued = work->post(Priority::Interactive,
-                                 [self, info = std::move(info), originalErr = std::move(originalErr)](
+                                 [self, guard, info = std::move(info), originalErr = std::move(originalErr)](
                                      std::stop_token stop) {
             if (stop.stop_requested() || self->isCancelled()) {
+                guard->disarm();
                 self->completion.complete(nodetool::detail::cancelled());
                 return;
             }
@@ -1168,6 +1236,7 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
                     // Old file is already absent on disk; skip removal and retry.
                     self->removeOldFile = false;
                     self->oldExpectedFileHash.reset();
+                    guard->disarm();
                     if (self->folderPath.empty()) {
                         Json finalSet = self->baseSetFields;
                         finalSet["file_path"] = nullptr;
@@ -1179,6 +1248,7 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
                     }
                     return;
                 }
+                guard->disarm();
                 self->completion.complete(Error{Errc::Conflict,
                                                 "cannot remove externally modified workflow file in source project: " +
                                                     self->storedFilePath,
@@ -1193,11 +1263,13 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
                 auto allocated = allocateDocumentFilePath(self->spec->kind, effectiveName, self->takenFileNamesLower,
                                                           self->recordedPathsLower);
                 if (!allocated) {
+                    guard->disarm();
                     self->completion.complete(allocated.error());
                     return;
                 }
                 const auto rel = safeRelativeKeyPath(allocated.value());
                 if (!rel) {
+                    guard->disarm();
                     self->completion.complete(Error{Errc::Invalid,
                                                     "allocated project file path is not safe: " + allocated.value(),
                                                     "file_path"});
@@ -1207,9 +1279,11 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
                 self->relKeyPath = *rel;
                 self->expectedFileHash.reset();
                 if (stop.stop_requested() || self->isCancelled()) {
+                    guard->disarm();
                     self->completion.complete(nodetool::detail::cancelled());
                     return;
                 }
+                guard->disarm();
                 self->stageAndPublish();
                 return;
             }
@@ -1218,10 +1292,25 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
             if (!info.actualHash.has_value()) {
                 self->expectedFileHash.reset();
                 if (stop.stop_requested() || self->isCancelled()) {
+                    guard->disarm();
                     self->completion.complete(nodetool::detail::cancelled());
                     return;
                 }
+                guard->disarm();
                 self->stageAndPublish();
+                return;
+            }
+
+            // Defensive check: never merge an existing disk file when the row had no published hash baseline.
+            if (self->storedFileHash.empty()) {
+                guard->disarm();
+                self->completion.complete(Error{Errc::Conflict,
+                                                std::string(self->spec->wireName) +
+                                                    " has unflushed live edits or no recorded file hash baseline; "
+                                                    "flush or retry save (" +
+                                                    self->filePath + ")",
+                                                originalErr.subject,
+                                                true});
                 return;
             }
 
@@ -1231,6 +1320,7 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
             {
                 std::ifstream in(absTarget, std::ios::binary);
                 if (!in) {
+                    guard->disarm();
                     self->completion.complete(Error{Errc::Conflict,
                                                     "cannot read externally modified project file: " + self->filePath,
                                                     originalErr.subject});
@@ -1239,6 +1329,7 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
                 std::ostringstream ss;
                 ss << in.rdbuf();
                 if (in.bad()) {
+                    guard->disarm();
                     self->completion.complete(Error{Errc::Conflict,
                                                     "failed reading externally modified project file: " + self->filePath,
                                                     originalErr.subject});
@@ -1250,6 +1341,7 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
 
             auto parsed = parseAndValidateDocumentProjectFile(self->spec->kind, diskBytes, self->id);
             if (!parsed) {
+                guard->disarm();
                 self->completion.complete(Error{Errc::Conflict,
                                                 parsed.error().message + " (" + self->filePath + ")",
                                                 originalErr.subject});
@@ -1259,6 +1351,7 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
             auto merged =
                 mergeDocumentProjectFile(self->spec->kind, self->storedData, parsed.value(), self->incomingEdits);
             if (!merged) {
+                guard->disarm();
                 self->completion.complete(Error{merged.error().code,
                                                 merged.error().message + " (" + self->filePath + ")",
                                                 originalErr.subject});
@@ -1270,6 +1363,7 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
                     if (i > 0) fields += ", ";
                     fields += merged.value().conflicts[i];
                 }
+                guard->disarm();
                 self->completion.complete(Error{Errc::Conflict,
                                                 "cannot merge external edits to " + self->filePath +
                                                     " (conflicting fields: " + fields + ")",
@@ -1277,16 +1371,34 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
                 return;
             }
 
+            // For NodeTool OpenRaster files (identified by a recorded document id), distinguish
+            // an explicitly cleared `"workflow_id": null` from an omitted field or third-party ORA.
+            if (self->spec->kind == DocumentKind::ImageDocument && !parsed.value().workflowId.has_value() &&
+                !parsed.value().id.empty()) {
+                if (auto decodedSketch = decodeSketchProjectFile(diskBytes)) {
+                    const Json decodedJson = Json::parse(decodedSketch.value(), nullptr, false);
+                    if (decodedJson.is_object() && decodedJson.contains("workflow_id") &&
+                        decodedJson["workflow_id"].is_null()) {
+                        merged.value().data.workflowId.reset();
+                    }
+                }
+            }
+
             self->currentData = std::move(merged.value().data);
             self->contentMergedFromDisk = true;
             self->expectedFileHash = observedHash;
             if (stop.stop_requested() || self->isCancelled()) {
+                guard->disarm();
                 self->completion.complete(nodetool::detail::cancelled());
                 return;
             }
+            guard->disarm();
             self->stageAndPublish();
         });
-        if (!queued) completion.complete(queued.error());
+        if (!queued) {
+            guard->disarm();
+            completion.complete(queued.error());
+        }
     }
 };
 

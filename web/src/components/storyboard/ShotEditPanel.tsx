@@ -297,6 +297,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
     imageEditor?: boolean;
   } | null>(null);
   const [saveConflicts, setSaveConflicts] = useState<ShotDraftKey[]>([]);
+  const [invalidLeavePrompt, setInvalidLeavePrompt] = useState(false);
   const conflictedRender = useRef<"still" | "clip" | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const imageLeaveResolver = useRef<((allowed: boolean) => void) | null>(null);
@@ -545,13 +546,25 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
 
   const durationInvalid = !!draft && isDurationInvalid(draft.durationSeconds);
 
+  const focusInvalidDurationField = useCallback(() => {
+    const input = panelRef.current?.querySelector<HTMLInputElement>(
+      'input[aria-invalid="true"], input[type="number"]'
+    );
+    input?.focus();
+    input?.select?.();
+  }, []);
+
   const handleSave = useCallback(() => {
-    if (durationInvalid || !dirty) {
+    if (!dirty) {
+      return;
+    }
+    if (durationInvalid) {
+      focusInvalidDurationField();
       return;
     }
     conflictedRender.current = null;
     commit();
-  }, [commit, durationInvalid, dirty]);
+  }, [commit, durationInvalid, dirty, focusInvalidDurationField]);
 
   // Autosave dirty changes cleanly like the board, coalescing typing into one
   // undo step after a short pause and flushing immediately on leave/unmount.
@@ -711,14 +724,20 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
     [onClose, onShotChange, onLeaveRequestComplete]
   );
 
-  /** Autosave any valid edits and transition immediately (only pausing on conflict). */
+  /** Autosave any valid edits and transition immediately (pausing on invalid fields or conflict). */
   const leave = useCallback(
     (target: {
       shotId?: string;
       requestId?: number;
       imageEditor?: boolean;
     }) => {
-      if (dirty && !durationInvalid && !readOnly) {
+      if (dirty && !readOnly) {
+        if (durationInvalid) {
+          setPending(target);
+          setInvalidLeavePrompt(true);
+          focusInvalidDurationField();
+          return;
+        }
         const saved = commit();
         if (!saved) {
           setPending(target);
@@ -729,8 +748,38 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
       }
       completeLeave(target, "discarded");
     },
-    [dirty, durationInvalid, readOnly, commit, completeLeave]
+    [
+      dirty,
+      durationInvalid,
+      readOnly,
+      commit,
+      completeLeave,
+      focusInvalidDurationField
+    ]
   );
+
+  const handleCancelInvalidLeave = useCallback(() => {
+    setInvalidLeavePrompt(false);
+    if (pending?.imageEditor) {
+      imageLeaveResolver.current?.(false);
+      imageLeaveResolver.current = null;
+    }
+    if (pending?.requestId !== undefined) {
+      onLeaveRequestComplete?.("cancelled");
+    }
+    setPending(null);
+    focusInvalidDurationField();
+  }, [pending, onLeaveRequestComplete, focusInvalidDurationField]);
+
+  const handleDiscardInvalidLeave = useCallback(() => {
+    const target = pending ?? {};
+    setInvalidLeavePrompt(false);
+    setPending(null);
+    if (original) {
+      setDraft(original);
+    }
+    completeLeave(target, "discarded");
+  }, [pending, original, completeLeave]);
 
   const resolveSaveConflicts = useCallback(
     (resolution: "mine" | "current") => {
@@ -750,8 +799,16 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   );
 
   const requestImageEditorLeave = useCallback((): Promise<boolean> => {
-    if (!dirty || durationInvalid || readOnly) {
+    if (!dirty || readOnly) {
       return Promise.resolve(true);
+    }
+    if (durationInvalid) {
+      setInvalidLeavePrompt(true);
+      focusInvalidDurationField();
+      return new Promise<boolean>((resolve) => {
+        imageLeaveResolver.current = resolve;
+        setPending({ imageEditor: true });
+      });
     }
     const saved = commit();
     if (saved) {
@@ -761,7 +818,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
       imageLeaveResolver.current = resolve;
       setPending({ imageEditor: true });
     });
-  }, [dirty, durationInvalid, readOnly, commit]);
+  }, [dirty, durationInvalid, readOnly, commit, focusInvalidDurationField]);
 
   const handledLeaveRequest = useRef<number | null>(null);
   useEffect(() => {
@@ -1361,6 +1418,40 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
             "i18n-cont-storyboard-04.storyboard.shotInspector.deleteDescription",
             { shotName }
           )}
+        </Text>
+      </Dialog>
+
+      <Dialog
+        open={invalidLeavePrompt}
+        onClose={handleCancelInvalidLeave}
+        title={t("screens4_16.shotEditPanel.invalidDuration.title", {
+          defaultValue: "Fix invalid duration before leaving"
+        })}
+        actions={
+          <>
+            <Button
+              variant="text"
+              color="error"
+              onClick={handleDiscardInvalidLeave}
+            >
+              {t("screens4_16.shotEditPanel.invalidDuration.discard", {
+                defaultValue: "Discard changes"
+              })}
+            </Button>
+            <Button
+              variant="contained"
+              onClick={handleCancelInvalidLeave}
+            >
+              {t("screens4_16.shotEditPanel.keepEditing")}
+            </Button>
+          </>
+        }
+      >
+        <Text>
+          {t("screens4_16.shotEditPanel.invalidDuration.description", {
+            defaultValue:
+              "Enter a positive duration to save your changes, or discard all unsaved edits for this shot."
+          })}
         </Text>
       </Dialog>
 

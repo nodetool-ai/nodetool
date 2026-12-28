@@ -634,6 +634,163 @@ describe("compaction on request", () => {
     expect(session.messagesOfType("generation_stopped")).toHaveLength(0);
     expect(await compactionRows(threadId)).toHaveLength(0);
   });
+
+  it("drops a superseded manual compaction so newer messages stay in model context", async () => {
+    const threadId = "t-manual-superseded";
+    await seedThread(threadId);
+    let releaseSummary!: () => void;
+    const summaryGate = new Promise<void>((resolve) => {
+      releaseSummary = resolve;
+    });
+    const sentPrompts: Array<GenerateLoopArgs["messages"]> = [];
+
+    const harness = makeChatTurnHarness({
+      session: {
+        resolveProvider: async () =>
+          fakeProvider({
+            generateLoop: async function* (args: GenerateLoopArgs) {
+              sentPrompts.push(args.messages);
+              yield { type: "chunk", content: "reply", done: true };
+            },
+            generateMessageTraced: async () => {
+              // Ignore abort signal to simulate a provider returning late.
+              await summaryGate;
+              return { role: "assistant", content: "Stale summary" };
+            }
+          })
+      }
+    });
+
+    const compactTurn = harness.handler.beginTurn();
+    const compactPromise = harness.handler.handleChatMessage(
+      { ...chatTurn(threadId, ""), compact: true },
+      compactTurn.seq,
+      compactTurn.signal
+    );
+
+    // Wait for compaction to enter the summarizer, then supersede with a real turn.
+    await new Promise((r) => setTimeout(r, 15));
+    const newerTurn = harness.handler.beginTurn();
+    await harness.handler.handleChatMessage(
+      chatTurn(threadId, "critical follow-up message"),
+      newerTurn.seq,
+      newerTurn.signal
+    );
+
+    // Let the superseded summarizer resolve after the newer message is saved.
+    releaseSummary();
+    await compactPromise;
+
+    // No stale compaction record was written.
+    expect(await compactionRows(threadId)).toHaveLength(0);
+
+    // A subsequent turn still sees the newer user message in provider context.
+    const nextTurn = harness.handler.beginTurn();
+    await harness.handler.handleChatMessage(
+      chatTurn(threadId, "what did I just ask?"),
+      nextTurn.seq,
+      nextTurn.signal
+    );
+    const lastPrompt = sentPrompts[sentPrompts.length - 1].map(textOf).join("\n");
+    expect(lastPrompt).toContain("critical follow-up message");
+  });
+
+  it("places manual compaction at its historical boundary when a newer message arrives concurrently", async () => {
+    const threadId = "t-manual-concurrent";
+    await seedThread(threadId);
+    const sentPrompts: Array<GenerateLoopArgs["messages"]> = [];
+
+    const harness = makeChatTurnHarness({
+      session: {
+        resolveProvider: async () =>
+          fakeProvider({
+            generateLoop: async function* (args: GenerateLoopArgs) {
+              sentPrompts.push(args.messages);
+              yield { type: "chunk", content: "reply", done: true };
+            },
+            generateMessageTraced: async () => {
+              // Another message is persisted to the thread while summarizing.
+              await Message.create({
+                thread_id: threadId,
+                user_id: "1",
+                created_at: at(100),
+                role: "user",
+                content: "concurrently persisted user message"
+              });
+              return { role: "assistant", content: "Summary of asks 1-4" };
+            }
+          })
+      }
+    });
+
+    await harness.handler.handleChatMessage({
+      ...chatTurn(threadId, ""),
+      compact: true
+    });
+
+    // The compaction record is persisted before the concurrent user message.
+    expect(await compactionRows(threadId)).toHaveLength(1);
+    await harness.handler.handleChatMessage(chatTurn(threadId, "next turn"));
+    const prompt = sentPrompts[sentPrompts.length - 1].map(textOf).join("\n");
+    expect(prompt).toContain("Summary of asks 1-4");
+    expect(prompt).toContain("concurrently persisted user message");
+    expect(prompt).not.toContain("ask 1");
+  });
+
+  it("ASTRA-R2-PKG-15: preserves a message inserted between latest-history validation and compaction insertion", async () => {
+    const threadId = "t-manual-post-validation-race";
+    await seedThread(threadId);
+    const sentPrompts: Array<GenerateLoopArgs["messages"]> = [];
+
+    const harness = makeChatTurnHarness({
+      session: {
+        resolveProvider: async () =>
+          fakeProvider({
+            generateLoop: async function* (args: GenerateLoopArgs) {
+              sentPrompts.push(args.messages);
+              yield { type: "chunk", content: "reply", done: true };
+            },
+            generateMessageTraced: async () => ({
+              role: "assistant",
+              content: "Summary of asks 1-4"
+            })
+          })
+      }
+    });
+
+    // Inject a concurrent user message right AFTER boundary validation saw no
+    // newer messages (so createdAt is left undefined) and right BEFORE
+    // createCompactionRecord persists the compaction row with a later timestamp.
+    const store = (harness.handler as unknown as {
+      store: { createCompactionRecord: (...args: unknown[]) => Promise<unknown> };
+    }).store;
+    const origCreateCompaction = store.createCompactionRecord.bind(store);
+    store.createCompactionRecord = async (args: Record<string, unknown>) => {
+      await Message.create({
+        thread_id: threadId,
+        user_id: "1",
+        created_at: new Date(Date.now() - 500).toISOString(),
+        role: "user",
+        content: "message inserted right before compaction write"
+      });
+      return origCreateCompaction({
+        ...args,
+        createdAt: new Date(Date.now() + 500).toISOString()
+      });
+    };
+
+    await harness.handler.handleChatMessage({
+      ...chatTurn(threadId, ""),
+      compact: true
+    });
+
+    expect(await compactionRows(threadId)).toHaveLength(1);
+    await harness.handler.handleChatMessage(chatTurn(threadId, "follow-up turn"));
+    const prompt = sentPrompts[sentPrompts.length - 1].map(textOf).join("\n");
+    expect(prompt).toContain("Summary of asks 1-4");
+    expect(prompt).toContain("message inserted right before compaction write");
+    expect(prompt).not.toContain("ask 1");
+  });
 });
 
 describe("compactionThreshold", () => {

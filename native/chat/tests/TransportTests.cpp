@@ -888,6 +888,69 @@ private slots:
         QTest::qWait(30);
         QCOMPARE(server.count("command", "chat_message"), 2);
     }
+    void asyncSendPreservesNewerDraftAndAttachmentsAndRejectsOversizedPrompts() {
+        ChatServer server;
+        QVERIFY(server.listen());
+        ChatSession session;
+        session.connectToServer(server.url(), {});
+        QTRY_COMPARE(session.connectionStatus(), QStringLiteral("connected"));
+        QTRY_COMPARE(session.selectedThreadId(), QString::fromLatin1(ThreadId));
+        QTRY_VERIFY(!session.historyLoading());
+        session.setProvider("test-provider");
+        session.setModel("test-model");
+
+        // ASTRA-NAT-APP-8: Typing a follow-up draft and adding a new attachment while
+        // beforeSendHook is pending must survive when the earlier message dispatches.
+        std::function<void(bool)> pendingDone;
+        session.setBeforeSendHook([&](std::function<void(bool)> done) {
+            pendingDone = std::move(done);
+        });
+        session.attachAsset({{"id", "asset-first"}, {"name", "first.png"}, {"content_type", "image/png"}});
+        session.setDraft("First prompt");
+        session.send();
+        QVERIFY(pendingDone);
+
+        session.setDraft("Follow-up prompt");
+        session.attachAsset({{"id", "asset-second"}, {"name", "second.png"}, {"content_type", "image/png"}});
+
+        auto done = std::exchange(pendingDone, nullptr);
+        done(true);
+        QTRY_COMPARE(server.count("command", "chat_message"), 1);
+        QCOMPARE(session.draft(), QStringLiteral("Follow-up prompt"));
+        QCOMPARE(session.attachments().size(), 1);
+        QCOMPARE(session.attachments().first().toMap().value("assetId").toString(), QStringLiteral("asset-second"));
+
+        // ASTRA-NAT-APP-9: Replacing/clearing beforeSendHook while pending unblocks future sends.
+        server.emitEvent({{"type", "generation_stopped"}, {"thread_id", ThreadId}});
+        QTRY_COMPARE(session.turnStatus(), QStringLiteral("idle"));
+        session.send();
+        QVERIFY(pendingDone);
+        auto staleDone = std::exchange(pendingDone, nullptr);
+        session.setBeforeSendHook(nullptr);
+        staleDone(true);
+        QTest::qWait(20);
+        QCOMPARE(server.count("command", "chat_message"), 1);
+        session.send();
+        QTRY_COMPARE(server.count("command", "chat_message"), 2);
+
+        // ASTRA-NAT-APP-10: Drafts > 64 KiB are preserved without silent truncation, and
+        // oversized messages exceeding the transport byte limit are rejected with draft kept.
+        server.emitEvent({{"type", "generation_stopped"}, {"thread_id", ThreadId}});
+        QTRY_COMPARE(session.turnStatus(), QStringLiteral("idle"));
+        const QString longDraft(70 * 1024, QLatin1Char('a'));
+        session.setDraft(longDraft);
+        QCOMPARE(session.draft().size(), 70 * 1024);
+
+        session.setMaxMessageBytesForTest(1024);
+        session.send();
+        QCOMPARE(server.count("command", "chat_message"), 2);
+        QVERIFY(!session.error().isEmpty());
+        QCOMPARE(session.draft().size(), 70 * 1024);
+
+        session.setMaxMessageBytesForTest(ChatSession::kDefaultMaxMessageBytes);
+        session.send();
+        QTRY_COMPARE(server.count("command", "chat_message"), 3);
+    }
     void generateTextRpcSuccessErrorCancelAndDisconnectCleanup() {
         ChatServer server;
         QVERIFY(server.listen());
@@ -972,6 +1035,37 @@ private slots:
         session.applyEvent({{"type", "rpc_response"}, {"request_id", reqDrop},
                             {"result", QJsonObject{{"text", "stale"}}}});
         QCOMPARE(generated.size(), 3);
+    }
+
+    // ASTRA-R2-NAT-1: An oversized edited prompt submitted via resendFrom() must fail
+    // size validation BEFORE calling messages.rewind, preserving conversation history.
+    void oversizedResendFromRejectsBeforeRewind() {
+        ChatServer server;
+        server.history = QJsonArray{
+            QJsonObject{{"id", "reply"}, {"role", "assistant"}, {"content", "A Quiet Harbour"}},
+            QJsonObject{{"id", "prompt"}, {"role", "user"}, {"content", "Draft a title"}}};
+        server.rewound = QJsonArray{"prompt", "reply"};
+        QVERIFY(server.listen());
+        ChatSession session;
+        session.setMaxMessageBytesForTest(512);
+        session.connectToServer(server.url(), {});
+        QTRY_COMPARE(session.selectedThreadId(), QString::fromLatin1(ThreadId));
+        QTRY_COMPARE(session.messages()->rowCount(), 2);
+        session.setProvider("test-provider");
+        session.setModel("test-model");
+        QTRY_COMPARE(session.connectionStatus(), QStringLiteral("connected"));
+
+        const QString hugeEdit(600, QLatin1Char('x'));
+        QVERIFY(!session.resendFrom("prompt", hugeEdit));
+        QVERIFY(session.error().contains(QStringLiteral("too large")));
+        QCOMPARE(session.turnStatus(), QStringLiteral("idle"));
+        QCOMPARE(session.messages()->rowCount(), 2);
+        QTest::qWait(50);
+        const bool calledRewind = std::any_of(
+            server.requests.cbegin(), server.requests.cend(),
+            [](const auto& request) { return request.contains("/trpc/messages.rewind"); });
+        QVERIFY(!calledRewind);
+        QCOMPARE(server.count("command", "chat_message"), 0);
     }
 };
 QTEST_MAIN(TransportTests)

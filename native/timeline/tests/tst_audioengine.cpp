@@ -427,6 +427,47 @@ private slots:
         QCOMPARE(engine.stats().pdcLatencyFrames, 0);
         engine.stop();
     }
+
+    // ASTRA-NAT-MED-14: Leading audio offsets > 60 s must not be truncated.
+    void leadingAudioOffsetExceeding60sPreservesSync() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath("delayed-90s.mkv");
+        QProcess ffmpeg;
+        ffmpeg.start("ffmpeg", {"-v", "error",
+            "-f", "lavfi", "-i", "color=c=black:s=16x16:r=1:d=92",
+            "-itsoffset", "90", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
+            "-c:v", "mpeg4", "-c:a", "pcm_s16le", "-y", path});
+        QVERIFY(ffmpeg.waitForFinished(30000));
+        QCOMPARE(ffmpeg.exitCode(), 0);
+
+        std::string error;
+        auto source = AudioSource::open(path.toStdString(), 48000, &error);
+        QVERIFY2(source, error.c_str());
+
+        // Read sequentially in chunks from frame 0 through 90.5 s without large pending allocations.
+        constexpr std::int64_t kTargetFrame = 90LL * 48000LL;  // 4,320,000
+        std::vector<float> chunk(8192 * 2, 0.0f);
+        std::int64_t pos = 0;
+        std::int64_t firstNonZero = -1;
+        while (pos < kTargetFrame + 48000) {
+            const std::int64_t got = source->read(chunk.data(), 8192);
+            if (got <= 0) break;
+            if (firstNonZero < 0) {
+                for (std::int64_t f = 0; f < got; ++f) {
+                    if (std::abs(chunk[static_cast<std::size_t>(f) * 2]) > 1e-4f) {
+                        firstNonZero = pos + f;
+                        break;
+                    }
+                }
+            }
+            pos += got;
+        }
+        QVERIFY2(firstNonZero >= 0, "Delayed 90 s audio never produced a nonzero sample");
+        QVERIFY2(std::abs(firstNonZero - kTargetFrame) <= 96,
+                 qPrintable(QStringLiteral("Expected first nonzero near %1, got %2")
+                                .arg(kTargetFrame).arg(firstNonZero)));
+    }
 };
 
 QTEST_GUILESS_MAIN(TstAudioEngine)

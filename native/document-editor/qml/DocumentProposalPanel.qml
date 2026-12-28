@@ -72,6 +72,7 @@ Ui.Surface {
                 objectName: "proposalRejectButton"
                 density: Ui.EditorButton.Compact
                 variant: Ui.EditorButton.Default
+                enabled: !root.controller.restoring
                 text: qsTr("Reject")
                 accessibleName: qsTr("Reject proposed edit")
                 onClicked: root.controller.rejectProposal()
@@ -81,6 +82,7 @@ Ui.Surface {
                 objectName: "proposalAcceptButton"
                 density: Ui.EditorButton.Compact
                 variant: Ui.EditorButton.Primary
+                enabled: !root.controller.restoring
                 text: qsTr("Accept")
                 accessibleName: qsTr("Accept proposed edit")
                 onClicked: {
@@ -114,6 +116,7 @@ Ui.Surface {
                 objectName: "proposalDismissQueuedButton"
                 density: Ui.EditorButton.Compact
                 variant: Ui.EditorButton.Flat
+                enabled: !root.controller.restoring
                 text: qsTr("Dismiss queued")
                 accessibleName: qsTr("Dismiss queued proposal")
                 onClicked: root.controller.dismissQueuedProposal()
@@ -123,6 +126,7 @@ Ui.Surface {
                 objectName: "proposalPromoteQueuedButton"
                 density: Ui.EditorButton.Compact
                 variant: Ui.EditorButton.Default
+                enabled: !root.controller.restoring
                 text: qsTr("Promote queued")
                 accessibleName: qsTr("Promote queued proposal")
                 onClicked: root.controller.promoteQueuedProposal()
@@ -180,6 +184,7 @@ Ui.Surface {
             id: draftEditor
             objectName: "proposalDraftEditor"
             visible: root.controller.hasProposal && root.mode === "edit"
+            readOnly: root.controller.restoring
             Layout.fillWidth: true
             Layout.preferredHeight: Ui.Metrics.touch * 4
             role: Ui.Typography.MonoCode
@@ -221,6 +226,7 @@ Ui.Surface {
                 Ui.EditorButton {
                     objectName: "proposalOverwriteConfirm"
                     variant: Ui.EditorButton.Destructive
+                    enabled: !root.controller.restoring
                     text: qsTr("Overwrite")
                     onClicked: {
                         root.controller.acceptProposal(true)

@@ -25,6 +25,16 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <cerrno>
+#include <cstdio>
+#include <unistd.h>
+#endif
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -269,20 +279,78 @@ private:
     std::unique_ptr<SwrContext, ResampleDelete> m_resample;
     std::uint64_t m_ditherState = 0x243f6a8885a308d3ULL;
 };
-// Moves the finished export to its destination. A file already there moves
-// into the staging directory first and comes back when the move fails, so a
-// failed export never loses the old file.
-void publish(const QString& temporary, const QString& destination, bool replace, const QString& stagingPath) {
+}
+
+void publishExportOutput(const QString& temporary, const QString& destination, bool replace,
+                         const QString& stagingPath, bool* preserveStaging) {
+    const QFileInfo destInfo(destination);
+    if (destInfo.exists() && (!replace || !destInfo.isFile())) {
+        throw std::runtime_error("Cannot replace the existing export");
+    }
+    if (replace) {
+#ifdef Q_OS_WIN
+        const auto tempW = reinterpret_cast<const wchar_t*>(temporary.utf16());
+        const auto destW = reinterpret_cast<const wchar_t*>(destination.utf16());
+        if (MoveFileExW(tempW, destW, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0) {
+            return;
+        }
+        if (GetLastError() != ERROR_NOT_SAME_DEVICE) {
+            throw std::runtime_error("Cannot publish completed export");
+        }
+#else
+        const QByteArray tempBytes = QFile::encodeName(temporary);
+        const QByteArray destBytes = QFile::encodeName(destination);
+        if (::rename(tempBytes.constData(), destBytes.constData()) == 0) {
+            return;
+        }
+        if (errno != EXDEV) {
+            throw std::runtime_error("Cannot publish completed export");
+        }
+#endif
+    } else {
+#ifndef Q_OS_WIN
+        const QByteArray tempBytes = QFile::encodeName(temporary);
+        const QByteArray destBytes = QFile::encodeName(destination);
+        if (::link(tempBytes.constData(), destBytes.constData()) == 0) {
+            (void)::unlink(tempBytes.constData());
+            return;
+        }
+        if (errno == EEXIST) {
+            throw std::runtime_error("Export destination already exists");
+        }
+#endif
+        if (QDir().rename(temporary, destination)) {
+            return;
+        }
+        throw std::runtime_error("Cannot publish completed export");
+    }
+
+    // Cross-device fallback (EXDEV / ERROR_NOT_SAME_DEVICE) when replace == true:
+    // move the previous file into staging, copy the new file into place, and
+    // preserve the backup if restoration also fails.
     const QString previous = QDir(stagingPath).filePath(QStringLiteral("previous"));
     const bool replacing = replace && QFileInfo(destination).isFile();
-    if (replacing && !QDir().rename(destination, previous)) throw std::runtime_error("Cannot replace the existing export");
-    if (QDir().rename(temporary, destination)) {
+    if (replacing && !QDir().rename(destination, previous)) {
+        throw std::runtime_error("Cannot replace the existing export");
+    }
+    if (QFile::copy(temporary, destination)) {
+        QFile::remove(temporary);
         if (replacing) QFile::remove(previous);
         return;
     }
-    if (replacing) QDir().rename(previous, destination);
+    if (replacing) {
+        if (QDir().rename(previous, destination)) {
+            throw std::runtime_error("Cannot publish completed export");
+        }
+        if (preserveStaging) {
+            *preserveStaging = true;
+        }
+        throw std::runtime_error(
+            QStringLiteral("Cannot publish completed export; previous file preserved at %1")
+                .arg(previous)
+                .toStdString());
+    }
     throw std::runtime_error("Cannot publish completed export");
-}
 }
 Result exportTimeline(const Timeline& timeline, const Options& options, const server::AssetCacheRoot& cache,
                       std::stop_token stop,
@@ -538,7 +606,16 @@ Result exportTimeline(const Timeline& timeline, const Options& options, const se
             muxer.reset();
         }
         if (cancelled()) { result.cancelled = true; return result; }
-        publish(temporary, destination.absoluteFilePath(), options.replace, stagingPath);
+        bool preserveStaging = false;
+        try {
+            publishExportOutput(temporary, destination.absoluteFilePath(), options.replace, stagingPath,
+                                &preserveStaging);
+        } catch (...) {
+            if (preserveStaging && staging) {
+                staging->setAutoRemove(false);
+            }
+            throw;
+        }
     } catch (const std::exception& error) {
         result.error = QString::fromUtf8(error.what());
     }

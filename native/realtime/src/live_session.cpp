@@ -1050,7 +1050,7 @@ struct LiveSession::Impl {
                 appliedSlotVersions[domIdx] = val.version;
                 if (val.payload) {
                     auto* stream = const_cast<AudioStreamRing*>(static_cast<const AudioStreamRing*>(val.payload.get()));
-                    plan.audio->bindStreamSlot(i, stream);
+                    plan.audio->bindStreamSlot(i, (stream && stream->channels() == plan.channels) ? stream : nullptr);
                 } else if (!val.samples.empty() && val.channels == plan.channels) {
                     const std::uint64_t frames = val.samples.size() / val.channels;
                     std::array<const float*, 2> ptrs{};

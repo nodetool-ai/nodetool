@@ -40,18 +40,72 @@ export async function readDesiredFor(file: string, mode: ManagedInstallMode): Pr
   return state[legacy];
 }
 
+export interface WriteDesiredStateOptions {
+  readonly onCleanupError?: (error: unknown) => void;
+  readonly acquireLock?: typeof acquireInstallLock;
+}
+
+export class DesiredStatePostCommitError extends Error {
+  readonly committed = true as const;
+  constructor(cause: unknown) {
+    super(
+      `Desired pack state was committed, but post-commit lock cleanup failed: ${
+        cause instanceof Error ? cause.message : String(cause)
+      }`,
+      { cause }
+    );
+    this.name = "DesiredStatePostCommitError";
+  }
+}
+
 /** Each root transaction also serializes merging the shared desired-state file. */
-export async function writeDesiredState(file: string, value: DesiredPackState): Promise<void> {
+export async function writeDesiredState(
+  file: string,
+  value: DesiredPackState,
+  options: WriteDesiredStateOptions = {}
+): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
-  const release = await acquireInstallLock(dirname(file), ".cli-packs-state.lock");
+  const acquire = options.acquireLock ?? acquireInstallLock;
+  const release = await acquire(dirname(file), ".cli-packs-state.lock");
   const temporary = `${file}.${randomUUID()}.tmp`;
+  let committed = false;
+  let failedBeforeCommit = false;
+  let commitError: unknown;
+  let cleanupError: unknown;
   try {
     const state = await readDesiredState(file);
     state[value.root] = value;
-    await writeFile(temporary, JSON.stringify(state, null, 2), { flag: "wx", mode: 0o600 }); await rename(temporary, file);
+    await writeFile(temporary, JSON.stringify(state, null, 2), { flag: "wx", mode: 0o600 });
+    await rename(temporary, file);
+    committed = true;
+  } catch (error) {
+    failedBeforeCommit = true;
+    commitError = error;
   } finally {
-    try { await unlink(temporary).catch((error: unknown) => {
-      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) { throw error; }
-    }); } finally { await release(); }
+    try {
+      await unlink(temporary).catch((error: unknown) => {
+        if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) { throw error; }
+      });
+    } catch (error) {
+      cleanupError = error;
+    } finally {
+      try {
+        await release();
+      } catch (error) {
+        cleanupError ??= error;
+      }
+    }
+  }
+  if (failedBeforeCommit) {
+    throw commitError;
+  }
+  if (cleanupError !== undefined) {
+    if (committed && options.onCleanupError) {
+      options.onCleanupError(cleanupError);
+    } else if (committed) {
+      throw new DesiredStatePostCommitError(cleanupError);
+    } else {
+      throw cleanupError;
+    }
   }
 }

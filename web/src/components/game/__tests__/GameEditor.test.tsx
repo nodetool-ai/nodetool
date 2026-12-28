@@ -8,8 +8,11 @@ import mockTheme from "../../../__mocks__/themeMock";
 import { getGameDraftStore } from "../../../stores/game/GameDraftStore";
 import { getGameConsoleStore } from "../../../stores/game/GameConsoleStore";
 import { getGamePanelLayoutStore } from "../../../stores/game/useGamePanelLayoutStore";
+import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
+import { useConflictStore } from "../../../stores/ConflictStore";
+import { tabId } from "../../../stores/WorkspaceTabsStore";
 import useAuth from "../../../stores/useAuth";
-import GameEditor from "../GameEditor";
+import GameEditor, { resetGameSaveFlight } from "../GameEditor";
 import type GameViewport from "../viewport2d/GameViewport";
 import type GameInspector from "../panels/inspector/GameInspector";
 import type GameScriptPane from "../panels/scripts/GameScriptPane";
@@ -121,6 +124,7 @@ beforeEach(() => {
   mockRestore.mockResolvedValue(mockServer);
   mockInvalidate.mockResolvedValue(undefined);
   mockSetDraft.mockImplementation(() => undefined);
+  resetGameSaveFlight(mockDocument.id);
   const player = mockDocument.scenes[0].entities.find((entity) => entity.id === "player");
   if (!player) { throw new Error("Controller fixture player missing"); }
   player.behaviors = [{ kind: "script", source: "function update() {}", maxCommands: 16, maxTickMs: 8 }];
@@ -748,4 +752,147 @@ it("qualifies paused viewport selection with its rendered runtime scene (E1)", a
     expect(screen.getByRole("button", { name: "player A" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("button", { name: "player B" })).toHaveAttribute("aria-pressed", "true");
   });
+});
+
+it("ASTRA-WEB-UI-9: updates games.getDraft cache on save and guards remount hydration against stale cached drafts", async () => {
+  jest.useFakeTimers();
+  const savedDoc = structuredClone(mockDocument);
+  savedDoc.scenes[0].entities.find((e) => e.id === "player")!.name = "Saved Hero";
+  const savedResponse = {
+    document: savedDoc,
+    game: { ...mockServer.game, draftUpdatedAt: "2026-01-01T00:05:00.000Z" }
+  };
+  mockSave.mockResolvedValueOnce(savedResponse);
+
+  const view = render(<ThemeProvider theme={mockTheme}><GameEditor refId={mockDocument.id} active /></ThemeProvider>);
+  const store = getGameDraftStore(mockDocument.id);
+  try {
+    act(() => store.getState().apply(rename("Saved Hero"), { label: "Rename Player" }));
+    await act(async () => { jest.advanceTimersByTime(500); });
+
+    // Query cache was updated with the saved response.
+    expect(mockSetDraft).toHaveBeenCalledWith({ id: mockDocument.id }, savedResponse);
+    expect(store.getState().baseUpdatedAt).toBe("2026-01-01T00:05:00.000Z");
+    expect(store.getState().canUndo).toBe(true);
+
+    // Unmount (e.g. switch to View) and remount while query hook still yields the older cached draft.
+    view.unmount();
+    const remounted = render(<ThemeProvider theme={mockTheme}><GameEditor refId={mockDocument.id} active /></ThemeProvider>);
+    try {
+      // Stale older draft must NOT overwrite the acknowledged newer local document or clear undo history.
+      expect(store.getState().baseUpdatedAt).toBe("2026-01-01T00:05:00.000Z");
+      expect(store.getState().document?.scenes[0].entities.find((e) => e.id === "player")?.name).toBe("Saved Hero");
+      expect(store.getState().canUndo).toBe(true);
+    } finally {
+      remounted.unmount();
+    }
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("ASTRA-WEB-UI-10: flushes pending edits on unmount during debounce and tracks dirty/saving state in DocumentDraftStore", async () => {
+  jest.useFakeTimers();
+  const gameTabId = tabId("game", mockDocument.id);
+  useDocumentDraftStore.setState({ dirtyTabs: {}, savingTabs: {}, codeDrafts: {} });
+
+  let resolveSave!: (value: typeof mockServer) => void;
+  const savedDoc = structuredClone(mockDocument);
+  savedDoc.scenes[0].entities.find((e) => e.id === "player")!.name = "Flushed Hero";
+  mockSave.mockImplementationOnce(
+    () =>
+      new Promise<typeof mockServer>((resolve) => {
+        resolveSave = resolve;
+      })
+  );
+
+  const view = render(<ThemeProvider theme={mockTheme}><GameEditor refId={mockDocument.id} active /></ThemeProvider>);
+  const store = getGameDraftStore(mockDocument.id);
+  try {
+    act(() => store.getState().apply(rename("Flushed Hero"), { label: "Rename Player" }));
+    expect(useDocumentDraftStore.getState().dirtyTabs[gameTabId]).toBe(true);
+    expect(mockSave).not.toHaveBeenCalled();
+
+    // Unmount immediately before the 500ms debounce timer fires (e.g. Edit -> View).
+    view.unmount();
+
+    // Pending ops flush right away instead of being cancelled.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(useDocumentDraftStore.getState().savingTabs[gameTabId]).toBe(true);
+    expect(useDocumentDraftStore.getState().dirtyTabs[gameTabId]).toBe(true);
+
+    await act(async () => {
+      resolveSave({
+        document: savedDoc,
+        game: { ...mockServer.game, draftUpdatedAt: "2026-01-01T00:06:00.000Z" }
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(store.getState().pendingOps).toHaveLength(0);
+    expect(useDocumentDraftStore.getState().dirtyTabs[gameTabId]).toBe(false);
+    expect(useDocumentDraftStore.getState().savingTabs[gameTabId]).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("ASTRA-R2-WEB-6: preserves intervening edits and undo history when a game revision restore resolves while edits were made", async () => {
+  useConflictStore.getState().clear(`game:${mockDocument.id}`);
+  const restoredDoc = structuredClone(mockDocument);
+  restoredDoc.scenes[0].entities.find((e) => e.id === "player")!.name = "Old Published Hero";
+
+  let resolveRestore!: (value: typeof mockServer) => void;
+  mockRestore.mockImplementationOnce(
+    () =>
+      new Promise<typeof mockServer>((resolve) => {
+        resolveRestore = resolve;
+      })
+  );
+
+  const user = userEvent.setup();
+  const view = render(<ThemeProvider theme={mockTheme}><GameEditor refId={mockDocument.id} active /></ThemeProvider>);
+  const store = getGameDraftStore(mockDocument.id);
+  try {
+    await user.click(screen.getByRole("tab", { name: /^Revisions$/ }));
+    await user.click(screen.getByRole("button", { name: "Restore to draft" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restore to draft" }));
+    await waitFor(() => expect(mockRestore).toHaveBeenCalledTimes(1));
+
+    // User edits an entity while restoreDraft is still in flight.
+    act(() => store.getState().apply(rename("Intervening Edit"), { label: "Rename Player" }));
+    expect(store.getState().canUndo).toBe(true);
+    expect(store.getState().pendingOps.length).toBeGreaterThan(0);
+
+    // Restore completes while intervening edit exists -> must NOT overwrite edit or clear undo history.
+    await act(async () => {
+      resolveRestore({
+        document: restoredDoc,
+        game: { ...mockServer.game, draftUpdatedAt: "2026-01-01T00:08:00.000Z" }
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(store.getState().document?.scenes[0].entities.find((e) => e.id === "player")?.name).toBe("Intervening Edit");
+    expect(store.getState().canUndo).toBe(true);
+    const conflictEntry = useConflictStore.getState().byKey[`game:${mockDocument.id}`];
+    expect(conflictEntry?.conflicts).toHaveLength(1);
+    expect(conflictEntry?.conflicts[0]?.unit.id).toBe(`restore-revision:${mockRecoveryRevision}`);
+
+    // Discarding the restored revision keeps the intervening edit + undo history and rebases baseUpdatedAt.
+    act(() => {
+      useConflictStore.getState().discard(`game:${mockDocument.id}`, `restore-revision:${mockRecoveryRevision}`);
+    });
+    expect(store.getState().document?.scenes[0].entities.find((e) => e.id === "player")?.name).toBe("Intervening Edit");
+    expect(store.getState().canUndo).toBe(true);
+    expect(store.getState().baseUpdatedAt).toBe("2026-01-01T00:08:00.000Z");
+  } finally {
+    view.unmount();
+    useConflictStore.getState().clear(`game:${mockDocument.id}`);
+  }
 });

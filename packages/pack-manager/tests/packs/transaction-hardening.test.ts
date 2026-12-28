@@ -1,14 +1,14 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type { CatalogPack, NodeCatalogIndex } from "@nodetool-ai/pack-core";
 import { authorizePackInstallCommand } from "../../src/commands/pack-install-authorization.js";
 import { prepareInstallSelection, type InstallPacksRequest } from "../../src/packs/install-selection.js";
-import { readDesiredState } from "../../src/packs/install-state.js";
-import { repairPackInstallation, type InstallerOperations } from "../../src/packs/installer.js";
+import { readDesiredState, writeDesiredState } from "../../src/packs/install-state.js";
+import { installPacks, repairPackInstallation, type InstallerOperations } from "../../src/packs/installer.js";
 import { removePacks } from "../../src/packs/removal.js";
-import { currentProject } from "../../src/packs/project.js";
+import { activateGeneration, currentProject, FAILED_GENERATION_MARKER, keepFailedGeneration } from "../../src/packs/project.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -163,4 +163,175 @@ it("repair also recovers when the active generation package.json has invalid sch
     expect(desired.packs).toEqual(["fixture"]);
     expect(seenLockfiles).toEqual([false]);
   }
+});
+
+it("rolls back the active generation pointer when persisting desired state fails", async () => {
+  const f = await createBaseFixture();
+  const stateDir = join(f.base, "state-dir");
+  await mkdir(stateDir, { recursive: true });
+  const stateFile = join(stateDir, "cli-packs.json");
+  const installReq: InstallPacksRequest = { ...f.request, packs: ["fixture"], stateFile };
+  const installToken = (await authorizePackInstallCommand({ request: installReq, command: "packs-add" }))!;
+  await installPacks(installReq, installToken, fakeInstallOperations([]));
+  const previousActive = currentProject(f.packsRoot);
+  expect(previousActive).not.toBeNull();
+
+  // Let selection, npm, and verification succeed, then replace stateFile with
+  // a directory right before activation + writeDesiredState so desired-state
+  // persistence fails after activateGeneration has moved current.json.
+  const baseOps = fakeInstallOperations([]);
+  const ops: InstallerOperations = {
+    ...baseOps,
+    npm: async (cwd, args, options) => {
+      const result = await baseOps.npm(cwd, args, options);
+      if (!args.includes("--package-lock-only")) {
+        await rm(stateFile, { force: true });
+        await mkdir(stateFile, { recursive: true });
+      }
+      return result;
+    }
+  };
+
+  const removeReq: InstallPacksRequest = { ...f.request, packs: ["fixture"], stateFile };
+  const removeToken = (await authorizePackInstallCommand({ request: removeReq, command: "packs-remove" }))!;
+  await expect(removePacks(removeReq, removeToken, ops)).rejects.toThrow();
+
+  // Active generation was rolled back so active and desired state stay aligned.
+  expect(currentProject(f.packsRoot)).toBe(previousActive);
+});
+
+it("commits removal and desired state even when post-commit pruning of old generations fails", async () => {
+  const f = await createBaseFixture();
+  const warnings: string[] = [];
+  const installReq: InstallPacksRequest = { ...f.request, packs: ["fixture"] };
+  const installToken = (await authorizePackInstallCommand({ request: installReq, command: "packs-add" }))!;
+  await installPacks(installReq, installToken, fakeInstallOperations([]));
+
+  // Plant a stale generation whose directory is read-only so rm() inside pruneGenerations fails.
+  const staleGen = join(f.packsRoot, "g-0-0000000000000001");
+  const protectedChild = join(staleGen, "locked");
+  await mkdir(protectedChild, { recursive: true });
+  await writeFile(join(protectedChild, "file.txt"), "keep");
+  await chmod(protectedChild, 0o555);
+  await chmod(staleGen, 0o555);
+
+  try {
+    const removeReq: InstallPacksRequest = {
+      ...f.request,
+      packs: ["fixture"],
+      onWarning: (warning) => warnings.push(warning)
+    };
+    const removeToken = (await authorizePackInstallCommand({ request: removeReq, command: "packs-remove" }))!;
+    const result = await removePacks(removeReq, removeToken, fakeInstallOperations([]));
+
+    expect(result.removed).toEqual(["fixture"]);
+    // Desired state was persisted and matches the newly active generation.
+    const persisted = await readDesiredState(f.stateFile);
+    expect(persisted[f.packsHome]?.packs).toEqual([]);
+    const active = currentProject(f.packsRoot);
+    expect(active).not.toBeNull();
+    const manifest = JSON.parse(await readFile(join(active!, "package.json"), "utf8")) as { nodetool: { packs: string[] } };
+    expect(manifest.nodetool.packs).toEqual([]);
+    if (process.getuid?.() !== 0) {
+      expect(warnings.some((w) => w.includes("Failed to prune older pack generations"))).toBe(true);
+    }
+  } finally {
+    await chmod(staleGen, 0o755).catch(() => {});
+    await chmod(protectedChild, 0o755).catch(() => {});
+  }
+});
+
+it("ASTRA-R2-PKG-10: failed pointer rollback never marks or prunes the active generation across consecutive failures", async () => {
+  const f = await createBaseFixture();
+  const installReq: InstallPacksRequest = { ...f.request, packs: ["fixture"] };
+  const installToken = (await authorizePackInstallCommand({ request: installReq, command: "packs-add" }))!;
+  await installPacks(installReq, installToken, fakeInstallOperations([]));
+  const genA = currentProject(f.packsRoot)!;
+  expect(genA).not.toBeNull();
+
+  // Transaction 1: activates gen B, then desired-state write fails, AND rollback back to gen A also fails!
+  let activateCalls = 0;
+  const baseOps1 = fakeInstallOperations([]);
+  const ops1: InstallerOperations = {
+    ...baseOps1,
+    activateGeneration: async (root, generation) => {
+      activateCalls += 1;
+      if (activateCalls === 1) {
+        return activateGeneration(root, generation);
+      }
+      throw new Error("simulated pointer rollback EACCES");
+    },
+    writeDesiredState: async () => {
+      throw new Error("simulated desired-state failure");
+    }
+  };
+
+  const removeReq: InstallPacksRequest = { ...f.request, packs: ["fixture"] };
+  const removeToken = (await authorizePackInstallCommand({ request: removeReq, command: "packs-remove" }))!;
+  await expect(removePacks(removeReq, removeToken, ops1)).rejects.toThrow(/rollback to previous generation also failed/);
+
+  // Gen B is still active and MUST NOT be marked with FAILED_GENERATION_MARKER.
+  const genB = currentProject(f.packsRoot)!;
+  expect(genB).not.toBe(genA);
+  await expect(stat(join(genB, FAILED_GENERATION_MARKER))).rejects.toThrow();
+
+  // Transaction 2: a subsequent failing install creates gen C and fails; gen B MUST stay intact!
+  const ops2: InstallerOperations = {
+    ...fakeInstallOperations([]),
+    npm: async () => {
+      throw new Error("npm offline on gen C");
+    }
+  };
+  const retryToken = (await authorizePackInstallCommand({ request: installReq, command: "packs-add" }))!;
+  await expect(installPacks(installReq, retryToken, ops2)).rejects.toThrow(/npm offline on gen C/);
+
+  // Active generation B is still present on disk and still pointed to by current.json.
+  expect(currentProject(f.packsRoot)).toBe(genB);
+  expect(await stat(genB).then((s) => s.isDirectory())).toBe(true);
+
+  // Even if keepFailedGeneration is called directly when a marker somehow exists on active genB, it refuses to delete genB.
+  await writeFile(join(genB, FAILED_GENERATION_MARKER), "stray");
+  const genD = join(f.packsRoot, "g-0-0000000000000099");
+  await mkdir(genD, { recursive: true });
+  await keepFailedGeneration(f.packsRoot, genD, new Error("other failure"));
+  expect(await stat(genB).then((s) => s.isDirectory())).toBe(true);
+});
+
+it("ASTRA-R2-PKG-22: post-commit state-lock release failure warns without rolling back the active generation pointer", async () => {
+  const f = await createBaseFixture();
+  const installReq: InstallPacksRequest = { ...f.request, packs: ["fixture"] };
+  const installToken = (await authorizePackInstallCommand({ request: installReq, command: "packs-add" }))!;
+  await installPacks(installReq, installToken, fakeInstallOperations([]));
+  const genA = currentProject(f.packsRoot)!;
+
+  const warnings: string[] = [];
+  const removeReq: InstallPacksRequest = {
+    ...f.request,
+    packs: ["fixture"],
+    onWarning: (warning) => warnings.push(warning)
+  };
+  const removeToken = (await authorizePackInstallCommand({ request: removeReq, command: "packs-remove" }))!;
+  const ops: InstallerOperations = {
+    ...fakeInstallOperations([]),
+    writeDesiredState: (file, value, options) =>
+      writeDesiredState(file, value, {
+        ...options,
+        acquireLock: async () => async () => {
+          // Simulate a heartbeat or lock unlink error AFTER rename(temporary, file) succeeded.
+          throw new Error("simulated post-commit lock heartbeat error");
+        }
+      })
+  };
+
+  const result = await removePacks(removeReq, removeToken, ops);
+  expect(result.removed).toEqual(["fixture"]);
+
+  // Both current.json and desired state agree on the newly committed generation B.
+  const genB = currentProject(f.packsRoot)!;
+  expect(genB).not.toBe(genA);
+  const persisted = await readDesiredState(f.stateFile);
+  expect(persisted[f.packsHome]?.packs).toEqual([]);
+  expect(
+    warnings.some((w) => w.includes("simulated post-commit lock heartbeat error"))
+  ).toBe(true);
 });

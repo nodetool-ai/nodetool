@@ -296,6 +296,30 @@ export class S3StorageAdapter implements StorageAdapter {
     }
   }
 
+  /**
+   * As {@link retrieve}, but only a missing object (404 / NoSuchKey) returns
+   * null. Any other failure (network error, 5xx, access denied) throws.
+   */
+  async retrieveStrict(uri: string): Promise<Uint8Array | null> {
+    const parsed = this.parseUri(uri);
+    if (!parsed || parsed.bucket !== this.bucket) return null;
+    try {
+      const { body } = await this.getClient().getObject({
+        bucket: parsed.bucket,
+        key: parsed.key
+      });
+      return body;
+    } catch (error) {
+      if (
+        error instanceof S3Error &&
+        (error.statusCode === 404 || error.code === "NoSuchKey")
+      ) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   async retrieveRange(
     uri: string,
     range: { start: number; end: number }
@@ -367,10 +391,14 @@ export class S3StorageAdapter implements StorageAdapter {
         return { entries: [], commonPrefixes: [] };
       }
     }
-    // Always end the prefix with `/` when hierarchical, so S3 lists children
-    // not the directory marker itself. When listing the adapter's root with a
-    // configured prefix, include the trailing `/` even in flat mode so sibling
-    // prefixes do not leak into this adapter's root.
+    // Always end the prefix with `/` when hierarchical or when the caller
+    // explicitly requested a directory prefix ending in `/`, so flat
+    // directory listings (e.g. `art/`) do not leak sibling prefixes (`artwork/`,
+    // `art-backup.zip`). When listing the adapter's root with a configured
+    // prefix, include the trailing `/` even in flat mode so sibling prefixes
+    // do not leak into this adapter's root.
+    const wantsDirectoryPrefix =
+      Boolean(normalizedPrefix) && prefix.replaceAll("\\", "/").endsWith("/");
     let s3Prefix = "";
     if (normalizedPrefix) {
       s3Prefix = joinStorageKey(this.prefix ?? undefined, normalizedPrefix);
@@ -378,7 +406,7 @@ export class S3StorageAdapter implements StorageAdapter {
       s3Prefix = `${this.prefix}/`;
     }
     const s3PrefixWithSlash =
-      delimiter && s3Prefix && !s3Prefix.endsWith("/")
+      (delimiter || wantsDirectoryPrefix) && s3Prefix && !s3Prefix.endsWith("/")
         ? `${s3Prefix}/`
         : s3Prefix;
 

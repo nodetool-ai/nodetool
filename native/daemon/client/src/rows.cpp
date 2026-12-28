@@ -61,6 +61,10 @@ public:
         const std::string query = serializeListOptions(kind, options);
         Json parsed = query.empty() ? Json::object() : Json::parse(query, nullptr, false);
         if (!parsed.is_object()) return detail::failedOp<RowPage>(Error{Errc::Invalid, "the list query is not a JSON object", "query"});
+        if (kind == Kind::Project && options.rawQueryJson.empty()) {
+            if (!options.cursor.empty() && !parsed.contains("cursor")) parsed["cursor"] = options.cursor;
+            if (options.limit && !parsed.contains("limit")) parsed["limit"] = *options.limit;
+        }
         Json params = {{"kind", wireKind(kind)}, {"query", std::move(parsed)}};
         return detail::mapReply<RowPage>(m_client->call("rows.list", std::move(params), {}, {priority, {}}),
             [](Reply reply) -> Result<RowPage> {

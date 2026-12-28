@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ModelChangeEvent, ModelObserver } from "../src/base-model.js";
 import { closeDb, initTestDb } from "../src/db.js";
+import * as dbRuntime from "../src/db-runtime.js";
 import { Setting } from "../src/setting.js";
 import { initPgliteTestDb } from "./helpers/pglite-test-db.js";
 
@@ -271,14 +272,22 @@ describe("Setting model", () => {
     }, "Setting");
 
     const results = await Promise.all(
-      Array.from({ length: 8 }, (_, i) =>
-        Setting.upsert({
+      Array.from({ length: 8 }, (_, i) => {
+        const opts: {
+          userId: string;
+          key: string;
+          value: string;
+          description?: string;
+        } = {
           userId: "pg-user",
           key: "pg_key",
-          value: `pg-${i}`,
-          ...(i === 0 ? { description: "first" } : {})
-        })
-      )
+          value: `pg-${i}`
+        };
+        if (i === 0) {
+          opts.description = "first";
+        }
+        return Setting.upsert(opts);
+      })
     );
 
     expect(new Set(results.map((r) => r.id)).size).toBe(1);
@@ -336,4 +345,144 @@ describe("Setting model", () => {
     expect(reloadedCleared!.description).toBe("");
     expect(reloadedCleared!.created_at).toBe(originalCreatedAt);
   }, 60_000);
+
+  it("serializes absent-guard conditional upsertManyIf on PostgreSQL without losing concurrent initial updates (ASTRA-PKG-CORE-8)", async () => {
+    await closeDb();
+    await initPgliteTestDb();
+
+    // Two concurrent callers both expect the migration guard to be absent (null).
+    const [first, second] = await Promise.all([
+      Setting.upsertManyIf(
+        "pg-race-user",
+        { key: "migration_state", expected: null },
+        [
+          { key: "migration_state", value: "running" },
+          { key: "migration_owner", value: "process-a" }
+        ]
+      ),
+      Setting.upsertManyIf(
+        "pg-race-user",
+        { key: "migration_state", expected: null },
+        [
+          { key: "migration_state", value: "confirmed" },
+          { key: "migration_owner", value: "process-b" }
+        ]
+      )
+    ]);
+
+    expect([first, second].filter(Boolean)).toHaveLength(1);
+    const winnerState = first ? "running" : "confirmed";
+    const winnerOwner = first ? "process-a" : "process-b";
+    expect((await Setting.find("pg-race-user", "migration_state"))?.value).toBe(
+      winnerState
+    );
+    expect((await Setting.find("pg-race-user", "migration_owner"))?.value).toBe(
+      winnerOwner
+    );
+
+    // Absent guard when writes do not include the guard key itself:
+    expect(
+      await Setting.upsertManyIf(
+        "pg-race-user",
+        { key: "never_created", expected: null },
+        [{ key: "companion", value: "ok" }]
+      )
+    ).toBe(true);
+    expect((await Setting.find("pg-race-user", "companion"))?.value).toBe("ok");
+
+    // Non-absent guard fails when value does not match, succeeds when it matches:
+    expect(
+      await Setting.upsertManyIf(
+        "pg-race-user",
+        { key: "migration_state", expected: "stale" },
+        [{ key: "migration_state", value: "bad" }]
+      )
+    ).toBe(false);
+    expect(
+      await Setting.upsertManyIf(
+        "pg-race-user",
+        { key: "migration_state", expected: winnerState },
+        [{ key: "migration_state", value: "done" }]
+      )
+    ).toBe(true);
+    expect((await Setting.find("pg-race-user", "migration_state"))?.value).toBe(
+      "done"
+    );
+  }, 60_000);
+
+  it("acquires pg_advisory_xact_lock and uses ON CONFLICT DO NOTHING RETURNING on PostgreSQL absent-guard claims (ASTRA-PKG-CORE-8)", async () => {
+    const events: string[] = [];
+    const insertedKeys: string[] = [];
+    const fakeTable = {
+      user_id: "user_id",
+      key: "key",
+      value: "value",
+      id: "id"
+    };
+    const fakeTx = {
+      execute: vi.fn(async () => {
+        events.push("advisory_lock");
+      }),
+      select: vi.fn(() => ({
+        from: () => ({
+          where: () => ({
+            limit: () => ({
+              for: async (mode: string) => {
+                events.push(`select_for_${mode}`);
+                // Simulate another transaction inserting the guard row right after SELECT.
+                return [];
+              }
+            })
+          })
+        })
+      })),
+      insert: vi.fn(() => ({
+        values: (row: { key: string }) => {
+          insertedKeys.push(row.key);
+          return {
+            onConflictDoNothing: () => ({
+              returning: async () => {
+                events.push(`insert_do_nothing:${row.key}`);
+                // Conflict occurred — another writer won the race.
+                return [];
+              }
+            }),
+            onConflictDoUpdate: async () => {
+              events.push(`insert_do_update:${row.key}`);
+            }
+          };
+        }
+      }))
+    };
+
+    const getDbSpy = vi.spyOn(dbRuntime, "getDatabase").mockReturnValue({
+      dialect: "postgres",
+      schema: { appSettings: fakeTable },
+      db: {
+        transaction: async <T>(fn: (tx: typeof fakeTx) => Promise<T>) => fn(fakeTx)
+      }
+    } as unknown as ReturnType<typeof dbRuntime.getDatabase>);
+
+    try {
+      const committed = await Setting.upsertManyIf(
+        "u1",
+        { key: "guard_key", expected: null },
+        [
+          { key: "other_key", value: "should-not-write" },
+          { key: "guard_key", value: "v1" }
+        ]
+      );
+      expect(committed).toBe(false);
+      // Lock acquired before SELECT, guard claimed first via ON CONFLICT DO NOTHING,
+      // and companion write was never executed once claim failed.
+      expect(events).toEqual([
+        "advisory_lock",
+        "select_for_update",
+        "insert_do_nothing:guard_key"
+      ]);
+      expect(insertedKeys).toEqual(["guard_key"]);
+    } finally {
+      getDbSpy.mockRestore();
+    }
+  });
 });

@@ -11,6 +11,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
+#include <QSaveFile>
 #include <QSettings>
 #include <algorithm>
 #include <cmath>
@@ -243,8 +245,17 @@ void DocumentController::setFetchLatestCallback(FetchLatestCallback callback) {
 void DocumentController::handleExternalUpdate(
     const QString &updatedAt,
     const QString &markdown,
-    const QString &writerInstance) {
-    m_sync->handleExternalUpdate(updatedAt, markdown, writerInstance);
+    const QString &writerInstance,
+    std::optional<QString> contentHash) {
+    m_sync->handleExternalUpdate(updatedAt, markdown, writerInstance, std::move(contentHash));
+}
+
+void DocumentController::setExpectedContentHash(std::optional<QString> contentHash) {
+    m_sync->setContentHash(std::move(contentHash));
+}
+
+void DocumentController::clearDeferredProposals() {
+    m_deferredRestoringProposals.clear();
 }
 
 void DocumentController::flushAsync(FlushCompletion completion) {
@@ -458,6 +469,9 @@ void DocumentController::loadDocument(
     m_conflicts->clear();
     m_activeProposal.reset();
     m_queuedProposal.reset();
+    if (!m_restoring || idChanged) {
+        m_deferredRestoringProposals.clear();
+    }
     m_proposalReconcileStatus.clear();
     m_proposalDiff->clear();
 
@@ -512,20 +526,38 @@ bool DocumentController::loadLocalFile(const QString &filePath) {
     return true;
 }
 
-bool DocumentController::saveLocalFile(const QString &filePath) {
+bool DocumentController::exportLocalFile(const QString &filePath) {
     const QString content =
         m_viewMode == QLatin1StringView("markdown") ? m_sourceMarkdown : m_blocks->serialize();
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        return false;
-    }
     const QByteArray bytes = content.toUtf8();
-    if (file.write(bytes) != bytes.size()) {
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)) {
+        m_lastLocalSaveError = file.errorString();
         return false;
     }
-    file.close();
+    if (file.write(bytes) != bytes.size()) {
+        m_lastLocalSaveError = file.errorString();
+        file.cancelWriting();
+        return false;
+    }
+    if (!file.commit()) {
+        m_lastLocalSaveError = file.errorString();
+        return false;
+    }
+    m_lastLocalSaveError.clear();
+    return true;
+}
+
+bool DocumentController::saveLocalFile(const QString &filePath) {
+    if (!exportLocalFile(filePath)) {
+        return false;
+    }
 
     const QFileInfo info(filePath);
+    const QString absPath = info.absoluteFilePath();
+    const bool idChanged = m_documentId != absPath;
+    m_documentId = absPath;
+    m_sync->setDocumentId(absPath);
     setDocumentDirectory(info.absolutePath());
     setFileNameInternal(info.fileName());
     const QString updatedAt =
@@ -534,7 +566,60 @@ bool DocumentController::saveLocalFile(const QString &filePath) {
             : QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     m_blocks->markAllClean();
     m_sync->markClean(updatedAt, m_blocks->toBlockDocument());
+    if (idChanged) {
+        emit documentIdChanged();
+    }
     return true;
+}
+
+void DocumentController::setRestoring(bool restoring) {
+    if (m_restoring == restoring) {
+        return;
+    }
+    m_restoring = restoring;
+    m_blocks->setReadOnly(restoring);
+    emit restoringChanged();
+    if (!m_restoring && !m_deferredRestoringProposals.empty()) {
+        auto deferred = std::exchange(m_deferredRestoringProposals, {});
+        for (const auto &proposal : deferred) {
+            if (!proposal.assetId.isEmpty() && !m_documentId.isEmpty() &&
+                proposal.assetId != m_documentId) {
+                continue;
+            }
+            receiveProposal(
+                proposal.id,
+                proposal.assetId,
+                proposal.threadId,
+                proposal.turnId,
+                proposal.baseContent,
+                proposal.draftContent);
+        }
+    }
+}
+
+void DocumentController::setSupportedSaveAsFormats(const QStringList &formats) {
+    if (m_supportedSaveAsFormats == formats) {
+        return;
+    }
+    m_supportedSaveAsFormats = formats;
+    emit supportedSaveAsFormatsChanged();
+}
+
+void DocumentController::setSaveAsManaged(bool managed) {
+    if (m_saveAsManaged == managed) {
+        return;
+    }
+    m_saveAsManaged = managed;
+    emit saveAsManagedChanged();
+}
+
+void DocumentController::reportSaveAsFinished(
+    bool ok,
+    const QString &error,
+    bool overwriteRequired,
+    const QString &targetPath) {
+    m_saveAsAllowOverwrite = false;
+    emit saveAsFinished(ok, error, overwriteRequired, targetPath);
 }
 
 void DocumentController::setDocumentDirectory(const QString &directory) {
@@ -586,7 +671,7 @@ void DocumentController::setViewMode(const QString &mode) {
 }
 
 void DocumentController::setSourceMarkdown(const QString &markdown) {
-    if (m_sourceMarkdown == markdown) {
+    if (m_restoring || m_sourceMarkdown == markdown) {
         return;
     }
     pushHistoryCheckpoint(QStringLiteral("source"));
@@ -650,6 +735,9 @@ void DocumentController::setDirectApply(bool directApply) {
 }
 
 bool DocumentController::renameTitle(const QString &newTitle) {
+    if (m_restoring) {
+        return false;
+    }
     const QString committed = commitDocumentFilename(newTitle, m_extension);
     if (committed.isEmpty()) {
         return false;
@@ -663,6 +751,9 @@ bool DocumentController::renameTitle(const QString &newTitle) {
 }
 
 void DocumentController::undo() {
+    if (m_restoring) {
+        return;
+    }
     const auto restored = m_history.undo(captureSnapshot());
     if (!restored.has_value()) {
         return;
@@ -671,6 +762,9 @@ void DocumentController::undo() {
 }
 
 void DocumentController::redo() {
+    if (m_restoring) {
+        return;
+    }
     const auto restored = m_history.redo(captureSnapshot());
     if (!restored.has_value()) {
         return;
@@ -680,6 +774,16 @@ void DocumentController::redo() {
 
 void DocumentController::flush() {
     m_sync->flush();
+}
+
+void DocumentController::requestCloseFlush() {
+    QPointer<DocumentController> self(this);
+    flushAsync([self](bool ok, const QString &error) {
+        if (!self) {
+            return;
+        }
+        emit self->closeFlushFinished(ok, error);
+    });
 }
 
 void DocumentController::requestManualSnapshot() {
@@ -893,7 +997,7 @@ QString DocumentController::copyMultiBlockSelection() const {
 }
 
 void DocumentController::deleteMultiBlockSelection() {
-    if (!hasMultiBlockSelection()) {
+    if (m_restoring || !hasMultiBlockSelection()) {
         return;
     }
     const int count = m_blocks->count();
@@ -960,6 +1064,13 @@ void DocumentController::receiveProposal(
         proposedContent,
     };
 
+    if (m_restoring) {
+        // Defer incoming proposals (especially direct-apply) until snapshot
+        // restoration settles and loads the restored document.
+        m_deferredRestoringProposals.push_back(std::move(incoming));
+        return;
+    }
+
     if (m_directApply && !m_activeProposal.has_value()) {
         const QString current = m_blocks->serialize();
         const ProposalReconciliation rec =
@@ -1000,7 +1111,7 @@ void DocumentController::receiveProposal(
 }
 
 void DocumentController::setProposalDraft(const QString &text) {
-    if (!m_activeProposal.has_value() || m_activeProposal->draftContent == text) {
+    if (m_restoring || !m_activeProposal.has_value() || m_activeProposal->draftContent == text) {
         return;
     }
     m_activeProposal->draftContent = text;
@@ -1009,7 +1120,7 @@ void DocumentController::setProposalDraft(const QString &text) {
 }
 
 bool DocumentController::acceptProposal(bool forceOverwrite) {
-    if (!m_activeProposal.has_value()) {
+    if (m_restoring || !m_activeProposal.has_value()) {
         return false;
     }
     const QString current = m_blocks->serialize();
@@ -1056,7 +1167,7 @@ bool DocumentController::acceptProposal(bool forceOverwrite) {
 }
 
 void DocumentController::rejectProposal() {
-    if (!m_activeProposal.has_value()) {
+    if (m_restoring || !m_activeProposal.has_value()) {
         return;
     }
     m_activeProposal.reset();
@@ -1066,7 +1177,7 @@ void DocumentController::rejectProposal() {
 }
 
 void DocumentController::promoteQueuedProposal() {
-    if (!m_queuedProposal.has_value()) {
+    if (m_restoring || !m_queuedProposal.has_value()) {
         return;
     }
     m_activeProposal = std::move(m_queuedProposal);
@@ -1076,7 +1187,7 @@ void DocumentController::promoteQueuedProposal() {
 }
 
 void DocumentController::dismissQueuedProposal() {
-    if (!m_queuedProposal.has_value()) {
+    if (m_restoring || !m_queuedProposal.has_value()) {
         return;
     }
     m_queuedProposal.reset();
@@ -1084,6 +1195,9 @@ void DocumentController::dismissQueuedProposal() {
 }
 
 void DocumentController::revertChange(const QString &blockId) {
+    if (m_restoring) {
+        return;
+    }
     const auto change = m_changes->changeForBlock(blockId);
     if (!change.has_value()) {
         return;
@@ -1110,6 +1224,9 @@ void DocumentController::revertChange(const QString &blockId) {
 }
 
 void DocumentController::dismissChange(const QString &blockId) {
+    if (m_restoring) {
+        return;
+    }
     QVector<BlockChange> remaining;
     bool removed = false;
     for (const BlockChange &c : m_changes->rawChanges()) {
@@ -1127,7 +1244,7 @@ void DocumentController::dismissChange(const QString &blockId) {
 }
 
 void DocumentController::dismissAllChanges() {
-    if (m_changes->count() == 0) {
+    if (m_restoring || m_changes->count() == 0) {
         return;
     }
     m_changes->clear();
@@ -1135,6 +1252,9 @@ void DocumentController::dismissAllChanges() {
 }
 
 void DocumentController::acceptConflictIncoming(const QString &blockId) {
+    if (m_restoring) {
+        return;
+    }
     const auto conflict = m_conflicts->findConflict(blockId);
     if (!conflict.has_value()) {
         return;
@@ -1183,6 +1303,9 @@ void DocumentController::acceptConflictIncoming(const QString &blockId) {
 }
 
 void DocumentController::keepConflictDraft(const QString &blockId) {
+    if (m_restoring) {
+        return;
+    }
     m_conflicts->removeConflict(blockId);
 }
 
@@ -1300,6 +1423,9 @@ void DocumentController::applyAssistReply(const QString &rawReply) {
 }
 
 bool DocumentController::applyAssistReplacement(const QString &editedText) {
+    if (m_restoring) {
+        return false;
+    }
     if (hasMultiBlockSelection()) {
         const int count = m_blocks->count();
         if (count == 0) {
@@ -1373,7 +1499,9 @@ void DocumentController::setAssistError(const QString &error) {
 void DocumentController::requestSaveAs(
     const QString &format,
     const QString &directory,
-    const QString &name) {
+    const QString &name,
+    bool allowOverwrite) {
+    m_saveAsAllowOverwrite = allowOverwrite;
     emit saveAsRequested(format, directory, name);
 }
 

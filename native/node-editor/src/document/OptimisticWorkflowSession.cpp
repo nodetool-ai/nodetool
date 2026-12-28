@@ -1175,6 +1175,10 @@ struct OptimisticWorkflowSession::Impl final : std::enable_shared_from_this<Impl
             notifyState();
             return;
         }
+        if (inFlight_ && inFlight_->settledByFeed) {
+            inFlight_.reset();
+            retryInFlightAfterCatchUp_ = false;
+        }
         startCatchUp();
         pump();
         notifyState();
@@ -1289,6 +1293,20 @@ struct OptimisticWorkflowSession::Impl final : std::enable_shared_from_this<Impl
             if (err.code == nodetool::Errc::NotFound) {
                 enterDeletedState(err.message.empty() ? "The workflow was deleted on the server. Local edits are preserved."
                                                       : err.message);
+                return;
+            }
+
+            if (inFlight_->settledByFeed) {
+                // Feed self-echo already confirmed this mutation and committed its mirror.
+                // Release inFlight_, reconcile authoritative history via catch-up, and resume.
+                inFlight_.reset();
+                retryInFlightAfterCatchUp_ = false;
+                offlineError_ = false;
+                lastError_.clear();
+                startCatchUp();
+                if (!destroyed_) {
+                    notifyState();
+                }
                 return;
             }
 

@@ -134,6 +134,28 @@ describe("S3StorageAdapter retrieve", () => {
     expect(await adapter.retrieve("file:///x")).toBeNull();
     expect(await adapter.retrieve("s3://b/")).toBeNull();
   });
+
+  it("retrieveStrict returns null only on missing object and throws on storage errors", async () => {
+    const client = makeClient();
+    const adapter = new S3StorageAdapter({ bucket: "b", client });
+    await adapter.store("present.bin", new Uint8Array([4, 5]));
+    expect(await adapter.retrieveStrict("s3://b/present.bin")).toEqual(
+      new Uint8Array([4, 5])
+    );
+    expect(await adapter.retrieveStrict("s3://b/missing.bin")).toBeNull();
+
+    const failing = new S3StorageAdapter({
+      bucket: "b",
+      client: makeClient({
+        getObject: vi.fn(async () => {
+          throw new S3Error("ServiceUnavailable", "transient outage", 503);
+        })
+      })
+    });
+    await expect(failing.retrieveStrict("s3://b/present.bin")).rejects.toThrow(
+      /transient outage/
+    );
+  });
 });
 
 describe("S3StorageAdapter exists", () => {
@@ -309,6 +331,38 @@ describe("S3StorageAdapter list", () => {
     const adapter = new S3StorageAdapter({ bucket: "b", client });
     await adapter.list("dir");
     expect(client.listObjectsV2).toHaveBeenCalledWith({ bucket: "b", prefix: "dir" });
+  });
+
+  it("preserves an explicit trailing slash on flat listings so sibling prefixes do not leak (ASTRA-PKG-CORE-1)", async () => {
+    const store = new Map<string, Uint8Array>([
+      ["art/image.png", new Uint8Array([1])],
+      ["artwork/image.png", new Uint8Array([2])],
+      ["art-backup.zip", new Uint8Array([3])],
+      ["runs/r1/art/image.png", new Uint8Array([4])],
+      ["runs/r1/artwork/image.png", new Uint8Array([5])],
+      ["runs/r1/art-backup.zip", new Uint8Array([6])]
+    ]);
+    const listObjectsV2 = vi.fn(async (input: { prefix?: string }) => ({
+      contents: [...store.entries()]
+        .filter(([key]) => !input.prefix || key.startsWith(input.prefix))
+        .map(([key, body]) => ({ key, size: body.byteLength })),
+      commonPrefixes: [],
+      isTruncated: false
+    }));
+    const client = makeClient({ listObjectsV2 });
+
+    const rootAdapter = new S3StorageAdapter({ bucket: "b", client });
+    const rootListing = await rootAdapter.list("art/");
+    expect(listObjectsV2).toHaveBeenLastCalledWith({ bucket: "b", prefix: "art/" });
+    expect(rootListing.entries.map((e) => e.key)).toEqual(["art/image.png"]);
+
+    const prefixedAdapter = new S3StorageAdapter({ bucket: "b", prefix: "runs/r1", client });
+    const prefixedListing = await prefixedAdapter.list("art/");
+    expect(listObjectsV2).toHaveBeenLastCalledWith({
+      bucket: "b",
+      prefix: "runs/r1/art/"
+    });
+    expect(prefixedListing.entries.map((e) => e.key)).toEqual(["art/image.png"]);
   });
 
   it("lists root for '' and '/' without an adapter prefix", async () => {

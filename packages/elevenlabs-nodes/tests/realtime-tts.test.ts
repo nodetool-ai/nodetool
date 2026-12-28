@@ -118,7 +118,11 @@ vi.mock("ws", () => ({
   WebSocket: MockWebSocket
 }));
 
-import { RealtimeTextToSpeechNode } from "../src/nodes/realtime-tts.js";
+import {
+  RealtimeTextToSpeechNode,
+  TTS_CONNECT_TIMEOUT_MS,
+  TTS_FINALIZE_TIMEOUT_MS
+} from "../src/nodes/realtime-tts.js";
 
 describe("RealtimeTextToSpeechNode", () => {
   const originalApiKey = process.env.ELEVENLABS_API_KEY;
@@ -601,5 +605,194 @@ describe("RealtimeTextToSpeechNode", () => {
         }
       )
     ).rejects.toThrow("closed before opening (code 1006: connection reset)");
+  });
+
+  it("aborts during handshake, streaming, or finalization when context.signal aborts", async () => {
+    // 1. Abort while waiting for handshake open.
+    mockConfig.onConstruct = () => {
+      // Never emit open.
+    };
+    const connectAbort = new AbortController();
+    const node = new RealtimeTextToSpeechNode();
+    const connectRun = node.run(
+      {
+        async *any() {},
+        async *stream() {},
+        async first() {
+          return undefined;
+        }
+      },
+      {
+        async emit() {},
+        complete() {}
+      },
+      { signal: connectAbort.signal, getSecret: async () => "test-key" } as never
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    connectAbort.abort(new Error("user cancelled connect"));
+    await expect(connectRun).rejects.toThrow("user cancelled connect");
+    expect(wsInstances[0].terminatedCount + wsInstances[0].closedCount).toBeGreaterThan(0);
+
+    // 2. Abort while waiting for finalization (isFinal never arrives).
+    wsInstances.length = 0;
+    mockConfig.onConstruct = undefined;
+    mockConfig.onSend = (_ws, parsed) => parsed.text === "";
+    const finalizeAbort = new AbortController();
+    const finalizeRun = node.run(
+      {
+        async *any() {
+          yield ["chunk", { content: "hi", done: false }] as [string, unknown];
+          yield ["chunk", { content: "", done: true }] as [string, unknown];
+        },
+        async *stream() {},
+        async first() {
+          return undefined;
+        }
+      },
+      {
+        async emit() {},
+        complete() {}
+      },
+      { signal: finalizeAbort.signal, getSecret: async () => "test-key" } as never
+    );
+    await new Promise((r) => setTimeout(r, 15));
+    finalizeAbort.abort(new Error("user cancelled finalize"));
+    await expect(finalizeRun).rejects.toThrow("user cancelled finalize");
+    expect(wsInstances[0].closedCount + wsInstances[0].terminatedCount).toBeGreaterThan(0);
+  });
+
+  it("times out bounded handshake and finalization waits when provider stalls", async () => {
+    vi.useFakeTimers();
+    try {
+      // 1. Handshake never opens.
+      mockConfig.onConstruct = () => {};
+      const node = new RealtimeTextToSpeechNode();
+      const connectRun = node.run(
+        {
+          async *any() {},
+          async *stream() {},
+          async first() {
+            return undefined;
+          }
+        },
+        {
+          async emit() {},
+          complete() {}
+        }
+      );
+      let connectErr: unknown;
+      const connectSettled = connectRun.catch((err: unknown) => {
+        connectErr = err;
+      });
+      await vi.advanceTimersByTimeAsync(TTS_CONNECT_TIMEOUT_MS + 100);
+      await connectSettled;
+      expect(connectErr).toBeInstanceOf(Error);
+      expect((connectErr as Error).message).toMatch(/timed out while connecting/i);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // 2. Provider opens but never sends isFinal after EOS.
+      wsInstances.length = 0;
+      mockConfig.onConstruct = undefined;
+      mockConfig.onSend = (_ws, parsed) => parsed.text === "";
+      const finalizeRun = node.run(
+        {
+          async *any() {
+            yield ["chunk", { content: "hi", done: false }] as [string, unknown];
+            yield ["chunk", { content: "", done: true }] as [string, unknown];
+          },
+          async *stream() {},
+          async first() {
+            return undefined;
+          }
+        },
+        {
+          async emit() {},
+          complete() {}
+        }
+      );
+      let finalizeErr: unknown;
+      const finalizeSettled = finalizeRun.catch((err: unknown) => {
+        finalizeErr = err;
+      });
+      await vi.advanceTimersByTimeAsync(TTS_FINALIZE_TIMEOUT_MS + 500);
+      await finalizeSettled;
+      expect(finalizeErr).toBeInstanceOf(Error);
+      expect((finalizeErr as Error).message).toMatch(/timed out waiting for final audio/i);
+      expect(wsInstances[0].closedCount).toBeGreaterThan(0);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ASTRA-R2-PKG-17: rejects when WebSocket closes with code 1000 without emitting isFinal", async () => {
+    mockConfig.onSend = (ws, parsed) => {
+      if (parsed.text === "") {
+        setTimeout(() => {
+          ws.readyState = MockWebSocket.CLOSED;
+          ws.emit("close", 1000, Buffer.from(""));
+        }, 0);
+        return true;
+      }
+      return false;
+    };
+
+    const node = new RealtimeTextToSpeechNode();
+    const emitted: Array<Record<string, unknown>> = [];
+
+    await expect(
+      node.run(
+        {
+          async *any() {
+            yield ["chunk", { content: "hello", done: false }] as [string, unknown];
+            yield ["chunk", { content: "", done: true }] as [string, unknown];
+          },
+          async *stream() {},
+          async first() {
+            return undefined;
+          }
+        },
+        {
+          async emit(_slot: string, value: unknown) {
+            emitted.push(value as Record<string, unknown>);
+          },
+          complete() {}
+        }
+      )
+    ).rejects.toThrow(/closed before final audio chunk was received/i);
+    expect(emitted.some((c) => c.done === true)).toBe(false);
+  });
+
+  it("ASTRA-R2-PKG-18: handles long streaming input without retaining per-chunk stop handlers", async () => {
+    const node = new RealtimeTextToSpeechNode();
+    const emitted: Array<Record<string, unknown>> = [];
+    const totalChunks = 500;
+
+    await node.run(
+      {
+        async *any() {
+          for (let i = 0; i < totalChunks; i++) {
+            yield ["chunk", { content: `word${i}`, done: false }] as [string, unknown];
+          }
+          yield ["chunk", { content: "", done: true }] as [string, unknown];
+        },
+        async *stream() {},
+        async first() {
+          return undefined;
+        }
+      },
+      {
+        async emit(_slot: string, value: unknown) {
+          emitted.push(value as Record<string, unknown>);
+        },
+        complete() {}
+      }
+    );
+
+    expect(sentMessages.filter((m) => String(m.text ?? "").startsWith("word"))).toHaveLength(
+      totalChunks
+    );
+    expect(emitted.some((c) => c.done === true)).toBe(true);
   });
 });

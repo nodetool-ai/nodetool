@@ -36,7 +36,7 @@ export async function autosaveIfDirty(
     if (!before.workflowIsDirty) {
       return undefined;
     }
-    const { nodes, edges } = before;
+    const { nodes, edges, links, editGeneration } = before;
     const workflow = before.getWorkflow();
     const result = await triggerAutosaveForWorkflow(
       workflowId,
@@ -50,7 +50,12 @@ export async function autosaveIfDirty(
 
     const after = nodeStore.getState();
     after.setWorkflowUpdatedAt(result.updatedAt, result.etag);
-    if (after.nodes === nodes && after.edges === edges) {
+    if (
+      after.editGeneration === editGeneration &&
+      after.nodes === nodes &&
+      after.edges === edges &&
+      after.links === links
+    ) {
       after.setWorkflowDirty(false);
     }
     return result.etag;

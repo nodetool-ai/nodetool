@@ -613,7 +613,14 @@ export function chatModelInterfaces(): ChatModelInterfaces {
       });
       return chatMessageRecord(created);
     },
-    createCompactionRecord: async ({ userId, threadId, content, tools, createdAt }) => {
+    createCompactionRecord: async ({
+      userId,
+      threadId,
+      content,
+      tools,
+      createdAt,
+      summarizedThroughId
+    }) => {
       await requireOwnThread(userId, threadId);
       const created = await Message.create<Message>({
         thread_id: threadId,
@@ -622,6 +629,9 @@ export function chatModelInterfaces(): ChatModelInterfaces {
         execution_event_type: COMPACTION_EVENT_TYPE,
         content,
         tools,
+        ...(summarizedThroughId !== undefined && {
+          name: `compaction:through:${summarizedThroughId}`
+        }),
         ...(createdAt !== undefined && { created_at: createdAt })
       });
       return chatMessageRecord(created);

@@ -10,6 +10,30 @@ Ui.Dialog {
 
     required property DocumentController controller
     property string format: "md"
+    property string statusError: ""
+    property bool overwritePending: false
+    property string overwriteTargetPath: ""
+
+    readonly property var availableFormatOptions: {
+        const all = [
+            { label: qsTr("Markdown (.md)"), value: "md" },
+            { label: qsTr("Plain Text (.txt)"), value: "txt" },
+            { label: qsTr("HTML (.html)"), value: "html" },
+            { label: qsTr("PDF (.pdf)"), value: "pdf" },
+            { label: qsTr("Google Doc"), value: "google_doc" }
+        ]
+        const supported = root.controller.supportedSaveAsFormats
+        if (!supported || supported.length === 0) {
+            return all
+        }
+        const filtered = []
+        for (let i = 0; i < all.length; ++i) {
+            if (supported.indexOf(all[i].value) >= 0) {
+                filtered.push(all[i])
+            }
+        }
+        return filtered.length > 0 ? filtered : all
+    }
 
     readonly property string formatExtension: {
         if (root.format === "txt") return ".txt"
@@ -22,8 +46,16 @@ Ui.Dialog {
     title: qsTr("Save document as")
     width: Ui.Metrics.dialogCompactWidth
 
+    function resetStatus(): void {
+        root.statusError = ""
+        root.overwritePending = false
+        root.overwriteTargetPath = ""
+    }
+
     function openWithDefaults(): void {
-        root.format = "md"
+        root.resetStatus()
+        const opts = root.availableFormatOptions
+        root.format = opts.length > 0 ? opts[0].value : "md"
         nameField.value = root.controller.title
         nameField.text = root.controller.title
         dirField.value = root.controller.documentDirectory
@@ -38,8 +70,29 @@ Ui.Dialog {
         if (cleanName === "") {
             return
         }
-        root.controller.requestSaveAs(root.format, dirField.text.trim(), cleanName)
-        root.close()
+        const allowOverwrite = root.overwritePending
+        root.resetStatus()
+        root.controller.requestSaveAs(root.format, dirField.text.trim(), cleanName, allowOverwrite)
+        if (!root.controller.saveAsManaged) {
+            root.close()
+        }
+    }
+
+    Connections {
+        target: root.controller
+        function onSaveAsFinished(ok: bool, error: string, overwriteRequired: bool, targetPath: string): void {
+            if (!root.opened) {
+                return
+            }
+            if (ok) {
+                root.resetStatus()
+                root.close()
+                return
+            }
+            root.overwritePending = overwriteRequired
+            root.overwriteTargetPath = targetPath
+            root.statusError = error !== "" ? error : qsTr("Could not save document.")
+        }
     }
 
     contentItem: ColumnLayout {
@@ -61,14 +114,11 @@ Ui.Dialog {
                 Layout.fillWidth: true
                 accessibleName: qsTr("Export format")
                 value: root.format
-                options: [
-                    { label: qsTr("Markdown (.md)"), value: "md" },
-                    { label: qsTr("Plain Text (.txt)"), value: "txt" },
-                    { label: qsTr("HTML (.html)"), value: "html" },
-                    { label: qsTr("PDF (.pdf)"), value: "pdf" },
-                    { label: qsTr("Google Doc"), value: "google_doc" }
-                ]
-                onValueCommitted: v => { root.format = String(v) }
+                options: root.availableFormatOptions
+                onValueCommitted: v => {
+                    root.format = String(v)
+                    root.resetStatus()
+                }
             }
         }
 
@@ -90,6 +140,7 @@ Ui.Dialog {
                 placeholderText: qsTr("document")
                 accessibleName: qsTr("Save as file name")
                 handleReturn: true
+                onTextEdited: root.resetStatus()
                 onAccepted: root.submitSaveAs()
             }
         }
@@ -112,8 +163,17 @@ Ui.Dialog {
                 placeholderText: qsTr("/path/to/folder")
                 accessibleName: qsTr("Destination directory")
                 handleReturn: true
+                onTextEdited: root.resetStatus()
                 onAccepted: root.submitSaveAs()
             }
+        }
+
+        Ui.Banner {
+            objectName: "saveAsStatusBanner"
+            visible: root.statusError !== ""
+            Layout.fillWidth: true
+            status: root.overwritePending ? Ui.Status.Warning : Ui.Status.Error
+            message: root.statusError
         }
 
         RowLayout {
@@ -130,8 +190,8 @@ Ui.Dialog {
 
             Ui.EditorButton {
                 objectName: "saveAsConfirmButton"
-                variant: Ui.EditorButton.Primary
-                text: qsTr("Save")
+                variant: root.overwritePending ? Ui.EditorButton.Destructive : Ui.EditorButton.Primary
+                text: root.overwritePending ? qsTr("Replace") : qsTr("Save")
                 enabled: nameField.text.trim() !== ""
                 onClicked: root.submitSaveAs()
             }

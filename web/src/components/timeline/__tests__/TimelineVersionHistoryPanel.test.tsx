@@ -13,7 +13,10 @@ import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import TimelineVersionHistoryPanel from "../TimelineVersionHistoryPanel";
 import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+import {
+  getTimelineTemporal,
+  useTimelineStore
+} from "../../../stores/timeline/TimelineStore";
 import { registerTimelineSaver } from "../../../stores/timeline/timelineSaveRegistry";
 
 const createVersion = jest.fn();
@@ -243,5 +246,78 @@ describe("TimelineVersionHistoryPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(deleteVersion).toHaveBeenCalledWith(1));
+  });
+
+  it("ASTRA-WEB-UI-6: preserves intervening edits and undo history if the timeline is edited while restore is pending", async () => {
+    const user = userEvent.setup();
+    let resolveRestore!: (seq: typeof restoredSequence) => void;
+    restoreVersion.mockImplementation(
+      () =>
+        new Promise<typeof restoredSequence>((resolve) => {
+          resolveRestore = resolve;
+        })
+    );
+
+    // Seed initial timeline state before restoring.
+    useTimelineStore.getState().loadSequence({
+      id: "t-1",
+      projectId: "p-1",
+      name: "seq",
+      fps: 30,
+      width: 1920,
+      height: 1080,
+      durationMs: 4000,
+      tracks: [
+        {
+          id: "track-initial",
+          name: "Initial",
+          type: "video",
+          index: 0,
+          visible: true,
+          locked: false
+        }
+      ],
+      clips: [],
+      markers: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-10T00:00:00.000Z"
+    });
+    getTimelineTemporal().clear();
+
+    renderPanel();
+    await user.click(screen.getByRole("button", { name: "Restore version 2" }));
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(restoreVersion).toHaveBeenCalledWith(2));
+
+    // User makes a tracked edit while the restore request is still in flight.
+    useTimelineStore.getState().addMarker({
+      timeMs: 1000,
+      label: "Keep me",
+      color: "#ff0000"
+    });
+    expect(useTimelineStore.getState().markers).toHaveLength(1);
+    const pastLengthBeforeResolve =
+      getTimelineTemporal().pastStates.length;
+    expect(pastLengthBeforeResolve).toBeGreaterThan(0);
+
+    // Restore response arrives: intervening edit and undo history must NOT be wiped.
+    resolveRestore(restoredSequence);
+
+    expect(
+      await screen.findByText(/edits were made while restoring v2/i)
+    ).toBeInTheDocument();
+    expect(useTimelineStore.getState().markers.map((m) => m.label)).toEqual([
+      "Keep me"
+    ]);
+    expect(getTimelineTemporal().pastStates.length).toBe(
+      pastLengthBeforeResolve
+    );
+
+    // Explicit user action can still apply the restored version when desired.
+    await user.click(await screen.findByRole("button", { name: "Apply v2" }));
+    expect(useTimelineStore.getState().tracks.map((t) => t.id)).toEqual([
+      "track-restored"
+    ]);
+    expect(useTimelineStore.getState().markers).toEqual([]);
   });
 });

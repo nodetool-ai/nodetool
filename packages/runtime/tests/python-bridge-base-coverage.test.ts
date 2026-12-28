@@ -10,7 +10,7 @@
  * bookkeeping — with zero I/O and full determinism.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 
 import {
   BRIDGE_PROTOCOL_VERSION,
@@ -218,12 +218,115 @@ describe("PythonBridgeBase — connection lifecycle", () => {
     expect(connectSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("ensureConnected() short-circuits when already connected", async () => {
+  it("ensureConnected() short-circuits when already connected and discovered", async () => {
     const bridge = makeBridge();
-    (bridge as unknown as { _connected: boolean })._connected = true;
+    await connectBridge(bridge);
     const connectSpy = vi.spyOn(bridge, "connect");
     await bridge.ensureConnected();
     expect(connectSpy).not.toHaveBeenCalled();
+  });
+
+  it("ensureConnected() does not resolve early for concurrent callers between transport open and discovery (ASTRA-PKG-CORE-9)", async () => {
+    const bridge = makeBridge();
+    let discoverRequestId: string | null = null;
+    bridge.responder = (msg) => {
+      if (msg.type === "discover") {
+        // Hold discovery open without responding yet.
+        discoverRequestId = msg.request_id as string;
+      } else if (msg.type === "worker.status") {
+        bridge.handle({
+          type: "result",
+          request_id: msg.request_id,
+          data: { protocol_version: BRIDGE_PROTOCOL_VERSION }
+        });
+      }
+    };
+
+    const first = bridge.ensureConnected();
+    // Wait a microtask so _openTransport() has set _connected = true and sent discover.
+    await Promise.resolve();
+    expect(discoverRequestId).not.toBeNull();
+    // Transport is open, but discovery has not completed so isConnected must be false.
+    expect(bridge.isConnected).toBe(false);
+
+    let secondResolved = false;
+    const second = bridge.ensureConnected().then(() => {
+      secondResolved = true;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(secondResolved).toBe(false);
+
+    // Completing discovery unblocks both callers with populated node metadata.
+    bridge.handle({
+      type: "discover",
+      request_id: discoverRequestId,
+      data: {
+        nodes: [
+          {
+            node_type: "python.Example",
+            title: "Example",
+            description: "",
+            properties: [],
+            outputs: [],
+            required_settings: []
+          }
+        ],
+        protocol_version: BRIDGE_PROTOCOL_VERSION
+      }
+    });
+
+    await Promise.all([first, second]);
+    expect(secondResolved).toBe(true);
+    expect(bridge.isConnected).toBe(true);
+    expect(bridge.hasNodeType("python.Example")).toBe(true);
+    expect(bridge.openCalls).toBe(1);
+  });
+
+  it("closes the transport on discovery timeout and allows a subsequent ensureConnected() to retry discovery (ASTRA-PKG-CORE-9)", async () => {
+    const bridge = makeBridge({ statusTimeoutMs: 30 });
+    // First attempt: transport opens, discover never answers -> timeout.
+    bridge.responder = null;
+    await expect(bridge.ensureConnected()).rejects.toThrow(
+      /discover timed out/i
+    );
+    expect(bridge.closed).toBe(true);
+    expect(bridge.isConnected).toBe(false);
+
+    // Second attempt: worker answers discover + status -> ensureConnected retries cleanly.
+    bridge.closed = false;
+    bridge.responder = (msg) => {
+      if (msg.type === "discover") {
+        bridge.handle({
+          type: "discover",
+          request_id: msg.request_id,
+          data: {
+            nodes: [
+              {
+                node_type: "python.Recovered",
+                title: "Recovered",
+                description: "",
+                properties: [],
+                outputs: [],
+                required_settings: []
+              }
+            ],
+            protocol_version: BRIDGE_PROTOCOL_VERSION
+          }
+        });
+      } else if (msg.type === "worker.status") {
+        bridge.handle({
+          type: "result",
+          request_id: msg.request_id,
+          data: { protocol_version: BRIDGE_PROTOCOL_VERSION }
+        });
+      }
+    };
+
+    await bridge.ensureConnected();
+    expect(bridge.openCalls).toBe(2);
+    expect(bridge.isConnected).toBe(true);
+    expect(bridge.hasNodeType("python.Recovered")).toBe(true);
   });
 
   it("ensureConnected() clears the cached promise on failure so a retry can connect", async () => {

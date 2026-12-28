@@ -121,6 +121,30 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     return this._store.delete(key);
   }
 
+  async deleteIfMatch(
+    uri: string,
+    expected: { bytes: Uint8Array; modifiedAt?: number }
+  ): Promise<"deleted" | "mismatch" | "missing"> {
+    if (!uri.startsWith("memory://")) return "missing";
+    const key = uri.slice("memory://".length);
+    const entry = this._store.get(key);
+    if (!entry) return "missing";
+    if (
+      expected.modifiedAt !== undefined &&
+      entry.modifiedAt !== expected.modifiedAt
+    ) {
+      return "mismatch";
+    }
+    if (entry.data.byteLength !== expected.bytes.byteLength) {
+      return "mismatch";
+    }
+    for (let i = 0; i < entry.data.byteLength; i++) {
+      if (entry.data[i] !== expected.bytes[i]) return "mismatch";
+    }
+    this._store.delete(key);
+    return "deleted";
+  }
+
   /** The store is in memory, so a lookup cannot fail. */
   statStrict(uri: string): Promise<StorageStat | null> {
     return this.stat(uri);

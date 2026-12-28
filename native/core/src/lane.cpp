@@ -17,7 +17,8 @@ ThreadRole detail::threadRole() noexcept { return role; }
 
 // Thread-safe. mutex guards queues, active jobs, stopping, exited and shuttingDown.
 // shutdownDone serializes joining without std::timed_mutex (whose pthread_mutex_clocklock
-// is unintercepted by TSan on glibc/libstdc++). Workers own state independently of the facade.
+// is unintercepted by TSan on glibc/libstdc++). Workers own State independently of the facade;
+// joinable thread handles live in Lane::Handles so no ownership cycle exists.
 struct Lane::State {
     std::mutex mutex;
     std::condition_variable changed;
@@ -26,21 +27,60 @@ struct Lane::State {
     // The executing worker and stop() independently retain each active job.
     std::array<std::deque<std::shared_ptr<detail::LaneJob>>, 3> queues;
     std::vector<std::shared_ptr<detail::LaneJob>> active;
-    std::vector<std::jthread> threads;
-    // Off-caller cancellation thread used by shutdown() so blocking stop_callbacks cannot defeat deadline.
-    std::jthread cancelThread;
     std::size_t depth = 0;
+    unsigned threadCount = 0;
     unsigned busy = 0;
     unsigned exited = 0;
     bool stopping = false;
     bool shuttingDown = false;
     bool cancelPending = false;
-    // Intentional retention on TimedOut: no detached thread or static registry.
-    // A shutdown retry breaks this pin only after every worker has exited.
-    std::shared_ptr<State> retained;
+    // Constructed as the first thread_local on each lane worker / cancel thread before any user
+    // code runs, so C++ reverse-order thread_local destruction invokes ~ExitNotifier() only
+    // after every user thread_local destructor on that thread has finished, without holding
+    // state->mutex across blocking thread_local destructors.
+    // Thread-local to a single worker or cancel thread; accesses shared State under state->mutex.
+    struct ExitNotifier {
+        // Shared with Lane and other workers because the thread may outlive the Lane facade.
+        std::shared_ptr<State> state;
+        bool isCancelThread = false;
+
+        ExitNotifier() = default;
+        ExitNotifier(const ExitNotifier&) = delete;
+        ExitNotifier& operator=(const ExitNotifier&) = delete;
+        ExitNotifier(ExitNotifier&&) = delete;
+        ExitNotifier& operator=(ExitNotifier&&) = delete;
+
+        void arm(std::shared_ptr<State> s, bool cancel) noexcept {
+            state = std::move(s);
+            isCancelThread = cancel;
+        }
+
+        ~ExitNotifier() {
+            if (!state) return;
+            auto s = std::move(state);
+            {
+                std::lock_guard lock(s->mutex);
+                if (isCancelThread) {
+                    s->cancelPending = false;
+                } else {
+                    ++s->exited;
+                }
+            }
+            s->ended.notify_all();
+        }
+    };
+};
+
+// Owned exclusively by Lane (or transferred to the final-timeout cleanup thread).
+// Touched only by construction, serialized shutdown(), or final destruction.
+struct Lane::Handles {
+    std::vector<std::jthread> threads;
+    // Off-caller cancellation thread used by shutdown() so blocking stop_callbacks cannot defeat deadline.
+    std::jthread cancelThread;
 };
 
 namespace {
+
 std::vector<std::shared_ptr<detail::LaneJob>> collectJobsForStopLocked(
     std::array<std::deque<std::shared_ptr<detail::LaneJob>>, 3>& queues,
     std::vector<std::shared_ptr<detail::LaneJob>>& active,
@@ -71,16 +111,23 @@ void cancelJobsNoThrow(std::vector<std::shared_ptr<detail::LaneJob>>& jobs) noex
 }
 } // namespace
 
-Lane::Lane(unsigned threads) : Lane(SpawnerKey{}, threads, {}) {}
+Lane::Lane(unsigned threads) : Lane(SpawnerKey{}, threads, {}, {}) {}
 
-Lane::Lane(SpawnerKey, unsigned threads, std::function<std::jthread(std::function<void()>)> spawner)
-    : m_state(std::make_shared<State>()) {
+Lane::Lane(SpawnerKey, unsigned threads,
+           std::function<std::jthread(std::function<void()>)> spawner,
+           std::function<void(std::function<void()>)> cleanupSpawner)
+    : m_state(std::make_shared<State>()),
+      m_handles(std::make_unique<Handles>()),
+      m_cleanupSpawner(std::move(cleanupSpawner)) {
     threads = std::max(1U, threads);
+    m_state->threadCount = threads;
     m_state->active.resize(threads);
-    m_state->threads.reserve(threads);
+    m_handles->threads.reserve(threads);
     try {
         for (unsigned index = 0; index < threads; ++index) {
             auto worker = [state = m_state, index, threads] {
+                thread_local State::ExitNotifier exitNotifier;
+                exitNotifier.arm(state, false);
                 setThreadRole(ThreadRole::HostLane);
                 std::unique_lock lock(state->mutex);
                 for (;;) {
@@ -114,13 +161,13 @@ Lane::Lane(SpawnerKey, unsigned threads, std::function<std::jthread(std::functio
                     state->changed.notify_all();
                     lock.lock();
                 }
-                ++state->exited;
-                std::notify_all_at_thread_exit(state->ended, std::move(lock));
+                // Release lock before returning; exitNotifier increments state->exited and
+                // notifies state->ended after all user thread_local destructors complete.
             };
             if (spawner) {
-                m_state->threads.push_back(spawner(std::move(worker)));
+                m_handles->threads.push_back(spawner(std::move(worker)));
             } else {
-                m_state->threads.emplace_back(std::move(worker));
+                m_handles->threads.emplace_back(std::move(worker));
             }
         }
     } catch (...) {
@@ -129,27 +176,88 @@ Lane::Lane(SpawnerKey, unsigned threads, std::function<std::jthread(std::functio
             m_state->stopping = true;
         }
         m_state->changed.notify_all();
-        for (auto& thread : m_state->threads) {
+        for (auto& thread : m_handles->threads) {
             if (thread.joinable()) thread.join();
         }
-        m_state->threads.clear();
+        m_handles->threads.clear();
         throw;
     }
 }
 
 std::unique_ptr<Lane> detail::makeLaneWithSpawner(
-    unsigned threads, std::function<std::jthread(std::function<void()>)> spawner) {
-    return std::make_unique<Lane>(Lane::SpawnerKey{}, threads, std::move(spawner));
+    unsigned threads,
+    std::function<std::jthread(std::function<void()>)> spawner,
+    std::function<void(std::function<void()>)> cleanupSpawner) {
+    return std::make_unique<Lane>(Lane::SpawnerKey{}, threads, std::move(spawner), std::move(cleanupSpawner));
 }
 
 Lane::~Lane() {
-    // Idle workers exit at once. A job still running after the T10 bound keeps
-    // its state retained, as a timed-out shutdown does.
-    try { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(20)); }
-    catch (...) {
-        // Even an allocation failure during stop must retain running thread objects.
-        std::lock_guard lock(m_state->mutex);
-        m_state->retained = m_state;
+    // Idle workers exit at once. If any worker or cancelThread is still running after
+    // the T10 bound, transfer the thread handles and state to a cleanup thread that
+    // joins them once execution ends so no ownership cycle retains lane resources.
+    ShutdownStatus status = ShutdownStatus::TimedOut;
+    try {
+        status = shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(20));
+    } catch (...) {
+        status = ShutdownStatus::TimedOut;
+    }
+    if (status == ShutdownStatus::Complete || !m_handles) return;
+
+    bool anyJoinable = m_handles->cancelThread.joinable();
+    for (const auto& thread : m_handles->threads) {
+        if (thread.joinable()) {
+            anyJoinable = true;
+            break;
+        }
+    }
+    if (!anyJoinable) return;
+
+    // Shared between ~Lane() and the prospective cleanup thread solely until thread
+    // construction succeeds, so the catch block still owns Handles and can detach all
+    // joinable threads without blocking if std::thread construction throws.
+    struct CleanupPayload {
+        std::shared_ptr<State> state;
+        std::unique_ptr<Handles> handles;
+    };
+    std::shared_ptr<CleanupPayload> payload;
+    try {
+        payload = std::make_shared<CleanupPayload>(CleanupPayload{m_state, std::move(m_handles)});
+        auto cleanupBody = [payload]() mutable {
+            {
+                std::unique_lock lock(payload->state->mutex);
+                payload->state->ended.wait(lock, [&] {
+                    return payload->state->exited == payload->state->threadCount && !payload->state->cancelPending;
+                });
+            }
+            for (auto& thread : payload->handles->threads) {
+                if (thread.joinable()) thread.join();
+            }
+            if (payload->handles->cancelThread.joinable()) payload->handles->cancelThread.join();
+            // Handles and State destroy here once every worker and cancel thread has joined.
+            payload.reset();
+        };
+        if (m_cleanupSpawner) {
+            m_cleanupSpawner(std::move(cleanupBody));
+        } else {
+            std::thread(std::move(cleanupBody)).detach();
+        }
+        payload.reset();
+        m_state.reset();
+    } catch (...) {
+        // Last-resort fallback if the OS cannot spawn the cleanup thread (or payload
+        // allocation failed): detach joinable threads before releasing Handles so ~jthread
+        // never blocks past the destructor bound or self-joins; each running thread retains
+        // its own shared_ptr<State> in ThreadExitNotifier until exit.
+        Handles* handlesToDetach = payload ? payload->handles.get() : m_handles.get();
+        if (handlesToDetach) {
+            for (auto& thread : handlesToDetach->threads) {
+                if (thread.joinable()) thread.detach();
+            }
+            if (handlesToDetach->cancelThread.joinable()) handlesToDetach->cancelThread.detach();
+        }
+        payload.reset();
+        m_handles.reset();
+        m_state.reset();
     }
 }
 
@@ -217,7 +325,6 @@ ShutdownStatus Lane::shutdown(std::chrono::steady_clock::time_point deadline) {
     const auto waitDeadline = deadline - reserve;
     std::unique_lock lock(m_state->mutex);
     if (!m_state->shutdownDone.wait_until(lock, waitDeadline, [&] { return !m_state->shuttingDown; })) {
-        m_state->retained = m_state;
         return ShutdownStatus::TimedOut;
     }
     m_state->shuttingDown = true;
@@ -247,13 +354,12 @@ ShutdownStatus Lane::shutdown(std::chrono::steady_clock::time_point deadline) {
         try {
             sharedJobs = std::make_shared<std::vector<std::shared_ptr<detail::LaneJob>>>();
             *sharedJobs = std::move(jobs);
-            m_state->cancelThread = std::jthread([state = m_state, sharedJobs]() mutable {
+            m_handles->cancelThread = std::jthread([state = m_state, sharedJobs]() mutable {
+                thread_local State::ExitNotifier exitNotifier;
+                exitNotifier.arm(state, true);
                 cancelJobsNoThrow(*sharedJobs);
                 sharedJobs->clear();
                 sharedJobs.reset();
-                std::unique_lock cancelLock(state->mutex);
-                state->cancelPending = false;
-                std::notify_all_at_thread_exit(state->ended, std::move(cancelLock));
             });
             sharedJobs.reset();
         } catch (...) {
@@ -276,21 +382,19 @@ ShutdownStatus Lane::shutdown(std::chrono::steady_clock::time_point deadline) {
         lock.lock();
     }
     if (!m_state->ended.wait_until(
-            lock, waitDeadline, [&] { return m_state->exited == m_state->threads.size() && !m_state->cancelPending; })) {
-        m_state->retained = m_state;
+            lock, waitDeadline, [&] { return m_state->exited == m_state->threadCount && !m_state->cancelPending; })) {
         return ShutdownStatus::TimedOut;
     }
     lock.unlock();
-    for (auto& thread : m_state->threads) if (thread.joinable()) thread.join();
-    if (m_state->cancelThread.joinable()) m_state->cancelThread.join();
+    for (auto& thread : m_handles->threads) if (thread.joinable()) thread.join();
+    if (m_handles->cancelThread.joinable()) m_handles->cancelThread.join();
     lock.lock();
-    m_state->retained.reset();
     return ShutdownStatus::Complete;
 }
 
 unsigned Lane::liveThreads() const {
     std::lock_guard lock(m_state->mutex);
-    return static_cast<unsigned>(m_state->threads.size()) - m_state->exited;
+    return m_state->threadCount - m_state->exited;
 }
 
 } // namespace nodetool

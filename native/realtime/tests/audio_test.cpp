@@ -261,8 +261,117 @@ void decayAndAllocation() {
     std::cout << "Allocation audit requires separate unsanitized run\n";
 #endif
 }
+
+void streamSlotChannelMismatchAndTransport() {
+    // ASTRA-NAT-MED-8: Stereo plan rejects mono stream and zeroes stale right-channel PCM.
+    {
+        auto plan = base(2);
+        player(plan);
+        sink(plan, 0);
+        AudioPrepareOptions opts;
+        opts.allowPendingSlots = true;
+        auto engine = prepare(plan, {}, opts);
+
+        AudioStreamRing stereoRing(2, 512);
+        std::vector<float> stereoBlock(256, 0.0f);
+        std::fill_n(stereoBlock.begin(), 128, 0.25f);
+        std::fill_n(stereoBlock.begin() + 128, 128, -0.75f);
+        require(stereoRing.pushPlanar(stereoBlock, 128) == 128, "Stereo stream push failed");
+        engine->bindStreamSlot(0, &stereoRing);
+        require(engine->process().accepted, "Stereo stream quantum rejected");
+        for (unsigned i = 0; i < 128; ++i) {
+            near(engine->sink(0)[i], 0.25);
+            near(engine->sink(0)[128 + i], -0.75);
+        }
+
+        // Replace with a mismatched mono stream: must reject and emit pure silence (no stale R).
+        AudioStreamRing monoRing(1, 512);
+        std::vector<float> monoBlock(128, 0.5f);
+        require(monoRing.pushPlanar(monoBlock, 128) == 128, "Mono stream push failed");
+        engine->bindStreamSlot(0, &monoRing);
+        require(engine->process().accepted, "Rejected mono stream quantum failed");
+        for (float sample : engine->sink(0)) { near(sample, 0.0, 0.0); }
+        require(monoRing.availableFrames() == 128, "Rejected mono stream should not be popped");
+    }
+
+    // ASTRA-NAT-MED-8: Mono plan rejects stereo stream without replaying stale PCM or starving.
+    {
+        auto plan = base(1);
+        player(plan);
+        sink(plan, 0);
+        AudioPrepareOptions opts;
+        opts.allowPendingSlots = true;
+        auto engine = prepare(plan, {}, opts);
+
+        AudioStreamRing monoRing(1, 512);
+        std::vector<float> monoBlock(128, 0.6f);
+        require(monoRing.pushPlanar(monoBlock, 128) == 128, "Mono stream push failed");
+        engine->bindStreamSlot(0, &monoRing);
+        require(engine->process().accepted, "Mono stream quantum rejected");
+        for (float sample : engine->sink(0)) { near(sample, 0.6); }
+
+        AudioStreamRing stereoRing(2, 512);
+        std::vector<float> stereoBlock(256, 0.9f);
+        require(stereoRing.pushPlanar(stereoBlock, 128) == 128, "Stereo stream push failed");
+        engine->bindStreamSlot(0, &stereoRing);
+        require(engine->process().accepted, "Rejected stereo stream quantum failed");
+        for (float sample : engine->sink(0)) { near(sample, 0.0, 0.0); }
+    }
+
+    // ASTRA-NAT-MED-11: Stream-backed sample player preserves STOP across quanta until START.
+    {
+        auto plan = base(2);
+        player(plan);
+        sink(plan, 0);
+        AudioPrepareOptions opts;
+        opts.allowPendingSlots = true;
+        auto engine = prepare(plan, {}, opts);
+
+        AudioStreamRing ring(2, 1024);
+        std::vector<float> block(256, 0.0f);
+        std::fill_n(block.begin(), 128, 0.4f);
+        std::fill_n(block.begin() + 128, 128, -0.4f);
+        engine->bindStreamSlot(0, &ring);
+
+        // Quantum 0: STOP halfway through at frame 64.
+        require(ring.pushPlanar(block, 128) == 128, "Stream push q0 failed");
+        const std::array<AudioEvent, 1> stopEv{{{64, 0, NT_DSP_STOP}}};
+        auto res = engine->process({}, stopEv);
+        require(res.accepted && res.consumedEvents == 1, "STOP quantum failed");
+        for (unsigned i = 0; i < 64; ++i) {
+            near(engine->sink(0)[i], 0.4);
+            near(engine->sink(0)[128 + i], -0.4);
+        }
+        for (unsigned i = 64; i < 128; ++i) {
+            near(engine->sink(0)[i], 0.0, 0.0);
+            near(engine->sink(0)[128 + i], 0.0, 0.0);
+        }
+
+        // Quanta 1 & 2: feed more stream blocks with no events; player must stay silent.
+        for (int q = 1; q <= 2; ++q) {
+            require(ring.pushPlanar(block, 128) == 128, "Stream push while stopped failed");
+            res = engine->process();
+            require(res.accepted && res.consumedEvents == 0, "Stopped stream quantum failed");
+            for (float sample : engine->sink(0)) { near(sample, 0.0, 0.0); }
+        }
+
+        // Quantum 3: START at frame 32 resumes playback cleanly.
+        require(ring.pushPlanar(block, 128) == 128, "Stream push q3 failed");
+        const std::array<AudioEvent, 1> startEv{{{384 + 32, 0, NT_DSP_START}}};
+        res = engine->process({}, startEv);
+        require(res.accepted && res.consumedEvents == 1, "START quantum failed");
+        for (unsigned i = 0; i < 32; ++i) {
+            near(engine->sink(0)[i], 0.0, 0.0);
+            near(engine->sink(0)[128 + i], 0.0, 0.0);
+        }
+        for (unsigned i = 32; i < 128; ++i) {
+            near(engine->sink(0)[i], 0.4);
+            near(engine->sink(0)[128 + i], -0.4);
+        }
+    }
+}
 }
 int main() {
-    try { sourcesAndPorts(); rampsAndEvents(); sampledFilterParameters(); filters(); repeatAndSafety(); decayAndAllocation(); std::cout << "Audio executor tests passed\n"; }
+    try { sourcesAndPorts(); rampsAndEvents(); sampledFilterParameters(); filters(); repeatAndSafety(); decayAndAllocation(); streamSlotChannelMismatchAndTransport(); std::cout << "Audio executor tests passed\n"; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

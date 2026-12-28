@@ -66,8 +66,38 @@ import { applyDefaultModels } from "../utils/applyDefaultModels";
 import { reactFlowNodeChromeClassName } from "../utils/reactFlowNodeChromeClassName";
 import { edgesFrom, edgesTargeting } from "../hooks/nodes/edgeIndex";
 import { isFunction, isString } from "../utils/typePredicates";
-import { rebaseDocumentSnapshots } from "./documentMerge";
+import {
+  rebaseDocumentSnapshots,
+  type DocumentMergeAdapter
+} from "./documentMerge";
 import { workflowMergeAdapter, type WorkflowMergeDoc } from "./workflowMerge";
+
+type WorkflowHistoryMergeDoc = WorkflowMergeDoc & { links: GraphLink[] };
+
+const workflowHistoryRebaseAdapter: DocumentMergeAdapter<WorkflowHistoryMergeDoc> =
+  {
+    collections: [
+      ...workflowMergeAdapter.collections.map((collection) => ({
+        ...collection,
+        read: (doc: WorkflowHistoryMergeDoc) => collection.read(doc),
+        write: (doc: WorkflowHistoryMergeDoc, items: unknown[]) => ({
+          ...collection.write(doc, items),
+          links: doc.links
+        })
+      })),
+      {
+        kind: "link",
+        read: (doc) => doc.links,
+        write: (doc, links) => ({ ...doc, links: links as GraphLink[] }),
+        unitId: (unit) => String((unit as { id?: unknown }).id ?? ""),
+        unitLabel: (unit) => {
+          const link = unit as GraphLink;
+          return `${link.source} → ${link.target}`;
+        }
+      }
+    ],
+    unitsTouchedByOp: workflowMergeAdapter.unitsTouchedByOp
+  };
 import {
   applyWorkflowDeltaToState,
   normalizeWorkflowForLive,
@@ -359,6 +389,11 @@ export interface NodeStoreState {
    * replaces the node array without changing the workflow.
    */
   editGeneration: number;
+  /**
+   * Monotonic counter incremented when live-session optimistic deltas,
+   * snapshots, or pending/failed/recovery runtime states change.
+   */
+  liveEditGeneration: number;
   shouldFitToScreen: boolean;
   setShouldFitToScreen: (value: boolean) => void;
   selectAllNodes: () => void;
@@ -1439,12 +1474,22 @@ export const createNodeStore = (
           liveHasPendingMutations: false,
           liveFailedCount: 0,
           liveRecoveryError: null,
+          liveEditGeneration: 0,
           setLiveRuntimeState: (state): void => {
             withoutHistory(() => {
-              set({
-                liveHasPendingMutations: state.hasPendingMutations,
-                liveFailedCount: state.failedCount,
-                liveRecoveryError: state.recoveryError
+              set((prev) => {
+                const changed =
+                  prev.liveHasPendingMutations !== state.hasPendingMutations ||
+                  prev.liveFailedCount !== state.failedCount ||
+                  prev.liveRecoveryError !== state.recoveryError;
+                return {
+                  liveHasPendingMutations: state.hasPendingMutations,
+                  liveFailedCount: state.failedCount,
+                  liveRecoveryError: state.recoveryError,
+                  ...(changed && {
+                    liveEditGeneration: prev.liveEditGeneration + 1
+                  })
+                };
               });
             });
           },
@@ -1629,18 +1674,19 @@ export const createNodeStore = (
               delta
             );
             withoutHistory(() => {
-              set({
+              set((prev) => ({
                 workflow: patched.workflow,
                 nodes: syncAllReactFlowNodeChromeClass(patched.nodes),
                 edges: patched.edges,
                 links: patched.links,
+                liveEditGeneration: prev.liveEditGeneration + 1,
                 ...(nextDraftPositions !== current.draftPositions && {
                   draftPositions: nextDraftPositions
                 }),
                 ...(nextDraftParentIds !== current.draftParentIds && {
                   draftParentIds: nextDraftParentIds
                 })
-              });
+              }));
             });
           },
           applyLiveSnapshot: (
@@ -1703,13 +1749,14 @@ export const createNodeStore = (
               ...normalized
             };
             withoutHistory(() => {
-              set({
+              set((prev) => ({
                 workflow: mergedWorkflow,
                 nodes: syncAllReactFlowNodeChromeClass(nextSanitizedNodes),
                 edges: nextSanitizedEdges,
                 links: nextLinks,
-                liveRevision: revision
-              });
+                liveRevision: revision,
+                liveEditGeneration: prev.liveEditGeneration + 1
+              }));
             });
           },
           setLiveHistory: (history: DocumentHistorySummary): void => {
@@ -3268,11 +3315,20 @@ export const createNodeStore = (
           applyExternalGraph: (nodes, edges, token, links) => {
             const temporalApi = getTemporalApi();
             const current = get();
-            const before: WorkflowMergeDoc = {
+            const nextLinks = pruneGraphLinks(
+              new Set(nodes.map((node) => node.id)),
+              links ?? current.links
+            );
+            const before: WorkflowHistoryMergeDoc = {
               nodes: current.nodes,
-              edges: current.edges
+              edges: current.edges,
+              links: current.links
             };
-            const after: WorkflowMergeDoc = { nodes, edges };
+            const after: WorkflowHistoryMergeDoc = {
+              nodes,
+              edges,
+              links: nextLinks
+            };
             const temporalState = temporalApi?.getState();
             if (temporalApi && temporalState) {
               const rebaseGraphs = (
@@ -3281,11 +3337,12 @@ export const createNodeStore = (
                 const rebased = rebaseDocumentSnapshots(
                   snapshots.map((snapshot) => ({
                     nodes: snapshot.nodes,
-                    edges: snapshot.edges
+                    edges: snapshot.edges,
+                    links: snapshot.links ?? []
                   })),
                   before,
                   after,
-                  workflowMergeAdapter
+                  workflowHistoryRebaseAdapter
                 );
                 return snapshots.map((snapshot, index) => {
                   const graph = rebased[index];
@@ -3295,12 +3352,12 @@ export const createNodeStore = (
                   // from the current before/after delta, but older history
                   // can still contain it. Preserve the graph invariant in
                   // every rebased checkpoint.
-                  // SAFETY: the workflow adapter preserves ReactFlow node and
-                  // edge values while the generic merge engine exposes them
-                  // as unknown units.
+                  // SAFETY: the workflow adapter preserves ReactFlow node,
+                  // edge, and link values while the generic merge engine
+                  // exposes them as unknown units.
                   const typedGraph = graph as unknown as Pick<
                     PartializedNodeStore,
-                    "nodes" | "edges"
+                    "nodes" | "edges" | "links"
                   >;
                   const nodeIds = new Set(
                     typedGraph.nodes.map((node) => node.id)
@@ -3313,7 +3370,7 @@ export const createNodeStore = (
                     ...snapshot,
                     nodes: typedGraph.nodes,
                     edges,
-                    links: pruneGraphLinks(nodeIds, snapshot.links ?? []),
+                    links: pruneGraphLinks(nodeIds, typedGraph.links ?? []),
                     workflow: withTokens(snapshot.workflow, token ?? {})
                   };
                 });
@@ -3327,10 +3384,7 @@ export const createNodeStore = (
               set({
                 nodes,
                 edges,
-                links: pruneGraphLinks(
-                  new Set(nodes.map((node) => node.id)),
-                  links ?? current.links
-                )
+                links: nextLinks
               });
               if (!token?.etag && !token?.updatedAt) return;
               set((state) => {

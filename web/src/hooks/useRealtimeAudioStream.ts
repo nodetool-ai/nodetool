@@ -37,6 +37,7 @@ export const useRealtimeAudioStream = (
   const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const processorNodeRef = useRef<ScriptProcessorNode | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
+  const acquisitionGenRef = useRef(0);
   const [version, setVersion] = useState(0);
 
   const { send: rawSend, end: rawEnd } = useInputStream(inputNodeName || "");
@@ -45,6 +46,7 @@ export const useRealtimeAudioStream = (
   const runnerState = useWebsocketRunner((s) => s.state);
 
   const stop = useCallback(() => {
+    acquisitionGenRef.current += 1;
     setIsStreaming(false);
     try {
       mediaRecorderRef.current?.stop();
@@ -95,7 +97,13 @@ export const useRealtimeAudioStream = (
     if (!isStreaming) {
       return;
     }
+    let cancelled = false;
+    const generation = ++acquisitionGenRef.current;
     let activeStream: MediaStream | null = null;
+    let activeAudioContext: AudioContext | null = null;
+    let activeSourceNode: MediaStreamAudioSourceNode | null = null;
+    let activeProcessorNode: ScriptProcessorNode | null = null;
+
     navigator.mediaDevices
       .getUserMedia({
         audio: {
@@ -103,7 +111,11 @@ export const useRealtimeAudioStream = (
           sampleRate: sampleRate
         }
       })
-      .then(async (stream) => {
+      .then((stream) => {
+        if (cancelled || acquisitionGenRef.current !== generation) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         activeStream = stream;
         audioStreamRef.current = stream;
         setVersion((v) => v + 1);
@@ -116,16 +128,22 @@ export const useRealtimeAudioStream = (
         const audioContext: AudioContext = new AudioContextCtor({
           sampleRate: sampleRate
         });
+        activeAudioContext = audioContext;
         audioContextRef.current = audioContext;
 
         const sourceNode = audioContext.createMediaStreamSource(stream);
+        activeSourceNode = sourceNode;
         sourceNodeRef.current = sourceNode;
 
         const bufferSize = 4096;
         const processor = audioContext.createScriptProcessor(bufferSize, 1, 1);
+        activeProcessorNode = processor;
         processorNodeRef.current = processor;
 
         processor.onaudioprocess = (event) => {
+          if (cancelled || acquisitionGenRef.current !== generation) {
+            return;
+          }
           const input = event.inputBuffer.getChannelData(0);
 
           // Convert Float32 [-1,1] to PCM16LE
@@ -166,9 +184,15 @@ export const useRealtimeAudioStream = (
         processor.connect(audioContext.destination);
       })
       .catch(() => {
-        setIsStreaming(false);
+        if (!cancelled && acquisitionGenRef.current === generation) {
+          setIsStreaming(false);
+        }
       });
     return () => {
+      cancelled = true;
+      if (acquisitionGenRef.current === generation) {
+        acquisitionGenRef.current += 1;
+      }
       try {
         mediaRecorderRef.current?.stop();
       } catch {
@@ -176,23 +200,31 @@ export const useRealtimeAudioStream = (
       }
       mediaRecorderRef.current = null;
       try {
-        processorNodeRef.current?.disconnect();
-        sourceNodeRef.current?.disconnect();
+        activeProcessorNode?.disconnect();
+        activeSourceNode?.disconnect();
       } catch {
         // noop
       }
-      processorNodeRef.current = null;
-      sourceNodeRef.current = null;
+      if (processorNodeRef.current === activeProcessorNode) {
+        processorNodeRef.current = null;
+      }
+      if (sourceNodeRef.current === activeSourceNode) {
+        sourceNodeRef.current = null;
+      }
       if (activeStream) {
         activeStream.getTracks().forEach((t) => t.stop());
       }
       try {
-        audioContextRef.current?.close();
+        activeAudioContext?.close();
       } catch {
         // noop
       }
-      audioContextRef.current = null;
-      audioStreamRef.current = null;
+      if (audioContextRef.current === activeAudioContext) {
+        audioContextRef.current = null;
+      }
+      if (audioStreamRef.current === activeStream) {
+        audioStreamRef.current = null;
+      }
       try {
         send(
           { type: "chunk", content: "", done: true, content_type: "audio" },

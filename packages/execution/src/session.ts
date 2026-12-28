@@ -287,6 +287,14 @@ export class ExecutionSession {
     try {
       // A Comfy workflow runs as one Comfy Cloud job, not node by node.
       const normalized = collapseComfyGraph(normalizeGraph(options.graph));
+      const assertNotAborted = (): void => {
+        if (options.signal?.aborted) {
+          const err = new Error("Execution startup cancelled");
+          err.name = "AbortError";
+          throw err;
+        }
+      };
+      assertNotAborted();
       if (registry) {
         const missing = await findMissingPacks(normalized, registry, {
           loadWorkflow: options.loadWorkflow ?? (async (id) => {
@@ -296,6 +304,7 @@ export class ExecutionSession {
         });
         if (missing) { throw new MissingPackError(missing); }
       }
+      assertNotAborted();
       if (options.preflight !== false) {
         await assertPreflight(normalized, {
           catalogs: options.catalogs,
@@ -305,6 +314,7 @@ export class ExecutionSession {
           resolveSecret: (key) => context.getSecret(key)
         });
       }
+      assertNotAborted();
       // A resolver supplied directly already owns its bridge. A factory
       // instead receives the connection owned and closed by this session.
       const bridgeFactory: BridgeFactory =
@@ -321,6 +331,7 @@ export class ExecutionSession {
         normalized.nodes,
         options.hasTsExecutor ?? ((type) => registry?.has(type) ?? false)
       );
+      assertNotAborted();
 
       let hydrated: HydratedGraphData;
       if (options.resolveNodeType) {
@@ -414,6 +425,7 @@ export class ExecutionSession {
           error: err instanceof Error ? err.message : String(err)
         });
       }
+      assertNotAborted();
 
       return new ExecutionSession({
         jobId,

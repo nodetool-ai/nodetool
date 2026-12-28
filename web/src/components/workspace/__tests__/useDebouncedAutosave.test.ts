@@ -67,4 +67,109 @@ describe("useDebouncedAutosave", () => {
     unmount();
     expect(save).toHaveBeenCalledTimes(1);
   });
+
+  it("ASTRA-WEB-UI-3: serializes edits made during an in-flight save and flushes them after unmount", async () => {
+    let resolveFirst!: () => void;
+    const savedValues: string[] = [];
+    const save = jest.fn((val: string) => {
+      savedValues.push(val);
+      if (savedValues.length === 1) {
+        return new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve();
+    });
+
+    const initialProps: Props = {
+      value: "A",
+      enabled: true,
+      dirty: true,
+      saving: false,
+      failed: false,
+      save
+    };
+    const { rerender, unmount } = renderHook((p: Props) => useDebouncedAutosave(p), {
+      initialProps
+    });
+
+    // Start in-flight save for A.
+    jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+    expect(savedValues).toEqual(["A"]);
+
+    // Edit to B while A is still in flight, then unmount.
+    rerender({ ...initialProps, value: "B", saving: true });
+    unmount();
+
+    // Must not start B concurrently while A is still running.
+    expect(savedValues).toEqual(["A"]);
+
+    // Once A completes, B is persisted against A's acknowledged baseline.
+    resolveFirst();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(savedValues).toEqual(["A", "B"]);
+  });
+
+  it("ASTRA-WEB-UI-3: flushes pending edits when switching out of edit mode before debounce expires", () => {
+    const { save, props, rerender } = setup({ value: "draft-1" });
+    jest.advanceTimersByTime(AUTOSAVE_DELAY_MS / 2);
+    expect(save).not.toHaveBeenCalled();
+
+    rerender({ ...props, value: "draft-1", enabled: false });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith("draft-1");
+  });
+
+  it("ASTRA-WEB-UI-3: does not flush when blocked by a conflict", () => {
+    const { save, props, rerender, unmount } = setup({
+      value: "conflicted",
+      blocked: true
+    });
+    jest.advanceTimersByTime(AUTOSAVE_DELAY_MS * 2);
+    rerender({ ...props, value: "conflicted", blocked: true, enabled: false });
+    unmount();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("ASTRA-R2-WEB-13: flushes a revert back to the original baseline when switching to View during an in-flight save", async () => {
+    let resolveFirst!: () => void;
+    const savedValues: string[] = [];
+    const save = jest.fn((val: string) => {
+      savedValues.push(val);
+      if (savedValues.length === 1) {
+        return new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve();
+    });
+
+    const baseProps: Props = {
+      value: "B",
+      enabled: true,
+      dirty: true,
+      saving: false,
+      failed: false,
+      save
+    };
+    const { rerender } = renderHook((p: Props) => useDebouncedAutosave(p), {
+      initialProps: baseProps
+    });
+
+    // Save for B starts and remains in flight.
+    jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+    expect(savedValues).toEqual(["B"]);
+
+    // User reverts back to original A while B is still saving -> dirty becomes false!
+    rerender({ ...baseProps, value: "A", dirty: false, saving: true });
+    // User switches to View (enabled: false) before B resolves.
+    rerender({ ...baseProps, value: "A", dirty: false, saving: true, enabled: false });
+
+    // B finishes -> follow-up flush MUST persist A so storage matches the final visible value.
+    resolveFirst();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(savedValues).toEqual(["B", "A"]);
+  });
 });

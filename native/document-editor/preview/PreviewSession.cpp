@@ -72,7 +72,14 @@ bool PreviewSession::openFile(const QString &absolutePath) {
         return true;
     }
     if (!saveCurrentIfDirty()) {
-        setError(tr("Could not save %1. Your edits are still open.").arg(QFileInfo(m_currentFile).fileName()));
+        if (m_currentFile.isEmpty()) {
+            setError(tr("This document has unsaved changes and no file destination. Use Save As before opening another file."));
+            return false;
+        }
+        const QString detail = m_controller.lastLocalSaveError();
+        setError(detail.isEmpty()
+                     ? tr("Could not save %1. Your edits are still open.").arg(QFileInfo(m_currentFile).fileName())
+                     : tr("Could not save %1: %2").arg(QFileInfo(m_currentFile).fileName(), detail));
         return false;
     }
     if (!m_controller.loadLocalFile(path)) {
@@ -83,6 +90,71 @@ bool PreviewSession::openFile(const QString &absolutePath) {
     m_controller.setDocumentDirectory(QFileInfo(path).absolutePath());
     m_currentFile = path;
     emit currentFileChanged();
+    return true;
+}
+
+bool PreviewSession::saveAs(
+    const QString &format,
+    const QString &directory,
+    const QString &name,
+    bool allowOverwrite,
+    bool *overwriteRequired,
+    QString *targetPathOut) {
+    if (overwriteRequired) {
+        *overwriteRequired = false;
+    }
+    if (targetPathOut) {
+        targetPathOut->clear();
+    }
+    if (format != QLatin1StringView("md") && format != QLatin1StringView("txt")) {
+        setError(tr("Format '%1' is not supported for local Save As.").arg(format));
+        return false;
+    }
+    const QString trimmedName = name.trimmed();
+    if (trimmedName.isEmpty()) {
+        setError(tr("Enter a file name to save."));
+        return false;
+    }
+    const QString ext = QLatin1Char('.') + format;
+    const QString fileName =
+        trimmedName.endsWith(ext, Qt::CaseInsensitive) ? trimmedName : (trimmedName + ext);
+    const QString baseDir =
+        !directory.trimmed().isEmpty()
+            ? directory.trimmed()
+            : (!m_currentFile.isEmpty()
+                   ? QFileInfo(m_currentFile).absolutePath()
+                   : (!m_projectPath.isEmpty() ? m_projectPath : QDir::currentPath()));
+    const QString target = normalizePath(QDir(baseDir).filePath(fileName));
+    if (targetPathOut) {
+        *targetPathOut = target;
+    }
+
+    const QFileInfo targetInfo(target);
+    if (targetInfo.exists() && target != m_currentFile && !allowOverwrite) {
+        if (overwriteRequired) {
+            *overwriteRequired = true;
+        }
+        setError(tr("%1 already exists. Confirm to replace it.").arg(targetInfo.fileName()));
+        return false;
+    }
+
+    if (!m_controller.saveLocalFile(target)) {
+        const QString detail = m_controller.lastLocalSaveError();
+        setError(detail.isEmpty()
+                     ? tr("Could not save %1.").arg(targetInfo.fileName())
+                     : tr("Could not save %1: %2").arg(targetInfo.fileName(), detail));
+        return false;
+    }
+
+    setError({});
+    const QString canonicalTarget = normalizePath(target);
+    if (targetPathOut) {
+        *targetPathOut = canonicalTarget;
+    }
+    if (m_currentFile != canonicalTarget) {
+        m_currentFile = canonicalTarget;
+        emit currentFileChanged();
+    }
     return true;
 }
 
@@ -99,8 +171,11 @@ bool PreviewSession::restoreLastProject() {
 }
 
 bool PreviewSession::saveCurrentIfDirty() {
-    if (m_currentFile.isEmpty() || !m_controller.dirty()) {
+    if (!m_controller.dirty()) {
         return true;
+    }
+    if (m_currentFile.isEmpty()) {
+        return false;
     }
     return m_controller.saveLocalFile(m_currentFile);
 }

@@ -937,7 +937,7 @@ void MarkdownBlockModel::updateEntryFromMarkdown(int row, const QString &markdow
 }
 
 void MarkdownBlockModel::updateBlockSource(int row, const QString &markdown) {
-    if (row < 0 || row >= static_cast<int>(m_entries.size())) {
+    if (m_readOnly || row < 0 || row >= static_cast<int>(m_entries.size())) {
         return;
     }
     BlockEntry &existing = m_entries[static_cast<std::size_t>(row)];
@@ -955,7 +955,7 @@ QString MarkdownBlockModel::splitBlock(
     int row,
     const QString &beforeMarkdown,
     const QString &afterMarkdown) {
-    if (row < 0 || row >= static_cast<int>(m_entries.size())) {
+    if (m_readOnly || row < 0 || row >= static_cast<int>(m_entries.size())) {
         return {};
     }
     notifyBeforeMutation({});
@@ -988,7 +988,7 @@ QString MarkdownBlockModel::splitBlock(
 }
 
 bool MarkdownBlockModel::mergeWithPrevious(int row) {
-    if (row <= 0 || row >= static_cast<int>(m_entries.size())) {
+    if (m_readOnly || row <= 0 || row >= static_cast<int>(m_entries.size())) {
         return false;
     }
     const BlockEntry &prev = m_entries[static_cast<std::size_t>(row - 1)];
@@ -1033,6 +1033,9 @@ bool MarkdownBlockModel::mergeWithPrevious(int row) {
 }
 
 QString MarkdownBlockModel::insertBlockAt(int row, const QString &markdown) {
+    if (m_readOnly) {
+        return {};
+    }
     const int clamped = std::clamp(row, 0, static_cast<int>(m_entries.size()));
     notifyBeforeMutation({});
 
@@ -1058,7 +1061,7 @@ QString MarkdownBlockModel::insertBlockAt(int row, const QString &markdown) {
 }
 
 void MarkdownBlockModel::removeBlockRange(int firstRow, int lastRow) {
-    if (m_entries.empty()) {
+    if (m_readOnly || m_entries.empty()) {
         return;
     }
     const int lo = std::clamp(std::min(firstRow, lastRow), 0, static_cast<int>(m_entries.size()) - 1);
@@ -1083,7 +1086,7 @@ void MarkdownBlockModel::removeBlockRange(int firstRow, int lastRow) {
 void MarkdownBlockModel::replaceBlocksById(
     const QStringList &blockIds,
     const QString &replacementMarkdown) {
-    if (blockIds.isEmpty() || m_entries.empty()) {
+    if (m_readOnly || blockIds.isEmpty() || m_entries.empty()) {
         return;
     }
     int firstRow = -1;
@@ -1134,7 +1137,7 @@ void MarkdownBlockModel::replaceBlocksById(
 }
 
 void MarkdownBlockModel::setBlockKind(int row, const QString &kind, int headingLevel) {
-    if (row < 0 || row >= static_cast<int>(m_entries.size())) {
+    if (m_readOnly || row < 0 || row >= static_cast<int>(m_entries.size())) {
         return;
     }
     const BlockEntry &entry = m_entries[static_cast<std::size_t>(row)];
@@ -1186,7 +1189,7 @@ void MarkdownBlockModel::setBlockKind(int row, const QString &kind, int headingL
 }
 
 void MarkdownBlockModel::toggleListType(int row, const QString &listType) {
-    if (row < 0 || row >= static_cast<int>(m_entries.size())) {
+    if (m_readOnly || row < 0 || row >= static_cast<int>(m_entries.size())) {
         return;
     }
     const BlockEntry &entry = m_entries[static_cast<std::size_t>(row)];
@@ -1237,7 +1240,7 @@ void MarkdownBlockModel::toggleListType(int row, const QString &listType) {
 }
 
 void MarkdownBlockModel::indentListBlock(int row, int delta) {
-    if (row < 0 || row >= static_cast<int>(m_entries.size()) || delta == 0) {
+    if (m_readOnly || row < 0 || row >= static_cast<int>(m_entries.size()) || delta == 0) {
         return;
     }
     const BlockEntry &entry = m_entries[static_cast<std::size_t>(row)];
@@ -1281,7 +1284,7 @@ void MarkdownBlockModel::indentListBlock(int row, int delta) {
 }
 
 void MarkdownBlockModel::toggleTaskItem(int row, int itemIndex) {
-    if (row < 0 || row >= static_cast<int>(m_entries.size()) || itemIndex < 0) {
+    if (m_readOnly || row < 0 || row >= static_cast<int>(m_entries.size()) || itemIndex < 0) {
         return;
     }
     const BlockEntry &entry = m_entries[static_cast<std::size_t>(row)];
@@ -1380,7 +1383,7 @@ void MarkdownBlockModel::rebuildTableSource(int row) {
 }
 
 void MarkdownBlockModel::setTableCell(int row, int r, int c, const QString &text) {
-    if (row < 0 || row >= static_cast<int>(m_entries.size())) {
+    if (m_readOnly || row < 0 || row >= static_cast<int>(m_entries.size())) {
         return;
     }
     BlockEntry &entry = m_entries[static_cast<std::size_t>(row)];
@@ -1403,7 +1406,7 @@ void MarkdownBlockModel::setTableCell(int row, int r, int c, const QString &text
 }
 
 void MarkdownBlockModel::addTableRow(int row) {
-    if (row < 0 || row >= static_cast<int>(m_entries.size())) {
+    if (m_readOnly || row < 0 || row >= static_cast<int>(m_entries.size())) {
         return;
     }
     BlockEntry &entry = m_entries[static_cast<std::size_t>(row)];
@@ -1420,7 +1423,7 @@ void MarkdownBlockModel::addTableRow(int row) {
 }
 
 void MarkdownBlockModel::removeTableRow(int row, int r) {
-    if (row < 0 || row >= static_cast<int>(m_entries.size())) {
+    if (m_readOnly || row < 0 || row >= static_cast<int>(m_entries.size())) {
         return;
     }
     BlockEntry &entry = m_entries[static_cast<std::size_t>(row)];
@@ -1437,7 +1440,7 @@ void MarkdownBlockModel::removeTableRow(int row, int r) {
 }
 
 void MarkdownBlockModel::addTableColumn(int row) {
-    if (row < 0 || row >= static_cast<int>(m_entries.size())) {
+    if (m_readOnly || row < 0 || row >= static_cast<int>(m_entries.size())) {
         return;
     }
     BlockEntry &entry = m_entries[static_cast<std::size_t>(row)];
@@ -1455,7 +1458,7 @@ void MarkdownBlockModel::addTableColumn(int row) {
 }
 
 void MarkdownBlockModel::removeTableColumn(int row, int c) {
-    if (row < 0 || row >= static_cast<int>(m_entries.size())) {
+    if (m_readOnly || row < 0 || row >= static_cast<int>(m_entries.size())) {
         return;
     }
     BlockEntry &entry = m_entries[static_cast<std::size_t>(row)];
@@ -1480,7 +1483,7 @@ QString MarkdownBlockModel::insertRuleAt(int row) {
 }
 
 void MarkdownBlockModel::setCodeBlock(int row, const QString &language, const QString &code) {
-    if (row < 0 || row >= static_cast<int>(m_entries.size())) {
+    if (m_readOnly || row < 0 || row >= static_cast<int>(m_entries.size())) {
         return;
     }
     const BlockEntry &entry = m_entries[static_cast<std::size_t>(row)];

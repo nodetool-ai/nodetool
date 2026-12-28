@@ -130,4 +130,59 @@ describe("NodeStore lineage links", () => {
       remote.id
     ]);
   });
+
+  it("ASTRA-WEB-ST-9: undo preserves externally added lineage links and does not resurrect externally removed links", () => {
+    const store = createNodeStore(workflowWith([LINK]));
+    // Local unrelated edit creates a temporal checkpoint holding [LINK].
+    store.getState().updateNodeProperties("a", { value: "local-change" });
+    expect(store.temporal.getState().pastStates.length).toBeGreaterThan(0);
+
+    // External writer adds remoteLink and deletes LINK while local edit is dirty.
+    const remoteLink: GraphLink = {
+      id: "r".repeat(32),
+      source: "b",
+      target: "c",
+      label: "remote",
+      kind: null
+    };
+    const cur = store.getState();
+    cur.applyExternalGraph(cur.nodes, cur.edges, undefined, [remoteLink]);
+    expect(store.getState().links).toEqual([remoteLink]);
+
+    // Undoing the local node edit must revert node "a" but keep remoteLink
+    // and NOT resurrect the remotely deleted LINK.
+    store.temporal.getState().undo();
+    expect(store.getState().findNode("a")?.data.properties.value).toBeUndefined();
+    expect(store.getState().links).toEqual([remoteLink]);
+
+    // Redoing also preserves remoteLink.
+    store.temporal.getState().redo();
+    expect(store.getState().findNode("a")?.data.properties.value).toBe(
+      "local-change"
+    );
+    expect(store.getState().links).toEqual([remoteLink]);
+  });
+
+  it("ASTRA-WEB-ST-9: preserves independent local link undo checkpoints alongside externally added links", () => {
+    const store = createNodeStore(workflowWith());
+    const localLink = store.getState().addLink("a", "b");
+    expect(localLink).not.toBeNull();
+
+    const remoteLink: GraphLink = {
+      id: "e".repeat(32),
+      source: "b",
+      target: "c",
+      label: null,
+      kind: null
+    };
+    const cur = store.getState();
+    cur.applyExternalGraph(cur.nodes, cur.edges, undefined, [
+      localLink!,
+      remoteLink
+    ]);
+
+    // Undoing the local addLink removes only localLink while keeping remoteLink.
+    store.temporal.getState().undo();
+    expect(store.getState().links).toEqual([remoteLink]);
+  });
 });

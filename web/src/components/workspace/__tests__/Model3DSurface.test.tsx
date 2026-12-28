@@ -37,25 +37,43 @@ it.each(["404", "403", "network"])("renders a settled %s metadata failure and ca
   expect(screen.getByText("Model loaded")).toBeInTheDocument();
 });
 
-jest.mock("../../model_editor/Model3DEditor", () => ({
-  __esModule: true,
-  default: ({
-    url,
-    onDirtyChange,
-    externallyChanged
-  }: {
-    url: string;
-    onDirtyChange?: (dirty: boolean) => void;
-    externallyChanged?: boolean;
-  }) => (
-    <>
-      <button type="button" onClick={() => onDirtyChange?.(true)}>
-        {`Editing ${url}`}
-      </button>
-      {externallyChanged && <span>Changed outside the editor</span>}
-    </>
-  )
-}));
+const mockEditorMount = jest.fn();
+const mockEditorUnmount = jest.fn();
+const mockEditorActive = jest.fn();
+jest.mock("../../model_editor/Model3DEditor", () => {
+  const ReactActual = jest.requireActual<typeof import("react")>("react");
+  return {
+    __esModule: true,
+    default: ({
+      url,
+      active,
+      onDirtyChange,
+      externallyChanged
+    }: {
+      url: string;
+      active?: boolean;
+      onDirtyChange?: (dirty: boolean) => void;
+      externallyChanged?: boolean;
+    }) => {
+      mockEditorActive(active);
+      ReactActual.useEffect(() => {
+        mockEditorMount(url);
+        return () => {
+          mockEditorUnmount(url);
+          onDirtyChange?.(false);
+        };
+      }, [url, onDirtyChange]);
+      return (
+        <>
+          <button type="button" onClick={() => onDirtyChange?.(true)}>
+            {`Editing ${url}`}
+          </button>
+          {externallyChanged && <span>Changed outside the editor</span>}
+        </>
+      );
+    }
+  };
+});
 
 const signedAsset = (signature: string) => ({
   data: {
@@ -82,9 +100,43 @@ it("keeps the open editor on its first URL when a refetch signs a new one", asyn
   page.rerender(renderSurface("edit"));
   expect(screen.getByText(/sig=first/)).toBeInTheDocument();
 
+  // Staying mounted across View/Edit switches keeps the pinned editor URL alive.
   page.rerender(renderSurface("view"));
+  expect(screen.getByText("Model loaded")).toBeInTheDocument();
   page.rerender(renderSurface("edit"));
-  expect(await screen.findByText(/sig=second/)).toBeInTheDocument();
+  expect(await screen.findByText(/sig=first/)).toBeInTheDocument();
+});
+
+it("ASTRA-WEB-UI-1: preserves mounted Model3DEditor, unsaved edits, and dirty state across View/Edit switches", async () => {
+  mockEditorMount.mockClear();
+  mockEditorUnmount.mockClear();
+  mockEditorActive.mockClear();
+  useDocumentDraftStore.setState({ dirtyTabs: {}, savingTabs: {}, codeDrafts: {} });
+  mockQuery.mockReturnValue(signedAsset("first"));
+
+  const page = render(renderSurface("edit"));
+  await userEvent.click(await screen.findByRole("button", { name: /Editing/ }));
+  expect(useDocumentDraftStore.getState().dirtyTabs["model3d:model-1"]).toBe(true);
+  expect(mockEditorMount).toHaveBeenCalledTimes(1);
+
+  // Switch to View: editor stays mounted (hidden, inactive) and dirty state stays intact.
+  page.rerender(renderSurface("view"));
+  expect(screen.getByText("Model loaded")).toBeInTheDocument();
+  expect(mockEditorUnmount).not.toHaveBeenCalled();
+  expect(useDocumentDraftStore.getState().dirtyTabs["model3d:model-1"]).toBe(true);
+  expect(mockEditorActive).toHaveBeenLastCalledWith(false);
+
+  // Return to Edit: same mounted instance becomes active again without reloading.
+  page.rerender(renderSurface("edit"));
+  expect(mockEditorMount).toHaveBeenCalledTimes(1);
+  expect(mockEditorUnmount).not.toHaveBeenCalled();
+  expect(mockEditorActive).toHaveBeenLastCalledWith(true);
+  expect(useDocumentDraftStore.getState().dirtyTabs["model3d:model-1"]).toBe(true);
+
+  // Closing the surface unmounts the editor and clears dirty protection.
+  page.unmount();
+  expect(mockEditorUnmount).toHaveBeenCalledTimes(1);
+  expect(useDocumentDraftStore.getState().dirtyTabs["model3d:model-1"]).toBe(false);
 });
 
 it("marks the tab dirty while the editor has unsaved edits", async () => {

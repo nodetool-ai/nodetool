@@ -55,8 +55,17 @@
  * its own file. Opening the project would then index the file as a second
  * asset and move the stored bytes into the folder as a second file.
  */
-import { createHash } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
+import {
+  access,
+  lstat,
+  mkdir,
+  realpath,
+  rename,
+  rm,
+  writeFile
+} from "node:fs/promises";
 import nodePath from "node:path";
 import { strFromU8, strToU8 } from "fflate";
 import { z } from "zod";
@@ -111,8 +120,9 @@ import { unzipBounded } from "./unzip-bounded.js";
 import {
   exportSourceSize,
   MAX_ZIP_ENTRY_BYTES,
-  sha256OfSource,
+  ZipEntrySizeLimitError,
   type ExportSource,
+  type ZipEntryResult,
   type ZipStreamWriter
 } from "./zip-stream.js";
 
@@ -201,6 +211,8 @@ export interface WriteProjectArchiveOptions {
   readonly nodetoolVersion?: string;
   /** Aggregate decompressed limit, shared with the importer. */
   readonly maxBytes?: number;
+  /** Local filesystem paths (such as the export output/temp archive) to omit from workspace enumeration. */
+  readonly excludeLocalPaths?: readonly string[];
 }
 
 function assetEntryName(asset: Asset): string {
@@ -232,6 +244,135 @@ async function assetSource(
     asset.id,
     asset.content_type
   );
+}
+
+async function readWorkspaceBytesStrict(
+  workspace: RuntimeWorkspace,
+  path: string
+): Promise<Uint8Array | null> {
+  if (typeof workspace.readStrict === "function") {
+    return workspace.readStrict(path);
+  }
+  const bytes = await workspace.read(path);
+  if (bytes !== null) return bytes;
+  const info =
+    typeof workspace.statStrict === "function"
+      ? await workspace.statStrict(path)
+      : await workspace.stat(path);
+  if (info !== null) {
+    throw new Error(
+      `Could not read '${path}': entry exists (${info.size} bytes) but could not be read`
+    );
+  }
+  return null;
+}
+
+async function normalizeExcludedLocalPaths(
+  paths: readonly string[] | undefined
+): Promise<Set<string>> {
+  const excluded = new Set<string>();
+  if (!paths || paths.length === 0) return excluded;
+  for (const raw of paths) {
+    const resolved = nodePath.resolve(raw);
+    excluded.add(resolved);
+    const realParent = await realpath(nodePath.dirname(resolved)).catch(
+      () => null
+    );
+    if (realParent) {
+      excluded.add(nodePath.join(realParent, nodePath.basename(resolved)));
+    }
+    const realFull = await realpath(resolved).catch(() => null);
+    if (realFull) {
+      excluded.add(realFull);
+    }
+  }
+  return excluded;
+}
+
+async function restoreWorkspaceFile(
+  workspace: RuntimeWorkspace,
+  path: string,
+  data: Uint8Array
+): Promise<void> {
+  if (workspace.localDir === null) {
+    await workspace.write(path, data);
+    return;
+  }
+  try {
+    await workspace.write(path, data);
+    return;
+  } catch (error) {
+    if (
+      error instanceof WorkspaceReservedPathError ||
+      data.byteLength > MAX_PROJECT_ARCHIVE_BYTES ||
+      !(error instanceof Error) ||
+      !/exceeds maximum size/i.test(error.message)
+    ) {
+      throw error;
+    }
+  }
+  // Bounded local archive restore: export streams local files up to
+  // MAX_PROJECT_ARCHIVE_BYTES even when NODETOOL_MAX_UPLOAD_BYTES is lower.
+  // Validate containment and reserved/nested rules via materialize().
+  const targetPath = await workspace.materialize(path);
+  const existing = await lstat(targetPath).catch(() => null);
+  if (existing?.isSymbolicLink() || existing?.isDirectory()) {
+    throw new ProjectArchiveError(
+      `Refusing to overwrite non-file path '${path}' during archive import`
+    );
+  }
+  const dir = nodePath.dirname(targetPath);
+  await mkdir(dir, { recursive: true });
+  const tempPath = nodePath.join(
+    dir,
+    `.${nodePath.basename(targetPath)}.${process.pid}.${randomUUID()}.tmp`
+  );
+  try {
+    await writeFile(tempPath, data, { flag: "wx" });
+    await rename(tempPath, targetPath);
+  } catch (err) {
+    await rm(tempPath, { force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * Opens a workspace file for archiving: streams directly from disk on local
+ * workspaces (avoiding the in-memory upload limit) and uses a strict read on
+ * virtual workspaces so storage errors are surfaced instead of silently skipped.
+ */
+async function workspaceFileSource(
+  workspace: RuntimeWorkspace,
+  path: string
+): Promise<{ ok: true; source: ExportSource } | { ok: false; reason: string }> {
+  if (workspace.localDir !== null) {
+    try {
+      const localPath = await workspace.materialize(path);
+      const st = await lstat(localPath);
+      if (st.isSymbolicLink() || !st.isFile()) {
+        return { ok: false, reason: "Not a regular file" };
+      }
+      await access(localPath, fsConstants.R_OK);
+      return { ok: true, source: { path: localPath, size: st.size } };
+    } catch (error) {
+      return {
+        ok: false,
+        reason: `Read failed: ${error instanceof Error ? error.message : String(error)}`
+      };
+    }
+  }
+  try {
+    const bytes = await readWorkspaceBytesStrict(workspace, path);
+    if (bytes === null) {
+      return { ok: false, reason: "File disappeared during export" };
+    }
+    return { ok: true, source: bytes };
+  } catch (error) {
+    return {
+      ok: false,
+      reason: `Read failed: ${error instanceof Error ? error.message : String(error)}`
+    };
+  }
 }
 
 function stripOwner(row: ProjectArchiveRow): ProjectArchiveRow {
@@ -336,22 +477,50 @@ export async function writeProjectArchive(
   let totalBytes = 0;
   let totalEntries = 0;
   let directoryBytes = 22;
+  const maxBytes = options.maxBytes ?? MAX_PROJECT_ARCHIVE_BYTES;
   // Leave room for the multipart upload framing under the HTTP body limit.
   const uploadLimit = MAX_PROJECT_ARCHIVE_BYTES - 64 * 1024;
-  const addEntry: ZipStreamWriter["add"] = async (name, source, entryOptions) => {
-    totalBytes += exportSourceSize(source);
-    totalEntries += 1;
-    directoryBytes += 46 + Buffer.byteLength(name);
-    if (totalEntries > MAX_PROJECT_ARCHIVE_ENTRIES) {
+  const excludedLocalPaths = await normalizeExcludedLocalPaths(
+    options.excludeLocalPaths
+  );
+  const addEntry = async (
+    name: string,
+    source: ExportSource,
+    entryOptions?: { compress?: boolean }
+  ): Promise<ZipEntryResult> => {
+    const preflightSize = exportSourceSize(source);
+    if (totalEntries + 1 > MAX_PROJECT_ARCHIVE_ENTRIES) {
       throw new ProjectArchiveError("Project exceeds the importable archive entry limit");
     }
-    if (totalBytes > (options.maxBytes ?? MAX_PROJECT_ARCHIVE_BYTES)) {
+    if (totalBytes + preflightSize > maxBytes) {
       throw new ProjectArchiveError("Project exceeds the importable archive size limit");
     }
-    await writer.add(name, source, entryOptions);
+    const remaining = maxBytes - totalBytes;
+    const entryCap = Math.min(MAX_ZIP_ENTRY_BYTES, remaining);
+    let result: ZipEntryResult;
+    try {
+      result = await writer.add(name, source, {
+        ...entryOptions,
+        maxBytes: entryCap
+      });
+    } catch (error) {
+      if (error instanceof ZipEntrySizeLimitError) {
+        throw new ProjectArchiveError(
+          "Project exceeds the importable archive size limit"
+        );
+      }
+      throw error;
+    }
+    totalBytes += result.bytes;
+    totalEntries += 1;
+    directoryBytes += 46 + Buffer.byteLength(name);
+    if (totalBytes > maxBytes) {
+      throw new ProjectArchiveError("Project exceeds the importable archive size limit");
+    }
     if (writer.bytesWritten + directoryBytes > uploadLimit) {
       throw new ProjectArchiveError("Project exceeds the importable upload size limit");
     }
+    return result;
   };
 
   const manifest: ProjectArchiveManifest = {
@@ -434,13 +603,13 @@ export async function writeProjectArchive(
       continue;
     }
     const file = assetEntryName(asset);
+    const streamed = await addEntry(file, source);
     manifest.assets.push({
       id: asset.id,
       file,
-      bytes: size,
-      sha256: await sha256OfSource(source)
+      bytes: streamed.bytes,
+      sha256: streamed.sha256
     });
-    await addEntry(file, source);
   }
 
   for (const row of workspaceRows) {
@@ -453,6 +622,13 @@ export async function writeProjectArchive(
       });
       continue;
     }
+    const workspaceRoot =
+      workspace.localDir !== null
+        ? nodePath.resolve(workspace.localDir)
+        : null;
+    const realWorkspaceRoot = workspaceRoot
+      ? await realpath(workspaceRoot).catch(() => null)
+      : null;
     const roots = projectWorkspaceIds.has(row.id)
       ? [""]
       : (gameRoots.get(row.id) ?? []);
@@ -470,9 +646,19 @@ export async function writeProjectArchive(
       }
       for (const entry of entries) {
         if (entry.isDirectory) continue;
-        const bytes = await workspace.read(entry.path);
-        if (!bytes) continue;
-        if (bytes.byteLength > MAX_ZIP_ENTRY_BYTES) {
+        if (excludedLocalPaths.size > 0 && workspaceRoot !== null) {
+          const candidate = nodePath.resolve(workspaceRoot, entry.path);
+          const realCandidate = realWorkspaceRoot
+            ? nodePath.resolve(realWorkspaceRoot, entry.path)
+            : null;
+          if (
+            excludedLocalPaths.has(candidate) ||
+            (realCandidate !== null && excludedLocalPaths.has(realCandidate))
+          ) {
+            continue;
+          }
+        }
+        if (entry.size > MAX_ZIP_ENTRY_BYTES) {
           manifest.skipped.push({
             kind: "workspace_file",
             id: `${row.id}/${entry.path}`,
@@ -480,15 +666,44 @@ export async function writeProjectArchive(
           });
           continue;
         }
+        if (totalBytes + entry.size > maxBytes) {
+          throw new ProjectArchiveError(
+            "Project exceeds the importable archive size limit"
+          );
+        }
+        const resolved = await workspaceFileSource(workspace, entry.path);
+        if (!resolved.ok) {
+          manifest.skipped.push({
+            kind: "workspace_file",
+            id: `${row.id}/${entry.path}`,
+            reason: resolved.reason
+          });
+          continue;
+        }
+        const source = resolved.source;
+        const size = exportSourceSize(source);
+        if (size > MAX_ZIP_ENTRY_BYTES) {
+          manifest.skipped.push({
+            kind: "workspace_file",
+            id: `${row.id}/${entry.path}`,
+            reason: "Larger than 4 GiB"
+          });
+          continue;
+        }
+        if (totalBytes + size > maxBytes) {
+          throw new ProjectArchiveError(
+            "Project exceeds the importable archive size limit"
+          );
+        }
         const file = `workspaces/${row.id}/${entry.path}`;
+        const streamed = await addEntry(file, source);
         manifest.workspace_files.push({
           workspace_id: row.id,
           path: entry.path,
           file,
-          bytes: bytes.byteLength,
-          sha256: createHash("sha256").update(bytes).digest("hex")
+          bytes: streamed.bytes,
+          sha256: streamed.sha256
         });
-        await addEntry(file, bytes);
       }
     }
   }
@@ -962,7 +1177,7 @@ export async function importProjectArchive(
         });
       }
       try {
-        await workspace.write(path, data);
+        await restoreWorkspaceFile(workspace, path, data);
       } catch (error) {
         // An archive written before `.nodetool/` was reserved carries the old
         // project's manifest. The imported project gets a manifest of its own.

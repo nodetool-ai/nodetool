@@ -19,11 +19,16 @@ import {
 } from "@nodetool-ai/models";
 import {
   createWorkspace,
+  observeWorkspace,
   setProjectFolderResolver,
   type ProjectFolderResolution,
   type Workspace
 } from "@nodetool-ai/runtime";
-import { InMemoryStorageAdapter } from "@nodetool-ai/storage";
+import {
+  InMemoryStorageAdapter,
+  S3Error,
+  S3StorageAdapter
+} from "@nodetool-ai/storage";
 import { readBlob } from "@nodetool-ai/asset-services/blob-store";
 import type {
   CommitTransferInput,
@@ -448,6 +453,272 @@ describe("transfer file operations on PostgreSQL", { timeout: 30_000 }, () => {
       size: newBytes.byteLength
     });
     expect(updated?.metadata).toMatchObject({ workspace_size: newBytes.byteLength });
+  });
+
+  it("refuses planning and preserves existing cloud files without overwriting when reads fail transiently (ASTRA-PKG-CORE-3)", async () => {
+    const objects = new Map<string, Uint8Array>();
+    let failGet = false;
+    const s3 = new S3StorageAdapter({
+      bucket: "transfer-bucket",
+      client: {
+        async putObject(input) {
+          if (input.ifNoneMatch === "*" && objects.has(input.key)) {
+            throw new S3Error("PreconditionFailed", "exists", 412);
+          }
+          objects.set(input.key, new Uint8Array(input.body));
+          return {};
+        },
+        async getObject(input) {
+          if (failGet) {
+            throw new S3Error("ServiceUnavailable", "S3 read outage", 503);
+          }
+          const body = objects.get(input.key);
+          if (!body) throw new S3Error("NoSuchKey", "missing", 404);
+          return { body: new Uint8Array(body) };
+        },
+        async headObject(input) {
+          const body = objects.get(input.key);
+          if (!body) throw new S3Error("NotFound", "Not Found", 404);
+          return { contentLength: body.byteLength };
+        },
+        async deleteObject(input) {
+          objects.delete(input.key);
+        },
+        async listObjectsV2() {
+          return { contents: [], commonPrefixes: [], isTruncated: false };
+        }
+      }
+    });
+
+    const projectId = id();
+    const s3Workspace = createWorkspace(s3, { prefix: `workspaces/${projectId}` });
+    folders.set(projectId, s3Workspace);
+
+    const original = encoder.encode("precious cloud content");
+    const first = await send(
+      projectId,
+      true,
+      [{ op: "put_workspace_file", path: "notes.txt", hash: sha(original), size: original.byteLength, base_hash: null }],
+      [original]
+    );
+    expect(first.outcome).toBe("committed");
+    expect(await text(projectId, "notes.txt")).toBe("precious cloud content");
+
+    // 1) Planning must propagate indeterminate read errors instead of treating the path as absent.
+    const next = encoder.encode("incoming update");
+    failGet = true;
+    await expect(
+      send(
+        projectId,
+        false,
+        [{ op: "put_workspace_file", path: "notes.txt", hash: sha(next), size: next.byteLength, base_hash: sha(original) }],
+        [next]
+      )
+    ).rejects.toThrow(/S3 read outage/);
+    failGet = false;
+    expect(await text(projectId, "notes.txt")).toBe("precious cloud content");
+
+    // 2) Placement must also fail and keep the placement pending if read fails transiently during place(),
+    //    never overwriting the existing object without creating a recovery copy first.
+    const transferId = id();
+    const open = await openTransfer(server, OWNER, {
+      transfer_id: transferId,
+      project_id: projectId,
+      first_publication: false,
+      manifest: {
+        project_name: "Files",
+        operations: [],
+        required_files: [],
+        file_operations: [{ op: "put_workspace_file", path: "notes.txt", hash: sha(next), size: next.byteLength, base_hash: sha(original) }],
+        device_name: "Studio Mac"
+      }
+    });
+    if (open.needed_hashes.includes(sha(next))) {
+      await stageTransferFile(server, OWNER, {
+        transfer_id: transferId,
+        hash: sha(next),
+        size: next.byteLength,
+        bytes: next
+      });
+    }
+    // Fail only the placement read (after planning succeeds):
+    const origReadStrict = (s3Workspace as unknown as { readStrict: (p: string) => Promise<Uint8Array | null> }).readStrict.bind(s3Workspace);
+    let reads = 0;
+    const readStrictSpy = vi
+      .spyOn(s3Workspace as unknown as { readStrict: (p: string) => Promise<Uint8Array | null> }, "readStrict")
+      .mockImplementation(async (p) => {
+        reads += 1;
+        // First read is during planFileOperations; second is during place().
+        if (reads === 2) {
+          throw new S3Error("ServiceUnavailable", "transient placement read failure", 503);
+        }
+        return origReadStrict(p);
+      });
+
+    const committed = await commitTransfer(server, OWNER, {
+      transfer_id: transferId,
+      attempt_id: id(),
+      manifest: {
+        project_name: "Files",
+        operations: [],
+        required_files: [],
+        file_operations: [{ op: "put_workspace_file", path: "notes.txt", hash: sha(next), size: next.byteLength, base_hash: sha(original) }],
+        device_name: "Studio Mac"
+      },
+      decisions: [],
+      missing_files: [],
+      payloads: []
+    });
+    expect(committed.outcome).toBe("committed");
+    readStrictSpy.mockRestore();
+
+    // Existing file must remain untouched and placement must remain pending.
+    expect(await text(projectId, "notes.txt")).toBe("precious cloud content");
+    expect(await listTransferPlacements(projectId)).toHaveLength(1);
+    expect(await listRecoveryCopies(projectId)).toEqual([]);
+
+    // Once reads recover, the sweeper creates the recovery copy BEFORE replacing the file.
+    expect(await sweepTransferPlacements(server.storage, new Date(Date.now() + 31_000))).toBe(1);
+    expect(await text(projectId, "notes.txt")).toBe("incoming update");
+    expect(await listTransferPlacements(projectId)).toEqual([]);
+    const copies = await listRecoveryCopies(projectId);
+    expect(copies).toHaveLength(1);
+    expect(copies[0]).toMatchObject({ workspace_path: "notes.txt", blob_hash: sha(original) });
+    const recovered = await readBlob(server.storage, { projectId, hash: sha(original) });
+    expect(recovered && decoder.decode(recovered)).toBe("precious cloud content");
+  });
+
+  it("uses conditional creation when destination is believed absent so concurrent writes are preserved (ASTRA-PKG-CORE-3)", async () => {
+    const { projectId } = await published();
+    const workspace = folders.get(projectId)!;
+    const incoming = encoder.encode("incoming new file");
+    const concurrent = encoder.encode("concurrently written file");
+
+    const origWriteNew = workspace.writeNew.bind(workspace);
+    const writeNewSpy = vi
+      .spyOn(workspace, "writeNew")
+      .mockImplementationOnce(async (p, data, ct, opts) => {
+        // Another writer lands at the path before writeNew runs.
+        await workspace.write(p, concurrent);
+        return origWriteNew(p, data, ct, opts);
+      });
+
+    const result = await send(
+      projectId,
+      false,
+      [{ op: "put_workspace_file", path: "fresh.txt", hash: sha(incoming), size: incoming.byteLength, base_hash: null }],
+      [incoming]
+    );
+    expect(result.outcome).toBe("committed");
+    expect(writeNewSpy).toHaveBeenCalledTimes(1);
+
+    // Concurrent file was NOT overwritten without recovery; placement stayed pending.
+    expect(await text(projectId, "fresh.txt")).toBe("concurrently written file");
+    expect(await listTransferPlacements(projectId)).toHaveLength(1);
+
+    // Retry via sweeper now sees the concurrent file, saves a recovery copy, then replaces.
+    expect(await sweepTransferPlacements(server.storage, new Date(Date.now() + 31_000))).toBe(1);
+    expect(await text(projectId, "fresh.txt")).toBe("incoming new file");
+    expect(await listRecoveryCopies(projectId)).toMatchObject([
+      { workspace_path: "fresh.txt", blob_hash: sha(concurrent) }
+    ]);
+  });
+
+  it("keeps delete placement pending when workspace.delete returns false while the file still exists (ASTRA-PKG-CORE-7)", async () => {
+    const { projectId, notes } = await published();
+    const workspace = folders.get(projectId)!;
+    const deleteSpy = vi.spyOn(workspace, "delete").mockResolvedValue(false);
+    const later = encoder.encode("replacement after delete");
+
+    expect(
+      await send(
+        projectId,
+        false,
+        [{ op: "delete_workspace_file", path: "notes.txt", base_hash: sha(notes) }],
+        []
+      )
+    ).toMatchObject({ outcome: "committed" });
+
+    // Even though workspace.delete returned false (without throwing), the file
+    // still exists so the placement MUST remain pending and block newer writes at notes.txt.
+    expect(await text(projectId, "notes.txt")).toBe("cloud notes");
+    expect(await listTransferPlacements(projectId)).toHaveLength(1);
+
+    expect(
+      await send(
+        projectId,
+        false,
+        [{ op: "put_workspace_file", path: "notes.txt", hash: sha(later), size: later.byteLength, base_hash: null }],
+        [later]
+      )
+    ).toMatchObject({ outcome: "committed" });
+    expect(await text(projectId, "notes.txt")).toBe("cloud notes");
+    expect(await listTransferPlacements(projectId)).toHaveLength(2);
+
+    // Once delete succeeds, the sweeper finishes both placements in order.
+    deleteSpy.mockRestore();
+    expect(await sweepTransferPlacements(server.storage, new Date(Date.now() + 31_000))).toBe(2);
+    expect(await text(projectId, "notes.txt")).toBe("replacement after delete");
+    expect(await listTransferPlacements(projectId)).toEqual([]);
+  });
+
+  it("ASTRA-R2-PKG-4: observed workspaces preserve strict reads and delete verification on simultaneous GET/HEAD outages", async () => {
+    const { projectId } = await published();
+    const objects = new Map<string, Uint8Array>();
+    let failAll = false;
+    const s3 = new S3StorageAdapter({
+      bucket: "obs-transfer-bucket",
+      client: {
+        async putObject(input) {
+          objects.set(input.key, new Uint8Array(input.body));
+          return {};
+        },
+        async getObject(input) {
+          if (failAll) throw new S3Error("ServiceUnavailable", "get outage", 503);
+          const body = objects.get(input.key);
+          if (!body) throw new S3Error("NoSuchKey", "missing", 404);
+          return { body: new Uint8Array(body) };
+        },
+        async headObject(input) {
+          if (failAll) throw new S3Error("ServiceUnavailable", "head outage", 503);
+          const body = objects.get(input.key);
+          if (!body) throw new S3Error("NotFound", "Not Found", 404);
+          return { contentLength: body.byteLength };
+        },
+        async deleteObject(input) {
+          objects.delete(input.key);
+        },
+        async listObjectsV2() {
+          return {
+            contents: [...objects.entries()].map(([key, body]) => ({
+              key,
+              size: body.byteLength,
+              lastModified: new Date(1)
+            })),
+            commonPrefixes: [],
+            isTruncated: false
+          };
+        }
+      }
+    });
+    const observed = observeWorkspace(createWorkspace(s3), () => {});
+    const original = encoder.encode("cloud-v1");
+    await observed.write("notes.txt", original);
+    folders.set(projectId, observed);
+
+    // Simultaneous GET + HEAD failure must throw during planning, never treating notes.txt as absent.
+    failAll = true;
+    const next = encoder.encode("cloud-v2");
+    await expect(
+      send(
+        projectId,
+        false,
+        [{ op: "put_workspace_file", path: "notes.txt", hash: sha(next), size: next.byteLength, base_hash: sha(original) }],
+        [next]
+      )
+    ).rejects.toThrow(/get outage/);
+    failAll = false;
+    expect(await text(projectId, "notes.txt")).toBe("cloud-v1");
   });
 });
 

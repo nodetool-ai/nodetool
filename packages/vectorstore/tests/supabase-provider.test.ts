@@ -617,6 +617,122 @@ describe("SupabaseProvider — record operations", () => {
     ).rejects.toBeInstanceOf(UnsupportedFilterError);
   });
 
+  it("supports multi-keyword $document.$or disjunctions for vector, keyword, and URI queries", async () => {
+    fake.on(
+      (c) => c.rpc === "nodetool_vec_match",
+      (call) => {
+        const args = call.args as { p_document_match: string | null };
+        if (args.p_document_match === "summer") {
+          return {
+            data: [
+              { id: "d1", document: "summer beach", uri: null, metadata: {}, distance: 0.2 },
+              { id: "d2", document: "summer holiday", uri: null, metadata: {}, distance: 0.3 }
+            ]
+          };
+        }
+        if (args.p_document_match === "holiday") {
+          return {
+            data: [
+              { id: "d2", document: "summer holiday", uri: null, metadata: {}, distance: 0.1 },
+              { id: "d3", document: "winter holiday", uri: null, metadata: {}, distance: 0.25 }
+            ]
+          };
+        }
+        return { data: [] };
+      }
+    );
+
+    const col = await provider.getCollection({ name: "docs" });
+    const matches = await col.query({
+      embedding: [1, 2, 3],
+      topK: 2,
+      filter: {
+        $document: {
+          $or: [{ $contains: "summer" }, { $contains: "holiday" }]
+        }
+      }
+    });
+
+    // Deduplicated by id keeping best distance, sorted ascending, capped at topK.
+    expect(matches.map((m) => [m.id, m.distance])).toEqual([
+      ["d2", 0.1],
+      ["d1", 0.2]
+    ]);
+    const rpcs = fake.calls.filter((c) => c.rpc === "nodetool_vec_match");
+    expect(rpcs).toHaveLength(2);
+    expect(rpcs.map((c) => (c.args as { p_document_match: string }).p_document_match)).toEqual([
+      "summer",
+      "holiday"
+    ]);
+
+    // Keyword search fallback without embedding also handles $document.$or.
+    fake.on(
+      (c) => c.table === "nodetool_vec_records" && c.op === "select",
+      (call) => {
+        const docFilter = call.filters.find(
+          ([op, field, val]) =>
+            op === "ilike" && field === "document" && val !== "%summer holiday%"
+        )?.[2];
+        if (docFilter === "%summer%") {
+          return {
+            data: [{ id: "k1", document: "summer trip", uri: null, metadata: {} }]
+          };
+        }
+        if (docFilter === "%holiday%") {
+          return {
+            data: [
+              { id: "k1", document: "summer trip", uri: null, metadata: {} },
+              { id: "k2", document: "holiday plan", uri: null, metadata: {} }
+            ]
+          };
+        }
+        return { data: [] };
+      }
+    );
+    const kwMatches = await col.query({
+      text: "summer holiday",
+      topK: 5,
+      filter: {
+        $document: {
+          $or: [{ $contains: "summer" }, { $contains: "holiday" }]
+        }
+      }
+    });
+    expect(kwMatches.map((m) => m.id)).toEqual(["k1", "k2"]);
+  });
+
+  it("ASTRA-R2-PKG-21: rejects incompatible mixed $and + top-level $document predicates regardless of property order", async () => {
+    const col = await provider.getCollection({ name: "docs" });
+
+    // Order 1: $and before $document
+    await expect(
+      col.query({
+        text: "search",
+        topK: 5,
+        filter: {
+          $and: [{ $document: { $contains: "a" } }],
+          $document: {
+            $or: [{ $contains: "b" }, { $contains: "c" }]
+          }
+        }
+      })
+    ).rejects.toThrow(UnsupportedFilterError);
+
+    // Order 2: $document before $and
+    await expect(
+      col.query({
+        text: "search",
+        topK: 5,
+        filter: {
+          $document: {
+            $or: [{ $contains: "b" }, { $contains: "c" }]
+          },
+          $and: [{ $document: { $contains: "a" } }]
+        }
+      })
+    ).rejects.toThrow(UnsupportedFilterError);
+  });
+
   it("query falls back to keyword search without an embedding function", async () => {
     fake.on(
       (c) => c.table === "nodetool_vec_records" && c.op === "select",

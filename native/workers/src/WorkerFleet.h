@@ -127,6 +127,9 @@ private:
     void loadApiKeyStatus();
     void pollHealth();
     void probe(const QString &id);
+    // Evaluates pending auto-attachments against cached health, instance status, busy_, and hasAttached().
+    void maybeAutoAttach();
+    void markInstanceAttachedLocally(const QString &id);
     void startWorker(const QString &profileName, std::function<void(const QString &error)> done);
     // Runs a lifecycle mutation, shows its failure in the banner and reloads the instances.
     void lifecycle(const QString &procedure, const QJsonObject &input, std::function<void()> done = {}); // json-boundary: tRPC transport
@@ -144,6 +147,9 @@ private:
     // Replies from an earlier transport are dropped.
     int epoch_ = 0;
     int apiKeyEpoch_ = 0;
+    quint64 instancesSeq_ = 0;
+    quint64 lastAppliedInstancesSeq_ = 0;
+    quint64 attachConfirmMinSeq_ = 0;
     bool available_ = false;
     bool active_ = false;
     QVariantList profiles_;
@@ -152,7 +158,8 @@ private:
     QVariantMap apiKeyStatus_;
     QHash<QString, WorkerHealth> health_;
     QSet<QString> probing_;
-    QSet<QString> autoAttach_;
+    // Pending auto-attach worker id -> minimum instancesSeq_ allowed to prune it if absent.
+    QHash<QString, quint64> autoAttach_;
     bool loading_ = false;
     bool loaded_ = false;
     bool busy_ = false;

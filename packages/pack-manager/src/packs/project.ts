@@ -105,8 +105,21 @@ export const FAILED_GENERATION_MARKER = ".nodetool-install-failed";
 
 /** Record why a generation failed and delete older failed generations, so at most one is kept. */
 export async function keepFailedGeneration(packsRoot: string, generation: string, cause: unknown): Promise<void> {
+  let active: string | null = null;
+  try {
+    active = currentProject(packsRoot);
+  } catch {
+    // If the active pointer cannot be inspected, refuse to prune or mark any
+    // generation that might still be active.
+    return;
+  }
   for (const directory of await failedGenerations(packsRoot)) {
-    if (directory !== generation) { await rm(directory, { recursive: true, force: true }); }
+    if (directory !== generation && directory !== active) {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+  if (generation === active) {
+    return;
   }
   const message = cause instanceof Error ? cause.message : String(cause);
   await writeFile(join(generation, FAILED_GENERATION_MARKER), JSON.stringify({ failedAt: new Date().toISOString(), error: message }, null, 2) + "\n");

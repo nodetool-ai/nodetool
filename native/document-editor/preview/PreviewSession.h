@@ -39,6 +39,16 @@ public:
     // Accepts an absolute path. Saves the current file first when it has edits, and
     // keeps it open when that save fails, so no edit is lost.
     Q_INVOKABLE bool openFile(const QString &absolutePath);
+    // Writes the open document atomically to a destination file, updates
+    // `currentFile` and controller identity on success, and requires explicit
+    // confirmation (`allowOverwrite`) before replacing a different existing file.
+    Q_INVOKABLE bool saveAs(
+        const QString &format,
+        const QString &directory,
+        const QString &name,
+        bool allowOverwrite = false,
+        bool *overwriteRequired = nullptr,
+        QString *targetPathOut = nullptr);
     Q_INVOKABLE void forgetRecentProject(const QString &path);
     // Reopens the last project. Returns false when there is none or it is gone.
     bool restoreLastProject();

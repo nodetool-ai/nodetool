@@ -4,6 +4,7 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
+#include <libavutil/mathematics.h>
 #include <libavutil/opt.h>
 #include <libswresample/swresample.h>
 }
@@ -35,6 +36,11 @@ struct AudioSource::Impl {
     bool swrFlushed = false;
     bool hasPendingPacket = false;  // d.packet was rejected with EAGAIN and must be retried
     bool needPosition = true;  // the next decoded frame sets the position
+    bool hasAnchor = false;
+    std::int64_t anchorOutputFrame = 0;
+    std::int64_t inputSamplesSinceAnchor = 0;
+    bool hasDeferredFrame = false;
+    std::int64_t deferredFrameAt = 0;
     std::int64_t seekTarget = 0;
     std::vector<float> scratch;
 
@@ -149,21 +155,47 @@ std::unique_ptr<AudioSource> AudioSource::open(MediaInput input, int sampleRate,
     return src;
 }
 
+bool ptsToOutputFrame(std::int64_t pts, std::int64_t startPts, AVRational timeBase,
+                      int sampleRate, std::int64_t& outFrame) noexcept {
+    if (pts == AV_NOPTS_VALUE || sampleRate <= 0 || timeBase.num <= 0 || timeBase.den <= 0) {
+        return false;
+    }
+    const double approxSec = (static_cast<double>(pts) - static_cast<double>(startPts)) * av_q2d(timeBase);
+    constexpr double kMaxFrames = static_cast<double>(std::numeric_limits<std::int64_t>::max()) * 0.25;
+    if (!std::isfinite(approxSec) || std::abs(approxSec * static_cast<double>(sampleRate)) > kMaxFrames) {
+        return false;
+    }
+    const std::int64_t res = av_rescale_q(pts - startPts, timeBase, AVRational{1, sampleRate});
+    if (res == std::numeric_limits<std::int64_t>::min()) {
+        return false;
+    }
+    outFrame = res;
+    return true;
+}
+
 bool AudioSource::decodeMore() {
     Impl& d = *m_impl;
     if (!d.swr || !d.dec || !d.fmt || !d.packet || !d.frame) return false;
     // Converts one decoded frame (or the resampler tail, for null) and
-    // appends it to m_pending.
-    const auto convert = [&](const AVFrame* in) {
+    // appends it to m_pending. Returns -1 on resampler failure.
+    const auto convert = [&](const AVFrame* in) -> int {
         if (!d.swr) return 0;
         const int inSamples = in ? in->nb_samples : 0;
         const int cap = swr_get_out_samples(d.swr, inSamples);
-        if (cap <= 0) return 0;
+        if (cap < 0) {
+            ++m_decodeErrors;
+            return -1;
+        }
+        if (cap == 0) return 0;
         d.scratch.resize(static_cast<std::size_t>(cap) * d.outChannels);
         uint8_t* outPlanes[1] = {reinterpret_cast<uint8_t*>(d.scratch.data())};
         const int got = swr_convert(d.swr, outPlanes, cap, in ? const_cast<const uint8_t**>(in->extended_data) : nullptr,
                                     inSamples);
-        if (got <= 0) return 0;
+        if (got < 0) {
+            ++m_decodeErrors;
+            return -1;
+        }
+        if (got == 0) return 0;
         const std::size_t base = m_pending.size();
         m_pending.resize(base + static_cast<std::size_t>(got) * 2);
         float* dst = m_pending.data() + base;
@@ -174,43 +206,88 @@ bool AudioSource::decodeMore() {
         }
         return got;
     };
+    const auto syncToFrame = [&](std::int64_t at) {
+        d.hasAnchor = true;
+        d.anchorOutputFrame = at;
+        d.inputSamplesSinceAnchor = 0;
+        const std::int64_t delta = at - m_position;
+        if (delta > 0) {
+            m_leadingSilenceFrames += delta;
+            m_skip = 0;
+        } else {
+            m_skip = -delta;
+        }
+    };
+
+    if (d.hasDeferredFrame) {
+        d.hasDeferredFrame = false;
+        syncToFrame(d.deferredFrameAt);
+        const int inSamples = std::max(0, d.frame->nb_samples);
+        const int converted = convert(d.frame);
+        av_frame_unref(d.frame);
+        if (converted < 0) return false;
+        d.inputSamplesSinceAnchor += inSamples;
+        return true;
+    }
 
     for (;;) {
         if (d.interrupted()) return false;
         const int rc = avcodec_receive_frame(d.dec, d.frame);
         if (rc == 0) {
+            std::int64_t frameAt = 0;
+            const bool hasPts = ptsToOutputFrame(d.frame->best_effort_timestamp, d.startPts,
+                                                 d.timeBase, m_sampleRate, frameAt);
             if (d.needPosition) {
                 // The first frame after open or seek places the stream: drop
-                // the frames before the target, or pad when it starts later.
+                // the frames before the target, or count leading silence when it starts later.
                 d.needPosition = false;
-                const std::int64_t pts = d.frame->best_effort_timestamp;
-                if (pts != AV_NOPTS_VALUE) {
-                    const double sec = static_cast<double>(pts - d.startPts) * av_q2d(d.timeBase);
-                    const double scaled = sec * static_cast<double>(m_sampleRate);
-                    if (std::isfinite(scaled)) {
-                        constexpr double kLimit = static_cast<double>(std::numeric_limits<std::int64_t>::max() / 4);
-                        const auto at = static_cast<std::int64_t>(std::llround(std::clamp(scaled, -kLimit, kLimit)));
-                        const auto target = std::min(d.seekTarget, std::numeric_limits<std::int64_t>::max() / 4);
-                        m_skip = target - at;
-                        if (m_skip < 0) {
-                            // Cap leading zero padding so malformed PTS offsets cannot trigger OOM.
-                            constexpr std::int64_t kMaxLeadPadSeconds = 60;
-                            const std::int64_t maxPadFrames =
-                                static_cast<std::int64_t>(std::max(1, m_sampleRate)) * kMaxLeadPadSeconds;
-                            const std::int64_t padFrames = std::min(at - target, maxPadFrames);
-                            m_pending.insert(m_pending.end(), static_cast<std::size_t>(padFrames) * 2, 0.0f);
-                            m_skip = 0;
+                if (hasPts) {
+                    syncToFrame(frameAt);
+                }
+            } else if (hasPts) {
+                if (!d.hasAnchor) {
+                    syncToFrame(frameAt);
+                } else if (m_sourceRate > 0) {
+                    const std::int64_t expectedAt = d.anchorOutputFrame +
+                        av_rescale_rnd(d.inputSamplesSinceAnchor, m_sampleRate, m_sourceRate, AV_ROUND_NEAR_INF);
+                    const std::int64_t tickFrames =
+                        std::max<std::int64_t>(1, av_rescale_q(1, d.timeBase, AVRational{1, m_sampleRate}));
+                    const std::int64_t tolerance =
+                        std::clamp<std::int64_t>(tickFrames + 2, 4, std::max<std::int64_t>(4, m_sampleRate / 50));
+                    const std::int64_t drift = frameAt - expectedAt;
+                    if (std::abs(drift) > tolerance) {
+                        const int flushed = convert(nullptr);
+                        if (flushed < 0) {
+                            av_frame_unref(d.frame);
+                            return false;
                         }
+                        if (!d.initSwr(m_sampleRate)) {
+                            ++m_decodeErrors;
+                            av_frame_unref(d.frame);
+                            return false;
+                        }
+                        if (flushed > 0) {
+                            d.hasDeferredFrame = true;
+                            d.deferredFrameAt = frameAt;
+                            return true;
+                        }
+                        syncToFrame(frameAt);
                     }
                 }
             }
-            convert(d.frame);
+            const int inSamples = std::max(0, d.frame->nb_samples);
+            const int converted = convert(d.frame);
             av_frame_unref(d.frame);
+            if (converted < 0) return false;
+            if (d.hasAnchor) {
+                d.inputSamplesSinceAnchor += inSamples;
+            }
             return true;
         }
         if (rc == AVERROR_EOF) {
             if (!d.swrFlushed) {
-                if (convert(nullptr) > 0) return true;
+                const int flushed = convert(nullptr);
+                if (flushed > 0) return true;
                 d.swrFlushed = true;
             }
             return false;
@@ -274,10 +351,15 @@ bool AudioSource::seek(std::int64_t frame) {
     }
     avcodec_flush_buffers(d.dec);
     av_packet_unref(d.packet);
+    if (d.hasDeferredFrame) {
+        av_frame_unref(d.frame);
+        d.hasDeferredFrame = false;
+    }
     d.hasPendingPacket = false;
     m_pending.clear();
     m_pendingRead = 0;
     m_skip = 0;
+    m_leadingSilenceFrames = 0;
     if (!d.initSwr(m_sampleRate)) {
         m_eof = true;
         return false;
@@ -286,6 +368,9 @@ bool AudioSource::seek(std::int64_t frame) {
     d.draining = false;
     d.swrFlushed = false;
     d.needPosition = true;
+    d.hasAnchor = false;
+    d.anchorOutputFrame = 0;
+    d.inputSamplesSinceAnchor = 0;
     d.seekTarget = frame;
     m_position = frame;
     return true;
@@ -295,6 +380,14 @@ std::int64_t AudioSource::read(float* stereo, std::int64_t frames) {
     Impl& d = *m_impl;
     std::int64_t done = 0;
     while (done < frames && !d.interrupted()) {
+        if (m_leadingSilenceFrames > 0) {
+            const std::int64_t n = std::min(m_leadingSilenceFrames, frames - done);
+            std::fill_n(stereo + 2 * done, static_cast<std::size_t>(n) * 2, 0.0f);
+            m_leadingSilenceFrames -= n;
+            done += n;
+            m_position += n;
+            continue;
+        }
         std::int64_t avail = static_cast<std::int64_t>(m_pending.size() / 2) - static_cast<std::int64_t>(m_pendingRead);
         if (m_skip > 0 && avail > 0) {
             const std::int64_t drop = std::min(m_skip, avail);
@@ -315,8 +408,8 @@ std::int64_t AudioSource::read(float* stereo, std::int64_t frames) {
         std::memcpy(stereo + 2 * done, m_pending.data() + 2 * m_pendingRead, static_cast<std::size_t>(n) * 2 * sizeof(float));
         m_pendingRead += static_cast<std::size_t>(n);
         done += n;
+        m_position += n;
     }
-    m_position += done;
     return done;
 }
 

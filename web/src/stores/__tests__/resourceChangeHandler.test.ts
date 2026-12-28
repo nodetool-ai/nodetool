@@ -22,6 +22,7 @@ import {
   clearDocumentSyncSubscribers,
   registerDocumentSync
 } from "../documentSync";
+import * as workflowLiveSessionModule from "../workflowLiveSession";
 
 const isFunction = (
   value: unknown
@@ -929,6 +930,45 @@ describe("handleResourceChange", () => {
       change(updated);
 
       expect(invalidationsBeforeReload).toBe(0);
+    });
+
+    it("ASTRA-WEB-ST-10: invalidates the exact workflow detail query when a live session handles the update", () => {
+      const dispatchSpy = jest
+        .spyOn(workflowLiveSessionModule, "dispatchWorkflowLiveResourceChange")
+        .mockReturnValue(true);
+
+      change(updated);
+
+      expect(dispatchSpy).toHaveBeenCalledWith(updated);
+      expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
+        { queryKey: ["workflow", "wf-open"], exact: true },
+        NO_CANCEL
+      );
+      expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
+        { queryKey: ["workflow", "wf-open", "versions"] },
+        NO_CANCEL
+      );
+    });
+
+    it("ASTRA-WEB-ST-10: invalidates the exact workflow detail query when live session reconciliation handles an unversioned update", () => {
+      jest
+        .spyOn(workflowLiveSessionModule, "dispatchWorkflowLiveResourceChange")
+        .mockReturnValue(false);
+      const reconcileSpy = jest
+        .spyOn(workflowLiveSessionModule, "reconcileWorkflowLiveSession")
+        .mockReturnValue(true);
+
+      change(updated);
+
+      expect(reconcileSpy).toHaveBeenCalledWith("wf-open");
+      expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
+        { queryKey: ["workflow", "wf-open"], exact: true },
+        NO_CANCEL
+      );
+      expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
+        { queryKey: ["workflow", "wf-open", "versions"] },
+        NO_CANCEL
+      );
     });
   });
 

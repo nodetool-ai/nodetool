@@ -5,7 +5,7 @@
  * like paths, autosave settings, etc.
  */
 
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import {
   DBModel,
   ModelChangeEvent,
@@ -137,9 +137,46 @@ export class Setting extends DBModel {
     const table = connection.schema.appSettings;
     const owner = and(eq(table.user_id, userId), eq(table.key, guard.key));
     return connection.db.transaction(async (tx): Promise<boolean> => {
+      // Serialize concurrent conditional updates on this (user, guard.key),
+      // including the absent-row case where SELECT ... FOR UPDATE locks nothing.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`setting:${userId}:${guard.key}`}, 0))`
+      );
       const [current] = await tx.select({ value: table.value }).from(table)
         .where(owner).limit(1).for("update");
       if ((current?.value ?? null) !== guard.expected) return false;
+
+      if (guard.expected === null) {
+        // Claim an absent guard atomically with ON CONFLICT DO NOTHING so even
+        // a writer outside upsertManyIf (e.g. Setting.upsert) cannot be
+        // overwritten if it inserted the guard concurrently.
+        let guardRowIndex = -1;
+        for (let i = rows.length - 1; i >= 0; i--) {
+          if (rows[i]!.key === guard.key) {
+            guardRowIndex = i;
+            break;
+          }
+        }
+        if (guardRowIndex >= 0) {
+          const guardRow = rows[guardRowIndex]!;
+          const [claimed] = await tx
+            .insert(table)
+            .values(guardRow)
+            .onConflictDoNothing({ target: [table.user_id, table.key] })
+            .returning({ id: table.id });
+          if (!claimed) return false;
+        }
+        for (let i = 0; i < rows.length; i++) {
+          const row = rows[i]!;
+          if (row.key === guard.key) continue;
+          await tx.insert(table).values(row).onConflictDoUpdate({
+            target: [table.user_id, table.key],
+            set: { value: row.value, updated_at: now }
+          });
+        }
+        return true;
+      }
+
       for (const row of rows) {
         await tx.insert(table).values(row).onConflictDoUpdate({
           target: [table.user_id, table.key],

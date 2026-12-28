@@ -5,7 +5,8 @@ import { act } from "react";
 import { trpc, trpcClient } from "../../../trpc/client";
 import {
   emptyJsScriptDocument,
-  useJsScriptStore
+  useJsScriptStore,
+  type JsScriptDocument
 } from "../../../stores/jsScript/JsScriptStore";
 import { useConflictStore } from "../../../stores/ConflictStore";
 import { useJsScriptServerSync } from "../useJsScriptServerSync";
@@ -265,11 +266,11 @@ describe("useJsScriptServerSync merge", () => {
   const withCodeAndTests = (
     code: string,
     tests: { name: string }[]
-  ): Record<string, unknown> => {
+  ): JsScriptDocument => {
     const doc = emptyJsScriptDocument();
     doc.code = code;
     doc.tests = tests as never;
-    return { ...doc } as Record<string, unknown>;
+    return { ...doc };
   };
 
   beforeEach(() => {
@@ -574,5 +575,205 @@ describe("useJsScriptServerSync merge", () => {
         document: expect.objectContaining({ code: "return 2; // draft" })
       })
     );
+  });
+
+  it("ASTRA-WEB-ST-6: routes a background reload through mergeExternal when the user edits while the fetch is in flight", async () => {
+    getQuery.mockResolvedValueOnce({
+      ...serverScript("rev-1"),
+      document: withCodeAndTests("return 1;", [])
+    });
+    const rendered = renderHook(() => useJsScriptServerSync("js-1"));
+    await loaded();
+
+    let resolveReload: (value: ReturnType<typeof serverScript>) => void =
+      () => undefined;
+    getQuery.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveReload = resolve;
+        })
+    );
+
+    // Editor is clean when resource_change triggers background reload.
+    act(() => {
+      handleDocumentResourceChange("jsscript", {
+        event: "updated",
+        id: "js-1",
+        updatedAt: "rev-2"
+      });
+    });
+
+    // User types while the reload request is still in flight.
+    act(() => {
+      useJsScriptStore.getState().setCode("js-1", "return 99; // user edit");
+    });
+    expect(useJsScriptStore.getState().saveStatus["js-1"]).toBe("unsaved");
+
+    // Earlier reload request finishes with server's version.
+    await act(async () => {
+      resolveReload({
+        ...serverScript("rev-2"),
+        document: withCodeAndTests("return 1;", [{ name: "remote-test" }] as never)
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // User's edit must NOT be overwritten; revision rolls and flush persists it.
+    expect(useJsScriptStore.getState().scripts["js-1"]?.document.code).toBe(
+      "return 99; // user edit"
+    );
+    expect(useJsScriptStore.getState().serverRevisions["js-1"]).toBe("rev-2");
+
+    await act(async () => {
+      await flushJsScriptSave("js-1");
+    });
+    expect(updateMutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "js-1",
+        baseUpdatedAt: "rev-2",
+        document: expect.objectContaining({ code: "return 99; // user edit" })
+      })
+    );
+    rendered.unmount();
+  });
+
+  it("ASTRA-WEB-ST-6: ignores an earlier reload response superseded by a newer reload", async () => {
+    getQuery.mockResolvedValueOnce({
+      ...serverScript("rev-1"),
+      document: withCodeAndTests("v1", [])
+    });
+    const rendered = renderHook(() => useJsScriptServerSync("js-1"));
+    await loaded();
+
+    let resolveFirst: (value: ReturnType<typeof serverScript>) => void =
+      () => undefined;
+    let resolveSecond: (value: ReturnType<typeof serverScript>) => void =
+      () => undefined;
+    getQuery
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          })
+      );
+
+    act(() => {
+      handleDocumentResourceChange("jsscript", {
+        event: "updated",
+        id: "js-1",
+        updatedAt: "rev-2"
+      });
+      handleDocumentResourceChange("jsscript", {
+        event: "updated",
+        id: "js-1",
+        updatedAt: "rev-3"
+      });
+    });
+
+    // Newer reload resolves first.
+    await act(async () => {
+      resolveSecond({
+        ...serverScript("rev-3"),
+        document: withCodeAndTests("v3", [])
+      });
+      await Promise.resolve();
+    });
+    expect(useJsScriptStore.getState().scripts["js-1"]?.document.code).toBe("v3");
+
+    // Older reload resolves late and must be ignored.
+    await act(async () => {
+      resolveFirst({
+        ...serverScript("rev-2"),
+        document: withCodeAndTests("v2-stale", [])
+      });
+      await Promise.resolve();
+    });
+    expect(useJsScriptStore.getState().scripts["js-1"]?.document.code).toBe("v3");
+    expect(useJsScriptStore.getState().serverRevisions["js-1"]).toBe("rev-3");
+    rendered.unmount();
+  });
+
+  it("ASTRA-R2-WEB-10: ignores an earlier dirty-document mergeExternal response superseded by a newer merge", async () => {
+    getQuery.mockResolvedValueOnce({
+      ...serverScript("rev-1"),
+      name: "Initial",
+      document: withCodeAndTests("return 1;", [])
+    });
+    const rendered = renderHook(() => useJsScriptServerSync("js-1"));
+    await loaded();
+
+    // Local dirty edit on code so incoming resource changes route through mergeExternal.
+    act(() => {
+      useJsScriptStore.getState().setCode("js-1", "return 99; // local");
+    });
+
+    let resolveOlderB: (value: ReturnType<typeof serverScript>) => void =
+      () => undefined;
+    let resolveNewerC: (value: ReturnType<typeof serverScript>) => void =
+      () => undefined;
+    getQuery
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveOlderB = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveNewerC = resolve;
+          })
+      );
+
+    // Two overlapping external revisions B and C arrive while dirty.
+    act(() => {
+      handleDocumentResourceChange("jsscript", {
+        event: "updated",
+        id: "js-1",
+        updatedAt: "rev-B",
+        ops: [{ tool: "set_name", input: {} }]
+      });
+      handleDocumentResourceChange("jsscript", {
+        event: "updated",
+        id: "js-1",
+        updatedAt: "rev-C",
+        ops: [{ tool: "set_name", input: {} }]
+      });
+    });
+
+    // Newer revision C resolves first and advances merged name + server revision.
+    await act(async () => {
+      resolveNewerC({
+        ...serverScript("rev-C"),
+        name: "Name C",
+        document: withCodeAndTests("return 1;", [])
+      });
+      await Promise.resolve();
+    });
+    expect(useJsScriptStore.getState().scripts["js-1"]?.name).toBe("Name C");
+    expect(useJsScriptStore.getState().serverRevisions["js-1"]).toBe("rev-C");
+
+    // Older revision B resolves late and must NOT regress document or server revision.
+    await act(async () => {
+      resolveOlderB({
+        ...serverScript("rev-B"),
+        name: "Stale Name B",
+        document: withCodeAndTests("return 1;", [])
+      });
+      await Promise.resolve();
+    });
+    expect(useJsScriptStore.getState().scripts["js-1"]?.name).toBe("Name C");
+    expect(useJsScriptStore.getState().scripts["js-1"]?.document.code).toBe(
+      "return 99; // local"
+    );
+    expect(useJsScriptStore.getState().serverRevisions["js-1"]).toBe("rev-C");
+    rendered.unmount();
   });
 });

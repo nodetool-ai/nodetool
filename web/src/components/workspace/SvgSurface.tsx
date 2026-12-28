@@ -8,8 +8,12 @@ import type { Theme } from "@mui/material/styles";
 import { useMediaQuery } from "@mui/material";
 
 import { useAssetById } from "../../serverState/useAssetById";
+import { trpcClient } from "../../trpc/client";
 import { useAssetStore } from "../../stores/AssetStore";
+import { useDocumentDraftStore } from "../../stores/DocumentDraftStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
+import { normalizeAssetUrls } from "../../utils/normalizeAsset";
+import { getErrorMessage } from "../../utils/errorHandling";
 import {
   useWorkspaceTabsStore,
   type WorkspaceTab,
@@ -17,10 +21,14 @@ import {
 } from "../../stores/WorkspaceTabsStore";
 import ErrorBanner from "../support/ErrorBanner";
 import {
+  AlertBanner,
+  Button,
   FlexColumn,
+  FlexRow,
   LoadingSpinner,
   ResizableDock,
   SaveStatus,
+  SPACING,
   UndoRedoButtons,
   EmptyState,
   AssistantToggle
@@ -36,6 +44,27 @@ import {
 import { useDebouncedAutosave } from "./useDebouncedAutosave";
 
 const SVG_CONTENT_TYPE = "image/svg+xml";
+
+const isSvgConflictError = (error: unknown): boolean => {
+  if (typeof error === "object" && error !== null && "data" in error) {
+    const data = (error as { data?: { code?: unknown; apiCode?: unknown } })
+      .data;
+    if (data?.code === "CONFLICT" || data?.apiCode === "ALREADY_EXISTS") {
+      return true;
+    }
+  }
+  return /modified since last read|modified concurrently|optimistic concurrency conflict/i.test(
+    getErrorMessage(error, "")
+  );
+};
+
+const svgCopyFileName = (name: string | undefined): string => {
+  const base = (name || "image.svg").trim() || "image.svg";
+  if (/\.svg$/i.test(base)) {
+    return `${base.slice(0, -4)} (Copy).svg`;
+  }
+  return `${base} (Copy).svg`;
+};
 
 interface SvgSurfaceProps {
   refId: string;
@@ -94,9 +123,8 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
   const theme = useTheme();
   const surfaceStyles = useMemo(() => styles(theme), [theme]);
   const queryClient = useQueryClient();
-  const { data: asset, isLoading, error } = useAssetById(refId);
+  const { data: asset, isLoading, error, refetch: refetchAsset } = useAssetById(refId);
   const setTabTitle = useWorkspaceTabsStore((state) => state.setTitle);
-  const update = useAssetStore((state) => state.update);
   const addNotification = useNotificationStore(
     (state) => state.addNotification
   );
@@ -106,11 +134,21 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
   const [assistantOpen, setAssistantOpen] = useState(true);
   const [content, setContent] = useState<string | null>(null);
   const [savedContent, setSavedContent] = useState<string | null>(null);
-  // The agent tools read and write between renders, so they go through refs.
+  const [conflicted, setConflicted] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  // The agent tools and serialized saves read/write between renders, so they go through refs.
   const contentRef = useRef(content);
   contentRef.current = content;
   const savedContentRef = useRef(savedContent);
   savedContentRef.current = savedContent;
+  const baselineUpdatedAtRef = useRef<string | null>(null);
+  const isSavingRef = useRef(false);
+
+  const handleContentChange = useCallback((next: string) => {
+    contentRef.current = next;
+    setContent(next);
+  }, []);
 
   useEffect(() => {
     if (!asset) return;
@@ -118,12 +156,17 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
   }, [asset, refId, setTabTitle, t]);
 
   const getUrl = asset?.get_url ?? undefined;
+  const assetUpdatedAt = asset?.updated_at ?? null;
+  const currentSvgQueryKey = useMemo(
+    () => [...svgAssetKey(refId), assetUpdatedAt, reloadNonce] as const,
+    [refId, assetUpdatedAt, reloadNonce]
+  );
   const {
-    data: loadedMarkup,
+    data: loadedSvg,
     isLoading: markupLoading,
     error: markupError
   } = useQuery({
-    queryKey: svgAssetKey(refId),
+    queryKey: currentSvgQueryKey,
     enabled: !!getUrl,
     queryFn: async () => {
       if (!getUrl) throw new Error("SVG asset has no download URL");
@@ -131,37 +174,98 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
       if (!response.ok) {
         throw new Error(`Failed to load SVG: ${response.status}`);
       }
-      return response.text();
+      const markup = await response.text();
+      return { markup, updatedAt: assetUpdatedAt };
     }
   });
 
   useEffect(() => {
-    if (loadedMarkup === undefined) return;
-    setContent((current) => (current === null ? loadedMarkup : current));
-    setSavedContent((current) => (current === null ? loadedMarkup : current));
-  }, [loadedMarkup]);
+    if (loadedSvg === undefined) return;
+    if (contentRef.current === null || savedContentRef.current === null) {
+      contentRef.current = loadedSvg.markup;
+      savedContentRef.current = loadedSvg.markup;
+      baselineUpdatedAtRef.current = loadedSvg.updatedAt;
+      setContent(loadedSvg.markup);
+      setSavedContent(loadedSvg.markup);
+      setConflicted(false);
+      return;
+    }
+    const revisionChanged =
+      loadedSvg.updatedAt !== null &&
+      loadedSvg.updatedAt !== baselineUpdatedAtRef.current;
+    const markupChanged = loadedSvg.markup !== savedContentRef.current;
+    if (!revisionChanged && !markupChanged) {
+      return;
+    }
+    if (contentRef.current === savedContentRef.current && !isSavingRef.current) {
+      contentRef.current = loadedSvg.markup;
+      savedContentRef.current = loadedSvg.markup;
+      baselineUpdatedAtRef.current = loadedSvg.updatedAt;
+      setContent(loadedSvg.markup);
+      setSavedContent(loadedSvg.markup);
+      setConflicted(false);
+    } else if (!isSavingRef.current) {
+      setConflicted(true);
+    }
+  }, [loadedSvg]);
 
   // Re-derive when the tab is pointed at a different asset.
   const previousRef = useRef(refId);
   useEffect(() => {
     if (previousRef.current === refId) return;
     previousRef.current = refId;
+    contentRef.current = null;
+    savedContentRef.current = null;
+    baselineUpdatedAtRef.current = null;
     setContent(null);
     setSavedContent(null);
+    setConflicted(false);
   }, [refId]);
 
   const saveMutation = useMutation({
-    mutationFn: (markup: string) =>
-      update({
+    mutationFn: async (markup: string) => {
+      const payload: Parameters<typeof trpcClient.assets.update.mutate>[0] = {
         id: refId,
-        data: markup,
-        content_type: asset?.content_type ?? SVG_CONTENT_TYPE
-      }),
-    onSuccess: (_asset, markup) => {
+        name: asset?.name,
+        parent_id: asset?.parent_id ?? undefined,
+        content_type: asset?.content_type ?? SVG_CONTENT_TYPE,
+        data: markup
+      };
+      if (baselineUpdatedAtRef.current) {
+        payload.expected_updated_at = baselineUpdatedAtRef.current;
+      }
+      const updated = await trpcClient.assets.update.mutate(payload);
+      return { updated, markup };
+    },
+    onSuccess: ({ updated, markup }) => {
+      const nextUpdatedAt = updated?.updated_at ?? baselineUpdatedAtRef.current;
+      baselineUpdatedAtRef.current = nextUpdatedAt;
+      savedContentRef.current = markup;
       setSavedContent(markup);
-      queryClient.setQueryData(svgAssetKey(refId), markup);
+      setConflicted(false);
+      if (updated) {
+        const assetStore = useAssetStore.getState();
+        if (typeof assetStore.add === "function") {
+          assetStore.add(normalizeAssetUrls(updated));
+        }
+      }
+      queryClient.setQueryData(
+        [...svgAssetKey(refId), nextUpdatedAt, reloadNonce],
+        { markup, updatedAt: nextUpdatedAt }
+      );
     },
     onError: (saveError) => {
+      if (isSvgConflictError(saveError)) {
+        setConflicted(true);
+        addNotification({
+          type: "warning",
+          alert: true,
+          content:
+            "This SVG changed in another session. Save as a copy or reload the latest version.",
+          dismissable: true
+        });
+        return;
+      }
       addNotification({
         type: "error",
         alert: true,
@@ -173,20 +277,105 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
 
   const isDirty = content !== null && content !== savedContent;
   const isSaving = saveMutation.isPending;
+  isSavingRef.current = isSaving;
 
-  const handleSave = useCallback(() => {
-    if (content === null || content === savedContent || isSaving) return;
-    saveMutation.mutate(content);
-  }, [content, savedContent, isSaving, saveMutation]);
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
+  const conflictedRef = useRef(conflicted);
+  conflictedRef.current = conflicted;
+  useEffect(() => {
+    const drafts = useDocumentDraftStore.getState();
+    drafts.setDirty(tab.id, isDirty || conflicted);
+    drafts.setSaving(tab.id, isSaving);
+  }, [tab.id, isDirty, isSaving, conflicted]);
 
-  useDebouncedAutosave({
+  useEffect(() => {
+    return () => {
+      const drafts = useDocumentDraftStore.getState();
+      if ((!isDirtyRef.current && !isSavingRef.current) || conflictedRef.current) {
+        drafts.setDirty(tab.id, false);
+        drafts.setSaving(tab.id, false);
+      }
+    };
+  }, [tab.id]);
+
+  const persistMarkup = useCallback(
+    (markup: string | null) => {
+      if (markup === null || markup === savedContentRef.current || conflictedRef.current) {
+        return;
+      }
+      return saveMutation.mutateAsync(markup);
+    },
+    [saveMutation]
+  );
+
+  const { saveNow } = useDebouncedAutosave({
     value: content,
     enabled: mode === "edit" && content !== null,
     dirty: isDirty,
     saving: isSaving,
     failed: saveMutation.isError,
-    save: handleSave
+    blocked: conflicted,
+    tabId: tab.id,
+    save: persistMarkup
   });
+
+  const handleSave = useCallback(() => {
+    if (content === null || content === savedContent || isSaving || conflicted) {
+      return;
+    }
+    saveNow();
+  }, [content, savedContent, isSaving, conflicted, saveNow]);
+
+  const handleReloadLatest = useCallback(() => {
+    contentRef.current = null;
+    savedContentRef.current = null;
+    baselineUpdatedAtRef.current = null;
+    setContent(null);
+    setSavedContent(null);
+    setConflicted(false);
+    saveMutation.reset();
+    void refetchAsset?.();
+    setReloadNonce((count) => count + 1);
+  }, [refetchAsset, saveMutation]);
+
+  const handleSaveCopy = useCallback(async () => {
+    const markup = contentRef.current;
+    if (markup === null) {
+      return;
+    }
+    setCopying(true);
+    try {
+      const file = new File([markup], svgCopyFileName(asset?.name), {
+        type: asset?.content_type ?? SVG_CONTENT_TYPE
+      });
+      const created = await useAssetStore
+        .getState()
+        .createAsset(
+          file,
+          undefined,
+          asset?.parent_id ?? undefined,
+          undefined,
+          undefined,
+          tab.projectId
+        );
+      addNotification({
+        type: "success",
+        alert: true,
+        content: `Saved your SVG changes as "${created.name}".`,
+        dismissable: true
+      });
+    } catch (copyError) {
+      addNotification({
+        type: "error",
+        alert: true,
+        content: `Failed to save SVG copy: ${getErrorMessage(copyError, "Unknown error")}`,
+        dismissable: true
+      });
+    } finally {
+      setCopying(false);
+    }
+  }, [asset?.name, asset?.content_type, asset?.parent_id, tab.projectId, addNotification]);
 
   const saveAsync = saveMutation.mutateAsync;
   const assetName = asset?.name ?? "";
@@ -285,12 +474,40 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
 
     return (
       <div css={surfaceStyles}>
+        {conflicted && (
+          <AlertBanner
+            severity="warning"
+            compact
+            action={
+              <FlexRow gap={SPACING.xs} align="center">
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={copying}
+                  onClick={() => void handleSaveCopy()}
+                >
+                  {copying ? "Saving copy…" : "Save as copy"}
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={handleReloadLatest}
+                >
+                  Reload latest
+                </Button>
+              </FlexRow>
+            }
+          >
+            This SVG changed in another session. Autosave paused so neither set
+            of edits is overwritten.
+          </AlertBanner>
+        )}
         <div className="panes">
           <div className="source-pane">
             <MonacoPane
               value={content}
               language="xml"
-              onChange={setContent}
+              onChange={handleContentChange}
               onSave={handleSave}
               onEditorMount={history.onEditorMount}
             />

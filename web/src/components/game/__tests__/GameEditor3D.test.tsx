@@ -8,9 +8,12 @@ import { gameDocument3D, gameAuthoring } from "@nodetool-ai/protocol";
 import mockTheme from "../../../__mocks__/themeMock";
 import { getGameDraftStore } from "../../../stores/game/GameDraftStore";
 import { getGamePanelLayoutStore } from "../../../stores/game/useGamePanelLayoutStore";
+import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
+import { tabId } from "../../../stores/WorkspaceTabsStore";
 import useAuth from "../../../stores/useAuth";
 import { useChatDraftStore } from "../../../stores/ChatDraftStore";
 import GameEditor3D from "../GameEditor3D";
+import { resetGameSaveFlight } from "../gameDraftLifecycle";
 import type GameViewport3D from "../viewport3d/GameViewport3D";
 import type GameHierarchy3D from "../panels/hierarchy/GameHierarchy3D";
 import type GameInspector3D from "../panels/inspector/GameInspector3D";
@@ -33,6 +36,7 @@ let mockDraftUnavailable = false;
 const mockServer = { document: mockDocument, game: { id: mockDocument.id, name: "Controller 3D", projectId: "project", draftUpdatedAt: mockToken } };
 const mockGetDraftQuery = jest.fn(async (_request: unknown) => mockServer);
 const mockInvalidate = jest.fn(async () => undefined);
+const mockSetDraft = jest.fn();
 const mockSave = jest.fn(async (request: { id: string; baseUpdatedAt: string; ops: readonly unknown[] }) => ({ document: getGameDraftStore(request.id).getState().document, game: { draftUpdatedAt: mockSavedToken } }));
 const mockSaveDocument = jest.fn(async (request: { id: string; baseUpdatedAt: string; document: unknown }) => ({ document: request.document, game: { draftUpdatedAt: mockSavedToken } }));
 const mockRestore = jest.fn(async (request: { id: string; baseUpdatedAt: string; revision: string }) => ({ document: { ...mockDocument, id: request.id }, game: { draftUpdatedAt: mockRestoredToken } }));
@@ -54,7 +58,7 @@ jest.mock("../../../trpc/client", () => ({
       draftChanges: { useQuery: () => ({ data: [] }) }
     },
     useUtils: () => ({ games: {
-      getDraft: { invalidate: mockInvalidate, setData: jest.fn() }, revisions: { invalidate: mockInvalidate }, draftChanges: { invalidate: mockInvalidate }
+      getDraft: { invalidate: mockInvalidate, setData: mockSetDraft }, revisions: { invalidate: mockInvalidate }, draftChanges: { invalidate: mockInvalidate }
     } })
   },
   trpcClient: { games: {
@@ -598,4 +602,103 @@ it("routes undo and redo from a focused animation canvas node through the editor
   await user.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
   const redone = store.getState().document;
   expect(redone?.schemaVersion === 3 && redone.animationGraphs?.keyboard).toBeDefined();
+});
+
+it("ASTRA-R2-WEB-11: flushes pending 3D game edits on unmount during debounce (Edit -> View)", async () => {
+  jest.useFakeTimers();
+  resetGameSaveFlight(mockDocument.id);
+  const gameTabId = tabId("game", mockDocument.id);
+  useDocumentDraftStore.setState({ dirtyTabs: {}, savingTabs: {}, codeDrafts: {} });
+
+  let resolveSave!: (value: { document: typeof mockDocument; game: { draftUpdatedAt: string } }) => void;
+  const savedDoc = structuredClone(mockDocument);
+  savedDoc.scenes[0].entities.find((entity) => entity.id === "player")!.name = "Flushed 3D Hero";
+  mockSave.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveSave = resolve;
+      })
+  );
+
+  const view = render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  const store = getGameDraftStore(mockDocument.id);
+  try {
+    act(() => {
+      store.getState().apply([
+        { op: "update_entity", scene_id: mockDocument.entrySceneId, entity_id: "player", set: { name: "Flushed 3D Hero" } }
+      ], { label: "Rename Player" });
+      useDocumentDraftStore.getState().setDirty(gameTabId, true);
+    });
+    expect(mockSave).not.toHaveBeenCalled();
+
+    // Unmount immediately before the 500ms debounce timer fires (e.g. Edit -> View).
+    view.unmount();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(useDocumentDraftStore.getState().savingTabs[gameTabId]).toBe(true);
+
+    await act(async () => {
+      resolveSave({
+        document: savedDoc,
+        game: { draftUpdatedAt: "2026-01-01T00:06:00.000Z" }
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(store.getState().pendingOps).toHaveLength(0);
+    expect(useDocumentDraftStore.getState().dirtyTabs[gameTabId]).toBe(false);
+    expect(useDocumentDraftStore.getState().savingTabs[gameTabId]).toBe(false);
+  } finally {
+    jest.useRealTimers();
+    resetGameSaveFlight(mockDocument.id);
+  }
+});
+
+it("ASTRA-R2-WEB-12: updates games.getDraft cache on 3D save and prevents stale cached data from overwriting acknowledged changes or undo history on remount", async () => {
+  jest.useFakeTimers();
+  resetGameSaveFlight(mockDocument.id);
+  mockSetDraft.mockClear();
+
+  const savedDoc = structuredClone(mockDocument);
+  savedDoc.scenes[0].entities.find((entity) => entity.id === "player")!.name = "Saved 3D Hero";
+  const savedResponse = {
+    document: savedDoc,
+    game: { ...mockServer.game, draftUpdatedAt: "2026-01-01T00:05:00.000Z" }
+  };
+  mockSave.mockResolvedValueOnce(savedResponse);
+
+  const view = render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  const store = getGameDraftStore(mockDocument.id);
+  try {
+    act(() => {
+      store.getState().apply([
+        { op: "update_entity", scene_id: mockDocument.entrySceneId, entity_id: "player", set: { name: "Saved 3D Hero" } }
+      ], { label: "Rename Player" });
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+
+    expect(mockSetDraft).toHaveBeenCalledWith({ id: mockDocument.id }, savedResponse);
+    expect(store.getState().baseUpdatedAt).toBe("2026-01-01T00:05:00.000Z");
+    expect(store.getState().canUndo).toBe(true);
+
+    // Remount while query hook still yields the older cached mockServer (draftUpdatedAt: mockToken).
+    view.unmount();
+    const remounted = render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+    try {
+      expect(store.getState().baseUpdatedAt).toBe("2026-01-01T00:05:00.000Z");
+      expect(store.getState().document?.scenes[0].entities.find((entity) => entity.id === "player")?.name).toBe("Saved 3D Hero");
+      expect(store.getState().canUndo).toBe(true);
+    } finally {
+      remounted.unmount();
+    }
+  } finally {
+    jest.useRealTimers();
+    resetGameSaveFlight(mockDocument.id);
+  }
 });

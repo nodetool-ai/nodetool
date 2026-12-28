@@ -4287,6 +4287,267 @@ for line in sys.stdin:
         engine.stop();
 #endif
     }
+
+    // ASTRA-NAT-MED-13: Hidden MIDI clips must not emit notes or controllers to VST instruments.
+    void hiddenMidiClipIgnoredByVstStream() {
+        const auto makeClip = [](const QString& id, bool hidden, int pitch, int bendVal) {
+            return QJsonObject{
+                {"id", id}, {"trackId", "m1"}, {"name", id}, {"startMs", 0.0}, {"durationMs", 1000.0},
+                {"inPointMs", 0.0}, {"outPointMs", 1000.0}, {"mediaType", "midi"},
+                {"sourceType", "generated"}, {"status", "ready"}, {"locked", false}, {"hidden", hidden},
+                {"notes", QJsonArray{midiNote("n-" + id, pitch, 0, 960)}},
+                {"controllers", QJsonArray{ctrlLane("pitchBend", QJsonArray{ctrlPoint(0, bendVal)},
+                                                    {{"interpolation", "step"}})}}};
+        };
+        const QJsonObject raw{
+            {"id", "tl"}, {"name", "T"}, {"fps", 30}, {"width", 1920}, {"height", 1080}, {"durationMs", 4000},
+            {"tempo", QJsonObject{{"bpm", 120}, {"offsetMs", 0}, {"timeSignature", QJsonObject{{"beatsPerBar", 4}, {"beatUnit", 4}}}}},
+            {"tracks", QJsonArray{QJsonObject{{"id", "m1"}, {"name", "K"}, {"type", "midi"}, {"index", 0}}}},
+            {"clips", QJsonArray{makeClip("vis", false, 60, 1000), makeClip("hid", true, 72, 4000)}}};
+        const auto stream = buildTrackMidiStream(parseRaw(raw), "m1", 120.0);
+        const auto noteOns = eventsWithStatus(stream, 0x90);
+        QCOMPARE(noteOns.size(), std::size_t{1});
+        QCOMPARE(noteOns[0].data1, std::uint8_t{60});
+        const auto bends = eventsWithStatus(stream, 0xE0);
+        for (const auto& b : bends) {
+            const int val = (b.data1 | (b.data2 << 7)) - 8192;
+            QVERIFY(val != 4000);
+        }
+    }
+
+    // ASTRA-NAT-MED-5: Discontinuous seek / partial export inside a sustained note chases that note.
+    void heldNotesChasedOnDiscontinuousSeekAndExport() {
+        const auto stream = midiStream(
+            QJsonArray{midiNote("sustained", 60, 0, 7680), midiNote("atBoundary", 64, 3840, 960)},
+            QJsonArray{ctrlLane("pitchBend", QJsonArray{ctrlPoint(0, 2000)}, {{"interpolation", "step"}})},
+            0.0, 0.0, 4000.0);
+        std::array<vsthost::ShmMidiEvent, 64> out{};
+        std::size_t cursor = 0;
+        const double msPerFrame = 1000.0 / 48000.0;
+        // Start at 2000 ms (mid-note for pitch 60 [0..4000], exact start for pitch 64 [2000..2500]).
+        const auto got = assembleLiveBlockMidi(stream, cursor, true, 2000.0, 2000.0 + 128 * msPerFrame,
+                                               msPerFrame, 128, out);
+        QVERIFY(!got.overflow);
+        // Expect chased pitch bend, then held note 60, then boundary note 64 (not duplicated).
+        QCOMPARE(got.count, std::size_t{3});
+        QCOMPARE(got.noteOns, 2);
+        QCOMPARE(out[0].status & 0xF0u, 0xE0u);
+        QCOMPARE(out[1].status & 0xF0u, 0x90u);
+        QCOMPARE(out[1].data1, std::uint8_t{60});
+        QCOMPARE(out[1].sampleOffset, 0);
+        QCOMPARE(out[2].status & 0xF0u, 0x90u);
+        QCOMPARE(out[2].data1, std::uint8_t{64});
+    }
+
+    // ASTRA-NAT-MED-10: MIDI block overflow signals overflow, preserves note-offs, and tracks emitted counts.
+    void midiBlockOverflowPreservesNoteOffsAndAccounting() {
+        MidiTrackStream stream;
+        for (int i = 0; i < 260; ++i) {
+            MidiStreamEvent cc;
+            cc.timeMs = 0.0 + i * 0.001;
+            cc.status = 0xB0u;
+            cc.data1 = static_cast<std::uint8_t>(i % 120);
+            cc.data2 = static_cast<std::uint8_t>(i & 0x7Fu);
+            stream.events.push_back(cc);
+        }
+        MidiStreamEvent noteOff;
+        noteOff.timeMs = 1.0;
+        noteOff.status = 0x80u;
+        noteOff.data1 = 60;
+        noteOff.data2 = 0;
+        stream.events.push_back(noteOff);
+
+        std::array<vsthost::ShmMidiEvent, vsthost::kShmMaxMidiEvents> out{};
+        std::size_t cursor = 0;
+        const auto got = assembleLiveBlockMidi(stream, cursor, false, 0.0, 128.0 / 48.0,
+                                               1000.0 / 48000.0, 128, out);
+        QVERIFY(got.overflow);
+        QCOMPARE(got.count, out.size());
+        QCOMPARE(got.noteOffs, 1);
+        bool sawNoteOff = false;
+        for (std::size_t i = 0; i < got.count; ++i) {
+            if ((out[i].status & 0xF0u) == 0x80u && out[i].data1 == 60) sawNoteOff = true;
+        }
+        QVERIFY2(sawNoteOff, "Note-off was dropped during MIDI block overflow");
+    }
+
+    // ASTRA-NAT-MED-7: VST effect tail state extends past 2 s while audible, caps indefinite tails,
+    // and suspends only after quiet confirmation.
+    void vstEffectTailExtendsWhileAudibleAndCapsIndefiniteTail() {
+        VstEffectTailState tail;
+        constexpr double kSr = 48000.0;
+        constexpr int kBlock = 128;
+        tail.onActiveInput(kSr, 0, kBlock);
+
+        // 6 seconds of audible wet output (0.01f > 1e-6f): must never suspend.
+        std::array<float, kBlock * 2> audible{};
+        audible.fill(0.01f);
+        const int blocksFor6s = static_cast<int>((6.0 * kSr) / kBlock);
+        for (int b = 0; b < blocksFor6s; ++b) {
+            QVERIFY(!tail.shouldSuspend(false, false));
+            tail.onSilentBlockOutput(audible, kBlock, kSr, 0, kBlock);
+            QVERIFY(tail.hasPendingOutput());
+        }
+
+        // Now feed silence: after quiet-confirm window it must suspend cleanly.
+        std::array<float, kBlock * 2> silence{};
+        bool suspended = false;
+        for (int b = 0; b < 2000; ++b) {
+            if (tail.shouldSuspend(false, false)) {
+                suspended = true;
+                break;
+            }
+            tail.onSilentBlockOutput(silence, kBlock, kSr, 0, kBlock);
+        }
+        QVERIFY(suspended);
+        QVERIFY(!tail.hasPendingOutput());
+
+        // Indefinite self-oscillating tail must still cap at kMaxTailSeconds (30 s).
+        tail.onActiveInput(kSr, 0, kBlock);
+        bool capped = false;
+        const int maxBlocks = static_cast<int>((35.0 * kSr) / kBlock);
+        for (int b = 0; b < maxBlocks; ++b) {
+            if (tail.shouldSuspend(false, false)) {
+                capped = true;
+                break;
+            }
+            tail.onSilentBlockOutput(audible, kBlock, kSr, 0, kBlock);
+        }
+        QVERIFY2(capped, "Indefinite VST tail did not terminate at safety ceiling");
+    }
+
+    // ASTRA-R2-NAT-9: Unavailable VST host must not abort offline export when VST instruments
+    // or effects only reside on muted or solo-excluded tracks.
+    void unavailableVstHostIgnoresMutedAndSoloExcludedTracksInOfflineExport() {
+        VstHostClient unavailable;
+        unavailable.setOverrideExecutable(QStringLiteral("/nonexistent/NodeToolVstHost"));
+        QVERIFY(!unavailable.available());
+        VstLivePool pool;
+
+        const QJsonObject vstPlugin{{"path", "/fake/Plug.vst3"}, {"uid", "uid-1"}};
+        const QJsonObject vstFx{{"id", "fx1"}, {"type", "vst"}, {"enabled", true}, {"plugin", vstPlugin}, {"wet", 1.0}};
+
+        // Case A: Muted MIDI track with VST instrument + muted audio track with VST effect.
+        {
+            const QJsonObject raw{
+                {"id", "tl-muted-vst"},
+                {"name", "Muted VST"},
+                {"fps", 30},
+                {"width", 1920},
+                {"height", 1080},
+                {"durationMs", 1000},
+                {"tracks", QJsonArray{
+                    QJsonObject{{"id", "m1"}, {"name", "M1"}, {"type", "midi"}, {"index", 0}, {"muted", true},
+                                {"instrument", QJsonObject{{"type", "vst"}, {"plugin", vstPlugin}}}},
+                    QJsonObject{{"id", "a1"}, {"name", "A1"}, {"type", "audio"}, {"index", 1}, {"muted", true},
+                                {"effects", QJsonArray{vstFx}}},
+                }},
+                {"clips", QJsonArray{}},
+            };
+            const nt::Timeline tl = parseRaw(raw);
+            nt::audio::MixPlan plan;
+            plan.renderMode = nt::audio::RenderMode::Offline;
+            plan.offlineStatus = std::make_shared<nt::audio::OfflineRenderStatus>();
+            runVstInstrumentsStage(tl, plan, unavailable, pool);
+            runVstEffectsStage(tl, plan, unavailable, pool);
+            QVERIFY2(!plan.offlineStatus->failed(), plan.offlineStatus->message().c_str());
+        }
+
+        // Case B: Soloed clean track excludes unsoloed track carrying VST instrument/effect.
+        {
+            const QJsonObject raw{
+                {"id", "tl-solo-vst"},
+                {"name", "Solo Excludes VST"},
+                {"fps", 30},
+                {"width", 1920},
+                {"height", 1080},
+                {"durationMs", 1000},
+                {"tracks", QJsonArray{
+                    QJsonObject{{"id", "a_solo"}, {"name", "Solo"}, {"type", "audio"}, {"index", 0}, {"solo", true}},
+                    QJsonObject{{"id", "m_other"}, {"name", "Other"}, {"type", "midi"}, {"index", 1}, {"solo", false},
+                                {"instrument", QJsonObject{{"type", "vst"}, {"plugin", vstPlugin}}},
+                                {"effects", QJsonArray{vstFx}}},
+                }},
+                {"clips", QJsonArray{}},
+            };
+            const nt::Timeline tl = parseRaw(raw);
+            nt::audio::MixPlan plan;
+            plan.renderMode = nt::audio::RenderMode::Offline;
+            plan.offlineStatus = std::make_shared<nt::audio::OfflineRenderStatus>();
+            nt::audio::TrackPlan soloBus;
+            soloBus.trackId = "a_solo";
+            plan.tracks.push_back(std::move(soloBus));
+            runVstInstrumentsStage(tl, plan, unavailable, pool);
+            runVstEffectsStage(tl, plan, unavailable, pool);
+            QVERIFY2(!plan.offlineStatus->failed(), plan.offlineStatus->message().c_str());
+        }
+    }
+
+    // ASTRA-R2-NAT-10: Controller chase beyond 128 lanes must populate all available host capacity
+    // and set LiveBlockMidi::overflow whenever eligible chase lanes exceed output capacity.
+    void midiControllerChaseDetectsOverflowBeyond128Lanes() {
+        MidiTrackStream stream;
+        constexpr std::size_t kLanes = vsthost::kShmMaxMidiEvents + 5;
+        for (std::size_t i = 0; i < kLanes; ++i) {
+            MidiChaseLane lane;
+            lane.clipStartMs = 0.0;
+            lane.clipEndMs = 1000.0;
+            lane.step = true;
+            lane.statusKind = 0xB0u;
+            lane.channel = static_cast<std::uint8_t>((i / 120) & 0x0Fu);
+            lane.data1 = static_cast<std::uint8_t>(i % 120);
+            lane.points.push_back({0.0, static_cast<int>(i % 127)});
+            stream.chase.push_back(std::move(lane));
+        }
+
+        // With 129 lanes into a 256-slot output, all 129 must be emitted with no overflow.
+        MidiTrackStream stream129 = stream;
+        stream129.chase.resize(129);
+        std::array<vsthost::ShmMidiEvent, vsthost::kShmMaxMidiEvents> out{};
+        std::size_t cursor = 0;
+        const auto got129 = assembleLiveBlockMidi(stream129, cursor, true, 100.0, 105.0,
+                                                  1000.0 / 48000.0, 240, out);
+        QVERIFY(!got129.overflow);
+        QCOMPARE(got129.count, std::size_t{129});
+
+        // With kShmMaxMidiEvents + 5 lanes, output fills to capacity and overflow is flagged.
+        cursor = 0;
+        const auto gotOverflow = assembleLiveBlockMidi(stream, cursor, true, 100.0, 105.0,
+                                                       1000.0 / 48000.0, 240, out);
+        QVERIFY(gotOverflow.overflow);
+        QCOMPARE(gotOverflow.count, out.size());
+    }
+
+    // ASTRA-R2-NAT-11: Seeking immediately before a held note's end (when its note-off rounds
+    // to sample 0) must not emit a reconstructed note-on after that leading note-off.
+    void heldNoteEndingAtSampleZeroIsNotReconstructedAfterNoteOff() {
+        MidiTrackStream stream;
+        // Stream events must be sorted by timeMs (as buildStream() produces).
+        // Sustained note 60 from 0 ms to 100.005 ms (0.24 samples after seek at 100.0 ms @ 48 kHz),
+        // plus genuinely sustained note 64 from 0 ms to 500.0 ms.
+        stream.events.push_back(MidiStreamEvent{0.0, 0x90u, 60, 100, 1, 0.0f});
+        stream.events.push_back(MidiStreamEvent{0.0, 0x90u, 64, 90, 2, 0.0f});
+        stream.events.push_back(MidiStreamEvent{100.005, 0x80u, 60, 0, 1, 0.0f});
+        stream.events.push_back(MidiStreamEvent{500.0, 0x80u, 64, 0, 2, 0.0f});
+        stream.heldNotes.push_back(MidiHeldNote{0.0, 100.005, 0, 60, 100, 1});
+        stream.heldNotes.push_back(MidiHeldNote{0.0, 500.0, 0, 64, 90, 2});
+
+        std::array<vsthost::ShmMidiEvent, 32> out{};
+        std::size_t cursor = 0;
+        const auto got = assembleLiveBlockMidi(stream, cursor, true, 100.0, 105.0,
+                                               1000.0 / 48000.0, 240, out);
+        QVERIFY(!got.overflow);
+        QCOMPARE(got.noteOffs, 1);
+        QCOMPARE(got.noteOns, 1);
+        bool sawNote60On = false;
+        bool sawNote64On = false;
+        for (std::size_t i = 0; i < got.count; ++i) {
+            if ((out[i].status & 0xF0u) == 0x90u && out[i].data1 == 60) sawNote60On = true;
+            if ((out[i].status & 0xF0u) == 0x90u && out[i].data1 == 64) sawNote64On = true;
+        }
+        QVERIFY2(!sawNote60On, "Note ending at sample 0 must not be reconstructed after its note-off");
+        QVERIFY(sawNote64On);
+    }
 };
 
 QTEST_MAIN(TestVst)

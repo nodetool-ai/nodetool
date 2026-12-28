@@ -3,7 +3,7 @@
  * file is kept unless --force, and a failed export leaves no partial archive.
  */
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -43,7 +43,9 @@ vi.mock("@nodetool-ai/project-services", () => ({
   }
 }));
 
-const { registerProjectCommands } = await import("../src/commands/projects.js");
+const { publishFileExclusively, registerProjectCommands } = await import(
+  "../src/commands/projects.js"
+);
 
 let directory = "";
 
@@ -117,5 +119,87 @@ describe("nodetool projects export", () => {
     expect(exitCode).toBe(1);
     expect(err).toContain("disk went away");
     expect(existsSync(target)).toBe(false);
+    expect(await readdir(directory)).toEqual([]);
+  });
+
+  it("preserves an existing archive when a --force export fails (ASTRA-PKG-CORE-5)", async () => {
+    const target = join(directory, "Demo.nodetool-project");
+    await writeFile(target, "valid earlier backup");
+    failZip = true;
+
+    const { exitCode, err } = await exportProject("-o", target, "--force");
+
+    expect(exitCode).toBe(1);
+    expect(err).toContain("disk went away");
+    expect(await readFile(target, "utf8")).toBe("valid earlier backup");
+    expect(await readdir(directory)).toEqual(["Demo.nodetool-project"]);
+  });
+
+  it("preserves a destination created concurrently during export when --force is absent (ASTRA-PKG-CORE-5)", async () => {
+    const target = join(directory, "Demo.nodetool-project");
+    writeProjectArchive.mockImplementationOnce(async () => {
+      // Another process writes the target while export is in flight.
+      await writeFile(target, "concurrently created archive");
+      return {
+        skipped: [],
+        counts: {},
+        assets: [],
+        workspace_files: []
+      };
+    });
+
+    const { exitCode, err } = await exportProject("-o", target);
+
+    expect(exitCode).toBe(1);
+    expect(err).toContain("already exists. Pass --force");
+    expect(await readFile(target, "utf8")).toBe("concurrently created archive");
+    expect(await readdir(directory)).toEqual(["Demo.nodetool-project"]);
+  });
+
+  it("ASTRA-R2-PKG-6: fallback exclusive publication refuses to overwrite a concurrent archive when hard-linking fails with EPERM", async () => {
+    const temp = join(directory, ".Demo.tmp");
+    const target = join(directory, "Demo.nodetool-project");
+    await writeFile(temp, "new-archive");
+
+    // Simulate link() rejecting with EPERM while another process creates target before fallback opens it.
+    const failingLink = (async () => {
+      await writeFile(target, "concurrent-archive");
+      const err = new Error("EPERM") as NodeJS.ErrnoException;
+      err.code = "EPERM";
+      throw err;
+    }) as typeof import("node:fs/promises").link;
+
+    await expect(
+      publishFileExclusively(temp, target, failingLink)
+    ).rejects.toThrow(/already exists\. Pass --force/);
+    expect(await readFile(target, "utf8")).toBe("concurrent-archive");
+
+    // When destination is genuinely absent, EPERM fallback creates it exclusively and removes temp.
+    const target2 = join(directory, "Demo2.nodetool-project");
+    const epermOnly = (async () => {
+      const err = new Error("EPERM") as NodeJS.ErrnoException;
+      err.code = "EPERM";
+      throw err;
+    }) as typeof import("node:fs/promises").link;
+    await publishFileExclusively(temp, target2, epermOnly);
+    expect(await readFile(target2, "utf8")).toBe("new-archive");
+    expect(existsSync(temp)).toBe(false);
+  });
+
+  it("ASTRA-R2-PKG-13: passes both temp and final archive paths in excludeLocalPaths", async () => {
+    const target = join(directory, "Demo.nodetool-project");
+    const { exitCode } = await exportProject("-o", target);
+    expect(exitCode).toBeNull();
+    expect(writeProjectArchive).toHaveBeenCalledTimes(1);
+    const opts = writeProjectArchive.mock.calls[0]![0] as {
+      excludeLocalPaths?: string[];
+    };
+    expect(opts.excludeLocalPaths).toBeDefined();
+    expect(opts.excludeLocalPaths).toContain(target);
+    expect(
+      opts.excludeLocalPaths!.some(
+        (p) => p.includes(".Demo.nodetool-project.") && p.endsWith(".tmp")
+      )
+    ).toBe(true);
   });
 });

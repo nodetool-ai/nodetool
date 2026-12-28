@@ -1410,6 +1410,20 @@ export interface ExtraLiveOpOptions {
   readonly requiresMutationId?: string;
 }
 
+export interface RecoverableCodeConflict {
+  readonly mutationId: string;
+  readonly label: string;
+  readonly baseCode: string;
+  readonly localCode: string;
+  readonly remoteCode: string;
+  readonly restoreLocal: () => OptimisticApplyResult | null;
+  readonly keepRemote: () => void;
+}
+
+export type ExtraLiveConflictNotice = OptimisticConflictNotice & {
+  readonly recoverableCode?: RecoverableCodeConflict;
+};
+
 export interface ExtraDocumentLiveSessionOptions<
   TDoc = Record<string, unknown>
 > {
@@ -1430,7 +1444,7 @@ export interface ExtraDocumentLiveSessionOptions<
   readonly onSnapshotReset?: (doc: TDoc, revision: number) => void;
   readonly onHistoryChange?: (history: DocumentHistorySummary) => void;
   readonly onRevisionChange?: (revision: number) => void;
-  readonly onConflict?: (notice: OptimisticConflictNotice) => void;
+  readonly onConflict?: (notice: ExtraLiveConflictNotice) => void;
   readonly onCrossUserUndoRequired?: (prompt: CrossUserUndoPrompt) => void;
   readonly onUiHint?: (hint: DocumentUiHintEvent) => void;
   readonly onInitError?: (
@@ -1439,16 +1453,23 @@ export interface ExtraDocumentLiveSessionOptions<
   ) => void;
 }
 
+interface BufferedCodeContext {
+  readonly baseCode: string;
+  readonly localCode: string;
+}
+
 export type BufferedExtraAction =
   | {
       readonly kind: "op";
       readonly op: DocumentOperation;
       readonly options?: ExtraLiveOpOptions;
+      readonly codeContext?: BufferedCodeContext;
     }
   | {
       readonly kind: "batch";
       readonly ops: readonly DocumentOperation[];
       readonly options?: ExtraLiveOpOptions;
+      readonly codeContexts?: readonly (BufferedCodeContext | null)[];
     }
   | {
       readonly kind: "undo";
@@ -1475,7 +1496,7 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
   private readonly onSnapshotReset?: (doc: TDoc, revision: number) => void;
   private readonly onHistoryChange?: (history: DocumentHistorySummary) => void;
   private readonly onRevisionChange?: (revision: number) => void;
-  private readonly onConflict?: (notice: OptimisticConflictNotice) => void;
+  private readonly onConflict?: (notice: ExtraLiveConflictNotice) => void;
   private readonly onCrossUserUndoRequired?: (
     prompt: CrossUserUndoPrompt
   ) => void;
@@ -1492,6 +1513,8 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
   private latestRevision: number;
   private unregisterRegistry: (() => void) | null = null;
   private initError: unknown = null;
+  private bufferedCode: string | null = null;
+  private recoverableCodeConflict: RecoverableCodeConflict | null = null;
   private pendingCodeEdits: Array<{
     readonly baseCode: string;
     readonly localCode: string;
@@ -1531,6 +1554,13 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
     this.latestHistory = options.initialHistory
       ? { ...options.initialHistory }
       : { ...EMPTY_DOCUMENT_HISTORY_SUMMARY };
+    if (
+      this.kind === "jsscript" &&
+      isRecord(options.initialDocument) &&
+      isString(options.initialDocument["code"])
+    ) {
+      this.bufferedCode = options.initialDocument["code"];
+    }
 
     this.unregisterRegistry = registerExtraLiveSession(
       this.kind,
@@ -1701,6 +1731,7 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
       return;
     }
 
+    let hasFetchedSnapshot = false;
     if (
       snapshot &&
       isRecord(snapshot.document) &&
@@ -1721,17 +1752,32 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
       baseHistory = snapshot.history
         ? { ...snapshot.history }
         : { ...EMPTY_DOCUMENT_HISTORY_SUMMARY };
-      this.latestRevision = baseRevision;
-      this.latestHistory = baseHistory;
-      this.onSnapshotReset?.(baseDoc, baseRevision);
-      this.onRevisionChange?.(baseRevision);
-      this.onHistoryChange?.(baseHistory);
+      hasFetchedSnapshot = true;
     }
 
     const handle = new WasmExtraOptimisticHandle<TDoc>(this.kind, core, baseDoc);
     if (this.disposed) {
       handle.dispose();
       return;
+    }
+
+    const initialBaseCode =
+      this.kind === "jsscript" &&
+      isRecord(initialDocument) &&
+      isString(initialDocument["code"])
+        ? initialDocument["code"]
+        : "";
+    const bufferedFinalLocalCode =
+      this.kind === "jsscript" && this.bufferedCode !== null
+        ? this.bufferedCode
+        : initialBaseCode;
+
+    if (hasFetchedSnapshot) {
+      this.latestRevision = baseRevision;
+      this.latestHistory = baseHistory;
+      this.onSnapshotReset?.(baseDoc, baseRevision);
+      this.onRevisionChange?.(baseRevision);
+      this.onHistoryChange?.(baseHistory);
     }
 
     const sessionBackend = this.wrapBackendForJsScript(this.backend);
@@ -1790,15 +1836,166 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
     this.session = session;
 
     const queued = this.bufferedActions.splice(0, this.bufferedActions.length);
+    let initCodeConflict = false;
+    const readOptimisticCode = (): string => {
+      const optDoc = session.getOptimisticDoc() as unknown as Record<
+        string,
+        unknown
+      >;
+      return isString(optDoc["code"]) ? optDoc["code"] : "";
+    };
+    const rebaseBufferedCodeOp = (
+      op: DocumentOperation,
+      codeContext: BufferedCodeContext | null | undefined,
+      label?: string,
+      workingCodeOverride?: string
+    ): {
+      readonly skip: boolean;
+      readonly op: DocumentOperation;
+      readonly nextCode: string;
+    } => {
+      const currentCode =
+        workingCodeOverride !== undefined
+          ? workingCodeOverride
+          : readOptimisticCode();
+      if (this.kind !== "jsscript" || !codeContext) {
+        return { skip: false, op, nextCode: currentCode };
+      }
+      if (initCodeConflict) {
+        return { skip: true, op, nextCode: currentCode };
+      }
+      if (currentCode === codeContext.baseCode) {
+        return { skip: false, op, nextCode: codeContext.localCode };
+      }
+      const merged = mergeCodeThreeWay(
+        codeContext.baseCode,
+        codeContext.localCode,
+        currentCode
+      );
+      if (!merged.ok) {
+        initCodeConflict = true;
+        const mutationId = `init-code-conflict:${this.documentId}`;
+        const conflictLabel = label ?? "Edit code";
+        const remoteCodeSnapshot = readOptimisticCode();
+        const recoverable: RecoverableCodeConflict = {
+          mutationId,
+          label: conflictLabel,
+          baseCode: initialBaseCode,
+          localCode: bufferedFinalLocalCode,
+          remoteCode: remoteCodeSnapshot,
+          restoreLocal: () => {
+            if (this.recoverableCodeConflict === recoverable) {
+              this.recoverableCodeConflict = null;
+            }
+            if (this.disposed || !this.session) {
+              return null;
+            }
+            const latestDoc =
+              this.session.getOptimisticDoc() as unknown as Record<
+                string,
+                unknown
+              >;
+            const latestCode = isString(latestDoc["code"])
+              ? latestDoc["code"]
+              : "";
+            const patch = computeMinimalCodeRangePatch(
+              latestCode,
+              bufferedFinalLocalCode
+            );
+            if (!patch) {
+              return null;
+            }
+            return this.applyOp(
+              {
+                op: "patchCodeRange",
+                ...patch
+              } as DocumentOperation,
+              { label: "Restore local code edits" }
+            );
+          },
+          keepRemote: () => {
+            if (this.recoverableCodeConflict === recoverable) {
+              this.recoverableCodeConflict = null;
+            }
+          }
+        };
+        this.recoverableCodeConflict = recoverable;
+        this.onConflict?.({
+          mutationId,
+          label: conflictLabel,
+          reason: "revision_conflict",
+          message:
+            "Overlapping JS script code conflict with remote changes during initialization",
+          recoverableCode: recoverable
+        });
+        return { skip: true, op, nextCode: currentCode };
+      }
+      const rebasedPatch = computeMinimalCodeRangePatch(
+        currentCode,
+        merged.merged
+      );
+      if (!rebasedPatch) {
+        return { skip: true, op, nextCode: merged.merged };
+      }
+      return {
+        skip: false,
+        op: {
+          op: "patchCodeRange",
+          ...rebasedPatch
+        } as DocumentOperation,
+        nextCode: merged.merged
+      };
+    };
+
     for (const action of queued) {
       if (this.disposed) break;
       switch (action.kind) {
-        case "op":
-          this.applyOp(action.op, action.options);
+        case "op": {
+          const rebased = rebaseBufferedCodeOp(
+            action.op,
+            action.codeContext,
+            action.options?.label
+          );
+          if (!rebased.skip) {
+            this.applyOp(rebased.op, action.options);
+          }
           break;
-        case "batch":
-          this.applyBatch(action.ops, action.options);
+        }
+        case "batch": {
+          if (
+            this.kind === "jsscript" &&
+            action.codeContexts &&
+            action.codeContexts.some((ctx) => ctx !== null)
+          ) {
+            const rebasedOps: DocumentOperation[] = [];
+            let workingCode = readOptimisticCode();
+            let batchConflicted = false;
+            for (let idx = 0; idx < action.ops.length; idx += 1) {
+              const itemOp = action.ops[idx]!;
+              const ctx = action.codeContexts[idx] ?? null;
+              const rebased = rebaseBufferedCodeOp(
+                itemOp,
+                ctx,
+                action.options?.label,
+                workingCode
+              );
+              workingCode = rebased.nextCode;
+              if (initCodeConflict && ctx !== null) {
+                batchConflicted = true;
+                break;
+              }
+              if (!rebased.skip) {
+                rebasedOps.push(rebased.op);
+              }
+            }
+            if (!batchConflicted && rebasedOps.length > 0) {
+              this.applyBatch(rebasedOps, action.options);
+            }
+          } else {
+            this.applyBatch(action.ops, action.options);
+          }
           break;
+        }
         case "undo":
           this.undo({ allowCrossUserUndo: action.allowCrossUserUndo });
           break;
@@ -1822,6 +2019,10 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
 
   getInitError(): unknown {
     return this.initError;
+  }
+
+  getRecoverableCodeConflict(): RecoverableCodeConflict | null {
+    return this.recoverableCodeConflict;
   }
 
   /** Reconcile confirmed and optimistic handles against the backend snapshot/deltas. */
@@ -1875,7 +2076,40 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
       return null;
     }
     if (!this.session) {
-      this.bufferedActions.push({ kind: "op", op, options });
+      let codeContext: BufferedCodeContext | undefined;
+      if (
+        this.kind === "jsscript" &&
+        (op.op === "patchCodeRange" || op.op === "setCode")
+      ) {
+        const baseCode = this.bufferedCode ?? "";
+        const opRec = op as Record<string, unknown>;
+        const localCode =
+          op.op === "patchCodeRange"
+            ? applyCodeRangePatch(baseCode, {
+                startOffset:
+                  typeof opRec["startOffset"] === "number"
+                    ? opRec["startOffset"]
+                    : 0,
+                endOffset:
+                  typeof opRec["endOffset"] === "number"
+                    ? opRec["endOffset"]
+                    : 0,
+                insertText: isString(opRec["insertText"])
+                  ? opRec["insertText"]
+                  : ""
+              })
+            : isString(opRec["code"])
+              ? opRec["code"]
+              : baseCode;
+        this.bufferedCode = localCode;
+        codeContext = { baseCode, localCode };
+      }
+      this.bufferedActions.push({
+        kind: "op",
+        op,
+        options,
+        ...(codeContext && { codeContext })
+      });
       return null;
     }
     let trackedCodeEdit = false;
@@ -1936,7 +2170,45 @@ export class ExtraDocumentLiveSession<TDoc = Record<string, unknown>> {
       return null;
     }
     if (!this.session) {
-      this.bufferedActions.push({ kind: "batch", ops: [...ops], options });
+      let codeContexts: Array<BufferedCodeContext | null> | undefined;
+      if (
+        this.kind === "jsscript" &&
+        ops.some((op) => op.op === "patchCodeRange" || op.op === "setCode")
+      ) {
+        codeContexts = ops.map((op) => {
+          if (op.op !== "patchCodeRange" && op.op !== "setCode") {
+            return null;
+          }
+          const baseCode = this.bufferedCode ?? "";
+          const opRec = op as Record<string, unknown>;
+          const localCode =
+            op.op === "patchCodeRange"
+              ? applyCodeRangePatch(baseCode, {
+                  startOffset:
+                    typeof opRec["startOffset"] === "number"
+                      ? opRec["startOffset"]
+                      : 0,
+                  endOffset:
+                    typeof opRec["endOffset"] === "number"
+                      ? opRec["endOffset"]
+                      : 0,
+                  insertText: isString(opRec["insertText"])
+                    ? opRec["insertText"]
+                    : ""
+                })
+              : isString(opRec["code"])
+                ? opRec["code"]
+                : baseCode;
+          this.bufferedCode = localCode;
+          return { baseCode, localCode };
+        });
+      }
+      this.bufferedActions.push({
+        kind: "batch",
+        ops: [...ops],
+        options,
+        ...(codeContexts && { codeContexts })
+      });
       return null;
     }
     return this.session.applyBatch({

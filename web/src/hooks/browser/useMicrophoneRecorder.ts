@@ -85,6 +85,9 @@ export function useMicrophoneRecorder(): Readonly<UseMicrophoneRecorderReturn> {
   const lastSampleAtRef = useRef<number>(0);
   const discardRef = useRef<boolean>(false);
   const settleRef = useRef<((blob: Blob | null) => void) | null>(null);
+  const acquisitionGenRef = useRef<number>(0);
+  const pendingStartRef = useRef<boolean>(false);
+  const unmountedRef = useRef<boolean>(false);
 
   const releaseCapture = useCallback(() => {
     if (frameRef.current !== null) {
@@ -157,7 +160,7 @@ export function useMicrophoneRecorder(): Readonly<UseMicrophoneRecorderReturn> {
   );
 
   const start = useCallback(async (): Promise<string | null> => {
-    if (recorderRef.current) {
+    if (recorderRef.current || pendingStartRef.current) {
       return null;
     }
     if (
@@ -169,10 +172,19 @@ export function useMicrophoneRecorder(): Readonly<UseMicrophoneRecorderReturn> {
       return reason;
     }
 
+    const gen = ++acquisitionGenRef.current;
+    pendingStartRef.current = true;
     setError(null);
     setStatus("starting");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (unmountedRef.current || acquisitionGenRef.current !== gen) {
+        stream.getTracks().forEach((track) => track.stop());
+        if (acquisitionGenRef.current === gen) {
+          pendingStartRef.current = false;
+        }
+        return null;
+      }
       streamRef.current = stream;
       const mimeType = pickMimeType();
       const recorder = new MediaRecorder(
@@ -198,13 +210,16 @@ export function useMicrophoneRecorder(): Readonly<UseMicrophoneRecorderReturn> {
         recorderRef.current = null;
         releaseCapture();
         levelsRef.current = new Float32Array(LEVEL_BUFFER_SIZE);
-        setStatus("idle");
-        setDurationMs(0);
+        if (!unmountedRef.current) {
+          setStatus("idle");
+          setDurationMs(0);
+        }
         settle?.(blob);
       };
       recorderRef.current = recorder;
       recorder.start();
       attachAnalyser(stream);
+      pendingStartRef.current = false;
 
       startedAtRef.current = Date.now();
       setDurationMs(0);
@@ -214,6 +229,12 @@ export function useMicrophoneRecorder(): Readonly<UseMicrophoneRecorderReturn> {
       setStatus("recording");
       return null;
     } catch (err) {
+      if (acquisitionGenRef.current === gen) {
+        pendingStartRef.current = false;
+      }
+      if (unmountedRef.current || acquisitionGenRef.current !== gen) {
+        return null;
+      }
       releaseCapture();
       recorderRef.current = null;
       setStatus("idle");
@@ -227,6 +248,16 @@ export function useMicrophoneRecorder(): Readonly<UseMicrophoneRecorderReturn> {
     (discard: boolean): Promise<Blob | null> => {
       const recorder = recorderRef.current;
       if (!recorder || recorder.state === "inactive") {
+        if (pendingStartRef.current) {
+          acquisitionGenRef.current += 1;
+          pendingStartRef.current = false;
+          discardRef.current = discard;
+          releaseCapture();
+          if (!unmountedRef.current) {
+            setStatus("idle");
+            setDurationMs(0);
+          }
+        }
         return Promise.resolve(null);
       }
       discardRef.current = discard;
@@ -236,7 +267,7 @@ export function useMicrophoneRecorder(): Readonly<UseMicrophoneRecorderReturn> {
         recorder.stop();
       });
     },
-    []
+    [releaseCapture]
   );
 
   const confirm = useCallback(() => stop(false), [stop]);
@@ -245,8 +276,12 @@ export function useMicrophoneRecorder(): Readonly<UseMicrophoneRecorderReturn> {
     void stop(true);
   }, [stop]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      acquisitionGenRef.current += 1;
+      pendingStartRef.current = false;
       const recorder = recorderRef.current;
       recorderRef.current = null;
       settleRef.current = null;
@@ -255,9 +290,8 @@ export function useMicrophoneRecorder(): Readonly<UseMicrophoneRecorderReturn> {
         recorder.stop();
       }
       releaseCapture();
-    },
-    [releaseCapture]
-  );
+    };
+  }, [releaseCapture]);
 
   return {
     status,

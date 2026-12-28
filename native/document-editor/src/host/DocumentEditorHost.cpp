@@ -553,6 +553,10 @@ DocumentEditorHost::DocumentEditorHost(DocumentController *controller, QObject *
 
 DocumentEditorHost::~DocumentEditorHost() {
     ++m_generation;
+    if (m_controller) {
+        m_controller->clearDeferredProposals();
+    }
+    setRestoringState(false);
     detachChatSession();
     cancelAllTasks();
     m_backend.reset();
@@ -589,6 +593,10 @@ void DocumentEditorHost::attachServices(DocumentHostServices services) {
 
 void DocumentEditorHost::detachServices() {
     ++m_generation;
+    if (m_controller) {
+        m_controller->clearDeferredProposals();
+    }
+    setRestoringState(false);
     cancelAllTasks();
     m_backend.reset();
     m_mediaLeases.clear();
@@ -701,13 +709,16 @@ void DocumentEditorHost::open(const QString &documentId, DocumentKind kind, bool
             return;
         }
         if (!ok) {
+            self->setRestoringState(false);
             emit self->documentOpenFailed(documentId, error);
             return;
         }
         if (self->m_controller) {
             self->m_controller->loadDocument(
                 documentId, document.fileName, document.markdown, document.updatedAt, document.knownBlocksJson);
+            self->m_controller->setExpectedContentHash(document.contentHash);
         }
+        self->setRestoringState(false);
         self->startWatch();
         self->syncChatHostContext();
         emit self->documentOpened(documentId, document.updatedAt);
@@ -716,6 +727,10 @@ void DocumentEditorHost::open(const QString &documentId, DocumentKind kind, bool
 
 void DocumentEditorHost::closeDocument() {
     ++m_generation;
+    if (m_controller) {
+        m_controller->clearDeferredProposals();
+    }
+    setRestoringState(false);
     cancelAllTasks();
     m_backend.reset();
     m_mediaLeases.clear();
@@ -1001,7 +1016,8 @@ void DocumentEditorHost::handleBackendChange(const BackendChange &change) {
         if (!self || !ok || !self->m_controller) {
             return;
         }
-        self->m_controller->handleExternalUpdate(document.updatedAt, document.markdown, writer);
+        self->m_controller->handleExternalUpdate(
+            document.updatedAt, document.markdown, writer, document.contentHash);
     });
 }
 
@@ -1044,6 +1060,7 @@ void DocumentEditorHost::handleFetchLatest(FetchLatestCompletion completion) {
         if (ok) {
             out.updatedAt = document.updatedAt;
             out.markdown = document.markdown;
+            out.contentHash = document.contentHash;
         } else {
             out.error = error;
         }
@@ -1121,7 +1138,16 @@ void DocumentEditorHost::handleChatTextGenerated(
     emit assistFinished(requestId, true, {});
 }
 
-void DocumentEditorHost::flushThen(const std::function<void()> &action) {
+void DocumentEditorHost::setRestoringState(bool restoring) {
+    m_restoring = restoring;
+    if (m_controller) {
+        m_controller->setRestoring(restoring);
+    }
+}
+
+void DocumentEditorHost::flushThen(
+    const std::function<void()> &action,
+    const std::function<void()> &onAborted) {
     if (!m_controller) {
         action();
         return;
@@ -1130,12 +1156,18 @@ void DocumentEditorHost::flushThen(const std::function<void()> &action) {
     QPointer<DocumentEditorHost> self(this);
     // A version is made of the saved content, so the draft is saved first.
     // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): the std::function that flushAsync stores owns the copy of `action`
-    m_controller->flushAsync([self, generation, action](bool ok, const QString &error) {
+    m_controller->flushAsync([self, generation, action, onAborted](bool ok, const QString &error) {
         if (!self || self->m_generation != generation || !self->m_backend) {
+            if (onAborted) {
+                onAborted();
+            }
             return;
         }
         if (!ok) {
             emit self->snapshotOperationFailed(error);
+            if (onAborted) {
+                onAborted();
+            }
             return;
         }
         action();
@@ -1179,33 +1211,44 @@ void DocumentEditorHost::handleRenameSnapshotRequested(int version, const QStrin
 }
 
 void DocumentEditorHost::handleRestoreSnapshotRequested(int version) {
-    if (!m_backend || m_documentId.isEmpty()) {
+    if (!m_backend || m_documentId.isEmpty() || m_restoring) {
         return;
     }
+    // Keep both primary editor modes read-only across flush, restore, and reload so
+    // edits made during restoration cannot be silently discarded by open().
+    setRestoringState(true);
     QPointer<DocumentEditorHost> self(this);
-    flushThen([self, version]() {
-        if (self->m_controller) {
-            self->m_controller->expectOwnWrite();
-        }
-        self->m_backend->restoreVersion(version, [self](bool ok, const QString &error) {
-            if (!self) {
-                return;
+    flushThen(
+        [self, version]() {
+            if (self->m_controller) {
+                self->m_controller->expectOwnWrite();
             }
-            if (!ok) {
-                if (self->m_controller) {
-                    self->m_controller->cancelOwnWrite();
+            self->m_backend->restoreVersion(version, [self](bool ok, const QString &error) {
+                if (!self) {
+                    return;
                 }
-                emit self->snapshotOperationFailed(error);
-                return;
-            }
-            // The restored content is the document now: load it again. This
-            // replaces the backend, so nothing of it is used after this call.
-            self->open(self->m_documentId, self->m_documentKind, self->m_markdownAsset);
-            if (self->m_controller && self->m_controller->snapshotsMode()) {
-                self->refreshSnapshots();
+                if (!ok) {
+                    if (self->m_controller) {
+                        self->m_controller->cancelOwnWrite();
+                    }
+                    self->setRestoringState(false);
+                    emit self->snapshotOperationFailed(error);
+                    return;
+                }
+                // The restored content is the document now: load it again. This
+                // replaces the backend, so nothing of it is used after this call.
+                // open() clears restoring state when the reload settles.
+                self->open(self->m_documentId, self->m_documentKind, self->m_markdownAsset);
+                if (self->m_controller && self->m_controller->snapshotsMode()) {
+                    self->refreshSnapshots();
+                }
+            });
+        },
+        [self]() {
+            if (self) {
+                self->setRestoringState(false);
             }
         });
-    });
 }
 
 void DocumentEditorHost::handleDeleteSnapshotRequested(int version) {

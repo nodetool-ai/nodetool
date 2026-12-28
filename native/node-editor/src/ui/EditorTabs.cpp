@@ -246,6 +246,7 @@ void EditorWindow::openStoryDocument(const QString &kind, const QString &id) {
                              {{"controller", QVariant::fromValue<QObject *>(tab->storySource_)}});
     editor->setObjectName("story-document-editor");
     if (auto root = editor->rootObject()) {
+        tab->storyEditor_ = root;
         tab->storyWorkspace_ = root->property("workspace").value<QObject *>();
     }
     // The document replaces the canvas column, and the canvas docks hide.
@@ -259,6 +260,10 @@ void EditorWindow::openStoryDocument(const QString &kind, const QString &id) {
     const auto refresh = [this, tab] { tab->schedulePanelChanged(); notifyTabs(); };
     connect(tab->storySource_, &node_editor::StoryDocumentSource::changed, tab, refresh);
     if (auto drafts = qobject_cast<StoryWorkspace *>(tab->storyWorkspace_)) { connect(drafts, &StoryWorkspace::changed, tab, refresh); }
+    if (tab->storyEditor_ && tab->storyEditor_->metaObject()->indexOfSignal("hasPendingEditsChanged()") >= 0) {
+        connect(tab->storyEditor_, SIGNAL(hasPendingEditsChanged()), tab, SLOT(schedulePanelChanged()));
+        connect(tab->storyEditor_, SIGNAL(hasPendingEditsChanged()), this, SLOT(schedulePanelChanged()));
+    }
     if (!tab->storySource_->load(id)) {
         notify(QStringLiteral("warning"), tr("Connect to a server to open this document."));
     }
@@ -309,22 +314,95 @@ QVariantList EditorWindow::canvasStrips() const {
     }
     return strips;
 }
-void EditorWindow::flushChild() {
+bool EditorWindow::flushChild() {
+    bool ok = true;
     if (childWriteTimer_ && childWriteTimer_->isActive()) {
         childWriteTimer_->stop();
-        syncChild();
+        ok = syncChild();
+    } else if (hasUnsyncedChildGraph()) {
+        ok = syncChild();
     }
     if (inlineChild_ && childParent_) {
-        childParent_->flushChild();
+        ok = childParent_->flushChild() && ok;
     }
+    return ok;
 }
 bool EditorWindow::hasPendingChildWrite() const {
     for (const auto *level = this; level; level = level->inlineChild_ ? level->childParent_.data() : nullptr) {
-        if (level->childWriteTimer_ && level->childWriteTimer_->isActive()) {
+        if ((level->childWriteTimer_ && level->childWriteTimer_->isActive()) || level->hasUnsyncedChildGraph()) {
             return true;
         }
     }
     return false;
+}
+bool EditorWindow::hasUnsyncedChildGraph() const {
+    if (!inlineChild_ || !childParent_) {
+        return false;
+    }
+    if (childParentEpoch_ != childParent_->documentEpoch_) {
+        return false;
+    }
+    return document_.typedGraph() != syncedChildGraph_;
+}
+void EditorWindow::commitPendingStoryEdits() {
+    if (storyEditor_ && storyEditor_->metaObject()->indexOfMethod("commitPendingEdits()") >= 0) {
+        QMetaObject::invokeMethod(storyEditor_, "commitPendingEdits", Qt::DirectConnection);
+    }
+}
+QList<QPointer<EditorWindow>> EditorWindow::inlineDescendantsOf(const EditorWindow *root) const {
+    QList<QPointer<EditorWindow>> descendants;
+    if (!root) {
+        return descendants;
+    }
+    // Iterate in reverse tab order so deeper inline children appear before their parents.
+    for (int i = tabs_.size() - 1; i >= 0; --i) {
+        EditorWindow *candidate = tabs_[i];
+        if (!candidate || !candidate->inlineChild_) {
+            continue;
+        }
+        for (const EditorWindow *ancestor = candidate->childParent_.data(); ancestor;
+             ancestor = ancestor->inlineChild_ ? ancestor->childParent_.data() : nullptr) {
+            if (ancestor == root) {
+                descendants.append(candidate);
+                break;
+            }
+        }
+    }
+    return descendants;
+}
+bool EditorWindow::confirmInlineClose() {
+    if (discardApproved_ || !inlineChild_) {
+        return true;
+    }
+    while (hasUnsyncedChildGraph() && !flushChild()) {
+        if (tabOwner_) {
+            tabOwner_->activateSurfaceForConflict(tabOwner_->tabs_.indexOf(this));
+        }
+        const QString detail = message_.isEmpty()
+            ? tr("The last changes to this subgraph could not be synchronized with its parent workflow. "
+                 "Closing now loses them.")
+            : tr("The last changes to this subgraph could not be synchronized with its parent workflow (%1). "
+                 "Closing now loses them.").arg(message_);
+        QMessageBox box(QMessageBox::Warning, tr("Subgraph changes not synchronized"), detail,
+                        QMessageBox::NoButton, this);
+        const auto retry = box.addButton(tr("Try Again"), QMessageBox::AcceptRole);
+        const auto exportFile = box.addButton(tr("Save a Copy…"), QMessageBox::ActionRole);
+        const auto discard = box.addButton(tr("Close Without Them"), QMessageBox::DestructiveRole);
+        box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(retry);
+        box.exec();
+        if (box.clickedButton() == discard) {
+            return true;
+        }
+        if (box.clickedButton() == exportFile) {
+            saveLocalCopyAs();
+            return false;
+        }
+        if (box.clickedButton() != retry) {
+            return false;
+        }
+    }
+    return true;
 }
 void EditorWindow::documentHistory(bool redo) {
     if (!tabOwner_) {
@@ -336,17 +414,25 @@ void EditorWindow::documentHistory(bool redo) {
         action(name);
         return;
     }
-    flushChild();
+    if (!flushChild()) {
+        return;
+    }
     workflowHost()->action(name);
     reloadChildChain();
 }
 void EditorWindow::reloadChildChain() {
+    if (hasUnsyncedChildGraph()) {
+        return;
+    }
     QList<EditorWindow *> chain;
     for (auto *level = this; level->inlineChild_ && level->childParent_; level = level->childParent_) {
         chain.prepend(level);
     }
     bool parentReloaded = false;
     for (auto *level : chain) {
+        if (level->hasUnsyncedChildGraph()) {
+            return;
+        }
         auto *parent = level->childParent_.data();
         if (parentReloaded) {
             // The parent's load started a new document epoch. Its open surfaces
@@ -362,7 +448,8 @@ void EditorWindow::reloadChildChain() {
         }
         const auto node = parent->document_.typedNode(level->childNode_);
         if (!node) {
-            // The history step removed the subgraph node, so its surface closes.
+            // The history step removed the subgraph node, so its surface closes
+            // only when this surface has no unsynchronized edits to preserve.
             closeSurface(tabOwner_->tabs_.indexOf(this));
             return;
         }
@@ -395,6 +482,39 @@ void EditorWindow::closeChildSurfaces() {
         }
     }
 }
+void EditorWindow::activateSurfaceForConflict(int index) {
+    if (tabOwner_) {
+        tabOwner_->activateSurfaceForConflict(index);
+        return;
+    }
+    if (index < 0 || index >= tabs_.size() ||
+        (activeEditor_ == tabs_[index] && tabStack_->currentWidget() == activeEditor_)) {
+        return;
+    }
+    if (activeEditor_) {
+        activeEditor_->invalidateGesture();
+        emit activeEditor_->documentEpochChanged();
+    }
+    auto target = tabs_[index];
+    activeEditor_ = target;
+    auto host = target;
+    while (host->inlineChild_ && host->childParent_) {
+        host = host->childParent_;
+    }
+    host->shownSurface_ = target;
+    projectActive_.insert(host->projectKey(), host);
+    target->syncPackSetup();
+    packSetup_.activeEditorChanged();
+    tabStack_->setCurrentWidget(activeEditor_);
+    QToolTip::hideText();
+    setWindowTitle(activeEditor_->windowTitle());
+    setWindowModified(activeEditor_->isWindowModified());
+    notifyTabs();
+    schedulePanelChanged();
+    emit mediaChanged();
+    emit zoomChanged();
+    emit catalogChanged();
+}
 void EditorWindow::activateSurface(int index) {
     if (tabOwner_) {
         tabOwner_->activateSurface(index);
@@ -405,27 +525,32 @@ void EditorWindow::activateSurface(int index) {
         return;
     }
     if (activeEditor_) {
-        activeEditor_->flushChild();
+        if (!activeEditor_->flushChild()) {
+            activeEditor_->schedulePanelChanged();
+        }
         // A tab switch cancels editable drafts, but retains its graph and view.
         activeEditor_->invalidateGesture();
         emit activeEditor_->documentEpochChanged();
     }
     auto target = tabs_[index];
-    if (target->childParent_ && target->childParentEpoch_ == target->childParent_->documentEpoch_) {
+    const bool preserveTarget = target->hasUnsyncedChildGraph();
+    if (!preserveTarget && target->childParent_ && target->childParentEpoch_ == target->childParent_->documentEpoch_) {
         const auto parentNode = target->childParent_->document_.typedNode(target->childNode_);
-        const auto stored = parentNode ? node_editor::childGraph(*parentNode) : node_editor::schema::Graph{};
-        if (stored != target->syncedChildGraph_) {
-            target->closeChildSurfaces();
-            auto snapshot = target->document_.typedSnapshot();
-            snapshot.graph = node_editor::schema::Nullable<node_editor::schema::Box<node_editor::schema::Graph>>{
-                node_editor::schema::Box<node_editor::schema::Graph>{stored}};
-            target->childSyncing_ = true;
-            (void)target->document_.loadTyped(snapshot);
-            target->childSyncing_ = false;
-            target->syncedChildGraph_ = stored;
+        if (parentNode) {
+            const auto stored = node_editor::childGraph(*parentNode);
+            if (stored != target->syncedChildGraph_) {
+                target->closeChildSurfaces();
+                auto snapshot = target->document_.typedSnapshot();
+                snapshot.graph = node_editor::schema::Nullable<node_editor::schema::Box<node_editor::schema::Graph>>{
+                    node_editor::schema::Box<node_editor::schema::Graph>{stored}};
+                target->childSyncing_ = true;
+                (void)target->document_.loadTyped(snapshot);
+                target->childSyncing_ = false;
+                target->syncedChildGraph_ = stored;
+            }
         }
     }
-    if (target->inlineChild_ && target->childParent_ &&
+    if (!preserveTarget && target->inlineChild_ && target->childParent_ &&
         !target->childParent_->document_.typedNode(target->childNode_)) {
         closeSurface(index);
         return;
@@ -454,6 +579,10 @@ bool EditorWindow::confirmTabClose(bool closeAfterSave) {
     if (discardApproved_) {
         return true;
     }
+    if (inlineChild_) {
+        return confirmInlineClose();
+    }
+    commitPendingStoryEdits();
     if (childParent_ &&
         node_editor::childGraphKey(childParent_->document_.node(childNode_)) == "graph" &&
         document_.graph() == node_editor::childGraph(childParent_->document_.node(childNode_))) {
@@ -536,14 +665,50 @@ bool EditorWindow::closeSurface(int index) {
     if (!tab) {
         return true;
     }
-    if (!tab->inlineChild_ && !tab->confirmTabClose(true)) {
+    // Flush and confirm inline descendants deepest-first so unsynchronized subgraph
+    // edits are written to their parent before confirming the parent close, and
+    // failed syncs block closure instead of silently discarding edits.
+    const auto descendants = inlineDescendantsOf(tab);
+    QList<QPointer<EditorWindow>> approvedDescendants;
+    for (const auto &desc : descendants) {
+        if (!desc) {
+            continue;
+        }
+        desc->flushChild();
+        if (!desc) {
+            continue;
+        }
+        if (!desc->confirmInlineClose()) {
+            for (const auto &approved : approvedDescendants) {
+                if (approved) {
+                    approved->discardApproved_ = false;
+                }
+            }
+            return false;
+        }
+        if (desc && desc->hasUnsyncedChildGraph()) {
+            desc->discardApproved_ = true;
+            approvedDescendants.append(desc);
+        }
+    }
+    if (tab->inlineChild_) {
+        tab->flushChild();
+    }
+    if (!tab) {
+        return true;
+    }
+    if (!tab->confirmTabClose(true)) {
+        for (const auto &approved : approvedDescendants) {
+            if (approved) {
+                approved->discardApproved_ = false;
+            }
+        }
         return false;
     }
     if (!tab || tabs_.indexOf(tab) < 0) {
         return true;
     }
-    // Inline descendants are already written into this document. Closing the
-    // owning workflow closes their canvases, as the web subgraph strip does.
+    // Close inline descendants after synchronization or explicit discard approval.
     QList<QPointer<EditorWindow>> inlineChildren;
     for (int i = tabs_.size() - 1; i >= 0; --i) {
         if (const auto child = tabs_[i]; child && child->childParent_ == tab && child->inlineChild_) {
@@ -851,6 +1016,34 @@ void EditorWindow::closeTabs(const QList<EditorWindow *> &targets, EditorWindow 
     if (activeEditor_) {
         activeEditor_->flushChild();
     }
+    QList<QPointer<EditorWindow>> approvedInline;
+    for (const auto &tab : pending) {
+        if (!tab) {
+            continue;
+        }
+        for (const auto &desc : inlineDescendantsOf(tab)) {
+            if (!desc) {
+                continue;
+            }
+            desc->flushChild();
+            if (!desc) {
+                continue;
+            }
+            if (!desc->confirmInlineClose()) {
+                for (const auto &approved : approvedInline) {
+                    if (approved) {
+                        approved->discardApproved_ = false;
+                    }
+                }
+                return;
+            }
+            if (desc && desc->hasUnsyncedChildGraph()) {
+                desc->discardApproved_ = true;
+                approvedInline.append(desc);
+            }
+        }
+        tab->commitPendingStoryEdits();
+    }
     // The web asks about every unsaved document before it closes any of them.
     QList<EditorWindow *> approved;
     for (const auto &tab : pending) {
@@ -858,6 +1051,11 @@ void EditorWindow::closeTabs(const QList<EditorWindow *> &targets, EditorWindow 
             continue;
         }
         if (!tab->confirmTabClose(true)) {
+            for (const auto &inlineTab : approvedInline) {
+                if (inlineTab) {
+                    inlineTab->discardApproved_ = false;
+                }
+            }
             return;
         }
         if (tab) {
@@ -1257,18 +1455,18 @@ void EditorWindow::openChild() {
     host->shownSurface_ = child;
     owner->notifyTabs();
 }
-void EditorWindow::syncChild() {
+bool EditorWindow::syncChild() {
     if (childSyncing_ || !childParent_ || childParentEpoch_ != childParent_->documentEpoch_) {
-        return;
+        return true;
+    }
+    const auto graph = document_.typedGraph();
+    if (graph == syncedChildGraph_) {
+        return true;
     }
     if (!childParent_->document_.typedNode(childNode_)) {
         message_ = tr("The parent node was removed. Child edits are retained in this tab.");
         schedulePanelChanged();
-        return;
-    }
-    const auto graph = document_.typedGraph();
-    if (graph == syncedChildGraph_) {
-        return;
+        return false;
     }
     const auto result = childParent_->document_.applyCommand(
         {{"op", "setChildGraph"}, {"id", childNode_}, {"graph", graph.toJson()}},
@@ -1276,9 +1474,10 @@ void EditorWindow::syncChild() {
     if (!result) {
         message_ = result.error;
         schedulePanelChanged();
-        return;
+        return false;
     }
     syncedChildGraph_ = graph;
+    return true;
 }
 void EditorWindow::showLinkedWorkflows() {
   MenuBuilder menu;

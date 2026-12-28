@@ -128,6 +128,53 @@ describe("autosaveIfDirty", () => {
     expect(state.setWorkflowDirty).not.toHaveBeenCalled();
   });
 
+  it("ASTRA-WEB-ST-8: keeps the dirty flag when a concurrent link-only edit lands during autosave", async () => {
+    const state = {
+      workflowIsDirty: true,
+      editGeneration: 1,
+      nodes: [{ id: "n1" }, { id: "n2" }],
+      edges: [],
+      links: [] as Array<{ id: string; source: string; target: string }>,
+      workflow: { id: "wf-1", updated_at: "2026-10-06T10:00:00Z" },
+      getWorkflow: () => {
+        const graph: {
+          nodes: unknown[];
+          edges: unknown[];
+          links?: Array<{ id: string; source: string; target: string }>;
+        } = {
+          nodes: state.nodes,
+          edges: state.edges
+        };
+        if (state.links.length > 0) {
+          graph.links = state.links;
+        }
+        return { ...state.workflow, graph };
+      },
+      setWorkflowDirty: jest.fn(),
+      setWorkflowUpdatedAt: jest.fn()
+    };
+    const store = { getState: () => state } as unknown as NodeStore;
+
+    autosaveMock.mockImplementation(async () => {
+      // Simulate addLink(): nodes and edges stay identical, only links & editGeneration change.
+      state.links = [{ id: "l".repeat(32), source: "n1", target: "n2" }];
+      state.editGeneration += 1;
+      return {
+        updatedAt: "2026-10-06T10:05:00Z",
+        etag: "etag-2",
+        skipped: false
+      };
+    });
+
+    await autosaveIfDirty(store, makeManager(), 50);
+
+    expect(state.setWorkflowUpdatedAt).toHaveBeenCalledWith(
+      "2026-10-06T10:05:00Z",
+      "etag-2"
+    );
+    expect(state.setWorkflowDirty).not.toHaveBeenCalledWith(false);
+  });
+
   it("keeps the dirty flag when the server rate limit skipped the write", async () => {
     const { state, store } = makeNodeStore(true);
     autosaveMock.mockResolvedValue({

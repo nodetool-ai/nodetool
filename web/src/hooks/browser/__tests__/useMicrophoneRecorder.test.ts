@@ -135,4 +135,93 @@ describe("useMicrophoneRecorder", () => {
     });
     expect(failure).toBe("Recording is not supported in this browser.");
   });
+
+  it("ASTRA-WEB-ST-12: stops late microphone tracks when cancelled during starting", async () => {
+    let resolveMedia: (stream: MediaStream) => void = () => undefined;
+    mockGetUserMedia.mockImplementationOnce(
+      () =>
+        new Promise<MediaStream>((resolve) => {
+          resolveMedia = resolve;
+        })
+    );
+    const lateStop = jest.fn();
+
+    const { result } = renderHook(() => useMicrophoneRecorder());
+    let startPromise: Promise<string | null> | undefined;
+    act(() => {
+      startPromise = result.current.start();
+    });
+    expect(result.current.status).toBe("starting");
+
+    act(() => {
+      result.current.cancel();
+    });
+    expect(result.current.status).toBe("idle");
+
+    await act(async () => {
+      resolveMedia({
+        getTracks: () => [{ stop: lateStop }]
+      } as unknown as MediaStream);
+      await startPromise;
+    });
+
+    expect(lateStop).toHaveBeenCalledTimes(1);
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+    expect(result.current.status).toBe("idle");
+  });
+
+  it("ASTRA-WEB-ST-12: stops late microphone tracks and starts nothing after unmount during starting", async () => {
+    let resolveMedia: (stream: MediaStream) => void = () => undefined;
+    mockGetUserMedia.mockImplementationOnce(
+      () =>
+        new Promise<MediaStream>((resolve) => {
+          resolveMedia = resolve;
+        })
+    );
+    const lateStop = jest.fn();
+
+    const { result, unmount } = renderHook(() => useMicrophoneRecorder());
+    let startPromise: Promise<string | null> | undefined;
+    act(() => {
+      startPromise = result.current.start();
+    });
+    unmount();
+
+    await act(async () => {
+      resolveMedia({
+        getTracks: () => [{ stop: lateStop }]
+      } as unknown as MediaStream);
+      await startPromise;
+    });
+
+    expect(lateStop).toHaveBeenCalledTimes(1);
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+  });
+
+  it("ASTRA-WEB-ST-12: ignores overlapping start() calls while acquisition is pending", async () => {
+    let resolveMedia: (stream: MediaStream) => void = () => undefined;
+    mockGetUserMedia.mockImplementationOnce(
+      () =>
+        new Promise<MediaStream>((resolve) => {
+          resolveMedia = resolve;
+        })
+    );
+
+    const { result } = renderHook(() => useMicrophoneRecorder());
+    let first: Promise<string | null> | undefined;
+    let second: Promise<string | null> | undefined;
+    act(() => {
+      first = result.current.start();
+      second = result.current.start();
+    });
+
+    expect(mockGetUserMedia).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveMedia({
+        getTracks: () => [{ stop: stopTrack }]
+      } as unknown as MediaStream);
+      await Promise.all([first, second]);
+    });
+    expect(FakeMediaRecorder.instances).toHaveLength(1);
+  });
 });

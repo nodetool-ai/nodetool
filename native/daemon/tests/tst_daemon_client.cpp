@@ -5031,6 +5031,479 @@ void messageCreateGateHardening() {
     finish(f);
 }
 
+// Regression suite for ASTRA-NAT-RT-2, RT-4, RT-5, RT-6, RT-9, RT-11.
+void astraNatRtClientRegressions() {
+    using namespace nodetool::documents;
+    namespace rows = nodetool::rows;
+
+    // ---- RT-2, RT-4, RT-5, RT-9, RT-11 against the real daemon ----
+    {
+        const Fixture f = makeFixture("astra-nat-rt-client");
+        const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+        const fs::path projFolder = wire::pathFromUtf8(f.users.at("1").at("folder").get<std::string>());
+
+        auto client = connect(f.database);
+        DocumentGrants docGrants;
+        docGrants.ownerId = "1";
+        docGrants.readDocuments = {DocumentKind::Workflow, DocumentKind::ImageDocument};
+        docGrants.writeDocuments = {DocumentKind::Workflow, DocumentKind::ImageDocument};
+        auto docs = openDocuments(client, docGrants);
+
+        rows::RowGrants rowGrants;
+        rowGrants.ownerId = "1";
+        rowGrants.readRows = {rows::Kind::Project, rows::Kind::ImageDocument};
+        auto rowFacade = openRows(client, rowGrants);
+
+        // ---- ASTRA-NAT-RT-2: Live workflow edit followed immediately by metadata-only generic save ----
+        {
+            const std::string wfId = hex32();
+            const std::string initAt = "2026-12-27T10:00:00.000Z";
+            const fs::path wfPath = projFolder / "Workflows" / "Rt2Flow.workflow.json";
+            fs::create_directories(wfPath.parent_path());
+            const std::string wfA =
+                R"({"format":"nodetool.workflow","version":1,"id":")" + wfId +
+                R"(","description":"A","tags":[],"run_mode":"workflow","settings":{},"graph":{"nodes":[],"edges":[]}})" +
+                "\n";
+            { std::ofstream(wfPath, std::ios::binary | std::ios::trunc) << wfA; }
+            sql(f.database,
+                "INSERT INTO nodetool_workflows (id, user_id, name, description, tags, graph, settings, access, "
+                "project_id, file_path, file_hash, schema_version, revision, created_at, updated_at) VALUES ('" +
+                    wfId + "', '1', 'Rt2Flow', 'A', '[]', '{\"nodes\":[],\"edges\":[]}', '{}', 'private', '" + projId +
+                    "', 'Workflows/Rt2Flow.workflow.json', '" + wire::sha256Hex(wfA) + "', 1, 0, '" + initAt + "', '" +
+                    initAt + "')");
+
+            // Commit a live graph edit (rev 0 -> 1, file_hash = NULL, disk still has graph A).
+            const Json contracts = {
+                {"nodetool.constant.String",
+                 {{"properties", Json::array({{{"name", "value"}, {"type", {{"type", "str"}}}, {"default", ""}}})},
+                  {"outputs", Json::array({{{"name", "output"}, {"type", {{"type", "str"}}}}})},
+                  {"inline_fields", Json::array({"value"})},
+                  {"input_fields", Json::array()},
+                  {"supports_dynamic_inputs", false},
+                  {"supports_dynamic_outputs", false}}},
+            };
+            const Reply opReply = okValue(
+                client
+                    ->call("documents.applyOp",
+                           {{"kind", "workflow"},
+                            {"id", wfId},
+                            {"op",
+                             {{"op", "addNode"},
+                              {"node",
+                               {{"type", "nodetool.constant.String"},
+                                {"ui_properties", {{"position", {{"x", 1}, {"y", 2}}}}},
+                                {"data", {{"value", "live-edit-B"}}}}}}},
+                            {"expectedRevision", 0},
+                            {"mutationId", hex32()},
+                            {"nodeTypeContracts", contracts}})
+                    .wait(),
+                "RT-2 live addNode");
+            const Json opBody = Json::parse(text(opReply.payload));
+            const std::string rev1UpdatedAt = opBody.at("updatedAt").get<std::string>();
+
+            // Immediately submit a metadata-only generic save BEFORE background flush runs.
+            SaveRequest metaSave{DocumentKind::Workflow,
+                                 wfId,
+                                 hex32(),
+                                 Revision{rev1UpdatedAt, 1},
+                                 bytes(R"({"name":"Rt2Flow Renamed"})"),
+                                 {},
+                                 {}};
+            const auto metaRes = docs->save(std::move(metaSave)).wait();
+            require(!metaRes && metaRes.error().code == Errc::Conflict && metaRes.error().retryable,
+                    "ASTRA-NAT-RT-2: generic save on dirty live workflow returns retryable Conflict");
+            const std::string graphAfterConflict =
+                sqlText(f.database, "SELECT graph FROM nodetool_workflows WHERE id = '" + wfId + "'");
+            require(graphAfterConflict.find("live-edit-B") != std::string::npos,
+                    "ASTRA-NAT-RT-2: committed live graph edit was NOT reverted by stale disk file");
+
+            // Once background flush finishes (sets file_hash and writes B), retrying metadata-only save succeeds.
+            require(waitFor([&] {
+                        return !sqlText(f.database, "SELECT COALESCE(file_hash, '') FROM nodetool_workflows WHERE id = '" +
+                                                        wfId + "'")
+                                    .empty();
+                    }, milliseconds(5000)),
+                    "RT-2 background flush completed");
+            SaveRequest retrySave{DocumentKind::Workflow,
+                                  wfId,
+                                  hex32(),
+                                  Revision{rev1UpdatedAt, 1},
+                                  bytes(R"({"name":"Rt2Flow Renamed"})"),
+                                  {},
+                                  {}};
+            (void)okValue(docs->save(std::move(retrySave)).wait(), "RT-2 retried metadata save after flush");
+            const std::string graphAfterRetry =
+                sqlText(f.database, "SELECT graph FROM nodetool_workflows WHERE id = '" + wfId + "'");
+            require(graphAfterRetry.find("live-edit-B") != std::string::npos,
+                    "ASTRA-NAT-RT-2: retried save preserved live graph edit");
+        }
+
+        // ---- ASTRA-NAT-RT-4: Moving workflow with missing file_hash must not delete externally modified source ----
+        {
+            const std::string initAt = "2026-12-27T10:10:00.000Z";
+            const fs::path folderB = f.dir / "rt4-project-b";
+            fs::create_directories(folderB);
+            const std::string wsB = hex32();
+            const std::string projB = hex32();
+            const std::string projNoFolder = hex32();
+            sql(f.database, "INSERT INTO nodetool_workspaces (id, user_id, name, path, created_at, updated_at) VALUES ('" +
+                                wsB + "', '1', 'RT4 B', '" + wire::pathUtf8(folderB) + "', '" + initAt + "', '" + initAt +
+                                "')");
+            sql(f.database, "INSERT INTO projects (id, user_id, name, kind, workspace_id, created_at, updated_at) VALUES ('" +
+                                projB + "', '1', 'RT4 Folder B', 'standard', '" + wsB + "', '" + initAt + "', '" + initAt +
+                                "')");
+            sql(f.database, "INSERT INTO projects (id, user_id, name, kind, workspace_id, created_at, updated_at) VALUES ('" +
+                                projNoFolder + "', '1', 'RT4 Folderless', 'standard', NULL, '" + initAt + "', '" + initAt +
+                                "')");
+
+            const std::string wfMove = hex32();
+            const fs::path srcPath = projFolder / "Workflows" / "Rt4Move.workflow.json";
+            fs::create_directories(srcPath.parent_path());
+            const std::string extSource = "external-unreconciled-workflow-content";
+            { std::ofstream(srcPath, std::ios::binary | std::ios::trunc) << extSource; }
+            sql(f.database,
+                "INSERT INTO nodetool_workflows (id, user_id, name, description, tags, graph, settings, access, "
+                "project_id, file_path, file_hash, schema_version, revision, created_at, updated_at) VALUES ('" +
+                    wfMove + "', '1', 'Rt4Move', '', '[]', '{\"nodes\":[],\"edges\":[]}', '{}', 'private', '" + projId +
+                    "', 'Workflows/Rt4Move.workflow.json', NULL, 1, 0, '" + initAt + "', '" + initAt + "')");
+
+            // Move to folder-backed project B must refuse and leave source file untouched.
+            const auto moveToB =
+                docs->save(SaveRequest{DocumentKind::Workflow, wfMove, hex32(), Revision{initAt, 1},
+                                       bytes(Json{{"project_id", projB}}.dump()), {}, {}})
+                    .wait();
+            require(!moveToB && moveToB.error().code == Errc::Conflict,
+                    "ASTRA-NAT-RT-4: move to folder-backed project without file_hash baseline returns Conflict");
+            require(fs::exists(srcPath) && readFile(srcPath) == extSource,
+                    "ASTRA-NAT-RT-4: source file untouched after refused move to folder-backed project");
+
+            // Move to folderless project must also refuse and leave source file untouched.
+            const auto moveToNone =
+                docs->save(SaveRequest{DocumentKind::Workflow, wfMove, hex32(), Revision{initAt, 1},
+                                       bytes(Json{{"project_id", projNoFolder}}.dump()), {}, {}})
+                    .wait();
+            require(!moveToNone && moveToNone.error().code == Errc::Conflict,
+                    "ASTRA-NAT-RT-4: move to folderless project without file_hash baseline returns Conflict");
+            require(fs::exists(srcPath) && readFile(srcPath) == extSource,
+                    "ASTRA-NAT-RT-4: source file untouched after refused move to folderless project");
+        }
+
+        // ---- ASTRA-NAT-RT-5: Markdown writes detect external file edits despite matching updated_at ----
+        {
+            const std::string mdId = hex32();
+            const fs::path mdAbs = projFolder / "Imported" / "rt5-guard.md";
+            fs::create_directories(mdAbs.parent_path());
+            { std::ofstream(mdAbs, std::ios::binary | std::ios::trunc) << "# V1\n"; }
+            const std::string initAt = "2026-12-27T10:20:00.000Z";
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, workspace_path, "
+                "favorite, created_at, updated_at) VALUES ('" +
+                    mdId + "', '1', '1', 'rt5-guard.md', 'text/markdown', '" + projId +
+                    "', 'Imported/rt5-guard.md', 0, '" + initAt + "', '" + initAt + "')");
+
+            const Reply wroteV2 = okValue(
+                writeTextDocument(*client, TextWrite{mdId, "# V2\n", std::nullopt, initAt}).wait(),
+                "RT-5 initial writeTextDocument");
+            const std::string v2At = wroteV2.result.at("revision").at("updatedAt").get<std::string>();
+            const std::string v2Hash = wroteV2.result.at("revision").at("contentHash").get<std::string>();
+            require(v2Hash == wire::sha256Hex("# V2\n"), "ASTRA-NAT-RT-5: revision returns exact contentHash");
+
+            // External app modifies Markdown file on disk while DB updated_at stays v2At.
+            const std::string extMd = "# External Disk Edit\n";
+            { std::ofstream(mdAbs, std::ios::binary | std::ios::trunc) << extMd; }
+
+            // (a) Caller with expectedContentHash = v2Hash is rejected with Conflict.
+            const auto conflictWithHash =
+                writeTextDocument(*client, TextWrite{mdId, "# Overwrite A\n", std::nullopt, v2At, v2Hash}).wait();
+            require(!conflictWithHash && conflictWithHash.error().code == Errc::Conflict,
+                    "ASTRA-NAT-RT-5: write with stale expectedContentHash rejected");
+            require(readFile(mdAbs) == extMd, "ASTRA-NAT-RT-5: external Markdown preserved (hash check)");
+
+            // (b) Legacy caller passing only expectedUpdatedAt (no expectedContentHash) is ALSO rejected via metadata.
+            const auto conflictNoHash =
+                writeTextDocument(*client, TextWrite{mdId, "# Overwrite B\n", std::nullopt, v2At}).wait();
+            require(!conflictNoHash && conflictNoHash.error().code == Errc::Conflict,
+                    "ASTRA-NAT-RT-5: write without expectedContentHash rejected via recorded workspace metadata");
+            require(readFile(mdAbs) == extMd, "ASTRA-NAT-RT-5: external Markdown preserved (metadata check)");
+
+            // (c) Caller re-reads file and passes the observed hash -> succeeds!
+            const Reply mergedWrite = okValue(
+                writeTextDocument(*client,
+                                  TextWrite{mdId, "# Reconciled V3\n", std::nullopt, v2At, wire::sha256Hex(extMd)})
+                    .wait(),
+                "RT-5 reconciled write");
+            require(mergedWrite.result.at("revision").at("contentHash") == wire::sha256Hex("# Reconciled V3\n") &&
+                        readFile(mdAbs) == "# Reconciled V3\n",
+                    "ASTRA-NAT-RT-5: reconciled Markdown write succeeded");
+
+            // ASTRA-R2-NAT-3: External edit BEFORE the first save of a legacy/imported Markdown asset
+            // with no recorded content_hash or workspace metadata is detected when expectedContentHash is supplied.
+            const std::string legacyMdId = hex32();
+            const fs::path legacyMdAbs = projFolder / "Imported" / "r2-nat3-first-save.md";
+            const std::string initialBytes = "# Legacy V1\n";
+            { std::ofstream(legacyMdAbs, std::ios::binary | std::ios::trunc) << initialBytes; }
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, workspace_path, "
+                "favorite, created_at, updated_at) VALUES ('" +
+                    legacyMdId + "', '1', '1', 'r2-nat3-first-save.md', 'text/markdown', '" + projId +
+                    "', 'Imported/r2-nat3-first-save.md', 0, '" + initAt + "', '" + initAt + "')");
+            const std::string observedHash = wire::sha256Hex(initialBytes);
+
+            // External editor changes file on disk before any daemon write has recorded metadata.
+            const std::string externalBeforeFirst = "# External Edit Before First Save\n";
+            { std::ofstream(legacyMdAbs, std::ios::binary | std::ios::trunc) << externalBeforeFirst; }
+
+            const auto firstSaveConflict =
+                writeTextDocument(*client, TextWrite{legacyMdId, "# Stale First Save\n", std::nullopt, initAt, observedHash})
+                    .wait();
+            require(!firstSaveConflict && firstSaveConflict.error().code == Errc::Conflict,
+                    "ASTRA-R2-NAT-3: first save with stale expectedContentHash detects external edit without metadata");
+            require(readFile(legacyMdAbs) == externalBeforeFirst,
+                    "ASTRA-R2-NAT-3: external edit before first save preserved on disk");
+
+            // After reloading and passing the updated hash, the reconciled first save succeeds.
+            const Reply firstSaveReconciled = okValue(
+                writeTextDocument(*client,
+                                  TextWrite{legacyMdId, "# Reconciled First Save\n", std::nullopt, initAt,
+                                            wire::sha256Hex(externalBeforeFirst)})
+                    .wait(),
+                "ASTRA-R2-NAT-3 reconciled first save");
+            require(firstSaveReconciled.result.at("revision").at("contentHash") ==
+                            wire::sha256Hex("# Reconciled First Save\n") &&
+                        readFile(legacyMdAbs) == "# Reconciled First Save\n",
+                    "ASTRA-R2-NAT-3: reconciled first save updated disk and returned new contentHash");
+        }
+
+        // ---- ASTRA-NAT-RT-9: Project listing paginates deterministically beyond 100 projects ----
+        {
+            std::set<std::string> insertedIds;
+            for (int i = 0; i < 105; ++i) {
+                const std::string pid = hex32();
+                insertedIds.insert(pid);
+                // Include tied updated_at timestamps (10 per second) to exercise (updated_at DESC, id DESC) ordering.
+                const int sec = i / 10;
+                char ts[32];
+                std::snprintf(ts, sizeof(ts), "2026-12-20T10:00:%02d.000Z", sec);
+                sql(f.database,
+                    "INSERT INTO projects (id, user_id, name, kind, workspace_id, created_at, updated_at) VALUES ('" +
+                        pid + "', '1', 'PageProj-" + std::to_string(i) + "', 'standard', NULL, '" + ts + "', '" + ts +
+                        "')");
+            }
+            std::set<std::string> seenIds;
+            std::string cursor;
+            int pages = 0;
+            do {
+                rows::ListOptions opts;
+                opts.cursor = cursor;
+                const rows::RowPage page = okValue(rowFacade->listPage(rows::Kind::Project, opts).wait(), "RT-9 project listPage");
+                const Json items = Json::parse(text(page.body));
+                require(items.is_array(), "ASTRA-NAT-RT-9: project page body stays a JSON array");
+                ++pages;
+                if (pages == 1) {
+                    require(items.size() == 100 && page.hasMore && !page.nextCursor.empty(),
+                            "ASTRA-NAT-RT-9: first page returns 100 projects with hasMore and nextCursor");
+                }
+                for (const auto& p : items) {
+                    const std::string id = p.at("id").get<std::string>();
+                    require(seenIds.insert(id).second, "ASTRA-NAT-RT-9: duplicate project across pages: " + id);
+                }
+                if (!page.hasMore) break;
+                cursor = page.nextCursor;
+            } while (pages < 10);
+            require(pages >= 2, "ASTRA-NAT-RT-9: iterated across multiple project pages");
+            for (const std::string& pid : insertedIds) {
+                require(seenIds.contains(pid), "ASTRA-NAT-RT-9: paginated listing missed project " + pid);
+            }
+        }
+
+        // ---- ASTRA-NAT-RT-11: Sketch external workflow_id merge syncs SQLite and .sketch.ora ----
+        {
+            const std::string sketchId = hex32();
+            const std::string initAt = "2026-12-27T10:30:00.000Z";
+            const std::string baseDoc =
+                R"({"sketch":{"version":3,"canvas":{"width":64,"height":64,"backgroundColor":"#ffffff"},"layers":[],"activeLayerId":"","maskLayerId":null},"layerBindings":[]})";
+            ProjectFileData initData;
+            initData.id = sketchId;
+            initData.width = 64;
+            initData.height = 64;
+            initData.backgroundColor = "#ffffff";
+            initData.workflowId = "wf-alpha";
+            initData.documentJson = baseDoc;
+            const std::string initOra =
+                okValue(formatDocumentProjectFile(DocumentKind::ImageDocument, initData), "RT-11 format init ora");
+            const fs::path oraAbs = projFolder / "Sketches" / "Rt11Sketch.sketch.ora";
+            fs::create_directories(oraAbs.parent_path());
+            { std::ofstream(oraAbs, std::ios::binary | std::ios::trunc) << initOra; }
+            sql(f.database,
+                "INSERT INTO image_documents (id, user_id, project_id, workflow_id, name, width, height, "
+                "background_color, document, revision, file_path, file_hash, created_at, updated_at) VALUES ('" +
+                    sketchId + "', '1', '" + projId + "', 'wf-alpha', 'Rt11Sketch', 64, 64, '#ffffff', '" + baseDoc +
+                    "', 1, 'Sketches/Rt11Sketch.sketch.ora', '" + wire::sha256Hex(initOra) + "', '" + initAt + "', '" +
+                    initAt + "')");
+
+            // External edit changes workflow_id from wf-alpha -> wf-beta in .sketch.ora.
+            ProjectFileData extData = initData;
+            extData.workflowId = "wf-beta";
+            const std::string extOra =
+                okValue(formatDocumentProjectFile(DocumentKind::ImageDocument, extData), "RT-11 format wf-beta ora");
+            { std::ofstream(oraAbs, std::ios::binary | std::ios::trunc) << extOra; }
+
+            const SaveResult saved1 = okValue(
+                docs->save(SaveRequest{DocumentKind::ImageDocument, sketchId, hex32(), Revision{initAt, 0},
+                                       bytes(R"({"name":"Rt11Sketch Merged"})"), {}, {}})
+                    .wait(),
+                "RT-11 merge external wf-beta");
+            require(sqlText(f.database, "SELECT COALESCE(workflow_id, '') FROM image_documents WHERE id = '" + sketchId +
+                                            "'") == "wf-beta",
+                    "ASTRA-NAT-RT-11: SQLite workflow_id updated to merged wf-beta");
+            const Bytes reloaded1 = okValue(rowFacade->get(rows::Kind::ImageDocument, sketchId).wait(), "RT-11 reload 1");
+            require(Json::parse(text(reloaded1)).value("workflowId", std::string()) == "wf-beta",
+                    "ASTRA-NAT-RT-11: sketchOf() reload exposes merged wf-beta");
+            const std::string decoded1 =
+                okValue(decodeSketchProjectFile(readFile(oraAbs)), "RT-11 decode republished ora 1");
+            require(Json::parse(decoded1).value("workflow_id", std::string()) == "wf-beta",
+                    "ASTRA-NAT-RT-11: republished .sketch.ora holds wf-beta");
+
+            // External edit explicitly clears workflow_id to null in NodeTool .sketch.ora.
+            ProjectFileData clearedData = extData;
+            clearedData.workflowId = std::nullopt;
+            const std::string clearedOra =
+                okValue(formatDocumentProjectFile(DocumentKind::ImageDocument, clearedData),
+                        "RT-11 format cleared workflow_id ora");
+            { std::ofstream(oraAbs, std::ios::binary | std::ios::trunc) << clearedOra; }
+
+            (void)okValue(docs->save(SaveRequest{DocumentKind::ImageDocument, sketchId, hex32(), saved1.revision,
+                                                 bytes(R"({"name":"Rt11Sketch Cleared"})"), {}, {}})
+                              .wait(),
+                          "RT-11 merge cleared workflow_id");
+            require(sqlText(f.database, "SELECT COALESCE(workflow_id, '<NULL>') FROM image_documents WHERE id = '" +
+                                            sketchId + "'") == "<NULL>",
+                    "ASTRA-NAT-RT-11: SQLite workflow_id cleared to NULL on explicit external removal");
+            const std::string decoded2 =
+                okValue(decodeSketchProjectFile(readFile(oraAbs)), "RT-11 decode republished ora 2");
+            require(Json::parse(decoded2).at("workflow_id").is_null(),
+                    "ASTRA-NAT-RT-11: republished .sketch.ora keeps workflow_id null");
+        }
+
+        (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+        close(client);
+        finish(f);
+    }
+
+    // ---- ASTRA-NAT-RT-6: Lane shutdown completes queued save and discards staged handle ----
+    {
+        const fs::path dir = freshDir("astra-nat-rt6-lane-shutdown");
+        const fs::path db = dir / "nodetool.sqlite3";
+        const fs::path folder = dir / "project";
+        const fs::path stageFile = dir / "staged-queued.tmp";
+        fs::create_directories(folder);
+
+        const std::string sid = hex32();
+        const std::string pid = hex32();
+        const std::string baseAt = "2026-12-27T11:00:00.000Z";
+        const Json scriptRow = {{"id", sid},
+                                {"project_id", pid},
+                                {"name", "QueuedScript"},
+                                {"document", R"({"cast":[],"sections":[]})"},
+                                {"file_path", "Scripts/QueuedScript.script.json"},
+                                {"file_hash", nullptr},
+                                {"updated_at", baseAt}};
+        const Json projRow = {{"id", pid},
+                              {"workspace_id", "ws1"},
+                              {"folder",
+                               {{"workspace_id", "ws1"}, {"path", wire::pathUtf8(folder)}, {"is_accessible", true}}}};
+
+        auto stageAnswered = std::make_shared<std::promise<void>>();
+        auto discardReceived = std::make_shared<std::promise<std::string>>();
+        auto discardFuture = discardReceived->get_future();
+
+        FakeDaemon daemon(db, {[scriptRow, projRow, stageFile, stageAnswered, discardReceived](FakeSession& session) {
+            session.welcome([](wire::Welcome& w) {
+                w.capabilities = {"store.generic.v1", "rows.replace_refs.v1", "assets.discard.v1"};
+            });
+            const wire::Request r1 = session.request();
+            require(r1.method == "rows.get" && r1.params.at("kind") == "script", "RT-6 script get");
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{r1.id, Json::object(), std::nullopt}),
+                FakeSession::payloadOf(scriptRow.dump())));
+
+            const wire::Request r2 = session.request();
+            require(r2.method == "rows.get" && r2.params.at("kind") == "project", "RT-6 project get");
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{r2.id, Json::object(), std::nullopt}),
+                FakeSession::payloadOf(projRow.dump())));
+
+            const wire::Request r3 = session.request();
+            require(r3.method == "assets.stage", "RT-6 assets.stage");
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{r3.id, {{"handle", "h-rt6-queued"}, {"path", wire::pathUtf8(stageFile)}},
+                                            std::nullopt})));
+            stageAnswered->set_value();
+
+            const wire::Request r4 = session.request();
+            require(r4.method == "assets.discard", "RT-6 assets.discard received");
+            const std::string discarded = r4.params.value("handle", std::string());
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{r4.id, Json::object(), std::nullopt})));
+            discardReceived->set_value(discarded);
+            session.waitClosed();
+        }});
+
+        ConnectOptions o = options(db);
+        o.startOnDemand = false;
+        auto client = okValue(Client::connect(o), "RT-6 connect fake daemon");
+
+        // Single-worker lane occupied by a blocking job so the save's staging lambda stays queued.
+        auto workLane = std::make_shared<Lane>(1);
+        auto blockerEntered = std::make_shared<std::promise<void>>();
+        auto releaseBlocker = std::make_shared<std::promise<void>>();
+        auto releaseFuture = releaseBlocker->get_future().share();
+        require(bool(workLane->post(Priority::Interactive, [blockerEntered, releaseFuture](std::stop_token) {
+            blockerEntered->set_value();
+            releaseFuture.wait();
+        })), "RT-6 post blocker");
+        blockerEntered->get_future().wait();
+
+        DocumentGrants grants;
+        grants.ownerId = "1";
+        grants.readDocuments = {DocumentKind::Script};
+        grants.writeDocuments = {DocumentKind::Script};
+        auto docs = openDocuments(client, grants, workLane);
+
+        auto saveOp = docs->save(SaveRequest{DocumentKind::Script, sid, hex32(), Revision{baseAt, 0},
+                                             bytes(R"({"name":"QueuedScript Updated"})"), {}, {}});
+        // Wait until assets.stage has returned and the IO thread has enqueued the formatting lambda onto workLane.
+        require(stageAnswered->get_future().wait_for(milliseconds(5000)) == std::future_status::ready, "RT-6 stage answered");
+        std::this_thread::sleep_for(milliseconds(50));
+
+        // Stop/shutdown the work lane while the formatting lambda is still sitting in the queue!
+        // Release the blocker on another thread right after shutdown cancels queued jobs.
+        std::jthread releaser([releaseBlocker] {
+            std::this_thread::sleep_for(milliseconds(30));
+            releaseBlocker->set_value();
+        });
+        require(workLane->shutdown(Clock::now() + milliseconds(5000)) == ShutdownStatus::Complete, "RT-6 lane shutdown");
+        releaser.join();
+
+        // The queued save operation must complete promptly with Cancelled (never hang) and discard its stage handle!
+        const auto saveRes = std::move(saveOp).wait();
+        require(!saveRes && saveRes.error().code == Errc::Cancelled,
+                "ASTRA-NAT-RT-6: queued save completed with Cancelled on lane shutdown");
+        require(discardFuture.wait_for(milliseconds(5000)) == std::future_status::ready &&
+                    discardFuture.get() == "h-rt6-queued",
+                "ASTRA-NAT-RT-6: queued save discarded its allocated stage handle on lane shutdown");
+
+        close(client);
+        const FakeOutcome out = daemon.finish();
+        require(out.failure.empty(), "RT-6 fake daemon failed: " + out.failure);
+        fs::remove_all(dir);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -5054,6 +5527,7 @@ int main(int argc, char** argv) try {
                                  {"wave4-pass2-fixes", wave4Pass2Fixes},
                                  {"fs17-to-20-client-hardening", fs17To20ClientHardening},
                                  {"message-create-gate-hardening", messageCreateGateHardening},
+                                 {"astra-nat-rt-client-regressions", astraNatRtClientRegressions},
 #if !defined(_WIN32)
                                  {"runtime-folder-rules", runtimeFolderRules},
 #endif

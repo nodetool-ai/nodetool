@@ -270,6 +270,65 @@ private slots:
         QCOMPARE(static_cast<std::size_t>(nt::testing::allocations), std::size_t{0});
         QVERIFY(std::isfinite(energy) && energy > 1e-10);
     }
+
+    // ASTRA-NAT-MED-6: JUCE instruments respect MIDI clip gain, fades, and overlapping clip envelopes.
+    void juceInstrumentAppliesClipGainAndFades() {
+        const auto renderTrack = [](const QJsonArray& clips, int blocks) {
+            const auto parsed = nt::parseTimeline(QJsonObject{
+                {"tracks", QJsonArray{QJsonObject{{"id", "t"}, {"type", "midi"},
+                    {"instrument", QJsonObject{{"type", "juce"}, {"device", "prophetx"}, {"gainDb", 0}}}}}},
+                {"clips", clips}});
+            Q_ASSERT(parsed.timeline);
+            auto plan = nt::audio::buildMixPlan(requireValue(parsed.timeline));
+            nt::audio::prepareMixPlan(plan, 48000);
+            std::vector<float> pcm(static_cast<std::size_t>(blocks) * 128 * 2, 0.0f);
+            nt::audio::MixStats stats{};
+            nt::testing::allocations = 0;
+            nt::testing::countAllocations = true;
+            for (int b = 0; b < blocks; ++b) {
+                nt::audio::mixBlock(plan, nullptr, 48000, b * 128.0 / 48.0, 1000.0 / 48000.0,
+                                    128, pcm.data() + static_cast<std::size_t>(b) * 256, stats);
+            }
+            nt::testing::countAllocations = false;
+            Q_ASSERT(nt::testing::allocations == 0);
+            return pcm;
+        };
+        const auto rmsOf = [](const std::vector<float>& pcm, std::size_t fromFrame, std::size_t toFrame) {
+            double sum = 0.0;
+            for (std::size_t f = fromFrame; f < toFrame; ++f) {
+                const double l = pcm[f * 2];
+                const double r = pcm[f * 2 + 1];
+                sum += l * l + r * r;
+            }
+            return std::sqrt(sum / static_cast<double>((toFrame - fromFrame) * 2));
+        };
+        const auto makeClip = [](const QString& id, double startMs, double durMs, double volumeDb,
+                                 double fadeInMs = 0.0, double fadeOutMs = 0.0) {
+            return QJsonObject{
+                {"id", id}, {"trackId", "t"}, {"mediaType", "midi"},
+                {"startMs", startMs}, {"durationMs", durMs},
+                {"volumeDb", volumeDb}, {"fadeInMs", fadeInMs}, {"fadeOutMs", fadeOutMs},
+                {"notes", QJsonArray{QJsonObject{{"pitch", 60}, {"velocity", 100},
+                    {"startTick", 0}, {"durationTick", 960}}}}};
+        };
+
+        const auto unity = renderTrack(QJsonArray{makeClip("c1", 0.0, 500.0, 0.0)}, 192);
+        const auto quiet = renderTrack(QJsonArray{makeClip("c1", 0.0, 500.0, -30.0)}, 192);
+        const double rmsUnity = rmsOf(unity, 2400, 12000);
+        const double rmsQuiet = rmsOf(quiet, 2400, 12000);
+        QVERIFY(rmsUnity > 1e-4);
+        const double dbDiff = 20.0 * std::log10(std::max(rmsQuiet, 1e-12) / rmsUnity);
+        QVERIFY2(std::abs(dbDiff - (-30.0)) < 0.5,
+                 qPrintable(QStringLiteral("Expected -30 dB clip gain difference, got %1 dB").arg(dbDiff)));
+
+        // Timed fade-in: first 10 ms of a 200 ms fade-in must be strongly attenuated vs unity.
+        const auto faded = renderTrack(QJsonArray{makeClip("c1", 0.0, 500.0, 0.0, 200.0, 0.0)}, 192);
+        const double earlyUnity = rmsOf(unity, 0, 480);
+        const double earlyFaded = rmsOf(faded, 0, 480);
+        if (earlyUnity > 1e-5) {
+            QVERIFY(earlyFaded < earlyUnity * 0.15);
+        }
+    }
     void reviewF3NativeInstrumentCallbackAllocations_data() {
         QTest::addColumn<int>("noteCount");
         QTest::newRow("one-note") << 1;

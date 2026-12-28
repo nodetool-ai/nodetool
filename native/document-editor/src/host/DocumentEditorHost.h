@@ -248,8 +248,11 @@ private:
     void startWatch();
     void handleBackendChange(const BackendChange &change);
     void handleSnapshotSelected();
+    void setRestoringState(bool restoring);
     // Saves the draft, then runs `action`. A failed save reports snapshotOperationFailed.
-    void flushThen(const std::function<void()> &action);
+    void flushThen(
+        const std::function<void()> &action,
+        const std::function<void()> &onAborted = {});
     void handleSaveRequest(const DocumentSaveRequest &request, SaveCompletion completion);
     void handleFetchLatest(FetchLatestCompletion completion);
     void syncChatHostContext();
@@ -282,6 +285,7 @@ private:
     QString m_documentId;
     nodetool::documents::DocumentKind m_documentKind = nodetool::documents::DocumentKind::Script;
     bool m_markdownAsset = false;
+    bool m_restoring = false;
     // The content of the versions this host loaded, by version number.
     QHash<int, QString> m_snapshotContents;
     quint64 m_generation = 0;

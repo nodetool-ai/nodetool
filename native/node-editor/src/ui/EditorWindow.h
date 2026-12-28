@@ -188,9 +188,12 @@ public:
   int activeTab() const;
     QVariantList canvasStrips() const;
     void activateSurface(int index);
+    void activateSurfaceForConflict(int index);
     bool closeSurface(int index);
-    void flushChild();
+    bool flushChild();
     bool hasPendingChildWrite() const;
+    bool hasUnsyncedChildGraph() const;
+    void commitPendingStoryEdits();
     // Rebuilds this inline surface and the surfaces between it and the
     // workflow from the graphs their parent nodes now store.
     void reloadChildChain();
@@ -216,7 +219,7 @@ public:
     void selectProject(const QString &project);
   Q_INVOKABLE void openChild();
   void showLinkedWorkflows();
-  void syncChild();
+  bool syncChild();
   void refreshChildReferences();
   // WorkflowLoader and AppLoader: loads the picked workflow or app and stores
   // its id and a copy of its graph on the node in one undo step.
@@ -401,11 +404,14 @@ public:
         if (activeEditor() != this) {
             return activeEditor()->hasUnsavedChanges();
         }
+        if (storyEditor_ && storyEditor_->property("hasPendingEdits").toBool()) {
+            return true;
+        }
         if (storyWorkspace_) {
             return storyWorkspace_->property("dirty").toBool();
         }
         if (inlineChild_ && childParent_) {
-            return childParent_->hasUnsavedChanges() || document_.typedGraph() != syncedChildGraph_;
+            return childParent_->hasUnsavedChanges() || hasUnsyncedChildGraph();
         }
         // A cloud workflow keeps its edits in the local draft store.
         // confirmTabClose writes the last one, and asks when it can't.
@@ -570,6 +576,7 @@ private:
   QString requestedWorkflow_;
   // A document tab hosts a storyboard or a script editor in place of the canvas.
   QPointer<node_editor::StoryDocumentSource> storySource_;
+  QPointer<QObject> storyEditor_;
   QPointer<QObject> storyWorkspace_;
   QString storyId_;
   QPointer<EditorWindow> childParent_;
@@ -618,6 +625,8 @@ private:
     qreal tabStripOffset_ = 0;
     bool discardApproved_ = false;
   bool confirmTabClose(bool closeAfterSave = false);
+  bool confirmInlineClose();
+  QList<QPointer<EditorWindow>> inlineDescendantsOf(const EditorWindow *root) const;
   bool closeAfterServerSave_ = false;
   quint64 documentEpoch_ = 0;
   quint64 credentialsEpoch_ = 0;

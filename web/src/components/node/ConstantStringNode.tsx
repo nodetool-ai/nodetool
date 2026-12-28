@@ -196,10 +196,8 @@ const ConstantStringNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
 
   const value = (data.properties?.value as string) ?? "";
   const [localValue, setLocalValue] = useState(value);
-
-  useEffect(() => {
-    setLocalValue(value);
-  }, [value]);
+  const lastCommittedValueRef = useRef<string | null>(null);
+  const previousPropValueRef = useRef(value);
 
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -207,16 +205,46 @@ const ConstantStringNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   const debouncedSave = useMemo(
     () =>
       debounce((newVal: string) => {
-        const d = dataRef.current;
+        const currentNode = nodeStore.getState().findNode(id);
+        if (!currentNode) {
+          return;
+        }
+        lastCommittedValueRef.current = newVal;
+        const d = currentNode.data ?? dataRef.current;
         updateNodeData(id, {
           ...d,
           properties: { ...d.properties, value: newVal }
         });
       }, 300),
-    [id, updateNodeData]
+    [id, nodeStore, updateNodeData]
   );
 
-  useEffect(() => () => debouncedSave.cancel(), [debouncedSave]);
+  useEffect(() => {
+    if (previousPropValueRef.current === value) {
+      return;
+    }
+    previousPropValueRef.current = value;
+    if (lastCommittedValueRef.current === value) {
+      lastCommittedValueRef.current = null;
+      return;
+    }
+    // External update (undo/redo, agent edit, reset): supersede pending input.
+    debouncedSave.cancel();
+    setLocalValue(value);
+  }, [value, debouncedSave]);
+
+  // Flush pending edits on teardown if the node still exists in the workflow
+  // store; cancel instead when the node was deleted.
+  useEffect(
+    () => () => {
+      if (nodeStore.getState().findNode(id)) {
+        debouncedSave.flush();
+      } else {
+        debouncedSave.cancel();
+      }
+    },
+    [debouncedSave, id, nodeStore]
+  );
 
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -313,12 +341,14 @@ const ConstantStringNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
 
   const toggleExpand = useCallback(() => {
     setIsExpanded((prev) => {
-      if (!prev) {
+      if (prev) {
+        debouncedSave.flush();
+      } else {
         window.dispatchEvent(new Event("close-text-editor-modal"));
       }
       return !prev;
     });
-  }, []);
+  }, [debouncedSave]);
 
   const handleEditorChange = useCallback(
     (next: string) => {
@@ -411,10 +441,15 @@ const ConstantStringNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
             onChange={handleChange}
             onFocus={() => setIsFocused(true)}
             onBlur={() => {
+              debouncedSave.flush();
               setIsFocused(false);
               setIsEditing(false);
             }}
             onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+                debouncedSave.flush();
+                return;
+              }
               if (e.key === "Escape") {
                 e.currentTarget.blur();
               }

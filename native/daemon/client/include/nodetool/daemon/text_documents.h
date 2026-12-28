@@ -34,10 +34,15 @@ struct TextWrite {
     // The `updated_at` the caller read. A row that differs answers Conflict
     // with the current value in Error::subject. Empty: no compare.
     std::string expectedUpdatedAt;
+    // Optional SHA-256 hex of the raw file bytes the caller read (matching
+    // `revision.contentHash` returned by writes). An empty string expects the
+    // file to be absent; nullopt falls back to validating recorded asset
+    // workspace metadata when `expectedUpdatedAt` is non-empty.
+    std::optional<std::string> expectedContentHash = std::nullopt;
 };
 
 // `assets.writeText`: the version of the replaced content when the cause is
-// due one, then the bytes of the file. Result `{revision: {updatedAt}, version}`,
+// due one, then the bytes of the file. Result `{revision: {updatedAt, contentHash}, version}`,
 // where `version` is the version the write took, or null.
 Op<Reply> writeTextDocument(Client& client, TextWrite write);
 // `assets.textVersions`: `{versions: [{version, name, save_type, cause_id, created_at, content_hash}]}`, newest first.

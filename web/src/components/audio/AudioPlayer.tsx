@@ -103,12 +103,28 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
   // time and should not trigger callback/effect recreation on every render.
   const otherPropsRef = useRef(otherProps);
   otherPropsRef.current = otherProps;
+  const visualConfigRef = useRef({
+    wsprops,
+    waveColor,
+    progressColor,
+    cursorColor: theme.palette.primary.light,
+    minimapHeight,
+    minimapBarHeight,
+    minPxPerSec
+  });
+  visualConfigRef.current = {
+    wsprops,
+    waveColor,
+    progressColor,
+    cursorColor: theme.palette.primary.light,
+    minimapHeight,
+    minimapBarHeight,
+    minPxPerSec
+  };
 
   const [audioUrl, setAudioUrl] = useState<string>("");
-  const [prevUrl, setPrevUrl] = useState<string | null>(null);
   const waveSurferRef = useRef<WaveSurfer | null>(null);
   const waveFormRef = useRef<HTMLDivElement | null>(null);
-  const lastLoadedUrlRef = useRef<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -116,6 +132,8 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
   const currentTimeRef = useRef(0);
   const [loop, setLoop] = useState(false);
   const [mute, setMute] = useState(false);
+  const muteRef = useRef(mute);
+  muteRef.current = mute;
   const [zoom, setZoom] = useState(1);
   const [fitsContainer, setFitsContainer] = useState(true);
   const minimapId = useMemo(() => `minimap-${crypto.randomUUID()}`, []);
@@ -160,13 +178,24 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
   }, [source, mimeType]);
 
   useEffect(() => {
-    if (audioUrl === "" || lastLoadedUrlRef.current === audioUrl) {
+    setIsReady(false);
+    setIsPlaying(false);
+    setDuration(0);
+    setDisplayTime(0);
+    setLoadError(null);
+    currentTimeRef.current = 0;
+
+    if (audioUrl === "") {
+      if (waveSurferRef.current) {
+        waveSurferRef.current.destroy();
+        waveSurferRef.current = null;
+      }
       return;
     }
 
     let cancelled = false;
+    let activeWaveSurfer: WaveSurfer | null = null;
     const abortCtrl = new AbortController();
-    setLoadError(null);
 
     const load = async () => {
       try {
@@ -179,38 +208,41 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
           return;
         }
 
-        if (
-          response.ok &&
-          waveFormRef.current &&
-          (!prevUrl || prevUrl !== audioUrl)
-        ) {
+        if (response.ok && waveFormRef.current) {
           if (waveSurferRef.current) {
             waveSurferRef.current.destroy();
             waveSurferRef.current = null;
           }
 
+          const config = visualConfigRef.current;
           const minimap = Minimap.create({
             container: `#${minimapId}`,
-            waveColor,
-            progressColor,
-            cursorColor: theme.palette.primary.light,
-            height: minimapHeight,
-            barHeight: minimapBarHeight,
+            waveColor: config.waveColor,
+            progressColor: config.progressColor,
+            cursorColor: config.cursorColor,
+            height: config.minimapHeight,
+            barHeight: config.minimapBarHeight,
             barAlign: "bottom",
             barWidth: 0.1,
             barGap: 1,
             cursorWidth: 1,
             barRadius: 0,
-            minPxPerSec: minPxPerSec || 1
+            minPxPerSec: config.minPxPerSec || 1
           });
 
           const handleAudioProcess = throttle(() => {
+            if (cancelled) {
+              return;
+            }
             const currentTime = waveSurferRef.current?.getCurrentTime() || 0;
             currentTimeRef.current = currentTime;
             setDisplayTime(currentTime);
           }, 100);
 
           const handleSeekingProcess = throttle((_currentTime: number) => {
+            if (cancelled) {
+              return;
+            }
             const time = waveSurferRef.current?.getCurrentTime() || 0;
             currentTimeRef.current = time;
           }, 100);
@@ -221,12 +253,14 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
 
           const waveSurfer = WaveSurfer.create({
             container: waveFormRef.current,
-            ...wsprops,
+            ...config.wsprops,
             ...otherPropsRef.current,
             url: audioUrl,
             plugins: [minimap]
           });
+          activeWaveSurfer = waveSurfer;
           waveSurferRef.current = waveSurfer;
+          waveSurfer.setMuted(muteRef.current);
 
           waveSurfer.on("error", (err) => {
             console.error("Wavesurfer audio error:", err);
@@ -242,21 +276,25 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
             }
             setIsReady(true);
             checkWaveformFit();
+            waveSurfer.setMuted(muteRef.current);
             console.info("Audio is ready for playback");
             if (otherPropsRef.current.playOnLoad) {
               waveSurfer.play();
             }
           });
-          waveSurfer.on("decode", (duration) => {
+          waveSurfer.on("decode", (decodedDuration) => {
             if (!cancelled) {
-              setDuration(duration);
+              setDuration(decodedDuration);
             }
-            console.info("Decode: ", duration + "s");
+            console.info("Decode: ", decodedDuration + "s");
           });
           waveSurfer.on("audioprocess", handleAudioProcess);
           waveSurfer.on("seeking", handleSeekingProcess);
           waveSurfer.on("zoom", checkWaveformFit);
           waveSurfer.on("finish", () => {
+            if (cancelled) {
+              return;
+            }
             if (loopRef.current) {
               waveSurfer.seekTo(0);
               waveSurfer.play();
@@ -266,8 +304,6 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
               setIsPlaying(false);
             }
           });
-          setPrevUrl(audioUrl);
-          lastLoadedUrlRef.current = audioUrl;
         } else if (!response.ok) {
           const message = `Failed to load audio (${response.status})`;
           console.error(message);
@@ -290,22 +326,20 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
     return () => {
       cancelled = true;
       abortCtrl.abort();
+      if (activeWaveSurfer) {
+        activeWaveSurfer.destroy();
+        if (waveSurferRef.current === activeWaveSurfer) {
+          waveSurferRef.current = null;
+        }
+      }
     };
   }, [
     audioUrl,
-    prevUrl,
     mimeType,
     minimapId,
-    waveColor,
-    progressColor,
-    minimapHeight,
-    minimapBarHeight,
-    minPxPerSec,
     onPlay,
     onPause,
-    checkWaveformFit,
-    theme.palette.primary.light,
-    wsprops
+    checkWaveformFit
   ]);
 
   useEffect(() => {

@@ -39,6 +39,9 @@ inline constexpr std::int64_t kMaxUndoBytes = 16LL * 1024LL * 1024LL;
 inline constexpr std::int64_t kRevisionDeltasKept = 64;
 inline constexpr std::int64_t kMutationsKeptPerDoc = 128;
 inline constexpr std::chrono::seconds kDefaultUndoBlobGcMinAge{60};
+// Private `document_mutations` kind persisting the last published file hash while
+// a live document row has `file_hash = NULL` pending flush or checkpoint.
+inline constexpr std::string_view kPublishedFileBaselineKind = "__doc_file_baseline__";
 
 // Normalizes wire kind aliases ("sketch" -> "image_document"). Nullopt for unknown kinds.
 std::optional<std::string_view> normalizeKind(std::string_view kind) noexcept;

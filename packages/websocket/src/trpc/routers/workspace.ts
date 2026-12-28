@@ -12,6 +12,7 @@
  * which reaches nothing the deployment did not create itself.
  */
 
+import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { Workspace } from "@nodetool-ai/models";
 import type { WorkspaceEntry } from "@nodetool-ai/runtime";
@@ -75,6 +76,34 @@ function requireReadable(ws: Workspace): void {
  * refused rather than loaded and cut.
  */
 const MAX_READABLE_BYTES = 32 * 1024 * 1024;
+
+function sha256Hex(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+const writeLocks = new Map<string, Promise<void>>();
+
+async function withWriteFileLock<T>(
+  lockKey: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const previous = writeLocks.get(lockKey) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => current);
+  writeLocks.set(lockKey, tail);
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (writeLocks.get(lockKey) === tail) {
+      writeLocks.delete(lockKey);
+    }
+  }
+}
 
 /**
  * Resolve the row a file procedure addresses, applying the same guards
@@ -255,7 +284,8 @@ export const workspaceRouter = router({
         content: new TextDecoder().decode(slice),
         size: info.size,
         modified_at: new Date(info.modifiedAt).toISOString(),
-        truncated
+        truncated,
+        content_hash: sha256Hex(bytes)
       };
     }),
 
@@ -279,28 +309,91 @@ export const workspaceRouter = router({
         throwApiError(ApiErrorCode.FORBIDDEN, "Workspace is not accessible");
       }
 
-      if (Buffer.byteLength(input.content, "utf8") > MAX_TEXT_FILE_BYTES) {
+      const contentBytes = Buffer.from(input.content, "utf8");
+      if (contentBytes.byteLength > MAX_TEXT_FILE_BYTES) {
         throwApiError(ApiErrorCode.INVALID_INPUT, "File content is too large");
       }
 
-      const existing = await workspace.stat(input.path).catch(rethrowTraversal);
-      if (existing?.isDirectory) {
-        throwApiError(ApiErrorCode.INVALID_INPUT, "Path is a directory");
+      let normalizedKey: string;
+      try {
+        normalizedKey = workspace.key(input.path);
+      } catch (err) {
+        rethrowTraversal(err);
       }
 
-      await workspace
-        .write(input.path, input.content, "text/plain; charset=utf-8")
-        .catch(rethrowTraversal);
+      const lockKey = `${row.id}\0${normalizedKey}`;
+      return withWriteFileLock(lockKey, async () => {
+        const existing = await workspace
+          .stat(input.path)
+          .catch(rethrowTraversal);
+        if (existing?.isDirectory) {
+          throwApiError(ApiErrorCode.INVALID_INPUT, "Path is a directory");
+        }
 
-      const info = await workspace.stat(input.path);
-      const size = info?.size ?? Buffer.byteLength(input.content, "utf8");
-      const modifiedAt = info?.modifiedAt ?? Date.now();
-      return {
-        name: basename(input.path),
-        path: input.path,
-        size,
-        is_dir: false,
-        modified_at: new Date(modifiedAt).toISOString()
-      };
+        const hasCasGuard =
+          input.expected_content_hash !== undefined ||
+          input.expected_modified_at !== undefined;
+        if (hasCasGuard) {
+          const currentBytes = existing
+            ? await workspace.read(input.path).catch(rethrowTraversal)
+            : null;
+          const currentModifiedAt = existing
+            ? new Date(existing.modifiedAt).toISOString()
+            : undefined;
+          const currentHash = currentBytes ? sha256Hex(currentBytes) : undefined;
+          const matches =
+            existing !== null &&
+            currentBytes !== null &&
+            (input.expected_content_hash !== undefined
+              ? currentHash === input.expected_content_hash
+              : currentModifiedAt === input.expected_modified_at);
+          if (!matches) {
+            const truncated =
+              currentBytes !== null &&
+              currentBytes.byteLength > MAX_TEXT_FILE_BYTES;
+            const latestContent =
+              currentBytes !== null
+                ? new TextDecoder().decode(
+                    truncated
+                      ? currentBytes.subarray(0, MAX_TEXT_FILE_BYTES)
+                      : currentBytes
+                  )
+                : undefined;
+            throwApiError(
+              ApiErrorCode.ALREADY_EXISTS,
+              "File was modified on disk since it was loaded",
+              "CONFLICT",
+              {
+                conflictCode: "WORKSPACE_FILE_CONFLICT",
+                ...(currentModifiedAt !== undefined && {
+                  currentUpdatedAt: currentModifiedAt
+                }),
+                details: {
+                  content: latestContent,
+                  modified_at: currentModifiedAt,
+                  content_hash: currentHash,
+                  truncated
+                }
+              }
+            );
+          }
+        }
+
+        await workspace
+          .write(input.path, input.content, "text/plain; charset=utf-8")
+          .catch(rethrowTraversal);
+
+        const info = await workspace.stat(input.path);
+        const size = info?.size ?? contentBytes.byteLength;
+        const modifiedAt = info?.modifiedAt ?? Date.now();
+        return {
+          name: basename(input.path),
+          path: input.path,
+          size,
+          is_dir: false,
+          modified_at: new Date(modifiedAt).toISOString(),
+          content_hash: sha256Hex(contentBytes)
+        };
+      });
     })
 });

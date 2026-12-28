@@ -70,7 +70,14 @@ export interface Workspace {
   uri(path: string): string;
 
   read(path: string): Promise<Uint8Array | null>;
+  /**
+   * As {@link read}, but returns null only when absence is confirmed. Storage
+   * read failures or unreadable existing files throw instead of returning null.
+   */
+  readStrict?(path: string): Promise<Uint8Array | null>;
   readText(path: string): Promise<string | null>;
+  /** As {@link readText}, using {@link readStrict}. */
+  readTextStrict?(path: string): Promise<string | null>;
   write(
     path: string,
     data: Uint8Array | string,
@@ -96,6 +103,11 @@ export interface Workspace {
   ): Promise<boolean>;
   exists(path: string): Promise<boolean>;
   stat(path: string): Promise<WorkspaceStat | null>;
+  /**
+   * As {@link stat}, but propagates storage lookup failures instead of turning
+   * them into null. Returns null only when absence is confirmed.
+   */
+  statStrict?(path: string): Promise<WorkspaceStat | null>;
   /**
    * Direct children of `path`, or every descendant when `recursive`.
    * {@link RESERVED_WORKSPACE_DIR} and nested folders are left out.
@@ -367,7 +379,7 @@ export function observeWorkspace(
     }
   };
 
-  return {
+  const observed: Workspace = {
     get localDir() {
       return inner.localDir;
     },
@@ -424,6 +436,19 @@ export function observeWorkspace(
       return written;
     }
   };
+  if (inner.readStrict) {
+    const readStrict = inner.readStrict.bind(inner);
+    observed.readStrict = (path) => readStrict(path);
+  }
+  if (inner.readTextStrict) {
+    const readTextStrict = inner.readTextStrict.bind(inner);
+    observed.readTextStrict = (path) => readTextStrict(path);
+  }
+  if (inner.statStrict) {
+    const statStrict = inner.statStrict.bind(inner);
+    observed.statStrict = (path) => statStrict(path);
+  }
+  return observed;
 }
 
 /** A project's folder, or why it cannot be reached. */

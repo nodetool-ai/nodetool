@@ -963,11 +963,15 @@ describe("WebSocketClientSession run_job — queue path", () => {
         graph
       });
     }
-    await runner.jobs.runJob({
+    const req: Parameters<typeof runner.jobs.runJob>[0] = {
       job_id: "project-job",
-      workflow_id: "project-workflow",
-      ...(source === "inline" ? { graph, project_id: "custom-project" } : {})
-    });
+      workflow_id: "project-workflow"
+    };
+    if (source === "inline") {
+      req.graph = graph;
+      req.project_id = "custom-project";
+    }
+    await runner.jobs.runJob(req);
 
     expect(await Job.get<Job>("project-job")).toMatchObject({
       status: "queued",
@@ -1390,6 +1394,309 @@ describe("WebSocketClientSession run_job — emitBeforeRunFailure persistence", 
     expect(failed?.error).toBe("bridge down");
     const job = await Job.get<Job>("BRF");
     expect(job?.status).toBe("failed");
+    await runner.disconnect();
+  });
+
+  it("cancels a dequeued job during asynchronous startup before execution starts", async () => {
+    await initTestDb();
+    const ws = new MockWebSocket();
+    let releaseStartup!: () => void;
+    let startupEntered!: () => void;
+    const startupGate = new Promise<void>((resolve) => {
+      releaseStartup = resolve;
+    });
+    const enteredPromise = new Promise<void>((resolve) => {
+      startupEntered = resolve;
+    });
+    const runProcess = vi.fn(async () => ({ output: "should-not-run" }));
+
+    const runner = new WebSocketClientSession({
+      resolveExecutor: () => ({ process: runProcess }),
+      beforeRunJob: async () => {
+        startupEntered();
+        await startupGate;
+      }
+    });
+    await runner.connect(ws);
+
+    const graph = {
+      nodes: [
+        {
+          id: "n1",
+          type: "nodetool.constant.String",
+          name: "nodetool.constant.String",
+          properties: { value: "x" }
+        }
+      ],
+      edges: []
+    };
+
+    // Fill slots so the job is queued first, then drained into async startup.
+    for (let i = 0; i < 4; i++) {
+      asAny(runner).jobs.registerJob(`busy-${i}`, {
+        jobId: `busy-${i}`,
+        workflowId: `bw-${i}`,
+        status: "running",
+        finished: false,
+        session: { cancel: vi.fn() }
+      });
+    }
+    await runner.jobs.runJob({ job_id: "CANCEL_MID_START", workflow_id: "wf-c", graph });
+    expect((await Job.get<Job>("CANCEL_MID_START"))?.status).toBe("queued");
+
+    for (let i = 0; i < 4; i++) asAny(runner).jobs.dropJob(`busy-${i}`);
+    asAny(runner).jobs.drainQueue();
+    await enteredPromise;
+
+    // Cancel while the dequeued job is suspended inside beforeRunJob.
+    const cancelResult = await runner.jobs.cancelJob("CANCEL_MID_START", "wf-c");
+    expect(cancelResult).toEqual({
+      message: "Job cancellation requested",
+      job_id: "CANCEL_MID_START",
+      workflow_id: "wf-c"
+    });
+    expect((await Job.get<Job>("CANCEL_MID_START"))?.status).toBe("cancelled");
+
+    // Resume startup: the kernel must not execute and the client sees cancelled.
+    releaseStartup();
+    await vi.waitFor(() => {
+      expect(
+        decodeAll(ws).some(
+          (m) =>
+            m.type === "job_update" &&
+            m.status === "cancelled" &&
+            m.job_id === "CANCEL_MID_START"
+        )
+      ).toBe(true);
+    });
+    expect(runProcess).not.toHaveBeenCalled();
+    expect(runner.jobs.hasActiveJob("CANCEL_MID_START")).toBe(false);
+    expect((await Job.get<Job>("CANCEL_MID_START"))?.status).toBe("cancelled");
+    await runner.disconnect();
+  });
+
+  it("marks a persisted queued job failed when its workflow is deleted before drain", async () => {
+    await initTestDb();
+    const ws = new MockWebSocket();
+    const wf = await Workflow.create({
+      id: "wf-deleted-while-queued",
+      user_id: "1",
+      name: "Temp workflow",
+      graph: { nodes: [], edges: [] }
+    });
+    const runner = new WebSocketClientSession({ resolveExecutor });
+    await runner.connect(ws);
+
+    for (let i = 0; i < 4; i++) {
+      asAny(runner).jobs.registerJob(`slot-${i}`, {
+        jobId: `slot-${i}`,
+        workflowId: `sw-${i}`,
+        status: "running",
+        finished: false,
+        session: { cancel: vi.fn() }
+      });
+    }
+    await runner.jobs.runJob({
+      job_id: "QUEUED_MISSING_WF",
+      workflow_id: wf.id
+    });
+    expect((await Job.get<Job>("QUEUED_MISSING_WF"))?.status).toBe("queued");
+
+    // Delete the workflow while the job is still queued, then free the slots.
+    await wf.delete();
+    for (let i = 0; i < 4; i++) asAny(runner).jobs.dropJob(`slot-${i}`);
+    asAny(runner).jobs.drainQueue();
+
+    await vi.waitFor(async () => {
+      const row = await Job.get<Job>("QUEUED_MISSING_WF");
+      expect(row?.status).toBe("failed");
+    });
+    const failed = decodeAll(ws).find(
+      (m) =>
+        m.type === "job_update" &&
+        m.status === "failed" &&
+        m.job_id === "QUEUED_MISSING_WF"
+    );
+    expect(failed).toBeDefined();
+    expect(String(failed?.error)).toContain("Workflow not found");
+    await runner.disconnect();
+  });
+
+  it("preserves cancellation when a startup failure races with cancelJob", async () => {
+    await initTestDb();
+    const ws = new MockWebSocket();
+    let rejectStartup!: (err: Error) => void;
+    let startupEntered!: () => void;
+    const enteredPromise = new Promise<void>((resolve) => {
+      startupEntered = resolve;
+    });
+
+    const runner = new WebSocketClientSession({
+      resolveExecutor,
+      beforeRunJob: async () => {
+        startupEntered();
+        await new Promise<void>((_resolve, reject) => {
+          rejectStartup = reject;
+        });
+      }
+    });
+    await runner.connect(ws);
+
+    await Job.create({
+      id: "CANCEL_RACE_FAIL",
+      workflow_id: "wf-race",
+      user_id: "1",
+      status: "queued",
+      name: "",
+      params: {},
+      graph: { nodes: [], edges: [] }
+    });
+
+    const startPromise = asAny(runner).jobs.startJob({
+      job_id: "CANCEL_RACE_FAIL",
+      workflow_id: "wf-race",
+      graph: { nodes: [], edges: [] }
+    });
+    await enteredPromise;
+
+    await runner.jobs.cancelJob("CANCEL_RACE_FAIL", "wf-race");
+    rejectStartup(new Error("late startup failure"));
+    await startPromise;
+
+    const row = await Job.get<Job>("CANCEL_RACE_FAIL");
+    expect(row?.status).toBe("cancelled");
+    expect(
+      decodeAll(ws).some(
+        (m) =>
+          m.type === "job_update" &&
+          m.status === "failed" &&
+          m.job_id === "CANCEL_RACE_FAIL"
+      )
+    ).toBe(false);
+    await runner.disconnect();
+  });
+
+  it("ASTRA-R2-PKG-7: saveIfActive prevents stale failure snapshot in emitBeforeRunFailure from overwriting a concurrent cancellation", async () => {
+    await initTestDb();
+    const ws = new MockWebSocket();
+    const runner = new WebSocketClientSession({ resolveExecutor });
+    await runner.connect(ws);
+
+    await Job.create({
+      id: "CANCEL_MID_EMIT_FAIL",
+      workflow_id: "wf-mid-fail",
+      user_id: "1",
+      status: "queued",
+      name: "",
+      params: {},
+      graph: { nodes: [], edges: [] }
+    });
+
+    // Inject cancellation AFTER emitBeforeRunFailure's initial Job.get() lookup
+    // returns the stale "queued" snapshot, right before saveIfActive() runs.
+    const origGet = Job.get.bind(Job);
+    let intercepted = false;
+    const getSpy = vi.spyOn(Job, "get").mockImplementation(async (id: string) => {
+      const row = (await origGet(id)) as Job | null;
+      if (!intercepted && id === "CANCEL_MID_EMIT_FAIL" && row) {
+        intercepted = true;
+        await Job.markCancelledIfActive("CANCEL_MID_EMIT_FAIL", "1");
+      }
+      return row;
+    });
+
+    try {
+      await asAny(runner).jobs.emitBeforeRunFailure(
+        "CANCEL_MID_EMIT_FAIL",
+        "wf-mid-fail",
+        new Error("late pre-run failure"),
+        true
+      );
+    } finally {
+      getSpy.mockRestore();
+    }
+
+    const row = await Job.get<Job>("CANCEL_MID_EMIT_FAIL");
+    expect(row?.status).toBe("cancelled");
+    const updates = decodeAll(ws).filter(
+      (m) => m.type === "job_update" && m.job_id === "CANCEL_MID_EMIT_FAIL"
+    );
+    expect(updates.some((m) => m.status === "cancelled")).toBe(true);
+    expect(updates.some((m) => m.status === "failed")).toBe(false);
+    await runner.disconnect();
+  });
+
+  it("ASTRA-R2-PKG-16: startup cancellation reaches ExecutionSession.create and releases concurrency slot even when startup stalls", async () => {
+    await initTestDb();
+    const ws = new MockWebSocket();
+    let startupEntered!: () => void;
+    const enteredPromise = new Promise<void>((resolve) => {
+      startupEntered = resolve;
+    });
+    const runProcess = vi.fn(async () => ({ output: "never" }));
+
+    // Stall beforeRunJob indefinitely (never resolves) to verify cancelJob
+    // immediately aborts startup, emits cancelled, and frees the concurrency slot.
+    const runner = new WebSocketClientSession({
+      resolveExecutor: () => ({ process: runProcess }),
+      beforeRunJob: async () => {
+        startupEntered();
+        await new Promise<void>(() => {});
+      }
+    });
+    await runner.connect(ws);
+
+    const startPromise = asAny(runner).jobs.startJob({
+      job_id: "STALLED_START_CANCEL",
+      workflow_id: "wf-stall",
+      graph: {
+        nodes: [
+          {
+            id: "n1",
+            type: "nodetool.constant.String",
+            name: "nodetool.constant.String",
+            properties: { value: "x" }
+          }
+        ],
+        edges: []
+      }
+    });
+    await enteredPromise;
+    expect(asAny(runner).jobs.inFlightJobCount).toBe(1);
+
+    await runner.jobs.cancelJob("STALLED_START_CANCEL", "wf-stall");
+    // startPromise must settle promptly without beforeRunJob ever resolving.
+    await startPromise;
+
+    expect(asAny(runner).jobs.inFlightJobCount).toBe(0);
+    expect(runProcess).not.toHaveBeenCalled();
+    expect(
+      decodeAll(ws).some(
+        (m) =>
+          m.type === "job_update" &&
+          m.status === "cancelled" &&
+          m.job_id === "STALLED_START_CANCEL"
+      )
+    ).toBe(true);
+
+    // Also verify ExecutionSession.create honors an aborted startup signal directly.
+    const { ExecutionSession } = await import("@nodetool-ai/execution");
+    const ac = new AbortController();
+    const bridgeSpy = vi.fn(async () => {
+      ac.abort();
+      return null;
+    });
+    await expect(
+      ExecutionSession.create({
+        graph: { nodes: [], edges: [] },
+        resolveExecutor: () => ({ process: runProcess }),
+        bridgeFactory: bridgeSpy,
+        preflight: false,
+        signal: ac.signal
+      })
+    ).rejects.toThrow(/Execution startup cancelled/i);
+    expect(bridgeSpy).toHaveBeenCalledTimes(1);
+    expect(runProcess).not.toHaveBeenCalled();
     await runner.disconnect();
   });
 });

@@ -313,5 +313,53 @@ describe("workspace file read/write", () => {
         caller.workspace.writeFile({ id: "w1", path: "a.txt", content: "x" })
       ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     });
+
+    it("ASTRA-R2-WEB-7: supports CAS expected_content_hash and rejects stale writes with WORKSPACE_FILE_CONFLICT", async () => {
+      await writeFile(join(dir, "doc.txt"), "v1", "utf8");
+      const caller = createCaller(makeCtx());
+
+      const read1 = await caller.workspace.readFile({ id: "w1", path: "doc.txt" });
+      expect(read1.content_hash).toMatch(/^[0-9a-f]{64}$/);
+
+      // Matching hash succeeds and returns updated content_hash.
+      const write1 = await caller.workspace.writeFile({
+        id: "w1",
+        path: "doc.txt",
+        content: "v2",
+        expected_content_hash: read1.content_hash
+      });
+      expect(write1.content_hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(write1.content_hash).not.toBe(read1.content_hash);
+
+      // External modification before stale CAS write fails with CONFLICT + details.
+      await writeFile(join(dir, "doc.txt"), "v3-external", "utf8");
+      await expect(
+        caller.workspace.writeFile({
+          id: "w1",
+          path: "doc.txt",
+          content: "v2-stale",
+          expected_content_hash: write1.content_hash
+        })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        cause: {
+          conflictCode: "WORKSPACE_FILE_CONFLICT",
+          details: {
+            content: "v3-external",
+            truncated: false
+          }
+        }
+      });
+      expect(await readFileFromDisk(join(dir, "doc.txt"), "utf8")).toBe("v3-external");
+
+      // Unconditional write without expected_* overwrites disk.
+      const forced = await caller.workspace.writeFile({
+        id: "w1",
+        path: "doc.txt",
+        content: "v4-forced"
+      });
+      expect(forced.content_hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(await readFileFromDisk(join(dir, "doc.txt"), "utf8")).toBe("v4-forced");
+    });
   });
 });

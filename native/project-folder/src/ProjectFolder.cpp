@@ -27,6 +27,14 @@ ProjectInfo decodeProject(const QJsonObject &row) { // json-boundary: tRPC proje
 DocumentFileInfo decodeFile(const QJsonObject &file) { // json-boundary: tRPC document file response decode
   return {file.value("state").toString(), file.value("path").toString(), file.value("error").toString()};
 }
+QString fallbackWorkspaceIdOf(const nodetool::rows::Project &row, const ProjectInfo &info) {
+  if (info.hasFolder) { return {}; }
+  const auto wsIt = row.extras.find("workspace_id");
+  if (wsIt == row.extras.end() || wsIt->second.isNull()) { return {}; }
+  const auto wrapped = QByteArrayLiteral("[") + QByteArray::fromStdString(wsIt->second.raw) + QByteArrayLiteral("]");
+  const auto arr = QJsonDocument::fromJson(wrapped).array(); // json-boundary: workspace_id extra decode
+  return (!arr.isEmpty() && arr.first().isString()) ? arr.first().toString() : QString{};
+}
 }
 ProjectFolder::ProjectFolder(QObject *parent) : QObject(parent) {
   connect(&m_lock, &nodetool::account::qt::ProjectLockState::changed, this, &ProjectFolder::changed);
@@ -35,6 +43,10 @@ void ProjectFolder::updateLock() {
   const bool local = revealable();
   m_lock.setTarget(local ? folderPath() : QString(), local ? projectId() : QString());
 }
+void ProjectFolder::setLoadedProject(std::optional<ProjectInfo> project) {
+  m_project = std::move(project);
+  updateLock();
+}
 void ProjectFolder::setRows(std::shared_ptr<nodetool::rows::Rows> rows, Call call, const QString &userId) {
   if (!rows && !m_rows) { return; }
   ++m_epoch;
@@ -42,12 +54,11 @@ void ProjectFolder::setRows(std::shared_ptr<nodetool::rows::Rows> rows, Call cal
   m_rows = std::move(rows);
   m_call = std::move(call);
   if (m_rows) { m_user = userId; }
-  m_project.reset();
   m_file = {};
   m_locateError.clear();
   m_restoreError.clear();
   m_busy = false;
-  updateLock();
+  setLoadedProject(std::nullopt);
   emit changed();
   refresh();
 }
@@ -56,12 +67,11 @@ void ProjectFolder::setProject(const QString &projectKey) {
   m_key = projectKey;
   ++m_epoch;
   m_tasks.clear();
-  m_project.reset();
   m_file = {};
   m_locateError.clear();
   m_restoreError.clear();
   m_busy = false;
-  updateLock();
+  setLoadedProject(std::nullopt);
   emit changed();
   refresh();
 }
@@ -108,52 +118,95 @@ void ProjectFolder::request(const QByteArray &method, const QString &procedure, 
     done({}, tr("Not available on this server"));
   }
 }
-void ProjectFolder::refresh() {
-  if (!m_rows) { return; }
-  const auto epoch = m_epoch;
+void ProjectFolder::applyLoadedProject(const ProjectInfo &info, const QString &fallbackWorkspaceId, quint64 epoch) {
+  setLoadedProject(info);
+  emit changed();
+  if (m_project && !m_project->hasFolder && !fallbackWorkspaceId.isEmpty() && m_call) {
+    const QString projectId = m_project->id;
+    request("GET", QStringLiteral("workspaces.get"), QJsonObject{{"id", fallbackWorkspaceId}},
+        [self = QPointer(this), epoch, projectId, fallbackWorkspaceId](QJsonValue data, QString error) { // json-boundary: tRPC wire values
+      if (!self || epoch != self->m_epoch || !error.isEmpty() || !data.isObject()) { return; }
+      if (!self->m_project || self->m_project->id != projectId) { return; }
+      const auto obj = data.toObject();
+      const QString path = obj.value(QLatin1String("path")).toString();
+      if (path.isEmpty()) { return; }
+      auto updated = *self->m_project;
+      updated.hasFolder = true;
+      updated.folder = {path, fallbackWorkspaceId, QFileInfo(path).isDir()};
+      self->setLoadedProject(std::move(updated));
+      emit self->changed();
+    });
+  }
+  loadDocuments();
+}
+void ProjectFolder::findProjectInPages(quint64 epoch, const QString &cursor) {
+  if (!m_rows || epoch != m_epoch) { return; }
   std::erase_if(m_tasks, [](const nodetool::Task &task) { return !task.pending(); });
-  m_tasks.push_back(m_rows->listPage(nodetool::rows::Kind::Project, {}).then(m_receiver,
-      [self = QPointer(this), epoch](nodetool::Result<nodetool::rows::RowPage> page) {
+  nodetool::rows::ListOptions opts;
+  opts.cursor = cursor.toStdString();
+  m_tasks.push_back(m_rows->listPage(nodetool::rows::Kind::Project, std::move(opts)).then(m_receiver,
+      [self = QPointer(this), epoch, cursor](nodetool::Result<nodetool::rows::RowPage> page) {
     if (!self || epoch != self->m_epoch || !page) { return; }
-    auto decoded = nodetool::rows::decodeProjectPage(page.value().body);
+    auto decoded = nodetool::rows::decodeProjectPage(page.value());
     if (!decoded) { return; }
     // Personal is the row the server marks, as useProjectFolder reads it on the web.
     const auto personal = ("personal:" + self->m_user).toStdString();
     const auto key = self->m_key.toStdString();
-    std::optional<ProjectInfo> found;
-    QString fallbackWorkspaceId;
     for (const auto &row : decoded.value().projects) {
       if (key.empty() ? (row.isPersonal || row.id == personal) : row.id == key) {
-        found = projectOf(row);
-        if (!found->hasFolder) {
-          if (const auto wsIt = row.extras.find("workspace_id"); wsIt != row.extras.end() && !wsIt->second.isNull()) {
-            const auto wrapped = QByteArrayLiteral("[") + QByteArray::fromStdString(wsIt->second.raw) + QByteArrayLiteral("]");
-            const auto arr = QJsonDocument::fromJson(wrapped).array(); // json-boundary: workspace_id extra decode
-            if (!arr.isEmpty() && arr.first().isString()) { fallbackWorkspaceId = arr.first().toString(); }
-          }
-        }
-        break;
+        const auto info = projectOf(row);
+        self->applyLoadedProject(info, fallbackWorkspaceIdOf(row, info), epoch);
+        return;
       }
     }
-    self->m_project = std::move(found);
-    self->updateLock();
-    emit self->changed();
-    if (self->m_project && !self->m_project->hasFolder && !fallbackWorkspaceId.isEmpty() && self->m_call) {
-      const QString projectId = self->m_project->id;
-      self->request("GET", QStringLiteral("workspaces.get"), QJsonObject{{"id", fallbackWorkspaceId}},
-          [self, epoch, projectId, fallbackWorkspaceId](QJsonValue data, QString error) { // json-boundary: tRPC wire values
-        if (!self || epoch != self->m_epoch || !error.isEmpty() || !data.isObject()) { return; }
-        if (!self->m_project || self->m_project->id != projectId) { return; }
-        const auto obj = data.toObject();
-        const QString path = obj.value(QLatin1String("path")).toString();
-        if (path.isEmpty()) { return; }
-        self->m_project->hasFolder = true;
-        self->m_project->folder = {path, fallbackWorkspaceId, QFileInfo(path).isDir()};
-        self->updateLock();
-        emit self->changed();
-      });
+    if (decoded.value().next && !decoded.value().next->empty()) {
+      const auto next = QString::fromStdString(*decoded.value().next);
+      if (next != cursor) {
+        self->findProjectInPages(epoch, next);
+        return;
+      }
     }
+    self->setLoadedProject(std::nullopt);
+    emit self->changed();
     self->loadDocuments();
+  }));
+}
+void ProjectFolder::refresh() {
+  if (!m_rows) { return; }
+  const auto epoch = m_epoch;
+  const std::string lookupId = !m_key.isEmpty()
+      ? m_key.toStdString()
+      : (!m_user.isEmpty() ? ("personal:" + m_user).toStdString() : std::string{});
+  if (lookupId.empty()) {
+    findProjectInPages(epoch, {});
+    return;
+  }
+  std::erase_if(m_tasks, [](const nodetool::Task &task) { return !task.pending(); });
+  m_tasks.push_back(m_rows->get(nodetool::rows::Kind::Project, lookupId).then(m_receiver,
+      [self = QPointer(this), epoch](nodetool::Result<nodetool::Bytes> raw) {
+    if (!self || epoch != self->m_epoch) { return; }
+    if (!raw) {
+      if (raw.error().code == nodetool::Errc::Unsupported) {
+        self->findProjectInPages(epoch, {});
+      }
+      return;
+    }
+    auto decoded = nodetool::rows::decodeProject(raw.value());
+    if (decoded) {
+      const auto info = projectOf(decoded.value());
+      self->applyLoadedProject(info, fallbackWorkspaceIdOf(decoded.value(), info), epoch);
+      return;
+    }
+    if (decoded.error().code == nodetool::Errc::NotFound) {
+      if (self->m_key.isEmpty()) {
+        // A legacy personal project may use a non-canonical ID marked with isPersonal.
+        self->findProjectInPages(epoch, {});
+        return;
+      }
+      self->setLoadedProject(std::nullopt);
+      emit self->changed();
+      self->loadDocuments();
+    }
   }));
 }
 void ProjectFolder::loadDocuments() {
@@ -193,7 +246,7 @@ void ProjectFolder::locate(const QUrl &folder) {
     if (!error.isEmpty() || !data.isObject()) {
       m_locateError = tr("Could not locate the folder: %1").arg(error.isEmpty() ? tr("Invalid response") : error);
     } else {
-      m_project = decodeProject(data.toObject());
+      setLoadedProject(decodeProject(data.toObject()));
       loadDocuments();
     }
     emit changed();

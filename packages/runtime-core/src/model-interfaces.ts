@@ -2068,6 +2068,8 @@ export interface ProcessingContextModelInterfaces {
     tools: string[] | null;
     /** A time before the first kept row. Unset, the record is the newest row. */
     createdAt?: string;
+    /** ID of the last message summarized by this compaction record. */
+    summarizedThroughId?: string;
   }) => Promise<ChatMessageRecord>;
   /**
    * Store the turn-scoped blocks of an owned user message, or clear them with

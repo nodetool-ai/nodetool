@@ -1763,6 +1763,10 @@ std::vector<float> renderOffline(const Timeline& timeline, int sampleRate, doubl
     const MixPlan plan = buildMixPlan(timeline, RenderMode::Offline);
     prepareMixPlan(plan, sampleRate);
     reprobeMixPlanLatency(plan, sampleRate);
+    if (plan.offlineStatus && plan.offlineStatus->failed()) {
+        if (report) report->push_back(plan.offlineStatus->message());
+        return {};
+    }
     const double sr = sampleRate;
     const auto total = static_cast<std::int64_t>(std::llround(durationMs * sr / 1000.0));
     MasterLimiter limiter;
@@ -1797,7 +1801,13 @@ std::vector<float> renderOffline(const Timeline& timeline, int sampleRate, doubl
             if (report) report->push_back(v.clipId + ": cannot seek audio source");
             continue;
         }
+        const std::int64_t errorsBefore = src->decodeErrors();
         const std::int64_t got = src->read(spans[i].data(), last - first);
+        if (interrupted()) return {};
+        if (src->decodeErrors() != errorsBefore) {
+            if (report) report->push_back(v.clipId + ": audio decoding failed");
+            continue;
+        }
         pcm[i].linear = spans[i].data();
         pcm[i].linearFirst = first;
         pcm[i].linearCount = got;
@@ -1814,6 +1824,10 @@ std::vector<float> renderOffline(const Timeline& timeline, int sampleRate, doubl
         const auto sampleSpan = std::span<float>(scratch.data(), static_cast<std::size_t>(n) * 2);
         mixBlock(plan, pcm.data(), sr, startMs + static_cast<double>(at) * 1000.0 / sr, 1000.0 / sr, n,
                  sampleSpan.data(), stats);
+        if (plan.offlineStatus && plan.offlineStatus->failed()) {
+            if (report) report->push_back(plan.offlineStatus->message());
+            return {};
+        }
         serviceMixPlanControl(plan);
         if (limiterOn) {
             limiter.process(sampleSpan);

@@ -201,8 +201,25 @@ export abstract class PythonBridgeBase
     (event: BlenderEvent) => void
   >();
   protected _options: PythonBridgeOptions;
-  protected _connected = false;
+  private _transportConnected = false;
+  private _discovered = false;
   private _connectPromise: Promise<void> | null = null;
+
+  /**
+   * Transport connectivity set by concrete subclasses. Dropping the transport
+   * clears discovery readiness automatically so a reconnecting or retrying
+   * caller cannot observe stale readiness before discovery completes.
+   */
+  protected get _connected(): boolean {
+    return this._transportConnected;
+  }
+
+  protected set _connected(value: boolean) {
+    this._transportConnected = value;
+    if (!value) {
+      this._discovered = false;
+    }
+  }
 
   constructor(options: PythonBridgeOptions = {}) {
     super();
@@ -244,8 +261,19 @@ export abstract class PythonBridgeBase
 
   async connect(): Promise<void> {
     this._assertCanConnect();
+    this._discovered = false;
     await this._openTransport();
-    await this._discover();
+    try {
+      await this._discover();
+    } catch (err) {
+      this._discovered = false;
+      try {
+        this.close();
+      } finally {
+        this._connected = false;
+      }
+      throw err;
+    }
     try {
       await this._getWorkerStatusWithTimeout();
     } catch (err) {
@@ -257,18 +285,17 @@ export abstract class PythonBridgeBase
   }
 
   ensureConnected(): Promise<void> {
-    if (this._connected) return Promise.resolve();
-    if (!this._connectPromise) {
-      this._connectPromise = this.connect().then(
-        () => {
-          this._connectPromise = null;
-        },
-        (err) => {
-          this._connectPromise = null;
-          throw err;
-        }
-      );
-    }
+    if (this._connectPromise) return this._connectPromise;
+    if (this._connected && this._discovered) return Promise.resolve();
+    this._connectPromise = this.connect().then(
+      () => {
+        this._connectPromise = null;
+      },
+      (err) => {
+        this._connectPromise = null;
+        throw err;
+      }
+    );
     return this._connectPromise;
   }
 
@@ -628,6 +655,7 @@ export abstract class PythonBridgeBase
         resolve: () => {
           if (timer) clearTimeout(timer);
           this._pending.delete(requestId);
+          this._discovered = true;
           resolve();
         },
         reject: (err) => {
@@ -1041,7 +1069,7 @@ export abstract class PythonBridgeBase
   }
 
   get isConnected(): boolean {
-    return this._connected;
+    return this._connected && this._discovered;
   }
 
   /**

@@ -13,6 +13,7 @@ import type {
   ProviderTool
 } from "@nodetool-ai/runtime";
 import { WIDGET_CATALOG } from "@nodetool-ai/app-runtime";
+import { runToolLoop } from "../src/app-build/tool-loop.js";
 import { runToolLoopEval } from "../src/evals/tool-loop-eval.js";
 import {
   createAppToolBridge,
@@ -713,5 +714,166 @@ describe("APP_TOOL_LOOP_CASES", () => {
     const r = report.cases[0];
     expect(r.accepted).toBe(true);
     expect(r.score).toBe(1);
+  });
+});
+
+describe("runToolLoop provider stop handling", () => {
+  it("reports budget, deadline, and iteration ProviderStop events as non-completed with error", async () => {
+    for (const reason of ["budget", "deadline", "iterations"] as const) {
+      const detail = `stopped because of ${reason}`;
+      const provider = {
+        provider: "scripted",
+        hasToolSupport: async () => true,
+        getTotalCost: () => 0.25,
+        async *generateLoop(): AsyncGenerator<ProviderStreamItem> {
+          yield {
+            type: "stop",
+            reason,
+            detail
+          } as ProviderStreamItem;
+        }
+      } as unknown as BaseProvider;
+
+      const run = await runToolLoop({
+        provider,
+        model: "m",
+        tools: [],
+        systemPrompt: "sys",
+        userPrompt: "usr"
+      });
+
+      expect(run.completed).toBe(false);
+      expect(run.outcome).toBe(reason);
+      expect(run.stopReason).toBe(reason);
+      expect(run.stopDetail).toBe(detail);
+      expect(run.error).toBe(detail);
+    }
+  });
+
+  it("distinguishes intentional stopOn from external AbortSignal cancellation", async () => {
+    const bridge = createAppToolBridge({ finishTool: true });
+    const stopOnProvider = {
+      provider: "scripted",
+      hasToolSupport: async () => true,
+      getTotalCost: () => 0,
+      async *generateLoop(args: {
+        tools?: ProviderTool[];
+        signal?: AbortSignal;
+      }): AsyncGenerator<ProviderStreamItem> {
+        const finish = args.tools?.find((t) => t.name === "ui_app_finish");
+        await finish?.execute?.({ application_id: APP, summary: "done" }, "c1");
+        if (args.signal?.aborted) {
+          yield {
+            type: "stop",
+            reason: "aborted",
+            detail: "the run was aborted"
+          } as ProviderStreamItem;
+        }
+      }
+    } as unknown as BaseProvider;
+
+    const stoppedCleanly = await runToolLoop({
+      provider: stopOnProvider,
+      model: "m",
+      tools: bridge.tools,
+      systemPrompt: "sys",
+      userPrompt: "usr",
+      stopOn: (call) => call.name === "ui_app_finish" && !call.isError
+    });
+    expect(stoppedCleanly.completed).toBe(true);
+    expect(stoppedCleanly.outcome).toBe("stopped_on_tool");
+    expect(stoppedCleanly.error).toBeUndefined();
+
+    const externalAbort = new AbortController();
+    externalAbort.abort();
+    const abortedRun = await runToolLoop({
+      provider: stopOnProvider,
+      model: "m",
+      tools: [],
+      systemPrompt: "sys",
+      userPrompt: "usr",
+      signal: externalAbort.signal
+    });
+    expect(abortedRun.completed).toBe(false);
+    expect(abortedRun.outcome).toBe("aborted");
+    expect(abortedRun.error).toBeDefined();
+  });
+
+  it("ASTRA-R2-PKG-19: classifies provider-thrown abort exceptions as aborted when external signal aborted", async () => {
+    const controller = new AbortController();
+    const throwingAbortProvider = {
+      provider: "scripted",
+      hasToolSupport: async () => true,
+      getTotalCost: () => 0,
+      generateLoop(args: { signal?: AbortSignal }): AsyncGenerator<ProviderStreamItem> {
+        return {
+          [Symbol.asyncIterator]() {
+            return this;
+          },
+          async next() {
+            controller.abort(new Error("request cancelled by caller"));
+            if (args.signal?.aborted) {
+              throw controller.signal.reason;
+            }
+            return { done: true, value: undefined };
+          },
+          async return() {
+            return { done: true, value: undefined };
+          },
+          async throw(err: unknown) {
+            throw err;
+          },
+          async [Symbol.asyncDispose]() {}
+        };
+      }
+    } as unknown as BaseProvider;
+
+    const abortedRun = await runToolLoop({
+      provider: throwingAbortProvider,
+      model: "m",
+      tools: [],
+      systemPrompt: "sys",
+      userPrompt: "usr",
+      signal: controller.signal
+    });
+    expect(abortedRun.completed).toBe(false);
+    expect(abortedRun.outcome).toBe("aborted");
+    expect(abortedRun.stopReason).toBe("aborted");
+    expect(abortedRun.stopDetail).toContain("request cancelled by caller");
+
+    // Genuine non-abort errors must still be classified as "error" even if signal later aborts.
+    const genuineErrorProvider = {
+      provider: "scripted",
+      hasToolSupport: async () => true,
+      getTotalCost: () => 0,
+      generateLoop(): AsyncGenerator<ProviderStreamItem> {
+        return {
+          [Symbol.asyncIterator]() {
+            return this;
+          },
+          async next() {
+            throw new Error("upstream 500 internal error");
+          },
+          async return() {
+            return { done: true, value: undefined };
+          },
+          async throw(err: unknown) {
+            throw err;
+          },
+          async [Symbol.asyncDispose]() {}
+        };
+      }
+    } as unknown as BaseProvider;
+    const errorRun = await runToolLoop({
+      provider: genuineErrorProvider,
+      model: "m",
+      tools: [],
+      systemPrompt: "sys",
+      userPrompt: "usr",
+      signal: controller.signal
+    });
+    expect(errorRun.completed).toBe(false);
+    expect(errorRun.outcome).toBe("error");
+    expect(errorRun.error).toBe("upstream 500 internal error");
   });
 });

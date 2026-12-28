@@ -8,6 +8,9 @@
  * have to answer for the run field that replaced their constructor argument.
  */
 
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const listCollectionsMock = vi.fn();
@@ -351,5 +354,300 @@ describe("the vector capabilities resolve their collection from the run", () => 
       ]
     })) as Record<string, unknown>;
     expect(result["indexed_count"]).toBe(2);
+  });
+
+  it("removes obsolete chunks when reindexing a shorter document via vector_recursive_split_and_index", async () => {
+    const store = new Map<
+      string,
+      { id: string; document: string; metadata?: Record<string, unknown> }
+    >();
+    const col = fakeCollection({
+      upsert: vi.fn(async (records) => {
+        for (const r of records) {
+          store.set(r.id, {
+            id: r.id,
+            document: r.document ?? "",
+            metadata: r.metadata
+          });
+        }
+      }),
+      get: vi.fn(async (opts?: { limit?: number; offset?: number }) => {
+        const all = [...store.values()];
+        const start = opts?.offset ?? 0;
+        const end = opts?.limit !== undefined ? start + opts.limit : undefined;
+        return all.slice(start, end);
+      }),
+      delete: vi.fn(async (ids: string[]) => {
+        for (const id of ids) store.delete(id);
+      })
+    });
+
+    // Index an unrelated document first so we verify it is never deleted.
+    await capability("vector_recursive_split_and_index").impl(runWith(col), {
+      text: "keep me intact",
+      document_id: "other-doc",
+      chunk_size: 50,
+      chunk_overlap: 0
+    });
+    const otherIds = [...store.keys()];
+
+    // First revision of "doc" produces multiple chunks.
+    const first = (await capability("vector_recursive_split_and_index").impl(
+      runWith(col),
+      {
+        text: "alpha.\n\nbeta.\n\ngamma.\n\ndelta.",
+        document_id: "doc",
+        chunk_size: 8,
+        chunk_overlap: 0
+      }
+    )) as Record<string, unknown>;
+    expect(Number(first["indexed_count"])).toBeGreaterThan(2);
+
+    // Shorter second revision produces only 1 chunk; stale chunks must be removed.
+    const second = (await capability("vector_recursive_split_and_index").impl(
+      runWith(col),
+      {
+        text: "short",
+        document_id: "doc",
+        chunk_size: 50,
+        chunk_overlap: 0
+      }
+    )) as Record<string, unknown>;
+    expect(second["indexed_count"]).toBe(1);
+
+    const remainingDocs = [...store.values()].map((r) => r.document);
+    expect(remainingDocs).toContain("short");
+    expect(remainingDocs).toContain("keep me intact");
+    expect(remainingDocs.some((d) => d.includes("gamma") || d.includes("delta"))).toBe(false);
+    for (const id of otherIds) expect(store.has(id)).toBe(true);
+  });
+
+  it("removes obsolete chunks when reindexing a shorter Markdown file", async () => {
+    const store = new Map<
+      string,
+      { id: string; document: string; metadata?: Record<string, unknown> }
+    >();
+    const col = fakeCollection({
+      upsert: vi.fn(async (records) => {
+        for (const r of records) {
+          store.set(r.id, {
+            id: r.id,
+            document: r.document ?? "",
+            metadata: r.metadata
+          });
+        }
+      }),
+      get: vi.fn(async (opts?: { limit?: number; offset?: number }) => {
+        const all = [...store.values()];
+        const start = opts?.offset ?? 0;
+        const end = opts?.limit !== undefined ? start + opts.limit : undefined;
+        return all.slice(start, end);
+      }),
+      delete: vi.fn(async (ids: string[]) => {
+        for (const id of ids) store.delete(id);
+      })
+    });
+
+    const dir = await mkdtemp(join(tmpdir(), "md-reindex-"));
+    const mdPath = join(dir, "guide.md");
+    try {
+      await writeFile(
+        mdPath,
+        "# One\nfirst section\n## Two\nsecond section\n## Three\nthird section"
+      );
+      const first = (await capability("vector_markdown_split_and_index").impl(
+        runWith(col),
+        { file_path: mdPath }
+      )) as { indexed_ids: string[] };
+      expect(first.indexed_ids).toHaveLength(3);
+
+      await writeFile(mdPath, "# One\nonly section left");
+      const second = (await capability("vector_markdown_split_and_index").impl(
+        runWith(col),
+        { file_path: mdPath }
+      )) as { indexed_ids: string[] };
+      expect(second.indexed_ids).toHaveLength(1);
+      expect([...store.keys()]).toEqual([`${mdPath}:0`]);
+      expect(store.get(`${mdPath}:0`)?.document).toContain("only section left");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("ASTRA-R2-PKG-8: revision cleanup preserves independently indexed records with matching source_document_id metadata", async () => {
+    const store = new Map<
+      string,
+      { id: string; document: string; metadata?: Record<string, unknown> }
+    >();
+    const col = fakeCollection({
+      upsert: vi.fn(async (records) => {
+        for (const r of records) {
+          store.set(r.id, {
+            id: r.id,
+            document: r.document ?? "",
+            metadata: r.metadata
+          });
+        }
+      }),
+      get: vi.fn(async (opts?: { ids?: string[]; limit?: number; offset?: number }) => {
+        if (opts?.ids) {
+          return opts.ids
+            .map((id) => store.get(id))
+            .filter((r): r is NonNullable<typeof r> => r !== undefined);
+        }
+        const all = [...store.values()];
+        const start = opts?.offset ?? 0;
+        const end = opts?.limit !== undefined ? start + opts.limit : undefined;
+        return all.slice(start, end);
+      }),
+      delete: vi.fn(async (ids: string[]) => {
+        for (const id of ids) store.delete(id);
+      })
+    });
+
+    // Independently index records via vector_index and vector_batch_index with source_document_id: "doc".
+    const manual = (await capability("vector_index").impl(runWith(col), {
+      text: "manual note referencing doc",
+      source_id: "manual-note-1",
+      metadata: { source_document_id: "doc", __nodetool_chunk_owner: "vector_recursive_split_and_index" }
+    })) as { document_id: string };
+    await capability("vector_batch_index").impl(runWith(col), {
+      chunks: [
+        {
+          text: "batch note referencing doc",
+          source_id: "batch-note-1",
+          metadata: { source_document_id: "doc" }
+        }
+      ]
+    });
+
+    await capability("vector_recursive_split_and_index").impl(runWith(col), {
+      text: "managed document content",
+      document_id: "doc",
+      chunk_size: 100,
+      chunk_overlap: 0
+    });
+
+    expect(store.has(manual.document_id)).toBe(true);
+    expect([...store.values()].some((r) => r.document === "batch note referencing doc")).toBe(true);
+  });
+
+  it("ASTRA-R2-PKG-9: concurrent reindexing across writers never deletes chunks from a newer revision", async () => {
+    const store = new Map<
+      string,
+      { id: string; document: string; metadata?: Record<string, unknown> }
+    >();
+    const makeHandle = (onBeforeGet?: () => Promise<void>) =>
+      fakeCollection({
+        upsert: vi.fn(async (records) => {
+          for (const r of records) {
+            store.set(r.id, {
+              id: r.id,
+              document: r.document ?? "",
+              metadata: r.metadata
+            });
+          }
+        }),
+        get: vi.fn(async (opts?: { ids?: string[]; limit?: number; offset?: number }) => {
+          if (onBeforeGet) await onBeforeGet();
+          if (opts?.ids) {
+            return opts.ids
+              .map((id) => store.get(id))
+              .filter((r): r is NonNullable<typeof r> => r !== undefined);
+          }
+          const all = [...store.values()];
+          const start = opts?.offset ?? 0;
+          const end = opts?.limit !== undefined ? start + opts.limit : undefined;
+          return all.slice(start, end);
+        }),
+        delete: vi.fn(async (ids: string[]) => {
+          for (const id of ids) store.delete(id);
+        })
+      });
+
+    let triggeredB = false;
+    const colB = makeHandle();
+    // Separate collection handle simulates a second concurrent writer (e.g. another process).
+    // Right before Writer A scans for stale chunks, Writer B indexes a longer 3-chunk revision.
+    const colA = makeHandle(async () => {
+      if (triggeredB) return;
+      triggeredB = true;
+      await capability("vector_recursive_split_and_index").impl(runWith(colB), {
+        text: "chunk-one.\n\nchunk-two.\n\nchunk-three.",
+        document_id: "race-doc",
+        chunk_size: 12,
+        chunk_overlap: 0
+      });
+    });
+
+    await capability("vector_recursive_split_and_index").impl(runWith(colA), {
+      text: "short-v1",
+      document_id: "race-doc",
+      chunk_size: 50,
+      chunk_overlap: 0
+    });
+
+    const docs = [...store.values()].map((r) => r.document);
+    expect(docs).toHaveLength(3);
+    expect(docs.some((d) => d.includes("chunk-one"))).toBe(true);
+    expect(docs.some((d) => d.includes("chunk-two"))).toBe(true);
+    expect(docs.some((d) => d.includes("chunk-three"))).toBe(true);
+  });
+
+  it("ASTRA-R2-PKG-20: pagination continues past short provider-capped pages until an empty page", async () => {
+    const store = new Map<
+      string,
+      { id: string; document: string; metadata?: Record<string, unknown> }
+    >();
+    const PROVIDER_PAGE_CAP = 5;
+    const col = fakeCollection({
+      upsert: vi.fn(async (records) => {
+        for (const r of records) {
+          store.set(r.id, {
+            id: r.id,
+            document: r.document ?? "",
+            metadata: r.metadata
+          });
+        }
+      }),
+      get: vi.fn(async (opts?: { ids?: string[]; limit?: number; offset?: number }) => {
+        if (opts?.ids) {
+          return opts.ids
+            .map((id) => store.get(id))
+            .filter((r): r is NonNullable<typeof r> => r !== undefined);
+        }
+        const all = [...store.values()];
+        const start = opts?.offset ?? 0;
+        const cap = Math.min(opts?.limit ?? PROVIDER_PAGE_CAP, PROVIDER_PAGE_CAP);
+        return all.slice(start, start + cap);
+      }),
+      delete: vi.fn(async (ids: string[]) => {
+        for (const id of ids) store.delete(id);
+      })
+    });
+
+    // Seed 12 unrelated records before the target document's chunks so stale chunks sit past page 1.
+    for (let i = 0; i < 12; i++) {
+      store.set(`filler-${i}`, { id: `filler-${i}`, document: `filler ${i}` });
+    }
+    await capability("vector_recursive_split_and_index").impl(runWith(col), {
+      text: "part-a.\n\npart-b.\n\npart-c.",
+      document_id: "paged-doc",
+      chunk_size: 9,
+      chunk_overlap: 0
+    });
+    expect(store.size).toBe(15);
+
+    // Reindex with 1 chunk; stale chunks 1 and 2 live on page 3 (offset >= 10) and must be deleted.
+    await capability("vector_recursive_split_and_index").impl(runWith(col), {
+      text: "only-part-a",
+      document_id: "paged-doc",
+      chunk_size: 50,
+      chunk_overlap: 0
+    });
+
+    expect(store.size).toBe(13);
+    expect([...store.values()].some((r) => r.document.includes("part-b"))).toBe(false);
+    expect([...store.values()].some((r) => r.document.includes("part-c"))).toBe(false);
   });
 });

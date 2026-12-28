@@ -31,7 +31,9 @@ import {
   type CanvasRenameHandler
 } from "./canvasRenameRegistry";
 import { CreativeCanvas } from "./CreativeCanvas";
+import { useDocumentDraftStore } from "../../stores/DocumentDraftStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
+import { tabId } from "../../stores/WorkspaceTabsStore";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { isPermanentSaveError } from "../../utils/saveErrors";
 import ErrorBanner from "../support/ErrorBanner";
@@ -58,6 +60,11 @@ const EDGE = getSpacingPx(SPACING.xl);
 interface LoadedSession {
   store: StoreApi<CreativeCanvasState>;
   serverUpdatedAt: string | null;
+}
+
+interface CopySavedSnapshot {
+  readonly revision: number;
+  readonly viewport: CreativeCanvasState["viewport"];
 }
 
 const AgentDock = (): React.ReactElement => {
@@ -93,10 +100,12 @@ const AgentDock = (): React.ReactElement => {
 
 const CanvasConflictBanner = ({
   projectId,
-  onReload
+  onReload,
+  onCopySaved
 }: {
   projectId?: string;
   onReload: () => void;
+  onCopySaved?: (snapshot: CopySavedSnapshot) => void;
 }): React.ReactElement | null => {
   const store = useCreativeCanvasStoreApi();
   const saveStatus = useCreativeCanvas((state) => state.saveStatus);
@@ -105,10 +114,16 @@ const CanvasConflictBanner = ({
   const handleSaveCopy = useCallback(async () => {
     setCopying(true);
     try {
+      const stateAtCopyStart = store.getState();
+      const snapshot: CopySavedSnapshot = {
+        revision: stateAtCopyStart.revision,
+        viewport: stateAtCopyStart.viewport
+      };
       const saved = await saveServerCanvasCopy(
-        serializeDocument(store.getState()),
+        serializeDocument(stateAtCopyStart),
         projectId
       );
+      onCopySaved?.(snapshot);
       useNotificationStore.getState().addNotification({
         type: "success",
         alert: true,
@@ -125,7 +140,7 @@ const CanvasConflictBanner = ({
     } finally {
       setCopying(false);
     }
-  }, [store, projectId]);
+  }, [store, projectId, onCopySaved]);
 
   if (saveStatus !== "conflict") {
     return null;
@@ -236,9 +251,18 @@ export const CanvasDocumentHost = ({
   const onTitleChangeRef = useRef(onTitleChange);
   onTitleChangeRef.current = onTitleChange;
   const retrySaveRef = useRef<(() => void) | null>(null);
+  const markCopySavedRef = useRef<((snapshot: CopySavedSnapshot) => void) | null>(null);
+  const documentTabId = tabId("canvas", canvasId);
 
   const handleReloadLatest = useCallback(() => {
+    const drafts = useDocumentDraftStore.getState();
+    drafts.setDirty(documentTabId, false);
+    drafts.setSaving(documentTabId, false);
     setReloadNonce((count) => count + 1);
+  }, [documentTabId]);
+
+  const handleCopySaved = useCallback((snapshot: CopySavedSnapshot) => {
+    markCopySavedRef.current?.(snapshot);
   }, []);
 
   const handleManualRetrySave = useCallback(() => {
@@ -302,7 +326,20 @@ export const CanvasDocumentHost = ({
     let dirty = false;
     let disposed = false;
     let conflicted = false;
+    let copySavedForConflict = false;
     let suppressNextAutosave = false;
+
+    const syncClosePolicy = (): void => {
+      const drafts = useDocumentDraftStore.getState();
+      const saveFailed = store.getState().saveStatus === "error";
+      const hasUnprotectedConflict = conflicted && !copySavedForConflict;
+      const needsProtection =
+        dirty || pendingFlush || saveFailed || hasUnprotectedConflict;
+      drafts.setDirty(documentTabId, needsProtection);
+      drafts.setSaving(documentTabId, saving);
+    };
+
+    syncClosePolicy();
 
     const clearDebounceTimer = (): void => {
       if (timer !== undefined) {
@@ -360,6 +397,7 @@ export const CanvasDocumentHost = ({
       clearRetryTimer();
       saving = true;
       dirty = false;
+      syncClosePolicy();
       if (!disposed) {
         store.getState().setSaveStatus("saving");
       }
@@ -381,6 +419,7 @@ export const CanvasDocumentHost = ({
           dirty = true;
           if (isCanvasConflictError(error)) {
             conflicted = true;
+            copySavedForConflict = false;
             pendingFlush = false;
             clearRetryTimer();
             if (!disposed) {
@@ -413,6 +452,12 @@ export const CanvasDocumentHost = ({
           if (pendingFlush && !conflicted) {
             pendingFlush = false;
             void flushSave();
+          } else if (disposed) {
+            const drafts = useDocumentDraftStore.getState();
+            drafts.setSaving(documentTabId, false);
+            drafts.setDirty(documentTabId, false);
+          } else {
+            syncClosePolicy();
           }
         }
       })();
@@ -449,6 +494,7 @@ export const CanvasDocumentHost = ({
 
       saving = true;
       dirty = false;
+      syncClosePolicy();
       if (!disposed) {
         store.getState().setSaveStatus("saving");
       }
@@ -482,6 +528,7 @@ export const CanvasDocumentHost = ({
           }
           if (isCanvasConflictError(error)) {
             conflicted = true;
+            copySavedForConflict = false;
             pendingFlush = false;
             dirty = true;
             clearRetryTimer();
@@ -512,6 +559,12 @@ export const CanvasDocumentHost = ({
           if (pendingFlush && !conflicted) {
             pendingFlush = false;
             void flushSave();
+          } else if (disposed) {
+            const drafts = useDocumentDraftStore.getState();
+            drafts.setSaving(documentTabId, false);
+            drafts.setDirty(documentTabId, false);
+          } else {
+            syncClosePolicy();
           }
         }
       })();
@@ -533,6 +586,21 @@ export const CanvasDocumentHost = ({
       void flushSave();
     };
 
+    markCopySavedRef.current = (snapshot) => {
+      if (!conflicted) {
+        return;
+      }
+      const current = store.getState();
+      if (
+        current.revision === snapshot.revision &&
+        current.viewport === snapshot.viewport
+      ) {
+        copySavedForConflict = true;
+        dirty = false;
+        syncClosePolicy();
+      }
+    };
+
     registerCanvasRenamer(canvasId, renameHandler);
 
     const unsubscribe = store.subscribe((state, previous) => {
@@ -546,8 +614,10 @@ export const CanvasDocumentHost = ({
         return;
       }
       dirty = true;
+      copySavedForConflict = false;
       retryAttempt = 0;
       clearRetryTimer();
+      syncClosePolicy();
       if (conflicted) {
         return;
       }
@@ -563,13 +633,19 @@ export const CanvasDocumentHost = ({
       clearDebounceTimer();
       clearRetryTimer();
       retrySaveRef.current = null;
+      markCopySavedRef.current = null;
       registerCanvasRenamer(canvasId, null, renameHandler);
       unsubscribe();
-      if ((dirty || pendingFlush) && !conflicted) {
+      const willFlush = (dirty || pendingFlush) && !conflicted;
+      if (willFlush) {
         void flushSave();
+      } else if (!saving) {
+        const drafts = useDocumentDraftStore.getState();
+        drafts.setSaving(documentTabId, false);
+        drafts.setDirty(documentTabId, false);
       }
     };
-  }, [canvasId, session]);
+  }, [canvasId, documentTabId, session]);
 
   if (loadError) {
     return (
@@ -619,7 +695,11 @@ export const CanvasDocumentHost = ({
       <ReactFlowProvider>
         <FlexRow sx={{ position: "relative", width: "100%", height: "100%", minHeight: 0 }}>
           <CreativeCanvas active={active} />
-          <CanvasConflictBanner projectId={projectId} onReload={handleReloadLatest} />
+          <CanvasConflictBanner
+            projectId={projectId}
+            onReload={handleReloadLatest}
+            onCopySaved={handleCopySaved}
+          />
           <CanvasSaveErrorBanner
             error={saveError}
             onRetry={handleManualRetrySave}

@@ -14,6 +14,17 @@ import type { ProcessingContext } from "@nodetool-ai/runtime";
 import { readCredentialEnv, resolveElevenLabsVoiceId } from "@nodetool-ai/runtime";
 import { DEFAULT_VOICE_ID } from "../elevenlabs-base.js";
 
+/** Maximum wait for the ElevenLabs TTS WebSocket handshake to open. */
+export const TTS_CONNECT_TIMEOUT_MS = 15_000;
+/** Maximum idle wait for final audio / `isFinal` after sending EOS. */
+export const TTS_FINALIZE_TIMEOUT_MS = 30_000;
+
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new Error("ElevenLabs TTS cancelled");
+}
+
 export class RealtimeTextToSpeechNode extends BaseNode {
   static readonly nodeType = "elevenlabs.RealtimeTextToSpeech";
   static readonly body = "content_card";
@@ -202,12 +213,16 @@ export class RealtimeTextToSpeechNode extends BaseNode {
     outputs: StreamingOutputs,
     context?: ProcessingContext
   ): Promise<void> {
+    const signal = context?.signal;
+    if (signal?.aborted) throw abortError(signal);
+
     // Inject secrets manually since run() bypasses _injectSecrets
-    let apiKey = (await context?.getSecret("ELEVENLABS_API_KEY")) || "";
+    let apiKey = (await context?.getSecret?.("ELEVENLABS_API_KEY")) || "";
     if (!apiKey) apiKey = readCredentialEnv("ELEVENLABS_API_KEY") || "";
     if (!apiKey) throw new Error("ELEVENLABS_API_KEY is not configured");
 
     const streamedVoiceId = await inputs.first("voice_id");
+    if (signal?.aborted) throw abortError(signal);
     const rawVoiceId = String(
       streamedVoiceId ?? this.voice_id ?? DEFAULT_VOICE_ID
     );
@@ -247,43 +262,115 @@ export class RealtimeTextToSpeechNode extends BaseNode {
     const { WebSocket } = await import("ws");
     const ws = new WebSocket(wsUrl, { headers: { "xi-api-key": apiKey } });
 
+    let connectTimer: ReturnType<typeof setTimeout> | undefined;
+    let finalizeTimer: ReturnType<typeof setTimeout> | undefined;
+    let finalizeRequested = false;
+
+    const clearTimers = (): void => {
+      if (connectTimer !== undefined) {
+        clearTimeout(connectTimer);
+        connectTimer = undefined;
+      }
+      if (finalizeTimer !== undefined) {
+        clearTimeout(finalizeTimer);
+        finalizeTimer = undefined;
+      }
+    };
+
     const openPromise = new Promise<void>((resolve, reject) => {
+      let settled = false;
       const cleanup = (): void => {
+        if (connectTimer !== undefined) {
+          clearTimeout(connectTimer);
+          connectTimer = undefined;
+        }
         ws.removeListener("open", onOpen);
         ws.removeListener("error", onError);
         ws.removeListener("close", onClose);
+        signal?.removeEventListener("abort", onOpenAbort);
       };
-      const onOpen = (): void => {
+      const settleResolve = (): void => {
+        if (settled) return;
+        settled = true;
         cleanup();
         resolve();
       };
-      const onError = (err: Error): void => {
+      const settleReject = (err: Error): void => {
+        if (settled) return;
+        settled = true;
         cleanup();
         reject(err);
       };
+      const onOpen = (): void => settleResolve();
+      const onError = (err: Error): void => settleReject(err);
       const onClose = (code: number, reason?: Buffer): void => {
-        cleanup();
         const reasonText = reason?.toString() ?? "";
         const detail = reasonText ? `: ${reasonText}` : "";
-        reject(
+        settleReject(
           new Error(
             `ElevenLabs TTS WebSocket closed before opening (code ${code}${detail})`
           )
         );
       };
+      const onOpenAbort = (): void => {
+        settleReject(abortError(signal!));
+      };
+      connectTimer = setTimeout(() => {
+        settleReject(
+          new Error("ElevenLabs TTS WebSocket timed out while connecting")
+        );
+      }, TTS_CONNECT_TIMEOUT_MS);
       ws.on("open", onOpen);
       ws.on("error", onError);
       ws.on("close", onClose);
+      signal?.addEventListener("abort", onOpenAbort, { once: true });
     });
     openPromise.catch(() => {});
 
     // Set up consumer: serialize WebSocket messages and emit audio chunks in order
     let consumerDone = false;
+    let finalEmitted = false;
     let consumerError: Error | null = null;
-    let resolveConsumerSettled!: () => void;
-    const consumerSettledPromise = new Promise<void>((resolve) => {
-      resolveConsumerSettled = resolve;
-    });
+    let consumerStopped = false;
+    const stopListeners = new Set<() => void>();
+    const notifyConsumerStopped = (): void => {
+      if (consumerStopped) return;
+      consumerStopped = true;
+      for (const listener of stopListeners) {
+        listener();
+      }
+      stopListeners.clear();
+    };
+    const nextInputOrStop = <T>(
+      iter: AsyncIterator<T>
+    ): Promise<IteratorResult<T> | null> => {
+      if (consumerStopped) return Promise.resolve(null);
+      const nextPromise = iter.next();
+      return new Promise<IteratorResult<T> | null>((resolve, reject) => {
+        let settled = false;
+        const onStop = (): void => {
+          if (settled) return;
+          settled = true;
+          nextPromise.catch(() => {});
+          resolve(null);
+        };
+        stopListeners.add(onStop);
+        nextPromise.then(
+          (value) => {
+            if (settled) return;
+            settled = true;
+            stopListeners.delete(onStop);
+            resolve(value);
+          },
+          (err) => {
+            if (settled) return;
+            settled = true;
+            stopListeners.delete(onStop);
+            reject(err);
+          }
+        );
+      });
+    };
     let resolveConsumer!: () => void;
     let rejectConsumer!: (err: Error) => void;
     const consumerPromise = new Promise<void>((resolve, reject) => {
@@ -297,23 +384,50 @@ export class RealtimeTextToSpeechNode extends BaseNode {
       if (!consumerDone) {
         consumerDone = true;
         consumerError = err;
+        clearTimers();
         rejectConsumer(err);
-        resolveConsumerSettled();
+        notifyConsumerStopped();
       }
     };
 
     const finishConsumer = (): void => {
       if (!consumerDone) {
         consumerDone = true;
+        clearTimers();
         resolveConsumer();
-        resolveConsumerSettled();
+        notifyConsumerStopped();
       }
     };
+
+    const armFinalizeTimer = (): void => {
+      if (finalizeTimer !== undefined) {
+        clearTimeout(finalizeTimer);
+      }
+      if (consumerDone) return;
+      finalizeTimer = setTimeout(() => {
+        failConsumer(
+          new Error("ElevenLabs TTS timed out waiting for final audio")
+        );
+      }, TTS_FINALIZE_TIMEOUT_MS);
+    };
+
+    const onAbort = (): void => {
+      failConsumer(abortError(signal!));
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      } else if (ws.readyState !== WebSocket.CLOSED) {
+        ws.terminate?.();
+      }
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
 
     let messageChain: Promise<void> = Promise.resolve();
 
     const handleMessage = async (data: Buffer | string): Promise<void> => {
       if (consumerDone) return;
+      if (finalizeRequested) {
+        armFinalizeTimer();
+      }
       const msg: unknown = JSON.parse(data.toString());
       if (!isRecord(msg)) return;
 
@@ -351,6 +465,7 @@ export class RealtimeTextToSpeechNode extends BaseNode {
           content_type: "audio",
           content_metadata: audioMetadata
         });
+        finalEmitted = true;
         finishConsumer();
       }
     };
@@ -382,12 +497,24 @@ export class RealtimeTextToSpeechNode extends BaseNode {
           );
           return;
         }
+        if (!finalEmitted) {
+          failConsumer(
+            new Error(
+              `ElevenLabs TTS WebSocket closed before final audio chunk was received (code ${code}${detail})`
+            )
+          );
+          return;
+        }
         finishConsumer();
       });
     });
 
     try {
       await openPromise;
+
+      if (signal?.aborted) {
+        throw abortError(signal);
+      }
 
       if (consumerError) {
         throw consumerError;
@@ -411,12 +538,12 @@ export class RealtimeTextToSpeechNode extends BaseNode {
       // Producer: read streaming text input and forward to WebSocket
       const inputIter = inputs.any()[Symbol.asyncIterator]();
       try {
-        while (!consumerDone) {
-          const next = await Promise.race([
-            inputIter.next(),
-            consumerSettledPromise.then(() => null)
-          ]);
-          if (next === null || next.done) break;
+        while (!consumerDone && !signal?.aborted) {
+          const next = await nextInputOrStop(inputIter);
+          if (next === null) {
+            break;
+          }
+          if (next.done) break;
           const [handle, item] = next.value;
           if (handle !== "chunk") continue;
 
@@ -433,7 +560,9 @@ export class RealtimeTextToSpeechNode extends BaseNode {
           }
 
           if (content && !done) {
-            if (consumerDone || ws.readyState !== WebSocket.OPEN) break;
+            if (consumerDone || signal?.aborted || ws.readyState !== WebSocket.OPEN) {
+              break;
+            }
             ws.send(JSON.stringify({ text: content + " " }));
           }
 
@@ -443,13 +572,23 @@ export class RealtimeTextToSpeechNode extends BaseNode {
         void Promise.resolve(inputIter.return?.(undefined)).catch(() => {});
       }
 
-      // Send empty string to close the ElevenLabs stream
+      if (signal?.aborted) {
+        throw abortError(signal);
+      }
+
+      // Send empty string to close the ElevenLabs stream and bound finalization
+      finalizeRequested = true;
       if (!consumerDone && ws.readyState === WebSocket.OPEN) {
+        armFinalizeTimer();
         ws.send(JSON.stringify({ text: "" }));
+      } else if (!consumerDone) {
+        armFinalizeTimer();
       }
 
       await consumerPromise;
     } finally {
+      clearTimers();
+      signal?.removeEventListener("abort", onAbort);
       if (ws.readyState === WebSocket.OPEN) {
         ws.close();
       } else if (ws.readyState !== WebSocket.CLOSED) {

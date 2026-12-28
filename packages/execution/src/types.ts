@@ -156,6 +156,8 @@ export interface ExecutionSessionOptions {
   /** Fixed job id; a random one is generated when omitted. */
   jobId?: string;
   workflowId?: string | null;
+  /** Optional startup cancellation signal honored during session creation. */
+  signal?: AbortSignal;
   /** Start params, keyed by input-node name. Ignored fields are seeded via `pushInput`. */
   params?: Record<string, unknown>;
   /** Wake-up payload for a trigger-driven run (see `RunJobRequest.trigger_event`). */

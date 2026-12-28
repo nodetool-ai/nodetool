@@ -108,6 +108,8 @@ public:
     // checkpoints undo history, syncs outline/source, and schedules autosave.
     void setMutationHooks(BeforeMutationHook beforeHook, AfterMutationHook afterHook);
     void setIdGenerator(std::function<QString()> generator);
+    void setReadOnly(bool readOnly) noexcept { m_readOnly = readOnly; }
+    bool isReadOnly() const noexcept { return m_readOnly; }
 
     // Replace/reconcile contents using incremental beginRemoveRows /
     // beginMoveRows / beginInsertRows / dataChanged notifications.
@@ -192,6 +194,7 @@ private:
     BeforeMutationHook m_beforeMutation;
     AfterMutationHook m_afterMutation;
     std::function<QString()> m_idGenerator;
+    bool m_readOnly = false;
 };
 
 }  // namespace nt::document_editor

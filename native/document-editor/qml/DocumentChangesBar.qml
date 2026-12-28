@@ -56,6 +56,7 @@ Ui.Surface {
                 objectName: "changesDismissAllButton"
                 density: Ui.EditorButton.Compact
                 variant: Ui.EditorButton.Flat
+                enabled: !root.controller.restoring
                 text: qsTr("Dismiss all")
                 accessibleName: qsTr("Dismiss all change marks")
                 onClicked: root.controller.dismissAllChanges()
@@ -119,6 +120,7 @@ Ui.Surface {
                         objectName: "changeRevertButton_" + changeCard.index
                         density: Ui.EditorButton.Compact
                         variant: Ui.EditorButton.Default
+                        enabled: !root.controller.restoring
                         text: changeCard.revertLabel
                         accessibleName: changeCard.revertLabel
                         onClicked: root.controller.revertChange(changeCard.blockId)
@@ -128,6 +130,7 @@ Ui.Surface {
                         objectName: "changeDismissButton_" + changeCard.index
                         density: Ui.EditorButton.Compact
                         variant: Ui.EditorButton.Flat
+                        enabled: !root.controller.restoring
                         text: qsTr("Dismiss")
                         accessibleName: qsTr("Dismiss change mark")
                         onClicked: root.controller.dismissChange(changeCard.blockId)

@@ -793,4 +793,53 @@ describe("ShotEditPanel placement (it is a row of the board, not a dialog)", () 
 
     expect(storedShot().status).toBe("planned");
   });
+
+  it("ASTRA-WEB-UI-7: blocks leaving on invalid duration, preserves unrelated edits, and requires explicit discard or fix", async () => {
+    seed([baseShot(), baseShot({ id: "shot-2", index: 1, slug: "Second" })]);
+    renderPanel();
+
+    // Edit description (valid) and enter invalid duration 0.
+    await typeInto("Description", "Updated lighthouse note");
+    await typeInto("Shot duration in seconds", "0");
+
+    // Attempt to step to next shot -> blocked with invalid-duration dialog.
+    await userEvent.click(screen.getByRole("button", { name: "Next shot" }));
+    expect(onShotChange).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(/Fix invalid duration/i);
+
+    // Choose Keep editing: stays open, preserves valid draft fields, focuses duration input.
+    await userEvent.click(within(dialog).getByRole("button", { name: /keep editing/i }));
+    await waitForElementToBeRemoved(() => screen.queryByRole("dialog"));
+    expect(screen.getByLabelText("Description")).toHaveValue("Updated lighthouse note");
+    expect(screen.getByLabelText("Shot duration in seconds")).toHaveFocus();
+
+    // Fix duration to 5 and close -> both description and duration save cleanly.
+    await typeInto("Shot duration in seconds", "5");
+    await userEvent.click(screen.getByRole("button", { name: "Close shot editor" }));
+    expect(storedShot()).toMatchObject({
+      action: "Updated lighthouse note",
+      duration_seconds: 5
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("ASTRA-WEB-UI-7: allows explicit discard when leaving a dirty draft with invalid duration", async () => {
+    const onLeaveRequestComplete = jest.fn();
+    seed([baseShot()]);
+    renderPanel({ onLeaveRequestComplete });
+
+    await typeInto("Description", "Will be discarded");
+    await typeInto("Shot duration in seconds", "0");
+
+    await userEvent.click(screen.getByRole("button", { name: "Close shot editor" }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: /discard changes/i }));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(storedShot().action).toBe("A lighthouse at dusk");
+  });
 });
