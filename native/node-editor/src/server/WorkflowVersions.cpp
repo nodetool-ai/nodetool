@@ -545,19 +545,28 @@ void WorkflowVersions::restore(bool confirmDirty) {
 }
 void WorkflowVersions::saveMetadata(const QVariantMap &patch) {
  if (!available() || m_busy || m_session->saving() || m_session->conflictPending()) { m_error = tr("Server workflow is unavailable or needs sync."); emit changed(); return; }
- if (patch.contains("name") && patch["name"].toString().trimmed().isEmpty()) { m_error = tr("Enter a workflow name."); emit changed(); return; }
- if (patch.contains("run_mode") && !QStringList{"workflow", "chat", "app", "tool"}.contains(patch["run_mode"].toString())) { m_error = tr("Run mode must be workflow, chat, app or tool."); emit changed(); return; }
- m_error.clear();
- auto snapshot = m_document->snapshot();
- for (const auto &key : {"name", "description", "tags", "run_mode", "workspace_id", "tool_name"}) {
-  if (patch.contains(key)) {
-   const auto converted = nt::qtjson::qmlVariantToJson(patch[key]);
-   if (!converted) { continue; }
-   auto value = converted.value; // json-boundary: QML metadata patch conversion
-   if (QString(key) == "tool_name") { value = value.toString().remove(QRegularExpression("[^A-Za-z0-9_]")); }
-   if (QString(key) == "workspace_id" && value.toString().isEmpty()) { value = QJsonValue::Null; } // json-boundary: explicit null workspace_id clear
-   snapshot.insert(key, value);
+ QJsonObject staged; // json-boundary: validated QML metadata patch
+ for (const auto *key : {"name", "description", "tags", "run_mode", "workspace_id", "tool_name"}) {
+  const QString field = QString::fromLatin1(key);
+  if (!patch.contains(field)) { continue; }
+  const auto converted = nt::qtjson::qmlVariantToJson(patch[field]);
+  if (!converted) {
+   m_error = tr("Invalid metadata field '%1': %2").arg(field, converted.error);
+   emit changed();
+   return;
   }
+  auto value = converted.value; // json-boundary: QML metadata patch conversion
+  if (field == QLatin1String("tool_name")) { value = value.toString().remove(QRegularExpression("[^A-Za-z0-9_]")); }
+  if (field == QLatin1String("workspace_id") && value.toString().isEmpty()) { value = QJsonValue::Null; } // json-boundary: explicit null workspace_id clear
+  staged.insert(field, value);
+ }
+ if (staged.contains("name") && staged["name"].toString().trimmed().isEmpty()) { m_error = tr("Enter a workflow name."); emit changed(); return; }
+ if (staged.contains("run_mode") && !QStringList{"workflow", "chat", "app", "tool"}.contains(staged["run_mode"].toString())) { m_error = tr("Run mode must be workflow, chat, app or tool."); emit changed(); return; }
+ m_error.clear();
+ if (staged.isEmpty()) { emit changed(); return; }
+ auto snapshot = m_document->snapshot();
+ for (auto it = staged.constBegin(); it != staged.constEnd(); ++it) {
+  snapshot.insert(it.key(), it.value());
  }
  m_document->reconcileMetadata(snapshot); m_session->save();
 }

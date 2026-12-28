@@ -28,12 +28,26 @@ struct NormalizationResult {
     std::string errorMessage;
 };
 
+// Trims leading/trailing ECMA-262 WhiteSpace and LineTerminator code points
+// (matching JavaScript String.prototype.trim()).
+std::string trimJsWhitespace(std::string_view s);
+
+// Validates known structured camera subfields (`framing`, `lens`, `angle`,
+// `movement`, `equipment` as strings; `preset_ids` as array of <= 3 strings)
+// while preserving unknown extension keys.
+bool validateShotCameraObject(
+    const savejson::Ordered& camera,
+    std::string_view shotId,
+    std::string_view fieldPath,
+    std::vector<NormalizationDiagnostic>& diagnostics,
+    std::string& errorOut);
+
 // Normalizes a single shot's `camera` field in place following the canonical
-// `cameraFromSentence` rule:
+// `cameraFromSentence` rule and validates known structured camera subfields:
 //   - missing -> missing
 //   - nonempty string -> {"movement": trimmed}
 //   - whitespace-only string -> omitted
-//   - object -> preserved (including unknown extensions)
+//   - object -> known subfields validated; unknown extensions preserved
 //   - null -> preserved explicitly
 //   - array / number / boolean -> fails with shot id and field path
 bool normalizeShotCameraInPlace(

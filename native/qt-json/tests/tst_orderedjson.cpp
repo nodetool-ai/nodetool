@@ -86,6 +86,14 @@ private slots:
         QVERIFY(!parseJsonValue("").ok());
         QVERIFY(!parseJsonValue("1 2").ok());
         QVERIFY(!parseJsonValue("18446744073709551615").ok());
+        // F4: reject integer tokens overflowing uint64/int64 and exponent overflow
+        // instead of silently rounding them to floating-point doubles.
+        QVERIFY(!parseJsonValue("18446744073709551616").ok());
+        QVERIFY(!parseJsonValue("18446744073709551617").ok());
+        QVERIFY(!parseJsonValue("-9223372036854775809").ok());
+        QVERIFY(!parseJsonValue("{\"seed\":18446744073709551617}").ok());
+        QVERIFY(!parseJsonValue("1e400").ok());
+        QVERIFY(!parseJsonValue("-1e400").ok());
     }
 };
 

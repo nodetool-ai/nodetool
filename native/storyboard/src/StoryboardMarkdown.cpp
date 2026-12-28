@@ -854,6 +854,10 @@ MarkdownParse parseStoryboardMarkdown(const QStringList& lines, const QJsonObjec
             else if (storedCamera && storedCamera->contains(k) && isEmptyValue(storedCamera->value(k))) camera.insert(k, storedCamera->value(k));
         }
         if (!camera.isEmpty()) {
+            if (stored && stored->value("camera").isString() && !camera.contains("movement")) {
+                const QString legacyMovement = trim(stored->value("camera").toString());
+                if (!legacyMovement.isEmpty()) camera.insert("movement", legacyMovement);
+            }
             shot.insert("camera", camera);
         } else if (stored && stored->contains("camera")) {
             const QJsonValue existing = stored->value("camera");

@@ -27,6 +27,10 @@ function(nt_model_tests)
     add_test(NAME json_views_ratchet COMMAND node ${CMAKE_CURRENT_SOURCE_DIR}/tests/ratchets/json-views.mjs)
     # The typed edits hold no JSON conversion: the count only falls, to 0.
     add_test(NAME edit_json_ratchet COMMAND node ${CMAKE_CURRENT_SOURCE_DIR}/tests/ratchets/edit-json.mjs)
+    # P1 Qt/QML serialization and transport target boundary ratchets.
+    add_test(NAME qml_boundaries_ratchet COMMAND node ${CMAKE_CURRENT_SOURCE_DIR}/tests/ratchets/qml-boundaries.mjs)
+    add_test(NAME transport_targets_ratchet COMMAND node ${CMAKE_CURRENT_SOURCE_DIR}/tests/ratchets/transport-targets.mjs)
+    add_test(NAME boundary_ratchets_self_test COMMAND node ${CMAKE_CURRENT_SOURCE_DIR}/tests/ratchets/test-boundaries.mjs)
     nt_qt_test(tst_timelinejson LIBS timeline_core timeline_decode Qt6::Test
         DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 

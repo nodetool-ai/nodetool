@@ -524,6 +524,80 @@ void testExactIntegerSerialization(TestContext& ctx) {
                    jsCompat.find(R"("pow53Plus1":9007199254740992)") != std::string::npos);
 }
 
+void testExactMixedNumericEqualityAndIntegerOverflow(TestContext& ctx) {
+    // F1: exact mixed-type numeric equality without casting large int64/uint64 to double.
+    const savejson::Ordered iPow53 = static_cast<std::int64_t>(9007199254740992LL);
+    const savejson::Ordered iPow53Plus1 = static_cast<std::int64_t>(9007199254740993LL);
+    const savejson::Ordered dPow53 = 9007199254740992.0;
+    ctx.expectTrue("9007199254740992 == 9007199254740992.0", savejson::jsonSemanticEqual(iPow53, dPow53));
+    ctx.expectTrue("9007199254740992.0 == 9007199254740992", savejson::jsonSemanticEqual(dPow53, iPow53));
+    ctx.expectTrue("9007199254740993 != 9007199254740992.0", !savejson::jsonSemanticEqual(iPow53Plus1, dPow53));
+    ctx.expectTrue("9007199254740992.0 != 9007199254740993", !savejson::jsonSemanticEqual(dPow53, iPow53Plus1));
+
+    const savejson::Ordered iNegPow53Plus1 = static_cast<std::int64_t>(-9007199254740993LL);
+    const savejson::Ordered dNegPow53 = -9007199254740992.0;
+    ctx.expectTrue("-9007199254740993 != -9007199254740992.0", !savejson::jsonSemanticEqual(iNegPow53Plus1, dNegPow53));
+
+    const savejson::Ordered iMax = std::numeric_limits<std::int64_t>::max();
+    const savejson::Ordered iMin = std::numeric_limits<std::int64_t>::min();
+    const savejson::Ordered iMinPlus1 = std::numeric_limits<std::int64_t>::min() + 1LL;
+    const savejson::Ordered uMax = std::numeric_limits<std::uint64_t>::max();
+    const savejson::Ordered dTwo63 = 9223372036854775808.0;
+    const savejson::Ordered dNegTwo63 = -9223372036854775808.0;
+    const savejson::Ordered dTwo64 = 18446744073709551616.0;
+    ctx.expectTrue("INT64_MAX != 2^63 double", !savejson::jsonSemanticEqual(iMax, dTwo63));
+    ctx.expectTrue("INT64_MIN == -2^63 double", savejson::jsonSemanticEqual(iMin, dNegTwo63));
+    ctx.expectTrue("INT64_MIN+1 != -2^63 double", !savejson::jsonSemanticEqual(iMinPlus1, dNegTwo63));
+    ctx.expectTrue("UINT64_MAX != 2^64 double", !savejson::jsonSemanticEqual(uMax, dTwo64));
+
+    const savejson::Ordered uExactDouble = static_cast<std::uint64_t>(18446744073709549568ULL);
+    const savejson::Ordered uExactDoublePlus1 = static_cast<std::uint64_t>(18446744073709549569ULL);
+    const savejson::Ordered dNearTwo64 = 18446744073709549568.0;
+    ctx.expectTrue("2^64-2048 uint64 == double", savejson::jsonSemanticEqual(uExactDouble, dNearTwo64));
+    ctx.expectTrue("2^64-2047 uint64 != 2^64-2048 double", !savejson::jsonSemanticEqual(uExactDoublePlus1, dNearTwo64));
+
+    const savejson::Ordered iZero = static_cast<std::int64_t>(0);
+    const savejson::Ordered uZero = static_cast<std::uint64_t>(0);
+    const savejson::Ordered dNegZero = -0.0;
+    const savejson::Ordered dInf = std::numeric_limits<double>::infinity();
+    const savejson::Ordered dNan = std::numeric_limits<double>::quiet_NaN();
+    ctx.expectTrue("0 == -0.0", savejson::jsonSemanticEqual(iZero, dNegZero));
+    ctx.expectTrue("0u == -0.0", savejson::jsonSemanticEqual(uZero, dNegZero));
+    ctx.expectTrue("0 == 0u", savejson::jsonSemanticEqual(iZero, uZero));
+    ctx.expectTrue("-1 != UINT64_MAX", !savejson::jsonSemanticEqual(savejson::Ordered(static_cast<std::int64_t>(-1)), uMax));
+    ctx.expectTrue("1 != 1.5", !savejson::jsonSemanticEqual(savejson::Ordered(1), savejson::Ordered(1.5)));
+    ctx.expectTrue("Inf != 0", !savejson::jsonSemanticEqual(dInf, iZero));
+    ctx.expectTrue("NaN != 0", !savejson::jsonSemanticEqual(dNan, iZero));
+
+    // F4: parseStrict rejects integer tokens overflowing int64/uint64 and exponent overflow.
+    savejson::Ordered parsed;
+    std::string err;
+    for (const std::string& badNum : {
+             std::string("18446744073709551616"),
+             std::string("18446744073709551617"),
+             std::string("-9223372036854775809"),
+             std::string("999999999999999999999999999"),
+             std::string(R"({"shots":[{"id":"s1","action":"walk","seed":18446744073709551617}]})"),
+             std::string("1e400"),
+             std::string("-1e400"),
+         }) {
+        ctx.expectTrue("parseStrict rejects overflow: " + badNum, !savejson::parseStrict(badNum, parsed, err));
+        ctx.expectTrue("parseStrict overflow error non-empty: " + badNum, !err.empty());
+    }
+
+    // Valid extrema, finite floats, and digits inside strings remain accepted.
+    for (const std::string& okJson : {
+             std::string("18446744073709551615"),
+             std::string("-9223372036854775808"),
+             std::string("9223372036854775807"),
+             std::string("1e21"),
+             std::string("1e308"),
+             std::string(R"({"text":"18446744073709551617 -9223372036854775809"})"),
+         }) {
+        ctx.expectTrue("parseStrict accepts valid boundary: " + okJson, savejson::parseStrict(okJson, parsed, err));
+    }
+}
+
 } // namespace
 
 int main() {
@@ -537,6 +611,7 @@ int main() {
     testJsonPatchFixes(ctx);
     testUnifiedDiffAndLineSpliceFixes(ctx);
     testExactIntegerSerialization(ctx);
+    testExactMixedNumericEqualityAndIntegerOverflow(ctx);
 
     if (ctx.failures > 0) {
         std::cerr << ctx.failures << " test failure(s)\n";

@@ -22,6 +22,66 @@ namespace {
 
 using nodetool::document_cores::savejson::kMaxJsonDepth;
 
+bool isExoticBuiltInConstructorName(const QString& name) {
+    static const QStringList kExoticNames = {
+        QStringLiteral("Date"),
+        QStringLiteral("RegExp"),
+        QStringLiteral("Error"),
+        QStringLiteral("Map"),
+        QStringLiteral("Set"),
+        QStringLiteral("WeakMap"),
+        QStringLiteral("WeakSet"),
+        QStringLiteral("Promise"),
+        QStringLiteral("ArrayBuffer"),
+        QStringLiteral("SharedArrayBuffer"),
+        QStringLiteral("DataView"),
+        QStringLiteral("TypedArray"),
+        QStringLiteral("Int8Array"),
+        QStringLiteral("Uint8Array"),
+        QStringLiteral("Uint8ClampedArray"),
+        QStringLiteral("Int16Array"),
+        QStringLiteral("Uint16Array"),
+        QStringLiteral("Int32Array"),
+        QStringLiteral("Uint32Array"),
+        QStringLiteral("Float32Array"),
+        QStringLiteral("Float64Array"),
+        QStringLiteral("BigInt64Array"),
+        QStringLiteral("BigUint64Array"),
+        QStringLiteral("Number"),
+        QStringLiteral("String"),
+        QStringLiteral("Boolean"),
+        QStringLiteral("BigInt"),
+        QStringLiteral("Symbol"),
+        QStringLiteral("URL"),
+        QStringLiteral("URLSearchParams"),
+    };
+    return kExoticNames.contains(name);
+}
+
+// Inspects the prototype chain (never own properties) to detect non-JSON
+// exotic built-in JS objects such as typed arrays, ArrayBuffer, Map, Set,
+// boxed primitives, or Promise.
+QString exoticJsConstructorName(const QJSValue& js) {
+    QJSValue proto = js.prototype();
+    for (int hop = 0; hop < 8 && proto.isObject() && !proto.isNull(); ++hop) {
+        const QJSValue ctor = proto.property(QStringLiteral("constructor"));
+        if (ctor.isCallable() || ctor.isObject()) {
+            const QJSValue nameVal = ctor.property(QStringLiteral("name"));
+            if (nameVal.isString()) {
+                const QString name = nameVal.toString();
+                if (name == QStringLiteral("Object")) {
+                    return {};
+                }
+                if (isExoticBuiltInConstructorName(name)) {
+                    return name;
+                }
+            }
+        }
+        proto = proto.prototype();
+    }
+    return {};
+}
+
 bool isAncestor(const std::vector<QJSValue>& ancestors, const QJSValue& candidate) {
     for (const auto& seen : ancestors) {
         if (seen.strictlyEquals(candidate)) {
@@ -162,8 +222,21 @@ JsonResult<QVariant> unwrapJsValue(const QJSValue& js, std::size_t depth, std::v
     if (js.isQObject()) {
         return JsonResult<QVariant>::failure(QStringLiteral("Unsupported QObject JSValue at QML boundary."));
     }
+    if (js.isQMetaObject()) {
+        return JsonResult<QVariant>::failure(QStringLiteral("Unsupported QMetaObject JSValue at QML boundary."));
+    }
+    if (js.isDate()) {
+        return JsonResult<QVariant>::failure(QStringLiteral("Non-JSON JS Date value at QML boundary."));
+    }
     if (js.isCallable() || js.isError() || js.isRegExp()) {
         return JsonResult<QVariant>::failure(QStringLiteral("Non-JSON JS value (function/error/regexp) at QML boundary."));
+    }
+    if (js.isVariant()) {
+        const QVariant boxed = js.toVariant();
+        if (boxed.metaType() == QMetaType::fromType<QJSValue>()) {
+            return JsonResult<QVariant>::failure(QStringLiteral("Unsupported boxed QJSValue variant at QML boundary."));
+        }
+        return unwrapVariantDepth(boxed, depth, ancestors);
     }
     if (js.isArray()) {
         if (depth >= kMaxJsonDepth) {
@@ -188,6 +261,11 @@ JsonResult<QVariant> unwrapJsValue(const QJSValue& js, std::size_t depth, std::v
         return JsonResult<QVariant>::success(out);
     }
     if (js.isObject()) {
+        const QString exoticName = exoticJsConstructorName(js);
+        if (!exoticName.isEmpty()) {
+            return JsonResult<QVariant>::failure(
+                QStringLiteral("Non-JSON JS object (%1) at QML boundary.").arg(exoticName));
+        }
         if (depth >= kMaxJsonDepth) {
             return JsonResult<QVariant>::failure(QStringLiteral("JS object nesting depth exceeds maximum."));
         }

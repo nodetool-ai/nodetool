@@ -448,6 +448,13 @@ bool validateShotObject(const Ordered& shot, std::string& errorOut, bool require
             return false;
         }
     }
+    const auto camIt = shot.find("camera");
+    if (camIt != shot.end() && camIt->is_object()) {
+        std::vector<NormalizationDiagnostic> camDiagnostics;
+        if (!validateShotCameraObject(*camIt, getStringOr(shot, "id"), "camera", camDiagnostics, errorOut)) {
+            return false;
+        }
+    }
     for (const char* nullableObjKey : {"keyframe", "clip", "covered_by"}) {
         const auto it = shot.find(nullableObjKey);
         if (it != shot.end() && !it->is_null() && !it->is_object()) {
@@ -2178,7 +2185,7 @@ OpExecResult execPatchShotField(Ordered& doc, bool wrapped, const Ordered& op) {
             if (shot[group].is_object()) {
                 nested = shot[group];
             } else if (isCameraField && shot[group].is_string()) {
-                const std::string trimmed = trimCopy(shot[group].get_ref<const std::string&>());
+                const std::string trimmed = trimJsWhitespace(shot[group].get_ref<const std::string&>());
                 if (!trimmed.empty()) {
                     nested["movement"] = trimmed;
                 }

@@ -30,7 +30,8 @@ std::string sanitizeUtf8(std::string_view s);
 bool checkDepth(const Ordered& value, std::size_t maxDepth = kMaxJsonDepth) noexcept;
 
 // Strictly parses length-delimited JSON `input`: rejects embedded raw NUL bytes,
-// invalid UTF-8, nesting depth > `maxDepth`, syntax errors, and trailing tokens.
+// invalid UTF-8, nesting depth > `maxDepth`, integer tokens overflowing signed
+// or unsigned 64-bit range, syntax errors, and trailing tokens.
 // Valid escaped `\u0000` inside JSON strings is preserved.
 bool parseStrict(
     std::string_view input,

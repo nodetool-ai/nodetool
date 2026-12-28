@@ -88,6 +88,50 @@ int main() {
                    "diagnostic includes exact path");
     }
 
+    // 3b. Malformed known structured camera subfields fail with shot id and field path,
+    //     while unknown extension keys remain preserved.
+    const std::vector<std::pair<std::string, std::string>> badStructuredCameras = {
+        {R"({"lens":42})", "shots[0].camera.lens"},
+        {R"({"movement":true})", "shots[0].camera.movement"},
+        {R"({"framing":["wide"]})", "shots[0].camera.framing"},
+        {R"({"angle":null})", "shots[0].camera.angle"},
+        {R"({"equipment":7})", "shots[0].camera.equipment"},
+        {R"({"preset_ids":"push-in"})", "shots[0].camera.preset_ids"},
+        {R"({"preset_ids":["a","b","c","d"]})", "shots[0].camera.preset_ids"},
+        {R"({"preset_ids":["a",42]})", "shots[0].camera.preset_ids[1]"},
+    };
+    for (const auto& [camJson, expectedPath] : badStructuredCameras) {
+        savejson::Ordered badDoc;
+        ctx.expect(savejson::parseStrict(
+            R"({"shots":[{"id":"shot-cam-err","action":"A.","camera":)" + camJson + R"(}]})",
+            badDoc, parseErr), "bad structured camera parses: " + camJson);
+        const auto badRes = normalizeStoryboardDocument(badDoc, false);
+        ctx.expect(!badRes.ok, "malformed structured camera rejected: " + camJson);
+        ctx.expect(badRes.errorMessage.find("shot-cam-err") != std::string::npos,
+                   "malformed camera error includes shot id: " + badRes.errorMessage);
+        ctx.expect(badRes.errorMessage.find(expectedPath) != std::string::npos,
+                   "malformed camera error includes field path " + expectedPath + ": " + badRes.errorMessage);
+        ctx.expect(!badRes.diagnostics.empty() && badRes.diagnostics[0].path == expectedPath,
+                   "malformed camera diagnostic records exact path: " + expectedPath);
+    }
+
+    // 3c. Full ECMA-262 Unicode whitespace trimming (U+2003 EM SPACE, U+3000 IDEOGRAPHIC SPACE).
+    {
+        savejson::Ordered wsDoc;
+        const std::string wsRaw =
+            "{\"shots\":["
+            "{\"id\":\"ws1\",\"action\":\"A.\",\"camera\":\"\xE2\x80\x83\xE3\x80\x80\"},"
+            "{\"id\":\"ws2\",\"action\":\"B.\",\"camera\":\"\xE2\x80\x83Slow dolly\xE3\x80\x80\"}"
+            "]}";
+        ctx.expect(savejson::parseStrict(wsRaw, wsDoc, parseErr), "unicode ws fixture parses");
+        const auto wsRes = normalizeStoryboardDocument(wsDoc, false);
+        ctx.expect(wsRes.ok && wsRes.migrated, "unicode ws normalization ok");
+        ctx.expect(!wsRes.document["shots"][0].contains("camera"),
+                   "U+2003/U+3000 whitespace-only camera omitted");
+        ctx.expect(wsRes.document["shots"][1]["camera"]["movement"] == "Slow dolly",
+                   "U+2003/U+3000 trimmed from legacy camera sentence");
+    }
+
     // 4. StoryboardDocumentCore opening the legacy fixture has revision 0 (no implicit write)
     //    and undo preserves the normalized representation.
     StoryboardDocumentCore core;

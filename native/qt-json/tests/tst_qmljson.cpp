@@ -1,5 +1,6 @@
 #include "QmlJson.h"
 
+#include <QDateTime>
 #include <QJSEngine>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -71,6 +72,54 @@ private slots:
         QVERIFY2(res.ok(), qPrintable(res.error));
         QCOMPARE(res.value.toObject().value(QStringLiteral("a")).toObject().value(QStringLiteral("x")).toInt(), 1);
         QCOMPARE(res.value.toObject().value(QStringLiteral("b")).toObject().value(QStringLiteral("x")).toInt(), 1);
+    }
+
+    void rejectsDateTypedArraysAndExoticJsObjects() {
+        QJSEngine engine;
+
+        const QJSValue dateVal = engine.evaluate(QStringLiteral("({ created: new Date(0) })"));
+        const auto dateRes = qmlVariantToJson(QVariant::fromValue(dateVal));
+        QVERIFY(!dateRes.ok());
+        QVERIFY2(dateRes.error.contains(QStringLiteral("Date")), qPrintable(dateRes.error));
+
+        const QJSValue uint8Val = engine.evaluate(QStringLiteral("({ bytes: new Uint8Array([1, 2]) })"));
+        const auto uint8Res = qmlVariantToJson(QVariant::fromValue(uint8Val));
+        QVERIFY(!uint8Res.ok());
+        QVERIFY2(uint8Res.error.contains(QStringLiteral("Uint8Array")), qPrintable(uint8Res.error));
+
+        for (const char* expr : {
+                 "new Date(0)",
+                 "new Int32Array([1, 2])",
+                 "new Float64Array([1.5])",
+                 "new ArrayBuffer(4)",
+                 "new DataView(new ArrayBuffer(4))",
+                 "new Map([['a', 1]])",
+                 "new Set([1, 2])",
+                 "new RegExp('abc')",
+                 "new Error('boom')",
+                 "new Number(1)",
+                 "new String('x')",
+                 "new Boolean(true)",
+             }) {
+            const QJSValue v = engine.evaluate(QString::fromLatin1(expr));
+            const auto r = qmlVariantToJson(QVariant::fromValue(v));
+            QVERIFY2(!r.ok(), expr);
+        }
+
+        // QDateTime C++ QVariant is also rejected.
+        const auto dtRes = qmlVariantToJson(QVariant::fromValue(QDateTime::fromSecsSinceEpoch(0)));
+        QVERIFY(!dtRes.ok());
+
+        // Plain object with own property named "constructor" and null-prototype objects remain valid.
+        const QJSValue plainCtorProp = engine.evaluate(QStringLiteral("({ constructor: { name: 'Date' }, ok: true })"));
+        const auto plainCtorRes = qmlVariantToJson(QVariant::fromValue(plainCtorProp));
+        QVERIFY2(plainCtorRes.ok(), qPrintable(plainCtorRes.error));
+        QCOMPARE(plainCtorRes.value.toObject().value(QStringLiteral("ok")).toBool(), true);
+
+        const QJSValue nullProto = engine.evaluate(QStringLiteral("(() => { const o = Object.create(null); o.a = 7; return o; })()"));
+        const auto nullProtoRes = qmlVariantToJson(QVariant::fromValue(nullProto));
+        QVERIFY2(nullProtoRes.ok(), qPrintable(nullProtoRes.error));
+        QCOMPARE(nullProtoRes.value.toObject().value(QStringLiteral("a")).toInt(), 7);
     }
 };
 

@@ -650,6 +650,40 @@ void testCarbonCrit11AmbiguousPrefixes(TestContext& ctx) {
     ctx.check(exactSnap.find("9007199254740993") != std::string::npos, "timeline snapshot preserves 2^53+1");
     ctx.check(exactSnap.find("9223372036854775807") != std::string::npos, "timeline snapshot preserves INT64_MAX");
     ctx.check(exactSnap.find("18446744073709551615") != std::string::npos, "timeline snapshot preserves UINT64_MAX");
+
+    // F1 (P0): mixed integer/float numeric representations must trigger conflict detection.
+    TimelineDocumentCore conflictCore;
+    const std::string conflictDoc =
+        R"({"id":"tl-c","fps":30,"bpm":120,"tracks":[{"id":"a1","name":"A1","kind":"audio"}],)"
+        R"("clips":[{"id":"c1","trackId":"a1","mediaType":"audio","startMs":0,"durationMs":1000,"currentAssetId":"asset-1","seed":9007199254740993}],)"
+        R"("markers":[]})";
+    ctx.check(conflictCore.init(conflictDoc).ok, "F1 conflict timeline init ok");
+
+    const auto intMismatch = conflictCore.applyOp(
+        R"({"op":"assist.applyTranscription","clipId":"c1",)"
+        R"("expectedClip":{"id":"c1","trackId":"a1","mediaType":"audio","startMs":0,"durationMs":1000,"currentAssetId":"asset-1","seed":9007199254740992},)"
+        R"("words":[{"word":"hi","startMs":0,"endMs":100}]})",
+        seed, 7);
+    ctx.check(!intMismatch.ok && intMismatch.errorCode == "conflict",
+              "F1 int mismatch (9007199254740993 vs 9007199254740992) triggers conflict");
+    ctx.check(conflictCore.revision() == 0, "F1 int mismatch leaves revision at 0");
+
+    const auto floatMismatch = conflictCore.applyOp(
+        R"({"op":"assist.applyTranscription","clipId":"c1",)"
+        R"("expectedClip":{"id":"c1","trackId":"a1","mediaType":"audio","startMs":0,"durationMs":1000,"currentAssetId":"asset-1","seed":9007199254740992.0},)"
+        R"("words":[{"word":"hi","startMs":0,"endMs":100}]})",
+        seed, 8);
+    ctx.check(!floatMismatch.ok && floatMismatch.errorCode == "conflict",
+              "F1 mixed int/float mismatch (9007199254740993 vs 9007199254740992.0) triggers conflict");
+    ctx.check(conflictCore.revision() == 0, "F1 float mismatch leaves revision at 0");
+
+    const auto exactMatch = conflictCore.applyOp(
+        R"({"op":"assist.applyTranscription","clipId":"c1",)"
+        R"("expectedClip":{"id":"c1","trackId":"a1","mediaType":"audio","startMs":0,"durationMs":1000,"currentAssetId":"asset-1","seed":9007199254740993},)"
+        R"("words":[{"word":"hi","startMs":0,"endMs":100}]})",
+        seed, 9);
+    ctx.check(exactMatch.ok && exactMatch.revision == 1,
+              "F1 exact match (9007199254740993) succeeds and advances revision");
 }
 
 } // namespace

@@ -563,17 +563,28 @@ void WorkflowBrowser::duplicateWorkflow(const QString &id) {
 void WorkflowBrowser::updateWorkflow(const QString &id, const QVariantMap &patch) {
   static const QStringList fields{"name", "description", "tags", "run_mode", "tool_name", "workspace_id"};
   QVariantMap cleanPatch;
+  QJsonObject convertedPatch; // json-boundary: validated workflows.update input
   for (auto it = patch.cbegin(); it != patch.cend(); ++it) {
-    if (fields.contains(it.key())) { cleanPatch.insert(it.key(), it.value()); }
+    if (!fields.contains(it.key())) { continue; }
+    const auto converted = nt::qtjson::qmlVariantToJson(it.value());
+    if (!converted) {
+      fail(tr("Invalid metadata field '%1': %2").arg(it.key(), converted.error));
+      return;
+    }
+    cleanPatch.insert(it.key(), it.value());
+    convertedPatch.insert(it.key(), converted.value);
   }
-  if (cleanPatch.contains("name") && cleanPatch["name"].toString().trimmed().isEmpty()) { fail(tr("Enter a workflow name")); return; }
-  if (cleanPatch.contains("name")) { cleanPatch["name"] = cleanPatch["name"].toString().trimmed(); }
+  if (convertedPatch.contains("name")) {
+    const QString trimmed = convertedPatch["name"].toString().trimmed();
+    if (trimmed.isEmpty()) { fail(tr("Enter a workflow name")); return; }
+    cleanPatch["name"] = trimmed;
+    convertedPatch["name"] = trimmed;
+  }
   if (!id.isEmpty() && !cleanPatch.isEmpty() && editOpenWorkflow(id, cleanPatch)) { return; }
-  if (id.isEmpty() || cleanPatch.isEmpty() || !mutationReady()) { return; }
-  loadWorkflow(id, [this, id, cleanPatch](QJsonObject body, nodetool::documents::Revision revision) { // json-boundary: workflow document body
-    for (auto it = cleanPatch.cbegin(); it != cleanPatch.cend(); ++it) {
-      const auto converted = nt::qtjson::qmlVariantToJson(it.value());
-      if (converted) { body.insert(it.key(), converted.value); } // json-boundary: workflows.update input
+  if (id.isEmpty() || convertedPatch.isEmpty() || !mutationReady()) { return; }
+  loadWorkflow(id, [this, id, convertedPatch](QJsonObject body, nodetool::documents::Revision revision) { // json-boundary: workflow document body
+    for (auto it = convertedPatch.constBegin(); it != convertedPatch.constEnd(); ++it) {
+      body.insert(it.key(), it.value()); // json-boundary: workflows.update input
     }
     saveWorkflow(id, body, revision);
   });

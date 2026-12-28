@@ -100,12 +100,38 @@ private slots:
         QCOMPARE(shots.at(4).toObject().value(QStringLiteral("camera")).toObject().value(QStringLiteral("custom_rig")).toString(),
                  QStringLiteral("crane"));
 
-        // Explicit camera edit in Markdown updates the structured object.
+        // Explicit camera edit in Markdown seeds legacy string into movement instead of discarding it.
         const QString editedCam = QStringLiteral("### Shot {#s1}\nLake.\n\n- **Lens:** 35mm\n");
         const auto parsedCam = parseStoryboardMarkdown(markdownLines(editedCam), &base);
         const QJsonObject camObj = parsedCam.document.value(QStringLiteral("shots")).toArray().at(0)
             .toObject().value(QStringLiteral("camera")).toObject();
         QCOMPARE(camObj.value(QStringLiteral("lens")).toString(), QStringLiteral("35mm"));
+        QCOMPARE(camObj.value(QStringLiteral("movement")).toString(),
+                 QStringLiteral("Extreme wide, low at the waterline"));
+
+        // Explicit Camera movement overrides the legacy string.
+        const QString overrideMov = QStringLiteral(
+            "### Shot {#s1}\nLake.\n\n- **Lens:** 35mm\n- **Camera movement:** Static\n");
+        const auto parsedOverride = parseStoryboardMarkdown(markdownLines(overrideMov), &base);
+        const QJsonObject overrideCam = parsedOverride.document.value(QStringLiteral("shots")).toArray().at(0)
+            .toObject().value(QStringLiteral("camera")).toObject();
+        QCOMPARE(overrideCam.value(QStringLiteral("lens")).toString(), QStringLiteral("35mm"));
+        QCOMPARE(overrideCam.value(QStringLiteral("movement")).toString(), QStringLiteral("Static"));
+
+        // Whitespace-only legacy camera string does not seed an empty movement.
+        const QJsonObject wsBase{
+            {QStringLiteral("shots"), QJsonArray{
+                QJsonObject{{QStringLiteral("id"), QStringLiteral("ws1")},
+                            {QStringLiteral("action"), QStringLiteral("Pier.")},
+                            {QStringLiteral("camera"), QStringLiteral("  \u2003  ")}},
+            }},
+        };
+        const QString wsEdit = QStringLiteral("### Shot {#ws1}\nPier.\n\n- **Lens:** 85mm\n");
+        const auto parsedWs = parseStoryboardMarkdown(markdownLines(wsEdit), &wsBase);
+        const QJsonObject wsCam = parsedWs.document.value(QStringLiteral("shots")).toArray().at(0)
+            .toObject().value(QStringLiteral("camera")).toObject();
+        QCOMPARE(wsCam.value(QStringLiteral("lens")).toString(), QStringLiteral("85mm"));
+        QVERIFY(!wsCam.contains(QStringLiteral("movement")));
     }
 };
 

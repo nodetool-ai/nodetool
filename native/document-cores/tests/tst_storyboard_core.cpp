@@ -704,6 +704,45 @@ void testLegacyCameraCompatibility(TestContext& ctx) {
     expectTrue(ctx, "applyShotDraft legacy string normalized",
         draftRes.ok && draftRes.document["document"]["shots"][3]["camera"]["movement"] == "Slow push in");
 
+    // F10: Malformed known structured camera subfields rejected on init, updateShot, and applyShotDraft
+    //      with shot id and field path, while unknown extension fields remain preserved.
+    for (const auto& [badCamObj, expectedField] : std::vector<std::pair<std::string, std::string>>{
+             {R"({"lens":42})", "camera.lens"},
+             {R"({"movement":false})", "camera.movement"},
+             {R"({"framing":123})", "camera.framing"},
+             {R"({"angle":null})", "camera.angle"},
+             {R"({"equipment":["tripod"]})", "camera.equipment"},
+             {R"({"preset_ids":"push-in"})", "camera.preset_ids"},
+             {R"({"preset_ids":["a","b","c","d"]})", "camera.preset_ids"},
+             {R"({"preset_ids":["a",99]})", "camera.preset_ids[1]"},
+         }) {
+        StoryboardDocumentCore badCore;
+        const std::string badJson =
+            R"({"shots":[{"id":"shot-bad-sub","action":"A.","camera":)" + badCamObj + R"(}]})";
+        const auto badRes = badCore.init(badJson);
+        expectTrue(ctx, "init rejects malformed structured camera: " + badCamObj, !badRes.ok);
+        expectTrue(ctx, "init error cites shot id and field path: " + badRes.errorMessage,
+            badRes.errorMessage.find("shot-bad-sub") != std::string::npos &&
+            badRes.errorMessage.find(expectedField) != std::string::npos);
+
+        const auto badDraft = core.applyOp(
+            R"({"op":"applyShotDraft","shotId":"s4","patch":{"camera":)" + badCamObj + R"(}})",
+            "seed-leg", 3);
+        expectTrue(ctx, "applyShotDraft rejects malformed structured camera: " + badCamObj, !badDraft.ok);
+        expectTrue(ctx, "applyShotDraft error cites shot id and field path: " + badDraft.errorMessage,
+            badDraft.errorMessage.find("s4") != std::string::npos &&
+            badDraft.errorMessage.find(expectedField) != std::string::npos);
+    }
+
+    // Unknown extension keys on a valid structured camera are preserved.
+    const auto validExtDraft = core.applyOp(
+        R"({"op":"applyShotDraft","shotId":"s4","patch":{"camera":{"lens":"50mm","preset_ids":["push-in"],"custom_rig":"technocrane"}}})",
+        "seed-leg", 4);
+    expectTrue(ctx, "valid structured camera with extension preserved",
+        validExtDraft.ok &&
+        validExtDraft.document["document"]["shots"][3]["camera"]["lens"] == "50mm" &&
+        validExtDraft.document["document"]["shots"][3]["camera"]["custom_rig"] == "technocrane");
+
     // P0.3: getSnapshot preserves exact 64-bit integers beyond 2^53.
     StoryboardDocumentCore exactCore;
     const std::string exactDoc =
