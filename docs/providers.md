@@ -58,6 +58,7 @@ One key reaches models from many companies.
 | [Kunavo](#kunavo) | ✅ | | | | | | |
 | [TrustedRouter](#trustedrouter) | ✅ | | | | | | |
 | [AIGROW](#aigrow) | ✅ | | | | | | |
+| [HaryAI](#haryai) | ✅ | | | | | | |
 | [Sidehop](#sidehop) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
@@ -281,6 +282,10 @@ TrustedRouter is an OpenAI-compatible router for open and commercial chat models
 ### AIGROW
 
 AIGROW is an OpenAI-compatible API at `https://aigrow.gg/v1` for Claude, GPT, Gemini, and other chat models on one key, for example `claude-haiku-5.5`. Text only here. Cloud only, keyed by `AIGROW_API_KEY`. Get a key at [AIGROW](https://aigrow.gg/dashboard/api). See the [AIGROW guide](https://aigrow.gg/ai-api/guide).
+
+### HaryAI
+
+HaryAI is a third-party gateway with an OpenAI-compatible API at `https://api.haryai.com/v1` for DeepSeek, Claude, GPT, Kimi, and MiniMax chat models, for example `deepseek-flash`. Chat only here. Cloud only, keyed by `HARYAI_API_KEY`. Get a key at [HaryAI](https://haryai.com/en/dashboard). See the [HaryAI API docs](https://haryai.com/en/docs/api).
 
 ### Sidehop
 

@@ -1293,6 +1293,7 @@ export const PROVIDER_IDS = {
   KUNAVO: "kunavo",
   TRUSTEDROUTER: "trustedrouter",
   AIGROW: "aigrow",
+  HARYAI: "haryai",
   SIDEHOP: "sidehop",
   TOGETHER: "together",
   ALIBABA: "alibaba",

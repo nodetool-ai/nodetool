@@ -9498,6 +9498,10 @@
           "button": "AIGROW API 키 받기",
           "tooltip": "API 키를 받으려면 AIGROW 플랫폼으로 이동하세요."
         },
+        "HARYAI_API_KEY": {
+          "button": "HaryAI API 키 받기",
+          "tooltip": "API 키를 받으려면 HaryAI 플랫폼으로 이동하세요."
+        },
         "SIDEHOP_API_KEY": {
           "button": "Sidehop API 키 받기",
           "tooltip": "API 키를 받으려면 Sidehop 플랫폼으로 이동하세요."

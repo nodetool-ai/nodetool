@@ -39,7 +39,7 @@ inline constexpr std::array<std::string_view, 2> kEnum75{"international", "china
 inline constexpr std::array<std::string_view, 2> kEnum76{"true", "false"};
 
 // Every entry, in the order of settingCatalog().
-inline constexpr std::array<Definition, 181> kCatalog{{
+inline constexpr std::array<Definition, 182> kCatalog{{
     {"nodetool", "FONT_PATH", "Folders", "Location of font folder used by image processing nodes like RenderText. If not specified, the system will use default fonts.", {}, false, false},
     {"nodetool", "BLENDER_PATH", "Folders", "Path to the Blender executable used by the nodetool.blender nodes. If not specified, the nodes look for blender on PATH and in the well-known install locations.", {}, false, false},
     {"nodetool", "MODEL_FOLDERS", "Folders", "Extra folders the llama.cpp local and stable-diffusion.cpp providers search for models, subfolders included, such as a ComfyUI models folder. Separate several folders with ; (semicolon). llama.cpp lists every GGUF language model. stable-diffusion.cpp lists single-file .safetensors checkpoints that include their VAE and text encoders, as in ComfyUI's checkpoints folder.", {}, false, false},
@@ -133,6 +133,7 @@ inline constexpr std::array<Definition, 181> kCatalog{{
     {"nodetool", "KUNAVO_API_KEY", "Kunavo", "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys", {}, false, true},
     {"nodetool", "TRUSTEDROUTER_API_KEY", "TrustedRouter", "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool", {}, false, true},
     {"nodetool", "AIGROW_API_KEY", "AIGROW", "AIGROW API key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aigrow.gg/dashboard/api", {}, false, true},
+    {"nodetool", "HARYAI_API_KEY", "HaryAI", "HaryAI API key for DeepSeek, Claude, GPT, Kimi and MiniMax chat models through an OpenAI-compatible API. Get yours at https://haryai.com/en/dashboard", {}, false, true},
     {"nodetool", "SIDEHOP_API_KEY", "Sidehop", "Sidehop API key for open and uncensored chat models through an OpenAI-compatible API. Get yours at https://sidehop.com/dashboard/settings/keys/", {}, false, true},
     {"nodetool", "ANTHROPIC_API_KEY", "Anthropic", "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys", {}, false, true},
     {"nodetool", "DASHSCOPE_API_KEY", "Alibaba Cloud", "Alibaba Cloud Model Studio (DashScope) API key for Qwen chat, Qwen-Image and Wan image generation, Wan video, and Qwen TTS. Get yours at https://modelstudio.console.alibabacloud.com/", {}, false, true},

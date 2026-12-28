@@ -405,6 +405,11 @@ registerBuiltinProvider(
   { AIGROW_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.HARYAI,
+  () => import("./haryai-provider.js").then((m) => m.HaryAIProvider),
+  { HARYAI_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.SIDEHOP,
   () => import("./sidehop-provider.js").then((m) => m.SidehopProvider),
   { SIDEHOP_API_KEY: "" }

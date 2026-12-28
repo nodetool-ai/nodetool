@@ -9784,6 +9784,10 @@
           "button": "Получить API-ключ AIGROW",
           "tooltip": "Перейти на страницу API-ключей AIGROW"
         },
+        "HARYAI_API_KEY": {
+          "button": "Получить API-ключ HaryAI",
+          "tooltip": "Перейти на страницу API-ключей HaryAI"
+        },
         "SIDEHOP_API_KEY": {
           "button": "Получить API-ключ Sidehop",
           "tooltip": "Перейти на страницу API-ключей Sidehop"

@@ -23,6 +23,7 @@ const CLOUD = [
   "kunavo",
   "trustedrouter",
   "aigrow",
+  "haryai",
   "sidehop",
   "fal_ai",
   "kie",

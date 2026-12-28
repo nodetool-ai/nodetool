@@ -9498,6 +9498,10 @@
           "button": "Få AIGROW API-nøkkel",
           "tooltip": "Gå til AIGROW-plattformen for å få API-nøkkelen din"
         },
+        "HARYAI_API_KEY": {
+          "button": "Få HaryAI API-nøkkel",
+          "tooltip": "Gå til HaryAI-plattformen for å få API-nøkkelen din"
+        },
         "SIDEHOP_API_KEY": {
           "button": "Få Sidehop API-nøkkel",
           "tooltip": "Gå til Sidehop-plattformen for å få API-nøkkelen din"

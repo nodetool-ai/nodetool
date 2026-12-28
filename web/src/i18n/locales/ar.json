@@ -10066,6 +10066,10 @@
           "button": "احصل على مفتاح AIGROW API",
           "tooltip": "انتقل إلى صفحة مفاتيح AIGROW API"
         },
+        "HARYAI_API_KEY": {
+          "button": "احصل على مفتاح HaryAI API",
+          "tooltip": "انتقل إلى صفحة مفاتيح HaryAI API"
+        },
         "SIDEHOP_API_KEY": {
           "button": "احصل على مفتاح Sidehop API",
           "tooltip": "انتقل إلى صفحة مفاتيح Sidehop API"

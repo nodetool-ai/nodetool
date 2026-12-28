@@ -195,6 +195,11 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://aigrow.gg/v1/models",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  HARYAI_API_KEY: {
+    label: "HaryAI",
+    url: () => "https://api.haryai.com/v1/models",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   DEEPSEEK_API_KEY: {
     label: "DeepSeek",
     url: () => "https://api.deepseek.com/v1/models",

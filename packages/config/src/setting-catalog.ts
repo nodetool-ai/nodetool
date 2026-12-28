@@ -596,6 +596,11 @@ sec(
   "AIGROW API key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aigrow.gg/dashboard/api"
 );
 sec(
+  "HARYAI_API_KEY",
+  "HaryAI",
+  "HaryAI API key for DeepSeek, Claude, GPT, Kimi and MiniMax chat models through an OpenAI-compatible API. Get yours at https://haryai.com/en/dashboard"
+);
+sec(
   "SIDEHOP_API_KEY",
   "Sidehop",
   "Sidehop API key for open and uncensored chat models through an OpenAI-compatible API. Get yours at https://sidehop.com/dashboard/settings/keys/"

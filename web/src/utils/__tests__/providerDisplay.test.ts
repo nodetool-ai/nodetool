@@ -52,9 +52,11 @@ describe("providerDisplay", () => {
       expect(getProviderDisplayName("node_llama_cpp")).toBe("llama.cpp");
       expect(getProviderDisplayName("bf16")).toBe("bf16.ai");
       expect(getProviderDisplayName("aigrow")).toBe("AIGROW");
+      expect(getProviderDisplayName("haryai")).toBe("HaryAI");
       expect(getProviderUrl("bf16")).toBe("https://bf16.ai");
       expect(getProviderDisplayName("trustedrouter")).toBe("TrustedRouter");
       expect(getProviderUrl("aigrow")).toBe("https://aigrow.gg");
+      expect(getProviderUrl("haryai")).toBe("https://haryai.com");
       expect(getProviderDisplayName("sidehop")).toBe("Sidehop");
       expect(getProviderUrl("sidehop")).toBe("https://sidehop.com/");
       expect(getProviderDisplayName(undefined)).toBe("");
