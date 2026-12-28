@@ -309,6 +309,10 @@ function signInError(): Error {
   );
 }
 
+function isSignInError(error: unknown): boolean {
+  return error instanceof Error && error.message.startsWith("Suno is not signed in");
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return sleepWithSignal(ms, signal);
 }
@@ -475,29 +479,17 @@ export function buildStylePrompt(
   conditioning: Pick<MusicConditioning, "bpm" | "key" | "timeSignature">
 ): string {
   const base = prompt.trim();
+  const { bpm, key, timeSignature } = conditioning;
   const extras: string[] = [];
-  if (
-    conditioning.bpm != null &&
-    Number.isFinite(conditioning.bpm) &&
-    conditioning.bpm > 0
-  ) {
-    const bpmText = `${Math.round(conditioning.bpm)} BPM`;
-    if (!/\b\d+\s*bpm\b/i.test(base)) {
-      extras.push(bpmText);
-    }
+  if (isPositiveFinite(bpm) && !/\b\d+\s*bpm\b/i.test(base)) {
+    extras.push(`${Math.round(bpm)} BPM`);
   }
-  if (conditioning.key?.trim()) {
-    const keyText = conditioning.key.trim();
-    if (!base.toLowerCase().includes(keyText.toLowerCase())) {
-      extras.push(keyText);
-    }
+  const keyText = key?.trim();
+  if (keyText && !base.toLowerCase().includes(keyText.toLowerCase())) {
+    extras.push(keyText);
   }
-  if (
-    conditioning.timeSignature != null &&
-    Number.isFinite(conditioning.timeSignature) &&
-    conditioning.timeSignature > 0
-  ) {
-    const tsText = `${Math.round(conditioning.timeSignature)}/4`;
+  if (isPositiveFinite(timeSignature)) {
+    const tsText = `${Math.round(timeSignature)}/4`;
     if (!base.includes(tsText)) {
       extras.push(tsText);
     }
@@ -505,19 +497,26 @@ export function buildStylePrompt(
   return [base, ...extras].filter(Boolean).join(", ");
 }
 
+function isPositiveFinite(value: number | null | undefined): value is number {
+  return value != null && Number.isFinite(value) && value > 0;
+}
+
 /** Build Suno's Speech Tone description from TTS voice/instructions/language/speed. */
 export function buildSpeechTonePrompt(args: TextToSpeechParams): string {
+  const voice = args.voice?.trim();
+  const instructions = args.instructions?.trim();
+  const language = args.language?.trim();
   const parts: string[] = [];
-  if (args.voice?.trim()) {
-    parts.push(args.voice.trim());
+  if (voice) {
+    parts.push(voice);
   }
-  if (args.instructions?.trim()) {
-    parts.push(args.instructions.trim());
+  if (instructions) {
+    parts.push(instructions);
   }
-  if (args.language?.trim()) {
-    parts.push(`spoken in ${args.language.trim()}`);
+  if (language) {
+    parts.push(`spoken in ${language}`);
   }
-  if (args.speed != null && Number.isFinite(args.speed) && args.speed > 0) {
+  if (isPositiveFinite(args.speed)) {
     if (args.speed < 0.85) {
       parts.push("slow deliberate pacing");
     } else if (args.speed > 1.15) {
@@ -543,17 +542,11 @@ export function resolveSunoModelSpec(
     return liveDefault ?? catalog[0] ?? SUNO_MODEL_SPECS[0];
   }
   const lower = trimmed.toLowerCase();
-  const found = catalog.find(
-    (m) => m.id.toLowerCase() === lower || m.menuLabel.toLowerCase() === lower
-  );
+  const matches = (m: SunoModelSpec): boolean =>
+    m.id.toLowerCase() === lower || m.menuLabel.toLowerCase() === lower;
+  const found = catalog.find(matches) ?? SUNO_MODEL_SPECS.find(matches);
   if (found) {
     return found;
-  }
-  const fallback = SUNO_MODEL_SPECS.find(
-    (m) => m.id.toLowerCase() === lower || m.menuLabel.toLowerCase() === lower
-  );
-  if (fallback) {
-    return fallback;
   }
   throw new Error(
     `Unknown Suno model: ${trimmed}. Available: ${catalog.map((m) => m.id).join(", ")}`
@@ -1087,14 +1080,11 @@ async function fillCustomForm(
         return true;
       })()`
     );
-    const pasted = await poll<boolean>(
-      ctx,
-      `/*nt:suno-lyrics-ready*/ (() => {
-        const el = document.querySelector('[data-lexical-editor="true"]');
-        return Boolean(el && (el.innerText || "").trim().length > 0);
-      })()`,
-      FIELD_SETTLE_TIMEOUT_MS
-    );
+    const lyricsReady = `/*nt:suno-lyrics-ready*/ (() => {
+      const el = document.querySelector('[data-lexical-editor="true"]');
+      return Boolean(el && (el.innerText || "").trim().length > 0);
+    })()`;
+    const pasted = await poll<boolean>(ctx, lyricsReady, FIELD_SETTLE_TIMEOUT_MS);
     if (!pasted) {
       await evaluate(
         ctx,
@@ -1106,14 +1096,7 @@ async function fillCustomForm(
           return true;
         })()`
       );
-      const inserted = await poll<boolean>(
-        ctx,
-        `/*nt:suno-lyrics-ready*/ (() => {
-          const el = document.querySelector('[data-lexical-editor="true"]');
-          return Boolean(el && (el.innerText || "").trim().length > 0);
-        })()`,
-        FIELD_SETTLE_TIMEOUT_MS
-      );
+      const inserted = await poll<boolean>(ctx, lyricsReady, FIELD_SETTLE_TIMEOUT_MS);
       if (!inserted) {
         throw new Error("Suno did not accept the lyrics input");
       }
@@ -1366,10 +1349,7 @@ async function submitAndCaptureClips(
         return ids;
       }
     } catch (error) {
-      if (isFatalTabError(error) || ctx.signal?.aborted) {
-        throw error;
-      }
-      if (error instanceof Error && error.message.startsWith("Suno is not signed in")) {
+      if (isFatalTabError(error) || ctx.signal?.aborted || isSignInError(error)) {
         throw error;
       }
       feedFailures += 1;
@@ -1405,10 +1385,7 @@ async function awaitCompletedClip(
         ctx.slot.invalidate();
         throw error;
       }
-      if (ctx.signal?.aborted) {
-        throw error;
-      }
-      if (error instanceof Error && error.message.startsWith("Suno is not signed in")) {
+      if (ctx.signal?.aborted || isSignInError(error)) {
         throw error;
       }
       failures += 1;

@@ -55,8 +55,8 @@ export const contentDates: {
       "hash": "312a30a17fa3c824"
     },
     "/storyboards/clay-monday": {
-      "date": "2026-10-06",
-      "hash": "f3be5ece1f00f4af"
+      "date": "2026-12-28",
+      "hash": "90e13d85664d697a"
     },
     "/storyboards/clockwork-heart": {
       "date": "2026-10-06",

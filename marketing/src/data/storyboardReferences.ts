@@ -4,7 +4,7 @@ import type { Locale } from "@/i18n/routes";
  * The reference images a film was rendered from, by storyboard slug. A board
  * listed here gets a references section on its page, and its stills are
  * described as frames of the film instead of keyframes. List only images the
- * video model received. They are 1600x900 JPEGs in
+ * video model received. They are 16:9 JPEGs in
  * public/storyboards/<slug>/references/.
  */
 
@@ -27,6 +27,26 @@ export interface StoryboardReference extends ReferenceText {
 }
 
 const REFERENCES: Readonly<Record<string, readonly ReferenceEntry[]>> = {
+  "clay-monday": [
+    {
+      image: "/storyboards/clay-monday/references/pip.jpg",
+      text: {
+        en: { title: "Pip and his mug", use: "Pip’s orange curls, blue pyjamas and yellow mug." },
+        zh: { title: "皮普和杯子", use: "皮普的橙色卷发、蓝色睡衣和黄色马克杯。" },
+        ja: { title: "ピップとマグカップ", use: "オレンジ色の巻き毛と青いパジャマ、黄色いマグカップ。" },
+        ko: { title: "핍과 머그잔", use: "핍의 주황색 곱슬머리와 파란 잠옷, 노란 머그잔." }
+      }
+    },
+    {
+      image: "/storyboards/clay-monday/references/bedroom.jpg",
+      text: {
+        en: { title: "The bedroom", use: "The wooden bed, the bedside table and the morning light through the round window." },
+        zh: { title: "卧室", use: "木床、床头柜和透过圆窗的晨光。" },
+        ja: { title: "寝室", use: "木のベッドとサイドテーブル、丸窓から差し込む朝の光。" },
+        ko: { title: "침실", use: "나무 침대와 협탁, 둥근 창으로 들어오는 아침 햇살." }
+      }
+    }
+  ],
   "bowl-time": [
     {
       image: "/storyboards/bowl-time/references/dog.jpg",

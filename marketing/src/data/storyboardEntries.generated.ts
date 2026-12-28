@@ -193,8 +193,8 @@ export const storyboardEntries = [
     "slug": "clay-monday",
     "route": "/storyboards/clay-monday",
     "title": "Clay Monday",
-    "description": "A claymation character drags himself out of bed and makes coffee.",
-    "brief": "A claymation character drags himself out of bed and makes coffee. The stop-motion look forgives imperfect motion and stays consistent.",
+    "description": "Pip is melting faster than he can reach his morning coffee.",
+    "brief": "Pip has to reach his coffee before he melts into a puddle. Let the drawer catch the mug. Hold on his eyes as a single drop forms on the rim.",
     "style": "Stop-motion claymation, visible thumbprints, slightly choppy 12 fps feel. Soft warm morning light through the round window.",
     "tags": [
       "animation",
@@ -206,7 +206,7 @@ export const storyboardEntries = [
     "plannedSeconds": 15,
     "bundle": "clay-monday.storyboard.json",
     "video": {
-      "src": "https://media.nodetool.ai/showcase/storyboards/clay-monday/clay-monday.mp4",
+      "src": "https://media.nodetool.ai/showcase/storyboards/clay-monday/clay-monday.mp4?v=5",
       "poster": {
         "src": "/storyboards/clay-monday/poster.jpg",
         "width": 1280,
@@ -214,70 +214,70 @@ export const storyboardEntries = [
       },
       "width": 1280,
       "height": 720,
-      "duration": 15.02
+      "duration": 15.05
     },
     "shots": [
       {
         "number": 1,
-        "title": "Alarm",
-        "action": "Pip asleep in bed under a felt cover; a round alarm clock on the nightstand.",
+        "title": "Wake up",
+        "action": "Pip climbs out of bed. His feet stick to the floor.",
         "framing": "Wide shot",
         "movement": "Static",
         "seconds": 3,
         "image": {
-          "src": "/storyboards/clay-monday/alarm.jpg",
+          "src": "/storyboards/clay-monday/wake-up.jpg",
           "width": 1280,
           "height": 720
         }
       },
       {
         "number": 2,
-        "title": "Out of bed",
-        "action": "Pip flopped face down on the floor beside the bed.",
+        "title": "Out of reach",
+        "action": "Pip stretches toward the yellow mug. His face starts to sag.",
         "framing": "Medium shot",
         "movement": "Static",
         "seconds": 3,
         "image": {
-          "src": "/storyboards/clay-monday/out-of-bed.jpg",
+          "src": "/storyboards/clay-monday/out-of-reach.jpg",
           "width": 1280,
           "height": 720
         }
       },
       {
         "number": 3,
-        "title": "The kettle",
-        "action": "Pip shuffling to a tiny kettle on the counter.",
-        "framing": "Medium shot",
-        "movement": "Pan right",
+        "title": "Meltdown",
+        "action": "Pip bumps the bedside table and melts into a puddle. A drawer slides out and catches the mug.",
+        "framing": "Wide shot",
+        "movement": "Static",
         "seconds": 3,
         "image": {
-          "src": "/storyboards/clay-monday/the-kettle.jpg",
+          "src": "/storyboards/clay-monday/meltdown.jpg",
           "width": 1280,
           "height": 720
         }
       },
       {
         "number": 4,
-        "title": "The pour",
-        "action": "Coffee pouring into a yellow mug, sculpted clay steam.",
+        "title": "One drop",
+        "action": "Pip watches a drop of coffee fall from the rim and land between his eyes.",
         "framing": "Close up",
         "movement": "Static",
         "seconds": 3,
         "image": {
-          "src": "/storyboards/clay-monday/the-pour.jpg",
+          "src": "/storyboards/clay-monday/one-drop.jpg",
           "width": 1280,
           "height": 720
         }
       },
       {
         "number": 5,
-        "title": "First sip",
-        "action": "Pip sipping from the yellow mug.",
-        "framing": "Close up",
-        "movement": "Push in",
+        "title": "Wide awake",
+        "action": "Pip springs back into shape and straightens his collar. One orange curl pops up.",
+        "framing": "Medium shot",
+        "movement": "Static",
         "seconds": 3,
         "image": {
-          "src": "/storyboards/clay-monday/first-sip.jpg",
+          "src": "/storyboards/clay-monday/wide-awake.jpg",
           "width": 1280,
           "height": 720
         }
