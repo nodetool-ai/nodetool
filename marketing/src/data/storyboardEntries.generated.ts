@@ -20,7 +20,7 @@ export const storyboardEntries = [
     "plannedSeconds": 23.46,
     "bundle": "bowl-time.storyboard.json",
     "video": {
-      "src": "https://media.nodetool.ai/showcase/storyboards/bowl-time/bowl-time.mp4",
+      "src": "https://media.nodetool.ai/showcase/storyboards/bowl-time/bowl-time.mp4?v=5",
       "poster": {
         "src": "/storyboards/bowl-time/poster.jpg",
         "width": 1280,
