@@ -1,5 +1,6 @@
 #include "aiassist/CandidatePreview.h"
 #include "model/DocumentFields.h"
+#include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
 #include "server/SessionRpc.h"
 #include "assets/librarypreview/PreviewDuration.h"
@@ -102,8 +103,10 @@ bool CandidatePreview::previewUrl(const QUrl& url, const QString& mediaType, dou
 }
 bool CandidatePreview::start(const PendingPreview& request) {
     const auto& [assetId, localPath, mediaType, durationMs] = request;
-    // A local file needs no server.
-    const auto target = localPath.isEmpty() ? nt::server::serverSaveTarget() : decltype(nt::server::serverSaveTarget()){};
+    // A local file needs no server; a local/daemon timeline uses activeTimelineHost().
+    const auto target = localPath.isEmpty()
+        ? nt::server::generationTarget(m_timeline ? m_timeline->timeline().document().idOr() : QString())
+        : std::optional<nt::server::SaveTarget>{};
     if (!m_timeline || (localPath.isEmpty() && !target) ||
         (mediaType != "image" && mediaType != "video" && mediaType != "audio") ||
         !std::isfinite(durationMs) || durationMs < 0) { return false; }
@@ -122,9 +125,9 @@ bool CandidatePreview::start(const PendingPreview& request) {
     const auto protectionGeneration = protection->generation();
     auto* worker = QThread::create([self, model, generation, serial, target, protection, protectionGeneration, assetId, localPath, mediaType, durationMs]() {
         const bool local = !localPath.isEmpty();
-        std::optional<nt::server::SessionRpcClient> client;
+        std::optional<nt::server::TargetClient> client;
         if (!local) {
-            client.emplace(target->server, target->token, 10000);
+            client.emplace(*target, 10000);
             client->setExpectedInstance(target->expectedInstance);
         }
         const auto result = local ? nt::server::RpcResult{} : client->getAsset(assetId);
@@ -139,7 +142,7 @@ bool CandidatePreview::start(const PendingPreview& request) {
         if (local) {
             media = localMedia(localPath, clip);
         } else if (result.ok() && !QThread::currentThread()->isInterruptionRequested()) {
-            media = nt::assets::resolveDroppedMedia(*client, asset, clip, *protection, protectionGeneration);
+            media = nt::server::resolveTargetMedia(*client, asset, clip, *protection, protectionGeneration);
         }
         const auto path = mediaType == "audio" ? media.audioPath : media.mediaPath;
         if (QThread::currentThread()->isInterruptionRequested()) { return; }
@@ -167,7 +170,9 @@ bool CandidatePreview::start(const PendingPreview& request) {
         QMetaObject::invokeMethod(self, [self, model, generation, serial, raw, media, audioClip, result, local, mediaType, resolvedDuration, readable = facts.readable]() {
             if (!self || self->m_serial != serial || self->m_timeline != model || !model || model->documentGeneration() != generation) { return; }
             const auto path = mediaType == "audio" ? media.audioPath : media.mediaPath;
-            if (!readable || resolvedDuration <= 0 || (!local && !result.ok()) || path.empty() || !QFileInfo::exists(QString::fromStdString(path))) { self->m_error = "Media could not be loaded. Retry the preview."; emit self->changed(); return; }
+            const bool hasLease = mediaType == "audio" ? (media.media.audio != nullptr) : (media.media.picture != nullptr);
+            if (!readable || resolvedDuration <= 0 || (!local && !result.ok()) || path.empty() ||
+                (!hasLease && !QFileInfo::exists(QString::fromStdString(path)))) { self->m_error = "Media could not be loaded. Retry the preview."; emit self->changed(); return; }
             const auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
             if (!parsed.timeline) { self->m_error = parsed.error; emit self->changed(); return; }
             self->m_preview->setTimeline(*parsed.timeline);

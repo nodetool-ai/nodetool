@@ -11,9 +11,16 @@ Item {
     property var timeline: null
     property string assetId: ""
     property real durationMs: 0
+    property bool autoPlay: false
+    readonly property bool ready: review.ready
     readonly property bool busy: review.busy
     readonly property string error: review.error
     function togglePlay() { if (review.ready) review.togglePlay() }
+    function setPlaying(shouldPlay) {
+        if (!review.ready) return
+        if (shouldPlay && !review.previewClock.playing) review.togglePlay()
+        else if (!shouldPlay && review.previewClock.playing) review.togglePlay()
+    }
 
     onAssetIdChanged: load()
     Component.onCompleted: load()
@@ -27,6 +34,11 @@ Item {
         id: review
         timeline: player.timeline
         audioMode: "system"
+        onChanged: {
+            if (player.autoPlay && review.ready && !review.previewClock.playing) {
+                review.togglePlay()
+            }
+        }
     }
     FrameAnimation {
         running: review.previewClock.playing

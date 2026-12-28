@@ -972,7 +972,8 @@ Item {
                                     implicitHeight: shotCard.implicitHeight
                                     transform: slotGlide.shift
                                     GridGlide { id: slotGlide; target: slot; active: shotReflow.active }
-                                    readonly property bool fresh: board.firstShow(slot.modelData.id)
+                                    property bool fresh: false
+                                    Component.onCompleted: fresh = board.firstShow(slot.modelData.id)
                                     HoverHandler { id: slotHover }
                                     ShotCard {
                                         id: shotCard

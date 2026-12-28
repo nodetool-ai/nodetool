@@ -282,6 +282,9 @@ Item {
         if (playing) {
             _lastTickMs = Date.now()
         }
+        if (clipLoader.item && typeof clipLoader.item.setPlaying === "function") {
+            clipLoader.item.setPlaying(playing)
+        }
     }
 
     onVisibleChanged: {
@@ -375,6 +378,8 @@ Item {
                 anchors.centerIn: parent
                 readonly property real fitW: Math.min(parent.width, parent.height * root.aspectRatio)
                 readonly property real fitH: fitW / root.aspectRatio
+                readonly property bool clipReady: clipLoader.active && !!clipLoader.item
+                    && (clipLoader.item.ready === undefined || clipLoader.item.ready === true)
                 width: Math.max(0, fitW)
                 height: Math.max(0, fitH)
 
@@ -384,7 +389,7 @@ Item {
                     objectName: "cutPreviewStillImage"
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectFit
-                    visible: (!clipLoader.active || !clipLoader.item) && source !== "" && status !== Image.Error
+                    visible: !frameBox.clipReady && source !== "" && status !== Image.Error
                     source: {
                         if (!root.mediaBrowser) {
                             return ""
@@ -409,8 +414,15 @@ Item {
                     onLoaded: {
                         item.durationMs = Qt.binding(() => root._currentClipDurationMs)
                         item.assetId = Qt.binding(() => root._currentClipAssetId)
-                        if (root.playing && typeof item.togglePlay === "function") {
-                            item.togglePlay()
+                        if (item.autoPlay !== undefined) {
+                            item.autoPlay = Qt.binding(() => root.playing)
+                        }
+                        if (root.playing) {
+                            if (typeof item.setPlaying === "function") {
+                                item.setPlaying(true)
+                            } else if (typeof item.togglePlay === "function") {
+                                item.togglePlay()
+                            }
                         }
                     }
                 }

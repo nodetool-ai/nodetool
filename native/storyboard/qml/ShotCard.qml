@@ -379,11 +379,13 @@ Rectangle {
                         }
                     }
                     Item {
+                        id: timelineDragHandle
                         objectName: "shotCardTimelineDrag_" + card.shot.id
                         visible: card.canPlaceOnTimeline
                         anchors.verticalCenter: parent.verticalCenter
                         width: Ui.Metrics.compact
                         height: Ui.Metrics.compact
+                        HoverHandler { id: timelineDragHover }
                         Ui.Icon {
                             anchors.centerIn: parent
                             name: "timeline"
@@ -427,7 +429,7 @@ Rectangle {
                                 }
                             }
                         }
-                        Ui.Tooltip { trigger: parent; visible: parent.visible && hover.hovered; text: "Drag shot onto timeline" }
+                        Ui.Tooltip { trigger: timelineDragHandle; visible: timelineDragHandle.visible && timelineDragHover.hovered; text: "Drag shot onto timeline" }
                     }
                     Ui.ToolbarIconButton {
                         objectName: "shotCardPlace_" + card.shot.id
