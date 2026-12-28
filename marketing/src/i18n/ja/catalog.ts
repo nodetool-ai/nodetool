@@ -18,7 +18,7 @@ export const JA_STORYBOARD_CATEGORIES: Record<StoryboardCategory, Line> = {
 };
 
 export const JA_STORYBOARDS: Record<string, Line> = {
-  "bowl-time": { title: "ごはんの時間", body: "フードが器に落ちる音を聞いた犬。家じゅうがそれに気づきます。" },
+  "bowl-time": { title: "ごはんの時間", body: "年老いたゴールデンレトリバーが、夕飯を盗み食いする猫を見つけます。足では負けても、猫の行き先ならわかります。" },
   "clay-monday": { title: "クレイな月曜日", body: "粘土アニメのキャラクターが、ベッドから這い出してコーヒーを淹れます。" },
   "clockwork-heart": { title: "ぜんまいの心臓", body: "真鍮の機械仕掛けの心臓が鼓動し始めるまでを、マクロで追います。" },
   "cold-brew-pour": { title: "コールドブリューを注ぐ", body: "ゆっくり注ぐ一杯と、最初のひと口の冷たさで見せるアイスコールドブリューの広告。" },
