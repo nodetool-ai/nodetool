@@ -9772,6 +9772,10 @@
           "button": "Zdobądź klucz API Kunavo",
           "tooltip": "Przejdź do platformy Kunavo, aby uzyskać klucz API"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "Zdobądź klucz API TrustedRouter",
+          "tooltip": "Przejdź do platformy TrustedRouter, aby uzyskać klucz API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Uzyskaj klucz trasy API",
           "tooltip": "Przejdź do strony kluczy API Route API"

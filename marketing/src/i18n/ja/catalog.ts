@@ -29,7 +29,7 @@ export const JA_STORYBOARDS: Record<string, Line> = {
   "dust-ballet": { title: "ほこりのバレエ", body: "屋根の穴から光が差す廃劇場で、ダンサーがひとり踊ります。" },
   "fox-in-snow": { title: "雪の中のキツネ", body: "雪の下のネズミの音を聞いたアカギツネが、頭から飛び込みます。" },
   "ink-dragon": { title: "墨の龍", body: "水に落とした一滴の黒い墨が、水墨画の龍に広がります。" },
-  "mars-greenhouse": { title: "火星の温室", body: "宇宙飛行士が、火星の温室で熟し始めた最初のトマトを見つけます。" },
+  "mars-greenhouse": { title: "火星の嵐", body: "砂嵐が火星の住まいを引き裂き、残された空気は数秒分。女性が自力で生き延びます。" },
   "morning-syrup": { title: "朝のシロップ", body: "メープルシロップを一度完璧に注ぐ、パンケーキの広告。" },
   "mountain-pass-drift": { title: "峠のドリフト", body: "夜、霧の中をヘッドライトが切り裂き、一台の車がヘアピンをドリフトします。" },
   "movement-in-gold": { title: "金色のムーブメント", body: "歯車から手首まで、高級腕時計を生きた機構として見せます。" },

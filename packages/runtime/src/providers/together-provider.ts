@@ -1,4 +1,5 @@
 import { safeFetch } from "./safe-url.js";
+import { downloadWithRetry, fetchWithRetry } from "./http-transport.js";
 import {
   postTogetherJson,
   togetherImage,
@@ -711,9 +712,10 @@ export class TogetherProvider extends OpenAICompatProvider {
 
       await abortableSleep(intervalMs, signal);
 
-      const statusResponse = await this._togetherFetch(
+      const statusResponse = await fetchWithRetry(
         `https://api.together.xyz/v2/videos/${jobId}`,
-        { headers: { Authorization: `Bearer ${this.apiKey}` }, signal }
+        { headers: { Authorization: `Bearer ${this.apiKey}` }, signal },
+        { fetchImpl: this._togetherFetch }
       );
 
       if (!statusResponse.ok) {
@@ -754,14 +756,12 @@ export class TogetherProvider extends OpenAICompatProvider {
       throw new Error(`Together ${label} failed: ${reason}`);
     }
 
-    const videoResponse = await this._togetherFetch(videoUrl, { signal });
-    if (!videoResponse.ok) {
-      throw new Error(
-        `Failed to download Together video: ${videoResponse.status}`
-      );
+    const { response, bytes } = await downloadWithRetry(videoUrl, { signal }, this._togetherFetch);
+    if (!response.ok) {
+      throw new Error(`Failed to download Together video: ${response.status}`);
     }
 
-    return new Uint8Array(await videoResponse.arrayBuffer());
+    return bytes;
   }
 
   /**

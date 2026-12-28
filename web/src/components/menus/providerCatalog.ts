@@ -859,6 +859,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://kunavo.com/docs/chat"
   },
   {
+    key: "TRUSTEDROUTER_API_KEY",
+    providerId: PROVIDER_IDS.TRUSTEDROUTER,
+    name: "TrustedRouter",
+    description: "Open and commercial chat models on one key through an OpenAI-compatible router.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://trustedrouter.com/docs?utm_source=nodetool"
+  },
+  {
     key: "SERPAPI_API_KEY",
     name: "SerpAPI",
     description: "Web search via SerpAPI.",

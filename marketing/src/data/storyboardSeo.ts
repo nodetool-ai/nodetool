@@ -19,7 +19,7 @@ export const STORYBOARD_SEO_KIND: Readonly<Record<string, string>> = {
   "dust-ballet": "dance film",
   "fox-in-snow": "wildlife film",
   "ink-dragon": "ink animation",
-  "mars-greenhouse": "sci-fi short",
+  "mars-greenhouse": "sci-fi survival",
   "morning-syrup": "pancake ad",
   "mountain-pass-drift": "drift scene",
   "movement-in-gold": "luxury watch ad",

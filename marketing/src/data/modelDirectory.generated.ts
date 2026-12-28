@@ -1255,6 +1255,26 @@ export const canonicalModels: CanonicalModel[] = [
     "kind": "video"
   },
   {
+    "canonical": "magi-2",
+    "name": "MAGI-2",
+    "creator": "Sand.ai",
+    "tasks": [
+      "image_to_video",
+      "text_to_video"
+    ],
+    "routes": [
+      {
+        "provider": "fal_ai",
+        "id": "sand-ai/magi-2/image-to-video"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "sand-ai/magi-2/text-to-video"
+      }
+    ],
+    "kind": "video"
+  },
+  {
     "canonical": "mai-image-2-5",
     "name": "MAI-Image-2.5",
     "creator": "Microsoft AI",
@@ -1425,6 +1445,26 @@ export const canonicalModels: CanonicalModel[] = [
       {
         "provider": "fal_ai",
         "id": "meta/muse-image/text-to-image"
+      }
+    ],
+    "kind": "image"
+  },
+  {
+    "canonical": "muse-image-2.0",
+    "name": "Muse Image 2",
+    "creator": "Meta",
+    "tasks": [
+      "image_to_image",
+      "text_to_image"
+    ],
+    "routes": [
+      {
+        "provider": "fal_ai",
+        "id": "meta/muse-image-2"
+      },
+      {
+        "provider": "fal_ai",
+        "id": "meta/muse-image-2/edit"
       }
     ],
     "kind": "image"
@@ -3457,7 +3497,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "image",
-    "total": 1138,
+    "total": 1136,
     "providers": [
       {
         "provider": "fal_ai",
@@ -5261,12 +5301,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "luma/agent/uni-1/v1/text-to-image"
-          },
-          {
-            "id": "meta/muse-image-2"
-          },
-          {
-            "id": "meta/muse-image-2/edit"
           },
           {
             "id": "nvidia/cosmos-3-super/text-to-image"
@@ -7199,7 +7233,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "video",
-    "total": 1169,
+    "total": 1167,
     "providers": [
       {
         "provider": "fal_ai",
@@ -9203,13 +9237,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
             "id": "pixverse/music-video/vibemv"
           },
           {
-            "id": "sand-ai/magi-2/image-to-video"
-          },
-          {
             "id": "sand-ai/magi-2/reference-to-video"
-          },
-          {
-            "id": "sand-ai/magi-2/text-to-video"
           },
           {
             "id": "sonilo/v1.1/video-to-video-music"

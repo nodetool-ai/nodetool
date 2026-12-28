@@ -56,6 +56,7 @@ One key reaches models from many companies.
 | [Atlara](#atlara) | ✅ | | | | | | |
 | [bf16.ai](#bf16ai) | ✅ | | | | | | |
 | [Kunavo](#kunavo) | ✅ | | | | | | |
+| [TrustedRouter](#trustedrouter) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -183,9 +184,9 @@ Mistral runs chat models (Mistral, Mixtral) plus one embedding model, `mistral-e
 
 Alibaba Cloud Model Studio serves the Qwen chat models, including the Qwen3-VL vision line, with streaming and tool calling. The same key generates media: Wan video, Qwen-Image and Wan image generation, and `qwen3-tts-flash` speech. Cloud only, keyed by `DASHSCOPE_API_KEY`. Get a key at [Model Studio](https://modelstudio.console.alibabacloud.com/). Keys belong to one region, and a key from the Beijing region needs `DASHSCOPE_REGION` set to `china`. Not every model is offered in every region. See [Regional endpoints](developer/providers/index.md#regional-endpoints).
 
-#### Singapore Token Plan
+#### Token Plan
 
-Select **Alibaba Cloud** and set `DASHSCOPE_API_KEY` to the key for your plan. Set `DASHSCOPE_BASE_URL` to `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`. This endpoint selects **HappyWan** (`happywan`) and **Wan 3.0 Video** (`wan3.0-video`) in both video pickers. Availability depends on your plan. Other endpoints keep the existing Wan catalog.
+Select **Alibaba Cloud** and set `DASHSCOPE_API_KEY` to the key for your plan. Set `DASHSCOPE_BASE_URL` to `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1` (Singapore) or `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` (Beijing). These endpoints select **HappyWan** (`happywan`) and **Wan 3.0 Video** (`wan3.0-video`) in both video pickers. Availability depends on your plan. Other endpoints keep the existing Wan catalog.
 
 If a custom OpenAI-compatible endpoint lists an image model but returns an empty HTTP 404 when you generate a still, check the request path. Chat and model discovery use the compatible endpoint. The Alibaba Cloud provider sends image requests to `/api/v1/services/aigc/multimodal-generation/generation` and video jobs to `/api/v1/services/aigc/video-generation/video-synthesis` on the same host. For an existing storyboard, reselect the model under **Alibaba Cloud** so the shot uses the native provider.
 
@@ -268,6 +269,10 @@ bf16.ai is an OpenAI-compatible API at `https://api.bf16.ai/v1` serving uncensor
 ### Kunavo
 
 Use Claude and GPT chat models with [Kunavo](https://kunavo.com/docs/chat). Create an [API key](https://kunavo.com/app/keys) and set `KUNAVO_API_KEY`. NodeTool lists chat models from `https://api.kunavo.com/v1/models` and sends requests to `/v1/chat/completions`. The model picker excludes image, video and audio routes.
+
+### TrustedRouter
+
+TrustedRouter is an OpenAI-compatible router for open and commercial chat models (Claude, GPT, Gemini, Grok, DeepSeek, Qwen, Kimi, GLM, and others) on one key. The picker lists the chat models from its [public model list](https://api.trustedrouter.com/v1/models). Text only here. Cloud only, keyed by `TRUSTEDROUTER_API_KEY`. Requests send `X-Title: NodeTool`. Get a key at [TrustedRouter](https://trustedrouter.com/console/api-keys?utm_source=nodetool). See the [TrustedRouter docs](https://trustedrouter.com/docs?utm_source=nodetool).
 
 ### Evolink
 

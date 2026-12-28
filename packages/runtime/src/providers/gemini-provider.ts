@@ -6,6 +6,7 @@ import { sniffAudioMime, sniffAudioMimeOrNull } from "./audio-mime.js";
 import { sniffVideoMime } from "./video-mime.js";
 import { detectImageMime } from "./image-mime.js";
 import { safeFetch } from "./safe-url.js";
+import { downloadWithRetry, fetchWithRetry } from "./http-transport.js";
 import {
   ContentFilterRefusal,
   isContentFilterRefusal
@@ -1083,13 +1084,18 @@ export class GeminiProvider extends BaseProvider {
     });
   }
 
-  /** The current state of a long-running video operation started with {@link postModel}. */
+  /**
+   * The current state of a long-running video operation started with {@link postModel}.
+   * Reading it is free of side effects, so a transient error is retried.
+   */
   getVideoOperation(
     model: string,
     operationName: string,
     signal?: AbortSignal
   ): Promise<Response> {
-    return this.fetchVideoOperation(model, operationName, signal);
+    return fetchWithRetry(operationName, { signal }, {
+      fetchImpl: () => this.fetchVideoOperation(model, operationName, signal)
+    });
   }
 
   /** Headers for downloading a media URI, when this API serves it. */
@@ -2949,7 +2955,7 @@ export class GeminiProvider extends BaseProvider {
       if (!current.name) {
         throw new Error("No operation name for polling");
       }
-      const pollResp = await this.fetchVideoOperation(
+      const pollResp = await this.getVideoOperation(
         modelId,
         current.name,
         signal
@@ -2988,11 +2994,15 @@ export class GeminiProvider extends BaseProvider {
     const headers = this.isApiHost(hostname)
       ? await this.authHeaders()
       : undefined;
-    const response = await safeFetch(uri, { headers, signal }, 5, this._fetch);
+    const { response, bytes } = await downloadWithRetry(
+      uri,
+      { headers, signal },
+      (input, init) => safeFetch(String(input), init, 5, this._fetch)
+    );
     if (!response.ok) {
       throw new Error(`Gemini media download failed: ${response.status}`);
     }
-    return new Uint8Array(await response.arrayBuffer());
+    return bytes;
   }
 
   /**

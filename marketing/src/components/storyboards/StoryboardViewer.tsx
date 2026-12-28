@@ -212,7 +212,7 @@ export default function StoryboardViewer({
               <span className="text-amber-300">
                 {formatTimecode(starts[index])}
               </span>
-              <span>{fmt(labels.seconds, { n: shot.seconds })}</span>
+              <span>{fmt(labels.seconds, { n: Math.round(shot.seconds) })}</span>
             </p>
             <h3 className="mt-2 text-xl font-semibold tracking-tight text-white md:text-2xl">
               {shot.title}
@@ -298,7 +298,7 @@ export default function StoryboardViewer({
           {labels.heading}
         </h2>
         <p className="mt-3 max-w-2xl text-slate-400">
-          {fmt(labels.summary, { shots: board.shots.length, seconds: board.plannedSeconds })}
+          {fmt(labels.summary, { shots: board.shots.length, seconds: Math.round(board.plannedSeconds) })}
         </p>
         <div className="mt-12">{panels}</div>
       </section>

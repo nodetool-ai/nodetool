@@ -21,6 +21,7 @@ const CLOUD = [
   "atlara",
   "bf16",
   "kunavo",
+  "trustedrouter",
   "fal_ai",
   "kie",
   "replicate",

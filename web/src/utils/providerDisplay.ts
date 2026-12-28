@@ -126,6 +126,7 @@ const PROVIDER_ALIAS_NAMES: Record<string, string> = {
   standardcompute: "Standard Compute",
   uberllm: "MartLLM",
   bf16: "bf16.ai",
+  trustedrouter: "TrustedRouter",
   cheaperinference: "Cheaper Inference",
   atlascloud: "AtlasCloud",
   comfy_cloud: "Comfy Cloud",
@@ -302,7 +303,8 @@ const PROVIDER_URLS: Record<string, string> = {
   hunyuan3d_3_0: "https://github.com/Tencent/Hunyuan3D",
   google_flow: "https://flow.google.com",
   suno: "https://suno.com",
-  bf16: "https://bf16.ai"
+  bf16: "https://bf16.ai",
+  trustedrouter: "https://trustedrouter.com/?utm_source=nodetool"
 };
 
 /** Returns an external URL for a given provider name when known; otherwise null. */
