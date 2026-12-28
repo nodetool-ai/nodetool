@@ -1771,7 +1771,7 @@ void TimelineModel::registerMedia(const nt::Clip& incoming) {
             mergedPrimary.audioLoadError = audio.error;
             mergedPrimary.audioRequestGeneration = audio.generation;
 
-            if (hasIncomingOriginal && !(pictureStale && audioStale)) {
+            if (hasIncomingOriginal && !pictureStale && !audioStale) {
                 mergedPrimary.originalPicture = incoming.originalMediaPath;
                 mergedPrimary.leases.original = incoming.media.original;
             } else if (!partialUpdate ||
