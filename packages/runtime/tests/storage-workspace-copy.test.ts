@@ -16,8 +16,9 @@ function storeWithCopy(answer: "copied" | "null") {
     return bytes ? inner.store(toKey, bytes) : null;
   });
   const retrieve = vi.spyOn(inner, "retrieve");
+  const storeIfAbsent = vi.spyOn(inner, "storeIfAbsent");
   Object.assign(inner, { copy });
-  return { inner, copy, retrieve };
+  return { inner, copy, retrieve, storeIfAbsent };
 }
 
 describe("workspace copy on an object store", () => {
@@ -64,14 +65,39 @@ describe("workspace copy on an object store", () => {
     expect(copy).not.toHaveBeenCalled();
   });
 
-  it("moves a directory with every file copied inside the store", async () => {
-    const { inner, copy } = storeWithCopy("copied");
+  it("moves a single file inside the store and reads no bytes", async () => {
+    const { inner, copy, retrieve } = storeWithCopy("copied");
+    const workspace = createWorkspace(inner);
+    await workspace.write("a/clip.mp4", new Uint8Array([1, 2, 3]));
+    retrieve.mockClear();
+
+    await workspace.move("a/clip.mp4", "b/clip.mp4");
+
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(copy).toHaveBeenCalledWith(
+      inner.uriForKey("a/clip.mp4"),
+      "b/clip.mp4"
+    );
+    expect(await workspace.exists("a/clip.mp4")).toBe(false);
+    expect(await workspace.read("b/clip.mp4")).toEqual(
+      new Uint8Array([1, 2, 3])
+    );
+    // Only the check above read the moved file.
+    expect(retrieve).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves a directory via exclusive storeIfAbsent rather than unconditional copy", async () => {
+    const { inner, copy, storeIfAbsent } = storeWithCopy("copied");
     const workspace = createWorkspace(inner);
     for (let i = 0; i < 6; i += 1) {
       await workspace.write(`Shots/s${i}.mp4`, new Uint8Array([i]));
     }
+    storeIfAbsent.mockClear();
+
     await workspace.move("Shots", "Takes");
-    expect(copy).toHaveBeenCalledTimes(6);
+
+    expect(copy).not.toHaveBeenCalled();
+    expect(storeIfAbsent).toHaveBeenCalledTimes(6);
     expect(await workspace.exists("Shots/s0.mp4")).toBe(false);
     expect(await workspace.read("Takes/s5.mp4")).toEqual(new Uint8Array([5]));
   });
