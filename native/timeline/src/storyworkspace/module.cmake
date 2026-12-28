@@ -5,6 +5,7 @@ function(nt_storyworkspace_tests)
         src/aiassist/AssistController.h src/aiassist/AssistController.cpp src/aiassist/AssistEdits.cpp
         src/aiassist/ScriptVoicing.h src/aiassist/ScriptVoicing.cpp
         src/aiassist/CandidatePreview.h src/aiassist/CandidatePreview.cpp
+        src/aiassist/ProductionReview.h src/aiassist/ProductionReview.cpp
         src/aiassist/ShotWorkflow.h src/aiassist/ShotWorkflow.cpp
         src/model/TimelineModel.h src/model/TimelineModel.cpp
         src/audio/automation/AutomationRecorder.h

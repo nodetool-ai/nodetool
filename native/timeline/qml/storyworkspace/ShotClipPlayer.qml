@@ -23,7 +23,6 @@ Item {
         else if (!shouldPlay && review.previewClock.playing) review.togglePlay()
     }
 
-    onTimelineChanged: load()
     onAssetIdChanged: load()
     Component.onCompleted: load()
     Component.onDestruction: review.close()

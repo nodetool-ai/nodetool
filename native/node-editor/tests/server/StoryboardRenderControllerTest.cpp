@@ -177,12 +177,14 @@ private slots:
         QWebSocketServer wsServer(QStringLiteral("storyboard-test"), QWebSocketServer::NonSecureMode);
         QVERIFY(wsServer.listen(QHostAddress::LocalHost));
         QList<QJsonObject> receivedCommands;
-        connect(&wsServer, &QWebSocketServer::newConnection, this, [&] {
-            auto *peer = wsServer.nextPendingConnection();
-            peer->setParent(&wsServer);
-            connect(peer, &QWebSocket::textMessageReceived, this, [peer, &receivedCommands](const QString &msg) {
+        auto *receivedCommandsPtr = &receivedCommands;
+        auto *wsServerPtr = &wsServer;
+        connect(&wsServer, &QWebSocketServer::newConnection, &wsServer, [wsServerPtr, receivedCommandsPtr] {
+            auto *peer = wsServerPtr->nextPendingConnection();
+            peer->setParent(wsServerPtr);
+            connect(peer, &QWebSocket::textMessageReceived, peer, [peer, receivedCommandsPtr](const QString &msg) {
                 const auto obj = QJsonDocument::fromJson(msg.toUtf8()).object();
-                receivedCommands.append(obj);
+                receivedCommandsPtr->append(obj);
                 const QString cmd = obj.value(QStringLiteral("command")).toString();
                 if (cmd == QLatin1String("set_mode")) {
                     peer->sendTextMessage(QStringLiteral(R"({"message":"Mode set to text"})"));
@@ -242,21 +244,24 @@ private slots:
         QVERIFY(wsServer.listen(QHostAddress::LocalHost));
         QString generatedReqId;
         bool droppedOnce = false;
-        connect(&wsServer, &QWebSocketServer::newConnection, this, [&] {
-            auto *peer = wsServer.nextPendingConnection();
-            peer->setParent(&wsServer);
-            connect(peer, &QWebSocket::textMessageReceived, this, [peer, &generatedReqId, &droppedOnce](const QString &msg) {
+        auto *generatedReqIdPtr = &generatedReqId;
+        auto *droppedOncePtr = &droppedOnce;
+        auto *wsServerPtr = &wsServer;
+        connect(&wsServer, &QWebSocketServer::newConnection, &wsServer, [wsServerPtr, generatedReqIdPtr, droppedOncePtr] {
+            auto *peer = wsServerPtr->nextPendingConnection();
+            peer->setParent(wsServerPtr);
+            connect(peer, &QWebSocket::textMessageReceived, peer, [peer, generatedReqIdPtr, droppedOncePtr](const QString &msg) {
                 const auto obj = QJsonDocument::fromJson(msg.toUtf8()).object();
                 const QString cmd = obj.value(QStringLiteral("command")).toString();
                 if (cmd == QLatin1String("set_mode")) {
                     peer->sendTextMessage(QStringLiteral(R"({"message":"Mode set to text"})"));
                 } else if (cmd == QLatin1String("generate_media")) {
-                    generatedReqId = obj.value(QStringLiteral("request_id")).toString();
+                    *generatedReqIdPtr = obj.value(QStringLiteral("request_id")).toString();
                     // Verify keyframe source_asset_id was included in the image_to_video request.
                     QCOMPARE(obj.value(QStringLiteral("data")).toObject().value(QStringLiteral("source_asset_id")).toString(),
                              QStringLiteral("still-v1"));
-                    if (!droppedOnce) {
-                        droppedOnce = true;
+                    if (!*droppedOncePtr) {
+                        *droppedOncePtr = true;
                         peer->close();
                     }
                 } else if (cmd == QLatin1String("lookup_generations")) {
@@ -267,7 +272,7 @@ private slots:
                         {QStringLiteral("result"),
                          QJsonObject{{QStringLiteral("generations"),
                                       QJsonArray{QJsonObject{
-                                          {QStringLiteral("request_id"), generatedReqId},
+                                          {QStringLiteral("request_id"), *generatedReqIdPtr},
                                           {QStringLiteral("status"), QStringLiteral("completed")},
                                           {QStringLiteral("asset_ids"), QJsonArray{QStringLiteral("clip-generated-1")}},
                                       }}}}},
@@ -317,20 +322,23 @@ private slots:
         QVERIFY(wsServer.listen(QHostAddress::LocalHost));
         QString startedReqId;
         QString cancelledReqId;
-        connect(&wsServer, &QWebSocketServer::newConnection, this, [&] {
-            auto *peer = wsServer.nextPendingConnection();
-            peer->setParent(&wsServer);
-            connect(peer, &QWebSocket::textMessageReceived, this, [peer, &startedReqId, &cancelledReqId](const QString &msg) {
+        auto *startedReqIdPtr = &startedReqId;
+        auto *cancelledReqIdPtr = &cancelledReqId;
+        auto *wsServerPtr = &wsServer;
+        connect(&wsServer, &QWebSocketServer::newConnection, &wsServer, [wsServerPtr, startedReqIdPtr, cancelledReqIdPtr] {
+            auto *peer = wsServerPtr->nextPendingConnection();
+            peer->setParent(wsServerPtr);
+            connect(peer, &QWebSocket::textMessageReceived, peer, [peer, startedReqIdPtr, cancelledReqIdPtr](const QString &msg) {
                 const auto obj = QJsonDocument::fromJson(msg.toUtf8()).object();
                 const QString cmd = obj.value(QStringLiteral("command")).toString();
                 if (cmd == QLatin1String("set_mode")) {
                     peer->sendTextMessage(QStringLiteral(R"({"message":"Mode set to text"})"));
                 } else if (cmd == QLatin1String("generate_media")) {
-                    startedReqId = obj.value(QStringLiteral("request_id")).toString();
+                    *startedReqIdPtr = obj.value(QStringLiteral("request_id")).toString();
                 } else if (cmd == QLatin1String("cancel_generation")) {
                     const auto ids = obj.value(QStringLiteral("data")).toObject()
                                          .value(QStringLiteral("request_ids")).toArray();
-                    if (!ids.isEmpty()) { cancelledReqId = ids.first().toString(); }
+                    if (!ids.isEmpty()) { *cancelledReqIdPtr = ids.first().toString(); }
                 }
             });
         });

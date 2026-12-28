@@ -6,6 +6,7 @@
 #include "aiassist/AssistController.h"
 #include "aiassist/ScriptVoicing.h"
 #include "aiassist/CandidatePreview.h"
+#include "aiassist/ProductionReview.h"
 #include "aiassist/ShotWorkflow.h"
 #include "storyworkspace/ScriptLineEditor.h"
 #include "model/TimelineJson.h"
@@ -84,6 +85,7 @@ private slots:
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(NT_STORY_SOURCE "/qml/TimelineMetrics.qml")), "NodeTool.StoryWorkspaceTest", 1, 0, "TimelineMetrics");
         qmlRegisterType<ScriptVoicing>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptVoicing");
         qmlRegisterType<CandidatePreview>("NodeTool.StoryWorkspaceTest", 1, 0, "CandidatePreview");
+        qmlRegisterType<ProductionReview>("NodeTool.StoryWorkspaceTest", 1, 0, "ProductionReview");
         qmlRegisterType<ShotWorkflow>("NodeTool.StoryWorkspaceTest", 1, 0, "ShotWorkflow");
         qmlRegisterType<ScriptLineEditor>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptLineEditor");
         TimelineModel model; model.setTimeline(timeline());
@@ -167,6 +169,7 @@ private slots:
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(NT_STORY_SOURCE "/qml/TimelineMetrics.qml")), "NodeTool.StoryWorkspaceTest", 1, 0, "TimelineMetrics");
         qmlRegisterType<ScriptVoicing>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptVoicing");
         qmlRegisterType<CandidatePreview>("NodeTool.StoryWorkspaceTest", 1, 0, "CandidatePreview");
+        qmlRegisterType<ProductionReview>("NodeTool.StoryWorkspaceTest", 1, 0, "ProductionReview");
         qmlRegisterType<ShotWorkflow>("NodeTool.StoryWorkspaceTest", 1, 0, "ShotWorkflow");
         qmlRegisterType<ScriptLineEditor>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptLineEditor");
         TimelineModel model; model.setTimeline(timeline());
@@ -253,6 +256,7 @@ private slots:
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(NT_STORY_SOURCE "/qml/TimelineMetrics.qml")), "NodeTool.StoryWorkspaceTest", 1, 0, "TimelineMetrics");
         qmlRegisterType<ScriptVoicing>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptVoicing");
         qmlRegisterType<CandidatePreview>("NodeTool.StoryWorkspaceTest", 1, 0, "CandidatePreview");
+        qmlRegisterType<ProductionReview>("NodeTool.StoryWorkspaceTest", 1, 0, "ProductionReview");
         qmlRegisterType<ShotWorkflow>("NodeTool.StoryWorkspaceTest", 1, 0, "ShotWorkflow");
         qmlRegisterType<ScriptLineEditor>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptLineEditor");
         TimelineModel model; model.setTimeline(timeline());
@@ -335,6 +339,7 @@ private slots:
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(NT_STORY_SOURCE "/qml/TimelineMetrics.qml")), "NodeTool.StoryWorkspaceTest", 1, 0, "TimelineMetrics");
         qmlRegisterType<ScriptVoicing>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptVoicing");
         qmlRegisterType<CandidatePreview>("NodeTool.StoryWorkspaceTest", 1, 0, "CandidatePreview");
+        qmlRegisterType<ProductionReview>("NodeTool.StoryWorkspaceTest", 1, 0, "ProductionReview");
         qmlRegisterType<ShotWorkflow>("NodeTool.StoryWorkspaceTest", 1, 0, "ShotWorkflow");
         qmlRegisterType<ScriptLineEditor>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptLineEditor");
         TimelineModel model; model.setTimeline(timeline());
@@ -407,6 +412,7 @@ private slots:
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(NT_STORY_SOURCE "/qml/TimelineMetrics.qml")), "NodeTool.StoryWorkspaceTest", 1, 0, "TimelineMetrics");
         qmlRegisterType<ScriptVoicing>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptVoicing");
         qmlRegisterType<CandidatePreview>("NodeTool.StoryWorkspaceTest", 1, 0, "CandidatePreview");
+        qmlRegisterType<ProductionReview>("NodeTool.StoryWorkspaceTest", 1, 0, "ProductionReview");
         qmlRegisterType<ShotWorkflow>("NodeTool.StoryWorkspaceTest", 1, 0, "ShotWorkflow");
         qmlRegisterType<ScriptLineEditor>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptLineEditor");
         TimelineModel model; model.setTimeline(timeline());
@@ -809,6 +815,7 @@ private slots:
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(NT_STORY_SOURCE "/qml/TimelineMetrics.qml")), "NodeTool.StoryWorkspaceTest", 1, 0, "TimelineMetrics");
         qmlRegisterType<ScriptVoicing>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptVoicing");
         qmlRegisterType<CandidatePreview>("NodeTool.StoryWorkspaceTest", 1, 0, "CandidatePreview");
+        qmlRegisterType<ProductionReview>("NodeTool.StoryWorkspaceTest", 1, 0, "ProductionReview");
         qmlRegisterType<ShotWorkflow>("NodeTool.StoryWorkspaceTest", 1, 0, "ShotWorkflow");
         qmlRegisterType<ScriptLineEditor>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptLineEditor");
         TimelineModel model; model.setTimeline(timeline());

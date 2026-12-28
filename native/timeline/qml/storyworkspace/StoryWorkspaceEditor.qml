@@ -1125,6 +1125,7 @@ Ui.Surface {
                 item.assetId = Qt.binding(() => clipLoader.assetId)
                 item.autoPlay = Qt.binding(() => clipLoader.autoPlay)
                 item.showControls = Qt.binding(() => clipLoader.showControls)
+                if (item.assetId !== "") item.load()
             }
         }
     }
