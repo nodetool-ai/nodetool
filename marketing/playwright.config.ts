@@ -34,7 +34,7 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     {
       name: "webkit-mobile",
-      testMatch: /(?:mobile-menu|surface-loops)\.spec\.ts$/,
+      testMatch: /(?:mobile-menu|surface-loops|hero-playback)\.spec\.ts$/,
       use: { ...devices["iPhone 13"] }
     }
   ],
