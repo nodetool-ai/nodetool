@@ -2776,7 +2776,7 @@
      {
       "id": "save-path",
       "source": "n",
-      "sourceHandle": "output",
+      "sourceHandle": "path",
       "target": "l",
       "targetHandle": "path"
      }

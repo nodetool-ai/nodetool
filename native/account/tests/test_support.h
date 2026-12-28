@@ -70,17 +70,25 @@ private:
 
 // A test clock both apps read.
 //
-// Thread affinity: thread-safe, an atomic.
+// Thread affinity: thread-safe. Shared atomic timestamp via weak_ptr so clock
+// callbacks passed to async sessions/helpers never capture raw `this` (Rule 12).
 class FakeClock {
 public:
-  int64_t now() const { return ms_.load(); }
-  void advance(int64_t ms) { ms_ += ms; }
-  std::function<int64_t()> fn() {
-    return [this] { return now(); };
+  int64_t now() const { return ms_->load(); }
+  void advance(int64_t ms) { *ms_ += ms; }
+  std::function<int64_t()> fn() const {
+    return [weak = std::weak_ptr<std::atomic<int64_t>>(ms_)] {
+      if (const auto ms = weak.lock()) {
+        return ms->load();
+      }
+      return int64_t{0};
+    };
   }
 
 private:
-  std::atomic<int64_t> ms_{1'800'000'000'000};
+  // Shared between FakeClock and weak callbacks returned by fn() so deferred
+  // clock reads on worker threads never capture raw `this` (Rules 1 and 12).
+  std::shared_ptr<std::atomic<int64_t>> ms_ = std::make_shared<std::atomic<int64_t>>(1'800'000'000'000);
 };
 
 // The server side of native sign-in, as packages/websocket implements it:

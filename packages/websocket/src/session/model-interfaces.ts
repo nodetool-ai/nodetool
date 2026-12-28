@@ -8,7 +8,14 @@ import {
   entityFromAsset,
   isOperatorOnlySetting
 } from "@nodetool-ai/models";
-import { ENTITY_METADATA_KEY } from "@nodetool-ai/protocol";
+import {
+  ENTITY_METADATA_KEY,
+  isRecord,
+  readEntityMarker,
+  type Entity,
+  type EntityMarker
+} from "@nodetool-ai/protocol";
+import type { AssetRow } from "@nodetool-ai/protocol/api-schemas/host.js";
 import { getDefaultAssetsPath } from "@nodetool-ai/config";
 import {
   DAEMON_STORE_CALLS,
@@ -31,7 +38,12 @@ import {
   createAssetModelInterface,
   updateAssetBytesModelInterface
 } from "../lib/asset-model-interface.js";
-import { textDocumentModelInterfaces } from "@nodetool-ai/asset-services/text-documents";
+import {
+  AssetNotFoundError,
+  backendTextDocumentModelInterfaces,
+  hasAssetBackendResolver
+} from "@nodetool-ai/asset-services/backend";
+import { getServerAssetBackend } from "../lib/asset-backend.js";
 import {
   createFalGenerationLifecycleHooks,
   runTraceModelInterfaces
@@ -45,37 +57,355 @@ import { gateModelInterfaces } from "./gate-model-interfaces.js";
 import { generationModelInterfaces } from "./generation-model-interfaces.js";
 import { handlerModelInterfaces } from "./handler-model-interfaces.js";
 
-async function persistEntityLoraAndPalette(
-  userId: string,
-  entityId: string,
-  lora: unknown,
-  palette: unknown
-) {
-  const asset = await Asset.find(userId, entityId);
-  if (!asset) return null;
-  const rawMeta =
-    asset.metadata && typeof asset.metadata === "object" && !Array.isArray(asset.metadata)
-      ? { ...asset.metadata }
-      : {};
-  const rawMarker = rawMeta[ENTITY_METADATA_KEY];
-  const marker: Record<string, unknown> =
-    rawMarker && typeof rawMarker === "object" && !Array.isArray(rawMarker)
-      ? { ...(rawMarker as Record<string, unknown>) }
-      : {};
-  if (lora !== undefined) {
-    if (lora === null) delete marker["lora"];
-    else marker["lora"] = lora;
-  }
-  if (palette !== undefined) {
-    if (palette === null) delete marker["palette"];
-    else marker["palette"] = palette;
-  }
-  asset.metadata = {
-    ...rawMeta,
-    [ENTITY_METADATA_KEY]: marker
+function toHostAssetRow(asset: Asset): AssetRow {
+  const info: AssetRow = {
+    id: asset.id,
+    user_id: asset.user_id,
+    workflow_id: asset.workflow_id ?? null,
+    parent_id: asset.parent_id ?? null,
+    name: asset.name,
+    content_type: asset.content_type,
+    size: asset.size ?? null,
+    metadata: asset.metadata ?? null,
+    sketch_document_id: asset.sketch_document_id ?? null,
+    created_at: asset.created_at,
+    updated_at: asset.updated_at,
+    duration: asset.duration ?? null,
+    node_id: asset.node_id ?? null,
+    job_id: asset.job_id ?? null,
+    timeline_id: asset.timeline_id ?? null,
+    project_id: asset.project_id,
+    favorite: asset.favorite
   };
-  await asset.save();
-  return entityFromAsset(asset);
+  if (asset.workspace_path) {
+    info.workspace_path = asset.workspace_path;
+  }
+  return info;
+}
+
+const ENTITY_PAGE_SIZE = 1000;
+
+function normEntityText(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function normalizeEntityLimit(limit: number | undefined): number | undefined {
+  if (limit === undefined) return undefined;
+  if (!Number.isFinite(limit)) return limit > 0 ? undefined : 0;
+  return Math.max(Math.trunc(limit), 0);
+}
+
+async function writeEntityMarkerThroughBackend(
+  userId: string,
+  targetAsset: Asset,
+  args: {
+    projectId?: string;
+    kind: EntityMarker["kind"];
+    name: string;
+    descriptor: string;
+    imageAssetId: string;
+    description?: string;
+    tags?: readonly string[];
+    voiceId?: string | null;
+    lora?: unknown;
+    palette?: unknown;
+    source?: EntityMarker["source"];
+  }
+): Promise<Entity> {
+  const refusal = Asset.systemEntityRefusal(targetAsset);
+  if (refusal) {
+    throw new Error(refusal);
+  }
+  const backend = getServerAssetBackend(userId);
+  let asset = targetAsset;
+  if (args.projectId && args.projectId !== asset.project_id) {
+    asset = await backend.moveToProject({
+      userId,
+      assetId: asset.id,
+      projectId: args.projectId
+    });
+  }
+  const rawMeta = isRecord(asset.metadata) ? { ...asset.metadata } : {};
+  const rawMarker = rawMeta[ENTITY_METADATA_KEY];
+  // SAFETY: a stored marker is a JSON object whose keys follow EntityMarker.
+  const marker = (isRecord(rawMarker) ? { ...rawMarker } : {}) as Record<
+    string,
+    unknown
+  >;
+  marker["kind"] = args.kind;
+  marker["name"] = args.name;
+  marker["descriptor"] = args.descriptor;
+  if (args.description !== undefined) marker["description"] = args.description;
+  if (args.tags !== undefined) marker["tags"] = [...args.tags];
+  if (args.voiceId !== undefined) {
+    if (args.voiceId === null) delete marker["voice_id"];
+    else marker["voice_id"] = args.voiceId;
+  }
+  if (args.lora !== undefined) {
+    if (args.lora === null) delete marker["lora"];
+    else marker["lora"] = args.lora;
+  }
+  if (args.palette !== undefined) {
+    if (args.palette === null) delete marker["palette"];
+    else marker["palette"] = args.palette;
+  }
+  if (args.source !== undefined) marker["source"] = { ...args.source };
+  if (args.imageAssetId && args.imageAssetId !== asset.id) {
+    marker["reference_asset_id"] = args.imageAssetId;
+  } else {
+    delete marker["reference_asset_id"];
+  }
+
+  const updated = await backend.update({
+    userId,
+    id: asset.id,
+    metadata: {
+      ...rawMeta,
+      [ENTITY_METADATA_KEY]: marker
+    },
+    expectedMetadata: asset.metadata ?? null
+  });
+  const entity = entityFromAsset(updated);
+  if (!entity) {
+    throw new Error(`Entity marker on asset ${updated.id} was not readable`);
+  }
+  return entity;
+}
+
+/**
+ * Complete set of asset-backed entity and asset search interfaces routed
+ * strictly through `getServerAssetBackend(userId)` (`TS-22`), so workspace
+ * fallback never splits entity-marker mutations or asset searches onto
+ * `daemon-store`.
+ */
+function assetBackendEntityAndSearchInterfaces(): Pick<
+  ProcessingContextModelInterfaces,
+  | "listEntities"
+  | "getEntity"
+  | "upsertEntity"
+  | "updateEntity"
+  | "deleteEntity"
+  | "searchAssets"
+> {
+  return {
+    listEntities: async ({
+      userId,
+      projectId,
+      kind,
+      tags,
+      nameContains,
+      limit
+    }) => {
+      const maxResults = normalizeEntityLimit(limit);
+      if (maxResults === 0) return [];
+      const wanted = nameContains ? normEntityText(nameContains) : "";
+      const backend = getServerAssetBackend(userId);
+      const matched: Entity[] = [];
+      const seenCursors = new Set<string>();
+      const seenIds = new Set<string>();
+      let cursor: string | undefined;
+
+      for (;;) {
+        const page = await backend.list({
+          userId,
+          projectId,
+          contentType: "image/",
+          flat: true,
+          includeSystemEntities: true,
+          pageSize: ENTITY_PAGE_SIZE,
+          cursor
+        });
+        for (const asset of page.assets) {
+          if (seenIds.has(asset.id)) continue;
+          seenIds.add(asset.id);
+          const entity = entityFromAsset(asset);
+          if (!entity) continue;
+          if (kind && entity.kind !== kind) continue;
+          if (wanted && !normEntityText(entity.name).includes(wanted)) continue;
+          if (tags && tags.length > 0) {
+            const own = entity.tags ?? [];
+            if (!tags.every((tag) => own.includes(tag))) continue;
+          }
+          matched.push(entity);
+          if (maxResults !== undefined && matched.length >= maxResults) {
+            return matched;
+          }
+        }
+        if (!page.next || seenCursors.has(page.next)) break;
+        seenCursors.add(page.next);
+        cursor = page.next;
+      }
+      return matched;
+    },
+
+    getEntity: async ({ userId, id }) => {
+      const asset = await getServerAssetBackend(userId).get({ userId, id });
+      return asset ? entityFromAsset(asset) : null;
+    },
+
+    upsertEntity: async (args) => {
+      const backend = getServerAssetBackend(args.userId);
+      const picture = await backend.get({
+        userId: args.userId,
+        id: args.imageAssetId
+      });
+      if (!picture) {
+        throw new Error(`Asset ${args.imageAssetId} was not found`);
+      }
+      if (!picture.content_type.startsWith("image/")) {
+        throw new Error(
+          `${picture.name || picture.id} is a ${picture.content_type} asset; entities are image assets`
+        );
+      }
+
+      const sourceKey = args.source?.key?.trim() ?? "";
+      const wanted = normEntityText(args.name);
+      let existing: Asset | null = null;
+      let nameFallback: Asset | null = null;
+      const seenCursors = new Set<string>();
+      let cursor: string | undefined;
+
+      for (;;) {
+        const page = await backend.list({
+          userId: args.userId,
+          projectId: args.projectId,
+          contentType: "image/",
+          flat: true,
+          includeSystemEntities: true,
+          pageSize: ENTITY_PAGE_SIZE,
+          cursor
+        });
+        for (const asset of page.assets) {
+          const marker = readEntityMarker(asset.metadata);
+          if (!marker) continue;
+          if (sourceKey) {
+            if (marker.source?.key === sourceKey) {
+              existing = asset;
+              break;
+            }
+            if (
+              !nameFallback &&
+              marker.kind === args.kind &&
+              normEntityText(marker.name) === wanted &&
+              !marker.source?.key?.trim()
+            ) {
+              nameFallback = asset;
+            }
+          } else if (
+            marker.kind === args.kind &&
+            normEntityText(marker.name) === wanted
+          ) {
+            existing = asset;
+            break;
+          }
+        }
+        if (existing || !page.next || seenCursors.has(page.next)) break;
+        seenCursors.add(page.next);
+        cursor = page.next;
+      }
+      existing ??= nameFallback;
+
+      const entity = await writeEntityMarkerThroughBackend(
+        args.userId,
+        existing ?? picture,
+        {
+          projectId: args.projectId,
+          kind: args.kind,
+          name: args.name,
+          descriptor: args.descriptor,
+          imageAssetId: picture.id,
+          description: args.description,
+          tags: args.tags,
+          voiceId: args.voiceId,
+          lora: args.lora,
+          palette: args.palette,
+          source: args.source
+        }
+      );
+      return { entity, created: !existing };
+    },
+
+    updateEntity: async (args) => {
+      const backend = getServerAssetBackend(args.userId);
+      const asset = await backend.get({ userId: args.userId, id: args.id });
+      if (!asset) return null;
+      const existing = entityFromAsset(asset);
+      if (!existing) return null;
+      const existingMarker = readEntityMarker(asset.metadata);
+      let nextImageAssetId = existingMarker?.reference_asset_id ?? asset.id;
+      if (args.imageAssetId !== undefined) {
+        const picture = await backend.get({
+          userId: args.userId,
+          id: args.imageAssetId
+        });
+        if (!picture) {
+          throw new Error(`Asset ${args.imageAssetId} was not found`);
+        }
+        if (!picture.content_type.startsWith("image/")) {
+          throw new Error(
+            `${picture.name || picture.id} is a ${picture.content_type} asset; entities are image assets`
+          );
+        }
+        nextImageAssetId = picture.id;
+      }
+      return writeEntityMarkerThroughBackend(args.userId, asset, {
+        projectId: args.projectId ?? existing.project_id,
+        kind: args.kind ?? existing.kind,
+        name: args.name ?? existing.name,
+        descriptor: args.descriptor ?? existing.descriptor,
+        imageAssetId: nextImageAssetId,
+        description: args.description,
+        tags: args.tags,
+        voiceId: args.voiceId,
+        lora: args.lora,
+        palette: args.palette,
+        source: args.source
+      });
+    },
+
+    deleteEntity: async ({ userId, id }) => {
+      const backend = getServerAssetBackend(userId);
+      const asset = await backend.get({ userId, id });
+      if (!asset || !entityFromAsset(asset)) return false;
+      const refusal = Asset.systemEntityRefusal(asset);
+      if (refusal) {
+        throw new Error(refusal);
+      }
+      const nextMetadata = isRecord(asset.metadata) ? { ...asset.metadata } : {};
+      delete nextMetadata[ENTITY_METADATA_KEY];
+      await backend.update({
+        userId,
+        id: asset.id,
+        metadata: nextMetadata,
+        expectedMetadata: asset.metadata ?? null
+      });
+      return true;
+    },
+
+    searchAssets: async ({
+      userId,
+      query,
+      projectId,
+      contentType,
+      limit,
+      cursor
+    }) => {
+      const page = await getServerAssetBackend(userId).list({
+        userId,
+        projectId,
+        contentType,
+        search: query,
+        pageSize: limit ?? 50,
+        cursor: cursor ?? undefined
+      });
+      const rows = page.assets.map(toHostAssetRow);
+      return {
+        assets: rows,
+        total: rows.length,
+        nextCursor: page.next
+      };
+    }
+  };
 }
 
 /**
@@ -106,11 +436,10 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
       const [stored] = await Secret.listForUser(userId, 1000);
       return stored.map((row) => row.key);
     },
-    // Shared with MCP sessions and workflow runs (lib/asset-model-interface):
-    // one persistence path, one home-folder default.
+    // Shared with MCP sessions and workflow runs: one AssetBackend persistence path.
     createAsset: createAssetModelInterface,
     updateAssetBytes: updateAssetBytesModelInterface,
-    ...textDocumentModelInterfaces(),
+    ...backendTextDocumentModelInterfaces(getServerAssetBackend),
     createMessage: async ({ userId, req }) => {
       // Persist an AgentNode thread message. `content` / `tool_calls` are stored
       // raw — the `content` column is a jsonText type that serializes them, so
@@ -150,7 +479,8 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
       };
     },
     listFolderAssets: async ({ userId, folderId }) => {
-      const folder = await Asset.find(userId, folderId);
+      const backend = getServerAssetBackend(userId);
+      const folder = await backend.get({ userId, id: folderId });
       if (!folder || folder.content_type !== "folder") return null;
       const out: Array<{ id: string; content_type: string; name: string }> = [];
       const seen = new Set<string>();
@@ -158,14 +488,15 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
         if (seen.has(parentId)) return; // guard against cyclic parent links
         seen.add(parentId);
         const seenCursors = new Set<string>();
-        let startKey: string | undefined;
+        let cursor: string | undefined;
         for (;;) {
-          const [children, nextCursor] = await Asset.paginate(userId, {
+          const page = await backend.list({
+            userId,
             parentId,
-            limit: 1000,
-            startKey
+            pageSize: 1000,
+            cursor
           });
-          for (const child of children) {
+          for (const child of page.assets) {
             if (child.content_type === "folder") {
               await visit(child.id);
             } else {
@@ -176,12 +507,12 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
               });
             }
           }
-          if (!nextCursor || seenCursors.has(nextCursor)) break;
-          seenCursors.add(nextCursor);
-          startKey = nextCursor;
+          if (!page.next || seenCursors.has(page.next)) break;
+          seenCursors.add(page.next);
+          cursor = page.next;
         }
       };
-      await visit(folderId);
+      await visit(folder.id);
       out.sort((a, b) => a.name.localeCompare(b.name));
       return out;
     },
@@ -193,42 +524,10 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
     },
     // Documents, the entity library and the game templates: shared with the
     // CLI's local runs so a harness run writes the rows the server writes.
+    // Asset-backed entity mutations and asset search route through the active
+    // `AssetBackend` so all asset writes share one consistency boundary (`TS-22`).
     ...documents,
-    upsertEntity: documents.upsertEntity
-      ? async (args) => {
-          const result = await documents.upsertEntity!(args);
-          if (args.lora === undefined && args.palette === undefined) {
-            return result;
-          }
-          const updated = await persistEntityLoraAndPalette(
-            args.userId,
-            result.entity.id,
-            args.lora,
-            args.palette
-          );
-          return {
-            entity: updated ?? result.entity,
-            created: result.created
-          };
-        }
-      : undefined,
-    updateEntity: documents.updateEntity
-      ? async (args) => {
-          const updated = await documents.updateEntity!(args);
-          if (!updated) return null;
-          if (args.lora === undefined && args.palette === undefined) {
-            return updated;
-          }
-          return (
-            (await persistEntityLoraAndPalette(
-              args.userId,
-              updated.id,
-              args.lora,
-              args.palette
-            )) ?? updated
-          );
-        }
-      : undefined,
+    ...assetBackendEntityAndSearchInterfaces(),
     // Durable generation records, assets from a file or a stream, the
     // timeline save of a recovered take, and provider keys.
     ...generationModelInterfaces(),
@@ -291,6 +590,79 @@ export function createDaemonServerModelInterfaces(
     }
   }
   const merged = mergedRecord as ProcessingContextModelInterfaces;
+
+  // When a process-wide `AssetBackend` resolver is installed (either
+  // `DaemonAssetBackend` or full-backend `WorkspaceAssetBackend` fallback),
+  // keep ALL asset I/O, entity-marker writes, and asset searches on the
+  // unified `AssetBackend` (`TS-22`, `TS-30`).
+  if (hasAssetBackendResolver()) {
+    const assetBackedEntities = assetBackendEntityAndSearchInterfaces();
+    merged.createAsset = base.createAsset;
+    merged.updateAssetBytes = base.updateAssetBytes;
+    merged.createAssetFromFile = base.createAssetFromFile;
+    merged.createAssetFromStream = base.createAssetFromStream;
+    merged.importStagedAsset = base.importStagedAsset;
+    merged.readAssetBytes = base.readAssetBytes;
+    merged.deleteAsset = base.deleteAsset;
+    merged.writeTextDocument = base.writeTextDocument;
+    merged.findProjectAsset = base.findProjectAsset;
+    merged.getAssetInfo = base.getAssetInfo;
+    merged.listFolderAssets = base.listFolderAssets;
+    merged.listEntities = assetBackedEntities.listEntities;
+    merged.getEntity = assetBackedEntities.getEntity;
+    merged.upsertEntity = assetBackedEntities.upsertEntity;
+    merged.updateEntity = assetBackedEntities.updateEntity;
+    merged.deleteEntity = assetBackedEntities.deleteEntity;
+    merged.searchAssets = assetBackedEntities.searchAssets;
+    merged.getAsset = async ({ userId, id }) => {
+      const asset = await getServerAssetBackend(userId).get({ userId, id });
+      return asset ? toHostAssetRow(asset) : null;
+    };
+    merged.listAssets = async ({ userId, projectId, query, cursor }) => {
+      const page = await getServerAssetBackend(userId).list({
+        userId,
+        parentId: query?.parent_id,
+        projectId: projectId ?? undefined,
+        contentType: query?.content_type,
+        workflowId: query?.workflow_id,
+        jobId: query?.job_id,
+        pageSize: query?.page_size,
+        cursor: cursor ?? undefined
+      });
+      return {
+        rows: page.assets.map(toHostAssetRow),
+        next: page.next
+      };
+    };
+    merged.updateAsset = async ({ userId, id, name, metadata, parentId, projectId }) => {
+      const backend = getServerAssetBackend(userId);
+      try {
+        let current = await backend.get({ userId, id });
+        if (!current) return null;
+        if (projectId !== undefined && projectId !== null && projectId !== current.project_id) {
+          current = await backend.moveToProject({ userId, assetId: current.id, projectId });
+        }
+        if (name !== undefined || parentId !== undefined || metadata !== undefined) {
+          current = await backend.update({
+            userId,
+            id: current.id,
+            ...(name !== undefined && { name }),
+            ...(parentId !== undefined && {
+              parentId: parentId === null ? userId : parentId
+            }),
+            ...(metadata !== undefined && {
+              metadata: metadata ?? {},
+              expectedMetadata: current.metadata ?? null
+            })
+          });
+        }
+        return toHostAssetRow(current);
+      } catch (error) {
+        if (error instanceof AssetNotFoundError) return null;
+        throw error;
+      }
+    };
+  }
   if (daemon.getSetting) {
     const daemonGetSetting = daemon.getSetting;
     merged.getSetting = async (args) => {

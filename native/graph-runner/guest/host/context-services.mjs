@@ -867,6 +867,15 @@ export class ContextServices {
       : null;
     return value || this.environment[key] || globalThis.process?.env?.[key] || null;
   }
+  async findProjectAsset(path) {
+    if (!this.projectId || !this.hasModelInterface("findProjectAsset")) {
+      return null;
+    }
+    return this._callModel("findProjectAsset", {
+      projectId: this.projectId,
+      path
+    });
+  }
   createMessage(req) {
     return this._callModel("createMessage", { req });
   }

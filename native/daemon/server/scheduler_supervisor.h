@@ -26,6 +26,8 @@ struct TriggerRpcOutcome {
     nlohmann::json result = nlohmann::json::object();
 };
 
+// Thread-safe: public methods synchronize with the supervisor thread via
+// Impl::mutex and the wake pipe/event; status accessors use atomics.
 class SchedulerSupervisor {
 public:
     struct Options {
@@ -77,6 +79,9 @@ public:
 
     // Stops the scheduler child process, joins the supervisor thread, and
     // settles any remaining pending RPCs with ShuttingDown.
+    // Reentrant calls from callbacks running on the supervisor thread publish
+    // the stop request and return TimedOut without waiting for or joining
+    // themselves; an external owner performs the join and publishes completion.
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 
 private:

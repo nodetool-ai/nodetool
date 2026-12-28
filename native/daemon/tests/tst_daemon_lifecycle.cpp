@@ -599,7 +599,7 @@ void incompatibleV1ClientRefused() {
 void retireUpgradeHandoff() {
     const Fixture f = makeFixture("life-retire-upgrade", 1);
     auto keeper = connect(f.database);
-    require(keeper->welcome().daemon.version == "0.2.1", "T13-1: v2 daemon reports version 0.2.1: " + keeper->welcome().daemon.version);
+    require(keeper->welcome().daemon.version == "0.2.2", "T13-1: v2 daemon reports version 0.2.2: " + keeper->welcome().daemon.version);
     const std::string firstInstance = keeper->welcome().daemon.instanceId;
     Raw watcher = Raw::open(f.database);
     close(keeper);
@@ -622,8 +622,9 @@ void retireUpgradeHandoff() {
 
     // 1. Older, equal, incomplete-core, leading-zero, and malformed successorVersions
     //    must be refused with incompatible; daemon stays alive (T13-1 / ASTRA2-17).
-    for (const std::string badVer : {"0.0.1", "0.1.0", "0.2.1", "0.2.1+build.9", "0.2.1-rc.10", "1.2", "1", "01.0.0",
-                                     "0.3.0-", "0.3.0+", " 0.3.0", "0.3.0 "}) {
+    for (const std::string badVer : {"0.0.1", "0.1.0", "0.2.1", "0.2.1+build.9", "0.2.1-rc.10", "0.2.2",
+                                     "0.2.2+build.9", "0.2.2-rc.10", "1.2", "1", "01.0.0", "0.3.0-", "0.3.0+",
+                                     " 0.3.0", "0.3.0 "}) {
         const auto ep = okValue(transport::endpointFor(f.database), "endpoint");
         auto fd = okValue(transport::connectEndpoint(ep), "connectEndpoint");
         sendFrame(fd, wire::Frame{wire::FrameType::Retire, wire::toJson(wire::Retire{"upgrade", badVer}), {}});

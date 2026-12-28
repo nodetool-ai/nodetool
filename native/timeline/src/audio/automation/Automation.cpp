@@ -4,7 +4,10 @@
 #include <QStringList>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <memory>
 #include <vector>
 namespace nt::automation {
 namespace {
@@ -13,31 +16,290 @@ QJsonObject cleanPoint(const QJsonObject& point) {
     if (point.contains("easing") && point["easing"] != "linear") { clean["easing"] = point["easing"]; }
     return clean;
 }
+
+// Thread affinity: caller-thread value type.
+struct SamplePoint {
+    double timeMs = 0.0;
+    double value = 0.0;
+};
+
+constexpr std::size_t kNoSampleIndex = std::numeric_limits<std::size_t>::max();
+constexpr std::size_t kHullBlockSize = 16;
+constexpr std::size_t kLinearRangeThreshold = 64;
+
+// Thread affinity: caller-thread only; immutable after construction.
+// Iterative block-16 upper/lower convex-hull segment tree for exact O(N log^2 N)
+// Ramer-Douglas-Peucker thinning on finite, non-decreasing timeMs sequences.
+class HullSegmentTree final {
+public:
+    explicit HullSegmentTree(const std::vector<SamplePoint>& pts)
+        : m_pts(pts),
+          m_blockCount((pts.size() + kHullBlockSize - 1) / kHullBlockSize) {
+        m_leafBase = 1;
+        while (m_leafBase < m_blockCount) { m_leafBase <<= 1U; }
+        m_upper.resize(m_leafBase * 2);
+        m_lower.resize(m_leafBase * 2);
+
+        std::vector<std::size_t> scratch;
+        scratch.reserve(kHullBlockSize * 2);
+        for (std::size_t b = 0; b < m_blockCount; ++b) {
+            const std::size_t begin = b * kHullBlockSize;
+            const std::size_t end = std::min(begin + kHullBlockSize, m_pts.size());
+            const std::size_t node = m_leafBase + b;
+            m_upper[node] = buildUpperFromRange(begin, end, scratch);
+            m_lower[node] = buildLowerFromRange(begin, end, scratch);
+        }
+        for (std::size_t node = m_leafBase - 1; node >= 1; --node) {
+            const std::size_t left = node * 2;
+            const std::size_t right = left + 1;
+            m_upper[node] = mergeUpper(m_upper[left], m_upper[right], scratch);
+            m_lower[node] = mergeLower(m_lower[left], m_lower[right], scratch);
+        }
+    }
+
+    template <typename ConsiderFn>
+    void queryFullBlocks(std::size_t firstBlock, std::size_t lastBlock, double slope, ConsiderFn&& consider) const {
+        if (firstBlock >= lastBlock) { return; }
+        std::size_t l = m_leafBase + firstBlock;
+        std::size_t r = m_leafBase + lastBlock;
+        while (l < r) {
+            if ((l & 1U) != 0U) {
+                queryNode(l++, slope, consider);
+            }
+            if ((r & 1U) != 0U) {
+                queryNode(--r, slope, consider);
+            }
+            l >>= 1U;
+            r >>= 1U;
+        }
+    }
+
+private:
+    struct Span {
+        std::uint32_t offset = 0;
+        std::uint32_t count = 0;
+    };
+
+    double cross(std::size_t a, std::size_t b, std::size_t c) const {
+        return (m_pts[b].timeMs - m_pts[a].timeMs) * (m_pts[c].value - m_pts[a].value)
+             - (m_pts[b].value - m_pts[a].value) * (m_pts[c].timeMs - m_pts[a].timeMs);
+    }
+
+    void pushUpper(std::vector<std::size_t>& hull, std::size_t idx) const {
+        if (!hull.empty() && m_pts[idx].timeMs == m_pts[hull.back()].timeMs) {
+            if (m_pts[idx].value > m_pts[hull.back()].value) {
+                hull.pop_back();
+            } else {
+                return;
+            }
+        }
+        while (hull.size() >= 2 && cross(hull[hull.size() - 2], hull.back(), idx) >= 0.0) {
+            hull.pop_back();
+        }
+        hull.push_back(idx);
+    }
+
+    void pushLower(std::vector<std::size_t>& hull, std::size_t idx) const {
+        if (!hull.empty() && m_pts[idx].timeMs == m_pts[hull.back()].timeMs) {
+            if (m_pts[idx].value < m_pts[hull.back()].value) {
+                hull.pop_back();
+            } else {
+                return;
+            }
+        }
+        while (hull.size() >= 2 && cross(hull[hull.size() - 2], hull.back(), idx) <= 0.0) {
+            hull.pop_back();
+        }
+        hull.push_back(idx);
+    }
+
+    Span commitPool(std::vector<std::size_t>& pool, const std::vector<std::size_t>& hull) const {
+        const auto offset = static_cast<std::uint32_t>(pool.size());
+        pool.insert(pool.end(), hull.begin(), hull.end());
+        return {offset, static_cast<std::uint32_t>(hull.size())};
+    }
+
+    Span buildUpperFromRange(std::size_t begin, std::size_t end, std::vector<std::size_t>& hull) {
+        hull.clear();
+        for (std::size_t i = begin; i < end; ++i) { pushUpper(hull, i); }
+        return commitPool(m_upperPool, hull);
+    }
+
+    Span buildLowerFromRange(std::size_t begin, std::size_t end, std::vector<std::size_t>& hull) {
+        hull.clear();
+        for (std::size_t i = begin; i < end; ++i) { pushLower(hull, i); }
+        return commitPool(m_lowerPool, hull);
+    }
+
+    Span mergeUpper(Span left, Span right, std::vector<std::size_t>& hull) {
+        if (left.count == 0) { return right; }
+        if (right.count == 0) { return left; }
+        hull.clear();
+        for (std::uint32_t i = 0; i < left.count; ++i) { pushUpper(hull, m_upperPool[left.offset + i]); }
+        for (std::uint32_t i = 0; i < right.count; ++i) { pushUpper(hull, m_upperPool[right.offset + i]); }
+        return commitPool(m_upperPool, hull);
+    }
+
+    Span mergeLower(Span left, Span right, std::vector<std::size_t>& hull) {
+        if (left.count == 0) { return right; }
+        if (right.count == 0) { return left; }
+        hull.clear();
+        for (std::uint32_t i = 0; i < left.count; ++i) { pushLower(hull, m_lowerPool[left.offset + i]); }
+        for (std::uint32_t i = 0; i < right.count; ++i) { pushLower(hull, m_lowerPool[right.offset + i]); }
+        return commitPool(m_lowerPool, hull);
+    }
+
+    template <typename ConsiderFn>
+    void queryNode(std::size_t node, double slope, ConsiderFn&& consider) const {
+        const Span up = m_upper[node];
+        if (up.count > 0) {
+            const std::size_t* hull = m_upperPool.data() + up.offset;
+            std::size_t l = 0;
+            std::size_t r = up.count - 1;
+            while (l < r) {
+                const std::size_t mid = l + (r - l) / 2;
+                const auto& p0 = m_pts[hull[mid]];
+                const auto& p1 = m_pts[hull[mid + 1]];
+                if ((p1.value - p0.value) > slope * (p1.timeMs - p0.timeMs)) {
+                    l = mid + 1;
+                } else {
+                    r = mid;
+                }
+            }
+            if (l > 0) { consider(hull[l - 1]); }
+            consider(hull[l]);
+            if (l + 1 < up.count) { consider(hull[l + 1]); }
+        }
+        const Span dn = m_lower[node];
+        if (dn.count > 0) {
+            const std::size_t* hull = m_lowerPool.data() + dn.offset;
+            std::size_t l = 0;
+            std::size_t r = dn.count - 1;
+            while (l < r) {
+                const std::size_t mid = l + (r - l) / 2;
+                const auto& p0 = m_pts[hull[mid]];
+                const auto& p1 = m_pts[hull[mid + 1]];
+                if ((p1.value - p0.value) < slope * (p1.timeMs - p0.timeMs)) {
+                    l = mid + 1;
+                } else {
+                    r = mid;
+                }
+            }
+            if (l > 0) { consider(hull[l - 1]); }
+            consider(hull[l]);
+            if (l + 1 < dn.count) { consider(hull[l + 1]); }
+        }
+    }
+
+    const std::vector<SamplePoint>& m_pts;
+    std::size_t m_blockCount = 0;
+    std::size_t m_leafBase = 1;
+    std::vector<std::size_t> m_upperPool;
+    std::vector<std::size_t> m_lowerPool;
+    std::vector<Span> m_upper;
+    std::vector<Span> m_lower;
+};
 }
 QString automationModeOf(const QJsonObject& track) { return track["automationMode"].toString("read"); }
 bool automationModePlays(const QString& mode) { return mode != "off"; }
 QJsonArray thinAutomationSamples(const QJsonArray& samples, double tolerance) {
+    if (!std::isfinite(tolerance) || tolerance < 0.0) { tolerance = 0.0; }
     if (samples.size() < 3) { return samples; }
-    std::vector<bool> keep(static_cast<std::size_t>(samples.size()), false);
-    keep.front() = keep.back() = true;
-    std::vector<std::pair<qsizetype, qsizetype>> stack{{0, samples.size()-1}};
-    while (!stack.empty()) {
-        const auto [lo, hi] = stack.back(); stack.pop_back();
-        const auto a = samples[lo].toObject(), b = samples[hi].toObject();
-        const double span = b["timeMs"].toDouble()-a["timeMs"].toDouble();
-        qsizetype worst = -1;
-        double distance = tolerance;
-        for (auto i=lo+1; i<hi; ++i) {
-            const auto p = samples[i].toObject();
-            const double line = a["value"].toDouble() + (span == 0 ? 0 :
-                (b["value"].toDouble()-a["value"].toDouble())*(p["timeMs"].toDouble()-a["timeMs"].toDouble())/span);
-            const double d = std::abs(p["value"].toDouble()-line);
-            if (d > distance) { worst=i; distance=d; }
+    const auto n = static_cast<std::size_t>(samples.size());
+    std::vector<SamplePoint> pts(n);
+    bool monotonicFinite = true;
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto obj = samples[static_cast<qsizetype>(i)].toObject();
+        const double t = obj.value(u"timeMs").toDouble();
+        const double v = obj.value(u"value").toDouble();
+        pts[i] = {t, v};
+        if (!std::isfinite(t) || !std::isfinite(v) || (i > 0 && t < pts[i - 1].timeMs)) {
+            monotonicFinite = false;
         }
-        if (worst >= 0) { keep[static_cast<std::size_t>(worst)]=true; stack.emplace_back(lo,worst); stack.emplace_back(worst,hi); }
     }
+
+    const auto pointDistance = [&](std::size_t lo, std::size_t hi, std::size_t i) -> double {
+        const auto& a = pts[lo];
+        const auto& b = pts[hi];
+        const auto& p = pts[i];
+        const double span = b.timeMs - a.timeMs;
+        const double line = a.value + (span == 0.0 ? 0.0 : (b.value - a.value) * (p.timeMs - a.timeMs) / span);
+        return std::abs(p.value - line);
+    };
+
+    std::vector<bool> keep(n, false);
+    keep.front() = true;
+    keep.back() = true;
+    std::vector<std::pair<std::size_t, std::size_t>> stack{{0, n - 1}};
+    std::unique_ptr<HullSegmentTree> hullTree;
+    std::size_t linearScanned = 0;
+    const std::size_t treeBuildThreshold = n * 2;
+    const std::size_t nonMonotonicBudget = n * 32;
+
+    while (!stack.empty()) {
+        const auto [lo, hi] = stack.back();
+        stack.pop_back();
+        if (hi <= lo + 1) { continue; }
+
+        const std::size_t interior = hi - lo - 1;
+        const auto& a = pts[lo];
+        const auto& b = pts[hi];
+        const double span = b.timeMs - a.timeMs;
+        const double slope = span == 0.0 ? 0.0 : (b.value - a.value) / span;
+
+        std::size_t worst = kNoSampleIndex;
+        double bestDist = tolerance;
+        const auto consider = [&](std::size_t idx) {
+            const double d = pointDistance(lo, hi, idx);
+            if (d > bestDist || (d == bestDist && d > tolerance && (worst == kNoSampleIndex || idx < worst))) {
+                bestDist = d;
+                worst = idx;
+            }
+        };
+
+        if (monotonicFinite && interior > kLinearRangeThreshold) {
+            if (!hullTree && linearScanned + interior > treeBuildThreshold) {
+                hullTree = std::make_unique<HullSegmentTree>(pts);
+            }
+            if (hullTree) {
+                const std::size_t firstIdx = lo + 1;
+                const std::size_t endIdx = hi;
+                const std::size_t firstBlock = (firstIdx + kHullBlockSize - 1) / kHullBlockSize;
+                const std::size_t lastBlock = endIdx / kHullBlockSize;
+                if (firstBlock < lastBlock) {
+                    const std::size_t prefixEnd = firstBlock * kHullBlockSize;
+                    for (std::size_t i = firstIdx; i < prefixEnd; ++i) { consider(i); }
+                    hullTree->queryFullBlocks(firstBlock, lastBlock, slope, consider);
+                    for (std::size_t i = lastBlock * kHullBlockSize; i < endIdx; ++i) { consider(i); }
+                } else {
+                    for (std::size_t i = firstIdx; i < endIdx; ++i) { consider(i); }
+                }
+            } else {
+                linearScanned += interior;
+                for (std::size_t i = lo + 1; i < hi; ++i) { consider(i); }
+            }
+        } else {
+            if (!monotonicFinite && interior > kLinearRangeThreshold && linearScanned > nonMonotonicBudget) {
+                // Guard adversarial non-monotonic inputs against quadratic blow-up without
+                // ever violating the requested tolerance: retain every unresolved point.
+                for (std::size_t i = lo + 1; i < hi; ++i) { keep[i] = true; }
+                continue;
+            }
+            linearScanned += interior;
+            for (std::size_t i = lo + 1; i < hi; ++i) { consider(i); }
+        }
+
+        if (worst != kNoSampleIndex) {
+            keep[worst] = true;
+            stack.emplace_back(lo, worst);
+            stack.emplace_back(worst, hi);
+        }
+    }
+
     QJsonArray result;
-    for (qsizetype i=0; i<samples.size(); ++i) { if (keep[static_cast<std::size_t>(i)]) { result.append(samples[i]); } }
+    for (std::size_t i = 0; i < n; ++i) {
+        if (keep[i]) { result.append(samples[static_cast<qsizetype>(i)]); }
+    }
     return result;
 }
 QJsonArray writeAutomationPass(const QJsonArray& points, const QJsonObject& pass, double baseValue, double returnMs, double tolerance) {
@@ -87,8 +349,20 @@ QJsonArray moveAutomationPoint(QJsonArray points,int index,double time,double va
     p["timeMs"]=std::min(hi,std::max(lo,time)); p["value"]=value; points[index]=p; return points;
 }
 QJsonArray removeAutomationPoints(const QJsonArray& points,const QJsonArray& indices) {
+    const qsizetype count = points.size();
+    if (count == 0 || indices.isEmpty()) { return points; }
+    std::vector<std::uint8_t> removed(static_cast<std::size_t>(count), 0);
+    for (const auto& entry : indices) {
+        if (!entry.isDouble()) { continue; }
+        const double raw = entry.toDouble();
+        if (!std::isfinite(raw) || raw < 0.0 || raw >= static_cast<double>(count)) { continue; }
+        const auto idx = static_cast<qsizetype>(raw);
+        if (static_cast<double>(idx) == raw) { removed[static_cast<std::size_t>(idx)] = 1; }
+    }
     QJsonArray out;
-    for (qsizetype i=0;i<points.size();++i) { if (!indices.contains(static_cast<int>(i))) { out.append(points[i]); } }
+    for (qsizetype i = 0; i < count; ++i) {
+        if (removed[static_cast<std::size_t>(i)] == 0) { out.append(points[i]); }
+    }
     return out;
 }
 QJsonArray setAutomationPointEasing(QJsonArray points,int index,const QString& easing) {

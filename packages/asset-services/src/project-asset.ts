@@ -11,8 +11,15 @@
  * leaves a row pointing at nothing: a new file is written before the row
  * that names it, and an old file is removed only after the row has moved on.
  */
+import { lstat, mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { createLogger } from "@nodetool-ai/config";
-import { Asset, moveTargetOf, setAssetFileMover } from "@nodetool-ai/models/documents";
+import {
+  Asset,
+  createTimeOrderedUuid,
+  moveTargetOf,
+  setAssetFileMover
+} from "@nodetool-ai/models/documents";
 import {
   WORKSPACE_MOVE_SOURCE_KEY,
   WORKSPACE_MOVE_TARGET_KEY,
@@ -21,6 +28,7 @@ import {
 } from "@nodetool-ai/protocol";
 import { NestedFolders, type Workspace } from "@nodetool-ai/runtime/workspace";
 import { probeAssetDurationSeconds } from "./asset-duration.js";
+import { writeBytesToSafeStagingFile } from "./backend/safe-staging.js";
 import {
   holdPaths,
   isProjectAssetPathInFlux,
@@ -86,6 +94,7 @@ export interface AssetProvenance {
   node_id?: string | null;
   job_id?: string | null;
   timeline_id?: string | null;
+  sketch_document_id?: string | null;
 }
 
 export type SaveProjectAssetArgs = {
@@ -130,6 +139,15 @@ export type SaveProjectAssetArgs = {
    * asset. Not with `asset`.
    */
   id?: string;
+  /** Pre-probed duration in seconds, or null. Skips internal duration probing when set. */
+  duration?: number | null;
+  /**
+   * Skip inline duration probing and thumbnail generation when an outer
+   * `withAssetMediaHooks` wrapper owns derived media. Defaults to false.
+   */
+  skipMediaDerivation?: boolean;
+  /** Invoked when a caller-supplied `id` replayed an already-owned asset row. */
+  onReplayed?: () => void;
 } & ({ bytes: Uint8Array } | { localPath: string });
 
 /** The extension an asset of `contentType` is stored with. */
@@ -429,9 +447,21 @@ async function removeFile(
  * Throws when the project folder is missing or unreachable. The bytes are
  * never written anywhere else.
  */
-export async function saveProjectAsset(
+/** Thrown when a caller-supplied stable creation ID collides with another tenant's asset. */
+export class ProjectAssetIdConflictError extends Error {
+  constructor(message = "Asset id is already in use") {
+    super(message);
+    this.name = "ProjectAssetIdConflictError";
+  }
+}
+
+/**
+ * Create an asset as one file in its project's folder plus an index row,
+ * also reporting whether an existing owned row with `args.id` was replayed.
+ */
+export async function saveProjectAssetWithStatus(
   args: SaveProjectAssetArgs
-): Promise<Asset> {
+): Promise<{ asset: Asset; replayed: boolean }> {
   const folder = await requireProjectFolder(args.projectId, args.userId);
   const { workspace, projectId } = folder;
   const contentType = normalizeAssetContentType(args.contentType, args.name);
@@ -444,11 +474,7 @@ export async function saveProjectAsset(
         throw new Error("Pass either an asset or a new asset id, not both");
       }
       const replayed = await Asset.find(args.userId, args.id);
-      if (replayed) return replayed;
-      const [conflict] = await Asset.getMany([args.id]);
-      if (conflict) {
-        throw new Error(`Asset id ${args.id} is already in use`);
-      }
+      if (replayed) return { asset: replayed, replayed: true };
     }
     const exactPath = args.path !== undefined ? workspace.key(args.path) : null;
     // A file the caller named may already have its asset. That row is
@@ -471,7 +497,11 @@ export async function saveProjectAsset(
         throw new Error(`Asset ${current.id} moved to another project`);
       }
       if (current.workspace_path) {
-        return fillAssetFile(current, workspace, source, contentType);
+        const filled = await fillAssetFile(current, workspace, source, contentType, {
+          duration: args.duration,
+          skipMediaDerivation: args.skipMediaDerivation
+        });
+        return { asset: filled, replayed: false };
       }
       // The move recorded a target and may have put its copy there. A second
       // file would leave that copy with no row once the move finishes.
@@ -528,11 +558,19 @@ export async function saveProjectAsset(
       asset.content_type = contentType;
       asset.workspace_path = path;
       asset.size = fingerprint.workspace_size;
-      asset.duration = await probeAssetDurationSeconds(contentType, source);
-      asset.metadata = withWorkspaceFingerprint(
-        { ...(existing[0]?.metadata ?? {}), ...(args.metadata ?? {}) },
-        fingerprint
-      );
+      asset.duration =
+        args.duration !== undefined
+          ? args.duration
+          : args.skipMediaDerivation
+            ? null
+            : await probeAssetDurationSeconds(contentType, source);
+      const mergedMetadata: Record<string, unknown> = {
+        ...(existing[0]?.metadata ?? {}),
+        ...(args.metadata ?? {})
+      };
+      // Finalizing bytes into a project file clears any pending direct-upload marker.
+      delete mergedMetadata[Asset.PENDING_UPLOAD_KEY];
+      asset.metadata = withWorkspaceFingerprint(mergedMetadata, fingerprint);
       // New bytes: the full hash is the background hash job's to compute.
       asset.content_hash = null;
       const provenance = args.provenance ?? {};
@@ -548,28 +586,38 @@ export async function saveProjectAsset(
       if (!existing[0] || provenance.timeline_id !== undefined) {
         asset.timeline_id = provenance.timeline_id ?? null;
       }
+      if (!existing[0] || provenance.sketch_document_id !== undefined) {
+        asset.sketch_document_id = provenance.sketch_document_id ?? null;
+      }
       asset.project_id = projectId;
-      await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
-      if (args.id !== undefined && !existing[0]) {
+      if (!existing[0] && args.id !== undefined) {
+        // Insert-only semantics for caller-supplied creation IDs so a PK
+        // collision can never overwrite another tenant's asset row (TS-1).
         const inserted = await asset.insertIfAbsent();
         if (!inserted) {
-          const replayed = await Asset.find(args.userId, args.id);
-          if (replayed) {
-            if (!exactPath) {
-              await removeFile(
-                workspace,
-                path,
-                "Could not remove the file of a replayed asset"
-              );
-            }
-            return replayed;
+          if (!exactPath) {
+            await removeFile(
+              workspace,
+              path,
+              "Could not remove the file of a conflicting asset id"
+            );
           }
-          throw new Error(`Asset id ${args.id} is already in use`);
+          const ownedReplay = await Asset.find(args.userId, args.id);
+          if (ownedReplay) {
+            return { asset: ownedReplay, replayed: true };
+          }
+          throw new ProjectAssetIdConflictError();
         }
-      } else {
-        await asset.save();
+        if (!args.skipMediaDerivation) {
+          await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
+        }
+        return { asset, replayed: false };
       }
-      return asset;
+      if (!args.skipMediaDerivation) {
+        await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
+      }
+      await asset.save();
+      return { asset, replayed: false };
     } catch (error) {
       // No row names the file. A file this call named itself is removed. A
       // path the caller chose is left alone: it is the caller's file.
@@ -585,6 +633,16 @@ export async function saveProjectAsset(
   });
 }
 
+export async function saveProjectAsset(
+  args: SaveProjectAssetArgs
+): Promise<Asset> {
+  const { asset, replayed } = await saveProjectAssetWithStatus(args);
+  if (replayed) {
+    args.onReplayed?.();
+  }
+  return asset;
+}
+
 /**
  * Give an existing asset that already has a file in its project folder the
  * bytes of `source`, for {@link saveProjectAsset}, which holds the folder
@@ -596,7 +654,8 @@ async function fillAssetFile(
   asset: Asset,
   workspace: Workspace,
   source: ThumbnailSource,
-  contentType: string
+  contentType: string,
+  options: { duration?: number | null; skipMediaDerivation?: boolean } = {}
 ): Promise<Asset> {
   const path = asset.workspace_path;
   if (!path || !("bytes" in source)) {
@@ -614,8 +673,15 @@ async function fillAssetFile(
   asset.content_type = contentType;
   const change = await replaceFileBytes(asset, workspace, path, source.bytes);
   try {
-    asset.duration = await probeAssetDurationSeconds(contentType, source);
-    await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
+    asset.duration =
+      options.duration !== undefined
+        ? options.duration
+        : options.skipMediaDerivation
+          ? null
+          : await probeAssetDurationSeconds(contentType, source);
+    if (!options.skipMediaDerivation) {
+      await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
+    }
     await asset.save();
   } catch (error) {
     await change.undo();
@@ -786,37 +852,6 @@ function relocateProjectAssetFile(
   );
 }
 
-/** Maximum existing file size backed up in memory for in-place rollback. */
-const MAX_IN_PLACE_ROLLBACK_BYTES = 32 * 1024 * 1024;
-
-async function restoreInPlaceFile(
-  workspace: Workspace,
-  path: string,
-  contentType: string,
-  priorBytes: Uint8Array | null,
-  priorExisted: boolean
-): Promise<void> {
-  if (priorBytes !== null) {
-    try {
-      await workspace.write(path, priorBytes, contentType);
-    } catch (error) {
-      log.warn(
-        "Could not restore the previous file of an asset whose update was not saved",
-        {
-          path,
-          error: error instanceof Error ? error.message : String(error)
-        }
-      );
-    }
-  } else if (!priorExisted) {
-    await removeFile(
-      workspace,
-      path,
-      "Could not remove the file of an asset whose update was not saved"
-    );
-  }
-}
-
 /**
  * Write new bytes to the file of `asset`. Null when the asset keeps no file
  * in a project folder, and the caller then stores the bytes under the asset
@@ -838,18 +873,24 @@ async function restoreInPlaceFile(
 export async function replaceProjectAssetBytes(
   asset: Asset,
   bytes: Uint8Array,
-  options: { under?: FolderLockHold; thumbnail?: boolean } = {}
+  options: {
+    under?: FolderLockHold;
+    thumbnail?: boolean;
+    skipThumbnail?: boolean;
+    directory?: string;
+    name?: string;
+  } = {}
 ): Promise<ProjectAssetFileChange | null> {
   const file = await locateProjectAssetFile(asset);
   if (!file) return null;
   const change = await withProjectFolderLock(
     asset.user_id,
     asset.project_id,
-    () => replaceFileBytes(asset, file.workspace, file.path, bytes),
+    () => replaceFileBytes(asset, file.workspace, file.path, bytes, options),
     options.under ? { under: options.under } : undefined
   );
-  // Made after the lock, so a slow thumbnail holds up no other save.
-  if (options.thumbnail !== false) {
+  if (!options.skipThumbnail && options.thumbnail !== false) {
+    // Made after the lock, so a slow thumbnail holds up no other save.
     await storeAssetThumbnail(asset.user_id, asset.id, asset.content_type, {
       bytes
     });
@@ -857,55 +898,82 @@ export async function replaceProjectAssetBytes(
   return change;
 }
 
+async function ensureReplaceStagingDir(localDir: string): Promise<string> {
+  const nodetoolDir = join(localDir, ".nodetool");
+  const stagingDir = join(nodetoolDir, "staging");
+  for (const dir of [nodetoolDir, stagingDir]) {
+    const info = await lstat(dir).catch(() => null);
+    if (info?.isSymbolicLink()) {
+      throw new Error("Project staging directory cannot be a symlink");
+    }
+  }
+  await mkdir(stagingDir, { recursive: true });
+  for (const dir of [nodetoolDir, stagingDir]) {
+    const info = await lstat(dir).catch(() => null);
+    if (info?.isSymbolicLink()) {
+      throw new Error("Project staging directory cannot be a symlink");
+    }
+  }
+  return stagingDir;
+}
+
 /**
  * The work of {@link replaceProjectAssetBytes} on the file at `path`, for a
  * caller that holds the project's folder lock. No thumbnail is made.
+ *
+ * Never mutates the live file bytes before `commit()` so a losing optimistic
+ * concurrency check (`saveIfMatches`) cannot clobber live storage (`CARBON-ASSET-TS-1`).
  */
 async function replaceFileBytes(
   asset: Asset,
   workspace: Workspace,
   path: string,
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  options: { directory?: string; name?: string } = {}
 ): Promise<ProjectAssetFileChange> {
   const wanted = assetFileExtension(asset.content_type);
   const foreign = await new NestedFolders(workspace).holds(path);
   // The file to replace, or null when the row names no file of its own.
   const from = foreign ? null : path;
-  const { directory, stem, extension } = foreign
+  const current = foreign
     ? {
         directory: IMPORTED_DIRECTORY,
         stem: projectAssetFileStem(asset.name, asset.content_type),
         extension: ""
       }
     : splitPath(path);
+  const targetDirectory =
+    options.directory !== undefined
+      ? options.directory
+        ? workspace.key(options.directory)
+        : ""
+      : current.directory;
+  const targetStem =
+    options.name !== undefined
+      ? projectAssetFileStem(options.name, asset.content_type)
+      : current.stem;
 
-  const moves = from === null || extension.toLowerCase() !== wanted;
+  const moves =
+    from === null ||
+    current.extension.toLowerCase() !== wanted ||
+    targetDirectory !== current.directory ||
+    targetStem !== current.stem;
   let to = from ?? "";
-  let priorBytes: Uint8Array | null = null;
-  let priorExisted = false;
   if (moves) {
     to = await claimFile(
       workspace,
       { userId: asset.user_id, projectId: asset.project_id },
-      directory,
-      stem,
+      targetDirectory,
+      targetStem,
       wanted,
       bytes,
       asset.content_type
     );
-  } else {
-    const existing = await workspace.stat(to);
-    if (existing && !existing.isDirectory) {
-      priorExisted = true;
-      if (existing.size <= MAX_IN_PLACE_ROLLBACK_BYTES) {
-        priorBytes = await workspace.read(to);
-      }
-    }
   }
   const release = holdPaths(
     asset.user_id,
     asset.project_id,
-    moves ? (from === null ? [to] : [from, to]) : []
+    moves ? (from === null ? [to] : [from, to]) : [to]
   );
   const previous = {
     path: asset.workspace_path,
@@ -913,37 +981,57 @@ async function replaceFileBytes(
     size: asset.size,
     contentHash: asset.content_hash
   };
-  let wroteInPlace = false;
+  let stagedLocalPath: string | null = null;
+  let liveLocalAbsPath: string | null = null;
   try {
-    // The asset's own file, replaced in place.
-    if (!moves) {
-      await workspace.write(to, bytes, asset.content_type);
-      wroteInPlace = true;
+    let fingerprint: WorkspaceFingerprint;
+    if (moves) {
+      fingerprint = await fingerprintOf(
+        workspace,
+        to,
+        partialContentHash(bytes)
+      );
+    } else if (workspace.localDir && (await workspace.exists(to))) {
+      // Stage replacement bytes into `.nodetool/staging/` so live bytes at `to`
+      // stay untouched until `commit()` runs after SQL CAS succeeds.
+      liveLocalAbsPath = await workspace.materialize(to);
+      const stagingDir = await ensureReplaceStagingDir(workspace.localDir);
+      stagedLocalPath = join(
+        stagingDir,
+        `.replace-${createTimeOrderedUuid()}.tmp`
+      );
+      const created = await open(stagedLocalPath, "wx", 0o600);
+      await created.close();
+      await writeBytesToSafeStagingFile(stagedLocalPath, bytes);
+      const st = await stat(stagedLocalPath);
+      fingerprint = {
+        workspace_size: st.size,
+        workspace_mtime: st.mtimeMs,
+        workspace_hash: partialContentHash(bytes)
+      };
+    } else {
+      // Virtual/cloud workspace (or missing target file): defer `workspace.write`
+      // to `commit()` so a failed CAS check never overwrites the live object.
+      fingerprint = {
+        workspace_size: bytes.byteLength,
+        workspace_mtime: Date.now(),
+        workspace_hash: partialContentHash(bytes)
+      };
     }
-    const fingerprint = await fingerprintOf(
-      workspace,
-      to,
-      partialContentHash(bytes)
-    );
     asset.workspace_path = to;
     asset.size = fingerprint.workspace_size;
     asset.metadata = withWorkspaceFingerprint(asset.metadata, fingerprint);
     asset.content_hash = null;
   } catch (error) {
+    if (stagedLocalPath) {
+      await rm(stagedLocalPath, { force: true }).catch(() => undefined);
+    }
     if (moves) {
       await removeFile(
         workspace,
         to,
-        "Could not remove the new file of an asset after a failed replacement"
-      );
-    } else if (wroteInPlace) {
-      await restoreInPlaceFile(
-        workspace,
-        to,
-        asset.content_type,
-        priorBytes,
-        priorExisted
-      );
+        "Could not remove the new file of an asset whose update failed"
+      ).catch(() => undefined);
     }
     release();
     throw error;
@@ -951,12 +1039,18 @@ async function replaceFileBytes(
   return {
     commit: async () => {
       try {
-        if (moves && from !== null) {
-          await removeFile(
-            workspace,
-            from,
-            "Could not remove an asset's file of the previous type"
-          );
+        if (moves) {
+          if (from !== null) {
+            await removeFile(
+              workspace,
+              from,
+              "Could not remove an asset's file of the previous type"
+            );
+          }
+        } else if (stagedLocalPath && liveLocalAbsPath) {
+          await rename(stagedLocalPath, liveLocalAbsPath);
+        } else {
+          await workspace.write(to, bytes, asset.content_type);
         }
       } finally {
         release();
@@ -974,14 +1068,8 @@ async function replaceFileBytes(
             to,
             "Could not remove the new file of an asset whose update was not saved"
           );
-        } else {
-          await restoreInPlaceFile(
-            workspace,
-            to,
-            asset.content_type,
-            priorBytes,
-            priorExisted
-          );
+        } else if (stagedLocalPath) {
+          await rm(stagedLocalPath, { force: true }).catch(() => undefined);
         }
       } finally {
         release();
@@ -1173,7 +1261,8 @@ function baseName(path: string): string {
  */
 export async function relinkProjectAsset(
   asset: Asset,
-  source: ProjectAssetRelinkSource
+  source: ProjectAssetRelinkSource,
+  options: { duration?: number | null; skipDurationProbe?: boolean } = {}
 ): Promise<boolean> {
   const file = await locateProjectAssetFile(asset);
   if (!file) return false;
@@ -1249,12 +1338,17 @@ export async function relinkProjectAsset(
       );
       asset.workspace_path = to;
       asset.size = fingerprint.workspace_size;
-      asset.duration = await probeAssetDurationSeconds(asset.content_type, {
-        path:
-          "localPath" in source
-            ? source.localPath
-            : await workspace.materialize(to)
-      });
+      asset.duration =
+        options.duration !== undefined
+          ? options.duration
+          : options.skipDurationProbe
+            ? null
+            : await probeAssetDurationSeconds(asset.content_type, {
+                path:
+                  "localPath" in source
+                    ? source.localPath
+                    : await workspace.materialize(to)
+              });
       asset.metadata = withWorkspaceFingerprint(asset.metadata, fingerprint);
       asset.content_hash = null;
       await asset.save();

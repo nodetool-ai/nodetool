@@ -31,6 +31,7 @@ add_library(nodetool_daemon_server STATIC
     row_generic.cpp
     save_json.cpp
     store_common.cpp
+    unicode_nfc.cpp
     secrets_store.cpp
     secrets_service.cpp
     trigger_store.cpp
@@ -60,6 +61,12 @@ add_executable(nodetool-daemon main.cpp)
 target_link_libraries(nodetool-daemon PRIVATE nodetool_daemon_server)
 if(NOT MSVC)
     target_compile_options(nodetool-daemon PRIVATE -Wall -Wextra)
+endif()
+if(UNIX AND NOT APPLE)
+    set_target_properties(nodetool-daemon PROPERTIES
+        BUILD_RPATH "$ORIGIN/lib"
+        INSTALL_RPATH "$ORIGIN/lib"
+        BUILD_WITH_INSTALL_RPATH ON)
 endif()
 
 # Runtime table descriptors and migration list (T1): staged beside migrate.bin

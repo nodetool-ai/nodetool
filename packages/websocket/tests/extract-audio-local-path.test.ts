@@ -25,7 +25,7 @@ import { resolveProjectWorkspace } from "@nodetool-ai/execution/service";
 import { handleExtractAudio } from "../src/http-api.js";
 import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
 
-const USER = "user-1";
+const USER = "1";
 
 let tmp: string;
 let withAudio: string;

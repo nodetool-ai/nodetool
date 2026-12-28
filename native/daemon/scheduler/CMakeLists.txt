@@ -20,6 +20,9 @@ target_compile_features(nodetool_scheduler_core PUBLIC cxx_std_20)
 target_link_libraries(nodetool_scheduler_core
     PUBLIC nodetool_trigger_cron nodetool_daemon_client_core nodetool_daemon_wire nodetool_core
     PRIVATE Threads::Threads)
+if(NODETOOL_DAEMON_TEST_HOOKS)
+    target_compile_definitions(nodetool_scheduler_core PUBLIC NODETOOL_DAEMON_TEST_HOOKS=1)
+endif()
 if(WIN32)
     target_compile_definitions(nodetool_scheduler_core PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
@@ -35,4 +38,10 @@ if(WIN32)
 endif()
 if(NOT MSVC)
     target_compile_options(nodetool-scheduler PRIVATE -Wall -Wextra)
+endif()
+if(UNIX AND NOT APPLE)
+    set_target_properties(nodetool-scheduler PROPERTIES
+        BUILD_RPATH "$ORIGIN/lib"
+        INSTALL_RPATH "$ORIGIN/lib"
+        BUILD_WITH_INSTALL_RPATH ON)
 endif()

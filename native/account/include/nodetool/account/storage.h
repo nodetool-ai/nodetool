@@ -138,6 +138,26 @@ bool writeGenerationFile(const std::filesystem::path& path, GenerationStamp stam
 // never a part of either.
 bool writeFileAtomically(const std::filesystem::path& path, std::string_view bytes);
 
-std::optional<std::string> readWholeFile(const std::filesystem::path& path);
+// Default upper bound for readWholeFile: lock, index, policy and record files
+// are small JSON/text documents, never multi-megabyte blobs.
+inline constexpr size_t kMaxAccountFileBytes = size_t{1} << 20U;
+
+enum class FileReadStatus {
+  Ok,
+  NotFound,
+  TooLarge,
+  Error,
+};
+
+struct FileReadResult {
+  FileReadStatus status = FileReadStatus::Error;
+  std::string content;
+};
+
+FileReadResult readWholeFileResult(const std::filesystem::path& path,
+                                   size_t maxBytes = kMaxAccountFileBytes);
+
+std::optional<std::string> readWholeFile(const std::filesystem::path& path,
+                                         size_t maxBytes = kMaxAccountFileBytes);
 
 } // namespace nodetool::account

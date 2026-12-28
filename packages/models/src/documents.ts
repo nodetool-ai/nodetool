@@ -107,6 +107,9 @@ export type {
 } from "./asset.js";
 
 export {
+  lockAssetReferencesForDelete,
+  lockAssetReferencesShared,
+  lockAssetRowForUpdate,
   lockDocumentRow,
   syncCommittedDocumentFile
 } from "./committed-document.js";

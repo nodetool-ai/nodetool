@@ -151,10 +151,21 @@ export class DatabaseSync {
       err.code = "ERR_INVALID_STATE";
       throw err;
     }
+    const rawTimeout = this.#options.timeout;
+    let timeout = 0;
+    if (rawTimeout !== undefined) {
+      if (typeof rawTimeout !== "number" || !Number.isInteger(rawTimeout) || rawTimeout < 0) {
+        throw new TypeError('The "options.timeout" property must be a non-negative integer.');
+      }
+      if (rawTimeout > 0x7fffffff) {
+        throw new RangeError('The "options.timeout" property cannot be greater than 2147483647.');
+      }
+      timeout = rawTimeout;
+    }
     const opts = {
       readonly: Boolean(this.#options.readOnly),
       fileMustExist: Boolean(this.#options.fileMustExist || this.#options.readOnly),
-      timeout: typeof this.#options.timeout === "number" ? this.#options.timeout : 0
+      timeout
     };
     this.#db = withErrorTranslation(() => new BetterDatabase(this.#path, opts));
     if (this.#options.readBigInts) {

@@ -155,6 +155,11 @@ struct HostOptions {
   // read-only. A path with `..`, a leading `/` or a symlink below the
   // directory is refused. Empty: package:// refs fail with an error.
   std::string packageAssetsDir;
+  // Optional offline package-media cache directory holding content-addressed
+  // objects named `<sha256><ext>` referenced by `<packageAssetsDir>/<pkg>.media.json`.
+  // Used read-only when `<packageAssetsDir>/<pkg>/<path>` is absent, with the
+  // same symlink, hardlink, confinement, and byte-size checks.
+  std::string packageMediaCacheDir;
   // Read-only resources the guest build keeps out of the bundle: fonts,
   // tokenizer ranks, encoding tables and WebAssembly modules, which the
   // guest reads on first use through `__host.bundleAssets`. Empty: the
@@ -298,9 +303,17 @@ struct ServiceCallResult {
   explicit operator bool() const noexcept { return ok(); }
 };
 
+namespace detail {
+struct GraphRunnerAccess;
+}
+
 class GraphRunner {
 public:
-  // One ProcessingMessage as a JSON object. Called on the worker thread.
+  // One ProcessingMessage as a JSON object. While the runner is active, called
+  // on the worker thread. If a job is rejected after shutdown has begun or
+  // cancelled while still queued, the terminal cancelled message is delivered
+  // synchronously on the calling thread instead of dispatching to a stopped or
+  // non-active worker.
   // Every submitted job gets one job_update whose status is completed,
   // failed or cancelled. When the run collected outputs, a second job_update
   // with the same status follows it, as from the server: the job summary,
@@ -309,7 +322,9 @@ public:
   // `last` is true on the job's final message, after which the handler is
   // not called again.
   using MessageHandler = std::function<void(const std::string& message, bool last)>;
-  // Called once on the worker thread when a callAsync() request finishes.
+  // Called once when a callAsync() request finishes. Runs on the worker thread
+  // for accepted calls; if callAsync() is invoked after shutdown has begun,
+  // runs synchronously on the calling thread with Status::Stopped.
   using ServiceCallHandler = std::function<void(ServiceCallResult result)>;
 
   // Starts the worker, which loads the bundle (guest.js source or guest.bin
@@ -361,8 +376,11 @@ public:
   // outside a workflow job on the runner's worker thread, with the runner's
   // I/O and network host lanes bound. `service` names the service (for example
   // "db.assets.list") and `requestJson` is the JSON payload (empty becomes
-  // "null"). `onResult` is called once on the worker thread. Returns a
-  // non-zero call id that cancelCall() accepts.
+  // "null"). For accepted calls, `onResult` is called once on the worker
+  // thread and a non-zero call id is returned for cancelCall(). If shutdown
+  // has already begun, the request is rejected immediately without enqueuing:
+  // `onResult` is invoked synchronously on the calling thread with
+  // Status::Stopped ("runner_stopped") and 0 is returned.
   uint64_t callAsync(std::string service, std::string requestJson,
                      ServiceCallHandler onResult);
   // Synchronous form of callAsync(): blocks the calling thread until the
@@ -389,6 +407,7 @@ public:
   int idleCollections() const;
 
 private:
+  friend struct detail::GraphRunnerAccess;
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

@@ -13,17 +13,15 @@ import type { MessageContent } from "@nodetool-ai/protocol";
 
 let assetSeq = 0;
 let latestSave: Record<string, unknown> | null = null;
-/** Saves each image as one file in the chat project's folder (`saveProjectAsset`). */
+/** Saves each image through the session store (`createAssetFromStream`). */
 const storeMock = vi.fn(async (args: Record<string, unknown>) => {
   latestSave = args;
-  return { id: `asset-${++assetSeq}` };
-});
-vi.mock("@nodetool-ai/asset-services/project-asset", async (orig) => {
-  const actual =
-    await orig<typeof import("@nodetool-ai/asset-services/project-asset")>();
   return {
-    ...actual,
-    saveProjectAsset: (args: Record<string, unknown>) => storeMock(args)
+    id: `asset-${++assetSeq}`,
+    name: String(args.name ?? "image"),
+    content_type: String(args.contentType ?? "image/png"),
+    project_id: String(args.projectId ?? "default"),
+    parent_id: String(args.parentId ?? args.userId ?? "1")
   };
 });
 
@@ -39,7 +37,11 @@ describe("materializeAssistantImageContent", () => {
         async process() {
           return {};
         }
-      })
+      }),
+      store: {
+        createAssetFromStream: (args: Record<string, unknown>) =>
+          storeMock(args)
+      } as never
     });
   });
 

@@ -14,12 +14,15 @@
 // because the two apps are separate processes.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,11 +46,25 @@ std::string serializeProjectLock(const ProjectLockHolder& holder);
 // Nullopt for a malformed file, which counts as no lock.
 std::optional<ProjectLockHolder> parseProjectLock(std::string_view bytes);
 
-// The start time of a running process on this host. Nullopt when no process
-// has that id. An empty string when the process runs but its start time
-// cannot be read, which counts as the holder still running.
-using ProcessStartTime = std::function<std::optional<std::string>(int64_t pid)>;
-std::optional<std::string> processStartTime(int64_t pid);
+// Classification of a local process probe. Distinguishes confirmed absence/
+// death from a live process with a verifiable start-time token and from an
+// indeterminate probe (e.g. EACCES, EPERM, truncated /proc read, or transient
+// OS error), which callers must treat conservatively as potentially live.
+enum class ProcessIdentityStatus {
+  ConfirmedDead,
+  Alive,
+  Indeterminate,
+};
+
+struct ProcessIdentity {
+  ProcessIdentityStatus status = ProcessIdentityStatus::Indeterminate;
+  // Non-empty iff status == ProcessIdentityStatus::Alive.
+  std::string startTime;
+  bool operator==(const ProcessIdentity&) const = default;
+};
+
+using ProcessIdentityFn = std::function<ProcessIdentity(int64_t pid)>;
+ProcessIdentity probeProcessIdentity(int64_t pid);
 
 // This process as a holder of `projectId`, for the app named `app`.
 ProjectLockHolder currentProcessHolder(std::string_view app, std::string_view projectId);
@@ -83,7 +100,7 @@ std::filesystem::path projectLockPath(const std::filesystem::path& projectFolder
 // the guard file.
 ProjectLockResult acquireProjectLock(const std::filesystem::path& projectFolder,
                                      const ProjectLockHolder& self,
-                                     const ProcessStartTime& startTimeOf = processStartTime);
+                                     const ProcessIdentityFn& identityOf = probeProcessIdentity);
 
 // Replaces any holder with `self`, after the person confirmed that the other
 // computer does not have the project open.
@@ -94,21 +111,27 @@ ProjectLockResult takeOverProjectLock(const std::filesystem::path& projectFolder
 // over in the meantime stays.
 void releaseProjectLock(const std::filesystem::path& projectFolder, const ProjectLockHolder& self);
 
+// Default time acquire/release waits for `.nodetool/open.lock.guard`.
+inline constexpr std::chrono::milliseconds kDefaultProjectLockGuardTimeout{5000};
+
 // The project locks of one process, counted per folder and project, so two
 // windows of one app on one project remove the file only when the last one
 // lets go. Each app keeps one, owned by its main window or main(), and every
 // window borrows it.
 //
-// Thread affinity: thread-safe. `mutex_` guards `counts_`.
+// Thread affinity: thread-safe. `mutex_` guards `counts_`,
+// `pendingDiskRelease_`, and `keyEntries_`.
 //
 // Ownership: the object owns no file handle. Its destructor releases every
-// lock it still counts.
+// lock it still counts or has pending disk cleanup for.
 class ProjectLocks {
 public:
   explicit ProjectLocks(std::string app);
   // Test seam: `process` stands in for this process (its project id is
-  // ignored), and `startTimeOf` for the process table.
-  ProjectLocks(ProjectLockHolder process, ProcessStartTime startTimeOf);
+  // ignored), `identityOf` stands in for the process table, and
+  // `guardTimeout` bounds `.nodetool/open.lock.guard` waits.
+  ProjectLocks(ProjectLockHolder process, ProcessIdentityFn identityOf,
+               std::chrono::milliseconds guardTimeout = kDefaultProjectLockGuardTimeout);
   ~ProjectLocks();
   ProjectLocks(const ProjectLocks&) = delete;
   ProjectLocks& operator=(const ProjectLocks&) = delete;
@@ -125,13 +148,30 @@ public:
 
 private:
   using Key = std::pair<std::string, std::string>;
+  // Per-key serialization slot.
+  //
+  // Thread affinity: guarded by ProjectLocks::mutex_. `mutex` is shared
+  // between `keyEntries_` and callers executing disk lock operations on a
+  // single key after releasing `mutex_`, so unrelated project folders do not
+  // serialize on each other and the per-key mutex outlives unlock/erase.
+  struct KeyEntry {
+    std::shared_ptr<std::mutex> mutex;
+    size_t active = 0;
+  };
   static Key key(const std::filesystem::path& projectFolder, std::string_view projectId);
-  ProjectLockResult count(const Key& key, ProjectLockResult result);
+  std::shared_ptr<std::mutex> enterKey(const Key& k);
+  void leaveKey(const Key& k);
 
-  const ProcessStartTime startTimeOf_;
+  const ProcessIdentityFn identityOf_;
   const ProjectLockHolder process_;
+  const std::chrono::milliseconds guardTimeout_;
   std::mutex mutex_;
   std::map<Key, int> counts_;
+  // Keys whose final logical reference was released while the on-disk lock
+  // removal failed; tracked separately from `counts_` so a later acquire
+  // never creates a phantom reference and destructor/retry still cleans disk.
+  std::set<Key> pendingDiskRelease_;
+  std::map<Key, KeyEntry> keyEntries_;
 };
 
 } // namespace nodetool::account

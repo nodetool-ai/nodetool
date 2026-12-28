@@ -21,6 +21,7 @@ std::optional<WriteJob> WriteScheduler::take(const std::function<bool(const Writ
     for (auto it = m_jobs.begin(); it != m_jobs.end(); ++it) {
         // Only the first waiting job of a key can run: the others wait for it.
         if (!earlierKeys.insert(it->key).second) continue;
+        if (!it->ready) continue;
         if (canStart && !canStart(*it)) continue;
         if (best == m_jobs.end() || it->priority < best->priority) best = it;
     }
@@ -28,6 +29,25 @@ std::optional<WriteJob> WriteScheduler::take(const std::function<bool(const Writ
     WriteJob job = std::move(*best);
     m_jobs.erase(best);
     m_busy = true;
+    return job;
+}
+
+bool WriteScheduler::markReady(std::uint64_t writeSeq) noexcept {
+    const auto it = std::find_if(m_jobs.begin(), m_jobs.end(), [writeSeq](const WriteJob& job) {
+        return job.writeSeq == writeSeq;
+    });
+    if (it == m_jobs.end()) return false;
+    it->ready = true;
+    return true;
+}
+
+std::optional<WriteJob> WriteScheduler::remove(std::uint64_t writeSeq) {
+    const auto it = std::find_if(m_jobs.begin(), m_jobs.end(), [writeSeq](const WriteJob& job) {
+        return job.writeSeq == writeSeq;
+    });
+    if (it == m_jobs.end()) return std::nullopt;
+    WriteJob job = std::move(*it);
+    m_jobs.erase(it);
     return job;
 }
 

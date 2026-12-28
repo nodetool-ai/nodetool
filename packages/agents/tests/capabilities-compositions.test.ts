@@ -295,6 +295,38 @@ describe("delete_composition", () => {
     expect(await Asset.find(USER, saved.composition_id)).toBeNull();
   });
 
+  it("TS-10: refuses to delete a user composition referenced by a saved timeline", async () => {
+    const context = makeContext();
+    const timelineId = await seedTimeline();
+    const saved = (await call(context, "save_composition", {
+      timeline_id: timelineId,
+      group_target: "g1",
+      name: "Referenced Template",
+      params: {}
+    })) as { composition_id: string };
+
+    await TimelineSequence.create({
+      user_id: USER,
+      project_id: "p1",
+      name: "Referencing Sequence",
+      fps: 30,
+      width: 1920,
+      height: 1080,
+      duration_ms: 1000,
+      document: JSON.stringify({
+        tracks: [],
+        clips: [{ id: "ref-clip", asset_id: saved.composition_id }],
+        markers: []
+      })
+    });
+
+    const refused = (await call(context, "delete_composition", {
+      composition_id: saved.composition_id
+    })) as { error: string };
+    expect(refused.error).toMatch(/in use|referenced/i);
+    expect(await Asset.find(USER, saved.composition_id)).not.toBeNull();
+  });
+
   it("does not see an untagged JSON asset as a composition", async () => {
     const context = makeContext();
     const asset = (await Asset.create({

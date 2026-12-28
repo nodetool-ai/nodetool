@@ -158,20 +158,21 @@ public:
 
   // The local sign-out steps, which always complete, then one attempt to end
   // every pending session on the server.
-  ServerEnd signOut();
+  ServerEnd signOut(std::stop_token stop = {});
 
   // The local sign-out steps alone. Returns false when they could not be
-  // written (ServerEnd::NotSaved). The caller ends the server sessions with
-  // endPendingSessions(), such as on another thread.
-  bool signOutLocally();
+  // written (ServerEnd::NotSaved) or when stopped while waiting for the lock.
+  // The caller ends the server sessions with endPendingSessions(), such as on
+  // another thread.
+  bool signOutLocally(std::stop_token stop = {});
 
   // One attempt to end every pending session on the server. Call at each
   // connectivity change and at app start, spaced by endSessionRetryDelay.
-  ServerEnd endPendingSessions();
+  ServerEnd endPendingSessions(std::stop_token stop = {});
 
   // Re-read the generation file, for the app's file watcher. When it changed,
   // adopt the record as the request rule would. Returns true when it changed.
-  bool checkGenerationFile();
+  bool checkGenerationFile(std::stop_token stop = {});
 
   // The display state, read from the record and cached against `session.gen`
   // and `signout.gen` so idle polling does not re-read the OS keychain.
@@ -228,6 +229,7 @@ private:
   struct CachedStatus {
     GenerationStamp stamp;
     uint64_t marker = 0;
+    bool hasSpooled = false;
     Status status;
   };
 
@@ -253,16 +255,86 @@ private:
   std::vector<std::string> unsavedHandles_;
 };
 
+// Identifies one persisted sign-in attempt so compensating sign-out verifies
+// under `account.lock` that the exact same session is still current before
+// signing out locally.
+struct PersistedSignIn {
+  uint64_t generation = 0;
+  std::string sessionId;
+  std::string revocationHandle;
+  std::string userId;
+  std::string displayName;
+};
+
+enum class RecordSignInStatus {
+  // Entry, session record, and generation file were all persisted.
+  Recorded,
+  // Nothing was written to the session record (lock failed, stopped before
+  // write, entry write failed, or secret-store write failed).
+  NotRecorded,
+  // Secret-store write succeeded, `session.gen` write failed, and the store
+  // record was immediately rolled back under `account.lock` while keeping the
+  // revocation handle pending for cleanup.
+  GenerationWriteFailedRolledBack,
+  // Secret-store write succeeded, `session.gen` write failed, and rolling back
+  // the store record also failed. Caller must compensate using `persisted`.
+  GenerationWriteFailedUnrolled,
+};
+
+struct RecordSignInResult {
+  RecordSignInStatus status = RecordSignInStatus::NotRecorded;
+  std::optional<PersistedSignIn> persisted;
+};
+
+enum class CompensationOutcome {
+  // Either the matching session was signed out locally (or had already been
+  // replaced/signed out) AND its revocation handle was ended on the server or
+  // durably persisted for retry.
+  Completed,
+  // Local state could not be verified/cleared under `account.lock` or the
+  // revocation handle could neither be ended on the server nor persisted.
+  Failed,
+};
+
 // Store a completed sign-in: the account's entry file, the record with the
 // new tokens and the handle, then the generation file, all under
 // `account.lock`, then the entry in `accounts.json`. A handle that was still
-// pending in the earlier record is kept, so its session can still be ended.
-// Returns false when the lock or a write failed. A failed `accounts.json`
-// write fails nothing: AccountsIndex::list reads the entry files too.
+// pending in the earlier record or independent spool is kept, so its session
+// can still be ended.
 //
-// The record is written before the generation file here, unlike a refresh
-// or a sign-out: a kill between the two then leaves a record the repair rule
-// adopts, never a session whose handle nothing on the computer holds (FC4).
-bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens);
+// If writing `session.gen` fails after the record write succeeded, the record
+// is rolled back under `account.lock` so a failed sign-in is never left
+// locally active while its revocation handle stays pending until cleaned up.
+RecordSignInResult recordSignInDetailed(SecretStore& store, const AccountSessionOptions& options,
+                                        const TokenSet& tokens, std::stop_token stop = {});
+
+// Convenience wrapper returning true iff recordSignInDetailed() returned Recorded.
+bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens,
+                  std::stop_token stop = {});
+
+// Compensate a cancelled or partially persisted sign-in attempt identified by
+// `target`. Only modifies local session state while holding `account.lock` and
+// only when the current session record still matches `target` (generation,
+// sessionId, and revocationHandle). If a newer session has replaced `target`
+// or `account.lock` cannot be acquired, never signs out the current session
+// and revokes or durably persists `target.revocationHandle` independently.
+CompensationOutcome compensateSignIn(SecretStore& store, TokenEndpoint& endpoint,
+                                     const AccountSessionOptions& options, const PersistedSignIn& target,
+                                     std::chrono::milliseconds lockTimeout, std::stop_token cleanupStop = {});
+
+// Persist a server revocation handle when a newly minted session could not be
+// recorded or ended immediately (for example after sign-in cancellation while
+// offline or shutting down). Never modifies the shared SessionRecord without
+// `account.lock`: when the lock cannot be acquired, stores the handle in a
+// per-handle SecretStore item with a non-secret disk marker for later merge
+// under `account.lock`.
+bool recordPendingRevocationHandle(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens,
+                                   std::chrono::milliseconds lockTimeout);
+
+// True when `store` contains either the session record or any spooled pending
+// revocation item for `(serverOrigin, userId)`. Read-only; used when no shared
+// OS keychain is available so a memory-only store skips other apps' accounts.
+bool hasStoredAccountState(SecretStore& store, const std::filesystem::path& dataDir, std::string_view serverOrigin,
+                           std::string_view userId);
 
 } // namespace nodetool::account

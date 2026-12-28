@@ -25,6 +25,10 @@ struct WriteJob {
     Priority priority = Priority::Default;
     // Its response carries a payload, so it starts only while its connection can take one (4.7).
     bool payloadOperation = false;
+    // False while a job has reserved its per-key position in WriteScheduler but is waiting
+    // on off-token preparation (e.g. master-key load or PBKDF2 derivation in SecretsService).
+    // While false, later jobs with the same key wait behind it, while other keys proceed.
+    bool ready = true;
     // The rest is opaque to the scheduler.
     std::string method;
     std::string procedure;
@@ -36,6 +40,9 @@ struct WriteJob {
     bool refreshRoots = false;
     // Whether the session that submitted this job is trusted (5.1).
     bool trusted = false;
+    // Whether the session holds assets.write "bytes" / "metadata" grants (for exact-path overwrite & atomic replace).
+    bool canWriteBytes = false;
+    bool canWriteMetadata = false;
     // Target SQL database for sql.v1 operations ("main" or "vectors", Q6).
     std::string database = "main";
     // Pre-validated write events published in request order after commit (T1/T8).
@@ -62,6 +69,10 @@ public:
     // The released job has settled: the token is back.
     void settled() noexcept { m_busy = false; }
     bool busy() const noexcept { return m_busy; }
+    // Marks a waiting job with `writeSeq` ready to run. Returns false if no longer waiting.
+    bool markReady(std::uint64_t writeSeq) noexcept;
+    // Removes a waiting job by its `writeSeq`.
+    std::optional<WriteJob> remove(std::uint64_t writeSeq);
     // Removes a job that still waits (4.7, cancel).
     std::optional<WriteJob> cancel(std::uint64_t connection, std::uint64_t requestId);
     // Removes the waiting jobs of a closed connection (6.4, client crash).

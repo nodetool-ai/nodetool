@@ -96,6 +96,11 @@ if(NOT TARGET nodetool-migrate)
         target_link_options(nodetool-migrate PRIVATE /STACK:33554432)
     elseif(WIN32)
         target_link_options(nodetool-migrate PRIVATE -Wl,--stack,33554432)
+    elseif(UNIX AND NOT APPLE)
+        set_target_properties(nodetool-migrate PROPERTIES
+            BUILD_RPATH "$ORIGIN/lib"
+            INSTALL_RPATH "$ORIGIN/lib"
+            BUILD_WITH_INSTALL_RPATH ON)
     endif()
 endif()
 

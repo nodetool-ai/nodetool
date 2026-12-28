@@ -37,6 +37,12 @@ import {
   getAssetThumbnailKey,
   retrieveAssetBytes
 } from "@nodetool-ai/asset-services/asset-paths";
+import {
+  AssetUnavailableError,
+  clearAssetBackendResolver,
+  setAssetBackendResolver,
+  type AssetBackend
+} from "@nodetool-ai/asset-services/backend";
 import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
 import {
   COLLECT_PATH_KEY,
@@ -1246,5 +1252,141 @@ describe("reconcile triggers", () => {
     ProjectIndex.schedule(PROJECT, USER);
     await vi.advanceTimersByTimeAsync(RECONCILE_DEBOUNCE_MS);
     await expect(ProjectIndex.flush()).resolves.toBeUndefined();
+  });
+});
+
+describe("reconcileProjectIndex daemon mode delegation (Q2)", () => {
+  beforeEach(() => {
+    useFolders("local");
+    clearAssetBackendResolver();
+  });
+
+  afterEach(() => {
+    clearAssetBackendResolver();
+  });
+
+  it("delegates reconcileProjectIndex and reconcileInBackground directly to DaemonAssetBackend.rescan({ reconcile: true }) while keeping document sync active (TS-14)", async () => {
+    const workspace = folder("local");
+    await workspace.write("external.png", PNG);
+
+    const rescan = vi.fn(async () => ({
+      updated: 1,
+      missing: 1,
+      pruned: 0,
+      errors: 0,
+      total: 3,
+      files: 4,
+      created: 1,
+      moved: 1,
+      offline: 1,
+      online: 0,
+      createdAssetIds: ["created-1"],
+      updatedAssetIds: ["updated-1"],
+      movedAssetIds: ["moved-1"],
+      offlineAssetIds: ["offline-1"]
+    }));
+    const fakeDaemon = {
+      kind: "daemon",
+      rescan
+    } as unknown as AssetBackend;
+
+    setAssetBackendResolver((uid) =>
+      uid === USER ? fakeDaemon : ({ kind: "workspace" } as AssetBackend)
+    );
+
+    const changes: unknown[] = [];
+    const stop = onProjectFolderChanged((change) => changes.push(change));
+    try {
+      const report = await reconcileInBackground(PROJECT, USER);
+      expect(rescan).toHaveBeenCalledWith({
+        userId: USER,
+        projectId: PROJECT,
+        reconcile: true
+      });
+      expect(report).toEqual({
+        projectId: PROJECT,
+        files: 4,
+        unchanged: 0,
+        updated: ["updated-1"],
+        moved: ["moved-1"],
+        offline: ["offline-1"],
+        restored: [],
+        created: ["created-1"],
+        deferred: []
+      });
+      expect(changes).toEqual([{ projectId: PROJECT, userId: USER }]);
+      // Daemon owns the asset index — Node never writes `nodetool_assets` directly.
+      expect(await rowsOf()).toEqual([]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("maps daemon unavailable/not-found rescan errors to ProjectFolderUnavailableError", async () => {
+    const fakeDaemon = {
+      kind: "daemon",
+      rescan: vi.fn(async () => {
+        throw new AssetUnavailableError("This project has no folder on this computer.");
+      })
+    } as unknown as AssetBackend;
+    setAssetBackendResolver(() => fakeDaemon);
+
+    await expect(reconcileProjectIndex(PROJECT, USER)).rejects.toBeInstanceOf(
+      ProjectFolderUnavailableError
+    );
+  });
+
+  it("delegates ensureAssetForPath to DaemonAssetBackend without republishing file bytes (TS-13)", async () => {
+    const workspace = folder("local");
+    await workspace.write("notes.md", new TextEncoder().encode("# hello"));
+
+    const adoptedAsset = new Asset({
+      id: "11111111222222223333333344444444",
+      user_id: USER,
+      project_id: PROJECT,
+      parent_id: USER,
+      name: "notes.md",
+      content_type: "text/markdown",
+      workspace_path: "notes.md",
+      size: 7
+    });
+    const findByWorkspacePath = vi.fn(async () => null);
+    const rescan = vi.fn(async () => ({
+      updated: 0,
+      missing: 0,
+      pruned: 0,
+      errors: 0,
+      total: 0
+    }));
+    const adoptWorkspaceFile = vi.fn(async () => adoptedAsset);
+    const save = vi.fn();
+    const fakeDaemon = {
+      kind: "daemon",
+      findByWorkspacePath,
+      rescan,
+      adoptWorkspaceFile,
+      save
+    } as unknown as AssetBackend;
+    setAssetBackendResolver(() => fakeDaemon);
+
+    const ensured = await ensureAssetForPath(PROJECT, USER, "notes.md");
+    expect(ensured.id).toBe(adoptedAsset.id);
+    expect(rescan).toHaveBeenCalledWith({
+      userId: USER,
+      projectId: PROJECT,
+      reconcile: true
+    });
+    expect(adoptWorkspaceFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: USER,
+        projectId: PROJECT,
+        name: "notes.md",
+        contentType: "text/markdown",
+        path: "notes.md",
+        size: 7
+      })
+    );
+    expect(save).not.toHaveBeenCalled();
+    expect(await rowsOf()).toEqual([]);
   });
 });

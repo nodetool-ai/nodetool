@@ -478,6 +478,7 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
   const signal = input.signal;
   let deadline = performance.now() + input.startTimeoutMs;
   let launches = 0;
+  let servedBySelf = false;
   let retireAttempts = 0;
   let retiredDaemonVersion = "";
   let relaunchedAfterRetire = false;
@@ -535,6 +536,14 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
   ): Promise<{ action: "return"; connected: Connected } | { action: "continue" } | { action: "error"; error: DaemonError }> => {
     if (!(session instanceof DaemonError)) {
       const runningVersion = session.welcome.daemon.version;
+      const missing = input.hello.want.find((capability) => !session.welcome.capabilities.includes(capability));
+      if (missing !== undefined) {
+        session.socket.destroy();
+        if (!servedBySelf && (await tryRetireOlder(runningVersion))) {
+          return { action: "continue" };
+        }
+        throw new DaemonError(ClientErrorCode.missingCapability, `this daemon lacks ${missing}`, { capability: missing });
+      }
       const versionStalledAfterRelaunch =
         relaunchedAfterRetire &&
         retiredDaemonVersion.length > 0 &&
@@ -567,6 +576,16 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
         Boolean(successorVersion) &&
         isVersionNewer(successorVersion, runningVersion);
       if (runningKnownOlder && (await tryRetireOlder(runningVersion))) {
+        return { action: "continue" };
+      }
+      throw session;
+    }
+    if (session.code === ClientErrorCode.missingCapability) {
+      // TS-21: older running daemon lacks a requested capability (e.g. assets.unified.v1).
+      // Perform §6.5 upgrade handoff if a newer daemon binary can be started; fail cleanly
+      // with `missing_capability` if retirement is refused/unavailable or our own launched
+      // binary still lacks the capability.
+      if (!servedBySelf && (await tryRetireOlder(readDaemonVersionDetail(session.details)))) {
         return { action: "continue" };
       }
       throw session;
@@ -632,6 +651,7 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
     }
     const kind = text(result, "result");
     if (kind === "serving") {
+      servedBySelf = true;
       if (retireAttempts > 0) {
         relaunchedAfterRetire = true;
       }

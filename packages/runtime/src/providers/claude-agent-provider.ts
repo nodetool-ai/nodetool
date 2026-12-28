@@ -157,6 +157,28 @@ const DEFAULT_TOOL_TURNS = 16;
 /** Name of the local plugin the user's DB skills are materialized into. */
 const SKILLS_PLUGIN_NAME = "nodetool-user-skills";
 
+/** Synthetic placeholder model id emitted on CLI-generated error frames. */
+const SYNTHETIC_MODEL = "<synthetic>";
+
+interface ClaudeApiErrorFields {
+  is_api_error_message?: boolean;
+  api_error_status?: number;
+  api_error?: string;
+  api_error_type?: string;
+  terminal_reason?: string;
+}
+
+type ClaudeCliAssistantFrame = ClaudeCliAssistant & ClaudeApiErrorFields;
+type ClaudeCliResultFrame = ClaudeCliResult & ClaudeApiErrorFields;
+
+interface AssistantErrorDetail {
+  text: string;
+  error?: string;
+  status?: number;
+  code?: string;
+  errorType?: string;
+}
+
 /** Per-turn behaviour selected by {@link ClaudeAgentProvider}'s two entry points. */
 interface TurnConfig {
   /**
@@ -844,10 +866,12 @@ export class ClaudeAgentProvider extends BaseProvider {
     // assistant message to avoid duplication; if a build omits partials we fall
     // back to the final message's content blocks.
     let streamedFromPartials = false;
-    // The CLI answers a refused login with a synthetic assistant message, then
-    // a "success" result flagged `is_error`. Hold its text back from the stream
-    // and fail the call with it instead.
+    // The CLI answers a refused login or synthetic API error with an error
+    // assistant frame, then often a "success" result flagged `is_error`. Hold
+    // its text back from the stream and fail the call with it instead.
     let authFailure: string | null = null;
+    let assistantError: AssistantErrorDetail | null = null;
+    let sawResult = false;
 
     // The CLI splits one API assistant turn into one frame per content block —
     // thinking, then text, then each tool_use. Emitting a message per frame
@@ -882,7 +906,9 @@ export class ClaudeAgentProvider extends BaseProvider {
         if (isSystemInit(msg)) {
           // Capture the session and surface it immediately so a streaming
           // consumer can persist it onto the assistant message it creates.
-          if (isNonEmptyString(msg.model)) resolvedModel = msg.model;
+          if (isNonEmptyString(msg.model) && msg.model !== SYNTHETIC_MODEL) {
+            resolvedModel = msg.model;
+          }
           if (plan.threadId) {
             const session: ProviderSession = {
               providerId: this.provider,
@@ -926,14 +952,25 @@ export class ClaudeAgentProvider extends BaseProvider {
 
         if (isAssistant(msg)) {
           if (msg.error === "authentication_failed") {
-            authFailure = finalBlocks(msg)
-              .filter((block) => !block.thinking)
-              .map((block) => block.content)
-              .join("");
+            authFailure = nonThinkingText(msg);
+            continue;
+          }
+          if (isNonEmptyString(msg.error) || msg.is_api_error_message === true) {
+            assistantError = {
+              text: nonThinkingText(msg),
+              error: isNonEmptyString(msg.error) ? msg.error : undefined,
+              status: validHttpStatus(msg.api_error_status),
+              code: isNonEmptyString(msg.api_error) ? msg.api_error : undefined,
+              errorType: isNonEmptyString(msg.api_error_type)
+                ? msg.api_error_type
+                : undefined
+            };
             continue;
           }
           const m = msg.message;
-          if (m && isNonEmptyString(m.model)) resolvedModel = m.model;
+          if (m && isNonEmptyString(m.model) && m.model !== SYNTHETIC_MODEL) {
+            resolvedModel = m.model;
+          }
           // Fallback only: no partials arrived, so render text/thinking from the
           // final content blocks — kept strictly separate, never merged.
           if (!streamedFromPartials) {
@@ -992,13 +1029,16 @@ export class ClaudeAgentProvider extends BaseProvider {
         }
 
         if (isResult(msg)) {
+          sawResult = true;
           // Bill every terminal result, not just the successful ones: an
           // errored/max-turns run still consumed (and was charged for) tokens.
           this.trackResultUsage(msg, resolvedModel);
           if (authFailure !== null && msg.is_error) {
-            throw claudeAuthError(authFailure);
+            throw claudeAuthError(
+              authFailure || (isString(msg.result) ? msg.result : "")
+            );
           }
-          if (msg.subtype === "success") {
+          if (msg.subtype === "success" && !msg.is_error) {
             const flushed = flushPending();
             if (flushed) yield flushed;
             const structured = msg.structured_output;
@@ -1015,9 +1055,17 @@ export class ClaudeAgentProvider extends BaseProvider {
             }
             yield { type: "chunk", content: "", done: true };
           } else {
-            throw resultError(msg);
+            throw resultError(msg, assistantError);
           }
           continue;
+        }
+      }
+      if (!sawResult) {
+        if (authFailure !== null) {
+          throw claudeAuthError(authFailure);
+        }
+        if (assistantError !== null) {
+          throw assistantFailureError(assistantError);
         }
       }
       // A stream that ended without a terminal `result` still owes its last
@@ -1043,7 +1091,9 @@ export class ClaudeAgentProvider extends BaseProvider {
   /** Record token usage from a terminal `result` message (success or error). */
   private trackResultUsage(msg: ClaudeCliResult, model: string): void {
     const usage = msg.usage;
-    if (!usage) return;
+    if (!usage || model === SYNTHETIC_MODEL) {
+      return;
+    }
     const input = num(usage.input_tokens);
     const cacheRead = num(usage.cache_read_input_tokens);
     const cacheWrite = num(usage.cache_creation_input_tokens);
@@ -1242,7 +1292,7 @@ function capturedModelFromPartial(
   const event = msg.event;
   if (event.type !== "message_start") return null;
   const model = event.message?.model;
-  return isNonEmptyString(model) && model !== "<synthetic>" ? model : null;
+  return isNonEmptyString(model) && model !== SYNTHETIC_MODEL ? model : null;
 }
 
 /** Text/thinking blocks of a final assistant message, kept separate. */
@@ -1446,6 +1496,50 @@ export function toolResultToMcpContent(
   return blocks;
 }
 
+function nonThinkingText(msg: ClaudeCliAssistant): string {
+  return finalBlocks(msg)
+    .filter((block) => !block.thinking)
+    .map((block) => block.content)
+    .join("");
+}
+
+function validHttpStatus(value: unknown): number | undefined {
+  return isFiniteNumber(value) &&
+    Number.isInteger(value) &&
+    value >= 100 &&
+    value <= 599
+    ? value
+    : undefined;
+}
+
+function inferErrorStatus(
+  status: number | undefined,
+  error: string | undefined,
+  errorType: string | undefined
+): number | undefined {
+  if (status !== undefined) {
+    return status;
+  }
+  if (error === "rate_limit" || errorType === "rate_limit_error") {
+    return 429;
+  }
+  return undefined;
+}
+
+function attachErrorMetadata(
+  err: Error,
+  meta: { status?: number; code?: string }
+): Error {
+  const props: { status?: number; code?: string } = {};
+  if (meta.status !== undefined) {
+    props.status = meta.status;
+  }
+  if (meta.code !== undefined) {
+    props.code = meta.code;
+  }
+  return Object.assign(err, props);
+}
+
 /**
  * A refused Claude login, carrying status 401 so the provider layer classifies
  * it as a credential failure and the UI offers to sign in again.
@@ -1457,21 +1551,81 @@ function claudeAuthError(detail: string): Error {
   });
 }
 
-/** Build a descriptive Error from a non-success `result` message. */
-function resultError(msg: ClaudeCliResult): Error {
-  const parts: string[] = [`Claude Code session failed (${msg.subtype})`];
-  if (Array.isArray(msg.errors) && msg.errors.length) {
-    parts.push(msg.errors.join("; "));
-  } else if (isNonEmptyString(msg.result)) {
-    parts.push(msg.result);
-  }
+/** Build an Error from a synthetic/API error assistant frame when no result arrived. */
+function assistantFailureError(detail: AssistantErrorDetail): Error {
+  const status = inferErrorStatus(detail.status, detail.error, detail.errorType);
+  const code = detail.code ?? detail.errorType ?? detail.error;
+  const text = detail.text.trim();
+  const reason = detail.error ?? detail.errorType ?? detail.code;
+  const message =
+    text ||
+    (reason
+      ? `Claude Code session failed (${reason})`
+      : "Claude Code session failed");
+  return attachErrorMetadata(new Error(message), { status, code });
+}
+
+/** Build a descriptive Error from a failed or errored `result` message. */
+function resultError(
+  msg: ClaudeCliResultFrame,
+  assistantError: AssistantErrorDetail | null = null
+): Error {
+  const errorsText = Array.isArray(msg.errors)
+    ? msg.errors
+        .map((entry) => (isString(entry) ? entry.trim() : ""))
+        .filter(Boolean)
+        .join("; ")
+    : "";
+  const resultText = isString(msg.result) ? msg.result.trim() : "";
+  const assistantText = assistantError?.text.trim() ?? "";
+  const detail = errorsText || resultText || assistantText;
+
   const denials = msg.permission_denials;
-  if (Array.isArray(denials) && denials.length) {
-    parts.push(
-      `permission denied: ${denials.map((d) => d.tool_name ?? "?").join(", ")}`
-    );
+  const denialsText =
+    Array.isArray(denials) && denials.length
+      ? `permission denied: ${denials.map((d) => d.tool_name ?? "?").join(", ")}`
+      : "";
+
+  const errorType = isNonEmptyString(msg.api_error_type)
+    ? msg.api_error_type
+    : assistantError?.errorType;
+  const code = isNonEmptyString(msg.api_error)
+    ? msg.api_error
+    : assistantError?.code ?? errorType ?? assistantError?.error;
+  const status = inferErrorStatus(
+    validHttpStatus(msg.api_error_status) ?? assistantError?.status,
+    assistantError?.error,
+    errorType
+  );
+
+  const parts: string[] = [];
+  if (msg.subtype === "success") {
+    if (detail) {
+      parts.push(detail);
+    } else {
+      const reason =
+        (isNonEmptyString(msg.terminal_reason)
+          ? msg.terminal_reason
+          : undefined) ??
+        assistantError?.error ??
+        errorType ??
+        code;
+      parts.push(
+        reason
+          ? `Claude Code session failed (${reason})`
+          : "Claude Code session failed"
+      );
+    }
+  } else {
+    parts.push(`Claude Code session failed (${msg.subtype})`);
+    if (detail) {
+      parts.push(detail);
+    }
   }
-  return new Error(parts.join(": "));
+  if (denialsText) {
+    parts.push(denialsText);
+  }
+  return attachErrorMetadata(new Error(parts.join(": ")), { status, code });
 }
 
 /** Flatten a message's content to plain text (text blocks only). */
@@ -1617,7 +1771,7 @@ function isStreamEvent(msg: ClaudeCliMessage): msg is ClaudeCliStreamEvent {
   return msg.type === "stream_event";
 }
 
-function isAssistant(msg: ClaudeCliMessage): msg is ClaudeCliAssistant {
+function isAssistant(msg: ClaudeCliMessage): msg is ClaudeCliAssistantFrame {
   return msg.type === "assistant";
 }
 
@@ -1625,6 +1779,6 @@ function isUser(msg: ClaudeCliMessage): msg is ClaudeCliUser {
   return msg.type === "user";
 }
 
-function isResult(msg: ClaudeCliMessage): msg is ClaudeCliResult {
+function isResult(msg: ClaudeCliMessage): msg is ClaudeCliResultFrame {
   return msg.type === "result";
 }

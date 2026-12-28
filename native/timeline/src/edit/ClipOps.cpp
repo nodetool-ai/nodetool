@@ -18,10 +18,13 @@
 #include <QJsonArray>
 #include <QHash>
 #include <QMap>
+#include <QSet>
 #include <QUuid>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <deque>
 #include <limits>
 #include <map>
 #include <vector>
@@ -31,10 +34,12 @@ namespace nt::edit {
 namespace {
 
 constexpr double SOURCE_BOUND_TOLERANCE_MS = 0.000001;
+constexpr std::size_t MAX_SNAP_TICKS = 100001; // up to 100,000 intervals (0..maxTimeMs inclusive)
 
+// Thread-local test hook (Rule 14): eliminates process-global mutable state
+// and cross-thread data races while keeping deterministic IDs for single-thread tests.
 std::function<QString()>& idGenerator() {
-    // native-rules #14: static mutable id generator
-    static std::function<QString()> generator;
+    thread_local std::function<QString()> generator;
     return generator;
 }
 
@@ -267,6 +272,7 @@ double curveValueAtT(const std::vector<QJsonObject>& keyframes, double t) {
 // Curves restricted to fromT..toT and renormalized over that span, for one half of a split.
 QJsonArray sliceCurves(const QJsonArray& list, double fromT, double toT, double tEpsilon) {
     const double span = toT - fromT;
+    const bool collapsed = !std::isfinite(span) || span <= 0.0;
     QJsonArray curves;
     for (const QJsonValue& value : list) {
         QJsonObject curve = value.toObject();
@@ -283,6 +289,20 @@ QJsonArray sliceCurves(const QJsonArray& list, double fromT, double toT, double 
         std::stable_sort(sorted.begin(), sorted.end(), [](const QJsonObject& a, const QJsonObject& b) {
             return a.value(u"t").toDouble() < b.value(u"t").toDouble();
         });
+        if (collapsed) {
+            const double val = curveValueAtT(sorted, fromT);
+            const auto tailSource = std::find_if(sorted.begin(), sorted.end(), [toT, tEpsilon](const QJsonObject& keyframe) {
+                return keyframe.value(u"t").toDouble() >= toT - tEpsilon;
+            });
+            QJsonObject tail{{QStringLiteral("t"), 1.0}, {QStringLiteral("value"), val}};
+            if (tailSource != sorted.end() && !tailSource->value(u"easing").isUndefined()) {
+                tail.insert(QStringLiteral("easing"), tailSource->value(u"easing"));
+            }
+            curve.insert(QStringLiteral("keyframes"),
+                         QJsonArray{QJsonObject{{QStringLiteral("t"), 0.0}, {QStringLiteral("value"), val}}, tail});
+            curves.append(curve);
+            continue;
+        }
         std::vector<QJsonObject> sliced{
             {{QStringLiteral("t"), fromT}, {QStringLiteral("value"), curveValueAtT(sorted, fromT)}}};
         for (const auto& keyframe : sorted) {
@@ -458,29 +478,52 @@ std::vector<Range> mergeRanges(std::vector<Range> ranges) {
     return out;
 }
 
-// dropResolve.ts movedWithDependants
+// dropResolve.ts movedWithDependants: single-pass O(N) traversal over link and parent maps.
 IdSet movedWithDependants(const ClipList& clips, const IdSet& movedIds) {
+    if (movedIds.empty()) return {};
+    QHash<QString, std::vector<std::size_t>> byLink;
+    QHash<QString, std::vector<std::size_t>> childrenByParent;
+    for (std::size_t i = 0; i < clips.size(); ++i) {
+        const auto& c = clips[i];
+        const QString link = clipLinkId(c);
+        if (!link.isEmpty()) byLink[link].push_back(i);
+        const QString parent = c.value(u"parentId").toString();
+        if (!parent.isEmpty()) childrenByParent[parent].push_back(i);
+    }
+
     IdSet out = movedIds;
-    IdSet linkIds;
-    IdSet expanded;
-    bool grew = true;
-    while (grew) {
-        grew = false;
-        for (const auto& c : clips) {
-            const QString id = clipId(c);
-            if (!out.count(id) || expanded.count(id)) continue;
-            expanded.insert(id);
-            if (!clipLinkId(c).isEmpty()) linkIds.insert(clipLinkId(c));
-            if (isGroupClip(c)) {
-                for (const QString& d : groupDescendantIds(clips, id)) out.insert(d);
-                grew = true;
+    std::vector<std::size_t> pending;
+    std::vector<std::uint8_t> expanded(clips.size(), 0);
+    std::vector<std::uint8_t> descendantExpanded(clips.size(), 0);
+    QSet<QString> visitedLinks;
+    for (std::size_t i = 0; i < clips.size(); ++i) {
+        if (out.count(clipId(clips[i]))) pending.push_back(i);
+    }
+    while (!pending.empty()) {
+        const std::size_t idx = pending.back();
+        pending.pop_back();
+        if (expanded[idx]) continue;
+        expanded[idx] = 1;
+        const auto& c = clips[idx];
+        out.insert(clipId(c));
+        const QString link = clipLinkId(c);
+        if (!link.isEmpty() && !visitedLinks.contains(link)) {
+            visitedLinks.insert(link);
+            for (const std::size_t j : byLink.value(link)) {
+                if (!expanded[j]) pending.push_back(j);
             }
         }
-        for (const auto& c : clips) {
-            const QString link = clipLinkId(c);
-            if (!link.isEmpty() && linkIds.count(link) && !out.count(clipId(c))) {
-                out.insert(clipId(c));
-                grew = true;
+        if (isGroupClip(c)) {
+            std::vector<std::size_t> descQueue{idx};
+            while (!descQueue.empty()) {
+                const std::size_t cur = descQueue.back();
+                descQueue.pop_back();
+                if (descendantExpanded[cur]) continue;
+                descendantExpanded[cur] = 1;
+                for (const std::size_t child : childrenByParent.value(clipId(clips[cur]))) {
+                    if (!descendantExpanded[child]) descQueue.push_back(child);
+                    if (!expanded[child]) pending.push_back(child);
+                }
             }
         }
     }
@@ -507,7 +550,7 @@ std::vector<QJsonObject> clearWindow(const QJsonObject& source, double startMs, 
 }  // namespace
 
 QString newId() {
-    if (idGenerator()) return idGenerator()();
+    if (const auto gen = idGenerator()) return gen();
     return QUuid::createUuid().toString(QUuid::Id128);
 }
 
@@ -577,17 +620,24 @@ QJsonObject trimClip(const QJsonObject& clip, const QString& edge, double deltaM
     if (!std::isfinite(deltaMs)) throw OpError("trimClip requires a finite deltaMs");
 
     const double rate = sourceRate(clip);
+    const double startMs = clipStartMs(clip);
+    const double durationMs = clipDurationMs(clip);
     const double inPointMs = numberOr(clip, "inPointMs", 0.0);
-    const double outPointMs = numberOr(clip, "outPointMs", inPointMs + clipDurationMs(clip) * rate);
+    const double outPointMs = numberOr(clip, "outPointMs", inPointMs + durationMs * rate);
+    if (!std::isfinite(rate) || !std::isfinite(startMs) || !std::isfinite(durationMs) ||
+        !std::isfinite(inPointMs) || !std::isfinite(outPointMs) ||
+        (maxDurationMs && !std::isfinite(*maxDurationMs))) {
+        throw OpError("trimClip requires finite clip timing");
+    }
     const bool start = edge == u"start";
 
     const bool hold = isHoldRemap(clip);
     const double loop = clip.value("loopLengthMs").toDouble();
-    const bool loopTail = !start && loop > 0 && loop < clipDurationMs(clip);
+    const bool loopTail = !start && loop > 0 && loop < durationMs;
     const double sourceDeltaMs = hold || loopTail ? 0 : deltaMs * rate;
     if (hold || loopTail) { maxDurationMs.reset(); }
-    const double nextStartMs = start ? clipStartMs(clip) - deltaMs : clipStartMs(clip);
-    const double nextDurationMs = clipDurationMs(clip) + deltaMs;
+    const double nextStartMs = start ? startMs - deltaMs : startMs;
+    const double nextDurationMs = durationMs + deltaMs;
     const double rawInPointMs = start ? inPointMs - sourceDeltaMs : inPointMs;
     const double headOverhangMs = rawInPointMs < 0 && noSourceClock(clip) ? -rawInPointMs : 0.0;
     const double nextInPointMs = rawInPointMs + headOverhangMs;
@@ -597,6 +647,13 @@ QJsonObject trimClip(const QJsonObject& clip, const QString& edge, double deltaM
                                       ? *maxDurationMs
                                       : calculatedOutPointMs;
 
+    if (!std::isfinite(sourceDeltaMs) || !std::isfinite(nextStartMs) || !std::isfinite(nextDurationMs) ||
+        (!hold && (!std::isfinite(nextInPointMs) || !std::isfinite(nextOutPointMs)))) {
+        throw OpError("trimClip produced non-finite clip timing");
+    }
+    if (loopTail && nextDurationMs <= loop && !std::isfinite(inPointMs + nextDurationMs * rate)) {
+        throw OpError("trimClip produced non-finite clip timing");
+    }
     if (nextDurationMs <= 0) throw OpError("trimClip would result in a non-positive duration");
     if (!hold && nextInPointMs < 0) throw OpError("trimClip cannot extend before source start");
     if (nextStartMs < 0) throw OpError("trimClip cannot start before zero on the timeline");
@@ -752,6 +809,26 @@ std::pair<QJsonArray, QJsonArray> midiSplitControllers(const QJsonArray& lanes, 
 }
 } // namespace
 
+bool canSplitClip(const QJsonObject& clip, double atMs) {
+    if (isGroupClip(clip)) return false;
+    if (hasTimeRemap(clip) && !isHoldRemap(clip)) return false;
+    const double startMs = clipStartMs(clip);
+    const double durationMs = clipDurationMs(clip);
+    const double endMs = startMs + durationMs;
+    if (!std::isfinite(atMs) || !std::isfinite(startMs) || !std::isfinite(durationMs) || !std::isfinite(endMs)) {
+        return false;
+    }
+    if (atMs <= startMs || atMs >= endMs) return false;
+    const double leftDurationMs = atMs - startMs;
+    const double rightDurationMs = endMs - atMs;
+    const double rate = sourceRate(clip);
+    const double inPointMs = numberOr(clip, "inPointMs", 0.0);
+    const double outPointMs = numberOr(clip, "outPointMs", inPointMs + durationMs * rate);
+    const double cutPointMs = inPointMs + leftDurationMs * rate;
+    return std::isfinite(leftDurationMs) && std::isfinite(rightDurationMs) && std::isfinite(rate) &&
+           std::isfinite(inPointMs) && std::isfinite(outPointMs) && std::isfinite(cutPointMs);
+}
+
 std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& source, double atMs, double bpm,
                                                const QString& crossing, double gridOffsetMs) {
     const auto clip = source.value("mediaType").toString() == u"midi" && !source.contains("pattern")
@@ -762,7 +839,8 @@ std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& source, double 
     assertNotTimeRemapped(clip, "splitClip");
 
     const double startMs = clipStartMs(clip);
-    const double endMs = clipEndMs(clip);
+    const double durationMs = clipDurationMs(clip);
+    const double endMs = startMs + durationMs;
     if (!std::isfinite(atMs) || atMs <= startMs || atMs >= endMs) {
         throw OpError("splitClip requires startMs < atMs < startMs + durationMs");
     }
@@ -770,8 +848,13 @@ std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& source, double 
     const double rightDurationMs = endMs - atMs;
     const double rate = sourceRate(clip);
     const double inPointMs = numberOr(clip, "inPointMs", 0.0);
-    const double outPointMs = numberOr(clip, "outPointMs", inPointMs + clipDurationMs(clip) * rate);
+    const double outPointMs = numberOr(clip, "outPointMs", inPointMs + durationMs * rate);
     const double cutPointMs = inPointMs + leftDurationMs * rate;
+    if (!std::isfinite(startMs) || !std::isfinite(durationMs) || !std::isfinite(endMs) ||
+        !std::isfinite(leftDurationMs) || !std::isfinite(rightDurationMs) || !std::isfinite(rate) ||
+        !std::isfinite(inPointMs) || !std::isfinite(outPointMs) || !std::isfinite(cutPointMs)) {
+        throw OpError("splitClip produced non-finite clip timing");
+    }
 
     std::optional<std::pair<QJsonArray, QJsonArray>> captions;
     if (present(clip, "caption")) {
@@ -843,7 +926,7 @@ std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& source, double 
         const double windowEnd = std::floor((inPointMs + clipDurationMs(clip)) * ticksPerMs + 0.5);
         const double cut = std::floor((inPointMs + leftDurationMs) * ticksPerMs + 0.5);
         QJsonArray before;
-        QJsonArray after;
+        std::deque<QJsonObject> afterDeque;
         for (const auto& value : clip.value("notes").toArray()) {
             auto note = value.toObject();
             const double tick = note.value("startTick").toDouble();
@@ -853,7 +936,7 @@ std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& source, double 
             if (tick >= cut) {
                 note.insert("id", newId());
                 note.insert("startTick", tick - cut);
-                after.append(note);
+                afterDeque.push_back(std::move(note));
             } else {
                 const double length = std::min(note.value("durationTick").toDouble(), cut - tick);
                 const double end = tick + note.value("durationTick").toDouble();
@@ -867,7 +950,7 @@ std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& source, double 
                         if (expression.isEmpty()) { tail.remove(QStringLiteral("expression")); }
                         else { tail.insert("expression", expression); }
                     }
-                    after.prepend(tail);
+                    afterDeque.push_front(std::move(tail));
                 }
                 if (length < note.value("durationTick").toDouble() && note.contains("expression")) {
                     const auto expression = midiExpressionBefore(note.value("expression").toObject(), length);
@@ -879,6 +962,8 @@ std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& source, double 
             }
         }
         if (clip.contains("notes")) {
+            QJsonArray after;
+            for (const auto& n : afterDeque) { after.append(n); }
             left.insert("notes", before);
             right.insert("notes", after);
         }
@@ -899,42 +984,56 @@ std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& source, double 
 
 std::optional<ClipList> planShift(const ClipList& clips, double fromMs, double deltaMs, const IdSet& excludeIds,
                                   const RippleOptions& options) {
-    if (deltaMs == 0) return clips;
-    IdSet moving;
-    IdSet movingLinks;
-    for (const auto& c : clips) {
-        if (isPinned(c, excludeIds, options) || clipStartMs(c) < fromMs) continue;
-        moving.insert(clipId(c));
-        if (!clipLinkId(c).isEmpty()) movingLinks.insert(clipLinkId(c));
+    if (!std::isfinite(fromMs) || !std::isfinite(deltaMs)) {
+        throw OpError("planShift requires finite timestamps");
     }
-    for (const auto& c : clips) {
+    if (deltaMs == 0) return clips;
+    const std::size_t n = clips.size();
+    std::vector<std::uint8_t> moving(n, 0);
+    QSet<QString> movingLinks;
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto& c = clips[i];
+        if (isPinned(c, excludeIds, options) || clipStartMs(c) < fromMs) continue;
+        moving[i] = 1;
         const QString link = clipLinkId(c);
-        if (link.isEmpty() || !movingLinks.count(link) || excludeIds.count(clipId(c))) continue;
-        if (isPinned(c, excludeIds, options)) return std::nullopt;
-        moving.insert(clipId(c));
+        if (!link.isEmpty()) movingLinks.insert(link);
+    }
+    if (!movingLinks.isEmpty()) {
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto& c = clips[i];
+            const QString link = clipLinkId(c);
+            if (link.isEmpty() || !movingLinks.contains(link) || excludeIds.count(clipId(c))) continue;
+            if (isPinned(c, excludeIds, options)) return std::nullopt;
+            moving[i] = 1;
+        }
     }
     if (deltaMs < 0) {
         const double landingMs = fromMs + deltaMs;
-        std::set<QString> frozenTracks;
-        for (const auto& c : clips) {
-            if (!moving.count(clipId(c)) && clipStartMs(c) < fromMs && clipEndMs(c) > landingMs) {
-                frozenTracks.insert(clipTrackId(c));
+        QSet<QString> frozenTracks;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (!moving[i] && clipStartMs(clips[i]) < fromMs && clipEndMs(clips[i]) > landingMs) {
+                frozenTracks.insert(clipTrackId(clips[i]));
             }
         }
-        for (const auto& c : clips) {
-            if (!moving.count(clipId(c)) || !frozenTracks.count(clipTrackId(c))) continue;
-            if (!clipLinkId(c).isEmpty() && movingLinks.count(clipLinkId(c))) return std::nullopt;
-            moving.erase(clipId(c));
+        if (!frozenTracks.isEmpty()) {
+            for (std::size_t i = 0; i < n; ++i) {
+                if (!moving[i] || !frozenTracks.contains(clipTrackId(clips[i]))) continue;
+                const QString link = clipLinkId(clips[i]);
+                if (!link.isEmpty() && movingLinks.contains(link)) return std::nullopt;
+                moving[i] = 0;
+            }
         }
     }
     ClipList out;
-    out.reserve(clips.size());
-    for (const auto& c : clips) {
-        if (!moving.count(clipId(c))) {
+    out.reserve(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto& c = clips[i];
+        if (!moving[i]) {
             out.push_back(c);
             continue;
         }
         const double startMs = clipStartMs(c) + deltaMs;
+        if (!std::isfinite(startMs)) throw OpError("planShift produced non-finite clip startMs");
         if (startMs < 0 && !clipLinkId(c).isEmpty()) return std::nullopt;
         out.push_back(withStart(c, std::max(0.0, startMs)));
     }
@@ -1027,15 +1126,108 @@ ClipList rollEdit(const ClipList& clips, const QString& id, const QString& edge,
 ClipList rippleDelete(const ClipList& clips, const IdSet& ids, const RippleOptions& options) {
     std::vector<Range> ranges;
     ClipList next;
+    next.reserve(clips.size());
+    bool anyLinked = false;
+    bool allFinite = true;
     for (const auto& c : clips) {
+        const double s = clipStartMs(c);
+        const double e = clipEndMs(c);
+        if (!std::isfinite(s) || !std::isfinite(e)) allFinite = false;
         if (ids.count(clipId(c))) {
-            ranges.push_back({clipStartMs(c), clipEndMs(c)});
+            ranges.push_back({s, e});
         } else {
+            if (!clipLinkId(c).isEmpty()) anyLinked = true;
             next.push_back(c);
         }
     }
     if (ranges.empty()) return clips;
     std::vector<Range> spans = mergeRanges(ranges);
+
+    // O((N + K) log(N + K)) prefix-sum fast path when remaining clips carry no
+    // cross-track links and all spans are finite and non-negative.
+    const bool validSpans = allFinite && !anyLinked && spans.size() >= 2 && spans.front().startMs >= 0.0 &&
+                            std::all_of(spans.begin(), spans.end(), [](const Range& r) { return r.startMs <= r.endMs; });
+    if (validSpans) {
+        const std::size_t k = spans.size();
+        std::vector<double> spanStarts(k);
+        std::vector<double> spanEnds(k);
+        std::vector<double> prefixShift(k + 1, 0.0);
+        for (std::size_t j = 0; j < k; ++j) {
+            spanStarts[j] = spans[j].startMs;
+            spanEnds[j] = spans[j].endMs;
+            prefixShift[j + 1] = prefixShift[j] + (spans[j].endMs - spans[j].startMs);
+        }
+
+        // Thread affinity: caller-thread only (local to one rippleDelete invocation).
+        struct SpanRange {
+            std::size_t lo = 0;
+            std::size_t hi = 0;
+        };
+        // Thread affinity: caller-thread only (local to one rippleDelete invocation).
+        struct FrozenTrack {
+            std::vector<SpanRange> ranges;
+            std::vector<double> prefixWidth;
+        };
+        QHash<QString, std::vector<SpanRange>> rawFrozen;
+        for (const auto& c : next) {
+            const double cs = clipStartMs(c);
+            const double ce = clipEndMs(c);
+            const auto lo = static_cast<std::size_t>(
+                std::upper_bound(spanEnds.begin(), spanEnds.end(), cs) - spanEnds.begin());
+            const auto hi = static_cast<std::size_t>(
+                std::lower_bound(spanStarts.begin(), spanStarts.end(), ce) - spanStarts.begin());
+            if (lo < hi) { rawFrozen[clipTrackId(c)].push_back({lo, hi}); }
+        }
+        QHash<QString, FrozenTrack> frozenByTrack;
+        for (auto it = rawFrozen.begin(); it != rawFrozen.end(); ++it) {
+            auto& vec = it.value();
+            std::sort(vec.begin(), vec.end(), [](const SpanRange& a, const SpanRange& b) {
+                return a.lo < b.lo || (a.lo == b.lo && a.hi < b.hi);
+            });
+            FrozenTrack ft;
+            for (const auto& r : vec) {
+                if (!ft.ranges.empty() && r.lo <= ft.ranges.back().hi) {
+                    ft.ranges.back().hi = std::max(ft.ranges.back().hi, r.hi);
+                } else {
+                    ft.ranges.push_back(r);
+                }
+            }
+            ft.prefixWidth.resize(ft.ranges.size() + 1, 0.0);
+            for (std::size_t q = 0; q < ft.ranges.size(); ++q) {
+                ft.prefixWidth[q + 1] =
+                    ft.prefixWidth[q] + (prefixShift[ft.ranges[q].hi] - prefixShift[ft.ranges[q].lo]);
+            }
+            frozenByTrack.insert(it.key(), std::move(ft));
+        }
+
+        const auto frozenWidthBefore = [&](const FrozenTrack& ft, std::size_t idx) -> double {
+            const auto it = std::lower_bound(
+                ft.ranges.begin(), ft.ranges.end(), idx,
+                [](const SpanRange& r, std::size_t v) { return r.lo < v; });
+            const auto q = static_cast<std::size_t>(it - ft.ranges.begin());
+            if (q == 0) return 0.0;
+            const auto& last = ft.ranges[q - 1];
+            return ft.prefixWidth[q - 1] + (prefixShift[std::min(last.hi, idx)] - prefixShift[last.lo]);
+        };
+
+        for (auto& c : next) {
+            const QString track = clipTrackId(c);
+            if (options.lockedTrackIds.count(track) || options.lockedClipIds.count(clipId(c))) continue;
+            const double cs = clipStartMs(c);
+            const auto idx = static_cast<std::size_t>(
+                std::upper_bound(spanEnds.begin(), spanEnds.end(), cs) - spanEnds.begin());
+            if (idx == 0) continue;
+            double shift = prefixShift[idx];
+            if (const auto ftIt = frozenByTrack.constFind(track); ftIt != frozenByTrack.cend()) {
+                shift -= frozenWidthBefore(*ftIt, idx);
+            }
+            if (shift > 0.0) {
+                c = withStart(std::move(c), std::max(0.0, cs - shift));
+            }
+        }
+        return next;
+    }
+
     std::reverse(spans.begin(), spans.end());
     const ClipList remaining = next;
     for (const Range& span : spans) {
@@ -1093,6 +1285,120 @@ IdSet groupDescendantIds(const ClipList& clips, const QString& groupId) {
     return found;
 }
 
+namespace {
+// Thread affinity: caller-thread only (local to one resolveOverwrite invocation).
+struct OverwriteSlot {
+    QJsonObject clip;
+    std::size_t origIndex = 0;
+    double startMs = 0.0;
+    double endMs = 0.0;
+    int prev = -1;
+    int next = -1;
+    int trackPos = -1;
+    bool alive = true;
+    bool editable = false;
+};
+
+// Thread affinity: caller-thread only (local to one resolveOverwrite invocation).
+struct TrackOverwriteIndex {
+    std::vector<int> sorted;
+    std::vector<double> maxEnd;
+    std::size_t leafBase = 1;
+    std::vector<int> added;
+
+    void rebuild(std::vector<OverwriteSlot>& entries) {
+        std::vector<int> live;
+        live.reserve(sorted.size() + added.size());
+        std::vector<int> nonFinite;
+        for (const int s : sorted) {
+            const auto& sl = entries[static_cast<std::size_t>(s)];
+            if (!sl.alive) continue;
+            if (std::isfinite(sl.startMs) && std::isfinite(sl.endMs)) live.push_back(s);
+            else nonFinite.push_back(s);
+        }
+        for (const int s : added) {
+            const auto& sl = entries[static_cast<std::size_t>(s)];
+            if (!sl.alive) continue;
+            if (std::isfinite(sl.startMs) && std::isfinite(sl.endMs)) live.push_back(s);
+            else nonFinite.push_back(s);
+        }
+        added = std::move(nonFinite);
+        for (const int s : added) entries[static_cast<std::size_t>(s)].trackPos = -1;
+        std::sort(live.begin(), live.end(), [&](int a, int b) {
+            const auto& sa = entries[static_cast<std::size_t>(a)];
+            const auto& sb = entries[static_cast<std::size_t>(b)];
+            if (sa.startMs != sb.startMs) return sa.startMs < sb.startMs;
+            if (sa.origIndex != sb.origIndex) return sa.origIndex < sb.origIndex;
+            return a < b;
+        });
+        sorted = std::move(live);
+        const std::size_t n = sorted.size();
+        leafBase = 1;
+        while (leafBase < n) leafBase <<= 1U;
+        const double negInf = -std::numeric_limits<double>::infinity();
+        maxEnd.assign(leafBase * 2, negInf);
+        for (std::size_t i = 0; i < n; ++i) {
+            auto& sl = entries[static_cast<std::size_t>(sorted[i])];
+            sl.trackPos = static_cast<int>(i);
+            maxEnd[leafBase + i] = sl.endMs;
+        }
+        for (std::size_t p = leafBase - 1; p >= 1; --p) {
+            maxEnd[p] = std::max(maxEnd[p * 2], maxEnd[p * 2 + 1]);
+        }
+    }
+
+    void markDead(int trackPos) {
+        if (trackPos < 0) return;
+        std::size_t p = leafBase + static_cast<std::size_t>(trackPos);
+        maxEnd[p] = -std::numeric_limits<double>::infinity();
+        for (p >>= 1U; p >= 1; p >>= 1U) {
+            maxEnd[p] = std::max(maxEnd[p * 2], maxEnd[p * 2 + 1]);
+        }
+    }
+
+    void query(const std::vector<OverwriteSlot>& entries, double mStart, double mEnd, std::vector<int>& out) const {
+        if (!sorted.empty() && maxEnd[1] > mStart) {
+            const auto upperIt = std::lower_bound(sorted.begin(), sorted.end(), mEnd, [&](int s, double val) {
+                return entries[static_cast<std::size_t>(s)].startMs < val;
+            });
+            const auto upper = static_cast<std::size_t>(upperIt - sorted.begin());
+            if (upper > 0) {
+                // Thread affinity: caller-thread only (local traversal frame).
+                struct Frame {
+                    std::size_t node;
+                    std::size_t lo;
+                    std::size_t hi;
+                };
+                std::vector<Frame> stack;
+                stack.reserve(64);
+                stack.push_back({1, 0, leafBase});
+                while (!stack.empty()) {
+                    const Frame f = stack.back();
+                    stack.pop_back();
+                    if (f.lo >= upper || maxEnd[f.node] <= mStart) continue;
+                    if (f.node >= leafBase) {
+                        const std::size_t pos = f.node - leafBase;
+                        if (pos < sorted.size()) {
+                            const int s = sorted[pos];
+                            const auto& sl = entries[static_cast<std::size_t>(s)];
+                            if (sl.alive && sl.startMs < mEnd && sl.endMs > mStart) out.push_back(s);
+                        }
+                        continue;
+                    }
+                    const std::size_t mid = f.lo + (f.hi - f.lo) / 2;
+                    stack.push_back({f.node * 2 + 1, mid, f.hi});
+                    stack.push_back({f.node * 2, f.lo, mid});
+                }
+            }
+        }
+        for (const int s : added) {
+            const auto& sl = entries[static_cast<std::size_t>(s)];
+            if (sl.alive && sl.startMs < mEnd && sl.endMs > mStart) out.push_back(s);
+        }
+    }
+};
+}  // namespace
+
 ClipList resolveOverwrite(const ClipList& clips, const IdSet& movedIds, const RippleOptions& options) {
     const IdSet movingIds = movedWithDependants(clips, movedIds);
     ClipList movers;
@@ -1100,49 +1406,91 @@ ClipList resolveOverwrite(const ClipList& clips, const IdSet& movedIds, const Ri
         if (movingIds.count(clipId(c))) movers.push_back(c);
     }
     if (movers.empty()) return clips;
-    const auto editable = [&](const QJsonObject& c) {
+    const auto isEditable = [&](const QJsonObject& c) {
         return !movingIds.count(clipId(c)) && !isGroupClip(c) && !options.lockedTrackIds.count(clipTrackId(c)) &&
                !options.lockedClipIds.count(clipId(c));
     };
 
-    ClipList next = clips;
+    std::vector<OverwriteSlot> entries;
+    entries.reserve(clips.size() + movers.size() * 2);
+    QHash<QString, TrackOverwriteIndex> tracks;
+    QHash<QString, std::vector<int>> byLink;
+    int head = clips.empty() ? -1 : 0;
+    for (std::size_t i = 0; i < clips.size(); ++i) {
+        const auto& c = clips[i];
+        OverwriteSlot sl;
+        sl.clip = c;
+        sl.origIndex = i;
+        sl.startMs = clipStartMs(c);
+        sl.endMs = clipEndMs(c);
+        sl.prev = i == 0 ? -1 : static_cast<int>(i) - 1;
+        sl.next = i + 1 < clips.size() ? static_cast<int>(i) + 1 : -1;
+        sl.editable = isEditable(c);
+        const int idx = static_cast<int>(entries.size());
+        entries.push_back(std::move(sl));
+        if (entries[static_cast<std::size_t>(idx)].editable) {
+            tracks[clipTrackId(c)].added.push_back(idx);
+            const QString link = clipLinkId(c);
+            if (!link.isEmpty()) byLink[link].push_back(idx);
+        }
+    }
+    for (auto it = tracks.begin(); it != tracks.end(); ++it) {
+        it.value().rebuild(entries);
+    }
+
+    const auto slotOrderLess = [&](int a, int b) {
+        const auto& sa = entries[static_cast<std::size_t>(a)];
+        const auto& sb = entries[static_cast<std::size_t>(b)];
+        if (sa.origIndex != sb.origIndex) return sa.origIndex < sb.origIndex;
+        if (sa.startMs != sb.startMs) return sa.startMs < sb.startMs;
+        return a < b;
+    };
+
+    std::vector<int> victims;
     for (const auto& m : movers) {
         const double mStart = clipStartMs(m);
         const double mEnd = clipEndMs(m);
-        ClipList victims;
-        for (const auto& c : next) {
-            if (clipTrackId(c) == clipTrackId(m) && editable(c) && clipEndMs(c) > mStart && clipStartMs(c) < mEnd) {
-                victims.push_back(c);
-            }
-        }
+        const auto tIt = tracks.constFind(clipTrackId(m));
+        if (tIt == tracks.cend()) continue;
+        victims.clear();
+        tIt->query(entries, mStart, mEnd, victims);
         if (victims.empty()) continue;
+        std::sort(victims.begin(), victims.end(), slotOrderLess);
 
-        // Each victim with its linked partners, cut as one unit (in order).
-        std::vector<std::pair<QString, ClipList>> units;
-        for (const auto& v : victims) {
-            const QString link = clipLinkId(v);
-            const QString key = link.isEmpty() ? QStringLiteral("clip:") + clipId(v) : link;
-            if (std::any_of(units.begin(), units.end(), [&](const auto& u) { return u.first == key; })) continue;
-            ClipList unit;
+        // Each victim with its linked partners, cut as one unit (in document order).
+        QSet<QString> seenUnits;
+        std::vector<std::vector<int>> units;
+        for (const int v : victims) {
+            const auto& vc = entries[static_cast<std::size_t>(v)].clip;
+            const QString link = clipLinkId(vc);
+            const QString key = link.isEmpty() ? QStringLiteral("clip:") + clipId(vc) : link;
+            if (seenUnits.contains(key)) continue;
+            seenUnits.insert(key);
+            std::vector<int> unit;
             if (link.isEmpty()) {
                 unit.push_back(v);
             } else {
-                for (const auto& c : next) {
-                    if (clipLinkId(c) == link && editable(c)) unit.push_back(c);
+                for (const int s : byLink.value(link)) {
+                    if (entries[static_cast<std::size_t>(s)].alive) unit.push_back(s);
                 }
+                std::sort(unit.begin(), unit.end(), slotOrderLess);
             }
-            units.emplace_back(key, unit);
+            if (!unit.empty()) units.push_back(std::move(unit));
         }
 
-        std::map<QString, std::vector<QJsonObject>> replaced;
-        for (const auto& [key, unit] : units) {
+        std::vector<std::pair<int, std::vector<QJsonObject>>> replacements;
+        for (const auto& unit : units) {
             std::vector<std::vector<QJsonObject>> pieces;
+            pieces.reserve(unit.size());
             try {
-                for (const auto& c : unit) pieces.push_back(clearWindow(c, mStart, mEnd, options.bpm, options.gridOffsetMs));
+                for (const int s : unit) {
+                    pieces.push_back(
+                        clearWindow(entries[static_cast<std::size_t>(s)].clip, mStart, mEnd, options.bpm, options.gridOffsetMs));
+                }
             } catch (const OpError&) {
                 continue;
             }
-            const QString link = clipLinkId(unit.front());
+            const QString link = clipLinkId(entries[static_cast<std::size_t>(unit.front())].clip);
             const bool cut = std::any_of(pieces.begin(), pieces.end(), [](const auto& p) { return p.size() == 2; });
             if (!link.isEmpty() && cut) {
                 const QString headLinkId = newId();
@@ -1153,20 +1501,68 @@ ClipList resolveOverwrite(const ClipList& clips, const IdSet& movedIds, const Ri
                     }
                 }
             }
-            for (size_t i = 0; i < unit.size(); ++i) replaced[clipId(unit[i])] = pieces[i];
-        }
-        ClipList flat;
-        for (const auto& c : next) {
-            auto it = replaced.find(clipId(c));
-            if (it == replaced.end()) {
-                flat.push_back(c);
-            } else {
-                for (const auto& piece : it->second) flat.push_back(piece);
+            for (std::size_t i = 0; i < unit.size(); ++i) {
+                replacements.emplace_back(unit[i], std::move(pieces[i]));
             }
         }
-        next = flat;
+
+        QSet<QString> dirtyTracks;
+        for (auto& [slotIdx, pieces] : replacements) {
+            const auto s = static_cast<std::size_t>(slotIdx);
+            const std::size_t origIndex = entries[s].origIndex;
+            const int prevIdx = entries[s].prev;
+            const int nextIdx = entries[s].next;
+            const QString oldTrack = clipTrackId(entries[s].clip);
+            const int oldTrackPos = entries[s].trackPos;
+            entries[s].alive = false;
+            if (auto oldT = tracks.find(oldTrack); oldT != tracks.end()) {
+                oldT->markDead(oldTrackPos);
+            }
+            if (pieces.empty()) {
+                if (prevIdx >= 0) entries[static_cast<std::size_t>(prevIdx)].next = nextIdx;
+                else head = nextIdx;
+                if (nextIdx >= 0) entries[static_cast<std::size_t>(nextIdx)].prev = prevIdx;
+                continue;
+            }
+            std::vector<int> newSlots;
+            newSlots.reserve(pieces.size());
+            for (auto& piece : pieces) {
+                OverwriteSlot ns;
+                ns.origIndex = origIndex;
+                ns.startMs = clipStartMs(piece);
+                ns.endMs = clipEndMs(piece);
+                ns.editable = true;
+                const QString pTrack = clipTrackId(piece);
+                const QString pLink = clipLinkId(piece);
+                ns.clip = std::move(piece);
+                const int nIdx = static_cast<int>(entries.size());
+                entries.push_back(std::move(ns));
+                newSlots.push_back(nIdx);
+                auto& ti = tracks[pTrack];
+                ti.added.push_back(nIdx);
+                if (ti.added.size() >= 64) dirtyTracks.insert(pTrack);
+                if (!pLink.isEmpty()) byLink[pLink].push_back(nIdx);
+            }
+            for (std::size_t i = 0; i < newSlots.size(); ++i) {
+                const int cur = newSlots[i];
+                entries[static_cast<std::size_t>(cur)].prev = i == 0 ? prevIdx : newSlots[i - 1];
+                entries[static_cast<std::size_t>(cur)].next = i + 1 < newSlots.size() ? newSlots[i + 1] : nextIdx;
+            }
+            if (prevIdx >= 0) entries[static_cast<std::size_t>(prevIdx)].next = newSlots.front();
+            else head = newSlots.front();
+            if (nextIdx >= 0) entries[static_cast<std::size_t>(nextIdx)].prev = newSlots.back();
+        }
+        for (const QString& t : dirtyTracks) {
+            tracks[t].rebuild(entries);
+        }
     }
-    return next;
+
+    ClipList out;
+    out.reserve(entries.size());
+    for (int cur = head; cur >= 0; cur = entries[static_cast<std::size_t>(cur)].next) {
+        if (entries[static_cast<std::size_t>(cur)].alive) out.push_back(std::move(entries[static_cast<std::size_t>(cur)].clip));
+    }
+    return out;
 }
 
 ClipList resolveInsert(const ClipList& clips, const IdSet& movedIds, const RippleOptions& options) {
@@ -1257,59 +1653,87 @@ ClipList resolveDrop(const ClipList& clips, const IdSet& movedIds, const QString
 ClipList rateStretchClips(const ClipList& clips, const IdSet& memberIds, const QString& primaryId, const QString& edge,
                           double durationMs) {
     const QJsonObject* primary = nullptr;
-    for (const auto& c : clips) {
-        if (clipId(c) == primaryId) primary = &c;
-    }
     ClipList members;
     for (const auto& c : clips) {
-        if (memberIds.count(clipId(c))) members.push_back(c);
+        const QString id = clipId(c);
+        if (id == primaryId) primary = &c;
+        if (memberIds.count(id)) members.push_back(c);
     }
     if (!primary || !memberIds.count(primaryId) || !std::isfinite(durationMs) || durationMs <= 0 ||
-        std::any_of(members.begin(), members.end(), [](const QJsonObject& m) { return isGroupClip(m) || hasTimeRemap(m); })) {
+        std::any_of(members.begin(), members.end(), [](const QJsonObject& m) {
+            const double dur = clipDurationMs(m);
+            const double start = clipStartMs(m);
+            return isGroupClip(m) || hasTimeRemap(m) || !std::isfinite(dur) || dur <= 0 || !std::isfinite(start) ||
+                   !std::isfinite(start + dur);
+        })) {
         return clips;
     }
     const bool end = edge == u"end";
+    QHash<QString, std::vector<double>> trackBounds;
+    for (const auto& c : clips) {
+        if (memberIds.count(clipId(c))) continue;
+        const double bound = end ? clipStartMs(c) : clipEndMs(c);
+        if (std::isfinite(bound)) trackBounds[clipTrackId(c)].push_back(bound);
+    }
+    for (auto it = trackBounds.begin(); it != trackBounds.end(); ++it) {
+        std::sort(it->begin(), it->end());
+    }
+
     double maxRatio = std::numeric_limits<double>::infinity();
     for (const auto& m : members) {
-        const double mEnd = clipEndMs(m);
+        const double mStart = clipStartMs(m);
+        const double mDur = clipDurationMs(m);
+        const double mEnd = mStart + mDur;
         double roomMs = end ? std::numeric_limits<double>::infinity() : mEnd;
-        for (const auto& c : clips) {
-            if (clipTrackId(c) != clipTrackId(m) || memberIds.count(clipId(c))) continue;
-            if (end && clipStartMs(c) >= mEnd) {
-                roomMs = std::min(roomMs, clipStartMs(c) - clipStartMs(m));
-            } else if (!end && clipEndMs(c) <= clipStartMs(m)) {
-                roomMs = std::min(roomMs, mEnd - clipEndMs(c));
+        if (const auto tIt = trackBounds.constFind(clipTrackId(m)); tIt != trackBounds.cend()) {
+            const auto& bounds = *tIt;
+            if (end) {
+                const auto nextIt = std::lower_bound(bounds.begin(), bounds.end(), mEnd);
+                if (nextIt != bounds.end()) roomMs = std::min(roomMs, *nextIt - mStart);
+            } else {
+                const auto prevIt = std::upper_bound(bounds.begin(), bounds.end(), mStart);
+                if (prevIt != bounds.begin()) roomMs = std::min(roomMs, mEnd - *std::prev(prevIt));
             }
         }
-        maxRatio = std::min(maxRatio, std::max(1.0, roomMs / clipDurationMs(m)));
+        maxRatio = std::min(maxRatio, std::max(1.0, roomMs / mDur));
     }
     const double speed = numberOr(*primary, "speedMultiplier", 1.0);
+    if (!std::isfinite(speed) || speed <= 0) throw OpError("rateStretchClips requires finite positive speedMultiplier");
     const double minRatio = speed / RATE_STRETCH_MAX_SPEED;
     const double ratioCap = std::min(maxRatio, speed / RATE_STRETCH_MIN_SPEED);
     const double ratio = std::min(ratioCap, std::max(minRatio, durationMs / clipDurationMs(*primary)));
+    if (!std::isfinite(ratio) || ratio <= 0) throw OpError("rateStretchClips produced non-finite stretch ratio");
     if (std::abs(ratio - 1) < 1e-9) return clips;
-    std::map<QString, QJsonObject> next;
+
+    QHash<QString, QJsonObject> next;
+    next.reserve(static_cast<qsizetype>(members.size()));
     for (const auto& m : members) {
         const double speedMultiplier = numberOr(m, "speedMultiplier", 1.0) / ratio;
         QJsonObject probe = m;
         probe.insert(QStringLiteral("speedMultiplier"), speedMultiplier);
         const double newRate = sourceRate(probe);
         const double nextDurationMs = std::max(1.0, clipDurationMs(m) * ratio);
+        const double nextStartMs = end ? clipStartMs(m) : std::max(0.0, clipEndMs(m) - nextDurationMs);
+        if (!std::isfinite(speedMultiplier) || !std::isfinite(newRate) || !std::isfinite(nextDurationMs) ||
+            !std::isfinite(nextStartMs)) {
+            throw OpError("rateStretchClips produced non-finite clip timing");
+        }
         QJsonObject retimed = m;
         retimed.insert(QStringLiteral("speedMultiplier"), speedMultiplier);
         retimed.insert(QStringLiteral("durationMs"), nextDurationMs);
         // Rounding can leave a start-edge stretch to 0 a hair below it.
-        retimed.insert(QStringLiteral("startMs"), end ? clipStartMs(m) : std::max(0.0, clipEndMs(m) - nextDurationMs));
+        retimed.insert(QStringLiteral("startMs"), nextStartMs);
         if (present(m, "caption")) {
             retimed.insert(QStringLiteral("caption"),
                            retimeCaption(m.value(u"caption").toObject(), 0, sourceRate(m) / newRate));
         }
-        next[clipId(m)] = retimed;
+        next.insert(clipId(m), std::move(retimed));
     }
     ClipList out;
+    out.reserve(clips.size());
     for (const auto& c : clips) {
-        auto it = next.find(clipId(c));
-        out.push_back(it != next.end() ? it->second : c);
+        const auto it = next.constFind(clipId(c));
+        out.push_back(it != next.cend() ? *it : c);
     }
     return out;
 }
@@ -1319,6 +1743,7 @@ namespace {
 constexpr double TOUCH_MS = 1;
 constexpr double MIN_NEIGHBOUR_MS = 1;
 
+// Thread affinity: caller-thread value types (local to slideDeltaLimit / slideClips).
 struct SlidePlan {
     std::optional<QJsonObject> before;
     std::optional<QJsonObject> after;
@@ -1326,38 +1751,99 @@ struct SlidePlan {
     double maxDeltaMs = std::numeric_limits<double>::infinity();
 };
 
+// Thread affinity: caller-thread only (local to slideClips).
+struct SlideTrackEntry {
+    double timeMs = 0.0;
+    std::size_t origIdx = 0;
+};
+
+// Thread affinity: caller-thread only (local to slideClips).
+struct SlideTrackIndex {
+    std::vector<SlideTrackEntry> byStart;
+    std::vector<SlideTrackEntry> byEnd;
+};
+
 double outPointOf(const QJsonObject& c) {
     const double in = numberOr(c, "inPointMs", 0.0);
     return numberOr(c, "outPointMs", in + clipDurationMs(c) * sourceRate(c));
 }
 
+QHash<QString, SlideTrackIndex> buildSlideIndex(const ClipList& clips, const IdSet& memberIds) {
+    QHash<QString, SlideTrackIndex> index;
+    for (std::size_t i = 0; i < clips.size(); ++i) {
+        const auto& c = clips[i];
+        if (memberIds.count(clipId(c)) || isGroupClip(c)) continue;
+        const double s = clipStartMs(c);
+        const double e = clipEndMs(c);
+        if (!std::isfinite(s) || !std::isfinite(e)) continue;
+        auto& track = index[clipTrackId(c)];
+        track.byStart.push_back({s, i});
+        track.byEnd.push_back({e, i});
+    }
+    const auto cmp = [](const SlideTrackEntry& a, const SlideTrackEntry& b) {
+        return a.timeMs < b.timeMs || (a.timeMs == b.timeMs && a.origIdx < b.origIdx);
+    };
+    for (auto it = index.begin(); it != index.end(); ++it) {
+        std::sort(it->byStart.begin(), it->byStart.end(), cmp);
+        std::sort(it->byEnd.begin(), it->byEnd.end(), cmp);
+    }
+    return index;
+}
+
 // The neighbours of one member: clips on its track that are not themselves
 // members, so a run of selected clips slides as one unit.
-SlidePlan planMember(const ClipList& clips, const QJsonObject& member, const IdSet& memberIds) {
-    ClipList others;
-    for (const auto& c : clips) {
-        if (clipTrackId(c) == clipTrackId(member) && !memberIds.count(clipId(c)) && !isGroupClip(c)) others.push_back(c);
-    }
+SlidePlan planMemberIndexed(const ClipList& clips, const QHash<QString, SlideTrackIndex>& index,
+                            const QJsonObject& member) {
     SlidePlan p;
-    for (const auto& c : others) {
-        if (!p.before && std::abs(clipEndMs(c) - clipStartMs(member)) <= TOUCH_MS) p.before = c;
+    const double mStart = clipStartMs(member);
+    const double mEnd = clipEndMs(member);
+    const auto tIt = index.constFind(clipTrackId(member));
+    if (tIt == index.cend()) {
+        p.minDeltaMs = -mStart;
+        return p;
     }
-    for (const auto& c : others) {
-        if (!p.after && std::abs(clipStartMs(c) - clipEndMs(member)) <= TOUCH_MS) p.after = c;
-    }
-    if (!p.before) {
-        double gapStartMs = 0;
-        for (const auto& c : others) {
-            if (clipEndMs(c) <= clipStartMs(member) + TOUCH_MS) gapStartMs = std::max(gapStartMs, clipEndMs(c));
+    const auto& track = *tIt;
+
+    // Touching before: first clip (lowest origIdx) with |endMs - mStart| <= TOUCH_MS.
+    const auto beforeLo = std::lower_bound(
+        track.byEnd.begin(), track.byEnd.end(), mStart - TOUCH_MS,
+        [](const SlideTrackEntry& e, double v) { return e.timeMs < v; });
+    const auto beforeHi = std::upper_bound(
+        track.byEnd.begin(), track.byEnd.end(), mStart + TOUCH_MS,
+        [](double v, const SlideTrackEntry& e) { return v < e.timeMs; });
+    if (beforeLo != beforeHi) {
+        std::size_t bestIdx = beforeLo->origIdx;
+        for (auto it = beforeLo + 1; it != beforeHi; ++it) {
+            if (it->origIdx < bestIdx) bestIdx = it->origIdx;
         }
-        p.minDeltaMs = gapStartMs - clipStartMs(member);
+        p.before = clips[bestIdx];
+    } else {
+        double gapStartMs = 0.0;
+        if (beforeHi != track.byEnd.begin()) {
+            gapStartMs = std::max(0.0, std::prev(beforeHi)->timeMs);
+        }
+        p.minDeltaMs = gapStartMs - mStart;
     }
-    if (!p.after) {
+
+    // Touching after: first clip (lowest origIdx) with |startMs - mEnd| <= TOUCH_MS.
+    const auto afterLo = std::lower_bound(
+        track.byStart.begin(), track.byStart.end(), mEnd - TOUCH_MS,
+        [](const SlideTrackEntry& e, double v) { return e.timeMs < v; });
+    const auto afterHi = std::upper_bound(
+        track.byStart.begin(), track.byStart.end(), mEnd + TOUCH_MS,
+        [](double v, const SlideTrackEntry& e) { return v < e.timeMs; });
+    if (afterLo != afterHi) {
+        std::size_t bestIdx = afterLo->origIdx;
+        for (auto it = afterLo + 1; it != afterHi; ++it) {
+            if (it->origIdx < bestIdx) bestIdx = it->origIdx;
+        }
+        p.after = clips[bestIdx];
+    } else {
         double gapEndMs = std::numeric_limits<double>::infinity();
-        for (const auto& c : others) {
-            if (clipStartMs(c) >= clipEndMs(member) - TOUCH_MS) gapEndMs = std::min(gapEndMs, clipStartMs(c));
+        if (afterLo != track.byStart.end()) {
+            gapEndMs = afterLo->timeMs;
         }
-        p.maxDeltaMs = gapEndMs - clipEndMs(member);
+        p.maxDeltaMs = gapEndMs - mEnd;
     }
     return p;
 }
@@ -1372,10 +1858,12 @@ struct NeighbourEdit {
 
 std::vector<NeighbourEdit> neighbourEdits(const std::vector<SlidePlan>& plans) {
     std::vector<NeighbourEdit> edits;
-    auto edit = [&edits](const QJsonObject& clip) -> NeighbourEdit& {
-        for (auto& e : edits) {
-            if (clipId(e.clip) == clipId(clip)) return e;
-        }
+    QHash<QString, std::size_t> byId;
+    auto edit = [&](const QJsonObject& clip) -> NeighbourEdit& {
+        const QString id = clipId(clip);
+        const auto it = byId.constFind(id);
+        if (it != byId.cend()) return edits[*it];
+        byId.insert(id, edits.size());
         edits.push_back({clip, false, false});
         return edits.back();
     };
@@ -1384,6 +1872,52 @@ std::vector<NeighbourEdit> neighbourEdits(const std::vector<SlidePlan>& plans) {
         if (p.after) edit(*p.after).head = true;
     }
     return edits;
+}
+
+// Thread affinity: caller-thread only (local to slideClips).
+struct ComputedSlide {
+    double delta = 0.0;
+    std::vector<NeighbourEdit> edits;
+};
+
+ComputedSlide computeSlidePlan(const ClipList& clips, const IdSet& memberIds, double deltaMs,
+                               const SourceDurationFor& sourceDurationMsFor) {
+    ClipList members;
+    for (const auto& c : clips) {
+        if (memberIds.count(clipId(c))) members.push_back(c);
+    }
+    if (members.empty()) return {};
+    for (const auto& m : members) {
+        if (isGroupClip(m) || hasTimeRemap(m)) return {};
+    }
+    const auto index = buildSlideIndex(clips, memberIds);
+    std::vector<SlidePlan> plans;
+    plans.reserve(members.size());
+    for (const auto& m : members) plans.push_back(planMemberIndexed(clips, index, m));
+    for (const auto& p : plans) {
+        if ((p.before && hasTimeRemap(*p.before)) || (p.after && hasTimeRemap(*p.after))) return {};
+    }
+    double minDeltaMs = -std::numeric_limits<double>::infinity();
+    double maxDeltaMs = std::numeric_limits<double>::infinity();
+    for (const auto& p : plans) {
+        minDeltaMs = std::max(minDeltaMs, p.minDeltaMs);
+        maxDeltaMs = std::min(maxDeltaMs, p.maxDeltaMs);
+    }
+    auto edits = neighbourEdits(plans);
+    for (const auto& [clip, head, tail] : edits) {
+        const double rate = sourceRate(clip);
+        if (head) {
+            minDeltaMs = std::max({minDeltaMs, -numberOr(clip, "inPointMs", 0.0) / rate, -clipStartMs(clip)});
+            if (!tail) maxDeltaMs = std::min(maxDeltaMs, clipDurationMs(clip) - MIN_NEIGHBOUR_MS);
+        }
+        if (tail) {
+            if (!head) minDeltaMs = std::max(minDeltaMs, MIN_NEIGHBOUR_MS - clipDurationMs(clip));
+            const auto sourceMs = sourceDurationMsFor ? sourceDurationMsFor(clip) : std::nullopt;
+            if (sourceMs) maxDeltaMs = std::min(maxDeltaMs, (*sourceMs - outPointOf(clip)) / rate);
+        }
+    }
+    if (minDeltaMs > maxDeltaMs) return {};
+    return {std::min(maxDeltaMs, std::max(minDeltaMs, deltaMs)), std::move(edits)};
 }
 
 QJsonObject trimNeighbour(const NeighbourEdit& edit, double delta) {
@@ -1409,69 +1943,51 @@ QJsonObject trimNeighbour(const NeighbourEdit& edit, double delta) {
 
 double slideDeltaLimit(const ClipList& clips, const IdSet& memberIds, double deltaMs,
                        const SourceDurationFor& sourceDurationMsFor) {
-    ClipList members;
-    for (const auto& c : clips) {
-        if (memberIds.count(clipId(c))) members.push_back(c);
-    }
-    if (members.empty()) return 0;
-    std::vector<SlidePlan> plans;
-    for (const auto& m : members) plans.push_back(planMember(clips, m, memberIds));
-    for (const auto& m : members) {
-        if (isGroupClip(m) || hasTimeRemap(m)) return 0;
-    }
-    for (const auto& p : plans) {
-        if ((p.before && hasTimeRemap(*p.before)) || (p.after && hasTimeRemap(*p.after))) return 0;
-    }
-    double minDeltaMs = -std::numeric_limits<double>::infinity();
-    double maxDeltaMs = std::numeric_limits<double>::infinity();
-    for (const auto& p : plans) {
-        minDeltaMs = std::max(minDeltaMs, p.minDeltaMs);
-        maxDeltaMs = std::min(maxDeltaMs, p.maxDeltaMs);
-    }
-    for (const auto& [clip, head, tail] : neighbourEdits(plans)) {
-        const double rate = sourceRate(clip);
-        if (head) {
-            minDeltaMs = std::max({minDeltaMs, -numberOr(clip, "inPointMs", 0.0) / rate, -clipStartMs(clip)});
-            if (!tail) maxDeltaMs = std::min(maxDeltaMs, clipDurationMs(clip) - MIN_NEIGHBOUR_MS);
-        }
-        if (tail) {
-            if (!head) minDeltaMs = std::max(minDeltaMs, MIN_NEIGHBOUR_MS - clipDurationMs(clip));
-            const auto sourceMs = sourceDurationMsFor ? sourceDurationMsFor(clip) : std::nullopt;
-            if (sourceMs) maxDeltaMs = std::min(maxDeltaMs, (*sourceMs - outPointOf(clip)) / rate);
-        }
-    }
-    if (minDeltaMs > maxDeltaMs) return 0;
-    return std::min(maxDeltaMs, std::max(minDeltaMs, deltaMs));
+    return computeSlidePlan(clips, memberIds, deltaMs, sourceDurationMsFor).delta;
 }
 
 ClipList slideClips(const ClipList& clips, const IdSet& memberIds, double deltaMs,
                     const SourceDurationFor& sourceDurationMsFor) {
-    const double delta = slideDeltaLimit(clips, memberIds, deltaMs, sourceDurationMsFor);
-    if (delta == 0) return clips;
-    std::map<QString, QJsonObject> next;
-    std::vector<SlidePlan> plans;
+    const auto plan = computeSlidePlan(clips, memberIds, deltaMs, sourceDurationMsFor);
+    if (!std::isfinite(plan.delta)) throw OpError("slideClips requires a finite deltaMs");
+    if (plan.delta == 0) return clips;
+    QHash<QString, QJsonObject> next;
     for (const auto& member : clips) {
         if (!memberIds.count(clipId(member))) continue;
-        plans.push_back(planMember(clips, member, memberIds));
-        next[clipId(member)] = withStart(member, clipStartMs(member) + delta);
+        const double nextStartMs = clipStartMs(member) + plan.delta;
+        if (!std::isfinite(nextStartMs)) throw OpError("slideClips produced non-finite clip startMs");
+        next.insert(clipId(member), withStart(member, nextStartMs));
     }
-    for (const auto& edit : neighbourEdits(plans)) next[clipId(edit.clip)] = trimNeighbour(edit, delta);
+    for (const auto& edit : plan.edits) next.insert(clipId(edit.clip), trimNeighbour(edit, plan.delta));
     ClipList out;
+    out.reserve(clips.size());
     for (const auto& c : clips) {
-        auto it = next.find(clipId(c));
-        out.push_back(it != next.end() ? it->second : c);
+        const auto it = next.constFind(clipId(c));
+        out.push_back(it != next.cend() ? *it : c);
     }
     return out;
 }
 
 QJsonObject slipSourceWindow(const QJsonObject& clip, double sourceDeltaMs, std::optional<double> sourceDurationMs) {
+    if (!std::isfinite(sourceDeltaMs) || (sourceDurationMs && !std::isfinite(*sourceDurationMs))) {
+        throw OpError("slipSourceWindow requires finite source timing");
+    }
+    const double rate = sourceRate(clip);
     const double inPointMs = numberOr(clip, "inPointMs", 0.0);
-    const double sourceSpanMs = numberOr(clip, "outPointMs", inPointMs + clipDurationMs(clip) * sourceRate(clip)) - inPointMs;
+    const double outPointMs = numberOr(clip, "outPointMs", inPointMs + clipDurationMs(clip) * rate);
+    const double sourceSpanMs = outPointMs - inPointMs;
+    if (!std::isfinite(inPointMs) || !std::isfinite(outPointMs) || !std::isfinite(sourceSpanMs)) {
+        throw OpError("slipSourceWindow requires finite source window");
+    }
     const double maxInPointMs =
         sourceDurationMs ? std::max(0.0, *sourceDurationMs - sourceSpanMs) : std::numeric_limits<double>::infinity();
     const double nextInPointMs = std::min(maxInPointMs, std::max(0.0, inPointMs + sourceDeltaMs));
+    const double nextOutPointMs = nextInPointMs + sourceSpanMs;
+    if (!std::isfinite(nextInPointMs) || (clip.value(u"outPointMs").isDouble() && !std::isfinite(nextOutPointMs))) {
+        throw OpError("slipSourceWindow produced non-finite source window");
+    }
     QJsonObject patch{{QStringLiteral("inPointMs"), nextInPointMs}};
-    if (clip.value(u"outPointMs").isDouble()) patch.insert(QStringLiteral("outPointMs"), nextInPointMs + sourceSpanMs);
+    if (clip.value(u"outPointMs").isDouble()) patch.insert(QStringLiteral("outPointMs"), nextOutPointMs);
     return patch;
 }
 
@@ -1522,24 +2038,51 @@ SnapResolution resolveSnap(double timeMs, const std::vector<double>& candidates,
 }
 
 std::vector<double> buildSnapPoints(const SnapPointSource& source) {
-    std::set<double> set;
-    if (source.playheadMs) set.insert(*source.playheadMs);
+    std::size_t tickReserve = 0;
     if (source.tickIntervalMs > 0) {
-        for (long long i = 0;; ++i) {
-            const double t = static_cast<double>(i) * source.tickIntervalMs;
-            if (t > source.maxTimeMs) break;
-            set.insert(t);
+        if (!std::isfinite(source.tickIntervalMs) || !std::isfinite(source.maxTimeMs)) {
+            throw OpError("buildSnapPoints requires finite tickIntervalMs and maxTimeMs");
+        }
+        if (source.maxTimeMs >= 0.0) {
+            const double estimated = std::floor(source.maxTimeMs / source.tickIntervalMs) + 1.0;
+            if (!std::isfinite(estimated) || estimated > static_cast<double>(MAX_SNAP_TICKS)) {
+                throw OpError("buildSnapPoints tick count exceeds maximum limit");
+            }
+            tickReserve = static_cast<std::size_t>(estimated);
         }
     }
-    for (const double m : source.markers) set.insert(m);
+    std::vector<double> points;
+    const std::size_t clipPoints = source.clips ? source.clips->size() * 2 : 0;
+    points.reserve(1 + tickReserve + source.markers.size() + clipPoints);
+
+    if (source.playheadMs && std::isfinite(*source.playheadMs)) {
+        points.push_back(*source.playheadMs);
+    }
+    if (source.tickIntervalMs > 0 && source.maxTimeMs >= 0.0) {
+        for (std::size_t i = 0;; ++i) {
+            const double t = static_cast<double>(i) * source.tickIntervalMs;
+            if (t > source.maxTimeMs) break;
+            if (i >= MAX_SNAP_TICKS) {
+                throw OpError("buildSnapPoints tick count exceeds maximum limit");
+            }
+            points.push_back(t);
+        }
+    }
+    for (const double m : source.markers) {
+        if (std::isfinite(m)) points.push_back(m);
+    }
     if (source.clips) {
         for (const auto& c : *source.clips) {
             if (source.excludeClipIds.count(clipId(c))) continue;
-            set.insert(clipStartMs(c));
-            set.insert(clipEndMs(c));
+            const double start = clipStartMs(c);
+            const double end = clipEndMs(c);
+            if (std::isfinite(start)) points.push_back(start);
+            if (std::isfinite(end)) points.push_back(end);
         }
     }
-    return {set.begin(), set.end()};
+    std::sort(points.begin(), points.end());
+    points.erase(std::unique(points.begin(), points.end()), points.end());
+    return points;
 }
 
 namespace {
@@ -1597,6 +2140,7 @@ schema::Root applyMusicMoveClip(const schema::Root& root, const QJsonObject& p) 
     }
     const bool followLinks = p.value("linked").toBool(true);
     IdSet moving;
+    QSet<QString> visitedLinks;
     std::vector<QString> pending{target};
     while (!pending.empty()) {
         const QString id = pending.back();
@@ -1605,7 +2149,8 @@ schema::Root applyMusicMoveClip(const schema::Root& root, const QJsonObject& p) 
         moving.insert(id);
         for (const QString& child : childrenByParent.value(id)) { pending.push_back(child); }
         const QString link = doc.clips[byId.value(id)]->linkIdOr();
-        if (followLinks && !link.isEmpty()) {
+        if (followLinks && !link.isEmpty() && !visitedLinks.contains(link)) {
+            visitedLinks.insert(link);
             for (const QString& linked : byLink.value(link)) { pending.push_back(linked); }
         }
     }

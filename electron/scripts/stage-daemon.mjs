@@ -763,6 +763,15 @@ export function bundleMacRuntimeLibs({
   return [...copiedLibs.keys()].sort().map((name) => path.join("lib", name));
 }
 
+/** Read the ELF `DT_RUNPATH` or `DT_RPATH` entry via `readelf -d`, or `null` if absent. */
+export function readElfRunpath(filePath, env = process.env) {
+  const out = runTool("readelf", ["-d", filePath], { env }).stdout;
+  const match = out.match(
+    /\((?:RUNPATH|RPATH)\)\s+Library (?:runpath|rpath):\s+\[([^\]]*)\]/
+  );
+  return match ? match[1] : null;
+}
+
 export function bundleLinuxRuntimeLibs({
   stageDir,
   sourceDir,
@@ -817,6 +826,9 @@ export function bundleLinuxRuntimeLibs({
   if (copiedLibs.size > 0) {
     for (const item of targetsToPatch) {
       const rpath = item.isExe ? "$ORIGIN/lib" : "$ORIGIN";
+      if (readElfRunpath(item.stagedPath, env) === rpath) {
+        continue;
+      }
       runTool("patchelf", ["--set-rpath", rpath, item.stagedPath], { env });
     }
   }

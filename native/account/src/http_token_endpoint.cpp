@@ -93,6 +93,15 @@ TokenResult HttpTokenEndpoint::postToken(std::string body, std::shared_ptr<const
 }
 
 TokenResult HttpTokenEndpoint::exchangeCode(const CodeExchange& exchange) {
+  return exchangeCodeUntilStopped(exchange, {});
+}
+
+TokenResult HttpTokenEndpoint::exchangeCodeUntilStopped(const CodeExchange& exchange, std::stop_token stop) {
+  // Shared between HttpRequest::cancel (observed by HttpTransport::send) and
+  // the scoped std::stop_callback (which may execute on another thread); the
+  // stop callback is destroyed before this function returns.
+  auto cancel = std::make_shared<RequestCancel>();
+  const std::stop_callback onStop(stop, [cancel] { cancel->cancel(); });
   std::string body;
   appendParam(body, "grant_type", "authorization_code");
   appendParam(body, "client_id", kNativeClientId);
@@ -102,7 +111,7 @@ TokenResult HttpTokenEndpoint::exchangeCode(const CodeExchange& exchange) {
   if (!exchange.resource.empty()) {
     appendParam(body, "resource", exchange.resource);
   }
-  return postToken(std::move(body));
+  return postToken(std::move(body), std::move(cancel));
 }
 
 TokenResult HttpTokenEndpoint::refresh(std::string_view refreshToken) {
@@ -114,6 +123,9 @@ TokenResult HttpTokenEndpoint::refresh(std::string_view refreshToken) {
 }
 
 TokenResult HttpTokenEndpoint::refreshUntilStopped(std::string_view refreshToken, std::stop_token stop) {
+  // Shared between HttpRequest::cancel (observed by HttpTransport::send) and
+  // the scoped std::stop_callback (which may execute on another thread); the
+  // stop callback is destroyed before this function returns.
   auto cancel = std::make_shared<RequestCancel>();
   const std::stop_callback onStop(stop, [cancel] { cancel->cancel(); });
   std::string body;
@@ -123,7 +135,8 @@ TokenResult HttpTokenEndpoint::refreshUntilStopped(std::string_view refreshToken
   return postToken(std::move(body), std::move(cancel));
 }
 
-EndSessionStatus HttpTokenEndpoint::endSession(std::string_view revocationHandle) {
+EndSessionStatus HttpTokenEndpoint::postEndSession(std::string_view revocationHandle,
+                                                   std::shared_ptr<const RequestCancel> cancel) {
   if (origin_.empty()) {
     return EndSessionStatus::Offline;
   }
@@ -134,6 +147,7 @@ EndSessionStatus HttpTokenEndpoint::endSession(std::string_view revocationHandle
   request.headers = {{"Content-Type", "application/x-www-form-urlencoded"}, {"Accept", "application/json"}};
   appendParam(request.body, "handle", revocationHandle);
   request.timeout = kTokenTimeout;
+  request.cancel = std::move(cancel);
   const HttpResponse response = transport_.send(request);
   if (response.status == 200) {
     return EndSessionStatus::Ended;
@@ -144,6 +158,19 @@ EndSessionStatus HttpTokenEndpoint::endSession(std::string_view revocationHandle
   // Anything else, including a 400, leaves the handle pending, so the
   // session is never shown as ended without a 200.
   return EndSessionStatus::Offline;
+}
+
+EndSessionStatus HttpTokenEndpoint::endSession(std::string_view revocationHandle) {
+  return postEndSession(revocationHandle);
+}
+
+EndSessionStatus HttpTokenEndpoint::endSessionUntilStopped(std::string_view revocationHandle, std::stop_token stop) {
+  // Shared between HttpRequest::cancel (observed by HttpTransport::send) and
+  // the scoped std::stop_callback (which may execute on another thread); the
+  // stop callback is destroyed before this function returns.
+  auto cancel = std::make_shared<RequestCancel>();
+  const std::stop_callback onStop(stop, [cancel] { cancel->cancel(); });
+  return postEndSession(revocationHandle, std::move(cancel));
 }
 
 } // namespace nodetool::account

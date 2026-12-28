@@ -3,6 +3,7 @@
 // esbuild bundle of this file in QuickJS with __host.sqlite installed and a
 // granted directory, then reads globalThis.wrapperResult.
 import Database, { SqliteError } from "../guest/host/sqlite.mjs";
+import { DatabaseSync } from "../guest/host/node-sqlite.mjs";
 import * as sqliteVec from "../guest/host/sqlite-vec.mjs";
 
 const problems = [];
@@ -192,11 +193,27 @@ function schemaReprepare() {
   db.close();
 }
 
-for (const test of [crud, blobsAndBigInts, transactions, pragmas, errors, files, vectors, specialColumnNames, schemaReprepare]) {
+function nodeSqliteTimeoutOption() {
+  const d0 = new DatabaseSync(":memory:");
+  expect(d0.prepare("PRAGMA busy_timeout").get().timeout === 0, "DatabaseSync default timeout 0");
+  d0.close();
+
+  const d1 = new DatabaseSync(":memory:", { timeout: 2500 });
+  expect(d1.prepare("PRAGMA busy_timeout").get().timeout === 2500, "DatabaseSync honors options.timeout");
+  d1.close();
+
+  expect(caught(() => new DatabaseSync(":memory:", { timeout: -1 })) instanceof TypeError, "negative timeout rejected");
+  expect(caught(() => new DatabaseSync(":memory:", { timeout: 1.5 })) instanceof TypeError, "float timeout rejected");
+  expect(caught(() => new DatabaseSync(":memory:", { timeout: "500" })) instanceof TypeError, "string timeout rejected");
+  expect(caught(() => new DatabaseSync(":memory:", { timeout: 0x80000000 })) instanceof RangeError, "overflow timeout rejected");
+}
+
+for (const test of [crud, blobsAndBigInts, transactions, pragmas, errors, files, vectors, specialColumnNames, schemaReprepare, nodeSqliteTimeoutOption]) {
   try {
     test();
   } catch (err) {
     problems.push(`${test.name} threw ${err?.name}: ${err?.message}`);
   }
 }
+globalThis.__DatabaseSync = DatabaseSync;
 globalThis.wrapperResult = problems.length === 0 ? "ok" : problems.join("; ");

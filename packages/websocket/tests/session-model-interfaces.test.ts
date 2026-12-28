@@ -20,8 +20,15 @@ import {
 import { ENTITY_METADATA_KEY, readEntityMarker } from "@nodetool-ai/protocol";
 import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
 import {
+  clearAssetBackendResolver,
+  setAssetBackendResolver,
+  WorkspaceAssetBackend
+} from "@nodetool-ai/asset-services/backend";
+import {
   createRuntimeContext,
-  serverModelInterfaces
+  resolveSessionModelInterfaces,
+  serverModelInterfaces,
+  setActiveDaemonStoreClient
 } from "../src/session/model-interfaces.js";
 
 const USER = "user-1";
@@ -803,5 +810,126 @@ describe("createRuntimeContext", () => {
     expect(ctx.authToken).toBe("tok");
     expect(ctx.assetOutputMode).toBe("data_uri");
     expect(ctx.persistOutputAssets).toBe(false);
+  });
+});
+
+describe("TS-22: workspace fallback routes session entity and asset search interfaces through WorkspaceAssetBackend", () => {
+  afterEach(() => {
+    setActiveDaemonStoreClient(null);
+    clearAssetBackendResolver();
+  });
+
+  it("never calls daemon-store for upsertEntity, updateEntity, deleteEntity, or searchAssets when asset backend is in workspace fallback", async () => {
+    const daemonCalls: string[] = [];
+    const fakeClient = {
+      capabilities: new Set(["rows.read.v1", "rows.write.v1", "store.generic.v1"]),
+      call: async (method: string) => {
+        daemonCalls.push(method);
+        return { result: {} };
+      }
+    };
+
+    const wsBackend = new WorkspaceAssetBackend();
+    setAssetBackendResolver(() => wsBackend);
+    setActiveDaemonStoreClient(fakeClient as never);
+
+    await Asset.create({
+      id: "e1".padEnd(32, "0"),
+      user_id: "1",
+      project_id: "default",
+      name: "nova-hero.png",
+      content_type: "image/png"
+    });
+
+    const port = resolveSessionModelInterfaces("1");
+    const upserted = await port.upsertEntity!({
+      userId: "1",
+      imageAssetId: "e1".padEnd(32, "0"),
+      kind: "character",
+      name: "Nova",
+      descriptor: "pilot"
+    });
+    expect(upserted.entity.id).toBe("e1".padEnd(32, "0"));
+
+    const updated = await port.updateEntity!({
+      userId: "1",
+      id: upserted.entity.id,
+      descriptor: "senior pilot"
+    });
+    expect(updated?.descriptor).toBe("senior pilot");
+
+    const searched = await port.searchAssets!({
+      userId: "1",
+      query: "nova"
+    });
+    expect(searched.assets.map((a) => a.id)).toContain(upserted.entity.id);
+
+    const deleted = await port.deleteEntity!({
+      userId: "1",
+      id: upserted.entity.id
+    });
+    expect(deleted).toBe(true);
+    expect(daemonCalls).toEqual([]);
+  });
+
+  it("CARBON-ASSET-TS-4: listEntities includes shipped system style presets and upsertEntity enforces systemEntityRefusal", async () => {
+    const wsBackend = new WorkspaceAssetBackend();
+    setAssetBackendResolver(() => wsBackend);
+
+    const presetId = "a1".padEnd(32, "0");
+    await Asset.create({
+      id: presetId,
+      user_id: "1",
+      project_id: "default",
+      name: "Cyberpunk Neon.png",
+      content_type: "image/png",
+      metadata: {
+        [ENTITY_METADATA_KEY]: {
+          kind: "style",
+          name: "Cyberpunk Neon",
+          descriptor: "neon rain, cyan and magenta rim lighting",
+          system: true,
+          source: { kind: "preset", key: "style:cyberpunk-neon" }
+        }
+      }
+    });
+
+    const userPictureId = "b1".padEnd(32, "0");
+    await Asset.create({
+      id: userPictureId,
+      user_id: "1",
+      project_id: "default",
+      name: "override.png",
+      content_type: "image/png"
+    });
+
+    const port = resolveSessionModelInterfaces("1");
+    const listed = await port.listEntities!({ userId: "1", kind: "style" });
+    expect(listed.map((e) => e.id)).toContain(presetId);
+
+    // Colliding by source.key or (kind, name) hits the system preset and refuses overwrite.
+    await expect(
+      port.upsertEntity!({
+        userId: "1",
+        imageAssetId: userPictureId,
+        kind: "style",
+        name: "Cyberpunk Neon",
+        descriptor: "hijacked",
+        source: { kind: "preset", key: "style:cyberpunk-neon" }
+      })
+    ).rejects.toThrow(/shipped style preset/i);
+
+    await expect(
+      port.upsertEntity!({
+        userId: "1",
+        imageAssetId: userPictureId,
+        kind: "style",
+        name: "Cyberpunk Neon",
+        descriptor: "hijacked by name"
+      })
+    ).rejects.toThrow(/shipped style preset/i);
+
+    const untouched = await Asset.find("1", userPictureId);
+    expect(untouched?.metadata?.[ENTITY_METADATA_KEY]).toBeUndefined();
   });
 });

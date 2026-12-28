@@ -475,22 +475,59 @@ describe("assets from files and streams", () => {
     expect(daemon.sent("assets.stage")[0]?.params).toEqual({ name: "out.mp4", contentType: "video/mp4", projectId: "p1" });
   });
 
-  it("refuses custom directory placement instead of silently dropping it", async () => {
-    const { daemon, store } = setup();
+  it("forwards directory, nodeId, and timelineId through assets.stage and assets.import", async () => {
+    const { daemon, store, files } = setup();
     async function* bytes(): AsyncGenerator<Uint8Array> {
       yield new Uint8Array(4);
     }
-    await expect(
-      required(store.createAssetFromStream, "createAssetFromStream")({
-        userId: OWNER,
-        stream: bytes(),
-        name: "out.mp4",
-        contentType: "video/mp4",
-        projectId: "p1",
-        directory: "renders/ep01"
-      })
-    ).rejects.toThrow("Custom asset directory placement is not supported");
-    expect(daemon.sent("assets.stage")).toHaveLength(0);
+    const streamArgs = {
+      userId: OWNER,
+      stream: bytes(),
+      name: "out.mp4",
+      contentType: "video/mp4",
+      projectId: "p1",
+      directory: "renders/ep01",
+      workflowId: "wf-1",
+      nodeId: "node-42",
+      jobId: "job-7",
+      timelineId: "tl-9"
+    };
+    await required(store.createAssetFromStream, "createAssetFromStream")(streamArgs);
+    expect(files.log).toEqual(["write /staging/handle-1 4"]);
+    expect(daemon.sent("assets.stage")[0]?.params).toEqual({
+      name: "out.mp4",
+      contentType: "video/mp4",
+      projectId: "p1",
+      directory: "renders/ep01"
+    });
+    expect(daemon.sent("assets.import")[0]?.params).toEqual({
+      handle: "handle-1",
+      workflowId: "wf-1",
+      nodeId: "node-42",
+      jobId: "job-7",
+      timelineId: "tl-9"
+    });
+
+    // Empty string targets project root and stays preserved.
+    await required(store.createAssetFromFile, "createAssetFromFile")({
+      userId: OWNER,
+      filePath: "/tmp/root.png",
+      name: "root.png",
+      contentType: "image/png",
+      projectId: "p1",
+      directory: "",
+      nodeId: "node-99"
+    });
+    expect(daemon.sent("assets.stage")[1]?.params).toEqual({
+      name: "root.png",
+      contentType: "image/png",
+      projectId: "p1",
+      directory: ""
+    });
+    expect(daemon.sent("assets.import")[1]?.params).toEqual({
+      handle: "handle-2",
+      nodeId: "node-99"
+    });
   });
 
   it("answers the owned asset of the replay id and stages nothing", async () => {
@@ -626,12 +663,12 @@ describe("assets from files and streams", () => {
       nodeId: "node-1"
     });
     expect(answer).toMatchObject({ ok: true, asset: { metadata: { source: "fal" } } });
-    // The daemon has no node column on an asset row, so `nodeId` stays out.
     expect(daemon.sent("assets.import")[0]?.params).toEqual({
       handle: "handle-1",
       parentId: "folder-1",
       metadata: { source: "fal" },
       workflowId: "wf-1",
+      nodeId: "node-1",
       jobId: "job-1"
     });
   });
@@ -3964,21 +4001,10 @@ describe("Wave-3 T6 generic rows.* & Task 4 port methods", () => {
     expect(daemon.sent("documents.create")).toHaveLength(1);
   });
 
-  it("W3-14: updateAsset atomically moves folder-backed asset file and updates workspace_path on rename", async () => {
+  it("Phase 4: updateAsset delegates renames and metadata updates directly to assets.updateMetadata without rows.write file moves", async () => {
     const daemon = new FakeDaemon();
-    daemon.capabilities = new Set([STORE_GENERIC_CAPABILITY]);
+    daemon.capabilities = new Set([STORE_GENERIC_CAPABILITY, "assets.unified.v1"]);
     const assetId = "aabbccdd11223344aabbccdd11223344";
-    const otherAssetId = "eeff001122334455eeff001122334455";
-    daemon.objects.set("project:p1", {
-      id: "p1",
-      user_id: OWNER,
-      name: "Studio",
-      kind: "",
-      deleted_at: null,
-      folder: { path: "/studio", is_accessible: true },
-      created_at: BASE_TIME,
-      updated_at: BASE_TIME
-    });
     daemon.objects.set(`asset:${assetId}`, {
       id: assetId,
       user_id: OWNER,
@@ -3986,32 +4012,14 @@ describe("Wave-3 T6 generic rows.* & Task 4 port methods", () => {
       content_type: "image/png",
       project_id: "p1",
       workspace_path: "Imported/hero.png",
-      metadata: null,
+      metadata: { source: "upload" },
       created_at: BASE_TIME,
       updated_at: BASE_TIME
     });
-    // Existing asset occupies Imported/villain.png to verify collision suffixing (-2).
-    daemon.objects.set(`asset:${otherAssetId}`, {
-      id: otherAssetId,
-      user_id: OWNER,
-      name: "villain.png",
-      content_type: "image/png",
-      project_id: "p1",
-      workspace_path: "Imported/villain.png",
-      metadata: null,
-      created_at: BASE_TIME,
-      updated_at: BASE_TIME
-    });
-    daemon.fileHashes.set("/studio/Imported/hero.png", "h".repeat(64));
 
     const store = createDaemonStore(daemon.call, OWNER, {
-      capabilities: new Set([STORE_GENERIC_CAPABILITY]),
-      files: {
-        ...recordingFiles(),
-        async listDir() {
-          return ["hero.png", "villain.png"];
-        }
-      },
+      capabilities: new Set([STORE_GENERIC_CAPABILITY, "assets.unified.v1"]),
+      files: recordingFiles(),
       newId: makeIds(),
       now: () => NOW
     });
@@ -4019,83 +4027,50 @@ describe("Wave-3 T6 generic rows.* & Task 4 port methods", () => {
     const renamed = await required(store.updateAsset, "updateAsset")({
       userId: OWNER,
       id: assetId.slice(0, 12),
-      name: "villain.png"
+      name: "villain.png",
+      parentId: "dir:p1:Imported",
+      metadata: { source: "upload", tags: ["featured"] }
     });
     expect(renamed?.id).toBe(assetId);
     expect(renamed?.name).toBe("villain.png");
-    expect(renamed?.workspace_path).toBe("Imported/villain-2.png");
-    expect(daemon.movedFiles).toEqual([
-      { move: "/studio/Imported/hero.png", to: "/studio/Imported/villain-2.png", expectDestHash: null }
-    ]);
-    expect(daemon.fileHashes.has("/studio/Imported/hero.png")).toBe(false);
-    expect(daemon.fileHashes.has("/studio/Imported/villain-2.png")).toBe(true);
-  });
-
-  it("W3P2-5: updateAsset passes expectDestHash: null and retries suffix allocation (-2, -3) on concurrent destination arrival", async () => {
-    const daemon = new FakeDaemon();
-    daemon.capabilities = new Set([STORE_GENERIC_CAPABILITY]);
-    const assetId = "aabbccdd11223344aabbccdd11223344";
-    daemon.objects.set("project:p1", {
-      id: "p1",
-      user_id: OWNER,
-      name: "Studio",
-      kind: "",
-      deleted_at: null,
-      folder: { path: "/studio", is_accessible: true },
-      created_at: BASE_TIME,
-      updated_at: BASE_TIME
-    });
-    daemon.objects.set(`asset:${assetId}`, {
+    expect(renamed?.parent_id).toBe("dir:p1:Imported");
+    expect(renamed?.metadata).toEqual({ source: "upload", tags: ["featured"] });
+    expect(daemon.sent("rows.write")).toHaveLength(0);
+    expect(daemon.movedFiles).toEqual([]);
+    expect(daemon.sent("assets.updateMetadata")).toHaveLength(1);
+    expect(daemon.sent("assets.updateMetadata")[0]?.params).toEqual({
       id: assetId,
-      user_id: OWNER,
-      name: "hero.png",
-      content_type: "image/png",
-      project_id: "p1",
-      workspace_path: "Imported/hero.png",
-      metadata: null,
-      created_at: BASE_TIME,
-      updated_at: BASE_TIME
-    });
-    daemon.fileHashes.set("/studio/Imported/hero.png", "a".repeat(64));
-
-    // Simulate two concurrent arrivals occupying target.png and target-2.png right before rows.write!
-    let writeAttempts = 0;
-    daemon.beforeWrite = (method) => {
-      if (method !== "rows.write") return;
-      writeAttempts += 1;
-      if (writeAttempts === 1) {
-        daemon.fileHashes.set("/studio/Imported/target.png", "b".repeat(64));
-      } else if (writeAttempts === 2) {
-        daemon.fileHashes.set("/studio/Imported/target-2.png", "c".repeat(64));
-      }
-    };
-
-    const store = createDaemonStore(daemon.call, OWNER, {
-      capabilities: new Set([STORE_GENERIC_CAPABILITY]),
-      files: {
-        ...recordingFiles(),
-        async listDir() {
-          return ["hero.png"];
-        }
-      },
-      newId: makeIds(),
-      now: () => NOW
+      name: "villain.png",
+      parentId: "dir:p1:Imported",
+      expectedMetadata: { source: "upload" },
+      metadata: { source: "upload", tags: ["featured"] }
     });
 
-    const renamed = await required(store.updateAsset, "updateAsset")({
+    // Cross-project file move delegates to assets.moveToProject when assets.unified.v1 is present.
+    const moved = await required(store.updateAsset, "updateAsset")({
       userId: OWNER,
       id: assetId,
-      name: "target.png"
+      projectId: "p2"
     });
-    expect(writeAttempts).toBe(3);
-    expect(renamed?.workspace_path).toBe("Imported/target-3.png");
-    expect(daemon.movedFiles).toEqual([
-      { move: "/studio/Imported/hero.png", to: "/studio/Imported/target-3.png", expectDestHash: null }
-    ]);
-    // Both pre-existing concurrent arrivals were preserved intact!
-    expect(daemon.fileHashes.get("/studio/Imported/target.png")).toBe("b".repeat(64));
-    expect(daemon.fileHashes.get("/studio/Imported/target-2.png")).toBe("c".repeat(64));
-    expect(daemon.fileHashes.get("/studio/Imported/target-3.png")).toBe("a".repeat(64));
+    expect(moved?.project_id).toBe("p2");
+    expect(daemon.sent("assets.moveToProject")).toHaveLength(1);
+    expect(daemon.sent("assets.moveToProject")[0]?.params).toEqual({
+      assetId,
+      projectId: "p2"
+    });
+
+    // TS-30: nullable parentId: null translates to root ownerId instead of an empty { id } updateMetadata call.
+    const resetParent = await required(store.updateAsset, "updateAsset")({
+      userId: OWNER,
+      id: assetId,
+      parentId: null
+    });
+    expect(resetParent?.parent_id).toBe(OWNER);
+    expect(daemon.sent("assets.updateMetadata")).toHaveLength(2);
+    expect(daemon.sent("assets.updateMetadata")[1]?.params).toEqual({
+      id: assetId,
+      parentId: OWNER
+    });
   });
 
   it("W3P2-9: carries resolved full ID through post-lookup and early legacy fallbacks (incl. folder-backed sketch without codec)", async () => {
@@ -4517,19 +4492,9 @@ describe("Wave-3 T6 generic rows.* & Task 4 port methods", () => {
     });
   });
 
-  it("W3P3-7: updateAsset retries suffix allocation on operand=destination even with canonicalized path spelling, and never retries on operand=source", async () => {
+  it("W3P3-7: updateAsset rejects project change on folder-backed assets without assets.unified.v1", async () => {
     const daemon = new FakeDaemon();
     daemon.capabilities = new Set([STORE_GENERIC_CAPABILITY]);
-    daemon.objects.set("project:p1", {
-      id: "p1",
-      user_id: OWNER,
-      name: "Studio",
-      kind: "",
-      deleted_at: null,
-      folder: { path: "/var/folders/studio", is_accessible: true },
-      created_at: BASE_TIME,
-      updated_at: BASE_TIME
-    });
     daemon.objects.set("asset:a1", {
       id: "a1",
       user_id: OWNER,
@@ -4541,74 +4506,21 @@ describe("Wave-3 T6 generic rows.* & Task 4 port methods", () => {
       created_at: BASE_TIME,
       updated_at: BASE_TIME
     });
-    daemon.fileHashes.set("/var/folders/studio/Imported/old.png", "hash-old");
-
-    let destRaceInjected = false;
-    daemon.beforeWrite = (method, body) => {
-      if (method === "rows.write" && !destRaceInjected) {
-        destRaceInjected = true;
-        const files = Array.isArray(body.files) ? body.files : [];
-        if (files.some((f) => isRecord(f) && f.to === "/var/folders/studio/Imported/target.png")) {
-          // Simulate macOS /var -> /private/var canonical path spelling mismatch on destination collision.
-          throw Object.assign(new Error("move destination changed on disk"), {
-            code: "file_changed",
-            details: {
-              operand: "destination",
-              path: "/private/var/folders/studio/Imported/target.png",
-              actualHash: "concurrent-dest-hash"
-            }
-          });
-        }
-      }
-    };
 
     const store = createDaemonStore(daemon.call, OWNER, {
       capabilities: new Set([STORE_GENERIC_CAPABILITY]),
-      files: {
-        ...recordingFiles(),
-        async listDir() {
-          return ["old.png"];
-        }
-      },
+      files: recordingFiles(),
       newId: makeIds(),
       now: () => NOW
     });
 
-    const renamed = await required(store.updateAsset, "updateAsset")({
-      userId: OWNER,
-      id: "a1",
-      name: "target.png"
-    });
-    expect(renamed?.workspace_path).toBe("Imported/target-2.png");
-    expect(daemon.movedFiles).toContainEqual({
-      move: "/var/folders/studio/Imported/old.png",
-      to: "/var/folders/studio/Imported/target-2.png",
-      expectDestHash: null
-    });
-
-    // Source file_changed (`operand: "source"`) must NOT trigger destination suffix retry.
-    let sourceCalls = 0;
-    daemon.beforeWrite = (method) => {
-      if (method === "rows.write") {
-        sourceCalls += 1;
-        throw Object.assign(new Error("move source changed on disk"), {
-          code: "file_changed",
-          details: {
-            operand: "source",
-            path: "/private/var/folders/studio/Imported/target-2.png",
-            actualHash: "other-source-hash"
-          }
-        });
-      }
-    };
     await expect(
       required(store.updateAsset, "updateAsset")({
         userId: OWNER,
         id: "a1",
-        name: "another.png"
+        projectId: "p2"
       })
-    ).rejects.toMatchObject({ code: "file_changed" });
-    expect(sourceCalls).toBe(1);
+    ).rejects.toThrow("no asset file mover is installed");
   });
 
   it("W3P3-9: legacy updateWorkflow and timeline fallbacks resolve 12-char short IDs before calling documents.save", async () => {

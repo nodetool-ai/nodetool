@@ -1,11 +1,19 @@
 // A minimal VST3 instrument for vst_host_test: one sine voice per note and a
 // level parameter that its state saves, so the test needs no third-party plug-in.
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <algorithm>
+#include <array>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <map>
+#include <string>
 #include <thread>
 #include <vector>
+#if !JUCE_WINDOWS
+#include <unistd.h>
+#endif
 
 // Host calls are serialized by Instance::lock, including audio processing and program changes.
 class ToneInstrument : public juce::AudioProcessor {
@@ -16,6 +24,55 @@ public:
         addParameter(level_ = new juce::AudioParameterFloat(juce::ParameterID { "level", 1 }, "Level", 0.0f, 1.0f, 0.5f));
         // native-rules #2: naked new, ownership passes to the JUCE processor
         addParameter(latency_ = new juce::AudioParameterInt(juce::ParameterID { "latency", 1 }, "Latency", 0, 2048, 0));
+#if !JUCE_WINDOWS
+        // Test-only hook for scanner teardown regression (ASTRA-R3-OTH-27): spawns a descendant
+        // inheriting stdout (and optionally delays constructor return) only when env vars are set.
+        const int spawnSleepSec = juce::SystemStats::getEnvironmentVariable("NT_TONE_SCAN_SPAWN_SLEEP_SEC", "0").getIntValue();
+        if (spawnSleepSec > 0) {
+            const std::string secs = std::to_string(spawnSleepSec);
+            const pid_t child = ::fork();
+            if (child == 0) {
+                ::execl("/bin/sleep", "sleep", secs.c_str(), static_cast<char*>(nullptr));
+                ::_exit(0);
+            }
+            if (child > 0) {
+                const auto pidFile = juce::SystemStats::getEnvironmentVariable("NT_TONE_SCAN_SPAWN_PID_FILE", {});
+                if (pidFile.isNotEmpty()) {
+                    juce::File(pidFile).replaceWithText(juce::String(static_cast<juce::int64>(child)) + "\n");
+                }
+            }
+        }
+        const int spawnFloodSec = juce::SystemStats::getEnvironmentVariable("NT_TONE_SCAN_SPAWN_FLOOD_SEC", "0").getIntValue();
+        if (spawnFloodSec > 0) {
+            // Test-only hook for continuous scanner stdout regression (ASTRA-R4-OTH-21):
+            // spawns a descendant that continuously floods stdout until killed or alarm expires.
+            const unsigned alarmSec = static_cast<unsigned>(std::clamp(spawnFloodSec, 1, 60));
+            const pid_t child = ::fork();
+            if (child == 0) {
+                ::alarm(alarmSec);
+                std::array<char, 4096> noise{};
+                noise.fill('X');
+                for (;;) {
+                    const ssize_t w = ::write(STDOUT_FILENO, noise.data(), noise.size());
+                    if (w <= 0) {
+                        if (w < 0 && errno == EINTR) continue;
+                        break;
+                    }
+                }
+                ::_exit(0);
+            }
+            if (child > 0) {
+                const auto pidFile = juce::SystemStats::getEnvironmentVariable("NT_TONE_SCAN_SPAWN_PID_FILE", {});
+                if (pidFile.isNotEmpty()) {
+                    juce::File(pidFile).replaceWithText(juce::String(static_cast<juce::int64>(child)) + "\n");
+                }
+            }
+        }
+        const int hangMs = juce::SystemStats::getEnvironmentVariable("NT_TONE_SCAN_HANG_MS", "0").getIntValue();
+        if (hangMs > 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(hangMs));
+        }
+#endif
     }
 
     const juce::String getName() const override { return "NodeTool Test Tone"; }

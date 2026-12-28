@@ -52,7 +52,6 @@ function makeServerAssetContext(projectId = "proj-sq43") {
         name: args.name,
         content_type: args.contentType,
         parent_id: args.parentId ?? null,
-        workspace_path: args.path ?? null,
         metadata: args.metadata ?? null
       })) as Asset;
       bytesById.set(asset.id, args.content);
@@ -247,7 +246,7 @@ describe("SQ43 step pattern folder operations (agents & server)", () => {
     const patternRow = await Asset.find(USER_ID, compactedSaved.id);
     expect(patternRow).not.toBeNull();
     expect(
-      (patternRow!.metadata?.["step_pattern"] as Record<string, unknown>)["folder"]
+      (patternRow!.metadata?.["step_pattern"] as Record<string, unknown> | undefined)?.["folder"]
     ).toBe("Step Patterns/Patterns/Percussion/Trap");
     expect(decodeURIComponent(String(patternRow!.parent_id))).toContain(
       "Step Patterns/Patterns/Percussion/Trap"

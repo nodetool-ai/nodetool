@@ -3,10 +3,11 @@
 //   nodetool-account-helper --server https://api.nodetool.ai [--data-dir DIR]
 //
 // Reads JSON lines on stdin and writes JSON lines on stdout (README,
-// "Protocol"). Exits when stdin closes.
+// "Protocol"). Exits when stdin closes or stdout breaks.
 #include "account_helper.h"
 #include "data_dir.h"
 #include "pipe_transport.h"
+#include "stdio_io.h"
 
 #include "nodetool/account/http_token_endpoint.h"
 #include "nodetool/account/keychain_store.h"
@@ -19,18 +20,25 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
-#include <iostream>
+#include <filesystem>
+#include <functional>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <fcntl.h>
 #include <io.h>
 #include <winsock2.h>
+#include <windows.h>
 #else
 #include <unistd.h>
 #endif
@@ -39,10 +47,15 @@ namespace {
 
 using nodetool::account_helper::AccountHelper;
 using nodetool::account_helper::HelperOptions;
+using nodetool::account_helper::kStdoutDrainTimeout;
 using nodetool::account_helper::PipeTransport;
-
-// A line longer than this is not a message of the protocol and is dropped.
-constexpr size_t kMaxLineBytes = 1 << 20;
+using nodetool::account_helper::readStdinLines;
+using nodetool::account_helper::StdoutWriter;
+#ifdef _WIN32
+using nodetool::account_helper::WinStdinCanceller;
+#else
+using nodetool::account_helper::WakePipe;
+#endif
 
 std::string hostName() {
   char name[256] = {};
@@ -92,16 +105,34 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
   _setmode(_fileno(stdin), _O_BINARY);
   _setmode(_fileno(stdout), _O_BINARY);
+#else
+  std::signal(SIGPIPE, SIG_IGN);
 #endif
-  std::ios::sync_with_stdio(false);
 
-  std::mutex outMutex;
-  const auto emit = [&outMutex](const nlohmann::json& message) {
-    const std::string line = message.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
-    const std::lock_guard lock(outMutex);
-    std::fwrite(line.data(), 1, line.size(), stdout);
-    std::fflush(stdout);
-  };
+#ifndef _WIN32
+  // Shared between main() (polling in readStdinLines) and the weak onBroken
+  // callback invoked on StdoutWriter's thread or overflowing emitters so no
+  // raw pointer or stack reference crosses threads (Rule 12).
+  auto stdinWake = std::make_shared<WakePipe>(WakePipe::create());
+  StdoutWriter writer([weakWake = std::weak_ptr<WakePipe>(stdinWake)] {
+    if (const auto wake = weakWake.lock()) {
+      wake->signal();
+    }
+  });
+#else
+  WinStdinCanceller stdinCanceller;
+  if (!stdinCanceller.ready()) {
+    std::fprintf(stderr, "nodetool-account-helper: failed to initialize Windows stdin cancellation\n");
+    return 2;
+  }
+  StdoutWriter writer(stdinCanceller.callback());
+#endif
+  if (!writer.ready()) {
+    std::fprintf(stderr, "nodetool-account-helper: failed to initialize bounded stdout writer\n");
+    return 2;
+  }
+
+  const auto emit = writer.emitter();
 
   const std::string server = argValue(argc, argv, "--server").value_or("");
   std::optional<std::filesystem::path> dataDir;
@@ -111,7 +142,12 @@ int main(int argc, char** argv) {
     dataDir = nodetool::account_helper::sharedDataDir();
   }
   if (!dataDir) {
-    emit({{"type", "fatal"}, {"message", "The data folder of this user is unknown."}});
+    (void)emit({{"type", "fatal"}, {"message", "The data folder of this user is unknown."}});
+    if (!writer.stopAndDrain(kStdoutDrainTimeout)) {
+      std::fprintf(stderr, "nodetool-account-helper: stdout shutdown deadline exceeded\n");
+      std::fflush(stderr);
+      std::_Exit(1);
+    }
     return 2;
   }
 
@@ -159,35 +195,44 @@ int main(int argc, char** argv) {
 
   {
     AccountHelper helper(std::move(options), emit);
-    emit({{"type", "ready"}, {"protocol", 2}});
-    std::string line;
-    while (std::getline(std::cin, line)) {
-      if (line.size() > kMaxLineBytes) {
-        continue;
-      }
-      const nlohmann::json message = nlohmann::json::parse(line, nullptr, false);
-      if (!message.is_object()) {
-        continue;
-      }
-      const auto type = message.find("type");
-      if (type != message.end() && type->is_string() && *type == "httpResponse") {
-        const auto id = message.find("id");
-        const auto status = message.find("status");
-        const auto body = message.find("body");
-        if (id == message.end() || !id->is_number_unsigned()) {
-          continue;
-        }
-        nodetool::account::HttpResponse response;
-        response.status = status != message.end() && status->is_number_integer() ? status->get<int>() : 0;
-        response.body = body != message.end() && body->is_string() ? body->get<std::string>() : std::string();
-        transport.deliver(id->get<uint64_t>(), std::move(response));
-        continue;
-      }
-      helper.handle(message);
+    if (emit({{"type", "ready"}, {"protocol", 2}})) {
+      readStdinLines(
+          [&](const std::string& line) {
+            const nlohmann::json message = nlohmann::json::parse(line, nullptr, false);
+            if (!message.is_object()) {
+              return;
+            }
+            const auto type = message.find("type");
+            if (type != message.end() && type->is_string() && *type == "httpResponse") {
+              const auto id = message.find("id");
+              const auto status = message.find("status");
+              const auto body = message.find("body");
+              if (id == message.end() || !id->is_number_unsigned()) {
+                return;
+              }
+              nodetool::account::HttpResponse response;
+              response.status = status != message.end() && status->is_number_integer() ? status->get<int>() : 0;
+              response.body = body != message.end() && body->is_string() ? body->get<std::string>() : std::string();
+              transport.deliver(id->get<uint64_t>(), std::move(response));
+              return;
+            }
+            helper.handle(message);
+          },
+#ifndef _WIN32
+          *stdinWake,
+#else
+          stdinCanceller,
+#endif
+          writer);
     }
-    // stdin closed: the app is quitting. Waiting requests end first, so the
-    // helper's threads can be joined.
+    // stdin closed or stdout broke/overflowed: the app is quitting. Waiting
+    // requests end first, so the helper's threads can be joined.
     transport.close();
+  }
+  if (!writer.stopAndDrain(kStdoutDrainTimeout)) {
+    std::fprintf(stderr, "nodetool-account-helper: stdout shutdown deadline exceeded\n");
+    std::fflush(stderr);
+    std::_Exit(1);
   }
   return 0;
 }

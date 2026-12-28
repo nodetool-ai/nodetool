@@ -190,7 +190,7 @@ const assetsRoutes: FastifyPluginAsync<RouteOptions> = async (app, opts) => {
         // Media that moved to storage: the manifest next to a root lists it,
         // and the first request downloads it into the package media cache.
         if (!hit) {
-          let cached: string | null = null;
+          let cached: string | null;
           try {
             cached = await fetchPackageMedia(
               apiOptions.packageAssetsRoots ?? [],
@@ -260,11 +260,26 @@ const assetsRoutes: FastifyPluginAsync<RouteOptions> = async (app, opts) => {
 
   // Use a distinct endpoint so an older server cannot interpret a replacement as an import.
   app.post("/api/assets/replace", async (req, reply) => {
-    if (!localUploads || !req.isMultipart()) {
-      reply.status(415).send(apiError(ApiErrorCode.INVALID_INPUT, "Replacement requires a local multipart upload"));
+    if (localUploads && req.isMultipart()) {
+      await handleLocalAssetUpload(req, reply, apiOptions);
       return;
     }
-    await handleLocalAssetUpload(req, reply, apiOptions);
+    if (
+      req.headers["content-type"]?.toLowerCase().includes("multipart/form-data")
+    ) {
+      await bridge(req, reply, (request) =>
+        handleAssetsRoot(request, apiOptions)
+      );
+      return;
+    }
+    reply
+      .status(415)
+      .send(
+        apiError(
+          ApiErrorCode.INVALID_INPUT,
+          "Replacement requires a multipart upload"
+        )
+      );
   });
 
   // Extract a video asset's audio track into a new audio asset.

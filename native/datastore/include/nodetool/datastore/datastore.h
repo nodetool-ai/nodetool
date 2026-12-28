@@ -27,8 +27,14 @@ using FolderRoots = nodetool::FolderRoots;
 
 namespace nodetool::datastore {
 
-// Whether `database` has the document_mutations table and all required columns
-// local writes need (including left_file_json). Opens SQLite read-only with UTF-8 path.
+// Checks whether `database` has the document_mutations table and all required
+// columns local writes need (including left_file_json). Opens SQLite read-only
+// with UTF-8 path and a 5 s busy timeout, returning an explicit Error on
+// SQLITE_BUSY/corrupt/I/O failures instead of misreporting false.
+Result<bool> checkLocalWriteSchema(const std::filesystem::path& database);
+
+// Boolean convenience wrapper over checkLocalWriteSchema() returning false on
+// missing schema or SQLite error.
 bool hasLocalWriteSchema(const std::filesystem::path& database);
 
 // Immutable snapshot from write or read guest startup.

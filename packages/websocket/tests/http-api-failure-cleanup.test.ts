@@ -195,19 +195,24 @@ describe("asset upload failure cleanup", () => {
   };
 
   it("leaves no row and no file when saving the asset throws after the write", async () => {
-    storeMock.mockRejectedValue(new Error("thumbnail store unreachable"));
-
-    await expect(
-      handleAssetsRoot(
-        new Request("http://localhost/api/assets", {
-          method: "POST",
-          headers: { "x-user-id": "user-1" },
-          body: uploadForm("pic.png")
-        }),
-        {}
-      )
-    ).rejects.toThrow("thumbnail store unreachable");
-    expect(storeMock).toHaveBeenCalledOnce();
+    const saveSpy = vi
+      .spyOn(Asset.prototype, "save")
+      .mockRejectedValueOnce(new Error("database unavailable"));
+    try {
+      await expect(
+        handleAssetsRoot(
+          new Request("http://localhost/api/assets", {
+            method: "POST",
+            headers: { "x-user-id": "user-1" },
+            body: uploadForm("pic.png")
+          }),
+          {}
+        )
+      ).rejects.toThrow("database unavailable");
+      expect(saveSpy).toHaveBeenCalledOnce();
+    } finally {
+      saveSpy.mockRestore();
+    }
 
     const [assets] = await Asset.paginate("user-1", { limit: 100 });
     expect(assets.filter((a) => a.name === "pic.png")).toHaveLength(0);

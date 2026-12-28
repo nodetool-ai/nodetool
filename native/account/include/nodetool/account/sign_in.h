@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 
@@ -116,6 +117,10 @@ struct SignInResult {
   std::string displayName;
   // The server's reason on Denied or Failed, shown to the person.
   std::string message;
+  // Set when status == SignInStatus::SignedIn so callers that observe a late
+  // cancellation after finish() can run identity-checked compensating sign-out
+  // without affecting a newer session.
+  std::optional<PersistedSignIn> persisted;
 };
 
 // One sign-in from start to stored session.
@@ -134,7 +139,10 @@ public:
   std::optional<std::string> begin(std::string_view app, std::string_view deviceName);
 
   // Wait for the browser, exchange the code and store the session.
-  SignInResult finish(std::chrono::milliseconds timeout);
+  // `cleanupStop` optionally bounds server-side revocation attempts if the
+  // process itself is shutting down; local sign-out compensation and pending
+  // handle persistence always use an independent bounded timeout.
+  SignInResult finish(std::chrono::milliseconds timeout, std::stop_token cleanupStop = {});
 
   void cancel();
 
@@ -146,6 +154,7 @@ private:
   // thread. cancel() reaches it from any thread.
   std::mutex listenerMutex_;
   std::unique_ptr<LoopbackListener> listener_;
+  std::stop_source stop_;
   Pkce pkce_;
   std::string state_;
 };

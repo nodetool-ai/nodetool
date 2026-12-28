@@ -2,8 +2,8 @@
  "counts": {
   "comfy": 540,
   "unrunnable": 2,
-  "completed": 89,
-  "failed": 43,
+  "completed": 130,
+  "failed": 8,
   "timeout": 0
  },
  "examples": {
@@ -34,8 +34,7 @@
   },
   "A Gradient Card as PNG.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Node \"img\" failed: Native sharp resize supports fit: fill",
+   "status": "completed",
    "providers": false,
    "ts": "completes",
    "nodes": [
@@ -138,8 +137,7 @@
   },
   "Action Items from a Meeting Recording.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.convertAudioToWav is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"ex\" (nodetool.video.ExtractAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -175,8 +173,7 @@
   },
   "Ad Loop from a Product Photo.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.transformMedia is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"slow\" (nodetool.video.SetSpeed)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -210,10 +207,56 @@
     "nodetool.workflows.base_node.Comment": "not in parity baseline"
    }
   },
+  "Animate a Product Catalog with References.json": {
+   "group": "run",
+   "status": "completed",
+   "providers": true,
+   "ts": "completes",
+   "nodes": [
+    "nodetool.code.Code",
+    "nodetool.control.ForEach",
+    "nodetool.input.DocumentInput",
+    "nodetool.input.ImageInput",
+    "nodetool.input.IntegerInput",
+    "nodetool.input.SelectInput",
+    "nodetool.input.StringInput",
+    "nodetool.input.VideoModelInput",
+    "nodetool.output.Output",
+    "nodetool.video.ReferenceToVideo",
+    "nodetool.workflows.base_node.Comment"
+   ],
+   "not_at_parity": {
+    "nodetool.input.VideoModelInput": "reference-unavailable",
+    "nodetool.video.ReferenceToVideo": "reference-unavailable",
+    "nodetool.workflows.base_node.Comment": "not in parity baseline"
+   }
+  },
+  "Animate a Product Catalog.json": {
+   "group": "run",
+   "status": "completed",
+   "providers": true,
+   "ts": "completes",
+   "nodes": [
+    "nodetool.code.Code",
+    "nodetool.control.ForEach",
+    "nodetool.input.DocumentInput",
+    "nodetool.input.IntegerInput",
+    "nodetool.input.SelectInput",
+    "nodetool.input.StringInput",
+    "nodetool.input.VideoModelInput",
+    "nodetool.output.Output",
+    "nodetool.video.ImageToVideo",
+    "nodetool.workflows.base_node.Comment"
+   ],
+   "not_at_parity": {
+    "nodetool.input.VideoModelInput": "reference-unavailable",
+    "nodetool.video.ImageToVideo": "reference-unavailable",
+    "nodetool.workflows.base_node.Comment": "not in parity baseline"
+   }
+  },
   "Assemble a UGC Product Video.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.transformMedia is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"overlay\" (nodetool.video.Overlay)",
+   "status": "completed",
    "providers": false,
    "ts": "completes",
    "nodes": [
@@ -247,8 +290,7 @@
   },
   "B-Roll Reel from a Brief.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.transformMedia is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"cut\" (nodetool.video.Transition)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -289,10 +331,67 @@
     "nodetool.workflows.base_node.Comment": "not in parity baseline"
    }
   },
+  "Brand Review for a Batch of Ad Images.json": {
+   "group": "run",
+   "status": "completed",
+   "providers": true,
+   "ts": "completes",
+   "nodes": [
+    "nodetool.agents.Decision",
+    "nodetool.control.Collect",
+    "nodetool.generators.ListGenerator",
+    "nodetool.image.TextToImage",
+    "nodetool.input.StringInput",
+    "nodetool.output.Output",
+    "nodetool.workflows.base_node.Comment"
+   ],
+   "not_at_parity": {
+    "nodetool.agents.Decision": "reference-unavailable",
+    "nodetool.generators.ListGenerator": "reference-unavailable",
+    "nodetool.image.TextToImage": "reference-unavailable",
+    "nodetool.workflows.base_node.Comment": "not in parity baseline"
+   }
+  },
+  "Brand Review for an Ad Image.json": {
+   "group": "run",
+   "status": "completed",
+   "providers": true,
+   "ts": "completes",
+   "nodes": [
+    "nodetool.agents.Decision",
+    "nodetool.image.TextToImage",
+    "nodetool.input.StringInput",
+    "nodetool.output.Output",
+    "nodetool.workflows.base_node.Comment"
+   ],
+   "not_at_parity": {
+    "nodetool.agents.Decision": "reference-unavailable",
+    "nodetool.image.TextToImage": "reference-unavailable",
+    "nodetool.workflows.base_node.Comment": "not in parity baseline"
+   }
+  },
+  "Brand Review for an Ad Video.json": {
+   "group": "run",
+   "status": "completed",
+   "providers": true,
+   "ts": "completes",
+   "nodes": [
+    "nodetool.agents.Decision",
+    "nodetool.input.StringInput",
+    "nodetool.output.Output",
+    "nodetool.video.TextToVideo",
+    "nodetool.workflows.base_node.Comment"
+   ],
+   "not_at_parity": {
+    "nodetool.agents.Decision": "reference-unavailable",
+    "nodetool.video.TextToVideo": "reference-unavailable",
+    "nodetool.workflows.base_node.Comment": "not in parity baseline"
+   }
+  },
   "Brand a UGC Product Video.json": {
    "group": "run",
    "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.convertAudioToWav is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"extract-audio\" (nodetool.video.ExtractAudio)",
+   "error": "Node \"transcribe\" failed: OPENAI_API_KEY is not configured; Node \"build-timeline\" failed: Error: The transcription returned no word timestamps. Use whisper-1 with timestamps enabled.",
    "providers": false,
    "ts": "cannot complete",
    "nodes": [
@@ -376,8 +475,7 @@
   },
   "Chapter Markers for a Long Recording.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.convertAudioToWav is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"ex\" (nodetool.video.ExtractAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -397,8 +495,7 @@
   },
   "Character in Any Scene.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Node \"scene_still\" failed: Package asset not found: package://nodetool-base/recipe-inputs/ugc-creator-reference.png; Node \"scene_clip\" failed: A non-empty input image is required for Image To Video.",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -506,8 +603,7 @@
   },
   "Color Boost Video.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.pngFrames is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"<uuid>\" (nodetool.video.ForEachFrame)",
+   "status": "completed",
    "providers": false,
    "ts": "completes",
    "nodes": [
@@ -2675,8 +2771,7 @@
   },
   "Compose Directed Campaign Formats.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Node \"portrait-png\" failed: Native sharp resize supports fit: fill; Node \"story-png\" failed: Native sharp resize supports fit: fill; Node \"layout-finalize\" failed: Error: media.bytes: could not read a image ref with no uri, asset_id, or data",
+   "status": "completed",
    "providers": false,
    "ts": "completes",
    "nodes": [
@@ -2736,8 +2831,7 @@
   },
   "Consistent Cast Storyboard.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime.imageModelSupportsTask is unavailable in the native runner (not-yet-ported: a pure helper of the runtime's image model table) on node \"stills\" (nodetool.storyboard.RenderStills)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -2780,8 +2874,7 @@
   },
   "Cut a Landscape Clip for Vertical.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.transformMedia is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"rs\" (nodetool.video.Resize)",
+   "status": "completed",
    "providers": false,
    "ts": "completes",
    "nodes": [
@@ -2835,8 +2928,7 @@
   },
   "Direct a Short Film.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime.loadMediaModule is unavailable in the native runner (native-addon: loads the runtime's node-av media module) on node \"chain\" (nodetool.creative.ShotChain)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -2858,27 +2950,24 @@
   },
   "Directed Film to Timeline.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Node \"render\" failed: NodeTool's media build has no \"libx264\" encoder, which the \"mp4\" format needs. Render to another format, or pick another video codec.",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
     "nodetool.control.Collect",
     "nodetool.creative.Director",
     "nodetool.creative.ScreenplayShots",
-    "nodetool.image.TextToImage",
     "nodetool.input.StringInput",
     "nodetool.output.Output",
     "nodetool.timeline.AddClips",
     "nodetool.timeline.RenderTimeline",
-    "nodetool.video.ImageToVideo",
+    "nodetool.video.TextToVideo",
     "nodetool.workflows.base_node.Comment"
    ],
    "not_at_parity": {
     "nodetool.creative.Director": "reference-unavailable",
-    "nodetool.image.TextToImage": "reference-unavailable",
     "nodetool.timeline.RenderTimeline": "skipped",
-    "nodetool.video.ImageToVideo": "reference-unavailable",
+    "nodetool.video.TextToVideo": "reference-unavailable",
     "nodetool.workflows.base_node.Comment": "not in parity baseline"
    }
   },
@@ -2899,8 +2988,7 @@
   },
   "Dub a Video into 5 Languages.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.convertAudioToWav is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"extract_audio\" (nodetool.video.ExtractAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -3002,8 +3090,7 @@
   },
   "Explainer Clip from a Paragraph.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.transformMedia is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"mix\" (nodetool.video.AddAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -3138,7 +3225,7 @@
   "How Long Is This Transcript.json": {
    "group": "run",
    "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.convertAudioToWav is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"ex\" (nodetool.video.ExtractAudio)",
+   "error": "Node \"ct\" failed: Sandbox packages are not available in this process, so \"@nodetool-ai/sandbox-tokens\" cannot be imported.",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -3274,7 +3361,7 @@
   "Localized Explainer.json": {
    "group": "run",
    "status": "failed",
-   "error": "Node \"script\" failed: WriteScript: brief is empty — there is nothing to write; Node \"shots\" failed: StoryboardShots: storyboard input is empty — connect a Constant Storyboard node and pick a board",
+   "error": "Node \"shots\" failed: StoryboardShots: storyboard input is empty — connect a Constant Storyboard node and pick a board; Node \"timeline\" failed: ScriptToTimeline: no voiced lines to assemble — voice the script first; Node \"subtitles\" failed: ScriptToSubtitles: no voiced lines to export — voice the scr...",
    "providers": true,
    "ts": "cannot complete",
    "nodes": [
@@ -3425,8 +3512,7 @@
   },
   "Movie Trailer Generator.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.concatCopy is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"concat\" (nodetool.video.Concat)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -3451,8 +3537,7 @@
   },
   "Music Video Visualizer.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.transformMedia is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"final_video\" (nodetool.video.AddAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -3487,8 +3572,7 @@
   },
   "Name a File from Its Narration.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.convertAudioToWav is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"ex\" (nodetool.video.ExtractAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -3550,7 +3634,7 @@
   "Per-SKU Ad Factory.json": {
    "group": "run",
    "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime.imageModelSupportsTask is unavailable in the native runner (not-yet-ported: a pure helper of the runtime's image model table) on node \"stills\" (nodetool.storyboard.RenderStills)",
+   "error": "Node \"product\" failed: CreateEntity: name is required.; Node \"recast\" failed: RecastStoryboard: storyboard input is empty — connect a Constant Storyboard node and pick a board; Node \"fill\" failed: Timeline input is empty — connect a Constant Timeline node and pick a timeline",
    "providers": true,
    "ts": "cannot complete",
    "nodes": [
@@ -3578,8 +3662,7 @@
   },
   "Photo Enhancement Suite.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Node \"3\" failed: The input image is empty.",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -3616,8 +3699,7 @@
   },
   "Podcast Episode to Show Notes.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.convertAudioToWav is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"ex\" (nodetool.video.ExtractAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -3783,8 +3865,7 @@
   },
   "Product URL to UGC Ad.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Node \"avatar_base\" failed: Package asset not found: package://nodetool-base/recipe-inputs/ugc-creator-reference.png; Node \"synced_ugc\" failed: The input video is empty.",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -3865,8 +3946,7 @@
   },
   "Pull a Still from a Clip.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.pngFrames is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"frame\" (nodetool.video.ExtractFrame)",
+   "status": "completed",
    "providers": false,
    "ts": "completes",
    "nodes": [
@@ -3882,8 +3962,7 @@
   },
   "Pull the Quotable Lines Out of an Interview.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.convertAudioToWav is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"ex\" (nodetool.video.ExtractAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -3903,8 +3982,7 @@
   },
   "Put a Product on a Studio Backdrop.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Node \"comp\" failed: The input image is empty.",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -3946,6 +4024,23 @@
     "nodetool.audio.OverlayAudio": "mismatch",
     "nodetool.audio.TextToMusic": "reference-unavailable",
     "nodetool.audio.TextToSpeech": "reference-unavailable",
+    "nodetool.workflows.base_node.Comment": "not in parity baseline"
+   }
+  },
+  "Read a Product Catalog.json": {
+   "group": "run",
+   "status": "completed",
+   "providers": false,
+   "ts": "completes",
+   "nodes": [
+    "nodetool.code.Code",
+    "nodetool.input.BooleanInput",
+    "nodetool.input.DocumentInput",
+    "nodetool.input.StringInput",
+    "nodetool.output.Output",
+    "nodetool.workflows.base_node.Comment"
+   ],
+   "not_at_parity": {
     "nodetool.workflows.base_node.Comment": "not in parity baseline"
    }
   },
@@ -4121,8 +4216,7 @@
   },
   "Score a Clip from Its Own Mood.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.transformMedia is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"mix\" (nodetool.video.AddAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -4143,8 +4237,7 @@
   },
   "Score a Silent Clip.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.transformMedia is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"mix\" (nodetool.video.AddAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -4168,8 +4261,7 @@
   },
   "Script to Narrated Clip.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.transformMedia is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"mix\" (nodetool.video.AddAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -4189,8 +4281,7 @@
   },
   "Script to Screen.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.concatCopy is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"cut\" (nodetool.video.Concat)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -4338,8 +4429,7 @@
   },
   "Subtitle Text from a Recording.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.convertAudioToWav is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"ex\" (nodetool.video.ExtractAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -4359,8 +4449,7 @@
   },
   "Summarise a Recorded Call.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.convertAudioToWav is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"ex\" (nodetool.video.ExtractAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -4415,8 +4504,7 @@
   },
   "Talking Avatar from a Photo and a Script.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Node \"talking_head\" failed: Package asset not found: package://nodetool-base/recipe-inputs/ugc-creator-reference.png; Node \"sync\" failed: The input video is empty.",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -4459,7 +4547,7 @@
   "Top-down Native Asset Pack.json": {
    "group": "run",
    "status": "failed",
-   "error": "Before execution: sharp.default is unavailable in the native runner (native-addon: the libvips addon, which the image nodes replace with the native image adapter) on node \"export\" (nodetool.game.StageGameAssets)",
+   "error": "Node \"tile_check\" failed: Tileset: image 1x1 is not a multiple of cell 32x32.; Node \"sheet_check\" failed: Sprite Sheet: image 1x1 is not a multiple of cell 32x32.; Node \"export\" failed: Stage Game Assets requires a full 32-character game ID",
    "providers": true,
    "ts": "cannot complete",
    "nodes": [
@@ -4505,8 +4593,7 @@
   },
   "Train a Character.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Node \"character_entity\" failed: Package asset not found: package://nodetool-base/recipe-inputs/ugc-creator-reference.png; Node \"turnaround_sheet\" failed: Package asset not found: package://nodetool-base/recipe-inputs/ugc-creator-reference.png",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -4541,8 +4628,7 @@
   },
   "Transcribe a Clip.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.convertAudioToWav is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"ex\" (nodetool.video.ExtractAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [
@@ -4579,8 +4665,7 @@
   },
   "Trim a Clip.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.transformMedia is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"op\" (nodetool.video.Trim)",
+   "status": "completed",
    "providers": false,
    "ts": "completes",
    "nodes": [
@@ -4612,8 +4697,7 @@
   },
   "Turn a Talk into a Blog Post.json": {
    "group": "run",
-   "status": "failed",
-   "error": "Before execution: @nodetool-ai/runtime/media.convertAudioToWav is unavailable in the native runner (not-yet-ported: the runtime implements it with node-av, and host media has no equivalent yet) on node \"ex\" (nodetool.video.ExtractAudio)",
+   "status": "completed",
    "providers": true,
    "ts": "completes",
    "nodes": [

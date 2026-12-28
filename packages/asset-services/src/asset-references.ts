@@ -6,9 +6,24 @@
  * (`asset://<id>.<ext>`) and the fields that hold asset ids share stable
  * names. Discovery reads those, never arbitrary nested `id` fields.
  */
-import { Asset } from "@nodetool-ai/models";
-import { getProjectFolderResolver } from "@nodetool-ai/runtime";
+import { constants } from "node:fs";
+import { lstat, open, realpath } from "node:fs/promises";
+import { dirname, isAbsolute, join, sep } from "node:path";
+import { Asset, executeRawQuery, getDbType } from "@nodetool-ai/models";
+import {
+  ENTITY_METADATA_KEY,
+  isRecord,
+  isShortResourceId,
+  isString,
+  refsOf
+} from "@nodetool-ai/protocol";
+import { getProjectFolderResolver, type Workspace } from "@nodetool-ai/runtime";
 import { copyAssetToProject } from "./copy-asset-to-project.js";
+import {
+  ProjectFolderUnavailableError,
+  requireProjectAssetFile,
+  requireProjectFolder
+} from "./project-asset-file.js";
 
 /** A document as JSON: what is stored, and what discovery walks. */
 export type DocumentJson =
@@ -210,4 +225,1202 @@ export async function localizeAssetReferences<T>(
   // `value`, with only asset id strings replaced by other asset id strings.
   const value = remapAssetReferences(tree, ids) as T;
   return { value, copies };
+}
+
+// ── Saved-document reference scanning (Q1) ──────────────────────────────────
+
+/** The kind of saved resource holding a reference to an asset. */
+export type AssetReferenceSourceKind =
+  | "storyboard"
+  | "script"
+  | "timeline"
+  | "timeline_version"
+  | "sketch"
+  | "sketch_version"
+  | "js_script"
+  | "js_script_version"
+  | "application"
+  | "application_version"
+  | "workflow"
+  | "workflow_version"
+  | "text_document_version"
+  | "markdown_file"
+  | "entity"
+  | "game"
+  | "draft"
+  | "saved_document";
+
+/** One surviving saved resource that references one or more target assets. */
+export interface AssetReferenceHit {
+  readonly kind: AssetReferenceSourceKind;
+  readonly sourceId: string;
+  readonly sourceName: string | null;
+  readonly assetIds: readonly string[];
+}
+
+const ENTITY_KINDS: ReadonlySet<string> = new Set([
+  "character",
+  "location",
+  "style",
+  "prop"
+]);
+
+const STORYBOARD_EXTRA_KEYS: readonly string[] = [
+  "look_preset_ids",
+  "lookpresetids"
+];
+
+/** Maximum Markdown / game document size scanned for asset references (matches C++ daemon 16 MiB cap). */
+const MAX_MARKDOWN_REFERENCE_BYTES = 16 * 1024 * 1024;
+const MAX_GAME_REFERENCE_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Thrown when a surviving Markdown or saved game document cannot be read or
+ * exceeds the reference-scan limit during guarded asset deletion (TS-7).
+ */
+export class AssetReferenceCheckUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AssetReferenceCheckUnavailableError";
+  }
+}
+
+const markdownDecoder = new TextDecoder();
+
+const ASSET_LOCATOR_IN_TEXT = /asset:\/\/([^\s"'()<>[\]\\,;?#]+)/g;
+
+/**
+ * Extract every asset id named by an `asset://` locator anywhere inside
+ * free-form text (Markdown, HTML, descriptions).
+ */
+export function findAssetLocatorsInText(text: string): Set<string> {
+  const found = new Set<string>();
+  if (!text.includes("asset://")) {
+    return found;
+  }
+  for (const match of text.matchAll(ASSET_LOCATOR_IN_TEXT)) {
+    const start = match.index ?? 0;
+    if (
+      start > 0 &&
+      !" \t\r\n\"'(<[=,:".includes(text[start - 1] ?? "")
+    ) {
+      continue;
+    }
+    const id = assetIdFromLocator(`asset://${match[1]}`);
+    if (id) {
+      found.add(id);
+    }
+  }
+  return found;
+}
+
+/** Accepted input shapes for saved-document asset reference extraction. */
+export type DocumentReferenceInput =
+  | DocumentJson
+  | Record<string, unknown>
+  | readonly unknown[]
+  | null
+  | undefined;
+
+function addJsonValueStrings(
+  value: DocumentReferenceInput,
+  target: Set<string>
+): void {
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (isString(current)) {
+      if (current.includes("asset://")) {
+        for (const id of findAssetLocatorsInText(current)) {
+          target.add(id);
+        }
+      }
+    } else if (Array.isArray(current)) {
+      for (const item of current) {
+        pending.push(item);
+      }
+    } else if (isRecord(current)) {
+      for (const child of Object.values(current)) {
+        pending.push(child);
+      }
+    }
+  }
+}
+
+/**
+ * Extract every asset id referenced by a saved document payload (JSON text,
+ * parsed JSON object, or free-form Markdown/HTML text). Mirrors C++
+ * `assetmanage::documentAssetReferences` and `@nodetool-ai/protocol` `refsOf`.
+ */
+export function findDocumentAssetReferences(
+  payload: DocumentReferenceInput,
+  options: { storyboard?: boolean } = {}
+): Set<string> {
+  const found = new Set<string>();
+  if (payload === null || payload === undefined || payload === "") {
+    return found;
+  }
+  // `refsOf` handles 32-hex ids, /api/storage/ URLs, sketch ntlayer: envelopes,
+  // *asset_id* / *entity_id* keys, and *by_asset_id* maps.
+  for (const id of refsOf("workflow", payload)) {
+    found.add(id);
+  }
+
+  let parsed: unknown = payload;
+  if (isString(payload)) {
+    for (const id of findAssetLocatorsInText(payload)) {
+      found.add(id);
+    }
+    try {
+      parsed = JSON.parse(payload);
+    } catch {
+      // Plain text (e.g. Markdown or HTML) — locator scan above already ran.
+      return found;
+    }
+  }
+
+  const extraKeys = options.storyboard ? STORYBOARD_EXTRA_KEYS : [];
+  if (isRecord(parsed) || Array.isArray(parsed)) {
+    // SAFETY: parsed came from DocumentReferenceInput or JSON.parse and was
+    // narrowed to a record or array, which matches findAssetReferences' JSON walk.
+    for (const id of findAssetReferences(parsed as DocumentJson, extraKeys)) {
+      found.add(id);
+    }
+    addJsonValueStrings(parsed, found);
+  } else if (isString(parsed)) {
+    for (const id of findAssetLocatorsInText(parsed)) {
+      found.add(id);
+    }
+  }
+  return found;
+}
+
+function isMarkdownAssetRow(row: {
+  content_type: string;
+  name: string;
+}): boolean {
+  return (
+    row.content_type === "text/markdown" ||
+    row.content_type === "text/x-markdown" ||
+    /\.(md|markdown)$/i.test(row.name)
+  );
+}
+
+interface DocumentTableScan {
+  readonly table: string;
+  readonly kind: AssetReferenceSourceKind;
+  readonly idColumn: string;
+  readonly nameColumn: string | null;
+  readonly payloadColumns: readonly string[];
+  readonly directIdColumns?: readonly string[];
+  readonly skipWhenAssetIdDeleting?: boolean;
+  readonly storyboard?: boolean;
+}
+
+/**
+ * Every saved document and version table checked before deleting an asset,
+ * matching `native/daemon/server/asset_reference_store.cpp`.
+ */
+const DOCUMENT_REFERENCE_TABLES: readonly DocumentTableScan[] = [
+  {
+    table: "storyboards",
+    kind: "storyboard",
+    idColumn: "id",
+    nameColumn: "name",
+    payloadColumns: ["document"],
+    storyboard: true
+  },
+  {
+    table: "scripts",
+    kind: "script",
+    idColumn: "id",
+    nameColumn: "name",
+    payloadColumns: ["document"]
+  },
+  {
+    table: "timeline_sequences",
+    kind: "timeline",
+    idColumn: "id",
+    nameColumn: "name",
+    payloadColumns: ["document"]
+  },
+  {
+    table: "image_documents",
+    kind: "sketch",
+    idColumn: "id",
+    nameColumn: "name",
+    payloadColumns: ["document"],
+    directIdColumns: ["thumbnail_asset_id"]
+  },
+  {
+    table: "js_scripts",
+    kind: "js_script",
+    idColumn: "id",
+    nameColumn: "name",
+    payloadColumns: ["document"]
+  },
+  {
+    table: "applications",
+    kind: "application",
+    idColumn: "id",
+    nameColumn: "name",
+    payloadColumns: ["document"]
+  },
+  {
+    table: "nodetool_workflows",
+    kind: "workflow",
+    idColumn: "id",
+    nameColumn: "name",
+    payloadColumns: [
+      "graph",
+      "settings",
+      "thumbnail",
+      "thumbnail_url",
+      "html_app",
+      "app_doc"
+    ]
+  },
+  {
+    table: "nodetool_workflow_versions",
+    kind: "workflow_version",
+    idColumn: "id",
+    nameColumn: "name",
+    payloadColumns: ["graph"]
+  },
+  {
+    table: "timeline_sequence_versions",
+    kind: "timeline_version",
+    idColumn: "id",
+    nameColumn: "name",
+    payloadColumns: ["document"]
+  },
+  {
+    table: "image_document_versions",
+    kind: "sketch_version",
+    idColumn: "id",
+    nameColumn: "name",
+    payloadColumns: ["document"]
+  },
+  {
+    table: "js_script_versions",
+    kind: "js_script_version",
+    idColumn: "id",
+    nameColumn: "name",
+    payloadColumns: ["document"]
+  },
+  {
+    table: "application_versions",
+    kind: "application_version",
+    idColumn: "id",
+    nameColumn: null,
+    payloadColumns: ["document", "workflow_graphs"]
+  },
+  {
+    table: "text_document_versions",
+    kind: "text_document_version",
+    idColumn: "id",
+    nameColumn: "name",
+    payloadColumns: ["content"],
+    skipWhenAssetIdDeleting: true
+  }
+];
+
+function bindParam(index: number): string {
+  return getDbType() === "postgres" ? `$${index}` : "?";
+}
+
+async function tableExists(tableName: string): Promise<boolean> {
+  const isPg = getDbType() === "postgres";
+  const query = isPg
+    ? "SELECT 1 AS found FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1 LIMIT 1"
+    : "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1";
+  const { rows } = await executeRawQuery(query, [tableName]);
+  return rows.length > 0;
+}
+
+async function tableColumns(tableName: string): Promise<Set<string>> {
+  const isPg = getDbType() === "postgres";
+  if (isPg) {
+    const { rows } = await executeRawQuery(
+      "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
+      [tableName]
+    );
+    const cols = new Set<string>();
+    for (const row of rows) {
+      if (isString(row["name"])) {
+        cols.add(row["name"]);
+      }
+    }
+    return cols;
+  }
+  const { rows } = await executeRawQuery(`PRAGMA table_info(${tableName})`, []);
+  const cols = new Set<string>();
+  for (const row of rows) {
+    if (isString(row["name"])) {
+      cols.add(row["name"]);
+    }
+  }
+  return cols;
+}
+
+function errnoCode(cause: unknown): string | undefined {
+  return isRecord(cause) && isString(cause["code"]) ? cause["code"] : undefined;
+}
+
+function safeRelativeSegments(relativePath: string): string[] | null {
+  const normalized = relativePath.replaceAll("\\", "/").replace(/^\/+/, "");
+  if (!normalized || normalized.includes("\0")) {
+    return null;
+  }
+  const segments = normalized.split("/");
+  for (const seg of segments) {
+    if (!seg || seg === "." || seg === "..") {
+      return null;
+    }
+  }
+  return segments;
+}
+
+/**
+ * Read a confined regular file under a local directory without following
+ * symlinks, skipping ONLY confirmed missing (`ENOENT` / `ENOTDIR`) or
+ * directories, and failing closed on I/O, symlink, or size-limit errors.
+ */
+async function readLocalReferenceFileChecked(
+  rootDir: string,
+  relPath: string,
+  maxBytes: number,
+  label: string
+): Promise<Uint8Array | null> {
+  const segments = safeRelativeSegments(relPath);
+  if (!segments) {
+    return null;
+  }
+  const realRoot = await realpath(rootDir).catch((error) => {
+    const code = errnoCode(error);
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      throw new AssetReferenceCheckUnavailableError(
+        `${label} could not be checked for asset references`
+      );
+    }
+    throw new AssetReferenceCheckUnavailableError(
+      `${label} could not be checked for asset references: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  });
+
+  let cursor = realRoot;
+  for (let i = 0; i < segments.length; i += 1) {
+    const segment = segments[i];
+    if (!segment) {
+      return null;
+    }
+    cursor = join(cursor, segment);
+    let info;
+    try {
+      info = await lstat(cursor);
+    } catch (error) {
+      const code = errnoCode(error);
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        return null;
+      }
+      throw new AssetReferenceCheckUnavailableError(
+        `${label} could not be checked for asset references: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    }
+    if (info.isSymbolicLink()) {
+      throw new AssetReferenceCheckUnavailableError(
+        `${label} could not be checked for asset references`
+      );
+    }
+    if (i < segments.length - 1) {
+      if (!info.isDirectory()) {
+        return null;
+      }
+    } else {
+      if (info.isDirectory()) {
+        return null;
+      }
+      if (!info.isFile()) {
+        throw new AssetReferenceCheckUnavailableError(
+          `${label} could not be checked for asset references`
+        );
+      }
+      if (info.size > maxBytes) {
+        throw new AssetReferenceCheckUnavailableError(
+          `${label} exceeds the ${maxBytes} byte reference scan limit`
+        );
+      }
+    }
+  }
+
+  const noFollowFlag = constants.O_NOFOLLOW ?? 0;
+  let handle;
+  try {
+    handle = await open(cursor, constants.O_RDONLY | noFollowFlag);
+  } catch (error) {
+    const code = errnoCode(error);
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return null;
+    }
+    throw new AssetReferenceCheckUnavailableError(
+      `${label} could not be checked for asset references: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  }
+  try {
+    const st = await handle.stat();
+    if (!st.isFile()) {
+      throw new AssetReferenceCheckUnavailableError(
+        `${label} could not be checked for asset references`
+      );
+    }
+    if (st.size > maxBytes) {
+      throw new AssetReferenceCheckUnavailableError(
+        `${label} exceeds the ${maxBytes} byte reference scan limit`
+      );
+    }
+    const parentReal = await realpath(dirname(cursor));
+    const expectedPrefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
+    if (parentReal !== realRoot && !parentReal.startsWith(expectedPrefix)) {
+      throw new AssetReferenceCheckUnavailableError(
+        `${label} could not be checked for asset references`
+      );
+    }
+    const buf = await handle.readFile();
+    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  } catch (error) {
+    if (error instanceof AssetReferenceCheckUnavailableError) {
+      throw error;
+    }
+    const code = errnoCode(error);
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return null;
+    }
+    throw new AssetReferenceCheckUnavailableError(
+      `${label} could not be checked for asset references: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readWorkspaceReferenceFileChecked(
+  workspace: Workspace,
+  relPath: string,
+  maxBytes: number,
+  label: string
+): Promise<Uint8Array | null> {
+  if (workspace.localDir) {
+    return readLocalReferenceFileChecked(
+      workspace.localDir,
+      relPath,
+      maxBytes,
+      label
+    );
+  }
+  let key: string;
+  try {
+    key = workspace.key(relPath);
+  } catch {
+    return null;
+  }
+  let info: Awaited<ReturnType<Workspace["stat"]>>;
+  try {
+    info = await workspace.stat(key);
+  } catch (error) {
+    const code = errnoCode(error);
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return null;
+    }
+    throw new AssetReferenceCheckUnavailableError(
+      `${label} could not be checked for asset references: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  }
+  if (!info || info.isDirectory) {
+    return null;
+  }
+  if (info.size > maxBytes) {
+    throw new AssetReferenceCheckUnavailableError(
+      `${label} exceeds the ${maxBytes} byte reference scan limit`
+    );
+  }
+  try {
+    return await workspace.read(key);
+  } catch (error) {
+    const code = errnoCode(error);
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return null;
+    }
+    throw new AssetReferenceCheckUnavailableError(
+      `${label} could not be checked for asset references: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  }
+}
+
+function parseMetadataRecord(
+  raw: string | Record<string, unknown> | null | undefined
+): Record<string, unknown> | null {
+  if (isRecord(raw)) {
+    return raw;
+  }
+  if (!isString(raw) || raw.length === 0) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractEntityReferences(
+  entityId: string,
+  metadata: Record<string, unknown>
+): Set<string> {
+  const marker = metadata[ENTITY_METADATA_KEY];
+  if (!isRecord(marker)) {
+    return new Set();
+  }
+  const kind = marker["kind"];
+  if (!isString(kind) || !ENTITY_KINDS.has(kind)) {
+    return new Set();
+  }
+  const refs = findDocumentAssetReferences(marker);
+  const reference = marker["reference_asset_id"];
+  if (isString(reference)) {
+    const trimmed = reference.trim();
+    if (trimmed.length > 0) {
+      refs.add(trimmed);
+    }
+  }
+  const lora = marker["lora"];
+  if (isRecord(lora) && isString(lora["asset_id"])) {
+    const loraId = lora["asset_id"].trim();
+    if (loraId.length > 0) {
+      refs.add(loraId);
+    }
+  }
+  refs.delete(entityId);
+  return refs;
+}
+
+interface MarkdownScanSource {
+  readonly id: string;
+  readonly name: string;
+  readonly project_id: string;
+  readonly workspace_path: string;
+  readonly metadata: Record<string, unknown> | null;
+}
+
+interface GameScanSource {
+  readonly id: string;
+  readonly name: string | null;
+  readonly projectId: string;
+  readonly workspaceId: string | null;
+  readonly workspacePath: string | null;
+  readonly candidatePaths: readonly string[];
+}
+
+/**
+ * Host resolver that opens a dedicated game `Workspace` by `(userId, workspaceId)`
+ * (local or cloud/virtual, backed by `Workspace.find` + `workspaceFromRow`).
+ */
+export type GameWorkspaceResolver = (
+  userId: string,
+  workspaceId: string
+) => Promise<Workspace | null>;
+
+let gameWorkspaceResolver: GameWorkspaceResolver | null = null;
+
+/**
+ * Install the process-wide resolver used by `scanSavedFilesystemAssetReferences`
+ * to open dedicated cloud/virtual game workspaces (`CARBON-ASSET-TS-2`).
+ */
+export function setGameWorkspaceResolver(
+  resolver: GameWorkspaceResolver | null
+): void {
+  gameWorkspaceResolver = resolver;
+}
+
+export function getGameWorkspaceResolver(): GameWorkspaceResolver | null {
+  return gameWorkspaceResolver;
+}
+
+export interface SavedDbReferenceScanResult {
+  readonly hits: AssetReferenceHit[];
+  readonly deleting: ReadonlySet<string>;
+  readonly entities: ReadonlyMap<
+    string,
+    { readonly name: string | null; readonly refs: ReadonlySet<string> }
+  >;
+  readonly markdownSources: readonly MarkdownScanSource[];
+  readonly gameSources: readonly GameScanSource[];
+}
+
+function matchDeletingIds(
+  deleting: ReadonlySet<string>,
+  entities: ReadonlyMap<
+    string,
+    { readonly name: string | null; readonly refs: ReadonlySet<string> }
+  >,
+  refs: Iterable<string>,
+  expandEntities: boolean
+): string[] {
+  const matched = new Set<string>();
+  const checkId = (candidate: string): void => {
+    if (deleting.has(candidate)) {
+      matched.add(candidate);
+      return;
+    }
+    if (isShortResourceId(candidate)) {
+      for (const id of deleting) {
+        if (id.startsWith(candidate)) {
+          matched.add(id);
+        }
+      }
+    }
+  };
+  for (const ref of refs) {
+    checkId(ref);
+    if (expandEntities) {
+      const entity = entities.get(ref);
+      if (entity) {
+        for (const nested of entity.refs) {
+          checkId(nested);
+        }
+      }
+    }
+  }
+  return [...matched].sort();
+}
+
+/**
+ * Pure-database reference scan (zero filesystem I/O): safe to run inside
+ * `withTransaction(...)` on both SQLite and PostgreSQL (`TS-8`). Also returns
+ * the discovered Markdown and saved-game filesystem sources to scan outside the
+ * SQLite transaction boundary.
+ */
+export async function findSavedDbAssetReferences(
+  userId: string,
+  assetIds: Iterable<string>
+): Promise<SavedDbReferenceScanResult> {
+  const deleting = new Set<string>();
+  for (const id of assetIds) {
+    if (id.length > 0) {
+      deleting.add(id);
+    }
+  }
+  if (deleting.size === 0) {
+    return {
+      hits: [],
+      deleting,
+      entities: new Map(),
+      markdownSources: [],
+      gameSources: []
+    };
+  }
+
+  const p1 = bindParam(1);
+  const entities = new Map<string, { name: string | null; refs: Set<string> }>();
+  const { rows: assetRows } = await executeRawQuery(
+    `SELECT id, name, project_id, content_type, workspace_path, metadata FROM nodetool_assets WHERE user_id = ${p1}`,
+    [userId]
+  );
+
+  const markdownSources: MarkdownScanSource[] = [];
+
+  for (const row of assetRows) {
+    const id = isString(row["id"]) ? row["id"] : "";
+    if (!id) {
+      continue;
+    }
+    const name = isString(row["name"]) ? row["name"] : "";
+    const rawMeta = row["metadata"];
+    const metadata =
+      isString(rawMeta) || isRecord(rawMeta)
+        ? parseMetadataRecord(rawMeta)
+        : null;
+    if (metadata) {
+      const refs = extractEntityReferences(id, metadata);
+      if (refs.size > 0) {
+        entities.set(id, { name: name || null, refs });
+      }
+    }
+    const workspacePath = isString(row["workspace_path"])
+      ? row["workspace_path"]
+      : "";
+    const contentType = isString(row["content_type"])
+      ? row["content_type"]
+      : "";
+    if (
+      !deleting.has(id) &&
+      workspacePath.length > 0 &&
+      isMarkdownAssetRow({ content_type: contentType, name })
+    ) {
+      markdownSources.push({
+        id,
+        name,
+        project_id: isString(row["project_id"]) ? row["project_id"] : "default",
+        workspace_path: workspacePath,
+        metadata
+      });
+    }
+  }
+
+  const hits: AssetReferenceHit[] = [];
+
+  for (const spec of DOCUMENT_REFERENCE_TABLES) {
+    if (!(await tableExists(spec.table))) {
+      continue;
+    }
+    const columns = [
+      spec.idColumn,
+      ...(spec.nameColumn ? [spec.nameColumn] : []),
+      ...(spec.skipWhenAssetIdDeleting ? ["asset_id"] : []),
+      ...(spec.directIdColumns ?? []),
+      ...spec.payloadColumns
+    ];
+    const { rows } = await executeRawQuery(
+      `SELECT ${columns.join(", ")} FROM ${spec.table} WHERE user_id = ${p1}`,
+      [userId]
+    );
+    for (const row of rows) {
+      if (spec.skipWhenAssetIdDeleting) {
+        const ownerAssetId = isString(row["asset_id"]) ? row["asset_id"] : "";
+        if (deleting.has(ownerAssetId)) {
+          continue;
+        }
+      }
+      const foundRefs = new Set<string>();
+      for (const directCol of spec.directIdColumns ?? []) {
+        const rawDirect = row[directCol];
+        if (isString(rawDirect) && rawDirect.length > 0) {
+          foundRefs.add(rawDirect);
+        }
+      }
+      for (const col of spec.payloadColumns) {
+        const value = row[col];
+        if (value === null || value === undefined || value === "") {
+          continue;
+        }
+        if (isString(value) || isRecord(value) || Array.isArray(value)) {
+          for (const id of findDocumentAssetReferences(value, {
+            storyboard: spec.storyboard
+          })) {
+            foundRefs.add(id);
+          }
+        }
+      }
+      const matched = matchDeletingIds(deleting, entities, foundRefs, true);
+      if (matched.length > 0) {
+        const rawSourceId = row[spec.idColumn];
+        const rawSourceName = spec.nameColumn ? row[spec.nameColumn] : null;
+        hits.push({
+          kind: spec.kind,
+          sourceId: isString(rawSourceId) ? rawSourceId : "",
+          sourceName: isString(rawSourceName) ? rawSourceName : null,
+          assetIds: matched
+        });
+      }
+    }
+  }
+
+  // Saved games (`TS-6`): check inline `document` column when present and collect
+  // persisted revision/draft/undo workspace paths for filesystem scanning.
+  const gameSources: GameScanSource[] = [];
+  if (await tableExists("games")) {
+    const gameCols = await tableColumns("games");
+    if (gameCols.has("document")) {
+      const cols = gameCols.has("name") ? "id, name, document" : "id, document";
+      const { rows } = await executeRawQuery(
+        `SELECT ${cols} FROM games WHERE user_id = ${p1}`,
+        [userId]
+      );
+      for (const row of rows) {
+        const docVal = row["document"];
+        if (docVal === null || docVal === undefined || docVal === "") {
+          continue;
+        }
+        if (isString(docVal) || isRecord(docVal) || Array.isArray(docVal)) {
+          const matched = matchDeletingIds(
+            deleting,
+            entities,
+            findDocumentAssetReferences(docVal),
+            true
+          );
+          if (matched.length > 0) {
+            hits.push({
+              kind: "game",
+              sourceId: isString(row["id"]) ? row["id"] : "",
+              sourceName: isString(row["name"]) ? row["name"] : null,
+              assetIds: matched
+            });
+          }
+        }
+      }
+    }
+
+    if (gameCols.has("source_root")) {
+      const selectCols = ["id", "project_id", "source_root"];
+      if (gameCols.has("name")) selectCols.push("name");
+      if (gameCols.has("workspace_id")) selectCols.push("workspace_id");
+      if (gameCols.has("current_revision")) selectCols.push("current_revision");
+      if (gameCols.has("draft_version_id")) selectCols.push("draft_version_id");
+
+      const { rows: gameRows } = await executeRawQuery(
+        `SELECT ${selectCols.join(", ")} FROM games WHERE user_id = ${p1}`,
+        [userId]
+      );
+
+      // Load retained undo draft digests from `game_draft_changes` when present.
+      const undoDigestsByGame = new Map<string, Set<string>>();
+      if (gameRows.length > 0 && (await tableExists("game_draft_changes"))) {
+        const changeCols = await tableColumns("game_draft_changes");
+        if (changeCols.has("game_id") && changeCols.has("before_digest")) {
+          const { rows: changeRows } = await executeRawQuery(
+            `SELECT c.game_id AS game_id, c.before_digest AS before_digest FROM game_draft_changes c INNER JOIN games g ON g.id = c.game_id WHERE g.user_id = ${p1}`,
+            [userId]
+          );
+          for (const change of changeRows) {
+            const gid = isString(change["game_id"]) ? change["game_id"] : "";
+            const digest = isString(change["before_digest"])
+              ? change["before_digest"]
+              : "";
+            if (gid && digest) {
+              let set = undoDigestsByGame.get(gid);
+              if (!set) {
+                set = new Set<string>();
+                undoDigestsByGame.set(gid, set);
+              }
+              set.add(digest);
+            }
+          }
+        }
+      }
+
+      // Resolve `nodetool_workspaces` paths owned by `userId` in one query when available.
+      const workspacePaths = new Map<string, string>();
+      if (
+        gameCols.has("workspace_id") &&
+        (await tableExists("nodetool_workspaces"))
+      ) {
+        const { rows: wsRows } = await executeRawQuery(
+          `SELECT id, path FROM nodetool_workspaces WHERE user_id = ${p1}`,
+          [userId]
+        );
+        for (const ws of wsRows) {
+          if (isString(ws["id"]) && isString(ws["path"]) && ws["path"].length > 0) {
+            workspacePaths.set(ws["id"], ws["path"]);
+          }
+        }
+      }
+
+      for (const row of gameRows) {
+        const gameId = isString(row["id"]) ? row["id"] : "";
+        const sourceRoot = isString(row["source_root"])
+          ? row["source_root"].replace(/\/+$/, "")
+          : "";
+        if (!gameId || !sourceRoot) {
+          continue;
+        }
+        const gameName = isString(row["name"]) && row["name"].length > 0
+          ? row["name"]
+          : null;
+        const projectId = isString(row["project_id"])
+          ? row["project_id"]
+          : "default";
+        const wsId = isString(row["workspace_id"]) ? row["workspace_id"] : "";
+        const wsPath = wsId ? (workspacePaths.get(wsId) ?? null) : null;
+        const rev = isString(row["current_revision"])
+          ? row["current_revision"]
+          : "";
+        const draftVer = isString(row["draft_version_id"])
+          ? row["draft_version_id"]
+          : "";
+
+        const candidates = new Set<string>();
+        if (rev) {
+          candidates.add(`${sourceRoot}/revisions/${rev}/game.json`);
+        }
+        candidates.add(`${sourceRoot}/draft.json`);
+        if (draftVer) {
+          candidates.add(`${sourceRoot}/drafts/${draftVer}.json`);
+          const dot = draftVer.indexOf(".");
+          if (dot > 0) {
+            candidates.add(`${sourceRoot}/drafts/${draftVer.slice(0, dot)}.json`);
+          }
+        }
+        candidates.add(
+          `${sourceRoot}/native/${draftVer || "initial"}.json`
+        );
+        for (const beforeDigest of undoDigestsByGame.get(gameId) ?? []) {
+          candidates.add(`${sourceRoot}/drafts/${beforeDigest}.json`);
+          const dot = beforeDigest.indexOf(".");
+          if (dot > 0) {
+            candidates.add(
+              `${sourceRoot}/drafts/${beforeDigest.slice(0, dot)}.json`
+            );
+          }
+        }
+
+        gameSources.push({
+          id: gameId,
+          name: gameName,
+          projectId,
+          workspaceId: wsId || null,
+          workspacePath: wsPath,
+          candidatePaths: [...candidates]
+        });
+      }
+    }
+  }
+
+  for (const [entityId, entity] of entities) {
+    if (deleting.has(entityId)) {
+      continue;
+    }
+    const matched = matchDeletingIds(deleting, entities, entity.refs, false);
+    if (matched.length > 0) {
+      hits.push({
+        kind: "entity",
+        sourceId: entityId,
+        sourceName: entity.name,
+        assetIds: matched
+      });
+    }
+  }
+
+  return { hits, deleting, entities, markdownSources, gameSources };
+}
+
+/**
+ * Scan filesystem-backed Markdown documents (`TS-7`) and saved game workspace
+ * JSON files (`TS-6`). Fails closed with `AssetReferenceCheckUnavailableError`
+ * whenever a referenced project/game folder or file cannot be checked or
+ * exceeds the scan size cap; skips ONLY confirmed missing or intentionally
+ * excluded (nested-project) files.
+ */
+export async function scanSavedFilesystemAssetReferences(
+  userId: string,
+  scan: Pick<
+    SavedDbReferenceScanResult,
+    "deleting" | "entities" | "markdownSources" | "gameSources"
+  >,
+  options: { resolveGameWorkspace?: GameWorkspaceResolver | null } = {}
+): Promise<AssetReferenceHit[]> {
+  if (
+    scan.deleting.size === 0 ||
+    (scan.markdownSources.length === 0 && scan.gameSources.length === 0)
+  ) {
+    return [];
+  }
+
+  const hits: AssetReferenceHit[] = [];
+
+  for (const md of scan.markdownSources) {
+    const label = `Saved Markdown document "${md.name || md.id}"`;
+    let file: Awaited<ReturnType<typeof requireProjectAssetFile>>;
+    try {
+      file = await requireProjectAssetFile({
+        user_id: userId,
+        project_id: md.project_id,
+        workspace_path: md.workspace_path
+      });
+    } catch (error) {
+      if (error instanceof ProjectFolderUnavailableError) {
+        throw new AssetReferenceCheckUnavailableError(
+          `${label} could not be checked for asset references: ${error.message}`
+        );
+      }
+      throw new AssetReferenceCheckUnavailableError(
+        `${label} could not be checked for asset references: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    }
+    if (!file) {
+      // No workspace_path or path belongs to a nested child project folder.
+      continue;
+    }
+    const bytes = await readWorkspaceReferenceFileChecked(
+      file.workspace,
+      file.path,
+      MAX_MARKDOWN_REFERENCE_BYTES,
+      label
+    );
+    if (!bytes) {
+      continue;
+    }
+    const text = markdownDecoder.decode(bytes);
+    const matched = matchDeletingIds(
+      scan.deleting,
+      scan.entities,
+      findDocumentAssetReferences(text),
+      true
+    );
+    if (matched.length > 0) {
+      hits.push({
+        kind: "markdown_file",
+        sourceId: md.id,
+        sourceName: md.name || null,
+        assetIds: matched
+      });
+    }
+  }
+
+  const projectFolders = new Map<string, Workspace>();
+  const gameWorkspaces = new Map<string, Workspace>();
+  const resolveGameWs =
+    options.resolveGameWorkspace !== undefined
+      ? options.resolveGameWorkspace
+      : gameWorkspaceResolver;
+
+  for (const game of scan.gameSources) {
+    const label = `Saved game document "${game.name || game.id}"`;
+    let localWsPath: string | null = null;
+    let targetWorkspace: Workspace | null = null;
+
+    if (game.workspaceId) {
+      if (resolveGameWs) {
+        const cached = gameWorkspaces.get(game.workspaceId);
+        if (cached) {
+          targetWorkspace = cached;
+        } else {
+          let resolved: Workspace | null;
+          try {
+            resolved = await resolveGameWs(userId, game.workspaceId);
+          } catch (error) {
+            throw new AssetReferenceCheckUnavailableError(
+              `${label} could not be checked for asset references: ${
+                error instanceof Error ? error.message : String(error)
+              }`
+            );
+          }
+          if (!resolved) {
+            throw new AssetReferenceCheckUnavailableError(
+              `${label} could not be checked for asset references: game workspace ${game.workspaceId} is unavailable`
+            );
+          }
+          gameWorkspaces.set(game.workspaceId, resolved);
+          targetWorkspace = resolved;
+        }
+      } else if (game.workspacePath && isAbsolute(game.workspacePath)) {
+        localWsPath = game.workspacePath;
+      } else {
+        throw new AssetReferenceCheckUnavailableError(
+          `${label} could not be checked for asset references: game workspace ${game.workspaceId} cannot be resolved`
+        );
+      }
+    } else {
+      const cached = projectFolders.get(game.projectId);
+      if (cached) {
+        targetWorkspace = cached;
+      } else {
+        try {
+          const resolved = await requireProjectFolder(game.projectId, userId);
+          projectFolders.set(game.projectId, resolved.workspace);
+          targetWorkspace = resolved.workspace;
+        } catch (error) {
+          throw new AssetReferenceCheckUnavailableError(
+            `${label} could not be checked for asset references: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
+      }
+    }
+
+    const matchedIds = new Set<string>();
+    for (const rel of game.candidatePaths) {
+      let bytes: Uint8Array | null;
+      if (localWsPath) {
+        bytes = await readLocalReferenceFileChecked(
+          localWsPath,
+          rel,
+          MAX_GAME_REFERENCE_BYTES,
+          label
+        );
+      } else if (targetWorkspace) {
+        bytes = await readWorkspaceReferenceFileChecked(
+          targetWorkspace,
+          rel,
+          MAX_GAME_REFERENCE_BYTES,
+          label
+        );
+      } else {
+        throw new AssetReferenceCheckUnavailableError(
+          `${label} could not be checked for asset references`
+        );
+      }
+      if (!bytes) {
+        continue;
+      }
+      const text = markdownDecoder.decode(bytes);
+      for (const id of matchDeletingIds(
+        scan.deleting,
+        scan.entities,
+        findDocumentAssetReferences(text),
+        true
+      )) {
+        matchedIds.add(id);
+      }
+    }
+    if (matchedIds.size > 0) {
+      hits.push({
+        kind: "game",
+        sourceId: game.id,
+        sourceName: game.name,
+        assetIds: [...matchedIds].sort()
+      });
+    }
+  }
+
+  return hits;
+}
+
+/**
+ * Find every surviving saved document, version, saved game, Markdown project
+ * file, or entity owned by `userId` that references any asset id in `assetIds`.
+ *
+ * A resource that is itself part of `assetIds` (such as a Markdown file or
+ * entity deleted together with the referenced asset inside one folder) is not
+ * reported as a surviving reference.
+ */
+export async function findSavedAssetReferences(
+  userId: string,
+  assetIds: Iterable<string>
+): Promise<AssetReferenceHit[]> {
+  const dbScan = await findSavedDbAssetReferences(userId, assetIds);
+  const fsHits = await scanSavedFilesystemAssetReferences(userId, dbScan);
+  return [...dbScan.hits, ...fsHits];
+}
+
+/** Human-readable summary describing why deleting one or more assets was refused. */
+export function formatAssetInUseMessage(
+  hits: readonly AssetReferenceHit[]
+): string {
+  if (hits.length === 0) {
+    return "An asset is referenced by a saved document";
+  }
+  const summary = hits
+    .slice(0, 3)
+    .map((hit) => {
+      const label = hit.sourceName ? `${hit.kind} "${hit.sourceName}"` : `${hit.kind} ${hit.sourceId}`;
+      return label;
+    })
+    .join(", ");
+  const extra = hits.length > 3 ? ` (+${hits.length - 3} more)` : "";
+  return `Asset is in use and cannot be deleted (referenced by ${summary}${extra})`;
 }

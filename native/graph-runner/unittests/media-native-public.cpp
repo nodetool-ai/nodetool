@@ -172,13 +172,32 @@ int main(int argc, char **argv) {
       check(reports[0]["calls"] == 1 && reports[1]["calls"] == 2 &&
                 runner.contextLoads() == 1,
             "Two render jobs did not reuse the cached Yoga/JS context");
+      auto hasStagedOutput = [&](bool requireFile) {
+        std::error_code ec;
+        for (const auto &entry :
+             std::filesystem::directory_iterator(root, ec)) {
+          if (ec)
+            break;
+          const std::string name = entry.path().filename().string();
+          if (name.rfind(".nt-media-tmp-", 0) != 0)
+            continue;
+          if (!requireFile)
+            return true;
+          std::error_code existsEc;
+          if (std::filesystem::exists(entry.path() / "out.mp4", existsEc) &&
+              !existsEc)
+            return true;
+        }
+        return false;
+      };
       for (bool apiCancel : {false, true}) {
         const std::string job = apiCancel ? "api-cancel" : "predicate-cancel";
         Run r;
         runner.submit(job, "wf", graph("cancel").dump(), "{}", r.handler());
         bool started = false;
         for (int spin = 0; spin < 30000; ++spin) {
-          if (std::filesystem::exists(root / (job + "-input.mp4"))) {
+          if (std::filesystem::exists(root / (job + "-input.mp4")) ||
+              hasStagedOutput(true)) {
             started = true;
             break;
           }
@@ -207,6 +226,20 @@ int main(int argc, char **argv) {
           check(r.messages.dump().find("native media cancelled") !=
                     std::string::npos,
                 "Embedder predicate did not reach native codec poll");
+        check(!std::filesystem::exists(root / (job + "-input.mp4")),
+              "Cancelled streaming encode published target file");
+        // Final job_update fires from JS before runJob() tears down AsyncRun
+        // and destroys the cancelled encoder body on the media lane.
+        bool cleaned = false;
+        for (int spin = 0; spin < 5000; ++spin) {
+          if (!hasStagedOutput(false)) {
+            cleaned = true;
+            break;
+          }
+          std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(cleaned,
+              "Cancelled streaming encode left staging directory behind");
         Run after;
         runner.submit(job + "-after", "wf", graph(mode).dump(), "{}",
                       after.handler());

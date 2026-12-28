@@ -57,10 +57,10 @@ struct VipsOutput {
 // message can belong to the other call (Q1.6).
 VipsInfo vipsMetadata(const std::vector<uint8_t>& bytes, const ImageSpec& spec);
 
-// Applies `spec` (greyscale, resize, extract, the overlays composited over
-// the centre, format, alpha) and encodes the result. Fails, after freeing
-// libvips's buffer, when the encoded result holds more than `maxBytes`.
-// Throws std::runtime_error like vipsMetadata.
+// Applies `spec` (optional pre-resize extract, greyscale, resize, optional
+// post-resize extract, overlays composited over the centre, format, alpha) and
+// encodes the result. Fails, after freeing libvips's buffer, when the encoded
+// result holds more than `maxBytes`. Throws std::runtime_error like vipsMetadata.
 VipsOutput vipsTransform(const std::vector<uint8_t>& bytes, const ImageSpec& spec,
                          const std::vector<std::vector<uint8_t>>& overlays, uint64_t maxBytes);
 

@@ -1,4 +1,5 @@
 #include "nodetool/realtime/offline.h"
+#include <atomic>
 #include <chrono>
 #include <array>
 #include <cmath>
@@ -6,6 +7,7 @@
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
+#include <thread>
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
 #define STBI_ONLY_PNG
@@ -152,6 +154,48 @@ int main() {
         const auto rejected = runOffline(plan.dump(), invalid);
         require(rejected.error && rejected.error->reason == "presentation" && !std::filesystem::exists(invalid.output),
             "Non-sRGB presentation must fail before writing files");
+
+        // SVC-PERF-5 & SVC-LOCK-5: Exercise >3-frame pipelined GPU staging ring wraparound
+        // (12 frames) with deterministic repeat output, and verify mid-export GPU cancellation
+        // removes all partial WAV/PNG/manifest artifacts cleanly.
+        auto multiPlan = Plan::parse(read(std::filesystem::path(NT_FIXTURES) / "offline-render.json"));
+        const auto pipeA = directory.path / "pipe-a";
+        const auto pipeB = directory.path / "pipe-b";
+        OfflineOptions pipeOpts{"0.2", "60", pipeA, NT_GPU_CATALOG};
+        const auto pipeResA = runOffline(multiPlan.dump(), pipeOpts);
+        require(!pipeResA.error && pipeResA.frames == 12, "Pipelined 12-frame GPU export failed");
+        pipeOpts.output = pipeB;
+        const auto pipeResB = runOffline(multiPlan.dump(), pipeOpts);
+        require(!pipeResB.error && pipeResB.frames == 12, "Repeated pipelined 12-frame GPU export failed");
+        for (unsigned f = 0; f < 12; ++f) {
+            const auto num = std::to_string(f);
+            const auto name = "frame-" + std::string(6 - num.size(), '0') + num + ".png";
+            const auto bytes = read(pipeA / name);
+            golden(bytes);
+            require(bytes == read(pipeB / name), "Pipelined GPU PNG repeat mismatch");
+        }
+        require(read(pipeA / "audio.wav") == read(pipeB / "audio.wav"), "Pipelined GPU WAV repeat mismatch");
+        require(read(pipeA / "manifest.json") == read(pipeB / "manifest.json"), "Pipelined GPU manifest repeat mismatch");
+
+        std::atomic<bool> gpuCancel{false};
+        const auto cancelOut = directory.path / "gpu-cancel";
+        OfflineOptions cancelOpts{"10", "60", cancelOut, NT_GPU_CATALOG, {}, true, &gpuCancel};
+        std::thread cancelThread([&] {
+            const auto dl = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (!std::filesystem::exists(cancelOut) && std::chrono::steady_clock::now() < dl) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            gpuCancel.store(true, std::memory_order_release);
+        });
+        const auto cancelRes = runOffline(multiPlan.dump(), cancelOpts);
+        cancelThread.join();
+        require(cancelRes.error && cancelRes.error->reason == "cancelled", "GPU export cancel did not report cancelled");
+        if (std::filesystem::exists(cancelOut)) {
+            for (const auto& entry : std::filesystem::directory_iterator(cancelOut)) {
+                throw std::runtime_error("Cancelled GPU export left artifact: " + entry.path().filename().string());
+            }
+        }
         std::cout << "Offline render export checks passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

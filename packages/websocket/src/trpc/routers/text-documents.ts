@@ -1,10 +1,8 @@
 /**
  * Text documents router: the stored versions of a Markdown document
  * (docs/document-editor/prd.md, R11) and the workflows that reference it
- * (R15), and imports and exports (R17-R19). The editor lists versions, saves one on
- * "Save version" and at an interval while the user edits, and restores one.
- * Reads and writes go through `@nodetool-ai/asset-services/text-documents`,
- * the service the `text-documents` agent capabilities call.
+ * (R15), and imports and exports (R17-R19). Reads, writes, and version
+ * operations route through the active `AssetBackend.textDocuments`.
  */
 
 import {
@@ -15,14 +13,10 @@ import {
   textDocumentContentHash,
   workflowsReferencingDocument
 } from "@nodetool-ai/models";
+import { AssetBackendError } from "@nodetool-ai/asset-services/backend";
 import {
   TextDocumentError,
-  deleteTextDocumentVersion,
-  readTextDocument,
-  recordTextDocumentVersion,
-  renameTextDocumentVersion,
-  requireTextDocument,
-  restoreTextDocumentVersion
+  isMarkdownDocument
 } from "@nodetool-ai/asset-services/text-documents";
 import {
   createTextDocumentVersionInput,
@@ -49,6 +43,10 @@ import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
+import {
+  getServerAssetBackend,
+  rethrowAssetBackendTrpcError
+} from "../../lib/asset-backend.js";
 
 function versionResponse(version: TextDocumentVersion) {
   return {
@@ -61,15 +59,24 @@ function versionResponse(version: TextDocumentVersion) {
   };
 }
 
-async function loadDocument(userId: string, assetId: string) {
+async function loadDocument(userId: string, assetId: string): Promise<Asset> {
+  const backend = getServerAssetBackend(userId);
+  let asset: Asset | null;
   try {
-    return await requireTextDocument(userId, assetId);
+    asset = await backend.get({ userId, id: assetId });
   } catch (error) {
-    if (error instanceof TextDocumentError) {
-      throwApiError(ApiErrorCode.NOT_FOUND, error.message);
-    }
-    throw error;
+    rethrowAssetBackendTrpcError(error);
   }
+  if (!asset || asset.content_type === "folder") {
+    throwApiError(ApiErrorCode.NOT_FOUND, `Document ${assetId} was not found.`);
+  }
+  if (!isMarkdownDocument(asset)) {
+    throwApiError(
+      ApiErrorCode.NOT_FOUND,
+      `${asset.name} is not a Markdown document (${asset.content_type}).`
+    );
+  }
+  return asset;
 }
 
 const transfer = () => import("@nodetool-ai/agents/text-document-transfer");
@@ -86,6 +93,9 @@ async function transferring<T>(body: () => Promise<T>): Promise<T> {
   } catch (error) {
     if (error instanceof DocumentTransferError || error instanceof TextDocumentError) {
       throwApiError(ApiErrorCode.INVALID_INPUT, error.message);
+    }
+    if (error instanceof AssetBackendError) {
+      rethrowAssetBackendTrpcError(error);
     }
     throw error;
   }
@@ -124,8 +134,16 @@ export const textDocumentsRouter = router({
     .output(listTextDocumentVersionsOutput)
     .query(async ({ ctx, input }) => {
       const asset = await loadDocument(ctx.userId, input.asset_id);
-      const versions = await TextDocumentVersion.listForAsset(asset.id);
-      return { versions: versions.map(versionResponse) };
+      const backend = getServerAssetBackend(ctx.userId);
+      try {
+        const versions = await backend.textDocuments.listVersions({
+          userId: ctx.userId,
+          assetId: asset.id
+        });
+        return { versions: versions.map(versionResponse) };
+      } catch (error) {
+        rethrowAssetBackendTrpcError(error);
+      }
     }),
 
   version: protectedProcedure
@@ -133,7 +151,17 @@ export const textDocumentsRouter = router({
     .output(getTextDocumentVersionOutput)
     .query(async ({ ctx, input }) => {
       const asset = await loadDocument(ctx.userId, input.asset_id);
-      const version = await TextDocumentVersion.findByVersion(asset.id, input.version);
+      const backend = getServerAssetBackend(ctx.userId);
+      let version: TextDocumentVersion | null;
+      try {
+        version = await backend.textDocuments.getVersion({
+          userId: ctx.userId,
+          assetId: asset.id,
+          version: input.version
+        });
+      } catch (error) {
+        rethrowAssetBackendTrpcError(error);
+      }
       if (!version) {
         throwApiError(ApiErrorCode.NOT_FOUND, `Version ${input.version} not found`);
       }
@@ -145,24 +173,37 @@ export const textDocumentsRouter = router({
     .output(createTextDocumentVersionOutput)
     .mutation(async ({ ctx, input }) => {
       const asset = await loadDocument(ctx.userId, input.asset_id);
-      const content = await readTextDocument(asset);
-      const shouldDedupAutomatic =
-        input.save_type === "autosave" ||
-        (input.save_type === "agent_turn" && !input.name?.trim());
-      if (shouldDedupAutomatic) {
-        // Automatic checkpoints with unchanged content would only stack duplicates.
-        const [newest] = await TextDocumentVersion.listForAsset(asset.id, { limit: 1 });
-        if (newest?.content_hash === textDocumentContentHash(content)) {
-          return { version: null };
+      const backend = getServerAssetBackend(ctx.userId);
+      try {
+        const { content } = await backend.textDocuments.read({
+          userId: ctx.userId,
+          assetId: asset.id
+        });
+        const shouldDedupAutomatic =
+          input.save_type === "autosave" ||
+          (input.save_type === "agent_turn" && !input.name?.trim());
+        if (shouldDedupAutomatic) {
+          // Automatic checkpoints with unchanged content would only stack duplicates.
+          const [newest] = await backend.textDocuments.listVersions({
+            userId: ctx.userId,
+            assetId: asset.id,
+            limit: 1
+          });
+          if (newest?.content_hash === textDocumentContentHash(content)) {
+            return { version: null };
+          }
         }
+        const version = await backend.textDocuments.createVersion({
+          userId: ctx.userId,
+          assetId: asset.id,
+          content,
+          cause: { saveType: input.save_type },
+          name: input.name ?? null
+        });
+        return { version: versionResponse(version) };
+      } catch (error) {
+        rethrowAssetBackendTrpcError(error);
       }
-      const version = await recordTextDocumentVersion(
-        asset,
-        content,
-        { saveType: input.save_type },
-        input.name ?? null
-      );
-      return { version: versionResponse(version) };
     }),
 
   renameVersion: protectedProcedure
@@ -170,18 +211,17 @@ export const textDocumentsRouter = router({
     .output(renameTextDocumentVersionOutput)
     .mutation(async ({ ctx, input }) => {
       const asset = await loadDocument(ctx.userId, input.asset_id);
+      const backend = getServerAssetBackend(ctx.userId);
       try {
-        const updated = await renameTextDocumentVersion(
-          asset,
-          input.version,
-          input.name
-        );
+        const updated = await backend.textDocuments.renameVersion({
+          userId: ctx.userId,
+          assetId: asset.id,
+          version: input.version,
+          name: input.name
+        });
         return { version: versionResponse(updated) };
       } catch (error) {
-        if (error instanceof TextDocumentError) {
-          throwApiError(ApiErrorCode.NOT_FOUND, error.message);
-        }
-        throw error;
+        rethrowAssetBackendTrpcError(error);
       }
     }),
 
@@ -190,14 +230,16 @@ export const textDocumentsRouter = router({
     .output(deleteTextDocumentVersionOutput)
     .mutation(async ({ ctx, input }) => {
       const asset = await loadDocument(ctx.userId, input.asset_id);
+      const backend = getServerAssetBackend(ctx.userId);
       try {
-        await deleteTextDocumentVersion(asset, input.version);
+        await backend.textDocuments.deleteVersion({
+          userId: ctx.userId,
+          assetId: asset.id,
+          version: input.version
+        });
         return { deleted_version: input.version };
       } catch (error) {
-        if (error instanceof TextDocumentError) {
-          throwApiError(ApiErrorCode.NOT_FOUND, error.message);
-        }
-        throw error;
+        rethrowAssetBackendTrpcError(error);
       }
     }),
 
@@ -206,21 +248,21 @@ export const textDocumentsRouter = router({
     .output(restoreTextDocumentVersionOutput)
     .mutation(async ({ ctx, input }) => {
       const asset = await loadDocument(ctx.userId, input.asset_id);
+      const backend = getServerAssetBackend(ctx.userId);
       try {
-        const { asset: saved, restored, latest } = await restoreTextDocumentVersion(
-          asset,
-          input.version
-        );
+        const { asset: saved, restored, latest } =
+          await backend.textDocuments.restoreVersion({
+            userId: ctx.userId,
+            assetId: asset.id,
+            version: input.version
+          });
         return {
           restored_version: restored.version,
           updated_at: saved.updated_at,
           latest_version: latest.version
         };
       } catch (error) {
-        if (error instanceof TextDocumentError) {
-          throwApiError(ApiErrorCode.NOT_FOUND, error.message);
-        }
-        throw error;
+        rethrowAssetBackendTrpcError(error);
       }
     }),
 
@@ -230,7 +272,11 @@ export const textDocumentsRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { importAssetAsDocument } = await transfer();
       const created = await transferring(() =>
-        importAssetAsDocument({ userId: ctx.userId, sourceAssetId: input.asset_id, name: input.name })
+        importAssetAsDocument({
+          userId: ctx.userId,
+          sourceAssetId: input.asset_id,
+          name: input.name
+        })
       );
       return fileResponse(created);
     }),

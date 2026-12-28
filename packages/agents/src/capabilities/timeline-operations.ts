@@ -386,10 +386,9 @@ function trimDashes(value: string): string {
  * assets of content type `application/x-nodetool-step-pattern` under
  * `Step Patterns/<Patterns|Templates>/<folder>`.
  *
- * Folder rename and delete commit all affected marker and pattern rows in one
- * database transaction via {@link Asset.applyBatch}, staging project file moves
- * ahead of the commit and updating JSON bytes only after commit so a halfway
- * failure leaves no partial move.
+ * Folder rename, move, and delete route all asset mutations through
+ * `AssetBackend` (`CARBON-ASSET-TS-10`), rolling back prior updates on halfway
+ * failure and updating JSON bytes only after all backend mutations succeed.
  */
 export function createServerStepPatternLibrary(
   run: Pick<CapabilityRun, "context">
@@ -397,9 +396,6 @@ export function createServerStepPatternLibrary(
   type AssetModelInstance = InstanceType<
     typeof import("@nodetool-ai/models").Asset
   >;
-  type AssetBatchUpdate = import("@nodetool-ai/models").AssetBatchUpdate;
-  type ProjectAssetFileChange =
-    import("@nodetool-ai/asset-services/project-asset").ProjectAssetFileChange;
 
   interface ScannedPatternAsset {
     entry: {
@@ -628,23 +624,6 @@ export function createServerStepPatternLibrary(
     }
   };
 
-  const tryMoveProjectFile = async (
-    asset: AssetModelInstance,
-    nextFolder: string
-  ) => {
-    if (!asset.workspace_path) return null;
-    try {
-      const { moveProjectAssetToDirectory } = await import(
-        "@nodetool-ai/asset-services/project-asset"
-      );
-      return await moveProjectAssetToDirectory(asset, nextFolder);
-    } catch {
-      // Test or virtual contexts without a reachable project folder still
-      // persist authoritative folder placement in metadata and parent_id.
-      return null;
-    }
-  };
-
   const stagePatternWrite = (
     item: ScannedPatternAsset,
     nextFolder: string
@@ -664,8 +643,12 @@ export function createServerStepPatternLibrary(
         folder: nextFolder,
         pattern: item.entry.pattern
       };
-      if (item.entry.instrument) nextEnvelope.instrument = structuredClone(item.entry.instrument);
-      if (item.entry.instrumentPreset) nextEnvelope.instrumentPreset = item.entry.instrumentPreset;
+      if (item.entry.instrument) {
+        nextEnvelope.instrument = structuredClone(item.entry.instrument);
+      }
+      if (item.entry.instrumentPreset) {
+        nextEnvelope.instrumentPreset = item.entry.instrumentPreset;
+      }
     }
     return {
       asset: item.asset,
@@ -721,84 +704,125 @@ export function createServerStepPatternLibrary(
     stagedWrites: readonly StagedAssetWrite[],
     deleteAssets: readonly AssetModelInstance[] = []
   ): Promise<void> => {
-    const { Asset } = await import("@nodetool-ai/models");
-    const stagedMoves: ProjectAssetFileChange[] = [];
-    const updates: AssetBatchUpdate[] = [];
+    const { AssetNotFoundError, resolveAssetBackend } = await import(
+      "@nodetool-ai/asset-services/backend"
+    );
+    const backend = resolveAssetBackend(userId);
+    const appliedUpdates: Array<{
+      id: string;
+      previousParentId: string | null;
+      previousMetadata: Record<string, unknown>;
+    }> = [];
+    const appliedDeletes: Array<{
+      asset: AssetModelInstance;
+      bytes: Uint8Array;
+    }> = [];
+
     try {
       for (const write of stagedWrites) {
-        const fresh = (await Asset.find(userId, write.asset.id)) ?? write.asset;
+        const fresh =
+          (await backend.get({ userId, id: write.asset.id })) ?? write.asset;
+        const previousMetadata: Record<string, unknown> = isRecord(fresh.metadata)
+          ? structuredClone(fresh.metadata)
+          : {};
+        const previousParentId = fresh.parent_id ?? null;
         const rawPrev = fresh.metadata?.[write.metadataKey];
         const prevEntry: Record<string, unknown> = isRecord(rawPrev)
           ? rawPrev
           : {};
-        fresh.metadata = {
+        const nextMetadata: Record<string, unknown> = {
           ...(fresh.metadata ?? {}),
           [write.metadataKey]: write.buildMetadataEntry(prevEntry)
         };
-        const moved = await tryMoveProjectFile(fresh, write.nextFolder);
-        if (moved) stagedMoves.push(moved);
-        const patch: AssetBatchUpdate = {
+        const nextParentId = directoryFolderId(
+          userId,
+          stepPatternProjectIdForAsset(userId, fresh.project_id),
+          write.nextFolder
+        );
+        await backend.update({
+          userId,
           id: fresh.id,
-          parent_id: directoryFolderId(
-            userId,
-            stepPatternProjectIdForAsset(userId, fresh.project_id),
-            write.nextFolder
-          ),
-          metadata: fresh.metadata
-        };
-        if (moved) {
-          patch.workspace_path = fresh.workspace_path;
-        }
-        updates.push(patch);
+          parentId: nextParentId,
+          metadata: nextMetadata
+        });
+        appliedUpdates.push({
+          id: fresh.id,
+          previousParentId,
+          previousMetadata
+        });
       }
 
-      await Asset.applyBatch(userId, {
-        updates,
-        deleteIds: deleteAssets.map((a) => a.id)
-      });
+      for (const deleted of deleteAssets) {
+        const snapshot =
+          (await backend.get({ userId, id: deleted.id })) ?? deleted;
+        let snapshotBytes: Uint8Array = new Uint8Array(0);
+        if (typeof run.context.resolveAssetBytes === "function") {
+          const resolved = await run.context
+            .resolveAssetBytes(`asset://${snapshot.id}`)
+            .catch(() => null);
+          if (resolved?.bytes) {
+            snapshotBytes = resolved.bytes;
+          }
+        }
+        try {
+          await backend.delete({ userId, id: deleted.id });
+          appliedDeletes.push({ asset: snapshot, bytes: snapshotBytes });
+        } catch (error) {
+          if (!(error instanceof AssetNotFoundError)) {
+            throw error;
+          }
+        }
+      }
     } catch (error) {
-      for (const move of stagedMoves.reverse()) {
-        await move.undo().catch(() => undefined);
+      for (const { asset: deleted, bytes } of appliedDeletes.reverse()) {
+        try {
+          if (backend.kind === "daemon" || deleted.workspace_path) {
+            await backend.save({
+              userId,
+              projectId: stepPatternProjectIdForAsset(userId, deleted.project_id),
+              id: deleted.id,
+              name: deleted.name,
+              contentType: deleted.content_type,
+              ...(deleted.parent_id !== null && { parentId: deleted.parent_id }),
+              ...(deleted.workspace_path !== null && {
+                path: deleted.workspace_path
+              }),
+              ...(isRecord(deleted.metadata) && { metadata: deleted.metadata }),
+              source: { kind: "bytes", bytes }
+            });
+          } else {
+            const { Asset } = await import("@nodetool-ai/models");
+            await Asset.create({
+              id: deleted.id,
+              user_id: userId,
+              project_id: deleted.project_id,
+              name: deleted.name,
+              content_type: deleted.content_type,
+              parent_id: deleted.parent_id ?? null,
+              metadata: isRecord(deleted.metadata) ? deleted.metadata : null,
+              size: deleted.size ?? bytes.byteLength
+            });
+          }
+        } catch {
+          // Best-effort compensating restore on rollback.
+        }
+      }
+      for (const applied of appliedUpdates.reverse()) {
+        await backend
+          .update({
+            userId,
+            id: applied.id,
+            parentId: applied.previousParentId,
+            metadata: applied.previousMetadata
+          })
+          .catch(() => undefined);
       }
       throw error;
     }
 
-    for (const move of stagedMoves) {
-      await move.commit().catch(() => undefined);
-    }
     for (const write of stagedWrites) {
       if (write.nextEnvelope !== null) {
         await tryUpdateBytes(write.asset.id, write.nextEnvelope);
-      }
-    }
-    for (const deleted of deleteAssets) {
-      if (deleted.workspace_path) {
-        try {
-          const { deleteProjectAssetFile } = await import(
-            "@nodetool-ai/asset-services/project-asset"
-          );
-          await deleteProjectAssetFile(deleted);
-        } catch {
-          // Best-effort project file removal after the DB transaction committed.
-        }
-      }
-      if (run.context.assetStorage) {
-        try {
-          const { getAssetStorageKey } = await import(
-            "@nodetool-ai/asset-services/asset-paths"
-          );
-          const key = getAssetStorageKey(
-            userId,
-            deleted.id,
-            deleted.content_type
-          );
-          const uri = run.context.assetStorage.uriForKey(key);
-          if (await run.context.assetStorage.exists(uri)) {
-            await run.context.assetStorage.delete(uri);
-          }
-        } catch {
-          // Best-effort storage object removal after the DB transaction committed.
-        }
       }
     }
   };
@@ -870,14 +894,20 @@ export function createServerStepPatternLibrary(
       if (!assetId) {
         throw new Error("The step pattern asset was created without an id.");
       }
-      const { Asset } = await import("@nodetool-ai/models");
-      const asset = await Asset.find(userId, assetId);
+      const { resolveAssetBackend } = await import(
+        "@nodetool-ai/asset-services/backend"
+      );
+      const backend = resolveAssetBackend(userId);
+      const asset = await backend.get({ userId, id: assetId });
       if (asset && !isRecord(asset.metadata?.[STEP_PATTERN_METADATA_KEY])) {
-        asset.metadata = {
-          ...(asset.metadata ?? {}),
-          [STEP_PATTERN_METADATA_KEY]: stepPatternMeta
-        };
-        await asset.save();
+        await backend.update({
+          userId,
+          id: asset.id,
+          metadata: {
+            ...(asset.metadata ?? {}),
+            [STEP_PATTERN_METADATA_KEY]: stepPatternMeta
+          }
+        });
       }
       return { id: assetId, assetId, folder: fullFolder };
     },
@@ -940,14 +970,20 @@ export function createServerStepPatternLibrary(
       if (!assetId) {
         throw new Error("The step pattern folder asset was created without an id.");
       }
-      const { Asset } = await import("@nodetool-ai/models");
-      const asset = await Asset.find(userId, assetId);
+      const { resolveAssetBackend } = await import(
+        "@nodetool-ai/asset-services/backend"
+      );
+      const backend = resolveAssetBackend(userId);
+      const asset = await backend.get({ userId, id: assetId });
       if (asset && !isRecord(asset.metadata?.[STEP_PATTERN_FOLDER_METADATA_KEY])) {
-        asset.metadata = {
-          ...(asset.metadata ?? {}),
-          [STEP_PATTERN_FOLDER_METADATA_KEY]: folderMeta
-        };
-        await asset.save();
+        await backend.update({
+          userId,
+          id: asset.id,
+          metadata: {
+            ...(asset.metadata ?? {}),
+            [STEP_PATTERN_FOLDER_METADATA_KEY]: folderMeta
+          }
+        });
       }
       return {
         id: assetId,

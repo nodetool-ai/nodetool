@@ -87,6 +87,7 @@ export const KNOWN_DAEMON_CAPABILITIES: readonly string[] = Object.freeze([
   "assets.localPath.v1",
   "assets.manage.v1",
   "assets.text.v1",
+  "assets.unified.v1",
   "assets.write.v1",
   "changes.v1",
   "documents.core.v1",

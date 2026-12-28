@@ -48,6 +48,21 @@ std::string processInstance(std::string_view app);
 // NotFound: nothing listens. Unauthorized: the folder or the peer breaks a rule.
 Result<daemon::transport::Fd> connectEndpoint(const Endpoint& endpoint);
 
+// Result of a non-blocking connect attempt on an app endpoint. Value; moves
+// ownership of `fd` to the caller.
+struct ConnectAttempt {
+    daemon::transport::Fd fd;
+    // True on POSIX when connect(2) returned EINPROGRESS and waits for kPollOut
+    // before finishConnectEndpoint() completes the peer check.
+    bool connecting = false;
+};
+// Starts a non-blocking connect to an app endpoint (POSIX). Falls back to
+// connectEndpoint() on Windows named pipes.
+Result<ConnectAttempt> startConnectEndpoint(const Endpoint& endpoint);
+// Completes an EINPROGRESS connect after kPollOut fires, checking SO_ERROR and
+// same-user peer ownership.
+Result<void> finishConnectEndpoint(daemon::transport::Handle fd);
+
 // Accepts same-user connections on one endpoint and moves newline-delimited
 // messages between them and its owner.
 //
@@ -62,6 +77,7 @@ public:
         std::function<void(std::uint64_t connection)> opened;
         std::function<void(std::uint64_t connection, std::string message)> message;
         std::function<void(std::uint64_t connection)> closed;
+        std::function<void(std::uint64_t connection)> oversized;
     };
 
     // The most connections at one time. A later one is closed at once.

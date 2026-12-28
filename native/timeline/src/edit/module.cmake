@@ -54,5 +54,11 @@ function(nt_edit_tests)
         DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     nt_qt_test(tst_keyframeedits LIBS timeline_core Qt6::Test
         DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME tst_timeline_ops_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/timeline_ops_cli.py $<TARGET_FILE:timeline-ops>)
+        set_tests_properties(tst_timeline_ops_cli PROPERTIES TIMEOUT 30)
+    endif()
 endfunction()
 nt_tests(nt_edit_tests)

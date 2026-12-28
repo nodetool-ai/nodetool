@@ -2668,12 +2668,12 @@ private slots:
     account_test::TempDir folder;
     const QString path = QString::fromStdU16String(folder.path().u16string());
     const QString project(32, 'a');
-    const std::vector<std::pair<int64_t, std::string>> table{{10, "boot:10"}, {20, "boot:20"}};
-    const auto probe = [table](int64_t pid) -> std::optional<std::string> {
-      for (const auto& [id, start] : table) {
-        if (id == pid) return start;
+    const auto probe = [](int64_t pid) -> ProcessIdentity {
+      static constexpr std::array<std::pair<int64_t, std::string_view>, 2> kTable{{{10, "boot:10"}, {20, "boot:20"}}};
+      for (const auto& [id, start] : kTable) {
+        if (id == pid) return {ProcessIdentityStatus::Alive, std::string(start)};
       }
-      return std::nullopt;
+      return {ProcessIdentityStatus::ConfirmedDead, {}};
     };
     auto timelineLocks = std::make_unique<ProjectLocks>(ProjectLockHolder{"timeline", 10, "studio", "boot:10", ""}, probe);
     ProjectLocks editorLocks(ProjectLockHolder{"node-editor", 20, "studio", "boot:20", ""}, probe);
@@ -2714,8 +2714,9 @@ private slots:
     writeFileAtomically(projectLockPath(folder.path()),
                         serializeProjectLock({"timeline", 10, "laptop", "boot:10", project.toStdString()}));
     ProjectLocks locks(ProjectLockHolder{"node-editor", 20, "studio", "boot:20", ""},
-                       [](int64_t pid) -> std::optional<std::string> {
-                         return pid == 20 ? std::optional<std::string>("boot:20") : std::nullopt;
+                       [](int64_t pid) -> ProcessIdentity {
+                         return pid == 20 ? ProcessIdentity{ProcessIdentityStatus::Alive, "boot:20"}
+                                          : ProcessIdentity{ProcessIdentityStatus::ConfirmedDead, {}};
                        });
     ProjectLockState state(&locks);
     state.setTarget(path, project);

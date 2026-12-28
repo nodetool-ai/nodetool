@@ -11,10 +11,12 @@ import { readFileSync, unlinkSync } from "node:fs";
 import { mkdir, open, readdir, realpath, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import {
   createLogger,
   getDefaultDbPath,
-  getNodetoolDataDir
+  getNodetoolDataDir,
+  loadAssetStorageConfig
 } from "@nodetool-ai/config";
 import {
   ReservedDbPathError,
@@ -28,7 +30,7 @@ import {
   type WriterLockHandle
 } from "@nodetool-ai/config/writer-lock";
 import { migrations } from "@nodetool-ai/models";
-import { externalAssetsAvailable } from "./external-assets.js";
+import { FileStorageAdapter } from "@nodetool-ai/storage";
 import { getInstanceId } from "./instance-id.js";
 import { isObjectLike } from "./wire-values.js";
 
@@ -251,6 +253,19 @@ export interface ServerInstanceLocation {
 }
 
 /**
+ * Whether local `server.instance.json` discovery publication is enabled for
+ * this process: non-production mode with the local file storage backend.
+ * Kept separate from `externalAssetsAvailable()` so PostgreSQL local dev
+ * servers still publish discovery (`FD-4`, `A1R8-13`) while external local-file
+ * asset paths remain restricted to single-user local SQLite (`TS-2`).
+ */
+function localFileDiscoveryAvailable(): boolean {
+  if (process.env["NODETOOL_ENV"] === "production") return false;
+  if (loadAssetStorageConfig().kind !== "file") return false;
+  return getAssetAdapter() instanceof FileStorageAdapter;
+}
+
+/**
  * Resolve the canonical folder where `server.instance.json` and its ownership
  * lock live, or `null` when discovery publication is disabled (auth enforced
  * or non-file storage).
@@ -258,7 +273,7 @@ export interface ServerInstanceLocation {
 export async function resolveServerInstanceLocation(
   options: StartServerInstanceOptions
 ): Promise<ServerInstanceLocation | null> {
-  if (options.enforceAuth || !externalAssetsAvailable()) return null;
+  if (options.enforceAuth || !localFileDiscoveryAvailable()) return null;
   if (options.dbPath === null) {
     const folder = getNodetoolDataDir();
     await mkdir(folder, { recursive: true });

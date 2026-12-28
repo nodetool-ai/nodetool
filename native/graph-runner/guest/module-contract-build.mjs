@@ -328,7 +328,9 @@ export async function checkContract(imported, { complete }) {
     const real = unavailableEntries(record).length ? new Set((await realExports(key)).map((e) => e.name)) : new Set();
     for (const [name, entry] of Object.entries(record.exports ?? {})) {
       const where = label(key, name);
-      if (complete && !used.get(key)?.has(name)) problems.push(`${where} is classified, but no bundled code imports it; remove it`);
+      if (complete && !entry.externalPack && !used.get(key)?.has(name)) {
+        problems.push(`${where} is classified, but no bundled code imports it; remove it`);
+      }
       if (entry.kind === "unavailable") {
         if (!REASONS[entry.reason]) problems.push(`${where}: unknown reason "${entry.reason}"`);
         if (!entry.note) problems.push(`${where}: an unavailable entry needs a note`);

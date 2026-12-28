@@ -10,10 +10,12 @@
 #include <algorithm>
 #include <array>
 #include <condition_variable>
+#include <cstdlib>
 #include <ctime>
 #include <deque>
 #include <map>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -44,6 +46,23 @@ Result<Db> openDb(const std::filesystem::path& database, bool readOnly) {
     Db db(raw);
     if (rc != SQLITE_OK) return Error{Errc::Internal, "cannot open the secrets connection", {}};
     (void)sqlite3_busy_timeout(db.get(), 5000);
+    if (readOnly) {
+        (void)sqlite3_exec(db.get(), "PRAGMA query_only = ON", nullptr, nullptr, nullptr);
+    } else {
+        (void)sqlite3_exec(db.get(), "PRAGMA journal_mode = WAL", nullptr, nullptr, nullptr);
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): test-only env hook set before daemon startup
+        const char* syncMode = std::getenv("NODETOOL_DAEMON_TEST_SYNC_MODE");
+        if (syncMode != nullptr && std::string_view(syncMode) == "off") {
+            (void)sqlite3_exec(db.get(), "PRAGMA synchronous = OFF", nullptr, nullptr, nullptr);
+            return db;
+        }
+#endif
+        (void)sqlite3_exec(db.get(), "PRAGMA synchronous = FULL", nullptr, nullptr, nullptr);
+#if defined(__APPLE__)
+        (void)sqlite3_exec(db.get(), "PRAGMA fullfsync = ON", nullptr, nullptr, nullptr);
+#endif
+    }
     return db;
 }
 
@@ -97,8 +116,10 @@ std::string isoNow() {
 }
 
 struct Job {
+    bool deriveOnly = false;
     SecretOp op;
     SecretDone done;
+    std::function<void(std::optional<WireError>)> deriveDone;
 };
 
 } // namespace
@@ -123,7 +144,6 @@ struct SecretStore::State {
     std::map<std::string, secrets::DerivedKey> derived;      // by user id
     std::vector<sqlite3*> connections;                       // for sqlite3_interrupt, each owned by its thread
 
-    std::vector<std::jthread> workers;  // started by open, joined by shutdown or the destructor
     std::jthread loader;                // started by the first loadKey, under mutex
 
     // The key of `userId`, or the refusal for a job that needs it.
@@ -140,6 +160,9 @@ struct SecretStore::State {
             master = masterKey;
         }
         // 100000 rounds: outside the mutex.
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+        if (options.onBeforeDerive) options.onBeforeDerive(userId);
+#endif
         const auto key = secrets::deriveKey(master, userId);
         if (!key) return refusal(ErrorCode::Internal, "the key derivation failed");
         out = *key;
@@ -233,6 +256,12 @@ struct SecretStore::State {
                 job = std::move((this->*queue).front());
                 (this->*queue).pop_front();
             }
+            if (job.deriveOnly) {
+                secrets::DerivedKey key{};
+                auto refused = keyFor(job.op.userId, key);
+                job.deriveDone(refused ? std::move(refused->error) : std::nullopt);
+                continue;
+            }
             if (delay.count() > 0) std::this_thread::sleep_for(delay);
             SecretReply reply = run(db.get(), job.op);
             job.done(std::move(reply));
@@ -251,7 +280,10 @@ struct SecretStore::State {
         {
             const std::lock_guard lock(mutex);
             if (!stopping) {
-                (this->*queue).push_back({std::move(op), std::move(done)});
+                Job job;
+                job.op = std::move(op);
+                job.done = std::move(done);
+                (this->*queue).push_back(std::move(job));
                 done = nullptr;
             }
         }
@@ -266,7 +298,8 @@ struct SecretStore::State {
 SecretStore::SecretStore(std::shared_ptr<State> state) : m_state(std::move(state)) {}
 
 Result<std::unique_ptr<SecretStore>> SecretStore::open(SecretStoreOptions options) {
-    const unsigned readers = std::clamp(options.readThreads, 1U, 4U);
+    const unsigned defaultReaders = std::clamp(std::thread::hardware_concurrency() / 2U, 4U, 8U);
+    const unsigned readers = options.readThreads == 0 ? defaultReaders : std::clamp(options.readThreads, 1U, 8U);
     std::vector<Db> connections;
     auto writer = openDb(options.database, false);
     if (!writer) return writer.error();
@@ -278,17 +311,61 @@ Result<std::unique_ptr<SecretStore>> SecretStore::open(SecretStoreOptions option
     }
     // Shared with the threads below.
     auto state = std::make_shared<State>(std::move(options));
-    const std::lock_guard lock(state->mutex);
+    std::vector<std::jthread> workers;
+    workers.reserve(connections.size());
+    // Declared after `workers` so if spawning a worker or allocating SecretStore throws,
+    // unwinding signals `stopping` and wakes already-started workers BEFORE local `workers`
+    // joins them on the opening thread (ASTRA-R3-CORE-17).
+    // Thread affinity: opening thread only; signals worker threads via State::mutex and wake.
+    struct StartGuard {
+        // Shared with spawned worker threads so unwind can signal stopping before joining them (Rule 1).
+        std::shared_ptr<State> st;
+        bool armed = true;
+        StartGuard(std::shared_ptr<State> s, bool a) : st(std::move(s)), armed(a) {}
+        StartGuard(const StartGuard&) = delete;
+        StartGuard& operator=(const StartGuard&) = delete;
+        ~StartGuard() {
+            if (!armed || !st) return;
+            {
+                const std::lock_guard guard(st->mutex);
+                st->stopping = true;
+            }
+            st->wake.notify_all();
+        }
+    } startGuard{state, true};
+
     for (std::size_t i = 0; i < connections.size(); ++i) {
-        state->connections.push_back(connections[i].get());
-        ++state->running;
+        sqlite3* rawConn = connections[i].get();
+        {
+            const std::lock_guard lock(state->mutex);
+            state->connections.push_back(rawConn);
+            ++state->running;
+        }
         const bool write = i == 0;
-        state->workers.emplace_back([state, db = std::move(connections[i]), write]() mutable {
-            state->work(std::move(db), write ? &State::writes : &State::reads,
-                        write ? std::chrono::milliseconds(0) : state->options.readDelay);
-        });
+        try {
+            workers.emplace_back([state, db = std::move(connections[i]), write]() mutable {
+                state->work(std::move(db), write ? &State::writes : &State::reads,
+                            write ? std::chrono::milliseconds(0) : state->options.readDelay);
+            });
+        } catch (...) {
+            const std::lock_guard lock(state->mutex);
+            std::erase(state->connections, rawConn);
+            --state->running;
+            throw;
+        }
     }
-    return std::make_unique<SecretStore>(state);
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+    if (state->options.onBeforeCommitOpenForTest) {
+        state->options.onBeforeCommitOpenForTest();
+    }
+#endif
+    // Allocate the owner BEFORE moving `workers` out of the local vector so any allocation
+    // failure unwinds through `startGuard` and joins every worker strictly on this thread
+    // (ASTRA-R3-CORE-17). Worker threads never own `m_workers`.
+    auto store = std::make_unique<SecretStore>(std::move(state));
+    store->m_workers = std::move(workers);
+    startGuard.armed = false;
+    return store;
 }
 
 SecretStore::~SecretStore() {
@@ -343,6 +420,40 @@ void SecretStore::loadKey(std::function<void(Result<void>)> done) {
     done(std::move(known));
 }
 
+bool SecretStore::hasDerivedKey(const std::string& userId) const {
+    const std::lock_guard lock(m_state->mutex);
+    return m_state->derived.contains(userId);
+}
+
+void SecretStore::ensureUserKey(std::string userId, std::function<void(std::optional<wire::WireError>)> done) {
+    std::optional<WireError> immediate;
+    bool alreadyCached = false;
+    {
+        const std::lock_guard lock(m_state->mutex);
+        if (m_state->stopping) {
+            immediate = WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down");
+        } else if (m_state->keyState == State::Key::Failed) {
+            immediate = WireError::make(ErrorCode::Unavailable, m_state->keyError.message);
+        } else if (m_state->keyState != State::Key::Ready) {
+            immediate = WireError::make(ErrorCode::Unavailable, "the master key is not loaded");
+        } else if (m_state->derived.contains(userId)) {
+            alreadyCached = true;
+        } else {
+            Job job;
+            job.deriveOnly = true;
+            job.op.userId = std::move(userId);
+            job.deriveDone = std::move(done);
+            m_state->reads.push_back(std::move(job));
+            done = nullptr;
+        }
+    }
+    if (done) {
+        done(alreadyCached ? std::nullopt : std::move(immediate));
+        return;
+    }
+    m_state->wake.notify_all();
+}
+
 void SecretStore::read(SecretOp op, SecretDone done) { m_state->submit(&State::reads, std::move(op), std::move(done)); }
 
 void SecretStore::write(SecretOp op, SecretDone done) { m_state->submit(&State::writes, std::move(op), std::move(done)); }
@@ -358,14 +469,17 @@ ShutdownStatus SecretStore::shutdown(std::chrono::steady_clock::time_point deadl
         for (sqlite3* db : m_state->connections) sqlite3_interrupt(db);
     }
     m_state->wake.notify_all();
-    for (auto& job : dropped) job.done(refusal(ErrorCode::ShuttingDown, "the daemon is shutting down"));
+    for (auto& job : dropped) {
+        if (job.deriveOnly) job.deriveDone(WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down"));
+        else job.done(refusal(ErrorCode::ShuttingDown, "the daemon is shutting down"));
+    }
     std::unique_lock lock(m_state->mutex);
     const auto ended = [&] { return m_state->running == 0; };
     if (deadline == std::chrono::steady_clock::time_point::max()) m_state->exited.wait(lock, ended);
     else if (!m_state->exited.wait_until(lock, deadline, ended)) return ShutdownStatus::TimedOut;
-    std::vector<std::jthread> workers = std::move(m_state->workers);
+    std::vector<std::jthread> workers = std::move(m_workers);
     std::jthread loader = std::move(m_state->loader);
-    m_state->workers.clear();
+    m_workers.clear();
     lock.unlock();
     // Every thread has left its loop: the joins return at once.
     workers.clear();

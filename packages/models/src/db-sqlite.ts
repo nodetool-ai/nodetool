@@ -282,6 +282,8 @@ export type {
   RawWriteResult,
   TransactionOptions
 } from "./db-runtime.js";
+export { getFolderLockOps } from "./document-file-sync.js";
+export type { FolderLockHandle, FolderLockOps } from "./document-file-sync.js";
 
 function openExistingSqlite(
   canonicalPath: string,

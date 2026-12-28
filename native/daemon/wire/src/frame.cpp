@@ -1,7 +1,11 @@
 #include "nodetool/daemon/wire/frame.h"
 
+#include <algorithm>
+
 namespace nodetool::daemon::wire {
 namespace {
+
+constexpr std::size_t kMaxInitialReserve = std::size_t{256} * 1024U;
 
 std::uint32_t readU32(const std::byte* p) noexcept {
     return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8U)
@@ -47,31 +51,45 @@ std::string_view toString(FrameErrc code) noexcept {
     return "unknown";
 }
 
-Expected<std::vector<std::byte>, FrameError> encodeFrame(const Frame& frame, FrameBounds bounds) {
-    if (!knownType(static_cast<std::uint8_t>(frame.type))) return error(FrameErrc::UnknownType, "unknown frame type");
-    if (!frame.header.is_object()) return error(FrameErrc::HeaderNotObject, "frame header is not a JSON object");
+Expected<std::vector<std::byte>, FrameError> encodeFrame(FrameType type, const nlohmann::json& headerJson,
+                                                         std::span<const std::byte> payload, FrameBounds bounds) {
+    if (!knownType(static_cast<std::uint8_t>(type))) return error(FrameErrc::UnknownType, "unknown frame type");
+    if (!headerJson.is_object()) return error(FrameErrc::HeaderNotObject, "frame header is not a JSON object");
     std::string header;
     try {
-        header = frame.header.dump(-1, ' ', false, nlohmann::json::error_handler_t::strict);
+        header = headerJson.dump(-1, ' ', false, nlohmann::json::error_handler_t::strict);
     } catch (const nlohmann::json::exception& e) {
         return error(FrameErrc::HeaderNotJson, e.what());
     }
     if (header.size() > kMaxHeaderBytes) return error(FrameErrc::HeaderTooLong, "frame header is above 1 MiB");
-    const std::uint64_t frameLen = std::uint64_t{kFrameFixedBytes} + header.size() + frame.payload.size();
+    const std::uint64_t frameLen = std::uint64_t{kFrameFixedBytes} + header.size() + payload.size();
     if (frameLen > bounds.maxFrameLen) return error(FrameErrc::FrameTooLong, "frame is above the frame bound");
 
     std::vector<std::byte> out;
     out.reserve(kLengthPrefixBytes + static_cast<std::size_t>(frameLen));
     writeU32(out, static_cast<std::uint32_t>(frameLen));
-    out.push_back(static_cast<std::byte>(frame.type));
+    out.push_back(static_cast<std::byte>(type));
     out.push_back(std::byte{0});
     out.push_back(std::byte{0});
     out.push_back(std::byte{0});
     writeU32(out, static_cast<std::uint32_t>(header.size()));
     const auto* headerBytes = reinterpret_cast<const std::byte*>(header.data());
     out.insert(out.end(), headerBytes, headerBytes + header.size());
-    out.insert(out.end(), frame.payload.begin(), frame.payload.end());
+    out.insert(out.end(), payload.begin(), payload.end());
     return out;
+}
+
+Expected<std::vector<std::byte>, FrameError> encodeFrame(const Frame& frame, FrameBounds bounds) {
+    return encodeFrame(frame.type, frame.header, frame.payload, bounds);
+}
+
+std::size_t FrameDecoder::bufferedPayloadBytes() const noexcept {
+    if (m_error) return 0;
+    const std::size_t available = buffered();
+    if (available < kLengthPrefixBytes + kFrameFixedBytes) return 0;
+    const std::uint32_t headerLen = readU32(m_buffer.data() + m_offset + 8);
+    const std::size_t nonPayload = kLengthPrefixBytes + kFrameFixedBytes + static_cast<std::size_t>(headerLen);
+    return available > nonPayload ? available - nonPayload : 0;
 }
 
 // Steps 1 to 3 of 4.2 that the fixed fields decide. Needs at least 4 buffered bytes.
@@ -134,14 +152,23 @@ Expected<std::vector<Frame>, FrameError> FrameDecoder::feed(std::span<const std:
     }
 
     if (m_offset == m_buffer.size()) {
-        m_buffer.clear();
+        if (m_buffer.capacity() > kMaxInitialReserve) {
+            std::vector<std::byte>().swap(m_buffer);
+        } else {
+            m_buffer.clear();
+        }
         m_offset = 0;
     } else if (m_offset > 0) {
         m_buffer.erase(m_buffer.begin(), m_buffer.begin() + static_cast<std::ptrdiff_t>(m_offset));
         m_offset = 0;
     }
-    // Steps 1 to 3 passed for the incomplete frame, so its size is bounded. Reserve it once.
-    if (incompleteTotal != 0) m_buffer.reserve(incompleteTotal);
+    // Steps 1 to 3 passed for the incomplete frame, so its size is bounded.
+    // Cap eager reservation so a 12-byte prefix claiming a 64 MiB frame cannot pin
+    // 64 MiB of address space before payload bytes actually arrive.
+    if (incompleteTotal != 0) {
+        const std::size_t desired = std::min(incompleteTotal, std::max(m_buffer.size(), kMaxInitialReserve));
+        if (desired > m_buffer.capacity()) m_buffer.reserve(desired);
+    }
     return frames;
 }
 

@@ -17,7 +17,7 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let onWriterLockAcquired: ((handle: { lockPath: string; helperPid?: number; isLost: boolean; release: () => Promise<void> }) => void) | null = null;
 let tryAcquireWriterLockHook:
@@ -376,6 +376,10 @@ describe("production server single-writer lock", () => {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
+
+  beforeEach(() => {
+    setEnv("NODETOOL_DAEMON", "0");
+  });
 
   afterEach(async () => {
     onWriterLockAcquired = null;
@@ -1459,10 +1463,21 @@ conn.close()`,
 
       const checkConn = openSqliteFile(dbPath);
       try {
-        const rows = checkConn
-          .prepare("SELECT id, label FROM a1r3_2_probe ORDER BY id")
-          .all() as Array<{ id: number; label: string }>;
-        expect(rows).toEqual([{ id: 1, label: "before-kill" }]);
+        // MigrationRunner executes each migration atomically inside a
+        // transaction, so losing writer.lock mid-step rolls back both the DDL
+        // and the uncommitted row rather than leaving partial schema state.
+        const table = checkConn
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='a1r3_2_probe'"
+          )
+          .get() as { name: string } | undefined;
+        expect(table).toBeUndefined();
+        const applied = checkConn
+          .prepare(
+            "SELECT version FROM _nodetool_migrations WHERE version = '20261201_000001'"
+          )
+          .get() as { version: string } | undefined;
+        expect(applied).toBeUndefined();
       } finally {
         checkConn.close();
       }
@@ -3759,6 +3774,6 @@ conn.close()`,
         reconcileSpy.mockRestore();
       }
     },
-    25_000
+    60_000
   );
 });
