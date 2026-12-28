@@ -1,5 +1,7 @@
 #include "StoryWorkspace.h"
 #include "StoryDrafts.h"
+#include "StoryboardSceneModel.h"
+#include "StoryboardShotModel.h"
 #include "StoryboardTextDraft.h"
 #include "documentservice/DocumentServiceClient.h"
 #include "documentservice/SharedDocumentLauncher.h"
@@ -175,7 +177,25 @@ bool applyScriptDelta(QJsonObject& document, const QJsonObject& frame) {
 StoryWorkspace::StoryWorkspace(QObject* parent) : QObject(parent) {
     m_draftRefresh.setInterval(2000);
     connect(&m_draftRefresh, &QTimer::timeout, this, &StoryWorkspace::refreshDraftProtection);
+    m_shotModel = std::make_unique<StoryboardShotModel>(this);
+    m_sceneModel = std::make_unique<StoryboardSceneModel>(this);
     m_textDraft = std::make_unique<StoryboardTextDraft>(this);
+    connect(this, &StoryWorkspace::resourceChanged, this, &StoryWorkspace::syncProjectionModels);
+}
+
+void StoryWorkspace::syncProjectionModels() {
+    const QJsonObject active = activeResource();
+    const QString docId = active.value(u"id").toString();
+    const QJsonObject doc = active.value(u"document").toObject();
+    if (!docId.isEmpty() && doc.value(u"shots").isArray()) {
+        const auto projection = nt::storyboard::projectStoryboardDocument(doc);
+        m_shotModel->sync(docId, projection);
+        m_sceneModel->sync(docId, projection);
+    } else {
+        const nt::storyboard::StoryboardProjection empty;
+        m_shotModel->sync({}, empty);
+        m_sceneModel->sync({}, empty);
+    }
 }
 StoryWorkspace::~StoryWorkspace() { releaseDraftProtection(); }
 

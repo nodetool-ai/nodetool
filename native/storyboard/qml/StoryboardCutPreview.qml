@@ -92,66 +92,103 @@ Item {
 
         const res = root.workspace ? root.workspace.resource : null
         const doc = res && res.document ? res.document : null
-        const rawShots = doc ? Draft.listOf(doc.shots) : []
         root._aspectRatio = parseAspectRatio(doc ? doc.aspectRatio : "16:9")
 
-        const groups = Draft.sceneOrder(rawShots)
         let cursor = 0
         let clips = 0
         let stills = 0
         let unrendered = 0
-        let globalNum = 0
         let preservedIndex = -1
 
-        for (let g = 0; g < groups.length; ++g) {
-            const group = groups[g]
-            const sceneNum = g + 1
-            for (let s = 0; s < group.shots.length; ++s) {
-                const shot = group.shots[s]
-                globalNum += 1
-                const id = String(shot.id || "")
-                const duration = Number(shot.duration_seconds) > 0 ? Number(shot.duration_seconds) : 4.0
-                const clipAsset = assetIdOf(shot.clip)
-                const stillAsset = assetIdOf(shot.keyframe)
-                const hasClip = clipAsset !== ""
-                const hasStill = stillAsset !== ""
-                if (hasClip) {
-                    clips += 1
-                } else if (hasStill) {
-                    stills += 1
-                } else {
-                    unrendered += 1
-                }
-
+        const typedShots = (root.workspace && root.workspace.shotModel) ? root.workspace.shotModel : null
+        if (typedShots) {
+            const total = typedShots.count
+            for (let i = 0; i < total; ++i) {
+                const sv = typedShots.shotAt(i)
+                const id = sv.id
+                const clipAsset = sv.clipAssetId
+                const stillAsset = sv.keyframeAssetId
                 if (root.mediaBrowser) {
-                    if (stillAsset !== "") {
-                        root.mediaBrowser.requestThumbnail(stillAsset)
-                    }
-                    if (clipAsset !== "") {
-                        root.mediaBrowser.requestThumbnail(clipAsset)
-                    }
+                    if (stillAsset !== "") root.mediaBrowser.requestThumbnail(stillAsset)
+                    if (clipAsset !== "") root.mediaBrowser.requestThumbnail(clipAsset)
                 }
-
-                const clipDurSec = shot.clip && Number(shot.clip.duration) > 0 ? Number(shot.clip.duration) : duration
                 if (previousId !== "" && id === previousId) {
-                    preservedIndex = shotsModel.count
+                    preservedIndex = i
                 }
                 shotsModel.append({
                     shotId: id,
-                    shotNumber: globalNum,
-                    sceneNumber: sceneNum,
-                    shotInScene: s + 1,
-                    title: String(shot.slug || "").trim() || ("Shot " + globalNum),
-                    action: String(shot.action || "").trim(),
-                    startSeconds: cursor,
-                    durationSeconds: duration,
-                    clipDurationMs: clipDurSec * 1000,
+                    shotNumber: i + 1,
+                    sceneNumber: sv.sceneNumber,
+                    shotInScene: sv.shotNumberInScene,
+                    title: sv.slug.trim() !== "" ? sv.slug.trim() : ("Shot " + (i + 1)),
+                    action: sv.action.trim(),
+                    startSeconds: sv.startSeconds,
+                    durationSeconds: sv.durationSeconds,
+                    clipDurationMs: sv.clipDurationMs,
                     clipAssetId: clipAsset,
                     stillAssetId: stillAsset,
-                    hasClip: hasClip,
-                    hasStill: hasStill
+                    hasClip: sv.hasClip,
+                    hasStill: sv.hasKeyframe
                 })
-                cursor += duration
+            }
+            cursor = typedShots.totalDurationSeconds
+            clips = typedShots.clipCount
+            stills = typedShots.stillCount
+            unrendered = typedShots.unrenderedCount
+        } else {
+            const rawShots = doc ? Draft.listOf(doc.shots) : []
+            const groups = Draft.sceneOrder(rawShots)
+            let globalNum = 0
+            for (let g = 0; g < groups.length; ++g) {
+                const group = groups[g]
+                const sceneNum = g + 1
+                for (let s = 0; s < group.shots.length; ++s) {
+                    const shot = group.shots[s]
+                    globalNum += 1
+                    const id = String(shot.id || "")
+                    const duration = Number(shot.duration_seconds) > 0 ? Number(shot.duration_seconds) : 4.0
+                    const clipAsset = assetIdOf(shot.clip)
+                    const stillAsset = assetIdOf(shot.keyframe)
+                    const hasClip = clipAsset !== ""
+                    const hasStill = stillAsset !== ""
+                    if (hasClip) {
+                        clips += 1
+                    } else if (hasStill) {
+                        stills += 1
+                    } else {
+                        unrendered += 1
+                    }
+
+                    if (root.mediaBrowser) {
+                        if (stillAsset !== "") {
+                            root.mediaBrowser.requestThumbnail(stillAsset)
+                        }
+                        if (clipAsset !== "") {
+                            root.mediaBrowser.requestThumbnail(clipAsset)
+                        }
+                    }
+
+                    const clipDurSec = shot.clip && Number(shot.clip.duration) > 0 ? Number(shot.clip.duration) : duration
+                    if (previousId !== "" && id === previousId) {
+                        preservedIndex = shotsModel.count
+                    }
+                    shotsModel.append({
+                        shotId: id,
+                        shotNumber: globalNum,
+                        sceneNumber: sceneNum,
+                        shotInScene: s + 1,
+                        title: String(shot.slug || "").trim() || ("Shot " + globalNum),
+                        action: String(shot.action || "").trim(),
+                        startSeconds: cursor,
+                        durationSeconds: duration,
+                        clipDurationMs: clipDurSec * 1000,
+                        clipAssetId: clipAsset,
+                        stillAssetId: stillAsset,
+                        hasClip: hasClip,
+                        hasStill: hasStill
+                    })
+                    cursor += duration
+                }
             }
         }
 

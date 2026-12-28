@@ -78,7 +78,12 @@ qt_add_qml_module(nodetool_storyboard
         src/StoryboardMarkdownBridge.h
         src/StoryboardMarkdownBridge.cpp
         src/StoryboardTextDraft.h
-        src/StoryboardTextDraft.cpp)
+        src/StoryboardTextDraft.cpp
+        src/StoryboardViews.h
+        src/StoryboardShotModel.h
+        src/StoryboardShotModel.cpp
+        src/StoryboardSceneModel.h
+        src/StoryboardSceneModel.cpp)
 target_link_libraries(nodetool_storyboard PRIVATE nodetool_document_service_client nodetool_script_core PUBLIC
     nodetool_storyboard_core
     nodetool_qt_json
@@ -120,6 +125,12 @@ if(BUILD_TESTING)
         Qt6::Qml
         Qt6::Test)
     add_test(NAME tst_storyboard_markdown_bridge COMMAND tst_storyboard_markdown_bridge)
+    qt_add_executable(tst_storyboardmodels tests/tst_storyboardmodels.cpp)
+    target_link_libraries(tst_storyboardmodels PRIVATE
+        nodetool_storyboard
+        Qt6::Core
+        Qt6::Test)
+    add_test(NAME tst_storyboardmodels COMMAND tst_storyboardmodels)
     qt_add_executable(nt_storyboard_markdown_oracle tests/StoryboardMarkdownOracle.cpp)
     target_link_libraries(nt_storyboard_markdown_oracle PRIVATE nodetool_storyboard_markdown Qt6::Core)
     add_test(NAME storyboard_markdown_oracle

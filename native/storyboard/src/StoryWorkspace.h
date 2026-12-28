@@ -14,6 +14,8 @@
 
 namespace nt::documentservice { class DocumentServiceClient; }
 class StoryboardTextDraft;
+class StoryboardShotModel;
+class StoryboardSceneModel;
 
 // UI thread only.
 // Keeps unsubmitted edits only. The controller owns loaded resources, transport
@@ -26,9 +28,13 @@ class StoryWorkspace : public QObject {
     Q_OBJECT
     QML_ELEMENT
     Q_MOC_INCLUDE("StoryboardTextDraft.h")
+    Q_MOC_INCLUDE("StoryboardShotModel.h")
+    Q_MOC_INCLUDE("StoryboardSceneModel.h")
     Q_PROPERTY(QObject* controller READ controller WRITE setController NOTIFY changed)
     Q_PROPERTY(QVariantMap resource READ resource NOTIFY resourceChanged)
     Q_PROPERTY(StoryboardTextDraft* textDraft READ textDraft CONSTANT)
+    Q_PROPERTY(StoryboardShotModel* shotModel READ shotModel CONSTANT)
+    Q_PROPERTY(StoryboardSceneModel* sceneModel READ sceneModel CONSTANT)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QVariantList linkedResources READ linkedResources NOTIFY changed)
@@ -54,6 +60,8 @@ public:
     quint64 documentGeneration() const { return m_documentGeneration; }
     bool saving() const;
     StoryboardTextDraft* textDraft() const { return m_textDraft.get(); }
+    StoryboardShotModel* shotModel() const { return m_shotModel.get(); }
+    StoryboardSceneModel* sceneModel() const { return m_sceneModel.get(); }
     QJsonObject activeResourceJson() const { return activeResource(); }
     bool replaceResourceGuarded(const QJsonObject& edited,
                                 const QString& expectedDocId,
@@ -174,6 +182,9 @@ private:
     QPointer<QObject> m_controller;
     std::unique_ptr<nt::documentservice::DocumentServiceClient> m_service;
     std::unique_ptr<StoryboardTextDraft> m_textDraft;
+    std::unique_ptr<StoryboardShotModel> m_shotModel;
+    std::unique_ptr<StoryboardSceneModel> m_sceneModel;
+    void syncProjectionModels();
     quint64 m_documentGeneration = 0;
     QJsonObject m_serviceResource;
     QJsonObject m_serviceObservedResource;
