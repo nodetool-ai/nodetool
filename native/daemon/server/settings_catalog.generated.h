@@ -39,7 +39,7 @@ inline constexpr std::array<std::string_view, 2> kEnum75{"international", "china
 inline constexpr std::array<std::string_view, 2> kEnum76{"true", "false"};
 
 // Every entry, in the order of settingCatalog().
-inline constexpr std::array<Definition, 178> kCatalog{{
+inline constexpr std::array<Definition, 179> kCatalog{{
     {"nodetool", "FONT_PATH", "Folders", "Location of font folder used by image processing nodes like RenderText. If not specified, the system will use default fonts.", {}, false, false},
     {"nodetool", "BLENDER_PATH", "Folders", "Path to the Blender executable used by the nodetool.blender nodes. If not specified, the nodes look for blender on PATH and in the well-known install locations.", {}, false, false},
     {"nodetool", "MODEL_FOLDERS", "Folders", "Extra folders the llama.cpp local and stable-diffusion.cpp providers search for models, subfolders included, such as a ComfyUI models folder. Separate several folders with ; (semicolon). llama.cpp lists every GGUF language model. stable-diffusion.cpp lists single-file .safetensors checkpoints that include their VAE and text encoders, as in ComfyUI's checkpoints folder.", {}, false, false},
@@ -210,6 +210,7 @@ inline constexpr std::array<Definition, 178> kCatalog{{
     {"nodetool", "KLING_API_KEY", "Kling AI", "Kling AI API key for Kling video and image generation. See https://kling.ai/document-api/api/get-started/authentication", {}, false, true},
     {"nodetool", "BFL_API_KEY", "Black Forest Labs", "Black Forest Labs API key for FLUX image and video generation. Get yours at https://dashboard.bfl.ai/", {}, false, true},
     {"nodetool", "GIKY_API_KEY", "Giky", "Giky API key for Seedance 2.5 first/last-frame video, billed to your prepaid Giky balance. Get yours at https://gikyapi.com/", {}, false, true},
+    {"nodetool", "LOOPLING_API_KEY", "loopling", "loopling API key for text-to-video and image-to-video, billed to your loopling account. Get yours at https://loopling.ai/developers/keys", {}, false, true},
     {"nodetool", "PIXELDOJO_API_KEY", "PixelDojo", "PixelDojo API key for P-Image and P-Video image and video generation, billed to your PixelDojo credits. Get yours at https://pixeldojo.ai/api-platform/api-keys", {}, false, true},
     {"nodetool", "TOAPIS_API_KEY", "ToAPIs", "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/", {}, false, true},
     {"nodetool", "STUDIOROUTER_API_KEY", "Studio Router", "Studio Router API key for image and video generation. Get yours at https://studiorouter.com/", {}, false, true},

@@ -110,6 +110,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [Kling AI MCP](#kling-ai-mcp) | | ✅ | ✅ | | | | |
 | [Black Forest Labs](#black-forest-labs) | | ✅ | ✅ | | | | |
 | [Giky](#giky) | | | ✅ | | | | |
+| [loopling](#loopling) | | | ✅ | | | | |
 | [PixelDojo](#pixeldojo) | | ✅ | ✅ | | | | |
 | [Comfy Cloud](#comfy-cloud) | | ⁵ | ⁵ | | | | |
 | [Cohere](#cohere) | | | | | | ✅ | |
@@ -418,6 +419,13 @@ The `bfl` provider calls the Black Forest Labs API directly. Images cover FLUX 3
 ### Giky
 
 The `giky` provider calls [Giky API](https://gikyapi.com/docs/) with your own key and bills your prepaid Giky balance. It offers one model, Seedance 2.5, for image-to-video from a first frame and an optional last frame, at 4 to 30 seconds, 480p to 1080p, and the aspect ratios `adaptive`, 16:9, 9:16, 1:1, 4:3, 3:4 and 21:9. Giky prices it per second by resolution in its public [model catalog](https://gikyapi.com/api/catalog), so check the current rate there before a long clip. NodeTool uploads the frames to Giky's temporary storage, creates the task with an `Idempotency-Key`, and polls it every 5 seconds. A task in `needs_review` keeps being polled and is never resubmitted. If it is still under review when the wait ends, the run fails with that state so you can check it in the Giky dashboard. An insufficient balance (HTTP 402) or an idempotency conflict (HTTP 409) fails the run with that reason, and a rate limit (HTTP 429) is retried after `Retry-After`. NodeTool never falls back to another provider or model. A stopped run cancels a task that is still queued. A task already submitted upstream finishes and is billed. No chat. Cloud only, keyed by `GIKY_API_KEY`.
+
+### loopling
+
+The `loopling` provider calls the [loopling API](https://loopling.ai/developers) with your own key and bills your loopling account. It covers text-to-video and image-to-video, with a first frame and, on models that take one, a last frame. NodeTool reads the model list from the API, so the picker shows the models, resolutions, aspect ratios, and lengths loopling offers at that moment. A length outside a model's range is moved into it. An unsupported resolution or aspect ratio fails before anything is sent. **Image To Video** asks for 16:9 unless you pick another ratio, which crops a portrait photo; choose `adaptive`, where the model offers it, to keep the photo's shape.
+
+NodeTool submits each clip with an `Idempotency-Key`. If the answer is lost, it repeats the request under the same key, which never starts a second clip. If loopling still does not confirm the clip, the run fails and says the outcome is unknown. Check your [usage page](https://loopling.ai/developers/usage) before you run it again. A stopped run cancels a clip that is still queued. A clip that has started finishes and is billed. Each submission names NodeTool as the client in `metadata.client` and carries nothing about you besides your prompt and frames. No chat. Cloud only, keyed by `LOOPLING_API_KEY` from [loopling.ai/developers/keys](https://loopling.ai/developers/keys).
+
 
 ### PixelDojo
 

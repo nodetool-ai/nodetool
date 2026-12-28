@@ -208,6 +208,10 @@ describe("checkCredential region settings", () => {
     expect(await probedUrl("GIKY_API_KEY", {})).toBe("https://gikyapi.com/v1/balance");
   });
 
+  it("probes the loopling account", async () => {
+    expect(await probedUrl("LOOPLING_API_KEY", {})).toBe("https://loopling.ai/v1/me");
+  });
+
   it("probes the PixelDojo balance", async () => {
     expect(await probedUrl("PIXELDOJO_API_KEY", {})).toBe("https://pixeldojo.ai/api/v1/credits");
   });
