@@ -36,6 +36,10 @@ import { JA_PLAYER } from "../i18n/ja/chrome";
 import { KO_PLAYER } from "../i18n/ko/chrome";
 import type { Locale } from "../i18n/routes";
 
+// The static site returns the whole file for a Range request. The media host
+// serves partial responses so Safari can resume after preloading metadata.
+const HERO_REEL = "https://media.nodetool.ai/showcase/hero/90ca58dcecb9/hero-flow";
+
 const ENGLISH_PLAYER = {
   soundOn: "Turn the sound on",
   soundOff: "Turn the sound off",
@@ -77,6 +81,10 @@ export default function HeroDemoPlayer({
   // On a slow or metered connection the reel loads only once asked for.
   const [requested, setRequested] = useState(false);
   const showVideo = mountVideo && (!saveData || requested || started);
+  const videoBase = mediaBase === "/hero-flow" ? HERO_REEL : mediaBase;
+  // WebKit can advertise VP9 support and then stop decoding on manual play.
+  // showVideo only becomes true after mount, when navigator is available.
+  const preferMp4 = showVideo && videoBase === HERO_REEL && navigator.vendor === "Apple Computer, Inc.";
   const locale = localeOfPath(usePathname());
   const copy = locale ? PLAYER_COPY[locale] : ENGLISH_PLAYER;
 
@@ -200,11 +208,9 @@ export default function HeroDemoPlayer({
               started ? "opacity-100" : "opacity-0"
             }`}
           >
-            {/* The codecs are spelled out so a browser that cannot decode VP9
-                rejects this source outright instead of selecting it on a bare
-                type and stalling. */}
-            <source src={`${mediaBase}.webm`} type='video/webm; codecs="vp9"' />
-            <source src={`${mediaBase}.mp4`} type="video/mp4" />
+            {preferMp4 && <source src={`${videoBase}.mp4`} type="video/mp4" />}
+            <source src={`${videoBase}.webm`} type='video/webm; codecs="vp9"' />
+            {!preferMp4 && <source src={`${videoBase}.mp4`} type="video/mp4" />}
           </video>
         )}
 
