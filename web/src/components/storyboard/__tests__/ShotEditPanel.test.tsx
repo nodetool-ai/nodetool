@@ -764,16 +764,18 @@ describe("ShotEditPanel placement (it is a row of the board, not a dialog)", () 
   });
 
   it("does not trigger a false conflict when editing Shot motion again after saving trailing whitespace", async () => {
+    const user = userEvent.setup({ delay: null });
     seed([baseShot()]);
     renderPanel();
 
     const motionInput = screen.getByLabelText("Shot motion");
-    await userEvent.type(motionInput, "Slow pan ");
-    await userEvent.keyboard("{Control>}s{/Control}");
+    await user.click(motionInput);
+    await user.paste("Slow pan ");
+    await user.keyboard("{Control>}s{/Control}");
     expect(storedShot().motion).toBe("Slow pan");
 
-    await userEvent.type(motionInput, "to the right");
-    await userEvent.keyboard("{Control>}s{/Control}");
+    await user.paste("to the right");
+    await user.keyboard("{Control>}s{/Control}");
 
     expect(
       screen.queryByRole("dialog", { name: /modified/i })
