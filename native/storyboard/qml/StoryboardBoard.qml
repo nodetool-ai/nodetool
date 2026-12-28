@@ -16,11 +16,15 @@ Item {
     // A ShotWorkflow: renders and the prompt preview.
     required property var renders
     property var mediaBrowser: null
+    property QtObject entitySource: null
     property Component clipPlayer: null
     property bool readOnly: false
+    property bool placeable: false
+    property string viewMode: "board"
     readonly property bool serviceMode: workspace.serviceMode
-    readonly property bool localEdits: !readOnly && !serviceMode
-    readonly property bool canMove: !readOnly && (!serviceMode || workspace.serviceCanEdit)
+    readonly property bool localEdits: !readOnly
+    readonly property bool canEdit: !readOnly && (!serviceMode || workspace.serviceCanEdit)
+    readonly property bool canMove: canEdit
     // True when the host handles droppedFileResolveRequested: it resolves a Files-panel
     // or OS file drop into a library asset and assigns it to the shot.
     property bool resolvesDroppedFiles: false
@@ -28,7 +32,9 @@ Item {
     property string dropError: ""
     signal editShotRequested(string shotId)
     signal entityRequested(string entityId)
+    signal createEntityRequested()
     signal scriptRequested(string scriptId)
+    signal placeShotRequested(string shotId)
 
     readonly property var resource: workspace.resource || ({})
     readonly property var document: resource.document || ({})
@@ -96,29 +102,168 @@ Item {
     property var renderQueue: []
     property string renderQueueKind: ""
     property var renderQueueModel: null
+    property string renderQueueOptionsJson: "{}"
+    property string pendingBatchJson: ""
     property string deleteShotId: ""
+    readonly property int activeRendersCount: renders && renders.activeRenderCount !== undefined ? Number(renders.activeRenderCount) : (renders && renders.busy ? 1 : 0)
+    readonly property int queuedRendersCount: (renders && renders.queuedRenderCount !== undefined ? Number(renders.queuedRenderCount) : 0) + renderQueue.length
 
     function entityName(id) {
+        if (entitySource && entitySource.entities) {
+            const list = entitySource.entities
+            for (let i = 0; i < list.length; ++i) {
+                const row = list[i]
+                if (row && String(row.id) === String(id) && row.name) return String(row.name)
+            }
+        }
         if (!mediaBrowser) return ""
         mediaBrowser.requestThumbnail(id)
         return (mediaBrowser.details[id] || {}).name || ""
     }
-    // A committed act: write it into the draft and save at once.
-    function commit(changed) { if (changed && localEdits) workspace.save(); return changed }
+    function boardEntityContexts() {
+        const ids = document.entityIds || []
+        const out = []
+        for (let i = 0; i < ids.length; ++i) {
+            const id = String(ids[i] || "")
+            if (id === "") continue
+            let name = ""
+            let kind = ""
+            let refAssetId = id
+            if (entitySource && entitySource.entities) {
+                const list = entitySource.entities
+                for (let j = 0; j < list.length; ++j) {
+                    const row = list[j]
+                    if (row && String(row.id) === id) {
+                        name = String(row.name || "")
+                        kind = String(row.kind || "")
+                        refAssetId = String(row.referenceAssetId || id)
+                        break
+                    }
+                }
+            }
+            if (name === "" && mediaBrowser && mediaBrowser.details && mediaBrowser.details[id]) {
+                const detail = mediaBrowser.details[id]
+                name = String(detail.name || "")
+                kind = String(detail.kind || "")
+                refAssetId = String(detail.referenceAssetId || id)
+            }
+            out.push({ id: id, name: name, kind: kind, referenceAssetId: refAssetId })
+        }
+        return out
+    }
+    function setBoardEntities(ids) {
+        if (!canEdit) return false
+        const clean = []
+        const seen = {}
+        for (let i = 0; i < ids.length; ++i) {
+            const id = String(ids[i] || "")
+            if (id !== "" && !seen[id]) { seen[id] = true; clean.push(id) }
+        }
+        if (typeof workspace.editStoryboard === "function") {
+            return commit(workspace.editStoryboard("setEntityIds", { entityIds: clean }))
+        }
+        return commit(workspace.patchDocument("entityIds", clean))
+    }
+    function toggleBoardEntity(id) {
+        if (!canEdit || !id) return
+        const current = document.entityIds || []
+        const next = []
+        let existed = false
+        for (let i = 0; i < current.length; ++i) {
+            const entry = String(current[i])
+            if (entry === id) { existed = true; continue }
+            next.push(entry)
+        }
+        if (!existed) next.push(id)
+        setBoardEntities(next)
+    }
+    function addBoardEntity(id) {
+        if (!canEdit || !id) return
+        const current = (document.entityIds || []).map(entry => String(entry))
+        if (!current.includes(id)) setBoardEntities(current.concat([id]))
+    }
+    function openCastPicker(anchorButton) {
+        castPickerLoader.active = true
+        if (castPickerLoader.item) {
+            castPickerLoader.item.returnFocusTo = anchorButton || null
+            castPickerLoader.item.open()
+        }
+    }
+    // A committed act: write it into the draft and save at once in local/server mode.
+    // Collaborative serviceMode transmits each edit directly through the document service.
+    function commit(changed) { if (changed && localEdits && !serviceMode) workspace.save(); return changed }
     function addShot(afterShotId) {
+        if (!canEdit) return
         const id = workspace.insertShot(afterShotId || "")
-        if (id !== "") { selectedShotId = id; workspace.save() }
+        if (id !== "") { selectedShotId = id; if (!serviceMode) workspace.save() }
     }
     function duplicate(shotId) {
+        if (!canEdit) return
         const id = workspace.duplicateShot(shotId)
-        if (id !== "") { selectedShotId = id; workspace.save() }
+        if (id !== "") { selectedShotId = id; if (!serviceMode) workspace.save() }
     }
     function remove(shotId) {
+        if (!canEdit) return
         if (selectedShotId === shotId) selectedShotId = ""
         commit(workspace.removeShot(shotId))
     }
-    function nudge(shotId, direction) { commit(workspace.nudgeShot(shotId, direction)) }
-    function setBoard(field, value) { commit(workspace.patchBoard(field, value)) }
+    function nudge(shotId, direction) { if (canEdit) commit(workspace.nudgeShot(shotId, direction)) }
+    function setBoard(field, value) { if (canEdit) commit(workspace.patchBoard(field, value)) }
+    function undoEdit() {
+        if (readOnly || !workspace.canUndo) return
+        commit(workspace.undo())
+    }
+    function redoEdit() {
+        if (readOnly || !workspace.canRedo) return
+        commit(workspace.redo())
+    }
+    function hasFocusedDescendant(item) {
+        let node = item
+        while (node) {
+            if (node === board) return true
+            node = node.parent
+        }
+        return false
+    }
+    function isTextInputItem(item) {
+        return !!item && (item instanceof TextInput || item instanceof TextEdit)
+    }
+    readonly property bool undoShortcutActive: board.visible && board.localEdits
+        && board.hasFocusedDescendant(Window.activeFocusItem)
+        && !board.isTextInputItem(Window.activeFocusItem)
+
+    Keys.onPressed: event => {
+        if (!board.localEdits) return
+        if (event.matches(StandardKey.Redo)
+                || ((event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+                    && (event.modifiers & Qt.ShiftModifier) && event.key === Qt.Key_Z)) {
+            if (board.workspace.canRedo) {
+                board.redoEdit()
+                event.accepted = true
+            }
+        } else if (event.matches(StandardKey.Undo)
+                   || ((event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+                       && !(event.modifiers & Qt.ShiftModifier) && event.key === Qt.Key_Z)) {
+            if (board.workspace.canUndo) {
+                board.undoEdit()
+                event.accepted = true
+            }
+        }
+    }
+    Shortcut {
+        objectName: "storyboardUndoShortcut"
+        sequences: [StandardKey.Undo]
+        context: Qt.WindowShortcut
+        enabled: board.undoShortcutActive && board.workspace.canUndo
+        onActivated: board.undoEdit()
+    }
+    Shortcut {
+        objectName: "storyboardRedoShortcut"
+        sequences: [StandardKey.Redo, "Ctrl+Shift+Z", "Meta+Shift+Z"]
+        context: Qt.WindowShortcut
+        enabled: board.undoShortcutActive && board.workspace.canRedo
+        onActivated: board.redoEdit()
+    }
     function select(shotId) { selectedShotId = selectedShotId === shotId ? "" : shotId }
     function step(delta) {
         const list = visibleGroups.reduce((all, group) => all.concat(group.shots), [])
@@ -133,29 +278,58 @@ Item {
         const first = shots.find(shot => shot.id === shotIds[0]) || {}
         const mode = kind === "image" ? "image" : (first.render_mode || "keyframe") === "keyframe" ? "image_to_video" : "video"
         renderDialog.shotIds = shotIds
-        renderDialog.item.openFor(kind, mode, kind === "image" ? first.still_model : first.clip_model)
+        if (renderDialog.item) {
+            renderDialog.item.batchShotCount = shotIds.length
+            renderDialog.item.openFor(kind, mode, kind === "image" ? first.still_model : first.clip_model, first, boardEntityContexts())
+        }
     }
-    function startQueue(kind, model, shotIds) {
+    function startQueue(kind, model, shotIds, options) {
+        const opts = options || ({})
+        if (typeof renders.renderBatch === "function") {
+            if (workspace.dirty || controller.busy) {
+                pendingBatchJson = JSON.stringify({ kind: kind, model: model, shotIds: shotIds, options: opts })
+                return
+            }
+            pendingBatchJson = ""
+            renders.renderBatch(controller.result, shotIds, kind, model, opts)
+            return
+        }
         renderQueueKind = kind
         renderQueueModel = model
+        renderQueueOptionsJson = JSON.stringify(opts)
         renderQueue = shotIds
         runQueue()
     }
     function runQueue() {
+        if (pendingBatchJson !== "" && !workspace.dirty && !controller.busy) {
+            let batch = null
+            try { batch = JSON.parse(pendingBatchJson) } catch (e) { batch = null }
+            pendingBatchJson = ""
+            if (batch) {
+                renders.renderBatch(controller.result, batch.shotIds, batch.kind, batch.model, batch.options || ({}))
+            }
+            return
+        }
         if (renderQueue.length === 0 || renders.busy || workspace.dirty || controller.busy) return
         const next = renderQueue[0]
         renderQueue = renderQueue.slice(1)
-        renders.render(controller.result, next, renderQueueKind, renderQueueModel)
+        let opts = {}
+        try { opts = JSON.parse(renderQueueOptionsJson || "{}") } catch (e) { opts = {} }
+        if (opts && Object.keys(opts).length > 0) {
+            renders.render(controller.result, next, renderQueueKind, renderQueueModel, opts)
+        } else {
+            renders.render(controller.result, next, renderQueueKind, renderQueueModel)
+        }
     }
     Connections {
         target: board.controller
-        function onChanged() { if (board.renderQueue.length > 0) Qt.callLater(board.runQueue) }
+        function onChanged() { if (board.renderQueue.length > 0 || board.pendingBatchJson !== "") Qt.callLater(board.runQueue) }
     }
     Connections {
         target: board.renders
         function onStateChanged() {
-            if (board.renders.state === "failed" || board.renders.state === "cancelled") board.renderQueue = []
-            else if (board.renderQueue.length > 0) Qt.callLater(board.runQueue)
+            if (board.renders.state === "failed" || board.renders.state === "cancelled") { board.renderQueue = []; board.pendingBatchJson = "" }
+            else if (board.renderQueue.length > 0 || board.pendingBatchJson !== "") Qt.callLater(board.runQueue)
         }
     }
 
@@ -186,7 +360,30 @@ Item {
         property var shotIds: []
         active: false
         source: "ShotRenderDialog.qml"
-        onLoaded: item.renderRequested.connect((kind, model) => board.startQueue(kind, model, renderDialog.shotIds))
+        onLoaded: {
+            if (item.renderConfigured) {
+                item.renderConfigured.connect((kind, model, options) => board.startQueue(kind, model, renderDialog.shotIds, options))
+            } else {
+                item.renderRequested.connect((kind, model) => board.startQueue(kind, model, renderDialog.shotIds, {}))
+            }
+        }
+    }
+    Loader {
+        id: castPickerLoader
+        objectName: "storyboardCastPickerLoader"
+        active: false
+        source: "BoardEntityPickerDialog.qml"
+        onLoaded: {
+            item.entitySource = Qt.binding(() => board.entitySource)
+            item.mediaBrowser = Qt.binding(() => board.mediaBrowser)
+            item.fallbackEntitiesJson = Qt.binding(() => JSON.stringify(board.boardEntityContexts()))
+            item.selectedIds = Qt.binding(() => board.document.entityIds || [])
+            item.dialogTitle = "Manage board cast & references"
+            item.subtitle = "Attach or remove characters, locations, styles, and props on this storyboard."
+            item.entityToggled.connect(id => board.toggleBoardEntity(id))
+            item.entityCreatedAndSelected.connect(id => board.addBoardEntity(id))
+            item.openEntitiesPanelRequested.connect(() => board.createEntityRequested())
+        }
     }
     ShotMediaViewer {
         id: viewer
@@ -224,7 +421,7 @@ Item {
     }
     function handleCardMediaDrop(shotId, kind, assetId, uri, dragText, urls) {
         dropError = ""
-        if (!localEdits || !shotId || (kind !== "image" && kind !== "video")) return
+        if (!canEdit || !shotId || (kind !== "image" && kind !== "video")) return
         if (assetId !== "") {
             if (commit(workspace.assignShotMedia(shotId, kind, assetId, uri))) {
                 if (mediaBrowser) mediaBrowser.requestThumbnail(assetId)
@@ -241,16 +438,130 @@ Item {
     }
     function confirmDelete(shotId) { deleteShotId = shotId; deleteDialog.open() }
 
-    Flickable {
-        id: scroll
-        objectName: "storyboardScroll"
+    ColumnLayout {
         anchors.fill: parent
-        clip: true
-        contentWidth: width
-        contentHeight: content.implicitHeight + 2 * Ui.Metrics.xl
-        boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: Ui.ScrollBar {}
-        readonly property bool compact: width < Ui.Metrics.touch * 14
+        spacing: Ui.Metrics.none
+
+        RowLayout {
+            objectName: "storyboardViewModeBar"
+            Layout.fillWidth: true
+            Layout.leftMargin: Ui.Metrics.md
+            Layout.rightMargin: Ui.Metrics.md
+            Layout.topMargin: Ui.Metrics.sm
+            Layout.bottomMargin: Ui.Metrics.sm
+            spacing: Ui.Metrics.sm
+
+            Ui.SegmentedControl {
+                objectName: "storyboardViewMode"
+                variant: Ui.SegmentedControl.Tray
+                density: Ui.EditorButton.Compact
+                accessibleName: "Storyboard view"
+                value: board.viewMode
+                options: [
+                    { value: "board", label: "Board", iconName: "gridGoldenratio", objectName: "storyboardMode_board" },
+                    { value: "beats", label: "Beat Sheet", iconName: "checklist", objectName: "storyboardMode_beats" },
+                    { value: "text", label: "Text", iconName: "descriptionOutlined", objectName: "storyboardMode_text" },
+                    { value: "preview", label: "Preview", iconName: "playArrow", objectName: "storyboardMode_preview" }
+                ]
+                onValueCommitted: next => board.viewMode = String(next)
+            }
+            Item { Layout.fillWidth: true }
+            Ui.EditorButton {
+                visible: board.viewMode !== "board" && board.localEdits
+                enabled: board.workspace.canUndo
+                density: Ui.EditorButton.Compact
+                iconName: "undo"
+                text: "Undo"
+                onClicked: board.undoEdit()
+            }
+            Ui.EditorButton {
+                visible: board.viewMode !== "board" && board.localEdits
+                enabled: board.workspace.canRedo
+                density: Ui.EditorButton.Compact
+                iconName: "redo"
+                text: "Redo"
+                onClicked: board.redoEdit()
+            }
+        }
+        Ui.Separator { Layout.fillWidth: true }
+
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            Loader {
+                id: beatSheetLoader
+                objectName: "storyboardBeatSheetLoader"
+                anchors.fill: parent
+                active: board.viewMode === "beats"
+                visible: active
+                source: "StoryboardBeatSheetView.qml"
+                onLoaded: {
+                    item.workspace = Qt.binding(() => board.workspace)
+                    item.mediaBrowser = Qt.binding(() => board.mediaBrowser)
+                    item.selectedShotId = Qt.binding(() => board.selectedShotId)
+                    item.query = Qt.binding(() => board.query)
+                    item.readOnly = Qt.binding(() => !board.canEdit)
+                    item.shotSelected.connect(id => board.selectedShotId = id)
+                    item.shotEditRequested.connect(id => board.editShotRequested(id))
+                    item.addShotRequested.connect(sceneId => {
+                        let lastShotId = ""
+                        const allGroups = board.groups
+                        for (let i = 0; i < allGroups.length; ++i) {
+                            if (allGroups[i].sceneId === sceneId && allGroups[i].shots.length > 0) {
+                                lastShotId = allGroups[i].shots[allGroups[i].shots.length - 1].id
+                                break
+                            }
+                        }
+                        board.addShot(lastShotId)
+                    })
+                    item.moveShotRequested.connect((id, delta) => board.nudge(id, delta))
+                }
+            }
+
+            Loader {
+                id: textViewLoader
+                objectName: "storyboardTextViewLoader"
+                anchors.fill: parent
+                active: board.viewMode === "text"
+                visible: active
+                source: "StoryboardTextView.qml"
+                onLoaded: {
+                    item.workspace = Qt.binding(() => board.workspace)
+                    item.mediaBrowser = Qt.binding(() => board.mediaBrowser)
+                    item.readOnly = Qt.binding(() => !board.canEdit)
+                    item.shotSelected.connect(id => board.selectedShotId = id)
+                }
+            }
+
+            Loader {
+                id: cutPreviewLoader
+                objectName: "storyboardCutPreviewLoader"
+                anchors.fill: parent
+                active: board.viewMode === "preview"
+                visible: active
+                source: "StoryboardCutPreview.qml"
+                onLoaded: {
+                    item.workspace = Qt.binding(() => board.workspace)
+                    item.mediaBrowser = Qt.binding(() => board.mediaBrowser)
+                    item.clipPlayer = Qt.binding(() => board.clipPlayer)
+                    item.readOnly = Qt.binding(() => !board.canEdit)
+                    item.shotSelected.connect(id => board.selectedShotId = id)
+                    item.shotEditRequested.connect(id => board.editShotRequested(id))
+                }
+            }
+
+            Flickable {
+                id: scroll
+                objectName: "storyboardScroll"
+                anchors.fill: parent
+                visible: board.viewMode === "board"
+                clip: true
+                contentWidth: width
+                contentHeight: content.implicitHeight + 2 * Ui.Metrics.xl
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: Ui.ScrollBar {}
+                readonly property bool compact: width < Ui.Metrics.touch * 14
 
         ColumnLayout {
             id: content
@@ -304,19 +615,21 @@ Item {
                 }
                 Ui.EditorButton {
                     objectName: "storyboardUndo"
-                    visible: board.serviceMode && !board.readOnly
+                    visible: board.localEdits
                     enabled: board.workspace.canUndo
                     iconName: "undo"
                     text: "Undo"
-                    onClicked: board.workspace.undo()
+                    shortcutText: "Ctrl+Z"
+                    onClicked: board.undoEdit()
                 }
                 Ui.EditorButton {
                     objectName: "storyboardRedo"
-                    visible: board.serviceMode && !board.readOnly
+                    visible: board.localEdits
                     enabled: board.workspace.canRedo
                     iconName: "redo"
                     text: "Redo"
-                    onClicked: board.workspace.redo()
+                    shortcutText: "Ctrl+Shift+Z"
+                    onClicked: board.redoEdit()
                 }
                 Ui.EditorButton {
                     objectName: "storyboardReconnect"
@@ -342,7 +655,7 @@ Item {
                     visible: board.localEdits
                     iconName: "autoAwesome"
                     text: "Render stills"
-                    enabled: board.pendingStills.length > 0 && !board.renders.busy && board.renderQueue.length === 0
+                    enabled: board.canEdit && board.pendingStills.length > 0 && !board.renders.busy && board.renderQueue.length === 0
                     onClicked: board.openRender("image", board.pendingStills.map(shot => shot.id))
                 }
                 Ui.EditorButton {
@@ -350,7 +663,7 @@ Item {
                     visible: board.localEdits
                     iconName: "movieOutlined"
                     text: "Render clips"
-                    enabled: board.pendingClips.length > 0 && !board.renders.busy && board.renderQueue.length === 0
+                    enabled: board.canEdit && board.pendingClips.length > 0 && !board.renders.busy && board.renderQueue.length === 0
                     onClicked: board.openRender("video", board.pendingClips.map(shot => shot.id))
                 }
                 Ui.EditorButton {
@@ -363,10 +676,12 @@ Item {
                 }
                 Ui.EditorButton {
                     objectName: "storyboardStopRenders"
-                    visible: board.renderQueue.length > 0 || board.renders.busy
+                    visible: board.activeRendersCount > 0 || board.queuedRendersCount > 0 || board.renders.busy
                     iconName: "stop"
-                    text: board.renderQueue.length > 0 ? "Stop (" + board.renderQueue.length + " waiting)" : "Stop render"
-                    onClicked: { board.renderQueue = []; board.renders.cancel() }
+                    text: board.queuedRendersCount > 0
+                        ? "Stop (" + board.activeRendersCount + " active, " + board.queuedRendersCount + " waiting)"
+                        : (board.activeRendersCount > 1 ? "Stop (" + board.activeRendersCount + " active)" : "Stop render")
+                    onClicked: { board.renderQueue = []; board.pendingBatchJson = ""; board.renders.cancel() }
                 }
             }
             Ui.Text {
@@ -421,6 +736,7 @@ Item {
                             Ui.TextField {
                                 objectName: "storyboardTitleField"
                                 Layout.fillWidth: true
+                                enabled: board.canEdit
                                 value: board.resource.name || ""
                                 placeholderText: "Untitled film"
                                 accessibleName: "Title"
@@ -431,6 +747,7 @@ Item {
                                 objectName: "storyboardBriefField"
                                 Layout.fillWidth: true
                                 Layout.minimumHeight: Ui.Metrics.touch * 2
+                                enabled: board.canEdit
                                 value: board.document.brief || ""
                                 placeholderText: "Describe the film you want to make."
                                 accessibleName: "Brief"
@@ -440,12 +757,27 @@ Item {
                             Ui.TextField {
                                 objectName: "storyboardStyleField"
                                 Layout.fillWidth: true
+                                enabled: board.canEdit
                                 value: board.document.style || ""
                                 placeholderText: "Describe the visual style."
                                 accessibleName: "Visual style"
                                 onValueCommitted: next => board.setBoard("style", next)
                             }
-                            Ui.Text { text: "Cast and ingredients"; role: Ui.Typography.SansLabel; tone: Ui.Text.Secondary }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Ui.Metrics.sm
+                                Ui.Text { Layout.fillWidth: true; text: "Cast and ingredients"; role: Ui.Typography.SansLabel; tone: Ui.Text.Secondary }
+                                Ui.EditorButton {
+                                    id: manageCastButton
+                                    objectName: "storyboardManageCast"
+                                    visible: board.localEdits
+                                    enabled: board.canEdit
+                                    density: Ui.EditorButton.Compact
+                                    iconName: "add"
+                                    text: (board.document.entityIds || []).length === 0 ? "Add cast" : "Manage cast"
+                                    onClicked: board.openCastPicker(manageCastButton)
+                                }
+                            }
                             Ui.Text {
                                 visible: (board.document.entityIds || []).length === 0
                                 text: "No entities yet."
@@ -457,14 +789,24 @@ Item {
                                 spacing: Ui.Metrics.sm
                                 Repeater {
                                     model: board.document.entityIds || []
-                                    delegate: Ui.EditorButton {
+                                    delegate: Row {
                                         required property string modelData
                                         required property int index
-                                        objectName: "workspaceInspectEntity"
-                                        density: Ui.EditorButton.Compact
-                                        text: board.entityName(modelData) || "Reference " + (index + 1)
-                                        enabled: !board.controller.busy
-                                        onClicked: board.entityRequested(modelData)
+                                        spacing: Ui.Metrics.micro
+                                        Ui.EditorButton {
+                                            objectName: "workspaceInspectEntity"
+                                            density: Ui.EditorButton.Compact
+                                            text: board.entityName(parent.modelData) || "Reference " + (parent.index + 1)
+                                            enabled: !board.controller.busy
+                                            onClicked: board.entityRequested(parent.modelData)
+                                        }
+                                        Ui.ToolbarIconButton {
+                                            objectName: "workspaceRemoveEntity_" + parent.modelData
+                                            visible: board.canEdit
+                                            iconName: "close"
+                                            text: "Remove " + (board.entityName(parent.modelData) || "entity") + " from board"
+                                            onClicked: board.toggleBoardEntity(parent.modelData)
+                                        }
                                     }
                                 }
                             }
@@ -479,6 +821,7 @@ Item {
                             Ui.Select {
                                 objectName: "storyboardAspectRatio"
                                 Layout.fillWidth: true
+                                enabled: board.canEdit
                                 options: [{value: "16:9", label: "16:9 — Widescreen"}, {value: "9:16", label: "9:16 — Vertical"}, {value: "1:1", label: "1:1 — Square"},
                                           {value: "4:3", label: "4:3 — Classic"}, {value: "21:9", label: "21:9 — Cinematic"}]
                                 value: board.document.aspectRatio || "16:9"
@@ -517,6 +860,7 @@ Item {
                 Ui.EditorButton {
                     objectName: "storyboardAddShot"
                     visible: board.localEdits
+                    enabled: board.canEdit
                     iconName: "add"
                     text: "Add shot"
                     onClicked: board.addShot("")
@@ -646,12 +990,24 @@ Item {
                                         reorderable: board.canMove
                                         draggable: board.canMove && !board.searching
                                         dropTarget: board.dropTargetId === slot.modelData.id
+                                        rendering: typeof board.renders.isShotRendering === "function"
+                                            ? ((board.renders.activeRenderCount >= 0 || board.renders.queuedRenderCount >= 0)
+                                               && board.renders.isShotRendering(slot.modelData.id))
+                                            : false
+                                        placeable: board.placeable
+                                        boardId: String(board.resource.id || "")
+                                        boardUpdatedAt: String(board.resource.updatedAt || "")
                                         ratio: board.ratio
                                         Component.onCompleted: board.cardItems[slot.modelData.id] = shotCard
                                         Component.onDestruction: if (board.cardItems[slot.modelData.id] === shotCard) delete board.cardItems[slot.modelData.id]
                                         onSelectRequested: { board.select(slot.modelData.id); grid.forceActiveFocus() }
                                         onEditRequested: board.editShotRequested(slot.modelData.id)
                                         onRenderRequested: kind => board.openRender(kind, [slot.modelData.id])
+                                        onCancelRenderRequested: {
+                                            if (typeof board.renders.cancelShotRender === "function") board.renders.cancelShotRender(slot.modelData.id)
+                                            else board.renders.cancel()
+                                        }
+                                        onPlaceAtPlayheadRequested: board.placeShotRequested(slot.modelData.id)
                                         onDuplicateRequested: board.duplicate(slot.modelData.id)
                                         onNudgeRequested: direction => board.nudge(slot.modelData.id, direction)
                                         onDeleteRequested: board.confirmDelete(slot.modelData.id)
@@ -670,6 +1026,7 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                         z: Ui.Metrics.layerOverlay
                                         visible: board.localEdits && !board.searching
+                                        enabled: board.canEdit
                                         opacity: slotHover.hovered || activeFocus ? 1 : 0
                                         Behavior on opacity {
                                             enabled: !Ui.Theme.reducedMotion
@@ -738,6 +1095,7 @@ Item {
                     Ui.EditorButton {
                         objectName: "shotInspectorEdit"
                         visible: board.localEdits
+                        enabled: board.canEdit
                         variant: Ui.EditorButton.Primary
                         text: "Edit"
                         description: "Open this shot's fields, takes, and script lines"
@@ -749,7 +1107,7 @@ Item {
                         text: "Regenerate"
                         description: "Render a new still and choose its model"
                         loading: Draft.isGenerating(inspector.shot)
-                        enabled: !Draft.isGenerating(inspector.shot)
+                        enabled: board.canEdit && !Draft.isGenerating(inspector.shot)
                         onClicked: board.openRender("image", [inspector.shot.id])
                     }
                     Ui.EditorButton {
@@ -758,12 +1116,14 @@ Item {
                         variant: Ui.EditorButton.Flat
                         text: "Delete"
                         description: "Delete this shot"
-                        enabled: !Draft.isGenerating(inspector.shot)
+                        enabled: board.canEdit && !Draft.isGenerating(inspector.shot)
                         onClicked: board.confirmDelete(inspector.shot.id)
                     }
                     Ui.ToolbarIconButton { iconName: "close"; text: "Clear shot selection"; onClicked: board.selectedShotId = "" }
                 }
             }
+        }
+    }
         }
     }
 }

@@ -24,6 +24,171 @@
 #include <atomic>
 namespace {
 QString id() { return QUuid::createUuid().toString(QUuid::Id128); }
+QJsonObject extractRenderOptions(const QJsonObject& model, const QJsonObject& explicitOptions, QJsonObject& cleanModel) {
+    cleanModel = model;
+    QJsonObject merged = model.value("renderOptions").toObject();
+    if (model.value("resolution").isString()) { merged.insert("resolution", model.value("resolution")); }
+    if (model.value("inputOverride").isObject()) { merged.insert("inputOverride", model.value("inputOverride")); }
+    for (auto it = explicitOptions.begin(); it != explicitOptions.end(); ++it) {
+        merged.insert(it.key(), it.value());
+    }
+    cleanModel.remove("reviewedRequest");
+    cleanModel.remove("reviewedRequests");
+    cleanModel.remove("productionBatchId");
+    cleanModel.remove("resolution");
+    cleanModel.remove("inputOverride");
+    cleanModel.remove("renderOptions");
+    return merged;
+}
+QJsonObject preparePlanningBoard(const QJsonObject& board, const QString& shotId, const QString& kind, const QJsonObject& options) {
+    const auto inputOverride = options.value("inputOverride").toObject();
+    if (kind != "video" || inputOverride.isEmpty()) { return board; }
+    const auto overrideMode = inputOverride.value("mode").toString();
+    if (overrideMode != "none" && overrideMode != "still" && overrideMode != "references") { return board; }
+    auto adjusted = board;
+    auto document = adjusted.value("document").toObject();
+    auto shots = document.value("shots").toArray();
+    QStringList ids;
+    for (const auto& value : shots) { ids.append(value.toObject().value("id").toString()); }
+    const auto resolved = nt::aiassist::resolveId(shotId, ids);
+    if (!resolved) { return board; }
+    for (qsizetype i = 0; i < shots.size(); ++i) {
+        auto shot = shots.at(i).toObject();
+        if (shot.value("id").toString() != *resolved) { continue; }
+        if (overrideMode == "none" || overrideMode == "references") {
+            shot.insert("render_mode", "direct");
+        } else if (overrideMode == "still") {
+            shot.insert("render_mode", "keyframe");
+            const auto stillId = inputOverride.value("stillAssetId").toString();
+            if (!stillId.isEmpty() && shot.value("keyframe").toObject().value("asset_id").toString().isEmpty()) {
+                shot.insert("keyframe", QJsonObject{{"type", "image"}, {"asset_id", stillId}, {"uri", "asset://" + stillId}});
+            }
+        }
+        shots[i] = shot;
+        break;
+    }
+    document.insert("shots", shots);
+    adjusted.insert("document", document);
+    return adjusted;
+}
+void applyRenderOptions(nt::aiassist::ShotRenderPlan& plan, const QString& kind, const QJsonObject& cleanModel, const QJsonObject& options) {
+    if (!plan.error.isEmpty() || kind != "video" || options.isEmpty()) { return; }
+    const auto resolution = options.value("resolution").toString().trimmed();
+    if (!resolution.isEmpty()) {
+        plan.request.insert("resolution", resolution);
+        plan.renderInputs.insert("resolution", resolution);
+        for (qsizetype i = 0; i < plan.requests.size(); ++i) {
+            auto req = plan.requests.at(i).toObject();
+            req.insert("resolution", resolution);
+            plan.requests[i] = req;
+        }
+    }
+    const auto inputOverride = options.value("inputOverride").toObject();
+    if (inputOverride.isEmpty()) { return; }
+    const auto overrideMode = inputOverride.value("mode").toString();
+    QString requiredTask;
+    QJsonArray referenceImages;
+    QJsonArray referenceAssetIds;
+    QString stillAssetId;
+    if (overrideMode == "none") {
+        requiredTask = QStringLiteral("text_to_video");
+        plan.renderInputs.insert("render_mode", "direct");
+        plan.renderInputs.remove("source_version_id");
+        plan.renderInputs.insert("reference_asset_ids", QJsonArray{});
+    } else if (overrideMode == "still") {
+        stillAssetId = inputOverride.value("stillAssetId").toString().trimmed();
+        if (stillAssetId.isEmpty()) {
+            stillAssetId = plan.shot.value("keyframe").toObject().value("asset_id").toString().trimmed();
+        }
+        if (stillAssetId.isEmpty()) {
+            plan.error = QStringLiteral("Generate a persisted still first, or choose prompt-only rendering.");
+            return;
+        }
+        requiredTask = QStringLiteral("image_to_video");
+        plan.renderInputs.insert("render_mode", "keyframe");
+        plan.renderInputs.insert("source_version_id", stillAssetId);
+        plan.renderInputs.remove("reference_asset_ids");
+    } else if (overrideMode == "references") {
+        QSet<QString> seen;
+        for (const auto& value : inputOverride.value("assetIds").toArray()) {
+            const auto assetId = value.toString().trimmed();
+            if (assetId.isEmpty() || seen.contains(assetId)) { continue; }
+            seen.insert(assetId);
+            referenceAssetIds.append(assetId);
+            referenceImages.append(QJsonObject{{"type", "image"}, {"asset_id", assetId}});
+        }
+        if (referenceAssetIds.isEmpty()) {
+            plan.error = QStringLiteral("Reference rendering needs persisted reference images.");
+            return;
+        }
+        requiredTask = QStringLiteral("reference_to_video");
+        plan.renderInputs.insert("render_mode", "reference");
+        plan.renderInputs.remove("source_version_id");
+        plan.renderInputs.insert("reference_asset_ids", referenceAssetIds);
+    } else {
+        return;
+    }
+    const auto supportedTasks = cleanModel.value("supported_tasks").toArray();
+    if (!supportedTasks.isEmpty() && !supportedTasks.contains(requiredTask)) {
+        plan.error = QStringLiteral("The selected model does not support ") + requiredTask + QLatin1Char('.');
+        return;
+    }
+    const auto patchRequest = [&](QJsonObject& req) {
+        if (overrideMode == "none") {
+            req.remove("source_asset_id");
+            req.remove("reference_images");
+            req.remove("capability");
+        } else if (overrideMode == "still") {
+            req.insert("source_asset_id", stillAssetId);
+            req.remove("reference_images");
+            req.remove("capability");
+        } else if (overrideMode == "references") {
+            req.insert("reference_images", referenceImages);
+            req.insert("capability", "reference_to_video");
+            req.remove("source_asset_id");
+        }
+    };
+    patchRequest(plan.request);
+    for (qsizetype i = 0; i < plan.requests.size(); ++i) {
+        auto req = plan.requests.at(i).toObject();
+        patchRequest(req);
+        plan.requests[i] = req;
+    }
+}
+QJsonObject applyBlockoutToRequestList(QJsonObject& primary, QJsonArray& requests, QJsonObject& renderInputs,
+                                       const QJsonObject& source, const QJsonArray& supportedTasks) {
+    const auto referenceAssetId = source.value("referenceAssetId").toString();
+    const auto cameraMove = source.value("cameraMove").toString();
+    const auto images = [&renderInputs](const QJsonObject& request) {
+        QStringList ids;
+        for (const auto& value : request.value("reference_images").toArray()) { ids.append(value.toObject().value("asset_id").toString()); }
+        for (const auto& value : renderInputs.value("reference_asset_ids").toArray()) { ids.append(value.toString()); }
+        if (const auto src = request.value("source_asset_id").toString(); !src.isEmpty()) { ids.append(src); }
+        return ids;
+    };
+    for (qsizetype i = 0; i < requests.size(); ++i) {
+        const auto request = requests.at(i).toObject();
+        requests[i] = nt::aiassist::applyBlockoutToClipRequest(request, referenceAssetId, cameraMove, supportedTasks, images(request));
+    }
+    primary = nt::aiassist::applyBlockoutToClipRequest(primary, referenceAssetId, cameraMove, supportedTasks, images(primary));
+    renderInputs.insert("blockout_reference_hash", source.value("referenceHash"));
+    return primary;
+}
+QJsonObject setShotModelOnBoard(QJsonObject board, const QString& shotId, const QString& kind, const QJsonObject& selectedModel) {
+    auto document = board.value("document").toObject();
+    auto shots = document.value("shots").toArray();
+    for (qsizetype i = 0; i < shots.size(); ++i) {
+        auto shot = shots.at(i).toObject();
+        if (shot.value("id").toString() == shotId) {
+            shot.insert(kind == "image" ? "still_model" : "clip_model", selectedModel);
+            shots[i] = shot;
+            break;
+        }
+    }
+    document.insert("shots", shots);
+    board.insert("document", document);
+    return board;
+}
 QJsonObject acceptanceSnapshot(const QJsonObject& raw, const QJsonObject& payload) {
     nt::edit::EditDoc document;
     for (const auto& value : raw.value("clips").toArray()) { document.clips.push_back(value.toObject()); }
@@ -67,21 +232,117 @@ ShotWorkflow::ShotWorkflow(QObject* parent) : TimelineMediaConsumer(parent), m_t
     connect(&m_transport, &nt::ai::GenerationTransport::response, this, &ShotWorkflow::receive);
     connect(&m_transport, &nt::ai::GenerationTransport::readyChanged, this, [this] {
         if (m_transport.ready() && current()) {
-            if (m_state == "connecting") { m_state = "rendering"; if (!m_transport.send("generate_media", m_request, m_requestId)) { fail("Could not send shot render."); } }
-            else if (m_state == "recovering") { lookup(); m_poll.start(); }
+            if (m_state == "connecting" && !m_shotId.isEmpty() && !batchActive()) {
+                m_state = "rendering";
+                if (!m_transport.send("generate_media", m_request, m_requestId)) { fail("Could not send shot render."); }
+            } else if (m_state == "recovering") {
+                lookup(); m_poll.start();
+            }
+            if (!m_batchJobs.empty()) {
+                std::vector<quint64> connecting;
+                connecting.reserve(m_batchJobs.size());
+                for (const auto& job : m_batchJobs) {
+                    if (job && !job->cancelled && job->state == "connecting") { connecting.push_back(job->serial); }
+                }
+                for (const quint64 serial : connecting) {
+                    if (auto* job = findBatchJob(serial)) {
+                        job->state = "rendering";
+                        job->dispatched = true;
+                        if (!m_transport.send("generate_media", job->request, job->requestId)) {
+                            failBatchJob(serial, "Could not send shot render.");
+                        }
+                    }
+                }
+                if (batchActive()) { m_state = "rendering"; }
+                emit activeRendersChanged();
+            }
         }
         emit changed();
     });
     connect(&m_transport, &nt::ai::GenerationTransport::disconnected, this, [this] {
-        if (m_state == "rendering") { m_state = "recovering"; m_error = "Connection lost. Recover this render before starting another."; emit changed(); }
+        if (m_state == "rendering" && !batchActive()) { m_state = "recovering"; m_error = "Connection lost. Recover this render before starting another."; emit changed(); }
+        else if (!m_batchJobs.empty()) {
+            std::vector<quint64> active;
+            active.reserve(m_batchJobs.size());
+            for (const auto& job : m_batchJobs) {
+                if (job && (job->state == "rendering" || job->state == "connecting")) { active.push_back(job->serial); }
+            }
+            for (const quint64 serial : active) {
+                failBatchJob(serial, "Connection lost while rendering shot.");
+            }
+        }
     });
     connect(&m_transport, &nt::ai::GenerationTransport::error, this, [this](const QString& error) {
-        if (m_state == "connecting") { QFile::remove(m_checkpoint); m_checkpoint.clear(); fail(error); }
+        if (m_state == "connecting" && !batchActive()) { QFile::remove(m_checkpoint); m_checkpoint.clear(); fail(error); }
+        else if (!m_batchJobs.empty()) {
+            std::vector<quint64> connecting;
+            for (const auto& job : m_batchJobs) {
+                if (job && job->state == "connecting") { connecting.push_back(job->serial); }
+            }
+            for (const quint64 serial : connecting) { failBatchJob(serial, error); }
+        }
         else if (busy()) { m_error = error; emit changed(); }
     });
 }
-ShotWorkflow::~ShotWorkflow() { if (m_worker) { m_worker->requestInterruption(); m_worker->wait(); } }
-bool ShotWorkflow::busy() const { return m_worker || m_state == "connecting" || m_state == "rendering" || m_state == "recovering" || m_state == "saving" || m_state == "queued" || m_state == "deriving"; }
+ShotWorkflow::~ShotWorkflow() {
+    if (m_worker) { m_worker->requestInterruption(); m_worker->wait(); }
+    for (const auto& worker : m_trackedWorkers) {
+        if (worker) { worker->requestInterruption(); worker->wait(); }
+    }
+    m_trackedWorkers.clear();
+}
+bool ShotWorkflow::singleBusy() const {
+    return m_worker != nullptr || (!batchActive() && (m_state == "connecting" || m_state == "rendering" || m_state == "recovering" || m_state == "saving" || m_state == "queued" || m_state == "deriving"));
+}
+bool ShotWorkflow::batchActive() const {
+    return !m_batchJobs.empty() || !m_batchQueue.empty() || !m_batchSaveQueue.empty() || m_batchSaveWorker != nullptr;
+}
+bool ShotWorkflow::busy() const { return singleBusy() || batchActive(); }
+void ShotWorkflow::setMaxConcurrency(int limit) {
+    const int clamped = std::clamp(limit, 1, kMaxAllowedConcurrency);
+    if (clamped == m_maxConcurrency) { return; }
+    m_maxConcurrency = clamped;
+    emit maxConcurrencyChanged();
+    if (batchActive()) { pumpBatch(); }
+}
+QStringList ShotWorkflow::activeShotIds() const {
+    QStringList ids;
+    QSet<QString> seen;
+    const auto append = [&ids, &seen](const QString& shotId) {
+        if (!shotId.isEmpty() && !seen.contains(shotId)) { seen.insert(shotId); ids.append(shotId); }
+    };
+    if (singleBusy() && !m_shotId.isEmpty()) { append(m_shotId); }
+    for (const auto& job : m_batchJobs) { if (job && !job->cancelled) { append(job->shotId); } }
+    for (const auto& save : m_batchSaveQueue) { append(save.shotId); }
+    for (const auto& item : m_batchQueue) { append(item.shotId); }
+    return ids;
+}
+int ShotWorkflow::activeRenderCount() const {
+    int count = static_cast<int>(m_batchJobs.size() + m_batchSaveQueue.size());
+    if (singleBusy() && !m_shotId.isEmpty()) { ++count; }
+    return count;
+}
+int ShotWorkflow::queuedRenderCount() const {
+    return static_cast<int>(m_batchQueue.size());
+}
+bool ShotWorkflow::isShotRendering(const QString& shotId) const {
+    if (shotId.isEmpty()) { return false; }
+    if (singleBusy() && m_shotId == shotId) { return true; }
+    for (const auto& job : m_batchJobs) { if (job && !job->cancelled && job->shotId == shotId) { return true; } }
+    for (const auto& save : m_batchSaveQueue) { if (save.shotId == shotId) { return true; } }
+    for (const auto& item : m_batchQueue) { if (item.shotId == shotId) { return true; } }
+    return false;
+}
+void ShotWorkflow::trackWorker(QThread* worker) {
+    if (!worker) { return; }
+    m_trackedWorkers.push_back(worker);
+    connect(worker, &QThread::finished, this, [this, worker] {
+        m_trackedWorkers.erase(
+            std::remove_if(m_trackedWorkers.begin(), m_trackedWorkers.end(),
+                           [worker](const QPointer<QThread>& entry) { return !entry || entry == worker; }),
+            m_trackedWorkers.end());
+    });
+}
 bool ShotWorkflow::current() const { return m_timeline && m_timeline->documentGeneration() == m_generation; }
 void ShotWorkflow::setTimeline(TimelineModel* timeline) {
     if (timeline == m_timeline) { return; }
@@ -103,7 +364,14 @@ void ShotWorkflow::resetProtection() {
     if (m_timeline) { for (const auto& clip : m_timeline->timeline().clips) { if (!clip.mediaPath.empty()) { paths.insert(QString::fromStdString(clip.mediaPath)); } if (!clip.audioPath.empty()) { paths.insert(QString::fromStdString(clip.audioPath)); } } }
     mediaProtection()->reset(paths);
 }
-void ShotWorkflow::fail(const QString& error) { m_poll.stop(); m_state = "failed"; m_error = error; emit changed(); }
+void ShotWorkflow::fail(const QString& error) {
+    m_poll.stop();
+    m_state = "failed";
+    m_error = error;
+    if (!m_shotId.isEmpty()) { emit shotRenderFailed(m_shotId, error); }
+    emit activeRendersChanged();
+    emit changed();
+}
 QVariantList ShotWorkflow::candidates(const QJsonObject& board, const QString& shotId, const QString& kind) const {
     QVariantList result;
     QStringList ids; for (const auto& value : board.value("document").toObject().value("shots").toArray()) { ids.append(value.toObject().value("id").toString()); }
@@ -129,15 +397,18 @@ bool ShotWorkflow::checkpoint() {
     const auto bytes = QJsonDocument(QJsonObject{{"board", m_board}, {"shotId", m_shotId}, {"kind", m_kind}, {"request", m_request}, {"renderInputs", m_renderInputs}, {"requestId", m_requestId}, {"candidate", m_candidate}, {"requests", m_requests}, {"productionCandidates", m_productionCandidates}, {"requestIndex", m_requestIndex}, {"dispatched", m_dispatched}, {"stopQueue", m_stopQueue}}).toJson(QJsonDocument::Compact);
     return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
 }
-void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const QString& kind, const QJsonObject& model) {
+void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const QString& kind, const QJsonObject& model, const QJsonObject& options) {
     if (busy()) { return; }
     refreshTarget();
     if (!m_timeline || !m_target || !m_target->expectedInstance.isEmpty()) { fail("Open a project timeline, or a server timeline without an instance pin, to render shots."); return; }
     if (const auto refusal = nt::server::localGenerationRefusal(*m_target); !refusal.isEmpty()) { fail(refusal); return; }
     const bool hasReviewedRequest = model.contains("reviewedRequest") || model.contains("reviewedRequests");
     const auto reviewedRequests = model.contains("reviewedRequests") ? model.value("reviewedRequests").toArray() : QJsonArray{model.value("reviewedRequest")};
-    auto selectedModel = model; selectedModel.remove("reviewedRequest"); selectedModel.remove("reviewedRequests"); selectedModel.remove("productionBatchId");
-    const auto plan = nt::aiassist::planShotRender(board, shotId, kind, selectedModel);
+    QJsonObject selectedModel;
+    const QJsonObject renderOptions = extractRenderOptions(model, options, selectedModel);
+    const QJsonObject planningBoard = preparePlanningBoard(board, shotId, kind, renderOptions);
+    auto plan = nt::aiassist::planShotRender(planningBoard, shotId, kind, selectedModel);
+    applyRenderOptions(plan, kind, selectedModel, renderOptions);
     const bool resolvesEntityPrompt = plan.error == "Describe the shot before rendering." &&
         !nt::aiassist::storyboardEntityIds(board, shotId).isEmpty();
     if (!plan.error.isEmpty() && plan.error != "Reference rendering needs persisted reference images." && !resolvesEntityPrompt) { fail(plan.error); return; }
@@ -148,10 +419,7 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
         if (pending.value("board").toObject().value("id") == board.value("id") && pending.value("shotId").toString() == plan.shotId) { fail("Recover the interrupted shot render before starting another."); return; }
     }
     m_checkpoint.clear();
-    ++m_epoch; m_generation = m_timeline->documentGeneration(); m_board = board;
-    auto document = m_board.value("document").toObject(); auto shots = document.value("shots").toArray();
-    for (qsizetype i = 0; i < shots.size(); ++i) { auto shot = shots.at(i).toObject(); if (shot.value("id").toString() == plan.shotId) { shot.insert(kind == "image" ? "still_model" : "clip_model", selectedModel); shots[i] = shot; break; } }
-    document.insert("shots", shots); m_board.insert("document", document);
+    ++m_epoch; m_generation = m_timeline->documentGeneration(); m_board = setShotModelOnBoard(board, plan.shotId, kind, selectedModel);
     m_shotId = plan.shotId; m_kind = kind; m_request = plan.request; m_renderInputs = plan.renderInputs; m_requestId = id(); m_candidate = {}; m_error.clear(); m_requests = {}; m_productionCandidates = {}; m_requestIndex = 0; m_dispatched = false; m_stopQueue = false;
     const auto epoch = m_epoch; const auto generation = m_generation; const auto timeline = m_timeline;
     const auto target = *m_target; const auto call = m_call; const auto boardSnapshot = board; const auto shot = plan.shot; const QPointer<ShotWorkflow> guard(this);
@@ -160,7 +428,9 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
     const auto timelineId = documentId();
     auto runtimeModel = selectedModel; runtimeModel.insert("productionBatchId", id());
     m_state = "planning";
-    auto* worker = QThread::create([guard, epoch, generation, timeline, target, call, boardSnapshot, shot, kind, runtimeModel, hasReviewedRequest, reviewedRequests, blockout, timelineId] {
+    emit shotRenderStarted(m_shotId, m_kind);
+    emit activeRendersChanged();
+    auto* worker = QThread::create([guard, epoch, generation, timeline, target, call, boardSnapshot, shot, kind, selectedModel, runtimeModel, renderOptions, hasReviewedRequest, reviewedRequests, blockout, timelineId] {
         nt::server::TargetClient server(target);
         const auto fresh = call ? call(false, "storyboards.get", {{"id", boardSnapshot.value("id")}}) : server.query("storyboards.get", {{"id", boardSnapshot.value("id")}});
         QString error; std::optional<double> duration; nt::aiassist::ShotRenderPlan enrichedPlan;
@@ -212,7 +482,9 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
                 else { duration = nt::aiassist::linkedShotRenderSeconds(shot, script.data.toObject()); }
             }
             if (error.isEmpty()) {
-                enrichedPlan = nt::aiassist::planShotRender(boardSnapshot, shot.value("id").toString(), kind, runtimeModel, library, duration);
+                const auto adjustedBoard = preparePlanningBoard(boardSnapshot, shot.value("id").toString(), kind, renderOptions);
+                enrichedPlan = nt::aiassist::planShotRender(adjustedBoard, shot.value("id").toString(), kind, runtimeModel, library, duration);
+                applyRenderOptions(enrichedPlan, kind, selectedModel, renderOptions);
                 error = enrichedPlan.error;
                 if (error.isEmpty() && !enrichedPlan.unresolvedEntityIds.isEmpty()) {
                     error = nt::aiassist::unresolvedCastMessage(enrichedPlan.unresolvedEntityIds);
@@ -233,7 +505,7 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
             else { blockoutSource = found.data.toObject(); }
         }
         if (!guard) { return; }
-        QMetaObject::invokeMethod(guard, [guard, epoch, generation, timeline, error, duration, enrichedPlan, hasReviewedRequest, reviewedRequests, blockoutSource] {
+        QMetaObject::invokeMethod(guard, [guard, epoch, generation, timeline, error, enrichedPlan, hasReviewedRequest, reviewedRequests, blockoutSource] {
             if (!guard || epoch != guard->m_epoch || !timeline || guard->m_timeline != timeline || generation != timeline->documentGeneration()) { return; }
             if (!error.isEmpty()) { guard->fail(error); return; }
             guard->m_request = enrichedPlan.request; guard->m_renderInputs = enrichedPlan.renderInputs;
@@ -248,7 +520,7 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
         }, Qt::QueuedConnection);
     });
     m_worker = worker;
-    connect(worker, &QThread::finished, this, [this, worker] { if (m_worker == worker) { m_worker = nullptr; emit changed(); } });
+    connect(worker, &QThread::finished, this, [this, worker] { if (m_worker == worker) { m_worker = nullptr; emit activeRendersChanged(); emit changed(); } });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater); worker->start(); emit changed();
 }
 void ShotWorkflow::selectQueuedRequest() {
@@ -304,7 +576,48 @@ void ShotWorkflow::recover(const QJsonObject& board, const QString& shotId, cons
     fail("No interrupted render exists for this shot.");
 }
 void ShotWorkflow::receive(const QJsonObject& frame) {
-    if (!current() || (m_state != "rendering" && m_state != "recovering")) { return; }
+    if (!current()) { return; }
+    const auto frameRequestId = frame.value("request_id").toString();
+    if (!m_batchJobs.empty() && !frameRequestId.isEmpty()) {
+        for (auto it = m_batchJobs.begin(); it != m_batchJobs.end(); ++it) {
+            auto& job = *it;
+            if (!job || job->cancelled || job->requestId != frameRequestId) { continue; }
+            const quint64 serial = job->serial;
+            if (frame.value("error").isObject()) {
+                if (!job->checkpointPath.isEmpty()) { QFile::remove(job->checkpointPath); job->checkpointPath.clear(); }
+                failBatchJob(serial, frame.value("error").toObject().value("message").toString("Shot generation failed."));
+                return;
+            }
+            const auto outcome = frame.value("result").toObject();
+            const auto assets = outcome.value("asset_ids").toArray();
+            if (assets.isEmpty() || assets.first().toString().isEmpty()) {
+                failBatchJob(serial, "Shot generation returned no stored asset.");
+                return;
+            }
+            job->candidate = {{"type", job->kind}, {"asset_id", assets.first()}, {"uri", "asset://" + assets.first().toString()},
+                {"requestId", job->requestId}, {"candidateId", job->requestId}, {"render_inputs", job->renderInputs},
+                {"metadata", QJsonObject{{"request", job->request}, {"generatedAt", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)}}}};
+            if (job->requestIndex < job->productionCandidates.size()) {
+                const auto production = job->productionCandidates.at(job->requestIndex).toObject();
+                const auto identity = production.value("identity").toObject();
+                for (auto idIt = identity.begin(); idIt != identity.end(); ++idIt) { job->candidate.insert(idIt.key(), idIt.value()); }
+                job->candidate.insert("productionSnapshot", production.value("snapshot"));
+            }
+            if (!saveBatchCheckpoint(*job)) {
+                failBatchJob(serial, "The generated asset is in the library, but recovery data could not be saved.");
+                return;
+            }
+            PendingBatchSave save{job->shotId, job->kind, job->model, job->candidate, job->checkpointPath,
+                                  job->requests, job->productionCandidates, job->requestIndex, job->options};
+            m_batchJobs.erase(it);
+            enqueueBatchSave(std::move(save));
+            pumpBatch();
+            emit activeRendersChanged();
+            emit changed();
+            return;
+        }
+    }
+    if (m_state != "rendering" && m_state != "recovering") { return; }
     QJsonObject outcome;
     if (frame.value("request_id").toString() == m_requestId) {
         if (frame.value("error").isObject()) {
@@ -427,7 +740,11 @@ void ShotWorkflow::persist(const QJsonObject& board, const QJsonObject& localEdi
             }
             if (!guard->m_checkpoint.isEmpty()) { QFile::remove(guard->m_checkpoint); guard->m_checkpoint.clear(); }
             guard->m_requests = {}; guard->m_productionCandidates = {};
-            guard->m_state = "completed"; guard->m_error.clear(); emit guard->saved(guard->m_board); emit guard->changed();
+            guard->m_state = "completed"; guard->m_error.clear();
+            emit guard->saved(guard->m_board);
+            if (!guard->m_shotId.isEmpty() && localEdit.isEmpty()) { emit guard->shotRenderCompleted(guard->m_shotId, guard->m_kind); }
+            emit guard->activeRendersChanged();
+            emit guard->changed();
         }, Qt::QueuedConnection);
     });
     m_worker = worker;
@@ -503,14 +820,450 @@ QString ShotWorkflow::prompt(const QJsonObject& document, const QJsonObject& sho
     if (kind == "video" && !direction.trimmed().isEmpty()) { text += "\n\n" + direction; }
     return text;
 }
+void ShotWorkflow::renderBatch(const QJsonObject& board, const QStringList& shotIds, const QString& kind, const QJsonObject& model, const QJsonObject& options) {
+    if (singleBusy()) { return; }
+    if (shotIds.isEmpty() || (kind != "image" && kind != "video")) { return; }
+    refreshTarget();
+    if (!m_timeline || !m_target || !m_target->expectedInstance.isEmpty()) {
+        fail("Open a project timeline, or a server timeline without an instance pin, to render shots.");
+        return;
+    }
+    if (const auto refusal = nt::server::localGenerationRefusal(*m_target); !refusal.isEmpty()) {
+        fail(refusal);
+        return;
+    }
+    QJsonObject defaultCleanModel;
+    const QJsonObject baseOptions = extractRenderOptions(model, options, defaultCleanModel);
+    const auto modelsByShot = baseOptions.value("modelsByShot").toObject();
+    const auto optionsByShot = baseOptions.value("optionsByShot").toObject();
+    QJsonObject sharedOptions = baseOptions;
+    sharedOptions.remove("modelsByShot");
+    sharedOptions.remove("optionsByShot");
+
+    QStringList knownIds;
+    for (const auto& value : board.value("document").toObject().value("shots").toArray()) {
+        knownIds.append(value.toObject().value("id").toString());
+    }
+    const bool startingFresh = !batchActive();
+    if (startingFresh) {
+        ++m_batchEpoch;
+        m_generation = m_timeline->documentGeneration();
+        m_batchBoard = board;
+        m_board = board;
+        m_error.clear();
+        m_batchHadSuccess = false;
+        m_batchHadFailure = false;
+        m_batchHadCancel = false;
+    }
+    int enqueued = 0;
+    for (const auto& rawShotId : shotIds) {
+        const auto resolved = nt::aiassist::resolveId(rawShotId, knownIds);
+        if (!resolved || isShotRendering(*resolved)) { continue; }
+        QJsonObject shotCleanModel = defaultCleanModel;
+        QJsonObject shotOptions = sharedOptions;
+        if (modelsByShot.value(*resolved).isObject()) {
+            const auto overrideOpts = extractRenderOptions(modelsByShot.value(*resolved).toObject(), optionsByShot.value(*resolved).toObject(), shotCleanModel);
+            for (auto it = overrideOpts.begin(); it != overrideOpts.end(); ++it) { shotOptions.insert(it.key(), it.value()); }
+        } else if (optionsByShot.value(*resolved).isObject()) {
+            const auto perShot = optionsByShot.value(*resolved).toObject();
+            for (auto it = perShot.begin(); it != perShot.end(); ++it) { shotOptions.insert(it.key(), it.value()); }
+        }
+        m_batchQueue.push_back(BatchItem{*resolved, kind, shotCleanModel, shotOptions});
+        ++enqueued;
+    }
+    if (enqueued == 0) {
+        if (startingFresh) { fail("Choose at least one valid storyboard shot to render."); }
+        return;
+    }
+    m_state = "planning";
+    pumpBatch();
+    emit activeRendersChanged();
+    emit changed();
+}
+
+ShotWorkflow::BatchJob* ShotWorkflow::findBatchJob(quint64 serial) {
+    for (const auto& job : m_batchJobs) {
+        if (job && job->serial == serial) { return job.get(); }
+    }
+    return nullptr;
+}
+
+bool ShotWorkflow::saveBatchCheckpoint(BatchJob& job) {
+    if (!m_target || !QDir().mkpath(m_target->backupDir)) { return false; }
+    if (job.checkpointPath.isEmpty()) {
+        const auto key = QCryptographicHash::hash(job.requestId.toUtf8(), QCryptographicHash::Sha256).toHex();
+        job.checkpointPath = QDir(m_target->backupDir).filePath("shot-render-" + QString::fromLatin1(key) + ".json");
+    }
+    QSaveFile file(job.checkpointPath);
+    const auto bytes = QJsonDocument(QJsonObject{
+        {"board", m_batchBoard}, {"shotId", job.shotId}, {"kind", job.kind}, {"request", job.request},
+        {"renderInputs", job.renderInputs}, {"requestId", job.requestId}, {"candidate", job.candidate},
+        {"requests", job.requests}, {"productionCandidates", job.productionCandidates},
+        {"requestIndex", job.requestIndex}, {"dispatched", job.dispatched}, {"stopQueue", false}
+    }).toJson(QJsonDocument::Compact);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+}
+
+void ShotWorkflow::pumpBatch() {
+    if (!current() || !m_target) { return; }
+    while (static_cast<int>(m_batchJobs.size()) < m_maxConcurrency && !m_batchQueue.empty()) {
+        BatchItem item = std::move(m_batchQueue.front());
+        m_batchQueue.erase(m_batchQueue.begin());
+        auto job = std::make_unique<BatchJob>();
+        job->serial = ++m_nextJobSerial;
+        job->shotId = std::move(item.shotId);
+        job->kind = std::move(item.kind);
+        job->model = std::move(item.model);
+        job->options = std::move(item.options);
+        job->state = QStringLiteral("planning");
+        BatchJob* raw = job.get();
+        m_batchJobs.push_back(std::move(job));
+        startBatchJob(*raw);
+    }
+}
+
+void ShotWorkflow::startBatchJob(BatchJob& job) {
+    const quint64 serial = job.serial;
+    const QJsonObject planningBoard = preparePlanningBoard(m_batchBoard, job.shotId, job.kind, job.options);
+    auto prePlan = nt::aiassist::planShotRender(planningBoard, job.shotId, job.kind, job.model);
+    applyRenderOptions(prePlan, job.kind, job.model, job.options);
+    const bool resolvesEntityPrompt = prePlan.error == "Describe the shot before rendering." &&
+        !nt::aiassist::storyboardEntityIds(m_batchBoard, job.shotId).isEmpty();
+    if (!prePlan.error.isEmpty() && prePlan.error != "Reference rendering needs persisted reference images." && !resolvesEntityPrompt) {
+        failBatchJob(serial, prePlan.error);
+        return;
+    }
+    emit shotRenderStarted(job.shotId, job.kind);
+    const quint64 batchEpoch = m_batchEpoch;
+    const quint64 generation = m_generation;
+    const auto timeline = m_timeline;
+    const auto target = *m_target;
+    const auto call = m_call;
+    const auto boardSnapshot = m_batchBoard;
+    const auto shotId = job.shotId;
+    const auto kind = job.kind;
+    const auto cleanModel = job.model;
+    const auto renderOptions = job.options;
+    const bool blockout = kind == "video" && hasBlockoutClip(boardSnapshot.value("id").toString(), shotId);
+    const auto timelineId = documentId();
+    auto runtimeModel = cleanModel;
+    runtimeModel.insert("productionBatchId", id());
+    const QPointer<ShotWorkflow> guard(this);
+    auto* worker = QThread::create([guard, batchEpoch, serial, generation, timeline, target, call, boardSnapshot, shotId, kind, cleanModel, runtimeModel, renderOptions, blockout, timelineId] {
+        nt::server::TargetClient server(target);
+        const auto fresh = call ? call(false, "storyboards.get", {{"id", boardSnapshot.value("id")}}) : server.query("storyboards.get", {{"id", boardSnapshot.value("id")}});
+        QString error;
+        std::optional<double> duration;
+        nt::aiassist::ShotRenderPlan enrichedPlan;
+        QJsonObject effectiveBoard = boardSnapshot;
+        if (!fresh.ok()) {
+            error = fresh.describe();
+        } else {
+            effectiveBoard = fresh.data.toObject();
+            QJsonObject targetShot;
+            for (const auto& value : effectiveBoard.value("document").toObject().value("shots").toArray()) {
+                if (value.toObject().value("id").toString() == shotId) { targetShot = value.toObject(); break; }
+            }
+            if (targetShot.isEmpty()) {
+                error = QStringLiteral("The shot is no longer on this storyboard.");
+            } else {
+                QJsonArray library;
+                const auto castIds = nt::aiassist::storyboardEntityIds(effectiveBoard, shotId);
+                if (!castIds.isEmpty()) {
+                    const auto isMissingAssetError = [](const nt::server::RpcResult& result) {
+                        return result.error.code == u"NOT_FOUND" || result.error.code == u"FORBIDDEN" ||
+                               result.error.httpStatus == 404 || result.error.httpStatus == 403;
+                    };
+                    QJsonArray fetchedAssets;
+                    if (!call && server.server()) {
+                        std::vector<std::pair<QString, QJsonObject>> batch;
+                        batch.reserve(static_cast<std::size_t>(castIds.size()));
+                        for (const auto& entityId : castIds) { batch.emplace_back(QStringLiteral("assets.get"), QJsonObject{{"id", entityId}}); }
+                        for (const auto& asset : server.server()->queryAll(batch)) {
+                            if (asset.ok()) { if (asset.data.isObject()) { fetchedAssets.append(asset.data.toObject()); } }
+                            else if (!isMissingAssetError(asset)) { error = asset.describe(); break; }
+                        }
+                    } else {
+                        for (const auto& entityId : castIds) {
+                            const auto asset = call ? call(false, "assets.get", {{"id", entityId}}) : server.getAsset(entityId);
+                            if (asset.ok()) { if (asset.data.isObject()) { fetchedAssets.append(asset.data.toObject()); } }
+                            else if (!isMissingAssetError(asset)) { error = asset.describe(); break; }
+                        }
+                    }
+                    if (error.isEmpty()) { library = nt::aiassist::shotEntityLibrary(fetchedAssets); }
+                }
+                const auto scriptId = effectiveBoard.value("document").toObject().value("screenplay").toObject().value("script_id").toString();
+                if (error.isEmpty() && kind == "video" && !scriptId.isEmpty()) {
+                    const auto script = call ? call(false, "scripts.get", {{"id", scriptId}}) : server.query("scripts.get", {{"id", scriptId}});
+                    if (!script.ok()) { error = script.describe(); }
+                    else { duration = nt::aiassist::linkedShotRenderSeconds(targetShot, script.data.toObject()); }
+                }
+                if (error.isEmpty()) {
+                    const auto adjustedBoard = preparePlanningBoard(effectiveBoard, shotId, kind, renderOptions);
+                    enrichedPlan = nt::aiassist::planShotRender(adjustedBoard, shotId, kind, runtimeModel, library, duration);
+                    applyRenderOptions(enrichedPlan, kind, cleanModel, renderOptions);
+                    error = enrichedPlan.error;
+                    if (error.isEmpty() && !enrichedPlan.unresolvedEntityIds.isEmpty()) {
+                        error = nt::aiassist::unresolvedCastMessage(enrichedPlan.unresolvedEntityIds);
+                    }
+                }
+            }
+        }
+        QJsonObject blockoutSource;
+        if (error.isEmpty() && blockout && !server.local()) {
+            constexpr int kReferenceTimeoutMs = 10 * 60 * 1000;
+            nt::server::TargetClient renderer(target, kReferenceTimeoutMs);
+            const QJsonObject input{{"timelineId", timelineId}, {"boardId", effectiveBoard.value("id")}, {"shotId", shotId},
+                {"takesReferenceVideo", runtimeModel.value("supported_tasks").toArray().contains(QStringLiteral("reference_to_video"))}};
+            const auto found = call ? call(true, "timeline.blockout.forShot", input) : renderer.mutate("timeline.blockout.forShot", input);
+            if (!found.ok()) { error = "The shot's blockout could not be prepared: " + found.describe(); }
+            else { blockoutSource = found.data.toObject(); }
+        }
+        if (!guard) { return; }
+        QMetaObject::invokeMethod(guard, [guard, batchEpoch, serial, generation, timeline, error, enrichedPlan, blockoutSource] {
+            if (!guard || batchEpoch != guard->m_batchEpoch || !timeline || guard->m_timeline != timeline || generation != timeline->documentGeneration()) { return; }
+            auto* found = guard->findBatchJob(serial);
+            if (!found || found->cancelled) { return; }
+            if (!error.isEmpty()) { guard->failBatchJob(serial, error); return; }
+            found->request = enrichedPlan.request;
+            found->renderInputs = enrichedPlan.renderInputs;
+            found->requests = enrichedPlan.requests.isEmpty() ? QJsonArray{enrichedPlan.request} : enrichedPlan.requests;
+            found->productionCandidates = enrichedPlan.productionCandidates;
+            found->requestIndex = 0;
+            if (!blockoutSource.isEmpty()) {
+                applyBlockoutToRequestList(found->request, found->requests, found->renderInputs, blockoutSource, found->model.value("supported_tasks").toArray());
+            }
+            const auto identity = (!found->productionCandidates.isEmpty() ? found->productionCandidates.at(0) : QJsonValue{}).toObject().value("identity").toObject();
+            found->requestId = identity.value("requestId").toString(id());
+            if (!found->requests.isEmpty()) { found->request = found->requests.at(0).toObject(); }
+            guard->dispatchBatchJob(*found);
+        }, Qt::QueuedConnection);
+    });
+    job.worker = worker;
+    trackWorker(worker);
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+}
+
+void ShotWorkflow::dispatchBatchJob(BatchJob& job) {
+    if (!current() || !m_target) { return; }
+    if (!saveBatchCheckpoint(job)) {
+        failBatchJob(job.serial, "Could not save shot recovery data.");
+        return;
+    }
+    if (m_transport.ready()) {
+        job.state = QStringLiteral("rendering");
+        job.dispatched = true;
+        m_state = QStringLiteral("rendering");
+        if (!m_transport.send("generate_media", job.request, job.requestId)) {
+            failBatchJob(job.serial, "Could not send shot render.");
+            return;
+        }
+    } else {
+        job.state = QStringLiteral("connecting");
+        if (m_transport.idle()) {
+            m_transport.configure(*m_target);
+            m_transport.open();
+        }
+    }
+    emit activeRendersChanged();
+    emit changed();
+}
+
+void ShotWorkflow::failBatchJob(quint64 serial, const QString& error) {
+    QString shotId;
+    for (auto it = m_batchJobs.begin(); it != m_batchJobs.end(); ++it) {
+        if (*it && (*it)->serial == serial) {
+            shotId = (*it)->shotId;
+            if ((*it)->worker) { (*it)->worker->requestInterruption(); }
+            m_batchJobs.erase(it);
+            break;
+        }
+    }
+    m_batchHadFailure = true;
+    m_error = error;
+    if (!shotId.isEmpty()) { emit shotRenderFailed(shotId, error); }
+    pumpBatch();
+    finishBatchIfIdle();
+    emit activeRendersChanged();
+    emit changed();
+}
+
+void ShotWorkflow::enqueueBatchSave(PendingBatchSave save) {
+    m_batchSaveQueue.push_back(std::move(save));
+    pumpBatchSaves();
+}
+
+void ShotWorkflow::pumpBatchSaves() {
+    if (m_batchSaveWorker || m_batchSaveQueue.empty() || !current() || !m_target) { return; }
+    const auto save = m_batchSaveQueue.front();
+    const quint64 batchEpoch = m_batchEpoch;
+    const quint64 generation = m_generation;
+    const auto timeline = m_timeline;
+    const auto target = *m_target;
+    const auto call = m_call;
+    const auto currentBoard = m_batchBoard;
+    const QPointer<ShotWorkflow> guard(this);
+    auto* worker = QThread::create([guard, batchEpoch, generation, timeline, target, call, currentBoard, save] {
+        nt::server::TargetClient server(target);
+        server.setExpectedInstance(target.expectedInstance);
+        QJsonObject candidate = save.candidate;
+        const auto assetId = candidate.value("asset_id").toString();
+        if (!assetId.isEmpty()) {
+            const auto asset = call ? call(false, "assets.get", {{"id", assetId}}) : server.getAsset(assetId);
+            if (asset.ok() && asset.data.toObject().value("duration").toDouble() > 0) {
+                candidate.insert("duration", asset.data.toObject().value("duration"));
+            }
+        }
+        auto buildBoard = [&](const QJsonObject& base) {
+            auto updated = setShotModelOnBoard(base, save.shotId, save.kind, save.model);
+            return nt::aiassist::appendShotCandidate(updated, save.shotId, save.kind, candidate);
+        };
+        auto attemptBoard = buildBoard(currentBoard);
+        QJsonObject input{{"id", attemptBoard.value("id")}, {"baseUpdatedAt", attemptBoard.value("updatedAt")}, {"document", attemptBoard.value("document")}};
+        auto response = QThread::currentThread()->isInterruptionRequested()
+            ? nt::server::RpcResult{{}, {"Shot save cancelled", "CANCELLED", {}, 0}}
+            : (call ? call(true, "storyboards.update", input) : server.mutate("storyboards.update", input));
+        // Retry once on CAS conflict so concurrent batch completions never lose candidates.
+        if (!response.ok() && (response.error.code == u"CONFLICT" || response.error.httpStatus == 409) && !QThread::currentThread()->isInterruptionRequested()) {
+            const auto fresh = call ? call(false, "storyboards.get", {{"id", currentBoard.value("id")}}) : server.query("storyboards.get", {{"id", currentBoard.value("id")}});
+            if (fresh.ok() && fresh.data.isObject()) {
+                attemptBoard = buildBoard(fresh.data.toObject());
+                input = {{"id", attemptBoard.value("id")}, {"baseUpdatedAt", attemptBoard.value("updatedAt")}, {"document", attemptBoard.value("document")}};
+                response = call ? call(true, "storyboards.update", input) : server.mutate("storyboards.update", input);
+            }
+        }
+        if (!guard) { return; }
+        QMetaObject::invokeMethod(guard, [guard, batchEpoch, generation, timeline, save, response] {
+            if (!guard || batchEpoch != guard->m_batchEpoch || !timeline || guard->m_timeline != timeline || generation != timeline->documentGeneration()) { return; }
+            if (!guard->m_batchSaveQueue.empty()) { guard->m_batchSaveQueue.erase(guard->m_batchSaveQueue.begin()); }
+            if (!response.ok()) {
+                guard->m_batchHadFailure = true;
+                guard->m_error = response.describe();
+                emit guard->shotRenderFailed(save.shotId, guard->m_error);
+            } else {
+                guard->m_batchBoard = response.data.toObject();
+                guard->m_board = guard->m_batchBoard;
+                if (!save.checkpointPath.isEmpty()) { QFile::remove(save.checkpointPath); }
+                guard->m_batchHadSuccess = true;
+                emit guard->saved(guard->m_board);
+                emit guard->shotRenderCompleted(save.shotId, save.kind);
+            }
+            guard->m_batchSaveWorker = nullptr;
+            guard->pumpBatchSaves();
+            guard->pumpBatch();
+            guard->finishBatchIfIdle();
+            emit guard->activeRendersChanged();
+            emit guard->changed();
+        }, Qt::QueuedConnection);
+    });
+    m_batchSaveWorker = worker;
+    trackWorker(worker);
+    connect(worker, &QThread::finished, this, [this, worker] {
+        if (m_batchSaveWorker == worker) {
+            m_batchSaveWorker = nullptr;
+            pumpBatchSaves();
+            finishBatchIfIdle();
+            emit activeRendersChanged();
+            emit changed();
+        }
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+}
+
+void ShotWorkflow::finishBatchIfIdle() {
+    if (batchActive()) { return; }
+    if (m_batchHadSuccess) {
+        m_state = QStringLiteral("completed");
+        if (!m_batchHadFailure) { m_error.clear(); }
+    } else if (m_batchHadFailure) {
+        m_state = QStringLiteral("failed");
+    } else if (m_batchHadCancel) {
+        m_state = QStringLiteral("cancelled");
+    }
+}
+
+bool ShotWorkflow::cancelShotRender(const QString& shotId) {
+    if (shotId.isEmpty()) { return false; }
+    for (auto it = m_batchQueue.begin(); it != m_batchQueue.end(); ++it) {
+        if (it->shotId == shotId) {
+            const QString removedId = it->shotId;
+            m_batchQueue.erase(it);
+            m_batchHadCancel = true;
+            emit shotRenderCancelled(removedId);
+            finishBatchIfIdle();
+            emit activeRendersChanged();
+            emit changed();
+            return true;
+        }
+    }
+    for (auto it = m_batchJobs.begin(); it != m_batchJobs.end(); ++it) {
+        if (*it && (*it)->shotId == shotId) {
+            auto& job = *it;
+            job->cancelled = true;
+            if ((job->state == "rendering") && m_transport.ready() && !job->requestId.isEmpty()) {
+                m_transport.send("cancel_generation", {{"request_ids", QJsonArray{job->requestId}}}, id());
+            }
+            if (job->worker) { job->worker->requestInterruption(); }
+            if (!job->checkpointPath.isEmpty() && !job->dispatched) {
+                QFile::remove(job->checkpointPath);
+            }
+            const QString cancelledId = job->shotId;
+            m_batchJobs.erase(it);
+            m_batchHadCancel = true;
+            emit shotRenderCancelled(cancelledId);
+            pumpBatch();
+            finishBatchIfIdle();
+            emit activeRendersChanged();
+            emit changed();
+            return true;
+        }
+    }
+    if (singleBusy() && !m_shotId.isEmpty()) {
+        const auto resolved = nt::aiassist::resolveId(shotId, {m_shotId});
+        if (resolved && *resolved == m_shotId) {
+            const QString cancelledId = m_shotId;
+            cancel();
+            emit shotRenderCancelled(cancelledId);
+            return true;
+        }
+    }
+    return false;
+}
+
 void ShotWorkflow::cancel() {
-    if ((m_state == "rendering" || m_state == "recovering") && m_transport.ready()) { m_transport.send("cancel_generation", {{"request_ids", QJsonArray{m_requestId}}}, id()); }
+    QJsonArray cancelRequestIds;
+    if ((m_state == "rendering" || m_state == "recovering") && !batchActive() && !m_requestId.isEmpty()) {
+        cancelRequestIds.append(m_requestId);
+    }
+    QStringList cancelledShots;
+    for (const auto& job : m_batchJobs) {
+        if (!job) { continue; }
+        job->cancelled = true;
+        if (job->state == "rendering" && !job->requestId.isEmpty()) { cancelRequestIds.append(job->requestId); }
+        if (job->worker) { job->worker->requestInterruption(); }
+        if (!job->checkpointPath.isEmpty() && !job->dispatched) { QFile::remove(job->checkpointPath); }
+        cancelledShots.append(job->shotId);
+    }
+    for (const auto& item : m_batchQueue) { cancelledShots.append(item.shotId); }
+    m_batchJobs.clear();
+    m_batchQueue.clear();
+    m_batchSaveQueue.clear();
+    if (m_batchSaveWorker) { m_batchSaveWorker->requestInterruption(); }
+    ++m_batchEpoch;
+    if (!cancelRequestIds.isEmpty() && m_transport.ready()) {
+        m_transport.send("cancel_generation", {{"request_ids", cancelRequestIds}}, id());
+    }
     m_stopQueue = true;
     if (!m_checkpoint.isEmpty()) {
         if (!m_dispatched) { QFile::remove(m_checkpoint); m_checkpoint.clear(); m_requests = {}; m_productionCandidates = {}; }
         else { checkpoint(); }
     }
-    ++m_epoch; m_poll.stop(); if (m_worker) { m_worker->requestInterruption(); } m_state = "cancelled"; emit changed();
+    ++m_epoch; m_poll.stop(); if (m_worker) { m_worker->requestInterruption(); } m_state = "cancelled";
+    for (const auto& cancelledId : cancelledShots) { emit shotRenderCancelled(cancelledId); }
+    emit activeRendersChanged();
+    emit changed();
 }
 void ShotWorkflow::derive(const QJsonObject& board, const QString& clipId, int frameCount, const QString& action) {
     if (busy() || !m_timeline) { return; }

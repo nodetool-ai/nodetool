@@ -7,6 +7,8 @@
 #include <QThread>
 #include <functional>
 #include <QtQmlIntegration/qqmlintegration.h>
+// UI thread only. Background workers fetch linked assets or scripts and post
+// results back through QMetaObject::invokeMethod(..., Qt::QueuedConnection).
 class ProductionReview : public nt::assets::TimelineMediaConsumer {
     Q_OBJECT
     Q_INTERFACES(QQmlParserStatus)
@@ -35,6 +37,7 @@ public:
     Q_INVOKABLE bool approve();
     Q_INVOKABLE bool consume(const QJsonObject& board, const QString& shotId, const QString& kind, const QJsonObject& model,
                             const QJsonArray& entityLibrary = {}, const QJsonObject& script = {});
+    Q_INVOKABLE bool canPlaceShot(const QJsonObject& board, const QString& shotId) const;
     Q_INVOKABLE bool placeShot(const QJsonObject& board, const QString& shotId, double startMs, const QString& trackId = {}, const QString& dropMode = "overlap");
 signals:
     void changed();

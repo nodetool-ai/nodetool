@@ -4,6 +4,7 @@
 #include "aiassist/StoryEdits.h"
 #include "aiassist/ShotPlan.h"
 #include "app/EditRegistry.h"
+#include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
 #include <QCryptographicHash>
 #include <QDir>
@@ -176,6 +177,23 @@ bool ProductionReview::consume(const QJsonObject& board, const QString& shotId, 
     if (!matches) { m_error = "The shot settings changed. Review the request again before rendering."; }
     emit changed(); return matches;
 }
+bool ProductionReview::canPlaceShot(const QJsonObject& board, const QString& shotId) const {
+    const auto shots = board.value("document").toObject().value("shots").toArray();
+    QStringList ids;
+    for (const auto& value : shots) { ids.append(value.toObject().value("id").toString()); }
+    const auto resolved = nt::aiassist::resolveId(shotId, ids);
+    if (!resolved) { return false; }
+    for (const auto& value : shots) {
+        const auto shot = value.toObject();
+        if (shot.value("id").toString() != *resolved) { continue; }
+        const auto hasMedia = [](const QJsonObject& ref) {
+            if (!ref.value("asset_id").toString().trimmed().isEmpty()) { return true; }
+            return ref.value("uri").toString().startsWith(u"asset://");
+        };
+        return hasMedia(shot.value("clip").toObject()) || hasMedia(shot.value("keyframe").toObject());
+    }
+    return false;
+}
 bool ProductionReview::placeShot(const QJsonObject& board, const QString& shotId, double startMs, const QString& trackId, const QString& dropMode) {
     if (busy() || !m_timeline) { return false; }
     const auto before = m_timeline->documentObject();  // json-boundary: placeStoryboardShot and the edit payload take JSON
@@ -183,21 +201,27 @@ bool ProductionReview::placeShot(const QJsonObject& board, const QString& shotId
     const nt::schema::Root beforeRoot = m_timeline->root();
     const auto placement = nt::aiassist::placeStoryboardShot(before, board, shotId, startMs, trackId, dropMode);
     if (!placement.error.isEmpty()) { m_error = placement.error; emit changed(); return false; }
-    const auto target = nt::server::serverSaveTarget();
-    if (!target && !m_call) { m_error = "Open a server timeline to place storyboard media."; emit changed(); return false; }
+    const auto docId = m_timeline->timeline().document().idOr();
+    auto target = nt::server::generationTarget(docId);
+    if (!target) { target = nt::server::serverSaveTarget(); }
+    if (!target && !m_call) { m_error = "Open a project or server timeline to place storyboard media."; emit changed(); return false; }
     ++m_serial; const auto serial = m_serial; const auto generation = m_timeline->documentGeneration(); const auto timeline = m_timeline;
     const auto call = m_call; const auto resolver = m_resolver; const auto protection = mediaProtection(); const auto mediaGeneration = protection->generation();
     const QPointer<ProductionReview> guard(this); m_error.clear(); m_approvedToken.clear();
     auto* worker = QThread::create([guard, timeline, before, beforeRoot, placement, serial, generation, target, call, resolver, protection, mediaGeneration] {
-        nt::server::SessionRpcClient server(target ? target->server : QUrl("http://127.0.0.1:1"), target ? target->token : QString{});
+        std::optional<nt::server::TargetClient> targetClient;
+        if (target) { targetClient.emplace(*target); }
+        nt::server::SessionRpcClient fallbackServer(target ? target->server : QUrl("http://127.0.0.1:1"), target ? target->token : QString{});
         std::vector<nt::Clip> media; QString error;
         for (const auto& value : placement.addedClips) {
             const auto raw = value.toObject(); const auto assetId = raw.value("currentAssetId").toString();
-            const auto response = call ? call("assets.get", {{"id", assetId}}) : server.getAsset(assetId);
+            const auto response = call ? call("assets.get", {{"id", assetId}})
+                : targetClient ? targetClient->getAsset(assetId) : fallbackServer.getAsset(assetId);
             if (!response.ok()) { error = response.describe(); break; }
 
-            auto resolved = resolver ? resolver(server, protection->cachePath(), response.data.toObject(), raw, *protection, mediaGeneration)
-                : nt::assets::resolveDroppedMedia(server, response.data.toObject(), raw, *protection, mediaGeneration);
+            auto resolved = resolver ? resolver(targetClient && targetClient->server() ? *targetClient->server() : fallbackServer, protection->cachePath(), response.data.toObject(), raw, *protection, mediaGeneration)
+                : targetClient ? nt::server::resolveTargetMedia(*targetClient, response.data.toObject(), raw, *protection, mediaGeneration)
+                : nt::assets::resolveDroppedMedia(fallbackServer, response.data.toObject(), raw, *protection, mediaGeneration);
             const auto path = QString::fromStdString(raw.value("mediaType") == "audio" ? resolved.audioPath : resolved.mediaPath);
             if (path.isEmpty() || !QFileInfo::exists(path)) { error = "The shot's stored media could not be loaded."; break; }
             media.push_back(std::move(resolved));

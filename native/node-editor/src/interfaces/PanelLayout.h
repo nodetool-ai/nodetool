@@ -21,6 +21,7 @@ class PanelLayout : public QObject {
     // The project folder tree (NodeTool.Files).
     Q_PROPERTY(bool filesVisible READ filesVisible NOTIFY panelsChanged)
     Q_PROPERTY(bool libraryVisible READ libraryVisible NOTIFY panelsChanged)
+    Q_PROPERTY(bool entitiesVisible READ entitiesVisible NOTIFY panelsChanged)
     Q_PROPERTY(bool examplesVisible READ examplesVisible NOTIFY panelsChanged)
     // The node library.
     Q_PROPERTY(bool catalogVisible READ catalogVisible NOTIFY panelsChanged)
@@ -40,6 +41,7 @@ public:
         bool browser = false;
         bool files = false;
         bool library = false;
+        bool entities = false;
         bool examples = false;
         bool catalog = false;
         bool inspector = false;
@@ -59,6 +61,7 @@ public:
     bool browserVisible() const { return panels_.browser; }
     bool filesVisible() const { return panels_.files; }
     bool libraryVisible() const { return panels_.library; }
+    bool entitiesVisible() const { return panels_.entities; }
     bool examplesVisible() const { return panels_.examples; }
     bool catalogVisible() const { return panels_.catalog; }
     bool inspectorVisible() const { return panels_.inspector; }
@@ -77,6 +80,7 @@ public:
     Q_INVOKABLE void toggleBrowser() { emit toggleBrowserRequested(); }
     Q_INVOKABLE void toggleFiles() { emit toggleFilesRequested(); }
     Q_INVOKABLE void toggleLibrary() { emit toggleLibraryRequested(); }
+    Q_INVOKABLE void toggleEntities() { emit toggleEntitiesRequested(); }
     Q_INVOKABLE void toggleExamples() { emit toggleExamplesRequested(); }
     Q_INVOKABLE void toggleCatalog() { emit toggleCatalogRequested(); }
     Q_INVOKABLE void toggleInspector() { emit toggleInspectorRequested(); }
@@ -93,6 +97,7 @@ signals:
     void toggleBrowserRequested();
     void toggleFilesRequested();
     void toggleLibraryRequested();
+    void toggleEntitiesRequested();
     void toggleExamplesRequested();
     void toggleCatalogRequested();
     void toggleInspectorRequested();

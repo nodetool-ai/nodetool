@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <deque>
 #include <memory>
 
 namespace nt::documentservice { class DocumentServiceClient; }
@@ -53,6 +54,7 @@ public:
     Q_INVOKABLE bool openDocumentService(int port, const QString& token);
     Q_INVOKABLE bool reconnectDocumentService();
     Q_INVOKABLE bool editScript(const QString& operation, const QJsonObject& payload);
+    Q_INVOKABLE bool editStoryboard(const QString& operation, const QJsonObject& payload);
     QVariantMap scriptTextDrafts() const;
     bool hasScriptTextDrafts() const { return !m_scriptTextDrafts.isEmpty(); }
     QStringList orphanScriptDraftIds() const;
@@ -86,6 +88,10 @@ public:
     Q_INVOKABLE bool removeShot(const QString& shotId);
     Q_INVOKABLE bool moveShot(const QString& shotId, const QString& sceneId, int position);
     Q_INVOKABLE bool patchBoard(const QString& field, const QJsonValue& value);
+    Q_INVOKABLE bool toggleShotEntity(const QString& shotId, const QString& entityId);
+    Q_INVOKABLE QString createScene(const QString& slugline = {}, const QString& afterSceneId = {});
+    Q_INVOKABLE bool updateScene(const QString& sceneId, const QJsonObject& patch);
+    Q_INVOKABLE bool mergeSceneIntoPrevious(const QString& sceneId);
     // Keeps an edit made elsewhere, such as a script line, as the draft of the open document.
     Q_INVOKABLE bool replaceResource(const QJsonObject& edited);
     Q_INVOKABLE bool save();
@@ -104,11 +110,24 @@ private:
     bool busy() const;
     QString controllerError() const;
     struct Draft { QJsonObject base; QJsonObject edited; };
+    struct LocalSnapshot {
+        bool isEntity = false;
+        QJsonObject payload;
+        bool hasName = false;
+        QString name;
+        bool hasTimelineId = false;
+        QJsonValue timelineId;
+        bool operator==(const LocalSnapshot& other) const = default;
+    };
     QString key() const;
     QJsonObject current() const;
     QJsonObject controllerResource() const;
-    bool retain(const QJsonObject& edited, const QString& error);
-    bool keepDraft(const QJsonObject& edited, const QJsonObject& base);
+    bool retain(const QJsonObject& edited, const QString& error, bool recordHistory = true);
+    bool keepDraft(const QJsonObject& edited, const QJsonObject& base, bool recordHistory = true);
+    static LocalSnapshot captureLocalSnapshot(const QJsonObject& resource);
+    static QJsonObject applyLocalSnapshot(QJsonObject base, const LocalSnapshot& snapshot);
+    void clearLocalHistory();
+    bool dispatchServiceStoryboardOp(const QString& operation, const QJsonObject& payload);
     bool protectsDraftAssets() const;
     bool requestDraftProtection(const QJsonObject& resource);
     void refreshDraftProtection();
@@ -128,6 +147,7 @@ private:
     QString m_draftLeaseKey;
     QJsonObject m_pendingDraft;
     QJsonObject m_pendingDraftBase;
+    bool m_pendingDraftRecordHistory = true;
     bool m_pendingRegistration = false;
     bool m_pendingSave = false;
     qint64 m_pendingServiceSaveRevision = -1;
@@ -139,6 +159,10 @@ private:
     QJsonObject m_serviceResource;
     QJsonObject m_serviceObservedResource;
     QHash<QString, Draft> m_drafts;
+    std::deque<LocalSnapshot> m_localUndo;
+    std::deque<LocalSnapshot> m_localRedo;
+    QString m_localHistoryKey;
+    QJsonObject m_localHistoryLoaded;
     struct ScriptTextDraft { QString base; QString text; };
     QHash<QString, ScriptTextDraft> m_scriptTextDrafts;
     int m_scriptTextDraftRevision = 0;

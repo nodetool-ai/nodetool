@@ -152,4 +152,11 @@ bool StoryDocumentSource::saveScript(const QJsonObject &script) { // json-bounda
   if (!documents_) { error_ = tr("Connect to a server to save."); emit changed(); return false; }
   return saveDocument(script, {{"document", script.value("document")}});
 }
+void StoryDocumentSource::adoptResult(const QJsonObject &resource) { // json-boundary: saved storyboard/script row
+  if (resource.isEmpty()) { return; }
+  result_ = resource.toVariantMap();
+  error_.clear();
+  note_.clear();
+  emit changed();
+}
 } // namespace nodetool::node_editor

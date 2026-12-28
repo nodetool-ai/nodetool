@@ -84,6 +84,25 @@ target_link_libraries(node_editor_story_document_source_tests PRIVATE node_edito
 add_test(NAME node_editor_story_document_source COMMAND node_editor_story_document_source_tests)
 set_tests_properties(node_editor_story_document_source PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+add_executable(node_editor_storyboard_render_tests StoryboardRenderControllerTest.cpp
+ ../../src/server/StoryboardRenderController.cpp ../../src/server/StoryboardRenderController.h
+ ../../src/server/StoryboardMediaBrowser.cpp ../../src/server/StoryboardMediaBrowser.h
+ ../../src/server/StoryDocumentSource.cpp ../../src/server/StoryDocumentSource.h)
+target_include_directories(node_editor_storyboard_render_tests PRIVATE ../../src)
+target_link_libraries(node_editor_storyboard_render_tests PRIVATE node_editor_host nodetool_documents_fake nodetool_media_library Qt6::Core Qt6::Network Qt6::WebSockets Qt6::Test)
+add_test(NAME node_editor_storyboard_render COMMAND node_editor_storyboard_render_tests)
+set_tests_properties(node_editor_storyboard_render PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+if(TARGET nodetool_entities AND TARGET node_editor_qml)
+    qt_add_executable(node_editor_entities_library_tests EditorEntityLibraryTest.cpp
+     ../../src/entities/EditorEntityLibrary.cpp ../../src/entities/EditorEntityLibrary.h)
+    target_include_directories(node_editor_entities_library_tests PRIVATE ../../src)
+    target_link_libraries(node_editor_entities_library_tests PRIVATE node_editor_host node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_entities nodetool_entitiesplugin nodetool_storyboard nodetool_storyboardplugin nodetool_media_library Qt6::Core Qt6::Quick Qt6::Test)
+    nodetool_use_ui_primitives(node_editor_entities_library_tests)
+    add_test(NAME node_editor_entities_library COMMAND node_editor_entities_library_tests)
+    set_tests_properties(node_editor_entities_library PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+endif()
+
 add_executable(node_editor_account_jobs_rows_tests AccountJobsRowsTest.cpp)
 target_include_directories(node_editor_account_jobs_rows_tests PRIVATE ../../src ../../../account/qt/include)
 target_link_libraries(node_editor_account_jobs_rows_tests PRIVATE nodetool_activity_host nodetool_rows_fake Qt6::Core Qt6::Network Qt6::Test)

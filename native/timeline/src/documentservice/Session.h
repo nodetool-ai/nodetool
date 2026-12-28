@@ -703,10 +703,13 @@ private:
     CommandResult executeCommand(const Root& before, const QJsonObject& request, bool canonical) const {
         const auto name = request.value(u"name").toString();
         if (const auto* board = std::get_if<Storyboard>(&before)) {
-            if (name != u"moveShot") { return {{}, "unknown_command"}; }
-            const auto payload = request.value(u"payload").toObject();
-            if (!Storyboard::validMove(payload)) { return {{}, "invalid_payload"}; }
-            auto next = board->move(payload);
+            if (!Storyboard::hasCommand(name)) { return {{}, "unknown_command"}; }
+            const auto payload = request.value(u"payload");
+            if (!payload.isObject()) { return {{}, "invalid_payload"}; }
+            Storyboard::EditError editError = Storyboard::EditError::None;
+            auto next = board->edit(name, payload.toObject(), request.value(u"mutationId").toString(), 0, &editError);
+            if (editError == Storyboard::EditError::UnknownCommand) { return {{}, "unknown_command"}; }
+            if (editError == Storyboard::EditError::InvalidPayload) { return {{}, "invalid_payload"}; }
             return next ? CommandResult{std::move(*next)} : CommandResult{{}, "edit_refused"};
         }
         if (const auto* doc = std::get_if<Script>(&before)) {

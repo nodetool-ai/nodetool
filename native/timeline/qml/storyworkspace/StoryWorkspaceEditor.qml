@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import NodeTool.Timeline
 import NodeTool.Storyboard
 import NodeTool.UiPrimitives as Ui
+import "../assets/AssetContext.js" as Context
 
 Ui.Surface {
     id: panel
@@ -15,6 +16,7 @@ Ui.Surface {
     property string kind: "scripts"
     property string fixedKind: ""
     property var mediaBrowser: null
+    property QtObject entitySource: null
     // A TimelineFileDrop, or null when the host resolves no dropped files.
     property QtObject fileDrop: null
     // Lists documents for the link dialog without replacing the open document.
@@ -270,6 +272,34 @@ Ui.Surface {
             if (speaker.entityId === id && speaker.name) return speaker.name
         }
         return "Reference " + (index + 1)
+    }
+    function openEntityInEditor(id) {
+        if (!id) return
+        const host = Context.editorFor(panel)
+        if (host && typeof host.openEntityEditor === "function") {
+            host.openEntityEditor(id, true)
+            return
+        }
+        panel.returnId = panel.resource.id
+        panel.returnKind = panel.documentKind
+        panel.kind = "entities"
+        panel.controller.openEntity(id)
+    }
+    function openEntitiesPanelForCreate() {
+        const host = Context.editorFor(panel)
+        if (host && host.dockCanvas) {
+            host.dockCanvas.revealPanel("entities")
+            const entPanel = Context.itemNamed(host, "timelineEntitiesPanel")
+            if (entPanel && typeof entPanel.startCreate === "function") {
+                entPanel.startCreate()
+            }
+        }
+    }
+    function placeShotAtPlayhead(shotId) {
+        if (!shotId || !panel.controller || !panel.controller.result) return false
+        const host = Context.editorFor(panel)
+        const startMs = host && host.clock ? Number(host.clock.time) || 0 : 0
+        return shotPlacer.placeShot(panel.controller.result, shotId, startMs)
     }
 
     function dateGroup(value) {
@@ -609,12 +639,16 @@ Ui.Surface {
             controller: panel.controller
             renders: shotRenders
             mediaBrowser: panel.mediaBrowser
+            entitySource: panel.entitySource
             clipPlayer: shotClipPlayer
+            placeable: !!panel.controller.timeline
             resolvesDroppedFiles: !!panel.fileDrop
             onDroppedFileResolveRequested: (shotId, kind, dragText, urls) => panel.fileDrop.resolveFile(shotId, dragText, urls, panel.controller.timeline ? panel.controller.timeline.projectId : "")
             onEditShotRequested: id => panel.selectedShotId = id
-            onEntityRequested: id => { panel.returnId = panel.resource.id; panel.returnKind = panel.documentKind; panel.kind = "entities"; panel.controller.openEntity(id) }
+            onEntityRequested: id => panel.openEntityInEditor(id)
+            onCreateEntityRequested: panel.openEntitiesPanelForCreate()
             onScriptRequested: id => panel.openResource(id, "scripts")
+            onPlaceShotRequested: shotId => panel.placeShotAtPlayhead(shotId)
         }
         ScrollView {
             id: scroll
@@ -1088,6 +1122,12 @@ Ui.Surface {
             }
         }
     }
+    ProductionReview {
+        id: shotPlacer
+        objectName: "storyWorkspaceShotPlacer"
+        timeline: panel.controller.timeline
+        onChanged: if (error !== "") storyboardBoard.dropError = error
+    }
     ShotWorkflow {
         id: shotRenders
         objectName: "shotRenders"
@@ -1104,12 +1144,14 @@ Ui.Surface {
             workspace: panel.workspace
             controller: panel.controller
             mediaBrowser: panel.mediaBrowser
+            entitySource: panel.entitySource
             clipPlayer: shotClipPlayer
             renders: shotRenders
             shotId: panel.selectedShotId
             Component.onCompleted: forceActiveFocus()
             onCloseRequested: panel.selectedShotId = ""
             onShotChangeRequested: id => panel.selectedShotId = id
+            onCreateEntityRequested: panel.openEntitiesPanelForCreate()
             onScriptRequested: (scriptId, lineId) => { if (scriptId !== "") panel.openResource(scriptId, "scripts") }
         }
     }

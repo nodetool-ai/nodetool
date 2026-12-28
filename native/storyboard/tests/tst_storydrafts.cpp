@@ -74,6 +74,48 @@ public:
 signals:
     void stateChanged();
 };
+
+class FakeEntitySourceObj : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool configured READ configured CONSTANT)
+    Q_PROPERTY(QVariantList entities READ entities NOTIFY entitiesChanged)
+    Q_PROPERTY(QVariantMap imageUrls READ imageUrls CONSTANT)
+    Q_PROPERTY(QVariantList images READ images CONSTANT)
+    Q_PROPERTY(bool loading READ loading CONSTANT)
+    Q_PROPERTY(bool imagesLoading READ imagesLoading CONSTANT)
+    Q_PROPERTY(bool saving READ saving CONSTANT)
+    Q_PROPERTY(QString error READ error CONSTANT)
+    Q_PROPERTY(QString saveError READ saveError CONSTANT)
+public:
+    QVariantList rows{
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("ent-elena")},
+                    {QStringLiteral("name"), QStringLiteral("Elena")},
+                    {QStringLiteral("kind"), QStringLiteral("character")},
+                    {QStringLiteral("descriptor"), QStringLiteral("Botanist in spacesuit")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("ent-dome")},
+                    {QStringLiteral("name"), QStringLiteral("Mars Dome")},
+                    {QStringLiteral("kind"), QStringLiteral("location")},
+                    {QStringLiteral("descriptor"), QStringLiteral("Glass greenhouse")}},
+    };
+    bool configured() const { return true; }
+    QVariantList entities() const { return rows; }
+    QVariantMap imageUrls() const { return {}; }
+    QVariantList images() const { return {}; }
+    bool loading() const { return false; }
+    bool imagesLoading() const { return false; }
+    bool saving() const { return false; }
+    QString error() const { return {}; }
+    QString saveError() const { return {}; }
+    Q_INVOKABLE void ensureLoaded() {}
+    Q_INVOKABLE void reload() {}
+    Q_INVOKABLE void loadImages() {}
+    Q_INVOKABLE void save(const QVariantMap&) {}
+signals:
+    void entitiesChanged();
+    void imagesChanged();
+    void imageUrlsChanged();
+    void saved(const QVariantMap& entity);
+};
 }
 class StoryDraftTest : public QObject {
     Q_OBJECT
@@ -338,6 +380,229 @@ private slots:
         const auto edited = patchShot(source, shotId, "action", "Updated");
         QVERIFY2(edited.ok(), qPrintable(edited.error));
         QCOMPARE(edited.resource.value("document").toObject().value("extensionId").toInteger(), exact);
+    }
+    void storyboardBoardLocalUndoRedoAndReadOnlyGating() {
+        QQmlEngine engine;
+        FakeStoryController controller(board());
+        StoryWorkspace workspace;
+        workspace.setController(&controller);
+        FakeStoryRenders renders;
+        FakeStoryMediaBrowser browser;
+
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import NodeTool.Storyboard
+            StoryboardBoard { width: 900; height: 700 }
+        )", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> instance(component.createWithInitialProperties({
+            {QStringLiteral("workspace"), QVariant::fromValue(&workspace)},
+            {QStringLiteral("controller"), QVariant::fromValue(&controller)},
+            {QStringLiteral("renders"), QVariant::fromValue(&renders)},
+            {QStringLiteral("mediaBrowser"), QVariant::fromValue(&browser)},
+        }));
+        QVERIFY2(instance != nullptr, qPrintable(component.errorString()));
+
+        // Undo/Redo buttons are visible in standard local/server mode (gated only by !readOnly).
+        auto* undoBtn = instance->findChild<QQuickItem*>(QStringLiteral("storyboardUndo"));
+        auto* redoBtn = instance->findChild<QQuickItem*>(QStringLiteral("storyboardRedo"));
+        auto* addBtn = instance->findChild<QQuickItem*>(QStringLiteral("storyboardAddShot"));
+        QVERIFY(undoBtn != nullptr);
+        QVERIFY(redoBtn != nullptr);
+        QVERIFY(addBtn != nullptr);
+        QVERIFY(undoBtn->isVisible());
+        QVERIFY(redoBtn->isVisible());
+        QVERIFY(addBtn->isVisible());
+        QVERIFY(!undoBtn->isEnabled());
+        QVERIFY(!redoBtn->isEnabled());
+
+        // Add shot -> saves immediately and enables local undo.
+        QVERIFY(QMetaObject::invokeMethod(instance.get(), "addShot", Q_ARG(QVariant, QString{})));
+        QCOMPARE(controller.saveCount, 1);
+        QCOMPARE(QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject().value(u"shots").toArray().size(), 2);
+        QVERIFY(workspace.canUndo());
+        QVERIFY(!workspace.canRedo());
+        QVERIFY(undoBtn->isEnabled());
+        QVERIFY(!redoBtn->isEnabled());
+
+        // Undo via StoryboardBoard.undoEdit() restores 1 shot and saves.
+        QVERIFY(QMetaObject::invokeMethod(instance.get(), "undoEdit"));
+        QCOMPARE(controller.saveCount, 2);
+        QCOMPARE(QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject().value(u"shots").toArray().size(), 1);
+        QVERIFY(!workspace.canUndo());
+        QVERIFY(workspace.canRedo());
+        QVERIFY(!undoBtn->isEnabled());
+        QVERIFY(redoBtn->isEnabled());
+
+        // Redo via StoryboardBoard.redoEdit() restores 2 shots and saves.
+        QVERIFY(QMetaObject::invokeMethod(instance.get(), "redoEdit"));
+        QCOMPARE(controller.saveCount, 3);
+        QCOMPARE(QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject().value(u"shots").toArray().size(), 2);
+        QVERIFY(workspace.canUndo());
+        QVERIFY(!workspace.canRedo());
+
+        // readOnly: true hides local editing and undo/redo buttons.
+        instance->setProperty("readOnly", true);
+        QVERIFY(!undoBtn->isVisible());
+        QVERIFY(!redoBtn->isVisible());
+        QVERIFY(!addBtn->isVisible());
+    }
+    void storyboardBoardViewModeSwitcher() {
+        QQmlEngine engine;
+        FakeStoryController controller(board());
+        StoryWorkspace workspace;
+        workspace.setController(&controller);
+        FakeStoryRenders renders;
+        FakeStoryMediaBrowser browser;
+
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import NodeTool.Storyboard
+            StoryboardBoard { width: 960; height: 720 }
+        )", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> instance(component.createWithInitialProperties({
+            {QStringLiteral("workspace"), QVariant::fromValue(&workspace)},
+            {QStringLiteral("controller"), QVariant::fromValue(&controller)},
+            {QStringLiteral("renders"), QVariant::fromValue(&renders)},
+            {QStringLiteral("mediaBrowser"), QVariant::fromValue(&browser)},
+        }));
+        QVERIFY2(instance != nullptr, qPrintable(component.errorString()));
+
+        auto* viewSwitcher = instance->findChild<QQuickItem*>(QStringLiteral("storyboardViewMode"));
+        QVERIFY(viewSwitcher != nullptr);
+        QCOMPARE(instance->property("viewMode").toString(), QStringLiteral("board"));
+
+        for (const auto& pair : QList<QPair<QString, QString>>{
+                 {QStringLiteral("beats"), QStringLiteral("storyboardBeatSheetLoader")},
+                 {QStringLiteral("text"), QStringLiteral("storyboardTextViewLoader")},
+                 {QStringLiteral("preview"), QStringLiteral("storyboardCutPreviewLoader")},
+             }) {
+            instance->setProperty("viewMode", pair.first);
+            QCoreApplication::processEvents();
+            auto* loader = instance->findChild<QObject*>(pair.second);
+            QVERIFY2(loader != nullptr, qPrintable(pair.second));
+            QVERIFY2(loader->property("active").toBool(), qPrintable(pair.second));
+            QVERIFY2(loader->property("item").value<QObject*>() != nullptr, qPrintable(pair.second));
+        }
+
+        instance->setProperty("viewMode", QStringLiteral("board"));
+        QCoreApplication::processEvents();
+        auto* scroll = instance->findChild<QQuickItem*>(QStringLiteral("storyboardScroll"));
+        QVERIFY(scroll != nullptr);
+        QVERIFY(scroll->isVisible());
+    }
+    void boardCastManagementAndShotEntityAutoJoin() {
+        QQmlEngine engine;
+        FakeStoryController controller(board());
+        StoryWorkspace workspace;
+        workspace.setController(&controller);
+        FakeStoryRenders renders;
+        FakeStoryMediaBrowser browser;
+        FakeEntitySourceObj entitySource;
+
+        // 1. Board cast toggle attaches & removes entityIds via StoryboardBoard.
+        QQmlComponent boardComp(&engine);
+        boardComp.setData(R"(
+            import QtQuick
+            import NodeTool.Storyboard
+            StoryboardBoard { width: 960; height: 720 }
+        )", QUrl());
+        QVERIFY2(boardComp.isReady(), qPrintable(boardComp.errorString()));
+        QScopedPointer<QObject> boardInst(boardComp.createWithInitialProperties({
+            {QStringLiteral("workspace"), QVariant::fromValue(&workspace)},
+            {QStringLiteral("controller"), QVariant::fromValue(&controller)},
+            {QStringLiteral("renders"), QVariant::fromValue(&renders)},
+            {QStringLiteral("mediaBrowser"), QVariant::fromValue(&browser)},
+            {QStringLiteral("entitySource"), QVariant::fromValue(&entitySource)},
+        }));
+        QVERIFY2(boardInst != nullptr, qPrintable(boardComp.errorString()));
+        QVERIFY(boardInst->findChild<QQuickItem*>(QStringLiteral("storyboardManageCast")) != nullptr);
+
+        const int initialBoardCount = QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject().value(u"entityIds").toArray().size();
+        QVERIFY(QMetaObject::invokeMethod(boardInst.get(), "toggleBoardEntity", Q_ARG(QVariant, QStringLiteral("ent-elena"))));
+        auto boardIds = QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject().value(u"entityIds").toArray();
+        QCOMPARE(boardIds.size(), initialBoardCount + 1);
+        QVERIFY(boardIds.contains(QStringLiteral("ent-elena")));
+
+        // 2. ShotEditor picking a non-board entity automatically joins it to board.entityIds AND shot.entity_ids.
+        QQmlComponent shotComp(&engine);
+        shotComp.setData(R"(
+            import QtQuick
+            import NodeTool.Storyboard
+            ShotEditor { width: 960; height: 720 }
+        )", QUrl());
+        QVERIFY2(shotComp.isReady(), qPrintable(shotComp.errorString()));
+        QScopedPointer<QObject> shotInst(shotComp.createWithInitialProperties({
+            {QStringLiteral("workspace"), QVariant::fromValue(&workspace)},
+            {QStringLiteral("controller"), QVariant::fromValue(&controller)},
+            {QStringLiteral("renders"), QVariant::fromValue(&renders)},
+            {QStringLiteral("mediaBrowser"), QVariant::fromValue(&browser)},
+            {QStringLiteral("entitySource"), QVariant::fromValue(&entitySource)},
+            {QStringLiteral("shotId"), shotId},
+        }));
+        QVERIFY2(shotInst != nullptr, qPrintable(shotComp.errorString()));
+        auto* chooseBtn = shotInst->findChild<QQuickItem*>(QStringLiteral("shotChooseEntities"));
+        QVERIFY(chooseBtn != nullptr);
+        QVERIFY(chooseBtn->isEnabled());
+
+        QVERIFY(QMetaObject::invokeMethod(shotInst.get(), "attachEntity", Q_ARG(QVariant, QStringLiteral("ent-dome"))));
+        const auto doc = QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject();
+        const auto updatedBoardIds = doc.value(u"entityIds").toArray();
+        QCOMPARE(updatedBoardIds.size(), initialBoardCount + 2);
+        QVERIFY(updatedBoardIds.contains(QStringLiteral("ent-dome")));
+        const auto shotEntityIds = doc.value(u"shots").toArray().at(0).toObject().value(u"entity_ids").toArray();
+        QVERIFY(shotEntityIds.contains(QStringLiteral("ent-dome")));
+    }
+    void entityMentionPopupFiltersAndInserts() {
+        QQmlEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import NodeTool.UiPrimitives as Ui
+            import NodeTool.Storyboard
+            Item {
+                width: 600; height: 400
+                property string pickedId: ""
+                property string pickedText: ""
+                Ui.TextArea {
+                    id: area
+                    width: 400; height: 100
+                    value: "Close-up of @el"
+                }
+                EntityMentionPopup {
+                    id: pop
+                    objectName: "testMentionPopup"
+                    targetArea: area
+                    entitiesJson: JSON.stringify([
+                        { id: "ent-elena", name: "Elena", kind: "character", descriptor: "Botanist" },
+                        { id: "ent-dome", name: "Mars Dome", kind: "location", descriptor: "Greenhouse" }
+                    ])
+                    onMentionSelected: (entityId, entityName, updatedText, newCursorPosition) => {
+                        pickedId = entityId
+                        pickedText = updatedText
+                    }
+                }
+                function triggerAndAccept() {
+                    area.text = "Close-up of @el"
+                    area.cursorPosition = area.text.length
+                    pop.triggerStart = 12
+                    pop.triggerEnd = 15
+                    pop.rebuildMatches("el")
+                    return pop.matchCount === 1 && pop.acceptIndex(0)
+                }
+            }
+        )", QUrl());
+        QVERIFY2(comp.isReady(), qPrintable(comp.errorString()));
+        QScopedPointer<QObject> inst(comp.create());
+        QVERIFY2(inst != nullptr, qPrintable(comp.errorString()));
+        QVariant ok;
+        QVERIFY(QMetaObject::invokeMethod(inst.get(), "triggerAndAccept", Q_RETURN_ARG(QVariant, ok)));
+        QVERIFY(ok.toBool());
+        QCOMPARE(inst->property("pickedId").toString(), QStringLiteral("ent-elena"));
+        QCOMPARE(inst->property("pickedText").toString(), QStringLiteral("Close-up of @Elena "));
     }
 };
 QTEST_MAIN(StoryDraftTest)

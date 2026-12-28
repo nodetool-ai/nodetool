@@ -11,6 +11,8 @@
 #include <QWebSocket>
 #include <QWebSocketServer>
 #include <QHostAddress>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QSemaphore>
 #include <QScopeGuard>
 #include <QtTest>
@@ -499,6 +501,272 @@ private slots:
         QCOMPARE(searchCalls, 0);
         QVERIFY(fetchedIds.contains("cast-hero"));
         QVERIFY2(sentPrompt.contains("entity://cast-hero"), qPrintable(sentPrompt));
+    }
+    void renderAppliesResolutionAndReferenceOverrides() {
+        QTemporaryDir folder; QVERIFY(folder.isValid());
+        QWebSocketServer server("options test", QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        TimelineModel model; model.setTimeline(timeline());
+        ShotWorkflow workflow(m_testCache.root()); workflow.setTimeline(&model);
+        workflow.m_target = nt::server::SaveTarget{QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), {}, "sequence", folder.path(), {}};
+
+        auto snapshot = board();
+        auto doc = snapshot.value("document").toObject();
+        auto shots = doc.value("shots").toArray();
+        auto shot = shots.at(0).toObject();
+        shot.insert("render_mode", "keyframe"); // No keyframe attached yet!
+        shots[0] = shot;
+        doc.insert("shots", shots);
+        snapshot.insert("document", doc);
+
+        int writes = 0;
+        workflow.setCall([&](bool write, const QString& name, const QJsonObject& input) {
+            if (!write && name == "storyboards.get") { return nt::server::RpcResult{snapshot, {}}; }
+            if (!write && name == "assets.get") { return nt::server::RpcResult{QJsonObject{{"id", input.value("id")}, {"duration", 3}}, {}}; }
+            if (write && name == "storyboards.update") {
+                ++writes;
+                auto response = snapshot;
+                response.insert("document", input.value("document"));
+                response.insert("updatedAt", "v" + QString::number(writes + 1));
+                snapshot = response;
+                return nt::server::RpcResult{response, {}};
+            }
+            return nt::server::RpcResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
+        });
+
+        QList<QJsonObject> sentRequests;
+        connect(&server, &QWebSocketServer::newConnection, &workflow, [&] {
+            auto* peer = server.nextPendingConnection(); peer->setParent(&server);
+            connect(peer, &QWebSocket::textMessageReceived, &workflow, [&, peer](const QString& text) {
+                const auto frame = QJsonDocument::fromJson(text.toUtf8()).object();
+                if (frame.value("command") == "set_mode") { peer->sendTextMessage("{\"message\":\"Mode set to text\"}"); }
+                else if (frame.value("command") == "generate_media") {
+                    sentRequests.append(frame.value("data").toObject());
+                    peer->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                        {"type", "rpc_response"}, {"request_id", frame.value("request_id")},
+                        {"result", QJsonObject{{"asset_ids", QJsonArray{"clip-" + QString::number(sentRequests.size())}}}}
+                    }).toJson(QJsonDocument::Compact)));
+                }
+            });
+        });
+
+        // 1. Prompt-only override on a keyframe shot without a still + 720p resolution.
+        QJsonObject modelWithTransient{{"id", "vid-model"}, {"provider", "provider"},
+            {"supported_tasks", QJsonArray{"text_to_video", "image_to_video", "reference_to_video"}},
+            {"resolution", "720p"}, {"inputOverride", QJsonObject{{"mode", "none"}}}};
+        workflow.render(snapshot, "shot", "video", modelWithTransient);
+        QTRY_COMPARE_WITH_TIMEOUT(workflow.state(), QString("completed"), 10000);
+        QTRY_VERIFY(!workflow.busy());
+        QCOMPARE(sentRequests.size(), 1);
+        QCOMPARE(sentRequests.at(0).value("resolution").toString(), QString("720p"));
+        QVERIFY(!sentRequests.at(0).contains("source_asset_id"));
+        QVERIFY(!sentRequests.at(0).contains("reference_images"));
+        const auto savedClipModel = snapshot.value("document").toObject().value("shots").toArray().at(0).toObject().value("clip_model").toObject();
+        QVERIFY(!savedClipModel.contains("resolution"));
+        QVERIFY(!savedClipModel.contains("inputOverride"));
+
+        // 2. Explicit reference override via 5th options argument with 480p resolution.
+        QJsonObject cleanModel{{"id", "vid-model"}, {"provider", "provider"},
+            {"supported_tasks", QJsonArray{"text_to_video", "reference_to_video"}}};
+        QJsonObject refOptions{{"resolution", "480p"},
+            {"inputOverride", QJsonObject{{"mode", "references"}, {"assetIds", QJsonArray{"ref-a", "ref-b"}}}}};
+        workflow.render(snapshot, "shot", "video", cleanModel, refOptions);
+        QTRY_COMPARE_WITH_TIMEOUT(workflow.state(), QString("completed"), 10000);
+        QTRY_VERIFY(!workflow.busy());
+        QCOMPARE(sentRequests.size(), 2);
+        QCOMPARE(sentRequests.at(1).value("resolution").toString(), QString("480p"));
+        QCOMPARE(sentRequests.at(1).value("capability").toString(), QString("reference_to_video"));
+        QCOMPARE(sentRequests.at(1).value("reference_images").toArray().size(), 2);
+
+        // 3. Incompatible model fails cleanly before opening generation.
+        QJsonObject textOnlyModel{{"id", "text-only"}, {"provider", "provider"},
+            {"supported_tasks", QJsonArray{"text_to_video"}}};
+        workflow.render(snapshot, "shot", "video", textOnlyModel, refOptions);
+        QCOMPARE(workflow.state(), QString("failed"));
+        QVERIFY2(workflow.error().contains("reference_to_video"), qPrintable(workflow.error()));
+        QCOMPARE(sentRequests.size(), 2);
+    }
+    void concurrentBatchRenderingRespectsMaxConcurrencyAndSavesAll() {
+        QTemporaryDir folder; QVERIFY(folder.isValid());
+        QWebSocketServer server("batch test", QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        TimelineModel model; model.setTimeline(timeline());
+        ShotWorkflow workflow(m_testCache.root()); workflow.setTimeline(&model);
+        workflow.m_target = nt::server::SaveTarget{QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), {}, "sequence", folder.path(), {}};
+        workflow.setMaxConcurrency(3);
+        QCOMPARE(workflow.maxConcurrency(), 3);
+
+        QJsonArray shots;
+        QStringList shotIds;
+        for (int i = 1; i <= 5; ++i) {
+            const QString sid = QString("shot-%1").arg(i);
+            shotIds.append(sid);
+            shots.append(QJsonObject{{"type", "shot"}, {"id", sid}, {"index", i - 1}, {"action", QString("Scene action %1").arg(i)}, {"render_mode", "direct"}});
+        }
+        QJsonObject stored{{"id", "board"}, {"updatedAt", "v1"}, {"document", QJsonObject{{"aspectRatio", "16:9"}, {"shots", shots}}}};
+        QMutex storeMutex;
+        int updateCalls = 0;
+        workflow.setCall([&](bool write, const QString& name, const QJsonObject& input) {
+            QMutexLocker lock(&storeMutex);
+            if (!write && name == "storyboards.get") { return nt::server::RpcResult{stored, {}}; }
+            if (!write && name == "assets.get") { return nt::server::RpcResult{QJsonObject{{"id", input.value("id")}}, {}}; }
+            if (write && name == "storyboards.update") {
+                if (input.value("baseUpdatedAt").toString() != stored.value("updatedAt").toString()) {
+                    return nt::server::RpcResult{{}, {"CAS conflict", "CONFLICT", {}, 409}};
+                }
+                ++updateCalls;
+                stored.insert("document", input.value("document"));
+                stored.insert("updatedAt", "v" + QString::number(updateCalls + 1));
+                return nt::server::RpcResult{stored, {}};
+            }
+            return nt::server::RpcResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
+        });
+
+        QPointer<QWebSocket> activePeer;
+        QStringList pendingRequestIds;
+        int maxObservedInFlight = 0;
+        connect(&server, &QWebSocketServer::newConnection, &workflow, [&] {
+            auto* peer = server.nextPendingConnection(); peer->setParent(&server);
+            activePeer = peer;
+            connect(peer, &QWebSocket::textMessageReceived, &workflow, [&, peer](const QString& text) {
+                const auto frame = QJsonDocument::fromJson(text.toUtf8()).object();
+                if (frame.value("command") == "set_mode") { peer->sendTextMessage("{\"message\":\"Mode set to text\"}"); }
+                else if (frame.value("command") == "generate_media") {
+                    pendingRequestIds.append(frame.value("request_id").toString());
+                    maxObservedInFlight = std::max(maxObservedInFlight, static_cast<int>(pendingRequestIds.size()));
+                }
+            });
+        });
+
+        QSignalSpy completedSpy(&workflow, &ShotWorkflow::shotRenderCompleted);
+        workflow.renderBatch(stored, shotIds, "image", {{"id", "img-model"}, {"provider", "provider"}});
+        QTRY_COMPARE_WITH_TIMEOUT(pendingRequestIds.size(), 3, 10000);
+        QCOMPARE(maxObservedInFlight, 3);
+        QCOMPARE(workflow.activeRenderCount(), 3);
+        QCOMPARE(workflow.queuedRenderCount(), 2);
+        QVERIFY(workflow.isShotRendering("shot-1"));
+        QVERIFY(workflow.isShotRendering("shot-5"));
+
+        // Complete the first 3 in reverse order to exercise concurrent completions + serialized CAS saves.
+        int assetSeq = 0;
+        const auto completeOne = [&](const QString& reqId) {
+            QVERIFY(activePeer);
+            ++assetSeq;
+            activePeer->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                {"type", "rpc_response"}, {"request_id", reqId},
+                {"result", QJsonObject{{"asset_ids", QJsonArray{QString("img-%1").arg(assetSeq)}}}}
+            }).toJson(QJsonDocument::Compact)));
+        };
+        const QStringList firstWave = pendingRequestIds;
+        pendingRequestIds.clear();
+        for (qsizetype i = firstWave.size() - 1; i >= 0; --i) { completeOne(firstWave.at(i)); }
+
+        // Remaining 2 shots immediately enter the freed concurrency slots.
+        QTRY_COMPARE_WITH_TIMEOUT(pendingRequestIds.size(), 2, 10000);
+        const QStringList secondWave = pendingRequestIds;
+        pendingRequestIds.clear();
+        for (const auto& reqId : secondWave) { completeOne(reqId); }
+
+        QTRY_COMPARE_WITH_TIMEOUT(workflow.state(), QString("completed"), 10000);
+        QTRY_VERIFY(!workflow.busy());
+        QCOMPARE(completedSpy.count(), 5);
+        QCOMPARE(updateCalls, 5);
+        QCOMPARE(maxObservedInFlight, 3);
+        const auto finalShots = stored.value("document").toObject().value("shots").toArray();
+        QCOMPARE(finalShots.size(), 5);
+        for (const auto& val : finalShots) {
+            QCOMPARE(val.toObject().value("keyframe_versions").toArray().size(), 1);
+        }
+    }
+    void cancelShotRenderCancelsSingleShotAndContinuesBatch() {
+        QTemporaryDir folder; QVERIFY(folder.isValid());
+        QWebSocketServer server("cancel-shot test", QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        TimelineModel model; model.setTimeline(timeline());
+        ShotWorkflow workflow(m_testCache.root()); workflow.setTimeline(&model);
+        workflow.m_target = nt::server::SaveTarget{QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), {}, "sequence", folder.path(), {}};
+        workflow.setMaxConcurrency(2);
+
+        QJsonArray shots;
+        QStringList shotIds;
+        for (int i = 1; i <= 4; ++i) {
+            const QString sid = QString("shot-%1").arg(i);
+            shotIds.append(sid);
+            shots.append(QJsonObject{{"type", "shot"}, {"id", sid}, {"index", i - 1}, {"action", QString("Shot %1 action").arg(i)}, {"render_mode", "direct"}});
+        }
+        QJsonObject stored{{"id", "board"}, {"updatedAt", "v1"}, {"document", QJsonObject{{"aspectRatio", "16:9"}, {"shots", shots}}}};
+        QMutex storeMutex;
+        int updateCalls = 0;
+        workflow.setCall([&](bool write, const QString& name, const QJsonObject& input) {
+            QMutexLocker lock(&storeMutex);
+            if (!write && name == "storyboards.get") { return nt::server::RpcResult{stored, {}}; }
+            if (!write && name == "assets.get") { return nt::server::RpcResult{QJsonObject{{"id", input.value("id")}}, {}}; }
+            if (write && name == "storyboards.update") {
+                ++updateCalls;
+                stored.insert("document", input.value("document"));
+                stored.insert("updatedAt", "v" + QString::number(updateCalls + 1));
+                return nt::server::RpcResult{stored, {}};
+            }
+            return nt::server::RpcResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
+        });
+
+        QPointer<QWebSocket> activePeer;
+        QHash<QString, QString> promptToReqId;
+        QStringList cancelledReqIds;
+        connect(&server, &QWebSocketServer::newConnection, &workflow, [&] {
+            auto* peer = server.nextPendingConnection(); peer->setParent(&server);
+            activePeer = peer;
+            connect(peer, &QWebSocket::textMessageReceived, &workflow, [&, peer](const QString& text) {
+                const auto frame = QJsonDocument::fromJson(text.toUtf8()).object();
+                if (frame.value("command") == "set_mode") { peer->sendTextMessage("{\"message\":\"Mode set to text\"}"); }
+                else if (frame.value("command") == "generate_media") {
+                    promptToReqId.insert(frame.value("data").toObject().value("prompt").toString(), frame.value("request_id").toString());
+                } else if (frame.value("command") == "cancel_generation") {
+                    for (const auto& req : frame.value("data").toObject().value("request_ids").toArray()) {
+                        cancelledReqIds.append(req.toString());
+                    }
+                }
+            });
+        });
+
+        QSignalSpy cancelSpy(&workflow, &ShotWorkflow::shotRenderCancelled);
+        QSignalSpy completeSpy(&workflow, &ShotWorkflow::shotRenderCompleted);
+        workflow.renderBatch(stored, shotIds, "image", {{"id", "img-model"}, {"provider", "provider"}});
+        QTRY_COMPARE_WITH_TIMEOUT(promptToReqId.size(), 2, 10000);
+        QCOMPARE(workflow.queuedRenderCount(), 2);
+
+        // Cancel a queued shot (shot-4).
+        QVERIFY(workflow.cancelShotRender("shot-4"));
+        QVERIFY(!workflow.isShotRendering("shot-4"));
+        QCOMPARE(workflow.queuedRenderCount(), 1);
+        QCOMPARE(cancelSpy.count(), 1);
+        QCOMPARE(cancelSpy.at(0).at(0).toString(), QString("shot-4"));
+
+        // Cancel an active shot (shot-1): sends cancel_generation and promotes shot-3!
+        const QString shot1ReqId = promptToReqId.value("Shot 1 action");
+        QVERIFY(!shot1ReqId.isEmpty());
+        QVERIFY(workflow.cancelShotRender("shot-1"));
+        QVERIFY(!workflow.isShotRendering("shot-1"));
+        QTRY_VERIFY_WITH_TIMEOUT(cancelledReqIds.contains(shot1ReqId), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(promptToReqId.contains("Shot 3 action"), 10000);
+
+        // Complete shot-2 and shot-3.
+        for (const QString& prompt : {QString("Shot 2 action"), QString("Shot 3 action")}) {
+            activePeer->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                {"type", "rpc_response"}, {"request_id", promptToReqId.value(prompt)},
+                {"result", QJsonObject{{"asset_ids", QJsonArray{"asset-" + prompt.mid(5, 1)}}}}
+            }).toJson(QJsonDocument::Compact)));
+        }
+
+        QTRY_COMPARE_WITH_TIMEOUT(workflow.state(), QString("completed"), 10000);
+        QTRY_VERIFY(!workflow.busy());
+        QCOMPARE(completeSpy.count(), 2);
+        QCOMPARE(updateCalls, 2);
+        const auto finalShots = stored.value("document").toObject().value("shots").toArray();
+        QCOMPARE(finalShots.at(0).toObject().value("keyframe_versions").toArray().size(), 0); // shot-1 cancelled
+        QCOMPARE(finalShots.at(1).toObject().value("keyframe_versions").toArray().size(), 1); // shot-2 completed
+        QCOMPARE(finalShots.at(2).toObject().value("keyframe_versions").toArray().size(), 1); // shot-3 completed
+        QCOMPARE(finalShots.at(3).toObject().value("keyframe_versions").toArray().size(), 0); // shot-4 cancelled
     }
 };
 QTEST_GUILESS_MAIN(ShotWorkflowTest)

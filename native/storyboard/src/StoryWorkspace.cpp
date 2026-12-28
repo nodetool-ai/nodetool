@@ -2,14 +2,128 @@
 #include "StoryDrafts.h"
 #include "documentservice/DocumentServiceClient.h"
 #include "documentservice/SharedDocumentLauncher.h"
+#include "storyboard/storyboard_core.h"
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <QMetaType>
 #include <QSet>
 #include <QUuid>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <string>
 #include <utility>
 
 namespace {
+constexpr std::size_t kMaxLocalHistory = 64;
+
+using nodetool::document_cores::savejson::Ordered;
+using nodetool::document_cores::storyboard::StoryboardDocumentCore;
+
+Ordered toOrdered(const QJsonValue& value) {
+    switch (value.type()) {
+    case QJsonValue::Null:
+    case QJsonValue::Undefined:
+        return nullptr;
+    case QJsonValue::Bool:
+        return value.toBool();
+    case QJsonValue::Double: {
+        const QVariant var = value.toVariant();
+        if (var.metaType().id() == QMetaType::LongLong || var.metaType().id() == QMetaType::Int) {
+            return static_cast<std::int64_t>(value.toInteger());
+        }
+        if (var.metaType().id() == QMetaType::ULongLong || var.metaType().id() == QMetaType::UInt) {
+            const qulonglong u = var.toULongLong();
+            if (u <= static_cast<qulonglong>(std::numeric_limits<std::int64_t>::max())) {
+                return static_cast<std::int64_t>(u);
+            }
+            return static_cast<std::uint64_t>(u);
+        }
+        const double d = value.toDouble();
+        if (!std::isfinite(d)) { return nullptr; }
+        if (std::trunc(d) == d && d >= -9007199254740991.0 && d <= 9007199254740991.0) {
+            return static_cast<std::int64_t>(d);
+        }
+        return d;
+    }
+    case QJsonValue::String:
+        return value.toString().toStdString();
+    case QJsonValue::Array: {
+        Ordered arr = Ordered::array();
+        for (const auto& entry : value.toArray()) { arr.push_back(toOrdered(entry)); }
+        return arr;
+    }
+    case QJsonValue::Object: {
+        Ordered obj = Ordered::object();
+        const auto source = value.toObject();
+        for (auto it = source.constBegin(); it != source.constEnd(); ++it) {
+            if (it.value().isUndefined()) { continue; }
+            obj[it.key().toStdString()] = toOrdered(it.value());
+        }
+        return obj;
+    }
+    }
+    return nullptr;
+}
+
+QJsonValue fromOrdered(const Ordered& value) {
+    if (value.is_null()) { return QJsonValue::Null; }
+    if (value.is_boolean()) { return QJsonValue(value.get<bool>()); }
+    if (value.is_number_integer()) { return QJsonValue(static_cast<qint64>(value.get<std::int64_t>())); }
+    if (value.is_number_unsigned()) {
+        const auto u = value.get<std::uint64_t>();
+        if (u <= static_cast<std::uint64_t>(std::numeric_limits<qint64>::max())) {
+            return QJsonValue(static_cast<qint64>(u));
+        }
+        return QJsonValue(static_cast<double>(u));
+    }
+    if (value.is_number_float()) { return QJsonValue(value.get<double>()); }
+    if (value.is_string()) { return QJsonValue(QString::fromStdString(value.get<std::string>())); }
+    if (value.is_array()) {
+        QJsonArray arr;
+        for (const auto& entry : value) { arr.append(fromOrdered(entry)); }
+        return arr;
+    }
+    if (value.is_object()) {
+        QJsonObject obj;
+        for (const auto& [k, v] : value.items()) { obj.insert(QString::fromStdString(k), fromOrdered(v)); }
+        return obj;
+    }
+    return QJsonValue::Null;
+}
+
+std::string dumpExactJson(const Ordered& value) {
+    return value.dump(-1, ' ', false, Ordered::error_handler_t::replace);
+}
+
+bool applyStoryboardDelta(QJsonObject& resource, const QJsonObject& frame) {
+    if (frame.value(u"kind").toString() != u"storyboard" ||
+        !resource.value(u"document").toObject().value(u"shots").isArray()) {
+        return false;
+    }
+    QJsonObject delta = frame;
+    if (delta.value(u"shots").isObject()) {
+        auto shotsDelta = delta.value(u"shots").toObject();
+        const auto orderVal = shotsDelta.value(u"order");
+        if (!shotsDelta.contains(u"orderIds") && orderVal.isArray()) {
+            const auto orderArr = orderVal.toArray();
+            if (!orderArr.isEmpty() && orderArr.first().isString()) {
+                shotsDelta.insert(u"orderIds", orderArr);
+                shotsDelta.remove(u"order");
+                delta.insert(u"shots", shotsDelta);
+            }
+        }
+    }
+    StoryboardDocumentCore core;
+    const auto initRes = core.init(dumpExactJson(toOrdered(resource)));
+    if (!initRes.ok) { return false; }
+    const auto res = core.applyDelta(dumpExactJson(toOrdered(delta)));
+    if (!res.ok) { return false; }
+    resource = fromOrdered(res.document).toObject();
+    return true;
+}
+
 template <typename Result, typename... Arguments>
 Result invoke(QObject* target, const char* method, Result fallback, Arguments... arguments) {
     Result result = fallback;
@@ -130,6 +244,7 @@ bool StoryWorkspace::openDocumentService(int port, const QString& token) {
         return false;
     }
     releaseDraftProtection();
+    clearLocalHistory();
     m_error.clear();
     m_serviceKey = key();
     m_serviceResource = current();
@@ -178,6 +293,51 @@ bool StoryWorkspace::reconnectDocumentService() {
 bool StoryWorkspace::editScript(const QString& operation, const QJsonObject& payload) {
     return serviceCanEdit() && m_serviceResource.value(u"document").toObject().value(u"sections").isArray() &&
         m_service->edit(operation, payload);
+}
+
+bool StoryWorkspace::dispatchServiceStoryboardOp(const QString& operation, const QJsonObject& payload) {
+    if (!serviceCanEdit() || !m_serviceResource.value(u"document").toObject().value(u"shots").isArray()) {
+        return false;
+    }
+    m_error.clear();
+    return m_service->edit(operation, payload);
+}
+
+bool StoryWorkspace::editStoryboard(const QString& operation, const QJsonObject& payload) {
+    if (operation.trimmed().isEmpty()) { return false; }
+    if (m_service) { return dispatchServiceStoryboardOp(operation, payload); }
+    const auto active = QJsonObject::fromVariantMap(resource());
+    if (!active.value(u"document").toObject().value(u"shots").isArray()) {
+        m_error = QStringLiteral("Open a storyboard before editing it.");
+        emit changed();
+        return false;
+    }
+    Ordered op = toOrdered(payload);
+    if (!op.is_object()) {
+        m_error = QStringLiteral("Storyboard edit payload must be an object.");
+        emit changed();
+        return false;
+    }
+    op["op"] = operation.toStdString();
+    StoryboardDocumentCore core;
+    const auto initRes = core.init(dumpExactJson(toOrdered(active)));
+    if (!initRes.ok) {
+        m_error = QString::fromStdString(initRes.errorMessage);
+        emit changed();
+        return false;
+    }
+    const auto res = core.applyOp(dumpExactJson(op), QUuid::createUuid().toString(QUuid::Id128).toStdString(), 0);
+    if (!res.ok) {
+        m_error = QString::fromStdString(res.errorMessage);
+        emit changed();
+        return false;
+    }
+    if (!res.changed) {
+        m_error.clear();
+        emit changed();
+        return true;
+    }
+    return retain(fromOrdered(res.document).toObject(), {});
 }
 QVariantMap StoryWorkspace::scriptTextDrafts() const {
     QVariantMap values;
@@ -256,10 +416,86 @@ bool StoryWorkspace::serviceEditsRetained() const { return m_service && m_servic
 void StoryWorkspace::discardRetainedServiceEdits() {
     if (serviceEditsRetained()) { m_service->discardRetainedEdits(); }
 }
-bool StoryWorkspace::canUndo() const { return serviceCanEdit() && m_service->canUndo(); }
-bool StoryWorkspace::canRedo() const { return serviceCanEdit() && m_service->canRedo(); }
-bool StoryWorkspace::undo() { return canUndo() && m_service->undo(); }
-bool StoryWorkspace::redo() { return canRedo() && m_service->redo(); }
+bool StoryWorkspace::canUndo() const {
+    if (m_service) { return serviceCanEdit() && m_service->canUndo(); }
+    return m_controller && !busy() && m_submitting.isEmpty() && !m_pendingRegistration && !m_localUndo.empty();
+}
+bool StoryWorkspace::canRedo() const {
+    if (m_service) { return serviceCanEdit() && m_service->canRedo(); }
+    return m_controller && !busy() && m_submitting.isEmpty() && !m_pendingRegistration && !m_localRedo.empty();
+}
+StoryWorkspace::LocalSnapshot StoryWorkspace::captureLocalSnapshot(const QJsonObject& resource) {
+    StoryWorkspace::LocalSnapshot snapshot;
+    if (resource.value(u"metadata").isObject() && !resource.value(u"document").isObject()) {
+        snapshot.isEntity = true;
+        snapshot.payload = resource.value(u"metadata").toObject();
+        return snapshot;
+    }
+    snapshot.payload = resource.value(u"document").toObject();
+    snapshot.hasName = resource.contains(u"name");
+    if (snapshot.hasName) { snapshot.name = resource.value(u"name").toString(); }
+    snapshot.hasTimelineId = resource.contains(u"timelineId");
+    if (snapshot.hasTimelineId) { snapshot.timelineId = resource.value(u"timelineId"); }
+    return snapshot;
+}
+
+QJsonObject StoryWorkspace::applyLocalSnapshot(QJsonObject base, const StoryWorkspace::LocalSnapshot& snapshot) {
+    if (snapshot.isEntity) {
+        base.insert(QStringLiteral("metadata"), snapshot.payload);
+        return base;
+    }
+    base.insert(QStringLiteral("document"), snapshot.payload);
+    if (snapshot.hasName) { base.insert(QStringLiteral("name"), snapshot.name); }
+    else { base.remove(QStringLiteral("name")); }
+    if (snapshot.hasTimelineId) { base.insert(QStringLiteral("timelineId"), snapshot.timelineId); }
+    else { base.remove(QStringLiteral("timelineId")); }
+    return base;
+}
+
+void StoryWorkspace::clearLocalHistory() {
+    m_localUndo.clear();
+    m_localRedo.clear();
+    m_localHistoryKey.clear();
+    m_localHistoryLoaded = {};
+}
+
+bool StoryWorkspace::undo() {
+    if (m_service) { return canUndo() && m_service->undo(); }
+    if (!canUndo()) { return false; }
+    const auto active = QJsonObject::fromVariantMap(resource());
+    const auto before = captureLocalSnapshot(active);
+    const auto target = m_localUndo.back();
+    const auto restored = applyLocalSnapshot(current(), target);
+    m_localUndo.pop_back();
+    m_localRedo.push_back(before);
+    if (m_localRedo.size() > kMaxLocalHistory) { m_localRedo.pop_front(); }
+    if (!retain(restored, {}, false)) {
+        m_localRedo.pop_back();
+        m_localUndo.push_back(target);
+        return false;
+    }
+    m_jsonDrafts.remove(key());
+    return true;
+}
+
+bool StoryWorkspace::redo() {
+    if (m_service) { return canRedo() && m_service->redo(); }
+    if (!canRedo()) { return false; }
+    const auto active = QJsonObject::fromVariantMap(resource());
+    const auto before = captureLocalSnapshot(active);
+    const auto target = m_localRedo.back();
+    const auto restored = applyLocalSnapshot(current(), target);
+    m_localRedo.pop_back();
+    m_localUndo.push_back(before);
+    if (m_localUndo.size() > kMaxLocalHistory) { m_localUndo.pop_front(); }
+    if (!retain(restored, {}, false)) {
+        m_localUndo.pop_back();
+        m_localRedo.push_back(target);
+        return false;
+    }
+    m_jsonDrafts.remove(key());
+    return true;
+}
 QString StoryWorkspace::error() const {
     if (!m_attachmentError.isEmpty()) { return m_attachmentError; }
     return m_service && !m_service->error().isEmpty() ? m_service->error() : m_error;
@@ -309,56 +545,7 @@ bool StoryWorkspace::receiveServiceDelta(const QJsonObject& frame) {
         m_serviceResource.insert("document", document);
         return true;
     }
-    if (frame.value(u"kind").toString() != u"storyboard" || !document.value(u"shots").isArray()) { return false; }
-    auto shots = document.value(u"shots").toArray();
-    const auto delta = frame.value(u"shots").toObject();
-    const auto order = delta.value(u"order");
-    const auto fields = delta.value(u"fields");
-    if (!order.isArray() || !fields.isArray()) { return false; }
-
-    QHash<QString, QJsonObject> byId;
-    for (const auto& value : shots) {
-        const auto shot = value.toObject();
-        byId.insert(shot.value(u"id").toString(), shot);
-    }
-    QSet<qsizetype> written;
-    for (const auto& value : order.toArray()) {
-        const auto entry = value.toObject();
-        const auto at = entry.value(u"at").toInteger(-1);
-        const auto id = entry.value(u"id").toString();
-        if (at < 0 || at >= shots.size() || written.contains(at) || !byId.contains(id)) { return false; }
-        written.insert(at);
-        shots[at] = byId.value(id);
-    }
-    QSet<QString> patched;
-    for (const auto& value : fields.toArray()) {
-        const auto entry = value.toObject();
-        const auto id = entry.value(u"id").toString();
-        if (!byId.contains(id) || patched.contains(id) ||
-            !entry.value(u"set").isObject() || !entry.value(u"unset").isArray()) { return false; }
-        patched.insert(id);
-        auto& shot = byId[id];
-        const auto set = entry.value(u"set").toObject();
-        for (auto it = set.begin(); it != set.end(); ++it) {
-            if (it.key() != u"index" && it.key() != u"scene_id") { return false; }
-            shot.insert(it.key(), it.value());
-        }
-        for (const auto& removed : entry.value(u"unset").toArray()) {
-            const auto key = removed.toString();
-            if ((key != u"index" && key != u"scene_id") || set.contains(key)) { return false; }
-            shot.remove(key);
-        }
-    }
-    QSet<QString> seen;
-    for (qsizetype i = 0; i < shots.size(); ++i) {
-        const auto id = shots.at(i).toObject().value(u"id").toString();
-        if (seen.contains(id)) { return false; }
-        seen.insert(id);
-        shots[i] = byId.value(id);
-    }
-    document.insert("shots", shots);
-    m_serviceResource.insert("document", document);
-    return true;
+    return applyStoryboardDelta(m_serviceResource, frame);
 }
 
 void StoryWorkspace::serviceStateChanged() {
@@ -373,6 +560,7 @@ void StoryWorkspace::setController(QObject* controller) {
     if (m_controller == controller) { return; }
     if (!m_pendingDraft.isEmpty()) { m_drafts.insert(m_draftLeaseKey, {m_pendingDraftBase, m_pendingDraft}); }
     releaseDraftProtection();
+    clearLocalHistory();
     if (m_controller) { disconnect(m_controller, nullptr, this, nullptr); }
     m_controller = controller;
     m_hasObserved = false;
@@ -414,12 +602,13 @@ QVariantMap StoryWorkspace::resource() const {
 bool StoryWorkspace::dirty() const {
     if (m_service) {
         return m_service->pending() || m_service->editsRetained() || !m_scriptTextDrafts.isEmpty() ||
-            (m_projectWriteRequested && m_projectBase.value(u"document") != m_serviceResource.value(u"document"));
+            (m_projectWriteRequested && (m_projectBase.value(u"document") != m_serviceResource.value(u"document") ||
+                                         m_projectBase.value(u"name") != m_serviceResource.value(u"name")));
     }
     const auto draftKey = key();
     return !m_pendingDraft.isEmpty() || m_drafts.contains(draftKey) || !m_jsonDrafts.value(draftKey).isEmpty();
 }
-bool StoryWorkspace::retain(const QJsonObject& edited, const QString& error) {
+bool StoryWorkspace::retain(const QJsonObject& edited, const QString& error, bool recordHistory) {
     if (m_service) { return false; }
     m_error = error;
     if (!error.isEmpty() || current().value("id").toString().isEmpty() || !m_controller || busy()) { emit changed(); return false; }
@@ -431,13 +620,32 @@ bool StoryWorkspace::retain(const QJsonObject& edited, const QString& error) {
         }
         m_pendingDraft = edited;
         m_pendingDraftBase = current();
+        m_pendingDraftRecordHistory = recordHistory;
         emit changed();
         return true;
     }
-    return keepDraft(edited, current());
+    return keepDraft(edited, current(), recordHistory);
 }
-bool StoryWorkspace::keepDraft(const QJsonObject& edited, const QJsonObject& base) {
+bool StoryWorkspace::keepDraft(const QJsonObject& edited, const QJsonObject& base, bool recordHistory) {
     const auto draftKey = key();
+    const auto previous = m_drafts.contains(draftKey) ? m_drafts.value(draftKey).edited : base;
+    if (recordHistory) {
+        const auto prevSnap = captureLocalSnapshot(previous);
+        const auto nextSnap = captureLocalSnapshot(edited);
+        if (prevSnap != nextSnap) {
+            if (m_localUndo.empty() && m_localRedo.empty()) {
+                m_localHistoryKey = draftKey;
+                m_localHistoryLoaded = controllerResource();
+            } else if (m_localHistoryKey != draftKey) {
+                clearLocalHistory();
+                m_localHistoryKey = draftKey;
+                m_localHistoryLoaded = controllerResource();
+            }
+            m_localUndo.push_back(prevSnap);
+            if (m_localUndo.size() > kMaxLocalHistory) { m_localUndo.pop_front(); }
+            m_localRedo.clear();
+        }
+    }
     if (!m_drafts.contains(draftKey)) { m_drafts.insert(draftKey, {base, edited}); }
     else { m_drafts[draftKey].edited = edited; }
     if (m_drafts.value(draftKey).base == edited) { m_drafts.remove(draftKey); }
@@ -543,6 +751,7 @@ void StoryWorkspace::releaseDraftProtection() {
     m_draftLeaseKey.clear();
     m_pendingDraft = {};
     m_pendingDraftBase = {};
+    m_pendingDraftRecordHistory = true;
     m_pendingRegistration = false;
     m_pendingSave = false;
     m_pendingServiceSaveRevision = -1;
@@ -552,16 +761,18 @@ void StoryWorkspace::draftAssetsSettled(const QString& draftId, const QString& e
     m_pendingRegistration = false;
     const auto candidate = std::exchange(m_pendingDraft, {});
     const auto base = std::exchange(m_pendingDraftBase, {});
+    const bool recordHistory = std::exchange(m_pendingDraftRecordHistory, true);
     const bool submit = std::exchange(m_pendingSave, false);
     const auto serviceRevision = std::exchange(m_pendingServiceSaveRevision, -1);
     if (!error.isEmpty()) {
         m_pendingDraft = candidate;
         m_pendingDraftBase = base;
+        m_pendingDraftRecordHistory = recordHistory;
         if (m_error != error) { m_error = error; emit changed(); }
         return;
     }
     m_error.clear();
-    if (!candidate.isEmpty()) { keepDraft(candidate, base); }
+    if (!candidate.isEmpty()) { keepDraft(candidate, base, recordHistory); }
     else { emit changed(); }
     if (submit) {
         if (m_service && m_service->revision() != serviceRevision) {
@@ -573,6 +784,19 @@ void StoryWorkspace::draftAssetsSettled(const QString& draftId, const QString& e
     }
 }
 bool StoryWorkspace::patchShot(const QString& id, const QString& field, const QJsonValue& value) {
+    if (m_service) {
+        if (!serviceCanEdit()) { return false; }
+        const auto validated = nt::storyworkspace::patchShot(m_serviceResource, id, field, value);
+        if (!validated.ok()) {
+            m_error = validated.error;
+            emit changed();
+            return false;
+        }
+        return dispatchServiceStoryboardOp(QStringLiteral("patchShotField"),
+                                           {{QStringLiteral("shotId"), id},
+                                            {QStringLiteral("field"), field},
+                                            {QStringLiteral("value"), value}});
+    }
     const auto result = nt::storyworkspace::patchShot(QJsonObject::fromVariantMap(resource()), id, field, value);
     return retain(result.resource, result.error);
 }
@@ -585,18 +809,51 @@ bool StoryWorkspace::patchEntity(const QString& field, const QJsonValue& value) 
     return retain(result.resource, result.error);
 }
 bool StoryWorkspace::patchDocument(const QString& field, const QJsonValue& value) {
+    if (m_service) {
+        if (!serviceCanEdit()) { return false; }
+        const auto validated = nt::storyworkspace::patchDocument(m_serviceResource, field, value);
+        if (!validated.ok()) {
+            m_error = validated.error;
+            emit changed();
+            return false;
+        }
+        return dispatchServiceStoryboardOp(QStringLiteral("setEntityIds"),
+                                           {{QStringLiteral("entityIds"), value}});
+    }
     const auto result = nt::storyworkspace::patchDocument(QJsonObject::fromVariantMap(resource()), field, value);
     return retain(result.resource, result.error);
 }
 bool StoryWorkspace::applyShotDraft(const QString& shotId, const QJsonObject& patch) {
+    if (m_service) {
+        if (!serviceCanEdit()) { return false; }
+        const auto validated = nt::storyworkspace::applyShotDraft(m_serviceResource, shotId, patch);
+        if (!validated.ok()) {
+            m_error = validated.error;
+            emit changed();
+            return false;
+        }
+        return dispatchServiceStoryboardOp(QStringLiteral("applyShotDraft"),
+                                           {{QStringLiteral("shotId"), shotId},
+                                            {QStringLiteral("patch"), patch}});
+    }
     const auto result = nt::storyworkspace::applyShotDraft(QJsonObject::fromVariantMap(resource()), shotId, patch);
     return retain(result.resource, result.error);
 }
 bool StoryWorkspace::nudgeShot(const QString& shotId, int direction) {
     if (m_service) {
         if (!serviceCanEdit()) { return false; }
-        const auto result = nt::storyworkspace::nudgeShot(m_serviceResource, shotId, direction);
-        if (!result.ok()) { return false; }
+        const int dir = direction < 0 ? -1 : 1;
+        const auto result = nt::storyworkspace::nudgeShot(m_serviceResource, shotId, dir);
+        if (!result.ok()) {
+            m_error = result.error;
+            emit changed();
+            return false;
+        }
+        if (dispatchServiceStoryboardOp(QStringLiteral("nudgeShot"),
+                                        {{QStringLiteral("shotId"), shotId},
+                                         {QStringLiteral("direction"), dir}})) {
+            return true;
+        }
         QString sceneId;
         QHash<QString, int> positions;
         const auto shots = result.resource.value(u"document").toObject().value(u"shots").toArray();
@@ -612,41 +869,154 @@ bool StoryWorkspace::nudgeShot(const QString& shotId, int direction) {
     return retain(result.resource, result.error);
 }
 bool StoryWorkspace::removeShotVersion(const QString& shotId, const QString& kind, int index) {
+    if (m_service) {
+        if (!serviceCanEdit()) { return false; }
+        const auto validated = nt::storyworkspace::removeShotVersion(m_serviceResource, shotId, kind, index);
+        if (!validated.ok()) {
+            m_error = validated.error;
+            emit changed();
+            return false;
+        }
+        return dispatchServiceStoryboardOp(QStringLiteral("removeShotVersion"),
+                                           {{QStringLiteral("shotId"), shotId},
+                                            {QStringLiteral("mediaKind"), kind},
+                                            {QStringLiteral("index"), index}});
+    }
     const auto result = nt::storyworkspace::removeShotVersion(QJsonObject::fromVariantMap(resource()), shotId, kind, index);
     return retain(result.resource, result.error);
 }
 bool StoryWorkspace::assignShotMedia(const QString& shotId, const QString& kind,
                                      const QString& assetId, const QString& uri) {
+    if (m_service) {
+        if (!serviceCanEdit()) { return false; }
+        const auto validated = nt::storyworkspace::assignShotMedia(m_serviceResource, shotId, kind, assetId, uri);
+        if (!validated.ok()) {
+            m_error = validated.error;
+            emit changed();
+            return false;
+        }
+        QJsonObject payload{{QStringLiteral("shotId"), shotId}, {QStringLiteral("mediaKind"), kind}};
+        if (!assetId.isEmpty()) { payload.insert(QStringLiteral("assetId"), assetId); }
+        if (!uri.isEmpty()) { payload.insert(QStringLiteral("uri"), uri); }
+        return dispatchServiceStoryboardOp(QStringLiteral("assignShotMedia"), payload);
+    }
     const auto result = nt::storyworkspace::assignShotMedia(QJsonObject::fromVariantMap(resource()), shotId, kind, assetId, uri);
     return retain(result.resource, result.error);
 }
 QString StoryWorkspace::insertShot(const QString& afterShotId) {
     const auto id = QUuid::createUuid().toString(QUuid::Id128);
+    if (m_service) {
+        if (!serviceCanEdit()) { return {}; }
+        const auto validated = nt::storyworkspace::insertShot(m_serviceResource, afterShotId, id);
+        if (!validated.ok()) {
+            m_error = validated.error;
+            emit changed();
+            return {};
+        }
+        QJsonObject payload{{QStringLiteral("newShotId"), id}};
+        if (!afterShotId.isEmpty()) { payload.insert(QStringLiteral("afterShotId"), afterShotId); }
+        return dispatchServiceStoryboardOp(QStringLiteral("insertShot"), payload) ? id : QString{};
+    }
     const auto result = nt::storyworkspace::insertShot(QJsonObject::fromVariantMap(resource()), afterShotId, id);
     return retain(result.resource, result.error) ? id : QString{};
 }
 QString StoryWorkspace::duplicateShot(const QString& shotId) {
     const auto id = QUuid::createUuid().toString(QUuid::Id128);
+    if (m_service) {
+        if (!serviceCanEdit()) { return {}; }
+        const auto validated = nt::storyworkspace::duplicateShot(m_serviceResource, shotId, id);
+        if (!validated.ok()) {
+            m_error = validated.error;
+            emit changed();
+            return {};
+        }
+        return dispatchServiceStoryboardOp(QStringLiteral("duplicateShot"),
+                                           {{QStringLiteral("shotId"), shotId},
+                                            {QStringLiteral("newShotId"), id}})
+            ? id : QString{};
+    }
     const auto result = nt::storyworkspace::duplicateShot(QJsonObject::fromVariantMap(resource()), shotId, id);
     return retain(result.resource, result.error) ? id : QString{};
 }
 bool StoryWorkspace::removeShot(const QString& shotId) {
+    if (m_service) {
+        if (!serviceCanEdit()) { return false; }
+        const auto validated = nt::storyworkspace::removeShot(m_serviceResource, shotId);
+        if (!validated.ok()) {
+            m_error = validated.error;
+            emit changed();
+            return false;
+        }
+        return dispatchServiceStoryboardOp(QStringLiteral("removeShot"), {{QStringLiteral("shotId"), shotId}});
+    }
     const auto result = nt::storyworkspace::removeShot(QJsonObject::fromVariantMap(resource()), shotId);
     return retain(result.resource, result.error);
 }
 bool StoryWorkspace::moveShot(const QString& shotId, const QString& sceneId, int position) {
     if (m_service) {
-        return serviceCanEdit() && m_service->edit("moveShot",
-            {{"shotId", shotId}, {"sceneId", sceneId}, {"position", position}});
+        return dispatchServiceStoryboardOp(QStringLiteral("moveShot"),
+            {{QStringLiteral("shotId"), shotId},
+             {QStringLiteral("sceneId"), sceneId},
+             {QStringLiteral("position"), position}});
     }
     const auto result = nt::storyworkspace::moveShot(QJsonObject::fromVariantMap(resource()), shotId, sceneId, position);
     return retain(result.resource, result.error);
 }
 bool StoryWorkspace::patchBoard(const QString& field, const QJsonValue& value) {
+    if (m_service) {
+        if (!serviceCanEdit()) { return false; }
+        const auto validated = nt::storyworkspace::patchBoard(m_serviceResource, field, value);
+        if (!validated.ok()) {
+            m_error = validated.error;
+            emit changed();
+            return false;
+        }
+        return dispatchServiceStoryboardOp(QStringLiteral("setBoardMeta"), {{field, value}});
+    }
     const auto result = nt::storyworkspace::patchBoard(QJsonObject::fromVariantMap(resource()), field, value);
     return retain(result.resource, result.error);
 }
+bool StoryWorkspace::toggleShotEntity(const QString& shotId, const QString& entityId) {
+    return editStoryboard(QStringLiteral("toggleShotEntity"),
+                          {{QStringLiteral("shotId"), shotId},
+                           {QStringLiteral("entityId"), entityId}});
+}
+QString StoryWorkspace::createScene(const QString& slugline, const QString& afterSceneId) {
+    const auto sceneId = QUuid::createUuid().toString(QUuid::Id128);
+    const auto shotId = QUuid::createUuid().toString(QUuid::Id128);
+    QJsonObject payload{{QStringLiteral("sceneId"), sceneId},
+                        {QStringLiteral("shotId"), shotId},
+                        {QStringLiteral("slugline"), slugline}};
+    if (!afterSceneId.isEmpty()) { payload.insert(QStringLiteral("afterSceneId"), afterSceneId); }
+    return editStoryboard(QStringLiteral("createScene"), payload) ? sceneId : QString{};
+}
+bool StoryWorkspace::updateScene(const QString& sceneId, const QJsonObject& patch) {
+    return editStoryboard(QStringLiteral("updateScene"),
+                          {{QStringLiteral("sceneId"), sceneId},
+                           {QStringLiteral("patch"), patch}});
+}
+bool StoryWorkspace::mergeSceneIntoPrevious(const QString& sceneId) {
+    return editStoryboard(QStringLiteral("mergeSceneIntoPrevious"),
+                          {{QStringLiteral("sceneId"), sceneId}});
+}
 bool StoryWorkspace::replaceResource(const QJsonObject& edited) {
+    if (m_service) {
+        if (!serviceCanEdit()) { return false; }
+        const bool same = !edited.value(u"id").toString().isEmpty() && edited.value(u"id") == current().value(u"id");
+        const auto doc = edited.value(u"document").toObject();
+        if (!same || !doc.value(u"shots").isArray() ||
+            !m_serviceResource.value(u"document").toObject().value(u"shots").isArray()) {
+            m_error = QStringLiteral("The edit belongs to another document.");
+            emit changed();
+            return false;
+        }
+        QJsonObject payload{{QStringLiteral("document"), doc}};
+        if (edited.value(u"name").isString()) { payload.insert(QStringLiteral("name"), edited.value(u"name")); }
+        if (edited.contains(u"timelineId") && (edited.value(u"timelineId").isString() || edited.value(u"timelineId").isNull())) {
+            payload.insert(QStringLiteral("timelineId"), edited.value(u"timelineId"));
+        }
+        return dispatchServiceStoryboardOp(QStringLiteral("replaceStoryboard"), payload);
+    }
     const bool same = !edited.value("id").toString().isEmpty() && edited.value("id") == current().value("id");
     return retain(edited, same ? QString{} : QStringLiteral("The edit belongs to another document."));
 }
@@ -671,6 +1041,9 @@ bool StoryWorkspace::save() {
         }
         auto candidate = m_projectBase;
         candidate.insert("document", m_serviceResource.value(u"document"));
+        if (m_serviceResource.contains(u"name")) {
+            candidate.insert("name", m_serviceResource.value(u"name"));
+        }
         draft = {m_projectBase, candidate};
     } else {
         for (const auto& raw : m_jsonDrafts.value(key())) {
@@ -708,7 +1081,13 @@ void StoryWorkspace::observe() {
         const auto field = entity ? QStringLiteral("metadata") : QStringLiteral("document");
         if (controllerError().isEmpty() && key() == m_submitting && saved.value("id") == m_submitted.value("id") && saved.value(field) == m_submitted.value(field) && (entity || saved.value("name") == m_submitted.value("name"))) {
             if (m_service) { m_projectBase = saved; }
-            else { m_drafts.remove(m_submitting); m_jsonDrafts.remove(m_submitting); }
+            else {
+                m_drafts.remove(m_submitting);
+                m_jsonDrafts.remove(m_submitting);
+                if (!m_localHistoryKey.isEmpty() && m_localHistoryKey == m_submitting) {
+                    m_localHistoryLoaded = saved;
+                }
+            }
         } else { m_error = "Save was not confirmed. Your draft is retained. Retry after reconnecting, or reopen to check for conflicts."; }
         m_submitting.clear(); m_submitted = {};
         if (m_service) { releaseDraftProtection(); }
@@ -720,7 +1099,16 @@ void StoryWorkspace::observe() {
     const bool busyNow = busy();
     const auto errorNow = controllerError();
     const auto linked = linkedResources();
-    if (!submissionSettled && m_hasObserved && activeKey == m_observedKey && loaded == m_observedResource &&
+    bool historyCleared = false;
+    if (!m_service && !submissionSettled && (!m_localUndo.empty() || !m_localRedo.empty())) {
+        const bool keyChanged = !m_localHistoryKey.isEmpty() && activeKey != m_localHistoryKey;
+        const bool externalReload = !busyNow && !m_localHistoryLoaded.isEmpty() && loaded != m_localHistoryLoaded;
+        if (keyChanged || externalReload) {
+            clearLocalHistory();
+            historyCleared = true;
+        }
+    }
+    if (!submissionSettled && !historyCleared && m_hasObserved && activeKey == m_observedKey && loaded == m_observedResource &&
         busyNow == m_observedBusy && errorNow == m_observedError && linked == m_observedLinked) {
         return;
     }
@@ -735,7 +1123,7 @@ void StoryWorkspace::observe() {
     m_observedLinked = linked;
     emit resourceChanged(); emit changed();
 }
-void StoryWorkspace::discard() { if (m_service || !m_controller || busy()) { return; } m_drafts.remove(key()); m_jsonDrafts.remove(key()); releaseDraftProtection(); refreshDraftProtection(); m_error.clear(); attachConfiguredService(); emit resourceChanged(); emit changed(); }
+void StoryWorkspace::discard() { if (m_service || !m_controller || busy()) { return; } m_drafts.remove(key()); m_jsonDrafts.remove(key()); clearLocalHistory(); releaseDraftProtection(); refreshDraftProtection(); m_error.clear(); attachConfiguredService(); emit resourceChanged(); emit changed(); }
 QStringList StoryWorkspace::entityIds() const {
     const auto document = QJsonObject::fromVariantMap(resource()).value("document").toObject();
     QStringList ids; QSet<QString> seen;
@@ -753,7 +1141,6 @@ QString StoryWorkspace::json(const QJsonValue& value) const {
     return QString::fromUtf8(value.isArray() ? QJsonDocument(value.toArray()).toJson(QJsonDocument::Indented) : QJsonDocument(value.toObject()).toJson(QJsonDocument::Indented));
 }
 bool StoryWorkspace::patchJson(const QString& shotId, const QString& field, const QString& text) {
-    if (m_service) { return false; }
     QJsonParseError error;
     const auto parsed = QJsonDocument::fromJson(text.toUtf8(), &error);
     if (error.error != QJsonParseError::NoError) { m_error = "Invalid JSON: " + error.errorString(); emit changed(); return false; }

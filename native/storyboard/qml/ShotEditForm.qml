@@ -14,7 +14,36 @@ ColumnLayout {
     readonly property bool readOnly: editor.readOnly
     property bool advancedOpen: false
     property bool promptsOpen: false
+    property Item activeMentionArea: null
+    property string activeMentionKey: ""
     spacing: Ui.Metrics.lg
+
+    // Kept out of the layout: a popup child adds space to a ColumnLayout.
+    property EntityMentionPopup mentionPopup: EntityMentionPopup {
+        id: mentionPopup
+        objectName: "shotMentionPopup"
+        targetArea: form.activeMentionArea
+        entitySource: form.editor.entitySource
+        entitiesJson: form.editor.availableEntitiesJson || "[]"
+        mentionsEnabled: !form.readOnly
+        onMentionSelected: (entityId, entityName, updatedText, newCursorPosition) => {
+            if (form.activeMentionKey !== "") {
+                form.editor.setDraft(form.activeMentionKey, updatedText)
+            }
+            if (typeof form.editor.attachEntity === "function") {
+                form.editor.attachEntity(entityId)
+            }
+        }
+    }
+
+    function openEntityPicker(startInCreateMode, anchorButton) {
+        entityPickerLoader.active = true
+        if (entityPickerLoader.item) {
+            entityPickerLoader.item.returnFocusTo = anchorButton || null
+            entityPickerLoader.item.open()
+            if (startInCreateMode) entityPickerLoader.item.startCreate()
+        }
+    }
 
     component FieldLabel: Ui.Text {
         Layout.fillWidth: true
@@ -36,6 +65,7 @@ ColumnLayout {
         required property string label
         property string placeholder: ""
         property bool focusOnOpen: false
+        property bool mentionsEnabled: false
         Layout.fillWidth: true
         spacing: Ui.Metrics.xs
         FieldLabel { text: area.label }
@@ -48,6 +78,22 @@ ColumnLayout {
             accessibleName: area.label
             enabled: !form.readOnly
             onValuePreviewed: next => form.editor.setDraft(area.key, next)
+            onActiveFocusChanged: {
+                if (activeFocus && area.mentionsEnabled) {
+                    form.activeMentionArea = input
+                    form.activeMentionKey = area.key
+                    if (form.editor.entitySource && form.editor.entitySource.configured) {
+                        form.editor.entitySource.ensureLoaded()
+                    }
+                } else if (!activeFocus && form.activeMentionArea === input) {
+                    form.activeMentionArea = null
+                    form.activeMentionKey = ""
+                }
+            }
+            Keys.priority: Keys.BeforeItem
+            Keys.onPressed: event => {
+                if (area.mentionsEnabled && mentionPopup.handleKey(event)) return
+            }
             Component.onCompleted: if (area.focusOnOpen) forceActiveFocus()
         }
     }
@@ -72,11 +118,11 @@ ColumnLayout {
     }
 
     // What the shot shows and says.
-    DraftArea { key: "action"; label: "Description"; placeholder: "Describe what happens in the shot" }
-    DraftArea { key: "motion"; label: "Shot motion"; placeholder: "Describe camera or subject motion" }
-    DraftArea { key: "endState"; label: "End state"; placeholder: "Describe the final state of the shot" }
+    DraftArea { key: "action"; label: "Description"; placeholder: "Describe what happens in the shot (type @ to mention an entity)"; mentionsEnabled: true }
+    DraftArea { key: "motion"; label: "Shot motion"; placeholder: "Describe camera or subject motion (type @ to mention an entity)"; mentionsEnabled: true }
+    DraftArea { key: "endState"; label: "End state"; placeholder: "Describe the final state of the shot"; mentionsEnabled: true }
     DraftArea { key: "sound"; label: "Sound"; placeholder: "Describe sound or ambience" }
-    DraftArea { visible: !form.editor.linksLines; key: "dialogue"; label: "Dialogue"; placeholder: "Dialogue is managed in the script" }
+    DraftArea { visible: !form.editor.linksLines; key: "dialogue"; label: "Dialogue"; placeholder: "Dialogue is managed in the script"; mentionsEnabled: true }
     ColumnLayout {
         objectName: "shotDialogueReadonly"
         visible: form.editor.linksLines
@@ -130,7 +176,7 @@ ColumnLayout {
                         Image {
                             anchors.fill: parent
                             anchors.margins: Ui.Metrics.border
-                            source: form.editor.mediaBrowser ? form.editor.mediaBrowser.thumbnails[tile.modelData.id] || "" : ""
+                            source: tile.modelData.imageUrl || (form.editor.mediaBrowser ? form.editor.mediaBrowser.thumbnails[tile.modelData.id] || "" : "")
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                         }
@@ -148,30 +194,49 @@ ColumnLayout {
                 }
             }
         }
-        Ui.EditorButton {
-            id: chooseEntities
-            objectName: "shotChooseEntities"
+        RowLayout {
+            Layout.fillWidth: true
             visible: !form.readOnly
-            enabled: form.editor.boardEntities.length > 0
-            density: Ui.EditorButton.Compact
-            trailingIconName: "arrowDropDown"
-            text: "Choose entities"
-            disabledReason: "Add entities to the storyboard first."
-            onClicked: form.entityMenu.openAt(chooseEntities)
+            spacing: Ui.Metrics.sm
+            Ui.EditorButton {
+                id: chooseEntities
+                objectName: "shotChooseEntities"
+                density: Ui.EditorButton.Compact
+                iconName: "accountTree"
+                text: "Choose entities"
+                onClicked: form.openEntityPicker(false, chooseEntities)
+            }
+            Ui.EditorButton {
+                id: newEntityButton
+                objectName: "shotNewEntity"
+                density: Ui.EditorButton.Compact
+                variant: Ui.EditorButton.Flat
+                iconName: "add"
+                text: "New entity"
+                onClicked: form.openEntityPicker(true, newEntityButton)
+            }
         }
     }
 
-    // Kept out of the layout: a popup child adds space to a ColumnLayout.
-    property Ui.ContextMenu entityMenu: Ui.ContextMenu {
-        Repeater {
-            model: form.editor.boardEntities
-            delegate: Ui.MenuItem {
-                required property var modelData
-                text: modelData.name || "Untitled entity"
-                checkable: true
-                checked: form.editor.appliedEntities.some(entity => entity.id === modelData.id)
-                onTriggered: form.editor.toggleEntity(modelData.id)
-            }
+    // Kept out of the layout: lazy project entity picker with inline New entity creation.
+    property Loader entityPickerLoader: Loader {
+        id: entityPickerLoader
+        objectName: "shotEntityPickerLoader"
+        active: false
+        source: "BoardEntityPickerDialog.qml"
+        onLoaded: {
+            item.entitySource = Qt.binding(() => form.editor.entitySource)
+            item.mediaBrowser = Qt.binding(() => form.editor.mediaBrowser)
+            item.fallbackEntitiesJson = Qt.binding(() => form.editor.availableEntitiesJson || "[]")
+            item.selectedIds = Qt.binding(() => (form.editor.appliedEntities || []).map(entity => entity.id))
+            item.dialogTitle = "Choose entities for this shot"
+            item.subtitle = "Pick any project entity. Entities not yet on the board will be added to the board cast automatically."
+            item.entityToggled.connect(id => form.editor.toggleEntity(id))
+            item.entityCreatedAndSelected.connect(id => {
+                if (typeof form.editor.attachEntity === "function") form.editor.attachEntity(id)
+                else form.editor.toggleEntity(id)
+            })
+            item.openEntitiesPanelRequested.connect(() => form.editor.createEntityRequested())
         }
     }
     // The camera, two fields to a row.

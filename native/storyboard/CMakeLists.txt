@@ -51,7 +51,12 @@ qt_add_qml_module(nodetool_storyboard
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/NodeTool/Storyboard
     QML_FILES
         qml/StoryboardBoard.qml
+        qml/StoryboardBeatSheetView.qml
+        qml/StoryboardTextView.qml
+        qml/StoryboardCutPreview.qml
         qml/StoryboardDocumentEditor.qml
+        qml/EntityMentionPopup.qml
+        qml/BoardEntityPickerDialog.qml
         qml/ShotCard.qml
         qml/ShotMediaViewer.qml
         qml/ShotEditor.qml
@@ -66,8 +71,11 @@ qt_add_qml_module(nodetool_storyboard
         src/StoryDrafts.h
         src/StoryDrafts.cpp
         src/StoryWorkspace.h
-        src/StoryWorkspace.cpp)
-target_link_libraries(nodetool_storyboard PRIVATE nodetool_document_service_client nodetool_storyboard_core nodetool_script_core PUBLIC
+        src/StoryWorkspace.cpp
+        src/StoryboardMarkdownBridge.h
+        src/StoryboardMarkdownBridge.cpp)
+target_link_libraries(nodetool_storyboard PRIVATE nodetool_document_service_client nodetool_script_core PUBLIC
+    nodetool_storyboard_core
     nodetool_ui_primitives
     nodetool_media
     nodetool_model_picker
@@ -98,6 +106,14 @@ if(BUILD_TESTING)
     qt_add_executable(tst_storyboardmarkdown tests/tst_storyboardmarkdown.cpp)
     target_link_libraries(tst_storyboardmarkdown PRIVATE nodetool_storyboard_markdown Qt6::Test)
     add_test(NAME tst_storyboardmarkdown COMMAND tst_storyboardmarkdown)
+    qt_add_executable(tst_storyboard_markdown_bridge tests/tst_storyboard_markdown_bridge.cpp)
+    target_link_libraries(tst_storyboard_markdown_bridge PRIVATE
+        nodetool_storyboard
+        nodetool_storyboard_markdown
+        Qt6::Core
+        Qt6::Qml
+        Qt6::Test)
+    add_test(NAME tst_storyboard_markdown_bridge COMMAND tst_storyboard_markdown_bridge)
     qt_add_executable(nt_storyboard_markdown_oracle tests/StoryboardMarkdownOracle.cpp)
     target_link_libraries(nt_storyboard_markdown_oracle PRIVATE nodetool_storyboard_markdown Qt6::Core)
     add_test(NAME storyboard_markdown_oracle

@@ -52,6 +52,9 @@ public:
   Q_INVOKABLE bool load(const QString &id);
   Q_INVOKABLE bool saveStoryboard(const QJsonObject &storyboard); // json-boundary: QML StoryWorkspace tRPC payload
   Q_INVOKABLE bool saveScript(const QJsonObject &script); // json-boundary: QML StoryWorkspace tRPC payload
+  // Adopts a revision saved by an auxiliary controller (such as
+  // StoryboardRenderController) without a redundant reload round-trip.
+  void adoptResult(const QJsonObject &resource); // json-boundary: saved storyboard/script row
   // The board asks for these, and this window has no project browser or timeline.
   Q_INVOKABLE bool listContextResources(const QString &, bool = false) { return false; }
   Q_INVOKABLE bool assembleStoryboard(const QVariant &) { return false; }

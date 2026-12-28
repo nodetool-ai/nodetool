@@ -174,6 +174,18 @@ private slots:
         QVERIFY(review.summary().value("request").toMap().value("prompt").toString().contains("entity://cast-hero"));
         QVERIFY(review.approve());
     }
+    void canPlaceShotDetectsRenderedAndUnrenderedShots() {
+        ProductionReview review(m_testCache.root());
+        const QJsonObject multiBoard{{"id", "board"}, {"updatedAt", "v1"}, {"document", QJsonObject{{"shots", QJsonArray{
+            QJsonObject{{"id", "shot-clip"}, {"index", 0}, {"clip", QJsonObject{{"type", "video"}, {"asset_id", "vid-1"}}}},
+            QJsonObject{{"id", "shot-still"}, {"index", 1}, {"keyframe", QJsonObject{{"type", "image"}, {"uri", "asset://img-1"}}}},
+            QJsonObject{{"id", "shot-planned"}, {"index", 2}, {"action", "Planned only"}}
+        }}}}};
+        QVERIFY(review.canPlaceShot(multiBoard, "shot-clip"));
+        QVERIFY(review.canPlaceShot(multiBoard, "shot-still"));
+        QVERIFY(!review.canPlaceShot(multiBoard, "shot-planned"));
+        QVERIFY(!review.canPlaceShot(multiBoard, "nonexistent"));
+    }
 };
 QTEST_GUILESS_MAIN(ProductionReviewTest)
 #include "tst_productionreview.moc"

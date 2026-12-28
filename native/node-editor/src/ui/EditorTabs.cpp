@@ -1,5 +1,6 @@
 #include "EditorWindow.h"
 #include "StoryWorkspace.h"
+#include "host/EditorHostContext.h"
 #include <QJsonDocument> // json-boundary: QSettings tab serialization and HTTP wire codec
 #include "document/ChildPorts.h"
 #include "EntryMenu.h"
@@ -242,12 +243,37 @@ void EditorWindow::openStoryDocument(const QString &kind, const QString &id) {
             [source = tab->storySource_, &session] { source->expectHost(!session.serverUrl().isEmpty()); });
     const auto file = kind == "scripts" ? QStringLiteral("qrc:/qt/qml/NodeTool/Script/qml/ScriptDocumentEditor.qml")
                                         : QStringLiteral("qrc:/qt/qml/NodeTool/Storyboard/qml/StoryboardDocumentEditor.qml");
-    auto editor = tab->panel(file,
-                             {{"controller", QVariant::fromValue<QObject *>(tab->storySource_)}});
+    QVariantMap props{{"controller", QVariant::fromValue<QObject *>(tab->storySource_)}};
+    if (kind == QLatin1String("storyboards")) {
+        tab->storyMedia_ = new node_editor::StoryboardMediaBrowser(tab); // NOLINT(cppcoreguidelines-owning-memory): parented to tab
+        tab->storyRenders_ = new node_editor::StoryboardRenderController(tab); // NOLINT(cppcoreguidelines-owning-memory): parented to tab
+        tab->storyMedia_->setHost(initialHost);
+        tab->storyRenders_->setHost(initialHost);
+        tab->storyRenders_->setStorySource(tab->storySource_);
+        tab->storyRenders_->setMediaBrowser(tab->storyMedia_);
+        connect(&session, &node_editor::WorkflowSession::hostChanged, tab->storyMedia_, &node_editor::StoryboardMediaBrowser::setHost);
+        connect(tab, &EditorWindow::localHostOpened, tab->storyMedia_, &node_editor::StoryboardMediaBrowser::setHost);
+        connect(&session, &node_editor::WorkflowSession::hostChanged, tab->storyRenders_, &node_editor::StoryboardRenderController::setHost);
+        connect(tab, &EditorWindow::localHostOpened, tab->storyRenders_, &node_editor::StoryboardRenderController::setHost);
+        connect(&tab->entities_, &EntitySource::saved, tab->storyMedia_, [media = tab->storyMedia_](const QVariantMap &entity) {
+            if (media) { media->invalidate(entity.value(QStringLiteral("id")).toString()); }
+        });
+        connect(&tab->entities_, &EntitySource::removed, tab->storyMedia_, [media = tab->storyMedia_](const QString &entityId) {
+            if (media) { media->invalidate(entityId); }
+        });
+        props.insert(QStringLiteral("renders"), QVariant::fromValue<QObject *>(tab->storyRenders_));
+        props.insert(QStringLiteral("mediaBrowser"), QVariant::fromValue<QObject *>(tab->storyMedia_));
+        props.insert(QStringLiteral("entitySource"), QVariant::fromValue<QObject *>(&tab->entities_));
+    }
+    auto editor = tab->panel(file, props);
     editor->setObjectName("story-document-editor");
     if (auto root = editor->rootObject()) {
         tab->storyEditor_ = root;
         tab->storyWorkspace_ = root->property("workspace").value<QObject *>();
+        if (kind == QLatin1String("storyboards")) {
+            connect(root, SIGNAL(entityRequested(QString)), tab, SLOT(openEntity(QString)));
+            connect(root, SIGNAL(scriptRequested(QString, QString)), tab, SLOT(openScriptFromStoryboard(QString, QString)));
+        }
     }
     // The document replaces the canvas column, and the canvas docks hide.
     for (auto dock : tab->dockHost_->findChildren<QDockWidget *>(Qt::FindDirectChildrenOnly)) { dock->hide(); }
@@ -505,6 +531,7 @@ void EditorWindow::activateSurfaceForConflict(int index) {
     projectActive_.insert(host->projectKey(), host);
     target->syncPackSetup();
     packSetup_.activeEditorChanged();
+    if (engine_) { node_editor::EditorHostContext::setHost(*engine_, target->currentHost()); }
     tabStack_->setCurrentWidget(activeEditor_);
     QToolTip::hideText();
     setWindowTitle(activeEditor_->windowTitle());
@@ -564,6 +591,7 @@ void EditorWindow::activateSurface(int index) {
     projectActive_.insert(host->projectKey(), host);
     target->syncPackSetup();
     packSetup_.activeEditorChanged();
+    if (engine_) { node_editor::EditorHostContext::setHost(*engine_, target->currentHost()); }
     tabStack_->setCurrentWidget(activeEditor_);
     // The previous strip's hover tooltip belongs to a hidden tab.
     QToolTip::hideText();

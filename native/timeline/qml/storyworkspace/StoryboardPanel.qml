@@ -19,6 +19,17 @@ Ui.Surface {
     AssistController { id: picker; timeline: panel.timeline; documentOnly: true; linkedResourcesActive: panel.visible }
     StoryWorkspace { id: drafts; objectName: "storyboardDrafts"; controller: documents }
     AssetBrowser { id: media; timeline: panel.timeline }
+    EntityLibrary {
+        id: entityLibrary
+        onSaved: {
+            const host = Context.editorFor(panel)
+            if (host && host.refreshLibrary) host.refreshLibrary()
+        }
+    }
+    Connections {
+        target: panel.timeline
+        function onDocumentReplaced() { entityLibrary.resetForDocument(panel.visible) }
+    }
     TimelineFileDrop { id: fileDrop; folder: panel.projectFolder }
     StoryWorkspaceEditor {
         id: editor
@@ -26,6 +37,7 @@ Ui.Surface {
         controller: documents
         workspace: drafts
         mediaBrowser: media
+        entitySource: entityLibrary
         fileDrop: fileDrop
         picker: picker
         fixedKind: "storyboards"
