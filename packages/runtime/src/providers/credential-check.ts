@@ -254,6 +254,13 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://pixeldojo.ai/api/v1/credits",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  // GET /v1/balance reads the prepaid balance and needs a valid key
+  // (https://api.studiorouter.com/openapi.json).
+  STUDIOROUTER_API_KEY: {
+    label: "Studio Router",
+    url: () => "https://api.studiorouter.com/v1/balance",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   BYTEPLUS_ARK_API_KEY: {
     label: "BytePlus",
     url: (_v, settings) => `${resolveBytePlusBaseURL(settings.BYTEPLUS_ARK_BASE_URL)}/models`,
