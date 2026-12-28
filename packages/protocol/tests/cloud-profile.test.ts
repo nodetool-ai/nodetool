@@ -232,6 +232,8 @@ describe("cloud provider + pack allowlists", () => {
       "atlara",
       "bf16",
       "kunavo",
+      "trustedrouter",
+      "aigrow",
       "sidehop",
       "fal_ai",
       "kie",

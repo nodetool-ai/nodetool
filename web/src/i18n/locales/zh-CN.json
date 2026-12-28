@@ -9494,6 +9494,14 @@
           "button": "获取 Kunavo API 密钥",
           "tooltip": "前往 Kunavo API 密钥页面"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "获取 TrustedRouter API 密钥",
+          "tooltip": "前往 TrustedRouter API 密钥页面"
+        },
+        "AIGROW_API_KEY": {
+          "button": "获取 AIGROW API 密钥",
+          "tooltip": "前往 AIGROW API 密钥页面"
+        },
         "SIDEHOP_API_KEY": {
           "button": "获取 Sidehop API 密钥",
           "tooltip": "前往 Sidehop API 密钥页面"

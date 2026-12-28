@@ -9490,6 +9490,14 @@
           "button": "Kunavo API कुंजी प्राप्त करें",
           "tooltip": "अपनी API कुंजी पाने के लिए Kunavo पर जाएँ"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "TrustedRouter API कुंजी प्राप्त करें",
+          "tooltip": "अपने एपीआई कुंजी प्राप्त करने के लिए TrustedRouter प्लेटफॉर्म पर जाएं"
+        },
+        "AIGROW_API_KEY": {
+          "button": "AIGROW API कुंजी प्राप्त करें",
+          "tooltip": "अपने एपीआई कुंजी प्राप्त करने के लिए AIGROW प्लेटफॉर्म पर जाएं"
+        },
         "SIDEHOP_API_KEY": {
           "button": "Sidehop API कुंजी प्राप्त करें",
           "tooltip": "अपने एपीआई कुंजी प्राप्त करने के लिए Sidehop प्लेटफॉर्म पर जाएं"

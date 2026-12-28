@@ -9494,6 +9494,14 @@
           "button": "Kunavo-API-Schlüssel abrufen",
           "tooltip": "Zur Kunavo-API-Schlüsselseite"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "TrustedRouter-API-Schlüssel abrufen",
+          "tooltip": "Zur TrustedRouter-API-Schlüsselseite"
+        },
+        "AIGROW_API_KEY": {
+          "button": "AIGROW-API-Schlüssel abrufen",
+          "tooltip": "Zur AIGROW-API-Schlüsselseite"
+        },
         "SIDEHOP_API_KEY": {
           "button": "Sidehop-API-Schlüssel abrufen",
           "tooltip": "Zur Sidehop-API-Schlüsselseite"

@@ -243,6 +243,11 @@ registerBuiltinProvider(
   { REVE_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.IMAGINEART,
+  () => import("./imagineart-provider.js").then((m) => m.ImagineArtProvider),
+  { IMAGINE_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.ATLASCLOUD,
   () => import("./atlascloud-provider.js").then((m) => m.AtlasCloudProvider),
   { ATLASCLOUD_API_KEY: "" }
@@ -275,6 +280,11 @@ registerBuiltinProvider(
   { TOAPIS_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.STUDIOROUTER,
+  () => import("./studiorouter-provider.js").then((m) => m.StudioRouterProvider),
+  { STUDIOROUTER_API_KEY: "" }
+);
+registerBuiltinProvider(
   "kling_mcp",
   () => import("./kling-mcp-provider.js").then((m) => m.KlingMcpProvider),
   {},
@@ -296,6 +306,11 @@ registerBuiltinProvider(
   PROVIDER_IDS.GIKY,
   () => import("./giky-provider.js").then((m) => m.GikyProvider),
   { GIKY_API_KEY: "" }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.LOOPLING,
+  () => import("./loopling-provider.js").then((m) => m.LooplingProvider),
+  { LOOPLING_API_KEY: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.PIXELDOJO,
@@ -377,6 +392,17 @@ registerBuiltinProvider(
   PROVIDER_IDS.KUNAVO,
   () => import("./kunavo-provider.js").then((m) => m.KunavoProvider),
   { KUNAVO_API_KEY: "" }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.TRUSTEDROUTER,
+  () =>
+    import("./trustedrouter-provider.js").then((m) => m.TrustedRouterProvider),
+  { TRUSTEDROUTER_API_KEY: "" }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.AIGROW,
+  () => import("./aigrow-provider.js").then((m) => m.AigrowProvider),
+  { AIGROW_API_KEY: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.SIDEHOP,

@@ -9490,6 +9490,14 @@
           "button": "Hämta API-nyckel för Kunavo",
           "tooltip": "Gå till Kunavo-plattformen för att få din API-nyckel"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "Hämta TrustedRouter API-nyckel",
+          "tooltip": "Gå till TrustedRouter-plattformen för att få din API-nyckel"
+        },
+        "AIGROW_API_KEY": {
+          "button": "Hämta AIGROW API-nyckel",
+          "tooltip": "Gå till AIGROW-plattformen för att få din API-nyckel"
+        },
         "SIDEHOP_API_KEY": {
           "button": "Hämta Sidehop API-nyckel",
           "tooltip": "Gå till Sidehop-plattformen för att få din API-nyckel"

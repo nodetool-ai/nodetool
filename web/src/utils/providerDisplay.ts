@@ -114,6 +114,7 @@ const PROVIDER_ALIAS_NAMES: Record<string, string> = {
   xai: "xAI",
   bfl: "Black Forest Labs",
   giky: "Giky",
+  loopling: "loopling",
   pixeldojo: "PixelDojo",
   kie: "Kie.ai",
   deepseek: "DeepSeek",
@@ -123,9 +124,12 @@ const PROVIDER_ALIAS_NAMES: Record<string, string> = {
   gemini_vertex: "Gemini (Google Cloud)",
   api_route: "API Route",
   toapis: "ToAPIs",
+  studiorouter: "Studio Router",
   standardcompute: "Standard Compute",
   uberllm: "MartLLM",
   bf16: "bf16.ai",
+  trustedrouter: "TrustedRouter",
+  aigrow: "AIGROW",
   sidehop: "Sidehop",
   cheaperinference: "Cheaper Inference",
   atlascloud: "AtlasCloud",
@@ -304,6 +308,8 @@ const PROVIDER_URLS: Record<string, string> = {
   google_flow: "https://flow.google.com",
   suno: "https://suno.com",
   bf16: "https://bf16.ai",
+  trustedrouter: "https://trustedrouter.com/?utm_source=nodetool",
+  aigrow: "https://aigrow.gg",
   sidehop: "https://sidehop.com/"
 };
 

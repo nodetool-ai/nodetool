@@ -6,9 +6,9 @@ export const storyboardEntries = [
     "slug": "bowl-time",
     "route": "/storyboards/bowl-time",
     "title": "Bowl Time",
-    "description": "A dog hears the kibble hit the bowl and the whole house knows it.",
-    "brief": "A pet food ad told from the dog's point of view of dinner time. A sleepy golden retriever hears one sound and bursts into joyful action, ending with one clean bowl.",
-    "style": "Warm family-brand commercial, soft natural kitchen light, golden tones, slightly low camera at dog height, playful and clean.",
+    "description": "An old golden retriever catches the cat eating his dinner. She can outrun him, but he knows where she’s headed.",
+    "brief": "Play the theft of a dog’s dinner like a heist. Let the cat win the chase. When she comes back for more, the dog has beaten her to the bowl. Save the last bite for her.",
+    "style": "Keep the camera at dog height. Let afternoon light fall across the worn floorboards. Use the crunch of kibble, the jingle of a collar and claws on wood to set the pace.",
     "tags": [
       "advertising",
       "pets",
@@ -17,70 +17,174 @@ export const storyboardEntries = [
     ],
     "category": "commercial",
     "aspectRatio": "16:9",
-    "plannedSeconds": 15,
+    "plannedSeconds": 23.46,
     "bundle": "bowl-time.storyboard.json",
     "video": {
-      "src": "https://media.nodetool.ai/showcase/storyboards/bowl-time/bowl-time.mp4",
+      "src": "https://media.nodetool.ai/showcase/storyboards/bowl-time/bowl-time.mp4?v=5",
       "poster": {
         "src": "/storyboards/bowl-time/poster.jpg",
         "width": 1280,
         "height": 720
       },
-      "width": 1280,
-      "height": 720,
-      "duration": 15.02
+      "width": 1920,
+      "height": 1080,
+      "duration": 23.46
     },
     "shots": [
       {
         "number": 1,
-        "title": "Sleepy dog",
-        "action": "The golden retriever dozes alone on a rug in the living room in a patch of afternoon sun, eyes closed, both soft floppy ears hanging down relaxed against his head. No people and no bowl in the shot.",
-        "framing": "Low angle medium shot",
-        "movement": "Static at dog height",
-        "seconds": 4,
+        "title": "Afternoon nap",
+        "action": "An old golden retriever snores on the rug in a patch of sunlight.",
+        "framing": "Wide shot",
+        "movement": "Static",
+        "seconds": 1.458,
         "image": {
-          "src": "/storyboards/bowl-time/sleepy-dog.jpg",
-          "width": 1280,
-          "height": 720
+          "src": "/storyboards/bowl-time/afternoon-nap.jpg",
+          "width": 1920,
+          "height": 1080
         }
       },
       {
         "number": 2,
-        "title": "Kibble sound",
-        "action": "Kibble pours from a scoop at the top edge of the frame into a plain ceramic bowl on the wooden floor, bouncing and rattling as it fills. Only the bowl and the falling kibble are in frame, with no people and no dog.",
+        "title": "The thief",
+        "action": "A tabby takes a mouthful of kibble from his bowl. A collar jingles. She looks up.",
         "framing": "Close up",
-        "movement": "Static, slow motion",
-        "seconds": 4,
+        "movement": "Static",
+        "seconds": 2,
         "image": {
-          "src": "/storyboards/bowl-time/kibble-sound.jpg",
-          "width": 1280,
-          "height": 720
+          "src": "/storyboards/bowl-time/the-thief.jpg",
+          "width": 1920,
+          "height": 1080
         }
       },
       {
         "number": 3,
-        "title": "Happy eating",
-        "action": "The dog sits alone in front of the bowl with a wagging tail and digs in, kibble crunching as he eats happily. No people in the shot.",
-        "framing": "Close up",
-        "movement": "Slow push in",
-        "seconds": 5,
+        "title": "Caught",
+        "action": "The dog fills the doorway. The cat takes one more crunch.",
+        "framing": "Over the shoulder",
+        "movement": "Static",
+        "seconds": 1.917,
         "image": {
-          "src": "/storyboards/bowl-time/happy-eating.jpg",
-          "width": 1280,
-          "height": 720
+          "src": "/storyboards/bowl-time/caught.jpg",
+          "width": 1920,
+          "height": 1080
         }
       },
       {
         "number": 4,
-        "title": "Clean bowl",
-        "action": "The empty bowl sits spotless on the floor while the dog looks up at the camera with a hopeful grin and a tilted head.",
-        "framing": "Medium close up",
+        "title": "Over the bowl",
+        "action": "The cat clears the bowl and darts through the left doorway. The dog follows.",
+        "framing": "Low wide shot",
         "movement": "Static",
-        "seconds": 2,
+        "seconds": 0.958,
         "image": {
-          "src": "/storyboards/bowl-time/clean-bowl.jpg",
-          "width": 1280,
-          "height": 720
+          "src": "/storyboards/bowl-time/over-the-bowl.jpg",
+          "width": 1920,
+          "height": 1080
+        }
+      },
+      {
+        "number": 5,
+        "title": "Close behind",
+        "action": "The dog gains on her as they race past the coats.",
+        "framing": "Side view",
+        "movement": "Lateral tracking",
+        "seconds": 0.875,
+        "image": {
+          "src": "/storyboards/bowl-time/close-behind.jpg",
+          "width": 1920,
+          "height": 1080
+        }
+      },
+      {
+        "number": 6,
+        "title": "The turn",
+        "action": "His paws skid on the floorboards as he takes the corner.",
+        "framing": "Low tracking shot",
+        "movement": "Following the dog",
+        "seconds": 1.5,
+        "image": {
+          "src": "/storyboards/bowl-time/the-turn.jpg",
+          "width": 1920,
+          "height": 1080
+        }
+      },
+      {
+        "number": 7,
+        "title": "Under the table",
+        "action": "She slips under the coffee table. He catches the edge.",
+        "framing": "Wide shot",
+        "movement": "Handheld",
+        "seconds": 1.084,
+        "image": {
+          "src": "/storyboards/bowl-time/under-the-table.jpg",
+          "width": 1920,
+          "height": 1080
+        }
+      },
+      {
+        "number": 8,
+        "title": "Books go flying",
+        "action": "Books scatter across the rug at his feet.",
+        "framing": "Low medium shot",
+        "movement": "Handheld",
+        "seconds": 0.75,
+        "image": {
+          "src": "/storyboards/bowl-time/books-go-flying.jpg",
+          "width": 1920,
+          "height": 1080
+        }
+      },
+      {
+        "number": 9,
+        "title": "Out of reach",
+        "action": "The cat watches from the top of the bookcase. He stretches up on his hind legs.",
+        "framing": "Low angle",
+        "movement": "Static",
+        "seconds": 1.375,
+        "image": {
+          "src": "/storyboards/bowl-time/out-of-reach.jpg",
+          "width": 1920,
+          "height": 1080
+        }
+      },
+      {
+        "number": 10,
+        "title": "A better idea",
+        "action": "He stops panting and looks toward the kitchen.",
+        "framing": "Close up",
+        "movement": "Static",
+        "seconds": 2.208,
+        "image": {
+          "src": "/storyboards/bowl-time/a-better-idea.jpg",
+          "width": 1920,
+          "height": 1080
+        }
+      },
+      {
+        "number": 11,
+        "title": "Back at the bowl",
+        "action": "The cat tiptoes in. The dog is already there with one paw on the bowl.",
+        "framing": "Wide shot",
+        "movement": "Static",
+        "seconds": 3.583,
+        "image": {
+          "src": "/storyboards/bowl-time/back-at-the-bowl.jpg",
+          "width": 1920,
+          "height": 1080
+        }
+      },
+      {
+        "number": 12,
+        "title": "The last bite",
+        "action": "He eats while she waits. Then he nudges the bowl toward her and lets her finish.",
+        "framing": "Medium shot",
+        "movement": "Static",
+        "seconds": 5.75,
+        "image": {
+          "src": "/storyboards/bowl-time/the-last-bite.jpg",
+          "width": 1920,
+          "height": 1080
         }
       }
     ]
@@ -950,17 +1054,17 @@ export const storyboardEntries = [
   {
     "slug": "mars-greenhouse",
     "route": "/storyboards/mars-greenhouse",
-    "title": "Mars Greenhouse",
-    "description": "An astronaut finds the first tomato ripening in a greenhouse on Mars.",
-    "brief": "An astronaut finds the first tomato ripening in a greenhouse on Mars. Strong colour story (red, green, white) and one emotional beat.",
-    "style": "Grounded sci-fi feature film, anamorphic look, subtle lens flares. Warm magenta-white grow lights inside, pale butterscotch sky outside.",
+    "title": "Storm on Mars",
+    "description": "A dust storm tears open a woman's home on Mars, and she has seconds of air left to save herself.",
+    "brief": "A woman lives alone in a small station on Mars. A dust storm hits and rips the wall of her room open. She has to reach her helmet and get out before the air is gone. Quiet at first, then violent, then silent.",
+    "style": "Live-action science-fiction feature film, 65mm look, spherical prime lenses, fine grain. Low light from a few real sources: cold daylight and one warm bulb before the storm, dirty brown storm light and one red lamp after it. Dust, scuffs and patches on every surface.",
     "tags": [
       "film",
       "science-fiction"
     ],
     "category": "film",
     "aspectRatio": "16:9",
-    "plannedSeconds": 15,
+    "plannedSeconds": 28.05,
     "bundle": "mars-greenhouse.storyboard.json",
     "video": {
       "src": "https://media.nodetool.ai/showcase/storyboards/mars-greenhouse/mars-greenhouse.mp4",
@@ -969,74 +1073,113 @@ export const storyboardEntries = [
         "width": 1280,
         "height": 720
       },
-      "width": 1280,
-      "height": 720,
-      "duration": 15.02
+      "width": 1920,
+      "height": 1080,
+      "duration": 28.04
     },
     "shots": [
       {
         "number": 1,
-        "title": "Complex on the dunes",
-        "action": "A huge greenhouse complex of seven linked translucent domes and long glass tunnels glowing across red dunes under a pale sky, a tiny rover parked beside it for scale.",
+        "title": "Calm station",
+        "action": "A small station of seven patched domes sits on dark gravel under a huge pale sky, a rover parked beside it. A thin brown line lies along the horizon.",
         "framing": "Extreme wide shot",
-        "movement": "Slow push in",
-        "seconds": 3,
+        "movement": "Static",
+        "seconds": 3.05,
         "image": {
-          "src": "/storyboards/mars-greenhouse/complex-on-the-dunes.jpg",
-          "width": 1280,
-          "height": 720
+          "src": "/storyboards/mars-greenhouse/calm-station.jpg",
+          "width": 1920,
+          "height": 1080
         }
       },
       {
         "number": 2,
-        "title": "Inside the great dome",
-        "action": "Wide view inside the largest dome: terraced hydroponic rows stretching far into the distance under a high curved ceiling, the astronaut a small figure in the central aisle, helmet on.",
+        "title": "She looks up",
+        "action": "A woman in a worn pressure suit, bareheaded, drinks coffee at her table. She stops, and her eyes go to the wall.",
         "framing": "Medium shot",
-        "movement": "Steadicam follow from behind",
-        "seconds": 3,
+        "movement": "Static",
+        "seconds": 3.75,
         "image": {
-          "src": "/storyboards/mars-greenhouse/inside-the-great-dome.jpg",
-          "width": 1280,
-          "height": 720
+          "src": "/storyboards/mars-greenhouse/she-looks-up.jpg",
+          "width": 1920,
+          "height": 1080
         }
       },
       {
         "number": 3,
-        "title": "First tomato",
-        "action": "A single ripe red tomato hanging among green leaves.",
-        "framing": "Close up",
-        "movement": "Rack focus from leaves to fruit",
-        "seconds": 3,
+        "title": "Storm hits",
+        "action": "A wall of dust towers over the station and rolls across the domes. Static sparks jump on the metal ribs, the daylight dies, and one spark is left in the dark.",
+        "framing": "Wide shot",
+        "movement": "Static",
+        "seconds": 4.02,
         "image": {
-          "src": "/storyboards/mars-greenhouse/first-tomato.jpg",
-          "width": 1280,
-          "height": 720
+          "src": "/storyboards/mars-greenhouse/storm-hits.jpg",
+          "width": 1920,
+          "height": 1080
         }
       },
       {
         "number": 4,
-        "title": "Cupped in hand",
-        "action": "Astronaut in her helmet cupping the tomato in her gloved hand, a quiet smile visible through the visor, warm light on her face.",
-        "framing": "Medium close up",
-        "movement": "Static",
-        "seconds": 3,
+        "title": "Wall tears",
+        "action": "The dome wall rips open above the bunk. The bulb dies, a red lamp comes on, books and papers fly, and she is thrown to the floor.",
+        "framing": "Wide shot",
+        "movement": "Handheld",
+        "seconds": 2.25,
         "image": {
-          "src": "/storyboards/mars-greenhouse/cupped-in-hand.jpg",
-          "width": 1280,
-          "height": 720
+          "src": "/storyboards/mars-greenhouse/wall-tears.jpg",
+          "width": 1920,
+          "height": 1080
         }
       },
       {
         "number": 5,
-        "title": "Storm over the complex",
-        "action": "The whole greenhouse complex seen from high above, its seven glowing domes and tunnels small against the dunes, a vast dust storm rolling in on the horizon.",
-        "framing": "Wide shot",
-        "movement": "Crane up and back",
-        "seconds": 3,
+        "title": "Last breath",
+        "action": "She hangs from the table leg by one hand and reaches for her helmet. She breathes out one long white breath, lets go of the table, and grabs the helmet with both hands.",
+        "framing": "Medium shot",
+        "movement": "Handheld, low to the floor",
+        "seconds": 4.8,
         "image": {
-          "src": "/storyboards/mars-greenhouse/storm-over-the-complex.jpg",
-          "width": 1280,
-          "height": 720
+          "src": "/storyboards/mars-greenhouse/last-breath.jpg",
+          "width": 1920,
+          "height": 1080
+        }
+      },
+      {
+        "number": 6,
+        "title": "Helmet locks",
+        "action": "She drives the helmet down over her head and locks it to the neck ring. There is frost on her brows. Her breath fogs the visor.",
+        "framing": "Close up",
+        "movement": "Handheld",
+        "seconds": 2.95,
+        "image": {
+          "src": "/storyboards/mars-greenhouse/helmet-locks.jpg",
+          "width": 1920,
+          "height": 1080
+        }
+      },
+      {
+        "number": 7,
+        "title": "Crawl to the hatch",
+        "action": "Seen through the open hatch, she crawls across the floor toward the camera, the torn room and the red lamp behind her.",
+        "framing": "Wide shot",
+        "movement": "Static",
+        "seconds": 4.83,
+        "image": {
+          "src": "/storyboards/mars-greenhouse/crawl-to-the-hatch.jpg",
+          "width": 1920,
+          "height": 1080
+        }
+      },
+      {
+        "number": 8,
+        "title": "Hatch shut",
+        "action": "The hatch closes and shuts out the storm light. She sits in the dark, her face lit by the helmet lamp.",
+        "framing": "Medium shot",
+        "movement": "Static",
+        "seconds": 2.4,
+        "image": {
+          "src": "/storyboards/mars-greenhouse/hatch-shut.jpg",
+          "width": 1920,
+          "height": 1080
         }
       }
     ]

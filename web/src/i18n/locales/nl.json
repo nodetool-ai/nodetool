@@ -9490,6 +9490,14 @@
           "button": "Verkrijg de Kunavo API-sleutel",
           "tooltip": "Ga naar het Kunavo-platform om uw API-sleutel op te halen"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "Verkrijg de TrustedRouter API-sleutel",
+          "tooltip": "Ga naar het TrustedRouter-platform om uw API-sleutel op te halen"
+        },
+        "AIGROW_API_KEY": {
+          "button": "Verkrijg de AIGROW API-sleutel",
+          "tooltip": "Ga naar het AIGROW-platform om uw API-sleutel op te halen"
+        },
         "SIDEHOP_API_KEY": {
           "button": "Verkrijg de Sidehop API-sleutel",
           "tooltip": "Ga naar het Sidehop-platform om uw API-sleutel op te halen"

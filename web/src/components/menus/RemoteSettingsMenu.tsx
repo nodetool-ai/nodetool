@@ -227,6 +227,9 @@ const SETTING_LINKS: Record<string, string> = {
   ATLARA_API_KEY: "https://cloud.atlara.ai",
   BF16_API_KEY: "https://bf16.ai/dashboard/keys",
   KUNAVO_API_KEY: "https://kunavo.com/app/keys",
+  TRUSTEDROUTER_API_KEY:
+    "https://trustedrouter.com/console/api-keys?utm_source=nodetool",
+  AIGROW_API_KEY: "https://aigrow.gg/dashboard/api",
   SIDEHOP_API_KEY: "https://sidehop.com/dashboard/settings/keys/",
   HF_TOKEN: "https://huggingface.co/settings/tokens",
   REPLICATE_API_TOKEN: "https://replicate.com/account/api-tokens",
@@ -261,6 +264,8 @@ const SETTING_CREDENTIAL_KEYS: Record<string, string> = {
   ATLARA_API_KEY: "ATLARA_API_KEY",
   BF16_API_KEY: "BF16_API_KEY",
   KUNAVO_API_KEY: "KUNAVO_API_KEY",
+  TRUSTEDROUTER_API_KEY: "TRUSTEDROUTER_API_KEY",
+  AIGROW_API_KEY: "AIGROW_API_KEY",
   SIDEHOP_API_KEY: "SIDEHOP_API_KEY",
   HF_TOKEN: "HF_TOKEN",
   REPLICATE_API_TOKEN: "REPLICATE_API_TOKEN",

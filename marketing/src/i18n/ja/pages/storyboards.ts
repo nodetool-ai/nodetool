@@ -11,7 +11,7 @@ export const storyboards: LocalizedPageContent = {
     kicker: "AI絵コンテジェネレーター",
     h1: "まず完成した映像を。次に、すべてのショットを。",
     lead: "NodeToolは、オープンソースのAI絵コンテ（ストーリーボード）ジェネレーターです。企画をシーンとショットに分け、ショットごとに静止画とクリップをレンダリングし、編集できるタイムラインに組み上げます。ここに並ぶ{storyboardCount}本の短編には、どれも元になった絵コンテが付いていて、ショットごとのカメラ、長さ、演出メモを確認できます。NodeToolで開けば、どのショットでも変更できます。",
-    note: "短編{storyboardCount}本 · 10〜15秒 · 16:9、9:16、21:9",
+    note: "短編{storyboardCount}本 · 10〜28秒 · 16:9、9:16、21:9",
     secondary: { label: "作品を見る", href: "#films" },
   },
   sections: [

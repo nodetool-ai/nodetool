@@ -39,7 +39,7 @@ inline constexpr std::array<std::string_view, 2> kEnum75{"international", "china
 inline constexpr std::array<std::string_view, 2> kEnum76{"true", "false"};
 
 // Every entry, in the order of settingCatalog().
-inline constexpr std::array<Definition, 176> kCatalog{{
+inline constexpr std::array<Definition, 181> kCatalog{{
     {"nodetool", "FONT_PATH", "Folders", "Location of font folder used by image processing nodes like RenderText. If not specified, the system will use default fonts.", {}, false, false},
     {"nodetool", "BLENDER_PATH", "Folders", "Path to the Blender executable used by the nodetool.blender nodes. If not specified, the nodes look for blender on PATH and in the well-known install locations.", {}, false, false},
     {"nodetool", "MODEL_FOLDERS", "Folders", "Extra folders the llama.cpp local and stable-diffusion.cpp providers search for models, subfolders included, such as a ComfyUI models folder. Separate several folders with ; (semicolon). llama.cpp lists every GGUF language model. stable-diffusion.cpp lists single-file .safetensors checkpoints that include their VAE and text encoders, as in ComfyUI's checkpoints folder.", {}, false, false},
@@ -131,6 +131,8 @@ inline constexpr std::array<Definition, 176> kCatalog{{
     {"nodetool", "ATLARA_API_KEY", "Atlara", "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai", {}, false, true},
     {"nodetool", "BF16_API_KEY", "bf16.ai", "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys", {}, false, true},
     {"nodetool", "KUNAVO_API_KEY", "Kunavo", "Kunavo API key for Claude and GPT chat models. Get yours at https://kunavo.com/app/keys", {}, false, true},
+    {"nodetool", "TRUSTEDROUTER_API_KEY", "TrustedRouter", "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool", {}, false, true},
+    {"nodetool", "AIGROW_API_KEY", "AIGROW", "AIGROW API key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aigrow.gg/dashboard/api", {}, false, true},
     {"nodetool", "SIDEHOP_API_KEY", "Sidehop", "Sidehop API key for open and uncensored chat models through an OpenAI-compatible API. Get yours at https://sidehop.com/dashboard/settings/keys/", {}, false, true},
     {"nodetool", "ANTHROPIC_API_KEY", "Anthropic", "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys", {}, false, true},
     {"nodetool", "DASHSCOPE_API_KEY", "Alibaba Cloud", "Alibaba Cloud Model Studio (DashScope) API key for Qwen chat, Qwen-Image and Wan image generation, Wan video, and Qwen TTS. Get yours at https://modelstudio.console.alibabacloud.com/", {}, false, true},
@@ -199,6 +201,7 @@ inline constexpr std::array<Definition, 176> kCatalog{{
     {"nodetool", "COMFY_API_KEY", "Comfy Cloud", "Comfy Cloud API key for running ComfyUI workflows on cloud.comfy.org. Get yours at https://platform.comfy.org", {}, false, true},
     {"nodetool", "TOPAZ_API_KEY", "Topaz", "Topaz Labs API key for image and video enhancement. Get yours at https://developer.topazlabs.com/", {}, false, true},
     {"nodetool", "REVE_API_KEY", "Reve", "Reve API key for image creation, editing, and remix. Get yours at https://api.reve.com/", {}, false, true},
+    {"nodetool", "IMAGINE_API_KEY", "ImagineArt", "ImagineArt API key for image and video generation. Get yours at https://platform.imagine.art", {}, false, true},
     {"nodetool", "ATLASCLOUD_API_KEY", "AtlasCloud", "AtlasCloud.ai API key for chat models (DeepSeek, Qwen, GPT, Claude, Gemini) plus hosted image (GPT Image, Nano Banana, Seedream) and video (Seedance, Veo, Kling, Wan) generation. Get yours at https://www.atlascloud.ai/", {}, false, true},
     {"nodetool", "HIGGSFIELD_API_KEY_ID", "Higgsfield", "Higgsfield API key ID. Get credentials at https://platform.higgsfield.ai/", {}, false, true},
     {"nodetool", "HIGGSFIELD_API_KEY_SECRET", "Higgsfield", "Higgsfield API key secret. Get credentials at https://platform.higgsfield.ai/", {}, false, true},
@@ -209,8 +212,10 @@ inline constexpr std::array<Definition, 176> kCatalog{{
     {"nodetool", "KLING_API_KEY", "Kling AI", "Kling AI API key for Kling video and image generation. See https://kling.ai/document-api/api/get-started/authentication", {}, false, true},
     {"nodetool", "BFL_API_KEY", "Black Forest Labs", "Black Forest Labs API key for FLUX image and video generation. Get yours at https://dashboard.bfl.ai/", {}, false, true},
     {"nodetool", "GIKY_API_KEY", "Giky", "Giky API key for Seedance 2.5 first/last-frame video, billed to your prepaid Giky balance. Get yours at https://gikyapi.com/", {}, false, true},
+    {"nodetool", "LOOPLING_API_KEY", "loopling", "loopling API key for text-to-video and image-to-video, billed to your loopling account. Get yours at https://loopling.ai/developers/keys", {}, false, true},
     {"nodetool", "PIXELDOJO_API_KEY", "PixelDojo", "PixelDojo API key for P-Image and P-Video image and video generation, billed to your PixelDojo credits. Get yours at https://pixeldojo.ai/api-platform/api-keys", {}, false, true},
     {"nodetool", "TOAPIS_API_KEY", "ToAPIs", "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/", {}, false, true},
+    {"nodetool", "STUDIOROUTER_API_KEY", "Studio Router", "Studio Router API key for image and video generation. Get yours at https://studiorouter.com/", {}, false, true},
     {"nodetool", "MESHY_API_KEY", "Meshy", "Meshy AI API key for 3D model generation. Get yours at https://app.meshy.ai/settings/api-keys", {}, false, true},
     {"nodetool", "RODIN_API_KEY", "Rodin", "Rodin AI API key for 3D model generation. Get yours at https://hyperhuman.deemos.com/", {}, false, true},
     {"nodetool", "GITHUB_CLIENT_ID", "GitHub", "GitHub OAuth App Client ID for OAuth PKCE authentication flow. Manage at https://github.com/settings/developers", {}, false, true},

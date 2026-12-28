@@ -339,6 +339,16 @@ const CREDIT_ENDPOINTS: Record<string, CreditFetcher> = {
     return creditFromAmount({ label: "Giky", remaining, unit: "currency", currency: "USD" });
   },
 
+  // GET /v1/balance answers `balance_usd`, plus `key.remaining_usd` for a key
+  // with a spend cap (https://api.studiorouter.com/openapi.json).
+  studiorouter: async (value, fetchImpl, signal) => {
+    const body = await getJson(fetchImpl, "https://api.studiorouter.com/v1/balance", { Authorization: `Bearer ${value}` }, signal);
+    const balance = num(body?.balance_usd);
+    if (balance === undefined) return null;
+    const remaining = Math.min(balance, num(record(body?.key)?.remaining_usd) ?? balance);
+    return creditFromAmount({ label: "Studio Router", remaining, unit: "currency", currency: "USD" });
+  },
+
   // One credit is $0.01 (https://docs.bfl.ai/quick_start/pricing.md).
   bfl: async (value, fetchImpl, signal) => {
     const body = await getJson(fetchImpl, "https://api.bfl.ai/v1/credits", { "x-key": value }, signal);

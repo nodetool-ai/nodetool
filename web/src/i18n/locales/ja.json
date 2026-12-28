@@ -9490,6 +9490,14 @@
           "button": "Kunavo API キーを取得する",
           "tooltip": "Kunavo プラットフォームに移動して API キーを取得します"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "TrustedRouter API キーを取得する",
+          "tooltip": "TrustedRouter プラットフォームに移動して API キーを取得します"
+        },
+        "AIGROW_API_KEY": {
+          "button": "AIGROW API キーを取得する",
+          "tooltip": "AIGROW プラットフォームに移動して API キーを取得します"
+        },
         "SIDEHOP_API_KEY": {
           "button": "Sidehop API キーを取得する",
           "tooltip": "Sidehop プラットフォームに移動して API キーを取得します"

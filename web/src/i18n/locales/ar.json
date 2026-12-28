@@ -10058,6 +10058,14 @@
           "button": "احصل على مفتاح Kunavo API",
           "tooltip": "انتقل إلى صفحة مفاتيح Kunavo API"
         },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "احصل على مفتاح TrustedRouter API",
+          "tooltip": "انتقل إلى صفحة مفاتيح TrustedRouter API"
+        },
+        "AIGROW_API_KEY": {
+          "button": "احصل على مفتاح AIGROW API",
+          "tooltip": "انتقل إلى صفحة مفاتيح AIGROW API"
+        },
         "SIDEHOP_API_KEY": {
           "button": "احصل على مفتاح Sidehop API",
           "tooltip": "انتقل إلى صفحة مفاتيح Sidehop API"
