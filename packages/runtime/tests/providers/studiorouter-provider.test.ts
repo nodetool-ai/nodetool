@@ -5,7 +5,10 @@ const recordGenerationReceipt = vi.fn();
 const recordGenerationReceiptAsync = vi.fn(async () => {});
 const safeFetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3])));
 vi.mock("../../src/generation-receipt.js", () => ({ recordGenerationReceipt, recordGenerationReceiptAsync }));
-vi.mock("../../src/providers/safe-url.js", () => ({ safeFetch }));
+vi.mock("../../src/providers/safe-url.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/providers/safe-url.js")>()),
+  safeFetch
+}));
 
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1]);
