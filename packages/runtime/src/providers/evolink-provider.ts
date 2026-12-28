@@ -1,5 +1,6 @@
 import { createLogger } from "@nodetool-ai/config";
 import { safeFetch } from "./safe-url.js";
+import { downloadWithRetry, fetchWithRetry } from "./http-transport.js";
 import { detectImageMime } from "./image-mime.js";
 import {
   OpenAICompatProvider,
@@ -387,9 +388,11 @@ export class EvolinkProvider extends OpenAICompatProvider {
   ): Promise<string[]> {
     const url = `${EVOLINK_MEDIA_BASE_URL}/v1/tasks/${taskId}`;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const response = await this.compatFetch(url, {
-        headers: { Authorization: `Bearer ${this.apiKey}` }
-      });
+      const response = await fetchWithRetry(
+        url,
+        { headers: { Authorization: `Bearer ${this.apiKey}` } },
+        { fetchImpl: this.compatFetch }
+      );
       if (!response.ok) {
         throw new Error(
           `Evolink task query failed: ${response.status} (taskId: ${taskId})`
@@ -420,10 +423,12 @@ export class EvolinkProvider extends OpenAICompatProvider {
   private async downloadResult(url: string): Promise<Uint8Array> {
     // url is task-result-body-controlled — gate it through safeFetch (SSRF)
     // while still using the injected fetch impl for testability.
-    const response = await safeFetch(url, undefined, 5, this.compatFetch);
+    const { response, bytes } = await downloadWithRetry(url, {}, (input, init) =>
+      safeFetch(String(input), init, 5, this.compatFetch)
+    );
     if (!response.ok) {
       throw new Error(`Failed to download Evolink result: ${response.status}`);
     }
-    return new Uint8Array(await response.arrayBuffer());
+    return bytes;
   }
 }
