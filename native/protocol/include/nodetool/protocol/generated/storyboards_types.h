@@ -960,7 +960,7 @@ struct StoryboardShot {
     std::optional<std::string> motion{};
     std::optional<std::string> end_state{};
     std::optional<std::string> sound{};
-    std::optional<StoryboardShotCamera> camera{};
+    std::optional<Nullable<StoryboardShotCamera>> camera{};
     std::optional<StoryboardShotGraphics> graphics{};
     std::optional<double> duration_seconds{};
     std::optional<Nullable<StoryboardShotKeyframe>> keyframe{};
@@ -1816,7 +1816,7 @@ struct PatchStoryboardInputDocumentScreenplayShotsItem {
     std::optional<std::string> motion{};
     std::optional<std::string> end_state{};
     std::optional<std::string> sound{};
-    std::optional<PatchStoryboardInputDocumentScreenplayShotsItemCamera> camera{};
+    std::optional<Nullable<PatchStoryboardInputDocumentScreenplayShotsItemCamera>> camera{};
     std::optional<PatchStoryboardInputDocumentScreenplayShotsItemGraphics> graphics{};
     std::optional<double> duration_seconds{};
     std::optional<Nullable<PatchStoryboardInputDocumentScreenplayShotsItemKeyframe>> keyframe{};

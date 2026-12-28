@@ -258,6 +258,7 @@ export const storyboardShot = z
     sound: z.string().optional(),
     // A one-sentence camera string (written by agents and older imports) is
     // read as the structured direction instead of failing the whole board.
+    // Explicit null is preserved to stay aligned with native Markdown and cores.
     camera: z.preprocess(
       rule(cameraFromSentence),
       z.object({
@@ -267,7 +268,7 @@ export const storyboardShot = z
         movement: z.string().optional(),
         equipment: z.string().optional(),
         preset_ids: cameraPresetIdsSchema.optional()
-      }).passthrough().optional()
+      }).passthrough().nullable().optional()
     ),
     graphics: storyboardShotGraphics.optional(),
     duration_seconds: z.number().optional(),

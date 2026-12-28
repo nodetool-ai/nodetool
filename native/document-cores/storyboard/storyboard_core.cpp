@@ -1,6 +1,7 @@
 #include "storyboard_core.h"
 
 #include "common/id_seed.h"
+#include "storyboard/storyboard_normalize.h"
 
 #include <algorithm>
 #include <cmath>
@@ -466,45 +467,17 @@ bool validateShotObject(const Ordered& shot, std::string& errorOut, bool require
 }
 
 bool normalizeShotCameraInPlace(Ordered& shot, std::string& errorOut) {
-    if (!shot.is_object()) {
-        return true;
-    }
-    const auto it = shot.find("camera");
-    if (it == shot.end() || it->is_null() || it->is_object()) {
-        return true;
-    }
-    if (it->is_string()) {
-        const std::string trimmed = trimCopy(it->get_ref<const std::string&>());
-        if (trimmed.empty()) {
-            shot.erase(it);
-        } else {
-            Ordered cam = Ordered::object();
-            cam["movement"] = trimmed;
-            *it = std::move(cam);
-        }
-        return true;
-    }
-    const std::string shotId = getStringOr(shot, "id");
-    errorOut = shotId.empty()
-        ? "Shot camera must be an object or string"
-        : ("Shot " + shotId + " camera must be an object or string");
-    return false;
+    bool migrated = false;
+    std::vector<NormalizationDiagnostic> diagnostics;
+    return nodetool::document_cores::storyboard::normalizeShotCameraInPlace(
+        shot, {}, migrated, diagnostics, errorOut);
 }
 
 bool normalizeStoryboardInnerDocumentInPlace(Ordered& doc, std::string& errorOut) {
-    if (!doc.is_object()) {
-        return true;
-    }
-    const auto shotsIt = doc.find("shots");
-    if (shotsIt == doc.end() || !shotsIt->is_array()) {
-        return true;
-    }
-    for (auto& shot : *shotsIt) {
-        if (!normalizeShotCameraInPlace(shot, errorOut)) {
-            return false;
-        }
-    }
-    return true;
+    bool migrated = false;
+    std::vector<NormalizationDiagnostic> diagnostics;
+    return nodetool::document_cores::storyboard::normalizeStoryboardInnerInPlace(
+        doc, {}, migrated, diagnostics, errorOut);
 }
 
 bool validateStoryboardInnerDocument(const Ordered& doc, std::string& errorOut) {
