@@ -63,6 +63,15 @@ boards.push({ name: 'full board', document: fullBoard(), entities: true });
 // Durations at the edges of JavaScript's number formatting.
 boards.push({ name: 'durations', document: { brief: '', style: '', aspectRatio: '16:9', setupStage: 'done', directorModel: null, imageModel: null, videoModel: null, screenplay: null,
   shots: [0.000001, 0.00000099, 1e21, 1.5e21, 123456.789, 1 / 3, 2, -0.5].map((seconds, index) => ({ type: 'shot', id: `d${index}`, index, action: 'A.', status: 'planned', duration_seconds: seconds })) } });
+// Legacy camera forms: string sentence, explicit null, missing, empty object, unknown extensions.
+boards.push({ name: 'legacy-camera', document: { brief: '', style: '', aspectRatio: '16:9', setupStage: 'done', directorModel: null, imageModel: null, videoModel: null, screenplay: null,
+  shots: [
+    { type: 'shot', id: 'lc1', index: 0, action: 'Lake.', status: 'planned', camera: 'Extreme wide, low at the waterline' },
+    { type: 'shot', id: 'lc2', index: 1, action: 'Dock.', status: 'planned', camera: null },
+    { type: 'shot', id: 'lc3', index: 2, action: 'Pier.', status: 'planned' },
+    { type: 'shot', id: 'lc4', index: 3, action: 'Lantern.', status: 'planned', camera: {} },
+    { type: 'shot', id: 'lc5', index: 4, action: 'Boat.', status: 'planned', camera: { framing: 'wide', custom_rig: 'crane' } },
+  ] } });
 
 // Texts typed by hand, read with no stored board.
 const typed = [

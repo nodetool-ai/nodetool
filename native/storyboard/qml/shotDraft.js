@@ -15,8 +15,17 @@ var LABELS = {
 
 function text(value) { return value === undefined || value === null ? "" : String(value) }
 
+function cameraObjectOf(raw) {
+    if (!raw) return {}
+    if (typeof raw === "string") {
+        var trimmed = raw.trim()
+        return trimmed !== "" ? { movement: trimmed } : {}
+    }
+    return typeof raw === "object" && !Array.isArray(raw) ? raw : {}
+}
+
 function fromShot(shot) {
-    var camera = shot.camera || {}
+    var camera = cameraObjectOf(shot.camera)
     return {
         slug: text(shot.slug), action: text(shot.action), dialogue: text(shot.dialogue),
         durationSeconds: shot.duration_seconds !== undefined && shot.duration_seconds !== null ? String(shot.duration_seconds) : "",
@@ -85,7 +94,7 @@ function patchFromChanged(draft, original, current) {
     if (has("endState")) patch.end_state = orNull(draft.endState)
     if (has("sound")) patch.sound = orNull(draft.sound)
     if (CAMERA_KEYS.some(has)) {
-        var camera = Object.assign({}, current.camera || {})
+        var camera = Object.assign({}, cameraObjectOf(current.camera))
         CAMERA_KEYS.forEach(function (key) {
             if (!has(key)) return
             var value = orNull(draft[key])

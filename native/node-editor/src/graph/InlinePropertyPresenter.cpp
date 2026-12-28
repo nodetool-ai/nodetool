@@ -11,6 +11,7 @@
 #include <QMouseEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QJSValue>
 #include <QQmlEngine>
 #include <QTimer>
 #include <algorithm>
@@ -127,10 +128,11 @@ void InlinePropertyPresenter::flushCommit() {
     canvas_.setFocus(Qt::OtherFocusReason);
     return;
   }
-  const auto command = model_.propertyCommand(node_, name, QJsonValue::fromVariant(value)); // json-boundary: document command payload
+  const auto unwrapped = value.metaType() == QMetaType::fromType<QJSValue>() ? value.value<QJSValue>().toVariant() : value;
+  const auto command = model_.propertyCommand(node_, name, QJsonValue::fromVariant(unwrapped)); // json-boundary: document command payload
   cancel();
   if (command["op"] == QStringLiteral("batch") && commitCommand) { commitCommand(command); }
-  else if (commitProperty) { commitProperty(id, name, value); }
+  else if (commitProperty) { commitProperty(id, name, unwrapped); }
   canvas_.setFocus(Qt::OtherFocusReason);
 }
 void InlinePropertyPresenter::commit(const QVariant &value, int token) {

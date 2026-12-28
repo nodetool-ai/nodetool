@@ -48,7 +48,8 @@ Rectangle {
     ]
     property var shownScopes: {
         const saved = ClipEffectsUi.folds["reference.scopes"]
-        return Array.isArray(saved) && saved.length ? saved : ["waveform", "vectorscope"]
+        return saved && typeof saved !== "string" && typeof saved.length === "number" && saved.length > 0
+            ? Array.from(saved) : ["waveform", "vectorscope"]
     }
     function toggleScope(id) {
         const next = scopeKinds.map(kind => kind.id).filter(item => item === id ? !shownScopes.includes(item) : shownScopes.includes(item))

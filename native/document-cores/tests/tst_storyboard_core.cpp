@@ -629,6 +629,93 @@ void testCarbonCrit6_7_11(TestContext& ctx) {
     }
 }
 
+void testLegacyCameraCompatibility(TestContext& ctx) {
+    const std::string legacyBoard = R"({
+        "id": "sb-legacy",
+        "name": "Sommernacht am See",
+        "document": {
+            "brief": "",
+            "style": "",
+            "aspectRatio": "16:9",
+            "shots": [
+                {"id": "s1", "action": "Lake at dusk.", "camera": "  Extreme wide, low at the waterline  "},
+                {"id": "s2", "action": "Dock.", "camera": "   \t\n  "},
+                {"id": "s3", "action": "Reeds.", "camera": null},
+                {"id": "s4", "action": "Pier."},
+                {"id": "s5", "action": "Lantern.", "camera": {}},
+                {"id": "s6", "action": "Boat.", "camera": {"framing": "medium", "custom_rig": "crane"}}
+            ]
+        }
+    })";
+
+    StoryboardDocumentCore core;
+    const auto initRes = core.init(legacyBoard);
+    expectTrue(ctx, "legacy camera init ok", initRes.ok);
+    expectTrue(ctx, "legacy camera init revision 0", initRes.revision == 0);
+    const auto& shots = initRes.document["document"]["shots"];
+    expectTrue(ctx, "s1 legacy string -> movement",
+        shots[0]["camera"].is_object() &&
+        shots[0]["camera"]["movement"] == "Extreme wide, low at the waterline");
+    expectTrue(ctx, "s2 whitespace string -> omitted", !shots[1].contains("camera"));
+    expectTrue(ctx, "s3 null camera preserved", shots[2].contains("camera") && shots[2]["camera"].is_null());
+    expectTrue(ctx, "s4 missing camera stays missing", !shots[3].contains("camera"));
+    expectTrue(ctx, "s5 empty object preserved", shots[4]["camera"].is_object() && shots[4]["camera"].empty());
+    expectTrue(ctx, "s6 unknown camera extension preserved",
+        shots[5]["camera"].is_object() &&
+        shots[5]["camera"]["framing"] == "medium" &&
+        shots[5]["camera"]["custom_rig"] == "crane");
+
+    // Unrelated edit succeeds and delta touches only the edited shot.
+    const auto unrelated = core.applyOp(
+        R"({"op":"patchShotField","shotId":"s4","field":"action","value":"Pier at night."})",
+        "seed-leg", 0);
+    expectTrue(ctx, "unrelated edit ok", unrelated.ok && unrelated.changed);
+    expectTrue(ctx, "unrelated delta does not touch s1",
+        unrelated.delta["shots"]["fields"].size() == 1U &&
+        unrelated.delta["shots"]["fields"][0]["id"] == "s4");
+
+    // Explicit camera sub-field edit preserves normalized legacy movement.
+    const auto camEdit = core.applyOp(
+        R"({"op":"patchShotField","shotId":"s1","field":"camera.lens","value":"35mm"})",
+        "seed-leg", 1);
+    expectTrue(ctx, "camera.lens edit ok", camEdit.ok && camEdit.changed);
+    const auto& s1Cam = camEdit.document["document"]["shots"][0]["camera"];
+    expectTrue(ctx, "camera.lens preserves legacy movement",
+        s1Cam.is_object() &&
+        s1Cam["movement"] == "Extreme wide, low at the waterline" &&
+        s1Cam["lens"] == "35mm");
+
+    // Non-string/non-object/non-null camera values fail with shot ID and field name.
+    for (const std::string& badCam : {std::string("42"), std::string("true"), std::string(R"(["wide"])")}) {
+        StoryboardDocumentCore badCore;
+        const std::string badJson =
+            R"({"shots":[{"id":"shot-bad","action":"A.","camera":)" + badCam + R"(}]})";
+        const auto badRes = badCore.init(badJson);
+        expectTrue(ctx, "invalid camera rejected: " + badCam, !badRes.ok);
+        expectTrue(ctx, "invalid camera error cites shot id and camera: " + badRes.errorMessage,
+            badRes.errorMessage.find("shot-bad") != std::string::npos &&
+            badRes.errorMessage.find("camera") != std::string::npos);
+    }
+
+    // replaceStoryboard and applyShotDraft also normalize legacy string camera.
+    const auto draftRes = core.applyOp(
+        R"({"op":"applyShotDraft","shotId":"s4","patch":{"camera":"Slow push in"}})",
+        "seed-leg", 2);
+    expectTrue(ctx, "applyShotDraft legacy string normalized",
+        draftRes.ok && draftRes.document["document"]["shots"][3]["camera"]["movement"] == "Slow push in");
+
+    // P0.3: getSnapshot preserves exact 64-bit integers beyond 2^53.
+    StoryboardDocumentCore exactCore;
+    const std::string exactDoc =
+        R"({"shots":[{"id":"s1","action":"A.","ext_i64":9007199254740993,"ext_max":9223372036854775807,"ext_min":-9223372036854775808,"ext_u64":18446744073709551615}]})";
+    expectTrue(ctx, "exact int64 storyboard init ok", exactCore.init(exactDoc).ok);
+    const std::string exactSnap = exactCore.getSnapshot(0);
+    expectTrue(ctx, "storyboard snapshot preserves 2^53+1", exactSnap.find("9007199254740993") != std::string::npos);
+    expectTrue(ctx, "storyboard snapshot preserves INT64_MAX", exactSnap.find("9223372036854775807") != std::string::npos);
+    expectTrue(ctx, "storyboard snapshot preserves INT64_MIN", exactSnap.find("-9223372036854775808") != std::string::npos);
+    expectTrue(ctx, "storyboard snapshot preserves UINT64_MAX", exactSnap.find("18446744073709551615") != std::string::npos);
+}
+
 } // namespace
 
 int main() {
@@ -644,6 +731,7 @@ int main() {
     testCoverageReconciliationCpp21(ctx);
     testPrefixResolutionBeatSyncAndFailureClearCpp101To103(ctx);
     testCarbonCrit6_7_11(ctx);
+    testLegacyCameraCompatibility(ctx);
 
     if (ctx.failures > 0) {
         std::cerr << "tst_storyboard_core FAILED with " << ctx.failures << " failure(s)\n";

@@ -592,7 +592,10 @@ export function parseStoryboardMarkdown(markdown: string | readonly string[], op
       if (raw !== undefined && raw.trim()) camera[k] = k === "preset_ids" ? splitIds(raw) : raw;
       else if (storedCamera && k in storedCamera && isEmptyValue(storedCamera[k])) camera[k] = clone(storedCamera[k]);
     }
-    if (Object.keys(camera).length || (stored && "camera" in stored)) shot.camera = camera;
+    if (Object.keys(camera).length) shot.camera = camera;
+    else if (stored && "camera" in stored) {
+      shot.camera = (typeof stored.camera === "string" || stored.camera === null) ? stored.camera : camera;
+    }
 
     const duration = p.fields.duration_seconds;
     if (duration !== undefined) {

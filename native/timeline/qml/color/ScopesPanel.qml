@@ -44,7 +44,8 @@ Rectangle {
     ]
     property var shown: {
         const saved = ClipEffectsUi.folds["scopes.shown"];
-        return Array.isArray(saved) && saved.length ? saved : kinds.map(kind => kind.id);
+        return saved && typeof saved !== "string" && typeof saved.length === "number" && saved.length > 0
+            ? Array.from(saved) : kinds.map(kind => kind.id);
     }
     function toggle(id) {
         const next = kinds.map(kind => kind.id).filter(item => item === id ? !shown.includes(item) : shown.includes(item));

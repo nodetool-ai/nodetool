@@ -465,6 +465,48 @@ bool validateShotObject(const Ordered& shot, std::string& errorOut, bool require
     return true;
 }
 
+bool normalizeShotCameraInPlace(Ordered& shot, std::string& errorOut) {
+    if (!shot.is_object()) {
+        return true;
+    }
+    const auto it = shot.find("camera");
+    if (it == shot.end() || it->is_null() || it->is_object()) {
+        return true;
+    }
+    if (it->is_string()) {
+        const std::string trimmed = trimCopy(it->get_ref<const std::string&>());
+        if (trimmed.empty()) {
+            shot.erase(it);
+        } else {
+            Ordered cam = Ordered::object();
+            cam["movement"] = trimmed;
+            *it = std::move(cam);
+        }
+        return true;
+    }
+    const std::string shotId = getStringOr(shot, "id");
+    errorOut = shotId.empty()
+        ? "Shot camera must be an object or string"
+        : ("Shot " + shotId + " camera must be an object or string");
+    return false;
+}
+
+bool normalizeStoryboardInnerDocumentInPlace(Ordered& doc, std::string& errorOut) {
+    if (!doc.is_object()) {
+        return true;
+    }
+    const auto shotsIt = doc.find("shots");
+    if (shotsIt == doc.end() || !shotsIt->is_array()) {
+        return true;
+    }
+    for (auto& shot : *shotsIt) {
+        if (!normalizeShotCameraInPlace(shot, errorOut)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool validateStoryboardInnerDocument(const Ordered& doc, std::string& errorOut) {
     if (!doc.is_object()) {
         errorOut = "Storyboard document must be a JSON object";
@@ -2084,7 +2126,7 @@ OpExecResult execUpsertShot(Ordered& doc, bool wrapped, const Ordered& op) {
         return makeOpError("invalid_argument", "upsertShot.shot.action must be a string");
     }
     std::string errMsg;
-    if (!validateShotObject(shot, errMsg)) {
+    if (!normalizeShotCameraInPlace(shot, errMsg) || !validateShotObject(shot, errMsg)) {
         return makeOpError("invalid_argument", errMsg);
     }
     sanitizeShotModelRefsInPlace(shot);
@@ -2158,7 +2200,17 @@ OpExecResult execPatchShotField(Ordered& doc, bool wrapped, const Ordered& op) {
         const std::size_t dot = field.find('.');
         const std::string group = field.substr(0, dot);
         const std::string subKey = field.substr(dot + 1U);
-        Ordered nested = (shot.contains(group) && shot[group].is_object()) ? shot[group] : Ordered::object();
+        Ordered nested = Ordered::object();
+        if (shot.contains(group)) {
+            if (shot[group].is_object()) {
+                nested = shot[group];
+            } else if (isCameraField && shot[group].is_string()) {
+                const std::string trimmed = trimCopy(shot[group].get_ref<const std::string&>());
+                if (!trimmed.empty()) {
+                    nested["movement"] = trimmed;
+                }
+            }
+        }
         if (isReferenceField) {
             if (!nested.contains("schema_version")) {
                 nested["schema_version"] = 1;
@@ -2266,7 +2318,8 @@ OpExecResult execUpdateShot(Ordered& doc, bool wrapped, const Ordered& op) {
     sanitizeShotModelRefsInPlace(stagedShot);
 
     std::string errMsg;
-    if (!validateShotObject(stagedShot, errMsg, patch.contains("status"))) {
+    if (!normalizeShotCameraInPlace(stagedShot, errMsg) ||
+        !validateShotObject(stagedShot, errMsg, patch.contains("status"))) {
         return makeOpError("invalid_argument", errMsg);
     }
 
@@ -2369,7 +2422,8 @@ OpExecResult execApplyShotDraft(
     sanitizeShotModelRefsInPlace(stagedShot);
 
     std::string errMsg;
-    if (!validateShotObject(stagedShot, errMsg, patchIt->contains("status"))) {
+    if (!normalizeShotCameraInPlace(stagedShot, errMsg) ||
+        !validateShotObject(stagedShot, errMsg, patchIt->contains("status"))) {
         return makeOpError("invalid_argument", errMsg);
     }
 
@@ -4062,7 +4116,8 @@ OpExecResult execSetScreenplay(Ordered& doc, bool wrapped, const Ordered& op) {
     inner["setupDirectedFrom"] = nullptr;
 
     std::string errMsg;
-    if (!validateStoryboardInnerDocument(innerDocConstRef(working, wrapped), errMsg)) {
+    if (!normalizeStoryboardInnerDocumentInPlace(innerDocRef(working, wrapped), errMsg) ||
+        !validateStoryboardInnerDocument(innerDocConstRef(working, wrapped), errMsg)) {
         return makeOpError("invalid_argument", std::move(errMsg));
     }
 
@@ -4329,7 +4384,8 @@ OpExecResult execApplyTextEdit(Ordered& doc, bool wrapped, const Ordered& op) {
     }
 
     std::string errMsg;
-    if (!validateStoryboardInnerDocument(workingInner, errMsg)) {
+    if (!normalizeStoryboardInnerDocumentInPlace(workingInner, errMsg) ||
+        !validateStoryboardInnerDocument(workingInner, errMsg)) {
         return makeOpError("invalid_argument", std::move(errMsg));
     }
 
@@ -4346,16 +4402,18 @@ OpExecResult execReplaceStoryboard(Ordered& doc, bool wrapped, const Ordered& op
     if (docIt == op.end() || !docIt->is_object()) {
         return makeOpError("invalid_argument", "replaceStoryboard.document must be an object");
     }
+    Ordered nextInner = *docIt;
     std::string errMsg;
-    if (!validateStoryboardInnerDocument(*docIt, errMsg)) {
+    if (!normalizeStoryboardInnerDocumentInPlace(nextInner, errMsg) ||
+        !validateStoryboardInnerDocument(nextInner, errMsg)) {
         return makeOpError("invalid_argument", errMsg);
     }
 
     const Ordered before = doc;
     if (wrapped) {
-        doc["document"] = *docIt;
+        doc["document"] = std::move(nextInner);
     } else {
-        doc = *docIt;
+        doc = std::move(nextInner);
     }
     const auto nameIt = op.find("name");
     if (nameIt != op.end()) {
@@ -4583,12 +4641,14 @@ StoryboardOpOutcome StoryboardDocumentCore::initWithOptions(
                 return makeOutcomeError("invalid_document", "Wrapped storyboard resource requires a document object", revision_);
             }
             std::string errMsg;
-            if (!validateStoryboardInnerDocument(*docIt, errMsg)) {
+            if (!normalizeStoryboardInnerDocumentInPlace(*docIt, errMsg) ||
+                !validateStoryboardInnerDocument(*docIt, errMsg)) {
                 return makeOutcomeError("invalid_document", errMsg, revision_);
             }
         } else {
             std::string errMsg;
-            if (!validateStoryboardInnerDocument(nextDoc, errMsg)) {
+            if (!normalizeStoryboardInnerDocumentInPlace(nextDoc, errMsg) ||
+                !validateStoryboardInnerDocument(nextDoc, errMsg)) {
                 return makeOutcomeError("invalid_document", errMsg, revision_);
             }
         }
@@ -5093,7 +5153,8 @@ StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDeltaWithOptions(
     }
 
     // Validate complete staged document before committing (ASTRA-DOC-CPP-18).
-    if (!validateStoryboardInnerDocument(innerDocConstRef(working, wrapped_), errMsg)) {
+    if (!normalizeStoryboardInnerDocumentInPlace(innerDocRef(working, wrapped_), errMsg) ||
+        !validateStoryboardInnerDocument(innerDocConstRef(working, wrapped_), errMsg)) {
         out.errorCode = "invalid_delta";
         out.errorMessage = std::move(errMsg);
         out.revision = revision_;
@@ -5138,7 +5199,7 @@ StoryboardApplyDeltaOutcome StoryboardDocumentCore::applyDeltaWithOptions(
 }
 
 std::string StoryboardDocumentCore::getSnapshot(int indent) const {
-    return savejson::stringify(doc_, indent);
+    return savejson::stringifyExact(doc_, indent);
 }
 
 } // namespace nodetool::document_cores::storyboard

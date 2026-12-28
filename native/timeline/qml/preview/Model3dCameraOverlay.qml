@@ -206,13 +206,14 @@ Item {
         cam.elevationDeg = Number(cam.elevationDeg)
         cam.fovDeg = Number(cam.fovDeg)
         cam.zoom = Number(cam.zoom)
-        if (Array.isArray(cam.targetOffset) && cam.targetOffset.length === 3)
+        const isVec3 = v => !!v && typeof v === "object" && typeof v.length === "number" && v.length === 3
+        if (isVec3(cam.targetOffset))
             cam.targetOffset = [Number(cam.targetOffset[0]), Number(cam.targetOffset[1]), Number(cam.targetOffset[2])]
-        if (Array.isArray(cam.position) && cam.position.length === 3)
+        if (isVec3(cam.position))
             cam.position = [Number(cam.position[0]), Number(cam.position[1]), Number(cam.position[2])]
         else if (cam.mode === "free")
             cam.position = [0, 1.6, 5]
-        if (Array.isArray(cam.target) && cam.target.length === 3)
+        if (isVec3(cam.target))
             cam.target = [Number(cam.target[0]), Number(cam.target[1]), Number(cam.target[2])]
         else if (cam.mode === "free")
             cam.target = [0, 1, 0]
@@ -243,7 +244,7 @@ Item {
 
     function orbitPanFromDrag(startCam, dx, dy, frameHeight) {
         const next = normalizedCamera(startCam)
-        const offset = Array.isArray(startCam.targetOffset) && startCam.targetOffset.length === 3
+        const offset = startCam.targetOffset && typeof startCam.targetOffset === "object" && startCam.targetOffset.length === 3
             ? startCam.targetOffset : [0, 0, 0]
         const eyeOffset = orbitOffset(startCam.azimuthDeg, startCam.elevationDeg, 1)
         const basis = freeCameraBasis(eyeOffset, [0, 0, 0], 0)

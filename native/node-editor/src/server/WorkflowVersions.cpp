@@ -3,6 +3,7 @@
 #include "host/RowJson.h"
 #include <nodetool/documents/documents.h>
 #include <QJsonDocument> // json-boundary: tRPC HTTP wire codec and version preview formatting
+#include <QJSValue>
 #include <QDateTime>
 #include <QHash>
 #include <QSet>
@@ -550,9 +551,10 @@ void WorkflowVersions::saveMetadata(const QVariantMap &patch) {
  auto snapshot = m_document->snapshot();
  for (const auto &key : {"name", "description", "tags", "run_mode", "workspace_id", "tool_name"}) {
   if (patch.contains(key)) {
-   auto value = QJsonValue::fromVariant(patch[key]); // json-boundary: QML metadata patch conversion
-   if (QString(key) == "tool_name") { value = patch[key].toString().remove(QRegularExpression("[^A-Za-z0-9_]")); }
-   if (QString(key) == "workspace_id" && patch[key].toString().isEmpty()) { value = QJsonValue::Null; } // json-boundary: explicit null workspace_id clear
+   const QVariant raw = patch[key].metaType() == QMetaType::fromType<QJSValue>() ? patch[key].value<QJSValue>().toVariant() : patch[key];
+   auto value = QJsonValue::fromVariant(raw); // json-boundary: QML metadata patch conversion
+   if (QString(key) == "tool_name") { value = raw.toString().remove(QRegularExpression("[^A-Za-z0-9_]")); }
+   if (QString(key) == "workspace_id" && raw.toString().isEmpty()) { value = QJsonValue::Null; } // json-boundary: explicit null workspace_id clear
    snapshot.insert(key, value);
   }
  }

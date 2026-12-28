@@ -83,7 +83,7 @@ Ui.Surface {
         linkedResourcesActive: dock.visible
         onChanged: {
             if (busy) return
-            if (Array.isArray(result)) {
+            if (result && typeof result === "object" && typeof result.length === "number") {
                 dock.loadBoards(result)
             } else if (result && typeof result === "object" && result.document) {
                 dock.setBoardData(result)

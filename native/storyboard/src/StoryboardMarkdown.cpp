@@ -853,7 +853,12 @@ MarkdownParse parseStoryboardMarkdown(const QStringList& lines, const QJsonObjec
             if (raw && !trim(*raw).isEmpty()) camera.insert(k, k == QLatin1String("preset_ids") ? QJsonValue(toArray(splitIds(*raw))) : QJsonValue(*raw));
             else if (storedCamera && storedCamera->contains(k) && isEmptyValue(storedCamera->value(k))) camera.insert(k, storedCamera->value(k));
         }
-        if (!camera.isEmpty() || (stored && stored->contains("camera"))) shot.insert("camera", camera);
+        if (!camera.isEmpty()) {
+            shot.insert("camera", camera);
+        } else if (stored && stored->contains("camera")) {
+            const QJsonValue existing = stored->value("camera");
+            shot.insert("camera", (existing.isString() || existing.isNull()) ? existing : QJsonValue(camera));
+        }
 
         if (const auto duration = field("duration_seconds")) {
             QString normalized = *duration;

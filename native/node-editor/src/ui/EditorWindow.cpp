@@ -22,6 +22,7 @@
 #include "layout/AutoLayout.h"
 #include "layout/SelectionLayout.h"
 #include <QMap>
+#include <QJSValue>
 #include <QtQml/QQmlExtensionPlugin>
 #include <QTextBlock>
 #include <QDrag>
@@ -4032,9 +4033,10 @@ bool EditorWindow::commitProperty(const QString &nodeId, const QString &name, co
   if (nodeId.isEmpty() || nodeId != selected_) { return false; }
   return commitFinishedEdit(nodeId, name, value);
 }
-bool EditorWindow::commitFinishedEdit(const QString &nodeId, const QString &name, const QVariant &value) {
-  if (!tabOwner_) { return activeEditor_->commitFinishedEdit(nodeId, name, value); }
+bool EditorWindow::commitFinishedEdit(const QString &nodeId, const QString &name, const QVariant &rawValue) {
+  if (!tabOwner_) { return activeEditor_->commitFinishedEdit(nodeId, name, rawValue); }
   if (nodeId.isEmpty() || document_.node(nodeId).isEmpty()) { return false; }
+  const QVariant value = rawValue.metaType() == QMetaType::fromType<QJSValue>() ? rawValue.value<QJSValue>().toVariant() : rawValue;
   if ((value.metaType().id() == QMetaType::Double || value.metaType().id() == QMetaType::Float) && !std::isfinite(value.toDouble())) { return false; }
   // A Workflow or App node's select commits a reference. The node stores the
   // id once the source and its graph have loaded.

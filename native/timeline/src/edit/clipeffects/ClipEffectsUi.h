@@ -1,5 +1,6 @@
 #pragma once
 #include "app/Preferences/PreferencesSettings.h"
+#include <QJSValue>
 #include <QObject>
 #include <QUuid>
 #include <QVariantMap>
@@ -21,9 +22,12 @@ public:
     }
     QVariantMap folds() const { return m_folds; }
     Q_INVOKABLE QString newId() const { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
-    Q_INVOKABLE void setFold(const QString& key, bool open) {
-        if (m_folds.contains(key) && m_folds.value(key).toBool() == open) { return; }
-        m_folds.insert(key, open);
+    Q_INVOKABLE void setFold(const QString& key, const QVariant& value) {
+        const QVariant unwrapped = value.metaType() == QMetaType::fromType<QJSValue>()
+            ? value.value<QJSValue>().toVariant()
+            : value;
+        if (m_folds.contains(key) && m_folds.value(key) == unwrapped) { return; }
+        m_folds.insert(key, unwrapped);
         m_settings->setValue("inspector/folds", m_folds);
         m_settings->sync();
         emit foldsChanged();

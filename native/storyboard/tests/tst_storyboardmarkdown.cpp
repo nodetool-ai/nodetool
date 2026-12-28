@@ -64,6 +64,49 @@ private slots:
         QCOMPARE(shot.value("clip").toObject().value("uri").toString(), uri);
         QCOMPARE(shot.value("motion").toString(), QStringLiteral("slow"));
     }
+
+    void preservesNullAndLegacyCameraOnUnrelatedEdit() {
+        const QJsonObject base{
+            {QStringLiteral("brief"), QString()},
+            {QStringLiteral("style"), QString()},
+            {QStringLiteral("aspectRatio"), QStringLiteral("16:9")},
+            {QStringLiteral("shots"), QJsonArray{
+                QJsonObject{{QStringLiteral("id"), QStringLiteral("s1")}, {QStringLiteral("action"), QStringLiteral("Lake.")},
+                            {QStringLiteral("camera"), QStringLiteral("Extreme wide, low at the waterline")}},
+                QJsonObject{{QStringLiteral("id"), QStringLiteral("s2")}, {QStringLiteral("action"), QStringLiteral("Dock.")},
+                            {QStringLiteral("camera"), QJsonValue::Null}},
+                QJsonObject{{QStringLiteral("id"), QStringLiteral("s3")}, {QStringLiteral("action"), QStringLiteral("Pier.")}},
+                QJsonObject{{QStringLiteral("id"), QStringLiteral("s4")}, {QStringLiteral("action"), QStringLiteral("Lantern.")},
+                            {QStringLiteral("camera"), QJsonObject{}}},
+                QJsonObject{{QStringLiteral("id"), QStringLiteral("s5")}, {QStringLiteral("action"), QStringLiteral("Boat.")},
+                            {QStringLiteral("camera"), QJsonObject{{QStringLiteral("framing"), QStringLiteral("wide")},
+                                                                   {QStringLiteral("custom_rig"), QStringLiteral("crane")}}}},
+            }},
+        };
+
+        const QString md = storyboardToMarkdown(base).replace(QStringLiteral("Lake."), QStringLiteral("Lake at dusk."));
+        const auto parsed = parseStoryboardMarkdown(markdownLines(md), &base);
+        QVERIFY(parsed.warnings.isEmpty());
+        const QJsonArray shots = parsed.document.value(QStringLiteral("shots")).toArray();
+        QCOMPARE(shots.size(), 5);
+        QCOMPARE(shots.at(0).toObject().value(QStringLiteral("action")).toString(), QStringLiteral("Lake at dusk."));
+        QCOMPARE(shots.at(0).toObject().value(QStringLiteral("camera")).toString(),
+                 QStringLiteral("Extreme wide, low at the waterline"));
+        QVERIFY(shots.at(1).toObject().contains(QStringLiteral("camera")));
+        QVERIFY(shots.at(1).toObject().value(QStringLiteral("camera")).isNull());
+        QVERIFY(!shots.at(2).toObject().contains(QStringLiteral("camera")));
+        QVERIFY(shots.at(3).toObject().value(QStringLiteral("camera")).isObject());
+        QVERIFY(shots.at(3).toObject().value(QStringLiteral("camera")).toObject().isEmpty());
+        QCOMPARE(shots.at(4).toObject().value(QStringLiteral("camera")).toObject().value(QStringLiteral("custom_rig")).toString(),
+                 QStringLiteral("crane"));
+
+        // Explicit camera edit in Markdown updates the structured object.
+        const QString editedCam = QStringLiteral("### Shot {#s1}\nLake.\n\n- **Lens:** 35mm\n");
+        const auto parsedCam = parseStoryboardMarkdown(markdownLines(editedCam), &base);
+        const QJsonObject camObj = parsedCam.document.value(QStringLiteral("shots")).toArray().at(0)
+            .toObject().value(QStringLiteral("camera")).toObject();
+        QCOMPARE(camObj.value(QStringLiteral("lens")).toString(), QStringLiteral("35mm"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestStoryboardMarkdown)

@@ -87,6 +87,8 @@ InspectorSection {
         }
     }
 
+    function isList(v) { return !!v && typeof v === "object" && typeof v.length === "number" }
+
     // Direct programmatic hook for tests and keyboard actions: invokes ShotWorkflow::link.
     function linkToBoardShot(board, shotId) {
         if (!canLink || !board || !shotId) return false
@@ -109,7 +111,7 @@ InspectorSection {
                 documentOnly: true
                 linkedResourcesActive: false
                 onChanged: {
-                    if (!busy && result && typeof result === "object" && !Array.isArray(result)) {
+                    if (!busy && result && typeof result === "object" && !root.isList(result)) {
                         root.resolveFromBoard(result)
                     }
                 }
@@ -191,7 +193,7 @@ InspectorSection {
                 linkedResourcesActive: false
                 onChanged: {
                     if (busy) return
-                    if (Array.isArray(result)) {
+                    if (root.isList(result)) {
                         dialog.loadBoardList(result)
                     } else if (result && typeof result === "object" && String(result.id || "") === dialog.selectedBoardId && dialog.selectedBoardId !== "") {
                         dialog.loadBoardShots(result)
