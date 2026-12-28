@@ -7,7 +7,8 @@
 import {
   encodeRawImageRef,
   fetchExternalMedia,
-  loadMediaRefBytes
+  loadMediaRefBytes,
+  readBoundedResponseBytes
 } from "@nodetool-ai/runtime";
 import type { GenerationRequest, MediaRefContext } from "@nodetool-ai/runtime";
 import { isCallable, isNonEmptyString, isString } from "@nodetool-ai/node-sdk";
@@ -276,59 +277,6 @@ export async function assetToUrl(
     return `data:${mime};base64,${data}`;
   }
   return null;
-}
-
-/**
- * Stream a `Response` body into a `Uint8Array` while enforcing `maxBytes`.
- * Cancels the body and throws as soon as the limit is exceeded.
- */
-async function readBoundedResponseBytes(
-  response: Response,
-  maxBytes = MAX_EXTERNAL_MEDIA_BYTES
-): Promise<Uint8Array> {
-  const declared = Number(response.headers?.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    await response.body?.cancel().catch(() => {});
-    throw new Error(
-      `External media response exceeds ${maxBytes}-byte limit (${declared} bytes)`
-    );
-  }
-  if (!response.body) {
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > maxBytes) {
-      throw new Error(
-        `External media response exceeds ${maxBytes}-byte limit (${bytes.byteLength} bytes)`
-      );
-    }
-    return bytes;
-  }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
-        throw new Error(
-          `External media response exceeds ${maxBytes}-byte limit`
-        );
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const result = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return result;
 }
 
 /**
