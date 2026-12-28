@@ -838,6 +838,7 @@ void schLock2And3And8StandaloneLifecycle() {
         std::ofstream g(f.work / "guest.js");
         g << "// stub\n";
     }
+    fs::create_directories(f.work / "guest.assets");
 
     const std::string wfId = createWorkflow(
         client,
@@ -1326,6 +1327,7 @@ void astraR3Core5And6ShutdownOwnershipAndConcurrency() {
             std::ofstream g(f.work / "guest.js");
             g << "// stub\n";
         }
+        fs::create_directories(f.work / "guest.assets");
         const std::string wfId = createWorkflow(
             client, {{"name", "Fence"}, {"graph", {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})}, {"edges", Json::array()}}}});
         const std::string regId = sqlText(f.database, "SELECT id FROM trigger_registrations WHERE workflow_id = '" + wfId + "'");
@@ -1449,6 +1451,7 @@ void astraR3Core5And6ShutdownOwnershipAndConcurrency() {
             std::ofstream g(f.work / "guest.js");
             g << "// stub\n";
         }
+        fs::create_directories(f.work / "guest.assets");
         server::SchedulerSupervisor::Options supOpts;
         supOpts.database = f.database;
         supOpts.schedulerPath = NODETOOL_SCHEDULER_BIN;
@@ -2157,6 +2160,7 @@ void astraR3Core13And14And15StandaloneFramingAndStdout() {
         std::ofstream g(f.work / "guest.js");
         g << "// stub\n";
     }
+    fs::create_directories(f.work / "guest.assets");
 
     // 1. ASTRA-R3-CORE-13: blocked/unread stdout pipe must NEVER prevent graceful SIGTERM exit!
     {
@@ -2369,6 +2373,7 @@ void astraR4Core1BoundedOwnerDiscoveryAndUnknownStartup() {
             std::ofstream g(f.work / "guest.js");
             g << "// stub\n";
         }
+        fs::create_directories(f.work / "guest.assets");
         SchedulerProc sched(f.database, dummyRunner, {"--idle-exit-ms", "300", "--sweep-ms", "10000"});
         const Json ready = sched.waitReady();
         require(ready.value("active", false),
@@ -2428,6 +2433,7 @@ void astraR4Core3ShutdownLaunchFenceBoundary() {
         std::ofstream g(f.work / "guest.js");
         g << "// stub\n";
     }
+    fs::create_directories(f.work / "guest.assets");
     const std::string wfId = createWorkflow(
         client, {{"name", "FinalFence"},
                  {"graph", {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
@@ -2511,6 +2517,7 @@ void astraR4Core4CompletedSubprocessNotCancelledOnShutdown() {
         std::ofstream g(f.work / "guest.js");
         g << "// stub\n";
     }
+    fs::create_directories(f.work / "guest.assets");
     const std::string wfId = createWorkflow(
         client, {{"name", "SubprocComplete"},
                  {"graph", {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
@@ -2614,6 +2621,7 @@ void astraR4Core5And12ControlOutputFailureAndNonblocking() {
         std::ofstream g(f.work / "guest.js");
         g << "// stub\n";
     }
+    fs::create_directories(f.work / "guest.assets");
 
     // 1. ASTRA-R4-CORE-5 (oversized single RPC reply > 16 MiB): returns bounded TooLarge error
     //    and keeps scheduler + ControlWriter healthy for subsequent RPCs!
@@ -2768,6 +2776,7 @@ void astraR4Core6ReentrantSupervisorShutdown() {
         std::ofstream g(f.work / "guest.js");
         g << "// stub\n";
     }
+    fs::create_directories(f.work / "guest.assets");
 
     // Case A: External caller becomes elected joiner -> stopChildForShutdown() settles pending RPC
     //         on Impl::thread -> completion callback reentrantly calls sup->shutdown()!

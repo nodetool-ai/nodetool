@@ -46,7 +46,7 @@
   "retireHandoff": [
     {
       "name": "compatible-strictly-newer-retires",
-      "clientDaemonVersion": "0.2.1",
+      "clientDaemonVersion": "0.2.2",
       "startOnDemand": true,
       "running": {
         "mode": "compatible",
@@ -55,7 +55,7 @@
       },
       "retireBehavior": "accept_and_replace",
       "replacement": {
-        "daemonVersion": "0.2.1",
+        "daemonVersion": "0.2.2",
         "instanceId": "22222222222222222222222222222222"
       },
       "expected": {
@@ -63,7 +63,7 @@
         "cppRetireConnection": "same_open_connection",
         "tsRetireConnection": "new_connection",
         "outcome": "connected",
-        "finalDaemonVersion": "0.2.1"
+        "finalDaemonVersion": "0.2.2"
       }
     },
     {
@@ -144,7 +144,7 @@
     },
     {
       "name": "incompatible-older-retires-and-upgrades",
-      "clientDaemonVersion": "0.2.1",
+      "clientDaemonVersion": "0.2.2",
       "startOnDemand": true,
       "running": {
         "mode": "incompatible",
@@ -154,7 +154,7 @@
       },
       "retireBehavior": "accept_and_replace",
       "replacement": {
-        "daemonVersion": "0.2.1",
+        "daemonVersion": "0.2.2",
         "instanceId": "66666666666666666666666666666666"
       },
       "expected": {
@@ -162,7 +162,7 @@
         "cppRetireConnection": "new_connection",
         "tsRetireConnection": "new_connection",
         "outcome": "connected",
-        "finalDaemonVersion": "0.2.1"
+        "finalDaemonVersion": "0.2.2"
       }
     },
     {
@@ -310,7 +310,7 @@
     },
     {
       "name": "retire-during-existing-drain-shutting-down",
-      "clientDaemonVersion": "0.2.1",
+      "clientDaemonVersion": "0.2.2",
       "startOnDemand": true,
       "running": {
         "mode": "compatible",
@@ -319,7 +319,7 @@
       },
       "retireBehavior": "shutting_down_then_eof",
       "replacement": {
-        "daemonVersion": "0.2.1",
+        "daemonVersion": "0.2.2",
         "instanceId": "88888888888888888888888888888888"
       },
       "expected": {
@@ -327,7 +327,7 @@
         "cppRetireConnection": "same_open_connection",
         "tsRetireConnection": "new_connection",
         "outcome": "connected",
-        "finalDaemonVersion": "0.2.1"
+        "finalDaemonVersion": "0.2.2"
       }
     }
   ],
