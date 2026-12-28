@@ -19,7 +19,7 @@ export const ZH_STORYBOARD_CATEGORIES: Record<StoryboardCategory, Line> = {
 
 export const ZH_STORYBOARDS: Record<string, Line> = {
   "bowl-time": { title: "开饭时间", body: "老金毛撞见猫偷吃自己的晚饭。它跑不过猫，却知道猫要回哪儿。" },
-  "clay-monday": { title: "黏土星期一", body: "一个黏土动画角色挣扎着起床，给自己煮咖啡。" },
+  "clay-monday": { title: "黏土星期一", body: "皮普还没够到早晨的咖啡，身体就开始融化了。" },
   "clockwork-heart": { title: "发条之心", body: "微距镜头深入一颗黄铜机械心脏，看它开始跳动。" },
   "cold-brew-pour": { title: "冷萃倾倒", body: "一支冰冷萃咖啡广告，围绕一次缓慢的倾倒和第一口冰凉。" },
   "dawn-run": { title: "黎明奔跑", body: "日出时分，跑者一步不停地穿过安静的城市大桥。" },

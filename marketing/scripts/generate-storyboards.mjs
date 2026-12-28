@@ -109,8 +109,8 @@ const files = fs
 for (const name of files) {
   const slug = name.replace(/\.storyboard\.json$/, "");
   const localFilm = path.join(ASSETS, slug, `${slug}.mp4`);
-  // The fifth Bowl Time cut replaced a cached film at the same object key.
-  const version = slug === "bowl-time" ? "?v=5" : "";
+  // Both fifth cuts replaced cached films at their original object keys.
+  const version = ["bowl-time", "clay-monday"].includes(slug) ? "?v=5" : "";
   const filmUrl = `${MEDIA_BASE}/${slug}/${slug}.mp4${version}`;
   // Films are not in git. A fresh render sits locally until it is uploaded,
   // otherwise ffprobe and ffmpeg read the published film over HTTPS.

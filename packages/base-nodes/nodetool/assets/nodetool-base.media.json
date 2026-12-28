@@ -1526,9 +1526,21 @@
       "sha256": "ff84ebcf56aeb581e07a33b1c5be664e697e6e2d878450df47f9f1a9e26d203f",
       "size": 81914
     },
+    "storyboards/clay-monday/meltdown.jpg": {
+      "sha256": "61067fd53c8cd63068ae8dc0a1b670cf160e8a2f97f97e33300bcd1aad740225",
+      "size": 80417
+    },
+    "storyboards/clay-monday/one-drop.jpg": {
+      "sha256": "78314a9f0dbab1a615996481c0e52dcc8f76bf63f9873351effb1d6eb1e7cf1a",
+      "size": 45946
+    },
     "storyboards/clay-monday/out-of-bed.jpg": {
       "sha256": "d46a78d6ccdb2c5710cdc169f73670cb0e3adab9b03e2f2f2af001e7a3cbb6c4",
       "size": 85162
+    },
+    "storyboards/clay-monday/out-of-reach.jpg": {
+      "sha256": "0258f2771ebeaae80fe5e12bf56d38c6e21fbf598c91aa71dfdb98ca8e9aa516",
+      "size": 73767
     },
     "storyboards/clay-monday/the-kettle.jpg": {
       "sha256": "cd5f9b57a5778acf85db6c8bfb6a5503b2f3c94bba42126f7ff94f0319c4e7de",
@@ -1537,6 +1549,14 @@
     "storyboards/clay-monday/the-pour.jpg": {
       "sha256": "85d7e14f18893b4bde714791bf2fbfec1649f6d74e2e8b092ab6b55685798341",
       "size": 85514
+    },
+    "storyboards/clay-monday/wake-up.jpg": {
+      "sha256": "584eac93cd152016c2c60dfba063d56b6882fc4a57a16e87fd5cf7107f23a697",
+      "size": 97954
+    },
+    "storyboards/clay-monday/wide-awake.jpg": {
+      "sha256": "72bb745dbd1e16620fcc9d0bfef2827648b3db5577de65ba6645a327b083a55c",
+      "size": 86152
     },
     "storyboards/clockwork-heart/gears-cascade.jpg": {
       "sha256": "2c7546c2dc993fd399f0475019f96b1e3e7015a47f6e661e3ec866741138984d",
