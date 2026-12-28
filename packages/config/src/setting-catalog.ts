@@ -591,6 +591,11 @@ sec(
   "TrustedRouter API key for open and commercial chat models through an OpenAI-compatible router. Get yours at https://trustedrouter.com/console/api-keys?utm_source=nodetool"
 );
 sec(
+  "AIGROW_API_KEY",
+  "AIGROW",
+  "AIGROW API key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aigrow.gg/dashboard/api"
+);
+sec(
   "ANTHROPIC_API_KEY",
   "Anthropic",
   "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys"

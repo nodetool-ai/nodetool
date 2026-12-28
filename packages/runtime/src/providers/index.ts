@@ -429,6 +429,7 @@ export { AtlaraProvider } from "./atlara-provider.js";
 export { BF16Provider } from "./bf16-provider.js";
 export { KunavoProvider } from "./kunavo-provider.js";
 export { TrustedRouterProvider } from "./trustedrouter-provider.js";
+export { AigrowProvider } from "./aigrow-provider.js";
 export { TogetherProvider } from "./together-provider.js";
 export { AlibabaProvider } from "./alibaba-provider.js";
 export { BytePlusProvider } from "./byteplus-provider.js";

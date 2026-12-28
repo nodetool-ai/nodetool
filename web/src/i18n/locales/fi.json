@@ -9498,6 +9498,10 @@
           "button": "Hanki TrustedRouter API-avain",
           "tooltip": "Siirry TrustedRouterin API-avainsivulle"
         },
+        "AIGROW_API_KEY": {
+          "button": "Hanki AIGROW API-avain",
+          "tooltip": "Siirry AIGROW:n API-avainsivulle"
+        },
         "HF_TOKEN": {
           "button": "Hanki Hugging Face -tunnus",
           "tooltip": "Siirry Hugging Facen tunnussivulle"

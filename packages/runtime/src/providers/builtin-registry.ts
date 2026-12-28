@@ -400,6 +400,11 @@ registerBuiltinProvider(
   { TRUSTEDROUTER_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.AIGROW,
+  () => import("./aigrow-provider.js").then((m) => m.AigrowProvider),
+  { AIGROW_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,
   () => import("./together-provider.js").then((m) => m.TogetherProvider),
   { TOGETHER_API_KEY: "" }

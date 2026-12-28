@@ -57,6 +57,7 @@ One key reaches models from many companies.
 | [bf16.ai](#bf16ai) | ✅ | | | | | | |
 | [Kunavo](#kunavo) | ✅ | | | | | | |
 | [TrustedRouter](#trustedrouter) | ✅ | | | | | | |
+| [AIGROW](#aigrow) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -275,6 +276,10 @@ Use Claude and GPT chat models with [Kunavo](https://kunavo.com/docs/chat). Crea
 ### TrustedRouter
 
 TrustedRouter is an OpenAI-compatible router for open and commercial chat models (Claude, GPT, Gemini, Grok, DeepSeek, Qwen, Kimi, GLM, and others) on one key. The picker lists the chat models from its [public model list](https://api.trustedrouter.com/v1/models). Text only here. Cloud only, keyed by `TRUSTEDROUTER_API_KEY`. Requests send `X-Title: NodeTool`. Get a key at [TrustedRouter](https://trustedrouter.com/console/api-keys?utm_source=nodetool). See the [TrustedRouter docs](https://trustedrouter.com/docs?utm_source=nodetool).
+
+### AIGROW
+
+AIGROW is an OpenAI-compatible API at `https://aigrow.gg/v1` for Claude, GPT, Gemini, and other chat models on one key, for example `claude-haiku-5.5`. Text only here. Cloud only, keyed by `AIGROW_API_KEY`. Get a key at [AIGROW](https://aigrow.gg/dashboard/api). See the [AIGROW guide](https://aigrow.gg/ai-api/guide).
 
 ### Evolink
 

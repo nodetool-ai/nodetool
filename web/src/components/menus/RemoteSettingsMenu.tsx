@@ -229,6 +229,7 @@ const SETTING_LINKS: Record<string, string> = {
   KUNAVO_API_KEY: "https://kunavo.com/app/keys",
   TRUSTEDROUTER_API_KEY:
     "https://trustedrouter.com/console/api-keys?utm_source=nodetool",
+  AIGROW_API_KEY: "https://aigrow.gg/dashboard/api",
   HF_TOKEN: "https://huggingface.co/settings/tokens",
   REPLICATE_API_TOKEN: "https://replicate.com/account/api-tokens",
   ELEVENLABS_API_KEY: "https://elevenlabs.io/subscription",
@@ -263,6 +264,7 @@ const SETTING_CREDENTIAL_KEYS: Record<string, string> = {
   BF16_API_KEY: "BF16_API_KEY",
   KUNAVO_API_KEY: "KUNAVO_API_KEY",
   TRUSTEDROUTER_API_KEY: "TRUSTEDROUTER_API_KEY",
+  AIGROW_API_KEY: "AIGROW_API_KEY",
   HF_TOKEN: "HF_TOKEN",
   REPLICATE_API_TOKEN: "REPLICATE_API_TOKEN",
   ELEVENLABS_API_KEY: "ELEVENLABS_API_KEY",

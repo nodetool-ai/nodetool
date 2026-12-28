@@ -9494,6 +9494,10 @@
           "button": "Hämta TrustedRouter API-nyckel",
           "tooltip": "Gå till TrustedRouter-plattformen för att få din API-nyckel"
         },
+        "AIGROW_API_KEY": {
+          "button": "Hämta AIGROW API-nyckel",
+          "tooltip": "Gå till AIGROW-plattformen för att få din API-nyckel"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Hämta API-ruttnyckel",
           "tooltip": "Gå till sidan för API Route API-nycklar"

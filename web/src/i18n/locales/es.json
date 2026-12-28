@@ -9635,6 +9635,10 @@
           "button": "Obtener la clave API de TrustedRouter",
           "tooltip": "Vaya a la plataforma TrustedRouter para obtener su clave API"
         },
+        "AIGROW_API_KEY": {
+          "button": "Obtener la clave API de AIGROW",
+          "tooltip": "Vaya a la plataforma AIGROW para obtener su clave API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Obtener clave de ruta API",
           "tooltip": "Ir a la página de claves API de ruta API"
