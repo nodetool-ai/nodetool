@@ -40,7 +40,7 @@ import {
   enqueueDaemonTxEvent,
   isDaemonDb,
   isHeldNotificationCommittedOnDaemon,
-  modelChangeToDaemonWriteEvent as sharedModelChangeToDaemonWriteEvent,
+  modelChangeToDaemonWriteEvent,
   type DBModel,
   type HeldNotification,
   type ModelChangeMeta
@@ -226,18 +226,6 @@ export function daemonChangeEventToResourceBusSignal(
     payload.schema_version = event.revision.schemaVersion;
   }
   return payload;
-}
-
-/**
- * Translate a `ModelObserver` notification into a daemon `WriteEvent`, or null
- * when the model is not one of the daemon-watched resource kinds.
- */
-export function modelChangeToDaemonWriteEvent(
-  instance: DBModel,
-  event: ModelChangeEvent,
-  meta?: ModelChangeMeta
-): WriteEvent | null {
-  return sharedModelChangeToDaemonWriteEvent(instance, event, meta);
 }
 
 export interface DaemonChangeFeedClient {
