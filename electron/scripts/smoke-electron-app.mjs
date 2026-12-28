@@ -160,9 +160,12 @@ export function resolveUnpackedLayout(
     };
   }
 
-  const lowerExe = pathLib.join(normalizedInput, "nodetool");
-  const upperExe = pathLib.join(normalizedInput, "Nodetool");
-  const executablePath = !exists(lowerExe) && exists(upperExe) ? upperExe : lowerExe;
+  const candidates = [
+    pathLib.join(normalizedInput, "nodetool"),
+    pathLib.join(normalizedInput, "nodetool-electron"),
+    pathLib.join(normalizedInput, "Nodetool"),
+  ];
+  const executablePath = candidates.find((candidate) => exists(candidate)) ?? candidates[0];
   return {
     platform,
     appDir: normalizedInput,

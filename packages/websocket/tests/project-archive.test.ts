@@ -827,6 +827,7 @@ describe("project files", () => {
       userId: owner, projectId: seeded.projectId, storage,
       openWorkspace: () => ({
         ...files,
+        localDir: null,
         list: async () => Array.from({ length: 100_001 }, (_, index) => ({
           path: `${index}.txt`, name: `${index}.txt`, size: 0, modifiedAt: 0, isDirectory: false
         })),

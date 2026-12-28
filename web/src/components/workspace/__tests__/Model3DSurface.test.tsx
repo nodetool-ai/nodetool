@@ -42,36 +42,37 @@ const mockEditorUnmount = jest.fn();
 const mockEditorActive = jest.fn();
 jest.mock("../../model_editor/Model3DEditor", () => {
   const ReactActual = jest.requireActual<typeof import("react")>("react");
+  function MockModel3DEditor({
+    url,
+    active,
+    onDirtyChange,
+    externallyChanged
+  }: {
+    url: string;
+    active?: boolean;
+    onDirtyChange?: (dirty: boolean) => void;
+    externallyChanged?: boolean;
+  }) {
+    mockEditorActive(active);
+    ReactActual.useEffect(() => {
+      mockEditorMount(url);
+      return () => {
+        mockEditorUnmount(url);
+        onDirtyChange?.(false);
+      };
+    }, [url, onDirtyChange]);
+    return (
+      <>
+        <button type="button" onClick={() => onDirtyChange?.(true)}>
+          {`Editing ${url}`}
+        </button>
+        {externallyChanged && <span>Changed outside the editor</span>}
+      </>
+    );
+  }
   return {
     __esModule: true,
-    default: ({
-      url,
-      active,
-      onDirtyChange,
-      externallyChanged
-    }: {
-      url: string;
-      active?: boolean;
-      onDirtyChange?: (dirty: boolean) => void;
-      externallyChanged?: boolean;
-    }) => {
-      mockEditorActive(active);
-      ReactActual.useEffect(() => {
-        mockEditorMount(url);
-        return () => {
-          mockEditorUnmount(url);
-          onDirtyChange?.(false);
-        };
-      }, [url, onDirtyChange]);
-      return (
-        <>
-          <button type="button" onClick={() => onDirtyChange?.(true)}>
-            {`Editing ${url}`}
-          </button>
-          {externallyChanged && <span>Changed outside the editor</span>}
-        </>
-      );
-    }
+    default: MockModel3DEditor
   };
 });
 

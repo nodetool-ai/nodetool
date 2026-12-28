@@ -23,47 +23,85 @@ Ui.Surface {
     readonly property var resource: editor.workspace.resource || ({})
     readonly property string resourceId: editor.resource.id ? String(editor.resource.id) : ""
     readonly property var rows: resource.document && resource.document.sections ? ScriptLines.rows(resource) : []
-    // Uncommitted focused-line drafts in ordinary (non-service) mode, keyed by line ID.
+    // Uncommitted focused-line drafts in ordinary (non-service) mode, stored in parallel lists by line ID.
     // Kept outside `rows` so typing does not rebuild the ListView model on every keystroke.
-    property var pendingLineDrafts: ({})
-    readonly property bool hasPendingEdits: Object.keys(pendingLineDrafts).length > 0
+    property list<string> pendingDraftIds: []
+    property list<string> pendingDraftTexts: []
+    readonly property bool hasPendingEdits: pendingDraftIds.length > 0
     readonly property bool hasUnsavedEdits: editor.workspace.dirty || editor.hasPendingEdits
     onResourceIdChanged: {
-        if (Object.keys(pendingLineDrafts).length > 0) {
-            pendingLineDrafts = ({})
+        if (pendingDraftIds.length > 0) {
+            pendingDraftIds = []
+            pendingDraftTexts = []
         }
+    }
+    function pendingDraftIndex(lineId: string): int {
+        for (let i = 0; i < pendingDraftIds.length; ++i) {
+            if (pendingDraftIds[i] === lineId) return i
+        }
+        return -1
     }
     function setPendingLineDraft(lineId: string, baseline: string, next: string): void {
         if (!lineId) return
-        const had = Object.prototype.hasOwnProperty.call(pendingLineDrafts, lineId)
+        const idx = pendingDraftIndex(lineId)
         if (next === baseline) {
-            if (!had) return
-            const updated = Object.assign({}, pendingLineDrafts)
-            delete updated[lineId]
-            pendingLineDrafts = updated
+            if (idx < 0) return
+            const nextIds = []
+            const nextTexts = []
+            for (let i = 0; i < pendingDraftIds.length; ++i) {
+                if (i !== idx) {
+                    nextIds.push(pendingDraftIds[i])
+                    nextTexts.push(pendingDraftTexts[i])
+                }
+            }
+            pendingDraftIds = nextIds
+            pendingDraftTexts = nextTexts
             return
         }
-        if (had && pendingLineDrafts[lineId] === next) return
-        const updated = Object.assign({}, pendingLineDrafts)
-        updated[lineId] = next
-        pendingLineDrafts = updated
+        if (idx >= 0) {
+            if (pendingDraftTexts[idx] === next) return
+            const nextTexts = []
+            for (let i = 0; i < pendingDraftTexts.length; ++i) {
+                nextTexts.push(i === idx ? next : pendingDraftTexts[i])
+            }
+            pendingDraftTexts = nextTexts
+            return
+        }
+        const nextIds = []
+        const nextTexts = []
+        for (let i = 0; i < pendingDraftIds.length; ++i) {
+            nextIds.push(pendingDraftIds[i])
+            nextTexts.push(pendingDraftTexts[i])
+        }
+        nextIds.push(lineId)
+        nextTexts.push(next)
+        pendingDraftIds = nextIds
+        pendingDraftTexts = nextTexts
     }
     function clearPendingLineDraft(lineId: string): void {
-        if (!lineId || !Object.prototype.hasOwnProperty.call(pendingLineDrafts, lineId)) return
-        const updated = Object.assign({}, pendingLineDrafts)
-        delete updated[lineId]
-        pendingLineDrafts = updated
+        if (!lineId) return
+        const idx = pendingDraftIndex(lineId)
+        if (idx < 0) return
+        const nextIds = []
+        const nextTexts = []
+        for (let i = 0; i < pendingDraftIds.length; ++i) {
+            if (i !== idx) {
+                nextIds.push(pendingDraftIds[i])
+                nextTexts.push(pendingDraftTexts[i])
+            }
+        }
+        pendingDraftIds = nextIds
+        pendingDraftTexts = nextTexts
     }
     function commitPendingEdits(): bool {
         if (editor.workspace.serviceMode) return false
-        const ids = Object.keys(pendingLineDrafts)
-        if (ids.length === 0) return false
+        if (pendingDraftIds.length === 0) return false
         let updated = editor.workspace.resource
-        for (let i = 0; i < ids.length; ++i) {
-            const lineId = ids[i]
-            updated = ScriptLines.setLineText(updated, lineId, pendingLineDrafts[lineId])
+        for (let i = 0; i < pendingDraftIds.length; ++i) {
+            updated = ScriptLines.setLineText(updated, pendingDraftIds[i], pendingDraftTexts[i])
         }
-        pendingLineDrafts = ({})
+        pendingDraftIds = []
+        pendingDraftTexts = []
         editor.workspace.replaceResource(updated)
         return true
     }
