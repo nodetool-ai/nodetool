@@ -1,5 +1,5 @@
 #include "TransitionController.h"
-#include "app/EditRegistry.h"
+#include "edit/ServiceEditSequence.h"
 #include "scene/Animation.h"
 #include "wiring/SourceDurations.h"
 #include <QJsonDocument>
@@ -13,6 +13,7 @@ void TransitionController::setModel(TimelineModel* model) {
     cancelGesture();
     if (m_model) { disconnect(m_model, nullptr, this, nullptr); }
     m_before = {};
+    m_beforeRoot.reset();
     m_lastPreview = {};
     m_model = model;
     m_gesture = false;
@@ -39,6 +40,7 @@ void TransitionController::setModel(TimelineModel* model) {
             m_gesture = false;
             m_cancellingCommand = false;
             m_before = {};
+            m_beforeRoot.reset();
             m_lastPreview = {};
         });
     }
@@ -63,28 +65,38 @@ QJsonObject TransitionController::withSourceCaps(QJsonObject payload) const {
 bool TransitionController::apply(const QString& action, const QJsonObject& payload) {
     m_cancelled = false;
     m_cancellingCommand = false;
-    return m_model && m_model->applyEdit(action, withSourceCaps(payload));
+    return m_model && m_model->applyEdit(action, action == u"removeTransition" ? payload : withSourceCaps(payload));
 }
 void TransitionController::beginGesture(const QString& action, const QJsonObject& payload) {
     cancelGesture();
     if (!m_model) { return; }
     m_cancelled = false;
     m_cancellingCommand = false;
-    m_before = m_model->documentObject();  // json-boundary: JSON-only API or QML payload
-    m_lastPreview = m_model->clipsJson();
-    m_generation = m_model->documentGeneration(); m_action = action; m_payload = withSourceCaps(payload); m_gesture = true;
+    if (m_model->documentServiceActive()) {
+        m_beforeRoot = m_model->root();
+    } else {
+        m_before = m_model->documentObject(); // json-boundary: local transition preview
+        m_lastPreview = m_model->clipsJson();
+    }
+    m_generation = m_model->documentGeneration();
+    m_action = action;
+    m_payload = payload;
+    m_gesture = true;
 }
-void TransitionController::preview(const QJsonObject& payload) {
-    if (!m_gesture || !m_model || m_before.isEmpty() || m_generation != m_model->documentGeneration()) { return; }
-    if (m_lastPreview != m_model->clipsJson()) { m_gesture = false; m_cancelled = true; m_before = {}; m_lastPreview = {}; return; }
+QJsonObject TransitionController::gesturePayload(const QJsonObject& payload) const {
     // Keep the gesture attached to the clip selected on press, and read the source
     // lengths again: a probe can finish after the press.
     auto merged = withSourceCaps(m_payload);
     for (const auto& key : {QString("durationMs"), QString("patch")}) {
         if (payload.contains(key)) { merged.insert(key, payload.value(key)); }
     }
+    return merged;
+}
+void TransitionController::preview(const QJsonObject& payload) {
+    if (!m_gesture || !m_model || m_before.isEmpty() || m_generation != m_model->documentGeneration()) { return; }
+    if (m_lastPreview != m_model->clipsJson()) { m_gesture = false; m_cancelled = true; m_before = {}; m_lastPreview = {}; return; }
     const auto edit = nt::app::findEdit(m_action);
-    if (edit) { m_lastPreview = edit(m_before, merged).value("clips").toArray(); m_model->replaceClips(m_lastPreview); }
+    if (edit) { m_lastPreview = edit(m_before, gesturePayload(payload)).value("clips").toArray(); m_model->replaceClips(m_lastPreview); }
 }
 void TransitionController::commit(const QString& action, const QJsonObject& payload) {
     if (m_cancelled) {
@@ -93,6 +105,18 @@ void TransitionController::commit(const QString& action, const QJsonObject& payl
         if (action == m_action) { return; }
     }
     if (!m_gesture) { apply(action, payload); return; }
+    if (m_beforeRoot) {
+        const auto before = m_beforeRoot;
+        const auto final = gesturePayload(payload);
+        const auto name = m_action;
+        const bool current = m_model && m_model->documentServiceActive() &&
+                             m_model->documentGeneration() == m_generation;
+        cancelGesture();
+        if (!current) { return; }
+        nt::edit::ServiceEditSequence sequence(before);
+        if (sequence.append(name, final)) { sequence.commit(*m_model, tr("Set transition")); }
+        return;
+    }
     if (m_model && !m_before.isEmpty() && m_generation == m_model->documentGeneration()) {
         preview(payload);
         if (!m_gesture) { return; }
@@ -106,9 +130,11 @@ void TransitionController::cancelGesture() {
     m_cancellingCommand = false;
     if (!m_gesture) { return; }
     m_gesture = false;
-    if (m_model && m_generation == m_model->documentGeneration() && m_lastPreview == m_model->clipsJson()) {
+    if (!m_beforeRoot && m_model && m_generation == m_model->documentGeneration() &&
+        m_lastPreview == m_model->clipsJson()) {
         m_model->replaceClips(m_before.value("clips").toArray());
     }
+    m_beforeRoot.reset();
     m_before = {};
     m_lastPreview = {};
 }

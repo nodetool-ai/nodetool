@@ -1,21 +1,32 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { compileRealtimeGraph } from "@nodetool-ai/realtime-compiler";
+import { realtimeBinary, runRealtimeOffline } from "@nodetool-ai/realtime-compiler/native";
 import { audioControlFixture } from "./fixtures/AudioGraph.ts";
 
-export function checkAudioControls(executable, root) {
-  const run = (file, output, fps) => spawnSync(executable, ["live", file, "--duration", "0.02", "--fps", String(fps), "--out", output, "--null-audio"],
-    { encoding: "utf8", timeout: 60000 });
+export async function checkAudioControls(executable, root) {
+  const binaryPath = realtimeBinary(executable);
+  assert.ok(binaryPath, "Cannot resolve nodetool-realtime binary");
+  const run = (planPath, outputDir, fps) =>
+    runRealtimeOffline({
+      binaryPath,
+      planPath,
+      outputDir,
+      duration: "0.02",
+      fps: String(fps),
+      nullAudio: true,
+      timeoutMs: 60_000
+    });
   // Load the checked-in snapshots themselves, in addition to the rate/layout matrix below.
   for (const name of ["audio-plan", "audio-control-plan"]) {
     const file = fileURLToPath(new URL(`./fixtures/${name}.json`, import.meta.url));
-    const output = join(root, `${name}-snapshot`); const result = run(file, output, 60);
-    assert.ifError(result.error); assert.equal(result.status, 0, result.stderr);
-    const pcm = readFileSync(join(output, "audio.wav")); assert.equal(pcm.length, 58 + 960 * 8);
+    const output = join(root, `${name}-snapshot`);
+    const result = await run(file, output, 60);
+    assert.equal(result.ok, true, result.stderr);
+    const pcm = readFileSync(result.audioFilePaths[0]); assert.equal(pcm.length, 58 + 960 * 8);
     let signal = false;
     for (let offset = 58; offset < pcm.length; offset += 4) {
       const value = pcm.readFloatLE(offset); assert.ok(Number.isFinite(value)); signal ||= value !== 0;
@@ -59,9 +70,10 @@ export function checkAudioControls(executable, root) {
         writeFileSync(file, JSON.stringify(compiled.plan));
         let baseline;
         for (const fps of [60, 120, 2]) {
-          const output = join(root, `${name}-${fps}`); const result = run(file, output, fps);
-          assert.ifError(result.error); assert.equal(result.status, 0, result.stderr);
-          const pcm = readFileSync(join(output, "audio.wav"));
+          const output = join(root, `${name}-${fps}`);
+          const result = await run(file, output, fps);
+          assert.equal(result.ok, true, result.stderr);
+          const pcm = readFileSync(result.audioFilePaths[0]);
           if (baseline) { assert.deepEqual(pcm, baseline, "Audio control changed when render frame rate changed"); continue; }
           baseline = pcm; checkPcm(pcm, sampleRate, channels === "mono" ? 1 : 2, mode);
           const corrupt = Buffer.from(pcm); corrupt.writeFloatLE(10, 58);
@@ -80,8 +92,9 @@ export function checkAudioControls(executable, root) {
           return param.node === "control" ? { ...param, value: [0.25, 0.5] } : param;
         });
         writeFileSync(invalidFile, JSON.stringify({ ...compiled.plan, params, control }));
-        const invalid = run(invalidFile, invalidOutput, 60);
-        assert.ifError(invalid.error); assert.equal(invalid.status, 1);
+        const invalid = await run(invalidFile, invalidOutput, 60);
+        assert.equal(invalid.ok, false);
+        assert.equal(invalid.exitCode, 1);
         assert.match(invalid.stderr, mode === "damp" ? /^gain\/register:/m : /^gain\/control_width:/m);
         assert.equal(existsSync(invalidOutput), false);
       }

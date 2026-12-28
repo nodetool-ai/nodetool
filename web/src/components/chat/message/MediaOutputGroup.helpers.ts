@@ -21,7 +21,9 @@ export function isAudioContent(c: MessageContent): c is MessageAudioContent {
  * Returns true if the content array is purely image + video + audio media
  * blocks — i.e. the kind of output produced by a media generation turn.
  */
-export function isMediaOnlyContent(content: unknown): boolean {
+export function isMediaOnlyContent(
+  content: unknown
+): content is MessageContent[] {
   if (!Array.isArray(content) || content.length === 0) {
     return false;
   }

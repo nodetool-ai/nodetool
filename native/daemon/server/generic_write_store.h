@@ -25,12 +25,15 @@
 namespace nodetool::daemon::server {
 
 // One accepted generic write. A value.
+namespace assetmanage { class DraftAssetReferences; }
+
 struct RowWriteRequest {
     std::string method;  // "rows.write", "rows.put", "rows.patch", "rows.batch", or kEnsurePersonal
     std::string userId;
     std::string input;
     std::uint64_t maxReplyBytes = wire::Limits{}.maxPayloadBytes;
     std::string writerInstance;
+    std::shared_ptr<const assetmanage::DraftAssetReferences> drafts;
 };
 
 // What the write ended with. A value, built on the store's worker and read on the IO thread.

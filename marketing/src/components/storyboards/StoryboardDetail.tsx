@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { ArrowLeft, ArrowRight, Download } from "lucide-react";
 import MarketingPageShell from "@/components/MarketingPageShell";
 import JsonLd from "@/components/JsonLd";
@@ -7,6 +8,8 @@ import StoryboardViewer from "@/components/storyboards/StoryboardViewer";
 import { StoryboardCard } from "@/components/storyboards/StoryboardCard";
 import { isVertical, storyboards } from "@/data/storyboards";
 import type { Storyboard } from "@/data/storyboards";
+import { storyboardReferences } from "@/data/storyboardReferences";
+import type { StoryboardReference } from "@/data/storyboardReferences";
 import { storyboardUploadDate } from "@/data/contentDates";
 import { videoUploadDate } from "@/lib/jsonld";
 import { fmt } from "@/i18n/detailLabels";
@@ -91,6 +94,50 @@ function Header({ board, labels }: { board: Storyboard; labels: StoryboardLabels
   );
 }
 
+/** The images the film was rendered from, each with the job it had. */
+function References({
+  references,
+  labels
+}: {
+  references: readonly StoryboardReference[];
+  labels: StoryboardLabels;
+}) {
+  return (
+    <section
+      aria-labelledby="references-title"
+      className="mt-24 border-t border-white/10 pt-16"
+    >
+      <h2
+        id="references-title"
+        className="text-3xl font-semibold tracking-tight text-white md:text-4xl"
+      >
+        {labels.references}
+      </h2>
+      <p className="mt-3 max-w-2xl text-slate-400">
+        {fmt(labels.referencesBody, { count: references.length })}
+      </p>
+      <ul className="mt-12 grid gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+        {references.map((reference) => (
+          <li key={reference.image}>
+            <Image
+              src={reference.image}
+              alt={fmt(labels.referenceAlt, { title: reference.title })}
+              width={1600}
+              height={900}
+              sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+              className="aspect-video w-full rounded-2xl bg-slate-900 object-cover ring-1 ring-white/10"
+            />
+            <h3 className="mt-5 text-lg font-semibold tracking-tight text-white">
+              {reference.title}
+            </h3>
+            <p className="mt-2 leading-relaxed text-slate-300">{reference.use}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default function StoryboardDetail({
   board: english,
   locale = null
@@ -101,6 +148,11 @@ export default function StoryboardDetail({
   const board = localizedStoryboard(locale, english);
   const labels = storyboardLabels(locale);
   const href = (route: string) => localeHref(locale, route).href;
+  const references = storyboardReferences(english.slug, locale);
+  const viewerLabels =
+    references.length > 0
+      ? { ...labels.viewer, summary: labels.summaryFromReferences }
+      : labels.viewer;
   const more = related(english);
   const uploadDate = storyboardUploadDate(board.slug);
   return (
@@ -128,9 +180,12 @@ export default function StoryboardDetail({
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           {labels.back}
         </a>
-        <StoryboardViewer board={board} labels={labels.viewer}>
+        <StoryboardViewer board={board} labels={viewerLabels}>
           <Header board={board} labels={labels} />
         </StoryboardViewer>
+        {references.length > 0 && (
+          <References references={references} labels={labels} />
+        )}
         <section
           aria-label={`${labels.brief} · ${labels.style}`}
           className="mt-24 grid gap-12 border-t border-white/10 pt-16 md:grid-cols-2 md:gap-16"

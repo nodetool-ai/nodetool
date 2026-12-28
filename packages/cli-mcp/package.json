@@ -32,6 +32,8 @@
     "@nodetool-ai/cli-execution": "*",
     "@nodetool-ai/cli-local": "*",
     "@nodetool-ai/config": "*",
+    "@nodetool-ai/daemon-client": "*",
+    "@nodetool-ai/native-services": "*",
     "@nodetool-ai/node-sdk": "*",
     "@nodetool-ai/pack-manager": "*",
     "@nodetool-ai/websocket": "*",
