@@ -132,8 +132,8 @@ The server compiles, not the client:
 | Surface | How |
 |---|---|
 | Shot editor | The **Movement** field takes free text or opens the camera preset picker. See [Edit a shot](../storyboard-editor.md#edit-a-shot) |
-| Effects gallery | Open from **+ New**, or from an effects studio on the start page, which shows only that studio's effects until you choose **Show all effects** |
-| Create tab | A prompt bar and a grid of takes. In image and video modes, the preset chip opens the picker for the current mode and turns to a warning when the chosen model falls back to `default`. Open from **Image**, **Video** or **Read aloud** in **+ New**, or from a Create studio on the start page |
+| Effects gallery | Open from **+ New** |
+| Create tab | A prompt bar and a grid of takes. In image and video modes, the preset chip opens the picker for the current mode and turns to a warning when the chosen model falls back to `default`. Open from **Image**, **Video** or **Read aloud** in **+ New** |
 | Agent | The `list_presets`, `get_preset` and `compile_presets` capabilities, and `preset_ids` on the media tools |
 | CLI | `nodetool presets` |
 
@@ -233,7 +233,6 @@ Do not edit `preset-catalog.json`, `preset.schema.json` or the locale `preset_ca
 | `packages/presets/tests/families.test.ts` | A model id from a shipped provider manifest that lands in the wrong family |
 | `packages/presets/tests/effects-template.test.ts` | `Effects Gallery.json` out of sync with the effect presets |
 | `packages/presets/tests/studios.test.ts` | A studio whose preset ids are unknown or do not fit its target, or whose skill or example app does not ship |
-| `web/src/components/projects/__tests__/openStudio.test.ts` | A studio whose target the web cannot open, such as a guided flow that does not exist |
 | `packages/cli-execution` `preset-ejection` | An ejected graph that does not validate |
 | `npm run generate:check --workspace=packages/presets` | Generated catalogue or schema drift |
 | `npm run i18n:presets:check --workspace=web` | A locale out of sync with the catalogue |
@@ -286,9 +285,9 @@ Use `--dry-run` to see the plan without Chrome or credentials. Rendering is sequ
 
 ## Studios
 
-A studio is an outcome-named entry on the start page, such as **Cinematic shot**
-or **Talking head**. It opens a surface that already exists with presets chosen,
-so it adds no engine of its own. Studios live in `packages/presets/catalog/studio/`
+A studio is an outcome-named catalogue entry, such as **Cinematic shot**
+or **Talking head**, that names a surface that already exists and the presets to
+choose on it. It adds no engine of its own. Studios live in `packages/presets/catalog/studio/`
 beside the presets and appear in `preset-catalog.json` with `kind: "studio"`.
 
 | Field | Meaning |
@@ -313,14 +312,13 @@ Studios are kept apart from presets in the catalogue: `getPreset`, `byAlias` and
 `filter` return presets only, `getStudio` and `studios` return studios, and
 `compilePresets` throws on a studio id.
 
-The start page shows the studios in a **Studios** section below the creation
-types. The Effects gallery and the Lipsync studio appear there as studios, and
-**+ New** opens both surfaces directly.
+The web start page does not list studios. `presets list --kind studio` and
+`getStudio` still return them. **+ New** opens the Effects gallery and the
+Lipsync studio directly.
 
 ## Lipsync studio
 
-Open **+ New → Lipsync**, or choose **Talking head** under the start page's
-studios. Upload a picture or choose an entity with a saved reference image. Enter
+Open **+ New → Lipsync**. Upload a picture or choose an entity with a saved reference image. Enter
 a line, choose a speech model and voice, then choose an audio-to-video model.
 **Render lipsync** generates speech first and uses that audio to animate the
 picture. The clip appears in the studio and in **Generations**. Closing the tab
