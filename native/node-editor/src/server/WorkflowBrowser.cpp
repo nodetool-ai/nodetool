@@ -2,7 +2,7 @@
 #include <QJsonArray> // json-boundary: workflow rows and document bodies
 #include <QJsonDocument> // json-boundary: document body codec
 #include <QJsonObject> // json-boundary: workflow rows and document bodies
-#include <QJSValue>
+#include "qt-json/QmlJson.h"
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSettings>
@@ -572,8 +572,8 @@ void WorkflowBrowser::updateWorkflow(const QString &id, const QVariantMap &patch
   if (id.isEmpty() || cleanPatch.isEmpty() || !mutationReady()) { return; }
   loadWorkflow(id, [this, id, cleanPatch](QJsonObject body, nodetool::documents::Revision revision) { // json-boundary: workflow document body
     for (auto it = cleanPatch.cbegin(); it != cleanPatch.cend(); ++it) {
-      const QVariant raw = it.value().metaType() == QMetaType::fromType<QJSValue>() ? it.value().value<QJSValue>().toVariant() : it.value();
-      body.insert(it.key(), QJsonValue::fromVariant(raw)); // json-boundary: workflows.update input
+      const auto converted = nt::qtjson::qmlVariantToJson(it.value());
+      if (converted) { body.insert(it.key(), converted.value); } // json-boundary: workflows.update input
     }
     saveWorkflow(id, body, revision);
   });

@@ -22,7 +22,7 @@
 #include "layout/AutoLayout.h"
 #include "layout/SelectionLayout.h"
 #include <QMap>
-#include <QJSValue>
+#include "qt-json/QmlJson.h"
 #include <QtQml/QQmlExtensionPlugin>
 #include <QTextBlock>
 #include <QDrag>
@@ -4036,8 +4036,9 @@ bool EditorWindow::commitProperty(const QString &nodeId, const QString &name, co
 bool EditorWindow::commitFinishedEdit(const QString &nodeId, const QString &name, const QVariant &rawValue) {
   if (!tabOwner_) { return activeEditor_->commitFinishedEdit(nodeId, name, rawValue); }
   if (nodeId.isEmpty() || document_.node(nodeId).isEmpty()) { return false; }
-  const QVariant value = rawValue.metaType() == QMetaType::fromType<QJSValue>() ? rawValue.value<QJSValue>().toVariant() : rawValue;
-  if ((value.metaType().id() == QMetaType::Double || value.metaType().id() == QMetaType::Float) && !std::isfinite(value.toDouble())) { return false; }
+  const auto unwrapped = nt::qtjson::unwrapQmlVariant(rawValue);
+  if (!unwrapped) { return false; }
+  const QVariant &value = unwrapped.value;
   // A Workflow or App node's select commits a reference. The node stores the
   // id once the source and its graph have loaded.
   const auto picker = childPicker(document_.node(nodeId)["type"].toString());
@@ -4048,7 +4049,9 @@ bool EditorWindow::commitFinishedEdit(const QString &nodeId, const QString &name
     loadChildSource(nodeId, picker.kind, reference.value("id").toString());
     return true;
   }
-  const bool changed = apply({{"op", "setProperty"}, {"id", nodeId}, {"name", name}, {"value", QJsonValue::fromVariant(value)}}); // json-boundary: dynamic property setProperty command
+  const auto jsonValue = nt::qtjson::qmlVariantToJson(value);
+  if (!jsonValue) { return false; }
+  const bool changed = apply({{"op", "setProperty"}, {"id", nodeId}, {"name", name}, {"value", jsonValue.value}}); // json-boundary: dynamic property setProperty command
   if (changed) {
     const bool numeric = value.metaType().id() == QMetaType::Double
         || value.metaType().id() == QMetaType::Float || value.metaType().id() == QMetaType::Int;

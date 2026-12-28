@@ -1,4 +1,5 @@
 #include "StoryDrafts.h"
+#include "qt-json/OrderedJson.h"
 #include "script/script_core.h"
 #include "storyboard/storyboard_core.h"
 
@@ -24,99 +25,13 @@ using nodetool::document_cores::storyboard::StoryboardDocumentCore;
 DraftResult invalid(const QString& message) { return {{}, message}; }
 
 Ordered toOrdered(const QJsonValue& value) {
-    switch (value.type()) {
-    case QJsonValue::Null:
-    case QJsonValue::Undefined:
-        return nullptr;
-    case QJsonValue::Bool:
-        return value.toBool();
-    case QJsonValue::Double: {
-        // Qt preserves exact signed 64-bit integers inside QJsonValue::Double; read
-        // via QVariant/toInteger before falling back to IEEE-754 double (CPP-172).
-        const QVariant var = value.toVariant();
-        if (var.metaType().id() == QMetaType::LongLong || var.metaType().id() == QMetaType::Int) {
-            return static_cast<std::int64_t>(value.toInteger());
-        }
-        if (var.metaType().id() == QMetaType::ULongLong || var.metaType().id() == QMetaType::UInt) {
-            const qulonglong u = var.toULongLong();
-            if (u <= static_cast<qulonglong>(std::numeric_limits<std::int64_t>::max())) {
-                return static_cast<std::int64_t>(u);
-            }
-            return static_cast<std::uint64_t>(u);
-        }
-        const double d = value.toDouble();
-        if (!std::isfinite(d)) {
-            return nullptr;
-        }
-        if (std::trunc(d) == d &&
-            d >= -9007199254740991.0 && d <= 9007199254740991.0) {
-            return static_cast<std::int64_t>(d);
-        }
-        return d;
-    }
-    case QJsonValue::String:
-        return value.toString().toStdString();
-    case QJsonValue::Array: {
-        Ordered arr = Ordered::array();
-        const auto source = value.toArray();
-        for (const auto& entry : source) {
-            arr.push_back(toOrdered(entry));
-        }
-        return arr;
-    }
-    case QJsonValue::Object: {
-        Ordered obj = Ordered::object();
-        const auto source = value.toObject();
-        for (auto it = source.constBegin(); it != source.constEnd(); ++it) {
-            if (it.value().isUndefined()) {
-                continue;
-            }
-            obj[it.key().toStdString()] = toOrdered(it.value());
-        }
-        return obj;
-    }
-    }
-    return nullptr;
+    auto res = nt::qtjson::toOrdered(value);
+    return res ? std::move(res.value) : Ordered(nullptr);
 }
 
 QJsonValue fromOrdered(const Ordered& value) {
-    if (value.is_null()) {
-        return QJsonValue::Null;
-    }
-    if (value.is_boolean()) {
-        return QJsonValue(value.get<bool>());
-    }
-    if (value.is_number_integer()) {
-        return QJsonValue(static_cast<qint64>(value.get<std::int64_t>()));
-    }
-    if (value.is_number_unsigned()) {
-        const auto u = value.get<std::uint64_t>();
-        if (u <= static_cast<std::uint64_t>(std::numeric_limits<qint64>::max())) {
-            return QJsonValue(static_cast<qint64>(u));
-        }
-        return QJsonValue(static_cast<double>(u));
-    }
-    if (value.is_number_float()) {
-        return QJsonValue(value.get<double>());
-    }
-    if (value.is_string()) {
-        return QJsonValue(QString::fromStdString(value.get<std::string>()));
-    }
-    if (value.is_array()) {
-        QJsonArray arr;
-        for (const auto& entry : value) {
-            arr.append(fromOrdered(entry));
-        }
-        return arr;
-    }
-    if (value.is_object()) {
-        QJsonObject obj;
-        for (const auto& [k, v] : value.items()) {
-            obj.insert(QString::fromStdString(k), fromOrdered(v));
-        }
-        return obj;
-    }
-    return QJsonValue::Null;
+    auto res = nt::qtjson::toQJson(value);
+    return res ? std::move(res.value) : QJsonValue::Null;
 }
 
 std::string dumpExactJson(const Ordered& value) {

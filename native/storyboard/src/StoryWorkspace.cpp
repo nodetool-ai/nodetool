@@ -3,6 +3,7 @@
 #include "StoryboardTextDraft.h"
 #include "documentservice/DocumentServiceClient.h"
 #include "documentservice/SharedDocumentLauncher.h"
+#include "qt-json/OrderedJson.h"
 #include "storyboard/storyboard_core.h"
 #include <QCryptographicHash>
 #include <QJsonDocument>
@@ -23,79 +24,17 @@ using nodetool::document_cores::savejson::Ordered;
 using nodetool::document_cores::storyboard::StoryboardDocumentCore;
 
 Ordered toOrdered(const QJsonValue& value) {
-    switch (value.type()) {
-    case QJsonValue::Null:
-    case QJsonValue::Undefined:
-        return nullptr;
-    case QJsonValue::Bool:
-        return value.toBool();
-    case QJsonValue::Double: {
-        const QVariant var = value.toVariant();
-        if (var.metaType().id() == QMetaType::LongLong || var.metaType().id() == QMetaType::Int) {
-            return static_cast<std::int64_t>(value.toInteger());
-        }
-        if (var.metaType().id() == QMetaType::ULongLong || var.metaType().id() == QMetaType::UInt) {
-            const qulonglong u = var.toULongLong();
-            if (u <= static_cast<qulonglong>(std::numeric_limits<std::int64_t>::max())) {
-                return static_cast<std::int64_t>(u);
-            }
-            return static_cast<std::uint64_t>(u);
-        }
-        const double d = value.toDouble();
-        if (!std::isfinite(d)) { return nullptr; }
-        if (std::trunc(d) == d && d >= -9007199254740991.0 && d <= 9007199254740991.0) {
-            return static_cast<std::int64_t>(d);
-        }
-        return d;
-    }
-    case QJsonValue::String:
-        return value.toString().toStdString();
-    case QJsonValue::Array: {
-        Ordered arr = Ordered::array();
-        for (const auto& entry : value.toArray()) { arr.push_back(toOrdered(entry)); }
-        return arr;
-    }
-    case QJsonValue::Object: {
-        Ordered obj = Ordered::object();
-        const auto source = value.toObject();
-        for (auto it = source.constBegin(); it != source.constEnd(); ++it) {
-            if (it.value().isUndefined()) { continue; }
-            obj[it.key().toStdString()] = toOrdered(it.value());
-        }
-        return obj;
-    }
-    }
-    return nullptr;
+    auto res = nt::qtjson::toOrdered(value);
+    return res ? std::move(res.value) : Ordered(nullptr);
 }
 
 QJsonValue fromOrdered(const Ordered& value) {
-    if (value.is_null()) { return QJsonValue::Null; }
-    if (value.is_boolean()) { return QJsonValue(value.get<bool>()); }
-    if (value.is_number_integer()) { return QJsonValue(static_cast<qint64>(value.get<std::int64_t>())); }
-    if (value.is_number_unsigned()) {
-        const auto u = value.get<std::uint64_t>();
-        if (u <= static_cast<std::uint64_t>(std::numeric_limits<qint64>::max())) {
-            return QJsonValue(static_cast<qint64>(u));
-        }
-        return QJsonValue(static_cast<double>(u));
-    }
-    if (value.is_number_float()) { return QJsonValue(value.get<double>()); }
-    if (value.is_string()) { return QJsonValue(QString::fromStdString(value.get<std::string>())); }
-    if (value.is_array()) {
-        QJsonArray arr;
-        for (const auto& entry : value) { arr.append(fromOrdered(entry)); }
-        return arr;
-    }
-    if (value.is_object()) {
-        QJsonObject obj;
-        for (const auto& [k, v] : value.items()) { obj.insert(QString::fromStdString(k), fromOrdered(v)); }
-        return obj;
-    }
-    return QJsonValue::Null;
+    auto res = nt::qtjson::toQJson(value);
+    return res ? std::move(res.value) : QJsonValue::Null;
 }
 
 std::string dumpExactJson(const Ordered& value) {
-    return value.dump(-1, ' ', false, Ordered::error_handler_t::replace);
+    return nodetool::document_cores::savejson::stringifyExact(value, 0);
 }
 
 bool applyStoryboardDelta(QJsonObject& resource, const QJsonObject& frame) {
@@ -1216,24 +1155,18 @@ QStringList StoryWorkspace::entityIds() const {
     return ids;
 }
 QString StoryWorkspace::json(const QJsonValue& value) const {
-    if (value.isUndefined()) { return "[]"; }
-    if (value.isNull()) { return "null"; }
-    if (value.isArray()) { return QString::fromUtf8(QJsonDocument(value.toArray()).toJson(QJsonDocument::Indented)); }
-    if (value.isObject()) { return QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Indented)); }
-    const QByteArray wrapped = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
-    return QString::fromUtf8(wrapped.mid(1, wrapped.size() - 2));
+    if (value.isUndefined()) { return QStringLiteral("[]"); }
+    return QString::fromUtf8(nt::qtjson::serializeJsonValue(value, true));
 }
 bool StoryWorkspace::patchJson(const QString& shotId, const QString& field, const QString& text) {
-    QJsonParseError error;
-    const QByteArray wrapped = QByteArrayLiteral("[") + text.toUtf8() + QByteArrayLiteral("]");
-    const auto parsed = QJsonDocument::fromJson(wrapped, &error);
-    if (error.error != QJsonParseError::NoError || !parsed.isArray() || parsed.array().size() != 1) {
-        m_error = "Invalid JSON: " + (error.error != QJsonParseError::NoError ? error.errorString() : QStringLiteral("expected a single JSON value"));
+    const QByteArray bytes = text.toUtf8();
+    const auto parsed = nt::qtjson::parseJsonValue(bytes);
+    if (!parsed) {
+        m_error = QStringLiteral("Invalid JSON: ") + parsed.error;
         emit changed();
         return false;
     }
-    const QJsonValue value = parsed.array().first();
-    return shotId.isEmpty() ? patchDocument(field, value) : patchShot(shotId, field, value);
+    return shotId.isEmpty() ? patchDocument(field, parsed.value) : patchShot(shotId, field, parsed.value);
 }
 
 QString StoryWorkspace::jsonDraft(const QString& shotId, const QString& field, const QJsonValue& fallback) const {

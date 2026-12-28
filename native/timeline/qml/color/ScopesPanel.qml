@@ -42,17 +42,9 @@ Rectangle {
             label: "Histogram"
         }
     ]
-    property var shown: {
-        const saved = ClipEffectsUi.folds["scopes.shown"];
-        return saved && typeof saved !== "string" && typeof saved.length === "number" && saved.length > 0
-            ? Array.from(saved) : kinds.map(kind => kind.id);
-    }
+    readonly property list<string> shown: ClipEffectsUi.preferences.visibleScopes
     function toggle(id) {
-        const next = kinds.map(kind => kind.id).filter(item => item === id ? !shown.includes(item) : shown.includes(item));
-        if (next.length === 0)
-            return;
-        shown = next;
-        ClipEffectsUi.setFold("scopes.shown", next);
+        ClipEffectsUi.preferences.toggleVisibleScope(id);
     }
     ScopesController {
         id: scopes
@@ -79,7 +71,7 @@ Rectangle {
                 density: Ui.EditorButton.Compact
                 variant: Ui.EditorButton.Flat
                 checkable: true
-                checked: root.shown.includes(modelData.id)
+                checked: root.shown.length >= 0 && ClipEffectsUi.preferences.isScopeVisible(modelData.id)
                 active: checked
                 textTone: checked ? Ui.Text.Primary : Ui.Text.Secondary
                 accessibleName: (checked ? "Hide the " : "Show the ") + modelData.label.toLowerCase()

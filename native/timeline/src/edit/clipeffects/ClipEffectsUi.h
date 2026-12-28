@@ -1,6 +1,6 @@
 #pragma once
+#include "InspectorPreferences.h"
 #include "app/Preferences/PreferencesSettings.h"
-#include <QJSValue>
 #include <QObject>
 #include <QUuid>
 #include <QVariantMap>
@@ -10,6 +10,8 @@ class ClipEffectsUi : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
+    Q_MOC_INCLUDE("InspectorPreferences.h")
+    Q_PROPERTY(InspectorPreferences* preferences READ preferences CONSTANT)
     Q_PROPERTY(QVariantMap folds READ folds NOTIFY foldsChanged)
     // The effect mask the Program monitor overlay edits. `maskPen` adds vertices on click.
     Q_PROPERTY(QString maskClipId READ maskClipId NOTIFY maskSelectionChanged)
@@ -17,20 +19,15 @@ class ClipEffectsUi : public QObject {
     Q_PROPERTY(QString maskId READ maskId NOTIFY maskSelectionChanged)
     Q_PROPERTY(bool maskPen READ maskPen NOTIFY maskSelectionChanged)
 public:
-    explicit ClipEffectsUi(QObject* parent = nullptr) : QObject(parent), m_settings(nt::app::openTimelinePreferences()) {
-        m_folds = m_settings->value("inspector/folds").toMap();
+    explicit ClipEffectsUi(QObject* parent = nullptr)
+        : QObject(parent), m_preferences(nt::app::openTimelinePreferences(), this) {
+        connect(&m_preferences, &InspectorPreferences::changed, this, &ClipEffectsUi::foldsChanged);
     }
-    QVariantMap folds() const { return m_folds; }
+    InspectorPreferences* preferences() { return &m_preferences; }
+    QVariantMap folds() const { return m_preferences.legacyFolds(); }
     Q_INVOKABLE QString newId() const { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
     Q_INVOKABLE void setFold(const QString& key, const QVariant& value) {
-        const QVariant unwrapped = value.metaType() == QMetaType::fromType<QJSValue>()
-            ? value.value<QJSValue>().toVariant()
-            : value;
-        if (m_folds.contains(key) && m_folds.value(key) == unwrapped) { return; }
-        m_folds.insert(key, unwrapped);
-        m_settings->setValue("inspector/folds", m_folds);
-        m_settings->sync();
-        emit foldsChanged();
+        m_preferences.setLegacyFold(key, value);
     }
     QString maskClipId() const { return m_maskClipId; }
     QString maskEffectId() const { return m_maskEffectId; }
@@ -51,6 +48,5 @@ signals:
 private:
     QString m_maskClipId, m_maskEffectId, m_maskId;
     bool m_maskPen = false;
-    std::unique_ptr<QSettings> m_settings;
-    QVariantMap m_folds;
+    InspectorPreferences m_preferences;
 };

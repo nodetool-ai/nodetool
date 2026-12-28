@@ -39,6 +39,9 @@ if(NOT TARGET nodetool_storyboard_core)
         unset(NODETOOL_DOCUMENT_CORES_BUILD_CLI CACHE)
     endif()
 endif()
+if(NOT TARGET nodetool_qt_json)
+    add_subdirectory(../qt-json ${CMAKE_CURRENT_BINARY_DIR}/qt-json)
+endif()
 # The storyboard Markdown grammar needs only QtCore, so its oracle and tests
 # build without Qt Quick.
 qt_add_library(nodetool_storyboard_markdown STATIC src/StoryboardMarkdown.h src/StoryboardMarkdown.cpp)
@@ -78,6 +81,7 @@ qt_add_qml_module(nodetool_storyboard
         src/StoryboardTextDraft.cpp)
 target_link_libraries(nodetool_storyboard PRIVATE nodetool_document_service_client nodetool_script_core PUBLIC
     nodetool_storyboard_core
+    nodetool_qt_json
     nodetool_ui_primitives
     nodetool_media
     nodetool_model_picker

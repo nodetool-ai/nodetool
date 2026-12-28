@@ -1,10 +1,10 @@
 #include "EditorWindow.h"
+#include "qt-json/QmlJson.h"
 #include <QApplication>
 #include <QDialog>
 #include <QDir>
-#include <QJSValue>
-#include <QJsonObject>
-#include <QJsonValue>
+#include <QJsonObject> // json-boundary: trigger_event payload
+#include <QJsonValue> // json-boundary: trigger_event payload
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWidget>
@@ -177,55 +177,14 @@ void EditorWindow::showTriggerTestDialog(const QString &nodeId) {
             if (guardedDialog) { guardedDialog->reject(); }
             return;
         }
-        const auto unwrap = [](const auto &self, const QVariant &v) -> QVariant {
-            const QVariant base = v.metaType() == QMetaType::fromType<QJSValue>() ? v.value<QJSValue>().toVariant() : v;
-            if (base.metaType().id() == QMetaType::QVariantMap) {
-                QVariantMap out;
-                const auto map = base.toMap();
-                for (auto it = map.cbegin(); it != map.cend(); ++it) {
-                    out.insert(it.key(), self(self, it.value()));
-                }
-                return out;
-            }
-            if (base.metaType().id() == QMetaType::QVariantList) {
-                QVariantList out;
-                const auto list = base.toList();
-                out.reserve(list.size());
-                for (const auto &entry : list) {
-                    out.append(self(self, entry));
-                }
-                return out;
-            }
-            return base;
-        };
-        const auto allFinite = [](const auto &self, const QVariant &v) -> bool {
-            if (v.metaType().id() == QMetaType::Double || v.metaType().id() == QMetaType::Float) {
-                return std::isfinite(v.toDouble());
-            }
-            if (v.metaType().id() == QMetaType::QVariantMap) {
-                const auto map = v.toMap();
-                for (auto it = map.cbegin(); it != map.cend(); ++it) {
-                    if (!self(self, it.value())) { return false; }
-                }
-                return true;
-            }
-            if (v.metaType().id() == QMetaType::QVariantList) {
-                const auto list = v.toList();
-                for (const auto &entry : list) {
-                    if (!self(self, entry)) { return false; }
-                }
-                return true;
-            }
-            return true;
-        };
-        const QVariant cleanDraft = unwrap(unwrap, draft);
-        const QVariant cleanPayload = unwrap(unwrap, payload);
-        if (!allFinite(allFinite, cleanPayload)) {
+        const auto cleanDraft = nt::qtjson::unwrapQmlVariant(draft);
+        const auto cleanPayload = nt::qtjson::qmlVariantToJson(payload);
+        if (!cleanDraft || !cleanPayload || !cleanPayload.value.isObject()) {
             guardedBridge->handled = false;
             return;
         }
-        triggerTestDrafts_.insert(nodeId, cleanDraft.toMap());
-        const auto payloadObj = QJsonValue::fromVariant(cleanPayload).toObject(); // json-boundary: trigger_event payload
+        triggerTestDrafts_.insert(nodeId, cleanDraft.value.toMap());
+        const auto payloadObj = cleanPayload.value.toObject(); // json-boundary: trigger_event payload
         if (guardedDialog) { guardedDialog->accept(); }
         fireTriggerWithPayload(nodeId, payloadObj);
     };
