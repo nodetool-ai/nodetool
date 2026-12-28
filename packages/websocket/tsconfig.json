@@ -87,6 +87,9 @@
       "path": "../model3d"
     },
     {
+      "path": "../native-runtime"
+    },
+    {
       "path": "../node-catalog"
     },
     {
