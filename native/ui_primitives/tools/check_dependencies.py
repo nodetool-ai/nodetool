@@ -325,7 +325,7 @@ def module_policy(module):
     if module.name == 'storyboard':
         return {
             'qt': {'Network'},
-            'subdirs': {'../document-client', '../ui_primitives', '../media', '../model-picker', '../document-cores'},
+            'subdirs': {'../document-client', '../ui_primitives', '../media', '../model-picker', '../document-cores', '../qt-json'},
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Media', 'NodeTool.ModelPicker', 'NodeTool.Storyboard'},
             'targets': {
                 'nodetool_document_service_client',
@@ -334,6 +334,7 @@ def module_policy(module):
                 'nodetool_model_picker', 'nodetool_model_pickerplugin',
                 'nodetool_storyboard', 'nodetool_storyboardplugin', 'nodetool_storyboard_markdown',
                 'nodetool_storyboard_core', 'nodetool_script_core',
+                'nodetool_qt_json',
             },
             'forbidden': FORBIDDEN_STORYBOARD,
         }
