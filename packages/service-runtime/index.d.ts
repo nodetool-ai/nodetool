@@ -25,6 +25,7 @@ export interface DaemonConnectOptions {
   readonly start?: boolean;
   readonly daemonArgs?: string[];
   readonly daemonVersion?: string;
+  readonly env?: Readonly<NodeJS.ProcessEnv>;
   readonly unrefWhenIdle?: boolean;
 }
 

@@ -207,10 +207,21 @@ export function isPubliclyRoutableUrl(value: string): boolean {
   return isSafePublicHttpsUrl(asHttps.toString());
 }
 
+/**
+ * Whether a string is a URL to screen: any `scheme://` form, or anything a
+ * WHATWG parser reads as http(s), which includes `http:127.0.0.1`,
+ * `http:/127.0.0.1` and `http:\\127.0.0.1`.
+ */
+function isScreenedUrl(text: string): boolean {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return true;
+  return URL.canParse(text) && /^https?:$/.test(new URL(text).protocol);
+}
+
 /** Every string in `value` that parses as a URL, at any depth. */
 function collectUrls(value: unknown, found: string[] = []): string[] {
   if (isString(value)) {
-    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value.trim())) found.push(value.trim());
+    const text = value.trim();
+    if (isScreenedUrl(text)) found.push(text);
     return found;
   }
   if (Array.isArray(value)) {

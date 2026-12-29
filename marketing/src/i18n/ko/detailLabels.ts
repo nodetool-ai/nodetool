@@ -20,6 +20,12 @@ export const KO_STORYBOARD_LABELS: StoryboardLabels = {
   },
   brief: "브리프",
   style: "비주얼 스타일",
+  references: "참조 이미지",
+  referencesBody:
+    "이 영상은 아래 이미지 {count}장을 바탕으로 Seedance 2.6에서 렌더링했습니다. 이미지마다 역할은 하나입니다.",
+  referenceAlt: "참조 이미지: {title}",
+  summaryFromReferences:
+    "샷 {shots}개, {seconds}초입니다. 정지 이미지는 각각 완성된 영상의 한 프레임이고, 옆의 지시가 동작과 카메라를 설명합니다.",
   openTitle: "샷 하나를 바꾸고 다시 렌더링하세요",
   openBody:
     "이 스토리보드는 예시로 NodeTool에 함께 들어 있습니다. Studio에서 열고 어떤 샷이든 지시를 고쳐 쓴 뒤 새 버전을 렌더링할 수 있습니다.",

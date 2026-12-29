@@ -21,6 +21,7 @@ import {
   resolveSaveFolder,
   resolveSaveTarget,
   saveFilename,
+  dateName,
   uniqueFilePath,
   writeSaveTargetFile,
   writeSavedFile
@@ -90,8 +91,30 @@ describe("resolveSaveFolder", () => {
 
   it("falls back to the working directory when nothing is set", () => {
     expect(
-      resolveSaveFolder({ folder: "", saveToWorkspace: true, workspaceDir: null })
+      resolveSaveFolder({
+        folder: "",
+        saveToWorkspace: true,
+        workspaceDir: null
+      })
     ).toBe(".");
+  });
+});
+
+describe("dateName", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("expands every date token with zero padding", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 0, 2, 3, 4, 5));
+    expect(dateName("a_%Y-%m-%d_%H-%M-%S.png")).toBe(
+      "a_2026-01-02_03-04-05.png"
+    );
+  });
+
+  it("leaves names without tokens unchanged", () => {
+    expect(dateName("plain.png")).toBe("plain.png");
   });
 });
 
@@ -157,9 +180,9 @@ describe("resolveSaveTarget", () => {
 
 describe("saveFilename", () => {
   it("uses the fallback when the name is blank", () => {
-    expect(
-      saveFilename({ filename: "  ", fallback: "image_2026.png" })
-    ).toBe("image_2026.png");
+    expect(saveFilename({ filename: "  ", fallback: "image_2026.png" })).toBe(
+      "image_2026.png"
+    );
   });
 
   it("appends the extension when the name carries none", () => {
@@ -170,13 +193,21 @@ describe("saveFilename", () => {
 
   it("leaves a name that already has an extension alone", () => {
     expect(
-      saveFilename({ filename: "render.jpg", fallback: "x.png", extension: ".png" })
+      saveFilename({
+        filename: "render.jpg",
+        fallback: "x.png",
+        extension: ".png"
+      })
     ).toBe("render.jpg");
     expect(
       saveFilename({ filename: "shot.", fallback: "x.png", extension: ".png" })
     ).toBe("shot..png");
     expect(
-      saveFilename({ filename: ".hidden", fallback: "x.png", extension: ".png" })
+      saveFilename({
+        filename: ".hidden",
+        fallback: "x.png",
+        extension: ".png"
+      })
     ).toBe(".hidden.png");
   });
 });
@@ -203,7 +234,11 @@ describe("writeSavedFile with the run's context", () => {
 
   it("claims a numbered name exclusively and saves the asset at it", async () => {
     const workspace = createLocalWorkspace(dir);
-    setProjectFolderResolver(async () => ({ ok: true, projectId: "p1", workspace }));
+    setProjectFolderResolver(async () => ({
+      ok: true,
+      projectId: "p1",
+      workspace
+    }));
     // Another writer already holds the first name.
     await workspace.write("renders/still.png", new Uint8Array([9]));
     const claims: string[] = [];
@@ -237,11 +272,20 @@ describe("writeSavedFile with the run's context", () => {
     });
 
     expect(target).toBe(path.join(dir, "renders/still_1.png"));
-    expect(claims).toEqual(["renders/still.png:false", "renders/still_1.png:true"]);
-    expect(created).toEqual([{ path: "renders/still_1.png", name: "still_1.png" }]);
+    expect(claims).toEqual([
+      "renders/still.png:false",
+      "renders/still_1.png:true"
+    ]);
+    expect(created).toEqual([
+      { path: "renders/still_1.png", name: "still_1.png" }
+    ]);
     // The file that held the name first is untouched.
-    expect(await workspace.read("renders/still.png")).toEqual(new Uint8Array([9]));
-    expect(await workspace.read("renders/still_1.png")).toEqual(new Uint8Array([1]));
+    expect(await workspace.read("renders/still.png")).toEqual(
+      new Uint8Array([9])
+    );
+    expect(await workspace.read("renders/still_1.png")).toEqual(
+      new Uint8Array([1])
+    );
   });
 
   it("returns the real path for a local workspace", async () => {
@@ -264,7 +308,9 @@ describe("a save with Save to workspace off in a run with a workspace", () => {
     outside = await mkdtemp(path.join(tmpdir(), "nodetool-save-outside-"));
     await mkdir(path.join(dir, ".nodetool"));
     await writeFile(path.join(dir, ".nodetool", "project.json"), "manifest");
-    await mkdir(path.join(dir, "projects", "abc", ".nodetool"), { recursive: true });
+    await mkdir(path.join(dir, "projects", "abc", ".nodetool"), {
+      recursive: true
+    });
     await writeFile(path.join(dir, "projects", "abc", "fox.png"), "theirs");
   });
 
@@ -287,16 +333,26 @@ describe("a save with Save to workspace off in a run with a workspace", () => {
     ["a new directory in it", path.join("projects", "abc", "deep"), "x.png"],
     ["the reserved directory", ".nodetool", "project.json"],
     ["a file name that reaches in", "", "projects/abc/fox.png"],
-    ["a name that reaches the reserved directory", "", ".nodetool/project.json"],
+    [
+      "a name that reaches the reserved directory",
+      "",
+      ".nodetool/project.json"
+    ],
     ["a name that climbs back in", "sub", "../projects/abc/new.png"]
   ])("refuses %s", async (_label, folder, filename) => {
     await expect(
       save(folder === "" ? "" : path.join(dir, folder), filename, true)
     ).rejects.toThrow(WorkspaceReservedPathError);
-    expect(await readFile(path.join(dir, "projects/abc/fox.png"), "utf8")).toBe("theirs");
-    expect(await readFile(path.join(dir, ".nodetool/project.json"), "utf8")).toBe("manifest");
+    expect(await readFile(path.join(dir, "projects/abc/fox.png"), "utf8")).toBe(
+      "theirs"
+    );
+    expect(
+      await readFile(path.join(dir, ".nodetool/project.json"), "utf8")
+    ).toBe("manifest");
     await expect(stat(path.join(dir, "projects/abc/deep"))).rejects.toThrow();
-    await expect(stat(path.join(dir, "projects/abc/new.png"))).rejects.toThrow();
+    await expect(
+      stat(path.join(dir, "projects/abc/new.png"))
+    ).rejects.toThrow();
     await expect(stat(path.join(dir, "sub"))).rejects.toThrow();
   });
 
@@ -315,8 +371,12 @@ describe("a save with Save to workspace off in a run with a workspace", () => {
       await expect(save(spelled, "project.json", true)).rejects.toThrow(
         WorkspaceReservedPathError
       );
-      await expect(save(spelled, "new.txt")).rejects.toThrow(WorkspaceReservedPathError);
-      expect(await readFile(path.join(dir, ".nodetool/project.json"), "utf8")).toBe("manifest");
+      await expect(save(spelled, "new.txt")).rejects.toThrow(
+        WorkspaceReservedPathError
+      );
+      expect(
+        await readFile(path.join(dir, ".nodetool/project.json"), "utf8")
+      ).toBe("manifest");
       expect(existsSync(path.join(dir, ".nodetool", "new.txt"))).toBe(false);
     }
   );
@@ -324,35 +384,65 @@ describe("a save with Save to workspace off in a run with a workspace", () => {
   it.each([
     ["the reserved directory", ".nodetool", "project.json"],
     ["another project's folder", path.join("projects", "abc"), "fox.png"]
-  ])("refuses a link outside the folder into %s", async (_label, into, name) => {
-    await symlink(path.join(dir, into), path.join(outside, "in"), "dir");
-    await expect(save(path.join(outside, "in"), name, true)).rejects.toThrow(
-      WorkspaceReservedPathError
-    );
-    await expect(save(path.join(outside, "in"), "new.txt")).rejects.toThrow(
-      WorkspaceReservedPathError
-    );
-    expect(await readFile(path.join(dir, "projects/abc/fox.png"), "utf8")).toBe("theirs");
-    expect(await readFile(path.join(dir, ".nodetool/project.json"), "utf8")).toBe("manifest");
-    expect(existsSync(path.join(dir, into, "new.txt"))).toBe(false);
-  });
+  ])(
+    "refuses a link outside the folder into %s",
+    async (_label, into, name) => {
+      await symlink(path.join(dir, into), path.join(outside, "in"), "dir");
+      await expect(save(path.join(outside, "in"), name, true)).rejects.toThrow(
+        WorkspaceReservedPathError
+      );
+      await expect(save(path.join(outside, "in"), "new.txt")).rejects.toThrow(
+        WorkspaceReservedPathError
+      );
+      expect(
+        await readFile(path.join(dir, "projects/abc/fox.png"), "utf8")
+      ).toBe("theirs");
+      expect(
+        await readFile(path.join(dir, ".nodetool/project.json"), "utf8")
+      ).toBe("manifest");
+      expect(existsSync(path.join(dir, into, "new.txt"))).toBe(false);
+    }
+  );
 
   describe("a link planted in the folder", () => {
     it("is not written through when it dangles into the reserved directory", async () => {
-      await symlink(path.join(".nodetool", "planted.txt"), path.join(dir, "out.txt"));
-      await expect(save("", "out.txt", true)).rejects.toThrow(WorkspaceReservedPathError);
-      await expect(save(dir, "out.txt")).rejects.toThrow(WorkspaceReservedPathError);
-      expect(existsSync(path.join(dir, ".nodetool", "planted.txt"))).toBe(false);
-      expect((await lstat(path.join(dir, "out.txt"))).isSymbolicLink()).toBe(true);
+      await symlink(
+        path.join(".nodetool", "planted.txt"),
+        path.join(dir, "out.txt")
+      );
+      await expect(save("", "out.txt", true)).rejects.toThrow(
+        WorkspaceReservedPathError
+      );
+      await expect(save(dir, "out.txt")).rejects.toThrow(
+        WorkspaceReservedPathError
+      );
+      expect(existsSync(path.join(dir, ".nodetool", "planted.txt"))).toBe(
+        false
+      );
+      expect((await lstat(path.join(dir, "out.txt"))).isSymbolicLink()).toBe(
+        true
+      );
     });
 
     it("is not written through when it leads out of the folder", async () => {
       await writeFile(path.join(outside, "victim.txt"), "victim");
-      await symlink(path.join(outside, "victim.txt"), path.join(dir, "out.txt"));
-      await symlink(path.join(outside, "absent.txt"), path.join(dir, "dangling.txt"));
-      await expect(save(dir, "out.txt", true)).rejects.toThrow(WorkspacePathError);
-      await expect(save(dir, "dangling.txt", true)).rejects.toThrow(WorkspacePathError);
-      expect(await readFile(path.join(outside, "victim.txt"), "utf8")).toBe("victim");
+      await symlink(
+        path.join(outside, "victim.txt"),
+        path.join(dir, "out.txt")
+      );
+      await symlink(
+        path.join(outside, "absent.txt"),
+        path.join(dir, "dangling.txt")
+      );
+      await expect(save(dir, "out.txt", true)).rejects.toThrow(
+        WorkspacePathError
+      );
+      await expect(save(dir, "dangling.txt", true)).rejects.toThrow(
+        WorkspacePathError
+      );
+      expect(await readFile(path.join(outside, "victim.txt"), "utf8")).toBe(
+        "victim"
+      );
       expect(existsSync(path.join(outside, "absent.txt"))).toBe(false);
     });
 
@@ -365,15 +455,24 @@ describe("a save with Save to workspace off in a run with a workspace", () => {
     });
 
     it("is not written through when it points at the reserved directory's files", async () => {
-      await symlink(path.join(dir, ".nodetool", "project.json"), path.join(dir, "out.txt"));
-      await expect(save(dir, "out.txt", true)).rejects.toThrow(WorkspaceReservedPathError);
-      expect(await readFile(path.join(dir, ".nodetool/project.json"), "utf8")).toBe("manifest");
+      await symlink(
+        path.join(dir, ".nodetool", "project.json"),
+        path.join(dir, "out.txt")
+      );
+      await expect(save(dir, "out.txt", true)).rejects.toThrow(
+        WorkspaceReservedPathError
+      );
+      expect(
+        await readFile(path.join(dir, ".nodetool/project.json"), "utf8")
+      ).toBe("manifest");
     });
 
     it("still writes over a link to a file of the folder's own", async () => {
       await writeFile(path.join(dir, "real.txt"), "old");
       await symlink(path.join(dir, "real.txt"), path.join(dir, "latest.txt"));
-      expect(await save(dir, "latest.txt", true)).toBe(path.join(dir, "latest.txt"));
+      expect(await save(dir, "latest.txt", true)).toBe(
+        path.join(dir, "latest.txt")
+      );
       expect(await readFile(path.join(dir, "real.txt"), "utf8")).toBe("new");
     });
   });
@@ -387,11 +486,15 @@ describe("a save with Save to workspace off in a run with a workspace", () => {
     it("at the name is not followed", async () => {
       const target = path.join(dir, "out.txt");
       await symlink(path.join(".nodetool", "project.json"), target);
-      expect(await writeSaveTargetFile(run(), target, "new", { exclusive: true })).toBe(false);
+      expect(
+        await writeSaveTargetFile(run(), target, "new", { exclusive: true })
+      ).toBe(false);
       await expect(writeSaveTargetFile(run(), target, "new")).rejects.toThrow(
         WorkspaceReservedPathError
       );
-      expect(await readFile(path.join(dir, ".nodetool/project.json"), "utf8")).toBe("manifest");
+      expect(
+        await readFile(path.join(dir, ".nodetool/project.json"), "utf8")
+      ).toBe("manifest");
     });
 
     it.runIf(existsSync("/proc/self/fd"))(
@@ -399,8 +502,15 @@ describe("a save with Save to workspace off in a run with a workspace", () => {
       async () => {
         await mkdir(path.join(dir, "renders"));
         const target = path.join(dir, "renders", "a.png");
-        await rename(path.join(dir, "renders"), path.join(dir, "renders-moved"));
-        await symlink(path.join(dir, ".nodetool"), path.join(dir, "renders"), "dir");
+        await rename(
+          path.join(dir, "renders"),
+          path.join(dir, "renders-moved")
+        );
+        await symlink(
+          path.join(dir, ".nodetool"),
+          path.join(dir, "renders"),
+          "dir"
+        );
         for (const exclusive of [true, false]) {
           await expect(
             writeSaveTargetFile(run(), target, "new", { exclusive })
@@ -428,14 +538,18 @@ describe("a save with Save to workspace off in a run with a workspace", () => {
           if (p === target) {
             await looked.catch(() => undefined);
             await rename(path.join(dir, "out"), path.join(dir, "out-moved"));
-            await symlink(path.join(dir, "projects", "abc", "renders"), path.join(dir, "out"), "dir");
+            await symlink(
+              path.join(dir, "projects", "abc", "renders"),
+              path.join(dir, "out"),
+              "dir"
+            );
           }
           return looked;
         }) as typeof fsPromises.lstat);
         try {
-          await expect(writeSaveTargetFile(run(), target, "new")).rejects.toThrow(
-            WorkspaceReservedPathError
-          );
+          await expect(
+            writeSaveTargetFile(run(), target, "new")
+          ).rejects.toThrow(WorkspaceReservedPathError);
         } finally {
           spy.mockRestore();
         }
@@ -458,7 +572,10 @@ describe("a save with Save to workspace off in a run with a workspace", () => {
       "refuses a parent directory swapped to point outside the workspace",
       async () => {
         await mkdir(path.join(dir, "renders"));
-        await rename(path.join(dir, "renders"), path.join(dir, "renders-moved"));
+        await rename(
+          path.join(dir, "renders"),
+          path.join(dir, "renders-moved")
+        );
         await symlink(outside, path.join(dir, "renders"), "dir");
 
         const freshTarget = path.join(dir, "renders", "fresh.png");
@@ -490,7 +607,10 @@ describe("a save with Save to workspace off in a run with a workspace", () => {
       ) => {
         const looked = await realLstat(p);
         if (p === target) {
-          await rename(path.join(dir, "renders"), path.join(dir, "renders-moved"));
+          await rename(
+            path.join(dir, "renders"),
+            path.join(dir, "renders-moved")
+          );
           await symlink(
             path.join(dir, ".nodetool"),
             path.join(dir, "renders"),
@@ -527,7 +647,9 @@ describe("a save with Save to workspace off in a run with a workspace", () => {
         return looked;
       }) as typeof fsPromises.lstat);
       try {
-        expect(await writeSaveTargetFile(run(), target, "recreated")).toBe(true);
+        expect(await writeSaveTargetFile(run(), target, "recreated")).toBe(
+          true
+        );
       } finally {
         spy.mockRestore();
       }

@@ -718,6 +718,54 @@ describe("SunoProvider pure helpers", () => {
     ).toBe("deep narrator, warm studio mic, spoken in English, slow deliberate pacing");
   });
 
+  it("skips invalid or non-positive conditioning values and trims the prompt", () => {
+    expect(buildStylePrompt("  lofi  ", {})).toBe("lofi");
+    expect(
+      buildStylePrompt("lofi", { bpm: Number.NaN, key: "   ", timeSignature: 0 })
+    ).toBe("lofi");
+    expect(buildStylePrompt("lofi", { bpm: -3, timeSignature: Infinity })).toBe("lofi");
+    expect(buildStylePrompt("", { bpm: 90.4, timeSignature: 3.6 })).toBe("90 BPM, 4/4");
+    expect(buildStylePrompt("lofi 90 bpm", { bpm: 120 })).toBe("lofi 90 bpm");
+    expect(buildStylePrompt("In C Major", { key: "c major" })).toBe("In C Major");
+  });
+
+  it("builds speech tone prompt with neutral speed, blanks, and the length cap", () => {
+    const base = { text: "Hello", model: SUNO_SPEECH_MODEL };
+    expect(buildSpeechTonePrompt({ ...base, speed: 1 })).toBe("");
+    expect(buildSpeechTonePrompt({ ...base, speed: 0.85 })).toBe("");
+    expect(buildSpeechTonePrompt({ ...base, speed: 1.15 })).toBe("");
+    expect(buildSpeechTonePrompt({ ...base, speed: 1.2 })).toBe("brisk energetic pacing");
+    expect(buildSpeechTonePrompt({ ...base, speed: 0 })).toBe("");
+    expect(buildSpeechTonePrompt({ ...base, speed: Number.NaN })).toBe("");
+    expect(
+      buildSpeechTonePrompt({ ...base, voice: "  ", instructions: " calm ", language: " " })
+    ).toBe("calm");
+    expect(buildSpeechTonePrompt({ ...base, voice: "x".repeat(5000) }).length).toBeLessThan(5000);
+  });
+
+  it("resolves model ids case-insensitively, prefers the live default, and falls back to captured specs", () => {
+    const [first, second] = SUNO_MODEL_SPECS;
+    expect(resolveSunoModelSpec(first.id.toUpperCase())).toBe(first);
+    expect(resolveSunoModelSpec(`  ${second.menuLabel.toUpperCase()} `)).toBe(second);
+    expect(resolveSunoModelSpec(null)).toBe(SUNO_MODEL_SPECS[0]);
+    expect(resolveSunoModelSpec("")).toBe(SUNO_MODEL_SPECS[0]);
+
+    const live = [
+      { ...first, id: "live-a", menuLabel: "A", isDefault: false },
+      { ...second, id: "live-b", menuLabel: "B", isDefault: true }
+    ];
+    expect(resolveSunoModelSpec("auto", live).id).toBe("live-b");
+    expect(resolveSunoModelSpec("", live.map((m) => ({ ...m, isDefault: false }))).id).toBe(
+      "live-a"
+    );
+    expect(resolveSunoModelSpec("LIVE-A", live).id).toBe("live-a");
+    expect(resolveSunoModelSpec(first.id, live)).toBe(first);
+    expect(resolveSunoModelSpec("auto", [])).toBe(SUNO_MODEL_SPECS[0]);
+    expect(() => resolveSunoModelSpec("nope", live)).toThrow(
+      "Unknown Suno model: nope. Available: live-a, live-b"
+    );
+  });
+
   it("resolves canonical model ids, picker labels, auto, and rejects stem ids for songs", () => {
     expect(resolveSunoModelSpec("chirp-junco").menuLabel).toBe("v6.1");
     expect(resolveSunoModelSpec("v6-mini").id).toBe("chirp-goose");
@@ -1243,6 +1291,25 @@ describe("SunoProvider", () => {
       "https://suno-data-uploads.s3.amazonaws.com/studio/uploads/new-clip-2.mp3"
     ]);
     expect(result.data).toEqual(MP3_BYTES);
+  });
+
+  it("fails with the first clip's error detail when every clip errors", async () => {
+    const { tab } = createFakeSunoTab({
+      clipPollStates: [
+        [
+          { id: "new-clip-1", status: "error", metadata: { error_message: "bad lyrics" } },
+          { id: "new-clip-2", status: "error", metadata: { error_type: "other" } }
+        ]
+      ]
+    });
+    setSunoTab(tab);
+
+    await expect(
+      new SunoProvider().textToMusic({
+        model: musicModel("chirp-junco"),
+        prompt: "ambient piano"
+      })
+    ).rejects.toThrow("Suno failed to generate the track: bad lyrics");
   });
 
   it("stops immediately on sign-out, visible CAPTCHA, blocking dialog, exhausted credits, or download quota", async () => {

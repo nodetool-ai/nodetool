@@ -1,5 +1,5 @@
 import { renderHook, act } from "@testing-library/react";
-import { installGlobal } from "../../../test-utils/doubles";
+import { installGlobal, stub } from "../../../test-utils/doubles";
 import { asMock } from "../../../test-utils/doubles";
 import { useClipboardContentPaste } from "../useClipboardContentPaste";
 import { useReactFlow } from "@xyflow/react";
@@ -37,7 +37,7 @@ describe("useClipboardContentPaste", () => {
   const mockUploadAsset = jest.fn();
   const mockGetMetadata = jest.fn();
 
-  const mockedUseReactFlow = useReactFlow as jest.Mock;
+  const mockedUseReactFlow = asMock(useReactFlow);
   const mockedUseNodes = asMock(useNodes);
   const mockedUseAssetUpload = asMock(useAssetUpload);
   const mockedUseNotificationStore =
@@ -124,7 +124,8 @@ describe("useClipboardContentPaste", () => {
   /** The `File` the hook handed to `uploadAsset`. */
   const uploadedFile = (): File => {
     expect(mockUploadAsset).toHaveBeenCalledTimes(1);
-    return mockUploadAsset.mock.calls[0][0].file as File;
+    const file: File = mockUploadAsset.mock.calls[0][0].file;
+    return file;
   };
 
   /** Puts file paths on the clipboard the way Electron reports them. */
@@ -180,7 +181,9 @@ describe("useClipboardContentPaste", () => {
     });
 
     it("returns false when mouse position is not available", async () => {
-      jest.spyOn(MousePosition, "getMousePosition").mockReturnValue(null as unknown as { x: number; y: number });
+      // SAFETY: models a pointer that has not moved yet; the real getter is
+      // typed to always return coordinates, so only this test needs `never`.
+      jest.spyOn(MousePosition, "getMousePosition").mockReturnValue(null as never);
 
       const { result } = renderHook(() => useClipboardContentPaste());
 
@@ -196,10 +199,12 @@ describe("useClipboardContentPaste", () => {
       const pngDataUrl =
         "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO2W9oQAAAAASUVORK5CYII=";
       const originalFetch = global.fetch;
-      global.fetch = jest.fn().mockResolvedValue({
-        blob: async () =>
-          new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" })
-      } as Response);
+      global.fetch = jest.fn().mockResolvedValue(
+        stub<Response>({
+          blob: async () =>
+            new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" })
+        })
+      );
 
       installGlobal("api", {
         clipboard: {
@@ -234,9 +239,11 @@ describe("useClipboardContentPaste", () => {
         }
       });
       const originalFetch = global.fetch;
-      global.fetch = jest.fn().mockResolvedValue({
-        blob: async () => new Blob(["<svg/>"], { type: "image/svg+xml" })
-      } as Response);
+      global.fetch = jest.fn().mockResolvedValue(
+        stub<Response>({
+          blob: async () => new Blob(["<svg/>"], { type: "image/svg+xml" })
+        })
+      );
 
       const { result } = renderHook(() => useClipboardContentPaste());
       await act(async () => {
@@ -255,9 +262,11 @@ describe("useClipboardContentPaste", () => {
         }
       });
       const originalFetch = global.fetch;
-      global.fetch = jest.fn().mockResolvedValue({
-        blob: async () => new Blob(["x"])
-      } as Response);
+      global.fetch = jest.fn().mockResolvedValue(
+        stub<Response>({
+          blob: async () => new Blob(["x"])
+        })
+      );
 
       const { result } = renderHook(() => useClipboardContentPaste());
       await act(async () => {

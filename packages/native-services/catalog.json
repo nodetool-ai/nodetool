@@ -1,0 +1,287 @@
+{
+  "schemaVersion": 1,
+  "noticesFile": "THIRD_PARTY_NOTICES.txt",
+  "sidecar": {
+    "nodeEnvVar": "NODETOOL_NODE",
+    "scriptEnvVar": "NT_SIDECAR_SCRIPT",
+    "bundledBackendEnvVar": "NT_BUNDLED_BACKEND_DIR",
+    "tokenEnvVar": "NODETOOL_SIDECAR_TOKEN",
+    "urlEnvVar": "NODETOOL_SIDECAR_URL",
+    "exitOnStdinCloseFlag": "--exit-on-stdin-close",
+    "scriptFilename": "sidecar.mjs",
+    "bundledNodeRelativePaths": {
+      "darwin": "runtime/node",
+      "linux": "runtime/node",
+      "win32": "runtime/node.exe"
+    },
+    "devScriptRelativePath": "packages/sidecar/dist/sidecar.mjs"
+  },
+  "families": {
+    "daemon": {
+      "id": "daemon",
+      "packagePrefix": "daemon",
+      "bundlePrefix": "nodetool-daemon",
+      "hostPackage": "@nodetool-ai/daemon-client",
+      "hostDir": "packages/daemon-client",
+      "platformsFile": "packages/daemon-client/platforms.json",
+      "repoDirectory": "native/daemon",
+      "targets": [
+        "darwin-arm64",
+        "darwin-x64",
+        "linux-arm64",
+        "linux-x64",
+        "win32-x64"
+      ],
+      "executables": [
+        "nodetool-daemon",
+        "nodetool-scheduler",
+        "nodetool-migrate",
+        "nodetool-realtime"
+      ],
+      "dataFiles": [
+        "modules/descriptors.json",
+        "modules/migrate.bin",
+        "THIRD_PARTY_NOTICES.txt"
+      ],
+      "hostAssets": [],
+      "linuxLibc": "glibc",
+      "linuxSymbolCeilings": {
+        "maxGlibc": "2.28",
+        "maxGlibcxx": "3.4.25"
+      },
+      "macosMinOs": "11.0",
+      "descriptionTemplate": "The native NodeTool daemon and realtime audio binaries for {target}",
+      "readmeBody": "the local NodeTool database daemon plus the lightweight `nodetool-realtime` executable. `@nodetool-ai/daemon-client` installs this package on a matching host.",
+      "manifestExtras": {}
+    },
+    "native-runtime": {
+      "id": "native-runtime",
+      "packagePrefix": "native-runtime",
+      "bundlePrefix": "nodetool-native-runtime",
+      "hostPackage": "@nodetool-ai/native-runtime",
+      "hostDir": "packages/native-runtime",
+      "platformsFile": "packages/native-runtime/platforms.json",
+      "repoDirectory": "native/graph-runner",
+      "targets": [
+        "darwin-arm64",
+        "darwin-x64",
+        "linux-x64",
+        "win32-x64"
+      ],
+      "executables": [
+        "nodetool-graph-runner"
+      ],
+      "dataFiles": [
+        "THIRD_PARTY_NOTICES.txt"
+      ],
+      "hostAssets": [
+        "modules/guest.js",
+        "modules/guest.assets"
+      ],
+      "sharedLibDir": "lib",
+      "linuxLibc": "glibc",
+      "linuxSymbolCeilings": {
+        "maxGlibc": "2.34",
+        "maxGlibcxx": "3.4.29"
+      },
+      "macosMinOs": "15.0",
+      "descriptionTemplate": "The native NodeTool graph runner binary for {target}",
+      "readmeBody": "the `nodetool-graph-runner` executable and its runtime library directory. `@nodetool-ai/native-runtime` installs this package on a matching host.",
+      "manifestExtras": {}
+    },
+    "document-cores": {
+      "id": "document-cores",
+      "packagePrefix": "document-cores",
+      "bundlePrefix": "nodetool-document-cores",
+      "hostPackage": "@nodetool-ai/document-cores",
+      "hostDir": "packages/document-cores",
+      "platformsFile": "packages/document-cores/platforms.json",
+      "repoDirectory": "native/document-cores",
+      "targets": [
+        "darwin-arm64",
+        "darwin-x64",
+        "linux-arm64",
+        "linux-x64",
+        "win32-x64"
+      ],
+      "executables": [
+        "nodetool_document_cores_napi.node"
+      ],
+      "dataFiles": [
+        "THIRD_PARTY_NOTICES.txt"
+      ],
+      "hostAssets": [],
+      "linuxLibc": "glibc",
+      "descriptionTemplate": "The native NodeTool N-API v8 document core addon for {target}",
+      "readmeBody": "the `nodetool_document_cores_napi.node` N-API v8 addon. `@nodetool-ai/document-cores` installs this package on a matching host and falls back to `@nodetool-ai/document-cores-wasm` when absent.",
+      "manifestExtras": {
+        "main": "bin/nodetool_document_cores_napi.node"
+      }
+    }
+  },
+  "services": {
+    "nodetool-daemon": {
+      "id": "nodetool-daemon",
+      "family": "daemon",
+      "executable": "nodetool-daemon",
+      "wireProtocolVersion": 2,
+      "overrideEnvVars": [
+        "NODETOOL_DAEMON_PATH"
+      ],
+      "disableEnvVar": "NODETOOL_DAEMON",
+      "candidateOrder": [
+        "explicit",
+        "env",
+        "managed-host",
+        "adjacent",
+        "macos-helpers",
+        "npm-package",
+        "installed-app"
+      ],
+      "excludeEphemeralCaches": false,
+      "companionAssets": {
+        "descriptors": {
+          "relativePaths": [
+            "modules/descriptors.json",
+            "../Resources/modules/descriptors.json"
+          ],
+          "required": true,
+          "kind": "file"
+        },
+        "migrateBundle": {
+          "relativePaths": [
+            "modules/migrate.bin",
+            "../Resources/modules/migrate.bin"
+          ],
+          "required": true,
+          "kind": "file"
+        },
+        "migrateBinary": {
+          "relativePaths": [
+            "nodetool-migrate"
+          ],
+          "required": true,
+          "kind": "executable"
+        }
+      },
+      "installedAppPaths": {
+        "darwin": [
+          "/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon",
+          "~/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon"
+        ]
+      }
+    },
+    "nodetool-scheduler": {
+      "id": "nodetool-scheduler",
+      "family": "daemon",
+      "executable": "nodetool-scheduler",
+      "overrideEnvVars": [
+        "NODETOOL_SCHEDULER_PATH"
+      ],
+      "candidateOrder": [
+        "explicit",
+        "env",
+        "managed-host",
+        "adjacent",
+        "macos-helpers",
+        "npm-package"
+      ],
+      "excludeEphemeralCaches": false,
+      "companionAssets": {}
+    },
+    "nodetool-migrate": {
+      "id": "nodetool-migrate",
+      "family": "daemon",
+      "executable": "nodetool-migrate",
+      "overrideEnvVars": [],
+      "candidateOrder": [
+        "explicit",
+        "managed-host",
+        "adjacent",
+        "macos-helpers",
+        "npm-package"
+      ],
+      "excludeEphemeralCaches": false,
+      "companionAssets": {
+        "migrateBundle": {
+          "relativePaths": [
+            "modules/migrate.bin",
+            "../Resources/modules/migrate.bin"
+          ],
+          "required": true,
+          "kind": "file"
+        }
+      }
+    },
+    "nodetool-realtime": {
+      "id": "nodetool-realtime",
+      "family": "daemon",
+      "executable": "nodetool-realtime",
+      "overrideEnvVars": [
+        "NODETOOL_REALTIME_PATH"
+      ],
+      "candidateOrder": [
+        "explicit",
+        "env",
+        "managed-host",
+        "adjacent",
+        "macos-helpers",
+        "npm-package"
+      ],
+      "excludeEphemeralCaches": false,
+      "companionAssets": {}
+    },
+    "nodetool-graph-runner": {
+      "id": "nodetool-graph-runner",
+      "family": "native-runtime",
+      "executable": "nodetool-graph-runner",
+      "overrideEnvVars": [
+        "NODETOOL_GRAPH_RUNNER_PATH",
+        "NODETOOL_GRAPH_RUNNER"
+      ],
+      "guestBundleEnvVar": "NODETOOL_GUEST_BUNDLE",
+      "candidateOrder": [
+        "explicit",
+        "env",
+        "managed-host",
+        "adjacent",
+        "macos-helpers",
+        "npm-package"
+      ],
+      "excludeEphemeralCaches": false,
+      "companionAssets": {
+        "guestBundle": {
+          "relativePaths": [
+            "guest.bin",
+            "guest.js",
+            "modules/guest.bin",
+            "modules/guest.js",
+            "../Resources/guest.bin",
+            "../Resources/guest.js",
+            "../Resources/modules/guest.bin",
+            "../Resources/modules/guest.js"
+          ],
+          "hostRelativePaths": [
+            "modules/guest.bin",
+            "modules/guest.js"
+          ],
+          "required": true,
+          "kind": "file"
+        },
+        "guestAssets": {
+          "relativePaths": [
+            "guest.assets",
+            "modules/guest.assets",
+            "../Resources/guest.assets",
+            "../Resources/modules/guest.assets"
+          ],
+          "hostRelativePaths": [
+            "modules/guest.assets"
+          ],
+          "required": true,
+          "kind": "directory"
+        }
+      }
+    }
+  }
+}

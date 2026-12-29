@@ -19,8 +19,8 @@ export const KO_STORYBOARD_CATEGORIES: Record<StoryboardCategory, Line> = {
 };
 
 export const KO_STORYBOARDS: Record<string, Line> = {
-  "bowl-time": { title: "밥 시간", body: "사료가 그릇에 떨어지는 소리를 들은 개, 그리고 온 집안이 알게 됩니다." },
-  "clay-monday": { title: "클레이 먼데이", body: "점토 애니메이션 캐릭터가 힘겹게 침대에서 일어나 커피를 내립니다." },
+  "bowl-time": { title: "밥 시간", body: "나이 든 골든 리트리버가 자기 저녁밥을 훔쳐 먹는 고양이를 발견합니다. 달리기로는 못 이겨도 고양이가 어디로 갈지는 압니다." },
+  "clay-monday": { title: "클레이 먼데이", body: "핍이 아침 커피에 손을 뻗는 사이 몸이 녹기 시작합니다." },
   "clockwork-heart": { title: "태엽 심장", body: "황동 기계 심장이 뛰기 시작하는 순간까지, 매크로 시점으로 들어갑니다." },
   "cold-brew-pour": { title: "콜드브루 푸어", body: "천천히 붓는 한 번의 푸어와 첫 모금의 차가움으로 만든 아이스 콜드브루 광고." },
   "dawn-run": { title: "새벽 달리기", body: "해가 뜰 무렵, 한 번도 멈추지 않는 걸음으로 조용한 도시의 다리를 건너는 러너." },
@@ -30,7 +30,7 @@ export const KO_STORYBOARDS: Record<string, Line> = {
   "dust-ballet": { title: "먼지 발레", body: "지붕의 구멍으로 빛이 들어오는 버려진 극장에서 혼자 춤추는 무용수." },
   "fox-in-snow": { title: "눈 속의 여우", body: "눈 밑에서 나는 생쥐 소리를 들은 붉은 여우가 머리부터 뛰어듭니다." },
   "ink-dragon": { title: "먹물 용", body: "물에 떨어진 검은 먹물 한 방울이 번지며 수묵화 속 용이 됩니다." },
-  "mars-greenhouse": { title: "화성 온실", body: "화성의 온실에서 처음으로 익어 가는 토마토를 발견한 우주비행사." },
+  "mars-greenhouse": { title: "화성의 폭풍", body: "모래 폭풍이 화성의 집을 찢어 놓고, 남은 공기는 몇 초뿐. 한 여성이 스스로 살아남습니다." },
   "morning-syrup": { title: "아침의 시럽", body: "메이플 시럽을 완벽하게 한 번 붓는 장면으로 만든 팬케이크 광고." },
   "mountain-pass-drift": { title: "산길 드리프트", body: "밤의 헤어핀 코너에서 드리프트하는 자동차 한 대, 안개를 가르는 헤드라이트." },
   "movement-in-gold": { title: "황금 무브먼트", body: "기어에서 손목까지, 살아 있는 기계로 담아낸 고급 시계." },

@@ -1,15 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   REALTIME_EXECUTABLE_NAME,
+  RealtimeBinaryInvalidError,
   RealtimeBinaryNotFoundError,
   realtimeBinary,
   realtimePlatformPackageName,
-  requireRealtimeBinary
+  requireRealtimeBinary,
+  resolveRealtimeService
 } from "../src/native.js";
 
 const tempDirs: string[] = [];
@@ -38,10 +40,13 @@ describe("realtimeBinary", () => {
     );
   });
 
-  it("resolves explicit, env, sibling, macOS Helpers, and platform package paths in order", () => {
+  it("resolves explicit, env, sibling, macOS Helpers, and platform package paths in order and fails closed on invalid overrides", () => {
     const existing = new Set<string>([
+      "/explicit/rt",
+      "/env/rt",
       "/app/Contents/MacOS/nodetool-realtime",
       "/app/Contents/Helpers/nodetool-realtime",
+      "/pkg/package.json",
       "/pkg/bin/nodetool-realtime"
     ]);
     const baseOptions = {
@@ -50,6 +55,12 @@ describe("realtimeBinary", () => {
       execPath: "/app/Contents/MacOS/node",
       env: {},
       exists: (p: string) => existing.has(p),
+      readFile: (p: string) => {
+        if (p === "/pkg/package.json") {
+          return JSON.stringify({ name: "@nodetool-ai/daemon-darwin-arm64", version: "0.8.21" });
+        }
+        throw new Error(`ENOENT: ${p}`);
+      },
       resolvePackageDir: (name: string) =>
         name === "@nodetool-ai/daemon-darwin-arm64" ? "/pkg" : null
     };
@@ -74,6 +85,36 @@ describe("realtimeBinary", () => {
     existing.delete("/app/Contents/Helpers/nodetool-realtime");
     expect(realtimeBinary(undefined, baseOptions)).toBe("/pkg/bin/nodetool-realtime");
 
+    // Missing, relative, or bare overrides fail closed instead of falling through or reaching PATH.
+    expect(realtimeBinary("/missing/rt", baseOptions)).toBeNull();
+    expect(realtimeBinary("./nodetool-realtime", baseOptions)).toBeNull();
+    expect(realtimeBinary("custom-realtime", baseOptions)).toBeNull();
+    expect(
+      realtimeBinary(undefined, {
+        ...baseOptions,
+        env: { NODETOOL_REALTIME_PATH: "/missing/rt" }
+      })
+    ).toBeNull();
+    expect(
+      realtimeBinary(undefined, {
+        ...baseOptions,
+        env: { NODETOOL_REALTIME_PATH: "./nodetool-realtime" }
+      })
+    ).toBeNull();
+    expect(
+      realtimeBinary(undefined, {
+        ...baseOptions,
+        env: { NODETOOL_REALTIME_PATH: "custom-realtime" }
+      })
+    ).toBeNull();
+
+    expect(() =>
+      requireRealtimeBinary(undefined, {
+        ...baseOptions,
+        env: { NODETOOL_REALTIME_PATH: "custom-realtime" }
+      })
+    ).toThrow(RealtimeBinaryInvalidError);
+
     existing.clear();
     expect(realtimeBinary(undefined, baseOptions)).toBeNull();
   });
@@ -81,6 +122,7 @@ describe("realtimeBinary", () => {
   it("uses nodetool-realtime.exe and skips macOS Helpers on win32", () => {
     const probed: string[] = [];
     const winBin = "C:\\pkg\\bin\\nodetool-realtime.exe";
+    const winManifest = "C:\\pkg\\package.json";
     const resolved = realtimeBinary(undefined, {
       platform: "win32",
       arch: "x64",
@@ -88,7 +130,13 @@ describe("realtimeBinary", () => {
       env: {},
       exists: (p) => {
         probed.push(p);
-        return p === winBin;
+        return p === winBin || p === winManifest;
+      },
+      readFile: (p) => {
+        if (p === winManifest) {
+          return JSON.stringify({ name: "@nodetool-ai/daemon-win32-x64", version: "0.8.21" });
+        }
+        throw new Error(`ENOENT: ${p}`);
       },
       resolvePackageDir: (name) => (name === "@nodetool-ai/daemon-win32-x64" ? "C:\\pkg" : null)
     });
@@ -129,16 +177,19 @@ describe("realtimeBinary", () => {
     mkdirSync(join(fakePkgDir, "bin"), { recursive: true });
     const inBin = join(fakePkgDir, "bin", "nodetool-realtime");
     const atRoot = join(fakePkgDir, "nodetool-realtime");
-    writeFileSync(inBin, "", "utf8");
+    writeFileSync(inBin, "#!/bin/sh\n", "utf8");
+    if (process.platform !== "win32") {
+      chmodSync(inBin, 0o755);
+    }
 
     const nativeUrl = pathToFileURL(resolve(import.meta.dirname, "../src/native.ts")).href;
     const probeScript = `
-      import { rmSync, writeFileSync } from "node:fs";
+      import { chmodSync, rmSync, writeFileSync } from "node:fs";
       import { registerHooks } from "node:module";
       import { pathToFileURL } from "node:url";
       registerHooks({
         resolve(specifier, context, nextResolve) {
-          if (specifier === "@nodetool-ai/daemon-client") {
+          if (specifier === "@nodetool-ai/daemon-client" || specifier === "@nodetool-ai/daemon-client/package.json") {
             const err = new Error("Cannot find package '@nodetool-ai/daemon-client'");
             err.code = "ERR_MODULE_NOT_FOUND";
             throw err;
@@ -157,7 +208,10 @@ describe("realtimeBinary", () => {
         execPath: "/nonexistent/node"
       });
       rmSync(${JSON.stringify(inBin)});
-      writeFileSync(${JSON.stringify(atRoot)}, "", "utf8");
+      writeFileSync(${JSON.stringify(atRoot)}, "#!/bin/sh\\n", "utf8");
+      if (process.platform !== "win32") {
+        chmodSync(${JSON.stringify(atRoot)}, 0o755);
+      }
       const fromRoot = mod.realtimeBinary(undefined, {
         platform: "linux",
         arch: "x64",
@@ -176,67 +230,118 @@ describe("realtimeBinary", () => {
     expect(result.fromRoot).toBe(atRoot);
   });
 
-  it("propagates unexpected @nodetool-ai/daemon-client load errors and does not permanently cache null (CB2-14/OP2-13)", () => {
-    const brokenDir = makeTempDir("nodetool-rt-broken-peer-");
-    const brokenModule = join(brokenDir, "broken-daemon-client.cjs");
-    const goodModule = join(brokenDir, "good-daemon-client.cjs");
-    writeFileSync(brokenModule, "const invalid = (((\n", "utf8");
-    writeFileSync(
-      goodModule,
-      [
-        "module.exports = {",
-        '  daemonPlatformPackageName: (p, a) => `@nodetool-ai/daemon-${p}-${a}`,',
-        '  daemonBundledBinary: () => "/loaded-from-recovered-daemon-client"',
-        "};"
-      ].join("\n"),
-      "utf8"
-    );
+  it("F3/ASTRA-2/SOL-3: rejects relative, bare, and non-executable NODETOOL_REALTIME_PATH even with a CWD decoy executable", () => {
+    const decoyDir = makeTempDir("nodetool-rt-decoy-cwd-");
+    const exeName = REALTIME_EXECUTABLE_NAME;
+    const decoyExe = join(decoyDir, exeName);
+    const customBareExe = join(decoyDir, "custom-realtime");
+    writeFileSync(decoyExe, "#!/bin/sh\nexit 0\n", "utf8");
+    writeFileSync(customBareExe, "#!/bin/sh\nexit 0\n", "utf8");
+    if (process.platform !== "win32") {
+      chmodSync(decoyExe, 0o755);
+      chmodSync(customBareExe, 0o755);
+    }
 
-    const nativeUrl = pathToFileURL(resolve(import.meta.dirname, "../src/native.ts")).href;
-    const probeScript = `
-      import { registerHooks } from "node:module";
-      import { pathToFileURL } from "node:url";
-      let injectBroken = true;
-      registerHooks({
-        resolve(specifier, context, nextResolve) {
-          if (specifier === "@nodetool-ai/daemon-client") {
-            const target = injectBroken ? ${JSON.stringify(brokenModule)} : ${JSON.stringify(goodModule)};
-            return { url: pathToFileURL(target).href, shortCircuit: true };
-          }
-          return nextResolve(specifier, context);
+    const prevCwd = process.cwd();
+    process.chdir(decoyDir);
+    try {
+      expect(realtimeBinary(undefined, { env: { NODETOOL_REALTIME_PATH: `./${exeName}` } })).toBeNull();
+      expect(realtimeBinary(undefined, { env: { NODETOOL_REALTIME_PATH: exeName, PATH: decoyDir } })).toBeNull();
+      expect(realtimeBinary(undefined, { env: { NODETOOL_REALTIME_PATH: "custom-realtime", PATH: decoyDir } })).toBeNull();
+      expect(realtimeBinary(`./${exeName}`, { env: {} })).toBeNull();
+      expect(realtimeBinary("custom-realtime", { env: { PATH: decoyDir } })).toBeNull();
+
+      for (const badEnv of [`./${exeName}`, exeName, "custom-realtime"]) {
+        let caught: unknown;
+        try {
+          requireRealtimeBinary(undefined, {
+            env: { NODETOOL_REALTIME_PATH: badEnv, PATH: decoyDir }
+          });
+        } catch (error) {
+          caught = error;
         }
-      });
-      const mod = await import(${JSON.stringify(nativeUrl)});
-      let firstErrorName = null;
-      try {
-        mod.realtimeBinary(undefined, {
-          platform: "linux",
-          arch: "x64",
-          env: {},
-          execPath: "/nonexistent/node",
-          exists: () => false
-        });
-      } catch (err) {
-        firstErrorName = err instanceof Error ? err.name : String(err);
+        expect(caught).toBeInstanceOf(RealtimeBinaryInvalidError);
+        expect((caught as RealtimeBinaryInvalidError).reason).toBe("invalid_override");
+        expect((caught as RealtimeBinaryInvalidError).source).toBe("env");
       }
-      injectBroken = false;
-      const recovered = mod.realtimeBinary(undefined, {
-        platform: "linux",
+
+      // Valid absolute path succeeds
+      expect(requireRealtimeBinary(undefined, { env: { NODETOOL_REALTIME_PATH: decoyExe } })).toBe(decoyExe);
+
+      // Non-executable absolute file fails closed on POSIX
+      if (process.platform !== "win32") {
+        chmodSync(decoyExe, 0o644);
+        expect(realtimeBinary(undefined, { env: { NODETOOL_REALTIME_PATH: decoyExe } })).toBeNull();
+        let caught: unknown;
+        try {
+          requireRealtimeBinary(undefined, { env: { NODETOOL_REALTIME_PATH: decoyExe } });
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).toBeInstanceOf(RealtimeBinaryInvalidError);
+        expect((caught as RealtimeBinaryInvalidError).reason).toBe("not_executable");
+      }
+    } finally {
+      process.chdir(prevCwd);
+    }
+  });
+
+  it("resolveRealtimeService returns typed ResolvedService results with version and override checks", () => {
+    const pkgDir = "/nm/@nodetool-ai/daemon-linux-arm64";
+    const binPath = `${pkgDir}/bin/nodetool-realtime`;
+    const manifestPath = `${pkgDir}/package.json`;
+    const files = new Set<string>([binPath, manifestPath]);
+    let version = "0.8.21";
+    const baseOpts = {
+      platform: "linux" as const,
+      arch: "arm64",
+      execPath: "/usr/bin/node",
+      env: {},
+      expectedVersion: "0.8.21",
+      resolvePackageDir: (name: string) =>
+        name === "@nodetool-ai/daemon-linux-arm64" ? pkgDir : null,
+      isFile: (p: string) => files.has(p),
+      isExecutable: (p: string) => p === binPath,
+      readFile: (p: string) => {
+        if (p === manifestPath) {
+          return JSON.stringify({ name: "@nodetool-ai/daemon-linux-arm64", version });
+        }
+        throw new Error(`ENOENT: ${p}`);
+      }
+    };
+
+    expect(resolveRealtimeService(undefined, baseOpts)).toMatchObject({
+      status: "found",
+      service: "nodetool-realtime",
+      source: "npm-package",
+      executable: binPath,
+      version: "0.8.21"
+    });
+
+    version = "0.8.20";
+    expect(resolveRealtimeService(undefined, baseOpts)).toMatchObject({
+      status: "invalid",
+      source: "npm-package",
+      reason: "version_mismatch"
+    });
+
+    expect(resolveRealtimeService("/missing/nodetool-realtime", baseOpts)).toMatchObject({
+      status: "invalid",
+      source: "explicit",
+      reason: "invalid_override"
+    });
+
+    expect(
+      resolveRealtimeService(undefined, {
+        ...baseOpts,
+        platform: "freebsd" as NodeJS.Platform,
         arch: "x64",
-        env: {},
-        execPath: "/nonexistent/node",
-        exists: () => false
-      });
-      process.stdout.write(JSON.stringify({ firstErrorName, recovered }));
-    `;
-    const stdout = execFileSync(
-      process.execPath,
-      ["--import", "tsx", "--input-type=module", "-e", probeScript],
-      { cwd: resolve(import.meta.dirname, ".."), encoding: "utf8" }
-    );
-    const result = JSON.parse(stdout) as { firstErrorName: string | null; recovered: string | null };
-    expect(result.firstErrorName).toBe("SyntaxError");
-    expect(result.recovered).toBe("/loaded-from-recovered-daemon-client");
+        resolvePackageDir: () => null
+      })
+    ).toMatchObject({
+      status: "unavailable",
+      reason: "unsupported_target"
+    });
   });
 });
 
@@ -254,7 +359,7 @@ describe("browser-safety boundary", () => {
     return out;
   }
 
-  it("keeps root src/index.ts and ./browser-audio free of node:*, daemon-client, and ./native imports", () => {
+  it("keeps root src/index.ts and ./browser-audio free of node:*, daemon-client, native-services/locator, and ./native imports", () => {
     const srcDir = resolve(import.meta.dirname, "../src");
     const nonNativeFiles = collectTsFiles(srcDir).filter(
       (file) => file !== join(srcDir, "native.ts")
@@ -265,6 +370,9 @@ describe("browser-safety boundary", () => {
       expect(text, `${file} must not import node:*`).not.toMatch(/from\s+["']node:/);
       expect(text, `${file} must not import @nodetool-ai/daemon-client`).not.toMatch(
         /from\s+["']@nodetool-ai\/daemon-client/
+      );
+      expect(text, `${file} must not import @nodetool-ai/native-services/locator`).not.toMatch(
+        /from\s+["']@nodetool-ai\/native-services\/(?:locator|process)/
       );
       expect(text, `${file} must not import ./native`).not.toMatch(/from\s+["']\.\/native(?:\.js)?["']/);
     }

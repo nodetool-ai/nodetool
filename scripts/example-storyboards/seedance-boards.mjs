@@ -389,95 +389,6 @@ const BASE_STORYBOARDS = [
     ]
   },
   {
-    slug: "mars-greenhouse",
-    name: "Mars Greenhouse",
-    description:
-      "An astronaut finds the first tomato ripening in a greenhouse on Mars.",
-    tags: ["film", "science-fiction"],
-    brief:
-      "An astronaut finds the first tomato ripening in a greenhouse on Mars. Strong colour story (red, green, white) and one emotional beat.",
-    style:
-      "Grounded sci-fi feature film, anamorphic look, subtle lens flares. Warm magenta-white grow lights inside, pale butterscotch sky outside.",
-    aspectRatio: "16:9",
-    setting:
-      "A vast greenhouse complex on rust-red Martian dunes: seven large interconnected translucent domes joined by long glass tunnels, with rows of green plants in hydroponic troughs inside. Every dome and tunnel is a fully sealed, airtight, intact shell: no open doors, hatches, gaps, cracks or broken panels anywhere",
-    cast: [
-      {
-        name: "the astronaut",
-        look: "woman in her 40s, white and orange pressure suit with gloves, helmet always on with a clear visor so her face and short curly hair show through it"
-      }
-    ],
-    continuity:
-      "Same astronaut, same white and orange pressure suit, helmet on in every shot because Mars has no breathable air. Same single tomato. The greenhouse is always the same huge complex of seven linked domes and tunnels. Interior light stays warm. The greenhouse is never open to the Martian atmosphere: every dome and tunnel is always sealed and intact, with no open door, hatch, gap, crack or broken panel in any shot, and no dust enters.",
-    music: "Soft rising strings",
-    shots: [
-      {
-        slug: "complex on the dunes",
-        action:
-          "A huge greenhouse complex of seven linked translucent domes and long glass tunnels glowing across red dunes under a pale sky, a tiny rover parked beside it for scale.",
-        motion: "push-in",
-        camera: {
-          framing: "extreme wide shot",
-          movement: "slow push in"
-        },
-        durationSeconds: 3,
-        beat: "Dust drifts across the dunes; the dome glows steadily.",
-        sound: "thin Martian wind"
-      },
-      {
-        slug: "inside the great dome",
-        action:
-          "Wide view inside the largest dome: terraced hydroponic rows stretching far into the distance under a high curved ceiling, the astronaut a small figure in the central aisle, helmet on.",
-        motion: "track",
-        camera: {
-          framing: "medium shot",
-          movement: "steadicam follow from behind"
-        },
-        durationSeconds: 3,
-        beat: "She walks slowly down the row, scanning the plants.",
-        sound: "ventilation fans hum"
-      },
-      {
-        slug: "first tomato",
-        action: "A single ripe red tomato hanging among green leaves.",
-        motion: "rack-focus",
-        camera: {
-          framing: "close-up",
-          movement: "rack focus from leaves to fruit"
-        },
-        durationSeconds: 3,
-        beat: "Focus pulls from the leaves to the tomato.",
-        sound: "soft fan hum"
-      },
-      {
-        slug: "cupped in hand",
-        action:
-          "Astronaut in her helmet cupping the tomato in her gloved hand, a quiet smile visible through the visor, warm light on her face.",
-        motion: "hold",
-        camera: {
-          framing: "medium close-up",
-          movement: "static"
-        },
-        durationSeconds: 3,
-        beat: "She gently cups the tomato in her gloved hand and smiles behind the visor.",
-        sound: "a small breath of laughter"
-      },
-      {
-        slug: "storm over the complex",
-        action:
-          "The whole greenhouse complex seen from high above, its seven glowing domes and tunnels small against the dunes, a vast dust storm rolling in on the horizon.",
-        motion: "crane-up",
-        camera: {
-          framing: "wide shot",
-          movement: "crane up and back"
-        },
-        durationSeconds: 3,
-        beat: "Camera rises away; the distant storm rolls on.",
-        sound: "wind rising"
-      }
-    ]
-  },
-  {
     slug: "fox-in-snow",
     name: "Fox in Snow",
     description:
@@ -722,10 +633,10 @@ const BASE_STORYBOARDS = [
     slug: "clay-monday",
     name: "Clay Monday",
     description:
-      "A claymation character drags himself out of bed and makes coffee.",
+      "Pip is melting faster than he can reach his morning coffee.",
     tags: ["animation", "claymation", "comedy"],
     brief:
-      "A claymation character drags himself out of bed and makes coffee. The stop-motion look forgives imperfect motion and stays consistent.",
+      "Pip has to reach his coffee before he melts into a puddle. Let the drawer catch the mug. Hold on his eyes as a single drop forms on the rim.",
     style:
       "Stop-motion claymation, visible thumbprints, slightly choppy 12 fps feel. Soft warm morning light through the round window.",
     aspectRatio: "16:9",
@@ -738,69 +649,68 @@ const BASE_STORYBOARDS = [
       }
     ],
     continuity:
-      "Same clay character: sky-blue pyjamas, orange hair. Same yellow mug. Visible clay texture in every shot.",
-    music: "Plucky pizzicato strings",
+      "Same clay character: sky-blue pyjamas, orange hair. The yellow mug stays tipped on the open drawer after it falls. Visible clay texture in every shot.",
+    music: "No music",
     shots: [
       {
-        slug: "alarm",
-        action:
-          "Pip asleep in bed under a felt cover; a round alarm clock on the nightstand.",
+        slug: "wake up",
+        action: "Pip climbs out of bed. His feet stick to the floor.",
         motion: "hold",
         camera: {
           framing: "wide shot",
           movement: "static"
         },
         durationSeconds: 3,
-        beat: "The alarm clock rattles and hops on the nightstand.",
-        sound: "tinny alarm ring"
+        beat: "He looks down at his feet.",
+        sound: "alarm ring"
       },
       {
-        slug: "out of bed",
-        action: "Pip flopped face down on the floor beside the bed.",
+        slug: "out of reach",
+        action: "Pip stretches toward the yellow mug. His face starts to sag.",
         motion: "hold",
         camera: {
           framing: "medium shot",
           movement: "static"
         },
         durationSeconds: 3,
-        beat: "He rolls out of bed and flops onto the floor.",
-        sound: "soft clay flop"
+        beat: "His fingers stop just short of the mug.",
+        sound: "rubbery stretch"
       },
       {
-        slug: "the kettle",
-        action: "Pip shuffling to a tiny kettle on the counter.",
-        motion: "pan-right",
+        slug: "meltdown",
+        action: "Pip bumps the bedside table and melts into a puddle. A drawer slides out and catches the mug.",
+        motion: "hold",
         camera: {
-          framing: "medium shot",
-          movement: "pan right"
+          framing: "wide shot",
+          movement: "static"
         },
         durationSeconds: 3,
-        beat: "He shuffles over and presses the kettle switch.",
-        sound: "kettle click, rising whistle"
+        beat: "Two eyes blink in the puddle beneath the tipped mug.",
+        sound: "soft splat"
       },
       {
-        slug: "the pour",
-        action: "Coffee pouring into a yellow mug, sculpted clay steam.",
+        slug: "one drop",
+        action: "Pip watches a drop of coffee fall from the rim and land between his eyes.",
         motion: "hold",
         camera: {
           framing: "close-up",
           movement: "static"
         },
         durationSeconds: 3,
-        beat: "Coffee pours; clay steam curls up.",
-        sound: "pour"
+        beat: "His pupils follow the drop.",
+        sound: "single plop"
       },
       {
-        slug: "first sip",
-        action: "Pip sipping from the yellow mug.",
-        motion: "push-in",
+        slug: "wide awake",
+        action: "Pip springs back into shape and straightens his collar. One orange curl pops up.",
+        motion: "hold",
         camera: {
-          framing: "close-up",
-          movement: "push in"
+          framing: "medium shot",
+          movement: "static"
         },
         durationSeconds: 3,
-        beat: "He sips; his eyes pop wide open and his hair stands up.",
-        sound: "slurp, boing"
+        beat: "He holds a straight face as the curl springs loose.",
+        sound: "springy pop"
       }
     ]
   },

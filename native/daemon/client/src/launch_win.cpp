@@ -157,9 +157,126 @@ constexpr std::array<const wchar_t*, 12> kDaemonVariables{
     L"NODETOOL_GRAPH_RUNNER_PATH",
     L"NODETOOL_GUEST_BUNDLE"};
 
-constexpr std::array<std::wstring_view, 2> kStrippedDaemonEnvVars{
-    L"NODETOOL_SIDECAR_TOKEN",
-    L"NODETOOL_SIDECAR_URL"};
+// Unified production cold-start daemon environment contract (D3 / F16 / ASTRA-10),
+// matching `DAEMON_COLD_START_ENV_KEYS` in `@nodetool-ai/native-services/process`.
+constexpr auto kAllowedDaemonEnvVars = std::to_array<std::wstring_view>({
+    // Core OS, user directories, locale, and desktop keyring session
+    L"PATH",
+    L"HOME",
+    L"USER",
+    L"LOGNAME",
+    L"SHELL",
+    L"TMPDIR",
+    L"TMP",
+    L"TEMP",
+    L"LANG",
+    L"LANGUAGE",
+    L"LC_ALL",
+    L"LC_CTYPE",
+    L"TZ",
+    L"XDG_RUNTIME_DIR",
+    L"XDG_DATA_HOME",
+    L"XDG_CONFIG_HOME",
+    L"XDG_CACHE_HOME",
+    L"XDG_STATE_HOME",
+    L"DBUS_SESSION_BUS_ADDRESS",
+    L"DISPLAY",
+    L"WAYLAND_DISPLAY",
+    L"XAUTHORITY",
+    // TLS certificates, proxy settings, terminal and macOS locale hints
+    L"SSL_CERT_FILE",
+    L"SSL_CERT_DIR",
+    L"NODE_EXTRA_CA_CERTS",
+    L"HTTP_PROXY",
+    L"HTTPS_PROXY",
+    L"NO_PROXY",
+    L"ALL_PROXY",
+    L"http_proxy",
+    L"https_proxy",
+    L"no_proxy",
+    L"all_proxy",
+    L"NO_COLOR",
+    L"__CF_USER_TEXT_ENCODING",
+    // Windows OS, system, and user profile directories
+    L"SYSTEMROOT",
+    L"WINDIR",
+    L"COMSPEC",
+    L"PATHEXT",
+    L"USERPROFILE",
+    L"APPDATA",
+    L"LOCALAPPDATA",
+    L"PROGRAMDATA",
+    L"PROGRAMFILES",
+    L"PROGRAMFILES(X86)",
+    L"COMMONPROGRAMFILES",
+    L"COMMONPROGRAMFILES(X86)",
+    L"ALLUSERSPROFILE",
+    L"PUBLIC",
+    L"NUMBER_OF_PROCESSORS",
+    L"OS",
+    L"COMPUTERNAME",
+    L"USERNAME",
+    L"USERDOMAIN",
+    L"USERDOMAIN_ROAMINGPROFILE",
+    L"PROCESSOR_ARCHITECTURE",
+    L"HOMEDRIVE",
+    L"HOMEPATH",
+    L"SYSTEMDRIVE",
+    // NodeTool daemon and durable runtime settings
+    L"SECRETS_MASTER_KEY",
+    L"NODETOOL_DATA_DIR",
+    L"NODETOOL_WORKSPACES_DIR",
+    L"PROJECTS_DIR",
+    L"VECTORSTORE_DB_PATH",
+    L"ASSET_FOLDER",
+    L"STORAGE_PATH",
+    L"NODETOOL_DISABLE_TRIGGERS",
+    L"NODETOOL_LOG_LEVEL",
+    L"ELECTRON_RUN_AS_NODE",
+    // Validated absolute runtime path overrides (checked by kAbsolutePathDaemonEnvVars)
+    L"NODETOOL_SCHEDULER_PATH",
+    L"NODETOOL_GRAPH_RUNNER_PATH",
+    L"NODETOOL_GRAPH_RUNNER",
+    L"NODETOOL_GUEST_BUNDLE",
+    L"NODETOOL_DAEMON_PATH",
+    L"NODETOOL_NODE",
+    L"NT_SIDECAR_SCRIPT",
+    L"NT_BUNDLED_BACKEND_DIR",
+    L"NODETOOL_FFMPEG_PATH"});
+
+constexpr std::array<std::wstring_view, 1> kAllowedDaemonEnvPrefixes{
+    L"LC_"};
+
+// Runtime executable and asset path overrides requiring validated absolute paths
+// (matching `DAEMON_ABSOLUTE_PATH_ENV_KEYS` in `@nodetool-ai/native-services/process`).
+constexpr auto kAbsolutePathDaemonEnvVars = std::to_array<std::wstring_view>({
+    L"NODETOOL_SCHEDULER_PATH",
+    L"NODETOOL_GRAPH_RUNNER_PATH",
+    L"NODETOOL_GRAPH_RUNNER",
+    L"NODETOOL_GUEST_BUNDLE",
+    L"NODETOOL_DAEMON_PATH",
+    L"NODETOOL_NODE",
+    L"NT_SIDECAR_SCRIPT",
+    L"NT_BUNDLED_BACKEND_DIR",
+    L"NODETOOL_FFMPEG_PATH"});
+
+// Dev, dynamic loader, sanitizer, and test-hook variables gated strictly behind
+// `NODETOOL_DAEMON_ALLOW_DEV_ENV=1` (matching `DAEMON_DEV_LOADER_ENV_KEYS`).
+constexpr auto kDevLoaderDaemonEnvVars = std::to_array<std::wstring_view>({
+    L"LD_LIBRARY_PATH",
+    L"DYLD_LIBRARY_PATH",
+    L"DYLD_FALLBACK_LIBRARY_PATH",
+    L"ASAN_OPTIONS",
+    L"UBSAN_OPTIONS",
+    L"LSAN_OPTIONS",
+    L"TSAN_OPTIONS",
+    L"MSAN_OPTIONS",
+    L"ASAN_SYMBOLIZER_PATH",
+    L"LLVM_SYMBOLIZER_PATH",
+    L"NODETOOL_DAEMON_CRASH_RECOVERY_MARKER"});
+
+constexpr std::array<std::wstring_view, 1> kDevLoaderDaemonEnvPrefixes{
+    L"NODETOOL_DAEMON_TEST_"};
 
 struct EnvStringsFree {
     void operator()(LPWCH block) const noexcept {
@@ -172,6 +289,24 @@ constexpr wchar_t asciiLower(wchar_t c) noexcept {
     return (c >= L'A' && c <= L'Z') ? static_cast<wchar_t>(c - L'A' + L'a') : c;
 }
 
+constexpr bool isAsciiAlpha(wchar_t c) noexcept {
+    return (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z');
+}
+
+constexpr bool isAsciiSpace(wchar_t c) noexcept {
+    return c == L' ' || c == L'\t' || c == L'\r' || c == L'\n' || c == L'\v' || c == L'\f';
+}
+
+std::wstring_view trimAscii(std::wstring_view value) noexcept {
+    while (!value.empty() && isAsciiSpace(value.front())) value.remove_prefix(1);
+    while (!value.empty() && isAsciiSpace(value.back())) value.remove_suffix(1);
+    return value;
+}
+
+bool hasSurroundingAsciiWhitespace(std::wstring_view value) noexcept {
+    return !value.empty() && (isAsciiSpace(value.front()) || isAsciiSpace(value.back()));
+}
+
 bool equalsIgnoreCaseAscii(std::wstring_view a, std::wstring_view b) noexcept {
     if (a.size() != b.size()) return false;
     return std::equal(a.begin(), a.end(), b.begin(), [](wchar_t x, wchar_t y) noexcept {
@@ -179,18 +314,99 @@ bool equalsIgnoreCaseAscii(std::wstring_view a, std::wstring_view b) noexcept {
     });
 }
 
-bool isStrippedDaemonEnvEntry(std::wstring_view entry) noexcept {
-    const std::size_t eq = entry.find(L'=');
-    const std::wstring_view key = eq == std::wstring_view::npos ? entry : entry.substr(0, eq);
-    for (const std::wstring_view name : kStrippedDaemonEnvVars) {
+bool startsWithIgnoreCaseAscii(std::wstring_view text, std::wstring_view prefix) noexcept {
+    if (text.size() < prefix.size()) return false;
+    return std::equal(prefix.begin(), prefix.end(), text.begin(), [](wchar_t x, wchar_t y) noexcept {
+        return asciiLower(x) == asciiLower(y);
+    });
+}
+
+bool isAbsolutePathEnvKey(std::wstring_view key) noexcept {
+    for (const std::wstring_view name : kAbsolutePathDaemonEnvVars) {
         if (equalsIgnoreCaseAscii(key, name)) return true;
     }
     return false;
 }
 
-// Builds a double-NUL-terminated UTF-16 environment block with job-specific
-// sidecar variables removed for CreateProcessW. Fails closed on error so a
-// launch never falls back to inheriting an unfiltered parent environment.
+bool isDevLoaderEnvKey(std::wstring_view key) noexcept {
+    for (const std::wstring_view name : kDevLoaderDaemonEnvVars) {
+        if (equalsIgnoreCaseAscii(key, name)) return true;
+    }
+    for (const std::wstring_view prefix : kDevLoaderDaemonEnvPrefixes) {
+        if (startsWithIgnoreCaseAscii(key, prefix)) return true;
+    }
+    return false;
+}
+
+// Rejects empty values, NUL bytes, leading/trailing whitespace (ASTRA2-18), and
+// non-absolute paths consistently across direct CreateProcessW and WMI launches.
+bool isValidAbsoluteWindowsPath(std::wstring_view value) noexcept {
+    if (value.empty() || hasSurroundingAsciiWhitespace(value) || value.find(L'\0') != std::wstring_view::npos) {
+        return false;
+    }
+    // Drive-letter absolute: C:\... or C:/...
+    if (value.size() >= 3 && isAsciiAlpha(value[0]) && value[1] == L':' &&
+        (value[2] == L'\\' || value[2] == L'/')) {
+        return true;
+    }
+    // UNC absolute: \\server\share or \\server/share
+    if (value.size() >= 5 && value[0] == L'\\' && value[1] == L'\\') {
+        const std::wstring_view rest = value.substr(2);
+        const std::size_t sep = rest.find_first_of(L"\\/");
+        if (sep == std::wstring_view::npos || sep == 0) return false;
+        const std::wstring_view share = rest.substr(sep + 1);
+        return !share.empty() && share.front() != L'\\' && share.front() != L'/';
+    }
+    return false;
+}
+
+bool isAllowedDaemonEnvEntry(std::wstring_view entry, bool allowDevEnv) noexcept {
+    const std::size_t eq = entry.find(L'=');
+    if (eq == std::wstring_view::npos) return false;
+    const std::wstring_view key = entry.substr(0, eq);
+    const std::wstring_view value = entry.substr(eq + 1);
+    if (key.empty() || startsWithIgnoreCaseAscii(key, L"NODETOOL_SIDECAR_")) return false;
+    if (!allowDevEnv && isDevLoaderEnvKey(key)) return false;
+
+    bool allowed = false;
+    for (const std::wstring_view name : kAllowedDaemonEnvVars) {
+        if (equalsIgnoreCaseAscii(key, name)) {
+            allowed = true;
+            break;
+        }
+    }
+    if (!allowed) {
+        for (const std::wstring_view prefix : kAllowedDaemonEnvPrefixes) {
+            if (startsWithIgnoreCaseAscii(key, prefix)) {
+                allowed = true;
+                break;
+            }
+        }
+    }
+    if (!allowed && allowDevEnv) {
+        for (const std::wstring_view name : kDevLoaderDaemonEnvVars) {
+            if (equalsIgnoreCaseAscii(key, name)) {
+                allowed = true;
+                break;
+            }
+        }
+        if (!allowed) {
+            for (const std::wstring_view prefix : kDevLoaderDaemonEnvPrefixes) {
+                if (startsWithIgnoreCaseAscii(key, prefix)) {
+                    allowed = true;
+                    break;
+                }
+            }
+        }
+    }
+    if (!allowed) return false;
+    if (isAbsolutePathEnvKey(key) && !isValidAbsoluteWindowsPath(value)) return false;
+    return true;
+}
+
+// Builds a double-NUL-terminated UTF-16 environment block filtered to the
+// aligned cold-start daemon contract for CreateProcessW. Fails closed on error
+// so a launch never falls back to inheriting an unfiltered parent environment.
 Result<std::wstring> filteredProcessEnvironmentBlock() {
     const EnvStrings raw(GetEnvironmentStringsW());
     if (!raw) {
@@ -198,10 +414,18 @@ Result<std::wstring> filteredProcessEnvironmentBlock() {
         if (err != 0) return lastError(Errc::Internal, "GetEnvironmentStringsW", err);
         return Error{Errc::Internal, "GetEnvironmentStringsW returned null", {}};
     }
+    bool allowDevEnv = false;
+    for (const wchar_t* cur = raw.get(); *cur != L'\0'; cur += std::wcslen(cur) + 1) {
+        const std::wstring_view entry(cur);
+        const std::size_t eq = entry.find(L'=');
+        if (eq != std::wstring_view::npos && equalsIgnoreCaseAscii(entry.substr(0, eq), L"NODETOOL_DAEMON_ALLOW_DEV_ENV")) {
+            allowDevEnv = trimAscii(entry.substr(eq + 1)) == L"1";
+        }
+    }
     std::wstring block;
     for (const wchar_t* cur = raw.get(); *cur != L'\0'; cur += std::wcslen(cur) + 1) {
         const std::wstring_view entry(cur);
-        if (!isStrippedDaemonEnvEntry(entry)) {
+        if (isAllowedDaemonEnvEntry(entry, allowDevEnv)) {
             block.append(entry);
             block.push_back(L'\0');
         }
@@ -211,7 +435,8 @@ Result<std::wstring> filteredProcessEnvironmentBlock() {
     return block;
 }
 
-// "NAME=value" for each of kDaemonVariables this process has.
+// "NAME=value" for each of kDaemonVariables this process has (enforcing
+// identical absolute-path and whitespace validation as direct launches, ASTRA2-18).
 std::vector<std::wstring> daemonEnvironment() {
     std::vector<std::wstring> out;
     for (const wchar_t* name : kDaemonVariables) {
@@ -228,7 +453,9 @@ std::vector<std::wstring> daemonEnvironment() {
             }
             value.resize(size);
         }
-        if (!value.empty()) out.push_back(std::wstring(name) + L"=" + value);
+        if (value.empty()) continue;
+        if (isAbsolutePathEnvKey(name) && !isValidAbsoluteWindowsPath(value)) continue;
+        out.push_back(std::wstring(name) + L"=" + value);
     }
     return out;
 }

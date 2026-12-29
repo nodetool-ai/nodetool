@@ -55,6 +55,7 @@ The `packages/` directory contains the TypeScript backend — a set of npm works
 | `@nodetool-ai/app-runtime` | Mini-app document, bindings, instance state, and the streaming fold — dependency-free, shared by web, mobile, and `app debug` ([README](app-runtime/README.md)) |
 | `@nodetool-ai/analytics` | Opt-in anonymous product analytics: the shared event schema, validation, bucketing and client core ([docs](../docs/analytics.md)) |
 | `@nodetool-ai/app-export` | Exports a mini app as a standalone Vite + Node project that runs its workflows in process ([README](app-export/README.md)) |
+| [`@nodetool-ai/native-services`](native-services/README.md) | Zero-dependency catalog, locator, and one-shot process primitives for NodeTool native service binaries |
 | `@nodetool-ai/daemon-client`, `@nodetool-ai/native-runtime`, `@nodetool-ai/service-runtime` | Native service clients and platform-package hosts shipping the two per-platform native families (`@nodetool-ai/daemon-<target>` and `@nodetool-ai/native-runtime-<target>`, built via `scripts/release/native-services.mjs`) |
 
 Command implementations import the domain services directly. Keep `pack-host` free of HTTP and agent imports. Full hosts inject their provider hooks. The HTTP package reexports the canonical service implementations for existing callers.

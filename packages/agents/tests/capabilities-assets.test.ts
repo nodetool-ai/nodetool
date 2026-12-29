@@ -1163,4 +1163,111 @@ describe("view_image", () => {
       new Set([...page1.assets.map((a) => a.id), ...page2.assets.map((a) => a.id)]).size
     ).toBe(4);
   });
+
+  it("rewrites owned storage URIs to asset://<id> and rejects null-basename storage URIs in save_asset and read_asset (u05-03)", async () => {
+    const ownId = "a1".repeat(16);
+    await seedAsset(ownId);
+    const retrievedUris: string[] = [];
+    const resolvedUris: string[] = [];
+    const ownBytes = new TextEncoder().encode("OWN_ASSET_DATA");
+
+    const ctx = makeContext({
+      hasModelInterface: (name: string) => name === "getAssetInfo",
+      getAssetInfo: async (id: string) =>
+        id === ownId
+          ? { id: ownId, content_type: "text/plain", name: "own.txt", metadata: null }
+          : null,
+      storage: {
+        store: vi.fn(async (key: string) => `memory://${key}`),
+        retrieve: vi.fn(async (uri: string) => {
+          retrievedUris.push(uri);
+          return new TextEncoder().encode("VICTIM_BUCKET_DATA");
+        })
+      },
+      resolveAssetBytes: vi.fn(async (uri: string) => {
+        resolvedUris.push(uri);
+        return uri === `asset://${ownId}`
+          ? { bytes: ownBytes, attempts: [uri] }
+          : { bytes: null, attempts: [uri] };
+      })
+    });
+
+    // Owned asset id under a foreign folder must rewrite to asset://<id> rather
+    // than passing the raw s3:// URI to storage.retrieve.
+    const readOwn = (await asTool("read_asset", ctx).process(ctx, {
+      name: `s3://bucket/victim/${ownId}.txt`
+    })) as Record<string, unknown>;
+    expect(readOwn.success).toBe(true);
+    expect(readOwn.content).toBe("OWN_ASSET_DATA");
+
+    const saveOwn = (await asTool("save_asset", ctx).process(ctx, {
+      name: "copy.txt",
+      source: `supabase://assets/victim/${ownId}.txt`
+    })) as Record<string, unknown>;
+    expect(saveOwn.success).toBe(true);
+    expect(retrievedUris).toEqual([]);
+    expect(resolvedUris).toEqual([`asset://${ownId}`, `asset://${ownId}`]);
+
+    // Null-basename storage URIs must never skip ownership validation.
+    for (const badUri of ["s3://bucket/other-user/", "/api/storage/", "memory://.png"]) {
+      const readDenied = (await asTool("read_asset", ctx).process(ctx, {
+        name: badUri
+      })) as Record<string, unknown>;
+      expect(readDenied.success).toBe(false);
+
+      const saveDenied = (await asTool("save_asset", ctx).process(ctx, {
+        name: "bad.txt",
+        source: badUri
+      })) as Record<string, unknown>;
+      expect(saveDenied.success).toBe(false);
+    }
+    expect(retrievedUris).toEqual([]);
+  });
+
+  it("rejects path traversal and separators in name on fallback storage paths (u05-03)", async () => {
+    const stored = new Map<string, Uint8Array>();
+    stored.set(
+      "memory://projects/other-project/assets/secret.txt",
+      new TextEncoder().encode("OTHER_PROJECT_SECRET")
+    );
+    const storeSpy = vi.fn(async (key: string, data: Uint8Array) => {
+      stored.set(`memory://${key}`, data);
+      return `memory://${key}`;
+    });
+    const retrieveSpy = vi.fn(async (uri: string) => stored.get(uri) ?? null);
+    const ctx = makeContext({
+      hasModelInterface: () => false,
+      storage: { store: storeSpy, retrieve: retrieveSpy }
+    });
+
+    for (const badName of [
+      "../../other-project/assets/secret.txt",
+      "sub/evil.txt",
+      "..\\evil.txt",
+      "bad\0.txt",
+      ".."
+    ]) {
+      const saved = (await asTool("save_asset", ctx).process(ctx, {
+        name: badName,
+        content: "pwn"
+      })) as Record<string, unknown>;
+      expect(saved.success).toBe(false);
+      expect(String(saved.error)).toContain("Invalid asset name");
+    }
+    expect(storeSpy).not.toHaveBeenCalled();
+
+    for (const badReadName of [
+      "../../other-project/assets/secret.txt",
+      "a/../b.txt",
+      "..\\secret.txt",
+      "bad\0.txt"
+    ]) {
+      const read = (await asTool("read_asset", ctx).process(ctx, {
+        name: badReadName
+      })) as Record<string, unknown>;
+      expect(read.success).toBe(false);
+      expect(String(read.error)).toContain("Invalid asset name");
+    }
+    expect(retrieveSpy).not.toHaveBeenCalled();
+  });
 });

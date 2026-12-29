@@ -18,8 +18,8 @@ export const JA_STORYBOARD_CATEGORIES: Record<StoryboardCategory, Line> = {
 };
 
 export const JA_STORYBOARDS: Record<string, Line> = {
-  "bowl-time": { title: "ごはんの時間", body: "フードが器に落ちる音を聞いた犬。家じゅうがそれに気づきます。" },
-  "clay-monday": { title: "クレイな月曜日", body: "粘土アニメのキャラクターが、ベッドから這い出してコーヒーを淹れます。" },
+  "bowl-time": { title: "ごはんの時間", body: "年老いたゴールデンレトリバーが、夕飯を盗み食いする猫を見つけます。足では負けても、猫の行き先ならわかります。" },
+  "clay-monday": { title: "クレイな月曜日", body: "ピップは朝のコーヒーに手が届く前に溶け始めます。" },
   "clockwork-heart": { title: "ぜんまいの心臓", body: "真鍮の機械仕掛けの心臓が鼓動し始めるまでを、マクロで追います。" },
   "cold-brew-pour": { title: "コールドブリューを注ぐ", body: "ゆっくり注ぐ一杯と、最初のひと口の冷たさで見せるアイスコールドブリューの広告。" },
   "dawn-run": { title: "夜明けのラン", body: "日の出の静かな街の橋を、ランナーが止まらず駆け抜けます。" },
@@ -29,7 +29,7 @@ export const JA_STORYBOARDS: Record<string, Line> = {
   "dust-ballet": { title: "ほこりのバレエ", body: "屋根の穴から光が差す廃劇場で、ダンサーがひとり踊ります。" },
   "fox-in-snow": { title: "雪の中のキツネ", body: "雪の下のネズミの音を聞いたアカギツネが、頭から飛び込みます。" },
   "ink-dragon": { title: "墨の龍", body: "水に落とした一滴の黒い墨が、水墨画の龍に広がります。" },
-  "mars-greenhouse": { title: "火星の温室", body: "宇宙飛行士が、火星の温室で熟し始めた最初のトマトを見つけます。" },
+  "mars-greenhouse": { title: "火星の嵐", body: "砂嵐が火星の住まいを引き裂き、残された空気は数秒分。女性が自力で生き延びます。" },
   "morning-syrup": { title: "朝のシロップ", body: "メープルシロップを一度完璧に注ぐ、パンケーキの広告。" },
   "mountain-pass-drift": { title: "峠のドリフト", body: "夜、霧の中をヘッドライトが切り裂き、一台の車がヘアピンをドリフトします。" },
   "movement-in-gold": { title: "金色のムーブメント", body: "歯車から手首まで、高級腕時計を生きた機構として見せます。" },

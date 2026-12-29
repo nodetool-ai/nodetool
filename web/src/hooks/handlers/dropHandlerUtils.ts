@@ -198,7 +198,7 @@ export const useFileHandlers = () => {
       try {
         console.info("[drop/json] Reading JSON file", { name: file.name });
         const jsonContent = await file.text();
-        const jsonData = JSON.parse(jsonContent) as unknown;
+        const jsonData: unknown = JSON.parse(jsonContent);
         if (isNodetoolWorkflowJson(jsonData)) {
           console.info("[drop/json] Detected NodeTool workflow JSON", {
             name: file.name

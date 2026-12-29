@@ -9772,6 +9772,22 @@
           "button": "Получить API-ключ bf16.ai",
           "tooltip": "Перейти на страницу API-ключей bf16.ai"
         },
+        "KUNAVO_API_KEY": {
+          "button": "Получить API-ключ Kunavo",
+          "tooltip": "Перейти на страницу API-ключей Kunavo"
+        },
+        "TRUSTEDROUTER_API_KEY": {
+          "button": "Получить API-ключ TrustedRouter",
+          "tooltip": "Перейти на страницу API-ключей TrustedRouter"
+        },
+        "AIGROW_API_KEY": {
+          "button": "Получить API-ключ AIGROW",
+          "tooltip": "Перейти на страницу API-ключей AIGROW"
+        },
+        "SIDEHOP_API_KEY": {
+          "button": "Получить API-ключ Sidehop",
+          "tooltip": "Перейти на страницу API-ключей Sidehop"
+        },
         "HF_TOKEN": {
           "button": "Получить токен Hugging Face",
           "tooltip": "Перейти на страницу токенов Hugging Face"

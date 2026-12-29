@@ -55,6 +55,10 @@ One key reaches models from many companies.
 | [Morse](#morse) | ✅ | | | | | | |
 | [Atlara](#atlara) | ✅ | | | | | | |
 | [bf16.ai](#bf16ai) | ✅ | | | | | | |
+| [Kunavo](#kunavo) | ✅ | | | | | | |
+| [TrustedRouter](#trustedrouter) | ✅ | | | | | | |
+| [AIGROW](#aigrow) | ✅ | | | | | | |
+| [Sidehop](#sidehop) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -97,14 +101,18 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [AssemblyAI](#assemblyai) | | | | ✅ | ✅ | | |
 | [Topaz](#topaz) | | ✅⁴ | | | | | |
 | [Reve](#reve) | | ✅ | | | | | |
+| [ImagineArt](#imagineart) | | ✅ | ✅ | | | | |
 | [AtlasCloud](#atlascloud) | | ✅ | ✅ | ✅ | ✅ | | ✅ |
 | [Higgsfield](#higgsfield) | | ✅ | ✅ | | | | |
 | [UseAPI](#useapi) | | ✅ | ✅ | | | | |
 | [vgenv](#vgenv) | | | ✅ | | | | |
 | [ToAPIs](#toapis) | | ✅ | ✅ | | | | |
+| [Studio Router](#studio-router) | | ✅ | ✅ | | | | |
 | [Kling AI](#kling-ai) | | ✅ | ✅ | | | | |
+| [Kling AI MCP](#kling-ai-mcp) | | ✅ | ✅ | | | | |
 | [Black Forest Labs](#black-forest-labs) | | ✅ | ✅ | | | | |
 | [Giky](#giky) | | | ✅ | | | | |
+| [loopling](#loopling) | | | ✅ | | | | |
 | [PixelDojo](#pixeldojo) | | ✅ | ✅ | | | | |
 | [Comfy Cloud](#comfy-cloud) | | ⁵ | ⁵ | | | | |
 | [Cohere](#cohere) | | | | | | ✅ | |
@@ -179,6 +187,12 @@ Mistral runs chat models (Mistral, Mixtral) plus one embedding model, `mistral-e
 ### Alibaba Cloud
 
 Alibaba Cloud Model Studio serves the Qwen chat models, including the Qwen3-VL vision line, with streaming and tool calling. The same key generates media: Wan video, Qwen-Image and Wan image generation, and `qwen3-tts-flash` speech. Cloud only, keyed by `DASHSCOPE_API_KEY`. Get a key at [Model Studio](https://modelstudio.console.alibabacloud.com/). Keys belong to one region, and a key from the Beijing region needs `DASHSCOPE_REGION` set to `china`. Not every model is offered in every region. See [Regional endpoints](developer/providers/index.md#regional-endpoints).
+
+#### Token Plan
+
+Select **Alibaba Cloud** and set `DASHSCOPE_API_KEY` to the key for your plan. Set `DASHSCOPE_BASE_URL` to `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1` (Singapore) or `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` (Beijing). These endpoints select **HappyWan** (`happywan`) and **Wan 3.0 Video** (`wan3.0-video`) in both video pickers. Availability depends on your plan. Other endpoints keep the existing Wan catalog.
+
+If a custom OpenAI-compatible endpoint lists an image model but returns an empty HTTP 404 when you generate a still, check the request path. Chat and model discovery use the compatible endpoint. The Alibaba Cloud provider sends image requests to `/api/v1/services/aigc/multimodal-generation/generation` and video jobs to `/api/v1/services/aigc/video-generation/video-synthesis` on the same host. For an existing storyboard, reselect the model under **Alibaba Cloud** so the shot uses the native provider.
 
 ### BytePlus
 
@@ -255,6 +269,22 @@ Atlara is a local-first, OpenAI-compatible AI API. The Atlara desktop app runs o
 ### bf16.ai
 
 bf16.ai is an OpenAI-compatible API at `https://api.bf16.ai/v1` serving uncensored open-weight models (DeepSeek V4.1 Flash, GLM 5.3, Qwen4, Kimi K3.1 Pro) and `bf16/auto*` smart router aliases (`bf16/auto`, `bf16/auto:fast`, `bf16/auto:coding`, `bf16/auto:reasoning`). Text only. Cloud only, keyed by `BF16_API_KEY`. Get a key at [bf16.ai](https://bf16.ai/dashboard/keys). See the [bf16.ai docs](https://bf16.ai/docs).
+
+### Kunavo
+
+Use Claude and GPT chat models with [Kunavo](https://kunavo.com/docs/chat). Create an [API key](https://kunavo.com/app/keys) and set `KUNAVO_API_KEY`. NodeTool lists chat models from `https://api.kunavo.com/v1/models` and sends requests to `/v1/chat/completions`. The model picker excludes image, video and audio routes.
+
+### TrustedRouter
+
+TrustedRouter is an OpenAI-compatible router for open and commercial chat models (Claude, GPT, Gemini, Grok, DeepSeek, Qwen, Kimi, GLM, and others) on one key. The picker lists the chat models from its [public model list](https://api.trustedrouter.com/v1/models). Text only here. Cloud only, keyed by `TRUSTEDROUTER_API_KEY`. Requests send `X-Title: NodeTool`. Get a key at [TrustedRouter](https://trustedrouter.com/console/api-keys?utm_source=nodetool). See the [TrustedRouter docs](https://trustedrouter.com/docs?utm_source=nodetool).
+
+### AIGROW
+
+AIGROW is an OpenAI-compatible API at `https://aigrow.gg/v1` for Claude, GPT, Gemini, and other chat models on one key, for example `claude-haiku-5.5`. Text only here. Cloud only, keyed by `AIGROW_API_KEY`. Get a key at [AIGROW](https://aigrow.gg/dashboard/api). See the [AIGROW guide](https://aigrow.gg/ai-api/guide).
+
+### Sidehop
+
+[Sidehop](https://sidehop.com/) is an OpenAI-compatible API at `https://api.sidehop.com/v1` serving open and uncensored models (GLM, DeepSeek, Kimi, Qwen, gpt-oss, Gemma, and others) through one key, paid from prepaid credits. Text only. Cloud only, keyed by `SIDEHOP_API_KEY`. Get a key at [Sidehop](https://sidehop.com/dashboard/settings/keys/). See the [Sidehop docs](https://sidehop.com/docs/) and the [model list](https://sidehop.com/models/).
 
 ### Evolink
 
@@ -348,6 +378,10 @@ Topaz enhances existing images and video (upscale, sharpen, denoise, restore) ra
 
 Reve creates, edits, and remixes images through three dedicated nodes: Create Image, Edit Image, and Remix Image. Create and edit also appear in the generic image picker. Cloud only, keyed by `REVE_API_KEY`. See the [Reve provider guide](developer/providers/reve.md).
 
+### ImagineArt
+
+ImagineArt generates images with ImagineArt 2.0 and video with Happy Wan through the generic image and video pickers. Generation is asynchronous: the provider submits, polls until the generation completes, and downloads the result. Cloud only, keyed by `IMAGINE_API_KEY`.
+
 ### AtlasCloud
 
 AtlasCloud generates image, video, speech, music, and 3D assets (Seedance, GPT Image 2, Nano Banana, and more), transcribes audio, and lists chat models. Cloud only, keyed by `ATLASCLOUD_API_KEY`. See the [AtlasCloud provider guide](developer/providers/atlascloud.md).
@@ -368,9 +402,24 @@ vgenv is an independent API for MiniMax H3 video, not affiliated with MiniMax. I
 
 ToAPIs (toapis.com) is an independent gateway for third-party image and video models: GPT Image 2 and its variants at 1K, 2K, or 4K, and Seedance 2, Seedance 2 Fast, and Seedance 2 Mini for video. Video takes a first and optional last frame, or up to nine reference images, at 4 to 15 seconds. Results stay available for 24 hours. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `TOAPIS_API_KEY`.
 
+### Studio Router
+
+[Studio Router](https://studiorouter.com) runs third-party image and video models at multiple providers under one key, including Seedance, Kling, Wan, Muse, FLUX, GPT Image, Nano Banana, and Seedream. The model list comes from its public catalog, so a new model appears without a NodeTool update. It covers text-to-image, image editing, text-to-video, and image-to-video with a first and, on most models, an optional last frame. Each job runs at the cheapest provider that supports the request and is billed to your prepaid Studio Router balance. Failed jobs are free. A stopped run stops waiting, but the job still finishes and is billed. Input images are uploaded first, which needs a balance above zero. No chat. Cloud only, keyed by `STUDIOROUTER_API_KEY`. See the [API documentation](https://studiorouter.com/docs).
+
 ### Kling AI
 
 The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0, 4.0 Flash, 3.0 Turbo, 3.0, 3.0 Omni, O1, and 2.6 for text-to-video and image-to-video. Kling 4.0, 4.0 Flash, 3.0 Omni, and O1 also run reference-to-video through Kling's omni endpoint, with up to 10 reference images on 4.0 and 4.0 Flash and 7 on 3.0 Omni and O1, cited in the prompt as `@image_1`, `@image_2`. Kling reads reference videos only from a public URL and offers no upload, so reference videos and Motion Control are not supported. Images cover Kling Image 4.0 (up to 8K, 10 references), Image 3.0, Image 3.0 Omni, and Image O1. Kling keeps results for 30 days. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `KLING_API_KEY`, an API key from the Kling AI console. Set `KLING_REGION` to `china` for a mainland key. The older Access Key and Secret Key pair is not supported. Kling models are also reachable through kie.ai and other gateways, which use their own keys.
+
+### Kling AI MCP
+
+Use this connection to generate with an authorized Kling account from the image and video pickers. It uses the existing external MCP client. The separate `kling` provider continues to use `KLING_API_KEY`.
+
+1. Open **Settings > Integrations > MCP integration > External servers**. Add an enabled server with the exact ID `kling_ai`. Give it the display name **Kling AI**. Use the [official Kling setup guide](https://kling.ai/app/mcp/guide) for account authorization.
+2. For a local desktop installation using an OAuth-capable stdio bridge, set the command to `mcp-remote` and pass `https://kling.ai/mcp` as its first argument. Install the bridge separately and complete sign-in before testing. A host that disallows stdio needs an authorized transport it permits. This adapter does not add an OAuth client.
+3. Test the server. Check that `who_am_i` lists models for the intended task. If available, use `query_membership_and_credits` to check the account without starting a generation.
+4. Select **Kling AI MCP** (provider ID `kling_mcp`) and a model for the shot. In the reference video picker, Motion Control takes one subject image and one MP4 motion clip. Available choices depend on the connected account.
+
+Generating sends your prompt and selected media to Kling and can use credits. The provider uploads local references via single-use tickets and polls the submitted job. It returns the downloaded bytes to NodeTool for normal asset handling. Stopping a local wait may leave a billable job running. Check Kling history before retrying. A failed request never switches to the API-key provider.
 
 ### Black Forest Labs
 
@@ -380,6 +429,13 @@ The `bfl` provider calls the Black Forest Labs API directly. Images cover FLUX 3
 ### Giky
 
 The `giky` provider calls [Giky API](https://gikyapi.com/docs/) with your own key and bills your prepaid Giky balance. It offers one model, Seedance 2.5, for image-to-video from a first frame and an optional last frame, at 4 to 30 seconds, 480p to 1080p, and the aspect ratios `adaptive`, 16:9, 9:16, 1:1, 4:3, 3:4 and 21:9. Giky prices it per second by resolution in its public [model catalog](https://gikyapi.com/api/catalog), so check the current rate there before a long clip. NodeTool uploads the frames to Giky's temporary storage, creates the task with an `Idempotency-Key`, and polls it every 5 seconds. A task in `needs_review` keeps being polled and is never resubmitted. If it is still under review when the wait ends, the run fails with that state so you can check it in the Giky dashboard. An insufficient balance (HTTP 402) or an idempotency conflict (HTTP 409) fails the run with that reason, and a rate limit (HTTP 429) is retried after `Retry-After`. NodeTool never falls back to another provider or model. A stopped run cancels a task that is still queued. A task already submitted upstream finishes and is billed. No chat. Cloud only, keyed by `GIKY_API_KEY`.
+
+### loopling
+
+The `loopling` provider calls the [loopling API](https://loopling.ai/developers) with your own key and bills your loopling account. It covers text-to-video and image-to-video, with a first frame and, on models that take one, a last frame. NodeTool reads the model list from the API, so the picker shows the models, resolutions, aspect ratios, and lengths loopling offers at that moment. A length outside a model's range is moved into it. An unsupported resolution or aspect ratio fails before anything is sent. **Image To Video** asks for 16:9 unless you pick another ratio, which crops a portrait photo; choose `adaptive`, where the model offers it, to keep the photo's shape.
+
+NodeTool submits each clip with an `Idempotency-Key`. If the answer is lost, it repeats the request under the same key, which never starts a second clip. If loopling still does not confirm the clip, the run fails and says the outcome is unknown. Check your [usage page](https://loopling.ai/developers/usage) before you run it again. A stopped run cancels a clip that is still queued. A clip that has started finishes and is billed. Each submission names NodeTool as the client in `metadata.client` and carries nothing about you besides your prompt and frames. No chat. Cloud only, keyed by `LOOPLING_API_KEY` from [loopling.ai/developers/keys](https://loopling.ai/developers/keys).
+
 
 ### PixelDojo
 
@@ -549,7 +605,7 @@ The same records are readable from the terminal: `nodetool costs summary`, `cost
 
 The provider card in **Settings → Models & Providers** shows the credit left on the account, for providers whose API reports it to the key NodeTool already holds. Press **Test** on a card to read it again. Providers that report nothing show nothing, which means unknown, not unlimited.
 
-These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, Comfy Cloud, and Giky. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
+These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, Comfy Cloud, Giky, and Studio Router. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
 
 When a call fails because the account cannot pay, NodeTool marks that key out of credit for 15 minutes. A rate limit does not count. While a key is marked, the model finder skips the provider and says so. A balance read that shows credit again clears the mark.
 

@@ -70,7 +70,8 @@ describe("useMonacoEditor", () => {
       keybinding: 2048 | 41,
       command: "nodetool.toggleCommandMenu"
     });
-    const [id, handler] = mockRegisterCommand.mock.calls[0] as [string, () => void];
+    const [id, handler]: [string, () => void] =
+      mockRegisterCommand.mock.calls[0];
     expect(id).toBe("nodetool.toggleCommandMenu");
     useCommandMenuStore.setState({ open: false });
     handler();

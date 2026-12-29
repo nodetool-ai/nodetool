@@ -61,6 +61,7 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Nodes     | `/api/nodes/metadata`             | `GET`             | none                                           | no                          | The node registry the editor loads at boot; slim summaries by default, one node's full metadata with `?node_type=` |
 | Project folders | `/api/workspaces/{id}/download/{path}` | `GET`        | Session auth                     | streaming                   | One file out of a project folder as an attachment; `403` in production unless the server manages the folder |
 | Assets    | `/api/assets`                     | `POST`            | Session auth                                   | no                          | Create an asset. Multipart with a `file` part and an optional `json` part for `name`, `content_type`, `parent_id`, `workflow_id`, `node_id`, `job_id`, `project_id`, `metadata`. Cloud backends upload through `assets.createUpload` instead, see [Uploading an Asset](#uploading-an-asset) |
+| Assets    | `/api/assets/replace`             | `POST`            | Session auth                     | no                          | Replace an existing asset's file in place. Multipart with a `file` part and a `json` part holding `replace_id`; `201` with the asset. Local multipart only, see [Replacing an Asset's File](#replacing-an-assets-file) |
 | Assets    | `/api/assets/{id}/extract-audio`  | `POST`            | Session auth                     | no                          | Extract a video asset's audio track into a new WAV asset |
 | Assets    | `/api/assets/{id}/peaks`          | `GET`             | Session auth                     | no                          | Waveform peaks of an audio or video asset, computed in process and cached on disk |
 | Assets    | `/api/assets/packages/{package}/{file}` | `GET`       | none                                           | streaming                   | Bytes behind a `package://` ref, from a node pack's assets directory |
@@ -1075,6 +1076,36 @@ client to the bucket — the API only mints a target and confirms the result.
 `upload` comes back `null` on the local file backend, which has no
 direct-upload concept; fall back to the multipart `POST /api/assets`. The web
 client does this automatically.
+
+### Replacing an Asset's File
+
+`POST /api/assets/replace` swaps the bytes behind an existing asset and keeps
+its id, so every workflow, timeline clip and sketch that references the asset
+picks up the new file. It is a separate path from `POST /api/assets` on
+purpose: an older server that does not know `replace_id` would read a
+replacement sent to `/api/assets` as a new import, so `/api/assets` answers
+`400` ("Send replacements to /api/assets/replace") when the body carries
+`replace_id`.
+
+Send multipart with a `file` part and a `json` part whose `replace_id` is the
+asset's id:
+
+```bash
+curl -X POST "http://localhost:7777/api/assets/replace" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -F "file=@/path/to/new-version.png" \
+  -F 'json={"replace_id": "<asset_id>"}'
+```
+
+A success is `201` with the asset in the same shape `POST /api/assets`
+returns. Errors:
+
+- `415` when the request is not a multipart upload, or the server has no local
+  upload path.
+- `400` when `replace_id` or the `file` part is missing.
+- `404`, `403`, `409` when the asset does not exist, the caller has no grant
+  on it, or it is in use. Any other failure from the asset store is a `503`.
+- `501` on a server without the daemon-backed asset store.
 
 ### Extracting a Video's Audio Track
 

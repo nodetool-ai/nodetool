@@ -160,7 +160,7 @@ export default function Home() {
         <StoryboardTeaser
           slugs={HOME_FILMS}
           kicker="Made in NodeTool"
-          heading="Three 15-second films, with the brief behind each."
+          heading="Three short films, with the brief behind each."
           body="Each film started as a short brief. Open one to watch it and see every shot with its camera and direction."
           showBrief
           shotStrip

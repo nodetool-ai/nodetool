@@ -198,6 +198,52 @@ describe("DBModel", () => {
       expect(a).not.toBe(b);
     });
 
+    it("computeEtag hashes nested objects recursively and deterministically", () => {
+      const base = {
+        id: "wf1",
+        graph: {
+          nodes: [{ id: "n1", type: "a", data: { prompt: "hello", temperature: 0.7 } }],
+          edges: []
+        },
+        settings: { nested: { flag: true } },
+        app_doc: { ui: { title: "v1" } }
+      };
+      const reordered = {
+        app_doc: { ui: { title: "v1" } },
+        settings: { nested: { flag: true } },
+        graph: {
+          edges: [],
+          nodes: [{ data: { temperature: 0.7, prompt: "hello" }, type: "a", id: "n1" }]
+        },
+        id: "wf1"
+      };
+      const changedNode = {
+        ...base,
+        graph: {
+          nodes: [{ id: "n1", type: "a", data: { prompt: "changed", temperature: 0.7 } }],
+          edges: []
+        }
+      };
+      const changedSettings = {
+        ...base,
+        settings: { nested: { flag: false } }
+      };
+
+      expect(computeEtag(base)).toBe(computeEtag(reordered));
+      expect(computeEtag(base)).not.toBe(computeEtag(changedNode));
+      expect(computeEtag(base)).not.toBe(computeEtag(changedSettings));
+    });
+
+    it("getExact resolves only exact primary keys and never prefix-matches short ids", async () => {
+      const job = await Job.create<Job>({
+        id: "abcdef0123456789abcdef0123456789",
+        user_id: "u1",
+        workflow_id: "w1"
+      });
+      expect((await Job.getExact<Job>(job.id))?.id).toBe(job.id);
+      expect(await Job.getExact<Job>(job.id.slice(0, 12))).toBeNull();
+    });
+
     it("getEtag on instance works", async () => {
       const job = await Job.create<Job>({
         user_id: "u1",
