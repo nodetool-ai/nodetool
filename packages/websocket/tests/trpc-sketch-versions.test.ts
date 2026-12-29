@@ -84,6 +84,26 @@ vi.mock("@nodetool-ai/models", async (orig) => {
       };
     }
     static findById = vi.fn();
+    // Plain static methods (not vi.fn so `vi.resetAllMocks()` cannot strip
+    // their bodies) delegating to the stubbed `findById`.
+    static async getExact(id: string): Promise<StubImageDocument | null> {
+      return ((await StubImageDocument.findById(id)) as StubImageDocument | null) ?? null;
+    }
+    static async getForUser(
+      userId: string,
+      id: string
+    ): Promise<StubImageDocument | null> {
+      const row = (await StubImageDocument.findById(id)) as StubImageDocument | null;
+      return row && row.user_id === userId ? row : null;
+    }
+    static async getMany(ids: readonly string[]): Promise<StubImageDocument[]> {
+      const rows: StubImageDocument[] = [];
+      for (const id of ids) {
+        const row = (await StubImageDocument.findById(id)) as StubImageDocument | null;
+        if (row) rows.push(row);
+      }
+      return rows;
+    }
 
     // Mirrors the real `deleteOwned`: ownership, the row, and the version
     // cascade in one call, so this double stays honest about what the route

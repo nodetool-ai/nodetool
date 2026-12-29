@@ -1,12 +1,16 @@
 export {
   GRAPH_RUNNER_EXECUTABLE_NAME,
-  SUPPORTED_NATIVE_RUNTIME_PLATFORMS,
   graphRunnerBinary,
   graphRunnerGuestBundle,
   isSupportedNativeRuntimePlatform,
   nativeRuntimePackageDir,
   nativeRuntimePlatformPackageName,
-  type NativeRuntimeBinaryOptions
+  resolveGraphRunnerService,
+  SUPPORTED_NATIVE_RUNTIME_PLATFORMS,
+  type NativeRuntimeBinaryOptions,
+  type ResolvedService,
+  type ResolveNativeRuntimeServiceOptions,
+  type ResolveServiceOptions
 } from "./locator.js";
 
 export {
@@ -18,16 +22,20 @@ export {
   parseGraphRunnerLine,
   parseGraphRunnerOutput,
   resolveGraphRunnerRuntime,
+  resolveGraphRunnerSidecarNode,
+  resolveGraphRunnerSidecarNodeEnv,
   runGraph,
   startGraphRun,
   summarizeGraphRunnerMessages,
   type BenchGraphRunnerLoadOptions,
+  type CleanupFailureTarget,
   type CompileGuestBundleOptions,
   type CompileGuestBundleResult,
   type EdgeUpdateMessage,
   type GenerationCompleteMessage,
   type GenericProcessingMessage,
   type GraphRunnerBenchLoadResult,
+  type GraphRunnerCleanupFailureDetails,
   type GraphRunnerCliOptions,
   type GraphRunnerErrorCode,
   type GraphRunnerErrorDetails,
@@ -39,6 +47,8 @@ export {
   type GraphRunnerRunOptions,
   type GraphRunnerRunResult,
   type GraphRunnerRuntimePaths,
+  type GraphRunnerSidecarNodeEnv,
+  type GraphRunnerSidecarNodeOptions,
   type GraphRunnerTriggerEvent,
   type JobUpdateMessage,
   type NodeProgressMessage,

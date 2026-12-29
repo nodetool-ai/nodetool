@@ -28,7 +28,9 @@ import {
   bundleMacRuntimeLibs,
   bundleWindowsRuntimeLibs,
   cleanSmokeEnv,
+  resolveStageMarkerMetadata,
   STAGE_MARKER_FILE,
+  STAGE_MARKER_SCHEMA_VERSION,
   swapStagedDirectory,
   validateStageDir,
   verifyStagedExecutables,
@@ -37,15 +39,28 @@ import {
 import { bundleAssetsDir } from "../../native/graph-runner/guest/bundle-assets-build.mjs";
 import { writeGuestNotices } from "../../native/graph-runner/guest/module-build.mjs";
 import { DEFAULT_BUILD_DIRS, DEFAULT_FAMILY_BUILD_DIRS } from "./native-service-notices.mjs";
-import { executablesForTarget, nativeServiceById } from "./native-services.mjs";
+import { executablesForTarget, NATIVE_SERVICES, nativeServiceById, NOTICES_FILE } from "./native-services.mjs";
 
-export { STAGE_MARKER_FILE, swapStagedDirectory, validateStageDir, writeStageMarker };
+export {
+  STAGE_MARKER_FILE,
+  STAGE_MARKER_SCHEMA_VERSION,
+  swapStagedDirectory,
+  validateStageDir,
+  writeStageMarker
+};
+
+const DAEMON_SERVICE = nativeServiceById("daemon");
+const NATIVE_RUNTIME_SERVICE = nativeServiceById("native-runtime");
 
 /** Maximum Linux ELF symbol versions allowed per published native service family. */
-export const LINUX_SYMBOL_CEILINGS = Object.freeze({
-  daemon: Object.freeze({ maxGlibc: "2.28", maxGlibcxx: "3.4.25" }),
-  "native-runtime": Object.freeze({ maxGlibc: "2.34", maxGlibcxx: "3.4.29" })
-});
+export const LINUX_SYMBOL_CEILINGS = Object.freeze(
+  Object.fromEntries(
+    NATIVE_SERVICES.filter(service => service.linuxSymbolCeilings !== undefined).map(service => [
+      service.id,
+      service.linuxSymbolCeilings
+    ])
+  )
+);
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -107,7 +122,7 @@ const TARGET_SPECS = {
     buildDir: DEFAULT_BUILD_DIRS["graph-runner"],
     target: "nodetool-graph-runner",
     exeBase: "nodetool-graph-runner",
-    osxDeploymentTarget: "15.0",
+    osxDeploymentTarget: NATIVE_RUNTIME_SERVICE.macosMinOs,
     cmakeArgs: () => ["-DBUILD_TESTING=OFF"],
     locate: (buildDir, exe) => [
       path.join(buildDir, exe),
@@ -168,7 +183,7 @@ export function buildTargetCmakeArgs({
     );
   }
   if (platform === "darwin") {
-    configure.push(`-DCMAKE_OSX_DEPLOYMENT_TARGET=${spec.osxDeploymentTarget ?? "11.0"}`);
+    configure.push(`-DCMAKE_OSX_DEPLOYMENT_TARGET=${spec.osxDeploymentTarget ?? DAEMON_SERVICE.macosMinOs}`);
     if (arch) {
       const osxArch = arch === "x64" ? "x86_64" : arch;
       configure.push(`-DCMAKE_OSX_ARCHITECTURES=${osxArch}`);
@@ -274,7 +289,7 @@ export function buildSharedGuestBundle({
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   runner(process.execPath, [path.join(repoRoot, "native/graph-runner/guest/build.mjs"), outFile], { env, cwd: repoRoot });
   const metafilePath = `${outFile}.meta.json`;
-  const noticesPath = path.join(path.dirname(outFile), "THIRD_PARTY_NOTICES.txt");
+  const noticesPath = path.join(path.dirname(outFile), NOTICES_FILE);
   writeGuestNotices({
     metafilePath,
     assetsDir: bundleAssetsDir(outFile),
@@ -285,6 +300,36 @@ export function buildSharedGuestBundle({
   return outFile;
 }
 
+/**
+ * Resolve the macOS minimum-version ceiling enforced during staging
+ * verification (`OPUS-7`): prefers trimmed `NT_MACOS_MAX_MINOS`, then falls
+ * back to the service catalog's `macosMinOs` default, or `null` if neither is set.
+ */
+export function resolveMacosMaxMinOs(service, env = process.env) {
+  const fromEnv = typeof env?.NT_MACOS_MAX_MINOS === "string" ? env.NT_MACOS_MAX_MINOS.trim() : "";
+  if (fromEnv) {
+    return fromEnv;
+  }
+  const fromService = typeof service?.macosMinOs === "string" ? service.macosMinOs.trim() : "";
+  return fromService || null;
+}
+
+function normalizeTargetArch(arch) {
+  if (!arch) { return process.arch; }
+  if (arch === "x86_64" || arch === "x64") { return "x64"; }
+  if (arch === "aarch64" || arch === "arm64") { return "arm64"; }
+  return arch;
+}
+
+function stageMarkerMetadataForFamily(service, { repoRoot, target, version }) {
+  const base = resolveStageMarkerMetadata(service.id, {
+    repoRoot,
+    version,
+    noticesFile: NOTICES_FILE
+  });
+  return { ...base, target };
+}
+
 export function buildAndStageNativeService({
   service: serviceOrId,
   stageDir,
@@ -292,6 +337,7 @@ export function buildAndStageNativeService({
   repoRoot = ROOT,
   platform = process.platform,
   arch = null,
+  version = null,
   bundleLibs = true,
   strip = true,
   verify = false,
@@ -303,11 +349,13 @@ export function buildAndStageNativeService({
   const service = typeof serviceOrId === "string" ? nativeServiceById(serviceOrId) : serviceOrId;
   const familyBuildDirs = (DEFAULT_FAMILY_BUILD_DIRS[service.id] ?? []).map(rel => path.join(repoRoot, rel));
   validateStageDir({ stageDir, repoRoot, prebuiltDir, buildDirs: familyBuildDirs });
-  const target = `${platform}-${arch || process.arch}`;
+  const target = `${platform}-${normalizeTargetArch(arch)}`;
+  const markerMetadata = stageMarkerMetadataForFamily(service, { repoRoot, target, version });
   const allExecutables = executablesForTarget(service, target);
   const linuxCeilings = LINUX_SYMBOL_CEILINGS[service.id];
   const maxGlibc = env.NT_LINUX_MAX_GLIBC ?? linuxCeilings?.maxGlibc ?? null;
   const maxGlibcxx = env.NT_LINUX_MAX_GLIBCXX ?? linuxCeilings?.maxGlibcxx ?? null;
+  const maxMinOs = resolveMacosMaxMinOs(service, env);
   const resolvedStageDir = path.resolve(stageDir);
 
   if (service.id === "daemon") {
@@ -356,7 +404,7 @@ export function buildAndStageNativeService({
           bundledLibs = bundleWindowsRuntimeLibs({ stageDir: tmpStage, sourceDir: daemonRes.sourceDir, stagedBinaries: allExecutables, env, libSearchDirs: extraSearchDirs });
         }
       }
-      writeStageMarker(tmpStage, { service: service.id });
+      writeStageMarker(tmpStage, markerMetadata);
       if (verify) {
         verifyStagedExecutables({
           stageDir: tmpStage,
@@ -364,7 +412,7 @@ export function buildAndStageNativeService({
           platform,
           env,
           expectedArch: arch,
-          maxMinOs: env.NT_MACOS_MAX_MINOS || null,
+          maxMinOs,
           maxGlibc,
           maxGlibcxx
         });
@@ -455,7 +503,7 @@ export function buildAndStageNativeService({
       assertLgplFfmpegBundle(tmpStage);
     }
 
-    writeStageMarker(tmpStage, { service: service.id });
+    writeStageMarker(tmpStage, markerMetadata);
 
     if (verify) {
       verifyStagedExecutables({
@@ -464,7 +512,7 @@ export function buildAndStageNativeService({
         platform,
         env,
         expectedArch: arch,
-        maxMinOs: env.NT_MACOS_MAX_MINOS || (service.id === "native-runtime" ? "15.0" : null),
+        maxMinOs,
         maxGlibc,
         maxGlibcxx
       });

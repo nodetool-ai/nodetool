@@ -19,6 +19,6 @@ test.describe("home page posters on a phone", () => {
 
     const film = page.locator("#stills-first video");
     await page.locator("#stills-first").scrollIntoViewIfNeeded();
-    await expect(film).toHaveAttribute("poster", /\/storyboards\/mars-greenhouse\/poster\.jpg$/);
+    await expect(film).toHaveAttribute("poster", /\/storyboards\/fox-in-snow\/poster\.jpg$/);
   });
 });

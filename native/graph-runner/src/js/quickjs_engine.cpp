@@ -646,8 +646,13 @@ public:
   PromiseCapability newPromise() override {
     own();
     // native-rules #6: raw JSValue freed by hand with JS_FreeValue, not an RAII handle
-    JSValue funcs[2];
-    JSValue p = check(JS_NewPromiseCapability(ctx_, funcs));
+    JSValue funcs[2] = {JS_UNDEFINED, JS_UNDEFINED};
+    JSValue p = JS_NewPromiseCapability(ctx_, funcs);
+    if (JS_IsException(p)) {
+      JS_FreeValue(ctx_, funcs[0]);
+      JS_FreeValue(ctx_, funcs[1]);
+      throwPending();
+    }
     return {wrap(p), wrap(funcs[0]), wrap(funcs[1])};
   }
 

@@ -186,7 +186,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           claude_args: |
-            --model claude-sonnet-5-5
+            --model claude-sonnet-5-6
             --allowedTools "Bash,Read,CreatePullRequest"
           prompt: |
             # Open one pull request. Change nothing else.

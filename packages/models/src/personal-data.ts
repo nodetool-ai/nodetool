@@ -369,6 +369,24 @@ function directStep(
   };
 }
 
+/** A table erased by `user_id` AND by parent resource ids owned by the user. */
+function ownedOrParentStep(
+  table: string,
+  sqlTable: SQLiteTable,
+  userColumn: TableColumn,
+  parentColumn: TableColumn,
+  parentIds: (ctx: ErasureContext) => readonly string[]
+): ErasureStep {
+  return {
+    table,
+    async run(ctx) {
+      let total = await deleteRows(sqlTable, eq(userColumn, ctx.userId));
+      total += await deleteByIds(sqlTable, parentColumn, parentIds(ctx));
+      return deleted(table, "delete", total);
+    }
+  };
+}
+
 /** A table erased through a parent's ids. */
 function indirectStep(
   table: string,
@@ -436,20 +454,26 @@ export const ERASURE_STEPS: readonly ErasureStep[] = [
     applicationBudgets.application_id,
     (c) => c.applicationIds
   ),
-  directStep(
+  ownedOrParentStep(
     "application_invocations",
     applicationInvocations,
-    applicationInvocations.user_id
+    applicationInvocations.user_id,
+    applicationInvocations.application_id,
+    (c) => c.applicationIds
   ),
-  directStep(
+  ownedOrParentStep(
     "application_versions",
     applicationVersions,
-    applicationVersions.user_id
+    applicationVersions.user_id,
+    applicationVersions.application_id,
+    (c) => c.applicationIds
   ),
-  directStep(
+  ownedOrParentStep(
     "application_deployments",
     applicationDeployments,
-    applicationDeployments.user_id
+    applicationDeployments.user_id,
+    applicationDeployments.application_id,
+    (c) => c.applicationIds
   ),
   directStep("applications", applications, applications.user_id),
 
@@ -560,10 +584,12 @@ export const ERASURE_STEPS: readonly ErasureStep[] = [
       return deleted("nodetool_workflow_collaborators", "delete", total);
     }
   },
-  directStep(
+  ownedOrParentStep(
     "nodetool_workflow_versions",
     workflowVersions,
-    workflowVersions.user_id
+    workflowVersions.user_id,
+    workflowVersions.workflow_id,
+    (c) => c.workflowIds
   ),
   directStep("nodetool_workflows", workflows, workflows.user_id),
 

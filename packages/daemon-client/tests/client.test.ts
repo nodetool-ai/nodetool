@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { chmod, rm, writeFile } from "node:fs/promises";
+import fs, { existsSync, readFileSync } from "node:fs";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -438,6 +438,47 @@ describe("DaemonClient against a fake daemon", () => {
     dirs.push(dataDir);
     const error = await failure(DaemonClient.connect({ dataDir, identity: { kind: "trusted", name: "sidecar" }, start: false }));
     expect(error.code).toBe("no_daemon");
+  });
+
+  it("ASTRA2-16: DaemonClient.connect({ start: false }) never calls mkdirSync or creates missing directories (including after deletion)", async () => {
+    const root = await makeDataDir("daemon-client-readonly-nocreate");
+    dirs.push(root);
+    const missingParent = join(root, "never-created-parent");
+    const missingDataDir = join(missingParent, "data");
+    const mkdirSyncSpy = vi.spyOn(fs, "mkdirSync");
+    try {
+      const error = await failure(
+        DaemonClient.connect({
+          dataDir: missingDataDir,
+          identity: { kind: "trusted", name: "diagnostics" },
+          start: false
+        })
+      );
+      expect(error.code).toBe("no_daemon");
+      expect(mkdirSyncSpy).not.toHaveBeenCalled();
+      expect(existsSync(missingParent)).toBe(false);
+      expect(existsSync(missingDataDir)).toBe(false);
+
+      // TOCTOU race: directory exists during a preliminary check, then disappears before connect({ start: false }).
+      const vanishedDir = join(root, "vanished-data");
+      await mkdir(vanishedDir, { recursive: true });
+      expect(existsSync(vanishedDir)).toBe(true);
+      await rm(vanishedDir, { recursive: true, force: true });
+      expect(existsSync(vanishedDir)).toBe(false);
+
+      const raceError = await failure(
+        DaemonClient.connect({
+          dataDir: vanishedDir,
+          identity: { kind: "trusted", name: "diagnostics" },
+          start: false
+        })
+      );
+      expect(raceError.code).toBe("no_daemon");
+      expect(mkdirSyncSpy).not.toHaveBeenCalled();
+      expect(existsSync(vanishedDir)).toBe(false);
+    } finally {
+      mkdirSyncSpy.mockRestore();
+    }
   });
 
   it("repeats a read after a lost connection and fails a write with outcome_unknown", async () => {
@@ -879,6 +920,14 @@ describe("DaemonClient start on demand", () => {
     const binary = join(dataDir, "fake-daemon.sh");
     await writeFile(binary, `#!/bin/sh\n${script}\n`);
     await chmod(binary, 0o755);
+    const migrateExe = process.platform === "win32" ? "nodetool-migrate.exe" : "nodetool-migrate";
+    await mkdir(join(dataDir, "modules"), { recursive: true });
+    await writeFile(join(dataDir, "modules", "descriptors.json"), "{}");
+    await writeFile(join(dataDir, "modules", "migrate.bin"), "");
+    await writeFile(join(dataDir, migrateExe), "#!/bin/sh\nexit 0\n");
+    if (process.platform !== "win32") {
+      await chmod(join(dataDir, migrateExe), 0o755);
+    }
     return { dataDir: join(dataDir, "data"), binary };
   }
 
@@ -1004,7 +1053,7 @@ describe("DaemonClient start on demand", () => {
         code: "incompatible",
         message: "no common protocol version",
         retryable: false,
-        data: { daemon: { min: 1, max: 1 } }
+        data: { daemon: { min: 1, max: 1 }, daemonVersion: "0.1.0" }
       },
       onRetire: (header, conn) => {
         retireHeaders.push(header);
@@ -1034,14 +1083,16 @@ describe("DaemonClient start on demand", () => {
       if (replacement) await (replacement as FakeDaemon).close();
     }
 
-    // 2. Running daemon is already newer than successorVersion: `retire` is refused with `incompatible`,
-    //    so connect rejects with `incompatible` cleanly without looping.
+    // 2. Running daemon is already newer than successorVersion (or omits daemonVersion):
+    //    F17/SOL-13 requires a known strictly older daemonVersion before retiring, so zero
+    //    `retire` frames are sent and connect rejects with `incompatible` cleanly.
     const newerRetires: Record<string, unknown>[] = [];
     const newerDaemon = await startFakeDaemon({
       goodbye: {
         code: "incompatible",
         message: "no common protocol version",
-        retryable: false
+        retryable: false,
+        data: { daemon: { min: 3, max: 3 }, daemonVersion: "0.3.0" }
       },
       onRetire: (header, conn) => {
         newerRetires.push(header);
@@ -1063,7 +1114,7 @@ describe("DaemonClient start on demand", () => {
         })
       );
       expect(error.code).toBe("incompatible");
-      expect(newerRetires).toHaveLength(1);
+      expect(newerRetires).toHaveLength(0);
     } finally {
       await newerDaemon.close();
     }
@@ -1170,7 +1221,8 @@ describe("DaemonClient start on demand", () => {
         goodbye: {
           code: "incompatible",
           message: "no common protocol version",
-          retryable: false
+          retryable: false,
+          data: { daemon: { min: 1, max: 1 }, daemonVersion: "0.1.0" }
         },
         onRetire: (header, conn) => {
           retired2.push(header);

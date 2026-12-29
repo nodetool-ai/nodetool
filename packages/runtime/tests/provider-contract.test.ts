@@ -14,9 +14,10 @@
  * justification. That list itself is asserted against the provider's
  * source (`rejects chat cleanly`), so an exemption cannot silently rot.
  */
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { setExternalMcpResolver } from "../src/external-mcp-access.js";
 import {
   listRegisteredProviderIds,
   getProvider
@@ -143,8 +144,22 @@ describe.each(Object.keys(BROWSER_TAB_EXEMPTIONS))("browser-tab provider: %s", (
 });
 
 describe.each(mediaOnlyIds)("media-only provider: %s", (id) => {
+  beforeAll(() => {
+    setExternalMcpResolver(() => ({
+      servers: async () => [],
+      tools: async () => [],
+      call: async () => {
+        throw new Error("network disabled in the provider contract");
+      }
+    }));
+  });
+
+  afterAll(() => {
+    setExternalMcpResolver(null);
+  });
+
   it(`rejects chat cleanly (exemption: ${MEDIA_ONLY_EXEMPTIONS[id]})`, async () => {
-    const provider = await getProvider(id, dummySecret);
+    const provider = await getProvider(id, dummySecret, "contract-test-user");
 
     // Not every media-only provider marks `generateMessage` `async` (some
     // throw synchronously rather than returning a rejected Promise), so wrap
@@ -169,7 +184,7 @@ describe.each(chatProviderIds)("provider contract: %s", (id) => {
 
   beforeAll(async () => {
     cassette = await loadContractCassette(id);
-    provider = await getProvider(id, dummySecret);
+    provider = await getProvider(id, dummySecret, "contract-test-user");
   });
 
   it("generateMessages streams chunks in the expected shape and order", async () => {

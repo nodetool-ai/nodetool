@@ -123,7 +123,7 @@ export async function saveDocument<K extends RefDocumentKind>(
 
   // The row is loaded before the lookup. A row that already holds this save
   // then always comes with its record.
-  const row = await kind.load(request.id);
+  const row = await kind.load(request.id, userId);
   if (!row || !(await kind.mayEdit(row, userId))) throw notFound(kind);
   requireInScope(request.scope, row.user_id, row.project_id, "the document");
   const id = row.id;
@@ -293,7 +293,7 @@ async function loadExactly<K extends RefDocumentKind>(
   kind: DocumentKind<K>,
   id: string
 ): Promise<DocumentRows[K] | null> {
-  const row = await kind.load(id);
+  const row = kind.loadExact ? await kind.loadExact(id) : await kind.load(id);
   return row?.id === id ? row : null;
 }
 

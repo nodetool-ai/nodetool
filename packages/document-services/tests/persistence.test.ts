@@ -1,18 +1,34 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import {
+  Application,
   Asset,
+  DocumentCollaborator,
   ImageDocument,
+  JsScript,
   Message,
   ModelObserver,
   Script,
   Storyboard,
   Thread,
   TimelineSequence,
+  Workflow,
+  WorkflowCollaborator,
   initTestDb
 } from "@nodetool-ai/models";
+import { createEmptyDocument } from "@nodetool-ai/app-runtime";
 import { shortResourceId } from "@nodetool-ai/protocol";
+import { effectiveAccess, grantedAccess } from "../src/access.js";
 import { documentModelInterfaces } from "../src/index.js";
+import { removeDocument } from "../src/lifecycle.js";
+import { getApplication } from "../src/reads/applications.js";
+import { getImageDocument } from "../src/reads/image-documents.js";
+import { getJsScript } from "../src/reads/js-scripts.js";
 import { listMessages } from "../src/reads/messages.js";
+import { getScript } from "../src/reads/scripts.js";
+import { getStoryboard } from "../src/reads/storyboards.js";
+import { getTimeline } from "../src/reads/timelines.js";
+import { getWorkflow } from "../src/reads/workflows.js";
+import { saveDocument } from "../src/save.js";
 
 beforeEach(() => { initTestDb(); });
 afterEach(() => { ModelObserver.clear(); });
@@ -135,4 +151,135 @@ it("refuses foreign image assets when upserting an entity", async () => {
   const image = await Asset.create({ user_id: "other", name: "Foreign", content_type: "image/png" });
   await expect(services.upsertEntity!({ userId: "owner", kind: "prop", name: "Product", descriptor: "Fixture", imageAssetId: image.id })).rejects.toThrow();
   expect((await Asset.find("other", image.id))?.metadata).toBeNull();
+});
+
+it("scopes 12-hex short-id lookups in access, reads, saves, and removes without cross-tenant collisions or oracle", async () => {
+  const prefix = "abcdef012345";
+  const idA = `${prefix}00000000000000000001`;
+  const idB = `${prefix}00000000000000000002`;
+  const idC = `${prefix}00000000000000000003`;
+
+  // Workflows: tenantA owns idA, tenantB owns two private workflows idB & idC.
+  await Workflow.create<Workflow>({
+    id: idA,
+    user_id: "tenantA",
+    name: "WF A",
+    access: "private",
+    graph: { nodes: [], edges: [] }
+  });
+  await Workflow.create<Workflow>({
+    id: idB,
+    user_id: "tenantB",
+    name: "WF B1",
+    access: "private",
+    graph: { nodes: [], edges: [] }
+  });
+  await Workflow.create<Workflow>({
+    id: idC,
+    user_id: "tenantB",
+    name: "WF B2",
+    access: "private",
+    graph: { nodes: [], edges: [] }
+  });
+
+  // Shared documents across tenants sharing the exact same 12-hex prefix.
+  await Storyboard.create<Storyboard>({ id: idA, user_id: "tenantA", project_id: "default", name: "SB A" });
+  await Storyboard.create<Storyboard>({ id: idB, user_id: "tenantB", project_id: "default", name: "SB B1" });
+  await Storyboard.create<Storyboard>({ id: idC, user_id: "tenantB", project_id: "default", name: "SB B2" });
+
+  await TimelineSequence.create<TimelineSequence>({ id: idA, user_id: "tenantA", project_id: "default", name: "TL A" });
+  await TimelineSequence.create<TimelineSequence>({ id: idB, user_id: "tenantB", project_id: "default", name: "TL B1" });
+
+  await Script.create<Script>({ id: idA, user_id: "tenantA", project_id: "default", name: "SC A" });
+  await Script.create<Script>({ id: idB, user_id: "tenantB", project_id: "default", name: "SC B1" });
+
+  await ImageDocument.create<ImageDocument>({ id: idA, user_id: "tenantA", project_id: "default", name: "SK A" });
+  await ImageDocument.create<ImageDocument>({ id: idB, user_id: "tenantB", project_id: "default", name: "SK B1" });
+
+  await JsScript.create<JsScript>({ id: idA, user_id: "tenantA", project_id: "default", name: "JS A" });
+  await JsScript.create<JsScript>({ id: idB, user_id: "tenantB", project_id: "default", name: "JS B1" });
+
+  await Application.create<Application>({
+    id: idA,
+    user_id: "tenantA",
+    project_id: "default",
+    name: "App A",
+    document: JSON.stringify(createEmptyDocument("App A"))
+  });
+  await Application.create<Application>({
+    id: idB,
+    user_id: "tenantB",
+    project_id: "default",
+    name: "App B1",
+    document: JSON.stringify(createEmptyDocument("App B1"))
+  });
+
+  // tenantA resolves its own documents by 12-hex short id in access, reads, and saves.
+  expect((await effectiveAccess("tenantA", "workflow", prefix))?.role).toBe("owner");
+  expect((await grantedAccess("tenantA", "workflow", prefix))?.role).toBe("owner");
+  expect((await effectiveAccess("tenantA", "storyboard", prefix))?.role).toBe("owner");
+  expect((await grantedAccess("tenantA", "storyboard", prefix))?.role).toBe("owner");
+
+  expect((await getWorkflow("tenantA", prefix))?.workflow.id).toBe(idA);
+  expect((await getStoryboard("tenantA", prefix))?.id).toBe(idA);
+  expect((await getTimeline("tenantA", prefix))?.id).toBe(idA);
+  expect((await getScript("tenantA", prefix))?.id).toBe(idA);
+  expect((await getImageDocument("tenantA", prefix))?.id).toBe(idA);
+  expect((await getJsScript("tenantA", prefix))?.id).toBe(idA);
+  expect((await getApplication("tenantA", prefix))?.id).toBe(idA);
+
+  const savedWf = await saveDocument({
+    kind: "workflow",
+    id: prefix,
+    userId: "tenantA",
+    body: { name: "WF A saved", graph: { nodes: [], edges: [] } }
+  });
+  expect(savedWf.row.id).toBe(idA);
+
+  const savedBoard = await saveDocument({
+    kind: "storyboard",
+    id: prefix,
+    userId: "tenantA",
+    body: { name: "SB A saved" }
+  });
+  expect(savedBoard.row.id).toBe(idA);
+
+  // Stranger gets null / 404 (not AmbiguousResourceIdError) even though tenantB has two colliding rows.
+  expect(await effectiveAccess("stranger", "workflow", prefix)).toBeNull();
+  expect(await grantedAccess("stranger", "workflow", prefix)).toBeNull();
+  expect(await effectiveAccess("stranger", "storyboard", prefix)).toBeNull();
+  expect(await getWorkflow("stranger", prefix)).toBeNull();
+  expect(await getStoryboard("stranger", prefix)).toBeNull();
+  await expect(
+    saveDocument({
+      kind: "storyboard",
+      id: prefix,
+      userId: "stranger",
+      body: { name: "Hijacked" }
+    })
+  ).rejects.toMatchObject({ status: 404 });
+
+  // Collaborator shared on tenantB's idB resolves idB by short id without colliding with idA or idC.
+  await WorkflowCollaborator.upsert({
+    workflowId: idB,
+    userId: "collab",
+    role: "editor",
+    invitedBy: "tenantB"
+  });
+  await DocumentCollaborator.upsert({
+    documentType: "storyboard",
+    documentId: idB,
+    userId: "collab",
+    role: "editor",
+    invitedBy: "tenantB"
+  });
+  expect((await effectiveAccess("collab", "workflow", prefix))?.role).toBe("editor");
+  expect((await effectiveAccess("collab", "storyboard", prefix))?.role).toBe("editor");
+  expect((await getWorkflow("collab", prefix))?.workflow.id).toBe(idB);
+  expect((await getStoryboard("collab", prefix))?.id).toBe(idB);
+
+  // removeDocument on Application removes only tenantA's row.
+  await removeDocument({ kind: "application", id: prefix, userId: "tenantA" });
+  expect(await Application.getExact<Application>(idA)).toBeNull();
+  expect(await Application.getExact<Application>(idB)).not.toBeNull();
 });

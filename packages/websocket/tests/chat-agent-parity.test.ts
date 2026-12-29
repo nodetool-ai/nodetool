@@ -358,7 +358,19 @@ describe("handleChatMessage: error handling", () => {
         model: "m"
       }
     });
-    await new Promise((r) => setTimeout(r, 150));
+    await vi.waitFor(
+      () => {
+        expect(
+          sentMsgs(ws).some(
+            (m) =>
+              m.type === "message" &&
+              m.role === "assistant" &&
+              (m.content as string)?.includes("error")
+          )
+        ).toBe(true);
+      },
+      { timeout: 10_000 }
+    );
 
     const msgs = sentMsgs(ws);
     expect(

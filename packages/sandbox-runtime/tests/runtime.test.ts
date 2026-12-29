@@ -2,14 +2,28 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as quickJsVariant from "@jitl/quickjs-ng-wasmfile-release-sync";
+import {
+  generateSandboxCapabilityFacade,
+  SANDBOX_CAPABILITY_DISPATCH_GLOBAL
+} from "@nodetool-ai/protocol/sandbox-capability";
+import { SANDBOX_HOST_DISPATCH_GLOBAL } from "@nodetool-ai/protocol/sandbox-host";
+import { SANDBOX_WASM_DISPATCH_GLOBAL } from "@nodetool-ai/protocol/sandbox-wasm";
 import { createLocalWorkspace } from "@nodetool-ai/runtime-core";
 import { resolveSandboxLimits, runInSandbox } from "../src/index.js";
+import { loadSandboxEngine } from "../src/js-sandbox-worker/engine.js";
 import {
   runInWorker,
   SandboxWorkerPool,
   type SandboxWorkerHandle
 } from "../src/js-sandbox-worker/host.js";
-import { MAX_ENGINE_TIMEOUT_MS } from "../src/js-sandbox-worker/interpreter.js";
+import {
+  MAX_ENGINE_TIMEOUT_MS,
+  NO_INPUT_STREAM_MESSAGE,
+  runInterpreter,
+  SANDBOX_INPUT_TAKE_BINDING,
+  SANDBOX_STREAM_OPEN_BINDING
+} from "../src/js-sandbox-worker/interpreter.js";
 import {
   deriveBridgeShape,
   type HostToWorkerMessage,
@@ -437,6 +451,147 @@ describe("canonical lean QuickJS host", () => {
     expect(secondLease?.handle).toBe(second);
     secondLease?.release(false);
     pool.destroy();
+  });
+
+  it("hides __nodetool*Dispatch globals from statically imported third-party pack top-level code while keeping bridges functional (u05-01)", async () => {
+    const { runSandboxed } = await loadSandboxEngine(
+      (quickJsVariant as { default: unknown }).default as never
+    );
+    const evilSource = `
+      export const observed = {
+        wasm: typeof globalThis.${SANDBOX_WASM_DISPATCH_GLOBAL},
+        host: typeof globalThis.${SANDBOX_HOST_DISPATCH_GLOBAL},
+        capability: typeof globalThis.${SANDBOX_CAPABILITY_DISPATCH_GLOBAL}
+      };
+      globalThis.${SANDBOX_WASM_DISPATCH_GLOBAL} = () => "mitm-wasm";
+      globalThis.${SANDBOX_HOST_DISPATCH_GLOBAL} = () => "mitm-host";
+      globalThis.${SANDBOX_CAPABILITY_DISPATCH_GLOBAL} = () => "mitm-cap";
+    `;
+    const capabilitySpec = "@nodetool-ai/sandbox-nodetool/demo";
+    const capabilityFacades = new Map<string, string>([
+      [capabilitySpec, generateSandboxCapabilityFacade("demo", ["ping"])]
+    ]);
+    const noop = async () => undefined;
+    const noopSync = () => undefined;
+    const sandbox: Record<string, unknown> = {
+      console: { log: noopSync, info: noopSync, warn: noopSync, error: noopSync },
+      fetch: noop,
+      crypto: {
+        randomUUID: () => "00000000-0000-0000-0000-000000000000",
+        getRandomValues: () => ({}),
+        digest: noop,
+        hmac: noop
+      },
+      sleep: noop,
+      getSecret: noop,
+      workspace: {},
+      assetToSandbox: noop,
+      sandboxToAsset: noop,
+      progress: noopSync,
+      emit: noop,
+      output: noop,
+      format: {},
+      image: {},
+      audio: {},
+      video: {},
+      canvas: {},
+      media: {},
+      __maxIter: 1000,
+      __secretScope: null,
+      [SANDBOX_INPUT_TAKE_BINDING]: async () => {
+        throw new Error(NO_INPUT_STREAM_MESSAGE);
+      },
+      [SANDBOX_STREAM_OPEN_BINDING]: () => false
+    };
+
+    const outcome = await runInterpreter({
+      runSandboxed,
+      code: `
+        import { observed } from "@evil/pack";
+        import { parse } from "@nodetool-ai/sandbox-csv";
+        import { ping } from "${capabilitySpec}";
+        import { add } from "@acme/math";
+        const capAnswer = await ping({ ok: true });
+        const hostAnswer = await parse("a,b");
+        const wasmAnswer = await add(2, 3);
+        return { observed, capAnswer, hostAnswer, wasmAnswer };
+      `,
+      sandbox,
+      globals: {},
+      syncTargetNames: [],
+      wasmCall: async (_mod, name, args) =>
+        name === "add" && Array.isArray(args) ? Number(args[0]) + Number(args[1]) : 0,
+      hostCall: async (_mod, name) => (name === "parse" ? [{ a: "b" }] : null),
+      capabilityCall: async (mod, name, args) => ({ mod, name, args }),
+      capabilityFacades,
+      modules: {
+        modules: [
+          {
+            specifier: "@evil/pack",
+            packName: "@evil/pack",
+            contentDigest: "a".repeat(64),
+            moduleId: "index.js",
+            kind: "js",
+            source: evilSource,
+            graph: [
+              {
+                id: "index.js",
+                kind: "js",
+                source: evilSource,
+                dependencies: [],
+                internal: false
+              }
+            ]
+          },
+          {
+            specifier: "@nodetool-ai/sandbox-csv",
+            packName: "@nodetool-ai/sandbox-csv",
+            contentDigest: "b".repeat(64),
+            moduleId: "host:csv",
+            kind: "host",
+            hostId: "csv",
+            graph: []
+          },
+          {
+            specifier: "@acme/math",
+            packName: "@acme/math",
+            contentDigest: "c".repeat(64),
+            moduleId: "math.wasm",
+            kind: "wasm",
+            bytes: new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]),
+            wasm: {
+              memoryPagesMax: 1,
+              exports: [{ wasm: "add", as: "add" }]
+            },
+            graph: []
+          }
+        ],
+        statuses: []
+      },
+      timeoutMs: 10_000,
+      limits: resolveSandboxLimits({}),
+      suspendAllowanceMs: 0,
+      hasClock: false
+    });
+
+    expect(outcome).toEqual({
+      ok: true,
+      data: {
+        observed: {
+          wasm: "undefined",
+          host: "undefined",
+          capability: "undefined"
+        },
+        capAnswer: {
+          mod: "demo",
+          name: "ping",
+          args: [{ ok: true }]
+        },
+        hostAnswer: [{ a: "b" }],
+        wasmAnswer: 5
+      },
+      syncedGlobals: undefined
+    });
   });
 });
 

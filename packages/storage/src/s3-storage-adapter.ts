@@ -367,10 +367,9 @@ export class S3StorageAdapter implements StorageAdapter {
         return { entries: [], commonPrefixes: [] };
       }
     }
-    // Always end the prefix with `/` when hierarchical, so S3 lists children
-    // not the directory marker itself. When listing the adapter's root with a
-    // configured prefix, include the trailing `/` even in flat mode so sibling
-    // prefixes do not leak into this adapter's root.
+    // Always end a non-empty prefix with `/` (both flat and hierarchical), so
+    // S3 lists children of that directory boundary and sibling prefixes (such
+    // as `dir2/` when listing `dir`) or a directory marker cannot leak.
     let s3Prefix = "";
     if (normalizedPrefix) {
       s3Prefix = joinStorageKey(this.prefix ?? undefined, normalizedPrefix);
@@ -378,7 +377,7 @@ export class S3StorageAdapter implements StorageAdapter {
       s3Prefix = `${this.prefix}/`;
     }
     const s3PrefixWithSlash =
-      delimiter && s3Prefix && !s3Prefix.endsWith("/")
+      s3Prefix && !s3Prefix.endsWith("/")
         ? `${s3Prefix}/`
         : s3Prefix;
 

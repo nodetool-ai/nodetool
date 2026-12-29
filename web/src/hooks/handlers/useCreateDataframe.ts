@@ -52,7 +52,7 @@ export const useCreateDataframe = (
           acc.push(file);
         }
         return acc;
-      }, [] as File[]);
+      }, []);
     },
     [createNode, addNode, getMetadata]
   );

@@ -26,11 +26,13 @@ struct CliArgs {
     std::string payloadFile;
     std::vector<std::string> kinds;
     std::string id;
+    std::string expectedInstanceId;
+    std::int64_t expectedPid = 0;
     int count = 0;  // watch: events to print before the exit, 0 for no limit
     int seconds = 0;  // watch: time to run, 0 for no limit
 };
 
-Result<CliArgs> parseCli(std::span<const std::string> args, bool takesMethod) {
+Result<CliArgs> parseCli(std::span<const std::string> args, bool takesMethod, bool allowStopExpectations = false) {
     CliArgs out;
     out.connect.appName = "nodetool-daemon-cli";
     out.connect.startOnDemand = false;
@@ -53,6 +55,17 @@ Result<CliArgs> parseCli(std::span<const std::string> args, bool takesMethod) {
         else if (flag == "--payload-file") out.payloadFile = value;
         else if (flag == "--kind") out.kinds.push_back(value);
         else if (flag == "--id") out.id = value;
+        else if (allowStopExpectations && flag == "--expected-instance-id") {
+            if (value.empty()) return Error{Errc::Invalid, "--expected-instance-id must not be empty", {}};
+            out.expectedInstanceId = value;
+        } else if (allowStopExpectations && flag == "--expected-pid") {
+            std::int64_t pid = 0;
+            const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), pid);
+            if (ec != std::errc() || end != value.data() + value.size() || pid <= 0) {
+                return Error{Errc::Invalid, "--expected-pid needs a positive integer, not " + value, {}};
+            }
+            out.expectedPid = pid;
+        }
         else if (flag == "--count" || flag == "--seconds") {
             int number = 0;
             const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), number);
@@ -130,9 +143,12 @@ int runStatus(std::span<const std::string> args) {
 }
 
 int runStop(std::span<const std::string> args) {
-    auto parsed = parseCli(args, false);
+    auto parsed = parseCli(args, false, true);
     if (!parsed) return fail(parsed.error());
-    return callAndPrint(parsed.value(), "daemon.stop", false);
+    CliArgs cli = std::move(parsed).value();
+    if (!cli.expectedInstanceId.empty()) cli.params["expectedInstanceId"] = cli.expectedInstanceId;
+    if (cli.expectedPid > 0) cli.params["expectedPid"] = cli.expectedPid;
+    return callAndPrint(cli, "daemon.stop", false);
 }
 
 int runWatch(std::span<const std::string> args) {

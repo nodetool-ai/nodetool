@@ -155,6 +155,25 @@ describe("actor input URL screening", () => {
       assertActorInputUrlsArePublic({ query: "coffee shops in Amsterdam" })
     ).not.toThrow();
   });
+
+  it.each([
+    "http:127.0.0.1/",
+    "http:/169.254.169.254/latest/meta-data",
+    "http:\\\\localhost:7777/",
+    "ht\ttp://127.0.0.1/",
+    " HTTP:/10.0.0.5/ "
+  ])("refuses %j, which a WHATWG parser reads as a private http URL", (url) => {
+    expect(() => assertActorInputUrlsArePublic({ nested: [url] })).toThrow(
+      ApifyError
+    );
+  });
+
+  it.each(["note: see http later", "http: coffee", "mailto:a@b.c", "12:30"])(
+    "does not mistake the text %j for a URL",
+    (text) => {
+      expect(() => assertActorInputUrlsArePublic({ query: text })).not.toThrow();
+    }
+  );
 });
 
 describe("budget", () => {

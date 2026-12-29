@@ -40,10 +40,9 @@ Camera and look presets share the three-preset limit.
 |---|---|
 | Shot editor in a storyboard | The **Movement** field takes your own words or opens the camera preset picker. See [Edit a shot](storyboard-editor.md#edit-a-shot) |
 | Storyboard looks | Open **Change Style** and choose a **Board look** to apply a look to every shot. In the shot editor, **Choose look** overrides it for one shot. An empty selection inherits the board look |
-| Effects gallery | Open it from **+ New**, or from an effects studio on the start page. A studio shows only its own effects until you choose **Show all effects** |
+| Effects gallery | Open it from **+ New** |
 | Create | Open **Image**, **Video** or **Read aloud** from **+ New**. In image and video modes the preset chip opens the picker. The chip turns into a warning when the model has no wording tuned for the preset |
 | Chat composer | The same **Presets** picker, with **Camera**, **Look** and **Effect** filters. Choose Retake, attach a video and pick a restyle |
-| Studios | The **Studios** section of the start page opens one of the surfaces above with presets already chosen, such as **Cinematic shot** or **Talking head** |
 
 A card plays a short preview loop when you hover it or focus it with the keyboard. The loop stays still if your system asks for reduced motion.
 
@@ -67,7 +66,7 @@ A finished Lipsync studio run also offers **Open as workflow**. It opens a workf
 
 ## Lipsync studio
 
-Open **+ New → Lipsync**, or choose **Talking head** under studios on the start page.
+Open **+ New → Lipsync**.
 
 1. Upload a picture, or choose an entity with a saved reference image.
 2. Enter a line, then choose a speech model and voice.

@@ -32,6 +32,7 @@ on:
       - "scripts/release/native-service-notices.mjs"
       - "scripts/release/stage-native-service.mjs"
       - "scripts/release/smoke-native-service-package.mjs"
+      - "packages/native-services/**"
       - "packages/native-runtime/**"
       - "packages/service-runtime/package.json"
       - "packages/service-runtime/index.js"

@@ -7,7 +7,10 @@ vi.mock("../../src/generation-receipt.js", () => ({
   recordGenerationReceipt: vi.fn(),
   recordGenerationReceiptAsync: vi.fn(async () => {})
 }));
-vi.mock("../../src/providers/safe-url.js", () => ({ safeFetch: vi.fn() }));
+vi.mock("../../src/providers/safe-url.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/providers/safe-url.js")>()),
+  safeFetch: vi.fn()
+}));
 
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
 const API = "https://pixeldojo.ai/api/v1";
