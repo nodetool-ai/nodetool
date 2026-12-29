@@ -38,6 +38,12 @@ import {
 import { AUDIO_RUN_KEY, resolveAudioRun, supportsPlatform } from "@nodetool-ai/protocol";
 import { createContext } from "./host/context.mjs";
 import { outputValue } from "./host/output.mjs";
+import {
+  connectPythonBridgeForGraph,
+  describePythonMeta,
+  resolvedPythonTypeEntry,
+  resolvePythonNodeExecutor
+} from "./host/python.mjs";
 import { compileRealtime, gpuCatalogJson } from "./realtime-compiler.mjs";
 import { fromJson, fromReply, fromWire, toJson, toWire, wireReply } from "./values.mjs";
 // `{ nodeType: [{ spec, name, reason, note }] }`: the unavailable exports of
@@ -74,6 +80,7 @@ const NEVER_ABORTED = {
 // the TypeScript runner builds one per job. begin() replaces it.
 const newContext = (jobId, workflowId) => createContext(jobId, workflowId);
 let context = newContext("job", "wf");
+let pythonBridge = null;
 
 const contexts = new Map();
 const instances = new Map();
@@ -310,6 +317,7 @@ globalThis.__nodetool = {
     resetProcessEnvironment();
     context._models?.close();
     context = newContext(jobId, workflowId);
+    pythonBridge = null;
     // Only this run's explicit host grant reaches the virtual environment.
     for (const [key, value] of Object.entries(context.environment)) {
       if (typeof value !== "string") throw new TypeError(`Context environment ${key} must be a string`);
@@ -318,6 +326,59 @@ globalThis.__nodetool = {
     contexts.clear(); contexts.set(0, context);
     instances.clear();
     generators.clear();
+  },
+
+  /**
+   * Connects the native Python bridge when the graph contains a node not
+   * resolved by the TS registry, starts the v4 job boundary, and returns any
+   * dynamic Python node type entries for `GuestCatalog::resolve()`.
+   */
+  prepareRun(graphJson) {
+    return settle((async () => {
+      const graph = fromJson(graphJson);
+      const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
+      const isTsType = (type) =>
+        classes.has(type) ||
+        lazyNodes?.pendingModule(type) !== undefined ||
+        type === "nodetool.output.Output" ||
+        type === "nodetool.realtime.SlotWrite";
+      pythonBridge = await connectPythonBridgeForGraph(nodes, isTsType);
+      if (!pythonBridge) return {};
+      if (pythonBridge.supportsJobLifecycle()) {
+        await pythonBridge.jobStart({
+          jobId: context.jobId,
+          workflowId: context.workflowId,
+          userId: context.userId
+        });
+      }
+      const resolved = {};
+      for (const meta of pythonBridge.getNodeMetadata()) {
+        if (typeof meta?.node_type === "string" && meta.node_type) {
+          resolved[meta.node_type] = resolvedPythonTypeEntry(meta);
+        }
+      }
+      return resolved;
+    })());
+  },
+
+  /** Closes any active Python streams and the v4 Python job boundary for the finished run. */
+  finishRun(reason) {
+    return settle((async () => {
+      const bridge = pythonBridge;
+      pythonBridge = null;
+      if (bridge) {
+        await bridge.closeActiveStreams();
+        if (bridge.supportsJobLifecycle()) {
+          await bridge.jobEnd({
+            jobId: context.jobId,
+            workflowId: context.workflowId,
+            userId: context.userId,
+            reason: typeof reason === "string" && reason ? reason : "completed"
+          });
+        }
+      }
+      return null;
+    })());
   },
 
   /** Promise of json `{[nodeType]: resolved}`; the resolver's closures are dropped. */
@@ -343,7 +404,12 @@ globalThis.__nodetool = {
     const node = fromJson(nodeJson);
     const cls = classes.get(node.type);
     if (!cls && lazyNodes?.pendingModule(node.type)) return JSON.stringify(lazyNodes.snapshot.flags[node.type] ?? null);
-    return cls ? JSON.stringify(describe(cls, node)) : "null";
+    if (cls) return JSON.stringify(describe(cls, node));
+    if (pythonBridge?.hasNodeType(node.type)) {
+      const meta = pythonBridge.getNodeMetadata().find((m) => m?.node_type === node.type);
+      return JSON.stringify(describePythonMeta(meta));
+    }
+    return "null";
   },
 
   /**
@@ -382,7 +448,20 @@ globalThis.__nodetool = {
   create(nodeJson) {
     const node = fromJson(nodeJson);
     const cls = classes.get(node.type);
-    if (!cls) throw new Error(`Unknown node type: ${node.type}`);
+    if (!cls) {
+      const executor = resolvePythonNodeExecutor(pythonBridge, node, {
+        prepareInputs: (inputs) => applyDynamicSlotTypes(node, inputs)
+      });
+      if (!executor) throw new Error(`Unknown node type: ${node.type}`);
+      const id = nextId++;
+      instances.set(id, {
+        instance: null,
+        node,
+        context: contexts.get(node.__context_id ?? 0) ?? context,
+        executor
+      });
+      return id;
+    }
     const properties = node.properties ?? {};
     const instance = new cls(
       node.dynamic_inputs ? { _dynamic_inputs: node.dynamic_inputs, ...properties } : properties
@@ -429,7 +508,11 @@ globalThis.__nodetool = {
   /** Drops a node instance or an unfinished generator. */
   release(id) {
     instances.delete(id);
+    const iterator = generators.get(id);
     generators.delete(id);
+    if (iterator && typeof iterator.return === "function") {
+      void Promise.resolve(iterator.return()).catch(() => {});
+    }
   },
 
   /** `initialize` | `preProcess` | `finalize` | `process`. */

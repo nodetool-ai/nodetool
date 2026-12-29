@@ -56,6 +56,7 @@
 #include "nodetool/host_lanes.h"
 #include "nodetool/module_runtime.h"
 #include "nodetool/provider_bridge.h"
+#include "nodetool/python_bridge.h"
 #ifdef NODETOOL_GRAPH_RUNNER_REALTIME
 #include "nodetool/realtime/live_bench.h"
 #include "nodetool/realtime/offline.h"
@@ -151,6 +152,7 @@ int usage(const char* message) {
                "      [--media-encoder <name>]...\n"
                "      [--package-assets <dir>] [--package-media-cache-dir <dir>]\n"
                "      [--fake-providers] [--host-threads <n>]\n"
+               "      [--python-worker-url <url>] [--python-worker-token <token>] [--python-worker-cmd <cmd>]\n"
                "      [--no-gpu] [--gpu-readback-intermediate] [--exit-on-stdin-close]\n"
                "  nodetool-graph-runner compile --bundle <guest.js> --out <guest.bin>\n");
   return 2;
@@ -1244,8 +1246,12 @@ int main(int argc, char** argv) {
   // child processes.
   const std::string envSidecarUrl = envVar("NODETOOL_SIDECAR_URL");
   const std::string envSidecarToken = envVar("NODETOOL_SIDECAR_TOKEN");
+  const std::string envPythonWorkerUrl = envVar("NODETOOL_WORKER_URL");
+  const std::string envPythonWorkerToken = envVar("NODETOOL_WORKER_TOKEN");
+  const std::string envPythonBridgeCmd = envVar("NODETOOL_PYTHON_BRIDGE_CMD");
   unsetEnvVar("NODETOOL_SIDECAR_TOKEN");
   unsetEnvVar("NODETOOL_SIDECAR_URL");
+  unsetEnvVar("NODETOOL_WORKER_TOKEN");
 
   std::vector<std::string> cliArgs;
 #if defined(_WIN32)
@@ -1756,6 +1762,27 @@ int main(int argc, char** argv) {
     }
   }
 
+  std::function<void()> shutdownPythonBridge;
+  if (!host.fakeProviders && !benchLoad) {
+    gr::PythonBridgeOptions pyOpts;
+    if (flags.count("python-worker-url")) {
+      pyOpts.wsUrl = flags["python-worker-url"];
+    } else if (!envPythonWorkerUrl.empty()) {
+      pyOpts.wsUrl = envPythonWorkerUrl;
+    }
+    if (flags.count("python-worker-token")) {
+      pyOpts.workerToken = flags["python-worker-token"];
+    } else if (!envPythonWorkerToken.empty()) {
+      pyOpts.workerToken = envPythonWorkerToken;
+    }
+    if (flags.count("python-worker-cmd")) {
+      pyOpts.command = flags["python-worker-cmd"];
+    } else if (!envPythonBridgeCmd.empty()) {
+      pyOpts.command = envPythonBridgeCmd;
+    }
+    (void)gr::installPythonBridge(host, std::move(pyOpts), &shutdownPythonBridge);
+  }
+
   if (flags.count("host-threads")) {
     long threads = -1;
     try {
@@ -1835,6 +1862,7 @@ int main(int argc, char** argv) {
   // destroying `runner` so no callback can reference a destroyed GraphRunner.
   monitor.stop();
   auto shutdownProcessResources = [&]() -> gr::HostShutdownStatus {
+    if (shutdownPythonBridge) shutdownPythonBridge();
 #ifdef NODETOOL_GRAPH_RUNNER_SIDECAR
     if (sidecar) sidecar->shutdown();
 #endif

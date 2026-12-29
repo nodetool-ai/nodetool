@@ -59,6 +59,7 @@ export { getCostReconciler, registerCostReconciler } from "guest-real:@nodetool-
 export { registerWebhookWait } from "guest-real:@nodetool-ai/runtime/providers/kie-webhook-registry.js";
 export { GuestContext as ProcessingContext, MemoryCache } from "./context.mjs";
 export { fetchExternalMedia, safeFetch } from "./media-fetch.mjs";
+export { connectPythonBridgeForGraph, resolvePythonNodeExecutor } from "./python.mjs";
 
 /**
  * As loadMediaRefBytes in @nodetool-ai/runtime. `file:` URIs and absolute
