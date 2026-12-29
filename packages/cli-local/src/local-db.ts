@@ -4,15 +4,24 @@
  * commands) without pulling in the heavy deploy stack.
  */
 
+import { randomBytes } from "node:crypto";
 import {
   MigrationRunner,
+  ModelObserver,
   SQLiteMigrationAdapter,
   closeDb,
+  consumeCommittedDaemonTxEvent,
+  enqueueDaemonTxEvent,
   getRawDb,
   initDaemonDb,
   initDb,
+  isDaemonDb,
+  modelChangeToDaemonWriteEvent,
   runGuardedSqliteMigration,
-  type CloseableSqliteHandle
+  type CloseableSqliteHandle,
+  type DBModel,
+  type ModelChangeEvent,
+  type ModelChangeMeta
 } from "@nodetool-ai/models";
 import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
 import { getDefaultDbPath } from "@nodetool-ai/config";
@@ -28,7 +37,11 @@ import {
 import {
   DaemonCapability,
   DaemonClient,
-  hasDaemonBinaryOrThrow
+  hasDaemonBinaryOrThrow,
+  type SqlBatchOptions,
+  type SqlBatchResult,
+  type SqlStatement,
+  type WriteEvent
 } from "@nodetool-ai/daemon-client";
 import { shouldUseDaemonForLocalDb as shouldUseDaemonForLocalDbPolicy } from "@nodetool-ai/native-services/backend-selection";
 import { hasErrnoCode, isCallable } from "./predicates.js";
@@ -63,6 +76,7 @@ let ready: Promise<void> | null = null;
 let heldWriterLock: WriterLockHandle | null = null;
 let lostWriterLockControl: WriterLockLossControl | null = null;
 let activeDaemonClient: DaemonClient | null = null;
+let activeDaemonModelFlushBridge: LocalDaemonModelFlushBridge | null = null;
 let localDbOpened = false;
 let localWriterLockLost = false;
 let activeMigrationAbort: AbortController | null = null;
@@ -74,9 +88,304 @@ let pendingSetup: PendingLocalSetup | null = null;
 let forceTerminateRequested = false;
 let setupGeneration = 0;
 
+export type LocalDaemonSqlBatchCallParams = {
+  readonly statements: readonly SqlStatement[];
+  readonly events: readonly WriteEvent[];
+};
+
+/** Minimal `DaemonClient` subset needed to publish `ModelObserver` `WriteEvent`s. */
+export interface LocalDaemonEventFlushClient {
+  sqlBatch?(
+    statements: readonly SqlStatement[],
+    options?: SqlBatchOptions
+  ): Promise<SqlBatchResult>;
+  call?(
+    method: string,
+    params?: LocalDaemonSqlBatchCallParams
+  ): Promise<{ result: unknown; payload?: Uint8Array }>;
+}
+
+export interface LocalDaemonModelFlushBridgeOptions {
+  /** Only flush while `isDaemonDb()` is true. Defaults to `true`. */
+  readonly requireDaemonDb?: boolean;
+  /** Maximum publication attempts per batch before failing (default `3`). */
+  readonly maxAttempts?: number;
+  /** Base delay in ms between retry attempts (default `25`, `0` for immediate). */
+  readonly retryDelayMs?: number;
+  /** Optional error callback for async flush failures. */
+  readonly onError?: (error: Error) => void;
+}
+
+export interface LocalDaemonModelFlushBridge {
+  /** Unsubscribe from `ModelObserver` and cancel any pending flush. */
+  stop(): void;
+  /** Drain all currently queued and in-flight events immediately. */
+  flush(): Promise<void>;
+}
+
+const DEFAULT_DAEMON_EVENT_MAX_ATTEMPTS = 3;
+const DEFAULT_DAEMON_EVENT_RETRY_DELAY_MS = 25;
+
+interface QueuedDaemonEventBatch {
+  readonly mutationId: string;
+  readonly events: readonly WriteEvent[];
+  attempts: number;
+}
+
+async function publishWriteEventsToDaemon(
+  client: LocalDaemonEventFlushClient,
+  events: readonly WriteEvent[]
+): Promise<void> {
+  if (events.length === 0) {
+    return;
+  }
+  if (client.sqlBatch) {
+    await client.sqlBatch([], { events });
+    return;
+  }
+  if (client.call) {
+    await client.call("sql.batch", { statements: [], events: [...events] });
+  }
+}
+
+/**
+ * Subscribe to `ModelObserver` and forward local CLI/MCP model writes to
+ * `nodetool-daemon`:
+ * - Inside a daemon SQL transaction (`withTransaction`), queues the event onto
+ *   the active transaction lease so `sql.tx.commit` publishes it atomically.
+ * - Outside a transaction (or standalone writes), coalesces notifications in a
+ *   microtask and publishes them via `sql.batch([], { events })`, skipping
+ *   events already committed on `sql.tx.commit`.
+ * - Failed batches stay at the head of the queue until publication succeeds or
+ *   the bounded retry policy is exhausted, preserving FIFO order and surfacing
+ *   terminal failures through `flush()` and error logging.
+ */
+export function startLocalDaemonModelFlushBridge(
+  client: LocalDaemonEventFlushClient,
+  options: LocalDaemonModelFlushBridgeOptions = {}
+): LocalDaemonModelFlushBridge {
+  const requireDaemon = options.requireDaemonDb ?? true;
+  const maxAttempts = Math.max(
+    1,
+    Math.trunc(options.maxAttempts ?? DEFAULT_DAEMON_EVENT_MAX_ATTEMPTS)
+  );
+  const retryDelayMs = Math.max(
+    0,
+    options.retryDelayMs ?? DEFAULT_DAEMON_EVENT_RETRY_DELAY_MS
+  );
+  const onError =
+    options.onError ??
+    ((error: Error) => {
+      process.stderr.write(
+        `Failed to publish local daemon model events: ${error.message}\n`
+      );
+    });
+
+  let stopped = false;
+  let pendingEvents: WriteEvent[] = [];
+  const queuedBatches: QueuedDaemonEventBatch[] = [];
+  let scheduled = false;
+  let drainPromise: Promise<void> | null = null;
+  let lastError: Error | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let wakeRetryWait: (() => void) | null = null;
+
+  const sealPendingEvents = (): void => {
+    if (pendingEvents.length === 0) {
+      return;
+    }
+    queuedBatches.push({
+      mutationId: randomBytes(16).toString("hex"),
+      events: pendingEvents,
+      attempts: 0
+    });
+    pendingEvents = [];
+  };
+
+  const waitRetryDelay = (ms: number): Promise<void> => {
+    if (ms <= 0 || stopped) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = (): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (retryTimer !== null) {
+          clearTimeout(retryTimer);
+          retryTimer = null;
+        }
+        if (wakeRetryWait === finish) {
+          wakeRetryWait = null;
+        }
+        resolve();
+      };
+      wakeRetryWait = finish;
+      retryTimer = setTimeout(finish, ms);
+      retryTimer.unref?.();
+    });
+  };
+
+  const runDrainLoop = async (): Promise<void> => {
+    while (!stopped) {
+      sealPendingEvents();
+      const batch = queuedBatches[0];
+      if (!batch) {
+        return;
+      }
+      batch.attempts += 1;
+      try {
+        await publishWriteEventsToDaemon(client, batch.events);
+        queuedBatches.shift();
+      } catch (rawError) {
+        const error =
+          rawError instanceof Error ? rawError : new Error(String(rawError));
+        if (stopped) {
+          lastError = error;
+          onError(error);
+          return;
+        }
+        if (batch.attempts < maxAttempts) {
+          const delay = retryDelayMs * Math.pow(2, batch.attempts - 1);
+          await waitRetryDelay(delay);
+          continue;
+        }
+        queuedBatches.shift();
+        lastError = error;
+        onError(error);
+        throw error;
+      }
+    }
+  };
+
+  const startDrain = (): Promise<void> => {
+    scheduled = false;
+    sealPendingEvents();
+    if (drainPromise !== null) {
+      return drainPromise;
+    }
+    if (stopped || queuedBatches.length === 0) {
+      return Promise.resolve();
+    }
+    const run = runDrainLoop().finally(() => {
+      if (drainPromise === run) {
+        drainPromise = null;
+      }
+      if (
+        !stopped &&
+        (pendingEvents.length > 0 || queuedBatches.length > 0) &&
+        !scheduled
+      ) {
+        scheduled = true;
+        queueMicrotask(() => {
+          void startDrain().catch(() => undefined);
+        });
+      }
+    });
+    drainPromise = run;
+    return run;
+  };
+
+  const onModelChange = (
+    instance: DBModel,
+    event: ModelChangeEvent,
+    meta?: ModelChangeMeta
+  ): void => {
+    if (stopped) {
+      return;
+    }
+    if (requireDaemon && !isDaemonDb()) {
+      return;
+    }
+    const writeEvent = modelChangeToDaemonWriteEvent(instance, event, meta);
+    if (!writeEvent) {
+      return;
+    }
+    if (enqueueDaemonTxEvent(writeEvent)) {
+      return;
+    }
+    if (consumeCommittedDaemonTxEvent(writeEvent)) {
+      return;
+    }
+    pendingEvents.push(writeEvent);
+    if (!scheduled) {
+      scheduled = true;
+      queueMicrotask(() => {
+        void startDrain().catch(() => undefined);
+      });
+    }
+  };
+
+  ModelObserver.subscribe(onModelChange);
+
+  return {
+    stop(): void {
+      if (stopped) {
+        return;
+      }
+      stopped = true;
+      pendingEvents = [];
+      queuedBatches.length = 0;
+      scheduled = false;
+      if (wakeRetryWait) {
+        wakeRetryWait();
+      }
+      ModelObserver.unsubscribe(onModelChange);
+    },
+    async flush(): Promise<void> {
+      let firstError: Error | null = lastError;
+      lastError = null;
+      while (!stopped) {
+        sealPendingEvents();
+        if (drainPromise === null && queuedBatches.length === 0) {
+          break;
+        }
+        if (wakeRetryWait) {
+          wakeRetryWait();
+        }
+        try {
+          await startDrain();
+        } catch (rawError) {
+          const error =
+            rawError instanceof Error ? rawError : new Error(String(rawError));
+          if (firstError === null) {
+            firstError = error;
+          }
+          if (lastError === error) {
+            lastError = null;
+          }
+        }
+      }
+      if (lastError !== null) {
+        if (firstError === null) {
+          firstError = lastError;
+        }
+        lastError = null;
+      }
+      if (firstError !== null) {
+        throw firstError;
+      }
+    }
+  };
+}
+
 /** Active `DaemonClient` when `setupLocalDb()` connected to `nodetool-daemon`, else `null`. */
 export function getActiveDaemonClient(): DaemonClient | null {
   return activeDaemonClient;
+}
+
+/** Active `ModelObserver` -> daemon `WriteEvent` flush bridge when using `nodetool-daemon`, else `null`. */
+export function getActiveDaemonModelFlushBridge(): LocalDaemonModelFlushBridge | null {
+  return activeDaemonModelFlushBridge;
+}
+
+/** Flush any queued daemon `WriteEvent`s emitted by local `DBModel` mutations. */
+export async function flushLocalDaemonModelEvents(): Promise<void> {
+  if (activeDaemonModelFlushBridge) {
+    await activeDaemonModelFlushBridge.flush();
+  }
 }
 
 /** Whether the active local database connection is backed by `nodetool-daemon`. */
@@ -162,6 +471,7 @@ async function teardownLocalDb(options: {
     if (
       !localDbOpened &&
       !activeDaemonClient &&
+      !activeDaemonModelFlushBridge &&
       !heldWriterLock &&
       !lostWriterLockControl &&
       !hasPendingSetupToJoin
@@ -180,6 +490,19 @@ async function teardownLocalDb(options: {
 
     dbOpenReady = null;
     ready = null;
+
+    const flushBridge = activeDaemonModelFlushBridge;
+    activeDaemonModelFlushBridge = null;
+    let flushError: Error | null = null;
+    if (flushBridge) {
+      try {
+        await flushBridge.flush();
+      } catch (error) {
+        flushError = error instanceof Error ? error : new Error(String(error));
+      } finally {
+        flushBridge.stop();
+      }
+    }
 
     if (localDbOpened) {
       // A1R8-1: Keep `localDbOpened = true` and block `writer.lock` helper
@@ -232,6 +555,9 @@ async function teardownLocalDb(options: {
       }
     }
     activeOnUnexpectedLockLossExit = null;
+    if (flushError !== null && !options.fromSetupFailure && !options.forceTerminate) {
+      throw flushError;
+    }
   })();
 
   const tracked = run.finally(() => {
@@ -291,6 +617,7 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
     (heldWriterLock !== null ||
       lostWriterLockControl !== null ||
       activeDaemonClient !== null ||
+      activeDaemonModelFlushBridge !== null ||
       localDbOpened ||
       pendingSetup !== null)
   ) {
@@ -348,6 +675,13 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
             }
             activeDaemonClient = client;
             initDaemonDb(client, { ownsClient: true });
+            activeDaemonModelFlushBridge = startLocalDaemonModelFlushBridge(client, {
+              onError: (error) => {
+                process.stderr.write(
+                  `Failed to publish local daemon model events: ${error.message}\n`
+                );
+              }
+            });
             localDbOpened = true;
             registerExitCleanup();
             return;

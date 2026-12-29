@@ -19,6 +19,7 @@ import {
 
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
+import { documentsLiveRouter } from "./documents-live.js";
 
 export const documentsRouter = router({
   index: protectedProcedure
@@ -30,5 +31,6 @@ export const documentsRouter = router({
       // Personal first, as the projects router does before its reads.
       await Project.preparePersonal(ctx.userId);
       return listDocumentIndex(ctx.userId, input.projectId);
-    })
+    }),
+  live: documentsLiveRouter
 });

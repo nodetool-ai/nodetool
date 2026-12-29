@@ -128,13 +128,18 @@ export function useClipDrag({
   longPress,
   sourceDurationMs
 }: UseClipDragOptions): ClipDragHandlers {
-  const moveClip = useTimelineStore((s) => s.moveClip);
-  const moveSelectedClips = useTimelineStore((s) => s.moveSelectedClips);
-  const resolveDrop = useTimelineStore((s) => s.resolveDrop);
+  const updateClipDragPreview = useTimelineStore(
+    (s) => s.updateClipDragPreview
+  );
+  const commitClipDragPreview = useTimelineStore(
+    (s) => s.commitClipDragPreview
+  );
+  const cancelClipDragPreview = useTimelineStore(
+    (s) => s.cancelClipDragPreview
+  );
   const splitClipAtTime = useTimelineStore((s) => s.splitClipAtTime);
   const patchClip = useTimelineStore((s) => s.patchClip);
   const slideClip = useTimelineStore((s) => s.slideClip);
-  const addClips = useTimelineStore((s) => s.addClips);
 
   // Undo batching: the gesture mutates the store on every pointermove. begin()
   // on pointerdown, mark() after each mutation (pauses history once the
@@ -314,14 +319,11 @@ export function useClipDrag({
       // element and abort the gesture. Window listeners survive remounts.
       const pointerId = e.pointerId;
       const dragStartY = e.clientY;
+      const dragStartTrackId = clip.trackId;
       dragStartXRef.current = e.clientX;
       dragStartMsRef.current = clip.startMs;
       isDraggingRef.current = false;
       longPress.start(e);
-      // The newest undo entry before the gesture. A newer one at the end is
-      // the pre-drag checkpoint the first effective move recorded.
-      const pastAtStart = storeApi.temporal.getState().pastStates;
-      const lastPastAtStart = pastAtStart[pastAtStart.length - 1];
       history.begin();
 
       // The scroll container, for edge auto-scroll. Its rect and scroll
@@ -389,7 +391,7 @@ export function useClipDrag({
             break;
           }
         }
-        if (foundLaneId && foundLaneId !== freshClip.trackId) {
+        if (foundLaneId && foundLaneId !== dragStartTrackId) {
           const targetTrack = state.tracks.find((t) => t.id === foundLaneId);
           if (
             targetTrack &&
@@ -404,8 +406,13 @@ export function useClipDrag({
       };
 
       // The Alt-drag copies: the clips that will move, their group children
-      // and, under linked selection, their linked partners, cloned in place.
-      const leaveCopiesBehind = (state: ReturnType<typeof useTimelineStore.getState>) => {
+      // and, under linked selection, their linked partners, cloned in place
+      // and held in the transient preview until pointer-up commits them.
+      let pendingCopies: TimelineClip[] | undefined;
+      let lastDeltaMs = 0;
+      const createCopies = (
+        state: ReturnType<typeof useTimelineStore.getState>
+      ): TimelineClip[] => {
         const selection = useTimelineUIStore.getState().selectedClipIds;
         const ids = new Set(
           selection.has(clipId) && selection.size > 1 ? selection : [clipId]
@@ -425,12 +432,12 @@ export function useClipDrag({
             if (c.linkId !== undefined && links.has(c.linkId)) ids.add(c.id);
           }
         }
-        addClips(cloneClips(state.clips.filter((c) => ids.has(c.id))));
+        return cloneClips(state.clips.filter((c) => ids.has(c.id)));
       };
 
-      // Apply the move for the latest known pointer position. Called from
-      // pointermove and again from the auto-scroll loop after each scroll
-      // step, so the clip tracks the pointer while the lanes slide under it.
+      // Update the transient drag preview for the latest known pointer
+      // position. Nothing is written to the live session or undo stack until
+      // pointer-up commits a single atomic move + drop-resolution op.
       const applyMove = () => {
         const state = useTimelineStore.getState();
         const freshClip = findClipById(state.clips, clipId);
@@ -463,7 +470,7 @@ export function useClipDrag({
         isDraggingRef.current = true;
         if (duplicating && !duplicated) {
           duplicated = true;
-          leaveCopiesBehind(state);
+          pendingCopies = createCopies(state);
         }
 
         const rawStartMs = Math.max(
@@ -480,38 +487,22 @@ export function useClipDrag({
               snapCandidates,
               msPerPx
             );
-        const adjustedDeltaMs = Math.max(0, targetStartMs) - freshClip.startMs;
+        const deltaFromStartMs = Math.max(0, targetStartMs) - dragStartMsRef.current;
+        lastDeltaMs = deltaFromStartMs;
 
         const ui = useTimelineUIStore.getState();
         const { selectedClipIds } = ui;
         const isMulti =
           selectedClipIds.has(freshClip.id) && selectedClipIds.size > 1;
+        const movingSelection = isMulti ? selectedClipIds : new Set([clipId]);
 
-        // In a multi-selection only the primary (pointer) clip changes track;
-        // the others keep their lanes and follow by the same delta. Snapping
-        // is already resolved here, so the store gets it disabled.
-        if (isMulti) {
-          moveSelectedClips(
-            freshClip.id,
-            selectedClipIds,
-            adjustedDeltaMs,
-            crossTrackTargetId,
-            undefined,
-            undefined,
-            true
-          );
-        } else {
-          moveClip(
-            freshClip.id,
-            adjustedDeltaMs,
-            crossTrackTargetId,
-            undefined,
-            undefined,
-            true
-          );
-        }
-        // First effective mutation recorded the pre-drag state; batch the rest.
-        history.mark();
+        updateClipDragPreview(
+          freshClip.id,
+          movingSelection,
+          deltaFromStartMs,
+          crossTrackTargetId,
+          pendingCopies
+        );
 
         const movedClip = findClipById(
           useTimelineStore.getState().clips,
@@ -576,19 +567,6 @@ export function useClipDrag({
         }
       };
 
-      // Put the document back to the pre-drag checkpoint and drop that entry.
-      // History is still paused here, so the restore records nothing.
-      const discardMoves = () => {
-        const temporal = storeApi.temporal;
-        const past = temporal.getState().pastStates;
-        const checkpoint = past[past.length - 1];
-        if (!checkpoint || checkpoint === lastPastAtStart) {
-          return;
-        }
-        storeApi.setState(checkpoint);
-        temporal.setState({ pastStates: past.slice(0, -1) });
-      };
-
       const finish = (ev: PointerEvent, completed: boolean) => {
         longPress.cancel();
         window.removeEventListener("pointermove", onMove);
@@ -606,20 +584,27 @@ export function useClipDrag({
         }
         clearGestureFeedback(useTimelineUIStore.getState());
         if (isDraggingRef.current && !completed) {
-          discardMoves();
+          cancelClipDragPreview();
+          pendingCopies = undefined;
         }
         if (isDraggingRef.current && completed) {
-          // The drop settles inside the gesture's undo entry. Ctrl/Cmd on
-          // release forces insert; otherwise the toolbar's drop mode applies.
+          // Commit one atomic move + drop-resolution operation (plus any
+          // Alt-drag copies). Ctrl/Cmd on release forces insert; otherwise the
+          // toolbar's drop mode applies.
           const ui = useTimelineUIStore.getState();
           const moved =
             ui.selectedClipIds.has(clipId) && ui.selectedClipIds.size > 1
               ? new Set(ui.selectedClipIds)
               : new Set([clipId]);
-          resolveDrop(
+          commitClipDragPreview(
+            clipId,
             moved,
-            ev.ctrlKey || ev.metaKey ? "insert" : ui.dropMode
+            lastDeltaMs,
+            crossTrackTargetId,
+            ev.ctrlKey || ev.metaKey ? "insert" : ui.dropMode,
+            pendingCopies
           );
+          pendingCopies = undefined;
           history.mark();
         }
         history.end();
@@ -662,14 +647,12 @@ export function useClipDrag({
       longPress,
       msPerPx,
       splitClipAtTime,
-      moveClip,
-      moveSelectedClips,
-      resolveDrop,
+      updateClipDragPreview,
+      commitClipDragPreview,
+      cancelClipDragPreview,
       history,
-      storeApi,
       beginSlipDrag,
-      beginSlideDrag,
-      addClips
+      beginSlideDrag
     ]
   );
 

@@ -13,8 +13,10 @@ and stdio relay (`nodetool-mcp-relay`) for native NodeTool applications.
   same-user endpoint discovery, tool-list caching, stdio relay loop, and
   sidecar fallback (`SidecarTools`) so provider tools stay available when no
   desktop app is running.
-- `nodetool-mcp-relay` (`src/relay_main.cpp`) — standalone stdio MCP executable
-  registered in agent client configs.
+- `nodetool-mcp-relay` (`src/relay_main.cpp`) — internal dev/CI stdio relay
+  helper (`NODETOOL_MCP_BUILD_RELAY`, default `${BUILD_TESTING}`) for
+  `NT_UI_CONTROL=1` GUI QA harnesses (`TimelineMcpUiServer`, `ui-drive.mjs`,
+  `tst_timeline_mcp_ui`). Not shipped in release packages or user MCP configs.
 
 ## Build and test
 

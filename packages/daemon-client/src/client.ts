@@ -15,13 +15,16 @@ import {
   encodeFrame,
   encodeFrameParts,
   FrameDecoder,
+  FrameError,
   FrameType,
   headerText,
   isWellFormed,
+  MAX_HEADER_BYTES,
   type Frame
 } from "./frame.js";
 import {
   cancelHeader,
+  DaemonCapability,
   goodbyeHeader,
   helloHeader,
   parseEventFrame,
@@ -39,6 +42,24 @@ import {
   type Welcome,
   type WriteEvent
 } from "./messages.js";
+import {
+  decodeDocumentReply,
+  stripUndefinedFields,
+  type DaemonDocumentApplyBatchParams,
+  type DaemonDocumentApplyOpParams,
+  type DaemonDocumentCheckpointOutcome,
+  type DaemonDocumentCheckpointParams,
+  type DaemonDocumentCommitPatchParams,
+  type DaemonDocumentDeltasSinceParams,
+  type DaemonDocumentDeltasSinceResult,
+  type DaemonDocumentMutationOutcome,
+  type DaemonDocumentsCallOptions,
+  type DaemonDocumentsClient,
+  type DaemonDocumentSnapshotParams,
+  type DaemonDocumentSnapshotResult,
+  type DaemonDocumentUiHintParams,
+  type DaemonDocumentUndoParams
+} from "./documents.js";
 import {
   buildRowsWriteParams,
   parseRowsWriteResult,
@@ -203,6 +224,12 @@ type Repeat = "read" | "save" | "import" | "write" | "internal";
 
 const SAVE_TIMEOUT_METHODS = new Set([
   "documents.save",
+  "documents.applyOp",
+  "documents.applyBatch",
+  "documents.commitPatch",
+  "documents.undo",
+  "documents.redo",
+  "documents.checkpoint",
   "assets.import",
   "assets.replaceBytes",
   "rows.write",
@@ -214,6 +241,8 @@ const SAVE_TIMEOUT_METHODS = new Set([
 
 const READ_METHODS = new Set([
   "documents.load",
+  "documents.getSnapshot",
+  "documents.getDeltasSince",
   "documents.versions",
   "documents.version",
   "settings.list",
@@ -302,9 +331,21 @@ function resolveRowsWriteRepeat(paramsText: string, payload: Uint8Array): Repeat
 // `sql.query` is retryable only without `txId`; `sql.exec`, `sql.batch` and
 // `sql.tx.*` never retry on reconnect. `rows.write` retryability is derived
 // from the serialized body the daemon will actually execute.
+const LIVE_DOCUMENT_MUTATION_METHODS = new Set([
+  "documents.applyOp",
+  "documents.applyBatch",
+  "documents.commitPatch",
+  "documents.undo",
+  "documents.redo"
+]);
+
 function repeatOf(method: string, paramsText: string, payload: Uint8Array): Repeat {
   if (method === "documents.save") {
     return "save";
+  }
+  if (LIVE_DOCUMENT_MUTATION_METHODS.has(method)) {
+    const headerObj = parseJsonObject(paramsText);
+    return hasNonEmptyStringField(headerObj, "mutationId") ? "save" : "write";
   }
   if (method === "rows.write") {
     return resolveRowsWriteRepeat(paramsText, payload);
@@ -565,6 +606,21 @@ export class DaemonClient {
     if (payload !== undefined && !(payload instanceof Uint8Array)) {
       return Promise.reject(new DaemonError(ClientErrorCode.validation, "the payload must be a Uint8Array"));
     }
+    // Check encoded request header size before queueing so requests exceeding
+    // the 1 MiB frame header bound fail deterministically with `too_large`
+    // (`ASTRA-DOC-BE-46`). Reserve 9 digits for `id` so queued wire-id growth
+    // cannot pass here and fail later inside `pump()`.
+    const idForHeaderCheck = Math.max(this.nextWireId, 999_999_999);
+    const headerBytes = Buffer.byteLength(requestText(idForHeaderCheck, method, priority, paramsText), "utf8");
+    if (headerBytes > MAX_HEADER_BYTES) {
+      return Promise.reject(
+        new DaemonError(
+          ClientErrorCode.tooLarge,
+          `the request header is ${headerBytes} bytes, above the daemon's limit of ${MAX_HEADER_BYTES} bytes`,
+          { limit: MAX_HEADER_BYTES, headerBytes }
+        )
+      );
+    }
     const body = payload ?? new Uint8Array();
     const limit = this.welcomeValue.limits.maxPayloadBytes;
     if (body.length > limit) {
@@ -693,6 +749,215 @@ export class DaemonClient {
       }
     });
   }
+
+  // ---- documents.live.v1 --------------------------------------------------
+
+  private liveDocumentCallOptions(
+    options: DaemonDocumentsCallOptions = {}
+  ): CallOptions {
+    const reqCaps = options.requireCapabilities
+      ? [...new Set([DaemonCapability.documentsLive, ...options.requireCapabilities])]
+      : [DaemonCapability.documentsLive];
+    return {
+      ...options,
+      requireCapabilities: reqCaps
+    };
+  }
+
+  /** Typed `documents.live.v1` client surface (D2 §4). */
+  readonly documents: DaemonDocumentsClient = {
+    getSnapshot: async <TDoc = unknown>(
+      params: DaemonDocumentSnapshotParams,
+      options?: DaemonDocumentsCallOptions
+    ): Promise<DaemonDocumentSnapshotResult<TDoc>> => {
+      const reply = await this.call(
+        "documents.getSnapshot",
+        stripUndefinedFields({
+          kind: params.kind,
+          id: params.id,
+          scope: params.scope
+        }),
+        undefined,
+        this.liveDocumentCallOptions(options)
+      );
+      return decodeDocumentReply<DaemonDocumentSnapshotResult<TDoc>>(reply);
+    },
+    getDeltasSince: async (
+      params: DaemonDocumentDeltasSinceParams,
+      options?: DaemonDocumentsCallOptions
+    ): Promise<DaemonDocumentDeltasSinceResult> => {
+      const reply = await this.call(
+        "documents.getDeltasSince",
+        stripUndefinedFields({
+          kind: params.kind,
+          id: params.id,
+          fromRevision: params.fromRevision,
+          scope: params.scope
+        }),
+        undefined,
+        this.liveDocumentCallOptions(options)
+      );
+      return decodeDocumentReply<DaemonDocumentDeltasSinceResult>(reply);
+    },
+    applyOp: async (
+      params: DaemonDocumentApplyOpParams,
+      options?: DaemonDocumentsCallOptions
+    ): Promise<DaemonDocumentMutationOutcome> => {
+      const reply = await this.call(
+        "documents.applyOp",
+        stripUndefinedFields({
+          kind: params.kind,
+          id: params.id,
+          op: params.op,
+          expectedRevision: params.expectedRevision,
+          mutationId: params.mutationId,
+          idSeed: params.idSeed,
+          label: params.label,
+          groupId: params.groupId,
+          allowIndependent: params.allowIndependent,
+          requiresMutationId: params.requiresMutationId,
+          editingInstance: params.editingInstance,
+          nodeTypeContracts: params.nodeTypeContracts,
+          scope: params.scope
+        }),
+        undefined,
+        this.liveDocumentCallOptions(options)
+      );
+      return decodeDocumentReply<DaemonDocumentMutationOutcome>(reply);
+    },
+    applyBatch: async (
+      params: DaemonDocumentApplyBatchParams,
+      options?: DaemonDocumentsCallOptions
+    ): Promise<DaemonDocumentMutationOutcome> => {
+      const reply = await this.call(
+        "documents.applyBatch",
+        stripUndefinedFields({
+          kind: params.kind,
+          id: params.id,
+          ops: params.ops,
+          expectedRevision: params.expectedRevision,
+          mutationId: params.mutationId,
+          idSeed: params.idSeed,
+          label: params.label,
+          groupId: params.groupId,
+          editingInstance: params.editingInstance,
+          nodeTypeContracts: params.nodeTypeContracts,
+          scope: params.scope
+        }),
+        undefined,
+        this.liveDocumentCallOptions(options)
+      );
+      return decodeDocumentReply<DaemonDocumentMutationOutcome>(reply);
+    },
+    commitPatch: async (
+      params: DaemonDocumentCommitPatchParams,
+      options?: DaemonDocumentsCallOptions
+    ): Promise<DaemonDocumentMutationOutcome> => {
+      const reply = await this.call(
+        "documents.commitPatch",
+        stripUndefinedFields({
+          kind: params.kind,
+          id: params.id,
+          expectedRevision: params.expectedRevision,
+          mutationId: params.mutationId,
+          payloadFormat: params.payloadFormat,
+          nextDocumentJson: params.nextDocumentJson,
+          forwardPayload: params.forwardPayload,
+          inversePayload: params.inversePayload,
+          delta: params.delta,
+          label: params.label,
+          groupId: params.groupId,
+          editingInstance: params.editingInstance,
+          scope: params.scope
+        }),
+        params.fileBytes,
+        this.liveDocumentCallOptions(options)
+      );
+      return decodeDocumentReply<DaemonDocumentMutationOutcome>(reply);
+    },
+    undo: async (
+      params: DaemonDocumentUndoParams,
+      options?: DaemonDocumentsCallOptions
+    ): Promise<DaemonDocumentMutationOutcome> => {
+      const reply = await this.call(
+        "documents.undo",
+        stripUndefinedFields({
+          kind: params.kind,
+          id: params.id,
+          expectedRevision: params.expectedRevision,
+          mutationId: params.mutationId,
+          targetSeq: params.targetSeq,
+          targetMutationId: params.targetMutationId,
+          allowCrossUserUndo: params.allowCrossUserUndo,
+          editingInstance: params.editingInstance,
+          scope: params.scope
+        }),
+        undefined,
+        this.liveDocumentCallOptions(options)
+      );
+      return decodeDocumentReply<DaemonDocumentMutationOutcome>(reply);
+    },
+    redo: async (
+      params: DaemonDocumentUndoParams,
+      options?: DaemonDocumentsCallOptions
+    ): Promise<DaemonDocumentMutationOutcome> => {
+      const reply = await this.call(
+        "documents.redo",
+        stripUndefinedFields({
+          kind: params.kind,
+          id: params.id,
+          expectedRevision: params.expectedRevision,
+          mutationId: params.mutationId,
+          targetSeq: params.targetSeq,
+          targetMutationId: params.targetMutationId,
+          allowCrossUserUndo: params.allowCrossUserUndo,
+          editingInstance: params.editingInstance,
+          scope: params.scope
+        }),
+        undefined,
+        this.liveDocumentCallOptions(options)
+      );
+      return decodeDocumentReply<DaemonDocumentMutationOutcome>(reply);
+    },
+    checkpoint: async (
+      params: DaemonDocumentCheckpointParams,
+      options?: DaemonDocumentsCallOptions
+    ): Promise<DaemonDocumentCheckpointOutcome> => {
+      const reply = await this.call(
+        "documents.checkpoint",
+        stripUndefinedFields({
+          kind: params.kind,
+          id: params.id,
+          expectedRevision: params.expectedRevision,
+          name: params.name,
+          saveType: params.saveType,
+          materializedFileHash: params.materializedFileHash,
+          scope: params.scope
+        }),
+        params.materializedFileBytes,
+        this.liveDocumentCallOptions(options)
+      );
+      return decodeDocumentReply<DaemonDocumentCheckpointOutcome>(reply);
+    },
+    uiHint: async (
+      params: DaemonDocumentUiHintParams,
+      options?: DaemonDocumentsCallOptions
+    ): Promise<void> => {
+      await this.call(
+        "documents.uiHint",
+        stripUndefinedFields({
+          kind: params.kind,
+          id: params.id,
+          hintType: params.hintType,
+          payload: params.payload,
+          editingInstance: params.editingInstance,
+          scope: params.scope
+        }),
+        undefined,
+        this.liveDocumentCallOptions(options)
+      );
+    }
+  };
 
   // ---- store.generic.v1 ---------------------------------------------------
 
@@ -1598,7 +1863,24 @@ export class DaemonClient {
         } catch (error) {
           this.pending.delete(best.localId);
           rejectedLocally = true;
-          this.settle(best, new DaemonError(ClientErrorCode.validation, `the request does not fit a frame: ${(error as Error).message}`));
+          const isTooLarge =
+            error instanceof FrameError &&
+            (error.code === "header_too_long" || error.code === "frame_too_long");
+          this.settle(
+            best,
+            new DaemonError(
+              isTooLarge ? ClientErrorCode.tooLarge : ClientErrorCode.validation,
+              `the request does not fit a frame: ${(error as Error).message}`,
+              isTooLarge
+                ? {
+                    limit:
+                      error.code === "header_too_long"
+                        ? MAX_HEADER_BYTES
+                        : bounds.maxFrameLen
+                  }
+                : undefined
+            )
+          );
           continue;
         }
         this.nextWireId += 1;

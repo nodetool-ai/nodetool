@@ -4,6 +4,10 @@ import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import Model3DSurface from "../Model3DSurface";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
+import {
+  clearDocumentSyncSubscribers,
+  handleDocumentResourceChange
+} from "../../../stores/documentSync";
 jest.mock("../WorkspaceDocumentBar", () => ({
   __esModule: true,
   default: ({ tab }: { tab: { title: string } }) => (
@@ -125,4 +129,53 @@ it("warns instead of reloading when the editor has unsaved edits", async () => {
 
   expect(await screen.findByText("Changed outside the editor")).toBeInTheDocument();
   expect(screen.getByText("Editing https://host.example/model-1.glb")).toBeInTheDocument();
+});
+
+it("refetches immediately when an external asset documentSync notice arrives", async () => {
+  mockRefetch.mockClear();
+  mockQuery.mockReturnValue({
+    ...versionedAsset("t1"),
+    refetch: mockRefetch
+  });
+  const { unmount } = render(renderSurface("edit"));
+  expect(await screen.findByText("Editing https://host.example/model-1.glb")).toBeInTheDocument();
+
+  handleDocumentResourceChange("asset", {
+    event: "updated",
+    id: "model-1",
+    updatedAt: "t2"
+  });
+  expect(mockRefetch).toHaveBeenCalledTimes(1);
+
+  // Own revision echo is ignored.
+  handleDocumentResourceChange("asset", {
+    event: "updated",
+    id: "model-1",
+    updatedAt: "t1"
+  });
+  expect(mockRefetch).toHaveBeenCalledTimes(1);
+
+  unmount();
+  clearDocumentSyncSubscribers();
+});
+
+it("reloads a clean editor when content_hash changes even with the same updated_at", async () => {
+  mockQuery.mockReturnValue({
+    data: { ...versionedAsset("t1").data, content_hash: "hash-a" },
+    isPending: false,
+    refetch: mockRefetch
+  });
+  const page = render(renderSurface("edit"));
+  expect(await screen.findByText("Editing https://host.example/model-1.glb")).toBeInTheDocument();
+
+  mockQuery.mockReturnValue({
+    data: { ...versionedAsset("t1").data, content_hash: "hash-b" },
+    isPending: false,
+    refetch: mockRefetch
+  });
+  page.rerender(renderSurface("edit"));
+
+  expect(
+    await screen.findByText("Editing https://host.example/model-1.glb?v=t1%3Ahash-b")
+  ).toBeInTheDocument();
 });

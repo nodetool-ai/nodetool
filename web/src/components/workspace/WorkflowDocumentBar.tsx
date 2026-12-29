@@ -106,8 +106,20 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
 
   const undo = useTemporalNodes((state) => state.undo);
   const redo = useTemporalNodes((state) => state.redo);
-  const canUndo = useTemporalNodes((state) => state.pastStates.length > 0);
-  const canRedo = useTemporalNodes((state) => state.futureStates.length > 0);
+  const liveCanUndo = useNodes((state) =>
+    state.liveSession ? state.liveHistory.canUndo : null
+  );
+  const liveCanRedo = useNodes((state) =>
+    state.liveSession ? state.liveHistory.canRedo : null
+  );
+  const temporalCanUndo = useTemporalNodes(
+    (state) => state.pastStates.length > 0
+  );
+  const temporalCanRedo = useTemporalNodes(
+    (state) => state.futureStates.length > 0
+  );
+  const canUndo = liveCanUndo ?? temporalCanUndo;
+  const canRedo = liveCanRedo ?? temporalCanRedo;
 
   const { editorViewMode, setEditorViewMode, instantUpdate, setInstantUpdate } =
     useSettingsStore(

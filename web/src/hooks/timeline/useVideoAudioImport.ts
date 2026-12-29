@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import type { TimelineOperation } from "@nodetool-ai/protocol";
 import {
   makeClip,
   createTimeOrderedUuid,
@@ -68,40 +69,118 @@ export async function importVideoWithAudio(
   // position. If every existing audio track already has a clip overlapping
   // this span, a new audio track is created. Remember whether THIS import
   // created the track so it can be cleaned up if the video has no audio.
-  // Track creation, both clips and the drop resolution are one undo entry.
-  const { audioTrackId, createdAudioTrack, audioClip } = runAsOneUndoEntry(
-    store,
-    () => {
-      if (typeof videoTrackId === "function") {
-        videoClip = { ...videoClip, trackId: videoTrackId() };
-      }
-      const trackIdsBefore = new Set(store.getState().tracks.map((t) => t.id));
-      const audioTrackId = store.getState().getOrCreateAudioTrack({
-        startMs,
-        durationMs: videoClip.durationMs
-      });
-      const createdAudioTrack = !trackIdsBefore.has(audioTrackId);
+  // Track creation, both clips and the drop resolution are one atomic step.
+  const initialState = store.getState();
+  const activeLive =
+    initialState.liveSession &&
+    !initialState.liveSession.isDisposed() &&
+    initialState.sequenceId !== null &&
+    initialState.liveSession.sequenceId === initialState.sequenceId
+      ? initialState.liveSession
+      : null;
 
-      const audioClip = makeClip({
-        trackId: audioTrackId,
-        name: `${asset.name} (audio)`,
-        startMs,
-        durationMs: videoClip.durationMs,
-        mediaType: "audio",
-        sourceType: "imported",
-        status: "generating",
-        linkId
-      });
+  let audioTrackId: string;
+  let createdAudioTrack: boolean;
+  let audioClip: ReturnType<typeof makeClip>;
 
-      store.getState().addClips([videoClip, audioClip]);
-      // The audio track was chosen to be free across this span. Resolve the video
-      // mover only so a placeholder that is later removed cannot split or
-      // overwrite unrelated audio clips. Its link still protects the placeholder
-      // from the global insert shift.
-      store.getState().resolveDrop(new Set([videoClip.id]), dropMode);
-      return { audioTrackId, createdAudioTrack, audioClip };
+  if (activeLive) {
+    if (typeof videoTrackId === "function") {
+      videoClip = { ...videoClip, trackId: videoTrackId() };
     }
-  );
+    const state = store.getState();
+    const audioTracks = state.tracks.filter((t) => t.type === "audio");
+    const endMs = startMs + videoClip.durationMs;
+    const reusable = audioTracks.find(
+      (track) =>
+        !state.clips.some(
+          (c) =>
+            c.trackId === track.id &&
+            c.startMs < endMs &&
+            c.startMs + c.durationMs > startMs
+        )
+    );
+    createdAudioTrack = reusable === undefined;
+    audioTrackId = reusable ? reusable.id : createTimeOrderedUuid();
+    audioClip = makeClip({
+      trackId: audioTrackId,
+      name: `${asset.name} (audio)`,
+      startMs,
+      durationMs: videoClip.durationMs,
+      mediaType: "audio",
+      sourceType: "imported",
+      status: "generating",
+      linkId
+    });
+    const ops: TimelineOperation[] = [];
+    if (createdAudioTrack) {
+      ops.push({
+        op: "createTrack",
+        type: "audio",
+        name: "Audio",
+        atIndex: state.tracks.length,
+        trackId: audioTrackId
+      });
+    }
+    ops.push({
+      op: "addClips",
+      clips: [videoClip, audioClip].map((clip) => ({
+        ...(clip as unknown as Record<string, unknown>),
+        trackId: clip.trackId,
+        startMs: clip.startMs,
+        durationMs: clip.durationMs
+      }))
+    });
+    if (dropMode !== "overlap") {
+      ops.push({
+        op: "resolveDropAction",
+        selectedIds: [videoClip.id],
+        mode: dropMode,
+        linked: state.linkedSelection
+      });
+    }
+    const batchResult = activeLive.applyBatch(ops, { label: "Import video" });
+    if (batchResult !== null && !batchResult.ok) {
+      return;
+    }
+  } else {
+    ({ audioTrackId, createdAudioTrack, audioClip } = runAsOneUndoEntry(
+      store,
+      () => {
+        if (typeof videoTrackId === "function") {
+          videoClip = { ...videoClip, trackId: videoTrackId() };
+        }
+        const trackIdsBefore = new Set(store.getState().tracks.map((t) => t.id));
+        const nextAudioTrackId = store.getState().getOrCreateAudioTrack({
+          startMs,
+          durationMs: videoClip.durationMs
+        });
+        const didCreate = !trackIdsBefore.has(nextAudioTrackId);
+
+        const nextAudioClip = makeClip({
+          trackId: nextAudioTrackId,
+          name: `${asset.name} (audio)`,
+          startMs,
+          durationMs: videoClip.durationMs,
+          mediaType: "audio",
+          sourceType: "imported",
+          status: "generating",
+          linkId
+        });
+
+        store.getState().addClips([videoClip, nextAudioClip]);
+        // The audio track was chosen to be free across this span. Resolve the video
+        // mover only so a placeholder that is later removed cannot split or
+        // overwrite unrelated audio clips. Its link still protects the placeholder
+        // from the global insert shift.
+        store.getState().resolveDrop(new Set([videoClip.id]), dropMode);
+        return {
+          audioTrackId: nextAudioTrackId,
+          createdAudioTrack: didCreate,
+          audioClip: nextAudioClip
+        };
+      }
+    ));
+  }
 
   // Abort the request if it hangs so the audio clip doesn't sit in
   // "generating" forever; the abort surfaces as a rejection in the catch.
@@ -135,7 +214,7 @@ export async function importVideoWithAudio(
       // video automatically) and drop the audio track if we just created it
       // and it is now empty.
       untracked(() => {
-        store.getState().deleteClip(audioClip.id);
+        store.getState().deleteClip(audioClip.id, { linked: false });
         if (
           createdAudioTrack &&
           !store.getState().clips.some((c) => c.trackId === audioTrackId)

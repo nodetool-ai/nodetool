@@ -26,10 +26,49 @@ void addStoryboardLocations(std::vector<std::string>& refs, const Json& board) {
             if (preset.is_string()) refs.push_back(preset.get<std::string>());
         }
     }
-    if (const auto shots = board.find("shots"); shots != board.end() && shots->is_array()) {
-        for (const auto& shot : *shots) {
-            if (auto id = locationId(shot); !id.empty()) refs.push_back(std::move(id));
+    if (const auto id = locationId(board); !id.empty()) {
+        refs.push_back(id);
+    }
+    if (const auto shots = board.find("shots"); shots != board.end()) {
+        if (shots->is_array()) {
+            for (const auto& shot : *shots) {
+                if (auto id = locationId(shot); !id.empty()) refs.push_back(std::move(id));
+                if (shot.is_object()) {
+                    if (const auto p = shot.find("look_preset_ids"); p != shot.end() && p->is_array()) {
+                        for (const auto& preset : *p) {
+                            if (preset.is_string()) refs.push_back(preset.get<std::string>());
+                        }
+                    }
+                }
+            }
+        } else if (shots->is_object()) {
+            // Storyboard forward/inverse delta shapes (CPP-67).
+            if (const auto fields = shots->find("fields"); fields != shots->end() && fields->is_array()) {
+                for (const auto& entry : *fields) {
+                    if (!entry.is_object()) continue;
+                    if (const auto setObj = entry.find("set"); setObj != entry.end() && setObj->is_object()) {
+                        if (auto id = locationId(*setObj); !id.empty()) refs.push_back(std::move(id));
+                        if (const auto p = setObj->find("look_preset_ids"); p != setObj->end() && p->is_array()) {
+                            for (const auto& preset : *p) {
+                                if (preset.is_string()) refs.push_back(preset.get<std::string>());
+                            }
+                        }
+                    }
+                }
+            }
+            if (const auto upserted = shots->find("upserted"); upserted != shots->end() && upserted->is_array()) {
+                for (const auto& shot : *upserted) {
+                    if (auto id = locationId(shot); !id.empty()) refs.push_back(std::move(id));
+                }
+            }
         }
+    }
+    // Storyboard delta screenplay/meta sections (CPP-67).
+    if (const auto setObj = board.find("set"); setObj != board.end() && setObj->is_object()) {
+        addStoryboardLocations(refs, *setObj);
+    }
+    if (const auto meta = board.find("meta"); meta != board.end() && meta->is_object()) {
+        addStoryboardLocations(refs, *meta);
     }
 }
 
@@ -63,6 +102,27 @@ bool AssetReferenceCheck::targetsDeletion(const std::vector<std::string>& refs) 
     return std::any_of(refs.begin(), refs.end(), [this](const std::string& id) { return m_deleting.contains(id); });
 }
 
+void AssetReferenceCheck::collectMatches(const std::vector<std::string>& refs, std::set<std::string>& out) const {
+    const auto isShortHex12 = [](std::string_view s) noexcept {
+        return s.size() == 12 && std::all_of(s.begin(), s.end(), [](char c) {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        });
+    };
+    for (const std::string& candidate : refs) {
+        if (m_deleting.contains(candidate)) {
+            out.insert(candidate);
+            continue;
+        }
+        if (isShortHex12(candidate)) {
+            for (const std::string& id : m_deleting) {
+                if (id.size() == 32 && std::string_view(id).starts_with(candidate)) {
+                    out.insert(id);
+                }
+            }
+        }
+    }
+}
+
 std::vector<std::string> documentAssetReferences(std::string_view payload, bool storyboard) {
     auto refs = protocol::refsOf(payload);
     // Markdown and HTML can put an asset locator inside a larger text field.
@@ -89,6 +149,18 @@ bool AssetReferenceCheck::documentReferences(std::string_view payload, bool stor
         const auto entity = m_entities.find(id);
         return entity != m_entities.end() && targetsDeletion(entity->second);
     });
+}
+
+std::vector<std::string> AssetReferenceCheck::matchedAssets(std::string_view payload, bool storyboard) const {
+    const auto refs = documentAssetReferences(payload, storyboard);
+    std::set<std::string> matched;
+    collectMatches(refs, matched);
+    for (const std::string& id : refs) {
+        if (const auto entity = m_entities.find(id); entity != m_entities.end()) {
+            collectMatches(entity->second, matched);
+        }
+    }
+    return {matched.begin(), matched.end()};
 }
 
 bool AssetReferenceCheck::entityReferences() const {

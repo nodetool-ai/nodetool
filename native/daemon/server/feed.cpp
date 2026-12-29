@@ -4,9 +4,18 @@
 
 namespace nodetool::daemon::server {
 
+namespace {
+std::string_view normalizeFeedKind(std::string_view kind) noexcept {
+    return kind == "sketch" ? std::string_view("image_document") : kind;
+}
+} // namespace
+
 bool Feed::matches(const Sub& sub, const wire::ChangeEvent& event) const {
+    const std::string_view eventKind = normalizeFeedKind(event.kind);
     const auto& kinds = sub.filter.kinds;
-    if (std::find(kinds.begin(), kinds.end(), event.kind) == kinds.end()) return false;
+    if (std::none_of(kinds.begin(), kinds.end(), [eventKind](const std::string& k) { return normalizeFeedKind(k) == eventKind; })) {
+        return false;
+    }
     // Owner isolation: an event with no owner passes only as a kind-wide resync.
     if (event.ownerId.empty() ? !(event.change == wire::Change::Resync && event.id.empty()) : event.ownerId != sub.ownerId) {
         return false;
@@ -60,6 +69,25 @@ void Feed::dropConnection(std::uint64_t connection) {
 }
 
 std::vector<FeedFrame> Feed::publish(wire::ChangeEvent event, const Allowed& allowed) {
+    // Ephemeral UI hints (documents.uiHint) fan out directly to live subscribers
+    // without advancing m_head or buffering in m_ring (D2 §5, Q6). Preserving
+    // seq == prev == sub.lastSent keeps every subscriber's prev-chain intact.
+    if (event.change == wire::Change::UiHint) {
+        std::vector<FeedFrame> out;
+        for (auto& [id, sub] : m_subs) {
+            if (matches(sub, event) && (!allowed || allowed(sub.connection, event))) {
+                out.push_back({sub.connection, {id, sub.lastSent, sub.lastSent, event}});
+            }
+        }
+        return out;
+    }
+
+    // Enforce the 256 KiB single-event delta cap before live fanout and ring storage (D2 §5).
+    if (event.deltaJson && event.deltaJson->size() > m_maxSingleDeltaBytes) {
+        event.deltaJson.reset();
+        event.deltaOmitted = true;
+    }
+
     const std::uint64_t seq = ++m_head;
     std::vector<FeedFrame> out;
     for (auto& [id, sub] : m_subs) {
@@ -72,8 +100,29 @@ std::vector<FeedFrame> Feed::publish(wire::ChangeEvent event, const Allowed& all
             sub.lastSent = seq;
         }
     }
+
+    const std::size_t addedDeltaBytes = event.deltaJson ? event.deltaJson->size() : 0U;
     m_ring.push_back({seq, std::move(event)});
-    while (m_ring.size() > m_ringEvents) m_ring.pop_front();
+    m_ringDeltaBytes += addedDeltaBytes;
+
+    while (m_ring.size() > m_ringEvents) {
+        if (m_ring.front().event.deltaJson) {
+            m_ringDeltaBytes -= m_ring.front().event.deltaJson->size();
+        }
+        m_ring.pop_front();
+    }
+
+    // Enforce the 16 MiB total ring delta budget (D2 §5): evict oldest ring entries'
+    // pre-serialized deltaJson while preserving ring headers and setting deltaOmitted = true.
+    if (m_ringDeltaBytes > m_maxRingDeltaBytes) {
+        for (auto& entry : m_ring) {
+            if (m_ringDeltaBytes <= m_maxRingDeltaBytes) break;
+            if (!entry.event.deltaJson) continue;
+            m_ringDeltaBytes -= entry.event.deltaJson->size();
+            entry.event.deltaJson.reset();
+            entry.event.deltaOmitted = true;
+        }
+    }
     return out;
 }
 

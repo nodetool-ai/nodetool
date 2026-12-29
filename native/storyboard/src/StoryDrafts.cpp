@@ -1,30 +1,147 @@
 #include "StoryDrafts.h"
+#include "script/script_core.h"
+#include "storyboard/storyboard_core.h"
+
 #include <QJsonArray>
-#include <QRegularExpression>
-#include <QSet>
+#include <QMetaType>
 #include <QStringList>
+#include <QUuid>
+#include <QVariant>
+
 #include <algorithm>
 #include <cmath>
-#include <optional>
-#include <vector>
+#include <cstdint>
+#include <limits>
+#include <string>
 
 namespace nt::storyworkspace {
 namespace {
+
+using nodetool::document_cores::savejson::Ordered;
+using nodetool::document_cores::script::ScriptDocumentCore;
+using nodetool::document_cores::storyboard::StoryboardDocumentCore;
+
 DraftResult invalid(const QString& message) { return {{}, message}; }
-std::optional<QString> resolveId(const QString& input, const QStringList& authorized) {
-    if (authorized.contains(input)) { return input; }
-    static const QRegularExpression shortId(QStringLiteral("^[0-9a-f]{12}$"));
-    if (input.size() != 12 || !shortId.match(input).hasMatch()) { return std::nullopt; }
-    static const QRegularExpression fullId(QStringLiteral("^[0-9a-f]{32}$"));
-    std::optional<QString> result;
-    for (const auto& id : authorized) {
-        if (id.size() == 32 && fullId.match(id).hasMatch() && id.startsWith(input)) {
-            if (result) { return std::nullopt; }
-            result = id;
+
+Ordered toOrdered(const QJsonValue& value) {
+    switch (value.type()) {
+    case QJsonValue::Null:
+    case QJsonValue::Undefined:
+        return nullptr;
+    case QJsonValue::Bool:
+        return value.toBool();
+    case QJsonValue::Double: {
+        // Qt preserves exact signed 64-bit integers inside QJsonValue::Double; read
+        // via QVariant/toInteger before falling back to IEEE-754 double (CPP-172).
+        const QVariant var = value.toVariant();
+        if (var.metaType().id() == QMetaType::LongLong || var.metaType().id() == QMetaType::Int) {
+            return static_cast<std::int64_t>(value.toInteger());
         }
+        if (var.metaType().id() == QMetaType::ULongLong || var.metaType().id() == QMetaType::UInt) {
+            const qulonglong u = var.toULongLong();
+            if (u <= static_cast<qulonglong>(std::numeric_limits<std::int64_t>::max())) {
+                return static_cast<std::int64_t>(u);
+            }
+            return static_cast<std::uint64_t>(u);
+        }
+        const double d = value.toDouble();
+        if (!std::isfinite(d)) {
+            return nullptr;
+        }
+        if (std::trunc(d) == d &&
+            d >= -9007199254740991.0 && d <= 9007199254740991.0) {
+            return static_cast<std::int64_t>(d);
+        }
+        return d;
     }
-    return result;
+    case QJsonValue::String:
+        return value.toString().toStdString();
+    case QJsonValue::Array: {
+        Ordered arr = Ordered::array();
+        const auto source = value.toArray();
+        for (const auto& entry : source) {
+            arr.push_back(toOrdered(entry));
+        }
+        return arr;
+    }
+    case QJsonValue::Object: {
+        Ordered obj = Ordered::object();
+        const auto source = value.toObject();
+        for (auto it = source.constBegin(); it != source.constEnd(); ++it) {
+            if (it.value().isUndefined()) {
+                continue;
+            }
+            obj[it.key().toStdString()] = toOrdered(it.value());
+        }
+        return obj;
+    }
+    }
+    return nullptr;
 }
+
+QJsonValue fromOrdered(const Ordered& value) {
+    if (value.is_null()) {
+        return QJsonValue::Null;
+    }
+    if (value.is_boolean()) {
+        return QJsonValue(value.get<bool>());
+    }
+    if (value.is_number_integer()) {
+        return QJsonValue(static_cast<qint64>(value.get<std::int64_t>()));
+    }
+    if (value.is_number_unsigned()) {
+        const auto u = value.get<std::uint64_t>();
+        if (u <= static_cast<std::uint64_t>(std::numeric_limits<qint64>::max())) {
+            return QJsonValue(static_cast<qint64>(u));
+        }
+        return QJsonValue(static_cast<double>(u));
+    }
+    if (value.is_number_float()) {
+        return QJsonValue(value.get<double>());
+    }
+    if (value.is_string()) {
+        return QJsonValue(QString::fromStdString(value.get<std::string>()));
+    }
+    if (value.is_array()) {
+        QJsonArray arr;
+        for (const auto& entry : value) {
+            arr.append(fromOrdered(entry));
+        }
+        return arr;
+    }
+    if (value.is_object()) {
+        QJsonObject obj;
+        for (const auto& [k, v] : value.items()) {
+            obj.insert(QString::fromStdString(k), fromOrdered(v));
+        }
+        return obj;
+    }
+    return QJsonValue::Null;
+}
+
+std::string dumpExactJson(const Ordered& value) {
+    // Preserve exact 64-bit integers across the Qt <-> document-core boundary
+    // (savejson::stringify rounds integers beyond 2^53 - 1 to IEEE-754 double).
+    return value.dump(-1, ' ', false, Ordered::error_handler_t::replace);
+}
+
+std::string freshSeed() {
+    return QUuid::createUuid().toString(QUuid::Id128).toStdString();
+}
+
+DraftResult runStoryboardOp(const QJsonObject& board, const Ordered& op, const QString& fallbackError) {
+    StoryboardDocumentCore core;
+    const auto initRes = core.init(dumpExactJson(toOrdered(board)));
+    if (!initRes.ok) {
+        return invalid(fallbackError);
+    }
+    const auto res = core.applyOp(dumpExactJson(op), freshSeed(), 0);
+    if (!res.ok) {
+        return invalid(res.errorMessage.empty() ? fallbackError : QString::fromStdString(res.errorMessage));
+    }
+    return {fromOrdered(res.document).toObject(), {}};
+}
+
 bool identifier(const QJsonValue& value) {
     if (!value.isString() || value.toString().trimmed().isEmpty()) { return false; }
     const auto text = value.toString();
@@ -34,339 +151,216 @@ bool identifier(const QJsonValue& value) {
     });
     return !hexPrefix;
 }
-bool idArray(const QJsonValue& value) {
-    if (!value.isArray()) { return false; }
-    QSet<QString> seen;
-    for (const auto& id : value.toArray()) {
-        if (!identifier(id) || seen.contains(id.toString())) { return false; }
-        seen.insert(id.toString());
-    }
-    return true;
-}
-bool references(const QJsonValue& value, bool bindings) {
-    if (!value.isArray() || value.toArray().size() > 32) { return false; }
-    for (const auto& entry : value.toArray()) {
-        if (!entry.isObject()) { return false; }
-        const auto ref = entry.toObject();
-        if (bindings) {
-            if (!identifier(ref.value("asset_id")) || !QStringList{"product", "character", "location", "style"}.contains(ref.value("kind").toString())) { return false; }
-            if (ref.contains("entity_id") && !identifier(ref.value("entity_id"))) { return false; }
-            if (ref.contains("label") && (!ref.value("label").isString() || ref.value("label").toString().trimmed().isEmpty())) { return false; }
-        } else {
-            if (!ref.value("uri").isString() || ref.value("uri").toString().trimmed().isEmpty()) { return false; }
-            const auto uri = ref.value("uri").toString();
-            for (const auto& scheme : {QStringLiteral("asset://"), QStringLiteral("entity://")}) {
-                if (uri.startsWith(scheme) && !identifier(uri.mid(scheme.size()))) { return false; }
-            }
-            for (const auto& key : {"name", "revision"}) {
-                if (ref.contains(key) && (!ref.value(key).isString() || ref.value(key).toString().trimmed().isEmpty())) { return false; }
-            }
-        }
-    }
-    return true;
-}
-// Shots in board order: by index, then grouped under the scene of their first appearance.
-std::vector<QJsonObject> sceneOrdered(const QJsonArray& source) {
-    std::vector<QJsonObject> sorted;
-    for (const auto& value : source) { sorted.push_back(value.toObject()); }
-    std::stable_sort(sorted.begin(), sorted.end(), [](const QJsonObject& a, const QJsonObject& b) { return a.value("index").toInt() < b.value("index").toInt(); });
-    std::vector<QString> scenes;
-    for (const auto& shot : sorted) {
-        const auto scene = shot.value("scene_id").toString();
-        if (std::find(scenes.begin(), scenes.end(), scene) == scenes.end()) { scenes.push_back(scene); }
-    }
-    std::vector<QJsonObject> ordered;
-    for (const auto& scene : scenes) { for (const auto& shot : sorted) { if (shot.value("scene_id").toString() == scene) { ordered.push_back(shot); } } }
-    return ordered;
-}
-// The caller's order is the intent: stamp it, group scenes into contiguous runs, and stamp again.
-DraftResult restamped(const QJsonObject& board, std::vector<QJsonObject> shots) {
-    QJsonArray proposed;
-    for (auto& shot : shots) { shot.insert("index", static_cast<int>(proposed.size())); proposed.append(shot); }
-    QJsonArray result;
-    for (auto shot : sceneOrdered(proposed)) { shot.insert("index", static_cast<int>(result.size())); result.append(shot); }
-    auto document = board.value("document").toObject(); document.insert("shots", result);
-    auto next = board; next.insert("document", document); return {next, {}};
-}
-}
+
+} // namespace
+
 DraftResult patchShot(const QJsonObject& board, const QString& shotId, const QString& field, const QJsonValue& value) {
-    auto document = board.value("document").toObject();
-    if (!document.value("shots").isArray()) { return invalid("Open a storyboard before editing a shot."); }
-    auto shots = document.value("shots").toArray();
-    QStringList ids;
-    for (const auto& shot : shots) { ids.append(shot.toObject().value("id").toString()); }
-    const auto id = resolveId(shotId, ids);
-    if (!id) { return invalid("Shot is unavailable or its prefix is ambiguous."); }
-    const QStringList textFields{"action", "dialogue", "narration", "motion", "sound", "notes", "end_state", "slug"};
-    const QStringList cameraFields{"camera.framing", "camera.angle", "camera.movement", "camera.lens", "camera.equipment"};
-    const bool referenceField = field == "production.references" || field == "production.reference_bindings";
-    const bool valid = ((textFields.contains(field) || cameraFields.contains(field)) && value.isString()) ||
-        (field == "duration_seconds" && value.isDouble() && std::isfinite(value.toDouble()) && value.toDouble() > 0) ||
-        (field == "entity_ids" && idArray(value)) ||
-        (field == "location_id" && (value.isNull() || identifier(value))) ||
-        (field == "render_mode" && QStringList{"keyframe", "direct", "reference"}.contains(value.toString())) ||
-        (referenceField && references(value, field == "production.reference_bindings"));
-    if (!valid) { return invalid("Unsupported shot field or invalid value. Reference ids must be full ids."); }
-    for (qsizetype i = 0; i < shots.size(); ++i) {
-        auto shot = shots[i].toObject();
-        if (shot.value("id").toString() != *id) { continue; }
-        if (cameraFields.contains(field) || referenceField) {
-            const auto group = field.section('.', 0, 0);
-            auto nested = shot.value(group).toObject();
-            if (referenceField) {
-                // The persistence schema fills these defaults on every production object.
-                if (!nested.contains("schema_version")) { nested.insert("schema_version", 1); }
-                if (!nested.contains("speech_mode")) { nested.insert("speech_mode", "none"); }
-                if (!nested.contains("requested_take_count")) { nested.insert("requested_take_count", 1); }
-            }
-            nested.insert(field.section('.', 1), value); shot.insert(group, nested);
-        } else { shot.insert(field, value); }
-        if (field == "duration_seconds") { shot.insert("duration_source", "manual"); }
-        shots[i] = shot;
+    if (!board.value("document").toObject().value("shots").isArray()) {
+        return invalid("Open a storyboard before editing a shot.");
     }
-    document.insert("shots", shots);
-    auto result = board; result.insert("document", document);
-    return {result, {}};
+    Ordered op = Ordered::object();
+    op["op"] = "patchShotField";
+    op["shotId"] = shotId.toStdString();
+    op["field"] = field.toStdString();
+    op["value"] = toOrdered(value);
+    return runStoryboardOp(board, op, "Unsupported shot field or invalid value. Reference ids must be full ids.");
 }
+
 DraftResult patchSpeaker(const QJsonObject& script, const QString& speakerId, const QString& field, const QJsonValue& value) {
-    auto document = script.value("document").toObject();
-    if (!document.value("cast").isArray()) { return invalid("Open a script before editing its cast."); }
-    auto cast = document.value("cast").toArray(); QStringList ids;
-    for (const auto& speaker : cast) { ids.append(speaker.toObject().value("id").toString()); }
-    const auto id = resolveId(speakerId, ids);
-    if (!id) { return invalid("Speaker is unavailable or its prefix is ambiguous."); }
-    const auto binding = value.toObject();
-    const bool voice = field == "voice" && (value.isNull() || (value.isObject()
-        && !binding.value("provider").toString().trimmed().isEmpty() && !binding.value("model").toString().trimmed().isEmpty()
-        && binding.value("voice").isString()));
-    if (!((field == "name" && value.isString()) || (field == "entityId" && (value.isNull() || identifier(value))) || voice)) {
+    const auto document = script.value("document").toObject();
+    if (!document.value("cast").isArray()) {
+        return invalid("Open a script before editing its cast.");
+    }
+    if (field != "name" && field != "entityId" && field != "voice") {
         return invalid("Unsupported speaker field or invalid value. Entity ids must be full ids.");
     }
-    for (qsizetype i = 0; i < cast.size(); ++i) {
-        auto speaker = cast[i].toObject();
-        if (speaker.value("id").toString() == *id) { speaker.insert(field, value); cast[i] = speaker; }
+    QJsonObject normalized = script;
+    if (!document.value("sections").isArray()) {
+        auto docCopy = document;
+        docCopy.insert("sections", QJsonArray{});
+        normalized.insert("document", docCopy);
     }
-    document.insert("cast", cast); auto result = script; result.insert("document", document); return {result, {}};
+    ScriptDocumentCore core;
+    const auto initRes = core.init(dumpExactJson(toOrdered(normalized)));
+    if (!initRes.ok) {
+        return invalid("Open a script before editing its cast.");
+    }
+    Ordered patch = Ordered::object();
+    patch[field.toStdString()] = toOrdered(value);
+    Ordered op = Ordered::object();
+    op["op"] = "updateScriptSpeaker";
+    op["speakerId"] = speakerId.toStdString();
+    op["patch"] = std::move(patch);
+    const auto res = core.applyOp(dumpExactJson(op), freshSeed(), 0);
+    if (!res.ok) {
+        return invalid(res.errorMessage.empty()
+                           ? QStringLiteral("Unsupported speaker field or invalid value. Entity ids must be full ids.")
+                           : QString::fromStdString(res.errorMessage));
+    }
+    auto out = fromOrdered(res.document).toObject();
+    if (!document.value("sections").isArray()) {
+        auto outDoc = out.value("document").toObject();
+        outDoc.remove("sections");
+        out.insert("document", outDoc);
+    }
+    return {out, {}};
 }
+
 DraftResult patchEntity(const QJsonObject& asset, const QString& field, const QJsonValue& value) {
-    auto metadata = asset.value("metadata").toObject(); auto marker = metadata.value("nodetool_entity").toObject();
-    if (!QStringList{"character", "location", "style", "prop"}.contains(marker.value("kind").toString())) { return invalid("This asset is not a production entity."); }
+    auto metadata = asset.value("metadata").toObject();
+    auto marker = metadata.value("nodetool_entity").toObject();
+    if (!QStringList{"character", "location", "style", "prop"}.contains(marker.value("kind").toString())) {
+        return invalid("This asset is not a production entity.");
+    }
     const bool text = QStringList{"name", "descriptor", "description"}.contains(field) && value.isString();
     const bool voice = field == "voice_id" && (value.isString() || value.isNull());
     const bool reference = field == "reference_asset_id" && (value.isNull() || identifier(value));
-    if (!text && !voice && !reference) { return invalid("Unsupported entity field or invalid value. Reference ids must be full ids."); }
-    if (reference && value.isNull()) { marker.remove(field); } else { marker.insert(field, value); }
-    metadata.insert("nodetool_entity", marker); auto result = asset; result.insert("metadata", metadata); return {result, {}};
+    if (!text && !voice && !reference) {
+        return invalid("Unsupported entity field or invalid value. Reference ids must be full ids.");
+    }
+    if (reference && value.isNull()) {
+        marker.remove(field);
+    } else {
+        marker.insert(field, value);
+    }
+    metadata.insert("nodetool_entity", marker);
+    auto result = asset;
+    result.insert("metadata", metadata);
+    return {result, {}};
 }
+
 DraftResult patchDocument(const QJsonObject& resource, const QString& field, const QJsonValue& value) {
-    auto document = resource.value("document").toObject();
-    if (!document.value("shots").isArray() || field != "entityIds" || !idArray(value)) {
+    if (!resource.value("document").toObject().value("shots").isArray() || field != "entityIds") {
         return invalid("Unsupported document field or invalid value. Entity ids must be full ids.");
     }
-    // Match the web store: removing an entity from a board removes its shot bindings.
-    QSet<QString> kept, removed;
-    for (const auto& id : value.toArray()) { kept.insert(id.toString()); }
-    for (const auto& id : document.value("entityIds").toArray()) {
-        if (!kept.contains(id.toString())) { removed.insert(id.toString()); }
-    }
-    auto shots = document.value("shots").toArray();
-    for (qsizetype i = 0; i < shots.size(); ++i) {
-        auto shot = shots[i].toObject();
-        if (!shot.value("entity_ids").isArray()) { continue; }
-        QJsonArray ids;
-        for (const auto& id : shot.value("entity_ids").toArray()) {
-            if (!removed.contains(id.toString())) { ids.append(id); }
-        }
-        shot.insert("entity_ids", ids); shots[i] = shot;
-    }
-    document.insert("entityIds", value); document.insert("shots", shots);
-    auto result = resource; result.insert("document", document); return {result, {}};
+    Ordered op = Ordered::object();
+    op["op"] = "setEntityIds";
+    op["entityIds"] = toOrdered(value);
+    return runStoryboardOp(resource, op, "Unsupported document field or invalid value. Entity ids must be full ids.");
 }
+
 DraftResult applyShotDraft(const QJsonObject& board, const QString& shotId, const QJsonObject& patch) {
-    auto document = board.value("document").toObject();
-    if (!document.value("shots").isArray()) { return invalid("Open a storyboard before editing a shot."); }
+    if (!board.value("document").toObject().value("shots").isArray()) {
+        return invalid("Open a storyboard before editing a shot.");
+    }
     const QStringList text{"slug", "action", "dialogue", "notes", "motion", "end_state", "sound"};
     for (auto it = patch.begin(); it != patch.end(); ++it) {
-        const auto& value = it.value(); const auto& key = it.key();
-        const bool valid = (text.contains(key) && (value.isString() || (value.isNull() && key != "action"))) ||
+        const auto& value = it.value();
+        const auto& key = it.key();
+        const bool valid =
+            (text.contains(key) && (value.isString() || (value.isNull() && key != "action"))) ||
             (key == "duration_seconds" && (value.isNull() || (value.isDouble() && std::isfinite(value.toDouble()) && value.toDouble() > 0))) ||
             (key == "duration_source" && (value.isNull() || QStringList{"manual", "audio"}.contains(value.toString()))) ||
             (key == "render_mode" && QStringList{"keyframe", "direct", "reference"}.contains(value.toString())) ||
             ((key == "camera" || key == "graphics") && (value.isNull() || value.isObject()));
-        if (!valid) { return invalid("Unsupported shot field or invalid value: " + key); }
-    }
-    auto shots = document.value("shots").toArray();
-    for (qsizetype i = 0; i < shots.size(); ++i) {
-        auto shot = shots[i].toObject();
-        if (shot.value("id").toString() != shotId) { continue; }
-        for (auto it = patch.begin(); it != patch.end(); ++it) {
-            if (it.value().isNull()) { shot.remove(it.key()); } else { shot.insert(it.key(), it.value()); }
+        if (!valid) {
+            return invalid("Unsupported shot field or invalid value: " + key);
         }
-        shots[i] = shot; document.insert("shots", shots);
-        auto result = board; result.insert("document", document); return {result, {}};
     }
-    return invalid("The shot is no longer on this storyboard.");
+    Ordered op = Ordered::object();
+    op["op"] = "applyShotDraft";
+    op["shotId"] = shotId.toStdString();
+    op["patch"] = toOrdered(patch);
+    return runStoryboardOp(board, op, "The shot is no longer on this storyboard.");
 }
+
 DraftResult nudgeShot(const QJsonObject& board, const QString& shotId, int direction) {
-    auto document = board.value("document").toObject();
-    const auto source = document.value("shots").toArray();
-    std::vector<QJsonObject> sorted;
-    for (const auto& value : source) { sorted.push_back(value.toObject()); }
-    std::stable_sort(sorted.begin(), sorted.end(), [](const QJsonObject& a, const QJsonObject& b) { return a.value("index").toInt() < b.value("index").toInt(); });
-    // Scenes in the order of their first shot, as the board shows them.
-    std::vector<std::pair<QString, std::vector<QJsonObject>>> groups;
-    for (const auto& shot : sorted) {
-        const auto scene = shot.value("scene_id").toString();
-        auto group = std::find_if(groups.begin(), groups.end(), [&scene](const auto& entry) { return entry.first == scene; });
-        if (group == groups.end()) { groups.push_back({scene, {}}); group = groups.end() - 1; }
-        group->second.push_back(shot);
-    }
-    for (auto& [scene, shots] : groups) {
-        const auto from = std::find_if(shots.begin(), shots.end(), [&shotId](const QJsonObject& shot) { return shot.value("id").toString() == shotId; });
-        if (from == shots.end()) { continue; }
-        const auto at = from - shots.begin(); const auto to = at + (direction < 0 ? -1 : 1);
-        if (to < 0 || to >= static_cast<qsizetype>(shots.size())) { return invalid("The shot is already at the edge of its scene."); }
-        std::swap(shots[at], shots[to]);
-        QJsonArray ordered;
-        for (const auto& entry : groups) { for (auto shot : entry.second) { shot.insert("index", static_cast<int>(ordered.size())); ordered.append(shot); } }
-        document.insert("shots", ordered);
-        auto result = board; result.insert("document", document); return {result, {}};
-    }
-    return invalid("The shot is no longer on this storyboard.");
+    Ordered op = Ordered::object();
+    op["op"] = "nudgeShot";
+    op["shotId"] = shotId.toStdString();
+    op["direction"] = direction < 0 ? -1 : 1;
+    return runStoryboardOp(board, op, "The shot is no longer on this storyboard.");
 }
+
 DraftResult removeShotVersion(const QJsonObject& board, const QString& shotId, const QString& kind, int index) {
-    if (kind != "image" && kind != "video") { return invalid("Choose a still or clip take."); }
-    auto document = board.value("document").toObject();
-    auto shots = document.value("shots").toArray();
-    const QString key = kind == "image" ? "keyframe" : "clip";
-    const auto same = [](const QJsonObject& a, const QJsonObject& b) {
-        return b.value("asset_id").toString().isEmpty() ? a.value("uri") == b.value("uri") : a.value("asset_id") == b.value("asset_id");
-    };
-    for (qsizetype i = 0; i < shots.size(); ++i) {
-        auto shot = shots[i].toObject();
-        if (shot.value("id").toString() != shotId) { continue; }
-        auto versions = shot.value(key + "_versions").toArray();
-        if (!shot.contains(key + "_versions") && shot.value(key).isObject()) { versions.append(shot.value(key)); }
-        if (index < 0 || index >= versions.size()) { return invalid("The take is no longer on this shot."); }
-        const auto current = shot.value(key).toObject();
-        qsizetype selected = -1;
-        for (qsizetype v = 0; v < versions.size() && !current.isEmpty(); ++v) { if (same(versions.at(v).toObject(), current)) { selected = v; break; } }
-        versions.removeAt(index);
-        QJsonValue next = QJsonValue::Null;
-        if (!versions.isEmpty()) { next = selected == index ? versions.at(std::min<qsizetype>(index, versions.size() - 1)) : shot.value(key); }
-        shot.insert(key, next); shot.insert(key + "_versions", versions);
-        const auto status = shot.value("status").toString();
-        const bool still = shot.value("keyframe").isObject();
-        if (versions.isEmpty() && kind == "image" && (status == "keyframe_ready" || status == "approved" || (status == "failed" && !shot.value("clip").isObject()))) { shot.insert("status", "planned"); }
-        if (versions.isEmpty() && kind == "video" && QStringList{"rendered", "failed", "clip_generating"}.contains(status)) { shot.insert("status", still ? "keyframe_ready" : "planned"); }
-        shots[i] = shot; document.insert("shots", shots);
-        auto result = board; result.insert("document", document); return {result, {}};
+    if (kind != "image" && kind != "video") {
+        return invalid("Choose a still or clip take.");
     }
-    return invalid("The shot is no longer on this storyboard.");
+    Ordered op = Ordered::object();
+    op["op"] = "removeShotVersion";
+    op["shotId"] = shotId.toStdString();
+    op["mediaKind"] = kind.toStdString();
+    op["index"] = index;
+    return runStoryboardOp(board, op, "The take is no longer on this shot.");
 }
+
 DraftResult assignShotMedia(const QJsonObject& board, const QString& shotId, const QString& kind,
                             const QString& assetId, const QString& uri) {
-    if (kind != "image" && kind != "video") { return invalid("Drop an image or video onto a shot card."); }
-    if (assetId.isEmpty() && uri.isEmpty()) { return invalid("The dropped media has no asset reference."); }
-    auto document = board.value("document").toObject();
-    auto shots = document.value("shots").toArray();
-    const QString key = kind == "image" ? QStringLiteral("keyframe") : QStringLiteral("clip");
-    const QString versionsKey = key + QStringLiteral("_versions");
-    QJsonObject mediaRef{{"type", kind}};
-    if (!assetId.isEmpty()) { mediaRef.insert("asset_id", assetId); }
-    mediaRef.insert("uri", !uri.isEmpty() ? uri : QStringLiteral("asset://") + assetId);
-    const auto same = [](const QJsonObject& a, const QJsonObject& b) {
-        return b.value("asset_id").toString().isEmpty() ? a.value("uri") == b.value("uri")
-                                                        : a.value("asset_id") == b.value("asset_id");
-    };
-    for (qsizetype i = 0; i < shots.size(); ++i) {
-        auto shot = shots[i].toObject();
-        if (shot.value("id").toString() != shotId) { continue; }
-        auto versions = shot.value(versionsKey).toArray();
-        if (!shot.contains(versionsKey) && shot.value(key).isObject()) { versions.append(shot.value(key)); }
-        bool exists = false;
-        for (const auto& entry : versions) {
-            if (same(entry.toObject(), mediaRef)) { exists = true; break; }
-        }
-        if (!exists) { versions.append(mediaRef); }
-        shot.insert(key, mediaRef);
-        shot.insert(versionsKey, versions);
-        const auto status = shot.value("status").toString();
-        if (kind == "video") {
-            shot.insert("status", QStringLiteral("rendered"));
-        } else if (status.isEmpty() || status == "planned" || (status == "failed" && !shot.value("clip").isObject())) {
-            shot.insert("status", QStringLiteral("keyframe_ready"));
-        }
-        shots[i] = shot;
-        document.insert("shots", shots);
-        auto result = board;
-        result.insert("document", document);
-        return {result, {}};
+    if (kind != "image" && kind != "video") {
+        return invalid("Drop an image or video onto a shot card.");
     }
-    return invalid("The shot is no longer on this storyboard.");
+    if (assetId.isEmpty() && uri.isEmpty()) {
+        return invalid("The dropped media has no asset reference.");
+    }
+    Ordered op = Ordered::object();
+    op["op"] = "assignShotMedia";
+    op["shotId"] = shotId.toStdString();
+    op["mediaKind"] = kind.toStdString();
+    if (!assetId.isEmpty()) {
+        op["assetId"] = assetId.toStdString();
+    }
+    if (!uri.isEmpty()) {
+        op["uri"] = uri.toStdString();
+    }
+    return runStoryboardOp(board, op, "The shot is no longer on this storyboard.");
 }
+
 DraftResult insertShot(const QJsonObject& board, const QString& afterShotId, const QString& newShotId) {
-    auto shots = sceneOrdered(board.value("document").toObject().value("shots").toArray());
-    if (!board.value("document").toObject().value("shots").isArray() || newShotId.isEmpty()) { return invalid("Open a storyboard before adding a shot."); }
-    const auto after = std::find_if(shots.begin(), shots.end(), [&afterShotId](const QJsonObject& shot) { return shot.value("id").toString() == afterShotId; });
-    QJsonObject blank{{"type", "shot"}, {"id", newShotId}, {"index", 0}, {"action", ""}, {"status", "planned"}};
-    // An appended shot ends the last scene, so it opens no nameless scene of its own.
-    const auto scene = after != shots.end() ? after->value("scene_id") : shots.empty() ? QJsonValue{} : shots.back().value("scene_id");
-    if (scene.isString()) { blank.insert("scene_id", scene); }
-    shots.insert(after != shots.end() ? after + 1 : shots.end(), blank);
-    return restamped(board, shots);
-}
-DraftResult duplicateShot(const QJsonObject& board, const QString& shotId, const QString& newShotId) {
-    auto shots = sceneOrdered(board.value("document").toObject().value("shots").toArray());
-    const auto source = std::find_if(shots.begin(), shots.end(), [&shotId](const QJsonObject& shot) { return shot.value("id").toString() == shotId; });
-    if (source == shots.end() || newShotId.isEmpty()) { return invalid("The shot is no longer on this storyboard."); }
-    // The copy covers no script line, so the link fields stay with the original.
-    auto copy = *source;
-    copy.insert("id", newShotId); copy.insert("duration_source", "manual");
-    copy.remove("script_line_ids"); copy.remove("script_text_snapshot"); copy.remove("covered_by");
-    shots.insert(source + 1, copy);
-    return restamped(board, shots);
-}
-DraftResult removeShot(const QJsonObject& board, const QString& shotId) {
-    const auto source = sceneOrdered(board.value("document").toObject().value("shots").toArray());
-    std::vector<QJsonObject> shots;
-    bool found = false;
-    for (auto shot : source) {
-        if (shot.value("id").toString() == shotId) { found = true; continue; }
-        // Coverage of a removed shot has no picture behind it: the shot needs its own render again.
-        if (shot.value("covered_by").toObject().value("shot_id").toString() == shotId) {
-            shot.insert("covered_by", QJsonValue::Null);
-            if (shot.value("status").toString() == "rendered" && !shot.value("clip").isObject()) { shot.insert("status", shot.value("keyframe").isObject() ? "keyframe_ready" : "planned"); }
-        }
-        shots.push_back(shot);
+    if (!board.value("document").toObject().value("shots").isArray() || newShotId.isEmpty()) {
+        return invalid("Open a storyboard before adding a shot.");
     }
-    if (!found) { return invalid("The shot is no longer on this storyboard."); }
-    return restamped(board, shots);
+    Ordered op = Ordered::object();
+    op["op"] = "insertShot";
+    if (!afterShotId.isEmpty()) {
+        op["afterShotId"] = afterShotId.toStdString();
+    }
+    op["newShotId"] = newShotId.toStdString();
+    return runStoryboardOp(board, op, "Open a storyboard before adding a shot.");
 }
+
+DraftResult duplicateShot(const QJsonObject& board, const QString& shotId, const QString& newShotId) {
+    if (newShotId.isEmpty()) {
+        return invalid("The shot is no longer on this storyboard.");
+    }
+    Ordered op = Ordered::object();
+    op["op"] = "duplicateShot";
+    op["shotId"] = shotId.toStdString();
+    op["newShotId"] = newShotId.toStdString();
+    return runStoryboardOp(board, op, "The shot is no longer on this storyboard.");
+}
+
+DraftResult removeShot(const QJsonObject& board, const QString& shotId) {
+    Ordered op = Ordered::object();
+    op["op"] = "removeShot";
+    op["shotId"] = shotId.toStdString();
+    return runStoryboardOp(board, op, "The shot is no longer on this storyboard.");
+}
+
 DraftResult moveShot(const QJsonObject& board, const QString& shotId, const QString& sceneId, int position) {
-    auto ordered = sceneOrdered(board.value("document").toObject().value("shots").toArray());
-    const auto from = std::find_if(ordered.begin(), ordered.end(), [&shotId](const QJsonObject& shot) { return shot.value("id").toString() == shotId; });
-    if (from == ordered.end()) { return invalid("The shot is no longer on this storyboard."); }
-    const auto at = from - ordered.begin();
-    auto moved = *from;
-    if (sceneId.isEmpty()) { moved.remove("scene_id"); } else { moved.insert("scene_id", sceneId); }
-    ordered.erase(from);
-    std::vector<qsizetype> run;
-    for (qsizetype i = 0; i < static_cast<qsizetype>(ordered.size()); ++i) { if (ordered[i].value("scene_id").toString() == sceneId) { run.push_back(i); } }
-    const auto target = run.empty() ? std::min<qsizetype>(at, ordered.size())
-        : run.front() + std::clamp<qsizetype>(position, 0, static_cast<qsizetype>(run.size()));
-    ordered.insert(ordered.begin() + target, moved);
-    return restamped(board, ordered);
+    Ordered op = Ordered::object();
+    op["op"] = "moveShot";
+    op["shotId"] = shotId.toStdString();
+    op["sceneId"] = sceneId.toStdString();
+    op["position"] = position;
+    return runStoryboardOp(board, op, "The shot is no longer on this storyboard.");
 }
+
 DraftResult patchBoard(const QJsonObject& board, const QString& field, const QJsonValue& value) {
-    auto document = board.value("document").toObject();
-    if (!document.value("shots").isArray()) { return invalid("Open a storyboard before changing its settings."); }
+    if (!board.value("document").toObject().value("shots").isArray()) {
+        return invalid("Open a storyboard before changing its settings.");
+    }
     const QStringList ratios{"16:9", "9:16", "1:1", "4:3", "21:9"};
-    auto result = board;
-    if (field == "name" && value.isString() && !value.toString().trimmed().isEmpty()) { result.insert("name", value); return {result, {}}; }
-    if ((field == "brief" || field == "style") && value.isString()) { document.insert(field, value); }
-    else if (field == "aspectRatio" && ratios.contains(value.toString())) { document.insert(field, value); }
-    else { return invalid("Unsupported board field or invalid value: " + field); }
-    result.insert("document", document); return {result, {}};
+    const bool valid =
+        (field == "name" && value.isString() && !value.toString().trimmed().isEmpty()) ||
+        ((field == "brief" || field == "style") && value.isString()) ||
+        (field == "aspectRatio" && value.isString() && ratios.contains(value.toString()));
+    if (!valid) {
+        return invalid("Unsupported board field or invalid value: " + field);
+    }
+    Ordered op = Ordered::object();
+    op["op"] = "setBoardMeta";
+    op[field.toStdString()] = toOrdered(value);
+    return runStoryboardOp(board, op, "Unsupported board field or invalid value: " + field);
 }
-}
+
+} // namespace nt::storyworkspace

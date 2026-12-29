@@ -11,10 +11,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/CodeInference.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/GraphRunner.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/Schema.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/OutputViews.cmake)
+node_editor_ensure_optimistic_session()
 add_executable(node_editor_server_tests WorkflowSessionTests.cpp
  ../../src/server/WorkflowSession.cpp ../../src/server/WorkflowSession.h ../../src/server/WorkflowStore.cpp ../../src/server/WorkflowStore.h ../../src/document/WorkflowMerge.cpp
  ../../src/run/PartialRunPlanner.cpp ../../src/run/GenerationHistory.cpp)
-target_link_libraries(node_editor_server_tests PRIVATE node_editor_run)
+target_link_libraries(node_editor_server_tests PRIVATE node_editor_run node_editor_optimistic_session)
 target_include_directories(node_editor_server_tests PRIVATE ../../src ../../../account/qt/include)
 target_link_libraries(node_editor_server_tests PRIVATE node_editor_schema nodetool_graph_runner Qt6::Core Qt6::Gui Qt6::Network Qt6::WebSockets Qt6::Test)
 nodetool_stage_graph_runner_runtime(node_editor_server_tests)
@@ -22,7 +23,7 @@ add_test(NAME node_editor_server_tests COMMAND node_editor_server_tests)
 add_executable(node_editor_autosave_tests WorkflowAutosaveTests.cpp
  ../../src/server/WorkflowSession.cpp ../../src/server/WorkflowSession.h ../../src/server/WorkflowStore.cpp ../../src/server/WorkflowStore.h ../../src/document/WorkflowMerge.cpp
  ../../src/run/PartialRunPlanner.cpp ../../src/run/GenerationHistory.cpp)
-target_link_libraries(node_editor_autosave_tests PRIVATE node_editor_run)
+target_link_libraries(node_editor_autosave_tests PRIVATE node_editor_run node_editor_optimistic_session)
 target_include_directories(node_editor_autosave_tests PRIVATE ../../src ../../../account/qt/include)
 target_link_libraries(node_editor_autosave_tests PRIVATE node_editor_schema nodetool_graph_runner Qt6::Core Qt6::Gui Qt6::Network Qt6::WebSockets Qt6::Test)
 nodetool_stage_graph_runner_runtime(node_editor_autosave_tests)
@@ -35,7 +36,7 @@ add_executable(node_editor_local_run_tests LocalRunTests.cpp
  ../../src/run/NodeRuntimeModel.cpp ../../src/run/NodeRuntimeModel.h
  ../../src/run/RunOutputModel.cpp ../../src/run/RunOutputModel.h
  ../../src/run/OutputCollectionModel.cpp ../../src/run/OutputCollectionModel.h)
-target_link_libraries(node_editor_local_run_tests PRIVATE node_editor_run)
+target_link_libraries(node_editor_local_run_tests PRIVATE node_editor_run node_editor_optimistic_session)
 target_include_directories(node_editor_local_run_tests PRIVATE ../../src)
 target_compile_definitions(node_editor_local_run_tests PRIVATE GUEST_BUNDLE="${NODETOOL_GUEST_BUNDLE}"
  EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../examples")
@@ -51,7 +52,7 @@ endif()
 qt_add_executable(node_editor_server_sync_panel_tests ServerSyncPanelTest.cpp
  ../../src/server/WorkflowSession.cpp ../../src/server/WorkflowSession.h ../../src/server/WorkflowStore.cpp ../../src/server/WorkflowStore.h ../../src/document/WorkflowMerge.cpp
  ../../src/run/PartialRunPlanner.cpp ../../src/run/GenerationHistory.cpp)
-target_link_libraries(node_editor_server_sync_panel_tests PRIVATE node_editor_run)
+target_link_libraries(node_editor_server_sync_panel_tests PRIVATE node_editor_run node_editor_optimistic_session)
 target_include_directories(node_editor_server_sync_panel_tests PRIVATE ../../src ../../../account/qt/include)
 target_link_libraries(node_editor_server_sync_panel_tests PRIVATE node_editor_schema nodetool_graph_runner Qt6::Core Qt6::Network Qt6::WebSockets Qt6::Test Qt6::Quick)
 nodetool_stage_graph_runner_runtime(node_editor_server_sync_panel_tests)

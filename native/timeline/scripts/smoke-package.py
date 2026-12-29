@@ -63,7 +63,7 @@ def package_paths(root, exe, platform=sys.platform):
 def check_runtime_files(root, exe, platform=sys.platform):
     paths = package_paths(root, exe, platform)
     ext = paths['exe_ext']
-    for helper in ('nodetool-daemon', 'nodetool-migrate', 'nodetool-scheduler', 'nodetool-mcp-relay', 'ffmpeg'):
+    for helper in ('nodetool-daemon', 'nodetool-migrate', 'nodetool-scheduler', 'ffmpeg'):
         path = paths['helpers'] / f'{helper}{ext}'
         if not path.is_file() or not path.stat().st_size:
             raise ValueError(f'missing packaged helper: {path}')
@@ -243,12 +243,6 @@ def smoke_helpers(paths, env, work):
         if result.returncode != 2:
             output = result.stdout.decode(errors='replace').strip()
             raise ValueError(f'{name} exited with {result.returncode}, expected usage status 2: {output}')
-    relay = paths['helpers'] / f'nodetool-mcp-relay{ext}'
-    relay_res = subprocess.run([str(relay), '--help'], timeout=60, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, env=env, cwd=work)
-    if relay_res.returncode != 0:
-        output = relay_res.stdout.decode(errors='replace').strip()
-        raise ValueError(f'nodetool-mcp-relay --help exited with {relay_res.returncode}: {output}')
     ffmpeg_helper = paths['helpers'] / f'ffmpeg{ext}'
     ff_res = subprocess.run([str(ffmpeg_helper), '-L'], timeout=60, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, env=env, cwd=work)

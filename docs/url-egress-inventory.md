@@ -415,6 +415,8 @@ default same-origin credential policy. Installed native exports apply
 app, or bundled `./assets/` paths in a standalone export),
 `packages/cli-timeline/src/preview/page.ts` (the `nodetool timeline preview`
 page, which fetches only its own `/api/source`),
+`packages/document-cores-wasm/src/index.ts` (fixed bundled `../wasm/<core>.wasm`
+assets resolved from `import.meta.url`; Node reads local `file:` URLs from disk),
 `packages/image-nodes/src/nodes/image-io.ts` (behind `!IS_NODE`),
 `packages/core-nodes/src/nodes/fake-media.ts`,
 `packages/browser/src/capture.ts` (inside `page.evaluate`).

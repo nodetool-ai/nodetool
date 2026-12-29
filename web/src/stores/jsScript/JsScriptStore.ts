@@ -17,7 +17,14 @@
 
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
+import {
+  EMPTY_DOCUMENT_HISTORY_SUMMARY,
+  type DocumentCheckpointOutcome,
+  type DocumentHistorySummary,
+  type JsScriptOperation
+} from "@nodetool-ai/protocol";
 import type { jsScripts } from "@nodetool-ai/protocol/api-schemas";
+import type { OptimisticApplyResult } from "@nodetool-ai/document-services/optimistic";
 import {
   pushHistory,
   undoHistory,
@@ -27,6 +34,12 @@ import {
   type HistoryMap
 } from "../documentHistory";
 import { rebaseDocumentSnapshots } from "../documentMerge";
+import {
+  computeMinimalCodeRangePatch,
+  type ExtraDocumentLiveSession,
+  type ExtraLiveOpOptions
+} from "../extraDocumentLiveSession";
+import { isRecord, isString } from "../../utils/typePredicates";
 import {
   jsScriptMergeAdapter,
   type JsScriptMergeDoc
@@ -85,6 +98,104 @@ export type JsScriptSaveStatus =
   | "error"
   | "reloaded";
 
+/** Live document payload stored inside `extras.wasm` for a JS script. */
+export type JsScriptLiveDocument = JsScriptDocument & {
+  name?: string;
+  [key: string]: unknown;
+};
+
+/** 500 ms `groupId` coalescing key for code typing bursts. */
+export const JS_SCRIPT_CODE_GROUP_ID = "code";
+
+export function jsScriptEntryToLiveDocument(
+  entry: JsScriptEntry
+): JsScriptLiveDocument {
+  return {
+    ...entry.document,
+    ...(entry.name.length > 0 && { name: entry.name })
+  };
+}
+
+/** Maximum operations accepted in one atomic `documents.live.applyBatch`. */
+export const MAX_JSSCRIPT_BATCH_OPS = 64;
+
+function buildMinimalKeyedOps<T extends { name: string }>(
+  prevItems: readonly T[],
+  nextItems: readonly T[],
+  makeRemove: (name: string) => JsScriptOperation,
+  makeUpsert: (item: T, index: number) => JsScriptOperation
+): JsScriptOperation[] {
+  const ops: JsScriptOperation[] = [];
+  const nextNames = new Set(nextItems.map((item) => item.name));
+  const working: T[] = [];
+  for (const prev of prevItems) {
+    if (!nextNames.has(prev.name)) {
+      ops.push(makeRemove(prev.name));
+    } else {
+      working.push(prev);
+    }
+  }
+  for (let i = 0; i < nextItems.length; i += 1) {
+    const target = nextItems[i]!;
+    const existingIdx = working.findIndex((item) => item.name === target.name);
+    if (existingIdx === -1) {
+      ops.push(makeUpsert(target, i));
+      working.splice(i, 0, target);
+    } else if (
+      existingIdx !== i ||
+      JSON.stringify(working[existingIdx]) !== JSON.stringify(target)
+    ) {
+      ops.push(makeUpsert(target, i));
+      working.splice(existingIdx, 1);
+      working.splice(i, 0, target);
+    }
+  }
+  return ops;
+}
+
+export function liveDocumentToJsScriptEntry(
+  id: string,
+  raw: JsScriptLiveDocument | Record<string, unknown>,
+  current?: JsScriptEntry
+): JsScriptEntry {
+  const base = emptyJsScriptDocument();
+  const nextDoc: JsScriptDocument = {
+    schemaVersion: 1,
+    description: isString(raw["description"])
+      ? raw["description"]
+      : (current?.document.description ?? base.description),
+    code: isString(raw["code"])
+      ? raw["code"]
+      : (current?.document.code ?? base.code),
+    inputs: Array.isArray(raw["inputs"])
+      ? (raw["inputs"] as JsScriptPort[])
+      : (current?.document.inputs ?? base.inputs),
+    outputs: Array.isArray(raw["outputs"])
+      ? (raw["outputs"] as JsScriptPort[])
+      : (current?.document.outputs ?? base.outputs),
+    secrets: Array.isArray(raw["secrets"])
+      ? (raw["secrets"] as string[])
+      : (current?.document.secrets ?? base.secrets),
+    timeoutSeconds:
+      typeof raw["timeoutSeconds"] === "number"
+        ? raw["timeoutSeconds"]
+        : (current?.document.timeoutSeconds ?? base.timeoutSeconds),
+    tests: Array.isArray(raw["tests"])
+      ? (raw["tests"] as JsScriptTestCase[])
+      : (current?.document.tests ?? base.tests)
+  };
+  if (isRecord(raw["palette"]) && isString(raw["palette"]["category"])) {
+    nextDoc.palette = { category: raw["palette"]["category"] };
+  }
+  const name = isString(raw["name"]) ? raw["name"] : "";
+  return {
+    id,
+    name,
+    document: nextDoc,
+    updatedAt: Date.now()
+  };
+}
+
 interface JsScriptStoreState {
   scripts: Record<string, JsScriptEntry>;
   /** Server `updatedAt` token per script — the CAS base for the next save. */
@@ -97,6 +208,40 @@ interface JsScriptStoreState {
   /** Scripts with a run or test in flight. */
   running: Record<string, true>;
   history: HistoryMap<JsScriptEntry>;
+  /** Attached live `extras.wasm` + `OptimisticDocumentSession` controllers per script id. */
+  liveSessions: Record<string, ExtraDocumentLiveSession<JsScriptLiveDocument>>;
+  liveHistories: Record<string, DocumentHistorySummary>;
+  liveRevisions: Record<string, number>;
+
+  attachLiveSession: (
+    scriptId: string,
+    session: ExtraDocumentLiveSession<JsScriptLiveDocument>
+  ) => void;
+  detachLiveSession: (scriptId: string) => void;
+  applyLiveSnapshot: (
+    scriptId: string,
+    doc: JsScriptLiveDocument,
+    revision?: number
+  ) => void;
+  setLiveHistory: (scriptId: string, history: DocumentHistorySummary) => void;
+  setLiveRevision: (scriptId: string, revision: number) => void;
+  applyLiveOp: (
+    scriptId: string,
+    op: JsScriptOperation,
+    options?: ExtraLiveOpOptions
+  ) => OptimisticApplyResult | null;
+  applyLiveBatch: (
+    scriptId: string,
+    ops: readonly JsScriptOperation[],
+    options?: ExtraLiveOpOptions
+  ) => OptimisticApplyResult | null;
+  checkpoint: (
+    scriptId: string,
+    options?: {
+      readonly name?: string;
+      readonly saveType?: "autosave" | "manual" | "checkpoint";
+    }
+  ) => Promise<DocumentCheckpointOutcome | null>;
 
   undo: (scriptId: string) => void;
   redo: (scriptId: string) => void;
@@ -178,7 +323,8 @@ const withScript = (
   const patch: Partial<JsScriptStoreState> = {
     scripts: { ...state.scripts, [scriptId]: { ...next, updatedAt: now } }
   };
-  if (track !== false) {
+  const liveSession = state.liveSessions[scriptId];
+  if (track !== false && (!liveSession || liveSession.isDisposed())) {
     patch.history = pushHistory(
       state.history,
       scriptId,
@@ -206,44 +352,311 @@ const withDocument = (
 
 // ── Store ────────────────────────────────────────────────────────────────────
 
-export const useJsScriptStore = create<JsScriptStoreState>((set, get) => ({
-  scripts: {},
-  serverRevisions: {},
-  saveStatus: {},
-  lastRun: {},
-  lastTest: {},
-  running: {},
-  history: {},
+export const useJsScriptStore = create<JsScriptStoreState>((set, get) => {
+  const getActiveSession = (
+    scriptId: string
+  ): ExtraDocumentLiveSession<JsScriptLiveDocument> | null => {
+    const session = get().liveSessions[scriptId];
+    return session && !session.isDisposed() ? session : null;
+  };
 
-  undo: (scriptId) =>
-    set((state) => {
-      const current = state.scripts[scriptId];
-      if (!current) return state;
-      const result = undoHistory(state.history, scriptId, current);
-      if (!result) return state;
-      return {
+  const dispatchLiveOp = (
+    scriptId: string,
+    op: JsScriptOperation,
+    options?: ExtraLiveOpOptions
+  ): boolean => {
+    const session = getActiveSession(scriptId);
+    if (!session) {
+      return false;
+    }
+    const wasReady = session.isReady();
+    const res = session.applyOp(op, options);
+    if (wasReady) {
+      if (res && !res.ok) {
+        set((state) => ({
+          saveStatus: { ...state.saveStatus, [scriptId]: "error" }
+        }));
+        return true;
+      }
+      const nextDoc = session.getOptimisticDoc();
+      if (nextDoc) {
+        set((state) => ({
+          scripts: {
+            ...state.scripts,
+            [scriptId]: liveDocumentToJsScriptEntry(
+              scriptId,
+              nextDoc,
+              state.scripts[scriptId]
+            )
+          }
+        }));
+      }
+      return true;
+    }
+    return false;
+  };
+
+  const dispatchLiveBatch = (
+    scriptId: string,
+    ops: readonly JsScriptOperation[],
+    options?: ExtraLiveOpOptions
+  ): boolean => {
+    const session = getActiveSession(scriptId);
+    if (!session || ops.length === 0) {
+      return false;
+    }
+    if (ops.length > MAX_JSSCRIPT_BATCH_OPS) {
+      set((state) => ({
+        saveStatus: { ...state.saveStatus, [scriptId]: "error" }
+      }));
+      return true;
+    }
+    const wasReady = session.isReady();
+    const res = session.applyBatch(ops, options);
+    if (wasReady) {
+      if (res && !res.ok) {
+        set((state) => ({
+          saveStatus: { ...state.saveStatus, [scriptId]: "error" }
+        }));
+        return true;
+      }
+      const nextDoc = session.getOptimisticDoc();
+      if (nextDoc) {
+        set((state) => ({
+          scripts: {
+            ...state.scripts,
+            [scriptId]: liveDocumentToJsScriptEntry(
+              scriptId,
+              nextDoc,
+              state.scripts[scriptId]
+            )
+          }
+        }));
+      }
+      return true;
+    }
+    return false;
+  };
+
+  return {
+    scripts: {},
+    serverRevisions: {},
+    saveStatus: {},
+    lastRun: {},
+    lastTest: {},
+    running: {},
+    history: {},
+    liveSessions: {},
+    liveHistories: {},
+    liveRevisions: {},
+
+    attachLiveSession: (scriptId, session) => {
+      const prev = get().liveSessions[scriptId];
+      if (prev && prev !== session) {
+        prev.dispose();
+      }
+      set((state) => ({
+        liveSessions: { ...state.liveSessions, [scriptId]: session },
+        liveHistories: {
+          ...state.liveHistories,
+          [scriptId]: session.getHistorySummary()
+        },
+        liveRevisions: {
+          ...state.liveRevisions,
+          [scriptId]: session.getConfirmedRevision()
+        },
+        history: clearHistory(state.history, scriptId)
+      }));
+      void session.ready.catch(() => {
+        if (get().liveSessions[scriptId] === session) {
+          get().detachLiveSession(scriptId);
+        }
+      });
+    },
+
+    detachLiveSession: (scriptId) => {
+      const current = get().liveSessions[scriptId];
+      if (current) {
+        current.dispose();
+      }
+      set((state) => {
+        if (
+          !(scriptId in state.liveSessions) &&
+          !(scriptId in state.liveHistories) &&
+          !(scriptId in state.liveRevisions)
+        ) {
+          return state;
+        }
+        const liveSessions = { ...state.liveSessions };
+        delete liveSessions[scriptId];
+        const liveHistories = { ...state.liveHistories };
+        delete liveHistories[scriptId];
+        const liveRevisions = { ...state.liveRevisions };
+        delete liveRevisions[scriptId];
+        return { liveSessions, liveHistories, liveRevisions };
+      });
+    },
+
+    applyLiveSnapshot: (scriptId, doc, revision) =>
+      set((state) => ({
         scripts: {
           ...state.scripts,
-          [scriptId]: { ...result.restored, updatedAt: Date.now() }
+          [scriptId]: liveDocumentToJsScriptEntry(
+            scriptId,
+            doc,
+            state.scripts[scriptId]
+          )
         },
-        history: result.history
-      };
-    }),
+        ...(revision !== undefined && {
+          liveRevisions: { ...state.liveRevisions, [scriptId]: revision }
+        })
+      })),
 
-  redo: (scriptId) =>
-    set((state) => {
-      const current = state.scripts[scriptId];
-      if (!current) return state;
-      const result = redoHistory(state.history, scriptId, current);
-      if (!result) return state;
-      return {
-        scripts: {
-          ...state.scripts,
-          [scriptId]: { ...result.restored, updatedAt: Date.now() }
-        },
-        history: result.history
-      };
-    }),
+    setLiveHistory: (scriptId, history) =>
+      set((state) => ({
+        liveHistories: { ...state.liveHistories, [scriptId]: history }
+      })),
+
+    setLiveRevision: (scriptId, revision) =>
+      set((state) =>
+        state.liveRevisions[scriptId] === revision
+          ? state
+          : {
+              liveRevisions: { ...state.liveRevisions, [scriptId]: revision }
+            }
+      ),
+
+    applyLiveOp: (scriptId, op, options) => {
+      const session = getActiveSession(scriptId);
+      if (!session) {
+        return null;
+      }
+      const res = session.applyOp(op, options);
+      if (res && !res.ok) {
+        set((state) => ({
+          saveStatus: { ...state.saveStatus, [scriptId]: "error" }
+        }));
+        return res;
+      }
+      const nextDoc = session.getOptimisticDoc();
+      if (nextDoc) {
+        set((state) => ({
+          scripts: {
+            ...state.scripts,
+            [scriptId]: liveDocumentToJsScriptEntry(
+              scriptId,
+              nextDoc,
+              state.scripts[scriptId]
+            )
+          }
+        }));
+      }
+      return res;
+    },
+
+    applyLiveBatch: (scriptId, ops, options) => {
+      const session = getActiveSession(scriptId);
+      if (!session) {
+        return null;
+      }
+      const res = session.applyBatch(ops, options);
+      if (res && !res.ok) {
+        set((state) => ({
+          saveStatus: { ...state.saveStatus, [scriptId]: "error" }
+        }));
+        return res;
+      }
+      const nextDoc = session.getOptimisticDoc();
+      if (nextDoc) {
+        set((state) => ({
+          scripts: {
+            ...state.scripts,
+            [scriptId]: liveDocumentToJsScriptEntry(
+              scriptId,
+              nextDoc,
+              state.scripts[scriptId]
+            )
+          }
+        }));
+      }
+      return res;
+    },
+
+    checkpoint: async (scriptId, options) => {
+      const session = getActiveSession(scriptId);
+      if (!session) {
+        return null;
+      }
+      return session.checkpoint(options);
+    },
+
+    undo: (scriptId) => {
+      const session = getActiveSession(scriptId);
+      if (session) {
+        session.undo();
+        const nextDoc = session.getOptimisticDoc();
+        if (nextDoc) {
+          set((state) => ({
+            scripts: {
+              ...state.scripts,
+              [scriptId]: liveDocumentToJsScriptEntry(
+                scriptId,
+                nextDoc,
+                state.scripts[scriptId]
+              )
+            }
+          }));
+        }
+        return;
+      }
+      set((state) => {
+        const current = state.scripts[scriptId];
+        if (!current) return state;
+        const result = undoHistory(state.history, scriptId, current);
+        if (!result) return state;
+        return {
+          scripts: {
+            ...state.scripts,
+            [scriptId]: { ...result.restored, updatedAt: Date.now() }
+          },
+          history: result.history
+        };
+      });
+    },
+
+    redo: (scriptId) => {
+      const session = getActiveSession(scriptId);
+      if (session) {
+        session.redo();
+        const nextDoc = session.getOptimisticDoc();
+        if (nextDoc) {
+          set((state) => ({
+            scripts: {
+              ...state.scripts,
+              [scriptId]: liveDocumentToJsScriptEntry(
+                scriptId,
+                nextDoc,
+                state.scripts[scriptId]
+              )
+            }
+          }));
+        }
+        return;
+      }
+      set((state) => {
+        const current = state.scripts[scriptId];
+        if (!current) return state;
+        const result = redoHistory(state.history, scriptId, current);
+        if (!result) return state;
+        return {
+          scripts: {
+            ...state.scripts,
+            [scriptId]: { ...result.restored, updatedAt: Date.now() }
+          },
+          history: result.history
+        };
+      });
+    },
 
   setServerRevision: (scriptId, revision) =>
     set((state) => {
@@ -267,10 +680,32 @@ export const useJsScriptStore = create<JsScriptStoreState>((set, get) => ({
         : { scripts: { ...state.scripts, [id]: emptyEntry(id) } }
     ),
 
-  loadScript: (id, entry, options) =>
+  loadScript: (id, entry, options) => {
+    const next: JsScriptEntry = { ...entry, id, updatedAt: Date.now() };
+    const session = getActiveSession(id);
+    if (session) {
+      if (options?.checkpoint) {
+        const replaceOp: JsScriptOperation = {
+          op: "replaceJsScript",
+          document: jsScriptEntryToLiveDocument(next)
+        };
+        if (session.isReady()) {
+          dispatchLiveOp(id, replaceOp, { label: "Restore script" });
+          return;
+        }
+        session.applyOp(replaceOp, { label: "Restore script" });
+        set((state) => ({
+          scripts: { ...state.scripts, [id]: next }
+        }));
+        return;
+      }
+      if (session.isReady()) {
+        void session.reconcile();
+        return;
+      }
+    }
     set((state) => {
       const prev = state.scripts[id];
-      const next = { ...entry, id, updatedAt: Date.now() };
       const patch: Partial<JsScriptStoreState> = {
         scripts: { ...state.scripts, [id]: next }
       };
@@ -284,7 +719,8 @@ export const useJsScriptStore = create<JsScriptStoreState>((set, get) => ({
         );
       }
       return patch;
-    }),
+    });
+  },
 
   applyMerged: (id, entry) =>
     set((state) => {
@@ -320,12 +756,17 @@ export const useJsScriptStore = create<JsScriptStoreState>((set, get) => ({
       };
     }),
 
-  removeScript: (id) =>
+  removeScript: (id) => {
+    const existingSession = get().liveSessions[id];
+    if (existingSession) {
+      existingSession.dispose();
+    }
     set((state) => {
       if (
         !(id in state.scripts) &&
         !(id in state.serverRevisions) &&
-        !(id in state.saveStatus)
+        !(id in state.saveStatus) &&
+        !(id in state.liveSessions)
       ) {
         return state;
       }
@@ -339,100 +780,282 @@ export const useJsScriptStore = create<JsScriptStoreState>((set, get) => ({
       delete lastRun[id];
       const lastTest = { ...state.lastTest };
       delete lastTest[id];
+      const liveSessions = { ...state.liveSessions };
+      delete liveSessions[id];
+      const liveHistories = { ...state.liveHistories };
+      delete liveHistories[id];
+      const liveRevisions = { ...state.liveRevisions };
+      delete liveRevisions[id];
       return {
         scripts,
         serverRevisions,
         saveStatus,
         lastRun,
         lastTest,
+        liveSessions,
+        liveHistories,
+        liveRevisions,
         history: clearHistory(state.history, id)
       };
-    }),
+    });
+  },
 
   getScript: (id) => get().scripts[id],
 
-  setName: (scriptId, name) =>
+  setName: (scriptId, name) => {
+    const entry = get().scripts[scriptId];
+    if (!entry || entry.name === name) return;
+    if (
+      dispatchLiveOp(
+        scriptId,
+        { op: "setJsScriptMeta", name },
+        { label: "Rename script", groupId: "name" }
+      )
+    ) {
+      return;
+    }
     set((state) =>
       withScript(
         state,
         scriptId,
-        (entry) => (entry.name === name ? entry : { ...entry, name }),
+        (current) => (current.name === name ? current : { ...current, name }),
         { coalesceKey: "name" }
       )
-    ),
+    );
+  },
 
-  setDescription: (scriptId, description) =>
+  setDescription: (scriptId, description) => {
+    const entry = get().scripts[scriptId];
+    if (!entry || entry.document.description === description) return;
+    if (
+      dispatchLiveOp(
+        scriptId,
+        { op: "setDescription", description },
+        { label: "Edit description", groupId: "description" }
+      )
+    ) {
+      return;
+    }
     set((state) =>
       withScript(
         state,
         scriptId,
-        (entry) => withDocument(entry, { description }),
+        (current) => withDocument(current, { description }),
         { coalesceKey: "description" }
       )
-    ),
+    );
+  },
 
-  setCode: (scriptId, code) =>
+  setCode: (scriptId, code) => {
+    const entry = get().scripts[scriptId];
+    if (!entry || entry.document.code === code) return;
+    const rangePatch = computeMinimalCodeRangePatch(entry.document.code, code);
+    if (!rangePatch) return;
+    if (
+      dispatchLiveOp(
+        scriptId,
+        {
+          op: "patchCodeRange",
+          startOffset: rangePatch.startOffset,
+          endOffset: rangePatch.endOffset,
+          insertText: rangePatch.insertText
+        },
+        { label: "Edit code", groupId: JS_SCRIPT_CODE_GROUP_ID }
+      )
+    ) {
+      return;
+    }
     set((state) =>
-      withScript(state, scriptId, (entry) => withDocument(entry, { code }), {
-        coalesceKey: "code"
+      withScript(state, scriptId, (current) => withDocument(current, { code }), {
+        coalesceKey: JS_SCRIPT_CODE_GROUP_ID
       })
-    ),
+    );
+  },
 
-  setPorts: (scriptId, ports) =>
+  setPorts: (scriptId, ports) => {
+    const entry = get().scripts[scriptId];
+    if (!entry) return;
+    const session = getActiveSession(scriptId);
+    if (session) {
+      const ops: JsScriptOperation[] = [];
+      if (ports.inputs) {
+        ops.push(
+          ...buildMinimalKeyedOps(
+            entry.document.inputs,
+            ports.inputs,
+            (name) => ({ op: "removeInputPort", name }),
+            (port, index) => ({ op: "upsertInputPort", port, index })
+          )
+        );
+      }
+      if (ports.outputs) {
+        ops.push(
+          ...buildMinimalKeyedOps(
+            entry.document.outputs,
+            ports.outputs,
+            (name) => ({ op: "removeOutputPort", name }),
+            (port, index) => ({ op: "upsertOutputPort", port, index })
+          )
+        );
+      }
+      if (ops.length === 0) return;
+      if (ops.length > MAX_JSSCRIPT_BATCH_OPS) {
+        const nextEntry: JsScriptEntry = {
+          ...entry,
+          document: {
+            ...entry.document,
+            ...(ports.inputs !== undefined && { inputs: ports.inputs }),
+            ...(ports.outputs !== undefined && { outputs: ports.outputs })
+          }
+        };
+        if (
+          dispatchLiveOp(
+            scriptId,
+            {
+              op: "replaceJsScript",
+              document: jsScriptEntryToLiveDocument(nextEntry)
+            },
+            { label: "Update ports" }
+          )
+        ) {
+          return;
+        }
+      } else if (dispatchLiveBatch(scriptId, ops, { label: "Update ports" })) {
+        return;
+      }
+    }
     set((state) =>
-      withScript(state, scriptId, (entry) => {
+      withScript(state, scriptId, (current) => {
         const patch: Partial<JsScriptDocument> = {};
         if (ports.inputs) patch.inputs = ports.inputs;
         if (ports.outputs) patch.outputs = ports.outputs;
-        return withDocument(entry, patch);
+        return withDocument(current, patch);
       })
-    ),
+    );
+  },
 
-  setSecrets: (scriptId, secrets) =>
+  setSecrets: (scriptId, secrets) => {
+    const entry = get().scripts[scriptId];
+    if (!entry) return;
+    if (
+      dispatchLiveOp(
+        scriptId,
+        { op: "setSecrets", secrets },
+        { label: "Update secrets" }
+      )
+    ) {
+      return;
+    }
     set((state) =>
-      withScript(state, scriptId, (entry) => withDocument(entry, { secrets }))
-    ),
+      withScript(state, scriptId, (current) =>
+        withDocument(current, { secrets })
+      )
+    );
+  },
 
-  setTimeoutSeconds: (scriptId, timeoutSeconds) =>
+  setTimeoutSeconds: (scriptId, timeoutSeconds) => {
+    const entry = get().scripts[scriptId];
+    if (!entry) return;
+    const clamped = Math.min(
+      JS_SCRIPT_MAX_TIMEOUT_SECONDS,
+      Math.max(1, Math.round(timeoutSeconds))
+    );
+    if (entry.document.timeoutSeconds === clamped) return;
+    if (
+      dispatchLiveOp(
+        scriptId,
+        { op: "setTimeoutSeconds", timeoutSeconds: clamped },
+        { label: "Set timeout", groupId: "timeout" }
+      )
+    ) {
+      return;
+    }
     set((state) =>
       withScript(
         state,
         scriptId,
-        (entry) =>
-          withDocument(entry, {
-            timeoutSeconds: Math.min(
-              JS_SCRIPT_MAX_TIMEOUT_SECONDS,
-              Math.max(1, Math.round(timeoutSeconds))
-            )
-          }),
+        (current) => withDocument(current, { timeoutSeconds: clamped }),
         { coalesceKey: "timeout" }
       )
-    ),
+    );
+  },
 
-  setTests: (scriptId, tests) =>
+  setTests: (scriptId, tests) => {
+    const entry = get().scripts[scriptId];
+    if (!entry) return;
+    const session = getActiveSession(scriptId);
+    if (session) {
+      const ops = buildMinimalKeyedOps(
+        entry.document.tests,
+        tests,
+        (name) => ({ op: "removeTestCase", name }),
+        (test, index) => ({ op: "upsertTestCase", test, index })
+      );
+      if (ops.length === 0) return;
+      if (ops.length > MAX_JSSCRIPT_BATCH_OPS) {
+        const nextEntry: JsScriptEntry = {
+          ...entry,
+          document: { ...entry.document, tests }
+        };
+        if (
+          dispatchLiveOp(
+            scriptId,
+            {
+              op: "replaceJsScript",
+              document: jsScriptEntryToLiveDocument(nextEntry)
+            },
+            { label: "Update tests" }
+          )
+        ) {
+          return;
+        }
+      } else if (dispatchLiveBatch(scriptId, ops, { label: "Update tests" })) {
+        return;
+      }
+    }
     set((state) =>
-      withScript(state, scriptId, (entry) => withDocument(entry, { tests }))
-    ),
+      withScript(state, scriptId, (current) => withDocument(current, { tests }))
+    );
+  },
 
-  setPalette: (scriptId, palette) =>
+  setPalette: (scriptId, palette) => {
+    const entry = get().scripts[scriptId];
+    if (!entry) return;
+    if (palette === null && entry.document.palette === undefined) return;
+    if (
+      palette !== null &&
+      entry.document.palette?.category === palette.category
+    ) {
+      return;
+    }
+    if (
+      dispatchLiveOp(
+        scriptId,
+        { op: "setPalette", palette },
+        { label: "Update palette", groupId: "palette" }
+      )
+    ) {
+      return;
+    }
     set((state) =>
       withScript(
         state,
         scriptId,
-        (entry) => {
+        (current) => {
           if (palette === null) {
-            if (entry.document.palette === undefined) return entry;
-            const document = { ...entry.document };
+            if (current.document.palette === undefined) return current;
+            const document = { ...current.document };
             delete document.palette;
-            return { ...entry, document };
+            return { ...current, document };
           }
-          return entry.document.palette?.category === palette.category
-            ? entry
-            : { ...entry, document: { ...entry.document, palette } };
+          return current.document.palette?.category === palette.category
+            ? current
+            : { ...current, document: { ...current.document, palette } };
         },
         { coalesceKey: "palette" }
       )
-    ),
+    );
+  },
 
   setLastRun: (scriptId, outcome) =>
     set((state) => {
@@ -457,7 +1080,8 @@ export const useJsScriptStore = create<JsScriptStoreState>((set, get) => ({
       else delete next[scriptId];
       return { running: next };
     })
-}));
+  };
+});
 
 // ── Selector hooks ───────────────────────────────────────────────────────────
 
@@ -503,3 +1127,11 @@ export const useJsScriptLastTest = (id: string): JsScriptTestReport | null =>
 
 export const useJsScriptRunning = (id: string): boolean =>
   useJsScriptStore((state) => state.running[id] === true);
+
+export const useJsScriptLiveHistory = (id: string): DocumentHistorySummary =>
+  useJsScriptStore(
+    (state) => state.liveHistories[id] ?? EMPTY_DOCUMENT_HISTORY_SUMMARY
+  );
+
+export const useJsScriptLiveRevision = (id: string): number =>
+  useJsScriptStore((state) => state.liveRevisions[id] ?? 0);

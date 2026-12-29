@@ -1107,19 +1107,24 @@ export function useStandaloneSketchDocument(
           restored.document.layers,
           sketchExternalLayerOwnership(draftDoc, doc)
         );
-        if (rebased !== editorStore.getState().history) {
-          editorStore.setState({
-            document: restored.document,
-            history: rebased
-          });
-        } else {
-          editorStore.setState({
-            document: restored.document
-          });
+        instance.hydrating.current = true;
+        try {
+          if (rebased !== editorStore.getState().history) {
+            editorStore.setState({
+              document: restored.document,
+              history: rebased
+            });
+          } else {
+            editorStore.setState({
+              document: restored.document
+            });
+          }
+          sessionStore.getState().setBindings(
+            doc.layerBindings as LayerWorkflowBinding[]
+          );
+        } finally {
+          instance.hydrating.current = false;
         }
-        sessionStore.getState().setBindings(
-          doc.layerBindings as LayerWorkflowBinding[]
-        );
         // Roll the merge base to what the server now holds, not the merged
         // draft, and advance the CAS token. The next autosave then persists
         // the merged document on top of the external write. The units the
@@ -1327,6 +1332,9 @@ export function useStandaloneSketchDocument(
         return;
       }
       prevSelected = nextSelected;
+      if (instance.hydrating.current) {
+        return;
+      }
       schedule();
     });
 
@@ -1336,6 +1344,9 @@ export function useStandaloneSketchDocument(
     const unsubscribeSession = sessionStore.subscribe((state) => {
       if (state.bindings === prevBindings) return;
       prevBindings = state.bindings;
+      if (instance.hydrating.current) {
+        return;
+      }
       schedule();
     });
 

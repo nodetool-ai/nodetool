@@ -18,7 +18,12 @@ import {
   realpathSync,
   writeFileSync
 } from "node:fs";
-import { delimiter, join } from "node:path";
+import {
+  delimiter,
+  join,
+  posix as posixPath,
+  win32 as win32Path
+} from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -51,6 +56,17 @@ export const MCP_CLIENT_LABELS = {
 
 /** The name the server has in every client config. */
 const SERVER_NAME = "nodetool";
+
+/**
+ * Retired MCP server entries removed automatically during `nodetool mcp install`.
+ *
+ * `nodetool-timeline` is intentionally kept installed until the staged
+ * `nodetool-timeline-render` binary implements and advertises headless
+ * `stills` / `frame-server` capture commands (ASTRA-DOC-BE-28).
+ */
+export const STALE_MCP_SERVER_NAMES: readonly string[] = [
+  "nodetool-node-editor"
+];
 
 /** The independently installed MCP command package. */
 const CLI_PACKAGE = "@nodetool-ai/cli-mcp";
@@ -103,8 +119,124 @@ function codexMarkers(name: string): { begin: string; end: string; block: RegExp
 const STARTUP_TIMEOUT_SEC = 120;
 const TOOL_TIMEOUT_SEC = 900;
 
-/** The stdio launch for `nodetool-mcp serve`. */
-export function stdioLaunch(options: { npx: boolean }): McpLaunch {
+export interface BundledDesktopMcpOptions {
+  /** Override host platform for testing macOS `.app` or Windows discovery. */
+  platform?: NodeJS.Platform;
+  /** Override environment variables (e.g. `PATH`, `NODETOOL_APP_RESOURCES`). */
+  env?: NodeJS.ProcessEnv;
+  /** Override executable path used to derive desktop install bundle paths. */
+  execPath?: string;
+  /** Explicit desktop `Resources` / `resources` directory override. */
+  resourcesPath?: string;
+  /** Override filesystem existence check (for deterministic unit tests). */
+  exists?: (path: string) => boolean;
+}
+
+const BUNDLED_MCP_ENTRY_CANDIDATES: readonly string[] = [
+  "mcp-stdio.mjs",
+  "mcp-server.mjs",
+  "node_modules/@nodetool-ai/cli-mcp/dist/nodetool.js"
+];
+
+function desktopPathOps(platform: NodeJS.Platform): {
+  dirname: (p: string) => string;
+  join: (...parts: string[]) => string;
+} {
+  if (platform === "win32") return win32Path;
+  if (platform === process.platform) {
+    return {
+      dirname: (p: string) => posixPath.dirname(p),
+      join
+    };
+  }
+  return posixPath;
+}
+
+function desktopResourcesCandidates(options: BundledDesktopMcpOptions): string[] {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const pathOps = desktopPathOps(platform);
+  const candidates: string[] = [];
+
+  if (options.resourcesPath?.trim()) {
+    candidates.push(options.resourcesPath.trim());
+  }
+  const envResources =
+    env["NODETOOL_APP_RESOURCES"]?.trim() || env["NODETOOL_RESOURCES_PATH"]?.trim();
+  if (envResources) {
+    candidates.push(envResources);
+  }
+  const procResources = (process as { resourcesPath?: string }).resourcesPath;
+  if (procResources?.trim()) {
+    candidates.push(procResources.trim());
+  }
+
+  const execPath = options.execPath ?? process.execPath;
+  const execDir = pathOps.dirname(execPath);
+  if (platform === "darwin") {
+    const contentsMatch = /^(.*?\.app\/Contents)(?:\/|$)/.exec(execPath);
+    if (contentsMatch?.[1]) {
+      candidates.push(pathOps.join(contentsMatch[1], "Resources"));
+    }
+    candidates.push(pathOps.join(pathOps.dirname(execDir), "Resources"));
+  } else if (platform === "win32") {
+    candidates.push(pathOps.join(execDir, "resources"));
+    candidates.push(pathOps.join(pathOps.dirname(execDir), "resources"));
+  } else {
+    candidates.push(pathOps.join(execDir, "resources"));
+  }
+
+  return [...new Set(candidates)];
+}
+
+/**
+ * Discover the bundled desktop `.app` / Windows stdio MCP launcher (bundled
+ * `backend/runtime/node(.exe)` plus backend MCP entry script) so desktop users
+ * without global `nodetool-mcp` or `npx` on `PATH` attach directly.
+ */
+export function findBundledDesktopMcpLaunch(
+  options: BundledDesktopMcpOptions = {}
+): McpLaunch | null {
+  const platform = options.platform ?? process.platform;
+  const exists = options.exists ?? existsSync;
+  const pathOps = desktopPathOps(platform);
+  const nodeExe = platform === "win32" ? "node.exe" : "node";
+
+  for (const resourcesDir of desktopResourcesCandidates(options)) {
+    const backendDir = pathOps.join(resourcesDir, "backend");
+    const bundledNode = pathOps.join(backendDir, "runtime", nodeExe);
+    if (!exists(bundledNode)) continue;
+    for (const relEntry of BUNDLED_MCP_ENTRY_CANDIDATES) {
+      const entryPath = pathOps.join(backendDir, relEntry);
+      if (exists(entryPath)) {
+        return {
+          transport: "stdio",
+          command: bundledNode,
+          args: [entryPath, "serve"]
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The stdio launch for `nodetool`.
+ *
+ * Precedence when a standalone desktop install is present and global
+ * `nodetool-mcp` is absent from `PATH`: launch the bundled desktop
+ * `backend/runtime` Node + backend MCP entry directly (zero `npx` dependency).
+ */
+export function stdioLaunch(
+  options: { npx: boolean } & BundledDesktopMcpOptions
+): McpLaunch {
+  const env = options.env ?? process.env;
+  if (!hasNodetoolCli(env)) {
+    const bundled = findBundledDesktopMcpLaunch(options);
+    if (bundled) {
+      return bundled;
+    }
+  }
   if (options.npx) {
     return {
       transport: "stdio",
@@ -1716,6 +1848,24 @@ export function removeMcpClientEntry(
       return true;
     }
   }
+}
+
+/**
+ * Remove retired MCP server entries (`nodetool-node-editor`,
+ * `nodetool-timeline`) from a client config. Returns the names that were
+ * present and removed.
+ */
+export function removeStaleMcpClientEntries(
+  client: McpClientId,
+  home: string
+): string[] {
+  const removed: string[] = [];
+  for (const staleName of STALE_MCP_SERVER_NAMES) {
+    if (removeMcpClientEntry(client, home, staleName)) {
+      removed.push(staleName);
+    }
+  }
+  return removed;
 }
 
 export interface McpProbeResult {

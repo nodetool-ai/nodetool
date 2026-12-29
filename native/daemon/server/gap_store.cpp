@@ -2,6 +2,7 @@
 
 #include "asset_directories.h"
 #include "asset_manage.h"
+#include "document_live_store.h"
 #include "asset_reference_store.h"
 #include "folder_lock.h"
 #include "gap_files.h"
@@ -2000,9 +2001,6 @@ struct GapStore::Shared {
     std::mutex stagedMutex;
     std::map<std::string, GapStore::StagedHandleInfo> stagedRegistry;  // guarded by stagedMutex
 
-    // Gap operations and the separate generic write worker share this registry.
-    const std::shared_ptr<assetmanage::DraftAssetReferences> drafts = std::make_shared<assetmanage::DraftAssetReferences>();
-
     // Worker thread only from here.
     Db db;
     fs::path database;
@@ -2074,24 +2072,6 @@ GapOutcome assetOutcome(const std::string& id, std::string projectId, wire::Chan
 GapOutcome GapStore::Shared::run(const GapRequest& request) {
     try {
         // The Library writes (assets.manage.v1): a rename, a move, a favorite, a folder, a delete and a relink.
-        if (request.method == "documents.draft.register" || request.method == "documents.draft.release") {
-            if (!request.trusted) return failed(refuse(ErrorCode::GrantDenied, "Draft asset registration requires a trusted session"));
-            const auto id = stringOf(request.params, "draftId");
-            if (id.empty() || id.size() > 256) return failed(refuse(ErrorCode::Validation, "A draft needs a draftId of at most 256 bytes"));
-            if (request.method == "documents.draft.release") {
-                drafts->release(request.connection, id);
-            } else {
-                const auto kind = stringOf(request.params, "kind");
-                if (kind.empty() || !Json::accept(request.payload)) {
-                    return failed(refuse(ErrorCode::Validation, "A draft needs a kind and a JSON document payload"));
-                }
-                auto refs = assetmanage::documentAssetReferences(request.payload, kind == "storyboard");
-                // Look-preset slugs and legacy location names can share these fields.
-                std::erase_if(refs, [](const std::string& ref) { return !protocol::isAssetId(ref); });
-                drafts->replace(db.get(), assetsDir, request.connection, request.userId, id, {refs.begin(), refs.end()});
-            }
-            return {};
-        }
         if (assetmanage::handles(request.method)) return assetmanage::run(db.get(), database, assetsDir, request);
         if (request.method == "assets.stage") return stage(request);
         if (request.method == "assets.import") return importAsset(request);
@@ -3291,30 +3271,83 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
         }
     }
 
+    std::optional<std::int64_t> livePrevRev;
+    std::optional<std::int64_t> liveNextRev;
+    std::string liveDocKind;
+    bool hasAssetsRevisionCol = false;
+    {
+        Statement pragma(db.get(), "PRAGMA table_info(nodetool_assets)");
+        while (pragma.row()) {
+            if (pragma.columnText(1) == "revision") {
+                hasAssetsRevisionCol = true;
+                break;
+            }
+        }
+    }
+    const auto inferAssetLiveKind = [](const std::string& ct, const std::string& nm) -> std::string {
+        if (ct == "model/gltf-binary" || ct == "model/gltf+json" ||
+            lower(nm).ends_with(".glb") || lower(nm).ends_with(".gltf")) {
+            return "model3d";
+        }
+        if (ct.starts_with("text/") || lower(nm).ends_with(".md") || lower(nm).ends_with(".markdown") ||
+            lower(nm).ends_with(".txt")) {
+            return "text-document";
+        }
+        return {};
+    };
+    if (hasAssetsRevisionCol) {
+        Statement revQ(db.get(), "SELECT revision FROM nodetool_assets WHERE id = ? AND user_id = ? LIMIT 1");
+        if (revQ.text(resolvedId).text(request.userId).row()) {
+            livePrevRev = revQ.columnInt64(0);
+            liveNextRev = store::tryNextRevision(*livePrevRev);
+        }
+        liveDocKind = inferAssetLiveKind(nextContentType, nextName);
+        if (liveDocKind.empty() && hasDocumentMutationsTable(db.get())) {
+            Statement hkQ(db.get(), "SELECT kind FROM document_undo_entries "
+                                    "WHERE kind IN ('model3d', 'text-document') AND document_id = ? LIMIT 1");
+            if (hkQ.text(resolvedId).row()) liveDocKind = hkQ.columnText(0);
+        }
+    }
+
     const auto commitRow = [&](const std::string& nextWorkspacePath, const FileFacts& placed) -> std::pair<bool, bool> {
+        if (hasAssetsRevisionCol && !liveNextRev) {
+            return {false, false};
+        }
         const std::string metadata = withFingerprint(merged, placed, hashes->partial).dump();
         bool written = false;
         bool changed = false;
         Transaction tx(db.get());
         written = tx.open();
         if (written) {
-            const char* sql = hasDurationParam
+            const std::string revClause = hasAssetsRevisionCol ? "revision = ?, " : "";
+            const std::string sql = hasDurationParam
                 ? "UPDATE nodetool_assets SET name = ?, parent_id = ?, favorite = ?, content_type = ?, "
-                  "workspace_path = ?, size = ?, duration = ?, metadata = ?, content_hash = NULL, "
+                  "workspace_path = ?, size = ?, duration = ?, metadata = ?, content_hash = ?, " + revClause +
                   "timeline_id = ?, sketch_document_id = ?, updated_at = ? "
                   "WHERE id = ? AND user_id = ? AND project_id = ? AND COALESCE(updated_at, '') = ?"
                 : "UPDATE nodetool_assets SET name = ?, parent_id = ?, favorite = ?, content_type = ?, "
-                  "workspace_path = ?, size = ?, metadata = ?, content_hash = NULL, "
+                  "workspace_path = ?, size = ?, metadata = ?, content_hash = ?, " + revClause +
                   "timeline_id = ?, sketch_document_id = ?, updated_at = ? "
                   "WHERE id = ? AND user_id = ? AND project_id = ? AND COALESCE(updated_at, '') = ?";
-            Statement update(db.get(), sql);
+            Statement update(db.get(), sql.c_str());
             update.text(nextName).textOrNull(nextParentId).integer(nextFavorite ? 1 : 0).text(nextContentType)
                 .text(nextWorkspacePath).integer(static_cast<std::int64_t>(placed.size));
             if (hasDurationParam) update.realOrNull(duration);
-            update.text(metadata).textOrNull(nextTimelineId).textOrNull(nextSketchDocumentId).text(updatedAt)
+            update.text(metadata).text(hashes->full);
+            if (hasAssetsRevisionCol) update.integer(*liveNextRev);
+            update.textOrNull(nextTimelineId).textOrNull(nextSketchDocumentId).text(updatedAt)
                 .text(resolvedId).text(request.userId).text(row->projectId).text(row->updatedAt);
             written = update.done();
             changed = written && sqlite3_changes(db.get()) > 0;
+            if (changed && hasAssetsRevisionCol && !liveDocKind.empty() && livePrevRev && liveNextRev) {
+                // CPP-59: record legacy_save revision delta and clear stale undo history on byte replacement.
+                Statement hasDeltas(db.get(), "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'document_revision_deltas'");
+                if (hasDeltas.row()) {
+                    documentlive::appendLegacyRevisionDelta(db.get(), liveDocKind, resolvedId, request.userId,
+                                                            *livePrevRev, *liveNextRev, handle.handle, instanceId, updatedAt);
+                }
+                (void)documentlive::clearUndoHistory(db.get(), liveDocKind, resolvedId);
+            }
             if (changed) {
                 written = recordAssetOpCommit(db.get(), request.userId, handle.handle, resolvedId, row->projectId,
                                               nextWorkspacePath, updatedAt);
@@ -3518,13 +3551,30 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
         deleteDerivedFiles(assetsDir, request.userId, resolvedId, nextContentType, false);
         (void)handleStagingPinned->unlinkEntry(partName);
         if (!sameStagingFolder) (void)handleStagingPinned->unlinkEntry(handleJournalName);
+        const std::string mutationId = handle.handle;
         if (!keepDeferredJournal) {
             (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
-            deleteAssetOpCommit(db.get(), request.userId, handle.handle);
+            deleteAssetOpCommit(db.get(), request.userId, mutationId);
         }
-        unregisterStaged(handle.handle);
+        unregisterStaged(mutationId);
         handles.erase(found);
-        return assetOutcome(resolvedId, row->projectId, wire::Change::Updated, updatedAt, request.userId);
+        GapOutcome out = assetOutcome(resolvedId, row->projectId, wire::Change::Updated, updatedAt, request.userId);
+        if (hasAssetsRevisionCol && !liveDocKind.empty() && livePrevRev && liveNextRev) {
+            wire::ChangeEvent docEv;
+            docEv.kind = liveDocKind;
+            docEv.id = resolvedId;
+            docEv.projectId = store::answeredProject(request.userId, row->projectId);
+            docEv.change = wire::Change::Updated;
+            docEv.revision = wire::Revision{updatedAt, std::nullopt, *liveNextRev};
+            docEv.writerInstance = instanceId;
+            docEv.ownerId = request.userId;
+            docEv.baseRev = *livePrevRev;
+            docEv.mutationId = mutationId;
+            docEv.deltaOmitted = true;
+            docEv.transitionType = "legacy_save";
+            out.events.push_back(std::move(docEv));
+        }
+        return out;
     }
 
     // In-place replacement (CPP-3, FS-14): pin destination parent once and retain it through
@@ -3681,10 +3731,27 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
     if (!sameStagingFolder) (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
     (void)handleStagingPinned->unlinkEntry(partName);
     (void)handleStagingPinned->unlinkEntry(handleJournalName);
-    deleteAssetOpCommit(db.get(), request.userId, handle.handle);
-    unregisterStaged(handle.handle);
+    const std::string mutationId = handle.handle;
+    deleteAssetOpCommit(db.get(), request.userId, mutationId);
+    unregisterStaged(mutationId);
     handles.erase(found);
-    return assetOutcome(resolvedId, row->projectId, wire::Change::Updated, updatedAt, request.userId);
+    GapOutcome out = assetOutcome(resolvedId, row->projectId, wire::Change::Updated, updatedAt, request.userId);
+    if (hasAssetsRevisionCol && !liveDocKind.empty() && livePrevRev && liveNextRev) {
+        wire::ChangeEvent docEv;
+        docEv.kind = liveDocKind;
+        docEv.id = resolvedId;
+        docEv.projectId = store::answeredProject(request.userId, row->projectId);
+        docEv.change = wire::Change::Updated;
+        docEv.revision = wire::Revision{updatedAt, std::nullopt, *liveNextRev};
+        docEv.writerInstance = instanceId;
+        docEv.ownerId = request.userId;
+        docEv.baseRev = *livePrevRev;
+        docEv.mutationId = mutationId;
+        docEv.deltaOmitted = true;
+        docEv.transitionType = "legacy_save";
+        out.events.push_back(std::move(docEv));
+    }
+    return out;
 }
 
 namespace {
@@ -3737,10 +3804,9 @@ std::optional<std::string> recordedHashOf(const Ordered& meta) {
     return val.empty() ? std::nullopt : std::optional<std::string>(val);
 }
 
-bool isAssetUnreferenced(sqlite3* db, const std::string& userId, const std::string& id,
-                         const assetmanage::DraftAssetReferences* drafts) {
+bool isAssetUnreferenced(sqlite3* db, const std::string& userId, const std::string& id) {
     try {
-        assetmanage::requireAssetsUnreferenced(db, userId, {id}, drafts);
+        (void)assetmanage::requireAssetsUnreferenced(db, userId, {id});
         return true;
     } catch (const store::Refusal&) {
         return false;
@@ -3754,6 +3820,38 @@ bool deleteTextDocumentVersionsIfPresent(sqlite3* db, const std::string& assetId
     if (!present) return true;
     Statement del(db, "DELETE FROM text_document_versions WHERE asset_id = ?");
     return del.text(assetId).done();
+}
+
+// CPP-129: matches asset_manage.cpp::Write::deleteAssetRowInTx self-owned live history cleanup.
+bool deleteSelfOwnedLiveHistoryInTx(sqlite3* db, const std::string& assetId, bool& prunedUndoOut,
+                                    std::unordered_set<std::string>* removedBlobHashesOut = nullptr) {
+    prunedUndoOut = false;
+    for (const char* histTable : {"document_undo_entries", "document_revision_deltas", "document_mutations"}) {
+        Statement hasTable(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
+        const bool present = hasTable.text(histTable).row();
+        if (hasTable.failed()) return false;
+        if (!present) continue;
+        if (removedBlobHashesOut != nullptr && std::string_view(histTable) == "document_undo_entries") {
+            Statement q(db, "SELECT kind, payload_format, forward_payload, inverse_payload "
+                            "FROM document_undo_entries "
+                            "WHERE kind IN ('model3d', 'text-document') AND document_id = ?");
+            q.text(assetId);
+            while (q.row()) {
+                documentlive::collectUndoRowBlobHashes(q.columnText(0), q.columnText(1),
+                                                       q.columnText(2), q.columnText(3),
+                                                       nullptr, *removedBlobHashesOut);
+            }
+            if (q.failed()) return false;
+        }
+        const std::string delSql = std::string("DELETE FROM ") + histTable +
+                                   " WHERE kind IN ('model3d', 'text-document') AND document_id = ?";
+        Statement del(db, delSql.c_str());
+        if (!del.text(assetId).done()) return false;
+        if (std::string_view(histTable) == "document_undo_entries" && sqlite3_changes(db) > 0) {
+            prunedUndoOut = true;
+        }
+    }
+    return true;
 }
 
 void collectPendingTransferPlacements(sqlite3* db, const std::string& userId, const std::string& canonicalProjectId,
@@ -3951,7 +4049,7 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             if (!pruneMissing) return std::nullopt;
             const Ordered meta = metadataOf(entry.metadata);
             if (isSystemEntityMetadata(meta)) return std::nullopt;
-            if (!isAssetUnreferenced(db.get(), request.userId, entry.id, drafts.get())) return std::nullopt;
+            if (!isAssetUnreferenced(db.get(), request.userId, entry.id)) return std::nullopt;
             Transaction tx(db.get());
             if (!tx.open()) return refuse(ErrorCode::Busy, "the database is busy");
             std::set<std::string> livePlacements;
@@ -3959,6 +4057,11 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             if (livePlacements.contains(entry.workspacePath)) return std::nullopt;
             if (!deleteTextDocumentVersionsIfPresent(db.get(), entry.id)) {
                 return refuse(ErrorCode::Internal, std::string("failed to delete text versions: ") + sqlite3_errmsg(db.get()));
+            }
+            bool prunedUndo = false;
+            std::unordered_set<std::string> prunedBlobHashes;
+            if (!deleteSelfOwnedLiveHistoryInTx(db.get(), entry.id, prunedUndo, &prunedBlobHashes)) {
+                return refuse(ErrorCode::Internal, std::string("failed to delete asset live history: ") + sqlite3_errmsg(db.get()));
             }
             Statement del(db.get(), "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?");
             if (!del.text(entry.id).text(request.userId).done()) {
@@ -3968,6 +4071,10 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             if (!tx.commit()) return refuse(ErrorCode::Internal, "the prune transaction could not commit");
             if (deleted) {
                 ++pruned;
+                if (prunedUndo && !prunedBlobHashes.empty()) {
+                    (void)documentlive::sweepUnreferencedUndoBlobs(db.get(), database, request.userId,
+                                                                     folder->projectId, false, prunedBlobHashes);
+                }
                 derivedToClean.emplace_back(entry.id, entry.contentType);
                 out.events.push_back(eventOf("asset", entry.id, folder->projectId, wire::Change::Deleted, nowIso(), request.userId));
             }
@@ -4418,12 +4525,19 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             }
         }
 
+        bool prunedAnyUndo = false;
+        std::unordered_set<std::string> prunedBlobHashes;
         for (const auto& p : plannedPrunes) {
             if (livePlacements.contains(p.workspacePath)) continue;
-            if (!isAssetUnreferenced(db.get(), request.userId, p.id, drafts.get())) continue;
+            if (!isAssetUnreferenced(db.get(), request.userId, p.id)) continue;
             if (!deleteTextDocumentVersionsIfPresent(db.get(), p.id)) {
                 return failed(refuse(ErrorCode::Internal, std::string("reconciliation version delete failed: ") + sqlite3_errmsg(db.get())));
             }
+            bool prunedUndo = false;
+            if (!deleteSelfOwnedLiveHistoryInTx(db.get(), p.id, prunedUndo, &prunedBlobHashes)) {
+                return failed(refuse(ErrorCode::Internal, std::string("reconciliation live history delete failed: ") + sqlite3_errmsg(db.get())));
+            }
+            if (prunedUndo) prunedAnyUndo = true;
             Statement del(db.get(), "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?");
             if (!del.text(p.id).text(request.userId).done()) {
                 return failed(refuse(ErrorCode::Internal, std::string("reconciliation prune delete failed: ") + sqlite3_errmsg(db.get())));
@@ -4452,6 +4566,10 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
         }
 
         if (!tx.commit()) return failed(refuse(ErrorCode::Internal, "the rescan transaction could not commit"));
+        if (prunedAnyUndo && !prunedBlobHashes.empty()) {
+            (void)documentlive::sweepUnreferencedUndoBlobs(db.get(), database, request.userId,
+                                                             folder->projectId, false, prunedBlobHashes);
+        }
     }
 
     for (const auto& [id, contentType] : derivedToClean) {
@@ -4924,8 +5042,7 @@ bool GapStore::serves(std::string_view method) noexcept {
            method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal" ||
            method == "assets.createExternal" || method == "assets.copyToProject" ||
            method == "assets.moveToProject" || method == "assets.collectLinked" ||
-           method == "projects.create" || method == "projects.disposeFolder" ||
-           method == "documents.draft.register" || method == "documents.draft.release";
+           method == "projects.create" || method == "projects.disposeFolder";
 }
 
 std::string GapStore::keyOf(std::string_view method, const nlohmann::json& params) {
@@ -4949,13 +5066,8 @@ std::string GapStore::keyOf(std::string_view method, const nlohmann::json& param
     return "asset:stage";
 }
 
-std::shared_ptr<const assetmanage::DraftAssetReferences> GapStore::drafts() const {
-    return m_shared->drafts;
-}
-
 void GapStore::submit(GapRequest request, std::function<void(GapOutcome)> done) {
     // The closure holds the shared state, never this object (rule 12).
-    request.drafts = m_shared->drafts;
     m_shared->post([weak = std::weak_ptr<Shared>(m_shared), request = std::move(request), done = std::move(done)] {
         if (const auto shared = weak.lock()) done(shared->run(request));
     });
@@ -4965,7 +5077,6 @@ void GapStore::connectionClosed(std::uint64_t connection) {
     m_shared->post([weak = std::weak_ptr<Shared>(m_shared), connection] {
         const auto shared = weak.lock();
         if (!shared) return;
-        shared->drafts->disconnect(connection);
         for (auto it = shared->handles.begin(); it != shared->handles.end();) {
             if (it->second.connection != connection) {
                 ++it;

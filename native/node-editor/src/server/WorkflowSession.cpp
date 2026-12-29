@@ -189,6 +189,19 @@ WorkflowSession::WorkflowSession(QObject *parent)
     return merged;
   });
   connect(&m_store, &WorkflowStore::opened, this, &WorkflowSession::storeOpened);
+  connect(&m_store, &WorkflowStore::liveDelta, this,
+          [this](const QJsonObject &optimisticSnapshot, const QByteArray &deltaJson, bool fullReplace) {
+            if (!optimisticSnapshot.isEmpty()) {
+              m_workflow = optimisticSnapshot;
+              const QString snapId = optimisticSnapshot.value(QStringLiteral("id")).toString();
+              if (!snapId.isEmpty()) { m_id = snapId; }
+              const QString snapRev = optimisticSnapshot.value(QStringLiteral("updated_at")).toString();
+              if (!snapRev.isEmpty()) { m_revision = snapRev; }
+              ++m_edit;
+              m_snapshotEdit = m_edit;
+            }
+            emit liveDelta(optimisticSnapshot, deltaJson, fullReplace);
+          });
   connect(&m_store, &WorkflowStore::changed, this, &WorkflowSession::syncStore);
   connect(&m_store, &WorkflowStore::merged, this, &WorkflowSession::storeMerged);
   connect(&m_store, &WorkflowStore::saved, this, [this] { syncStore(); emit saved(m_id); });
@@ -858,9 +871,15 @@ void WorkflowSession::openWorkflow(const QString &id) {
   m_store.open(id);
 }
 void WorkflowSession::storeOpened() {
-  // An edit made while the load was in flight keeps the local document unbound.
+  // An edit made while the load was in flight keeps the local document unbound (CPP-79).
   if (std::exchange(m_opening, false) && m_openEdit != m_edit) {
+    const QString prevId = m_id;
+    const QString prevRev = m_revision;
+    const bool prevDirty = m_dirty;
     m_store.detach();
+    m_id = prevId;
+    m_revision = prevRev;
+    m_dirty = prevDirty;
     return;
   }
   // A load or a reload of the server copy replaces the local document.

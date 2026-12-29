@@ -265,6 +265,7 @@ describe("the workflow file sync hook", () => {
       file_error: _error,
       last_writer_instance: _writer,
       schema_version: _schema,
+      revision: _revision,
       ...content
     } = workflow.toRow();
     expect(etag).toBe(computeEtag(content));

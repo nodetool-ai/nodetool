@@ -1,6 +1,7 @@
 #include "read_store.h"
 
 #include "asset_directories.h"
+#include "document_live_store.h"
 #include "row_generic.h"
 #include "sql_store.h"
 
@@ -1300,6 +1301,11 @@ ReadOutcome run(sqlite3* db, const ReadRequest& request, const DescriptorRegistr
         sqlite3* db;
         bool open;
     };
+    if (documentlive::servesRead(request.procedure)) {
+        const Snapshot snapshot(db);
+        if (!snapshot.open) return {wire::WireError::make(ErrorCode::Busy, "the read did not start"), {}, {}, {}};
+        return documentlive::runRead(db, request, registry);
+    }
     if (request.procedure == sqlstore::kReadQueryProcedure) {
         try {
             const Json input = request.input.empty() ? Json::object() : Json::parse(request.input, nullptr, false);
@@ -1530,7 +1536,7 @@ ReadStore::ReadStore(std::shared_ptr<State> state, std::vector<std::jthread> thr
 ReadStore::~ReadStore() { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(10)); }
 
 bool ReadStore::serves(std::string_view procedure) {
-    if (procedure == "documents.load" || procedure == "workspaces.folders" ||
+    if (documentlive::servesRead(procedure) || procedure == "documents.load" || procedure == "workspaces.folders" ||
         procedure == "projects.documentByFile" || procedure == rowgeneric::kListProcedure || procedure == rowgeneric::kGetProcedure ||
         procedure == sqlstore::kReadQueryProcedure) {
         return true;

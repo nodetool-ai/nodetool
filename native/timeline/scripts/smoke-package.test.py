@@ -93,7 +93,7 @@ def _populate_package(root, platform):
     for name in lib_names:
         _write_file(libs / name, b'LGPL shared library')
     _write_file(libs / wasmtime, b'wasmtime')
-    for helper in ('nodetool-daemon', 'nodetool-migrate', 'nodetool-scheduler', 'nodetool-mcp-relay', 'ffmpeg'):
+    for helper in ('nodetool-daemon', 'nodetool-migrate', 'nodetool-scheduler', 'ffmpeg'):
         _write_file(helpers / f'{helper}{ext}', b'LGPL helper binary')
     for module in ('documents.bin', 'documents.manifest.json', 'reads.bin', 'reads.manifest.json',
                    'migrate.bin', 'descriptors.json', 'provider-sidecar.mjs'):
@@ -145,11 +145,6 @@ class PackageLayoutTest(unittest.TestCase):
                 smoke.check_package(root, exe, platform='linux')
             _write_file(libs / 'libwasmtime.so', b'wasmtime')
 
-            (helpers / 'nodetool-mcp-relay').unlink()
-            with self.assertRaisesRegex(ValueError, 'missing packaged helper'):
-                smoke.check_package(root, exe, platform='linux')
-            _write_file(helpers / 'nodetool-mcp-relay', b'LGPL helper binary')
-
             (helpers / 'nodetool-scheduler').unlink()
             with self.assertRaisesRegex(ValueError, 'missing packaged helper'):
                 smoke.check_package(root, exe, platform='linux')
@@ -188,7 +183,6 @@ class PackageLayoutTest(unittest.TestCase):
             )
             make_script('nodetool-migrate', 'echo "usage" >&2\nexit 2\n')
             make_script('nodetool-scheduler', 'echo "usage" >&2\nexit 2\n')
-            make_script('nodetool-mcp-relay', 'exit 0\n')
             runner = make_script('nodetool-graph-runner', 'exit 0\n')
             ff = make_script('ffmpeg', 'echo "configuration: --enable-shared"\necho "GNU Lesser General Public License"\nexit 0\n')
             paths = {'helpers': helpers, 'exe_ext': ''}

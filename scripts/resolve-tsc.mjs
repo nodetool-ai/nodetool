@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 export const DEFAULT_TSC_VERSION = "7";
 export const DEFAULT_TSC_HEAP_MB = 8192;
+export const DEFAULT_TSC7_GOMEMLIMIT = "1GiB";
+export const DEFAULT_TSC7_GOGC = "25";
 
 const COMPILER_PACKAGES = {
   "6": "typescript",
@@ -181,9 +183,35 @@ export function resolveTsc({
   };
 }
 
+function shouldInjectSingleThreaded(args, env) {
+  if (env.NODETOOL_TSC_SINGLE_THREADED === "0") {
+    return false;
+  }
+  for (const arg of args) {
+    const lower = String(arg).toLowerCase();
+    if (
+      lower === "--singlethreaded" ||
+      lower === "--version" ||
+      lower === "--help" ||
+      arg === "-v" ||
+      arg === "-h"
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function typeScriptBuildEnv(baseEnv = process.env, version = DEFAULT_TSC_VERSION) {
   const env = { ...baseEnv };
-  if (validateTscVersion(version) !== "6") {
+  const selectedVersion = validateTscVersion(version);
+  if (selectedVersion === "7") {
+    if (!env.GOMEMLIMIT?.trim()) {
+      env.GOMEMLIMIT = env.NODETOOL_TSC_GOMEMLIMIT?.trim() || DEFAULT_TSC7_GOMEMLIMIT;
+    }
+    if (!env.GOGC?.trim()) {
+      env.GOGC = env.NODETOOL_TSC_GOGC?.trim() || DEFAULT_TSC7_GOGC;
+    }
     return env;
   }
   const configured = env.NODETOOL_TSC_HEAP_MB;
@@ -199,15 +227,21 @@ export function typeScriptBuildEnv(baseEnv = process.env, version = DEFAULT_TSC_
 }
 
 export function getTscCommand(options = {}) {
+  const baseEnv = options.env ?? process.env;
   const selectedVersion =
-    options.version ?? (options.env ?? process.env).NODETOOL_TSC_VERSION ?? DEFAULT_TSC_VERSION;
+    options.version ?? baseEnv.NODETOOL_TSC_VERSION ?? DEFAULT_TSC_VERSION;
   const compiler = resolveTsc({ ...options, version: selectedVersion });
   const args = options.args ?? [];
+  const commandArgs = compiler.isJavaScript
+    ? [compiler.binPath, ...args]
+    : shouldInjectSingleThreaded(args, baseEnv)
+      ? [...args, "--singleThreaded"]
+      : [...args];
   return {
     compiler,
     command: compiler.isJavaScript ? process.execPath : compiler.binPath,
-    args: compiler.isJavaScript ? [compiler.binPath, ...args] : args,
-    env: typeScriptBuildEnv(options.env ?? process.env, compiler.version),
+    args: commandArgs,
+    env: typeScriptBuildEnv(baseEnv, compiler.version),
     cwd: options.cwd ?? options.startDir ?? process.cwd()
   };
 }

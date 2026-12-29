@@ -8,7 +8,6 @@ interface FakeTransport {
 const host = vi.hoisted(() => ({
   policy: { production: false },
   transport: null as FakeTransport | null,
-  forward: vi.fn(async (): Promise<boolean> => false),
   setupDb: vi.fn(async () => {}),
   closeDb: vi.fn(async () => {}),
   modelInterfaces: vi.fn(async () => {}),
@@ -19,7 +18,6 @@ const host = vi.hoisted(() => ({
   createServer: vi.fn()
 }));
 vi.mock("@nodetool-ai/websocket", () => ({
-  forwardMcpStdioToLocalServer: host.forward,
   createMcpServer: host.createServer,
   createMcpStdioTransport: () => host.transport
 }));
@@ -48,7 +46,6 @@ beforeEach(() => {
   sigintBefore = process.listenerCount("SIGINT");
   sigtermBefore = process.listenerCount("SIGTERM");
   host.transport = { close: vi.fn(async () => {}) };
-  host.forward.mockResolvedValue(false);
   host.setupDb.mockResolvedValue(undefined);
   host.closeDb.mockResolvedValue(undefined);
   host.modelInterfaces.mockResolvedValue(undefined);
@@ -140,20 +137,30 @@ it("closes transport and local database on SIGTERM in standalone mode", async ()
   expect(process.listenerCount("SIGTERM")).toBe(sigtermBefore);
 });
 
-it("closes forwarded transport on SIGINT without opening the local database", async () => {
-  const closeSpy = host.transport!.close;
-  host.forward.mockResolvedValueOnce(true);
+it("runs stdio MCP directly against local daemon without proxy forwarding", async () => {
   const { createProgram } = await import("../src/index.js");
   await createProgram().parseAsync(["mcp", "serve"], { from: "user" });
 
-  expect(host.forward).toHaveBeenCalledWith(undefined, host.transport);
-  expect(host.setupDb).not.toHaveBeenCalled();
+  expect(host.setupDb).toHaveBeenCalledOnce();
+  expect(host.modelInterfaces).toHaveBeenCalledOnce();
+  expect(host.createServer).toHaveBeenCalledWith(
+    expect.objectContaining({
+      agentToolsScope: { userId: "1", source: "stdio-local" }
+    })
+  );
+  expect(host.connect).toHaveBeenCalledWith(host.transport);
+});
+
+it("closes transport and local database on SIGINT in direct stdio mode", async () => {
+  const closeSpy = host.transport!.close;
+  const { createProgram } = await import("../src/index.js");
+  await createProgram().parseAsync(["mcp", "serve"], { from: "user" });
 
   process.emit("SIGINT");
   await flushMicrotasks();
 
   expect(closeSpy).toHaveBeenCalledOnce();
-  expect(host.closeDb).not.toHaveBeenCalled();
+  expect(host.closeDb).toHaveBeenCalledOnce();
   expect(process.listenerCount("SIGINT")).toBe(sigintBefore);
   expect(process.listenerCount("SIGTERM")).toBe(sigtermBefore);
 });

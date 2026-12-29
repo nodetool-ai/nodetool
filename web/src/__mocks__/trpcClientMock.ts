@@ -377,6 +377,21 @@ export const trpcClient = {
     get: { query: mockWorkflowsGet },
     create: { mutate: mockWorkflowsCreate }
   },
+  // Unified live documents namespace (`documents.live.*`)
+  documents: {
+    index: { query: emptyQuery() },
+    live: {
+      getSnapshot: { query: emptyQuery() },
+      getDeltasSince: { query: emptyQuery() },
+      applyOp: { mutate: emptyMutate() },
+      applyBatch: { mutate: emptyMutate() },
+      commitPatch: { mutate: emptyMutate() },
+      undo: { mutate: emptyMutate() },
+      redo: { mutate: emptyMutate() },
+      checkpoint: { mutate: emptyMutate() },
+      uiHint: { mutate: emptyMutate() }
+    }
+  },
   // Timeline namespace
   timeline: {
     create: { mutate: jest.fn(async () => ({ id: "mock-seq", name: "mock" })) },

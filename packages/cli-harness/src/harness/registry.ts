@@ -3331,6 +3331,7 @@ export const SURFACES: SurfaceEntry[] = [
     harnesses: ["api-routes", "api-access-control"],
     paths: [
       "packages/websocket/", "packages/asset-services/", "packages/document-services/",
+      "packages/document-cores/", "packages/document-cores-wasm/",
       "packages/error-trace-services/", "packages/pack-host/", "packages/project-services/",
       "packages/workflow-services/"
     ]

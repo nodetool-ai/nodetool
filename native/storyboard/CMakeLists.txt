@@ -11,6 +11,34 @@ endif()
 if(NOT TARGET nodetool_model_picker)
     add_subdirectory(../model-picker ${CMAKE_CURRENT_BINARY_DIR}/model-picker)
 endif()
+if(NOT TARGET nodetool_storyboard_core)
+    set(_storyboard_dc_saved_build_testing "${BUILD_TESTING}")
+    set(_storyboard_dc_had_napi OFF)
+    if(DEFINED CACHE{NODETOOL_DOCUMENT_CORES_BUILD_NAPI})
+        set(_storyboard_dc_had_napi ON)
+        set(_storyboard_dc_saved_napi "$CACHE{NODETOOL_DOCUMENT_CORES_BUILD_NAPI}")
+    endif()
+    set(_storyboard_dc_had_cli OFF)
+    if(DEFINED CACHE{NODETOOL_DOCUMENT_CORES_BUILD_CLI})
+        set(_storyboard_dc_had_cli ON)
+        set(_storyboard_dc_saved_cli "$CACHE{NODETOOL_DOCUMENT_CORES_BUILD_CLI}")
+    endif()
+    set(BUILD_TESTING OFF)
+    set(NODETOOL_DOCUMENT_CORES_BUILD_NAPI OFF)
+    set(NODETOOL_DOCUMENT_CORES_BUILD_CLI OFF)
+    add_subdirectory(../document-cores ${CMAKE_CURRENT_BINARY_DIR}/document_cores EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_storyboard_dc_saved_build_testing}")
+    if(_storyboard_dc_had_napi)
+        set(NODETOOL_DOCUMENT_CORES_BUILD_NAPI "${_storyboard_dc_saved_napi}" CACHE BOOL "" FORCE)
+    else()
+        unset(NODETOOL_DOCUMENT_CORES_BUILD_NAPI CACHE)
+    endif()
+    if(_storyboard_dc_had_cli)
+        set(NODETOOL_DOCUMENT_CORES_BUILD_CLI "${_storyboard_dc_saved_cli}" CACHE BOOL "" FORCE)
+    else()
+        unset(NODETOOL_DOCUMENT_CORES_BUILD_CLI CACHE)
+    endif()
+endif()
 # The storyboard Markdown grammar needs only QtCore, so its oracle and tests
 # build without Qt Quick.
 qt_add_library(nodetool_storyboard_markdown STATIC src/StoryboardMarkdown.h src/StoryboardMarkdown.cpp)
@@ -39,7 +67,7 @@ qt_add_qml_module(nodetool_storyboard
         src/StoryDrafts.cpp
         src/StoryWorkspace.h
         src/StoryWorkspace.cpp)
-target_link_libraries(nodetool_storyboard PRIVATE nodetool_document_service_client PUBLIC
+target_link_libraries(nodetool_storyboard PRIVATE nodetool_document_service_client nodetool_storyboard_core nodetool_script_core PUBLIC
     nodetool_ui_primitives
     nodetool_media
     nodetool_model_picker

@@ -96,6 +96,9 @@ export {
   games,
   scripts,
   jsScripts,
+  documentMutations,
+  documentUndoEntries,
+  documentRevisionDeltas,
   searchItems,
   searchChunks,
   searchLeases
@@ -111,7 +114,8 @@ export {
   ModelChangeEvent,
   createStableUuid,
   createTimeOrderedUuid,
-  computeEtag
+  computeEtag,
+  nextUpdatedAtAfter
 } from "./base-model.js";
 export { AmbiguousResourceIdError } from "@nodetool-ai/models-core";
 export type {
@@ -241,8 +245,18 @@ export {
 export {
   DocumentMutations,
   DOCUMENT_MUTATION_LIMIT,
+  LIVE_DOCUMENT_MUTATION_LIMIT,
   DOCUMENT_MUTATION_MAX_AGE_MS,
-  type DocumentMutationResult
+  canonicalLiveDocumentKind,
+  removeDocumentLiveHistory,
+  removeDocumentLiveState,
+  removeAssetLiveHistory,
+  recordLegacySaveInTx,
+  setLiveHistoryRemovedListener,
+  addLiveHistoryRemovedListener,
+  notifyLiveHistoryRemoved,
+  type DocumentMutationResult,
+  type LiveHistoryRemovedListener
 } from "./document-mutations.js";
 export {
   lockAssetReferencesForDelete,
@@ -608,7 +622,15 @@ export type {
 export { toGenerationRecord } from "./generation-record.js";
 export { Workspace } from "./workspace.js";
 export type { WorkspaceOrigin } from "./workspace.js";
-export { Game, AmbiguousGameIdError, InvalidGameDocumentError, MissingGameDraftSourceError } from "./game.js";
+export {
+  Game,
+  AmbiguousGameIdError,
+  InvalidGameDocumentError,
+  MissingGameDraftSourceError,
+  gameDraftVersionPath,
+  newGameDraftVersionId,
+  parseGameDraftVersionInfo
+} from "./game.js";
 
 export { RunEvent } from "./run-event.js";
 export type { EventType } from "./run-event.js";

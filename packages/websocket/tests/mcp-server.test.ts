@@ -60,7 +60,10 @@ import {
   MCP_CAPABILITIES_RESOURCE_URI,
   MCP_SANDBOX_RESOURCE_URI,
   MCP_SKILL_TOOL_NAMES,
-  MCP_GENERATION_TOOL_NAMES
+  MCP_GENERATION_TOOL_NAMES,
+  MCP_TIMELINE_DIRECT_TOOL_NAMES,
+  MCP_UI_HINT_TOOL_NAMES,
+  MCP_DOCUMENT_LIVE_TOOL_NAMES
 } from "../src/mcp-agent-tools.js";
 
 const scope = { userId: "1", source: "stdio-local" as const };
@@ -219,7 +222,10 @@ describe("MCP server surface", () => {
         DIRECT_TOOL_NAMES.has(name) ||
           PROVIDER_TOOL_NAMES.has(name) ||
           MCP_SKILL_TOOL_NAMES.has(name) ||
-          MCP_GENERATION_TOOL_NAMES.has(name)
+          MCP_GENERATION_TOOL_NAMES.has(name) ||
+          MCP_TIMELINE_DIRECT_TOOL_NAMES.has(name) ||
+          MCP_UI_HINT_TOOL_NAMES.has(name) ||
+          MCP_DOCUMENT_LIVE_TOOL_NAMES.has(name)
       ).toBe(true);
     }
     // The ones this session can actually build are all there. Node discovery
@@ -723,7 +729,10 @@ describe("MCP server surface", () => {
         DIRECT_TOOL_NAMES.has(name) ||
           PROVIDER_TOOL_NAMES.has(name) ||
           MCP_SKILL_TOOL_NAMES.has(name) ||
-          MCP_GENERATION_TOOL_NAMES.has(name)
+          MCP_GENERATION_TOOL_NAMES.has(name) ||
+          MCP_TIMELINE_DIRECT_TOOL_NAMES.has(name) ||
+          MCP_UI_HINT_TOOL_NAMES.has(name) ||
+          MCP_DOCUMENT_LIVE_TOOL_NAMES.has(name)
       ).toBe(true);
     }
     expect(catalog.modules.map((m) => m.namespace)).toContain("workflows");

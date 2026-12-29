@@ -23,9 +23,9 @@
 // the app exits, stop checks the processes the app started, such as the
 // provider sidecar, and exits with 1 when one still runs.
 //
-// The process serves the MCP app name "timelineui", so the relay of the
-// normal app (--app timeline) never reaches it. The app does not build here:
-// run `npm run timeline` once, or build the nodetool-timeline target.
+// The process serves the MCP app name "timelineui" when NT_UI_CONTROL=1.
+// The app does not build here: build the nodetool-timeline and
+// nodetool-mcp-relay targets first.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -81,7 +81,7 @@ function runsTimeline(pid) {
 async function relayRequest(method, params, timeoutMs) {
   const relay = relayBinary();
   if (!relay) {
-    throw new Error(`No nodetool-mcp-relay in ${build}. Build the nodetool-timeline target first.`);
+    throw new Error(`No nodetool-mcp-relay in ${build}. Build the nodetool-mcp-relay target first.`);
   }
   const child = spawn(relay, ["--app", app, "--title", title], { stdio: ["pipe", "pipe", "inherit"] });
   const answers = new Map();
@@ -193,7 +193,7 @@ async function start(argv) {
   }
   const binary = timelineBinary();
   if (!binary || !relayBinary()) {
-    throw new Error(`No built nodetool-timeline and nodetool-mcp-relay in ${build}. Run npm run timeline once, or build the nodetool-timeline target.`);
+    throw new Error(`No built nodetool-timeline and nodetool-mcp-relay in ${build}. Build the nodetool-timeline and nodetool-mcp-relay targets first.`);
   }
   if (!existsSync(sidecarScript)) {
     console.warn(`No sidecar bundle at ${sidecarScript}: generations will not run. Build the nodetool_sidecar_bundle target.`);

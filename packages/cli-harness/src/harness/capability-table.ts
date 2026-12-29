@@ -3978,8 +3978,8 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     contract: "36f194f62b3e",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-ui-live-backend.test.ts",
       "packages/agents/tests/capabilities-declared-workflow-contracts.test.ts",
-      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
     evals: [
       {
@@ -3995,8 +3995,8 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     contract: "10dcb798878f",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-ui-live-backend.test.ts",
       "packages/agents/tests/capabilities-declared-workflow-contracts.test.ts",
-      "packages/agents/tests/capabilities-workflow-revisions.test.ts",
     ],
     evals: [
       {
@@ -4088,8 +4088,8 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     contract: "d01594539e6b",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-ui-live-backend.test.ts",
       "packages/agents/tests/capabilities-declared-workflow-contracts.test.ts",
-      "packages/agents/tests/capabilities-workflow-revisions.test.ts",
     ],
     evals: [
       {
@@ -4122,6 +4122,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     contract: "966ffff451ba",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-ui-live-backend.test.ts",
       "packages/agents/tests/capabilities-graph-patch.test.ts",
     ],
   },

@@ -65,10 +65,10 @@ private:
     unsigned long m_lastTimestamp = 0;
 };
 
-// Serves the ui_* tools alone on the MCP endpoint of appName(app) before the
-// editor's TimelineMcpHost exists, so a harness can drive the startup
-// Timelines window. main.cpp destroys it just before it creates the host,
-// which then serves the same endpoint with every tool.
+// Serves the ui_* tools on the local MCP endpoint of appName(app) strictly
+// when NT_UI_CONTROL=1, so internal dev/CI GUI QA harnesses can drive both
+// the startup Timelines window and the editor window. Never exposed in user
+// MCP configs or shipped release bundles.
 //
 // UI thread only. The endpoint's IO thread hands each event to the UI thread
 // through post, a queued call on this object. m_sessions owns that thread and

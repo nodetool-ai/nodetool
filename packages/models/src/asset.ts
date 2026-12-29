@@ -22,6 +22,7 @@ import {
 } from "./base-model.js";
 import { getPortableDb, getDatabase, withTransaction } from "./db-runtime.js";
 import { assets } from "./schema/assets.js";
+import { removeAssetLiveHistory } from "./document-mutations.js";
 
 /** What an asset row says about where its bytes are. */
 export interface AssetFilePlacement {
@@ -125,6 +126,11 @@ export class Asset extends DBModel {
   declare content_hash: AssetRow["content_hash"];
   /** The user starred this asset; the asset browser lists these as Favorites. */
   declare favorite: AssetRow["favorite"];
+  /**
+   * Monotonic live revision counter, incremented only on content-changing
+   * edits to asset-backed document kinds (`model3d`, `text-document`).
+   */
+  declare revision: AssetRow["revision"];
   declare created_at: AssetRow["created_at"];
   declare updated_at: AssetRow["updated_at"];
 
@@ -149,8 +155,20 @@ export class Asset extends DBModel {
     this.workspace_path ??= null;
     this.content_hash ??= null;
     this.favorite = Boolean(this.favorite);
+    this.revision ??= 0;
     this.created_at ??= now;
     this.updated_at ??= now;
+  }
+
+  override async delete(): Promise<void> {
+    await withTransaction(async () => {
+      await removeAssetLiveHistory(this.id, {
+        userId: this.user_id,
+        projectId: this.project_id ?? undefined
+      });
+      await getPortableDb().delete(assets).where(eq(assets.id, this.id));
+    });
+    ModelObserver.notify(this, ModelChangeEvent.DELETED);
   }
 
   /** Save only while the persisted metadata still matches the caller's read. */
@@ -550,6 +568,7 @@ export class Asset extends DBModel {
       project_id: this.project_id, external_path: this.external_path,
       workspace_path: this.workspace_path,
       content_hash: this.content_hash,
+      revision: this.revision,
       favorite: this.favorite,
       created_at: this.created_at, updated_at: this.updated_at
     };
@@ -832,11 +851,15 @@ export class Asset extends DBModel {
           if (!row) {
             throw new Error(`Asset "${id}" was not found for user.`);
           }
+          await removeAssetLiveHistory(id, { userId });
           deletedRows.push(row);
         }
       });
     } else {
       const table = connection.schema.assets;
+      const undoTable = connection.schema.documentUndoEntries;
+      const deltaTable = connection.schema.documentRevisionDeltas;
+      const mutationTable = connection.schema.documentMutations;
       await connection.db.transaction(async (tx) => {
         for (const patch of updates) {
           const [row] = await tx
@@ -857,6 +880,30 @@ export class Asset extends DBModel {
           if (!row) {
             throw new Error(`Asset "${id}" was not found for user.`);
           }
+          await tx
+            .delete(undoTable)
+            .where(
+              and(
+                inArray(undoTable.kind, ["model3d", "text-document"]),
+                eq(undoTable.document_id, id)
+              )
+            );
+          await tx
+            .delete(deltaTable)
+            .where(
+              and(
+                inArray(deltaTable.kind, ["model3d", "text-document"]),
+                eq(deltaTable.document_id, id)
+              )
+            );
+          await tx
+            .delete(mutationTable)
+            .where(
+              and(
+                inArray(mutationTable.kind, ["model3d", "text-document"]),
+                eq(mutationTable.document_id, id)
+              )
+            );
           deletedRows.push(row);
         }
       });

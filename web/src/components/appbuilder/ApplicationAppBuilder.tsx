@@ -158,10 +158,18 @@ const ApplicationAppBuilder: React.FC<ApplicationAppBuilderProps> = ({
     // edit on the next external write.
     if (lastSyncedRef.current !== null && isCanvasDirty()) return;
     lastSyncedRef.current = JSON.stringify(application.document);
-  }, [application?.document, isCanvasDirty]);
+  }, [application?.document, isCanvasDirty, seed]);
 
   const handleReload = useCallback(async () => {
     await utils.applications.get.invalidate({ id: applicationId });
+    // Clear the merge base before remounting the shell: child effects mount
+    // the new PuckAgentBinder (holding the refetched document) before this
+    // component's re-baseline effect runs, so keeping the old base would make
+    // `isCanvasDirty()` return true and lock out re-baselining permanently.
+    lastSyncedRef.current = null;
+    useDocumentDraftStore
+      .getState()
+      .setDirty(`application:${applicationId}`, false);
     setConflict(null);
     useConflictStore.getState().clear(`application:${applicationId}`);
     // The shell remounts and reseeds from the reloaded row, so its old

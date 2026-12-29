@@ -93,6 +93,7 @@ export const KNOWN_DAEMON_CAPABILITIES: readonly string[] = Object.freeze([
   "documents.core.v1",
   "documents.draft-assets.v1",
   "documents.lifecycle.v1",
+  "documents.live.v1",
   "documents.ops.v1",
   "documents.versions.v1",
   "documents.versions.v2",
@@ -451,9 +452,7 @@ export interface DiagnosticServicesMap {
   readonly "nodetool-scheduler": DiagnosticServiceStatus;
   readonly "nodetool-migrate": DiagnosticServiceStatus;
   readonly "nodetool-realtime": DiagnosticServiceStatus;
-  readonly "nodetool-mcp-relay": DiagnosticServiceStatus;
   readonly "nodetool-graph-runner": DiagnosticServiceStatus;
-  readonly "timeline-document-service": DiagnosticServiceStatus;
 }
 
 /** Versioned, read-only, zero-leak native diagnostics report. */
@@ -486,9 +485,7 @@ interface PrivateServicesMap {
   readonly "nodetool-scheduler": ResolvedService;
   readonly "nodetool-migrate": ResolvedService;
   readonly "nodetool-realtime": ResolvedService;
-  readonly "nodetool-mcp-relay": ResolvedService;
   readonly "nodetool-graph-runner": ResolvedService;
-  readonly "timeline-document-service": ResolvedService;
 }
 
 interface ResolvedFamilyResolutionContext {
@@ -610,9 +607,7 @@ function isProbeServiceId(value: string): value is ProbeServiceId {
     value === "nodetool-scheduler" ||
     value === "nodetool-migrate" ||
     value === "nodetool-realtime" ||
-    value === "nodetool-mcp-relay" ||
-    value === "nodetool-graph-runner" ||
-    value === "timeline-document-service"
+    value === "nodetool-graph-runner"
   );
 }
 
@@ -1610,9 +1605,6 @@ function fallbackForService(serviceId: ServiceId): string | null {
   if (serviceId === "nodetool-graph-runner") {
     return "Local triggers stay on Node; workflow execution falls back to the JS runtime.";
   }
-  if (serviceId === "timeline-document-service") {
-    return "Timeline document sessions fall back to host-managed mode.";
-  }
   const familyId = getServiceSpec(serviceId).family;
   if (familyId === "daemon") {
     return "Local database and secrets fall back to direct SQLite.";
@@ -1974,9 +1966,7 @@ function buildDiagnosticsInternal(options: NativeDiagnosticsOptions): BuiltDiagn
     "nodetool-scheduler": resolvePrivate("nodetool-scheduler"),
     "nodetool-migrate": resolvePrivate("nodetool-migrate"),
     "nodetool-realtime": resolvePrivate("nodetool-realtime"),
-    "nodetool-mcp-relay": resolvePrivate("nodetool-mcp-relay"),
-    "nodetool-graph-runner": resolvePrivate("nodetool-graph-runner"),
-    "timeline-document-service": resolvePrivate("timeline-document-service")
+    "nodetool-graph-runner": resolvePrivate("nodetool-graph-runner")
   };
 
   const privateSidecarNode = resolveSidecarNode({
@@ -1998,13 +1988,8 @@ function buildDiagnosticsInternal(options: NativeDiagnosticsOptions): BuiltDiagn
     "nodetool-scheduler": redactPublicServiceStatus(privateServices["nodetool-scheduler"], env),
     "nodetool-migrate": redactPublicServiceStatus(privateServices["nodetool-migrate"], env),
     "nodetool-realtime": redactPublicServiceStatus(privateServices["nodetool-realtime"], env),
-    "nodetool-mcp-relay": redactPublicServiceStatus(privateServices["nodetool-mcp-relay"], env),
     "nodetool-graph-runner": redactPublicServiceStatus(
       privateServices["nodetool-graph-runner"],
-      env
-    ),
-    "timeline-document-service": redactPublicServiceStatus(
-      privateServices["timeline-document-service"],
       env
     )
   };
@@ -2090,18 +2075,10 @@ const SERVICE_PROBE_SPECS = {
     acceptExit: (exitCode: number | null, combined: string): boolean =>
       exitCode === 0 || (exitCode !== null && /usage:/i.test(combined))
   },
-  "nodetool-mcp-relay": {
-    args: ["--help"],
-    acceptExit: (exitCode: number | null): boolean => exitCode === 0
-  },
   "nodetool-graph-runner": {
     args: [],
     acceptExit: (exitCode: number | null, combined: string): boolean =>
       exitCode === 0 || (exitCode === 2 && /usage:/i.test(combined))
-  },
-  "timeline-document-service": {
-    args: ["--help"],
-    acceptExit: (exitCode: number | null): boolean => exitCode === 0
   },
   "sidecar-node": {
     args: ["--version"],

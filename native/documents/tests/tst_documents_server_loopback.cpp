@@ -235,6 +235,25 @@ struct Answer {
 };
 
 Answer route(std::string_view method, std::string_view path, const Json& input) {
+    if (path.starts_with("/api/documents/live/") && input.contains("scope")) {
+        const auto& scope = input["scope"];
+        bool valid = scope.is_object() && scope.contains("projects");
+        if (valid) {
+            const auto& projects = scope["projects"];
+            if (projects.is_string()) {
+                valid = (projects.get<std::string>() == "*");
+            } else if (projects.is_array()) {
+                for (const auto& item : projects) {
+                    if (!item.is_string()) valid = false;
+                }
+            } else {
+                valid = false;
+            }
+        }
+        if (!valid) {
+            return {400, R"({"code":"BAD_REQUEST","detail":"invalid scope.projects"})"};
+        }
+    }
     if (method == "GET" && path == "/trpc/timeline.get") {
         if (jsonString(input, "id") == "gone") {
             return {404,
@@ -304,6 +323,42 @@ Answer route(std::string_view method, std::string_view path, const Json& input) 
     }
     if (method == "POST" && path == "/trpc/workflows.versions.delete") {
         return {200, R"({"result":{"data":{"ok":true}}})"};
+    }
+    if (method == "GET" && path == "/api/documents/live/workflow/wf1/snapshot") {
+        return {200, R"({"kind":"workflow","id":"wf1","projectId":"p1","document":{"graph":{"nodes":[],"edges":[]}},"revision":3,"updatedAt":"2026-12-26T10:00:03Z","schemaVersion":1,"history":{"canUndo":true,"canRedo":false,"undoLabel":"Add node","redoLabel":"","undoDepth":1,"redoDepth":0,"topUndoSeq":1,"topUndoMutationId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"cursor":{"epoch":"ep1","seq":7}})"};
+    }
+    if (method == "GET" && path == "/api/documents/live/workflow/wf1/deltas") {
+        return {200, R"({"kind":"workflow","id":"wf1","currentRevision":4,"updatedAt":"2026-12-26T10:00:04Z","fullReloadRequired":false,"deltas":[{"baseRevision":3,"revision":4,"transitionType":"apply","mutationId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","actorInstance":"inst1","delta":{"kind":"workflow","nodes":{"removed":[],"upserted":[]},"edges":{"removed":[],"upserted":[]},"links":{"removed":[],"upserted":[]},"meta":{"set":{"name":"After"},"unset":[]}}}],"history":{"canUndo":true,"canRedo":false,"undoLabel":"Rename","redoLabel":"","undoDepth":2,"redoDepth":0}})"};
+    }
+    if (method == "POST" && path == "/api/documents/live/workflow/wf1/op") {
+        if (input.value("expectedRevision", -1) == 99) {
+            return {409, R"({"code":"CONFLICT","detail":"stale rev","conflictCode":"revision_conflict","currentRevision":4,"currentUpdatedAt":"2026-12-26T10:00:04Z"})"};
+        }
+        return {200, R"({"kind":"workflow","id":"wf1","baseRevision":3,"revision":4,"updatedAt":"2026-12-26T10:00:04Z","delta":{"kind":"workflow"},"history":{"canUndo":true,"canRedo":false,"undoLabel":"Add","redoLabel":"","undoDepth":2,"redoDepth":0,"topUndoSeq":2},"idMap":{"node":"n1"},"replayed":false})"};
+    }
+    if (method == "POST" && path == "/api/documents/live/image_document/sk1/op") {
+        return {200, R"({"kind":"image_document","id":"sk1","baseRevision":0,"revision":1,"updatedAt":"2026-12-26T10:00:01Z","history":{"canUndo":true,"canRedo":false,"undoLabel":"","redoLabel":"","undoDepth":1,"redoDepth":0},"replayed":false})"};
+    }
+    if (method == "POST" && path == "/api/documents/live/workflow/wf1/batch") {
+        if (input.value("label", std::string{}) == "bad-batch") {
+            return {400, R"({"code":"BAD_REQUEST","detail":"invalid op","failedIndex":1})"};
+        }
+        return {200, R"({"kind":"workflow","id":"wf1","baseRevision":4,"revision":5,"updatedAt":"2026-12-26T10:00:05Z","history":{"canUndo":true,"canRedo":false,"undoLabel":"Batch","redoLabel":"","undoDepth":3,"redoDepth":0},"replayed":false})"};
+    }
+    if (method == "POST" && path == "/api/documents/live/model3d/m1/patch") {
+        if (!input.contains("fileBytesBase64") || !input["fileBytesBase64"].is_string()) {
+            return {400, R"({"code":"BAD_REQUEST","detail":"missing fileBytesBase64"})"};
+        }
+        return {200, R"({"kind":"model3d","id":"m1","baseRevision":1,"revision":2,"updatedAt":"2026-12-26T10:00:02Z","history":{"canUndo":true,"canRedo":false,"undoLabel":"Patch","redoLabel":"","undoDepth":1,"redoDepth":0},"replayed":false})"};
+    }
+    if (method == "POST" && (path == "/api/documents/live/workflow/wf1/undo" || path == "/api/documents/live/workflow/wf1/redo")) {
+        return {200, R"({"kind":"workflow","id":"wf1","baseRevision":5,"revision":6,"updatedAt":"2026-12-26T10:00:06Z","history":{"canUndo":false,"canRedo":true,"undoLabel":"","redoLabel":"Batch","undoDepth":0,"redoDepth":1},"replayed":false})"};
+    }
+    if (method == "POST" && path == "/api/documents/live/workflow/wf1/checkpoint") {
+        return {200, R"({"kind":"workflow","id":"wf1","revision":6,"updatedAt":"2026-12-26T10:00:06Z","fileHash":"abcd","versionId":"v9"})"};
+    }
+    if (method == "POST" && path == "/api/documents/live/workflow/wf1/ui-hint") {
+        return {200, R"({"ok":true})"};
     }
     return {404, "{}"};
 }
@@ -540,6 +595,11 @@ public:
                     const std::string rawInput = queryParam(target, "input");
                     const Json parsed = Json::parse(rawInput, nullptr, false);
                     if (!parsed.is_discarded() && parsed.is_object()) input = parsed;
+                    const std::string rawScope = queryParam(target, "scope");
+                    if (!rawScope.empty()) {
+                        const Json parsedScope = Json::parse(rawScope, nullptr, false);
+                        if (!parsedScope.is_discarded() && parsedScope.is_object()) input["scope"] = parsedScope;
+                    }
                     std::lock_guard lock(mutex);
                     last = input;
                     ++gets;
@@ -967,6 +1027,14 @@ void run(const std::string& name) {
     grants.ownerId = "u1";
     grants.readDocuments = grants.writeDocuments = {DocumentKind::Timeline};
     if (name == "autosave" || name == "versions") grants.writeDocuments.push_back(DocumentKind::Workflow);
+    if (name == "live-ops") {
+        grants.readDocuments.push_back(DocumentKind::Workflow);
+        grants.readDocuments.push_back(DocumentKind::ImageDocument);
+        grants.writeDocuments.push_back(DocumentKind::Workflow);
+        grants.writeDocuments.push_back(DocumentKind::ImageDocument);
+        grants.readLiveDocuments.push_back("model3d");
+        grants.writeLiveDocuments.push_back("model3d");
+    }
     auto opened = server::open(std::move(options), grants);
     CHECK(opened);
     auto docs = std::move(opened).value();
@@ -1249,6 +1317,202 @@ void run(const std::string& name) {
         CHECK(pinnedDocs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
               ShutdownStatus::Complete);
         CHECK(sharedSession->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+              ShutdownStatus::Complete);
+    } else if (name == "live-ops") {
+        CHECK(docs->supportsLiveOps());
+        auto snap = docs->getSnapshot("workflow", "wf1").wait();
+        CHECK(snap && snap.value().revision == 3 && snap.value().history.undoDepth == 1);
+        CHECK(snap.value().cursorEpoch == "ep1" && snap.value().cursorSeq == 7U);
+
+        auto deltas = docs->getDeltasSince("workflow", "wf1", 3).wait();
+        CHECK(deltas && !deltas.value().fullReloadRequired && deltas.value().deltas.size() == 1);
+        CHECK(deltas.value().deltas[0].revision == 4 && deltas.value().deltas[0].deltaJson.has_value());
+
+        LiveApplyOpRequest opReq;
+        opReq.kind = "workflow";
+        opReq.id = "wf1";
+        opReq.opJson = R"({"op":"addNode"})";
+        opReq.expectedRevision = 3;
+        opReq.mutationId = std::string(kMutation);
+        auto opRes = docs->applyOp(opReq).wait();
+        CHECK(opRes && opRes.value().revision == 4 && opRes.value().idMapJson.find("n1") != std::string::npos);
+
+        // "sketch" alias normalizes to "image_document" on the REST URL.
+        LiveApplyOpRequest sketchReq = opReq;
+        sketchReq.kind = "sketch";
+        sketchReq.id = "sk1";
+        sketchReq.expectedRevision = 0;
+        auto skRes = docs->applyOp(sketchReq).wait();
+        CHECK(skRes && skRes.value().kind == "image_document");
+
+        // 409 conflict preserves conflictCode + currentRevision in Error::subject.
+        opReq.expectedRevision = 99;
+        auto conflictRes = docs->applyOp(opReq).wait();
+        CHECK(!conflictRes && conflictRes.error().code == Errc::Conflict);
+        const Json cMeta = Json::parse(conflictRes.error().subject, nullptr, false);
+        CHECK(cMeta.is_object() && cMeta.value("conflictCode", "") == "revision_conflict");
+        CHECK(cMeta.value("currentRevision", -1) == 4);
+
+        LiveApplyBatchRequest batchReq;
+        batchReq.kind = "workflow";
+        batchReq.id = "wf1";
+        batchReq.opsJson = R"([{"op":"addNode"}])";
+        batchReq.expectedRevision = 4;
+        batchReq.mutationId = std::string(kMutation);
+        auto batchOk = docs->applyBatch(batchReq).wait();
+        CHECK(batchOk && batchOk.value().revision == 5);
+
+        batchReq.label = "bad-batch";
+        auto batchErr = docs->applyBatch(batchReq).wait();
+        CHECK(!batchErr && batchErr.error().code == Errc::Invalid);
+        const Json bMeta = Json::parse(batchErr.error().subject, nullptr, false);
+        CHECK(bMeta.is_object() && bMeta.value("failedIndex", -1) == 1);
+
+        LiveCommitPatchRequest patchReq;
+        patchReq.kind = "model3d";
+        patchReq.id = "m1";
+        patchReq.expectedRevision = 1;
+        patchReq.mutationId = std::string(kMutation);
+        patchReq.payloadFormat = "snapshot_ref";
+        patchReq.forwardPayload = "sha256:after";
+        patchReq.inversePayload = "sha256:before";
+        patchReq.fileBytes = jsonBytes("GLB");
+        auto patchRes = docs->commitPatch(std::move(patchReq)).wait();
+        CHECK(patchRes && patchRes.value().revision == 2);
+
+        LiveUndoRequest undoReq;
+        undoReq.kind = "workflow";
+        undoReq.id = "wf1";
+        undoReq.expectedRevision = 5;
+        undoReq.mutationId = std::string(kMutation);
+        undoReq.targetSeq = 3;
+        auto undoRes = docs->undo(undoReq).wait();
+        CHECK(undoRes && undoRes.value().revision == 6);
+        auto redoRes = docs->redo(undoReq).wait();
+        CHECK(redoRes && redoRes.value().revision == 6);
+
+        LiveCheckpointRequest cpReq;
+        cpReq.kind = "workflow";
+        cpReq.id = "wf1";
+        cpReq.saveType = "checkpoint";
+        cpReq.materializedFileBytes = jsonBytes("ORA");
+        auto cpRes = docs->checkpoint(std::move(cpReq)).wait();
+        CHECK(cpRes && cpRes.value().fileHash == "abcd" && cpRes.value().versionId == "v9");
+
+        LiveUiHintRequest hintReq;
+        hintReq.kind = "workflow";
+        hintReq.id = "wf1";
+        hintReq.hintType = "focus_nodes";
+        hintReq.payloadJson = R"({"nodeIds":["n1"]})";
+        auto hintRes = docs->emitUiHint(std::move(hintReq)).wait();
+        CHECK(hintRes);
+
+        // Grant enforcement (CPP-85, CARBON-CRIT-1): a timeline-only session cannot access workflow/sketch live ops.
+        server::ServerOptions deniedOpts;
+        deniedOpts.baseUrl = router.base();
+        DocumentGrants timelineOnly;
+        timelineOnly.ownerId = "u1";
+        timelineOnly.readDocuments = timelineOnly.writeDocuments = {DocumentKind::Timeline};
+        auto openedDenied = server::open(std::move(deniedOpts), timelineOnly);
+        CHECK(openedDenied);
+        auto deniedDocs = std::move(openedDenied).value();
+        CHECK(deniedDocs->getSnapshot("workflow", "wf1").wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->getDeltasSince("workflow", "wf1", 0).wait().error().code == Errc::NotGranted);
+        LiveApplyOpRequest deniedOp = opReq;
+        deniedOp.kind = "sketch";
+        CHECK(deniedDocs->applyOp(deniedOp).wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->applyBatch(batchReq).wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->undo(undoReq).wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->redo(undoReq).wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->checkpoint({"workflow", "wf1"}).wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->emitUiHint({"workflow", "wf1", "focus", R"({})", {}, {}}).wait().error().code == Errc::NotGranted);
+        CHECK(deniedDocs->getSnapshot("unknown_kind", "x").wait().error().code == Errc::Invalid);
+        CHECK(deniedDocs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+              ShutdownStatus::Complete);
+
+        // CARBON-CRIT-1: per-kind live-only grants + project-scoped reads/writes + mismatch denial.
+        server::ServerOptions scriptOnlyOpts;
+        scriptOnlyOpts.baseUrl = router.base();
+        DocumentGrants scriptOnly;
+        scriptOnly.ownerId = "u1";
+        scriptOnly.readDocuments = scriptOnly.writeDocuments = {DocumentKind::Script};
+        auto openedScriptOnly = server::open(std::move(scriptOnlyOpts), scriptOnly);
+        CHECK(openedScriptOnly);
+        auto scriptOnlyDocs = std::move(openedScriptOnly).value();
+        for (const char* liveOnlyKind : {"model3d", "game", "text-document"}) {
+            CHECK(scriptOnlyDocs->getSnapshot(liveOnlyKind, "x").wait().error().code == Errc::NotGranted);
+            LiveCommitPatchRequest p;
+            p.kind = liveOnlyKind;
+            p.id = "x";
+            p.mutationId = std::string(kMutation);
+            p.payloadFormat = "snapshot_ref";
+            p.forwardPayload = "a";
+            p.inversePayload = "b";
+            CHECK(scriptOnlyDocs->commitPatch(std::move(p)).wait().error().code == Errc::NotGranted);
+        }
+        CHECK(scriptOnlyDocs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+              ShutdownStatus::Complete);
+
+        server::ServerOptions scopedOpts;
+        scopedOpts.baseUrl = router.base();
+        DocumentGrants scopedGrants;
+        scopedGrants.ownerId = "u1";
+        scopedGrants.projectId = "p1";
+        scopedGrants.readDocuments = scopedGrants.writeDocuments = {DocumentKind::Workflow};
+        scopedGrants.writeLiveDocuments = {"model3d"};
+        auto openedScoped = server::open(std::move(scopedOpts), scopedGrants);
+        CHECK(openedScoped);
+        auto scopedDocs = std::move(openedScoped).value();
+
+        // writeLiveDocuments={"model3d"} denies "game" and "text-document".
+        CHECK(scopedDocs->getSnapshot("game", "g1").wait().error().code == Errc::NotGranted);
+        CHECK(scopedDocs->getSnapshot("text-document", "t1").wait().error().code == Errc::NotGranted);
+        const Json expectedScope{{"projects", Json::array({"p1"})}};
+        // Empty projectId substitutes grants.projectId ("p1") as scope.projects=["p1"].
+        auto scopedSnap = scopedDocs->getSnapshot("workflow", "wf1").wait();
+        CHECK(scopedSnap);
+        CHECK(router.last()["scope"] == expectedScope);
+        auto scopedDeltas = scopedDocs->getDeltasSince("workflow", "wf1", 3).wait();
+        CHECK(scopedDeltas);
+        CHECK(router.last()["scope"] == expectedScope);
+        LiveApplyOpRequest scopedOp;
+        scopedOp.kind = "workflow";
+        scopedOp.id = "wf1";
+        scopedOp.opJson = R"({"op":"addNode"})";
+        scopedOp.expectedRevision = 3;
+        scopedOp.mutationId = std::string(kMutation);
+        CHECK(scopedDocs->applyOp(scopedOp).wait());
+        CHECK(router.last()["scope"] == expectedScope);
+        // Explicit matching projectId succeeds and sends scope.projects=["p1"].
+        scopedOp.projectId = "p1";
+        CHECK(scopedDocs->applyOp(scopedOp).wait());
+        CHECK(router.last()["scope"] == expectedScope);
+        // Mismatched projectId is denied locally with Errc::NotGranted across live reads and writes.
+        CHECK(scopedDocs->getSnapshot("workflow", "wf1", "p2").wait().error().code == Errc::NotGranted);
+        CHECK(scopedDocs->getDeltasSince("workflow", "wf1", 3, "p2").wait().error().code == Errc::NotGranted);
+        scopedOp.projectId = "p2";
+        CHECK(scopedDocs->applyOp(scopedOp).wait().error().code == Errc::NotGranted);
+        LiveApplyBatchRequest scopedBatch = batchReq;
+        scopedBatch.projectId = "p2";
+        CHECK(scopedDocs->applyBatch(scopedBatch).wait().error().code == Errc::NotGranted);
+        LiveCommitPatchRequest scopedPatch;
+        scopedPatch.kind = "model3d";
+        scopedPatch.id = "m1";
+        scopedPatch.mutationId = std::string(kMutation);
+        scopedPatch.payloadFormat = "snapshot_ref";
+        scopedPatch.forwardPayload = "a";
+        scopedPatch.inversePayload = "b";
+        scopedPatch.projectId = "p2";
+        CHECK(scopedDocs->commitPatch(std::move(scopedPatch)).wait().error().code == Errc::NotGranted);
+        LiveUndoRequest scopedUndo = undoReq;
+        scopedUndo.projectId = "p2";
+        CHECK(scopedDocs->undo(scopedUndo).wait().error().code == Errc::NotGranted);
+        CHECK(scopedDocs->redo(scopedUndo).wait().error().code == Errc::NotGranted);
+        CHECK(scopedDocs->checkpoint({"workflow", "wf1", std::nullopt, {}, {}, {}, {}, "p2"}).wait().error().code ==
+              Errc::NotGranted);
+        CHECK(scopedDocs->emitUiHint({"workflow", "wf1", "focus", R"({})", {}, "p2"}).wait().error().code ==
+              Errc::NotGranted);
+        CHECK(scopedDocs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
               ShutdownStatus::Complete);
     } else {
         throw std::runtime_error("unknown case");

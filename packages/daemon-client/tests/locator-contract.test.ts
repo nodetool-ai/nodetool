@@ -346,8 +346,7 @@ describe("PR1 daemon-client locator contract fixture", () => {
       ["nodetool-daemon", "darwin", "arm64", "nodetool-daemon"],
       ["nodetool-scheduler", "linux", "x64", "nodetool-scheduler"],
       ["nodetool-migrate", "linux", "arm64", "nodetool-migrate"],
-      ["nodetool-realtime", "win32", "x64", "nodetool-realtime.exe"],
-      ["nodetool-mcp-relay", "win32", "x64", "nodetool-mcp-relay.exe"]
+      ["nodetool-realtime", "win32", "x64", "nodetool-realtime.exe"]
     ] as const)("locates %s in bin/ before package root on %s-%s", (baseName, platform, arch, exeName) => {
       const sep = platform === "win32" ? "\\" : "/";
       const pkgDir = platform === "win32"

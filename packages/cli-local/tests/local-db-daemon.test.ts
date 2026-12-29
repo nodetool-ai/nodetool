@@ -15,7 +15,13 @@ const state = vi.hoisted(() => ({
   runnerMigrate: vi.fn(),
   initMasterKey: vi.fn(),
   tryAcquireLock: vi.fn(),
-  releaseLock: vi.fn()
+  releaseLock: vi.fn(),
+  observerSubscribe: vi.fn(),
+  observerUnsubscribe: vi.fn(),
+  isDaemonDb: vi.fn(),
+  modelChangeToDaemonWriteEvent: vi.fn(),
+  enqueueDaemonTxEvent: vi.fn(),
+  consumeCommittedDaemonTxEvent: vi.fn()
 }));
 
 vi.mock("@nodetool-ai/daemon-client", async (importOriginal) => {
@@ -35,6 +41,14 @@ vi.mock("@nodetool-ai/models", () => ({
   getSecret: state.getSecret,
   getRawDb: () => ({ mockRawDb: true }),
   runGuardedSqliteMigration: state.migrate,
+  ModelObserver: {
+    subscribe: state.observerSubscribe,
+    unsubscribe: state.observerUnsubscribe
+  },
+  isDaemonDb: state.isDaemonDb,
+  modelChangeToDaemonWriteEvent: state.modelChangeToDaemonWriteEvent,
+  enqueueDaemonTxEvent: state.enqueueDaemonTxEvent,
+  consumeCommittedDaemonTxEvent: state.consumeCommittedDaemonTxEvent,
   SQLiteMigrationAdapter: class {
     constructor(public readonly db: unknown) {}
   },
@@ -109,6 +123,10 @@ beforeEach(() => {
   state.runnerMigrate.mockResolvedValue([]);
   state.initMasterKey.mockResolvedValue(undefined);
   state.releaseLock.mockResolvedValue(undefined);
+  state.isDaemonDb.mockReturnValue(true);
+  state.modelChangeToDaemonWriteEvent.mockReturnValue(null);
+  state.enqueueDaemonTxEvent.mockReturnValue(false);
+  state.consumeCommittedDaemonTxEvent.mockReturnValue(false);
   state.tryAcquireLock.mockResolvedValue({
     status: "locked" as const,
     handle: {

@@ -1073,6 +1073,25 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     session_.setGraphApplier([this](const QJsonObject &graph) { // json-boundary: document replaceGraph command
         return document_.applyCommand({{"op", "replaceGraph"}, {"graph", graph}}, tr("Merge server changes")).ok;
     });
+    connect(&session_, &node_editor::WorkflowSession::workflowOpened, this, [this] {
+        document_.setLiveSession(session_.isLiveMode() ? session_.liveSession() : nullptr);
+    });
+    connect(&session_, &node_editor::WorkflowSession::liveDelta, this,
+            [this](const QJsonObject &optimisticSnapshot, const QByteArray &deltaJson, bool fullReplace) {
+                const QScopedValueRollback syncing(syncingSession_, true);
+                if (fullReplace) {
+                    document_.setLiveSession(session_.isLiveMode() ? session_.liveSession() : nullptr);
+                    if (!optimisticSnapshot.isEmpty()) {
+                        auto res = document_.load(optimisticSnapshot);
+                        if (!res) { message_ = res.error; }
+                        refresh();
+                    }
+                    return;
+                }
+                if (deltaJson.isEmpty()) { return; }
+                (void)document_.applyDeltaJson(
+                    std::string_view(deltaJson.constData(), static_cast<std::size_t>(deltaJson.size())));
+            });
     connect(&document_, &node_editor::WorkflowDocument::changed, this, [this] {
         sendLiveEdits();
         if (liveController_ && liveController_->isActive()) {
@@ -1274,6 +1293,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(this, &EditorWindow::panelChanged, this, &EditorWindow::notifyTabs);
 }
 EditorWindow::~EditorWindow() {
+    document_.setLiveSession(nullptr);
     // Design section 7: detach the live wgpu surface and close the live session
     // BEFORE any QDockWidget, QQuickWidget, or container QWindow is destroyed.
     closeLiveSession();

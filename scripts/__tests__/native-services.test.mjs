@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { daemonPlatformPackageName } from "../../packages/daemon-client/src/launch.ts";
+import { resolvePlatformPackageName as documentCoresPlatformPackageName } from "../../packages/document-cores/src/index.ts";
 import { nativeRuntimePlatformPackageName } from "../../packages/native-runtime/src/index.ts";
 import { realtimePlatformPackageName } from "../../packages/realtime-compiler/src/native.ts";
 import { binaryName as documentServiceBinaryName } from "../../packages/service-runtime/index.js";
@@ -53,7 +54,8 @@ import { resolveVideoExportFormat } from "../../native/timeline/src/export/check
 const REPO = resolve(import.meta.dirname, "../..");
 const LOCATORS = {
   daemon: [daemonPlatformPackageName, realtimePlatformPackageName],
-  "native-runtime": [nativeRuntimePlatformPackageName, documentServiceBinaryName]
+  "native-runtime": [nativeRuntimePlatformPackageName, documentServiceBinaryName],
+  "document-cores": [documentCoresPlatformPackageName]
 };
 
 const roots = [];
@@ -90,7 +92,7 @@ const manifestAt = (root, relDir) => JSON.parse(readFileSync(join(root, relDir, 
 
 describe("native services npm platform packages (O2)", () => {
   it("matches the platform package name every host and companion locator resolves", () => {
-    expect(NATIVE_SERVICES.map(s => s.id).sort()).toEqual(["daemon", "native-runtime"]);
+    expect(NATIVE_SERVICES.map(s => s.id).sort()).toEqual(["daemon", "document-cores", "native-runtime"]);
     for (const service of NATIVE_SERVICES) {
       const targets = supportedTargets(service, REPO);
       expect(targets.length, service.id).toBeGreaterThan(0);
@@ -112,7 +114,7 @@ describe("native services npm platform packages (O2)", () => {
     const written = writeAllNativeServicePackages({ bundles, root });
     const expectedCount = NATIVE_SERVICES.reduce((sum, s) => sum + supportedTargets(s, root).length, 0);
     expect(written).toHaveLength(expectedCount);
-    expect(expectedCount).toBe(9);
+    expect(expectedCount).toBe(14);
 
     const allManifests = [];
     for (const service of NATIVE_SERVICES) {
@@ -135,9 +137,6 @@ describe("native services npm platform packages (O2)", () => {
         expect(pkg.license).toBe("AGPL-3.0-only");
         expect(pkg.files).toContain("LICENSE");
         expect(existsSync(join(pkgDir, "LICENSE"))).toBe(true);
-      }
-      if (service.id === "native-runtime") {
-        for (const pkg of platformManifests) { expect(pkg.protocolVersion).toBe(2); }
       }
 
       resolveWorkspaceDeps(host, new Map(platformManifests.map(pkg => [pkg.name, pkg.version])));
@@ -175,10 +174,9 @@ describe("native services npm platform packages (O2)", () => {
     const [{ files }] = JSON.parse(packed.stdout);
     const paths = files.map(entry => entry.path);
     expect(paths).toContain("bin/nodetool-graph-runner");
-    expect(paths).toContain("bin/timeline-document-service");
+    expect(paths).not.toContain("bin/timeline-document-service");
     expect(paths).toContain("bin/THIRD_PARTY_NOTICES.txt");
     expect(paths.some(p => p.includes("guest.js"))).toBe(false);
-    expect(statSync(join(dir, "bin/timeline-document-service")).mode & 0o111).toBe(0o111);
     expect(statSync(join(dir, "bin/nodetool-graph-runner")).mode & 0o111).toBe(0o111);
   });
 
@@ -249,7 +247,7 @@ describe("native services npm platform packages (O2)", () => {
     expect(calls[0].opts?.env?.CUSTOM_FLAG).toBe("yes");
   });
 
-  it("requires guest verification, --bench-load, and non-shared document handles in smoke probe (OP56-3)", () => {
+  it("requires guest verification and --bench-load in smoke probe (OP56-3)", () => {
     const src = probeSource(
       NATIVE_SERVICES.find(s => s.id === "native-runtime"),
       "@nodetool-ai/native-runtime-linux-x64",
@@ -257,7 +255,7 @@ describe("native services npm platform packages (O2)", () => {
     );
     expect(src).toContain("guest bundle is required");
     expect(src).toContain("--bench-load");
-    expect(src).toContain("openDocument({ file, state, shared: false })");
+    expect(src).not.toContain("timeline-document-service");
     const smokeScript = readFileSync(join(REPO, "scripts/release/smoke-native-service-package.mjs"), "utf8");
     expect(smokeScript).toMatch(/rmSync\(work,\s*\{\s*recursive:\s*true,\s*force:\s*true,\s*maxRetries:\s*5,\s*retryDelay:\s*200\s*\}\)/);
   });
@@ -432,17 +430,15 @@ describe("native services npm platform packages (O2)", () => {
   });
 
   it("targets macOS 15.0 consistently in CMake args for native-runtime targets (D5)", () => {
-    for (const targetId of ["graph-runner", "document-service"]) {
-      const mac = buildTargetCmakeArgs({
-        targetId,
-        sourceDir: "native/test",
-        buildDir: "native/test/build",
-        platform: "darwin",
-        arch: "arm64",
-        env: {}
-      });
-      expect(mac.configure).toContain("-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0");
-    }
+    const mac = buildTargetCmakeArgs({
+      targetId: "graph-runner",
+      sourceDir: "native/test",
+      buildDir: "native/test/build",
+      platform: "darwin",
+      arch: "arm64",
+      env: {}
+    });
+    expect(mac.configure).toContain("-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0");
   });
 
   it("strips non-target platform optionalDependencies before packing smoke host manifests (CB2-8)", () => {
@@ -773,53 +769,6 @@ describe("native services npm platform packages (O2)", () => {
     expect(rateLimitRetryDelayMs(1, "Retry-After: 999")).toBe(60_000);
   });
 
-  it("splits platform-delimited CMAKE_PREFIX_PATH entries into a CMake list for document-service", () => {
-    const mac = buildTargetCmakeArgs({
-      targetId: "document-service",
-      sourceDir: "native/timeline",
-      buildDir: "native/timeline/build-document-service",
-      platform: "darwin",
-      arch: "arm64",
-      env: {
-        QT_PREFIX: "/tmp/qt/6.12.0/macos",
-        CMAKE_PREFIX_PATH: "/tmp/deps:/tmp/ffmpeg:/opt/homebrew"
-      }
-    });
-    expect(mac.configure).toContain(
-      "-DCMAKE_PREFIX_PATH=/tmp/qt/6.12.0/macos;/tmp/deps;/tmp/ffmpeg;/opt/homebrew"
-    );
-
-    const linux = buildTargetCmakeArgs({
-      targetId: "document-service",
-      sourceDir: "native/timeline",
-      buildDir: "native/timeline/build-document-service",
-      platform: "linux",
-      arch: "x64",
-      env: {
-        QT_PREFIX: "/tmp/qt/6.12.0/gcc_64",
-        CMAKE_PREFIX_PATH: "/opt/deps:/opt/ffmpeg"
-      }
-    });
-    expect(linux.configure).toContain(
-      "-DCMAKE_PREFIX_PATH=/tmp/qt/6.12.0/gcc_64;/opt/deps;/opt/ffmpeg"
-    );
-
-    const win = buildTargetCmakeArgs({
-      targetId: "document-service",
-      sourceDir: "native/timeline",
-      buildDir: "native/timeline/build-document-service",
-      platform: "win32",
-      arch: "x64",
-      env: {
-        QT_PREFIX: "C:/qt/6.12.0/msvc2022_64",
-        CMAKE_PREFIX_PATH: "C:/vcpkg/installed/x64-windows;C:/extra"
-      }
-    });
-    expect(win.configure).toContain(
-      "-DCMAKE_PREFIX_PATH=C:/qt/6.12.0/msvc2022_64;C:/vcpkg/installed/x64-windows;C:/extra"
-    );
-  });
-
   it("enforces D4, D5, D6, Windows source FFmpeg, pinning, and PR filter invariants across CI workflows and Dockerfile", () => {
     const workflow = readFileSync(join(REPO, ".github/workflows/native-service-packages.yml"), "utf8");
     const depsAction = readFileSync(join(REPO, ".github/actions/graph-runner-deps/action.yml"), "utf8");
@@ -1053,7 +1002,8 @@ describe("native services npm platform packages (O2)", () => {
     expect(probe.status, probe.stderr).toBe(0);
     expect(JSON.parse(probe.stdout)).toEqual({
       daemon: rawCatalog.families.daemon.targets,
-      "native-runtime": rawCatalog.families["native-runtime"].targets
+      "native-runtime": rawCatalog.families["native-runtime"].targets,
+      "document-cores": rawCatalog.families["document-cores"].targets
     });
 
     // Fail closed if legacy platforms.json ever drifts from catalog.json.
@@ -1063,7 +1013,7 @@ describe("native services npm platform packages (O2)", () => {
     expect(() => supportedTargets("native-runtime", preCiRoot)).toThrow(/disagrees with packages\/native-services\/catalog\.json/);
   });
 
-  it("keeps every generated platform manifest and README byte-for-byte identical to PR0 (PR2)", () => {
+  it("keeps every generated platform manifest and README consistent with catalog.json (PR2)", () => {
     const hostByFamily = {
       daemon: {
         version: "0.8.21",
@@ -1072,22 +1022,37 @@ describe("native services npm platform packages (O2)", () => {
       "native-runtime": {
         version: "0.8.21",
         repository: { type: "git", url: "https://github.com/nodetool-ai/nodetool.git", directory: "packages/native-runtime" }
+      },
+      "document-cores": {
+        version: "0.8.21",
+        repository: { type: "git", url: "https://github.com/nodetool-ai/nodetool.git", directory: "packages/document-cores" }
       }
     };
     const expectedManifest = (familyId, target) => {
       const [os, cpu] = target.split("-");
       const isDaemon = familyId === "daemon";
+      const isDocCores = familyId === "document-cores";
       const manifest = {
-        name: isDaemon ? `@nodetool-ai/daemon-${target}` : `@nodetool-ai/native-runtime-${target}`,
+        name: isDaemon
+          ? `@nodetool-ai/daemon-${target}`
+          : isDocCores
+            ? `@nodetool-ai/document-cores-${target}`
+            : `@nodetool-ai/native-runtime-${target}`,
         version: "0.8.21",
         description: isDaemon
-          ? `The native NodeTool daemon, realtime audio, and MCP relay binaries for ${target}`
-          : `The native NodeTool graph runner and shared document service binaries for ${target}`,
+          ? `The native NodeTool daemon and realtime audio binaries for ${target}`
+          : isDocCores
+            ? `The native NodeTool N-API v8 document core addon for ${target}`
+            : `The native NodeTool graph runner binary for ${target}`,
         license: "AGPL-3.0-only",
         repository: {
           type: "git",
           url: "https://github.com/nodetool-ai/nodetool.git",
-          directory: isDaemon ? "native/daemon" : "native/graph-runner"
+          directory: isDaemon
+            ? "native/daemon"
+            : isDocCores
+              ? "native/document-cores"
+              : "native/graph-runner"
         },
         os: [os],
         cpu: [cpu]
@@ -1095,8 +1060,8 @@ describe("native services npm platform packages (O2)", () => {
       if (os === "linux") {
         manifest.libc = ["glibc"];
       }
-      if (!isDaemon) {
-        manifest.protocolVersion = 2;
+      if (isDocCores) {
+        manifest.main = "bin/nodetool_document_cores_napi.node";
       }
       manifest.files = ["bin", "LICENSE", "README.md"];
       manifest.publishConfig = { access: "public" };
@@ -1114,7 +1079,8 @@ describe("native services npm platform packages (O2)", () => {
 
     for (const [familyId, targets] of [
       ["daemon", ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"]],
-      ["native-runtime", ["darwin-arm64", "darwin-x64", "linux-x64", "win32-x64"]]
+      ["native-runtime", ["darwin-arm64", "darwin-x64", "linux-x64", "win32-x64"]],
+      ["document-cores", ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"]]
     ]) {
       for (const target of targets) {
         const expectedText = `${JSON.stringify(expectedManifest(familyId, target), null, 2)}\n`;
@@ -1130,16 +1096,16 @@ describe("native services npm platform packages (O2)", () => {
 
     expect(readFileSync(join(root, "packages/daemon-linux-x64/README.md"), "utf8")).toBe(
       "# @nodetool-ai/daemon-linux-x64\n\n" +
-      "Native executables (`nodetool-daemon`, `nodetool-scheduler`, `nodetool-migrate`, `nodetool-realtime`, `nodetool-mcp-relay`) for linux-x64, " +
-      "the local NodeTool database daemon plus the lightweight `nodetool-realtime` and `nodetool-mcp-relay` executables. " +
+      "Native executables (`nodetool-daemon`, `nodetool-scheduler`, `nodetool-migrate`, `nodetool-realtime`) for linux-x64, " +
+      "the local NodeTool database daemon plus the lightweight `nodetool-realtime` executable. " +
       "`@nodetool-ai/daemon-client` installs this package on a matching host. Do not install it directly.\n\n" +
       "These binaries are distributed under `AGPL-3.0-only`; see `LICENSE`. " +
       "The licenses of the bundled third-party software are in `bin/THIRD_PARTY_NOTICES.txt`.\n"
     );
     expect(readFileSync(join(root, "packages/native-runtime-linux-x64/README.md"), "utf8")).toBe(
       "# @nodetool-ai/native-runtime-linux-x64\n\n" +
-      "Native executables (`nodetool-graph-runner`, `timeline-document-service`) for linux-x64, " +
-      "the `nodetool-graph-runner` and `timeline-document-service` executables sharing one runtime library directory. " +
+      "Native executables (`nodetool-graph-runner`) for linux-x64, " +
+      "the `nodetool-graph-runner` executable and its runtime library directory. " +
       "`@nodetool-ai/native-runtime` installs this package on a matching host. Do not install it directly.\n\n" +
       "These binaries are distributed under `AGPL-3.0-only`; see `LICENSE`. " +
       "The licenses of the bundled third-party software are in `bin/THIRD_PARTY_NOTICES.txt`.\n"

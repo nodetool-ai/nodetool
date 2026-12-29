@@ -249,7 +249,27 @@ export function rethrowAssetBackendTrpcError(error: unknown): never {
       "PAYLOAD_TOO_LARGE"
     );
   }
-  if (error instanceof AssetInUseError || error instanceof AssetConflictError) {
+  if (error instanceof AssetInUseError) {
+    const details =
+      error.reason !== undefined || error.documents !== undefined
+        ? {
+            ...(error.reason !== undefined && { reason: error.reason }),
+            ...(error.documents !== undefined && { documents: error.documents })
+          }
+        : undefined;
+    throwApiError(
+      ApiErrorCode.ALREADY_EXISTS,
+      error.message,
+      "CONFLICT",
+      details !== undefined
+        ? {
+            ...(error.reason !== undefined && { conflictCode: error.reason }),
+            details
+          }
+        : undefined
+    );
+  }
+  if (error instanceof AssetConflictError) {
     throwApiError(ApiErrorCode.ALREADY_EXISTS, error.message, "CONFLICT");
   }
   if (error instanceof AssetNotFoundError) {
@@ -313,7 +333,16 @@ export function assetBackendErrorToHttpResponse(
     status = 503;
     code = ApiErrorCode.SERVICE_UNAVAILABLE;
   }
-  return new Response(JSON.stringify(apiError(code, error.message)), {
+  const body: Record<string, unknown> = { ...apiError(code, error.message) };
+  if (error instanceof AssetInUseError) {
+    if (error.reason !== undefined) {
+      body["reason"] = error.reason;
+    }
+    if (error.documents !== undefined) {
+      body["documents"] = error.documents;
+    }
+  }
+  return new Response(JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json" }
   });

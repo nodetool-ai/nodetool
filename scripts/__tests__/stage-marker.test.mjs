@@ -63,14 +63,14 @@ describe("extended .nodetool-staged metadata (F19, D3, ASTRA-12)", () => {
     expect(wireVersion).toBe(2);
     expect(NATIVE_SERVICES_CATALOG.services["nodetool-daemon"].wireProtocolVersion).toBe(wireVersion);
     expect(familyStageProtocolVersions("daemon")).toEqual({ "nodetool-daemon": wireVersion });
-    expect(familyStageProtocolVersions("native-runtime")).toEqual({ "timeline-document-service": 2 });
+    expect(familyStageProtocolVersions("native-runtime")).toEqual({});
 
     const daemonMeta = resolveStageMarkerMetadata("daemon", { repoRoot: REPO });
     expect(daemonMeta.protocolVersions).toEqual({ "nodetool-daemon": wireVersion });
     expect(daemonMeta.protocolVersions).toEqual(familyStageProtocolVersions("daemon"));
 
     const runtimeMeta = resolveStageMarkerMetadata("native-runtime", { repoRoot: REPO });
-    expect(runtimeMeta.protocolVersions).toEqual({ "timeline-document-service": 2 });
+    expect(runtimeMeta.protocolVersions).toEqual({});
     expect(runtimeMeta.protocolVersions).toEqual(familyStageProtocolVersions("native-runtime"));
   });
 
@@ -220,7 +220,7 @@ describe("extended .nodetool-staged metadata (F19, D3, ASTRA-12)", () => {
       family: "native-runtime",
       version: "1.2.3",
       target: "linux-x64",
-      protocolVersions: { "timeline-document-service": 2 },
+      protocolVersions: {},
       noticesFile: NOTICES_FILE
     });
     assertNoHashFields(runtimeMarker, runtimeRaw);
@@ -242,7 +242,6 @@ describe("extended .nodetool-staged metadata (F19, D3, ASTRA-12)", () => {
     const bundleDir = join(bundles, serviceBundleDirName("native-runtime", "linux-x64"));
     mkdirSync(bundleDir, { recursive: true });
     writeFileSync(join(bundleDir, "nodetool-graph-runner"), "bin");
-    writeFileSync(join(bundleDir, "timeline-document-service"), "bin");
     writeFileSync(join(bundleDir, NOTICES_FILE), "notices");
     writeStageMarker(bundleDir, {
       ...resolveStageMarkerMetadata("native-runtime", { repoRoot: REPO }),

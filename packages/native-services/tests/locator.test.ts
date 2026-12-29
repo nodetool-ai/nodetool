@@ -586,12 +586,9 @@ describe("resolveService — per-service order, companion units, and failure sem
     });
   });
 
-  it("validates nodetool-migrate companion migrate.bin and Windows installed-app nodetool-mcp-relay paths", () => {
+  it("validates nodetool-migrate companion migrate.bin", () => {
     const fs = createMockFs({
-      executables: [
-        "/opt/daemon/nodetool-migrate",
-        "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool Node Editor\\nodetool-mcp-relay.exe"
-      ],
+      executables: ["/opt/daemon/nodetool-migrate"],
       files: []
     });
 
@@ -630,123 +627,9 @@ describe("resolveService — per-service order, companion units, and failure sem
       source: "explicit",
       assets: { migrateBundle: "/opt/daemon/modules/migrate.bin" }
     });
-
-    // Windows installed-app lookup for node-editor target
-    expect(
-      resolveService("nodetool-mcp-relay", {
-        platform: "win32",
-        arch: "x64",
-        appTarget: "node-editor",
-        env: { LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
-        resolvePackageDir: () => null,
-        isFile: fs.isFile,
-        isDirectory: fs.isDirectory,
-        isExecutable: fs.isExecutable,
-        readFile: fs.readFile
-      })
-    ).toMatchObject({
-      status: "found",
-      source: "installed-app",
-      executable: "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool Node Editor\\nodetool-mcp-relay.exe"
-    });
   });
 
-  it("enforces protocolVersion === 2 and expectedVersion for timeline-document-service", () => {
-    const pkgDir = "/app/node_modules/@nodetool-ai/native-runtime-darwin-arm64";
-    const fs = createMockFs({
-      executables: [`${pkgDir}/bin/timeline-document-service`],
-      contents: {
-        [`${pkgDir}/package.json`]: JSON.stringify({
-          name: "@nodetool-ai/native-runtime-darwin-arm64",
-          version: "0.8.21",
-          protocolVersion: 2
-        })
-      }
-    });
-    const base = {
-      platform: "darwin" as const,
-      arch: "arm64",
-      env: {},
-      expectedVersion: "0.8.21",
-      resolvePackageDir: (): string | null => pkgDir,
-      isFile: fs.isFile,
-      isDirectory: fs.isDirectory,
-      isExecutable: fs.isExecutable,
-      readFile: fs.readFile
-    };
-
-    expect(resolveService("timeline-document-service", base)).toMatchObject({
-      status: "found",
-      source: "npm-package",
-      executable: `${pkgDir}/bin/timeline-document-service`,
-      version: "0.8.21",
-      protocolVersion: 2
-    });
-
-    // protocol mismatch -> invalid protocol_mismatch
-    fs.contents.set(
-      `${pkgDir}/package.json`,
-      JSON.stringify({
-        name: "@nodetool-ai/native-runtime-darwin-arm64",
-        version: "0.8.21",
-        protocolVersion: 1
-      })
-    );
-    expect(resolveService("timeline-document-service", base)).toMatchObject({
-      status: "invalid",
-      source: "npm-package",
-      reason: "protocol_mismatch"
-    });
-
-    // version mismatch -> invalid version_mismatch
-    fs.contents.set(
-      `${pkgDir}/package.json`,
-      JSON.stringify({
-        name: "@nodetool-ai/native-runtime-darwin-arm64",
-        version: "0.8.19",
-        protocolVersion: 2
-      })
-    );
-    expect(resolveService("timeline-document-service", base)).toMatchObject({
-      status: "invalid",
-      source: "npm-package",
-      reason: "version_mismatch"
-    });
-  });
-
-  it("resolves nodetool-mcp-relay installed-app-first, excludes ephemeral runner caches, and supports verified dev-build", () => {
-    const installedApp = "/Applications/NodeTool Timeline.app/Contents/Helpers/nodetool-mcp-relay";
-    const npmPkgDir = "/usr/local/lib/node_modules/@nodetool-ai/daemon-darwin-arm64";
-    const fs = createMockFs({
-      executables: [installedApp, `${npmPkgDir}/bin/nodetool-mcp-relay`],
-      contents: {
-        [`${npmPkgDir}/package.json`]: JSON.stringify({
-          name: "@nodetool-ai/daemon-darwin-arm64",
-          version: "0.8.21"
-        })
-      }
-    });
-
-    // Installed app wins before npm package for nodetool-mcp-relay
-    expect(
-      resolveService("nodetool-mcp-relay", {
-        platform: "darwin",
-        arch: "arm64",
-        home: "/Users/alice",
-        env: {},
-        resolvePackageDir: () => npmPkgDir,
-        isFile: fs.isFile,
-        isDirectory: fs.isDirectory,
-        isExecutable: fs.isExecutable,
-        readFile: fs.readFile
-      })
-    ).toMatchObject({
-      status: "found",
-      source: "installed-app",
-      executable: installedApp
-    });
-
-    // Ephemeral caches (_npx, pnpm dlx, bunx, yarn dlx) are excluded
+  it("identifies ephemeral runner caches (_npx, pnpm dlx, bunx, yarn dlx)", () => {
     const ephemeralDirs = [
       "/Users/alice/.npm/_npx/1234abcd/node_modules/@nodetool-ai/daemon-darwin-arm64",
       "/Users/alice/Library/Caches/pnpm/dlx/abcd1234/node_modules/@nodetool-ai/daemon-darwin-arm64",
@@ -756,82 +639,7 @@ describe("resolveService — per-service order, companion units, and failure sem
     ];
     for (const cacheDir of ephemeralDirs) {
       expect(isEphemeralCachePath(cacheDir), cacheDir).toBe(true);
-      const cacheFs = createMockFs({
-        executables: [`${cacheDir}/bin/nodetool-mcp-relay`],
-        contents: {
-          [`${cacheDir}/package.json`]: JSON.stringify({
-            name: "@nodetool-ai/daemon-darwin-arm64",
-            version: "0.8.21"
-          })
-        }
-      });
-      expect(
-        resolveService("nodetool-mcp-relay", {
-          platform: "darwin",
-          arch: "arm64",
-          home: "/Users/alice",
-          env: {},
-          resolvePackageDir: () => cacheDir,
-          isFile: cacheFs.isFile,
-          isDirectory: cacheFs.isDirectory,
-          isExecutable: cacheFs.isExecutable,
-          readFile: cacheFs.readFile
-        })
-      ).toMatchObject({
-        status: "unavailable",
-        reason: "ephemeral_cache_excluded"
-      });
     }
-
-    // Verified checkout dev-build fallback (ignored when moduleDir is inside node_modules)
-    const devRelay = "/repo/native/timeline/build-release/nodetool-mcp-relay";
-    const devFs = createMockFs({
-      executables: [devRelay],
-      dirs: ["/repo/native/timeline"],
-      contents: {
-        "/repo/package.json": JSON.stringify({
-          name: "nodetool",
-          workspaces: ["packages/cli-mcp", "packages/native-services"]
-        })
-      }
-    });
-    expect(
-      resolveService("nodetool-mcp-relay", {
-        platform: "darwin",
-        arch: "arm64",
-        home: "/Users/alice",
-        env: {},
-        moduleDir: "/repo/packages/cli-mcp/src/commands",
-        resolvePackageDir: () => null,
-        isFile: devFs.isFile,
-        isDirectory: devFs.isDirectory,
-        isExecutable: devFs.isExecutable,
-        readFile: devFs.readFile
-      })
-    ).toMatchObject({
-      status: "found",
-      source: "dev-build",
-      executable: devRelay
-    });
-
-    // Dev-build never triggers when moduleDir is inside node_modules
-    expect(
-      resolveService("nodetool-mcp-relay", {
-        platform: "darwin",
-        arch: "arm64",
-        home: "/Users/alice",
-        env: {},
-        moduleDir: "/repo/node_modules/@nodetool-ai/cli-mcp/dist",
-        resolvePackageDir: () => null,
-        isFile: devFs.isFile,
-        isDirectory: devFs.isDirectory,
-        isExecutable: devFs.isExecutable,
-        readFile: devFs.readFile
-      })
-    ).toMatchObject({
-      status: "unavailable",
-      reason: "not_installed"
-    });
   });
 
   it("reports per-service linux-arm64 availability split and musl incompatible_platform, while allowing explicit overrides", () => {
@@ -884,10 +692,6 @@ describe("resolveService — per-service order, companion units, and failure sem
 
     // native-runtime services report unsupported_target on linux-arm64
     expect(resolveService("nodetool-graph-runner", arm64Opts)).toMatchObject({
-      status: "unavailable",
-      reason: "unsupported_target"
-    });
-    expect(resolveService("timeline-document-service", arm64Opts)).toMatchObject({
       status: "unavailable",
       reason: "unsupported_target"
     });

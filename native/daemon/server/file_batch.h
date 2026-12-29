@@ -29,6 +29,7 @@ namespace nodetool::daemon::server::filebatch {
 inline constexpr std::string_view kJournalDirName = ".nodetool-file-journal";
 inline constexpr std::string_view kRowsWriteMutationKind = "__rows_write__";
 inline constexpr std::string_view kSqlFileMutationKind = "__sql_file_batch__";
+inline constexpr std::string_view kLiveFileMutationKind = "__doc_live_file__";
 inline constexpr std::string_view kSqlPrivateDocId = "__private__";
 
 struct FileOp {

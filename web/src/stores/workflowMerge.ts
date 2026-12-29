@@ -1,5 +1,10 @@
 /**
- * Workflow graph merge adapter
+ * Workflow graph merge adapter (offline / unattached scratch fallback only)
+ *
+ * Server-backed workflows use `WorkflowLiveSession` (`workflowLiveSession.ts`)
+ * with lazy-loaded WASM `DocumentHandle` + `OptimisticDocumentSession` and
+ * never run three-way merge conflict banners. This adapter remains strictly
+ * for unattached/offline scratch workflows and legacy unit tests.
  *
  * Teaches the generic per-unit merge engine about a workflow graph:
  * `nodes[]` by id and `edges[]` by id are the merge units. A node's `data`,

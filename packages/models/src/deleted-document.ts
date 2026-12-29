@@ -14,7 +14,7 @@
  * {@link setDocumentRetentionDays}. A server for many accounts turns it on;
  * a desktop server leaves it off and deletes at once, as before.
  */
-import { and, asc, desc, eq, gt, isNull, like, lte, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, like, lte, or, type SQL } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { createLogger } from "@nodetool-ai/config";
 import { changingAccess } from "./access-epoch.js";
@@ -28,7 +28,11 @@ import {
   withTransaction,
   type DbTransaction
 } from "./db-runtime.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  canonicalLiveDocumentKind,
+  notifyLiveHistoryRemoved
+} from "./document-mutations.js";
 import { deletedDocuments } from "./schema/deleted-documents.js";
 import { projects } from "./schema/projects.js";
 import {
@@ -37,6 +41,8 @@ import {
   documentRefs
 } from "./schema/document-refs.js";
 import { documentMutations } from "./schema/document-mutations.js";
+import { documentUndoEntries } from "./schema/document-undo-entries.js";
+import { documentRevisionDeltas } from "./schema/document-revision-deltas.js";
 
 /** The rows of one table that belong to a deleted document. */
 export type RetainedRows = Record<string, unknown>[];
@@ -282,20 +288,63 @@ export async function deleteDocumentKeeping(
     for (const { table, where } of spec.dependents) {
       yield runOf(tx.delete(table).where(where));
     }
-    // Save results are never kept: a restored document starts without them.
+    // Save results and live undo/delta history are never kept: a restored
+    // document starts without them.
+    const docInfo = spec.describe(row);
+    const docId = docInfo.documentId;
+    const liveKind = canonicalLiveDocumentKind(spec.kind);
+    const mutationKinds =
+      liveKind === "image_document"
+        ? ["image_document", "sketch"]
+        : liveKind === spec.kind
+          ? [spec.kind]
+          : [spec.kind, liveKind];
     if (isDaemonDb()) {
-      yield runOf(DocumentMutations.removeDocument(spec.kind, spec.describe(row).documentId));
+      yield runOf(DocumentMutations.removeDocument(spec.kind, docId));
     } else {
       yield runOf(
         tx
           .delete(documentMutations)
           .where(
             and(
-              eq(documentMutations.kind, spec.kind),
-              eq(documentMutations.document_id, spec.describe(row).documentId)
+              inArray(documentMutations.kind, mutationKinds),
+              eq(documentMutations.document_id, docId)
             )
           )
       );
+    }
+    const removedUndo = yield runOf(
+      tx
+        .delete(documentUndoEntries)
+        .where(
+          and(
+            eq(documentUndoEntries.kind, liveKind),
+            eq(documentUndoEntries.document_id, docId)
+          )
+        )
+        .returning({ id: documentUndoEntries.id })
+    );
+    yield runOf(
+      tx
+        .delete(documentRevisionDeltas)
+        .where(
+          and(
+            eq(documentRevisionDeltas.kind, liveKind),
+            eq(documentRevisionDeltas.document_id, docId)
+          )
+        )
+    );
+    if (Array.isArray(removedUndo) && removedUndo.length > 0) {
+      const ownerUserId =
+        typeof (row as { user_id?: unknown }).user_id === "string"
+          ? (row as { user_id: string }).user_id
+          : undefined;
+      notifyLiveHistoryRemoved({
+        kind: liveKind,
+        documentIds: [docId],
+        ...(ownerUserId !== undefined && { userId: ownerUserId }),
+        ...(docInfo.projectId !== null && { projectId: docInfo.projectId })
+      });
     }
     yield runOf(tx.delete(spec.table).where(spec.where));
     return { row, sharedWith };

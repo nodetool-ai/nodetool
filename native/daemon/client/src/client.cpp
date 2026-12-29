@@ -92,7 +92,8 @@ RowsWriteClassification classifyRowsWrite(const Json& params, const Bytes& paylo
 Repeat repeatOf(std::string_view method, const Json& params) {
     if (method == "assets.import") return Repeat::Import;
     if (method == "sql.query") return hasNonEmptyStringField(params, "txId") ? Repeat::Write : Repeat::Read;
-    if (method == "documents.load" || method == "daemon.status" || method == "secrets.list" ||
+    if (method == "documents.load" || method == "documents.getSnapshot" || method == "documents.getDeltasSince" ||
+        method == "daemon.status" || method == "secrets.list" ||
         method == "secrets.get" || method == "assets.localPath" || method == "projects.documentByFile" ||
         method == "workspaces.folders" || method == "rows.get" || method == "rows.getMany" ||
         method == "rows.list" || method == "rows.loadDocument" || method == "triggers.listByWorkflow" ||
@@ -1145,21 +1146,6 @@ Op<Reply> Client::call(std::string method, Json params, Bytes payload, CallOptio
 std::uint64_t Client::connectionGeneration() const {
     std::lock_guard lock(m_state->mutex);
     return m_state->connected ? m_state->connects : 0;
-}
-
-Op<Reply> Client::registerDraftAssets(std::uint64_t generation, std::string draftId, std::string kind, Bytes document) {
-    CallOptions options;
-    options.requireCapabilities.emplace_back(wire::capability::kDraftAssetReferences);
-    options.connectionGeneration = generation;
-    return call("documents.draft.register", {{"draftId", std::move(draftId)}, {"kind", std::move(kind)}},
-                std::move(document), std::move(options));
-}
-
-Op<Reply> Client::releaseDraftAssets(std::uint64_t generation, std::string draftId) {
-    CallOptions options;
-    options.requireCapabilities.emplace_back(wire::capability::kDraftAssetReferences);
-    options.connectionGeneration = generation;
-    return call("documents.draft.release", {{"draftId", std::move(draftId)}}, {}, std::move(options));
 }
 
 Op<SqlQueryResult> Client::sqlQuery(SqlQueryRequest request, CallOptions options) {

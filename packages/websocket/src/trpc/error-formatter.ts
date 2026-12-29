@@ -8,8 +8,16 @@ import { ApiErrorCode } from "../error-codes.js";
 
 export interface TRPCErrorCause {
   apiCode?: ApiErrorCode;
-  /** On a save conflict, the revision stored now. */
+  /** On a save or live-document conflict, the revision timestamp stored now. */
   currentUpdatedAt?: string;
+  /** On a live-document conflict/validation error, the canonical conflict code. */
+  conflictCode?: string;
+  /** On a live-document conflict, the integer revision stored now. */
+  currentRevision?: number;
+  /** On a failed batch op, the zero-based index that failed. */
+  failedIndex?: number;
+  /** Structured backend details attached to the error. */
+  details?: Record<string, unknown>;
 }
 
 export interface ApiErrorShape extends DefaultErrorShape {
@@ -18,6 +26,14 @@ export interface ApiErrorShape extends DefaultErrorShape {
     zodError: Record<string, string[]> | null;
     /** Only on a save conflict: the revision stored now. */
     currentUpdatedAt?: string;
+    /** Only on a live-document conflict/validation error. */
+    conflictCode?: string;
+    /** Only on a live-document conflict: the integer revision stored now. */
+    currentRevision?: number;
+    /** Only on a failed live-document batch op. */
+    failedIndex?: number;
+    /** Optional structured details from the backend. */
+    details?: Record<string, unknown>;
     /** Only on UNKNOWN_FIELDS: every path the schema does not declare. */
     unknownFields?: string[];
   };
@@ -85,14 +101,33 @@ export function errorFormatter({
       zodError,
       ...(cause?.currentUpdatedAt !== undefined && {
         currentUpdatedAt: cause.currentUpdatedAt
+      }),
+      ...(cause?.conflictCode !== undefined && {
+        conflictCode: cause.conflictCode
+      }),
+      ...(cause?.currentRevision !== undefined && {
+        currentRevision: cause.currentRevision
+      }),
+      ...(cause?.failedIndex !== undefined && {
+        failedIndex: cause.failedIndex
+      }),
+      ...(cause?.details !== undefined && {
+        details: cause.details
       })
     }
   };
 }
 
-interface ThrowApiErrorCause extends Error {
-  apiCode: ApiErrorCode;
+export interface ThrowApiErrorData {
   currentUpdatedAt?: string;
+  conflictCode?: string;
+  currentRevision?: number;
+  failedIndex?: number;
+  details?: Record<string, unknown>;
+}
+
+interface ThrowApiErrorCause extends Error, ThrowApiErrorData {
+  apiCode: ApiErrorCode;
 }
 
 const TRPC_CODE_BY_API_CODE = {
@@ -168,13 +203,27 @@ export function throwApiError(
   apiCode: ApiErrorCode,
   message: string,
   trpcCode?: TRPCError["code"],
-  data: { currentUpdatedAt?: string } = {}
+  data: ThrowApiErrorData = {}
 ): never {
   const resolvedCode = trpcCode ?? TRPC_CODE_BY_API_CODE[apiCode] ?? "INTERNAL_SERVER_ERROR";
   const cause: ThrowApiErrorCause = Object.assign(new Error(message), {
     apiCode,
     name: "ApiError",
-    ...(data.currentUpdatedAt !== undefined && data)
+    ...(data.currentUpdatedAt !== undefined && {
+      currentUpdatedAt: data.currentUpdatedAt
+    }),
+    ...(data.conflictCode !== undefined && {
+      conflictCode: data.conflictCode
+    }),
+    ...(data.currentRevision !== undefined && {
+      currentRevision: data.currentRevision
+    }),
+    ...(data.failedIndex !== undefined && {
+      failedIndex: data.failedIndex
+    }),
+    ...(data.details !== undefined && {
+      details: data.details
+    })
   });
   throw new TRPCError({ code: resolvedCode, message, cause });
 }

@@ -27,6 +27,31 @@ import {
   useWorkspaceTabsStore
 } from "./WorkspaceTabsStore";
 import { wasWorkflowCreatedHere } from "./workflowsCreatedHere";
+import {
+  dispatchWorkflowLiveResourceChange,
+  reconcileAllWorkflowLiveSessions,
+  reconcileWorkflowLiveSession
+} from "./workflowLiveSession";
+import {
+  dispatchScriptLiveResourceChange,
+  reconcileAllScriptLiveSessions,
+  reconcileScriptLiveSession
+} from "./script/scriptLiveSession";
+import {
+  dispatchStoryboardLiveResourceChange,
+  reconcileAllStoryboardLiveSessions,
+  reconcileStoryboardLiveSession
+} from "./storyboard/storyboardLiveSession";
+import {
+  dispatchTimelineLiveResourceChange,
+  reconcileAllTimelineLiveSessions,
+  reconcileTimelineLiveSession
+} from "./timeline/timelineLiveSession";
+import {
+  dispatchExtraLiveResourceChange,
+  reconcileAllExtraLiveSessions,
+  reconcileExtraLiveSession
+} from "./extraDocumentLiveSession";
 
 /**
  * Returns true when an open editor owns the workflow. The reloader then
@@ -345,6 +370,44 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
     etag: resource.etag
   });
 
+  // Ephemeral advisory ui_hint events bypass query invalidation and route
+  // directly to active live document sessions.
+  if (event === "ui_hint") {
+    if (resource_type === "workflow") {
+      dispatchWorkflowLiveResourceChange(update);
+    } else if (resource_type === "script") {
+      dispatchScriptLiveResourceChange(update);
+    } else if (resource_type === "storyboard") {
+      dispatchStoryboardLiveResourceChange(update);
+    } else if (
+      resource_type === "timelinesequence" ||
+      resource_type === "timeline"
+    ) {
+      dispatchTimelineLiveResourceChange(update);
+    } else if (
+      resource_type === "imagedocument" ||
+      resource_type === "image_document" ||
+      resource_type === "sketch"
+    ) {
+      dispatchExtraLiveResourceChange("image_document", update);
+    } else if (resource_type === "application") {
+      dispatchExtraLiveResourceChange("application", update);
+    } else if (resource_type === "jsscript") {
+      dispatchExtraLiveResourceChange("jsscript", update);
+    } else if (resource_type === "game") {
+      dispatchExtraLiveResourceChange("game", update);
+    } else if (resource_type === "model3d") {
+      dispatchExtraLiveResourceChange("model3d", update);
+    } else if (resource_type === "text-document") {
+      dispatchExtraLiveResourceChange("text-document", update);
+    } else if (resource_type === "asset") {
+      if (!dispatchExtraLiveResourceChange("text-document", update)) {
+        dispatchExtraLiveResourceChange("model3d", update);
+      }
+    }
+    return;
+  }
+
   // Special handling for metadata changes (e.g. Python bridge nodes registered)
   if (resource_type === "metadata") {
     console.info("[ResourceChange] Reloading node metadata");
@@ -431,6 +494,64 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
     for (const procedure of DOCUMENT_EXTRA_PROCEDURES[resource_type] ?? []) {
       invalidateTrpcProcedure(trpcRouter, procedure);
     }
+    if (event === "updated") {
+      const handledByLiveSession =
+        resource_type === "script"
+          ? dispatchScriptLiveResourceChange(update) ||
+            (() => {
+              void reconcileScriptLiveSession(resource.id);
+              return false;
+            })()
+          : resource_type === "storyboard"
+            ? dispatchStoryboardLiveResourceChange(update) ||
+              (() => {
+                void reconcileStoryboardLiveSession(resource.id);
+                return false;
+              })()
+            : resource_type === "timelinesequence"
+              ? dispatchTimelineLiveResourceChange(update) ||
+                (() => {
+                  void reconcileTimelineLiveSession(resource.id);
+                  return false;
+                })()
+              : resource_type === "imagedocument"
+                ? dispatchExtraLiveResourceChange("image_document", update) ||
+                  (() => {
+                    void reconcileExtraLiveSession(
+                      "image_document",
+                      resource.id
+                    );
+                    return false;
+                  })()
+                : resource_type === "application"
+                  ? dispatchExtraLiveResourceChange("application", update) ||
+                    (() => {
+                      void reconcileExtraLiveSession(
+                        "application",
+                        resource.id
+                      );
+                      return false;
+                    })()
+                  : resource_type === "jsscript"
+                    ? dispatchExtraLiveResourceChange("jsscript", update) ||
+                      (() => {
+                        void reconcileExtraLiveSession(
+                          "jsscript",
+                          resource.id
+                        );
+                        return false;
+                      })()
+                    : resource_type === "game"
+                      ? dispatchExtraLiveResourceChange("game", update) ||
+                        (() => {
+                          void reconcileExtraLiveSession("game", resource.id);
+                          return false;
+                        })()
+                      : false;
+      if (handledByLiveSession) {
+        return;
+      }
+    }
     handleDocumentResourceChange(resource_type, {
       event,
       id: resource.id,
@@ -451,13 +572,56 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
     invalidateQueryKey(["entities"]);
     invalidateProjectViews(projectId);
     invalidateDocumentIndex();
-    // A Markdown document is an asset; its open editor merges the write.
-    handleDocumentResourceChange("asset", {
-      event,
-      id: resource.id,
-      updatedAt: isString(resource.updated_at) ? resource.updated_at : null,
-      ops: update.ops
-    });
+    const handledAssetLive =
+      event === "updated" &&
+      (dispatchExtraLiveResourceChange("text-document", update) ||
+        dispatchExtraLiveResourceChange("model3d", update));
+    if (!handledAssetLive) {
+      if (event === "updated") {
+        void reconcileExtraLiveSession("text-document", resource.id);
+        void reconcileExtraLiveSession("model3d", resource.id);
+      }
+      // A Markdown document is an asset; its open editor merges the write.
+      handleDocumentResourceChange("asset", {
+        event,
+        id: resource.id,
+        updatedAt: isString(resource.updated_at) ? resource.updated_at : null,
+        ops: update.ops
+      });
+    }
+  }
+
+  if (resource_type === "model3d" && event === "updated") {
+    if (!dispatchExtraLiveResourceChange("model3d", update)) {
+      void reconcileExtraLiveSession("model3d", resource.id);
+      if (resource.id) {
+        invalidateQueryKey(["asset", resource.id]);
+      }
+      handleDocumentResourceChange("asset", {
+        event,
+        id: resource.id,
+        updatedAt: isString(resource.updated_at) ? resource.updated_at : null,
+        ops: update.ops
+      });
+    }
+    return;
+  }
+
+  if (resource_type === "text-document" && event === "updated") {
+    if (!dispatchExtraLiveResourceChange("text-document", update)) {
+      void reconcileExtraLiveSession("text-document", resource.id);
+      if (resource.id) {
+        invalidateQueryKey(["asset", resource.id]);
+        invalidateQueryKey(["textAsset", resource.id]);
+      }
+      handleDocumentResourceChange("asset", {
+        event,
+        id: resource.id,
+        updatedAt: isString(resource.updated_at) ? resource.updated_at : null,
+        ops: update.ops
+      });
+    }
+    return;
   }
 
   if (resource_type === "workflow") {
@@ -508,15 +672,23 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
       }
       let editorOwnsWorkflow = false;
       if (event === "updated") {
-        // Merge against the cached base BEFORE invalidation. An observer
-        // refetch that lands first would make base == server and drop the
-        // external change silently.
-        editorOwnsWorkflow =
-          workflowResourceReloader?.(
-            resource.id,
-            isString(resource.etag) ? resource.etag : undefined,
-            update.ops
-          ) ?? false;
+        // Server-backed workflows using WASM `OptimisticDocumentSession` patch
+        // incremental deltas in place without full-graph reloads or 3-way merge.
+        editorOwnsWorkflow = dispatchWorkflowLiveResourceChange(update);
+        if (!editorOwnsWorkflow) {
+          // Legacy unversioned update against a live-session workflow triggers
+          // delta/snapshot catch-up from the confirmed revision (ASTRA-DOC-WEB-11).
+          editorOwnsWorkflow = reconcileWorkflowLiveSession(resource.id);
+        }
+        if (!editorOwnsWorkflow) {
+          // Offline/unattached fallback: merge against cached base before invalidation.
+          editorOwnsWorkflow =
+            workflowResourceReloader?.(
+              resource.id,
+              isString(resource.etag) ? resource.etag : undefined,
+              update.ops
+            ) ?? false;
+        }
       }
       if (!editorOwnsWorkflow) {
         invalidateQueryKey(["workflow", resource.id]);
@@ -544,4 +716,9 @@ export function invalidateAllResourceQueries(): void {
   pendingInvalidations.clear();
   flushResourceInvalidations();
   void queryClient.invalidateQueries({}, { cancelRefetch: false });
+  void reconcileAllWorkflowLiveSessions();
+  void reconcileAllTimelineLiveSessions();
+  void reconcileAllScriptLiveSessions();
+  void reconcileAllStoryboardLiveSessions();
+  void reconcileAllExtraLiveSessions();
 }

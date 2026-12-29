@@ -172,7 +172,22 @@ import {
 import { reportDocumentConflicts } from "../documentConflictReporter";
 import { normalizeClipAssetRefs } from "./clipAssetRefs";
 import { editingInstanceFor } from "../../lib/editingInstance";
-import type { DocumentOp } from "@nodetool-ai/protocol";
+import {
+  EMPTY_DOCUMENT_HISTORY_SUMMARY,
+  type DocumentCheckpointOutcome,
+  type DocumentHistorySummary,
+  type DocumentOp,
+  type TimelineDocumentDelta,
+  type TimelineOperation
+} from "@nodetool-ai/protocol";
+import type { OptimisticApplyResult } from "@nodetool-ai/document-services/optimistic";
+import {
+  applyTimelineDeltaToState,
+  liveDocumentToTimelineStatePatch,
+  type TimelineLiveDocument,
+  type TimelineLiveOpOptions,
+  type TimelineLiveSession
+} from "./timelineLiveSession";
 
 // ── Snap threshold ─────────────────────────────────────────────────────────
 
@@ -776,6 +791,27 @@ export interface TimelineStoreState {
   resolveDrop: (movedIds: ReadonlySet<string>, mode: DropMode) => void;
 
   /**
+   * Transient drag preview helpers (never committed to live session or undo
+   * stack until `commitClipDragPreview` runs on pointer-up).
+   */
+  updateClipDragPreview: (
+    primaryClipId: string,
+    selectedIds: ReadonlySet<string>,
+    deltaMs: number,
+    toTrackId?: string,
+    copiedClips?: readonly TimelineClip[]
+  ) => void;
+  commitClipDragPreview: (
+    primaryClipId: string,
+    selectedIds: ReadonlySet<string>,
+    deltaMs: number,
+    toTrackId: string | undefined,
+    dropMode: DropMode,
+    copiedClips?: readonly TimelineClip[]
+  ) => void;
+  cancelClipDragPreview: () => void;
+
+  /**
    * Cross-fade into each clip: its abutting predecessor is extended under it
    * by the transition length so the dissolve has two pictures. A clip that
    * already carries a transition keeps its type. One undo step.
@@ -895,8 +931,11 @@ export interface TimelineStoreState {
   /** Delete selected clips. */
   deleteSelected: (selectedIds: Set<string>) => void;
 
-  /** Delete a single clip by ID. */
-  deleteClip: (clipId: string) => void;
+  /** Delete a single clip by ID. Pass `{ linked: false }` to delete only that clip and unlink survivors. */
+  deleteClip: (clipId: string, options?: { linked?: boolean }) => void;
+
+  /** Ungroup one or more group clips, releasing descendants without deleting them. */
+  ungroupClips: (groupIds: Iterable<string>) => boolean;
 
   /** Add a pre-built clip object directly (used by NOD-304 import). */
   addClip: (clip: TimelineClip) => void;
@@ -1295,6 +1334,34 @@ export interface TimelineStoreState {
    * step. A no-op merge is harmless for non-scene markers.
    */
   removeScene: (markerId: string) => void;
+
+  // ── Live optimistic WASM session ─────────────────────────────────────────
+
+  /** Attached live WASM + OptimisticDocumentSession controller, or null offline. */
+  liveSession: TimelineLiveSession | null;
+  liveHistory: DocumentHistorySummary;
+  liveRevision: number | null;
+
+  attachLiveSession: (session: TimelineLiveSession) => void;
+  detachLiveSession: () => void;
+  applyLiveDelta: (delta: TimelineDocumentDelta) => void;
+  applyLiveSnapshot: (doc: TimelineLiveDocument, revision: number) => void;
+  setLiveHistory: (history: DocumentHistorySummary) => void;
+  setLiveRevision: (revision: number) => void;
+  applyLiveOp: (
+    op: TimelineOperation,
+    options?: TimelineLiveOpOptions
+  ) => OptimisticApplyResult | null;
+  applyLiveBatch: (
+    ops: readonly TimelineOperation[],
+    options?: TimelineLiveOpOptions
+  ) => OptimisticApplyResult | null;
+  checkpoint: (options?: {
+    readonly name?: string;
+    readonly saveType?: "autosave" | "manual" | "checkpoint";
+  }) => Promise<DocumentCheckpointOutcome | null>;
+  undo: (options?: { readonly allowCrossUserUndo?: boolean }) => void;
+  redo: () => void;
 }
 
 /**
@@ -2249,7 +2316,10 @@ const emptyState = {
   linkedSelection: true,
   untargetedTrackIds: new Set<string>(),
   syncLockOffTrackIds: new Set<string>(),
-  syncedDocument: null
+  syncedDocument: null,
+  liveSession: null,
+  liveHistory: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY },
+  liveRevision: null
 } satisfies {
   sequenceId: string | null;
   baseUpdatedAt: string | null;
@@ -2274,6 +2344,9 @@ const emptyState = {
   untargetedTrackIds: ReadonlySet<string>;
   syncLockOffTrackIds: ReadonlySet<string>;
   syncedDocument: TimelineStoreState["syncedDocument"];
+  liveSession: TimelineLiveSession | null;
+  liveHistory: DocumentHistorySummary;
+  liveRevision: number | null;
 };
 
 /**
@@ -2534,12 +2607,253 @@ export const createTimelineStore = (
       "tracks" | "clips" | "markers" | "mediaTracks" | "durationMs"
     >
   > = {}
-) =>
-  create<TimelineStoreState>()(
+) => {
+  type TemporalApi = {
+    getState: () => TemporalState<PartializedState>;
+    setState: (partial: Partial<TemporalState<PartializedState>>) => void;
+  };
+  let temporalApiRef: TemporalApi | null = null;
+  let dragBaseClips: TimelineClip[] | null = null;
+  let savedTemporalMethods: {
+    undo: TemporalState<PartializedState>["undo"];
+    redo: TemporalState<PartializedState>["redo"];
+    pause: TemporalState<PartializedState>["pause"];
+    resume: TemporalState<PartializedState>["resume"];
+    beginGroup: TemporalState<PartializedState>["beginGroup"];
+    endGroup: TemporalState<PartializedState>["endGroup"];
+  } | null = null;
+
+  const getMatchingLiveSession = (): TimelineLiveSession | null => {
+    const { liveSession, sequenceId } = store.getState();
+    if (!liveSession || liveSession.isDisposed()) {
+      return null;
+    }
+    if (sequenceId === null || liveSession.sequenceId !== sequenceId) {
+      return null;
+    }
+    return liveSession;
+  };
+
+  const notifyLiveFailure = (message: string, dedupeKey: string): void => {
+    useNotificationStore.getState().addNotification({
+      content: message,
+      type: "error",
+      alert: false,
+      dedupeKey,
+      replaceExisting: true
+    });
+  };
+
+  const withoutHistory = (fn: () => void): void => {
+    const api = temporalApiRef;
+    if (!api) {
+      fn();
+      return;
+    }
+    const wasTracking = api.getState().isTracking;
+    if (wasTracking) {
+      api.getState().pause();
+    }
+    try {
+      fn();
+    } finally {
+      if (wasTracking) {
+        api.getState().resume();
+      }
+    }
+  };
+
+  const store = create<TimelineStoreState>()(
     temporal(
       (set, get) => ({
         ...emptyState,
         ...initial,
+
+        // ── Live optimistic WASM session ───────────────────────────────────
+
+        attachLiveSession: (session) => {
+          const currentSequenceId = get().sequenceId;
+          if (
+            currentSequenceId !== null &&
+            session.sequenceId !== currentSequenceId
+          ) {
+            console.warn(
+              `[TimelineStore] Refusing to attach live session for sequence ${session.sequenceId} while ${currentSequenceId} is loaded.`
+            );
+            return;
+          }
+          const prev = get().liveSession;
+          if (prev && prev !== session) {
+            prev.dispose();
+          }
+          if (temporalApiRef) {
+            const tState = temporalApiRef.getState();
+            if (!savedTemporalMethods) {
+              savedTemporalMethods = {
+                undo: tState.undo,
+                redo: tState.redo,
+                pause: tState.pause,
+                resume: tState.resume,
+                beginGroup: tState.beginGroup,
+                endGroup: tState.endGroup
+              };
+            }
+            tState.pause();
+            tState.clear();
+            const noop = (): void => {};
+            temporalApiRef.setState({
+              isTracking: false,
+              pastStates: [],
+              futureStates: [],
+              undo: () => {
+                const active = getMatchingLiveSession();
+                if (active) {
+                  active.undo();
+                }
+              },
+              redo: () => {
+                const active = getMatchingLiveSession();
+                if (active) {
+                  active.redo();
+                }
+              },
+              pause: noop,
+              resume: noop,
+              beginGroup: noop,
+              endGroup: noop
+            });
+          }
+          set({
+            liveSession: session,
+            liveHistory: session.getHistorySummary(),
+            liveRevision: session.getConfirmedRevision()
+          });
+          // Recover cleanly if lazy WASM loading or snapshot init rejects.
+          void session.ready.catch((error) => {
+            if (get().liveSession === session) {
+              console.error(
+                "[TimelineStore] Live session initialization failed; falling back to offline editing:",
+                error
+              );
+              get().detachLiveSession();
+            }
+          });
+        },
+
+        detachLiveSession: () => {
+          const current = get().liveSession;
+          if (current) {
+            current.dispose();
+          }
+          if (temporalApiRef && savedTemporalMethods) {
+            temporalApiRef.setState({
+              ...savedTemporalMethods,
+              isTracking: true
+            });
+            savedTemporalMethods = null;
+          }
+          if (current !== null) {
+            set({
+              liveSession: null,
+              liveHistory: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY },
+              liveRevision: null
+            });
+          }
+        },
+
+        applyLiveDelta: (delta) => {
+          if (!getMatchingLiveSession()) {
+            return;
+          }
+          if (dragBaseClips !== null) {
+            // Re-apply incoming delta against the pre-drag baseline so cancel
+            // never wipes remote changes that arrived mid-drag.
+            const basePatch = applyTimelineDeltaToState(
+              { ...get(), clips: dragBaseClips },
+              delta
+            );
+            if (basePatch.clips) {
+              dragBaseClips = basePatch.clips;
+            }
+          }
+          const patch = applyTimelineDeltaToState(get(), delta);
+          if (Object.keys(patch).length === 0) {
+            return;
+          }
+          withoutHistory(() => {
+            set(patch);
+          });
+        },
+
+        applyLiveSnapshot: (doc, revision) => {
+          if (!getMatchingLiveSession()) {
+            return;
+          }
+          dragBaseClips = null;
+          const patch = liveDocumentToTimelineStatePatch(doc, get());
+          withoutHistory(() => {
+            set({
+              ...patch,
+              liveRevision: revision
+            });
+          });
+        },
+
+        setLiveHistory: (history) => {
+          if (!getMatchingLiveSession()) {
+            return;
+          }
+          set({ liveHistory: history });
+        },
+
+        setLiveRevision: (revision) => {
+          if (!getMatchingLiveSession()) {
+            return;
+          }
+          set({ liveRevision: revision });
+        },
+
+        applyLiveOp: (op, options) => {
+          const live = getMatchingLiveSession();
+          if (!live) {
+            return null;
+          }
+          return live.applyOp(op, options);
+        },
+
+        applyLiveBatch: (ops, options) => {
+          const live = getMatchingLiveSession();
+          if (!live) {
+            return null;
+          }
+          return live.applyBatch(ops, options);
+        },
+
+        checkpoint: async (options) => {
+          const live = getMatchingLiveSession();
+          if (!live) {
+            return null;
+          }
+          return live.checkpoint(options);
+        },
+
+        undo: (options) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.undo(options);
+            return;
+          }
+          temporalApiRef?.getState().undo();
+        },
+
+        redo: () => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.redo();
+            return;
+          }
+          temporalApiRef?.getState().redo();
+        },
 
         // ── Init ────────────────────────────────────────────────────────────
 
@@ -2549,6 +2863,11 @@ export const createTimelineStore = (
             ...loaded,
             clips: normalizeClipAssetRefs(loaded.clips)
           };
+          const activeLive = get().liveSession;
+          if (activeLive && activeLive.sequenceId !== seq.id) {
+            get().detachLiveSession();
+          }
+          dragBaseClips = null;
           const transcript = seq.transcript ?? [];
 
           // Legacy sequences stored the transcript as `TranscriptLine[]` binding
@@ -2646,7 +2965,11 @@ export const createTimelineStore = (
 
         setCamera2D: (camera2d) => set({ camera2d: camera2d ?? null }),
 
-        reset: () => set({ ...emptyState }),
+        reset: () => {
+          dragBaseClips = null;
+          get().detachLiveSession();
+          set({ ...emptyState });
+        },
 
         applyExternalMerge: (patch) => {
           set((state) => {
@@ -2814,7 +3137,28 @@ export const createTimelineStore = (
             )
           })),
 
-        setProjectSettings: (patch) =>
+        setProjectSettings: (patch) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const state = get();
+            const op: TimelineOperation = {
+              op: "setTimelineMeta",
+              ...(patch.fps != null &&
+                patch.fps !== state.fps && { fps: patch.fps }),
+              ...(patch.width != null &&
+                patch.width !== state.width && { width: patch.width }),
+              ...(patch.height != null &&
+                patch.height !== state.height && { height: patch.height })
+            };
+            if (
+              op.fps !== undefined ||
+              op.width !== undefined ||
+              op.height !== undefined
+            ) {
+              live.applyOp(op, { label: "Update timeline settings" });
+            }
+            return;
+          }
           set((state) => {
             const next: Partial<TimelineStoreState> = {};
             if (patch.fps != null && patch.fps !== state.fps) {
@@ -2827,7 +3171,8 @@ export const createTimelineStore = (
               next.height = patch.height;
             }
             return next;
-          }),
+          });
+        },
 
         // ── Tracks ──────────────────────────────────────────────────────────
 
@@ -2910,6 +3255,47 @@ export const createTimelineStore = (
           }),
 
         insertTrack: (type, atIndex, name) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const state = get();
+            const trackId = createTimeOrderedUuid();
+            const clampedIndex = Math.max(
+              0,
+              Math.min(atIndex, state.tracks.length)
+            );
+            const trackName = name ?? `${type} ${state.tracks.length + 1}`;
+            const ops: TimelineOperation[] = [
+              {
+                op: "createTrack",
+                type,
+                name: trackName,
+                atIndex: clampedIndex,
+                trackId
+              }
+            ];
+            if (type === "midi") {
+              // Match offline defaults atomically so MIDI clips have a voice
+              // and the first MIDI track establishes the initial tempo.
+              ops.push({
+                op: "setTrackInstrument",
+                trackId,
+                instrument: DEFAULT_TIMELINE_INSTRUMENT
+              });
+              if (state.tempo === undefined) {
+                ops.push({
+                  op: "setTempo",
+                  tempo: DEFAULT_TEMPO,
+                  rescaleMidi: false
+                });
+              }
+            }
+            if (ops.length === 1) {
+              live.applyOp(ops[0], { label: "Add track" });
+            } else {
+              live.applyBatch(ops, { label: "Add MIDI track" });
+            }
+            return trackId;
+          }
           const track = makeTrack({
             type,
             name: name ?? `${type} ${get().tracks.length + 1}`
@@ -2983,6 +3369,21 @@ export const createTimelineStore = (
             return reusable.id;
           }
 
+          const live = getMatchingLiveSession();
+          if (live) {
+            const trackId = createTimeOrderedUuid();
+            live.applyOp(
+              {
+                op: "createTrack",
+                type: "audio",
+                name: "Audio",
+                atIndex: get().tracks.length,
+                trackId
+              },
+              { label: "Add audio track" }
+            );
+            return trackId;
+          }
           const track = makeTrack({
             type: "audio",
             name: "Audio",
@@ -2993,6 +3394,14 @@ export const createTimelineStore = (
         },
 
         removeTrack: (trackId) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const res = live.applyOp(
+              { op: "removeTrack", trackId },
+              { label: "Remove track" }
+            );
+            return res === null ? true : res.ok;
+          }
           const state = get();
           const track = state.tracks.find((t) => t.id === trackId);
           if (!track || track.locked) return false;
@@ -3037,7 +3446,17 @@ export const createTimelineStore = (
           return true;
         },
 
-        reorderTracks: (orderedIds) =>
+        reorderTracks: (orderedIds) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            if (orderedIds.length > 0) {
+              live.applyOp(
+                { op: "reorderTracks", orderedIds },
+                { label: "Reorder tracks" }
+              );
+            }
+            return;
+          }
           set((state) => {
             const byId = new Map(state.tracks.map((t) => [t.id, t]));
             const orderedIdSet = new Set(orderedIds);
@@ -3057,47 +3476,115 @@ export const createTimelineStore = (
               }
             }
             return { tracks: reordered };
-          }),
+          });
+        },
 
-        setTrackHeight: (trackId, heightPx) =>
+        setTrackHeight: (trackId, heightPx) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              { op: "setTrack", trackId, property: "heightPx", value: heightPx },
+              { label: "Resize track", groupId: `track:${trackId}:heightPx` }
+            );
+            return;
+          }
           set((state) => {
             const tracks = patchById(state.tracks, trackId, { heightPx });
             return tracks === state.tracks ? state : { tracks };
-          }),
+          });
+        },
 
-        setTrackVisible: (trackId, visible) =>
+        setTrackVisible: (trackId, visible) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              { op: "setTrack", trackId, property: "visible", value: visible },
+              { label: "Toggle track visibility" }
+            );
+            return;
+          }
           set((state) => {
             const tracks = patchById(state.tracks, trackId, { visible });
             return tracks === state.tracks ? state : { tracks };
-          }),
+          });
+        },
 
-        setTrackLocked: (trackId, locked) =>
+        setTrackLocked: (trackId, locked) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              { op: "setTrack", trackId, property: "locked", value: locked },
+              { label: "Toggle track lock" }
+            );
+            return;
+          }
           set((state) => {
             const tracks = patchById(state.tracks, trackId, { locked });
             return tracks === state.tracks ? state : { tracks };
-          }),
+          });
+        },
 
-        setTrackMuted: (trackId, muted) =>
+        setTrackMuted: (trackId, muted) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              { op: "setTrack", trackId, property: "muted", value: muted },
+              { label: "Toggle track mute" }
+            );
+            return;
+          }
           set((state) => {
             const tracks = patchById(state.tracks, trackId, { muted });
             return tracks === state.tracks ? state : { tracks };
-          }),
+          });
+        },
 
-        setTrackSolo: (trackId, solo) =>
+        setTrackSolo: (trackId, solo) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              { op: "setTrack", trackId, property: "solo", value: solo },
+              { label: "Toggle track solo" }
+            );
+            return;
+          }
           set((state) => {
             const tracks = patchById(state.tracks, trackId, { solo });
             return tracks === state.tracks ? state : { tracks };
-          }),
+          });
+        },
 
-        setTrackName: (trackId, name) =>
+        setTrackName: (trackId, name) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              { op: "setTrack", trackId, property: "name", value: name },
+              { label: "Rename track", groupId: `track:${trackId}:name` }
+            );
+            return;
+          }
           set((state) => {
             const tracks = patchById(state.tracks, trackId, { name });
             return tracks === state.tracks ? state : { tracks };
-          }),
+          });
+        },
 
         // ── Track DSP effects ─────────────────────────────────────────────
 
-        addTrackEffect: (trackId, effect) =>
+        addTrackEffect: (trackId, effect) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const track = get().tracks.find((t) => t.id === trackId);
+            if (!track) return;
+            const nextEffect =
+              typeof effect === "string" ? makeTrackEffect(effect) : effect;
+            const effects = [...(track.effects ?? []), nextEffect];
+            live.applyOp(
+              { op: "setTrackEffects", trackId, effects },
+              { label: "Add track effect" }
+            );
+            return;
+          }
           set((state) => ({
             tracks: state.tracks.map((t) => {
               if (t.id !== trackId) return t;
@@ -3107,9 +3594,32 @@ export const createTimelineStore = (
               ];
               return { ...t, effects };
             })
-          })),
+          }));
+        },
 
-        updateTrackEffect: (trackId, effectId, patch) =>
+        updateTrackEffect: (trackId, effectId, patch) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const track = get().tracks.find((t) => t.id === trackId);
+            const effect = track?.effects?.find((e) => e.id === effectId);
+            if (!track || !effect) return;
+            const current = new Map<string, unknown>(Object.entries(effect));
+            const unchanged = Object.entries(patch).every(([key, value]) =>
+              Object.is(current.get(key), value)
+            );
+            if (unchanged) return;
+            const effects = (track.effects ?? []).map((e) =>
+              e.id === effectId ? ({ ...e, ...patch } as TrackEffect) : e
+            );
+            live.applyOp(
+              { op: "setTrackEffects", trackId, effects },
+              {
+                label: "Update track effect",
+                groupId: `track:${trackId}:effect:${effectId}`
+              }
+            );
+            return;
+          }
           set((state) => {
             const track = state.tracks.find((t) => t.id === trackId);
             const effect = track?.effects?.find((e) => e.id === effectId);
@@ -3132,9 +3642,21 @@ export const createTimelineStore = (
                 return { ...t, effects };
               })
             };
-          }),
+          });
+        },
 
-        removeTrackEffect: (trackId, effectId) =>
+        removeTrackEffect: (trackId, effectId) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const track = get().tracks.find((t) => t.id === trackId);
+            if (!track?.effects?.some((e) => e.id === effectId)) return;
+            const effects = track.effects.filter((e) => e.id !== effectId);
+            live.applyOp(
+              { op: "setTrackEffects", trackId, effects },
+              { label: "Remove track effect" }
+            );
+            return;
+          }
           set((state) => ({
             tracks: state.tracks.map((t) => {
               if (t.id !== trackId) return t;
@@ -3143,9 +3665,32 @@ export const createTimelineStore = (
               );
               return { ...t, effects };
             })
-          })),
+          }));
+        },
 
-        moveTrackEffect: (trackId, oldIndex, newIndex) =>
+        moveTrackEffect: (trackId, oldIndex, newIndex) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const track = get().tracks.find((t) => t.id === trackId);
+            const effects = [...(track?.effects ?? [])];
+            if (
+              !track ||
+              oldIndex < 0 ||
+              oldIndex >= effects.length ||
+              newIndex < 0 ||
+              newIndex >= effects.length ||
+              oldIndex === newIndex
+            ) {
+              return;
+            }
+            const [moved] = effects.splice(oldIndex, 1);
+            effects.splice(newIndex, 0, moved);
+            live.applyOp(
+              { op: "setTrackEffects", trackId, effects },
+              { label: "Reorder track effects" }
+            );
+            return;
+          }
           set((state) => ({
             tracks: state.tracks.map((t) => {
               if (t.id !== trackId) return t;
@@ -3163,34 +3708,100 @@ export const createTimelineStore = (
               effects.splice(newIndex, 0, moved);
               return { ...t, effects };
             })
-          })),
+          }));
+        },
 
         // ── Mixer ───────────────────────────────────────────────────────────
 
-        setTrackVolume: (trackId, db) =>
+        setTrackVolume: (trackId, db) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const track = get().tracks.find((t) => t.id === trackId);
+            if (!track) return;
+            const volumeDb = clampMixerDb(db);
+            if (track.volumeDb === volumeDb) return;
+            live.applyOp(
+              { op: "setTrackMixer", trackId, volumeDb },
+              { label: "Adjust track volume", groupId: `track:${trackId}:volumeDb` }
+            );
+            return;
+          }
           set((state) => {
             const tracks = patchById(state.tracks, trackId, {
               volumeDb: clampMixerDb(db)
             });
             return tracks === state.tracks ? state : { tracks };
-          }),
+          });
+        },
 
-        setTrackPan: (trackId, pan) =>
+        setTrackPan: (trackId, pan) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const track = get().tracks.find((t) => t.id === trackId);
+            if (!track) return;
+            const clamped = Number.isFinite(pan)
+              ? Math.min(1, Math.max(-1, pan))
+              : 0;
+            if (track.pan === clamped) return;
+            live.applyOp(
+              { op: "setTrackMixer", trackId, pan: clamped },
+              { label: "Adjust track pan", groupId: `track:${trackId}:pan` }
+            );
+            return;
+          }
           set((state) => {
             const tracks = patchById(state.tracks, trackId, {
               pan: Number.isFinite(pan) ? Math.min(1, Math.max(-1, pan)) : 0
             });
             return tracks === state.tracks ? state : { tracks };
-          }),
+          });
+        },
 
-        setMasterVolume: (db) =>
+        setMasterVolume: (db) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const volumeDb = clampMixerDb(db);
+            const state = get();
+            if (state.master?.volumeDb === volumeDb) return;
+            live.applyOp(
+              {
+                op: "setMasterChannel",
+                master: { ...(state.master ?? {}), volumeDb }
+              },
+              { label: "Adjust master volume", groupId: "master:volumeDb" }
+            );
+            return;
+          }
           set((state) => {
             const volumeDb = clampMixerDb(db);
             if (state.master?.volumeDb === volumeDb) return state;
             return { master: { ...(state.master ?? {}), volumeDb } };
-          }),
+          });
+        },
 
-        setMasterPan: (pan) =>
+        setMasterPan: (pan) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const clamped = Number.isFinite(pan)
+              ? Math.min(1, Math.max(-1, pan))
+              : 0;
+            const state = get();
+            if (state.master !== undefined && (state.master.pan ?? 0) === clamped) {
+              return;
+            }
+            live.applyOp(
+              {
+                op: "setMasterChannel",
+                master: {
+                  ...(state.master ?? {}),
+                  volumeDb: state.master?.volumeDb ?? 0,
+                  pan: clamped
+                }
+              },
+              { label: "Adjust master pan", groupId: "master:pan" }
+            );
+            return;
+          }
           set((state) => {
             const clamped = Number.isFinite(pan) ? Math.min(1, Math.max(-1, pan)) : 0;
             if (state.master !== undefined && (state.master.pan ?? 0) === clamped) {
@@ -3203,9 +3814,28 @@ export const createTimelineStore = (
                 pan: clamped
               }
             };
-          }),
+          });
+        },
 
-        addMasterEffect: (effect) =>
+        addMasterEffect: (effect) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const state = get();
+            const nextEffect =
+              typeof effect === "string" ? makeTrackEffect(effect) : effect;
+            live.applyOp(
+              {
+                op: "setMasterChannel",
+                master: {
+                  ...(state.master ?? {}),
+                  volumeDb: state.master?.volumeDb ?? 0,
+                  effects: [...(state.master?.effects ?? []), nextEffect]
+                }
+              },
+              { label: "Add master effect" }
+            );
+            return;
+          }
           set((state) => ({
             master: {
               ...(state.master ?? {}),
@@ -3215,9 +3845,37 @@ export const createTimelineStore = (
                 typeof effect === "string" ? makeTrackEffect(effect) : effect
               ]
             }
-          })),
+          }));
+        },
 
-        updateMasterEffect: (effectId, patch) =>
+        updateMasterEffect: (effectId, patch) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const master = get().master;
+            const effect = master?.effects?.find((e) => e.id === effectId);
+            if (!master || !effect) return;
+            const current = new Map<string, unknown>(Object.entries(effect));
+            const unchanged = Object.entries(patch).every(([key, value]) =>
+              Object.is(current.get(key), value)
+            );
+            if (unchanged) return;
+            live.applyOp(
+              {
+                op: "setMasterChannel",
+                master: {
+                  ...master,
+                  effects: (master.effects ?? []).map((e) =>
+                    e.id === effectId ? ({ ...e, ...patch } as TrackEffect) : e
+                  )
+                }
+              },
+              {
+                label: "Update master effect",
+                groupId: `master:effect:${effectId}`
+              }
+            );
+            return;
+          }
           set((state) => {
             const master = state.master;
             const effect = master?.effects?.find((e) => e.id === effectId);
@@ -3235,9 +3893,26 @@ export const createTimelineStore = (
                 )
               }
             };
-          }),
+          });
+        },
 
-        removeMasterEffect: (effectId) =>
+        removeMasterEffect: (effectId) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const master = get().master;
+            if (!master?.effects?.some((e) => e.id === effectId)) return;
+            live.applyOp(
+              {
+                op: "setMasterChannel",
+                master: {
+                  ...master,
+                  effects: master.effects.filter((e) => e.id !== effectId)
+                }
+              },
+              { label: "Remove master effect" }
+            );
+            return;
+          }
           set((state) => {
             const master = state.master;
             if (!master?.effects?.some((e) => e.id === effectId)) return state;
@@ -3247,9 +3922,32 @@ export const createTimelineStore = (
                 effects: master.effects.filter((e) => e.id !== effectId)
               }
             };
-          }),
+          });
+        },
 
-        moveMasterEffect: (oldIndex, newIndex) =>
+        moveMasterEffect: (oldIndex, newIndex) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const master = get().master;
+            const effects = [...(master?.effects ?? [])];
+            if (
+              !master ||
+              oldIndex < 0 ||
+              oldIndex >= effects.length ||
+              newIndex < 0 ||
+              newIndex >= effects.length ||
+              oldIndex === newIndex
+            ) {
+              return;
+            }
+            const [moved] = effects.splice(oldIndex, 1);
+            effects.splice(newIndex, 0, moved);
+            live.applyOp(
+              { op: "setMasterChannel", master: { ...master, effects } },
+              { label: "Reorder master effects" }
+            );
+            return;
+          }
           set((state) => {
             const master = state.master;
             const effects = [...(master?.effects ?? [])];
@@ -3266,7 +3964,8 @@ export const createTimelineStore = (
             const [moved] = effects.splice(oldIndex, 1);
             effects.splice(newIndex, 0, moved);
             return { master: { ...master, effects } };
-          }),
+          });
+        },
 
         // ── Clips ───────────────────────────────────────────────────────────
 
@@ -3277,7 +3976,44 @@ export const createTimelineStore = (
           snapCandidates,
           msPerPx,
           disableSnap
-        ) =>
+        ) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const state = get();
+            const clip = state.clips.find((c) => c.id === clipId);
+            if (!clip) return;
+            let appliedDelta = deltaMs;
+            if (!disableSnap && snapCandidates && msPerPx !== undefined) {
+              let newStartMs = Math.max(0, clip.startMs + deltaMs);
+              newStartMs = snap(
+                newStartMs,
+                snapCandidates,
+                SNAP_THRESHOLD_PX,
+                msPerPx
+              );
+              const endSnap = snap(
+                newStartMs + clip.durationMs,
+                snapCandidates,
+                SNAP_THRESHOLD_PX,
+                msPerPx
+              );
+              if (endSnap !== newStartMs + clip.durationMs) {
+                newStartMs = endSnap - clip.durationMs;
+              }
+              appliedDelta = Math.max(0, newStartMs) - clip.startMs;
+            }
+            live.applyOp(
+              {
+                op: "moveClips",
+                clipId,
+                deltaMs: appliedDelta,
+                ...(toTrackId !== undefined && { toTrackId }),
+                linked: state.linkedSelection
+              },
+              { label: "Move clip" }
+            );
+            return;
+          }
           set((state) => {
             const clip = state.clips.find((c) => c.id === clipId);
             if (
@@ -3383,7 +4119,8 @@ export const createTimelineStore = (
                 return c;
               })
             };
-          }),
+          });
+        },
 
         moveSelectedClips: (
           primaryClipId,
@@ -3393,7 +4130,41 @@ export const createTimelineStore = (
           snapCandidates,
           msPerPx,
           disableSnap
-        ) =>
+        ) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const state = get();
+            const primary = state.clips.find((c) => c.id === primaryClipId);
+            let snappedDelta = deltaMs;
+            if (
+              primary &&
+              !disableSnap &&
+              snapCandidates &&
+              msPerPx !== undefined
+            ) {
+              const rawStart = Math.max(0, primary.startMs + deltaMs);
+              const snappedStart = snap(
+                rawStart,
+                snapCandidates,
+                SNAP_THRESHOLD_PX,
+                msPerPx
+              );
+              snappedDelta = snappedStart - primary.startMs;
+            }
+            const uniqueIds = [...new Set([primaryClipId, ...selectedIds])];
+            live.applyOp(
+              {
+                op: "moveClips",
+                clipId: primaryClipId,
+                selectedIds: uniqueIds,
+                deltaMs: snappedDelta,
+                ...(toTrackId !== undefined && { toTrackId }),
+                linked: state.linkedSelection
+              },
+              { label: "Move clips" }
+            );
+            return;
+          }
           set((state) => {
             const editableSelectedIds = editableUserTargets(
               state.clips,
@@ -3459,12 +4230,27 @@ export const createTimelineStore = (
                 };
               })
             };
-          }),
+          });
+        },
 
         // Trims change only duration/in-out points. Animations need no rewrite:
         // `compileClipAnimations` clamps windows to the clip's current duration
         // and drops windows that fall off the end at sample time.
-        trimClipStart: (clipId, deltaMs) =>
+        trimClipStart: (clipId, deltaMs) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              {
+                op: "trimClip",
+                clipId,
+                edge: "start",
+                deltaMs,
+                linked: get().linkedSelection
+              },
+              { label: "Trim clip" }
+            );
+            return;
+          }
           set((state) => {
             const original = state;
             let clip = state.clips.find((c) => c.id === clipId);
@@ -3536,7 +4322,8 @@ export const createTimelineStore = (
             return {
               clips: unrolled.map((c) => trimmed.get(c.id) ?? c)
             };
-          }),
+          });
+        },
 
         loopClipToEnd: (clipId, endMs, windowArg) =>
           set((state) => {
@@ -3579,7 +4366,24 @@ export const createTimelineStore = (
             };
           }),
 
-        trimClipEnd: (clipId, deltaMs, maxSourceDurationMs) =>
+        trimClipEnd: (clipId, deltaMs, maxSourceDurationMs) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              {
+                op: "trimClip",
+                clipId,
+                edge: "end",
+                deltaMs,
+                ...(maxSourceDurationMs !== undefined && {
+                  maxSourceDurationMs
+                }),
+                linked: get().linkedSelection
+              },
+              { label: "Trim clip" }
+            );
+            return;
+          }
           set((state) => {
             const clip = state.clips.find((c) => c.id === clipId);
             if (!clip) {
@@ -3637,7 +4441,8 @@ export const createTimelineStore = (
             return {
               clips: state.clips.map((c) => trimmed.get(c.id) ?? c)
             };
-          }),
+          });
+        },
 
         rippleTrimClipStart: (clipId, deltaMs) =>
           set((state) => {
@@ -3858,7 +4663,32 @@ export const createTimelineStore = (
               : { clips: next };
           }),
 
-        resolveDrop: (movedIds, mode) =>
+        resolveDrop: (movedIds, mode) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            if (mode === "overlap") return;
+            const state = get();
+            const lockedClipIds = lockedUserTargetIds(
+              state.clips,
+              state.tracks
+            );
+            const moved = [...movedIds].filter((id) => !lockedClipIds.has(id));
+            if (moved.length === 0) return;
+            const untargetedTrackIds = [...state.untargetedTrackIds];
+            const syncLockOffTrackIds = [...state.syncLockOffTrackIds];
+            live.applyOp(
+              {
+                op: "resolveDropAction",
+                selectedIds: moved,
+                mode,
+                linked: state.linkedSelection,
+                ...(untargetedTrackIds.length > 0 && { untargetedTrackIds }),
+                ...(syncLockOffTrackIds.length > 0 && { syncLockOffTrackIds })
+              },
+              { label: "Resolve drop" }
+            );
+            return;
+          }
           set((state) => {
             if (mode === "overlap") return state;
             const lockedClipIds = lockedUserTargetIds(
@@ -3884,7 +4714,200 @@ export const createTimelineStore = (
                 lockedClipIds
               })
             };
-          }),
+          });
+        },
+
+        updateClipDragPreview: (
+          primaryClipId,
+          selectedIds,
+          deltaMs,
+          toTrackId,
+          copiedClips
+        ) => {
+          const state = get();
+          if (dragBaseClips === null) {
+            dragBaseClips = state.clips;
+          }
+          const baseClips = dragBaseClips;
+          const editableSelectedIds = editableUserTargets(
+            baseClips,
+            state.tracks,
+            new Set(selectedIds),
+            {
+              followLinks: state.linkedSelection,
+              includeGroupDescendants: true
+            }
+          );
+          const effectivePrimaryId = editableSelectedIds.has(primaryClipId)
+            ? primaryClipId
+            : toTrackId === undefined
+              ? editableSelectedIds.values().next().value
+              : undefined;
+          const primary = baseClips.find((c) => c.id === effectivePrimaryId);
+          if (
+            !primary ||
+            !canMoveClipToTrack(state.tracks, primary, toTrackId)
+          ) {
+            return;
+          }
+          const moving = moveUnitIds(baseClips, editableSelectedIds, {
+            followLinks: state.linkedSelection
+          });
+          const minStartMs = baseClips.reduce(
+            (min, c) => (moving.has(c.id) ? Math.min(min, c.startMs) : min),
+            primary.startMs
+          );
+          const effectiveDelta = Math.max(deltaMs, -minStartMs);
+          const previewClips = baseClips.map((c) => {
+            if (!moving.has(c.id)) return c;
+            return {
+              ...c,
+              startMs: c.startMs + effectiveDelta,
+              trackId:
+                c.id === effectivePrimaryId
+                  ? (toTrackId ?? c.trackId)
+                  : c.trackId
+            };
+          });
+          const combined =
+            copiedClips && copiedClips.length > 0
+              ? [...previewClips, ...copiedClips]
+              : previewClips;
+          withoutHistory(() => {
+            set({ clips: combined });
+          });
+        },
+
+        cancelClipDragPreview: () => {
+          if (dragBaseClips === null) {
+            return;
+          }
+          const restored = dragBaseClips;
+          dragBaseClips = null;
+          withoutHistory(() => {
+            set({ clips: restored });
+          });
+        },
+
+        commitClipDragPreview: (
+          primaryClipId,
+          selectedIds,
+          deltaMs,
+          toTrackId,
+          dropMode,
+          copiedClips
+        ) => {
+          const baseClips = dragBaseClips ?? get().clips;
+          if (dragBaseClips !== null) {
+            dragBaseClips = null;
+            withoutHistory(() => {
+              set({ clips: baseClips });
+            });
+          }
+          const state = get();
+          const hasCopies = Boolean(copiedClips && copiedClips.length > 0);
+          const uniqueIds = [...new Set([primaryClipId, ...selectedIds])];
+          const live = getMatchingLiveSession();
+          if (live) {
+            const ops: TimelineOperation[] = [];
+            if (hasCopies && copiedClips) {
+              ops.push({
+                op: "addClips",
+                clips: copiedClips.map((clip) => ({
+                  ...(clip as unknown as Record<string, unknown>),
+                  trackId: clip.trackId,
+                  startMs: clip.startMs,
+                  durationMs: clip.durationMs
+                }))
+              });
+            }
+            const primary = state.clips.find((c) => c.id === primaryClipId);
+            if (!primary) return;
+            const movedTrackChanged =
+              toTrackId !== undefined && toTrackId !== primary.trackId;
+            if (deltaMs !== 0 || movedTrackChanged || hasCopies) {
+              ops.push({
+                op: "moveClips",
+                clipId: primaryClipId,
+                selectedIds: uniqueIds,
+                deltaMs,
+                ...(toTrackId !== undefined && { toTrackId }),
+                linked: state.linkedSelection
+              });
+            }
+            if (dropMode !== "overlap") {
+              const lockedClipIds = lockedUserTargetIds(
+                state.clips,
+                state.tracks
+              );
+              const moved = uniqueIds.filter((id) => !lockedClipIds.has(id));
+              if (moved.length > 0) {
+                const untargetedTrackIds = [...state.untargetedTrackIds];
+                const syncLockOffTrackIds = [...state.syncLockOffTrackIds];
+                ops.push({
+                  op: "resolveDropAction",
+                  selectedIds: moved,
+                  mode: dropMode,
+                  linked: state.linkedSelection,
+                  ...(untargetedTrackIds.length > 0 && { untargetedTrackIds }),
+                  ...(syncLockOffTrackIds.length > 0 && { syncLockOffTrackIds })
+                });
+              }
+            }
+            if (ops.length === 0) return;
+            const res =
+              ops.length === 1
+                ? live.applyOp(ops[0], { label: "Move clip" })
+                : live.applyBatch(ops, { label: "Move clip" });
+            if (res !== null && !res.ok) {
+              notifyLiveFailure(
+                res.message || "Could not move clip.",
+                "timeline-move-failed"
+              );
+            }
+            return;
+          }
+          // Offline fallback: apply copies + move + drop resolution as one undo entry.
+          const run = () => {
+            if (hasCopies && copiedClips) {
+              get().addClips([...copiedClips]);
+            }
+            if (selectedIds.size > 1 && selectedIds.has(primaryClipId)) {
+              get().moveSelectedClips(
+                primaryClipId,
+                new Set(selectedIds),
+                deltaMs,
+                toTrackId,
+                undefined,
+                undefined,
+                true
+              );
+            } else {
+              get().moveClip(
+                primaryClipId,
+                deltaMs,
+                toTrackId,
+                undefined,
+                undefined,
+                true
+              );
+            }
+            if (dropMode !== "overlap") {
+              get().resolveDrop(new Set(uniqueIds), dropMode);
+            }
+          };
+          if (temporalApiRef) {
+            const temporal = temporalApiRef.getState();
+            temporal.beginGroup();
+            try {
+              run();
+            } finally {
+              temporal.endGroup();
+            }
+          } else {
+            run();
+          }
+        },
 
         applyDefaultTransition: (clipIds, durationMs = DEFAULT_TRANSITION_MS) =>
           set((state) => {
@@ -4086,7 +5109,22 @@ export const createTimelineStore = (
           return ranged.id;
         },
 
-        splitClipAtTime: (clipId, atMs, crossing) =>
+        splitClipAtTime: (clipId, atMs, crossing) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              {
+                op: "splitClips",
+                scope: "clip",
+                clipId,
+                atMs,
+                ...(crossing !== undefined && { crossing }),
+                linked: true
+              },
+              { label: "Split clip" }
+            );
+            return;
+          }
           set((state) => {
             if (
               !editableUserTargets(
@@ -4113,9 +5151,35 @@ export const createTimelineStore = (
               }
             );
             return next.clips === state.clips ? state : next;
-          }),
+          });
+        },
 
         splitClipsAtTimes: (times) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            if (times.length === 1) {
+              live.applyOp(
+                {
+                  op: "splitClips",
+                  scope: "all",
+                  atMs: times[0],
+                  linked: true
+                },
+                { label: "Split clips" }
+              );
+            } else if (times.length > 1) {
+              live.applyBatch(
+                times.map((atMs) => ({
+                  op: "splitClips" as const,
+                  scope: "all" as const,
+                  atMs,
+                  linked: true
+                })),
+                { label: "Split clips" }
+              );
+            }
+            return { skipped: [] };
+          }
           const skipped = new Map<string, { id: string; name: string }>();
           set((state) => {
             let clips = state.clips;
@@ -4254,7 +5318,18 @@ export const createTimelineStore = (
           return newIds;
         },
 
-        deleteSelected: (selectedIds) =>
+        deleteSelected: (selectedIds) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const ids = [...selectedIds];
+            if (ids.length > 0) {
+              live.applyOp(
+                { op: "deleteClips", selectedIds: ids, linked: true },
+                { label: "Delete clips" }
+              );
+            }
+            return;
+          }
           set((state) => {
             const editableIds = editableUserTargets(
               state.clips,
@@ -4264,16 +5339,26 @@ export const createTimelineStore = (
             );
             if (editableIds.size === 0) return state;
             return { clips: removeClipsLinkAware(state.clips, editableIds) };
-          }),
+          });
+        },
 
-        deleteClip: (clipId) =>
+        deleteClip: (clipId, options) => {
+          const linked = options?.linked ?? true;
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              { op: "deleteClips", clipId, linked },
+              { label: "Delete clip" }
+            );
+            return;
+          }
           set((state) => {
             if (
               !editableUserTargets(
                 state.clips,
                 state.tracks,
                 new Set([clipId]),
-                { followLinks: true, includeGroupDescendants: true }
+                { followLinks: linked, includeGroupDescendants: true }
               ).has(clipId)
             ) {
               return state;
@@ -4305,11 +5390,93 @@ export const createTimelineStore = (
               }
             }
             return { clips };
-          }),
+          });
+        },
+
+        ungroupClips: (groupIds) => {
+          const state = get();
+          const lockedTracks = new Set(
+            state.tracks.filter((t) => t.locked).map((t) => t.id)
+          );
+          const targetGroupIds = [...new Set(groupIds)].filter((id) => {
+            const clip = state.clips.find((c) => c.id === id);
+            return clip !== undefined && isGroupClip(clip);
+          });
+          if (targetGroupIds.length === 0) {
+            return false;
+          }
+          // Refuse ungrouping if any target group or any descendant (direct or
+          // nested) is locked or sits on a locked track so locked clips are
+          // never mutated or left pointing at a deleted parent.
+          for (const gid of targetGroupIds) {
+            const groupClip = state.clips.find((c) => c.id === gid);
+            if (
+              !groupClip ||
+              groupClip.locked ||
+              lockedTracks.has(groupClip.trackId)
+            ) {
+              return false;
+            }
+            const descendants = groupDescendantIds(state.clips, gid);
+            for (const descendantId of descendants) {
+              const descendant = state.clips.find((c) => c.id === descendantId);
+              if (
+                descendant &&
+                (descendant.locked || lockedTracks.has(descendant.trackId))
+              ) {
+                return false;
+              }
+            }
+          }
+          const live = getMatchingLiveSession();
+          if (live) {
+            const res = live.applyOp(
+              { op: "ungroupClips", selectedIds: targetGroupIds },
+              { label: "Ungroup clips" }
+            );
+            if (res !== null && !res.ok) {
+              notifyLiveFailure(
+                res.message || "Could not ungroup clips.",
+                "timeline-ungroup-failed"
+              );
+              return false;
+            }
+            return true;
+          }
+          const removeSet = new Set(targetGroupIds);
+          let remaining = state.clips;
+          for (const gid of targetGroupIds) {
+            remaining = ungroup(remaining, gid);
+          }
+          set({ clips: remaining.filter((c) => !removeSet.has(c.id)) });
+          return true;
+        },
 
         // ── MIDI ──────────────────────────────────────────────────────────
 
-        setTempo: (tempo) =>
+        setTempo: (tempo) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const state = get();
+            const previous = resolveTempo(state);
+            if (
+              state.tempo !== undefined &&
+              previous.bpm === tempo.bpm &&
+              previous.offsetMs === tempo.offsetMs &&
+              previous.timeSignature.beatsPerBar ===
+                tempo.timeSignature.beatsPerBar &&
+              previous.timeSignature.beatUnit === tempo.timeSignature.beatUnit &&
+              previous.key?.tonic === tempo.key?.tonic &&
+              previous.key?.mode === tempo.key?.mode
+            ) {
+              return;
+            }
+            live.applyOp(
+              { op: "setTempo", tempo, rescaleMidi: true },
+              { label: "Set tempo" }
+            );
+            return;
+          }
           set((state) => {
             const previous = resolveTempo(state);
             // A repeat of the stored tempo is a no-op. A document that stores
@@ -4337,7 +5504,8 @@ export const createTimelineStore = (
                 tempo
               )
             };
-          }),
+          });
+        },
 
         applyDetectedBeats: (tempo, barTimesMs) =>
           set((state) => {
@@ -4365,14 +5533,26 @@ export const createTimelineStore = (
             };
           }),
 
-        setTrackInstrument: (trackId, instrument) =>
+        setTrackInstrument: (trackId, instrument) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            if (get().tracks.find((t) => t.id === trackId)?.locked) {
+              return;
+            }
+            live.applyOp(
+              { op: "setTrackInstrument", trackId, instrument },
+              { label: "Set track instrument" }
+            );
+            return;
+          }
           set((state) => {
             if (state.tracks.find((t) => t.id === trackId)?.locked) {
               return state;
             }
             const tracks = patchById(state.tracks, trackId, { instrument });
             return tracks === state.tracks ? state : { tracks };
-          }),
+          });
+        },
 
         setTrackAutomation: (trackId, automation) =>
           set((state) => {
@@ -4556,15 +5736,51 @@ export const createTimelineStore = (
         scaleClipVelocity: (clipId, factor) =>
           editMidiNotes(set, clipId, (notes) => scaleVelocity(notes, factor)),
 
-        addClip: (clip) =>
+        addClip: (clip) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              {
+                op: "addClip",
+                clip: {
+                  ...(clip as unknown as Record<string, unknown>),
+                  trackId: clip.trackId,
+                  startMs: clip.startMs,
+                  durationMs: clip.durationMs
+                }
+              },
+              { label: "Add clip" }
+            );
+            return;
+          }
           set((state) => ({
             clips: [...state.clips, clip]
-          })),
+          }));
+        },
 
-        addClips: (clips) =>
+        addClips: (clips) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            if (clips.length > 0) {
+              live.applyOp(
+                {
+                  op: "addClips",
+                  clips: clips.map((clip) => ({
+                    ...(clip as unknown as Record<string, unknown>),
+                    trackId: clip.trackId,
+                    startMs: clip.startMs,
+                    durationMs: clip.durationMs
+                  }))
+                },
+                { label: "Add clips" }
+              );
+            }
+            return;
+          }
           set((state) =>
             clips.length === 0 ? state : { clips: [...state.clips, ...clips] }
-          ),
+          );
+        },
 
         addImportedClip: (asset, trackId, startMs) => {
           const clip = assetToClip(asset, trackId, startMs);
@@ -4843,7 +6059,40 @@ export const createTimelineStore = (
           return group.id;
         },
 
-        patchClip: (clipId, patch) =>
+        patchClip: (clipId, patch) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            const keys = Object.keys(patch);
+            if (keys.length === 0) return;
+            // Translate explicit `undefined` removals to `null` because JSON
+            // serialization strips `undefined` keys, while the timeline core
+            // erases fields whose patch value is `null`.
+            const wirePatch: Record<string, unknown> = {};
+            for (const key of keys) {
+              const value = (patch as Record<string, unknown>)[key];
+              wirePatch[key] = value === undefined ? null : value;
+            }
+            const groupId =
+              keys.length === 1 ? `clip:${clipId}:${keys[0]}` : undefined;
+            const res = live.applyOp(
+              {
+                op: "patchClip",
+                clipId,
+                patch: wirePatch
+              },
+              {
+                label: "Edit clip",
+                ...(groupId !== undefined && { groupId })
+              }
+            );
+            if (res !== null && !res.ok) {
+              notifyLiveFailure(
+                res.message || "Could not update clip.",
+                "timeline-patch-failed"
+              );
+            }
+            return;
+          }
           set((state) => {
             const clip = state.clips.find((c) => c.id === clipId);
             // Clip gone → nothing to patch. Return the SAME state so no
@@ -4874,7 +6123,8 @@ export const createTimelineStore = (
                 return next;
               })
             };
-          }),
+          });
+        },
 
         // patchClip replaces the `animations` array wholesale (spread, no
         // array merge) and flows through the temporal middleware, so this is
@@ -5716,15 +6966,42 @@ export const createTimelineStore = (
           if (input.durationMs !== undefined && input.durationMs > 0) {
             marker.durationMs = Math.round(input.durationMs);
           }
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              {
+                op: "markers.add",
+                id: marker.id,
+                timeMs: marker.timeMs,
+                label: marker.label,
+                ...(marker.color !== undefined && { color: marker.color }),
+                ...(marker.note !== undefined && { note: marker.note }),
+                ...(marker.durationMs !== undefined && {
+                  durationMs: marker.durationMs
+                })
+              },
+              { label: "Add marker", allowIndependent: true }
+            );
+            return marker;
+          }
           set((state) => ({ markers: [...state.markers, marker] }));
           return marker;
         },
 
-        deleteMarker: (markerId) =>
+        deleteMarker: (markerId) => {
+          const live = getMatchingLiveSession();
+          if (live) {
+            live.applyOp(
+              { op: "markers.remove", id: markerId },
+              { label: "Delete marker", allowIndependent: true }
+            );
+            return;
+          }
           set((state) => {
             const markers = state.markers.filter((m) => m.id !== markerId);
             return markers.length === state.markers.length ? {} : { markers };
-          }),
+          });
+        },
 
         mergeClipsAt: (timeMs) =>
           set((state) => {
@@ -5801,6 +7078,9 @@ export const createTimelineStore = (
       }
     )
   );
+  temporalApiRef = store.temporal;
+  return store;
+};
 
 // ── Store handle type ───────────────────────────────────────────────────────
 
@@ -5811,6 +7091,45 @@ export type TimelineStoreApi = ReturnType<typeof createTimelineStore>;
 export const timelineTemporalOf = (
   store: TimelineStoreApi
 ): TemporalState<PartializedState> => store.temporal.getState();
+
+/** Live-aware history availability and depths for a timeline store instance. */
+export interface TimelineHistoryState {
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly undoDepth: number;
+  readonly redoDepth: number;
+}
+
+export function getTimelineHistoryState(
+  store: TimelineStoreApi
+): TimelineHistoryState {
+  const state = store.getState();
+  const live = state.liveSession;
+  if (
+    live &&
+    !live.isDisposed() &&
+    state.sequenceId !== null &&
+    live.sequenceId === state.sequenceId
+  ) {
+    const undoDepth = state.liveHistory.undoDepth;
+    const redoDepth = state.liveHistory.redoDepth;
+    return {
+      canUndo: undoDepth > 0,
+      canRedo: redoDepth > 0,
+      undoDepth,
+      redoDepth
+    };
+  }
+  const temporal = timelineTemporalOf(store);
+  const undoDepth = temporal.pastStates.length;
+  const redoDepth = temporal.futureStates.length;
+  return {
+    canUndo: undoDepth > 0,
+    canRedo: redoDepth > 0,
+    undoDepth,
+    redoDepth
+  };
+}
 
 export type { PartializedState as TimelinePartializedState };
 

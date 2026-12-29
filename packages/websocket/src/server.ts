@@ -224,8 +224,14 @@ import {
   installServerAssetBackendResolver,
   type ServerAssetBackendHandle
 } from "./lib/asset-backend.js";
-import { createNativeDocumentSessionManager } from "./lib/native-document-sessions.js";
-import type { AllProjectSaveModels, DocumentServiceSavedRow } from "@nodetool-ai/document-services/native-session";
+import {
+  clearServerDocumentBackendResolver,
+  connectServerDocumentBackend,
+  createServerWorkspaceDocumentBackend,
+  flushPendingDocumentMaterializations,
+  installServerDocumentBackendResolver,
+  type ServerDocumentBackendHandle
+} from "./lib/document-backend.js";
 import type { SdkV1RouteApiOptions } from "./routes/sdk-v1.js";
 import { TRPC_MAX_BATCH_SIZE } from "@nodetool-ai/protocol";
 import { handleMcpHttpRequest } from "./mcp-server.js";
@@ -851,30 +857,7 @@ let pendingPostgresOpen: Promise<void> | null = null;
 let pendingDaemonConnect: Promise<DaemonClient | null> | null = null;
 let activeDaemonClient: DaemonClient | null = null;
 let assetBackendHandle: ServerAssetBackendHandle | null = null;
-const nativeDocumentSessions = createNativeDocumentSessionManager({
-  getDaemonClient: (userId) =>
-    usingDaemonDb && userId === LOCAL_DAEMON_OWNER_ID
-      ? activeDaemonClient
-      : null,
-  getProjectSaveModels: (userId) => {
-    if (!usingDaemonDb || userId !== LOCAL_DAEMON_OWNER_ID) {
-      return null;
-    }
-    const store = resolveSessionModelInterfaces(userId);
-    if (
-      store.updateTimelineSequence &&
-      store.updateScript &&
-      store.updateStoryboard
-    ) {
-      return {
-        updateTimelineSequence: store.updateTimelineSequence,
-        updateScript: store.updateScript,
-        updateStoryboard: store.updateStoryboard
-      } as AllProjectSaveModels<DocumentServiceSavedRow>;
-    }
-    return null;
-  }
-});
+let documentBackendHandle: ServerDocumentBackendHandle | null = null;
 let pendingDaemonChangeFeedOpen: Promise<DaemonChangeFeedBridge | null> | null = null;
 let daemonChangeFeedBridge: DaemonChangeFeedBridge | null = null;
 let daemonModelFlushBridge: DaemonModelFlushBridge | null = null;
@@ -1055,12 +1038,6 @@ const closeResourceChangeChannelIfAny = async (): Promise<void> => {
   }
 };
 const closeParentDb = (): Promise<void> => {
-  if (writerLockLost) {
-    // OP56-7: If a normal shutdown already started draining native document
-    // saves, abort save draining immediately so SQLite closes without waiting
-    // for late commits after writer.lock loss.
-    void nativeDocumentSessions.closeAll({ drainSaves: false }).catch(() => undefined);
-  }
   if (closeDbPromise) return closeDbPromise;
   // A1R7-3, A1R8-1, A1R8-12: Await any in-flight PostgreSQL connection or
   // ResourceChangeChannel open, close the channel cleanly BEFORE closing the
@@ -1072,7 +1049,7 @@ const closeParentDb = (): Promise<void> => {
     !pendingDaemonConnect &&
     !activeDaemonClient &&
     !assetBackendHandle &&
-    nativeDocumentSessions.activeCount === 0 &&
+    !documentBackendHandle &&
     !pendingDaemonChangeFeedOpen &&
     !daemonChangeFeedBridge &&
     !daemonModelFlushBridge &&
@@ -1089,7 +1066,7 @@ const closeParentDb = (): Promise<void> => {
     !pendingDaemonConnect &&
     !activeDaemonClient &&
     !assetBackendHandle &&
-    nativeDocumentSessions.activeCount === 0 &&
+    !documentBackendHandle &&
     !pendingDaemonChangeFeedOpen &&
     !daemonChangeFeedBridge &&
     !daemonModelFlushBridge &&
@@ -1098,6 +1075,7 @@ const closeParentDb = (): Promise<void> => {
   ) {
     let rawClose: Promise<void>;
     clearAssetBackendResolver();
+    clearServerDocumentBackendResolver();
     try {
       rawClose = closeDb();
     } catch (err) {
@@ -1115,54 +1093,6 @@ const closeParentDb = (): Promise<void> => {
     closeDbPromise = closing;
     return closing;
   }
-  // OP56-7: On unexpected `writer.lock` loss in SQLite mode with active native
-  // document sessions, tear down sessions without draining in-flight saves and
-  // initiate `closeDb()` synchronously on tick 0 so late saves cannot write
-  // after lock loss.
-  if (
-    writerLockLost &&
-    !pendingPostgresOpen &&
-    !pendingDaemonConnect &&
-    !activeDaemonClient &&
-    !assetBackendHandle &&
-    !pendingDaemonChangeFeedOpen &&
-    !daemonChangeFeedBridge &&
-    !daemonModelFlushBridge &&
-    !pendingResourceChangeChannelOpen &&
-    !openedResourceChangeChannel
-  ) {
-    const closeNative = nativeDocumentSessions.closeAll({ drainSaves: false });
-    clearAssetBackendResolver();
-    let rawClose: Promise<void>;
-    if (dbOpened) {
-      try {
-        rawClose = closeDb();
-      } catch (err) {
-        rawClose = Promise.reject(err);
-      }
-    } else {
-      rawClose = Promise.resolve();
-    }
-    const closing = (async () => {
-      let dbErr: unknown = null;
-      try {
-        await rawClose;
-        dbOpened = false;
-      } catch (err) {
-        dbErr = err;
-      }
-      await closeNative;
-      if (dbErr !== null) {
-        throw dbErr;
-      }
-    })().finally(() => {
-      if (closeDbPromise === closing) {
-        closeDbPromise = null;
-      }
-    });
-    closeDbPromise = closing;
-    return closing;
-  }
   const closing = (async () => {
     if (pendingPostgresOpen) {
       await pendingPostgresOpen.catch(() => undefined);
@@ -1170,13 +1100,17 @@ const closeParentDb = (): Promise<void> => {
     if (pendingDaemonConnect) {
       await pendingDaemonConnect.catch(() => undefined);
     }
-    await nativeDocumentSessions.closeAll({ drainSaves: !writerLockLost });
     const assets = assetBackendHandle;
     assetBackendHandle = null;
     clearAssetBackendResolver();
+    const documents = documentBackendHandle;
+    documentBackendHandle = null;
+    clearServerDocumentBackendResolver();
     setExternalAssetsSingleUserLocal(null);
     setLocalSqliteLockLocality(null);
     await assets?.close().catch(() => undefined);
+    await flushPendingDocumentMaterializations().catch(() => undefined);
+    await documents?.close().catch(() => undefined);
     await closeDaemonBridgesIfAny();
     await closeResourceChangeChannelIfAny();
     if (dbOpened) {
@@ -1651,6 +1585,15 @@ async function initializeDatabaseAndServices(
       usingDaemonDb: () => false,
       daemonBackend: null
     });
+    installServerDocumentBackendResolver({
+      usingDaemonDb: () => false,
+      daemonBackend: null,
+      daemonDisabled: () => process.env["NODETOOL_DAEMON"] === "0",
+      enforceAuth: () => enforceAuth,
+      isMultiTenant: () => !singleUserLocal,
+      authProvider: () =>
+        supabaseMode ? "supabase" : oidcMode ? "oidc" : undefined
+    });
     if (getInstanceId()) {
       assertWriterLockHealthy("before opening resource change channel");
       const rawChannelOpen = openResourceChangeChannelWithFallback(
@@ -1723,17 +1666,52 @@ async function initializeDatabaseAndServices(
       reason: backendDecision.reason,
       expectedVectorDbPath
     });
-    // Connect the capability-gated asset backend FIRST with `start: true` so
-    // an older running daemon lacking `assets.unified.v1` gets the §6.5 `retire`
-    // upgrade handoff when a newer binary is installed, falling back cleanly to
-    // `WorkspaceAssetBackend` only when no upgraded binary exists (`TS-21`).
-    const connectedAssets = await connectServerAssetBackend({
+    // Connect the capability-gated document backend FIRST with `start: true`
+    // (requiring `documents.live.v1`) so an older running daemon gets the §6.5
+    // `retire` upgrade handoff before any other client holds a socket open,
+    // falling back cleanly to `WorkspaceDocumentBackend` only when no upgraded
+    // binary exists.
+    const connectedDocuments = await connectServerDocumentBackend({
       database: effectiveDbPath,
       start: true,
       daemonArgs: ["--vector-db", expectedVectorDbPath]
     });
+    if (connectedDocuments.mode === "workspace_fallback") {
+      await connectedDocuments.close().catch(() => undefined);
+      throw new Error(
+        "nodetool-daemon lacks required documents.live.v1 capability after upgrade check; cannot run WorkspaceDocumentBackend over daemon SQL. Upgrade nodetool-daemon or set NODETOOL_DAEMON=0."
+      );
+    }
     if (isTeardownActive()) {
+      await connectedDocuments.close().catch(() => undefined);
+      throw new Error("Server shutting down after connecting document backend");
+    }
+    documentBackendHandle = connectedDocuments;
+
+    // Connect the capability-gated asset backend with `start: true` so an older
+    // running daemon lacking `assets.unified.v1` gets the §6.5 `retire` upgrade
+    // handoff when a newer binary is installed, falling back cleanly to
+    // `WorkspaceAssetBackend` only when no upgraded binary exists (`TS-21`).
+    let connectedAssets: ServerAssetBackendHandle;
+    try {
+      connectedAssets = await connectServerAssetBackend({
+        database: effectiveDbPath,
+        start: true,
+        daemonArgs: ["--vector-db", expectedVectorDbPath]
+      });
+    } catch (error) {
+      if (documentBackendHandle === connectedDocuments) {
+        documentBackendHandle = null;
+      }
+      await connectedDocuments.close().catch(() => undefined);
+      throw error;
+    }
+    if (isTeardownActive()) {
+      if (documentBackendHandle === connectedDocuments) {
+        documentBackendHandle = null;
+      }
       await connectedAssets.close().catch(() => undefined);
+      await connectedDocuments.close().catch(() => undefined);
       throw new Error("Server shutting down after connecting asset backend");
     }
     assetBackendHandle = connectedAssets;
@@ -1764,7 +1742,11 @@ async function initializeDatabaseAndServices(
       if (assetBackendHandle === connectedAssets) {
         assetBackendHandle = null;
       }
+      if (documentBackendHandle === connectedDocuments) {
+        documentBackendHandle = null;
+      }
       await connectedAssets.close().catch(() => undefined);
+      await connectedDocuments.close().catch(() => undefined);
       throw error;
     } finally {
       if (pendingDaemonConnect === trackedConnect) {
@@ -1778,7 +1760,11 @@ async function initializeDatabaseAndServices(
       if (assetBackendHandle === connectedAssets) {
         assetBackendHandle = null;
       }
+      if (documentBackendHandle === connectedDocuments) {
+        documentBackendHandle = null;
+      }
       await connectedAssets.close().catch(() => undefined);
+      await connectedDocuments.close().catch(() => undefined);
       await client.close().catch(() => undefined);
       throw new Error("Server shutting down after connecting to nodetool-daemon");
     }
@@ -1790,6 +1776,16 @@ async function initializeDatabaseAndServices(
       usingDaemonDb: () => usingDaemonDb,
       daemonBackend: connectedAssets.daemonBackend,
       workspaceBackend: connectedAssets.workspaceBackend
+    });
+    installServerDocumentBackendResolver({
+      usingDaemonDb: () => usingDaemonDb,
+      daemonBackend: connectedDocuments.daemonBackend,
+      workspaceBackend: connectedDocuments.workspaceBackend,
+      daemonDisabled: () => process.env["NODETOOL_DAEMON"] === "0",
+      enforceAuth: () => enforceAuth,
+      isMultiTenant: () => !singleUserLocal,
+      authProvider: () =>
+        supabaseMode ? "supabase" : oidcMode ? "oidc" : undefined
     });
     localTriggerOwnership = resolveDaemonTriggerOwnership(client);
     setActiveDaemonStoreClient(client);
@@ -1969,6 +1965,15 @@ async function initializeDatabaseAndServices(
       usingDaemonDb: () => false,
       daemonBackend: null
     });
+    installServerDocumentBackendResolver({
+      usingDaemonDb: () => false,
+      daemonBackend: null,
+      daemonDisabled: () => process.env["NODETOOL_DAEMON"] === "0",
+      enforceAuth: () => enforceAuth,
+      isMultiTenant: () => !singleUserLocal,
+      authProvider: () =>
+        supabaseMode ? "supabase" : oidcMode ? "oidc" : undefined
+    });
     log.info(`SQLite database ready [${startupMs()}]`, { path: effectiveDbPath });
   }
 
@@ -1981,6 +1986,18 @@ async function initializeDatabaseAndServices(
       usingDaemonDb: () => usingDaemonDb,
       daemonBackend: null,
       workspaceBackend: createServerWorkspaceAssetBackend()
+    });
+  }
+  if (!documentBackendHandle) {
+    installServerDocumentBackendResolver({
+      usingDaemonDb: () => usingDaemonDb,
+      daemonBackend: null,
+      workspaceBackend: createServerWorkspaceDocumentBackend(),
+      daemonDisabled: () => process.env["NODETOOL_DAEMON"] === "0",
+      enforceAuth: () => enforceAuth,
+      isMultiTenant: () => !singleUserLocal,
+      authProvider: () =>
+        supabaseMode ? "supabase" : oidcMode ? "oidc" : undefined
     });
   }
 
@@ -3376,7 +3393,6 @@ const sdkModelDownloadService = createSdkV1ModelDownloadService({
 });
 
 const apiOptions: SdkV1RouteApiOptions = {
-  nativeDocumentSessions,
   metadataRoots,
   registry,
   getPythonBridgeReady,

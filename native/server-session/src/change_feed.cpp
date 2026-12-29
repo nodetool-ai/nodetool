@@ -586,9 +586,15 @@ struct SubscriberRecord : std::enable_shared_from_this<SubscriberRecord> {
                 const auto it = pendingByKey.find(key);
                 if (it != pendingByKey.end()) {
                     const bool droppedOps = !it->second.ops.empty() || !event.ops.empty();
+                    const bool droppedDelta = it->second.deltaJson.has_value() || event.deltaJson.has_value() ||
+                                              it->second.deltaOmitted || event.deltaOmitted;
                     event.ops = {};
+                    if (droppedDelta) {
+                        event.deltaJson.reset();
+                        event.deltaOmitted = true;
+                    }
                     it->second = std::move(event);
-                    if (droppedOps) {
+                    if (droppedOps || droppedDelta) {
                         pendingResync = true;
                     }
                 } else if (pendingByKey.size() >= kMaxCoalescedKeys) {
@@ -1022,6 +1028,56 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
         if (const auto opsIt = parsed->find("ops");
             opsIt != parsed->end() && opsIt->is_array() && !opsIt->empty()) {
             ev.ops = copyJsonBytes(*opsIt);
+        }
+        auto checkedRevision = [](const Json& value, bool& overflowed) -> std::optional<std::int64_t> {
+            if (!value.is_number_integer()) return std::nullopt;
+            if (value.is_number_unsigned()) {
+                const auto u = value.get<std::uint64_t>();
+                if (!std::in_range<std::int64_t>(u)) {
+                    overflowed = true;
+                    return std::nullopt;
+                }
+                return static_cast<std::int64_t>(u);
+            }
+            return value.get<std::int64_t>();
+        };
+        bool revisionOverflow = false;
+        if (const auto revIt = parsed->find("revision"); revIt != parsed->end()) {
+            ev.revision = checkedRevision(*revIt, revisionOverflow);
+        }
+        if (const auto baseIt = parsed->find("base_revision"); baseIt != parsed->end()) {
+            ev.baseRevision = checkedRevision(*baseIt, revisionOverflow);
+        } else if (const auto baseCamel = parsed->find("baseRevision"); baseCamel != parsed->end()) {
+            ev.baseRevision = checkedRevision(*baseCamel, revisionOverflow);
+        }
+        if (revisionOverflow) {
+            ResourceChangeEvent resync;
+            resync.event = EventKind::Resync;
+            deliver(std::move(resync));
+            return;
+        }
+        ev.mutationId = jsonString(*parsed, "mutation_id");
+        if (ev.mutationId.empty()) {
+            ev.mutationId = jsonString(*parsed, "mutationId");
+        }
+        if (const auto deltaIt = parsed->find("delta"); deltaIt != parsed->end() && !deltaIt->is_null()) {
+            ev.deltaJson = deltaIt->is_string() ? deltaIt->get<std::string>() : deltaIt->dump();
+        }
+        if (const auto omittedIt = parsed->find("delta_omitted");
+            omittedIt != parsed->end() && omittedIt->is_boolean()) {
+            ev.deltaOmitted = omittedIt->get<bool>();
+        } else if (const auto omittedCamel = parsed->find("deltaOmitted");
+                   omittedCamel != parsed->end() && omittedCamel->is_boolean()) {
+            ev.deltaOmitted = omittedCamel->get<bool>();
+        }
+        if (const auto histIt = parsed->find("history"); histIt != parsed->end() && histIt->is_object()) {
+            ev.historyJson = histIt->dump();
+        }
+        if (const auto hintIt = parsed->find("ui_hint"); hintIt != parsed->end() && hintIt->is_object()) {
+            ev.uiHintJson = hintIt->dump();
+        } else if (const auto hintCamel = parsed->find("uiHint");
+                   hintCamel != parsed->end() && hintCamel->is_object()) {
+            ev.uiHintJson = hintCamel->dump();
         }
 
         deliver(std::move(ev));

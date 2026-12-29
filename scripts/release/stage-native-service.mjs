@@ -4,9 +4,9 @@
  * clean-env smoke-test NodeTool's two native platform package families (O2):
  *
  *   - `daemon`: `nodetool-daemon`, `nodetool-scheduler`, `nodetool-migrate`,
- *     `nodetool-realtime`, and `nodetool-mcp-relay` in one bundle.
- *   - `native-runtime`: `nodetool-graph-runner` and `timeline-document-service`
- *     in one bundle sharing a single `lib/` directory.
+ *     and `nodetool-realtime` in one bundle.
+ *   - `native-runtime`: `nodetool-graph-runner` in one bundle with its
+ *     relocated `lib/` directory.
  *
  * Also supports `--build-guest` to write platform-independent
  * `packages/native-runtime/modules/guest.js` once for the host package.
@@ -54,7 +54,12 @@ const NATIVE_RUNTIME_SERVICE = nativeServiceById("native-runtime");
 
 /** Maximum Linux ELF symbol versions allowed per published native service family. */
 export const LINUX_SYMBOL_CEILINGS = Object.freeze(
-  Object.fromEntries(NATIVE_SERVICES.map(service => [service.id, service.linuxSymbolCeilings]))
+  Object.fromEntries(
+    NATIVE_SERVICES.filter(service => service.linuxSymbolCeilings !== undefined).map(service => [
+      service.id,
+      service.linuxSymbolCeilings
+    ])
+  )
 );
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -112,24 +117,6 @@ const TARGET_SPECS = {
       }
     }
   },
-  "mcp-relay": {
-    sourceDir: "native/mcp",
-    buildDir: DEFAULT_BUILD_DIRS["mcp-relay"],
-    target: "nodetool-mcp-relay",
-    exeBase: "nodetool-mcp-relay",
-    cmakeArgs: () => ["-DBUILD_TESTING=OFF"],
-    locate: (buildDir, exe) => [
-      path.join(buildDir, exe),
-      path.join(buildDir, "Release", exe)
-    ],
-    smokeCheck: (exePath, smokeEnv) => {
-      const res = spawnSync(exePath, ["--help"], { encoding: "utf8", env: smokeEnv });
-      assertCleanSpawn(exePath, res);
-      if (res.status !== 0 || !res.stdout.includes("nodetool-mcp-relay")) {
-        throw new Error(`Clean-env smoke for ${exePath} failed (status ${res.status}):\n${res.stdout}\n${res.stderr}`);
-      }
-    }
-  },
   "graph-runner": {
     sourceDir: "native/graph-runner",
     buildDir: DEFAULT_BUILD_DIRS["graph-runner"],
@@ -147,30 +134,6 @@ const TARGET_SPECS = {
       const combined = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
       if (!combined.includes("usage:")) {
         throw new Error(`Clean-env smoke for ${exePath} exited ${res.status} without usage banner:\n${combined.trim()}`);
-      }
-    }
-  },
-  "document-service": {
-    sourceDir: "native/timeline",
-    buildDir: DEFAULT_BUILD_DIRS["document-service"],
-    target: "timeline-document-service",
-    exeBase: "timeline-document-service",
-    osxDeploymentTarget: NATIVE_RUNTIME_SERVICE.macosMinOs,
-    cmakeArgs: () => [
-      "-DNT_TIMELINE_DOCUMENT_SERVICE_ONLY=ON",
-      "-DNT_TIMELINE_DOCUMENT_SERVICE=ON",
-      "-DBUILD_TESTING=OFF"
-    ],
-    locate: (buildDir, exe) => [
-      path.join(buildDir, exe),
-      path.join(buildDir, "Release", exe)
-    ],
-    smokeCheck: (exePath, smokeEnv) => {
-      const res = spawnSync(exePath, ["--help"], { encoding: "utf8", env: smokeEnv });
-      assertCleanSpawn(exePath, res);
-      const combined = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
-      if (!/timeline-document-service|Usage:|Options:/i.test(combined)) {
-        throw new Error(`Unexpected clean-env output for ${exePath}:\n${combined.trim()}`);
       }
     }
   }
@@ -228,14 +191,6 @@ export function buildTargetCmakeArgs({
   }
   if (env.CMAKE_TOOLCHAIN_FILE && env.VCPKG_DEFAULT_TRIPLET) {
     configure.push(`-DVCPKG_TARGET_TRIPLET=${env.VCPKG_DEFAULT_TRIPLET}`);
-  }
-  if (env.QT_PREFIX && targetId === "document-service") {
-    const delimiter = platform === "win32" ? ";" : ":";
-    const envPrefixes = env.CMAKE_PREFIX_PATH
-      ? env.CMAKE_PREFIX_PATH.split(delimiter).filter(Boolean)
-      : [];
-    const prefixes = [env.QT_PREFIX, ...envPrefixes].join(";");
-    configure.push(`-DCMAKE_PREFIX_PATH=${prefixes}`);
   }
   if (env.WASMTIME_ROOT && targetId === "graph-runner") {
     configure.push(`-DWASMTIME_ROOT=${env.WASMTIME_ROOT}`);
@@ -425,7 +380,7 @@ export function buildAndStageNativeService({
         runner: (cmd, args, cmdEnv) => runner(cmd, args, { env: cmdEnv ?? env, cwd: repoRoot })
       });
       // 2. Build and copy companion lightweight binaries into the same bundle.
-      const companionIds = ["realtime", "mcp-relay"];
+      const companionIds = ["realtime"];
       const companionResults = companionIds.map(targetId =>
         buildOrLocateTarget({ targetId, prebuiltDir, repoRoot, platform, arch, env, runner })
       );
@@ -492,10 +447,10 @@ export function buildAndStageNativeService({
     }
   }
 
-  // `native-runtime`: build both `nodetool-graph-runner` and `timeline-document-service`
-  // into a fresh sibling temp directory so they share one relocated `lib/` directory,
-  // verify everything before touching an existing `stageDir`, then swap atomically.
-  const subTargets = ["graph-runner", "document-service"];
+  // `native-runtime`: build `nodetool-graph-runner` into a fresh sibling temp
+  // directory with its relocated `lib/` directory, verify everything before
+  // touching an existing `stageDir`, then swap atomically.
+  const subTargets = ["graph-runner"];
   const builtTargets = subTargets.map(targetId =>
     buildOrLocateTarget({ targetId, prebuiltDir, repoRoot, platform, arch, env, runner })
   );

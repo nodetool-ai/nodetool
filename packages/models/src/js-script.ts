@@ -1,4 +1,4 @@
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, sql } from "drizzle-orm";
 import {
   assertValidJsScriptDocument,
   emptyJsScriptDocument,
@@ -12,7 +12,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb } from "./db-runtime.js";
+import { getPortableDb, withTransaction } from "./db-runtime.js";
 import { jsScripts } from "./schema/js-scripts.js";
 import { JsScriptVersion } from "./js-script-version.js";
 import { removeDocumentSharing } from "./document-sharing.js";
@@ -21,7 +21,11 @@ import {
   etagWithoutFileState,
   type DocumentFileFields
 } from "./document-file-binding.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  recordLegacySaveInTx,
+  removeDocumentLiveHistory
+} from "./document-mutations.js";
 import type {
   DocumentFileLocation,
   DocumentFileSync
@@ -52,6 +56,8 @@ export class JsScript extends DBModel {
   declare project_id: string;
   declare name: string;
   declare document: string;
+  /** Monotonic live revision counter incremented on accepted edits. */
+  declare revision: number;
   /** The JS script's file, relative to its project's folder. */
   declare file_path: string | null;
   /**
@@ -71,6 +77,7 @@ export class JsScript extends DBModel {
     this.project_id ??= "default";
     this.name ??= "Untitled script";
     this.document ??= JSON.stringify(emptyJsScriptDocument());
+    this.revision ??= 0;
     this.created_at ??= now;
     this.file_path ??= null;
     this.file_hash ??= null;
@@ -81,8 +88,12 @@ export class JsScript extends DBModel {
 
   override async delete(): Promise<void> {
     await jsScriptFiles.deleting(this, async () => {
-      await super.delete();
-      await DocumentMutations.removeDocument("jsscript", this.id);
+      await withTransaction(async () => {
+        await getPortableDb().delete(jsScripts).where(eq(jsScripts.id, this.id));
+        await DocumentMutations.removeDocument("jsscript", this.id);
+        await removeDocumentLiveHistory("jsscript", this.id);
+      });
+      ModelObserver.notify(this, ModelChangeEvent.DELETED);
       return this;
     });
   }
@@ -245,17 +256,35 @@ export class JsScript extends DBModel {
     if (fields.document !== undefined) {
       assertValidJsScriptDocument(JSON.parse(fields.document) as unknown);
     }
-    const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
-    const rows = await db
-      .update(jsScripts)
-      .set({ ...fields, updated_at: now })
-      .where(
-        and(eq(jsScripts.id, id), eq(jsScripts.updated_at, expectedUpdatedAt))
-      )
-      .returning();
-
-    const row = rows[0];
+    const row = await withTransaction(async () => {
+      const db = getPortableDb();
+      const rows = await db
+        .update(jsScripts)
+        .set({
+          ...fields,
+          revision: sql`${jsScripts.revision} + 1`,
+          updated_at: now
+        })
+        .where(
+          and(eq(jsScripts.id, id), eq(jsScripts.updated_at, expectedUpdatedAt))
+        )
+        .returning();
+      const writtenRow = rows[0];
+      if (!writtenRow) return null;
+      const nextRev = writtenRow.revision ?? 1;
+      await recordLegacySaveInTx({
+        kind: "jsscript",
+        documentId: id,
+        ownerUserId: writtenRow.user_id,
+        projectId: writtenRow.project_id,
+        beforeRevision: Math.max(0, nextRev - 1),
+        nextRevision: nextRev,
+        actorInstance: meta?.writerInstance ?? "",
+        updatedAt: writtenRow.updated_at
+      });
+      return writtenRow;
+    });
     if (!row) return null;
 
     const updated = new JsScript(row);

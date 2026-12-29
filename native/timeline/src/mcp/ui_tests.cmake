@@ -3,7 +3,7 @@
 # nodetool-mcp-relay. It compiles the UI tools alone, so it needs no
 # timeline library and no QML module of the app.
 function(nt_timeline_mcp_ui_tests)
-    if(NOT TARGET nodetool_mcp_local)
+    if(NOT TARGET nodetool_mcp_local OR NOT TARGET nodetool-mcp-relay)
         return()
     endif()
     qt_add_executable(tst_timeline_mcp_ui src/mcp/tests/tst_timeline_mcp_ui.cpp src/mcp/TimelineMcpUi.h src/mcp/TimelineMcpUi.cpp)

@@ -535,6 +535,60 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "`list_*` capability, and what it cannot do is ask which of them " +
       "belong together."
   },
+  "documents.live.applyBatch": {
+    elsewhere:
+      "Interactive live-session batch mutation transport for open editors. " +
+      "Sandboxed runs edit each document kind through its own domain " +
+      "capability rather than raw live-session revision envelopes."
+  },
+  "documents.live.applyOp": {
+    elsewhere:
+      "Interactive live-session single-operation mutation transport for " +
+      "open editors. Sandboxed runs edit each document kind through its " +
+      "own domain capability rather than raw live-session revision ops."
+  },
+  "documents.live.checkpoint": {
+    elsewhere:
+      "Creates a named version snapshot from an interactive live editor " +
+      "session. Sandboxed runs create or update documents through each " +
+      "kind's own domain capability."
+  },
+  "documents.live.commitPatch": {
+    elsewhere:
+      "Commits an optimistic live-session document patch with revision " +
+      "reconciling for open editors. Sandboxed runs edit documents " +
+      "through each kind's own domain capability."
+  },
+  "documents.live.getDeltasSince": {
+    elsewhere:
+      "Incremental revision delta catch-up stream for an open editor " +
+      "session. Sandboxed runs read current document state through each " +
+      "kind's own `get_*` capability."
+  },
+  "documents.live.getSnapshot": {
+    elsewhere:
+      "Authoritative live-session snapshot and undo-history bootstrap " +
+      "for an open editor. Sandboxed runs read documents through each " +
+      "kind's own `get_*` capability."
+  },
+  "documents.live.redo": {
+    elsewhere:
+      "Interactive live-session redo stack step for an open editor. " +
+      "Sandboxed runs apply explicit edits through each document kind's " +
+      "own domain capability."
+  },
+  "documents.live.uiHint": {
+    withheld:
+      "Broadcasts ephemeral collaborative UI hints such as viewport or " +
+      "selection focus between open editor sessions. A sandboxed run has " +
+      "no editor UI session to steer."
+  },
+  "documents.live.undo": {
+    elsewhere:
+      "Interactive live-session undo stack step for an open editor. " +
+      "Sandboxed runs apply explicit edits through each document kind's " +
+      "own domain capability."
+  },
   "documentSharing.accept": {
     withheld:
       "Sharing grants named people and link holders access to a " +

@@ -67,6 +67,14 @@ vi.mock("@nodetool-ai/models", () => ({
   initDb: state.initDb,
   initDaemonDb: state.initDaemonDb,
   closeDb: state.closeDb,
+  isDaemonDb: () => false,
+  ModelObserver: {
+    subscribe: vi.fn(),
+    unsubscribe: vi.fn()
+  },
+  consumeCommittedDaemonTxEvent: () => false,
+  enqueueDaemonTxEvent: () => false,
+  modelChangeToDaemonWriteEvent: () => null,
   getRawDb: () => ({ mockRawDb: true }),
   runGuardedSqliteMigration: state.migrate,
   SQLiteMigrationAdapter: class {

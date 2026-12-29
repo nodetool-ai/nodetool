@@ -52,8 +52,9 @@ const TimelinePlayerBody: React.FC<Omit<TimelinePlayerProps, "active">> = memo(
     const { data: sequence, isLoading, isError } = useTimeline(sequenceId);
 
     // Mirror the fetched sequence into this instance's TimelineStore so the
-    // store-bound PreviewArea renders its content.
-    useLoadTimelineIntoStore(sequence);
+    // store-bound PreviewArea renders its content. Read-only viewers opt out
+    // of live sessions so they never replace an open editor's registration.
+    useLoadTimelineIntoStore(sequence, { live: false });
 
     const unavailable = !isLoading && (isError || !sequence);
 

@@ -181,6 +181,10 @@ const COMMON_EXTERNAL_PACKAGES = [
   // preserves import.meta.url so emscripten-module.wasm resolves next to the
   // package's own JS instead of next to backend/server.mjs.
   "@jitl/quickjs-ng-wasmfile-release-sync",
+  // Qt-free C++20 document cores (N-API platform addon + WASM fallback).
+  // Keeping both external preserves package-relative .node and .wasm loading.
+  "@nodetool-ai/document-cores",
+  "@nodetool-ai/document-cores-wasm",
   // 1Password SDK, lazy-imported for op:// secret references. Its core reads
   // core_bg.wasm from its own __dirname, so it must keep its package layout.
   "@1password/sdk",
@@ -347,7 +351,8 @@ async function packageVersion(pkgDir) {
 }
 
 async function copyDir(src, dest) {
-  await fsp.cp(src, dest, {
+  const realSrc = await fsp.realpath(src);
+  await fsp.cp(realSrc, dest, {
     recursive: true,
     force: true,
     preserveTimestamps: true,
@@ -1083,6 +1088,43 @@ async function buildSearchIndexerBundle() {
   console.log("  Wrote search-indexer.mjs");
 }
 
+const MCP_STDIO_ENTRY_POINT = path.join(
+  ROOT_DIR,
+  "packages/cli-mcp/dist/nodetool.js"
+);
+
+/**
+ * Bundle the standalone stdio MCP server entry (`mcp-stdio.mjs`) next to
+ * `server.mjs` so desktop installs without a global `nodetool-mcp` or `npx`
+ * on `PATH` have a working bundled stdio launcher (`ASTRA-DOC-BE-29`).
+ */
+async function buildMcpStdioBundle() {
+  if (!fs.existsSync(MCP_STDIO_ENTRY_POINT)) {
+    console.warn(
+      `  Warning: MCP CLI entry not found, skipping mcp-stdio.mjs: ${MCP_STDIO_ENTRY_POINT}`
+    );
+    return;
+  }
+  console.log("\nBundling stdio MCP entry (mcp-stdio.mjs)...");
+  await esbuild.build({
+    ...backendServerBuildOptions,
+    entryPoints: [MCP_STDIO_ENTRY_POINT],
+    outfile: path.join(BUNDLE_DIR, "mcp-stdio.mjs"),
+    external: ESBUILD_EXTERNAL_PACKAGES,
+    define: {
+      __NODETOOL_VERSION__: JSON.stringify(await readBackendVersion()),
+    },
+    banner: {
+      js: [
+        'import { createRequire as __ntCreateRequire } from "node:module";',
+        "const require = __ntCreateRequire(import.meta.url);",
+      ].join("\n"),
+    },
+    logLevel: "warning",
+  });
+  console.log("  Wrote mcp-stdio.mjs");
+}
+
 // The child must remain a separate executable beside the flattened server.
 async function buildPreviewRenderChildBundle() {
   await esbuild.build({
@@ -1565,6 +1607,7 @@ async function main() {
   await buildNativeHostBundle();
   await buildPreviewRenderChildBundle();
   await buildSearchIndexerBundle();
+  await buildMcpStdioBundle();
 
   // --- Migration runner entry (opt-in) ---
   if (OPTIONS.withMigrate) {

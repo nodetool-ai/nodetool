@@ -24,11 +24,13 @@ import {
   MCP_CLIENT_IDS,
   MCP_CLIENT_LABELS,
   describeLaunch,
+  findBundledDesktopMcpLaunch,
   hasNodetoolCli,
   isMcpClientPresent,
   mcpClientConfigPath,
   readMcpClientEntry,
   removeMcpClientEntry,
+  removeStaleMcpClientEntries,
   stdioLaunch,
   writeMcpClientEntry,
   type McpLaunch
@@ -66,6 +68,8 @@ function requireNonProduction(): void {
 function defaultLaunch(url: string | undefined): McpLaunch {
   if (url) return { transport: "http", url };
   if (hasNodetoolCli()) return stdioLaunch({ npx: false });
+  const bundled = findBundledDesktopMcpLaunch();
+  if (bundled) return bundled;
   return { transport: "http", url: getLocalMcpServerUrl() };
 }
 
@@ -122,6 +126,7 @@ export const mcpConfigRouter = router({
       const results: InstallResult[] = targets.map((t) => {
         try {
           const configPath = writeMcpClientEntry(t, launch, homedir());
+          removeStaleMcpClientEntries(t, homedir());
           return {
             target: t,
             label: MCP_CLIENT_LABELS[t],

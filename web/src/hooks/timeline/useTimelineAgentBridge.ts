@@ -113,6 +113,7 @@ import {
 } from "../../stores/lastModelStore";
 import { useTimelinePlaybackStoreApi } from "../../stores/timeline/TimelinePlaybackStore";
 import {
+  getTimelineHistoryState,
   timelineTemporalOf,
   useTimelineStoreApi
 } from "../../stores/timeline/TimelineStore";
@@ -1292,23 +1293,38 @@ export const useTimelineAgentBridge = (
       async undo({ steps, redo }) {
         // Wait for queued agent edits, so an undo never lands between them.
         await pending.catch(() => undefined);
-        const before = timelineTemporalOf(doc);
-        const available = redo
-          ? before.futureStates.length
-          : before.pastStates.length;
+        const before = getTimelineHistoryState(doc);
+        const available = redo ? before.redoDepth : before.undoDepth;
         const applied = Math.min(steps, available);
         if (applied > 0) {
-          if (redo) {
-            before.redo(applied);
+          const live = doc.getState().liveSession;
+          const isLive =
+            live !== null &&
+            !live.isDisposed() &&
+            doc.getState().sequenceId !== null &&
+            live.sequenceId === doc.getState().sequenceId;
+          if (isLive) {
+            for (let i = 0; i < applied; i += 1) {
+              if (redo) {
+                doc.getState().redo();
+              } else {
+                doc.getState().undo();
+              }
+            }
           } else {
-            before.undo(applied);
+            const temporal = timelineTemporalOf(doc);
+            if (redo) {
+              temporal.redo(applied);
+            } else {
+              temporal.undo(applied);
+            }
           }
         }
-        const after = timelineTemporalOf(doc);
+        const after = getTimelineHistoryState(doc);
         return {
           applied,
-          undoAvailable: after.pastStates.length,
-          redoAvailable: after.futureStates.length
+          undoAvailable: after.undoDepth,
+          redoAvailable: after.redoDepth
         };
       },
       getSnapshot(): TimelineSnapshot {

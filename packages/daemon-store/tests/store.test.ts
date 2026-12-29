@@ -5772,6 +5772,99 @@ describe("Wave-3 T6 generic rows.* & Task 4 port methods", () => {
     expect(decoded.document.sketch.layers[1]?.data).toBe(jpegUrl);
     expect(decoded.document.sketch.layers[2]?.data).toBe(webpUrl);
   });
+
+  it("ASTRA-DOC-BE-16: sketch-ora clears blobRef on decode and prefers edited inline pixels over stale blobRef on encode", async () => {
+    const oldPng = Uint8Array.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x01, 0xaa, 0xbb, 0xcc, 0xdd
+    ]);
+    const newPng = Uint8Array.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x01, 0x11, 0x22, 0x33, 0x44
+    ]);
+    const digestHex = async (bytes: Uint8Array): Promise<string> => {
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      const digest = await globalThis.crypto.subtle.digest("SHA-256", copy);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    };
+    const oldSha = await digestHex(oldPng);
+    const newSha = await digestHex(newPng);
+    const oldRef = `ntlayer:${oldSha}`;
+    const newDataUrl = `data:image/png;base64,${Buffer.from(newPng).toString("base64")}`;
+
+    const readLayerBlob = async (sha: string): Promise<Uint8Array | null> =>
+      sha === oldSha ? oldPng : null;
+
+    // 1. Encode a blob-backed layer and decode it: blobRef sidecar must be cleared.
+    const initialDoc = {
+      format: "nodetool.sketch",
+      version: 1,
+      id: "sk-be16",
+      width: 64,
+      height: 64,
+      background_color: "#ffffff",
+      document: {
+        sketch: {
+          layers: [{ id: "layer-1", name: "Base", type: "raster", blobRef: oldRef, data: oldRef }]
+        }
+      }
+    };
+    const ora1 = await encodeSketchOra(JSON.stringify(initialDoc), { readLayerBlob });
+    const decoded1 = JSON.parse(await decodeSketchOra(ora1)) as {
+      document: { sketch: { layers: Array<Record<string, unknown>> } };
+    };
+    expect(decoded1.document.sketch.layers[0]?.data).toBe(
+      `data:image/png;base64,${Buffer.from(oldPng).toString("base64")}`
+    );
+    expect(decoded1.document.sketch.layers[0]).not.toHaveProperty("blobRef");
+
+    // 2. Even if an obsolete blobRef remains alongside newly edited inline pixels,
+    //    encode must prefer the inline pixels and recompute blobRef.
+    const staleSidecarDoc = {
+      ...initialDoc,
+      document: {
+        sketch: {
+          layers: [
+            {
+              id: "layer-1",
+              name: "Base",
+              type: "raster",
+              blobRef: oldRef,
+              data: newDataUrl
+            }
+          ]
+        }
+      }
+    };
+    const ora2 = await encodeSketchOra(JSON.stringify(staleSidecarDoc), { readLayerBlob });
+    const decoded2 = JSON.parse(await decodeSketchOra(ora2)) as {
+      document: { sketch: { layers: Array<Record<string, unknown>> } };
+    };
+    expect(decoded2.document.sketch.layers[0]?.data).toBe(newDataUrl);
+    expect(decoded2.document.sketch.layers[0]).not.toHaveProperty("blobRef");
+
+    // Check stored nodetool/sketch.json inside ora2 carries the recomputed blobRef.
+    const view2 = new DataView(ora2.buffer, ora2.byteOffset, ora2.byteLength);
+    const entries2 = new Map<string, Uint8Array>();
+    let off2 = 0;
+    while (off2 + 30 <= ora2.byteLength && view2.getUint32(off2, true) === 0x04034b50) {
+      const compSize = view2.getUint32(off2 + 18, true);
+      const nameLen = view2.getUint16(off2 + 26, true);
+      const extraLen = view2.getUint16(off2 + 28, true);
+      const name = new TextDecoder().decode(ora2.subarray(off2 + 30, off2 + 30 + nameLen));
+      const dataStart = off2 + 30 + nameLen + extraLen;
+      entries2.set(name, ora2.subarray(dataStart, dataStart + compSize));
+      off2 = dataStart + compSize;
+    }
+    const storedJson2 = JSON.parse(
+      new TextDecoder().decode(entries2.get("nodetool/sketch.json"))
+    ) as { document: { sketch: { layers: Array<Record<string, unknown>> } } };
+    expect(storedJson2.document.sketch.layers[0]?.blobRef).toBe(`ntlayer:${newSha}`);
+    expect(entries2.get("data/layer-1.png")).toEqual(newPng);
+  });
 });
 
 describe("regression tests for wire queries, nextIsoAfter, and run trace parents", () => {

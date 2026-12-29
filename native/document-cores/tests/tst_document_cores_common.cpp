@@ -1,0 +1,509 @@
+#include "common/c_abi.h"
+#include "common/id_seed.h"
+#include "common/patch_engine.h"
+#include "common/save_json.h"
+#include "common/smoke_core.h"
+
+#include <climits>
+#include <clocale>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+using nodetool::document_cores::SmokeDocumentCore;
+using nodetool::document_cores::UniqueNtDocHandle;
+using nodetool::document_cores::makeNtDocHandle;
+using nodetool::document_cores::mintDeterministicId;
+using nodetool::document_cores::sha256Hex;
+namespace patch = nodetool::document_cores::patch;
+namespace savejson = nodetool::document_cores::savejson;
+
+struct TestContext {
+    int failures = 0;
+
+    void expectEq(std::string_view label, std::string_view actual, std::string_view expected) {
+        if (actual != expected) {
+            std::cerr << "FAIL [" << label << "]: expected \"" << expected
+                      << "\", got \"" << actual << "\"\n";
+            ++failures;
+        }
+    }
+
+    void expectTrue(std::string_view label, bool cond) {
+        if (!cond) {
+            std::cerr << "FAIL [" << label << "]: condition was false\n";
+            ++failures;
+        }
+    }
+};
+
+void testJsNumberVectors(TestContext& ctx, std::string_view localeLabel) {
+    struct Vector {
+        const char* name;
+        double value;
+        const char* expected;
+    };
+    const std::vector<Vector> vectors = {
+        {"+0.0", 0.0, "0"},
+        {"-0.0", -0.0, "0"},
+        {"NaN", std::numeric_limits<double>::quiet_NaN(), "null"},
+        {"+Inf", std::numeric_limits<double>::infinity(), "null"},
+        {"-Inf", -std::numeric_limits<double>::infinity(), "null"},
+        {"1", 1.0, "1"},
+        {"-1", -1.0, "-1"},
+        {"0.1", 0.1, "0.1"},
+        {"0.2", 0.2, "0.2"},
+        {"0.3", 0.3, "0.3"},
+        {"0.1+0.2", 0.1 + 0.2, "0.30000000000000004"},
+        {"midpoint 1.5", 1.5, "1.5"},
+        {"midpoint 2.5", 2.5, "2.5"},
+        {"midpoint 1e23", 1e23, "1e+23"},
+        {"midpoint 1.25e23", 1.25e23, "1.25e+23"},
+        {"subnormal MIN_VALUE", 5e-324, "5e-324"},
+        {"subnormal 1e-323", 1e-323, "1e-323"},
+        {"subnormal 1.5e-323", 1.5e-323, "1.5e-323"},
+        {"subnormal max", 2.2250738585072009e-308, "2.225073858507201e-308"},
+        {"normal min", 2.2250738585072014e-308, "2.2250738585072014e-308"},
+        {"normal max", 1.7976931348623157e+308, "1.7976931348623157e+308"},
+        {"1e-6", 1e-6, "0.000001"},
+        {"9.999999999999997e-7", 9.999999999999997e-7, "9.999999999999997e-7"},
+        {"1e-7", 1e-7, "1e-7"},
+        {"1e20", 1e20, "100000000000000000000"},
+        {"9.999999999999999e20", 9.999999999999999e20, "999999999999999900000"},
+        {"1e21", 1e21, "1e+21"},
+        {"-1e21", -1e21, "-1e+21"},
+        {"MAX_SAFE_INTEGER", 9007199254740991.0, "9007199254740991"},
+        {"MAX_SAFE_INTEGER+1", 9007199254740992.0, "9007199254740992"},
+        {"1+eps", 1.0000000000000002, "1.0000000000000002"},
+        {"pi", 3.141592653589793, "3.141592653589793"},
+        {"-0.000001", -1e-6, "-0.000001"},
+        {"-1e-7", -1e-7, "-1e-7"},
+    };
+    for (const auto& v : vectors) {
+        const std::string label = std::string(localeLabel) + "/" + v.name;
+        ctx.expectEq(label, savejson::jsNumber(v.value), v.expected);
+    }
+}
+
+void testLocaleIndependence(TestContext& ctx) {
+    // Save current locale and exercise a comma-decimal locale when installed.
+    const char* prevLocale = std::setlocale(LC_NUMERIC, nullptr);
+    const std::string savedLocale = prevLocale != nullptr ? prevLocale : "C";
+
+    testJsNumberVectors(ctx, "C");
+
+    const std::vector<const char*> commaLocales = {
+        "de_DE.UTF-8",
+        "de_DE.utf8",
+        "fr_FR.UTF-8",
+        "fr_FR.utf8",
+        "de_DE",
+    };
+    const char* activated = nullptr;
+    for (const char* loc : commaLocales) {
+        if (std::setlocale(LC_NUMERIC, loc) != nullptr) {
+            activated = loc;
+            break;
+        }
+    }
+    ctx.expectTrue("comma-decimal locale available", activated != nullptr);
+    if (activated != nullptr) {
+        testJsNumberVectors(ctx, activated);
+
+        // Also test stringify with floats under comma-decimal locale.
+        const auto parsed = savejson::Ordered::parse(
+            R"({"b":1.5,"2":"two","0":"zero","10":"ten","a":1e-6,"c":1e21,"d":9007199254740991})");
+        const std::string compact = savejson::stringify(parsed, 0);
+        ctx.expectEq(
+            "stringify under comma locale",
+            compact,
+            R"({"0":"zero","2":"two","10":"ten","b":1.5,"a":0.000001,"c":1e+21,"d":9007199254740991})");
+    }
+
+    (void)std::setlocale(LC_NUMERIC, savedLocale.c_str());
+}
+
+void testSha256AndIdSeed(TestContext& ctx) {
+    // NIST FIPS 180-4 golden vectors.
+    ctx.expectEq(
+        "sha256 empty",
+        sha256Hex(""),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    ctx.expectEq(
+        "sha256 abc",
+        sha256Hex("abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    ctx.expectEq(
+        "sha256 448-bit boundary",
+        sha256Hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+
+    // Deterministic idSeed golden vectors:
+    // SHA-256("0123456789abcdef0123456789abcdef:0:0")[0..32)
+    const std::string seed = "0123456789abcdef0123456789abcdef";
+    const std::string full00 = sha256Hex(seed + ":0:0");
+    const std::string id00 = mintDeterministicId(seed, 0, 0);
+    ctx.expectEq("mintDeterministicId len", std::to_string(id00.size()), "32");
+    ctx.expectEq("mintDeterministicId matches sha256 prefix", id00, full00.substr(0, 32));
+
+    const std::string id01 = mintDeterministicId(seed, 0, 1);
+    const std::string id10 = mintDeterministicId(seed, 1, 0);
+    ctx.expectTrue("distinct mintOrdinal produces distinct id", id00 != id01);
+    ctx.expectTrue("distinct batchOpIndex produces distinct id", id00 != id10);
+    ctx.expectEq("id01 matches sha256 prefix", id01, sha256Hex(seed + ":0:1").substr(0, 32));
+    ctx.expectEq("id10 matches sha256 prefix", id10, sha256Hex(seed + ":1:0").substr(0, 32));
+}
+
+void testCAbiExceptionTrappingAndDispose(TestContext& ctx) {
+    UniqueNtDocHandle handle = makeNtDocHandle();
+    ctx.expectTrue("makeNtDocHandle non-null", handle != nullptr);
+    ctx.expectTrue("initial not disposed", nt_doc_is_disposed(handle.get()) == 0);
+
+    const std::string seed = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    // Apply normal op.
+    const std::string addOp = R"({"type":"addItem","label":"alpha","weight":1.5})";
+    const nt_doc_status_t addStatus = nt_doc_smoke_apply_op(
+        handle.get(), addOp.data(), addOp.size(), seed.data(), seed.size(), 0);
+    ctx.expectTrue("addItem ok", addStatus == NT_DOC_OK);
+    const std::string_view addOut(nt_doc_last_output_ptr(handle.get()), nt_doc_last_output_len(handle.get()));
+    const auto addParsed = savejson::Ordered::parse(addOut);
+    ctx.expectTrue("addItem envelope ok", addParsed["ok"].get<bool>());
+    ctx.expectEq("addItem revision", std::to_string(addParsed["revision"].get<int>()), "1");
+    ctx.expectEq("addItem minted id", addParsed["idMap"]["item"].get<std::string>(), mintDeterministicId(seed, 0, 0));
+
+    // Trap std::bad_alloc.
+    const std::string oomOp = R"({"type":"triggerError","mode":"bad_alloc"})";
+    const nt_doc_status_t oomStatus = nt_doc_smoke_apply_op(
+        handle.get(), oomOp.data(), oomOp.size(), seed.data(), seed.size(), 1);
+    ctx.expectTrue("bad_alloc trapped as OOM", oomStatus == NT_DOC_ERR_OUT_OF_MEMORY);
+    const auto oomParsed = savejson::Ordered::parse(
+        std::string_view(nt_doc_last_output_ptr(handle.get()), nt_doc_last_output_len(handle.get())));
+    ctx.expectTrue("bad_alloc ok=false", !oomParsed["ok"].get<bool>());
+    ctx.expectEq("bad_alloc code", oomParsed["error"]["code"].get<std::string>(), "out_of_memory");
+
+    // Trap std::runtime_error.
+    const std::string rtOp = R"({"type":"triggerError","mode":"runtime_error"})";
+    const nt_doc_status_t rtStatus = nt_doc_smoke_apply_op(
+        handle.get(), rtOp.data(), rtOp.size(), seed.data(), seed.size(), 2);
+    ctx.expectTrue("runtime_error trapped as internal", rtStatus == NT_DOC_ERR_INTERNAL);
+    const auto rtParsed = savejson::Ordered::parse(
+        std::string_view(nt_doc_last_output_ptr(handle.get()), nt_doc_last_output_len(handle.get())));
+    ctx.expectEq("runtime_error code", rtParsed["error"]["code"].get<std::string>(), "internal_error");
+
+    // Trap unknown non-std::exception.
+    const std::string unkOp = R"({"type":"triggerError","mode":"unknown"})";
+    const nt_doc_status_t unkStatus = nt_doc_smoke_apply_op(
+        handle.get(), unkOp.data(), unkOp.size(), seed.data(), seed.size(), 3);
+    ctx.expectTrue("unknown exception trapped", unkStatus == NT_DOC_ERR_UNKNOWN);
+    const auto unkParsed = savejson::Ordered::parse(
+        std::string_view(nt_doc_last_output_ptr(handle.get()), nt_doc_last_output_len(handle.get())));
+    ctx.expectEq("unknown code", unkParsed["error"]["code"].get<std::string>(), "unknown_error");
+
+    // Handle remains valid and state untouched after trapped exceptions.
+    const nt_doc_status_t snapStatus = nt_doc_smoke_get_snapshot(handle.get(), 0);
+    ctx.expectTrue("snapshot still works after trapped errors", snapStatus == NT_DOC_OK);
+    const auto snapParsed = savejson::Ordered::parse(
+        std::string_view(nt_doc_last_output_ptr(handle.get()), nt_doc_last_output_len(handle.get())));
+    ctx.expectEq("revision preserved after errors", std::to_string(snapParsed["revision"].get<int>()), "1");
+
+    // Idempotent nt_doc_dispose.
+    nt_doc_dispose(handle.get());
+    nt_doc_dispose(handle.get());
+    nt_doc_dispose(nullptr);
+    ctx.expectTrue("disposed flag set", nt_doc_is_disposed(handle.get()) == 1);
+
+    const nt_doc_status_t postDispose = nt_doc_smoke_get_snapshot(handle.get(), 0);
+    ctx.expectTrue("post-dispose returns NT_DOC_ERR_DISPOSED", postDispose == NT_DOC_ERR_DISPOSED);
+    const auto disposedParsed = savejson::Ordered::parse(
+        std::string_view(nt_doc_last_output_ptr(handle.get()), nt_doc_last_output_len(handle.get())));
+    ctx.expectEq("post-dispose code", disposedParsed["error"]["code"].get<std::string>(), "handle_disposed");
+
+    // Explicit destroy on nullptr is safe; UniqueNtDocHandle destroys `handle` on scope exit.
+    nt_doc_destroy(nullptr);
+}
+
+void testJsonDepthAndIterativeStringify(TestContext& ctx) {
+    // CPP-7: exact depth boundary at kMaxJsonDepth (128).
+    const std::string ok128 = std::string(savejson::kMaxJsonDepth, '[') + "1" +
+                              std::string(savejson::kMaxJsonDepth, ']');
+    savejson::Ordered parsedOk;
+    std::string err;
+    ctx.expectTrue("parseStrict accepts depth 128", savejson::parseStrict(ok128, parsedOk, err));
+    ctx.expectTrue("checkDepth accepts depth 128", savejson::checkDepth(parsedOk, savejson::kMaxJsonDepth));
+    ctx.expectTrue("checkDepth rejects depth 128 with limit 127", !savejson::checkDepth(parsedOk, savejson::kMaxJsonDepth - 1U));
+
+    const std::string tooDeep129 = std::string(savejson::kMaxJsonDepth + 1U, '[') + "1" +
+                                   std::string(savejson::kMaxJsonDepth + 1U, ']');
+    savejson::Ordered parsedBad;
+    ctx.expectTrue("parseStrict rejects depth 129", !savejson::parseStrict(tooDeep129, parsedBad, err));
+    ctx.expectTrue("parseStrict depth error non-empty", !err.empty());
+
+    const std::string veryDeep = std::string(2048U, '[') + std::string(2048U, ']');
+    ctx.expectTrue("parseStrict rejects depth 2048", !savejson::parseStrict(veryDeep, parsedBad, err));
+
+    // Programmatically constructed deep array (> 256) serializes iteratively without stack overflow.
+    savejson::Ordered deep = 42;
+    for (int i = 0; i < 300; ++i) {
+        savejson::Ordered wrap = savejson::Ordered::array();
+        wrap.push_back(std::move(deep));
+        deep = std::move(wrap);
+    }
+    ctx.expectTrue("checkDepth rejects programmatic depth 300", !savejson::checkDepth(deep));
+    const std::string serialized = savejson::stringify(deep, 0);
+    ctx.expectEq("iterative stringify deep array", serialized, std::string(300U, '[') + "42" + std::string(300U, ']'));
+
+    // Patch that pushes depth past kMaxJsonDepth must be rejected.
+    savejson::Ordered nested = 1;
+    for (std::size_t i = 0; i < savejson::kMaxJsonDepth; ++i) {
+        savejson::Ordered wrap = savejson::Ordered::array();
+        wrap.push_back(std::move(nested));
+        nested = std::move(wrap);
+    }
+    savejson::Ordered rootObj = savejson::Ordered::object();
+    rootObj["x"] = 0;
+    savejson::Ordered deepPatch = savejson::Ordered::parse(R"([{"op":"replace","path":"/x","value":null}])");
+    deepPatch[0]["value"] = std::move(nested);
+    const auto patchRes = patch::applyJsonPatch(rootObj, deepPatch);
+    ctx.expectTrue("patch exceeding kMaxJsonDepth rejected", !patchRes.ok);
+    ctx.expectEq("patch depth error code", patchRes.errorCode, "max_depth_exceeded");
+}
+
+void testUtf8ValidationAndIndentClamp(TestContext& ctx) {
+    // CPP-9: UTF-8 validation and sanitization.
+    ctx.expectTrue("valid ASCII", savejson::isValidUtf8("hello"));
+    ctx.expectTrue("valid multi-byte UTF-8", savejson::isValidUtf8("caf\xC3\xA9 \xE2\x82\xAC \xF0\x9F\x98\x80"));
+    ctx.expectTrue("rejects lone 0xFF", !savejson::isValidUtf8(std::string_view("\xFF", 1U)));
+    ctx.expectTrue("rejects unpaired surrogate ED A0 80", !savejson::isValidUtf8(std::string_view("\xED\xA0\x80", 3U)));
+    ctx.expectTrue("rejects overlong 2-byte", !savejson::isValidUtf8(std::string_view("\xC0\xAF", 2U)));
+    ctx.expectTrue("rejects truncated 3-byte", !savejson::isValidUtf8(std::string_view("\xE2\x82", 2U)));
+    ctx.expectTrue("rejects code point > U+10FFFF", !savejson::isValidUtf8(std::string_view("\xF4\x90\x80\x80", 4U)));
+
+    const std::string sanitized = savejson::sanitizeUtf8(std::string_view("a\xFF" "b", 3U));
+    ctx.expectEq("sanitizeUtf8 replaces invalid byte with U+FFFD", sanitized, "a\xEF\xBF\xBD" "b");
+    ctx.expectTrue("sanitized string is valid UTF-8", savejson::isValidUtf8(sanitized));
+
+    // appendEscaped via stringify replaces invalid UTF-8 bytes in string values and keys.
+    savejson::Ordered badStrObj = savejson::Ordered::object();
+    badStrObj[std::string("k\xFF", 2U)] = std::string("v\xED\xA0\x80", 4U);
+    const std::string badOut = savejson::stringify(badStrObj, 0);
+    ctx.expectTrue("stringify output is valid UTF-8", savejson::isValidUtf8(badOut));
+    ctx.expectEq(
+        "stringify replaces invalid UTF-8 sequences with U+FFFD",
+        badOut,
+        "{\"k\xEF\xBF\xBD\":\"v\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\"}");
+
+    // C ABI error envelope sanitizes invalid UTF-8 bytes.
+    UniqueNtDocHandle handle = makeNtDocHandle();
+    const std::string badInput = std::string("{\xFF}", 3U);
+    const nt_doc_status_t status = nt_doc_smoke_init(handle.get(), badInput.data(), badInput.size());
+    ctx.expectTrue("invalid UTF-8 init rejected", status == NT_DOC_ERR_INVALID_ARGUMENT);
+    const std::string_view envOut(nt_doc_last_output_ptr(handle.get()), nt_doc_last_output_len(handle.get()));
+    ctx.expectTrue("C ABI error envelope is valid UTF-8", savejson::isValidUtf8(envOut));
+
+    // CPP-162: indent clamped to [0, 10].
+    const auto obj = savejson::Ordered::parse(R"({"a":1})");
+    ctx.expectEq("indent 12 clamped to 10", savejson::stringify(obj, 12), "{\n          \"a\": 1\n}");
+    ctx.expectEq("negative indent clamped to 0", savejson::stringify(obj, -3), R"({"a":1})");
+}
+
+void testSmokeRevisionSyncAndBounds(TestContext& ctx) {
+    // CPP-12: embedded revision synchronized across snapshot reload.
+    SmokeDocumentCore core;
+    const auto initRes = core.init(R"({"kind":"smoke","revision":5,"items":{},"meta":{}})");
+    ctx.expectTrue("init revision 5 ok", initRes.ok);
+    ctx.expectEq("init revision is 5", std::to_string(initRes.revision), "5");
+
+    const auto op1 = core.applyOp(R"({"type":"setMeta","key":"name","value":"hello"})", "seed", 0);
+    ctx.expectTrue("op1 ok", op1.ok);
+    ctx.expectEq("op1 revision is 6", std::to_string(op1.revision), "6");
+    ctx.expectTrue("delta excludes revision", !op1.delta.contains("revision"));
+    const std::string snap1 = core.getSnapshot(0);
+    const auto snap1Obj = savejson::Ordered::parse(snap1);
+    ctx.expectEq("snapshot embedded revision is 6", std::to_string(snap1Obj["revision"].get<std::int64_t>()), "6");
+
+    SmokeDocumentCore reloaded;
+    const auto reinit = reloaded.init(snap1);
+    ctx.expectTrue("reinit ok", reinit.ok);
+    ctx.expectEq("reinit revision is 6", std::to_string(reinit.revision), "6");
+    const auto op2 = reloaded.applyOp(R"({"type":"setMeta","key":"name","value":"world"})", "seed", 1);
+    ctx.expectTrue("op2 ok", op2.ok);
+    ctx.expectEq("op2 revision is 7", std::to_string(op2.revision), "7");
+
+    // Reject negative revision and out-of-range revisions.
+    const auto negRev = core.init(R"({"revision":-1})");
+    ctx.expectTrue("negative revision rejected", !negRev.ok);
+    ctx.expectEq("negative revision code", negRev.errorCode, "invalid_revision");
+
+    const auto int64MaxRev = core.init(R"({"revision":9223372036854775807})");
+    ctx.expectTrue("INT64_MAX revision rejected", !int64MaxRev.ok);
+    ctx.expectEq("INT64_MAX revision code", int64MaxRev.errorCode, "invalid_revision");
+
+    const auto maxSafePlus1 = core.init(R"({"revision":9007199254740992})");
+    ctx.expectTrue("MAX_SAFE_INTEGER+1 revision rejected", !maxSafePlus1.ok);
+
+    // At MAX_SAFE_INTEGER, applyOp rejects overflow without mutating revision or doc.
+    const auto atMax = core.init(R"({"revision":9007199254740991})");
+    ctx.expectTrue("MAX_SAFE_INTEGER accepted", atMax.ok);
+    const auto overflowOp = core.applyOp(R"({"type":"setMeta","key":"k","value":1})", "seed", 0);
+    ctx.expectTrue("overflow op rejected", !overflowOp.ok);
+    ctx.expectEq("overflow error code", overflowOp.errorCode, "revision_overflow");
+    ctx.expectEq("revision unchanged on overflow", std::to_string(core.revision()), "9007199254740991");
+}
+
+void testJsonPatchFixes(TestContext& ctx) {
+    // CPP-88: reject embedded raw NUL while preserving valid \u0000.
+    const auto doc = savejson::Ordered::parse(R"({"a":1,"b":2})");
+    std::string trailingNul = R"([{"op":"add","path":"/c","value":3}])";
+    trailingNul.push_back('\0');
+    trailingNul.append("bad");
+    const auto nulRes = patch::applyStoredJsonPatchPayload(doc, trailingNul);
+    ctx.expectTrue("stored JSON patch rejects trailing raw NUL", !nulRes.ok);
+    ctx.expectEq("raw NUL error code", nulRes.errorCode, "invalid_json");
+
+    const std::string escapedNul = R"([{"op":"add","path":"/z","value":"x\u0000y"}])";
+    const auto escRes = patch::applyStoredJsonPatchPayload(doc, escapedNul);
+    ctx.expectTrue("stored JSON patch accepts escaped \\u0000", escRes.ok);
+    const std::string zVal = escRes.document["z"].get<std::string>();
+    ctx.expectTrue("escaped \\u0000 preserved", zVal.size() == 3U && zVal[0] == 'x' && zVal[1] == '\0' && zVal[2] == 'y');
+
+    // CPP-89: order-independent object equality in RFC 6902 `test`, array order preserved.
+    const auto testEqOps = savejson::Ordered::parse(
+        R"([{"op":"test","path":"","value":{"b":2,"a":1}}])");
+    const auto testEqRes = patch::applyJsonPatch(doc, testEqOps);
+    ctx.expectTrue("RFC 6902 test ignores object key order", testEqRes.ok);
+
+    const auto arrDoc = savejson::Ordered::parse(R"({"arr":[1,2]})");
+    const auto testArrNeq = savejson::Ordered::parse(
+        R"([{"op":"test","path":"/arr","value":[2,1]}])");
+    const auto testArrRes = patch::applyJsonPatch(arrDoc, testArrNeq);
+    ctx.expectTrue("RFC 6902 test preserves array order", !testArrRes.ok);
+    ctx.expectEq("array order mismatch code", testArrRes.errorCode, "test_failed");
+
+    const auto numDoc = savejson::Ordered::parse(R"({"n":1})");
+    const auto testNumEq = savejson::Ordered::parse(R"([{"op":"test","path":"/n","value":1.0}])");
+    ctx.expectTrue("jsonSemanticEqual treats 1 == 1.0", patch::applyJsonPatch(numDoc, testNumEq).ok);
+
+    // CPP-90: remove inverse restores exact key order; computeJsonPatch detects order-only changes.
+    const auto removeA = savejson::Ordered::parse(R"([{"op":"remove","path":"/a"}])");
+    const auto remRes = patch::applyJsonPatch(doc, removeA);
+    ctx.expectTrue("remove /a ok", remRes.ok);
+    const auto undoRem = patch::applyJsonPatch(remRes.document, remRes.inversePatch);
+    ctx.expectTrue("undo remove /a ok", undoRem.ok);
+    ctx.expectEq("undo remove /a restores exact key order", savejson::stringify(undoRem.document, 0), R"({"a":1,"b":2})");
+
+    const auto removeB = savejson::Ordered::parse(R"([{"op":"remove","path":"/b"}])");
+    const auto remBRes = patch::applyJsonPatch(doc, removeB);
+    ctx.expectTrue("remove last key /b ok", remBRes.ok);
+    ctx.expectEq("remove last key uses compact add inverse", remBRes.inversePatch[0]["op"].get<std::string>(), "add");
+    const auto undoRemB = patch::applyJsonPatch(remBRes.document, remBRes.inversePatch);
+    ctx.expectEq("undo remove /b restores exact key order", savejson::stringify(undoRemB.document, 0), R"({"a":1,"b":2})");
+
+    const auto reordered = savejson::Ordered::parse(R"({"b":2,"a":1})");
+    const auto orderPatch = patch::computeJsonPatch(doc, reordered);
+    ctx.expectTrue("computeJsonPatch emits patch for order-only diff", !orderPatch.empty());
+    const auto appliedOrder = patch::applyJsonPatch(doc, orderPatch);
+    ctx.expectTrue("order-only patch applies ok", appliedOrder.ok && appliedOrder.changed);
+    ctx.expectEq("order-only patch matches target bytes", savejson::stringify(appliedOrder.document, 0), R"({"b":2,"a":1})");
+
+    const auto prependKey = savejson::Ordered::parse(R"({"z":0,"a":1,"b":2})");
+    const auto prependPatch = patch::computeJsonPatch(doc, prependKey);
+    const auto appliedPrepend = patch::applyJsonPatch(doc, prependPatch);
+    ctx.expectTrue("prepend-key patch applies ok", appliedPrepend.ok);
+    ctx.expectEq("prepend-key patch matches target bytes", savejson::stringify(appliedPrepend.document, 0), R"({"z":0,"a":1,"b":2})");
+}
+
+void testUnifiedDiffAndLineSpliceFixes(TestContext& ctx) {
+    // CPP-52: reject inconsistent destination coordinates in both apply and invert.
+    const std::string badCoordDiff = "@@ -1 +99 @@\n-a\n+b\n";
+    const auto badCoordRes = patch::applyUnifiedDiff("a\n", badCoordDiff);
+    ctx.expectTrue("applyUnifiedDiff rejects @@ -1 +99 @@", !badCoordRes.ok);
+    ctx.expectTrue("invertUnifiedDiff rejects @@ -1 +99 @@", !patch::invertUnifiedDiff(badCoordDiff).has_value());
+    ctx.expectTrue("invertUnifiedDiff rejects @@ -0,1 +1,1 @@", !patch::invertUnifiedDiff("@@ -0,1 +1,1 @@\n-a\n+b\n").has_value());
+
+    const std::string badSecondHunk = "@@ -1,1 +1,1 @@\n-a\n+x\n@@ -3,1 +5,1 @@\n-c\n+y\n";
+    ctx.expectTrue("invertUnifiedDiff rejects inconsistent multi-hunk gap", !patch::invertUnifiedDiff(badSecondHunk).has_value());
+
+    // Valid zero-count hunk round-trips forward and inverse.
+    const std::string insDiff = patch::computeUnifiedDiff("a\n", "a\nb\n", 0);
+    const auto fwdIns = patch::applyUnifiedDiff("a\n", insDiff);
+    ctx.expectTrue("zero-count insert forward ok", fwdIns.ok);
+    ctx.expectEq("zero-count insert text", fwdIns.text, "a\nb\n");
+    const auto invIns = patch::applyUnifiedDiff(fwdIns.text, fwdIns.inverseDiff);
+    ctx.expectTrue("zero-count insert inverse ok", invIns.ok);
+    ctx.expectEq("zero-count insert inverse text", invIns.text, "a\n");
+
+    // CPP-53: reject unterminated non-final lines and invalid no-newline markers.
+    const std::string concatDiff = "@@ -1,0 +2 @@\n+b\n";
+    const auto concatRes = patch::applyUnifiedDiff("a", concatDiff);
+    ctx.expectTrue("rejects unterminated non-final line", !concatRes.ok);
+    ctx.expectEq("unterminated error code", concatRes.errorCode, "diff_unterminated_line");
+
+    const std::string badMarkerDiff = "@@ -1,1 +1,2 @@\n-a\n\\ No newline at end of file\n+a\n\\ No newline at end of file\n+b\n";
+    ctx.expectTrue("rejects new-side line after no-newline marker", !patch::applyUnifiedDiff("a", badMarkerDiff).ok);
+
+    const std::string validAppend = "@@ -1,1 +1,2 @@\n-a\n\\ No newline at end of file\n+a\n+b\n";
+    const auto validAppendRes = patch::applyUnifiedDiff("a", validAppend);
+    ctx.expectTrue("explicit replacement of unterminated line ok", validAppendRes.ok);
+    ctx.expectEq("explicit replacement output", validAppendRes.text, "a\nb\n");
+    const auto validAppendInv = patch::applyUnifiedDiff(validAppendRes.text, validAppendRes.inverseDiff);
+    ctx.expectTrue("explicit replacement inverse ok", validAppendInv.ok);
+    ctx.expectEq("explicit replacement inverse restores unterminated line", validAppendInv.text, "a");
+
+    // CPP-91: INT_MAX / INT_MIN context lines must not overflow.
+    const std::string maxCtxDiff = patch::computeUnifiedDiff("x", "y", INT_MAX);
+    const auto maxCtxApplied = patch::applyUnifiedDiff("x", maxCtxDiff);
+    ctx.expectTrue("computeUnifiedDiff INT_MAX round-trips", maxCtxApplied.ok && maxCtxApplied.text == "y");
+    const std::string minCtxDiff = patch::computeUnifiedDiff("x", "y", INT_MIN);
+    const auto minCtxApplied = patch::applyUnifiedDiff("x", minCtxDiff);
+    ctx.expectTrue("computeUnifiedDiff INT_MIN round-trips", minCtxApplied.ok && minCtxApplied.text == "y");
+
+    // CPP-163: applyLineSplice preserves CRLF / LF terminators and no-op status.
+    const auto crlfNoop = patch::applyLineSplice("alpha\r\nbeta\r\n", 0U, 1U, {"alpha"});
+    ctx.expectTrue("CRLF same-content splice ok", crlfNoop.ok);
+    ctx.expectTrue("CRLF same-content splice reports unchanged", !crlfNoop.changed);
+    ctx.expectEq("CRLF same-content splice preserves CRLF bytes", crlfNoop.text, "alpha\r\nbeta\r\n");
+
+    const auto crlfInsert = patch::applyLineSplice("alpha\r\nbeta\r\n", 0U, 0U, {"zero"});
+    ctx.expectTrue("CRLF insert ok", crlfInsert.ok);
+    ctx.expectEq("CRLF insert uses doc CRLF", crlfInsert.text, "zero\r\nalpha\r\nbeta\r\n");
+
+    const auto crlfNoTail = patch::applyLineSplice("alpha\r\nbeta", 1U, 1U, {"beta"});
+    ctx.expectTrue("CRLF no-trailing-newline splice ok", crlfNoTail.ok && !crlfNoTail.changed);
+    ctx.expectEq("CRLF no-trailing-newline preserved", crlfNoTail.text, "alpha\r\nbeta");
+
+    const auto lfNoop = patch::applyLineSplice("alpha\nbeta\n", 0U, 1U, {"alpha"});
+    ctx.expectTrue("LF same-content splice ok", lfNoop.ok && !lfNoop.changed);
+    ctx.expectEq("LF same-content splice preserves LF bytes", lfNoop.text, "alpha\nbeta\n");
+
+    const auto mixedNoop = patch::applyLineSplice("a\r\nb\nc\r\n", 1U, 1U, {"b"});
+    ctx.expectTrue("mixed line ending splice ok", mixedNoop.ok && !mixedNoop.changed);
+    ctx.expectEq("mixed line ending preserves replaced line terminator", mixedNoop.text, "a\r\nb\nc\r\n");
+}
+
+} // namespace
+
+int main() {
+    TestContext ctx;
+    testLocaleIndependence(ctx);
+    testSha256AndIdSeed(ctx);
+    testCAbiExceptionTrappingAndDispose(ctx);
+    testJsonDepthAndIterativeStringify(ctx);
+    testUtf8ValidationAndIndentClamp(ctx);
+    testSmokeRevisionSyncAndBounds(ctx);
+    testJsonPatchFixes(ctx);
+    testUnifiedDiffAndLineSpliceFixes(ctx);
+
+    if (ctx.failures > 0) {
+        std::cerr << ctx.failures << " test failure(s)\n";
+        return 1;
+    }
+    std::cout << "All document_cores_common tests passed.\n";
+    return 0;
+}

@@ -391,7 +391,7 @@ const WriteBindingPicker: React.FC<{
       selected.props.id as string,
       { ...autofill, binding: nextBinding }
     );
-    store.dispatch({ type: "setData", data });
+    store.dispatch({ type: "setData", data, recordHistory: true });
   };
 
   const hasOptions = options.length > 0;

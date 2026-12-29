@@ -7,13 +7,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
-  documentServiceBinary,
   graphRunnerBinary,
   graphRunnerGuestBundle,
   isGraphRunnerAvailable,
   isSupportedNativeRuntimePlatform,
   nativeRuntimePlatformPackageName,
-  resolveDocumentService,
   resolveGraphRunnerRuntime,
   resolveGraphRunnerService,
   SUPPORTED_NATIVE_RUNTIME_PLATFORMS
@@ -39,15 +37,12 @@ describe("native-runtime binary and guest locators", () => {
     expect(graphRunnerBinary(undefined, { ...allExist, env: { NODETOOL_GRAPH_RUNNER: "/env/legacy" } })).toBe("/env/legacy");
     expect(graphRunnerGuestBundle("/custom/guest.js", allExist)).toBe("/custom/guest.js");
     expect(graphRunnerGuestBundle(undefined, { ...allExist, env: { NODETOOL_GUEST_BUNDLE: "/env/guest.js" } })).toBe("/env/guest.js");
-    expect(documentServiceBinary(undefined, { ...allExist, env: { NODETOOL_DOCUMENT_SERVICE_PATH: "/env/doc" } })).toBe("/env/doc");
 
     // Nonexistent, relative, bare, and non-executable overrides fail closed (null)
     expect(graphRunnerBinary("/nonexistent/runner", { platform: "linux", arch: "x64", env: {}, exists: () => false })).toBeNull();
     expect(graphRunnerBinary(undefined, { ...allExist, env: { NODETOOL_GRAPH_RUNNER_PATH: "./runner" } })).toBeNull();
     expect(graphRunnerBinary(undefined, { ...allExist, env: { NODETOOL_GRAPH_RUNNER: "nodetool-graph-runner" } })).toBeNull();
     expect(graphRunnerGuestBundle(undefined, { ...allExist, env: { NODETOOL_GUEST_BUNDLE: "./guest.js" } })).toBeNull();
-    expect(documentServiceBinary(undefined, { ...allExist, env: { NODETOOL_DOCUMENT_SERVICE_PATH: "./doc" } })).toBeNull();
-    expect(documentServiceBinary(undefined, { ...allExist, env: { NODETOOL_DOCUMENT_SERVICE_PATH: "timeline-document-service" } })).toBeNull();
   });
 
   it("falls back to guest.bin or guest.js beside runnerPath when package bundle is absent", () => {
@@ -80,14 +75,13 @@ describe("native-runtime binary and guest locators", () => {
     ).toBe("/build/guest.js");
   });
 
-  it("resolves graph-runner and document-service from @nodetool-ai/native-runtime-<target> and guest.js from host package", () => {
+  it("resolves graph-runner from @nodetool-ai/native-runtime-<target> and guest.js from host package", () => {
     const pkgDir = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
     const runner = `${pkgDir}/bin/nodetool-graph-runner`;
-    const docSvc = `${pkgDir}/bin/timeline-document-service`;
     const manifest = `${pkgDir}/package.json`;
     const hostRoot = "/app/node_modules/@nodetool-ai/native-runtime";
     const guest = `${hostRoot}/modules/guest.js`;
-    const files = new Set([runner, docSvc, manifest, guest]);
+    const files = new Set([runner, manifest, guest]);
 
     expect(
       graphRunnerBinary(undefined, {
@@ -111,33 +105,6 @@ describe("native-runtime binary and guest locators", () => {
         resolvePackageDir: () => null
       })
     ).toBe(guest);
-
-    expect(
-      documentServiceBinary(undefined, {
-        platform: "linux",
-        arch: "x64",
-        env: {},
-        expectedVersion: "0.8.21",
-        exists: (p) => files.has(p),
-        readFile: () => JSON.stringify({ name: "@nodetool-ai/native-runtime-linux-x64", version: "0.8.21", protocolVersion: 2 }),
-        resolvePackageDir: (name) => (name === "@nodetool-ai/native-runtime-linux-x64" ? pkgDir : null)
-      })
-    ).toBe(docSvc);
-  });
-
-  it("rejects incompatible document-service protocolVersion or version", () => {
-    const pkgDir = "/app/node_modules/@nodetool-ai/native-runtime-darwin-arm64";
-    expect(() =>
-      documentServiceBinary(undefined, {
-        platform: "darwin",
-        arch: "arm64",
-        env: {},
-        expectedVersion: "0.8.21",
-        exists: () => true,
-        readFile: () => JSON.stringify({ name: "@nodetool-ai/native-runtime-darwin-arm64", version: "0.8.21", protocolVersion: 1 }),
-        resolvePackageDir: () => pkgDir
-      })
-    ).toThrow("Incompatible document service package");
   });
 
   it("uses .exe suffix on win32", () => {
@@ -279,11 +246,10 @@ describe("native-runtime binary and guest locators", () => {
     }
   });
 
-  it("PR2: resolveGraphRunnerService and resolveDocumentService return typed ResolvedService results", () => {
+  it("PR2: resolveGraphRunnerService returns typed ResolvedService results", () => {
     const hostDir = "/app/node_modules/@nodetool-ai/native-runtime";
     const pkgDir = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
     const runner = `${pkgDir}/bin/nodetool-graph-runner`;
-    const docSvc = `${pkgDir}/bin/timeline-document-service`;
     const guest = `${hostDir}/modules/guest.js`;
     const guestAssets = `${hostDir}/modules/guest.assets`;
     const manifests: Record<string, string> = {
@@ -293,13 +259,11 @@ describe("native-runtime binary and guest locators", () => {
       }),
       [`${pkgDir}/package.json`]: JSON.stringify({
         name: "@nodetool-ai/native-runtime-linux-x64",
-        version: "0.8.21",
-        protocolVersion: 2
+        version: "0.8.21"
       })
     };
     const files = new Set<string>([
       runner,
-      docSvc,
       guest,
       `${hostDir}/package.json`,
       `${pkgDir}/package.json`
@@ -315,7 +279,7 @@ describe("native-runtime binary and guest locators", () => {
       expectedVersion: "0.8.21",
       isFile: (p: string) => files.has(p),
       isDirectory: (p: string) => dirs.has(p),
-      isExecutable: (p: string) => p === runner || p === docSvc,
+      isExecutable: (p: string) => p === runner,
       readFile: (p: string) => {
         const text = manifests[p];
         if (text === undefined) {
@@ -335,23 +299,10 @@ describe("native-runtime binary and guest locators", () => {
       executable: runner,
       installationRoot: pkgDir,
       version: "0.8.21",
-      protocolVersion: 2,
       assets: {
         guestBundle: guest,
         guestAssets
       }
-    });
-
-    const foundDoc = resolveDocumentService(undefined, commonOpts);
-    expect(foundDoc).toEqual({
-      status: "found",
-      service: "timeline-document-service",
-      source: "npm-package",
-      executable: docSvc,
-      installationRoot: pkgDir,
-      version: "0.8.21",
-      protocolVersion: 2,
-      assets: {}
     });
 
     // Missing companion guestAssets returns invalid (no silent fallthrough)
@@ -402,7 +353,7 @@ describe("native-runtime binary and guest locators", () => {
     ).toEqual({ binary: null, guestBundle: null });
 
     // Unsupported target returns unavailable/unsupported_target
-    const unsupported = resolveDocumentService(undefined, {
+    const unsupported = resolveGraphRunnerService(undefined, {
       ...commonOpts,
       platform: "linux",
       arch: "arm64"
@@ -558,18 +509,12 @@ describe("native-runtime binary and guest locators", () => {
       const origCwd = process.cwd();
       try {
         const decoyRunner = join(tempDir, "nodetool-graph-runner");
-        const decoyDoc = join(tempDir, "timeline-document-service");
         const decoyGuest = join(tempDir, "guest.js");
-        const nonExecDoc = join(tempDir, "non-exec-doc");
         const nonExecRunner = join(tempDir, "non-exec-runner");
         await writeFile(decoyRunner, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
         await chmod(decoyRunner, 0o755);
-        await writeFile(decoyDoc, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-        await chmod(decoyDoc, 0o755);
         await writeFile(decoyGuest, "// decoy\n", "utf8");
         await mkdir(join(tempDir, "guest.assets"), { recursive: true });
-        await writeFile(nonExecDoc, "not executable\n", { mode: 0o644 });
-        await chmod(nonExecDoc, 0o644);
         await writeFile(nonExecRunner, "not executable\n", { mode: 0o644 });
         await chmod(nonExecRunner, 0o644);
 
@@ -589,15 +534,6 @@ describe("native-runtime binary and guest locators", () => {
         ).toBeNull();
         expect(
           graphRunnerGuestBundle(undefined, { env: { NODETOOL_GUEST_BUNDLE: "guest.js" } })
-        ).toBeNull();
-        expect(
-          documentServiceBinary(undefined, { env: { NODETOOL_DOCUMENT_SERVICE_PATH: "./timeline-document-service" } })
-        ).toBeNull();
-        expect(
-          documentServiceBinary(undefined, { env: { NODETOOL_DOCUMENT_SERVICE_PATH: "timeline-document-service" } })
-        ).toBeNull();
-        expect(
-          documentServiceBinary(undefined, { env: { NODETOOL_DOCUMENT_SERVICE_PATH: nonExecDoc } })
         ).toBeNull();
       } finally {
         process.chdir(origCwd);
@@ -652,7 +588,7 @@ describe("native-runtime binary and guest locators", () => {
           platforms: mod.SUPPORTED_NATIVE_RUNTIME_PLATFORMS,
           decoyGuest: mod.graphRunnerGuestBundle(undefined, { env: cleanEnv, execPath: "/nonexistent/node" }),
           explicitGuest: mod.graphRunnerGuestBundle(undefined, { env: { ...cleanEnv, NODETOOL_GUEST_BUNDLE: ${JSON.stringify(explicitGuest)} }, execPath: "/nonexistent/node" }),
-          docUnavailable: mod.resolveDocumentService(undefined, { env: cleanEnv, platform: "linux", arch: "arm64" }).status
+          runnerUnavailable: mod.resolveGraphRunnerService(undefined, { env: cleanEnv, platform: "linux", arch: "arm64" }).status
         }));
         `
       ]);
@@ -660,7 +596,7 @@ describe("native-runtime binary and guest locators", () => {
         platforms: ["darwin-arm64", "darwin-x64", "linux-x64", "win32-x64"],
         decoyGuest: null,
         explicitGuest,
-        docUnavailable: "unavailable"
+        runnerUnavailable: "unavailable"
       });
     } finally {
       await rm(tempDir, { recursive: true, force: true });

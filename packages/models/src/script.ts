@@ -1,4 +1,4 @@
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, sql } from "drizzle-orm";
 import { projectScopeCondition } from "./project-scope.js";
 import {
   DBModel,
@@ -8,7 +8,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb } from "./db-runtime.js";
+import { getPortableDb, withTransaction } from "./db-runtime.js";
 import { scripts } from "./schema/scripts.js";
 import { removeDocumentSharing } from "./document-sharing.js";
 import {
@@ -16,7 +16,11 @@ import {
   etagWithoutFileState,
   type DocumentFileFields
 } from "./document-file-binding.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  recordLegacySaveInTx,
+  removeDocumentLiveHistory
+} from "./document-mutations.js";
 import type {
   DocumentFileLocation,
   DocumentFileSync
@@ -155,6 +159,8 @@ export class Script extends DBModel {
   declare document: string;
   declare timeline_id: string | null;
   declare storyboard_id: string | null;
+  /** Monotonic live revision counter incremented on accepted edits. */
+  declare revision: number;
   /** The script's file, relative to its project's folder. */
   declare file_path: string | null;
   /**
@@ -176,6 +182,7 @@ export class Script extends DBModel {
     this.document ??= JSON.stringify(emptyScriptDocument());
     this.timeline_id ??= null;
     this.storyboard_id ??= null;
+    this.revision ??= 0;
     this.created_at ??= now;
     this.file_path ??= null;
     this.file_hash ??= null;
@@ -186,8 +193,12 @@ export class Script extends DBModel {
 
   override async delete(): Promise<void> {
     await scriptFiles.deleting(this, async () => {
-      await super.delete();
-      await DocumentMutations.removeDocument("script", this.id);
+      await withTransaction(async () => {
+        await getPortableDb().delete(scripts).where(eq(scripts.id, this.id));
+        await DocumentMutations.removeDocument("script", this.id);
+        await removeDocumentLiveHistory("script", this.id);
+      });
+      ModelObserver.notify(this, ModelChangeEvent.DELETED);
       return this;
     });
   }
@@ -357,15 +368,29 @@ export class Script extends DBModel {
     if (fields.document !== undefined) {
       assertValidDocument(JSON.parse(fields.document) as ScriptDocument);
     }
-    const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
-    const rows = await db
-      .update(scripts)
-      .set({ ...fields, updated_at: now })
-      .where(and(eq(scripts.id, id), eq(scripts.updated_at, expectedUpdatedAt)))
-      .returning();
-
-    const row = rows[0];
+    const row = await withTransaction(async () => {
+      const db = getPortableDb();
+      const rows = await db
+        .update(scripts)
+        .set({ ...fields, revision: sql`${scripts.revision} + 1`, updated_at: now })
+        .where(and(eq(scripts.id, id), eq(scripts.updated_at, expectedUpdatedAt)))
+        .returning();
+      const writtenRow = rows[0];
+      if (!writtenRow) return null;
+      const nextRev = writtenRow.revision ?? 1;
+      await recordLegacySaveInTx({
+        kind: "script",
+        documentId: id,
+        ownerUserId: writtenRow.user_id,
+        projectId: writtenRow.project_id,
+        beforeRevision: Math.max(0, nextRev - 1),
+        nextRevision: nextRev,
+        actorInstance: meta?.writerInstance ?? "",
+        updatedAt: writtenRow.updated_at
+      });
+      return writtenRow;
+    });
     if (!row) return null;
 
     const updated = new Script(row);

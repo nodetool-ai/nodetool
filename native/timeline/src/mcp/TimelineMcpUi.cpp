@@ -1508,8 +1508,8 @@ TimelineMcpUiServer::TimelineMcpUiServer(const QString& app, QObject* parent) : 
     const core::Endpoint endpoint = core::endpointIn(folder.value(), instance);
     auto sessions = std::make_unique<core::LocalSessions>(
         core::ServerInfo{"nodetool-" + name, QCoreApplication::applicationVersion().toStdString(),
-                         "No timeline editor is open yet. Call ui_tree to see the window, then open or create a timeline with "
-                         "ui_click. execute_code and the other tools come when the editor opens."},
+                         "Internal UI remote control for NodeTool Timeline (NT_UI_CONTROL=1). Call ui_tree to inspect "
+                         "visible windows and ui_* tools to drive them."},
         m_ui, [this](std::function<void()> task) { post(std::move(task)); });
     if (auto listened = sessions->listen(endpoint); !listened) {
         qWarning().noquote() << "MCP UI control: the endpoint does not listen:" << QString::fromStdString(listened.error().message);

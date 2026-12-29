@@ -11,6 +11,8 @@ import mockTheme from "../../../__mocks__/themeMock";
 import { TimelineDocumentBar } from "../TimelineDocumentBar";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
 import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
+import { useTimelineStoreApi } from "../../../stores/timeline/TimelineStore";
+import type { TimelineLiveSession } from "../../../stores/timeline/timelineLiveSession";
 
 type BarProps = Partial<React.ComponentProps<typeof TimelineDocumentBar>>;
 
@@ -174,6 +176,54 @@ describe("TimelineDocumentBar actions", () => {
     renderTopBar({});
     expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
+  });
+
+  it("ASTRA-DOC-WEB-44: drives Undo and Redo from live session history when temporal stack is empty", async () => {
+    const undo = jest.fn();
+    const redo = jest.fn();
+    const mockSession = {
+      sequenceId: "seq-live",
+      isDisposed: () => false,
+      getHistorySummary: () => ({
+        undoDepth: 2,
+        redoDepth: 1,
+        topUndoLabel: "Move clip",
+        topRedoLabel: "Trim clip"
+      }),
+      getConfirmedRevision: () => 3,
+      ready: Promise.resolve(),
+      undo,
+      redo,
+      dispose: jest.fn()
+    } as unknown as TimelineLiveSession;
+
+    const Harness: React.FC = () => {
+      const storeApi = useTimelineStoreApi();
+      React.useEffect(() => {
+        storeApi.setState({ sequenceId: "seq-live" });
+        storeApi.getState().attachLiveSession(mockSession);
+        return () => storeApi.getState().detachLiveSession();
+      }, [storeApi]);
+      return <TimelineDocumentBar title="Cut" />;
+    };
+
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <TimelineProvider>
+          <Harness />
+        </TimelineProvider>
+      </ThemeProvider>
+    );
+
+    const undoBtn = await screen.findByRole("button", { name: "Undo" });
+    const redoBtn = screen.getByRole("button", { name: "Redo" });
+    expect(undoBtn).toBeEnabled();
+    expect(redoBtn).toBeEnabled();
+
+    await userEvent.click(undoBtn);
+    await userEvent.click(redoBtn);
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(redo).toHaveBeenCalledTimes(1);
   });
 });
 

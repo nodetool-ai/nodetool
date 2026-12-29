@@ -15,7 +15,7 @@ import {
   ModelObserver,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb, getDbType } from "./db-runtime.js";
+import { getPortableDb, getDbType, withTransaction } from "./db-runtime.js";
 import { storyboards } from "./schema/storyboards.js";
 import { removeDocumentSharing } from "./document-sharing.js";
 import {
@@ -23,7 +23,11 @@ import {
   etagWithoutFileState,
   type DocumentFileFields
 } from "./document-file-binding.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  recordLegacySaveInTx,
+  removeDocumentLiveHistory
+} from "./document-mutations.js";
 import type {
   DocumentFileLocation,
   DocumentFileSync
@@ -180,8 +184,14 @@ export class Storyboard extends DBModel {
 
   override async delete(): Promise<void> {
     await storyboardFiles.deleting(this, async () => {
-      await super.delete();
-      await DocumentMutations.removeDocument("storyboard", this.id);
+      await withTransaction(async () => {
+        await getPortableDb()
+          .delete(storyboards)
+          .where(eq(storyboards.id, this.id));
+        await DocumentMutations.removeDocument("storyboard", this.id);
+        await removeDocumentLiveHistory("storyboard", this.id);
+      });
+      ModelObserver.notify(this, ModelChangeEvent.DELETED);
       return this;
     });
   }
@@ -447,20 +457,34 @@ export class Storyboard extends DBModel {
     if (fields.document !== undefined) {
       assertValidDocument(JSON.parse(fields.document) as StoryboardDocument);
     }
-    const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
-    const rows = await db
-      .update(storyboards)
-      .set({ ...fields, revision: sql`${storyboards.revision} + 1`, updated_at: now })
-      .where(
-        and(
-          eq(storyboards.id, id),
-          eq(storyboards.updated_at, expectedUpdatedAt)
+    const row = await withTransaction(async () => {
+      const db = getPortableDb();
+      const rows = await db
+        .update(storyboards)
+        .set({ ...fields, revision: sql`${storyboards.revision} + 1`, updated_at: now })
+        .where(
+          and(
+            eq(storyboards.id, id),
+            eq(storyboards.updated_at, expectedUpdatedAt)
+          )
         )
-      )
-      .returning();
-
-    const row = rows[0];
+        .returning();
+      const writtenRow = rows[0];
+      if (!writtenRow) return null;
+      const nextRev = writtenRow.revision ?? 1;
+      await recordLegacySaveInTx({
+        kind: "storyboard",
+        documentId: id,
+        ownerUserId: writtenRow.user_id,
+        projectId: writtenRow.project_id,
+        beforeRevision: Math.max(0, nextRev - 1),
+        nextRevision: nextRev,
+        actorInstance: meta?.writerInstance ?? "",
+        updatedAt: writtenRow.updated_at
+      });
+      return writtenRow;
+    });
     if (!row) return null;
 
     const updated = new Storyboard(row);

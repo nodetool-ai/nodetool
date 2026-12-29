@@ -52,6 +52,16 @@ export default {
     "^@nodetool-ai/analytics$": "<rootDir>/../packages/analytics/src/index.ts",
     "^@nodetool-ai/app-runtime$":
       "<rootDir>/../packages/app-runtime/src/index.ts",
+    "^@nodetool-ai/document-cores-wasm$":
+      "<rootDir>/src/__mocks__/documentCoresWasm.ts",
+    "^@nodetool-ai/document-services/optimistic$":
+      "<rootDir>/../packages/document-services/src/optimistic/index.ts",
+    "^@nodetool-ai/document-services/backend$":
+      "<rootDir>/../packages/document-services/src/backend/index.ts",
+    "^@nodetool-ai/document-services/(.*)\\.js$":
+      "<rootDir>/../packages/document-services/src/$1",
+    "^@nodetool-ai/document-services/(.*)$":
+      "<rootDir>/../packages/document-services/src/$1",
     "^@nodetool-ai/game-runtime$":
       "<rootDir>/../packages/game-runtime/src/index.ts",
     "^@nodetool-ai/config$": "<rootDir>/src/__mocks__/nodetoolConfig.ts",

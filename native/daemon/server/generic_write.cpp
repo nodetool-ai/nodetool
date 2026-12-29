@@ -1,6 +1,7 @@
 #include "generic_write.h"
 
 #include "asset_reference_store.h"
+#include "document_live_store.h"
 
 #include "save_json.h"
 #include "save_sql.h"
@@ -200,12 +201,41 @@ const TableDescriptor& resolveDescriptor(const DescriptorRegistry& registry, con
     return *desc;
 }
 
+struct LegacyDocPatch {
+    std::string kind;
+    std::string id;
+    std::string projectId;
+    std::int64_t baseRev = 0;
+    std::int64_t newRev = 0;
+    std::string updatedAt;
+    std::optional<std::int64_t> schemaVersion;
+};
+
 struct ExecCtx {
     sqlite3* db;
     const DescriptorRegistry& registry;
     const std::string& userId;
     const std::string& writerId;
+    const std::string& mutationId;
+    std::vector<LegacyDocPatch>* legacyPatches = nullptr;
 };
+
+bool isDocumentContentPatch(const TableDescriptor& desc, const Ordered& setObj) noexcept {
+    if (!desc.liveRevisionColumn) return false;
+    // Non-content nodetool_assets metadata writes must never bump revision (D1 §1).
+    if (desc.kind == "asset" || desc.table == "nodetool_assets") return false;
+    const auto canonical = documentlive::normalizeKind(desc.kind);
+    if (!canonical) return false;
+    for (const auto& [colName, _] : setObj.items()) {
+        if (colName == "file_hash" || colName == "file_error" || colName == "file_path" ||
+            colName == "updated_at" || colName == "last_writer_instance" || colName == "row_version" ||
+            colName == "thumbnail" || colName == "thumbnail_url" || colName == "thumbnail_asset_id") {
+            continue;
+        }
+        return true;
+    }
+    return false;
+}
 
 std::string selectColumns(const TableDescriptor& desc) {
     std::string out;
@@ -510,11 +540,22 @@ Json runPut(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op, 
         cells.emplace_back(&col, std::move(cell));
     }
 
-    const auto cellNamed = [&cells](std::string_view name) -> const Cell& {
-        return std::find_if(cells.begin(), cells.end(), [name](const auto& e) { return e.first->name == name; })->second;
+    const auto cellNamed = [&cells, &desc, &valWhere](std::string_view name) -> const Cell& {
+        const auto it = std::find_if(cells.begin(), cells.end(), [name](const auto& e) { return e.first->name == name; });
+        if (it == cells.end()) {
+            throw invalid(valWhere + " for " + desc.kind + " is missing required column " + std::string(name));
+        }
+        return it->second;
     };
     const std::string id = std::get<std::string>(cellNamed("id"));
     if (id.empty()) throw invalid(valWhere + ".id must not be empty");
+    // CPP-130: ordinary document inserts must start at revision 0.
+    if (desc.liveRevisionColumn && values.contains(*desc.liveRevisionColumn)) {
+        const auto* initRev = std::get_if<std::int64_t>(&cellNamed(*desc.liveRevisionColumn));
+        if (initRev == nullptr || *initRev != 0) {
+            throw invalid(valWhere + "." + *desc.liveRevisionColumn + " must be 0 on insert");
+        }
+    }
 
     if (desc.child) {
         const std::string genId = std::get<std::string>(cellNamed("generation_id"));
@@ -620,14 +661,18 @@ Json runPatch(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op
             });
             if (revCol->type == Integer) {
                 const std::int64_t currentRev = savesql::integerOf(*stored, *desc.revision);
+                const auto nextRev = store::tryNextRevision(currentRev);
+                if (!nextRev) {
+                    throw invalid(std::string(where) + ": cannot advance " + *desc.revision + " past maximum revision");
+                }
                 if (revIt != changes.end()) {
                     const auto* reqRev = std::get_if<std::int64_t>(&revIt->second);
-                    if (reqRev == nullptr || *reqRev <= currentRev) {
+                    if (reqRev == nullptr || *reqRev != *nextRev) {
                         throw invalid(std::string(where) + ".set." + *desc.revision +
-                                      " must strictly advance past current revision " + std::to_string(currentRev));
+                                      " must advance by 1 to " + std::to_string(*nextRev));
                     }
                 } else {
-                    changes.emplace_back(revCol, Cell(currentRev + 1));
+                    changes.emplace_back(revCol, Cell(*nextRev));
                 }
             } else {
                 const std::string currentRev = savesql::textOf(*stored, *desc.revision);
@@ -654,6 +699,47 @@ Json runPatch(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op
                     }
                     changes.emplace_back(revCol, Cell(std::move(*nextRev)));
                 }
+            }
+        }
+    }
+
+    // Legacy rows.write compatibility (D1 §1, D2 §5, CPP-130):
+    // Document-table content updates bump monotonic integer `revision = revision + 1`
+    // (never allowing caller jumps or INT64_MAX overflow), while non-content
+    // nodetool_assets metadata writes never modify `revision`.
+    bool bumpedLiveRevision = false;
+    std::int64_t prevLiveRev = 0;
+    std::int64_t nextLiveRev = 0;
+    bool recordUndo = false;
+    if (const auto ruIt = op.find("recordUndo"); ruIt != op.end() && !ruIt->is_null()) {
+        if (!ruIt->is_boolean()) throw invalid(std::string(where) + ".recordUndo must be a boolean");
+        recordUndo = ruIt->get<bool>();
+    }
+    if (desc.liveRevisionColumn) {
+        if (const ColumnDescriptor* liveRevCol = desc.findColumn(*desc.liveRevisionColumn); liveRevCol != nullptr) {
+            const auto liveIt = std::find_if(changes.begin(), changes.end(), [&](const auto& entry) {
+                return entry.first->name == *desc.liveRevisionColumn;
+            });
+            if (isDocumentContentPatch(desc, *setIt)) {
+                prevLiveRev = savesql::integerOf(*stored, *desc.liveRevisionColumn);
+                const auto checkedNext = store::tryNextRevision(prevLiveRev);
+                if (!checkedNext) {
+                    throw invalid(std::string(where) + ": cannot advance " + *desc.liveRevisionColumn + " past maximum revision");
+                }
+                nextLiveRev = *checkedNext;
+                if (liveIt != changes.end()) {
+                    const auto* reqLive = std::get_if<std::int64_t>(&liveIt->second);
+                    if (reqLive == nullptr || *reqLive != nextLiveRev) {
+                        throw invalid(std::string(where) + ".set." + *desc.liveRevisionColumn +
+                                      " cannot jump revision; expected " + std::to_string(nextLiveRev));
+                    }
+                } else {
+                    changes.emplace_back(liveRevCol, Cell(nextLiveRev));
+                }
+                bumpedLiveRevision = true;
+            } else if (liveIt != changes.end()) {
+                throw invalid(std::string(where) + ".set." + *desc.liveRevisionColumn +
+                              " is daemon-managed and cannot be modified by non-content writes");
             }
         }
     }
@@ -691,12 +777,41 @@ Json runPatch(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op
                                 std::string("failed to sync workflow triggers: ") + sqlite3_errmsg(ctx.db));
         }
     }
+    if (bumpedLiveRevision) {
+        const std::string updatedAt = savesql::textOf(*updated, "updated_at");
+        const std::string canonical(documentlive::normalizeKind(desc.kind).value_or(desc.kind));
+        // CPP-61: never leave a stale redo branch (or incompatible history) across a legacy content save.
+        if (recordUndo) {
+            (void)documentlive::clearRedoBranch(ctx.db, canonical, id);
+        } else {
+            (void)documentlive::clearUndoHistory(ctx.db, canonical, id);
+        }
+        documentlive::appendLegacyRevisionDelta(ctx.db, canonical, id, ctx.userId, prevLiveRev, nextLiveRev,
+                                                ctx.mutationId, ctx.writerId, updatedAt);
+        if (ctx.legacyPatches != nullptr) {
+            std::optional<std::int64_t> sv;
+            if (desc.schemaVersion) {
+                const std::int64_t v = savesql::integerOf(*updated, *desc.schemaVersion);
+                if (v > 0) sv = v;
+            }
+            ctx.legacyPatches->push_back(LegacyDocPatch{
+                canonical,
+                id,
+                store::answeredProject(ctx.userId, savesql::textOf(*updated, "project_id")),
+                prevLiveRev,
+                nextLiveRev,
+                updatedAt,
+                sv,
+            });
+        }
+    }
     maybeKeepWritten(ctx, desc, *updated, keepWritten);
     return rowJsonColumns(desc, *updated, returnColumns);
 }
 
 Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op, std::string_view where,
-               assetmanage::AssetReferenceCheck::Ids& deletedAssets) {
+               assetmanage::AssetReferenceCheck::Ids& deletedAssets, std::set<std::string>& undoGcProjects,
+               std::unordered_set<std::string>& undoGcHashes) {
     const std::string id = textMember(op, "id");
     const auto whereIt = op.find("where");
     const bool hasId = !id.empty();
@@ -782,8 +897,45 @@ Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& o
     }
 
     if (desc.kind == "asset") deletedAssets.insert(targetIds.begin(), targetIds.end());
+    const bool hasProjectCol = desc.findColumn("project_id") != nullptr;
     for (const std::string& rowId : targetIds) {
+        std::string rowProjectId;
+        if (hasProjectCol) {
+            Statement pq(ctx.db, "SELECT project_id FROM " + desc.table + " WHERE id = ? LIMIT 1");
+            if (pq.text(rowId).row()) {
+                rowProjectId = savesql::textOf(pq.all(), "project_id");
+            }
+        }
         for (const ChildCascade& child : desc.children) {
+            if (child.table == "document_undo_entries") {
+                std::string selSql = "SELECT kind, payload_format, forward_payload, inverse_payload FROM " +
+                                     child.table + " WHERE " + child.column + " = ?";
+                if (child.filterColumn && child.filterValue) {
+                    selSql += " AND " + *child.filterColumn + " = ?";
+                }
+                Statement q(ctx.db, selSql);
+                q.text(rowId);
+                if (child.filterColumn && child.filterValue) q.text(*child.filterValue);
+                std::optional<std::filesystem::path> blobBase;
+                bool resolvedBase = false;
+                while (q.row()) {
+                    const Row r = q.all();
+                    const std::string docKind = savesql::textOf(r, "kind");
+                    const std::string fmt = savesql::textOf(r, "payload_format");
+                    const std::filesystem::path* basePtr = nullptr;
+                    if (fmt == "snapshot_ref" && (docKind == "image_document" || docKind == "sketch")) {
+                        if (!resolvedBase) {
+                            blobBase = documentlive::resolveUndoBlobBaseForDoc(ctx.db, ctx.userId, docKind, rowId);
+                            resolvedBase = true;
+                        }
+                        if (blobBase) basePtr = &*blobBase;
+                    }
+                    documentlive::collectUndoRowBlobHashes(docKind, fmt, savesql::textOf(r, "forward_payload"),
+                                                           savesql::textOf(r, "inverse_payload"), basePtr,
+                                                           undoGcHashes);
+                }
+                store::requireOk(ctx.db, q, "child cascade undo blob scan");
+            }
             if (child.filterColumn && child.filterValue) {
                 Statement delChild(ctx.db, "DELETE FROM " + child.table + " WHERE " + child.column + " = ? AND " +
                                                *child.filterColumn + " = ?");
@@ -791,6 +943,45 @@ Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& o
             } else {
                 Statement delChild(ctx.db, "DELETE FROM " + child.table + " WHERE " + child.column + " = ?");
                 if (!delChild.text(rowId).done()) refuseSqlWrite(ctx.db, desc, "child cascade delete");
+            }
+            if (child.table == "document_undo_entries" && sqlite3_changes(ctx.db) > 0) {
+                undoGcProjects.insert(store::answeredProject(ctx.userId, rowProjectId));
+            }
+        }
+        // CPP-128: clean up canonical document_mutations (and self-owned asset live history) inside delete tx.
+        if (desc.kind == "asset") {
+            for (const char* histTable : {"document_undo_entries", "document_revision_deltas", "document_mutations"}) {
+                Statement hasTable(ctx.db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
+                if (!hasTable.text(histTable).row()) continue;
+                if (std::string_view(histTable) == "document_undo_entries") {
+                    Statement q(ctx.db, "SELECT kind, payload_format, forward_payload, inverse_payload "
+                                        "FROM document_undo_entries "
+                                        "WHERE kind IN ('model3d', 'text-document') AND document_id = ?");
+                    q.text(rowId);
+                    while (q.row()) {
+                        const Row r = q.all();
+                        documentlive::collectUndoRowBlobHashes(savesql::textOf(r, "kind"),
+                                                               savesql::textOf(r, "payload_format"),
+                                                               savesql::textOf(r, "forward_payload"),
+                                                               savesql::textOf(r, "inverse_payload"),
+                                                               nullptr, undoGcHashes);
+                    }
+                    store::requireOk(ctx.db, q, "asset live history undo blob scan");
+                }
+                Statement delHist(ctx.db, std::string("DELETE FROM ") + histTable +
+                                              " WHERE kind IN ('model3d', 'text-document') AND document_id = ?");
+                if (!delHist.text(rowId).done()) refuseSqlWrite(ctx.db, desc, "live history delete");
+                if (std::string_view(histTable) == "document_undo_entries" && sqlite3_changes(ctx.db) > 0) {
+                    undoGcProjects.insert(store::answeredProject(ctx.userId, rowProjectId));
+                }
+            }
+        } else if (const auto canonical = documentlive::normalizeKind(desc.kind)) {
+            Statement hasTable(ctx.db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'document_mutations'");
+            if (hasTable.row()) {
+                Statement delMut(ctx.db, "DELETE FROM document_mutations WHERE kind = ? AND document_id = ?");
+                if (!delMut.text(std::string(*canonical)).text(rowId).done()) {
+                    refuseSqlWrite(ctx.db, desc, "mutation replay delete");
+                }
             }
         }
         Statement del(ctx.db, "DELETE FROM " + desc.table + " WHERE id = ?");
@@ -1058,9 +1249,12 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
         }
 
         // 2. Execute all row operations inside the uncommitted transaction.
-        const ExecCtx ctx{db, registry, request.userId, writerId};
+        std::vector<LegacyDocPatch> legacyPatches;
+        const ExecCtx ctx{db, registry, request.userId, writerId, mutationId, &legacyPatches};
         Json results = Json::array();
         assetmanage::AssetReferenceCheck::Ids deletedAssets;
+        std::set<std::string> undoGcProjects;
+        std::unordered_set<std::string> undoGcHashes;
         for (std::size_t i = 0; i < ops.size(); ++i) {
             const Ordered& op = ops[i];
             const std::string where = "ops[" + std::to_string(i) + "]";
@@ -1083,7 +1277,7 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
                     results.push_back(runPatch(ctx, desc, op, where, false));
                 } else if (hasDelete) {
                     const TableDescriptor& desc = resolveDescriptor(registry, textMember(op, "delete"), RowOperation::Delete, where);
-                    results.push_back(runDelete(ctx, desc, op, where, deletedAssets));
+                    results.push_back(runDelete(ctx, desc, op, where, deletedAssets, undoGcProjects, undoGcHashes));
                 } else if (hasReplaceRefs) {
                     results.push_back(runReplaceRefs(ctx, op, where));
                 } else {
@@ -1095,8 +1289,74 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
             }
         }
 
+        // Enrich or synthesize ChangeEvents for document-table content patches (D2 §5, CPP-135, BE-42).
+        // Keep DB `last_writer_instance` (`writerId`, which may carry a `userId:` prefix) separate from
+        // event `writerInstance` (the raw editing/connection instance ID expected by change-feed watchers).
+        const std::string& eventWriterInstance =
+            !request.defaultWriterId.empty() ? request.defaultWriterId : writerId;
+        std::set<std::pair<std::string, std::string>> enrichedKeys;
+        for (const LegacyDocPatch& patch : legacyPatches) {
+            const auto key = std::make_pair(patch.kind, patch.id);
+            const bool alreadyEnriched = enrichedKeys.contains(key);
+            bool matched = false;
+            for (auto& ev : events) {
+                const std::string_view evKind = documentlive::normalizeKind(ev.kind).value_or(ev.kind);
+                if (evKind == patch.kind && ev.id == patch.id) {
+                    ev.revision = wire::Revision{patch.updatedAt, patch.schemaVersion, patch.newRev};
+                    if (!alreadyEnriched) {
+                        ev.baseRev = patch.baseRev;
+                    }
+                    ev.deltaOmitted = true;
+                    ev.transitionType = "legacy_save";
+                    if (!mutationId.empty() && ev.mutationId.empty()) ev.mutationId = mutationId;
+                    matched = true;
+                }
+            }
+            if (!matched) {
+                wire::ChangeEvent ev;
+                ev.kind = patch.kind;
+                ev.id = patch.id;
+                ev.projectId = patch.projectId;
+                ev.change = wire::Change::Updated;
+                ev.revision = wire::Revision{patch.updatedAt, patch.schemaVersion, patch.newRev};
+                ev.writerInstance = eventWriterInstance;
+                ev.ownerId = request.userId;
+                ev.baseRev = patch.baseRev;
+                ev.mutationId = mutationId;
+                ev.deltaOmitted = true;
+                ev.transitionType = "legacy_save";
+                events.push_back(std::move(ev));
+            }
+            enrichedKeys.insert(key);
+        }
+        if (!eventWriterInstance.empty()) {
+            for (auto& ev : events) {
+                if (ev.writerInstance.empty()) ev.writerInstance = eventWriterInstance;
+            }
+        }
+
+        // CPP-136: re-validate event frame sizes AFTER enrichment and BEFORE file publication or SQLite commit.
+        {
+            const auto bounds = wire::FrameBounds::afterWelcome(request.maxReplyBytes);
+            for (std::size_t i = 0; i < events.size(); ++i) {
+                wire::ChangeEvent stamped = events[i];
+                if (stamped.ownerId.empty()) stamped.ownerId = request.userId;
+                if (stamped.writerInstance.empty()) stamped.writerInstance = eventWriterInstance;
+                wire::EventFrame probe{std::numeric_limits<std::uint64_t>::max(),
+                                       std::numeric_limits<std::uint64_t>::max(),
+                                       std::numeric_limits<std::uint64_t>::max(),
+                                       std::move(stamped)};
+                if (auto encoded = wire::encodeFrame(wire::FrameType::Event, wire::toJson(probe), {}, bounds); !encoded) {
+                    throw store::refuse(ErrorCode::TooLarge,
+                                        "events[" + std::to_string(i) + "] cannot fit in an event frame after enrichment: " +
+                                            encoded.error().message,
+                                        {{"index", i}, {"limit", wire::kMaxHeaderBytes}});
+                }
+            }
+        }
+
         // Use the final row state and refuse before publishing any file operations.
-        assetmanage::requireAssetsUnreferenced(db, request.userId, deletedAssets, request.drafts.get());
+        (void)assetmanage::requireAssetsUnreferenced(db, request.userId, deletedAssets);
 
         // 3. Bound reply payload against maxReplyBytes BEFORE touching files or committing.
         std::string payload = Json{{"results", std::move(results)}}.dump();
@@ -1183,11 +1443,16 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
         // 7. Clean up durable journal & backups AFTER SQLite commit is durable.
         try {
             const bool cleanupDurable = !preparedFiles || preparedFiles->afterDurableCommit(db, mutationId.empty());
+            preparedFiles.reset();
 
             // For file-bearing batches, prune only after post-commit journal cleanup is durable (N12).
             if (shouldPrune && !fileOps.empty() && cleanupDurable) {
                 pruneDocumentMutations(db, database, request.userId);
                 prunedThisCommit = true;
+            }
+            if (!undoGcProjects.empty() && !undoGcHashes.empty()) {
+                (void)documentlive::sweepUnreferencedUndoBlobsForProjects(db, database, request.userId,
+                                                                         undoGcProjects, {}, undoGcHashes);
             }
         } catch (...) { // NOLINT(bugprone-empty-catch): commit is already durable; journal cleanup & prune are best-effort
         }

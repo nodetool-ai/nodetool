@@ -7,7 +7,7 @@
 import rawCatalog from "../catalog.json" with { type: "json" };
 
 /** Published npm platform package family identifier. */
-export type NativeServiceFamilyId = "daemon" | "native-runtime";
+export type NativeServiceFamilyId = "daemon" | "native-runtime" | "document-cores";
 
 /** Canonical identifier for each native service executable. */
 export type ServiceId =
@@ -15,9 +15,7 @@ export type ServiceId =
   | "nodetool-scheduler"
   | "nodetool-migrate"
   | "nodetool-realtime"
-  | "nodetool-mcp-relay"
-  | "nodetool-graph-runner"
-  | "timeline-document-service";
+  | "nodetool-graph-runner";
 
 /** Operating system identifier used in target keys. */
 export type TargetPlatform = "darwin" | "linux" | "win32";
@@ -93,13 +91,13 @@ export interface NativeServiceFamilySpec {
   readonly platformsFile: string;
   readonly repoDirectory: string;
   readonly targets: readonly TargetKey[];
-  readonly executables: readonly ServiceId[];
+  readonly executables: readonly string[];
   readonly dataFiles: readonly string[];
   readonly hostAssets: readonly string[];
   readonly sharedLibDir?: string;
   readonly linuxLibc: "glibc";
-  readonly linuxSymbolCeilings: LinuxSymbolCeilings;
-  readonly macosMinOs: string;
+  readonly linuxSymbolCeilings?: LinuxSymbolCeilings;
+  readonly macosMinOs?: string;
   readonly protocolVersion?: number;
   readonly descriptionTemplate: string;
   readonly readmeBody: string;
@@ -166,7 +164,8 @@ export const NOTICES_FILE: string = NATIVE_SERVICES_CATALOG.noticesFile;
 /** Ordered list of all published native service family IDs. */
 export const FAMILY_IDS: readonly NativeServiceFamilyId[] = Object.freeze([
   "daemon",
-  "native-runtime"
+  "native-runtime",
+  "document-cores"
 ]);
 
 /** Ordered list of all native service IDs. */
@@ -175,9 +174,7 @@ export const SERVICE_IDS: readonly ServiceId[] = Object.freeze([
   "nodetool-scheduler",
   "nodetool-migrate",
   "nodetool-realtime",
-  "nodetool-mcp-relay",
-  "nodetool-graph-runner",
-  "timeline-document-service"
+  "nodetool-graph-runner"
 ]);
 
 const FAMILY_ID_SET: ReadonlySet<string> = new Set(FAMILY_IDS);
@@ -198,10 +195,11 @@ export function platformKey(platform: string, arch: string): string {
   return `${platform}-${arch}`;
 }
 
-/** Return the platform executable filename, appending `.exe` on `win32`. */
+/** Return the platform executable filename, appending `.exe` on `win32` (leaving `.node` addons unchanged). */
 export function binaryFilename(executable: string, platform: string): string {
   if (platform === "win32") {
-    return executable.toLowerCase().endsWith(".exe") ? executable : `${executable}.exe`;
+    const lower = executable.toLowerCase();
+    return lower.endsWith(".exe") || lower.endsWith(".node") ? executable : `${executable}.exe`;
   }
   return executable;
 }

@@ -146,9 +146,35 @@ export function useTimelineAutosave(
       );
       drafts.setSaving(key, status === "saving");
     };
-    const dirtyProbe: DirtyProbe = (sequenceId) =>
-      store.getState().sequenceId === sequenceId &&
-      !sameDocument(currentSnapshot(), lastSaved);
+    const getMatchingLive = (targetSequenceId?: string | null) => {
+      const s = store.getState();
+      const live = s.liveSession;
+      if (!live || live.isDisposed() || s.sequenceId === null) {
+        return null;
+      }
+      if (live.sequenceId !== s.sequenceId) {
+        return null;
+      }
+      if (
+        targetSequenceId !== undefined &&
+        targetSequenceId !== null &&
+        live.sequenceId !== targetSequenceId
+      ) {
+        return null;
+      }
+      return live;
+    };
+
+    const dirtyProbe: DirtyProbe = (sequenceId) => {
+      const live = getMatchingLive(sequenceId);
+      if (live) {
+        return live.hasPendingMutations();
+      }
+      return (
+        store.getState().sequenceId === sequenceId &&
+        !sameDocument(currentSnapshot(), lastSaved)
+      );
+    };
     dirtyProbes.add(dirtyProbe);
 
     const controller: DocumentSyncController =
@@ -159,10 +185,24 @@ export function useTimelineAutosave(
           return snapshot.sequenceId ? snapshot : null;
         },
         getRevision: () => currentSnapshot().baseUpdatedAt,
-        isDirty: () => !sameDocument(currentSnapshot(), lastSaved),
-        canSave: (flush) => flush || timelineTemporalOf(store).isTracking,
+        isDirty: () => {
+          if (getMatchingLive()) {
+            return false;
+          }
+          return !sameDocument(currentSnapshot(), lastSaved);
+        },
+        canSave: (flush) => {
+          if (getMatchingLive()) {
+            return false;
+          }
+          return flush || timelineTemporalOf(store).isTracking;
+        },
         save: async (snapshot, revision) => {
           if (!snapshot.sequenceId) {
+            return { updatedAt: revision };
+          }
+          if (getMatchingLive(snapshot.sequenceId)) {
+            lastSaved = snapshot;
             return { updatedAt: revision };
           }
           const live = store.getState();
@@ -320,6 +360,25 @@ export function useTimelineAutosave(
     const unregisterSaver = registerTimelineSaver({
       handles: (sequenceId) => store.getState().sequenceId === sequenceId,
       save: async () => {
+        const live = getMatchingLive(store.getState().sequenceId);
+        if (live) {
+          try {
+            await live.flush();
+            return {
+              ok: true,
+              updatedAt: store.getState().baseUpdatedAt,
+              sent: null
+            };
+          } catch (error) {
+            return {
+              ok: false,
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "Failed to flush live timeline session."
+            };
+          }
+        }
         const result = await controller.flush();
         if (!result.ok) return result;
         return {
@@ -360,6 +419,11 @@ export function useTimelineAutosave(
         (isLoad || replacedFromServer) &&
         !migratedLoads.delete(state.sequenceId)
       ) {
+        lastSaved = snapshot;
+        return;
+      }
+      // Live sessions own persistence incrementally; suppress whole-graph autosave.
+      if (getMatchingLive(state.sequenceId)) {
         lastSaved = snapshot;
         return;
       }

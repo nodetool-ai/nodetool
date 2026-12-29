@@ -1,21 +1,25 @@
 #include "asset_reference_store.h"
 
+#include "document_live_store.h"
 #include "gap_files.h"
 #include "gap_names.h"
 #include "store_common.h"
 
 #include "nodetool/daemon/wire/paths.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace nodetool::daemon::server::assetmanage {
 namespace {
 
 namespace fs = std::filesystem;
+using Json = nlohmann::json;
 using savesql::Statement;
 using store::refuse;
 using wire::ErrorCode;
@@ -27,93 +31,55 @@ bool tableExists(sqlite3* db, const char* table) {
     return found;
 }
 
-void requireDraftAsset(sqlite3* db, const fs::path& assetsDir, const std::string& userId, const std::string& id) {
-    Statement query(db, "SELECT project_id, content_type, workspace_path, external_path FROM nodetool_assets WHERE id = ? AND user_id = ?");
-    const bool found = query.text(id).text(userId).row();
-    store::requireOk(db, query, "the draft asset");
-    if (!found) throw refuse(ErrorCode::NotFound, "An asset referenced by the draft does not exist", {{"id", id}});
-    const auto row = query.all();
-    const auto kind = savesql::textOf(row, "content_type");
-    if (kind == "folder") return; // Entity markers can be virtual folder assets.
-
-    bool available = false;
-    if (const auto external = savesql::textOf(row, "external_path"); !external.empty()) {
-        std::error_code error;
-        available = fs::is_regular_file(wire::pathFromUtf8(external), error);
-    } else if (const auto relative = savesql::textOf(row, "workspace_path"); !relative.empty()) {
-        if (const auto folder = store::folderOf(db, userId, savesql::textOf(row, "project_id"))) {
-            if (const auto path = gapnames::pathUnder(folder->folder, relative)) {
-                available = gapnames::fileInside(folder->folder, *path).has_value();
-            }
-        }
-    } else {
-        for (const auto& path : gapnames::legacyFiles(assetsDir, userId, id, kind)) {
-            if (gapnames::fileInside(assetsDir, path)) {
-                available = true;
-                break;
-            }
-        }
+std::set<std::string> tableColumns(sqlite3* db, const char* table) {
+    std::set<std::string> cols;
+    Statement pragma(db, std::string("PRAGMA table_info(") + table + ")");
+    while (pragma.row()) {
+        cols.insert(savesql::textOf(pragma.all(), "name"));
     }
-    if (!available) throw refuse(ErrorCode::NotFound, "A file referenced by the draft is unavailable", {{"id", id}});
+    store::requireOk(db, pragma, std::string(table) + " table schema");
+    return cols;
+}
+
+const char* documentTableForUndoKind(std::string_view kind) noexcept {
+    if (kind == "workflow") return "nodetool_workflows";
+    if (kind == "timeline") return "timeline_sequences";
+    if (kind == "script") return "scripts";
+    if (kind == "storyboard") return "storyboards";
+    if (kind == "image_document" || kind == "sketch") return "image_documents";
+    if (kind == "application") return "applications";
+    if (kind == "jsscript") return "js_scripts";
+    if (kind == "game") return "games";
+    if (kind == "model3d" || kind == "text-document") return "nodetool_assets";
+    return nullptr;
+}
+
+std::optional<std::string> resolveUndoDocumentName(sqlite3* db, std::string_view kind, const std::string& docId) {
+    const char* table = documentTableForUndoKind(kind);
+    if (table == nullptr || !tableExists(db, table)) return std::nullopt;
+    const auto cols = tableColumns(db, table);
+    if (!cols.contains("name")) return std::nullopt;
+    Statement q(db, std::string("SELECT name FROM ") + table + " WHERE id = ? LIMIT 1");
+    if (!q.text(docId).row()) {
+        store::requireOk(db, q, "undo document name lookup");
+        return std::nullopt;
+    }
+    const std::string name = savesql::textOf(q.all(), "name");
+    return name.empty() ? std::nullopt : std::optional<std::string>(name);
+}
+
+bool isSelfOwnedAssetDocumentKind(std::string_view kind) noexcept {
+    return kind == "model3d" || kind == "text-document";
 }
 
 } // namespace
 
-void DraftAssetReferences::replace(sqlite3* db, const fs::path& assetsDir, std::uint64_t connection,
-                                   const std::string& userId, const std::string& draftId, AssetReferenceCheck::Ids ids) {
-    if (ids.empty()) {
-        release(connection, draftId);
-        return;
-    }
-    // Snapshot already-verified IDs under the leaf mutex, then perform SQLite and filesystem
-    // validation outside the mutex so m_mutex is never held across I/O (Rule 16 / CPP-32).
-    AssetReferenceCheck::Ids alreadyVerified;
-    {
-        std::lock_guard lock(m_mutex);
-        if (const auto conn = m_connections.find(connection); conn != m_connections.end()) {
-            if (const auto old = conn->second.find(draftId); old != conn->second.end() && old->second.userId == userId) {
-                alreadyVerified = old->second.ids;
-            }
-        }
-    }
-    for (const auto& id : ids) {
-        if (alreadyVerified.contains(id)) continue;
-        requireDraftAsset(db, assetsDir, userId, id);
-    }
-    std::lock_guard lock(m_mutex);
-    m_connections[connection].insert_or_assign(draftId, Draft{userId, std::move(ids)});
-}
-
-void DraftAssetReferences::release(std::uint64_t connection, const std::string& draftId) {
-    std::lock_guard lock(m_mutex);
-    const auto conn = m_connections.find(connection);
-    if (conn == m_connections.end()) return;
-    conn->second.erase(draftId);
-    if (conn->second.empty()) m_connections.erase(conn);
-}
-
-void DraftAssetReferences::disconnect(std::uint64_t connection) {
-    std::lock_guard lock(m_mutex);
-    m_connections.erase(connection);
-}
-
-bool DraftAssetReferences::references(const std::string& userId, const AssetReferenceCheck::Ids& ids) const {
-    std::lock_guard lock(m_mutex);
-    for (const auto& connection : m_connections) {
-        for (const auto& draft : connection.second) {
-            if (draft.second.userId != userId) continue;
-            for (const auto& id : ids) {
-                if (draft.second.ids.contains(id)) return true;
-            }
-        }
-    }
-    return false;
-}
-
-void requireAssetsUnreferenced(sqlite3* db, const std::string& userId, const AssetReferenceCheck::Ids& ids,
-                               const DraftAssetReferences* drafts) {
-    if (ids.empty()) return;
-    if (drafts && drafts->references(userId, ids)) throw refuse(ErrorCode::InUse, "An asset is referenced by an open draft");
+std::vector<UndoReferenceHit> requireAssetsUnreferenced(
+    sqlite3* db,
+    const std::string& userId,
+    const AssetReferenceCheck::Ids& ids,
+    bool clearUndoReferences) {
+    if (ids.empty()) return {};
     AssetReferenceCheck references(ids);
 
     Statement entities(db, "SELECT id, metadata FROM nodetool_assets WHERE user_id = ? AND metadata IS NOT NULL");
@@ -160,15 +126,7 @@ void requireAssetsUnreferenced(sqlite3* db, const std::string& userId, const Ass
     // (web revisions/drafts and native C++ game snapshots), or in a `document` column
     // when present in minimal test schemas.
     if (tableExists(db, "games")) {
-        std::set<std::string> gameCols;
-        {
-            Statement pragma(db, "PRAGMA table_info(games)");
-            while (pragma.row()) {
-                const auto row = pragma.all();
-                gameCols.insert(savesql::textOf(row, "name"));
-            }
-            store::requireOk(db, pragma, "games table schema");
-        }
+        const std::set<std::string> gameCols = tableColumns(db, "games");
         if (gameCols.contains("document")) {
             scan("games", "document");
         }
@@ -291,6 +249,196 @@ void requireAssetsUnreferenced(sqlite3* db, const std::string& userId, const Ass
     }
     store::requireOk(db, markdown, "asset references from Markdown files");
     if (references.entityReferences()) throw refuse(ErrorCode::InUse, "An asset is referenced by an entity");
+
+    // Scan `document_undo_entries` (`forward_payload` / `inverse_payload`), skipping self-owned
+    // rows where `kind IN ('model3d', 'text-document') AND document_id IN (ids)` (D3 §3, Testing Decisions §6).
+    std::vector<UndoReferenceHit> undoHits;
+    if (tableExists(db, "document_undo_entries")) {
+        const auto undoCols = tableColumns(db, "document_undo_entries");
+        if (undoCols.contains("user_id") && undoCols.contains("seq") && undoCols.contains("state") &&
+            undoCols.contains("forward_payload") && undoCols.contains("inverse_payload")) {
+            struct UndoAgg {
+                std::set<std::string> assetIds;
+                std::optional<std::int64_t> maxAppliedSeq;
+                std::optional<std::int64_t> minUndoneSeq;
+            };
+            std::map<std::pair<std::string, std::string>, UndoAgg> byDoc;
+
+            const bool hasPayloadFormat = undoCols.contains("payload_format");
+            std::map<std::pair<std::string, std::string>, std::optional<fs::path>> blobBaseCache;
+            const char* dbFilename = sqlite3_db_filename(db, "main");
+            const fs::path dbParentDir = (dbFilename != nullptr && dbFilename[0] != '\0')
+                                             ? wire::pathFromUtf8(dbFilename).parent_path()
+                                             : fs::path();
+            const auto blobBaseFor = [&](const std::string& docKind, const std::string& docId) -> std::optional<fs::path> {
+                auto [it, inserted] = blobBaseCache.try_emplace({docKind, docId});
+                if (inserted) {
+                    auto resolved = documentlive::resolveUndoBlobBaseForDoc(db, userId, docKind, docId);
+                    if (resolved) {
+                        it->second = std::move(*resolved);
+                    } else if (!dbParentDir.empty()) {
+                        it->second = dbParentDir;
+                    }
+                }
+                return it->second;
+            };
+
+            const std::string undoSql =
+                hasPayloadFormat
+                    ? "SELECT kind, document_id, seq, state, payload_format, forward_payload, inverse_payload "
+                      "FROM document_undo_entries WHERE user_id = ?"
+                    : "SELECT kind, document_id, seq, state, forward_payload, inverse_payload "
+                      "FROM document_undo_entries WHERE user_id = ?";
+            Statement undoRows(db, undoSql);
+            undoRows.text(userId);
+            while (undoRows.row()) {
+                const auto row = undoRows.all();
+                const std::string docKind = savesql::textOf(row, "kind");
+                const std::string docId = savesql::textOf(row, "document_id");
+                if (docKind.empty() || docId.empty()) continue;
+                if (isSelfOwnedAssetDocumentKind(docKind) && ids.contains(docId)) continue;
+                const std::string state = savesql::textOf(row, "state");
+                if (state != "applied" && state != "undone") continue;
+                const std::int64_t seq = savesql::integerOf(row, "seq");
+                const std::string payloadFormat = hasPayloadFormat ? savesql::textOf(row, "payload_format") : std::string();
+                const bool isStoryboard = docKind == "storyboard";
+
+                std::set<std::string> matched;
+                for (const char* col : {"forward_payload", "inverse_payload"}) {
+                    const std::string payload = savesql::textOf(row, col);
+                    if (payload.empty()) continue;
+                    for (std::string& id : references.matchedAssets(payload, isStoryboard)) {
+                        matched.insert(std::move(id));
+                    }
+                    // CPP-66: scan retained undo snapshot blobs referenced by snapshot_ref entries.
+                    if (payloadFormat == "snapshot_ref") {
+                        const auto hash = documentlive::extractSnapshotBlobHash(payload);
+                        if (!hash) continue;
+                        const auto baseDir = blobBaseFor(docKind, docId);
+                        if (!baseDir) {
+                            throw refuse(ErrorCode::Unavailable,
+                                         "Cannot resolve undo snapshot storage for " + docKind + " " + docId);
+                        }
+                        const auto blobBytes = documentlive::loadUndoBlob(*baseDir, *hash);
+                        if (!blobBytes) {
+                            throw refuse(ErrorCode::Unavailable,
+                                         "Cannot verify asset references in missing or corrupt undo snapshot blob " + *hash);
+                        }
+                        for (std::string& id : references.matchedAssets(*blobBytes, isStoryboard)) {
+                            matched.insert(std::move(id));
+                        }
+                    }
+                }
+                if (matched.empty()) continue;
+
+                UndoAgg& agg = byDoc[{docKind, docId}];
+                agg.assetIds.insert(matched.begin(), matched.end());
+                if (state == "applied") {
+                    agg.maxAppliedSeq = agg.maxAppliedSeq ? std::max(*agg.maxAppliedSeq, seq) : seq;
+                } else {
+                    agg.minUndoneSeq = agg.minUndoneSeq ? std::min(*agg.minUndoneSeq, seq) : seq;
+                }
+            }
+            store::requireOk(db, undoRows, "asset references from document undo entries");
+
+            undoHits.reserve(byDoc.size());
+            for (auto& [key, agg] : byDoc) {
+                UndoReferenceHit hit;
+                hit.kind = key.first;
+                hit.documentId = key.second;
+                hit.documentName = resolveUndoDocumentName(db, key.first, key.second);
+                hit.assetIds.assign(agg.assetIds.begin(), agg.assetIds.end());
+                hit.maxAppliedSeq = agg.maxAppliedSeq;
+                hit.minUndoneSeq = agg.minUndoneSeq;
+                undoHits.push_back(std::move(hit));
+            }
+        }
+    }
+
+    if (!undoHits.empty() && !clearUndoReferences) {
+        Json documents = Json::array();
+        std::string summary;
+        for (std::size_t i = 0; i < undoHits.size(); ++i) {
+            const auto& hit = undoHits[i];
+            documents.push_back({
+                {"kind", hit.kind},
+                {"id", hit.documentId},
+                {"name", hit.documentName ? Json(*hit.documentName) : Json(nullptr)},
+                {"assetIds", hit.assetIds},
+            });
+            if (i < 3U) {
+                if (i > 0U) summary += ", ";
+                summary += hit.documentName
+                               ? (hit.kind + " \"" + *hit.documentName + "\"")
+                               : (hit.kind + " " + hit.documentId);
+            }
+        }
+        const std::string extra = undoHits.size() > 3U
+                                      ? (" (+" + std::to_string(undoHits.size() - 3U) + " more)")
+                                      : std::string();
+        throw refuse(ErrorCode::InUse,
+                     "Asset is referenced only in document undo history (" + summary + extra +
+                         "). Pass clearUndoReferences to prune those undo entries and delete it.",
+                     {{"reason", "undo_history_only"}, {"documents", std::move(documents)}});
+    }
+
+    return undoHits;
+}
+
+void pruneDocumentUndoReferences(
+    sqlite3* db,
+    const std::string& userId,
+    const std::vector<UndoReferenceHit>& undoHits,
+    std::unordered_set<std::string>* removedBlobHashesOut) {
+    if (undoHits.empty() || !tableExists(db, "document_undo_entries")) return;
+    const auto collectRange = [&](const UndoReferenceHit& hit, std::string_view state, std::string_view cmp,
+                                  std::int64_t seqBound) {
+        if (removedBlobHashesOut == nullptr) return;
+        std::optional<std::filesystem::path> blobBase;
+        bool resolvedBase = false;
+        Statement q(db, std::string("SELECT kind, payload_format, forward_payload, inverse_payload "
+                                    "FROM document_undo_entries "
+                                    "WHERE user_id = ? AND kind = ? AND document_id = ? AND state = '") +
+                            std::string(state) + "' AND seq " + std::string(cmp) + " ?");
+        q.text(userId).text(hit.kind).text(hit.documentId).integer(seqBound);
+        while (q.row()) {
+            const savesql::Row r = q.all();
+            const std::string docKind = savesql::textOf(r, "kind");
+            const std::string fmt = savesql::textOf(r, "payload_format");
+            const std::filesystem::path* basePtr = nullptr;
+            if (fmt == "snapshot_ref" && (docKind == "image_document" || docKind == "sketch")) {
+                if (!resolvedBase) {
+                    blobBase = documentlive::resolveUndoBlobBaseForDoc(db, userId, hit.kind, hit.documentId);
+                    resolvedBase = true;
+                }
+                if (blobBase) basePtr = &*blobBase;
+            }
+            documentlive::collectUndoRowBlobHashes(docKind, fmt, savesql::textOf(r, "forward_payload"),
+                                                   savesql::textOf(r, "inverse_payload"), basePtr,
+                                                   *removedBlobHashesOut);
+        }
+        store::requireOk(db, q, "undo reference blob hash scan");
+    };
+    for (const auto& hit : undoHits) {
+        if (hit.maxAppliedSeq) {
+            collectRange(hit, "applied", "<=", *hit.maxAppliedSeq);
+            Statement del(db, "DELETE FROM document_undo_entries "
+                              "WHERE user_id = ? AND kind = ? AND document_id = ? AND state = 'applied' AND seq <= ?");
+            if (!del.text(userId).text(hit.kind).text(hit.documentId).integer(*hit.maxAppliedSeq).done()) {
+                throw refuse(ErrorCode::Internal,
+                             std::string("failed pruning applied undo history prefix: ") + sqlite3_errmsg(db));
+            }
+        }
+        if (hit.minUndoneSeq) {
+            collectRange(hit, "undone", ">=", *hit.minUndoneSeq);
+            Statement del(db, "DELETE FROM document_undo_entries "
+                              "WHERE user_id = ? AND kind = ? AND document_id = ? AND state = 'undone' AND seq >= ?");
+            if (!del.text(userId).text(hit.kind).text(hit.documentId).integer(*hit.minUndoneSeq).done()) {
+                throw refuse(ErrorCode::Internal,
+                             std::string("failed pruning undone redo history suffix: ") + sqlite3_errmsg(db));
+            }
+        }
+    }
 }
 
 } // namespace nodetool::daemon::server::assetmanage

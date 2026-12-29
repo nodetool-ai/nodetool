@@ -22,10 +22,6 @@ cp "$build/nodetool-timeline.exe" "$out/"
     { echo "error: the build has no nodetool-scheduler.exe in $build" >&2; exit 1; }
 [[ -s "$build/modules/descriptors.json" ]] ||
     { echo "error: the build has no descriptors.json in $build/modules" >&2; exit 1; }
-# nodetool-mcp-relay.exe, the stdio MCP server an agent client starts
-# (nodetool_mcp_ship_relay). It sits beside the daemon.
-[[ -f "$build/nodetool-mcp-relay.exe" ]] ||
-    { echo "error: the build has no nodetool-mcp-relay.exe in $build" >&2; exit 1; }
 # The provider sidecar of local chat (nodetool_chat_local_ship_sidecar).
 [[ -s "$build/modules/provider-sidecar.mjs" ]] ||
     { echo "error: the build has no provider sidecar in $build/modules" >&2; exit 1; }
@@ -48,7 +44,6 @@ cp "$build/nodetool-scheduler.exe" "$out/"
 if [[ -f "$build/nodetool-graph-runner.exe" ]]; then
     cp "$build/nodetool-graph-runner.exe" "$out/"
 fi
-cp "$build/nodetool-mcp-relay.exe" "$out/"
 cp "$FFMPEG_LGPL_BIN/ffmpeg.exe" "$out/"
 cp "$wasmtime_dll" "$out/"
 cp -R "$build/modules" "$out/modules"
@@ -58,7 +53,7 @@ cmake --build "$build" --target nodetool_sidecar_bundle
 NT_SIDECAR_LOG_DIR="$build" native/timeline/scripts/stage-sidecar.sh "$out/backend"
 windeployqt --release --qmldir native/timeline/qml --no-translations "$out/nodetool-timeline.exe"
 cp "$FFMPEG_LGPL_BIN"/*.dll "$out/"
-bins=(nodetool-timeline.exe nodetool-daemon.exe nodetool-migrate.exe nodetool-scheduler.exe nodetool-mcp-relay.exe)
+bins=(nodetool-timeline.exe nodetool-daemon.exe nodetool-migrate.exe nodetool-scheduler.exe)
 if [[ -f "$out/nodetool-graph-runner.exe" ]]; then
   bins+=(nodetool-graph-runner.exe)
 fi

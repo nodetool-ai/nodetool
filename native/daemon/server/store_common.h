@@ -79,6 +79,9 @@ std::optional<std::int64_t> parseIsoMs(std::string_view text) noexcept;
 std::optional<std::string> tryNextIsoAfter(const std::string& previous);
 std::string nextIsoAfter(const std::string& previous);
 
+// Checked monotonic revision increment (CPP-130): returns nullopt when negative or INT64_MAX.
+std::optional<std::int64_t> tryNextRevision(std::int64_t current) noexcept;
+
 // Opens the database. Read-only connections also run under query_only.
 // Optional `vfsName` selects a registered SQLite VFS (used by durability trace tests).
 // When `createIfMissing` is true (read-write only), passes SQLITE_OPEN_CREATE.
@@ -98,6 +101,9 @@ struct Found {
     std::optional<Refusal> refusal;
 };
 Found findOwned(sqlite3* db, const std::string& table, const std::string& userId, const std::string& id);
+// Like findOwned, but applies `scope` to short 12-hex prefix queries before LIMIT 2 (CPP-134).
+Found findOwnedScoped(sqlite3* db, const std::string& table, const std::string& userId, const std::string& id,
+                      const Scope& scope);
 
 // The table of a document kind of the wire ("image_document", or the lane's "sketch"). Empty: no such kind.
 std::string_view documentTable(std::string_view kind) noexcept;

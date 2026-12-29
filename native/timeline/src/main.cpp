@@ -20,7 +20,6 @@
 #include "model/TimelineJson.h"
 #include "model/DocumentJsonView.h"
 #include "model/TimelineModel.h"
-#include "../../document-client/documentservice/SharedDocumentLauncher.h"
 #include <QEventLoop>
 #include "edit/ClipGestureController.h"
 #include "export/FrameCapture.h"
@@ -70,10 +69,7 @@
 #include "aiassist/AssistantSession.h"
 #include "local/LocalChat.h"
 #include "chat/TimelineChatHost.h"
-#include "mcp/TimelineMcpHost.h"
-#include "mcp/TimelineMcpRoutes.h"
 #include "mcp/TimelineMcpUi.h"
-#include "server/projectfolder/ProjectFolderState.h"
 #include "account/CloudTimelineSaver.h"
 #include "nodetool/account/account_session.h"
 #include <nodetool/app_host/quit_signals.h>
@@ -804,9 +800,8 @@ int main(int argc, char** argv) {
     // sidecar, and the save of unsaved edits after exec() runs.
     nodetool::app::quitOnTerminationSignals(app);
     nt::StillImageSource::prepareImagePlugins();
-    // NT_UI_CONTROL=1 (a test harness): the ui_* MCP tools answer from here
-    // on, so the startup Timelines window can be driven too. The editor's MCP
-    // host takes the endpoint over below.
+    // NT_UI_CONTROL=1 (internal dev/CI QA harness): serves the ui_* MCP tools
+    // for the startup Timelines window and the editor window.
     auto uiControl = nt::mcp::TimelineMcpUiServer::startIfEnabled(QStringLiteral("timeline"));
     // Shared with QML context, AutosaveController, and MediaHost for the window's lifetime.
     std::shared_ptr<nt::server::TimelineHost> activeHost;
@@ -934,10 +929,6 @@ int main(int argc, char** argv) {
         QStringLiteral("Open the local timeline document service; set NODETOOL_TIMELINE_DOCUMENT_SERVICE_TOKEN"),
         QStringLiteral("PORT"));
     parser.addOption(servicePortOpt);
-    const QCommandLineOption sharedStateOpt(QStringLiteral("shared-state"),
-        QStringLiteral("Open one local JSON seed with a shared recoverable checkpoint"),
-        QStringLiteral("CHECKPOINT"));
-    parser.addOption(sharedStateOpt);
     parser.process(app);
     const QStringList previewResolutions{QStringLiteral("full"), QStringLiteral("half"),
                                          QStringLiteral("quarter"), QStringLiteral("eighth")};
@@ -966,42 +957,16 @@ int main(int argc, char** argv) {
         return 0;
     }
     auto sources = parser.positionalArguments();
-    const bool sharedMode = parser.isSet(sharedStateOpt);
-    const bool serviceMode = sharedMode || parser.isSet(servicePortOpt);
+    const bool serviceMode = parser.isSet(servicePortOpt);
     bool validServicePort = false;
     auto servicePort = parser.value(servicePortOpt).toUShort(&validServicePort);
     auto serviceToken = serviceMode ? qEnvironmentVariable("NODETOOL_TIMELINE_DOCUMENT_SERVICE_TOKEN") : QString{};
-    const bool invalidEndpoint = sharedMode
-        ? parser.isSet(servicePortOpt) || sources.size() != 1 || parser.value(sharedStateOpt).isEmpty()
-        : !validServicePort || servicePort == 0 || serviceToken.isEmpty() || serviceToken.size() > 128 || !sources.isEmpty();
+    const bool invalidEndpoint =
+        !validServicePort || servicePort == 0 || serviceToken.isEmpty() || serviceToken.size() > 128 || !sources.isEmpty();
     if (serviceMode && (invalidEndpoint || localDatastoreConfig.enabled || nt::server::cloudTimelineSource() ||
                         background || parser.isSet(realtimeOpt) || parser.isSet(chatOpt))) {
-        qCritical("Supply one seed with --shared-state or a document service port and token in an interactive window.");
+        qCritical("Supply a document service port and token in an interactive window.");
         return 2;
-    }
-    if (sharedMode) {
-        auto executable = QStringLiteral("timeline-document-service");
-#ifdef Q_OS_WIN
-        executable += QStringLiteral(".exe");
-#endif
-        const auto binary = qEnvironmentVariable("NODETOOL_DOCUMENT_SERVICE_BINARY",
-            QDir(QCoreApplication::applicationDirPath()).filePath(executable));
-        // Resolve the owner before constructing any editable model or window.
-        QEventLoop startup;
-        bool resolved = false;
-        nt::documentservice::launchSharedDocument(binary, sources.front(), parser.value(sharedStateOpt),
-            QStringLiteral("timeline"), &startup, [&](quint16 port, const QString& token) {
-                resolved = true;
-                servicePort = port;
-                serviceToken = token;
-                startup.quit();
-            });
-        if (!resolved) { startup.exec(); }
-        if (!servicePort || serviceToken.isEmpty()) {
-            qCritical("Could not start or join the shared timeline.");
-            return 2;
-        }
-        sources.clear();
     }
     if (!serviceMode && !localDatastoreConfig.enabled && localDatastoreConfig.defaultToDaemon && sources.isEmpty()) {
         localDatastoreConfig.enabled = true;
@@ -1525,33 +1490,9 @@ int main(int argc, char** argv) {
         return 1;
     }
     assistantCommands.setEditor(view.rootObject());
-    // The MCP server: agents run the editor's commands through
-    // nodetool-mcp-relay. Declared after the chat objects it routes to, so it
-    // is destroyed first. Measured and teardown runs serve no agent.
-    uiControl.reset();
-    nt::mcp::TimelineMcpRoutes mcpRoutes(assistantCommands, chatHost, assistantTools, clock);
-    std::unique_ptr<nt::mcp::TimelineMcpHost> mcpHost;
-    if (!serviceMode && !bench && !parser.isSet(teardownOpt)) {
-        const QPointer folder = view.rootObject()->property("projectFolder").value<ProjectFolderState*>();
-        const auto projectInfo = [&model, folder] {
-            nt::mcp::TimelineMcpHost::ProjectInfo info{model.projectId(), {}};
-            if (folder && !folder->projectId().isEmpty()) {
-                info = {folder->projectId(), folder->projectName()};
-            }
-            return info;
-        };
-        nt::mcp::TimelineMcpStore::Services mcpServices{
-            .host = [] { return nt::server::activeTimelineHost(); },
-            .captureFrame = [&mcpRoutes](double atMs, std::function<void(nodetool::mcp::Json)> done) {
-                mcpRoutes.captureFrame(atMs, std::move(done));
-            },
-        };
-        mcpHost = std::make_unique<nt::mcp::TimelineMcpHost>(QStringLiteral("timeline"), model, mcpRoutes.dispatch(), projectInfo,
-                                                             std::move(mcpServices));
-        if (folder) {
-            QObject::connect(folder.get(), &ProjectFolderState::changed, mcpHost.get(), &nt::mcp::TimelineMcpHost::refreshPresence);
-        }
-        view.rootObject()->setProperty("mcpHost", QVariant::fromValue<QObject*>(mcpHost.get()));
+    // Measured and teardown runs serve no UI remote-control endpoint.
+    if (serviceMode || bench || parser.isSet(teardownOpt)) {
+        uiControl.reset();
     }
     view.resize(winW, winH);
     if (background) {
@@ -1852,6 +1793,8 @@ int main(int argc, char** argv) {
     // Unsaved server edits: save them (at most 5 s) or leave a recovery file;
     // exit code 4 when no folder took them.
     const int appRc = app.exec();
+    // Stop UI remote control (if NT_UI_CONTROL=1) before view/model teardown.
+    uiControl.reset();
     const int rc = nt::app::exitCodeAfterLocalSave(localSaver.get(),
         nt::server::exitCodeAfterQuit(session.autosaveController(), appRc, 5000));
     if (activeHost) {

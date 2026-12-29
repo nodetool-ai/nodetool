@@ -24,8 +24,6 @@
 // and the file handoff of an asset import with its recovery journal.
 namespace nodetool::daemon::server {
 
-namespace assetmanage { class DraftAssetReferences; }
-
 // One accepted gap operation. A value.
 struct GapRequest {
     std::uint64_t connection = 0;
@@ -33,7 +31,6 @@ struct GapRequest {
     std::string userId;
     nlohmann::json params = nlohmann::json::object();
     bool trusted = false;
-    std::shared_ptr<assetmanage::DraftAssetReferences> drafts;
     std::string payload;
     // Session asset-write part grants for untrusted sessions (trusted sessions implicitly hold both).
     bool canWriteBytes = false;
@@ -85,8 +82,6 @@ public:
     static bool serves(std::string_view method) noexcept;
     // The scheduler key of a request (D12).
     static std::string keyOf(std::string_view method, const nlohmann::json& params);
-
-    [[nodiscard]] std::shared_ptr<const assetmanage::DraftAssetReferences> drafts() const;
 
     // Runs the request on the worker. `done` runs there, once.
     void submit(GapRequest request, std::function<void(GapOutcome)> done);

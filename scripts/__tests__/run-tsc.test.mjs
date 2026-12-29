@@ -7,6 +7,10 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_TSC7_GOGC,
+  DEFAULT_TSC7_GOMEMLIMIT
+} from "../resolve-tsc.mjs";
+import {
   DEFAULT_TSC_HEAP_MB,
   getTscCommand,
   resolveTsc,
@@ -35,7 +39,9 @@ console.log(JSON.stringify({
   args: process.argv.slice(2),
   cwd: process.cwd(),
   marker: process.env.STUB_TSC_MARKER,
-  nodeOptions: process.env.NODE_OPTIONS ?? ""
+  nodeOptions: process.env.NODE_OPTIONS ?? "",
+  gomemlimit: process.env.GOMEMLIMIT ?? "",
+  gogc: process.env.GOGC ?? ""
 }));
 process.exit(Number(process.env.STUB_TSC_EXIT ?? 0));
 `;
@@ -93,7 +99,9 @@ class CompilerStub {
     Console.WriteLine(new JavaScriptSerializer().Serialize(new {
       args = args, cwd = Directory.GetCurrentDirectory(),
       marker = Environment.GetEnvironmentVariable("STUB_TSC_MARKER"),
-      nodeOptions = Environment.GetEnvironmentVariable("NODE_OPTIONS") ?? ""
+      nodeOptions = Environment.GetEnvironmentVariable("NODE_OPTIONS") ?? "",
+      gomemlimit = Environment.GetEnvironmentVariable("GOMEMLIMIT") ?? "",
+      gogc = Environment.GetEnvironmentVariable("GOGC") ?? ""
     }));
     return int.Parse(Environment.GetEnvironmentVariable("STUB_TSC_EXIT") ?? "0");
   }
@@ -112,13 +120,18 @@ afterAll(async () => {
   await rm(workDir, { recursive: true, force: true });
 });
 
-function runRunner(version, env = {}, cwd = projectDir) {
+function runRunner(version, env = {}, cwd = projectDir, extraArgs = ["--noEmit", "-p", "x.json"]) {
   return new Promise((resolvePromise) => {
-    const child = spawn(process.execPath, [runner, "--noEmit", "-p", "x.json"], {
+    const child = spawn(process.execPath, [runner, ...extraArgs], {
       cwd,
       env: {
         ...process.env,
         NODE_OPTIONS: "",
+        GOMEMLIMIT: "",
+        GOGC: "",
+        NODETOOL_TSC_GOMEMLIMIT: "",
+        NODETOOL_TSC_GOGC: "",
+        NODETOOL_TSC_SINGLE_THREADED: "",
         NODETOOL_TSC_VERSION: version,
         STUB_TSC_MARKER: "forwarded",
         NODETOOL_TSC_HEAP_MB: "",
@@ -177,6 +190,7 @@ describe("compiler selection", () => {
       rootDir: workDir,
       platform: "win32",
       arch: "x64",
+      env: {},
       args: ["--noEmit"]
     });
     expect(command.compiler.binPath).toBe(
@@ -190,7 +204,7 @@ describe("compiler selection", () => {
       )
     );
     expect(command.command).toBe(command.compiler.binPath);
-    expect(command.args).toEqual(["--noEmit"]);
+    expect(command.args).toEqual(["--noEmit", "--singleThreaded"]);
   });
 
   it("reports a corrective error when the selected package is absent", () => {
@@ -212,14 +226,16 @@ describe("run-tsc subprocess behavior", () => {
     expect(output.heapMb).toBeGreaterThan(3072 * 0.9);
   });
 
-  it("launches a native-style TypeScript 7 executable directly without heap injection", async () => {
+  it("launches a native-style TypeScript 7 executable directly with Go memory limits and --singleThreaded", async () => {
     const result = await runRunner("7");
     const output = JSON.parse(result.stdout);
     expect(result.code).toBe(0);
-    expect(output.args).toEqual(["--noEmit", "-p", "x.json"]);
+    expect(output.args).toEqual(["--noEmit", "-p", "x.json", "--singleThreaded"]);
     expect(output.cwd).toBe(realpathSync(projectDir));
     expect(output.marker).toBe("forwarded");
     expect(output.nodeOptions).toBe("");
+    expect(output.gomemlimit).toBe(DEFAULT_TSC7_GOMEMLIMIT);
+    expect(output.gogc).toBe(DEFAULT_TSC7_GOGC);
   });
 
   it("preserves a non-zero compiler exit at the npm command boundary", async () => {
@@ -237,6 +253,99 @@ describe("run-tsc subprocess behavior", () => {
     expect(typeScriptBuildEnv({ NODE_OPTIONS: "" }, "6").NODE_OPTIONS).toContain(
       `--max-old-space-size=${DEFAULT_TSC_HEAP_MB}`
     );
+    expect(typeScriptBuildEnv({ NODE_OPTIONS: "" }, "6").GOMEMLIMIT).toBeUndefined();
+    expect(typeScriptBuildEnv({ NODE_OPTIONS: "" }, "6").GOGC).toBeUndefined();
     expect(typeScriptBuildEnv({ NODE_OPTIONS: "" }, "7").NODE_OPTIONS).toBe("");
+  });
+});
+
+describe("TypeScript 7 memory capping", () => {
+  it("applies default GOMEMLIMIT and GOGC for TypeScript 7", () => {
+    const env = typeScriptBuildEnv({}, "7");
+    expect(env.GOMEMLIMIT).toBe(DEFAULT_TSC7_GOMEMLIMIT);
+    expect(env.GOGC).toBe(DEFAULT_TSC7_GOGC);
+  });
+
+  it("supports NODETOOL_TSC_GOMEMLIMIT and NODETOOL_TSC_GOGC overrides", () => {
+    const env = typeScriptBuildEnv(
+      { NODETOOL_TSC_GOMEMLIMIT: "2GiB", NODETOOL_TSC_GOGC: "50" },
+      "7"
+    );
+    expect(env.GOMEMLIMIT).toBe("2GiB");
+    expect(env.GOGC).toBe("50");
+  });
+
+  it("preserves explicit GOMEMLIMIT and GOGC already in baseEnv", () => {
+    const env = typeScriptBuildEnv(
+      {
+        GOMEMLIMIT: "512MiB",
+        GOGC: "100",
+        NODETOOL_TSC_GOMEMLIMIT: "2GiB",
+        NODETOOL_TSC_GOGC: "50"
+      },
+      "7"
+    );
+    expect(env.GOMEMLIMIT).toBe("512MiB");
+    expect(env.GOGC).toBe("100");
+  });
+
+  it("appends --singleThreaded after --build and --noEmit without mutating caller args", () => {
+    const buildArgs = ["--build", "--force"];
+    const buildCmd = getTscCommand({
+      version: "7",
+      startDir: projectDir,
+      rootDir: workDir,
+      env: {},
+      args: buildArgs
+    });
+    expect(buildCmd.args).toEqual(["--build", "--force", "--singleThreaded"]);
+    expect(buildArgs).toEqual(["--build", "--force"]);
+
+    const noEmitCmd = getTscCommand({
+      version: "7",
+      startDir: projectDir,
+      rootDir: workDir,
+      env: {},
+      args: ["--noEmit", "-p", "tsconfig.json"]
+    });
+    expect(noEmitCmd.args).toEqual(["--noEmit", "-p", "tsconfig.json", "--singleThreaded"]);
+  });
+
+  it("does not inject --singleThreaded for version/help, duplicates, opt-out, or TypeScript 6", () => {
+    for (const args of [
+      ["--version"],
+      ["-v"],
+      ["--help"],
+      ["-h"],
+      ["--noEmit", "--singleThreaded"],
+      ["--noEmit", "--singlethreaded"]
+    ]) {
+      const cmd = getTscCommand({
+        version: "7",
+        startDir: projectDir,
+        rootDir: workDir,
+        env: {},
+        args
+      });
+      expect(cmd.args).toEqual(args);
+    }
+
+    const optOut = getTscCommand({
+      version: "7",
+      startDir: projectDir,
+      rootDir: workDir,
+      env: { NODETOOL_TSC_SINGLE_THREADED: "0" },
+      args: ["--noEmit"]
+    });
+    expect(optOut.args).toEqual(["--noEmit"]);
+
+    const ts6 = getTscCommand({
+      version: "6",
+      startDir: projectDir,
+      rootDir: workDir,
+      env: {},
+      args: ["--noEmit"]
+    });
+    expect(ts6.args).not.toContain("--singleThreaded");
   });
 });

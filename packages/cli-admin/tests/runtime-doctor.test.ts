@@ -249,14 +249,12 @@ describe("nodetool runtime doctor", () => {
       [`${daemonPkg}/bin/nodetool-scheduler`, "#!/bin/sh\n"],
       [`${daemonPkg}/bin/nodetool-migrate`, "#!/bin/sh\n"],
       [`${daemonPkg}/bin/nodetool-realtime`, "#!/bin/sh\n"],
-      [`${daemonPkg}/bin/nodetool-mcp-relay`, "#!/bin/sh\n"],
       [`${daemonPkg}/bin/modules/descriptors.json`, "{}"],
       [`${daemonPkg}/bin/modules/migrate.bin`, "bin"],
       [`${runtimeHost}/package.json`, JSON.stringify({ name: "@nodetool-ai/native-runtime", version: "0.8.21" })],
       [`${runtimeHost}/modules/guest.js`, "export {};\n"],
-      [`${runtimePkg}/package.json`, JSON.stringify({ name: "@nodetool-ai/native-runtime-linux-x64", version: "0.8.21", protocolVersion: 2 })],
+      [`${runtimePkg}/package.json`, JSON.stringify({ name: "@nodetool-ai/native-runtime-linux-x64", version: "0.8.21" })],
       [`${runtimePkg}/bin/nodetool-graph-runner`, "#!/bin/sh\n"],
-      [`${runtimePkg}/bin/timeline-document-service`, "#!/bin/sh\n"],
       ["/usr/bin/node", "#!/bin/sh\n"]
     ]);
     const dirs = new Set<string>([
@@ -492,7 +490,7 @@ describe("nodetool runtime doctor", () => {
     await mkdir(join(daemonPlat, "bin", "modules"), { recursive: true });
     await writeFile(join(daemonHost, "package.json"), JSON.stringify({ name: "@nodetool-ai/daemon-client", version: "4.0.0" }));
     await writeFile(join(daemonPlat, "package.json"), JSON.stringify({ name: `@nodetool-ai/daemon-${targetKey}`, version: "3.9.9" }));
-    for (const bin of ["nodetool-daemon", "nodetool-scheduler", "nodetool-migrate", "nodetool-realtime", "nodetool-mcp-relay"]) {
+    for (const bin of ["nodetool-daemon", "nodetool-scheduler", "nodetool-migrate", "nodetool-realtime"]) {
       const p = join(daemonPlat, "bin", exe(bin));
       await writeFile(p, "#!/bin/sh\n", { mode: 0o755 });
       if (!isWin) await chmod(p, 0o755);
@@ -510,9 +508,9 @@ describe("nodetool runtime doctor", () => {
     await writeFile(join(runtimeHost, "modules", "guest.js"), "export {};\n");
     await writeFile(
       join(runtimePlat, "package.json"),
-      JSON.stringify({ name: `@nodetool-ai/native-runtime-${targetKey}`, version: "3.9.9", protocolVersion: 2 })
+      JSON.stringify({ name: `@nodetool-ai/native-runtime-${targetKey}`, version: "3.9.9" })
     );
-    for (const bin of ["nodetool-graph-runner", "timeline-document-service"]) {
+    for (const bin of ["nodetool-graph-runner"]) {
       const p = join(runtimePlat, "bin", exe(bin));
       await writeFile(p, "#!/bin/sh\n", { mode: 0o755 });
       if (!isWin) await chmod(p, 0o755);
@@ -534,11 +532,6 @@ describe("nodetool runtime doctor", () => {
       reason: "version_mismatch"
     });
     if (!(platform === "linux" && arch === "arm64")) {
-      expect(report.services["timeline-document-service"]).toMatchObject({
-        status: "invalid",
-        source: "npm-package",
-        reason: "version_mismatch"
-      });
       expect(report.services["nodetool-graph-runner"]).toMatchObject({
         status: "invalid",
         source: "npm-package",

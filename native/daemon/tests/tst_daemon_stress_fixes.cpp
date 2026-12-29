@@ -196,7 +196,7 @@ void dPerf2MutationPruneThrottledAndInTx() {
                 .dump();
         const auto out = server::genericwrite::run(
             db.get(), f.database, registry, roots,
-            server::genericwrite::Request{"1", hex32(), body, wire::Limits{}.maxPayloadBytes, nullptr},
+            server::genericwrite::Request{"1", hex32(), body, wire::Limits{}.maxPayloadBytes},
             {}, nullptr, &pruneState);
         require(!out.error.has_value(), "write " + std::to_string(i) + " ok");
         if (i == 324) {
@@ -213,7 +213,7 @@ void dPerf2MutationPruneThrottledAndInTx() {
     // Verify exact idempotent replay semantics on lastMut.
     const auto replay = server::genericwrite::run(
         db.get(), f.database, registry, roots,
-        server::genericwrite::Request{"1", hex32(), lastBody, wire::Limits{}.maxPayloadBytes, nullptr},
+        server::genericwrite::Request{"1", hex32(), lastBody, wire::Limits{}.maxPayloadBytes},
         {}, nullptr, &pruneState);
     require(!replay.error.has_value() && replay.replayed && replay.payload == lastPayload,
             "D-PERF-2: mutation replay returns exact payload");
@@ -245,7 +245,7 @@ void dPerf2MutationPruneThrottledAndInTx() {
                         .dump();
                 std::promise<server::RowWriteOutcome> doneP;
                 store->submit(
-                    server::RowWriteRequest{"rows.write", "1", body, wire::Limits{}.maxPayloadBytes, hex32(), nullptr},
+                    server::RowWriteRequest{"rows.write", "1", body, wire::Limits{}.maxPayloadBytes, hex32()},
                     [&doneP](server::RowWriteOutcome out) { doneP.set_value(std::move(out)); });
                 const auto out = doneP.get_future().get();
                 require(!out.error.has_value(), "reopen session write ok");

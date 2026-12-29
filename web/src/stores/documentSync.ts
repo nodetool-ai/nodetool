@@ -28,6 +28,7 @@
  * checked inventory is documented in `docs/document-sync.md`.
  */
 import type { DocumentOp } from "@nodetool-ai/protocol";
+import { ensureLiveWebSocketConnection } from "./liveWebSocketConnection";
 
 /** Result returned by an adapter after the server accepts a snapshot. */
 export interface DocumentSyncSaveResult {
@@ -295,6 +296,7 @@ export function registerDocumentSync(
   id: string,
   subscriber: DocumentSyncSubscriber
 ): () => void {
+  ensureLiveWebSocketConnection();
   const key = keyOf(type, id);
   const entry = subscribers.get(key) ?? new Map<string, DocumentSyncSubscriber>();
   const subscriberId = `s${++nextSubscriberId}`;

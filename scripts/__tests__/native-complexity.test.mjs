@@ -302,12 +302,18 @@ describe("functionsInCppSource", () => {
     expect(fns.mulFoldUnbound.complexity).toBe(2);
     expect(fns.fnPtrPackDecl.complexity).toBe(1);
 
-    // CHN2-7: real repo check — StoryDrafts.cpp:107 has `field == "render_mode" && QStringList{...}.contains(...)`.
-    const sdSrc = readFileSync(join(root, "native/storyboard/src/StoryDrafts.cpp"), "utf8");
-    const sdFns = byName(sdSrc, "native/storyboard/src/StoryDrafts.cpp");
+    // CHN2-7: logical && before a braced temporary (`QStringList{...}.contains(...)`) counts as a decision.
+    const sdFns = byName(`
+      bool patchShot(const QString& field, const QString& value) {
+        if (field == "render_mode" && QStringList{"a", "b"}.contains(value)) {
+          return true;
+        }
+        return false;
+      }
+    `);
     expect(sdFns.patchShot).toBeDefined();
-    // 1 base + 29 decisions (10 if + 2 for + 8 || + 9 && including line 107 before QStringList{...}) = 30
-    expect(sdFns.patchShot.complexity).toBe(30);
+    // 1 base + 1 if + 1 && before QStringList{...} = 3
+    expect(sdFns.patchShot.complexity).toBe(3);
   });
 
   it("handles condition brace-init + else scopes, braced initializers vs lambda blocks, lambda init-captures, point-of-declaration + type shadowing, default-arg comparisons, and C-style pointer casts before folds (CHN4-11..CHN4-16)", () => {

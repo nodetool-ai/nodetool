@@ -21,6 +21,8 @@ export const applications = sqliteTable(
     name: text("name").notNull(),
     description: text("description").notNull(),
     document: text("document").notNull(),
+    /** Monotonic live revision counter incremented on accepted edits. */
+    revision: integer("revision").notNull().default(0),
     // Path of the app's file, relative to the folder of the project in
     // `project_id`: `Apps/<name>.app.json`. Null until the file is first written.
     file_path: text("file_path"),

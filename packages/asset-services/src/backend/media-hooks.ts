@@ -762,6 +762,7 @@ export function withAssetMediaHooks(
       userId: string;
       id: string;
       force?: boolean;
+      clearUndoReferences?: boolean;
     }): Promise<{ deleted_asset_ids: string[] }> {
       const assetIds = await collectDeleteIds(backend, args.userId, args.id);
       if (assetIds.length > 0) {

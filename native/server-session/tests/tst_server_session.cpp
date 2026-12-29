@@ -4560,6 +4560,22 @@ void testFeedExternalSource() {
         feed.deliverResync();
         rx->drainAll();
         CHECK(got.size() == 1 && got[0].event == EventKind::Resync);
+        // Coalescing live document deltas (without legacy ops) triggers Resync (CPP-161).
+        got.clear();
+        ResourceChangeEvent d1 = change("job", "doc1", "11");
+        d1.baseRevision = 10;
+        d1.revision = 11;
+        d1.deltaJson = R"({"kind":"workflow"})";
+        ResourceChangeEvent d2 = change("job", "doc1", "12");
+        d2.baseRevision = 11;
+        d2.revision = 12;
+        d2.deltaJson = R"({"kind":"workflow"})";
+        feed.deliver(d1);
+        feed.deliver(d2);
+        rx->drainAll();
+        CHECK(got.size() == 2);
+        CHECK(got[0].event == EventKind::Resync);
+        CHECK(got[1].id == "doc1" && got[1].revision == 12 && !got[1].deltaJson.has_value() && got[1].deltaOmitted);
     }
 
     // 3. A pinned session refuses an external source: its events must come from the socket that

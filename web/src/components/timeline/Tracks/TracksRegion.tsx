@@ -1667,11 +1667,9 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
             );
             if (groups.length === 0) return;
             e.preventDefault();
-            // Deleting a group releases its children where they are.
-            runAsOneUndoEntry(docStore, () => {
-              for (const g of groups) doc.deleteClip(g.id);
-            });
-            setSelection([]);
+            if (doc.ungroupClips(groups.map((g) => g.id))) {
+              setSelection([]);
+            }
             return;
           }
 

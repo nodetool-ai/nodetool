@@ -5,12 +5,12 @@
  *
  *   1. `@nodetool-ai/daemon-<target>` (hosted by `@nodetool-ai/daemon-client`)
  *      Bundles `nodetool-daemon`, `nodetool-scheduler`, `nodetool-migrate`,
- *      `nodetool-realtime`, and `nodetool-mcp-relay` across 5 targets.
+ *      and `nodetool-realtime` across 5 targets.
  *
  *   2. `@nodetool-ai/native-runtime-<target>` (hosted by `@nodetool-ai/native-runtime`)
- *      Bundles `nodetool-graph-runner` and `timeline-document-service` sharing
- *      one `lib/` directory across 4 targets. Platform-independent
- *      `modules/guest.js` ships once inside `@nodetool-ai/native-runtime`.
+ *      Bundles `nodetool-graph-runner` alongside its relocated `lib/` directory
+ *      across 4 targets. Platform-independent `modules/guest.js` ships once
+ *      inside `@nodetool-ai/native-runtime`.
  *
  * Platform packages are generated at release time rather than checked in as
  * workspaces so `npm ci` works on any checkout without fetching prior releases.
@@ -63,13 +63,17 @@ function freezeFamily(family) {
     dataFiles: Object.freeze([...family.dataFiles]),
     hostAssets: Object.freeze([...(family.hostAssets ?? [])]),
     linuxLibc: family.linuxLibc,
-    linuxSymbolCeilings: Object.freeze({ ...family.linuxSymbolCeilings }),
-    macosMinOs: family.macosMinOs,
     descriptionTemplate: family.descriptionTemplate,
     description: target => family.descriptionTemplate.replaceAll("{target}", target),
     readmeBody: family.readmeBody,
     manifestExtras: Object.freeze({ ...(family.manifestExtras ?? {}) })
   };
+  if (family.linuxSymbolCeilings !== undefined) {
+    entry.linuxSymbolCeilings = Object.freeze({ ...family.linuxSymbolCeilings });
+  }
+  if (family.macosMinOs !== undefined) {
+    entry.macosMinOs = family.macosMinOs;
+  }
   if (family.sharedLibDir !== undefined) {
     entry.sharedLibDir = family.sharedLibDir;
   }
@@ -120,7 +124,7 @@ export function serviceBundleDirName(serviceOrId, target) {
 export function executablesForTarget(serviceOrId, target) {
   const service = typeof serviceOrId === "string" ? nativeServiceById(serviceOrId) : serviceOrId;
   return target.startsWith("win32-")
-    ? service.executables.map(name => `${name}.exe`)
+    ? service.executables.map(name => (name.endsWith(".node") ? name : `${name}.exe`))
     : [...service.executables];
 }
 

@@ -193,20 +193,25 @@ export function useEditorLifecycle({
         (initialEditorState.zoom === DEFAULT_SKETCH_ZOOM &&
           initialEditorState.pan.x === DEFAULT_SKETCH_PAN.x &&
           initialEditorState.pan.y === DEFAULT_SKETCH_PAN.y);
-      if (initialEditorState) {
-        hydrateSketchStore(instance.editor, {
-          document: initialEditorState.document,
-          activeTool: initialEditorState.activeTool,
-          zoom: initialEditorState.zoom,
-          pan: initialEditorState.pan,
-          history: initialEditorState.history,
-          historyIndex: initialEditorState.historyIndex
-        });
-      } else if (initialDocument) {
-        setDocument(initialDocument);
-      }
-      if (documentId !== undefined) {
-        session.markHydrated(documentId);
+      instance.hydrating.current = true;
+      try {
+        if (initialEditorState) {
+          hydrateSketchStore(instance.editor, {
+            document: initialEditorState.document,
+            activeTool: initialEditorState.activeTool,
+            zoom: initialEditorState.zoom,
+            pan: initialEditorState.pan,
+            history: initialEditorState.history,
+            historyIndex: initialEditorState.historyIndex
+          });
+        } else if (initialDocument) {
+          setDocument(initialDocument);
+        }
+        if (documentId !== undefined) {
+          session.markHydrated(documentId);
+        }
+      } finally {
+        instance.hydrating.current = false;
       }
     }
     setCanvasReady(true);

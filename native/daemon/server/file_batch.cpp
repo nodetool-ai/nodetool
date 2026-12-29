@@ -3123,7 +3123,7 @@ RecoveryReport recoverAll(const fs::path& database, const fs::path& dbDir, std::
             recordIssue("incomplete cleanup marker unlink at " + wire::pathUtf8(markerPath), true);
             continue;
         }
-        if (markerMutKind == kSqlFileMutationKind) {
+        if (markerMutKind == kSqlFileMutationKind || markerMutKind == kLiveFileMutationKind) {
             savesql::Statement del(db.get(), "DELETE FROM document_mutations WHERE kind = ? AND document_id = ? AND mutation_id = ?");
             (void)del.text(markerMutKind)
                 .text(markerMutDocId)
@@ -3337,7 +3337,7 @@ RecoveryReport recoverAll(const fs::path& database, const fs::path& dbDir, std::
                 recordIssue("incomplete committed journal cleanup at " + wire::pathUtf8(dir), true);
                 return;
             }
-            if (kind == kSqlFileMutationKind) {
+            if (kind == kSqlFileMutationKind || kind == kLiveFileMutationKind) {
                 savesql::Statement del(db.get(), "DELETE FROM document_mutations WHERE kind = ? AND document_id = ? AND mutation_id = ?");
                 (void)del.text(kind).text(docId).text(mutationId).done();
             }

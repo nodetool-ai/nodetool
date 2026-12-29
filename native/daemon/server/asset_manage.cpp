@@ -1,6 +1,7 @@
 #include "asset_manage.h"
 
 #include "asset_reference_store.h"
+#include "document_live_store.h"
 
 #include "gap_files.h"
 #include "gap_names.h"
@@ -348,7 +349,7 @@ class Write {
 public:
     Write(sqlite3* db, const fs::path& database, const fs::path& assetsDir, const GapRequest& request)
         : m_db(db), m_database(database), m_assetsDir(assetsDir), m_userId(request.userId), m_params(request.params),
-          m_scope(store::Scope::of(request.params)), m_trusted(request.trusted), m_drafts(request.drafts.get()) {}
+          m_scope(store::Scope::of(request.params)), m_trusted(request.trusted) {}
 
     GapOutcome run(std::string_view method);
 
@@ -520,7 +521,9 @@ private:
     std::optional<std::string> relocate(const Index& index, Asset& asset, const SplitPath& to, Ordered& metadata, FileChanges& changes) const;
     std::string createProjectDirectory(const Index& index, const std::string& parent, const std::string& name) const;
     std::string moveProjectDirectory(const std::string& projectId, const std::string& from, const std::string& to);
-    std::vector<std::string> deleteProjectDirectory(const DirectoryRef& ref);
+    std::vector<std::string> deleteProjectDirectory(const DirectoryRef& ref, bool clearUndoReferences,
+                                                    std::set<std::string>& gcProjects,
+                                                    std::unordered_set<std::string>& gcHashes);
     void collectFolderTree(const Asset& folder, std::set<std::string>& visited, std::vector<Asset>& tree);
     void requireDeletable(const Asset& asset) const;
     struct PendingFileDeletion {
@@ -528,7 +531,9 @@ private:
         std::string relPath;
     };
     std::optional<PendingFileDeletion> prepareAssetFileDeletion(const Asset& asset) const;
-    void deleteAssetRowInTx(const Asset& asset);
+    bool deleteAssetRowInTx(const Asset& asset, std::unordered_set<std::string>* removedBlobHashesOut = nullptr);
+    void emitUndoHistoryInvalidations(const std::vector<UndoReferenceHit>& undoHits);
+    void collectUndoHitProjects(const std::vector<UndoReferenceHit>& undoHits, std::set<std::string>& gcProjects) const;
     void cleanupDeletedAssetFiles(const Asset& asset, const std::optional<PendingFileDeletion>& fileDeletion) const;
     void deleteDerivedFiles(const Asset& asset, bool withStoredBytes) const;
     void removeEmptyDirectory(const Index& index, const std::string& path) const;
@@ -555,7 +560,6 @@ private:
     const Json& m_params;
     store::Scope m_scope;
     bool m_trusted = false;
-    const DraftAssetReferences* m_drafts;
     GapOutcome m_out;
 };
 
@@ -1036,11 +1040,95 @@ std::optional<Write::PendingFileDeletion> Write::prepareAssetFileDeletion(const 
     return PendingFileDeletion{index.folder(), asset.file()};
 }
 
-void Write::deleteAssetRowInTx(const Asset& asset) {
+bool Write::deleteAssetRowInTx(const Asset& asset, std::unordered_set<std::string>* removedBlobHashesOut) {
+    bool prunedUndo = false;
     if (tableExists(m_db, "text_document_versions")) {
         execute(m_db, "DELETE FROM text_document_versions WHERE asset_id = ?", {asset.id}, "the versions");
     }
+    for (const char* histTable : {"document_undo_entries", "document_revision_deltas", "document_mutations"}) {
+        if (tableExists(m_db, histTable)) {
+            if (removedBlobHashesOut != nullptr && std::string_view(histTable) == "document_undo_entries") {
+                Statement q(m_db, "SELECT kind, payload_format, forward_payload, inverse_payload "
+                                  "FROM document_undo_entries "
+                                  "WHERE kind IN ('model3d', 'text-document') AND document_id = ?");
+                q.text(asset.id);
+                while (q.row()) {
+                    const Row r = q.all();
+                    documentlive::collectUndoRowBlobHashes(savesql::textOf(r, "kind"),
+                                                           savesql::textOf(r, "payload_format"),
+                                                           savesql::textOf(r, "forward_payload"),
+                                                           savesql::textOf(r, "inverse_payload"),
+                                                           nullptr, *removedBlobHashesOut);
+                }
+                store::requireOk(m_db, q, "asset undo blob hash scan");
+            }
+            execute(m_db,
+                    std::string("DELETE FROM ") + histTable +
+                        " WHERE kind IN ('model3d', 'text-document') AND document_id = ?",
+                    {asset.id}, std::string("the self-owned ") + histTable + " rows");
+            if (std::string_view(histTable) == "document_undo_entries" && sqlite3_changes(m_db) > 0) {
+                prunedUndo = true;
+            }
+        }
+    }
     execute(m_db, "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?", {asset.id, m_userId}, "the delete of the asset");
+    return prunedUndo;
+}
+
+void Write::emitUndoHistoryInvalidations(const std::vector<UndoReferenceHit>& undoHits) {
+    if (undoHits.empty() || !tableExists(m_db, "document_undo_entries")) return;
+    const auto tableForKind = [](std::string_view kind) -> const char* {
+        if (kind == "workflow") return "nodetool_workflows";
+        if (kind == "timeline") return "timeline_sequences";
+        if (kind == "script") return "scripts";
+        if (kind == "storyboard") return "storyboards";
+        if (kind == "image_document" || kind == "sketch") return "image_documents";
+        if (kind == "application") return "applications";
+        if (kind == "jsscript") return "js_scripts";
+        if (kind == "game") return "games";
+        if (kind == "model3d" || kind == "text-document") return "nodetool_assets";
+        return nullptr;
+    };
+    for (const auto& hit : undoHits) {
+        wire::ChangeEvent ev;
+        ev.kind = hit.kind;
+        ev.id = hit.documentId;
+        ev.change = wire::Change::Updated;
+        ev.ownerId = m_userId;
+        ev.deltaOmitted = true;
+        ev.history = documentlive::queryHistorySummary(m_db, hit.kind, hit.documentId);
+        if (const char* table = tableForKind(hit.kind); table != nullptr && tableExists(m_db, table)) {
+            Statement q(m_db, std::string("SELECT project_id FROM ") + table + " WHERE id = ? LIMIT 1");
+            if (q.text(hit.documentId).row()) {
+                ev.projectId = store::answeredProject(m_userId, savesql::textOf(q.all(), "project_id"));
+            }
+        }
+        m_out.events.push_back(std::move(ev));
+    }
+}
+
+void Write::collectUndoHitProjects(const std::vector<UndoReferenceHit>& undoHits, std::set<std::string>& gcProjects) const {
+    const auto tableForKind = [](std::string_view kind) -> const char* {
+        if (kind == "workflow") return "nodetool_workflows";
+        if (kind == "timeline") return "timeline_sequences";
+        if (kind == "script") return "scripts";
+        if (kind == "storyboard") return "storyboards";
+        if (kind == "image_document" || kind == "sketch") return "image_documents";
+        if (kind == "application") return "applications";
+        if (kind == "jsscript") return "js_scripts";
+        if (kind == "game") return "games";
+        if (kind == "model3d" || kind == "text-document") return "nodetool_assets";
+        return nullptr;
+    };
+    for (const auto& hit : undoHits) {
+        const char* table = tableForKind(hit.kind);
+        if (table == nullptr || !tableExists(m_db, table)) continue;
+        Statement q(m_db, std::string("SELECT project_id FROM ") + table + " WHERE id = ? LIMIT 1");
+        if (q.text(hit.documentId).row()) {
+            const std::string proj = savesql::textOf(q.all(), "project_id");
+            gcProjects.insert(store::answeredProject(m_userId, proj));
+        }
+    }
 }
 
 void Write::cleanupDeletedAssetFiles(const Asset& asset, const std::optional<PendingFileDeletion>& fileDeletion) const {
@@ -1143,7 +1231,9 @@ void Write::removeEmptyDirectory(const Index& index, const std::string& path) co
 // deleteProjectDirectory of the router: every asset under the directory with
 // its file, the folder rows that spell it, and the directory when nothing is
 // left in it.
-std::vector<std::string> Write::deleteProjectDirectory(const DirectoryRef& ref) {
+std::vector<std::string> Write::deleteProjectDirectory(const DirectoryRef& ref, bool clearUndoReferences,
+                                                       std::set<std::string>& gcProjects,
+                                                       std::unordered_set<std::string>& gcHashes) {
     const Index index = loadIndex(ref.projectId);
     std::vector<const Asset*> tree;
     for (const Asset& asset : index.assets) {
@@ -1165,15 +1255,24 @@ std::vector<std::string> Write::deleteProjectDirectory(const DirectoryRef& ref) 
             foldersToDelete.push_back(&row);
         }
     }
-    requireAssetsUnreferenced(m_db, m_userId, ids, m_drafts);
+    const auto undoHits = requireAssetsUnreferenced(m_db, m_userId, ids, clearUndoReferences);
 
     // CPP-32: commit SQLite deletions atomically FIRST; unlink files only after commit.
     std::vector<std::string> deleted;
+    bool prunedAnyUndo = false;
     {
         savesql::Transaction transaction(m_db);
         if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
+        if (clearUndoReferences && !undoHits.empty()) {
+            collectUndoHitProjects(undoHits, gcProjects);
+            pruneDocumentUndoReferences(m_db, m_userId, undoHits, &gcHashes);
+            prunedAnyUndo = true;
+        }
         for (const auto& [asset, _] : prepared) {
-            deleteAssetRowInTx(*asset);
+            if (deleteAssetRowInTx(*asset, &gcHashes)) {
+                prunedAnyUndo = true;
+                gcProjects.insert(store::answeredProject(m_userId, asset->projectId));
+            }
             deleted.push_back(asset->id);
         }
         for (const Asset* row : foldersToDelete) {
@@ -1182,12 +1281,18 @@ std::vector<std::string> Write::deleteProjectDirectory(const DirectoryRef& ref) 
         }
         if (!transaction.commit()) throw refuse(ErrorCode::Internal, "the directory deletion was not committed");
     }
+    if (prunedAnyUndo) {
+        gcProjects.insert(store::answeredProject(m_userId, ref.projectId));
+    }
     for (const auto& [asset, fileDel] : prepared) {
         cleanupDeletedAssetFiles(*asset, fileDel);
         event(*asset, wire::Change::Deleted, {});
     }
     for (const Asset* row : foldersToDelete) {
         event(*row, wire::Change::Deleted, {});
+    }
+    if (clearUndoReferences && !undoHits.empty()) {
+        emitUndoHistoryInvalidations(undoHits);
     }
     removeEmptyDirectory(index, ref.path);
     bool stillExists = false;
@@ -1511,12 +1616,19 @@ GapOutcome Write::updateDirectory(const DirectoryRef& ref) {
 GapOutcome Write::remove() {
     const auto id = optionalString("id");
     if (!id || id->empty()) throw refuse(ErrorCode::Validation, "assets.delete needs an id");
+    bool clearUndoReferences = false;
+    if (const auto clearIt = m_params.find("clearUndoReferences"); clearIt != m_params.end() && !clearIt->is_null()) {
+        if (!clearIt->is_boolean()) throw refuse(ErrorCode::Validation, "clearUndoReferences must be a boolean");
+        clearUndoReferences = clearIt->get<bool>();
+    }
     std::vector<std::string> deleted;
+    std::set<std::string> gcProjects;
+    std::unordered_set<std::string> gcHashes;
     if (const auto ref = parseDirectoryId(*id)) {
         if (!ownsProject(m_db, m_userId, ref->projectId)) throw refuse(ErrorCode::NotFound, "Folder not found");
         requireScope(ref->projectId, "Folder");
         const auto folderLocks = lockProjects({ref->projectId});
-        deleted = deleteProjectDirectory(*ref);
+        deleted = deleteProjectDirectory(*ref, clearUndoReferences, gcProjects, gcHashes);
         deleted.push_back(*id);
     } else {
         // CPP-7: acquire & reverify folder locks covering the live asset / folder tree membership.
@@ -1549,7 +1661,7 @@ GapOutcome Write::remove() {
             }
             store::requireOk(m_db, query, "the read of the folder rows");
             std::set<std::string> seen;
-            deleted = deleteProjectDirectory({asset.projectId, pathOfFolder(index, asset.id, seen)});
+            deleted = deleteProjectDirectory({asset.projectId, pathOfFolder(index, asset.id, seen)}, clearUndoReferences, gcProjects, gcHashes);
         } else if (asset.isFolder()) {
             std::set<std::string> visited;
             std::vector<Asset> tree;
@@ -1562,16 +1674,22 @@ GapOutcome Write::remove() {
                 ids.insert(member.id);
                 prepared.emplace_back(member, member.isFolder() ? std::nullopt : prepareAssetFileDeletion(member));
             }
-            requireAssetsUnreferenced(m_db, m_userId, ids, m_drafts);
+            const auto undoHits = requireAssetsUnreferenced(m_db, m_userId, ids, clearUndoReferences);
             {
                 savesql::Transaction transaction(m_db);
                 if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
+                if (clearUndoReferences && !undoHits.empty()) {
+                    collectUndoHitProjects(undoHits, gcProjects);
+                    pruneDocumentUndoReferences(m_db, m_userId, undoHits, &gcHashes);
+                }
                 for (const auto& [member, _] : prepared) {
                     if (member.isFolder()) {
                         execute(m_db, "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?", {member.id, m_userId},
                                 "the delete of the folder");
                     } else {
-                        deleteAssetRowInTx(member);
+                        if (deleteAssetRowInTx(member, &gcHashes)) {
+                            gcProjects.insert(store::answeredProject(m_userId, member.projectId));
+                        }
                     }
                     deleted.push_back(member.id);
                 }
@@ -1581,19 +1699,34 @@ GapOutcome Write::remove() {
                 if (!member.isFolder()) cleanupDeletedAssetFiles(member, fileDel);
                 event(member, wire::Change::Deleted, {});
             }
+            if (clearUndoReferences && !undoHits.empty()) {
+                emitUndoHistoryInvalidations(undoHits);
+            }
         } else {
             const auto fileDel = prepareAssetFileDeletion(asset);
-            requireAssetsUnreferenced(m_db, m_userId, {asset.id}, m_drafts);
+            const auto undoHits = requireAssetsUnreferenced(m_db, m_userId, {asset.id}, clearUndoReferences);
             {
                 savesql::Transaction transaction(m_db);
                 if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
-                deleteAssetRowInTx(asset);
+                if (clearUndoReferences && !undoHits.empty()) {
+                    collectUndoHitProjects(undoHits, gcProjects);
+                    pruneDocumentUndoReferences(m_db, m_userId, undoHits, &gcHashes);
+                }
+                if (deleteAssetRowInTx(asset, &gcHashes)) {
+                    gcProjects.insert(store::answeredProject(m_userId, asset.projectId));
+                }
                 if (!transaction.commit()) throw refuse(ErrorCode::Internal, "the asset deletion was not committed");
             }
             cleanupDeletedAssetFiles(asset, fileDel);
             event(asset, wire::Change::Deleted, {});
+            if (clearUndoReferences && !undoHits.empty()) {
+                emitUndoHistoryInvalidations(undoHits);
+            }
             deleted.push_back(asset.id);
         }
+    }
+    if (!gcProjects.empty() && !gcHashes.empty()) {
+        (void)documentlive::sweepUnreferencedUndoBlobsForProjects(m_db, m_database, m_userId, gcProjects, {}, gcHashes);
     }
     m_out.result = {{"deleted_asset_ids", deleted}};
     return std::move(m_out);
@@ -2617,6 +2750,41 @@ GapOutcome Write::moveToProject() {
         metadata["workspace_mtime"] = claimed.facts.mtimeMs;
     }
     const std::optional<std::string> storedMetadata = metadata.is_null() ? std::nullopt : std::optional<std::string>(metadata.dump());
+
+    // CPP-124: durably copy referenced undo snapshot blobs for model3d/text-document assets
+    // under the already-held source & destination FolderLocks BEFORE committing the project move.
+    if (tableExists(m_db, "document_undo_entries")) {
+        std::unordered_set<std::string> blobHashes;
+        Statement undoQ(m_db, "SELECT payload_format, forward_payload, inverse_payload FROM document_undo_entries "
+                              "WHERE kind IN ('model3d', 'text-document') AND document_id = ?");
+        undoQ.text(asset.id);
+        while (undoQ.row()) {
+            const Row ur = undoQ.all();
+            const std::string fmt = savesql::textOf(ur, "payload_format");
+            const std::string fwd = savesql::textOf(ur, "forward_payload");
+            const std::string inv = savesql::textOf(ur, "inverse_payload");
+            documentlive::collectNtLayerHashes(fwd, blobHashes);
+            documentlive::collectNtLayerHashes(inv, blobHashes);
+            if (fmt == "snapshot_ref") {
+                if (auto h = documentlive::extractSnapshotBlobHash(fwd)) blobHashes.insert(std::move(*h));
+                if (auto h = documentlive::extractSnapshotBlobHash(inv)) blobHashes.insert(std::move(*h));
+            }
+        }
+        store::requireOk(m_db, undoQ, "undo blob scan for asset move");
+        for (const std::string& hash : blobHashes) {
+            const fs::path srcBlob = documentlive::undoBlobDir(srcFolder->folder) / hash;
+            std::error_code ec;
+            if (!fs::exists(srcBlob, ec)) continue;
+            const auto blobBytes = documentlive::loadUndoBlob(srcFolder->folder, hash);
+            if (!blobBytes) {
+                throw refuse(ErrorCode::Corrupt, "undo snapshot blob " + hash + " failed integrity verification during asset move");
+            }
+            const std::string copiedHash = documentlive::storeUndoBlob(destFolder->folder, *blobBytes);
+            if (copiedHash != hash) {
+                throw refuse(ErrorCode::Internal, "copied undo snapshot blob hash mismatch during asset move");
+            }
+        }
+    }
 
     try {
         savesql::Transaction transaction(m_db);

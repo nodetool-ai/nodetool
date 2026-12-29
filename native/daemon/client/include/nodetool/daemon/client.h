@@ -147,10 +147,6 @@ public:
 
     // Current physical connection generation, or 0 while disconnected.
     [[nodiscard]] std::uint64_t connectionGeneration() const;
-    // The selected generation must also pin requests that persist the draft.
-    // Success replaces the draft's references or releases them, respectively.
-    Op<Reply> registerDraftAssets(std::uint64_t generation, std::string draftId, std::string kind, Bytes document);
-    Op<Reply> releaseDraftAssets(std::uint64_t generation, std::string draftId);
 
     // Typed helper for `sql.query` (sql.v1), reusing `call()`. Queries without
     // `txId` are retried on reconnect; queries with `txId` fail with Offline

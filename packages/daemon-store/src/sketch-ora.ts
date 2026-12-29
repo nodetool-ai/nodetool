@@ -15,9 +15,23 @@
  *   and cumulative 64 MiB decode budget across BOTH stored and deflated entries,
  *   then internalizes all raster & history ZIP entries back into `nodetool/sketch.json`.
  */
-import { isRecord } from "@nodetool-ai/protocol";
+import {
+  SKETCH_LAYER_BLOB_REF_PATTERN,
+  SKETCH_LAYER_BLOB_REF_PREFIX,
+  isRecord
+} from "@nodetool-ai/protocol";
 
 import type { SketchFileCodec } from "./document-writer.js";
+
+/** Async reader resolving a content-addressed `ntlayer:<sha256>` raster blob. */
+export type SketchLayerBlobReader = (
+  sha256: string
+) => Promise<Uint8Array | null>;
+
+export interface EncodeSketchOraOptions {
+  /** Optional content-addressed blob reader for `ntlayer:<sha256>` layer refs. */
+  readonly readLayerBlob?: SketchLayerBlobReader;
+}
 
 const SKETCH_DOCUMENT_ENTRY = "nodetool/sketch.json";
 const SKETCH_MIMETYPE = "image/openraster";
@@ -502,29 +516,156 @@ function parseLayerEnvelope(value: unknown): Record<string, unknown> | null {
   }
 }
 
-function externalizeLayerData(
+function detectImageExtension(bytes: Uint8Array): string {
+  if (
+    bytes.byteLength >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    return "png";
+  }
+  if (
+    bytes.byteLength >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  ) {
+    return "jpg";
+  }
+  if (
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "webp";
+  }
+  return "png";
+}
+
+function parseContentAddressedLayerRef(value: unknown): string | null {
+  if (typeof value !== "string" || !SKETCH_LAYER_BLOB_REF_PATTERN.test(value)) {
+    return null;
+  }
+  return value.slice(SKETCH_LAYER_BLOB_REF_PREFIX.length);
+}
+
+async function reconcileBlobRefForBytes(
+  holder: Record<string, unknown>,
+  key: string,
+  bytes: Uint8Array
+): Promise<void> {
+  if (key !== "data" || !("blobRef" in holder)) return;
+  if (globalThis.crypto?.subtle) {
+    const sha = await sha256HexBytesPortable(bytes);
+    holder["blobRef"] = `${SKETCH_LAYER_BLOB_REF_PREFIX}${sha}`;
+  } else {
+    delete holder["blobRef"];
+  }
+}
+
+async function externalizeLayerData(
   holder: Record<string, unknown>,
   key: string,
   basePath: string,
-  images: Map<string, Uint8Array>
-): { path: string; envelope: Record<string, unknown> | null } | null {
+  images: Map<string, Uint8Array>,
+  readLayerBlob?: SketchLayerBlobReader
+): Promise<{ path: string; envelope: Record<string, unknown> | null } | null> {
   const value = holder[key];
+  const directHash = parseContentAddressedLayerRef(value);
+  if (directHash !== null) {
+    if (!readLayerBlob) {
+      throw new Error(
+        `Sketch layer references content-addressed blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${directHash}" but no readLayerBlob callback was provided`
+      );
+    }
+    const blobBytes = await readLayerBlob(directHash);
+    if (!blobBytes) {
+      throw new Error(
+        `Missing content-addressed sketch layer blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${directHash}"`
+      );
+    }
+    const ext = detectImageExtension(blobBytes);
+    const path = `${basePath}.${ext}`;
+    images.set(path, blobBytes);
+    holder[key] = path;
+    if (key === "data" && "blobRef" in holder) {
+      holder["blobRef"] = `${SKETCH_LAYER_BLOB_REF_PREFIX}${directHash}`;
+    }
+    return { path, envelope: null };
+  }
   const bare = parseRasterDataUrl(value);
   if (bare) {
     const path = `${basePath}.${bare.ext}`;
     images.set(path, bare.bytes);
     holder[key] = path;
+    await reconcileBlobRefForBytes(holder, key, bare.bytes);
     return { path, envelope: null };
   }
   const envelope = parseLayerEnvelope(value);
-  if (!envelope) return null;
-  const inner = parseRasterDataUrl(envelope.image);
-  if (!inner) return null;
-  const path = `${basePath}.${inner.ext}`;
-  images.set(path, inner.bytes);
-  envelope.image = path;
-  holder[key] = { ntlayer: envelope };
-  return { path, envelope };
+  if (envelope) {
+    const innerHash = parseContentAddressedLayerRef(envelope.image);
+    if (innerHash !== null) {
+      if (!readLayerBlob) {
+        throw new Error(
+          `Sketch layer envelope references blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${innerHash}" without readLayerBlob`
+        );
+      }
+      const blobBytes = await readLayerBlob(innerHash);
+      if (!blobBytes) {
+        throw new Error(
+          `Missing content-addressed sketch layer blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${innerHash}"`
+        );
+      }
+      const ext = detectImageExtension(blobBytes);
+      const path = `${basePath}.${ext}`;
+      images.set(path, blobBytes);
+      envelope.image = path;
+      holder[key] = { ntlayer: envelope };
+      if (key === "data" && "blobRef" in holder) {
+        holder["blobRef"] = `${SKETCH_LAYER_BLOB_REF_PREFIX}${innerHash}`;
+      }
+      return { path, envelope };
+    }
+    const inner = parseRasterDataUrl(envelope.image);
+    if (!inner) return null;
+    const path = `${basePath}.${inner.ext}`;
+    images.set(path, inner.bytes);
+    envelope.image = path;
+    holder[key] = { ntlayer: envelope };
+    await reconcileBlobRefForBytes(holder, key, inner.bytes);
+    return { path, envelope };
+  }
+  const sidecarHash =
+    key === "data" && (value === undefined || value === null || value === "")
+      ? parseContentAddressedLayerRef(holder["blobRef"])
+      : null;
+  if (sidecarHash !== null) {
+    if (!readLayerBlob) {
+      throw new Error(
+        `Sketch layer references content-addressed blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${sidecarHash}" but no readLayerBlob callback was provided`
+      );
+    }
+    const blobBytes = await readLayerBlob(sidecarHash);
+    if (!blobBytes) {
+      throw new Error(
+        `Missing content-addressed sketch layer blob "${SKETCH_LAYER_BLOB_REF_PREFIX}${sidecarHash}"`
+      );
+    }
+    const ext = detectImageExtension(blobBytes);
+    const path = `${basePath}.${ext}`;
+    images.set(path, blobBytes);
+    holder[key] = path;
+    return { path, envelope: null };
+  }
+  return null;
 }
 
 function isImageArchivePath(path: string): boolean {
@@ -625,7 +766,10 @@ function sketchRecordsOf(file: Record<string, unknown>, key: string): Record<str
   return list.filter(isRecord);
 }
 
-export async function encodeSketchOra(jsonText: string): Promise<Uint8Array> {
+export async function encodeSketchOra(
+  jsonText: string,
+  options: EncodeSketchOraOptions = {}
+): Promise<Uint8Array> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(jsonText);
@@ -645,7 +789,16 @@ export async function encodeSketchOra(jsonText: string): Promise<Uint8Array> {
   const stack: StackEntry[] = [];
   for (let i = 0; i < layers.length; i += 1) {
     const layer = layers[i]!;
-    const ext = "data" in layer ? externalizeLayerData(layer, "data", `data/${stems[i]!}`, images) : null;
+    const hasRaster = "data" in layer || "blobRef" in layer;
+    const ext = hasRaster
+      ? await externalizeLayerData(
+          layer,
+          "data",
+          `data/${stems[i]!}`,
+          images,
+          options.readLayerBlob
+        )
+      : null;
     let path = "";
     let x = 0;
     let y = 0;
@@ -672,11 +825,12 @@ export async function encodeSketchOra(jsonText: string): Promise<Uint8Array> {
     const keys = Object.keys(snapshots);
     const snapshotStems = stemsOf(keys);
     for (let i = 0; i < keys.length; i += 1) {
-      externalizeLayerData(
+      await externalizeLayerData(
         snapshots,
         keys[i]!,
         `nodetool/history/${entryIndex}/${snapshotStems[i]!}`,
-        images
+        images,
+        options.readLayerBlob
       );
     }
   }
@@ -817,28 +971,37 @@ function internalizeLayerData(
   key: string,
   archive: ReadonlyMap<string, Uint8Array>,
   budget: DecodeBudget
-): void {
+): boolean {
   const value = holder[key];
   if (typeof value === "string") {
-    if (!isImageArchivePath(value)) return;
+    if (!isImageArchivePath(value)) return false;
     const bytes = archive.get(value);
-    if (!bytes) return;
+    if (!bytes) return false;
     budget.charge(32 + base64Length(bytes.byteLength));
     holder[key] = dataUrlForPath(value, bytes);
-    return;
+    if (key === "data") {
+      delete holder["blobRef"];
+    }
+    return true;
   }
-  if (!isRecord(value) || !isRecord(value.ntlayer)) return;
+  if (!isRecord(value) || !isRecord(value.ntlayer)) return false;
   const envelope = { ...value.ntlayer };
+  let internalized = false;
   if (typeof envelope.image === "string" && isImageArchivePath(envelope.image)) {
     const bytes = archive.get(envelope.image);
-    if (!bytes) return;
+    if (!bytes) return false;
     budget.charge(32 + base64Length(bytes.byteLength));
     envelope.image = dataUrlForPath(envelope.image, bytes);
+    internalized = true;
   }
   const serialized = JSON.stringify(envelope);
   const encodedBytes = utf8Encoder.encode(serialized);
   budget.charge(ENVELOPE_PREFIX.length + base64Length(encodedBytes.byteLength));
   holder[key] = `${ENVELOPE_PREFIX}${encodeBase64(encodedBytes)}`;
+  if (internalized && key === "data") {
+    delete holder["blobRef"];
+  }
+  return internalized;
 }
 
 export async function decodeSketchOra(
@@ -890,6 +1053,232 @@ export async function decodeSketchOra(
 
 /** Default pure-TS `.sketch.ora` codec used when no host-supplied codec is provided on v2 daemons. */
 export const defaultSketchOraCodec: SketchFileCodec = {
-  encode: encodeSketchOra,
+  encode: (jsonText) => encodeSketchOra(jsonText),
   decode: decodeSketchOra
 };
+
+// ── Host-Side OpenRaster Materializer (D2 §4, D5 §2, CARBON-WASM-DOC-R2-1) ──
+
+export interface SketchMaterializeRow {
+  readonly id: string;
+  readonly userId: string;
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  readonly backgroundColor: string;
+  readonly workflowId?: string | null;
+  readonly revision: number;
+  readonly document: unknown;
+  readonly filePath?: string | null;
+}
+
+export interface SketchCheckpointBackend {
+  checkpoint(req: {
+    userId: string;
+    kind: "image_document";
+    id: string;
+    expectedRevision?: number;
+    name?: string;
+    saveType?: "autosave" | "manual" | "checkpoint";
+    materializedFileBytes?: Uint8Array;
+    materializedFileHash?: string;
+  }): Promise<{
+    kind: string;
+    id: string;
+    revision: number;
+    updatedAt: string;
+    fileHash?: string;
+    versionId?: string;
+  }>;
+}
+
+export interface PackedSketchOra {
+  readonly bytes: Uint8Array;
+  readonly hash: string;
+  readonly filePath: string;
+}
+
+async function sha256HexBytesPortable(bytes: Uint8Array): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error("WebCrypto subtle.digest is required to hash materialized .sketch.ora bytes");
+  }
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const digest = await subtle.digest("SHA-256", copy);
+  const view = new Uint8Array(digest);
+  let hex = "";
+  for (let i = 0; i < view.byteLength; i += 1) {
+    hex += view[i]!.toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+function sanitizeSketchFileStem(name: string, fallbackId: string): string {
+  const cleaned = name
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, "_")
+    .replace(/\s+/g, " ")
+    .slice(0, 120);
+  return cleaned.length > 0 ? cleaned : fallbackId;
+}
+
+/** Build the canonical `Sketches/<name>.sketch.ora` project-relative path. */
+export function sketchOraPathForRow(row: Pick<SketchMaterializeRow, "id" | "name" | "filePath">): string {
+  if (typeof row.filePath === "string" && row.filePath.trim().length > 0) {
+    return row.filePath.trim();
+  }
+  return `Sketches/${sanitizeSketchFileStem(row.name, row.id)}.sketch.ora`;
+}
+
+/** Build the `nodetool.sketch` v1 JSON envelope from an `image_documents` row. */
+export function buildSketchOraEnvelopeJson(row: SketchMaterializeRow): string {
+  let docObj: unknown = row.document;
+  if (typeof docObj === "string") {
+    try {
+      docObj = JSON.parse(docObj);
+    } catch {
+      docObj = {};
+    }
+  }
+  const normalizedDoc = isRecord(docObj)
+    ? isRecord(docObj["sketch"])
+      ? docObj
+      : { sketch: docObj, layerBindings: [] }
+    : { sketch: { layers: [] }, layerBindings: [] };
+
+  return JSON.stringify({
+    format: "nodetool.sketch",
+    version: 1,
+    id: row.id,
+    width: row.width,
+    height: row.height,
+    background_color: row.backgroundColor,
+    workflow_id: row.workflowId ?? null,
+    document: normalizedDoc
+  });
+}
+
+/**
+ * Pack `Sketches/<name>.sketch.ora` from `image_documents.document` +
+ * content-addressed `ntlayer:<sha256>` blobs outside `nodetool-daemon` and
+ * `native/document-cores/`.
+ */
+export async function packSketchOra(
+  row: SketchMaterializeRow,
+  readLayerBlob?: SketchLayerBlobReader
+): Promise<PackedSketchOra> {
+  const envelopeJson = buildSketchOraEnvelopeJson(row);
+  const bytes = await encodeSketchOra(envelopeJson, { readLayerBlob });
+  const hash = await sha256HexBytesPortable(bytes);
+  return {
+    bytes,
+    hash,
+    filePath: sketchOraPathForRow(row)
+  };
+}
+
+export interface MaterializeSketchOraArgs {
+  readonly row: SketchMaterializeRow;
+  readonly backend: SketchCheckpointBackend;
+  readonly readLayerBlob?: SketchLayerBlobReader;
+  readonly saveType?: "autosave" | "manual" | "checkpoint";
+  readonly name?: string;
+}
+
+export interface MaterializeSketchOraResult {
+  readonly filePath: string;
+  readonly fileHash: string;
+  readonly revision: number;
+  readonly versionId?: string;
+}
+
+/**
+ * Pack `Sketches/<name>.sketch.ora` and publish atomically through
+ * `DocumentBackend.checkpoint({ kind: "image_document", id, expectedRevision,
+ * materializedFileBytes, materializedFileHash })`.
+ *
+ * Passing `expectedRevision: row.revision` ensures any concurrent live edit
+ * refuses stale bytes with `409 revision_conflict` (`CARBON-WASM-DOC-R2-1`)
+ * instead of clearing `file_hash = NULL` with stale pixels.
+ */
+export async function materializeSketchOra(
+  args: MaterializeSketchOraArgs
+): Promise<MaterializeSketchOraResult> {
+  const packed = await packSketchOra(args.row, args.readLayerBlob);
+  const outcome = await args.backend.checkpoint({
+    userId: args.row.userId,
+    kind: "image_document",
+    id: args.row.id,
+    expectedRevision: args.row.revision,
+    ...(args.name !== undefined && { name: args.name }),
+    ...(args.saveType !== undefined && { saveType: args.saveType }),
+    materializedFileBytes: packed.bytes,
+    materializedFileHash: packed.hash
+  });
+  return {
+    filePath: packed.filePath,
+    fileHash: outcome.fileHash ?? packed.hash,
+    revision: outcome.revision,
+    ...(outcome.versionId !== undefined && { versionId: outcome.versionId })
+  };
+}
+
+export interface ReconcileDirtySketchesArgs {
+  /** Return dirty `image_documents` rows where `file_hash IS NULL`. */
+  readonly listDirtyRows: () => Promise<readonly SketchMaterializeRow[]>;
+  readonly backend: SketchCheckpointBackend;
+  readonly readLayerBlobForRow?: (
+    row: SketchMaterializeRow
+  ) => SketchLayerBlobReader | undefined;
+}
+
+export interface ReconcileDirtySketchesResult {
+  readonly reconciled: readonly string[];
+  readonly conflicts: readonly string[];
+  readonly failed: ReadonlyArray<{ readonly id: string; readonly error: string }>;
+}
+
+function isRevisionConflictError(error: unknown): boolean {
+  if (!isRecord(error)) return false;
+  return (
+    error["conflictCode"] === "revision_conflict" ||
+    (error["status"] === 409 && error["code"] === "revision_conflict")
+  );
+}
+
+/**
+ * Host startup dirty-row reconciliation for `image_documents` rows with
+ * `file_hash IS NULL` (D2 §4, D5 §2).
+ */
+export async function reconcileDirtySketches(
+  args: ReconcileDirtySketchesArgs
+): Promise<ReconcileDirtySketchesResult> {
+  const dirtyRows = await args.listDirtyRows();
+  const reconciled: string[] = [];
+  const conflicts: string[] = [];
+  const failed: Array<{ readonly id: string; readonly error: string }> = [];
+
+  for (const row of dirtyRows) {
+    try {
+      await materializeSketchOra({
+        row,
+        backend: args.backend,
+        readLayerBlob: args.readLayerBlobForRow?.(row),
+        saveType: "autosave"
+      });
+      reconciled.push(row.id);
+    } catch (error) {
+      if (isRevisionConflictError(error)) {
+        conflicts.push(row.id);
+      } else {
+        failed.push({
+          id: row.id,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    }
+  }
+
+  return { reconciled, conflicts, failed };
+}

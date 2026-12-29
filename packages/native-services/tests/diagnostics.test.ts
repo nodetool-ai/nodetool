@@ -72,7 +72,6 @@ function makeDaemonPkgFiles(pkgDir: string, pkgName: string, version = "0.8.21")
     [`${pkgDir}/bin/nodetool-scheduler`, "#!/bin/sh\n"],
     [`${pkgDir}/bin/nodetool-migrate`, "#!/bin/sh\n"],
     [`${pkgDir}/bin/nodetool-realtime`, "#!/bin/sh\n"],
-    [`${pkgDir}/bin/nodetool-mcp-relay`, "#!/bin/sh\n"],
     [`${pkgDir}/bin/modules/descriptors.json`, "{}"],
     [`${pkgDir}/bin/modules/migrate.bin`, "bin"]
   ]);
@@ -88,9 +87,8 @@ function makeNativeRuntimePkgFiles(
   hostVersion = version
 ): VirtualFs {
   const files = new Map<string, string>([
-    [`${pkgDir}/package.json`, JSON.stringify({ name: pkgName, version, protocolVersion: 2 })],
+    [`${pkgDir}/package.json`, JSON.stringify({ name: pkgName, version })],
     [`${pkgDir}/bin/nodetool-graph-runner`, "#!/bin/sh\n"],
-    [`${pkgDir}/bin/timeline-document-service`, "#!/bin/sh\n"],
     [`${hostDir}/package.json`, JSON.stringify({ name: "@nodetool-ai/native-runtime", version: hostVersion })],
     [`${hostDir}/modules/guest.js`, "export {};\n"]
   ]);
@@ -193,10 +191,6 @@ describe("@nodetool-ai/native-services/diagnostics", () => {
       status: "unavailable",
       reason: "unsupported_target"
     });
-    expect(report.services["timeline-document-service"]).toMatchObject({
-      status: "unavailable",
-      reason: "unsupported_target"
-    });
     expect(report.sidecarNode).toEqual({
       status: "found",
       source: "process",
@@ -239,7 +233,6 @@ describe("@nodetool-ai/native-services/diagnostics", () => {
     expect(report.probes).toBeUndefined();
 
     const graphRem = report.remediation.find((r) => r.subject === "nodetool-graph-runner");
-    const docRem = report.remediation.find((r) => r.subject === "timeline-document-service");
     expect(graphRem).toMatchObject({
       family: "native-runtime",
       reason: "unsupported_target",
@@ -247,12 +240,6 @@ describe("@nodetool-ai/native-services/diagnostics", () => {
       fallback: expect.stringContaining("Node")
     });
     expect(graphRem?.bringYourOwn).toContain("NODETOOL_GRAPH_RUNNER_PATH");
-    expect(docRem).toMatchObject({
-      family: "native-runtime",
-      reason: "unsupported_target",
-      managed: null,
-      fallback: expect.stringContaining("host-managed")
-    });
   });
 
   it("F8/SOL-6: redacts ALL env-derived paths across found, not_executable, missing_asset, invalid_override, and sidecarNode while preserving private --probe execution", async () => {
@@ -562,7 +549,7 @@ describe("@nodetool-ai/native-services/diagnostics", () => {
     ];
 
     for (const item of canaries) {
-      const res = await probeService("timeline-document-service", "/opt/bin/timeline-document-service", {
+      const res = await probeService("nodetool-daemon", "/opt/bin/nodetool-daemon", {
         timeoutMs: 999_999,
         env: {
           PATH: "/usr/bin",
@@ -622,7 +609,7 @@ describe("@nodetool-ai/native-services/diagnostics", () => {
     expect(enoentProbe.errorCode).toBe("not_found");
     expect(JSON.stringify(enoentProbe)).not.toContain("CANARY_ENOENT_PATH");
 
-    const nonzeroProbe = await probeService("timeline-document-service", "/opt/bin/timeline-document-service", {
+    const nonzeroProbe = await probeService("nodetool-daemon", "/opt/bin/nodetool-daemon", {
       runner: async () => makeProcessResult({ exitCode: 2, stderr: "v0.8.21 CANARY_ERR" })
     });
     expect(nonzeroProbe).toMatchObject({
@@ -1172,8 +1159,7 @@ describe("@nodetool-ai/native-services/diagnostics", () => {
       "nodetool-daemon",
       "nodetool-scheduler",
       "nodetool-migrate",
-      "nodetool-realtime",
-      "nodetool-mcp-relay"
+      "nodetool-realtime"
     ]) {
       const binPath = join(daemonPlatDir, "bin", exe(bin));
       await writeFile(binPath, "#!/bin/sh\n", { mode: 0o755 });
@@ -1201,9 +1187,9 @@ describe("@nodetool-ai/native-services/diagnostics", () => {
     await writeFile(join(runtimeHostDir, "modules", "guest.js"), "export {};\n");
     await writeFile(
       join(runtimePlatDir, "package.json"),
-      JSON.stringify({ name: runtimePlatName, version: "2.4.0", protocolVersion: 2 })
+      JSON.stringify({ name: runtimePlatName, version: "2.4.0" })
     );
-    for (const bin of ["nodetool-graph-runner", "timeline-document-service"]) {
+    for (const bin of ["nodetool-graph-runner"]) {
       const binPath = join(runtimePlatDir, "bin", exe(bin));
       await writeFile(binPath, "#!/bin/sh\n", { mode: 0o755 });
       if (!isWin) await chmod(binPath, 0o755);
@@ -1238,12 +1224,6 @@ describe("@nodetool-ai/native-services/diagnostics", () => {
         source: "npm-package",
         version: "2.4.0"
       });
-      expect(matched.services["timeline-document-service"]).toMatchObject({
-        status: "found",
-        source: "npm-package",
-        version: "2.4.0",
-        protocolVersion: 2
-      });
     }
 
     await writeFile(
@@ -1252,7 +1232,7 @@ describe("@nodetool-ai/native-services/diagnostics", () => {
     );
     await writeFile(
       join(runtimePlatDir, "package.json"),
-      JSON.stringify({ name: runtimePlatName, version: "2.3.9", protocolVersion: 2 })
+      JSON.stringify({ name: runtimePlatName, version: "2.3.9" })
     );
 
     const mismatched = buildNativeDiagnosticsReport(commonOpts);
@@ -1268,11 +1248,6 @@ describe("@nodetool-ai/native-services/diagnostics", () => {
     });
     if (nativeRuntimeSupported) {
       expect(mismatched.services["nodetool-graph-runner"]).toMatchObject({
-        status: "invalid",
-        source: "npm-package",
-        reason: "version_mismatch"
-      });
-      expect(mismatched.services["timeline-document-service"]).toMatchObject({
         status: "invalid",
         source: "npm-package",
         reason: "version_mismatch"
@@ -1314,9 +1289,10 @@ describe("@nodetool-ai/native-services/diagnostics", () => {
       resolvePackageDir: (pkg) => (pkg === "@nodetool-ai/daemon-linux-x64" ? npxDaemonDir : null),
       ...vfsOps(npxVfs)
     });
-    expect(npxReport.services["nodetool-mcp-relay"]).toMatchObject({
-      status: "unavailable",
-      reason: "ephemeral_cache_excluded"
+    expect(npxReport.distribution).toBe("npx-ephemeral");
+    expect(npxReport.services["nodetool-daemon"]).toMatchObject({
+      status: "found",
+      source: "npm-package"
     });
 
     const hanging = await probeService("sidecar-node", process.execPath, {

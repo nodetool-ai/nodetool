@@ -28,18 +28,16 @@ function tree(files) {
 }
 
 describe("native service third-party notices", () => {
-  it("collects unified native-runtime notices across graph-runner and document-service builds", () => {
+  it("collects unified native-runtime notices for graph-runner builds", () => {
     const root = tree({
       "build-gr/_deps/nlohmann_json-src/LICENSE.MIT": "nlohmann MIT",
       "build-gr/_deps/rt_stb-src/LICENSE": "stb public domain",
       "build-gr/_deps/wgpu_native-src/include/webgpu/wgpu.h": "",
       "build-gr/_deps/gr_wasmtime-src/LICENSE": "wasmtime Apache-2.0",
-      "build-doc/_deps/immer-src/LICENSE": "BSL-1.0 immer",
       "deps/lib/libvips.so.42": "",
       "deps/lib/libwebp.so.7": "",
       "deps/lib/libtesseract.so.5": "",
       "bundle/nodetool-graph-runner": "",
-      "bundle/timeline-document-service": "",
       "bundle/lib/libQt6Core.so.6": "",
       "bundle/lib/libwasmtime.so": "",
       "bundle/lib/libvips.so.42": "",
@@ -50,7 +48,7 @@ describe("native service third-party notices", () => {
       service: "native-runtime",
       target: "linux-x64",
       bundle: join(root, "bundle"),
-      builds: [join(root, "build-gr"), join(root, "build-doc")],
+      builds: [join(root, "build-gr")],
       depsPrefix: join(root, "deps")
     });
     expect(found.map(n => n.name)).toEqual([
@@ -58,10 +56,6 @@ describe("native service third-party notices", () => {
       "JSON for Modern C++",
       "stb",
       "wgpu-native",
-      "Immer",
-      "Yoga",
-      "miniaudio",
-      "FilmCraft",
       "Qt 6",
       "Tesseract OCR",
       "libvips",
@@ -70,7 +64,6 @@ describe("native service third-party notices", () => {
     const formatted = formatServiceNotices("native-runtime", found);
     expect(formatted).toContain("GNU LESSER GENERAL PUBLIC LICENSE");
     expect(formatted).toContain("GNU GENERAL PUBLIC LICENSE");
-    expect(formatted).toContain("FilmCraft");
   });
 
   it("fails closed when build directories, _deps, or fetched sources are missing", () => {

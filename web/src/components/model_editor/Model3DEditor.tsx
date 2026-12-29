@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentRef,
   type MutableRefObject,
   type ReactElement
 } from "react";
@@ -646,7 +647,29 @@ const Model3DEditor = ({
     });
   }, []);
 
-  const bump = useCallback(() => setTick((t) => t + 1), []);
+  const transformControlsRef = useRef<ComponentRef<typeof TransformControls> | null>(null);
+  const attachedGizmoObjectRef = useRef<THREE.Object3D | null>(null);
+  const detachDetachedGizmo = useCallback(() => {
+    const controls = transformControlsRef.current;
+    const attached = attachedGizmoObjectRef.current;
+    if (!controls || !attached) {
+      return;
+    }
+    let current: THREE.Object3D | null = attached;
+    while (current !== null) {
+      if (current === root) {
+        return;
+      }
+      current = current.parent;
+    }
+    controls.detach();
+    attachedGizmoObjectRef.current = null;
+  }, [root]);
+
+  const bump = useCallback(() => {
+    detachDetachedGizmo();
+    setTick((t) => t + 1);
+  }, [detachDetachedGizmo]);
   // A gizmo drag changes only the dragged object's transform. It refreshes
   // the Inspector alone, so the outliner, stats and wireframe are not rebuilt
   // on every pointer move.
@@ -818,6 +841,8 @@ const Model3DEditor = ({
         removeStrayLightChildren(gltf.scene);
         restoreHiddenFlags(gltf.scene);
         restoreEditorSettings(gltf.scene);
+        transformControlsRef.current?.detach();
+        attachedGizmoObjectRef.current = null;
         replaceSceneContent(root, gltf.scene);
         setAnimationClips(gltf.animations);
         setPreviewActive(false);
@@ -850,6 +875,8 @@ const Model3DEditor = ({
     return () => {
       cancelled = true;
       // Release GPU resources for the current scene on URL change/unmount.
+      transformControlsRef.current?.detach();
+      attachedGizmoObjectRef.current = null;
       history.clear();
       clearScene(root);
       setAnimationClips([]);
@@ -1596,6 +1623,11 @@ const Model3DEditor = ({
   const selectLight = useCallback((uuid: string) => setSelectedUuid(uuid), []);
 
   const interactive = !cameraPose;
+  const gizmoTarget =
+    interactive && selectedObject && selectedObject.parent !== null && !previewActive
+      ? selectedObject
+      : null;
+  attachedGizmoObjectRef.current = gizmoTarget;
   const undoLabel = history.undoLabel();
   const redoLabel = history.redoLabel();
 
@@ -2081,9 +2113,10 @@ const Model3DEditor = ({
                   )}
                 </>
               )}
-              {interactive && selectedObject && !previewActive && (
+              {gizmoTarget && (
                 <TransformControls
-                  object={selectedObject}
+                  ref={transformControlsRef}
+                  object={gizmoTarget}
                   mode={gizmoMode}
                   space={gizmoSpace}
                   size={0.9}

@@ -181,6 +181,7 @@ import {
   nodeDrivenEdgeSelection,
   nodeLayoutSignature,
   sameIdSet,
+  selectionPropsForPanControls,
   type ComprehensionContext
 } from "./reactFlowGraphModel";
 
@@ -1023,14 +1024,11 @@ const ReactFlowWrapper = ({
     return classes.join(" ");
   }, [zoomedOut, connecting, instantUpdate, isScrubbing, showPortLabels]);
 
-  const conditionalProps = useMemo(() => {
-    const props: { selectionOnDrag?: boolean } = {};
-    // fitView disabled — viewport is restored from stored state
-    if (panControls === "RMB") {
-      props.selectionOnDrag = true;
-    }
-    return props;
-  }, [panControls]);
+  // fitView disabled — viewport is restored from stored state
+  const conditionalProps = useMemo(
+    () => selectionPropsForPanControls(panControls),
+    [panControls]
+  );
 
   // Local stores (subgraph tabs included) bypass the fetch entirely; ignore
   // any stale loading/error state cached from a previous query for the same

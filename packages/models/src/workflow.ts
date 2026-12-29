@@ -19,11 +19,16 @@ import {
 import {
   allowLegacyProjectWritesForTests,
   getPortableDb,
-  heldNotifications
+  heldNotifications,
+  withTransaction
 } from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
 import { eraseRunTraceParentForModelDeletion } from "./run-trace.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  recordLegacySaveInTx,
+  removeDocumentLiveHistory
+} from "./document-mutations.js";
 import { workflows } from "./schema/workflows.js";
 import { workflowVersions } from "./schema/workflow-versions.js";
 import { saveKeepingRevision, type KeepRevision } from "./kept-revision.js";
@@ -178,14 +183,20 @@ export class Workflow extends DBModel {
   declare last_writer_instance: string | null;
   /** The document schema version the stored revision was written in. */
   declare schema_version: number;
+  /** Monotonic live revision counter incremented on accepted live edits. */
+  declare revision: number;
   declare created_at: string;
   declare updated_at: string;
 
   override async delete(): Promise<void> {
     await eraseRunTraceParentForModelDeletion({ kind: "workflow", id: this.id });
     await deleteWithFile(workflowFileSync, this, async () => {
-      await super.delete();
-      await DocumentMutations.removeDocument("workflow", this.id);
+      await withTransaction(async () => {
+        await getPortableDb().delete(workflows).where(eq(workflows.id, this.id));
+        await DocumentMutations.removeDocument("workflow", this.id);
+        await removeDocumentLiveHistory("workflow", this.id);
+      });
+      ModelObserver.notify(this, ModelChangeEvent.DELETED);
       return this;
     });
     await eraseRunTraceParentForModelDeletion({ kind: "workflow", id: this.id });
@@ -207,6 +218,7 @@ export class Workflow extends DBModel {
       file_error: _error,
       last_writer_instance: _writer,
       schema_version: _schema,
+      revision: _revision,
       ...content
     } = this.toRow();
     return computeEtag(content);
@@ -393,6 +405,7 @@ export class Workflow extends DBModel {
     this.file_error ??= null;
     this.last_writer_instance ??= null;
     this.schema_version ??= 1;
+    this.revision ??= 0;
     this.rememberFileProject();
     this.created_at ??= now;
     this.updated_at ??= now;
@@ -459,7 +472,6 @@ export class Workflow extends DBModel {
     meta?: ModelChangeMeta,
     keep?: KeepRevision
   ): Promise<Workflow | null> {
-    const db = getPortableDb();
     // A change of project leaves the file in the folder the workflow was in.
     // The row is read first so the file can be taken along, and so that a
     // file edit that would be lost with the file refuses the move.
@@ -472,37 +484,77 @@ export class Workflow extends DBModel {
       eq(workflows.id, id),
       eq(workflows.updated_at, expectedUpdatedAt)
     );
-    const set = { ...fields, updated_at: nextUpdatedAtAfter(expectedUpdatedAt) };
+    const set = {
+      ...fields,
+      revision: sql`${workflows.revision} + 1`,
+      updated_at: nextUpdatedAtAfter(expectedUpdatedAt)
+    };
     let row: typeof workflows.$inferSelect | null | undefined;
     if (keep) {
       // The replaced revision becomes a version in the same transaction as
       // the compare-and-set, so a lost race or a crash writes neither.
-      row = await saveKeepingRevision<
-        typeof workflows.$inferSelect,
-        typeof workflows.$inferSelect
-      >({
-        stored: (tx) => tx.select().from(workflows).where(unchanged).limit(1),
-        highestVersion: (tx) =>
-          tx
-            .select({ value: max(workflowVersions.version) })
-            .from(workflowVersions)
-            .where(eq(workflowVersions.workflow_id, id)),
-        keep: (tx, stored, version) =>
-          tx.insert(workflowVersions).values({
-            id: createTimeOrderedUuid(),
-            workflow_id: id,
-            user_id: stored.user_id,
-            name: keep.name ?? stored.name,
-            description: keep.description ?? null,
-            graph: stored.graph,
-            version,
-            save_type: keep.saveType,
-            created_at: new Date().toISOString()
-          }),
-        write: (tx) => tx.update(workflows).set(set).where(unchanged).returning()
+      row = await withTransaction(async () => {
+        const writtenRow = await saveKeepingRevision<
+          typeof workflows.$inferSelect,
+          typeof workflows.$inferSelect
+        >({
+          stored: (tx) => tx.select().from(workflows).where(unchanged).limit(1),
+          highestVersion: (tx) =>
+            tx
+              .select({ value: max(workflowVersions.version) })
+              .from(workflowVersions)
+              .where(eq(workflowVersions.workflow_id, id)),
+          keep: (tx, stored, version) =>
+            tx.insert(workflowVersions).values({
+              id: createTimeOrderedUuid(),
+              workflow_id: id,
+              user_id: stored.user_id,
+              name: keep.name ?? stored.name,
+              description: keep.description ?? null,
+              graph: stored.graph,
+              version,
+              save_type: keep.saveType,
+              created_at: new Date().toISOString()
+            }),
+          write: (tx) => tx.update(workflows).set(set).where(unchanged).returning()
+        });
+        if (writtenRow) {
+          const nextRev = writtenRow.revision ?? 1;
+          await recordLegacySaveInTx({
+            kind: "workflow",
+            documentId: id,
+            ownerUserId: writtenRow.user_id,
+            projectId: writtenRow.project_id,
+            beforeRevision: Math.max(0, nextRev - 1),
+            nextRevision: nextRev,
+            actorInstance: meta?.writerInstance ?? "",
+            updatedAt: writtenRow.updated_at
+          });
+        }
+        return writtenRow;
       });
     } else {
-      [row] = await db.update(workflows).set(set).where(unchanged).returning();
+      row = await withTransaction(async () => {
+        const txDb = getPortableDb();
+        const [writtenRow] = await txDb
+          .update(workflows)
+          .set(set)
+          .where(unchanged)
+          .returning();
+        if (!writtenRow) return null;
+        const nextRev = writtenRow.revision ?? 1;
+        await recordLegacySaveInTx({
+          kind: "workflow",
+          documentId: id,
+          ownerUserId: writtenRow.user_id,
+          projectId: writtenRow.project_id,
+          beforeRevision: Math.max(0, nextRev - 1),
+          nextRevision: nextRev,
+          actorInstance: meta?.writerInstance ?? "",
+          updatedAt: writtenRow.updated_at
+        });
+        return writtenRow;
+      });
     }
     if (!row) return null;
 

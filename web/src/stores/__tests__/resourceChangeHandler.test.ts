@@ -18,6 +18,10 @@ import { ResourceChangeUpdate } from "../ApiTypes";
 import { loadMetadata } from "../../serverState/useMetadata";
 import { noteWorkflowCreatedHere } from "../workflowsCreatedHere";
 import { resolveDocumentProject } from "../../lib/resolveDocumentProject";
+import {
+  clearDocumentSyncSubscribers,
+  registerDocumentSync
+} from "../documentSync";
 
 const isFunction = (
   value: unknown
@@ -1045,6 +1049,60 @@ describe("handleResourceChange", () => {
 
       expect(queryClient.invalidateQueries).toHaveBeenCalledTimes(1);
       expect(queryClient.invalidateQueries).toHaveBeenCalledWith({}, NO_CANCEL);
+    });
+  });
+
+  describe("extra document WS fallback without live session (model3d & text-document)", () => {
+    afterEach(() => {
+      clearDocumentSyncSubscribers();
+    });
+
+    it("invalidates asset query and notifies asset documentSync on model3d update", () => {
+      const reload = jest.fn();
+      registerDocumentSync("asset", "model-1", {
+        localRevision: () => "2026-07-11T10:00:00Z",
+        isDirty: () => false,
+        reload
+      });
+
+      change({
+        type: "resource_change",
+        event: "updated",
+        resource_type: "model3d",
+        resource: { id: "model-1", updated_at: "2026-07-11T10:01:00Z" }
+      } as ResourceChangeUpdate);
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
+        { queryKey: ["asset", "model-1"] },
+        NO_CANCEL
+      );
+    });
+
+    it("invalidates asset/textAsset queries and notifies asset documentSync on text-document update", () => {
+      const reload = jest.fn();
+      registerDocumentSync("asset", "doc-md-1", {
+        localRevision: () => "2026-07-11T10:00:00Z",
+        isDirty: () => false,
+        reload
+      });
+
+      change({
+        type: "resource_change",
+        event: "updated",
+        resource_type: "text-document",
+        resource: { id: "doc-md-1", updated_at: "2026-07-11T10:01:00Z" }
+      } as ResourceChangeUpdate);
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
+        { queryKey: ["asset", "doc-md-1"] },
+        NO_CANCEL
+      );
+      expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
+        { queryKey: ["textAsset", "doc-md-1"] },
+        NO_CANCEL
+      );
     });
   });
 });

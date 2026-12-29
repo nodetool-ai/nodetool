@@ -130,49 +130,52 @@ describe("@nodetool-ai/native-services catalog", () => {
     }
   });
 
-  it("declares all 7 services, linux-arm64 family split, protocolVersion, companion assets, and sidecar metadata", () => {
+  it("declares all 5 services, 3 families, linux-arm64 family split, companion assets, and sidecar metadata", () => {
     expect(SERVICE_IDS).toEqual([
       "nodetool-daemon",
       "nodetool-scheduler",
       "nodetool-migrate",
       "nodetool-realtime",
-      "nodetool-mcp-relay",
-      "nodetool-graph-runner",
-      "timeline-document-service"
+      "nodetool-graph-runner"
     ]);
-    expect(listFamilies().map((f) => f.id)).toEqual(["daemon", "native-runtime"]);
+    expect(listFamilies().map((f) => f.id)).toEqual(["daemon", "native-runtime", "document-cores"]);
     expect(listServices().map((s) => s.id)).toEqual(SERVICE_IDS);
     expect(listServices("daemon").map((s) => s.id)).toEqual([
       "nodetool-daemon",
       "nodetool-scheduler",
       "nodetool-migrate",
-      "nodetool-realtime",
-      "nodetool-mcp-relay"
+      "nodetool-realtime"
     ]);
     expect(listServices("native-runtime").map((s) => s.id)).toEqual([
-      "nodetool-graph-runner",
-      "timeline-document-service"
+      "nodetool-graph-runner"
     ]);
+    expect(listServices("document-cores")).toEqual([]);
 
     expect(platformKey("darwin", "arm64")).toBe("darwin-arm64");
     expect(binaryFilename("nodetool-daemon", "win32")).toBe("nodetool-daemon.exe");
     expect(binaryFilename("nodetool-daemon.exe", "win32")).toBe("nodetool-daemon.exe");
+    expect(binaryFilename("nodetool_document_cores_napi.node", "win32")).toBe(
+      "nodetool_document_cores_napi.node"
+    );
     expect(binaryFilename("nodetool-daemon", "linux")).toBe("nodetool-daemon");
 
-    // linux-arm64 split: daemon supported, native-runtime unsupported
+    // linux-arm64 split: daemon and document-cores supported, native-runtime unsupported
     expect(isSupportedTargetForFamily("daemon", "linux", "arm64")).toBe(true);
+    expect(isSupportedTargetForFamily("document-cores", "linux", "arm64")).toBe(true);
     expect(isSupportedTargetForFamily("native-runtime", "linux", "arm64")).toBe(false);
     expect(isSupportedTargetForService("nodetool-daemon", "linux", "arm64")).toBe(true);
     expect(isSupportedTargetForService("nodetool-realtime", "linux", "arm64")).toBe(true);
     expect(isSupportedTargetForService("nodetool-graph-runner", "linux", "arm64")).toBe(false);
-    expect(isSupportedTargetForService("timeline-document-service", "linux", "arm64")).toBe(false);
 
     // platformPackageName accepts both family IDs and service IDs
     expect(platformPackageName("nodetool-realtime", "linux", "arm64")).toBe(
       "@nodetool-ai/daemon-linux-arm64"
     );
-    expect(platformPackageName("timeline-document-service", "win32", "x64")).toBe(
+    expect(platformPackageName("nodetool-graph-runner", "win32", "x64")).toBe(
       "@nodetool-ai/native-runtime-win32-x64"
+    );
+    expect(platformPackageName("document-cores", "linux", "arm64")).toBe(
+      "@nodetool-ai/document-cores-linux-arm64"
     );
 
     // Protocol version and ceilings
@@ -184,18 +187,18 @@ describe("@nodetool-ai/native-services catalog", () => {
       maxGlibc: "2.34",
       maxGlibcxx: "3.4.29"
     });
-    expect(getFamilySpec("native-runtime").protocolVersion).toBe(2);
-    expect(getServiceSpec("timeline-document-service").protocolVersion).toBe(2);
+    expect(getFamilySpec("native-runtime").protocolVersion).toBeUndefined();
     expect(getServiceSpec("nodetool-daemon").wireProtocolVersion).toBe(2);
     expect(getServiceSpec("nodetool-daemon").protocolVersion).toBeUndefined();
     expect(getFamilySpec("daemon").manifestExtras).toEqual({});
+    expect(getFamilySpec("native-runtime").manifestExtras).toEqual({});
+    expect(getFamilySpec("document-cores").manifestExtras).toEqual({
+      main: "bin/nodetool_document_cores_napi.node"
+    });
     expect(serviceStageProtocolVersion("nodetool-daemon")).toBe(2);
-    expect(serviceStageProtocolVersion("timeline-document-service")).toBe(2);
     expect(serviceStageProtocolVersion("nodetool-realtime")).toBeUndefined();
     expect(familyStageProtocolVersions("daemon")).toEqual({ "nodetool-daemon": 2 });
-    expect(familyStageProtocolVersions("native-runtime")).toEqual({
-      "timeline-document-service": 2
-    });
+    expect(familyStageProtocolVersions("native-runtime")).toEqual({});
 
     // Daemon wireProtocolVersion matches WIRE_VERSION in packages/daemon-client/src/messages.ts
     const daemonMessagesSrc = readFileSync(
@@ -216,10 +219,6 @@ describe("@nodetool-ai/native-services catalog", () => {
       "guestAssets",
       "guestBundle"
     ]);
-    expect(getServiceSpec("nodetool-mcp-relay").excludeEphemeralCaches).toBe(true);
-    expect(getServiceSpec("nodetool-mcp-relay").candidateOrder.indexOf("installed-app")).toBeLessThan(
-      getServiceSpec("nodetool-mcp-relay").candidateOrder.indexOf("npm-package")
-    );
     expect(getServiceSpec("nodetool-daemon").candidateOrder.indexOf("npm-package")).toBeLessThan(
       getServiceSpec("nodetool-daemon").candidateOrder.indexOf("installed-app")
     );
@@ -294,6 +293,6 @@ describe("@nodetool-ai/native-services catalog", () => {
     expect(daemonManifest).not.toHaveProperty("wireProtocolVersion");
 
     const runtimeManifest = releaseMod.serviceManifest("native-runtime", "linux-x64", hostManifest);
-    expect(runtimeManifest["protocolVersion"]).toBe(2);
+    expect(runtimeManifest).not.toHaveProperty("protocolVersion");
   });
 });

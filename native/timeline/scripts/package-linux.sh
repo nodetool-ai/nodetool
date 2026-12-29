@@ -7,7 +7,7 @@ ffmpeg_dir=native/timeline/build-ffmpeg-lgpl/install
 [[ -x "$build/nodetool-timeline" ]] ||
     { echo "error: the build has no nodetool-timeline in $build" >&2; exit 1; }
 # The daemon that owns the local database (docs/plans/native-apps/daemon.md 6.2),
-# its migration helper, the MCP relay, the LGPL ffmpeg CLI helper, and the
+# its migration helper, the scheduler, the LGPL ffmpeg CLI helper, and the
 # modules folder (service modules, migrate.bin, and chat provider sidecar).
 [[ -x "$build/nodetool-daemon" ]] ||
     { echo "error: the build has no nodetool-daemon in $build" >&2; exit 1; }
@@ -19,8 +19,6 @@ ffmpeg_dir=native/timeline/build-ffmpeg-lgpl/install
     { echo "error: the build has no nodetool-scheduler in $build" >&2; exit 1; }
 [[ -s "$build/modules/descriptors.json" ]] ||
     { echo "error: the build has no descriptors.json in $build/modules" >&2; exit 1; }
-[[ -x "$build/nodetool-mcp-relay" ]] ||
-    { echo "error: the build has no nodetool-mcp-relay in $build" >&2; exit 1; }
 [[ -s "$build/modules/provider-sidecar.mjs" ]] ||
     { echo "error: the build has no provider sidecar in $build/modules" >&2; exit 1; }
 [[ -x "$ffmpeg_dir/bin/ffmpeg" ]] ||
@@ -80,7 +78,6 @@ linuxdeploy --appdir "$dir" \
   --executable "$build/nodetool-migrate" \
   --executable "$build/nodetool-scheduler" \
   ${optional_execs[@]+"${optional_execs[@]}"} \
-  --executable "$build/nodetool-mcp-relay" \
   --executable "$ffmpeg_dir/bin/ffmpeg" \
   --desktop-file "$dir/nodetool-timeline.desktop" --icon-file "$dir/nodetool-timeline.png" \
   --plugin qt --output appimage

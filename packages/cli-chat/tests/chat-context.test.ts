@@ -27,9 +27,12 @@ vi.mock("@nodetool-ai/asset-services", () => ({
   updateAssetBytesModelInterface,
   textDocumentModelInterfaces: () => ({})
 }));
-// Asset persistence loads the folder service, which the wholesale `models`
-// mock below cannot back.
+// Asset persistence loads the folder service and live document wiring, which
+// the wholesale `models` mock below cannot back.
 vi.mock("@nodetool-ai/execution/service", () => ({}));
+vi.mock("@nodetool-ai/agents", () => ({
+  setDocumentBackendPortResolver: vi.fn()
+}));
 vi.mock("@nodetool-ai/models", () => ({
   getSecret: vi.fn(async (key: string) =>
     key === "FAL_API_KEY" ? "fal-secret" : null

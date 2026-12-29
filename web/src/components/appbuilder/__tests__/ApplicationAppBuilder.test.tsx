@@ -992,3 +992,86 @@ it("keeps edits made during a save dirty after the earlier draft is persisted", 
   expect(useDocumentDraftStore.getState().savingTabs["application:app-1"]).toBe(false);
   setPuckAgentHandler("app-1", null);
 });
+
+it("resets the merge base on reload so subsequent external updates reload cleanly instead of reporting document:replaced", async () => {
+  const { stub } = await import("../../../test-utils/doubles");
+  const { useDocumentDraftStore } = await import("../../../stores/DocumentDraftStore");
+
+  const docV1: AppDocument = {
+    ...application.document,
+    ui: {
+      root: { props: { title: "Translator" } },
+      content: [{ type: "Text", props: { id: "c-1", label: "From Tab 2" } }],
+      zones: {}
+    }
+  };
+  let live: AppDocument = application.document;
+  setPuckAgentHandler(
+    "app-1",
+    stub<import("../puck/puckAgentBridge").PuckAgentHandler>({
+      document: () => live,
+      applyExternalDocument: jest.fn()
+    })
+  );
+
+  const view = renderBuilder();
+  await screen.findByTestId("bound-workflow");
+
+  // External update #1 (clean tab -> triggers handleReload). Simulate the
+  // refetched row arriving and the remounted child PuckAgentBinder immediately
+  // publishing docV1 before the parent re-baseline effect runs.
+  getInvalidate.mockImplementationOnce(async () => {
+    state.application = {
+      ...application,
+      document: docV1,
+      updatedAt: "2026-07-12T10:00:00.000Z"
+    };
+    live = docV1;
+  });
+
+  await act(async () => {
+    handleDocumentResourceChange("application", {
+      event: "updated",
+      id: "app-1",
+      updatedAt: "2026-07-12T10:00:00.000Z"
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  // Re-render with the newly refetched query data.
+  view.rerender(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ThemeProvider theme={mockTheme}>
+        <ApplicationAppBuilder applicationId="app-1" />
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+
+  expect(useDocumentDraftStore.getState().dirtyTabs["application:app-1"]).toBe(
+    false
+  );
+  expect(getInvalidate).toHaveBeenCalledTimes(1);
+
+  // External update #2 (e.g. MCP/CLI without ops): tab must still be clean,
+  // so it reloads instead of calling mergeExternal -> document:replaced.
+  await act(async () => {
+    handleDocumentResourceChange("application", {
+      event: "updated",
+      id: "app-1",
+      updatedAt: "2026-07-12T10:01:00.000Z"
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(getInvalidate).toHaveBeenCalledTimes(2);
+  expect(appGetQuery).not.toHaveBeenCalled();
+  expect(
+    useConflictStore.getState().byKey["application:app-1"]?.conflicts ?? []
+  ).toHaveLength(0);
+
+  setPuckAgentHandler("app-1", null);
+});

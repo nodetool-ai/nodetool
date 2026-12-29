@@ -332,4 +332,53 @@ describe("saveWorkflow first save", () => {
     expect(updateMutate).toHaveBeenCalledTimes(2);
     expect(versionMutate).toHaveBeenCalledTimes(1);
   });
+
+  it("marks createNew workflows unsaved before addWorkflow so no live getSnapshot 404 fires before first save", async () => {
+    const getSnapshotQuery = jest.fn().mockResolvedValue({
+      document: {
+        id: "placeholder",
+        name: "New Workflow",
+        graph: { nodes: [], edges: [] }
+      },
+      revision: 0,
+      history: { canUndo: false, canRedo: false, undoCount: 0, redoCount: 0 }
+    });
+    const mutableTrpc = trpcClient as unknown as {
+      documents?: { live?: { getSnapshot: { query: jest.Mock } } };
+    };
+    mutableTrpc.documents = {
+      live: {
+        getSnapshot: { query: getSnapshotQuery }
+      }
+    };
+
+    try {
+      const store = createWorkflowManagerStore(new QueryClient());
+      const origAdd = store.getState().addWorkflow;
+      let wasMarkedUnsavedDuringAdd = false;
+      store.setState({
+        addWorkflow: (wf: Workflow) => {
+          wasMarkedUnsavedDuringAdd = Boolean(
+            store.getState().unsavedWorkflowIds[wf.id]
+          );
+          origAdd(wf);
+        }
+      });
+
+      const created = await store.getState().createNew("project-a");
+      expect(wasMarkedUnsavedDuringAdd).toBe(true);
+      expect(store.getState().unsavedWorkflowIds[created.id]).toBe(true);
+      expect(getSnapshotQuery).not.toHaveBeenCalled();
+
+      // First save persists via workflows.update and clears unsavedWorkflowIds.
+      updateMutate.mockResolvedValueOnce({
+        ...created,
+        updated_at: "2026-08-14T12:00:00.000Z"
+      });
+      await store.getState().saveWorkflow(created);
+      expect(store.getState().unsavedWorkflowIds[created.id]).toBeUndefined();
+    } finally {
+      delete mutableTrpc.documents;
+    }
+  });
 });

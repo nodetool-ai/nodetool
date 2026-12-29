@@ -24,10 +24,15 @@ import {
 import {
   allowLegacyProjectWritesForTests,
   getPortableDb,
-  heldNotifications
+  heldNotifications,
+  withTransaction
 } from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  recordLegacySaveInTx,
+  removeDocumentLiveHistory
+} from "./document-mutations.js";
 import { timelineSequences } from "./schema/timeline-sequences.js";
 import { timelineSequenceVersions } from "./schema/timeline-sequence-versions.js";
 import { saveKeepingRevision, type KeepRevision } from "./kept-revision.js";
@@ -254,8 +259,14 @@ export class TimelineSequence extends DBModel {
 
   override async delete(): Promise<void> {
     await deleteWithFile(timelineFileSync, this, async () => {
-      await super.delete();
-      await DocumentMutations.removeDocument("timeline", this.id);
+      await withTransaction(async () => {
+        await getPortableDb()
+          .delete(timelineSequences)
+          .where(eq(timelineSequences.id, this.id));
+        await DocumentMutations.removeDocument("timeline", this.id);
+        await removeDocumentLiveHistory("timeline", this.id);
+      });
+      ModelObserver.notify(this, ModelChangeEvent.DELETED);
       return this;
     });
   }
@@ -780,7 +791,6 @@ export class TimelineSequence extends DBModel {
       // the snapshot) keeps it.
       write.duration_ms ??= timelineDocumentDurationMs(doc);
     }
-    const db = getPortableDb();
     const now = nextUpdatedAtAfter(expectedUpdatedAt);
     const unchanged = and(
       eq(timelineSequences.id, id),
@@ -795,41 +805,73 @@ export class TimelineSequence extends DBModel {
     if (keep) {
       // The replaced revision becomes a version in the same transaction as
       // the compare-and-set, so a lost race or a crash writes neither.
-      row = await saveKeepingRevision<
-        typeof timelineSequences.$inferSelect,
-        typeof timelineSequences.$inferSelect
-      >({
-        stored: (tx) =>
-          tx.select().from(timelineSequences).where(unchanged).limit(1),
-        highestVersion: (tx) =>
-          tx
-            .select({ value: max(timelineSequenceVersions.version) })
-            .from(timelineSequenceVersions)
-            .where(eq(timelineSequenceVersions.timeline_id, id)),
-        keep: (tx, stored, version) =>
-          tx.insert(timelineSequenceVersions).values({
-            id: createTimeOrderedUuid(),
-            timeline_id: id,
-            user_id: stored.user_id,
-            name: keep.name,
-            save_type: keep.saveType,
-            version,
-            fps: stored.fps,
-            width: stored.width,
-            height: stored.height,
-            duration_ms: stored.duration_ms,
-            document: stored.document,
-            created_at: new Date().toISOString()
-          }),
-        write: (tx) =>
-          tx.update(timelineSequences).set(set).where(unchanged).returning()
+      row = await withTransaction(async () => {
+        const writtenRow = await saveKeepingRevision<
+          typeof timelineSequences.$inferSelect,
+          typeof timelineSequences.$inferSelect
+        >({
+          stored: (tx) =>
+            tx.select().from(timelineSequences).where(unchanged).limit(1),
+          highestVersion: (tx) =>
+            tx
+              .select({ value: max(timelineSequenceVersions.version) })
+              .from(timelineSequenceVersions)
+              .where(eq(timelineSequenceVersions.timeline_id, id)),
+          keep: (tx, stored, version) =>
+            tx.insert(timelineSequenceVersions).values({
+              id: createTimeOrderedUuid(),
+              timeline_id: id,
+              user_id: stored.user_id,
+              name: keep.name,
+              save_type: keep.saveType,
+              version,
+              fps: stored.fps,
+              width: stored.width,
+              height: stored.height,
+              duration_ms: stored.duration_ms,
+              document: stored.document,
+              created_at: new Date().toISOString()
+            }),
+          write: (tx) =>
+            tx.update(timelineSequences).set(set).where(unchanged).returning()
+        });
+        if (writtenRow) {
+          const nextRev = writtenRow.revision ?? 1;
+          await recordLegacySaveInTx({
+            kind: "timeline",
+            documentId: id,
+            ownerUserId: writtenRow.user_id,
+            projectId: writtenRow.project_id,
+            beforeRevision: Math.max(0, nextRev - 1),
+            nextRevision: nextRev,
+            actorInstance: meta?.writerInstance ?? "",
+            updatedAt: writtenRow.updated_at
+          });
+        }
+        return writtenRow;
       });
     } else {
-      [row] = await db
-        .update(timelineSequences)
-        .set(set)
-        .where(unchanged)
-        .returning();
+      row = await withTransaction(async () => {
+        const txDb = getPortableDb();
+        const [writtenRow] = await txDb
+          .update(timelineSequences)
+          .set(set)
+          .where(unchanged)
+          .returning();
+        if (!writtenRow) return null;
+        const nextRev = writtenRow.revision ?? 1;
+        await recordLegacySaveInTx({
+          kind: "timeline",
+          documentId: id,
+          ownerUserId: writtenRow.user_id,
+          projectId: writtenRow.project_id,
+          beforeRevision: Math.max(0, nextRev - 1),
+          nextRevision: nextRev,
+          actorInstance: meta?.writerInstance ?? "",
+          updatedAt: writtenRow.updated_at
+        });
+        return writtenRow;
+      });
     }
     if (!row) return null;
 

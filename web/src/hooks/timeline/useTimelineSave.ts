@@ -44,6 +44,11 @@ export async function persistTimelineDocument(
     throw new Error("Save the timeline before starting generation.");
   }
   if (setupOverride === undefined) {
+    const live = state.liveSession;
+    if (live && !live.isDisposed() && live.sequenceId === state.sequenceId) {
+      await live.checkpoint({ saveType: "manual" });
+      return;
+    }
     const queued = saveTimelineThroughEditor(state.sequenceId);
     if (queued) {
       const result = await queued;

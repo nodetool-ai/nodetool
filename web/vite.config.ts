@@ -350,6 +350,10 @@ export default defineConfig(async ({ mode }) => {
         // `@lexical/code` run before Prism core, and every page fails with
         // "Prism is not defined". The browser loads it as plain ESM.
         "yoga-layout",
+        // Keep the code-split workflow WASM loader un-prebundled so Vite
+        // preserves `new URL("../wasm/workflow.wasm", import.meta.url)` for
+        // dynamic lazy loading.
+        "@nodetool-ai/document-cores-wasm",
       ],
       rolldownOptions: {
         plugins: [stubNodeBuiltinsEsbuildPlugin()]

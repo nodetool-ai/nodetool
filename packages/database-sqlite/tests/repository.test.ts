@@ -63,13 +63,13 @@ describe("SQLite repository", () => {
     try {
       expect(await repository.get("assets", "alice", "legacy-asset")).toMatchObject({
         metadata: { sketchDocumentId: "legacy-sketch" }, sketch_document_id: "legacy-sketch", updated_at: "historical-time", project_id: "default", favorite: false, workspace_path: null,
-        content_hash: null
+        content_hash: null, revision: 0
       });
       const native = new DatabaseSync(path);
       expect(native.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()).toEqual([
         { name: "_nodetool_core_migrations" }, { name: "nodetool_assets" }, { name: "nodetool_jobs" }, { name: "nodetool_secrets" }, { name: "nodetool_workflows" }
       ]);
-      expect(native.prepare("SELECT COUNT(*) AS count FROM _nodetool_core_migrations").get()).toEqual({ count: 10 });
+      expect(native.prepare("SELECT COUNT(*) AS count FROM _nodetool_core_migrations").get()).toEqual({ count: 12 });
       native.close();
     } finally { repository.close(); rmSync(directory, { recursive: true, force: true }); }
   });

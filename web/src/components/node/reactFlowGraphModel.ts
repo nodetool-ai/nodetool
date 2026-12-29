@@ -305,3 +305,30 @@ export function sameIdSet(
   }
   return true;
 }
+
+export interface ReactFlowSelectionProps {
+  selectionOnDrag?: boolean;
+  selectionKeyCode?: null;
+}
+
+/**
+ * Selection props for `<ReactFlow>` given the pan-control mode.
+ *
+ * When `panControls === "RMB"`, plain left-drag on the empty pane already draws
+ * the selection rectangle (`selectionOnDrag: true`). Leaving React Flow's
+ * default `selectionKeyCode="Shift"` active lets `Pane.onPointerDownCapture`
+ * intercept node presses in capture phase whenever `selectionKeyPressed` is
+ * true (during Shift+click multi-select jitter or after a missed Shift keyup
+ * on macOS), drawing a selection rectangle over the node instead of dragging it.
+ */
+export function selectionPropsForPanControls(
+  panControls: string
+): ReactFlowSelectionProps {
+  if (panControls === "RMB") {
+    return {
+      selectionOnDrag: true,
+      selectionKeyCode: null
+    };
+  }
+  return {};
+}

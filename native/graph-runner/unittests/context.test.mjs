@@ -181,6 +181,22 @@ const csvContext=new GuestContext();
 csvContext.sandboxModuleCatalog={resolveForExecution:()=>({statuses:[],modules:[{kind:'host',hostId:'csv',specifier:'@nodetool-ai/sandbox-csv',packName:'@nodetool-ai/sandbox-csv',moduleId:'csv',graph:[]}]})};
 const csvCode=new CodeNode();csvCode.code='import {parse} from "@nodetool-ai/sandbox-csv";return {rows:await parse("name,score\\nAda,42")};';
 check((await csvCode.process(csvContext)).rows[0].score==='42','real Code canonical host CSV module');
+const defaultTokensCode=new CodeNode();
+defaultTokensCode.code='import {count} from "@nodetool-ai/sandbox-tokens";return {tokens:await count("hello world","cl100k_base")};';
+check((await defaultTokensCode.process(new GuestContext())).tokens===2,'default GuestContext resolves shipped host tokens pack');
+const defaultCsvCode=new CodeNode();
+defaultCsvCode.code='import {parse} from "@nodetool-ai/sandbox-csv";return {rows:await parse("name,score\\nAda,42")};';
+check((await defaultCsvCode.process(new GuestContext())).rows[0].score==='42','default GuestContext resolves shipped host csv pack');
+const defaultMissingCode=new CodeNode();
+defaultMissingCode.code='import {load} from "@nodetool-ai/sandbox-yaml";return load("a: 1");';
+await rejects(()=>defaultMissingCode.process(new GuestContext()),'is not available in the native runner');
+const originalModules=globalThis.__host.context.modules;
+globalThis.__host.context.modules=()=>JSON.stringify({statuses:[],modules:[]});
+try {
+  await rejects(()=>defaultTokensCode.process(new GuestContext()),'is not granted');
+} finally {
+  globalThis.__host.context.modules=originalModules;
+}
 __g5Result.hostModules=true;
 const addBytes=new Uint8Array([0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,7,7,1,3,97,100,100,0,0,10,9,1,7,0,32,0,32,1,106,11]);
 const wasmContext=new GuestContext();

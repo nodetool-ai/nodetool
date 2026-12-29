@@ -18,7 +18,10 @@ jest.mock("../../../lib/guestSession", () => ({
 import { trpcClient } from "../../../__mocks__/trpcClientMock";
 import { createDefaultDocument, type HistoryEntry } from "../../../components/sketch/types";
 import { serializeLayerData } from "../../../components/sketch/rendering/canvas2d/layerIO";
-import { useSketchStore } from "../../../components/sketch/state";
+import {
+  hydrateSketchStore,
+  useSketchStore
+} from "../../../components/sketch/state";
 import { useAssetStore } from "../../AssetStore";
 import { useNotificationStore } from "../../NotificationStore";
 import {
@@ -1104,5 +1107,48 @@ describe("useStandaloneSketchDocument merge", () => {
     expect(useSketchSessionStore.getState().hydratedDocumentId).toBe("doc-1");
     expect(getQuery).not.toHaveBeenCalled();
     expect(useSketchStore.getState().activeTool).toBe("eraser");
+  });
+
+  it("does not mark dirty or fire spontaneous autosave during cold-load hydration", async () => {
+    const initial = buildResponse();
+    const { result } = renderHook(() =>
+      useStandaloneSketchDocument(initial, true)
+    );
+    const instance = getActiveSketchInstance();
+
+    // Simulate useEditorLifecycle hydrating the freshly loaded server state
+    // (which synthesizes an initial history entry when server history is empty).
+    act(() => {
+      instance.hydrating.current = true;
+      try {
+        hydrateSketchStore(instance.editor, {
+          document: result.current!.document,
+          activeTool: result.current!.activeTool,
+          zoom: result.current!.zoom,
+          pan: result.current!.pan,
+          history: result.current!.history,
+          historyIndex: result.current!.historyIndex
+        });
+        instance.session.getState().markHydrated(initial.id);
+      } finally {
+        instance.hydrating.current = false;
+      }
+    });
+
+    expect(instance.unsavedEdits.current).toBe(false);
+    act(() => {
+      jest.advanceTimersByTime(2_000);
+    });
+    expect(updateMutate).not.toHaveBeenCalled();
+
+    // A subsequent genuine user edit still marks dirty and autosaves.
+    act(() => {
+      instance.editor.setState((state) => ({ ...state, activeTool: "eraser" }));
+    });
+    expect(instance.unsavedEdits.current).toBe(true);
+    act(() => {
+      jest.advanceTimersByTime(800);
+    });
+    await waitFor(() => expect(updateMutate).toHaveBeenCalledTimes(1));
   });
 });

@@ -15,6 +15,8 @@ namespace nodetool::daemon::server {
 
 inline constexpr std::size_t kFeedRingEvents = 4096;
 inline constexpr std::uint64_t kFeedQuietMark = 1024;
+inline constexpr std::size_t kFeedMaxSingleDeltaBytes = 256U * 1024U;
+inline constexpr std::size_t kFeedMaxRingDeltaBytes = 16U * 1024U * 1024U;
 
 // One frame for one connection.
 struct FeedFrame {
@@ -27,13 +29,18 @@ struct FeedFrame {
 // falls between the replay and live delivery.
 class Feed {
 public:
-    explicit Feed(std::string epoch, std::size_t ringEvents = kFeedRingEvents, std::uint64_t quietMark = kFeedQuietMark)
-        : m_epoch(std::move(epoch)), m_ringEvents(ringEvents), m_quietMark(quietMark) {}
+    explicit Feed(std::string epoch, std::size_t ringEvents = kFeedRingEvents, std::uint64_t quietMark = kFeedQuietMark,
+                  std::size_t maxRingDeltaBytes = kFeedMaxRingDeltaBytes,
+                  std::size_t maxSingleDeltaBytes = kFeedMaxSingleDeltaBytes)
+        : m_epoch(std::move(epoch)), m_ringEvents(ringEvents), m_quietMark(quietMark),
+          m_maxRingDeltaBytes(maxRingDeltaBytes), m_maxSingleDeltaBytes(maxSingleDeltaBytes) {}
 
     const std::string& epoch() const noexcept { return m_epoch; }
     // The seq of the newest event. 0 before the first one.
     std::uint64_t head() const noexcept { return m_head; }
     wire::Cursor cursor() const { return {m_epoch, m_head}; }
+    std::size_t ringDeltaBytes() const noexcept { return m_ringDeltaBytes; }
+    std::size_t ringSize() const noexcept { return m_ring.size(); }
 
     // The grant check of daemon.md 5.4 for one connection and one event. An
     // event it refuses is no event for that connection: the subscription's
@@ -86,7 +93,10 @@ private:
     const std::string m_epoch;
     const std::size_t m_ringEvents;
     const std::uint64_t m_quietMark;
+    const std::size_t m_maxRingDeltaBytes;
+    const std::size_t m_maxSingleDeltaBytes;
     std::uint64_t m_head = 0;
+    std::size_t m_ringDeltaBytes = 0;
     std::deque<Entry> m_ring;
     std::map<std::uint64_t, Sub> m_subs;  // by subscription id, which is unique for the run
     std::uint64_t m_nextSub = 1;

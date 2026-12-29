@@ -1165,3 +1165,6 @@ export function documentModelInterfaces(): ProcessingContextModelInterfaces {
     ...hostDbModelInterfaces()
   };
 }
+
+export * from "./backend/index.js";
+export * from "./optimistic/index.js";

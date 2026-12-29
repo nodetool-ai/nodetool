@@ -174,3 +174,46 @@ it("does not publish models no client reads", () => {
     off();
   }
 });
+
+it("accepts and forwards live document revision, delta, history, and ui_hint fields across replicas", () => {
+  const bus = new ResourceChangeBus("replica-a");
+  const seen = vi.fn();
+  bus.subscribe(seen);
+
+  const livePayload: ResourceChange = {
+    resource_type: "workflow",
+    event: "updated",
+    resource: { id: "a".repeat(32), project_id: "personal:1" },
+    owner_user_id: "1",
+    writer_instance: "tab-1",
+    revision: 8,
+    base_revision: 7,
+    mutation_id: "b".repeat(32),
+    delta: { kind: "workflow", nodes: { removed: [], upserted: [{ id: "n1" }] } },
+    delta_omitted: false,
+    history: {
+      canUndo: true,
+      canRedo: false,
+      undoLabel: "Add node",
+      redoLabel: "",
+      undoDepth: 2,
+      redoDepth: 0
+    }
+  };
+  bus.receive(JSON.stringify({ origin: "replica-b", payload: livePayload }));
+  expect(seen).toHaveBeenNthCalledWith(1, livePayload);
+
+  const hintPayload: ResourceChange = {
+    resource_type: "workflow",
+    event: "ui_hint",
+    resource: { id: "a".repeat(32) },
+    owner_user_id: "1",
+    writer_instance: "mcp-agent",
+    ui_hint: {
+      hintType: "focus_nodes",
+      payload: { nodeIds: ["n1"] }
+    }
+  };
+  bus.receive(JSON.stringify({ origin: "replica-b", payload: hintPayload }));
+  expect(seen).toHaveBeenNthCalledWith(2, hintPayload);
+});

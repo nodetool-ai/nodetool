@@ -1,7 +1,7 @@
 {
   "name": "@nodetool-ai/native-runtime",
   "version": "0.8.21",
-  "description": "Locator, shared guest bundle, and platform-package host for nodetool-graph-runner and timeline-document-service",
+  "description": "Locator, shared guest bundle, and platform-package host for nodetool-graph-runner",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"

@@ -21,6 +21,8 @@ import type {
   ClipEdit,
   ClipVersion,
   CreativeContext,
+  DocumentCheckpointOutcome,
+  DocumentHistorySummary,
   Entity,
   ImageRef,
   OneTakeDirection,
@@ -31,15 +33,22 @@ import type {
   Shot,
   ShotStatus,
   StoryboardBeat,
+  StoryboardBeatPatch,
+  StoryboardDocumentDelta,
+  StoryboardOperation,
+  StoryboardScenePatch,
+  StoryboardShotFieldName,
   TakeNote,
   VideoRef
 } from "@nodetool-ai/protocol";
 import {
+  EMPTY_DOCUMENT_HISTORY_SUMMARY,
   boardEntityIdsWithShots,
   clipBaseAssetId,
   clipCoveragePatches,
   SCENE_CLIP_MIN_SHOTS
 } from "@nodetool-ai/protocol";
+import type { OptimisticApplyResult } from "@nodetool-ai/document-services/optimistic";
 import {
   clearAcknowledgedStoryboardSnapshot,
   setAcknowledgedStoryboardSnapshot
@@ -57,6 +66,13 @@ import {
 import isEqual from "../../utils/isEqual";
 import { rebaseDocumentSnapshots } from "../documentMerge";
 import { storyboardMergeAdapter } from "./merge";
+import {
+  applyStoryboardDeltaToBoard,
+  liveDocumentToStoryboardBoard,
+  type StoryboardLiveDocument,
+  type StoryboardLiveOpOptions,
+  type StoryboardLiveSession
+} from "./storyboardLiveSession";
 import type {
   ImageModelValue,
   LanguageModelValue,
@@ -185,8 +201,40 @@ interface StoryboardStoreState {
   boards: Record<string, StoryboardBoard>;
   /** Server `updated_at` token per board — the CAS base for the next save. */
   serverRevisions: Record<string, string>;
-  /** Per-board undo/redo checkpoints of the {@link StoryboardBoard} document. */
+  /** Per-board undo/redo checkpoints of the {@link StoryboardBoard} document (offline fallback). */
   history: HistoryMap<StoryboardBoard>;
+  /** Attached live WASM + OptimisticDocumentSession controllers per board id. */
+  liveSessions: Record<string, StoryboardLiveSession>;
+  liveHistories: Record<string, DocumentHistorySummary>;
+  liveRevisions: Record<string, number>;
+
+  attachLiveSession: (boardId: string, session: StoryboardLiveSession) => void;
+  detachLiveSession: (boardId: string) => void;
+  applyLiveDelta: (boardId: string, delta: StoryboardDocumentDelta) => void;
+  applyLiveSnapshot: (
+    boardId: string,
+    doc: StoryboardLiveDocument,
+    revision: number
+  ) => void;
+  setLiveHistory: (boardId: string, history: DocumentHistorySummary) => void;
+  setLiveRevision: (boardId: string, revision: number) => void;
+  applyLiveOp: (
+    boardId: string,
+    op: StoryboardOperation,
+    options?: StoryboardLiveOpOptions
+  ) => OptimisticApplyResult | null;
+  applyLiveBatch: (
+    boardId: string,
+    ops: readonly StoryboardOperation[],
+    options?: StoryboardLiveOpOptions
+  ) => OptimisticApplyResult | null;
+  checkpoint: (
+    boardId: string,
+    options?: {
+      readonly name?: string;
+      readonly saveType?: "autosave" | "manual" | "checkpoint";
+    }
+  ) => Promise<DocumentCheckpointOutcome | null>;
   /**
    * Record the server CAS revision token. When `acknowledgedBoard` is supplied,
    * stores that exact server-acknowledged snapshot in TanStack Query; omitting
@@ -565,7 +613,8 @@ const withBoard = (
   const patch: Partial<StoryboardStoreState> = {
     boards: { ...state.boards, [boardId]: { ...next, updatedAt: now } }
   };
-  if (track !== false) {
+  const liveSession = state.liveSessions[boardId];
+  if (track !== false && (!liveSession || liveSession.isDisposed())) {
     patch.history = pushHistory(
       state.history,
       boardId,
@@ -576,6 +625,31 @@ const withBoard = (
   }
   return patch;
 };
+
+const DIRECT_SHOT_PATCH_FIELDS = new Set<string>([
+  "action",
+  "dialogue",
+  "narration",
+  "motion",
+  "sound",
+  "notes",
+  "end_state",
+  "slug",
+  "duration_seconds",
+  "entity_ids",
+  "location_id",
+  "render_mode"
+]);
+
+function normalizeUndefinedToNull(
+  patch: Record<string, unknown>
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(patch)) {
+    out[k] = v === undefined ? null : v;
+  }
+  return out;
+}
 
 /**
  * Keep paid clip versions added after a checkpoint when stepping backward so
@@ -1238,40 +1312,190 @@ const patchShot = (
 
 // ── Store ────────────────────────────────────────────────────────────────────
 
-export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
-  boards: {},
-  serverRevisions: {},
-  history: {},
+export const useStoryboardStore = create<StoryboardStoreState>((set, get) => {
+  const getActiveSession = (boardId: string): StoryboardLiveSession | null => {
+    const session = get().liveSessions[boardId];
+    return session && !session.isDisposed() ? session : null;
+  };
 
-  undo: (boardId) =>
-    set((state) => {
-      const current = state.boards[boardId];
-      if (!current) return state;
-      const result = undoHistory(state.history, boardId, current);
-      if (!result) return state;
-      return {
+  const dispatchLiveOp = (
+    boardId: string,
+    op: StoryboardOperation,
+    options?: StoryboardLiveOpOptions
+  ): { handled: boolean; result: OptimisticApplyResult | null } => {
+    const session = getActiveSession(boardId);
+    if (!session) {
+      return { handled: false, result: null };
+    }
+    const wasReady = session.isReady();
+    const result = session.applyOp(op, options);
+    if (wasReady) {
+      return { handled: true, result };
+    }
+    return { handled: false, result: null };
+  };
+
+  return {
+    boards: {},
+    serverRevisions: {},
+    history: {},
+    liveSessions: {},
+    liveHistories: {},
+    liveRevisions: {},
+
+    attachLiveSession: (boardId, session) => {
+      const prev = get().liveSessions[boardId];
+      if (prev && prev !== session) {
+        prev.dispose();
+      }
+      set((state) => ({
+        liveSessions: { ...state.liveSessions, [boardId]: session },
+        liveHistories: {
+          ...state.liveHistories,
+          [boardId]: session.getHistorySummary()
+        },
+        liveRevisions: {
+          ...state.liveRevisions,
+          [boardId]: session.getConfirmedRevision()
+        },
+        history: clearHistory(state.history, boardId)
+      }));
+      void session.ready.catch(() => {
+        if (get().liveSessions[boardId] === session) {
+          get().detachLiveSession(boardId);
+        }
+      });
+    },
+
+    detachLiveSession: (boardId) => {
+      const current = get().liveSessions[boardId];
+      if (current) {
+        current.dispose();
+      }
+      set((state) => {
+        if (
+          !(boardId in state.liveSessions) &&
+          !(boardId in state.liveHistories) &&
+          !(boardId in state.liveRevisions)
+        ) {
+          return state;
+        }
+        const liveSessions = { ...state.liveSessions };
+        delete liveSessions[boardId];
+        const liveHistories = { ...state.liveHistories };
+        delete liveHistories[boardId];
+        const liveRevisions = { ...state.liveRevisions };
+        delete liveRevisions[boardId];
+        return { liveSessions, liveHistories, liveRevisions };
+      });
+    },
+
+    applyLiveDelta: (boardId, delta) =>
+      set((state) => {
+        const current = state.boards[boardId];
+        if (!current) {
+          return state;
+        }
+        return {
+          boards: {
+            ...state.boards,
+            [boardId]: applyStoryboardDeltaToBoard(current, delta)
+          }
+        };
+      }),
+
+    applyLiveSnapshot: (boardId, doc, revision) =>
+      set((state) => ({
         boards: {
           ...state.boards,
-          [boardId]: withLiveTransient(result.restored, current, "undo")
+          [boardId]: liveDocumentToStoryboardBoard(
+            boardId,
+            doc,
+            state.boards[boardId]
+          )
         },
-        history: result.history
-      };
-    }),
+        liveRevisions: { ...state.liveRevisions, [boardId]: revision }
+      })),
 
-  redo: (boardId) =>
-    set((state) => {
-      const current = state.boards[boardId];
-      if (!current) return state;
-      const result = redoHistory(state.history, boardId, current);
-      if (!result) return state;
-      return {
-        boards: {
-          ...state.boards,
-          [boardId]: withLiveTransient(result.restored, current, "redo")
-        },
-        history: result.history
-      };
-    }),
+    setLiveHistory: (boardId, history) =>
+      set((state) => ({
+        liveHistories: { ...state.liveHistories, [boardId]: history }
+      })),
+
+    setLiveRevision: (boardId, revision) =>
+      set((state) =>
+        state.liveRevisions[boardId] === revision
+          ? state
+          : {
+              liveRevisions: { ...state.liveRevisions, [boardId]: revision }
+            }
+      ),
+
+    applyLiveOp: (boardId, op, options) => {
+      const session = getActiveSession(boardId);
+      if (!session) {
+        return null;
+      }
+      return session.applyOp(op, options);
+    },
+
+    applyLiveBatch: (boardId, ops, options) => {
+      const session = getActiveSession(boardId);
+      if (!session) {
+        return null;
+      }
+      return session.applyBatch(ops, options);
+    },
+
+    checkpoint: async (boardId, options) => {
+      const session = getActiveSession(boardId);
+      if (!session) {
+        return null;
+      }
+      return session.checkpoint(options);
+    },
+
+    undo: (boardId) => {
+      const session = getActiveSession(boardId);
+      if (session) {
+        session.undo();
+        return;
+      }
+      set((state) => {
+        const current = state.boards[boardId];
+        if (!current) return state;
+        const result = undoHistory(state.history, boardId, current);
+        if (!result) return state;
+        return {
+          boards: {
+            ...state.boards,
+            [boardId]: withLiveTransient(result.restored, current, "undo")
+          },
+          history: result.history
+        };
+      });
+    },
+
+    redo: (boardId) => {
+      const session = getActiveSession(boardId);
+      if (session) {
+        session.redo();
+        return;
+      }
+      set((state) => {
+        const current = state.boards[boardId];
+        if (!current) return state;
+        const result = redoHistory(state.history, boardId, current);
+        if (!result) return state;
+        return {
+          boards: {
+            ...state.boards,
+            [boardId]: withLiveTransient(result.restored, current, "redo")
+          },
+          history: result.history
+        };
+      });
+    },
 
   setServerRevision: (boardId, revision, acknowledgedBoard) => {
     set((state) => {
@@ -1290,102 +1514,188 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
     }
   },
 
-  loadBoard: (id, board, options) =>
+  loadBoard: (id, board, options) => {
+    const prev = get().boards[id];
+    const merged = { ...emptyBoard(id), ...board };
+    const next: StoryboardBoard = {
+      ...merged,
+      id,
+      screenplay: merged.screenplay
+        ? sanitizeScreenplayModelRefs(merged.screenplay)
+        : null,
+      // A shot can carry an entity the board was never cast with — agents
+      // write shots one at a time and forget the board. Widen the cast on
+      // load so the chips, the pickers and the prompts agree.
+      entityIds: [...boardEntityIdsWithShots(merged.entityIds, merged.shots)],
+      shots: (() => {
+        const restoredShots = board.shots.map((s) => {
+          // Older boards stored the first completed still only as a take.
+          // A sole take on a finished board has an unambiguous shot match.
+          const firstStill =
+            merged.setupStage === "done" &&
+            !s.keyframe &&
+            s.keyframe_versions?.length === 1
+              ? s.keyframe_versions[0]
+              : undefined;
+          // Older boards also left a sole finished clip unselected. Restrict
+          // this fallback strictly to legacy records: never auto-select
+          // covered shots, inactive takes (`waits_for_pick` / `take`), scene
+          // candidates (`covers`), composed clips, or media-edit revisions.
+          const firstClip =
+            merged.setupStage === "done" &&
+            !s.clip &&
+            !s.covered_by?.shot_id &&
+            s.clip_versions?.length === 1 &&
+            isLegacyUnselectedClip(s.clip_versions[0])
+              ? s.clip_versions[0]
+              : undefined;
+          const restored: Shot = {
+            ...s,
+            status:
+              firstClip
+                ? ("rendered" as const)
+                : s.status === "keyframe_generating"
+                  ? firstStill
+                    ? ("keyframe_ready" as const)
+                    : ("planned" as const)
+                  : s.status === "clip_generating"
+                    ? ("keyframe_ready" as const)
+                    : firstStill && s.status === "planned"
+                      ? ("keyframe_ready" as const)
+                      : s.status
+          };
+          if (firstStill) {
+            restored.keyframe = firstStill;
+          }
+          if (firstClip) {
+            restored.clip = firstClip;
+          }
+          return sanitizeShotModelRefs(restored);
+        });
+        // Backfill `covers` on active legacy scene clips that predate the
+        // field so later take switches can restore their coverage windows.
+        return restoredShots.map((s) => {
+          if (!s.clip || s.clip.covers) {
+            return s;
+          }
+          const inferred = inferLegacyCovers(restoredShots, s);
+          if (!inferred) {
+            return s;
+          }
+          const migratedClip: ClipVersion = { ...s.clip, covers: inferred };
+          const versions = s.clip_versions?.map((version) =>
+            !version.covers && sameMediaRef(version, migratedClip)
+              ? { ...version, covers: inferred }
+              : version
+          );
+          return versions
+            ? { ...s, clip: migratedClip, clip_versions: versions }
+            : { ...s, clip: migratedClip };
+        });
+      })(),
+      updatedAt: Date.now()
+    };
+    if (merged.oneTake) {
+      next.oneTake = sanitizeOneTakeDirection(merged.oneTake);
+    }
+    if (merged.sceneClips) {
+      next.sceneClips = merged.sceneClips.map(sanitizeSceneClipDirection);
+    }
+
+    const session = getActiveSession(id);
+    if (session) {
+      if (options?.checkpoint) {
+        const replaceDoc: Record<string, unknown> = {
+          screenplay: next.screenplay,
+          shots: next.shots,
+          brief: next.brief,
+          style: next.style,
+          entityIds: next.entityIds,
+          aspectRatio: next.aspectRatio,
+          setupStage: next.setupStage,
+          genre: next.genre,
+          directorModel: next.directorModel,
+          imageModel: next.imageModel,
+          videoModel: next.videoModel
+        };
+        if (next.look_preset_ids !== undefined) {
+          replaceDoc["look_preset_ids"] = next.look_preset_ids;
+        }
+        if (next.creativeContext !== undefined) {
+          replaceDoc["creative_context"] = next.creativeContext;
+        }
+        if (next.importSource !== undefined) {
+          replaceDoc["importSource"] = next.importSource;
+        }
+        if (next.setupShotCount !== undefined) {
+          replaceDoc["setupShotCount"] = next.setupShotCount;
+        }
+        if (next.setupDirectedFrom !== undefined) {
+          replaceDoc["setupDirectedFrom"] = next.setupDirectedFrom;
+        }
+        if (next.beats !== undefined) {
+          replaceDoc["beats"] = next.beats;
+        }
+        if (next.oneTake !== undefined) {
+          replaceDoc["one_take"] = next.oneTake;
+        }
+        if (next.sceneClips !== undefined) {
+          replaceDoc["scene_clips"] = next.sceneClips;
+        }
+        const replaceOp: StoryboardOperation = {
+          op: "replaceStoryboard",
+          document: replaceDoc as unknown as Extract<
+            StoryboardOperation,
+            { op: "replaceStoryboard" }
+          >["document"],
+          ...(next.title.length > 0 && { name: next.title }),
+          timelineId: next.timelineId
+        };
+        if (session.isReady()) {
+          const res = session.applyOp(replaceOp, {
+            label: "Restore storyboard"
+          });
+          if (res && !res.ok) {
+            return;
+          }
+          const optDoc = session.getOptimisticDoc();
+          if (optDoc) {
+            set((state) => ({
+              boards: {
+                ...state.boards,
+                [id]: liveDocumentToStoryboardBoard(id, optDoc, next)
+              }
+            }));
+          }
+          return;
+        }
+        session.applyOp(replaceOp, { label: "Restore storyboard" });
+        set((state) => ({
+          boards: { ...state.boards, [id]: next }
+        }));
+        return;
+      }
+      if (session.isReady()) {
+        void session.reconcile();
+        return;
+      }
+    }
+
     set((state) => {
-      const prev = state.boards[id];
-      const merged = { ...emptyBoard(id), ...board };
-      const next = {
-        ...merged,
-        id,
-        screenplay: merged.screenplay
-          ? sanitizeScreenplayModelRefs(merged.screenplay)
-          : null,
-        // A shot can carry an entity the board was never cast with — agents
-        // write shots one at a time and forget the board. Widen the cast on
-        // load so the chips, the pickers and the prompts agree.
-        entityIds: [...boardEntityIdsWithShots(merged.entityIds, merged.shots)],
-        shots: (() => {
-          const restoredShots = board.shots.map((s) => {
-            // Older boards stored the first completed still only as a take.
-            // A sole take on a finished board has an unambiguous shot match.
-            const firstStill =
-              merged.setupStage === "done" &&
-              !s.keyframe &&
-              s.keyframe_versions?.length === 1
-                ? s.keyframe_versions[0]
-                : undefined;
-            // Older boards also left a sole finished clip unselected. Restrict
-            // this fallback strictly to legacy records: never auto-select
-            // covered shots, inactive takes (`waits_for_pick` / `take`), scene
-            // candidates (`covers`), composed clips, or media-edit revisions.
-            const firstClip =
-              merged.setupStage === "done" &&
-              !s.clip &&
-              !s.covered_by?.shot_id &&
-              s.clip_versions?.length === 1 &&
-              isLegacyUnselectedClip(s.clip_versions[0])
-                ? s.clip_versions[0]
-                : undefined;
-            const restored: Shot = {
-              ...s,
-              status:
-                firstClip
-                  ? ("rendered" as const)
-                  : s.status === "keyframe_generating"
-                    ? firstStill
-                      ? ("keyframe_ready" as const)
-                      : ("planned" as const)
-                    : s.status === "clip_generating"
-                      ? ("keyframe_ready" as const)
-                      : firstStill && s.status === "planned"
-                        ? ("keyframe_ready" as const)
-                        : s.status
-            };
-            if (firstStill) {
-              restored.keyframe = firstStill;
-            }
-            if (firstClip) {
-              restored.clip = firstClip;
-            }
-            return sanitizeShotModelRefs(restored);
-          });
-          // Backfill `covers` on active legacy scene clips that predate the
-          // field so later take switches can restore their coverage windows.
-          return restoredShots.map((s) => {
-            if (!s.clip || s.clip.covers) {
-              return s;
-            }
-            const inferred = inferLegacyCovers(restoredShots, s);
-            if (!inferred) {
-              return s;
-            }
-            const migratedClip: ClipVersion = { ...s.clip, covers: inferred };
-            const versions = s.clip_versions?.map((version) =>
-              !version.covers && sameMediaRef(version, migratedClip)
-                ? { ...version, covers: inferred }
-                : version
-            );
-            return versions
-              ? { ...s, clip: migratedClip, clip_versions: versions }
-              : { ...s, clip: migratedClip };
-          });
-        })(),
-        updatedAt: Date.now()
-      };
-      if (merged.oneTake) {
-        next.oneTake = sanitizeOneTakeDirection(merged.oneTake);
-      }
-      if (merged.sceneClips) {
-        next.sceneClips = merged.sceneClips.map(sanitizeSceneClipDirection);
-      }
       const patch: Partial<StoryboardStoreState> = {
         boards: { ...state.boards, [id]: next }
       };
-      if (options?.checkpoint && prev) {
+      const liveSession = state.liveSessions[id];
+      if (
+        options?.checkpoint &&
+        prev &&
+        (!liveSession || liveSession.isDisposed())
+      ) {
         patch.history = pushHistory(state.history, id, prev, null, Date.now());
       }
       return patch;
-    }),
+    });
+  },
 
   ensureBoard: (id) =>
     set((state) =>
@@ -1414,17 +1724,19 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       if (board.sceneClips) {
         nextBoard.sceneClips = board.sceneClips.map(sanitizeSceneClipDirection);
       }
-      const rebasedHistory = previous
-        ? rebaseHistoryForMerge(state.history, id, (checkpoint) => {
-            const [rebased] = rebaseDocumentSnapshots(
-              [checkpoint],
-              previous,
-              nextBoard,
-              storyboardMergeAdapter
-            );
-            return { ...rebased, shots: renumberShots(rebased.shots) };
-          })
-        : state.history;
+      const liveSession = state.liveSessions[id];
+      const rebasedHistory =
+        previous && (!liveSession || liveSession.isDisposed())
+          ? rebaseHistoryForMerge(state.history, id, (checkpoint) => {
+              const [rebased] = rebaseDocumentSnapshots(
+                [checkpoint],
+                previous,
+                nextBoard,
+                storyboardMergeAdapter
+              );
+              return { ...rebased, shots: renumberShots(rebased.shots) };
+            })
+          : state.history;
       return {
         boards: { ...state.boards, [id]: nextBoard },
         history: rebasedHistory
@@ -1433,14 +1745,19 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
 
   removeBoard: (id) => {
     clearAcknowledgedStoryboardSnapshot(id);
+    const liveSession = get().liveSessions[id];
+    if (liveSession) {
+      liveSession.dispose();
+    }
     set((state) => {
       // A board entry can be gone while its revision/history linger — e.g.
       // useStoryboardServerSync sets the CAS token after `create` before any
-      // loadBoard. Clear whichever of the three still holds the id.
+      // loadBoard. Clear whichever of the maps still holds the id.
       if (
         !(id in state.boards) &&
         !(id in state.serverRevisions) &&
-        !(id in state.history)
+        !(id in state.history) &&
+        !(id in state.liveSessions)
       ) {
         return state;
       }
@@ -1450,17 +1767,62 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       // stale revision (mirrors ScriptStore.removeScript).
       const serverRevisions = { ...state.serverRevisions };
       delete serverRevisions[id];
+      const liveSessions = { ...state.liveSessions };
+      delete liveSessions[id];
+      const liveHistories = { ...state.liveHistories };
+      delete liveHistories[id];
+      const liveRevisions = { ...state.liveRevisions };
+      delete liveRevisions[id];
       return {
         boards,
         serverRevisions,
+        liveSessions,
+        liveHistories,
+        liveRevisions,
         history: clearHistory(state.history, id)
       };
     });
   },
 
-  setScreenplay: (boardId, rawScreenplay) =>
+  setScreenplay: (boardId, rawScreenplay) => {
+    const screenplay = sanitizeScreenplayModelRefs(rawScreenplay);
+    const session = getActiveSession(boardId);
+    if (session && session.isReady()) {
+      const setScreenplayOp: StoryboardOperation = {
+        op: "setScreenplay",
+        screenplay: screenplay as unknown as Extract<
+          StoryboardOperation,
+          { op: "setScreenplay" }
+        >["screenplay"]
+      };
+      if (typeof screenplay.title === "string" && screenplay.title.trim().length > 0) {
+        session.applyBatch(
+          [setScreenplayOp, { op: "setBoardMeta", name: screenplay.title }],
+          { label: "Set screenplay" }
+        );
+      } else {
+        session.applyOp(setScreenplayOp, { label: "Set screenplay" });
+      }
+      return;
+    }
+    if (session && !session.isReady()) {
+      const setScreenplayOp: StoryboardOperation = {
+        op: "setScreenplay",
+        screenplay: screenplay as unknown as Extract<
+          StoryboardOperation,
+          { op: "setScreenplay" }
+        >["screenplay"]
+      };
+      if (typeof screenplay.title === "string" && screenplay.title.trim().length > 0) {
+        session.applyBatch(
+          [setScreenplayOp, { op: "setBoardMeta", name: screenplay.title }],
+          { label: "Set screenplay" }
+        );
+      } else {
+        session.applyOp(setScreenplayOp, { label: "Set screenplay" });
+      }
+    }
     set((state) => {
-      const screenplay = sanitizeScreenplayModelRefs(rawScreenplay);
       const prev = state.boards[boardId];
       const board = prev ?? emptyBoard(boardId);
       const currentShots = new Map(board.shots.map((shot) => [shot.id, shot]));
@@ -1514,9 +1876,10 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       const patch: Partial<StoryboardStoreState> = {
         boards: { ...state.boards, [boardId]: next }
       };
+      const liveSession = state.liveSessions[boardId];
       // A (re-)direct that replaces an existing board is undoable; the first
       // screenplay on an empty board has nothing to step back to.
-      if (prev) {
+      if (prev && (!liveSession || liveSession.isDisposed())) {
         patch.history = pushHistory(
           state.history,
           boardId,
@@ -1526,16 +1889,54 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         );
       }
       return patch;
-    }),
+    });
+  },
 
-  applyTextEdit: (boardId, edit) =>
+  applyTextEdit: (boardId, edit) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "applyTextEdit",
+          screenplay: edit.screenplay as unknown as Extract<
+            StoryboardOperation,
+            { op: "applyTextEdit" }
+          >["screenplay"],
+          shots: edit.shots as unknown as Extract<
+            StoryboardOperation,
+            { op: "applyTextEdit" }
+          >["shots"],
+          brief: edit.brief,
+          style: edit.style,
+          entityIds: edit.entityIds,
+          aspectRatio: edit.aspectRatio,
+          genre: edit.genre,
+          ...(edit.look_preset_ids !== undefined && {
+            look_preset_ids: edit.look_preset_ids
+          })
+        },
+        { groupId: "text", label: "Edit storyboard text" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => ({ ...b, ...edit }), {
         coalesceKey: "text"
       })
-    ),
+    );
+  },
 
-  setBrief: (boardId, brief) =>
+  setBrief: (boardId, brief) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "setBoardMeta", brief },
+        { groupId: "brief", label: "Edit brief" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(
         state,
@@ -1543,9 +1944,19 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         (b) => (b.brief === brief ? null : { ...b, brief }),
         { coalesceKey: "brief" }
       )
-    ),
+    );
+  },
 
-  setStyle: (boardId, style) =>
+  setStyle: (boardId, style) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "setBoardMeta", style },
+        { groupId: "style", label: "Edit style" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(
         state,
@@ -1553,18 +1964,38 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         (b) => (b.style === style ? null : { ...b, style }),
         { coalesceKey: "style" }
       )
-    ),
+    );
+  },
 
-  setLookPresetIds: (boardId, ids) =>
+  setLookPresetIds: (boardId, ids) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "setBoardMeta", look_preset_ids: [...ids] },
+        { label: "Update look presets" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (board) =>
         JSON.stringify(board.look_preset_ids ?? []) === JSON.stringify(ids)
           ? null
           : { ...board, look_preset_ids: [...ids] }
       )
-    ),
+    );
+  },
 
-  setCreativeContext: (boardId, creativeContext) =>
+  setCreativeContext: (boardId, creativeContext) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "setBoardMeta", creative_context: creativeContext ?? null },
+        { label: "Update creative context" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (board) => {
         if (board.creativeContext === creativeContext) return null;
@@ -1575,9 +2006,33 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         }
         return { ...board, creativeContext };
       })
-    ),
+    );
+  },
 
-  setSetup: (boardId, patch) =>
+  setSetup: (boardId, patch) => {
+    const metaOp: Extract<StoryboardOperation, { op: "setBoardMeta" }> = {
+      op: "setBoardMeta",
+      ...(patch.brief !== undefined && { brief: patch.brief }),
+      ...(patch.genre !== undefined && { genre: patch.genre }),
+      ...(patch.stage !== undefined && { setupStage: patch.stage }),
+      ...(patch.shotCount !== undefined && { setupShotCount: patch.shotCount }),
+      ...(patch.directedFrom !== undefined && {
+        setupDirectedFrom: patch.directedFrom
+      }),
+      ...(patch.importSource !== undefined && {
+        importSource: patch.importSource
+      }),
+      ...(patch.creative_context !== undefined && {
+        creative_context: patch.creative_context
+      }),
+      ...(patch.production_review_fingerprint !== undefined && {
+        production_review_fingerprint: patch.production_review_fingerprint
+      })
+    };
+    const groupId = `setup:${Object.keys(patch).sort().join(",")}`;
+    if (dispatchLiveOp(boardId, metaOp, { groupId, label: "Update setup" }).handled) {
+      return;
+    }
     set((state) =>
       withBoard(
         state,
@@ -1634,34 +2089,64 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
             : next;
         },
         // Typing in a setup field coalesces the same way a brief edit does.
-        { coalesceKey: `setup:${Object.keys(patch).sort().join(",")}` }
+        { coalesceKey: groupId }
       )
-    ),
+    );
+  },
 
-  setOneTake: (boardId, rawOneTake) =>
-    set((state) => {
-      const oneTake = sanitizeOneTakeDirection(rawOneTake);
-      return withBoard(
+  setOneTake: (boardId, rawOneTake) => {
+    const oneTake = sanitizeOneTakeDirection(rawOneTake);
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "setOneTake", oneTake },
+        { groupId: "oneTake", label: "Update one-take direction" }
+      ).handled
+    ) {
+      return;
+    }
+    set((state) =>
+      withBoard(
         state,
         boardId,
         (b) => (isEqual(b.oneTake, oneTake) ? null : { ...b, oneTake }),
         // Typing in a section is one undo step, as for the brief.
         { coalesceKey: "oneTake" }
-      );
-    }),
+      )
+    );
+  },
 
-  setSceneClip: (boardId, rawSceneClip) =>
-    set((state) => {
-      const sceneClip = sanitizeSceneClipDirection(rawSceneClip);
-      return withBoard(state, boardId, (b) => {
+  setSceneClip: (boardId, rawSceneClip) => {
+    const sceneClip = sanitizeSceneClipDirection(rawSceneClip);
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "setSceneClip", sceneClip },
+        { label: "Update scene clip" }
+      ).handled
+    ) {
+      return;
+    }
+    set((state) =>
+      withBoard(state, boardId, (b) => {
         const next = upsertSceneClip(b.sceneClips ?? [], sceneClip);
         return isEqual(b.sceneClips ?? [], next)
           ? null
           : { ...b, sceneClips: next };
-      });
-    }),
+      })
+    );
+  },
 
-  removeSceneClip: (boardId, sceneClipId) =>
+  removeSceneClip: (boardId, sceneClipId) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "removeSceneClip", sceneClipId },
+        { label: "Remove scene clip" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) =>
         b.sceneClips?.some((clip) => clip.id === sceneClipId)
@@ -1671,24 +2156,66 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
             }
           : null
       )
-    ),
+    );
+  },
 
-  setSceneClips: (boardId, rawSceneClips) =>
-    set((state) => {
-      const sceneClips = rawSceneClips.map(sanitizeSceneClipDirection);
-      return withBoard(state, boardId, (b) =>
+  setSceneClips: (boardId, rawSceneClips) => {
+    const sceneClips = rawSceneClips.map(sanitizeSceneClipDirection);
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "setSceneClips", sceneClips },
+        { label: "Update scene clips" }
+      ).handled
+    ) {
+      return;
+    }
+    set((state) =>
+      withBoard(state, boardId, (b) =>
         isEqual(b.sceneClips ?? [], sceneClips) ? null : { ...b, sceneClips }
-      );
-    }),
+      )
+    );
+  },
 
-  setBeats: (boardId, beats) =>
+  setBeats: (boardId, beats) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "setBeats",
+          // SAFETY: StoryboardBeat matches the looseObject schema fields at runtime.
+          beats: [...beats] as unknown as Extract<
+            StoryboardOperation,
+            { op: "setBeats" }
+          >["beats"]
+        },
+        { label: "Update beats" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) =>
         isEqual(b.beats ?? [], beats) ? null : { ...b, beats: [...beats] }
       )
-    ),
+    );
+  },
 
-  addBeat: (boardId, beat, index) =>
+  addBeat: (boardId, beat, index) => {
+    const addBeatOp: Extract<StoryboardOperation, { op: "addBeat" }> = {
+      op: "addBeat",
+      // SAFETY: StoryboardBeat matches the looseObject schema fields at runtime.
+      beat: beat as unknown as Extract<
+        StoryboardOperation,
+        { op: "addBeat" }
+      >["beat"]
+    };
+    if (typeof index === "number" && Number.isInteger(index) && index >= 0) {
+      addBeatOp.index = index;
+    }
+    if (dispatchLiveOp(boardId, addBeatOp, { label: "Add beat" }).handled) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const next = [...(b.beats ?? [])];
@@ -1699,9 +2226,36 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         next.splice(at, 0, beat);
         return { ...b, beats: next };
       })
-    ),
+    );
+  },
 
-  updateBeat: (boardId, beatId, patch) =>
+  updateBeat: (boardId, beatId, patch) => {
+    const livePatch: StoryboardBeatPatch = {};
+    if ("label" in patch && patch.label !== undefined) {
+      livePatch.label = patch.label;
+    }
+    if ("line" in patch && patch.line !== undefined) {
+      livePatch.line = patch.line;
+    }
+    if ("duration_seconds" in patch) {
+      livePatch.duration_seconds = patch.duration_seconds ?? null;
+    }
+    if ("entity_ids" in patch) {
+      livePatch.entity_ids = patch.entity_ids ?? null;
+    }
+    if ("shot_id" in patch) {
+      livePatch.shot_id = patch.shot_id ?? null;
+    }
+    const groupId = `beat:${beatId}:${Object.keys(patch).sort().join(",")}`;
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "updateBeat", beatId, patch: livePatch },
+        { groupId, label: "Edit beat" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(
         state,
@@ -1757,12 +2311,22 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           return { ...b, beats: nextBeats, shots: nextShots };
         },
         {
-          coalesceKey: `beat:${beatId}:${Object.keys(patch).sort().join(",")}`
+          coalesceKey: groupId
         }
       )
-    ),
+    );
+  },
 
-  removeBeat: (boardId, beatId) =>
+  removeBeat: (boardId, beatId) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "removeBeat", beatId },
+        { label: "Remove beat" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const current = b.beats ?? [];
@@ -1790,9 +2354,19 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           beats: nextBeats
         };
       })
-    ),
+    );
+  },
 
-  moveBeat: (boardId, beatId, toIndex) =>
+  moveBeat: (boardId, beatId, toIndex) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "moveBeat", beatId, toIndex: Math.max(0, Math.floor(toIndex)) },
+        { label: "Move beat" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const current = b.beats ?? [];
@@ -1837,9 +2411,19 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         }
         return { ...b, beats: nextBeats };
       })
-    ),
+    );
+  },
 
-  setEntityIds: (boardId, entityIds) =>
+  setEntityIds: (boardId, entityIds) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "setEntityIds", entityIds: [...entityIds] },
+        { label: "Update entities" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         if (
@@ -1888,9 +2472,19 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         }
         return nextBoard;
       })
-    ),
+    );
+  },
 
-  toggleShotEntity: (boardId, shotId, entityId, currentIds) =>
+  toggleShotEntity: (boardId, shotId, entityId, currentIds) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "toggleShotEntity", shotId, entityId, currentIds },
+        { label: "Toggle shot entity" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const target = b.shots.find((s) => s.id === shotId);
@@ -1903,9 +2497,19 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           : [...base, entityId];
         return patchShot(b, shotId, { entity_ids });
       })
-    ),
+    );
+  },
 
-  setTitle: (boardId, title) =>
+  setTitle: (boardId, title) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "setBoardMeta", name: title },
+        { groupId: "title", label: "Rename storyboard" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(
         state,
@@ -1913,16 +2517,42 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         (b) => (b.title === title ? null : { ...b, title }),
         { coalesceKey: "title" }
       )
-    ),
+    );
+  },
 
-  setAspectRatio: (boardId, aspectRatio) =>
+  setAspectRatio: (boardId, aspectRatio) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "setBoardMeta", aspectRatio },
+        { label: "Change aspect ratio" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) =>
         b.aspectRatio === aspectRatio ? null : { ...b, aspectRatio }
       )
-    ),
+    );
+  },
 
-  setDirectorModel: (boardId, model) =>
+  setDirectorModel: (boardId, model) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "setBoardMeta",
+          directorModel: model as unknown as Extract<
+            StoryboardOperation,
+            { op: "setBoardMeta" }
+          >["directorModel"]
+        },
+        { label: "Change director model" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) =>
         b.directorModel?.id === model?.id &&
@@ -1930,9 +2560,25 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           ? null
           : { ...b, directorModel: model }
       )
-    ),
+    );
+  },
 
-  setImageModel: (boardId, model) =>
+  setImageModel: (boardId, model) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "setBoardMeta",
+          imageModel: model as unknown as Extract<
+            StoryboardOperation,
+            { op: "setBoardMeta" }
+          >["imageModel"]
+        },
+        { label: "Change image model" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) =>
         b.imageModel?.id === model?.id &&
@@ -1940,9 +2586,25 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           ? null
           : { ...b, imageModel: model }
       )
-    ),
+    );
+  },
 
-  setVideoModel: (boardId, model) =>
+  setVideoModel: (boardId, model) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "setBoardMeta",
+          videoModel: model as unknown as Extract<
+            StoryboardOperation,
+            { op: "setBoardMeta" }
+          >["videoModel"]
+        },
+        { label: "Change video model" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) =>
         b.videoModel?.id === model?.id &&
@@ -1950,9 +2612,15 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           ? null
           : { ...b, videoModel: model }
       )
-    ),
+    );
+  },
 
-  setTimelineLink: (boardId, timelineId) =>
+  setTimelineLink: (boardId, timelineId) => {
+    if (
+      dispatchLiveOp(boardId, { op: "setBoardMeta", timelineId }).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(
         state,
@@ -1961,9 +2629,20 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         // A timeline handoff isn't an authoring edit — keep it out of undo.
         false
       )
-    ),
+    );
+  },
 
-  setScriptLink: (boardId, scriptId, lineIdsByShotId, textByLineId) =>
+  setScriptLink: (boardId, scriptId, lineIdsByShotId, textByLineId) => {
+    if (
+      dispatchLiveOp(boardId, {
+        op: "setScriptLink",
+        scriptId,
+        lineIdsByShotId,
+        textByLineId: Object.fromEntries(textByLineId)
+      }).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(
         state,
@@ -1982,9 +2661,41 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         // A link is a handoff between two documents, not an authoring edit.
         false
       )
-    ),
+    );
+  },
 
-  reprojectShots: (boardId, source, shotIds) =>
+  reprojectShots: (boardId, source, shotIds) => {
+    const currentBoard = get().boards[boardId];
+    if (currentBoard && getActiveSession(boardId)) {
+      const nextShots = reprojectedShots(currentBoard.shots, source, shotIds);
+      if (nextShots === currentBoard.shots) {
+        return;
+      }
+      const prevById = new Map(currentBoard.shots.map((s) => [s.id, s]));
+      const shotPatches = nextShots
+        .filter((s) => prevById.get(s.id) !== s)
+        .map((s) => ({
+          shotId: s.id,
+          dialogue: s.dialogue ?? null,
+          narration: s.narration ?? null,
+          script_text_snapshot: s.script_text_snapshot ?? null,
+          ...(s.duration_seconds !== undefined && {
+            duration_seconds: s.duration_seconds
+          }),
+          ...(s.duration_source !== undefined && {
+            duration_source: s.duration_source
+          })
+        }));
+      if (
+        dispatchLiveOp(
+          boardId,
+          { op: "reprojectScriptShots", shotPatches },
+          { label: "Reproject script shots" }
+        ).handled
+      ) {
+        return;
+      }
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const shots = reprojectedShots(b.shots, source, shotIds);
@@ -1999,9 +2710,13 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           shots
         };
       })
-    ),
+    );
+  },
 
-  clearScriptLink: (boardId) =>
+  clearScriptLink: (boardId) => {
+    if (dispatchLiveOp(boardId, { op: "clearScriptLink" }).handled) {
+      return;
+    }
     set((state) =>
       withBoard(
         state,
@@ -2020,12 +2735,28 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         },
         false
       )
-    ),
+    );
+  },
 
-  upsertShot: (boardId, rawShot) =>
-    set((state) => {
-      const shot = sanitizeShotModelRefs(rawShot);
-      return withBoard(state, boardId, (b) => {
+  upsertShot: (boardId, rawShot) => {
+    const shot = sanitizeShotModelRefs(rawShot);
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "upsertShot",
+          shot: shot as unknown as Extract<
+            StoryboardOperation,
+            { op: "upsertShot" }
+          >["shot"]
+        },
+        { label: "Upsert shot" }
+      ).handled
+    ) {
+      return;
+    }
+    set((state) =>
+      withBoard(state, boardId, (b) => {
         const existing = b.shots.find((s) => s.id === shot.id);
         if (existing && isEqual(existing, shot)) {
           return null;
@@ -2036,19 +2767,125 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
             ? b.shots.map((s) => (s.id === shot.id ? shot : s))
             : [...b.shots, shot]
         };
-      });
-    }),
+      })
+    );
+  },
 
-  updateShot: (boardId, shotId, patch) =>
+  updateShot: (boardId, shotId, patch) => {
+    const cleanPatch = sanitizeShotModelPatch(patch);
+    const keys = Object.keys(cleanPatch).sort();
+    const groupId = `shot:${shotId}:${keys.join(",")}`;
+    const hasUndefinedRemoval = keys.some(
+      (k) => (cleanPatch as Record<string, unknown>)[k] === undefined
+    );
+    const existingShot = get().boards[boardId]?.shots.find(
+      (s) => s.id === shotId
+    );
+    let liveOp: StoryboardOperation;
+    if (hasUndefinedRemoval && existingShot) {
+      // Encode explicit field removals by replacing the shot with undefined
+      // keys deleted rather than coercing optional non-nullable fields to null.
+      const nextShotRecord: Record<string, unknown> = { ...existingShot };
+      for (const k of keys) {
+        const val = (cleanPatch as Record<string, unknown>)[k];
+        if (val === undefined) {
+          delete nextShotRecord[k];
+        } else {
+          nextShotRecord[k] = val;
+        }
+      }
+      if (
+        cleanPatch.status !== undefined &&
+        cleanPatch.status !== "failed" &&
+        "failure_reason" in nextShotRecord
+      ) {
+        delete nextShotRecord["failure_reason"];
+      }
+      const nextShot = sanitizeShotModelRefs(nextShotRecord as unknown as Shot);
+      liveOp = {
+        op: "upsertShot",
+        shot: nextShot as unknown as Extract<
+          StoryboardOperation,
+          { op: "upsertShot" }
+        >["shot"]
+      };
+    } else {
+      const definedPatch: Record<string, unknown> = {};
+      for (const k of keys) {
+        const val = (cleanPatch as Record<string, unknown>)[k];
+        if (val !== undefined) {
+          definedPatch[k] = val;
+        }
+      }
+      if (Object.keys(definedPatch).length === 0) {
+        return;
+      }
+      const singleKey =
+        Object.keys(definedPatch).length === 1
+          ? Object.keys(definedPatch)[0]!
+          : null;
+      liveOp =
+        singleKey !== null && DIRECT_SHOT_PATCH_FIELDS.has(singleKey)
+          ? {
+              op: "patchShotField",
+              shotId,
+              field: singleKey as StoryboardShotFieldName,
+              value: definedPatch[singleKey]
+            }
+          : {
+              op: "updateShot",
+              shotId,
+              patch: definedPatch
+            };
+    }
+    if (
+      dispatchLiveOp(boardId, liveOp, {
+        groupId,
+        label: "Edit shot"
+      }).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => patchShot(b, shotId, patch), {
         // Fold a run of edits to the same field(s) of one shot (typing a
         // prompt) into a single undo step.
-        coalesceKey: `shot:${shotId}:${Object.keys(patch).sort().join(",")}`
+        coalesceKey: groupId
       })
-    ),
+    );
+  },
 
-  applyShotDraft: (boardId, shotId, commit) =>
+  applyShotDraft: (boardId, shotId, commit) => {
+    const cleanDraftPatch = sanitizeShotModelPatch(commit.shot) as Record<
+      string,
+      unknown
+    >;
+    const hasUndefinedDraftRemoval = Object.values(cleanDraftPatch).some(
+      (v) => v === undefined
+    );
+    const definedDraftPatch: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(cleanDraftPatch)) {
+      if (v !== undefined) {
+        definedDraftPatch[k] = v;
+      }
+    }
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "applyShotDraft",
+          shotId,
+          patch: hasUndefinedDraftRemoval
+            ? definedDraftPatch
+            : normalizeUndefinedToNull(cleanDraftPatch),
+          sceneId: commit.sceneId,
+          ...(commit.lighting !== undefined && { lighting: commit.lighting })
+        },
+        { label: "Update shot" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (board) => {
         const target = board.shots.find((shot) => shot.id === shotId);
@@ -2099,20 +2936,52 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         }
         return next === board ? null : next;
       })
-    ),
+    );
+  },
 
-  setShotStatus: (boardId, shotId, status, failureReason) =>
+  setShotStatus: (boardId, shotId, status, failureReason) => {
+    const reason = failureReason?.trim();
+    const setShotStatusOp: Extract<
+      StoryboardOperation,
+      { op: "setShotStatus" }
+    > = {
+      op: "setShotStatus",
+      shotId,
+      status
+    };
+    if (status === "failed" && reason) {
+      setShotStatusOp.failureReason = reason;
+    }
+    if (dispatchLiveOp(boardId, setShotStatusOp).handled) {
+      return;
+    }
     set((state) => {
-      const reason = failureReason?.trim();
       const patch: Partial<Shot> =
         status === "failed" && reason
           ? { status, failure_reason: reason }
           : { status };
       // Generation lifecycle, not an authoring edit — keep it out of undo.
       return withBoard(state, boardId, (b) => patchShot(b, shotId, patch), false);
-    }),
+    });
+  },
 
-  setShotKeyframe: (boardId, shotId, keyframe) =>
+  setShotKeyframe: (boardId, shotId, keyframe) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "setShotKeyframe",
+          shotId,
+          keyframe: keyframe as unknown as Extract<
+            StoryboardOperation,
+            { op: "setShotKeyframe" }
+          >["keyframe"]
+        },
+        { label: "Set keyframe" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const target = b.shots.find((s) => s.id === shotId);
@@ -2129,9 +2998,28 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           keyframe_versions: exists ? versions : [...versions, keyframe]
         });
       })
-    ),
+    );
+  },
 
-  setShotClipEdits: (boardId, shotId, update) =>
+  setShotClipEdits: (boardId, shotId, update) => {
+    const currentBoard = get().boards[boardId];
+    const currentTarget = currentBoard?.shots.find((s) => s.id === shotId);
+    if (currentTarget && getActiveSession(boardId)) {
+      const nextEdits = update(currentTarget.clip_edits ?? []);
+      if (
+        dispatchLiveOp(boardId, {
+          op: "setShotClipEdits",
+          shotId,
+          // SAFETY: ClipEdit matches the looseObject schema fields at runtime.
+          clipEdits: nextEdits as unknown as Extract<
+            StoryboardOperation,
+            { op: "setShotClipEdits" }
+          >["clipEdits"]
+        }).handled
+      ) {
+        return;
+      }
+    }
     set((state) => {
       const board = state.boards[boardId];
       if (!board) {
@@ -2157,9 +3045,28 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         boards: { ...state.boards, [boardId]: { ...nextBoard, updatedAt: now } },
         ...(history !== state.history && { history })
       };
-    }),
+    });
+  },
 
-  setShotTakeNotes: (boardId, shotId, update) =>
+  setShotTakeNotes: (boardId, shotId, update) => {
+    const currentBoard = get().boards[boardId];
+    const currentTarget = currentBoard?.shots.find((s) => s.id === shotId);
+    if (currentTarget && getActiveSession(boardId)) {
+      const nextNotes = update(currentTarget.take_notes ?? []);
+      if (
+        dispatchLiveOp(boardId, {
+          op: "setShotTakeNotes",
+          shotId,
+          // SAFETY: TakeNote matches the looseObject schema fields at runtime.
+          takeNotes: nextNotes as unknown as Extract<
+            StoryboardOperation,
+            { op: "setShotTakeNotes" }
+          >["takeNotes"]
+        }).handled
+      ) {
+        return;
+      }
+    }
     set((state) =>
       withBoard(
         state,
@@ -2174,9 +3081,26 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         },
         false
       )
-    ),
+    );
+  },
 
-  setShotClip: (boardId, shotId, clip) =>
+  setShotClip: (boardId, shotId, clip) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "setShotClip",
+          shotId,
+          clip: clip as unknown as Extract<
+            StoryboardOperation,
+            { op: "setShotClip" }
+          >["clip"]
+        },
+        { label: "Set clip" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const target = b.shots.find((s) => s.id === shotId);
@@ -2196,9 +3120,37 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           clip_versions: nextVersions
         });
       })
-    ),
+    );
+  },
 
-  setShotClipWithEdits: (boardId, shotId, clip, updateEdits) =>
+  setShotClipWithEdits: (boardId, shotId, clip, updateEdits) => {
+    const currentTarget = get().boards[boardId]?.shots.find(
+      (s) => s.id === shotId
+    );
+    if (currentTarget && getActiveSession(boardId)) {
+      const nextEdits = updateEdits(currentTarget.clip_edits ?? []);
+      if (
+        dispatchLiveOp(
+          boardId,
+          {
+            op: "setShotClip",
+            shotId,
+            clip: clip as unknown as Extract<
+              StoryboardOperation,
+              { op: "setShotClip" }
+            >["clip"],
+            // SAFETY: ClipEdit matches the looseObject schema fields at runtime.
+            clipEdits: nextEdits as unknown as Extract<
+              StoryboardOperation,
+              { op: "setShotClip" }
+            >["clipEdits"]
+          },
+          { label: "Set clip with edits" }
+        ).handled
+      ) {
+        return;
+      }
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const target = b.shots.find((s) => s.id === shotId);
@@ -2218,9 +3170,26 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           clip_edits: updateEdits(target.clip_edits ?? [])
         });
       })
-    ),
+    );
+  },
 
-  appendShotKeyframeVersion: (boardId, shotId, keyframe) =>
+  appendShotKeyframeVersion: (boardId, shotId, keyframe) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "appendShotKeyframeVersion",
+          shotId,
+          keyframe: keyframe as unknown as Extract<
+            StoryboardOperation,
+            { op: "appendShotKeyframeVersion" }
+          >["keyframe"]
+        },
+        { label: "Add keyframe version" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const target = b.shots.find((s) => s.id === shotId);
@@ -2237,9 +3206,26 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           keyframe_versions: [...versions, keyframe]
         });
       })
-    ),
+    );
+  },
 
-  appendShotClipVersion: (boardId, shotId, clip) =>
+  appendShotClipVersion: (boardId, shotId, clip) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "appendShotClipVersion",
+          shotId,
+          clip: clip as unknown as Extract<
+            StoryboardOperation,
+            { op: "appendShotClipVersion" }
+          >["clip"]
+        },
+        { label: "Add clip version" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const target = b.shots.find((s) => s.id === shotId);
@@ -2255,9 +3241,19 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           clip_versions: [...versions, clip]
         });
       })
-    ),
+    );
+  },
 
-  acceptKeyframeVersion: (boardId, shotId, versionIndex) =>
+  acceptKeyframeVersion: (boardId, shotId, versionIndex) => {
+    if (
+      dispatchLiveOp(boardId, {
+        op: "acceptShotKeyframeVersion",
+        shotId,
+        versionIndex
+      }).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(
         state,
@@ -2293,9 +3289,24 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         },
         false
       )
-    ),
+    );
+  },
 
-  removeKeyframeVersion: (boardId, shotId, versionIndex) =>
+  removeKeyframeVersion: (boardId, shotId, versionIndex) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "removeShotVersion",
+          shotId,
+          mediaKind: "image",
+          index: versionIndex
+        },
+        { label: "Remove keyframe version" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const target = b.shots.find((s) => s.id === shotId);
@@ -2345,9 +3356,19 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         }
         return patchShot(b, shotId, patch);
       })
-    ),
+    );
+  },
 
-  acceptClipVersion: (boardId, shotId, versionIndex) =>
+  acceptClipVersion: (boardId, shotId, versionIndex) => {
+    if (
+      dispatchLiveOp(boardId, {
+        op: "acceptShotClipVersion",
+        shotId,
+        versionIndex
+      }).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(
         state,
@@ -2473,9 +3494,24 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         },
         false
       )
-    ),
+    );
+  },
 
-  removeClipVersion: (boardId, shotId, versionIndex) =>
+  removeClipVersion: (boardId, shotId, versionIndex) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        {
+          op: "removeShotVersion",
+          shotId,
+          mediaKind: "video",
+          index: versionIndex
+        },
+        { label: "Remove clip version" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const target = b.shots.find((s) => s.id === shotId);
@@ -2521,9 +3557,19 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         }
         return patchShot(b, shotId, patch);
       })
-    ),
+    );
+  },
 
-  removeShot: (boardId, shotId) =>
+  removeShot: (boardId, shotId) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "removeShot", shotId },
+        { label: "Remove shot" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         if (!b.shots.some((s) => s.id === shotId)) {
@@ -2559,9 +3605,21 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           }
         );
       })
-    ),
+    );
+  },
 
-  removeShots: (boardId, shotIds) =>
+  removeShots: (boardId, shotIds) => {
+    if (shotIds.length > 0) {
+      if (
+        dispatchLiveOp(
+          boardId,
+          { op: "removeShots", shotIds: [...shotIds] },
+          { label: "Remove shots" }
+        ).handled
+      ) {
+        return;
+      }
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const removed = new Set(shotIds);
@@ -2598,13 +3656,26 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           }
         );
       })
-    ),
+    );
+  },
 
   addShot: (boardId) => {
     if (!get().boards[boardId]) {
       return null;
     }
     const id = crypto.randomUUID();
+    const live = dispatchLiveOp(
+      boardId,
+      { op: "addShot", shotId: id },
+      { label: "Add shot" }
+    );
+    if (live.handled) {
+      if (live.result?.ok) {
+        get().selectShot(boardId, id);
+        return id;
+      }
+      return null;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         // The new shot ends the last scene. Without a scene of its own it
@@ -2630,7 +3701,16 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
     return id;
   },
 
-  reorderShots: (boardId, orderedIds) =>
+  reorderShots: (boardId, orderedIds) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "reorderShots", orderedIds },
+        { label: "Reorder shots" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const byId = new Map(b.shots.map((s) => [s.id, s]));
@@ -2651,15 +3731,32 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         }
         return structural(b, reordered);
       })
-    ),
+    );
+  },
 
   insertShot: (boardId, afterShotId) => {
     const board = get().boards[boardId];
     if (!board) {
       return null;
     }
-    const after = board.shots.find((s) => s.id === afterShotId);
     const id = crypto.randomUUID();
+    const live = dispatchLiveOp(
+      boardId,
+      {
+        op: "insertShot",
+        afterShotId: afterShotId ?? null,
+        newShotId: id
+      },
+      { label: "Insert shot" }
+    );
+    if (live.handled) {
+      if (live.result?.ok) {
+        get().selectShot(boardId, id);
+        return id;
+      }
+      return null;
+    }
+    const after = board.shots.find((s) => s.id === afterShotId);
     set((state) =>
       withBoard(state, boardId, (b) => {
         const at = after
@@ -2680,6 +3777,18 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       return null;
     }
     const id = crypto.randomUUID();
+    const live = dispatchLiveOp(
+      boardId,
+      { op: "duplicateShot", shotId, newShotId: id },
+      { label: "Duplicate shot" }
+    );
+    if (live.handled) {
+      if (live.result?.ok) {
+        get().selectShot(boardId, id);
+        return id;
+      }
+      return null;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const at = b.shots.findIndex((s) => s.id === shotId);
@@ -2705,7 +3814,16 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
     return id;
   },
 
-  moveShot: (boardId, shotId, sceneId, position) =>
+  moveShot: (boardId, shotId, sceneId, position) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "moveShot", shotId, sceneId, position },
+        { label: "Move shot" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         if (!b.shots.some((s) => s.id === shotId)) {
@@ -2732,9 +3850,19 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         const shots = [...rest.slice(0, at), moved, ...rest.slice(at)];
         return structural(b, shots, seeded.scenes);
       })
-    ),
+    );
+  },
 
-  nudgeShot: (boardId, shotId, direction) =>
+  nudgeShot: (boardId, shotId, direction) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "nudgeShot", shotId, direction: direction === "up" ? -1 : 1 },
+        { label: "Nudge shot" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const groups = sceneOrder(b.shots);
@@ -2755,9 +3883,27 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           groups.flatMap((g) => (g === group ? swapped : g.shots))
         );
       })
-    ),
+    );
+  },
 
-  updateScene: (boardId, sceneId, patch) =>
+  updateScene: (boardId, sceneId, patch) => {
+    const livePatch: StoryboardScenePatch = {};
+    if ("slugline" in patch && patch.slugline !== undefined) {
+      livePatch.slugline = patch.slugline;
+    }
+    if ("lighting" in patch) {
+      livePatch.lighting = patch.lighting ?? null;
+    }
+    const groupId = `scene:${sceneId}:${Object.keys(patch).sort().join(",")}`;
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "updateScene", sceneId, patch: livePatch },
+        { groupId, label: "Edit scene" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(
         state,
@@ -2785,10 +3931,11 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         // Fold a run of edits to one scene field (typing a slugline) into a
         // single undo step, as updateShot does.
         {
-          coalesceKey: `scene:${sceneId}:${Object.keys(patch).sort().join(",")}`
+          coalesceKey: groupId
         }
       )
-    ),
+    );
+  },
 
   createScene: (boardId, afterSceneId) => {
     if (!get().boards[boardId]) {
@@ -2796,6 +3943,23 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
     }
     const sceneId = crypto.randomUUID();
     const shotId = crypto.randomUUID();
+    const live = dispatchLiveOp(
+      boardId,
+      {
+        op: "createScene",
+        afterSceneId: afterSceneId ?? null,
+        sceneId,
+        shotId
+      },
+      { label: "Create scene" }
+    );
+    if (live.handled) {
+      if (live.result?.ok) {
+        get().selectShot(boardId, shotId);
+        return sceneId;
+      }
+      return null;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const seeded = materializeLegacyScene(b);
@@ -2820,7 +3984,16 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
     return sceneId;
   },
 
-  mergeSceneIntoPrevious: (boardId, sceneId) =>
+  mergeSceneIntoPrevious: (boardId, sceneId) => {
+    if (
+      dispatchLiveOp(
+        boardId,
+        { op: "mergeSceneIntoPrevious", sceneId },
+        { label: "Merge scene" }
+      ).handled
+    ) {
+      return;
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
         const groups = sceneOrder(b.shots, boardScenes(b));
@@ -2837,12 +4010,32 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           )
         );
       })
-    ),
+    );
+  },
 
-  setStylePreset: (boardId, entityId, entities) =>
+  setStylePreset: (boardId, entityId, entities) => {
+    const chosen = entities.find((e) => e.id === entityId);
+    if (chosen && chosen.kind === "style") {
+      const replacedStyleEntityIds = entities
+        .filter((e) => e.kind === "style")
+        .map((e) => e.id);
+      if (
+        dispatchLiveOp(
+          boardId,
+          {
+            op: "setStylePreset",
+            entityId,
+            styleDescriptor: chosen.descriptor,
+            replacedStyleEntityIds
+          },
+          { label: "Apply style preset" }
+        ).handled
+      ) {
+        return;
+      }
+    }
     set((state) =>
       withBoard(state, boardId, (b) => {
-        const chosen = entities.find((e) => e.id === entityId);
         if (!chosen || chosen.kind !== "style") {
           return null;
         }
@@ -2878,7 +4071,8 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           ? null
           : { ...b, style: chosen.descriptor, entityIds, shots };
       })
-    ),
+    );
+  },
 
   selectShot: (boardId, shotId) =>
     set((state) =>
@@ -2897,7 +4091,8 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
     ),
 
   getBoard: (id) => get().boards[id]
-}));
+  };
+});
 
 /**
  * One-time migration: boards saved by the short-lived localStorage
@@ -2975,8 +4170,28 @@ export const useBoard = (
 
 /** Reactive "an undo step is available" flag for a board. */
 export const useStoryboardCanUndo = (boardId: string): boolean =>
-  useStoryboardStore((state) => canUndo(state.history, boardId));
+  useStoryboardStore((state) => {
+    const session = state.liveSessions[boardId];
+    if (session && !session.isDisposed()) {
+      return state.liveHistories[boardId]?.canUndo ?? false;
+    }
+    return canUndo(state.history, boardId);
+  });
 
 /** Reactive "a redo step is available" flag for a board. */
 export const useStoryboardCanRedo = (boardId: string): boolean =>
-  useStoryboardStore((state) => canRedo(state.history, boardId));
+  useStoryboardStore((state) => {
+    const session = state.liveSessions[boardId];
+    if (session && !session.isDisposed()) {
+      return state.liveHistories[boardId]?.canRedo ?? false;
+    }
+    return canRedo(state.history, boardId);
+  });
+
+/** Reactive live history summary for a board (falls back to empty when unattached). */
+export const useStoryboardLiveHistory = (
+  boardId: string
+): DocumentHistorySummary =>
+  useStoryboardStore(
+    (state) => state.liveHistories[boardId] ?? EMPTY_DOCUMENT_HISTORY_SUMMARY
+  );

@@ -125,7 +125,8 @@ describe("explicit database dialect", () => {
       ModelChangeEvent.CREATED, ModelChangeEvent.UPDATED, ModelChangeEvent.DELETED
     ]);
     expect(driver.state.queries.map(({ sql }) => sql.split(" ")[0]))
-      .toEqual(["insert", "insert", "delete"]);
+      .toEqual(["insert", "insert", "delete", "delete", "delete", "delete"]);
+    expect(driver.state.queries.at(-1)?.sql).toMatch(/^delete from "nodetool_assets"/);
   });
 
   it("keeps metadata CAS owner-scoped and emits only after a successful write", async () => {

@@ -13,6 +13,7 @@
 #include <nodetool/core/result.h>
 #include <nodetool/documents/documents.h>
 #include <nodetool/qt/receiver.h>
+#include "document/OptimisticWorkflowSession.h"
 #include "document/WorkflowMerge.h"
 
 namespace nodetool::node_editor {
@@ -38,6 +39,8 @@ public:
   ~WorkflowStore() override;
 
   void setDocuments(std::shared_ptr<nodetool::documents::Documents> documents);
+  void setLiveOpsEnabled(bool enabled) noexcept { m_liveOpsEnabled = enabled; }
+  bool liveOpsEnabled() const noexcept { return m_liveOpsEnabled; }
   // Quiet time after the last edit before an autosave. Default 2000 ms.
   void setAutosaveDelay(int ms);
   void setMerge(Merge merge);
@@ -84,6 +87,9 @@ public:
   // saved, unsaved, saving, conflict, deleted, reloaded or error.
   QString state() const { return m_state; }
   QString error() const { return m_error; }
+  bool isLiveMode() const noexcept { return m_liveSession && m_liveSession->isOpen(); }
+  OptimisticWorkflowSession *liveSession() noexcept { return m_liveSession.get(); }
+  const OptimisticWorkflowSession *liveSession() const noexcept { return m_liveSession.get(); }
 
 signals:
   void opened();
@@ -95,6 +101,9 @@ signals:
   void openFailed();
   // An ops merge produced this snapshot. The caller applies its graph.
   void merged(QJsonObject snapshot); // json-boundary: workflow snapshot
+  // Live-op delta emitted by OptimisticWorkflowSession for in-place patching
+  // (preserves canvas viewport, selection, and in-flight drag overlays).
+  void liveDelta(QJsonObject optimisticSnapshot, QByteArray deltaJson, bool fullReplace); // json-boundary: live workflow delta
 
 private:
   void submit(nodetool::documents::SaveOptions options, std::function<void(bool)> done);
@@ -111,13 +120,20 @@ private:
   void scheduleAutosave();
   // Ends the comparison, creation and sync of the bound document.
   void dropRemoteWork();
+  void drainLiveCheckpoints();
+  void submitLiveSnapshotDiff(const QJsonObject &snapshot); // json-boundary: workflow snapshot
+  QJsonObject stampLiveEnvelope(QJsonObject obj) const; // json-boundary: workflow snapshot
 
   std::shared_ptr<nodetool::documents::Documents> m_documents;
   Merge m_merge;
-  QString m_id, m_revision, m_state = QStringLiteral("saved"), m_error;
+  QString m_id, m_projectId, m_revision, m_state = QStringLiteral("saved"), m_error;
   QJsonObject m_snapshot, m_persisted, m_remote; // json-boundary: workflow snapshots
   bool m_dirty = false, m_saving = false, m_deleted = false, m_conflict = false;
   bool m_autosaveEnabled = true, m_flushAgain = false, m_comparing = false, m_compareAgain = false;
+  bool m_liveOpsEnabled = true;
+  bool m_initializingLive = false;
+  bool m_syncingLive = false;
+  bool m_liveCheckpointInFlight = false;
   // Ops from events that arrived during a save. An event without ops rules out a merge.
   QList<MergeOpTouch> m_pendingOps;
   bool m_pendingWithoutOps = false;
@@ -148,7 +164,9 @@ private:
   // Owned. Delivers Documents completions and events on this object's thread.
   std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
   // Declared after m_receiver, so destroyed first.
+  std::unique_ptr<OptimisticWorkflowSession> m_liveSession;
   nodetool::Task m_load;
+  nodetool::Task m_liveLoad;
   nodetool::Task m_save;
   nodetool::Task m_remoteRead;
   nodetool::Task m_create;

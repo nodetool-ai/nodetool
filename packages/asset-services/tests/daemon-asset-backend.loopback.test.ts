@@ -479,32 +479,73 @@ describeAssetBackendConformance(
 // ── 2. Phase 3 Daemon-Specific Regression Suites ────────────────────────────
 
 describe("DaemonAssetBackend loopback regressions", () => {
-  it("(a) refuses deleting an asset held by a live open draft until released or disconnected", async () => {
-    const sandbox = await createLoopbackSandbox("nodetool-daemon-draft-");
+  it("(a) guards assets held only in document_undo_entries with undo_history_only and prunes contiguously on clearUndoReferences", async () => {
+    const sandbox = await createLoopbackSandbox("nodetool-daemon-undo-guard-");
     try {
       const backend = sandbox.conn.backend;
       const asset = await backend.save({
         userId: LOCAL_USER_ID,
         projectId: sandbox.projectId,
-        name: "draft-shot",
+        name: "undo-guarded-shot",
         contentType: "image/png",
         source: { kind: "bytes", bytes: CONFORMANCE_PNG }
       });
 
-      const editorClient = await sandbox.connectExtra("nodetool-editor-draft", [
-        DaemonCapability.rowsRead
-      ]);
-      const draftPayload = textEncoder.encode(
-        JSON.stringify({
-          shots: [{ keyframe: { uri: `asset://${asset.id}.png` } }]
-        })
+      const now = new Date().toISOString();
+      const timelineId = "tl-undo-guard-loopback-1";
+      await sandbox.adminClient.sqlExec(
+        `INSERT INTO timeline_sequences (id, user_id, project_id, name, fps, width, height, duration_ms, document, revision, schema_version, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 30, 1920, 1080, 0, ?, 5, 1, ?, ?)`,
+        [
+          timelineId,
+          LOCAL_USER_ID,
+          sandbox.projectId,
+          "Loopback Undo Cut",
+          JSON.stringify({ tracks: [], clips: [], markers: [] }),
+          now,
+          now
+        ]
       );
 
-      await editorClient.call(
-        "documents.draft.register",
-        { draftId: "draft-open-1", kind: "storyboard" },
-        draftPayload
-      );
+      const cleanPayload = JSON.stringify({ note: "clean" });
+      const refPayload = JSON.stringify({
+        clips: [{ currentAssetId: asset.id }]
+      });
+      const insertUndo = async (
+        rowId: string,
+        seq: number,
+        state: "applied" | "undone",
+        fwd: string,
+        inv: string
+      ): Promise<void> => {
+        await sandbox.adminClient.sqlExec(
+          `INSERT INTO document_undo_entries
+           (id, kind, document_id, user_id, actor_user_id, seq, state, base_revision, result_revision, payload_format, forward_payload, inverse_payload, payload_bytes, created_at)
+           VALUES (?, 'timeline', ?, ?, ?, ?, ?, ?, ?, 'delta', ?, ?, 32, ?)`,
+          [
+            rowId,
+            timelineId,
+            LOCAL_USER_ID,
+            LOCAL_USER_ID,
+            seq,
+            state,
+            seq - 1,
+            seq,
+            fwd,
+            inv,
+            now
+          ]
+        );
+      };
+
+      // Applied prefix: seq 1 (clean), seq 2 (refs asset), seq 3 (clean survives).
+      // Undone suffix: seq 4 (clean survives), seq 5 (refs asset), seq 6 (clean pruned with suffix).
+      await insertUndo("u-1", 1, "applied", cleanPayload, cleanPayload);
+      await insertUndo("u-2", 2, "applied", cleanPayload, refPayload);
+      await insertUndo("u-3", 3, "applied", cleanPayload, cleanPayload);
+      await insertUndo("u-4", 4, "undone", cleanPayload, cleanPayload);
+      await insertUndo("u-5", 5, "undone", refPayload, cleanPayload);
+      await insertUndo("u-6", 6, "undone", cleanPayload, cleanPayload);
 
       let caught: unknown;
       try {
@@ -513,52 +554,41 @@ describe("DaemonAssetBackend loopback regressions", () => {
         caught = error;
       }
       expect(caught).toBeInstanceOf(AssetInUseError);
-      expect((caught as AssetInUseError).references[0]?.kind).toBe("draft");
+      if (!(caught instanceof AssetInUseError)) {
+        throw new Error("Expected AssetInUseError");
+      }
+      expect(caught.reason).toBe("undo_history_only");
+      expect(caught.documents).toEqual([
+        {
+          kind: "timeline",
+          id: timelineId,
+          name: "Loopback Undo Cut",
+          assetIds: [asset.id]
+        }
+      ]);
       expect(
         await backend.get({ userId: LOCAL_USER_ID, id: asset.id })
       ).not.toBeNull();
 
-      // Releasing the draft unblocks delete
-      await editorClient.call("documents.draft.release", {
-        draftId: "draft-open-1"
-      });
+      // Deleting with clearUndoReferences: true prunes applied <= 2 and undone >= 5 contiguously.
       const deleted = await backend.delete({
         userId: LOCAL_USER_ID,
-        id: asset.id
+        id: asset.id,
+        clearUndoReferences: true
       });
       expect(deleted.deleted_asset_ids).toEqual([asset.id]);
+      expect(
+        await backend.get({ userId: LOCAL_USER_ID, id: asset.id })
+      ).toBeNull();
 
-      // Disconnecting a draft holder automatically releases its draft
-      const asset2 = await backend.save({
-        userId: LOCAL_USER_ID,
-        projectId: sandbox.projectId,
-        name: "draft-disconnect",
-        contentType: "image/png",
-        source: { kind: "bytes", bytes: CONFORMANCE_PNG }
-      });
-      const transientEditor = await sandbox.connectExtra(
-        "nodetool-editor-transient",
-        [DaemonCapability.rowsRead]
+      const remaining = await sandbox.adminClient.sqlQuery(
+        "SELECT seq, state FROM document_undo_entries WHERE kind = 'timeline' AND document_id = ? ORDER BY seq ASC",
+        [timelineId]
       );
-      await transientEditor.call(
-        "documents.draft.register",
-        { draftId: "draft-open-2", kind: "storyboard" },
-        textEncoder.encode(
-          JSON.stringify({ shots: [{ keyframe: { asset_id: asset2.id } }] })
-        )
-      );
-      await expect(
-        backend.delete({ userId: LOCAL_USER_ID, id: asset2.id })
-      ).rejects.toBeInstanceOf(AssetInUseError);
-
-      await transientEditor.close();
-      await sleep(100);
-
-      const deleted2 = await backend.delete({
-        userId: LOCAL_USER_ID,
-        id: asset2.id
-      });
-      expect(deleted2.deleted_asset_ids).toEqual([asset2.id]);
+      expect(remaining.rows).toEqual([
+        [3, "applied"],
+        [4, "undone"]
+      ]);
     } finally {
       await sandbox.cleanup();
     }

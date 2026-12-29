@@ -86,6 +86,7 @@ void audit() {
     // Retired legacy v1 methods must no longer have rules in v2.
     for (const char* retired : {"documents.save", "documents.create", "documents.remove", "documents.rename",
                                 "documents.versions", "documents.version", "documents.createVersion",
+                                "documents.draft.register", "documents.draft.release",
                                 "settings.list", "settings.update", "threads.create", "messages.create",
                                 "projects.remove", "projects.update", "projects.assignDocument",
                                 "workflows.examples", "runs.list", "assets.writeText"}) {
@@ -98,7 +99,7 @@ void audit() {
         const std::string_view m = rule.method;
         const bool user = m.starts_with("secrets.") || m.starts_with("session.") || m == "daemon.status" ||
                           m == "daemon.stop" || m == "changes.unsubscribe" || m.starts_with("triggers.") || m.starts_with("jobs.") ||
-                          m.starts_with("sql.") || m.starts_with("mutations.") || m.starts_with("documents.draft.");
+                          m.starts_with("sql.") || m.starts_with("mutations.");
         require((rule.cls == MethodClass::UserScoped) == user, std::string(m) + " is in the class of 5.4");
         if (rule.cls == MethodClass::ProjectScoped) ++projectScoped;
     }

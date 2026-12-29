@@ -17,7 +17,6 @@ import {
 
 const NATIVE_RUNTIME_FAMILY = getFamilySpec("native-runtime");
 const GRAPH_RUNNER_SPEC = getServiceSpec("nodetool-graph-runner");
-const DOCUMENT_SERVICE_SPEC = getServiceSpec("timeline-document-service");
 const GUEST_BUNDLE_ENV_VAR: string =
   GRAPH_RUNNER_SPEC.guestBundleEnvVar ?? "NODETOOL_GUEST_BUNDLE";
 const GUEST_BUNDLE_SPEC = GRAPH_RUNNER_SPEC.companionAssets["guestBundle"];
@@ -44,14 +43,6 @@ export const GRAPH_RUNNER_EXECUTABLE_NAME: string = binaryFilename(
   GRAPH_RUNNER_SPEC.executable,
   process.platform
 );
-
-export const DOCUMENT_SERVICE_EXECUTABLE_NAME: string = binaryFilename(
-  DOCUMENT_SERVICE_SPEC.executable,
-  process.platform
-);
-
-export const DOCUMENT_SERVICE_PROTOCOL_VERSION: number =
-  DOCUMENT_SERVICE_SPEC.protocolVersion ?? NATIVE_RUNTIME_FAMILY.protocolVersion ?? 2;
 
 export const SUPPORTED_NATIVE_RUNTIME_PLATFORMS: readonly string[] = Object.freeze([
   ...NATIVE_RUNTIME_FAMILY.targets
@@ -266,20 +257,6 @@ export function resolveGraphRunnerService(
 ): ResolvedService {
   return resolveService(
     "nodetool-graph-runner",
-    buildResolveServiceOptions(explicitPath, options)
-  );
-}
-
-/**
- * Resolve `timeline-document-service` with manifest, version, and protocol
- * verification via `@nodetool-ai/native-services/locator`.
- */
-export function resolveDocumentService(
-  explicitPath?: string,
-  options?: ResolveNativeRuntimeServiceOptions
-): ResolvedService {
-  return resolveService(
-    "timeline-document-service",
     buildResolveServiceOptions(explicitPath, options)
   );
 }
@@ -537,33 +514,6 @@ export function graphRunnerGuestBundle(
     if (isFile(candidate)) {
       return candidate;
     }
-  }
-  return null;
-}
-
-/**
- * Locate `timeline-document-service`: validated explicit path, validated
- * `NODETOOL_DOCUMENT_SERVICE_PATH`, or the verified
- * `@nodetool-ai/native-runtime-<platform>-<arch>` package (requiring
- * `protocolVersion === 2` and matching version when `expectedVersion` is set).
- *
- * Fails closed on every `invalid` resolution (never returning an invalid
- * override path and throwing on incompatible installed platform packages).
- */
-export function documentServiceBinary(
-  explicitPath?: string,
-  options?: ResolveNativeRuntimeServiceOptions
-): string | null {
-  const resolved = resolveDocumentService(explicitPath, options);
-  if (resolved.status === "found") {
-    return resolved.executable;
-  }
-  if (
-    resolved.status === "invalid" &&
-    resolved.source === "npm-package" &&
-    (resolved.reason === "protocol_mismatch" || resolved.reason === "version_mismatch")
-  ) {
-    throw new Error("Incompatible document service package");
   }
   return null;
 }

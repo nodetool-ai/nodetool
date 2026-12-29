@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -32,6 +33,14 @@ struct ResourceChangeEvent {
     std::string writerInstance;
     Bytes ops;                   // JSON bytes of ops array when present
     std::string projectId;       // empty when absent or for Resync
+    // Live document transition metadata (documents.live.v1, D2 §5).
+    std::optional<std::int64_t> revision;
+    std::optional<std::int64_t> baseRevision;
+    std::string mutationId;
+    std::optional<std::string> deltaJson;
+    std::string historyJson;
+    bool deltaOmitted = false;
+    std::string uiHintJson;
 };
 
 // Immutable configuration for ResourceChangeFeed.
