@@ -32,7 +32,7 @@ describe("useClipboardContentPaste Performance", () => {
   // Mocks setup (similar to existing test)
   beforeEach(() => {
     jest.clearAllMocks();
-    (useReactFlow as jest.Mock).mockReturnValue({ screenToFlowPosition: mockScreenToFlowPosition });
+    asMock(useReactFlow).mockReturnValue({ screenToFlowPosition: mockScreenToFlowPosition });
     asMock(useNodes).mockReturnValue({ createNode: mockCreateNode, addNode: mockAddNode, workflow: { id: "1" } });
     asMock(useAssetUpload).mockReturnValue({ uploadAsset: mockUploadAsset });
     asMock(useAuth).mockReturnValue({ user: { id: "1" } });

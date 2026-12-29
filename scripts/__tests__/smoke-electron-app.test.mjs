@@ -10,6 +10,7 @@ import {
   parseSmokeArgs,
   resolveUnpackedLayout,
   runElectronSmoke,
+  waitForHealthOk,
 } from "../../electron/scripts/smoke-electron-app.mjs";
 
 describe("parseSmokeArgs", () => {
@@ -282,5 +283,95 @@ describe("runElectronSmoke", () => {
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("waitForHealthOk", () => {
+  test("accepts nested services.database === 'ok' from /health", async () => {
+    const payload = {
+      status: "ok",
+      services: { database: "ok", server: "ok" },
+    };
+    const result = await waitForHealthOk({
+      port: 36997,
+      deadline: Date.now() + 5_000,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(payload),
+      }),
+      hasExited: () => null,
+      getOutput: () => "(no output)",
+    });
+    expect(result).toEqual(payload);
+  });
+
+  test("still accepts top-level database === 'ok'", async () => {
+    const payload = { status: "ok", database: "ok" };
+    const result = await waitForHealthOk({
+      port: 36997,
+      deadline: Date.now() + 5_000,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(payload),
+      }),
+      hasExited: () => null,
+      getOutput: () => "(no output)",
+    });
+    expect(result).toEqual(payload);
+  });
+
+  test("retries until services.database becomes 'ok' and reports nested status on timeout", async () => {
+    let calls = 0;
+    const readyPayload = {
+      status: "ok",
+      services: { database: "ok", server: "ok" },
+    };
+    const result = await waitForHealthOk({
+      port: 36997,
+      deadline: Date.now() + 5_000,
+      fetchImpl: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                status: "degraded",
+                services: { database: "error", server: "ok" },
+              }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify(readyPayload),
+        };
+      },
+      hasExited: () => null,
+      getOutput: () => "(no output)",
+    });
+    expect(calls).toBe(2);
+    expect(result).toEqual(readyPayload);
+
+    await expect(
+      waitForHealthOk({
+        port: 36997,
+        deadline: Date.now() + 50,
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              status: "degraded",
+              services: { database: "error", server: "ok" },
+            }),
+        }),
+        hasExited: () => null,
+        getOutput: () => "(no output)",
+      })
+    ).rejects.toThrow(/HTTP 200, database="error"/);
   });
 });

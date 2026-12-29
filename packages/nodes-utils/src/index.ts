@@ -52,6 +52,7 @@ export {
   folderPathOf,
   resolveSaveFolder,
   saveFilename,
+  dateName,
   uniqueFilePath,
   resolveSaveTarget,
   assertSaveTargetIsOwn,

@@ -3,6 +3,7 @@
  */
 
 import { useChatStore, STREAM_LOST_ERROR } from './ChatStore';
+import { useAuthStore } from './AuthStore';
 import { WebSocketManager } from '../services/WebSocketManager';
 import { apiService } from '../services/api';
 import type { WebSocketMessageData } from '../types/chat';
@@ -181,6 +182,29 @@ describe('ChatStore', () => {
       mockWsManager.connect.mockRejectedValue(new Error('Connection failed'));
       
       await expect(useChatStore.getState().connect()).rejects.toThrow('Connection failed');
+    });
+
+    it('passes a dynamic getHeaders provider that reads refreshed auth tokens', async () => {
+      useAuthStore.setState({
+        session: { access_token: 'token-1' } as never,
+      });
+
+      await useChatStore.getState().connect();
+
+      const config = (WebSocketManager as jest.Mock).mock.calls[0][0] as {
+        headers?: Record<string, string>;
+        getHeaders?: () => Record<string, string>;
+      };
+      expect(config.headers).toBeUndefined();
+      expect(config.getHeaders?.()).toEqual({ Authorization: 'Bearer token-1' });
+
+      useAuthStore.setState({
+        session: { access_token: 'token-2' } as never,
+      });
+      expect(config.getHeaders?.()).toEqual({ Authorization: 'Bearer token-2' });
+
+      useAuthStore.setState({ session: null });
+      expect(config.getHeaders?.()).toEqual({});
     });
   });
 
@@ -857,6 +881,72 @@ describe('ChatStore', () => {
       const state = useChatStore.getState();
       expect(state.status).toBe('error');
       expect(state.error).toMatch(/timed out/i);
+    });
+  });
+
+  describe('loadThreadFromServer', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+      (WebSocketManager as jest.Mock).mockImplementation(() => mockWsManager);
+    });
+
+    it('fetches thread metadata and messages and populates messageCache', async () => {
+      const getThreadSpy = jest.spyOn(apiService, 'getThread').mockResolvedValue({
+        id: 'thread-hist-1',
+        user_id: 'u1',
+        title: 'Past chat',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:05:00Z',
+      });
+      const historyMessages = [
+        { id: 'm1', type: 'message' as const, role: 'user', content: 'Hi', thread_id: 'thread-hist-1' },
+        { id: 'm2', type: 'message' as const, role: 'assistant', content: 'Hello!', thread_id: 'thread-hist-1' },
+      ];
+      const getMessagesSpy = jest
+        .spyOn(apiService, 'getThreadMessages')
+        .mockResolvedValue(historyMessages);
+
+      await useChatStore.getState().loadThreadFromServer('thread-hist-1');
+
+      expect(getThreadSpy).toHaveBeenCalledWith('thread-hist-1');
+      expect(getMessagesSpy).toHaveBeenCalledWith('thread-hist-1');
+      const state = useChatStore.getState();
+      expect(state.currentThreadId).toBe('thread-hist-1');
+      expect(state.threads['thread-hist-1']?.title).toBe('Past chat');
+      expect(state.messageCache['thread-hist-1']).toEqual(historyMessages);
+      expect(state.isLoadingMessages).toBe(false);
+    });
+
+    it('keeps thread metadata when fetching messages fails', async () => {
+      jest.spyOn(apiService, 'getThread').mockResolvedValue({
+        id: 'thread-hist-2',
+        user_id: 'u1',
+        title: 'Partial load',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:05:00Z',
+      });
+      jest.spyOn(apiService, 'getThreadMessages').mockRejectedValue(new Error('Network error'));
+
+      await useChatStore.getState().loadThreadFromServer('thread-hist-2');
+
+      const state = useChatStore.getState();
+      expect(state.currentThreadId).toBe('thread-hist-2');
+      expect(state.threads['thread-hist-2']?.title).toBe('Partial load');
+      expect(state.messageCache['thread-hist-2']).toEqual([]);
+      expect(state.isLoadingMessages).toBe(false);
+    });
+
+    it('falls back to a stub thread when getThread fails', async () => {
+      jest.spyOn(apiService, 'getThread').mockRejectedValue(new Error('Not found'));
+      jest.spyOn(apiService, 'getThreadMessages').mockRejectedValue(new Error('Not found'));
+
+      await useChatStore.getState().loadThreadFromServer('thread-missing');
+
+      const state = useChatStore.getState();
+      expect(state.currentThreadId).toBe('thread-missing');
+      expect(state.threads['thread-missing']?.title).toBe('Conversation');
+      expect(state.messageCache['thread-missing']).toEqual([]);
+      expect(state.isLoadingMessages).toBe(false);
     });
   });
 });

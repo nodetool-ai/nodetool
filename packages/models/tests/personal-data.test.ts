@@ -461,6 +461,88 @@ describe("erasePersonalData", () => {
       "user-subject/asset-1_thumb.jpg"
     ]);
   });
+
+  it("erases collaborator workflow versions and application child rows on the subject's resources and counts them", async () => {
+    const db = getPortableDb();
+    await db.insert(schema.workflowVersions).values({
+      id: "collab-wf-version",
+      workflow_id: "s-workflow",
+      user_id: OTHER,
+      name: "Collaborator edit",
+      description: "saved by collaborator",
+      graph: { nodes: [], edges: [] },
+      version: 2,
+      save_type: "manual",
+      created_at: "2026-01-02T00:00:00.000Z"
+    });
+    await db.insert(schema.applicationVersions).values({
+      id: "collab-app-version",
+      application_id: "s-application",
+      user_id: OTHER,
+      version: 2,
+      document: "{}",
+      capabilities: "{}",
+      released: 0,
+      created_at: "2026-01-02T00:00:00.000Z"
+    });
+    await db.insert(schema.applicationInvocations).values({
+      id: "visitor-app-invocation",
+      application_id: "s-application",
+      user_id: OTHER,
+      version: 1,
+      invocation_id: "inv-visitor-1",
+      operation_id: "op-1",
+      estimated_usd: 0,
+      status: "completed",
+      created_at: "2026-01-02T00:00:00.000Z"
+    });
+    await db.insert(schema.applicationDeployments).values({
+      id: "collab-app-deployment",
+      application_id: "s-application",
+      user_id: OTHER,
+      token: "collab-deploy-token",
+      created_at: "2026-01-02T00:00:00.000Z",
+      revoked_at: "2026-01-02T00:00:00.000Z"
+    });
+
+    const report = await erasePersonalData(SUBJECT);
+    const byTable = new Map(report.tables.map((row) => [row.table, row]));
+    expect(byTable.get("nodetool_workflow_versions")?.deleted).toBe(2);
+    expect(byTable.get("application_versions")?.deleted).toBe(2);
+    expect(byTable.get("application_invocations")?.deleted).toBe(2);
+    expect(byTable.get("application_deployments")?.deleted).toBe(2);
+
+    const remainingWfVersions = await db
+      .select()
+      .from(schema.workflowVersions)
+      .where(eq(schema.workflowVersions.workflow_id, "s-workflow"));
+    expect(remainingWfVersions).toHaveLength(0);
+
+    const remainingAppVersions = await db
+      .select()
+      .from(schema.applicationVersions)
+      .where(eq(schema.applicationVersions.application_id, "s-application"));
+    expect(remainingAppVersions).toHaveLength(0);
+
+    const remainingInvocations = await db
+      .select()
+      .from(schema.applicationInvocations)
+      .where(eq(schema.applicationInvocations.application_id, "s-application"));
+    expect(remainingInvocations).toHaveLength(0);
+
+    const remainingDeployments = await db
+      .select()
+      .from(schema.applicationDeployments)
+      .where(eq(schema.applicationDeployments.application_id, "s-application"));
+    expect(remainingDeployments).toHaveLength(0);
+
+    // Other user's own rows remain intact.
+    const otherWfVersions = await db
+      .select()
+      .from(schema.workflowVersions)
+      .where(eq(schema.workflowVersions.workflow_id, "o-workflow"));
+    expect(otherWfVersions).toHaveLength(1);
+  });
 });
 
 describe("exportPersonalData", () => {

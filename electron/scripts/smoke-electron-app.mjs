@@ -473,7 +473,7 @@ async function queryDaemonStatus(daemonBinary, dbPath, env) {
   }
 }
 
-async function waitForHealthOk({
+export async function waitForHealthOk({
   port,
   deadline,
   fetchImpl,
@@ -495,10 +495,11 @@ async function waitForHealthOk({
       const text = await res.text();
       if (res.ok) {
         const payload = JSON.parse(text);
-        if (payload?.database === "ok") {
+        const databaseStatus = payload?.services?.database ?? payload?.database;
+        if (databaseStatus === "ok") {
           return payload;
         }
-        lastError = `HTTP ${res.status}, database=${JSON.stringify(payload?.database)}`;
+        lastError = `HTTP ${res.status}, database=${JSON.stringify(databaseStatus)}`;
       } else {
         lastError = `HTTP ${res.status}: ${text.slice(0, 200)}`;
       }

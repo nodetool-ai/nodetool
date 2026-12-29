@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AlibabaProvider } from "../../src/providers/alibaba-provider.js";
-import { nativeApiBase } from "../../src/providers/alibaba-media.js";
+import { imageToVideoBody, nativeApiBase, textToVideoBody } from "../../src/providers/alibaba-media.js";
 
 vi.mock("../../src/generation-receipt.js", () => ({
   recordGenerationReceiptAsync: vi.fn(async () => {})
@@ -107,6 +107,133 @@ describe("nativeApiBase", () => {
 });
 
 describe("AlibabaProvider media catalog", () => {
+  it.each([
+    "https://token-plan.ap-southeast-1.maas.aliyuncs.com",
+    "https://token-plan.cn-beijing.maas.aliyuncs.com"
+  ])("offers both tasks under one ID per Token Plan model on %s", async (origin) => {
+    const base = `${origin}/compatible-mode/v1`;
+    const models = await provider(mockFetch({}), base).getAvailableVideoModels();
+    expect(models.map((model) => model.id)).toEqual(["happywan", "wan3.0-video"]);
+    for (const model of models) {
+      expect(model.supportedTasks).toEqual(["text_to_video", "image_to_video"]);
+      expect(model.endFrame).toBe("optional");
+      expect(model.aspectRatios).toEqual(["16:9", "9:16", "1:1", "4:3", "3:4"]);
+      expect(model.resolutions).toEqual(["480P", "720P", "1080P"]);
+    }
+    const happywan = models.find((model) => model.id === "happywan");
+    const wan3 = models.find((model) => model.id === "wan3.0-video");
+    expect(happywan?.durations).toHaveLength(44);
+    expect(happywan?.durations?.[0]).toBe(2);
+    expect(happywan?.durations?.[43]).toBe(45);
+    expect(wan3?.durations).toHaveLength(29);
+    expect(wan3?.durations?.[0]).toBe(2);
+    expect(wan3?.durations?.[28]).toBe(30);
+    expect(nativeApiBase(base)).toBe(`${origin}/api/v1`);
+  });
+
+  it.each([" ", "token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"])(
+    "falls back to the standard video catalog when DASHSCOPE_BASE_URL is invalid (%j)",
+    async (badBaseURL) => {
+      const models = await provider(mockFetch({}), badBaseURL).getAvailableVideoModels();
+      expect(models.map((model) => model.id)).toContain("wan2.7-t2v");
+      expect(models.map((model) => model.id)).not.toContain("happywan");
+    }
+  );
+
+  it.each(["happywan", "wan3.0-video"])("builds native video requests for %s", (model) => {
+    const extra = model === "happywan"
+      ? { reference_task_type: "auto" }
+      : { seed: 42 };
+    expect(
+      textToVideoBody(model, {
+        prompt: "pan left",
+        negativePrompt: "blurry",
+        aspectRatio: "9:16",
+        resolution: "480p",
+        durationSeconds: 20,
+        seed: 42
+      })
+    ).toEqual({
+      model,
+      input: { prompt: "pan left" },
+      parameters: { ...extra, duration: 20, resolution: "480P", ratio: "9:16" }
+    });
+    expect(
+      imageToVideoBody(model, {
+        firstFrame: PNG,
+        lastFrame: PNG,
+        negativePrompt: "blurry",
+        durationSeconds: 5,
+        seed: 42
+      })
+    ).toEqual({
+      model,
+      input: {
+        media: [
+          { type: "first_frame", url: PNG_URI },
+          { type: "last_frame", url: PNG_URI }
+        ]
+      },
+      parameters: { ...extra, resolution: "1080P", duration: 5 }
+    });
+  });
+
+  it("submits, polls and downloads Token Plan video tasks through AlibabaProvider", async () => {
+    const tokenPlanOrigin = "https://token-plan.ap-southeast-1.maas.aliyuncs.com";
+    const tokenPlanVideo = `${tokenPlanOrigin}/api/v1/services/aigc/video-generation/video-synthesis`;
+    const videoBytes = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]);
+    const fetchFn = mockFetch({
+      [tokenPlanVideo]: [created("tp-1"), created("tp-2")],
+      [`${tokenPlanOrigin}/api/v1/tasks/tp-1`]: [
+        status("tp-1", "SUCCEEDED", { video_url: `${OSS}/tp-1.mp4` })
+      ],
+      [`${tokenPlanOrigin}/api/v1/tasks/tp-2`]: [
+        status("tp-2", "SUCCEEDED", { video_url: `${OSS}/tp-2.mp4` })
+      ],
+      [`${OSS}/tp-1.mp4`]: [bytes(videoBytes)],
+      [`${OSS}/tp-2.mp4`]: [bytes(videoBytes)]
+    });
+    const p = provider(fetchFn, `${tokenPlanOrigin}/compatible-mode/v1`);
+
+    const t2v = await settle(
+      p.textToVideo({
+        model: { id: "happywan", name: "HappyWan", provider: "alibaba" },
+        prompt: "slow dolly in",
+        negativePrompt: "text",
+        seed: 7
+      })
+    );
+    expect(t2v).toEqual(videoBytes);
+    expect(bodyOf(fetchFn, tokenPlanVideo, 0)).toEqual({
+      model: "happywan",
+      input: { prompt: "slow dolly in" },
+      parameters: { reference_task_type: "auto", resolution: "1080P", ratio: "16:9" }
+    });
+
+    const i2v = await settle(
+      p.imageToVideo(PNG, {
+        model: { id: "wan3.0-video", name: "Wan 3.0 Video", provider: "alibaba" },
+        prompt: "camera pans right",
+        negativePrompt: "blur",
+        durationSeconds: 20,
+        seed: 9,
+        endImage: PNG
+      })
+    );
+    expect(i2v).toEqual(videoBytes);
+    expect(bodyOf(fetchFn, tokenPlanVideo, 1)).toEqual({
+      model: "wan3.0-video",
+      input: {
+        prompt: "camera pans right",
+        media: [
+          { type: "first_frame", url: PNG_URI },
+          { type: "last_frame", url: PNG_URI }
+        ]
+      },
+      parameters: { duration: 20, seed: 9, resolution: "1080P" }
+    });
+  });
+
   it("declares the media capabilities its catalog offers", async () => {
     const p = provider(mockFetch({}));
     expect(p.getCapabilities()).toEqual(

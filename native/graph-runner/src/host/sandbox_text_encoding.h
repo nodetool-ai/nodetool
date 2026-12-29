@@ -515,76 +515,87 @@ inline JSValue encoderEncode(JSContext* ctx, JSValueConst, int argc, JSValueCons
 }
 
 inline JSValue encoderEncodeInto(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-  if (argc < 2 || JS_GetTypedArrayType(argv[1]) != JS_TYPED_ARRAY_UINT8) {
+  if (argc < 2) {
     return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: destination must be a Uint8Array");
-  }
-
-  // Coerce the source string FIRST: JS_ToCStringLen can execute guest toString()
-  // hooks that transfer, detach, or resize the destination ArrayBuffer.
-  size_t srcLen = 0;
-  const char* rawSrc = nullptr;
-  if (!JS_IsUndefined(argv[0])) {
-    rawSrc = JS_ToCStringLen(ctx, &srcLen, argv[0]);
-    if (!rawSrc) return JS_EXCEPTION;
-  }
-  const ScopedJsCString ownedSrc(ctx, rawSrc);
-  const auto* src = reinterpret_cast<const uint8_t*>(rawSrc ? rawSrc : "");
-
-  // Acquire and validate destination view ONLY after source coercion, with zero
-  // intervening guest calls before the memcpy loop completes.
-  size_t byteOffset = 0;
-  size_t byteLen = 0;
-  const QuickJsValueOwner backing(ctx, JS_GetTypedArrayBuffer(ctx, argv[1], &byteOffset, &byteLen, nullptr));
-  if (JS_IsException(backing.get())) return JS_EXCEPTION;
-  size_t bufSize = 0;
-  uint8_t* dst = JS_GetArrayBuffer(ctx, &bufSize, backing.get());
-  if (JS_HasException(ctx)) return JS_EXCEPTION;
-  if (byteOffset > bufSize || byteLen > bufSize - byteOffset) {
-    return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: invalid Uint8Array");
-  }
-  if (byteLen > 0 && !dst) {
-    return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: detached Uint8Array");
-  }
-  if (dst && byteOffset > 0) {
-    dst += byteOffset;
   }
 
   size_t read = 0;
   size_t written = 0;
-  size_t i = 0;
-  while (i < srcLen) {
-    size_t seqLen = 1;
-    size_t utf16Units = 1;
-    uint8_t tmp[4];
-    if (isWtf8Surrogate(src + i, srcLen - i)) {
-      seqLen = 3;
-      tmp[0] = 0xEF;
-      tmp[1] = 0xBF;
-      tmp[2] = 0xBD;
-    } else if ((src[i] & 0xE0u) == 0xC0 && i + 1 < srcLen) {
-      seqLen = 2;
-      tmp[0] = src[i];
-      tmp[1] = src[i + 1];
-    } else if ((src[i] & 0xF0u) == 0xE0 && i + 2 < srcLen) {
-      seqLen = 3;
-      tmp[0] = src[i];
-      tmp[1] = src[i + 1];
-      tmp[2] = src[i + 2];
-    } else if ((src[i] & 0xF8u) == 0xF0 && i + 3 < srcLen) {
-      seqLen = 4;
-      utf16Units = 2;
-      tmp[0] = src[i];
-      tmp[1] = src[i + 1];
-      tmp[2] = src[i + 2];
-      tmp[3] = src[i + 3];
-    } else {
-      tmp[0] = src[i];
+  {
+    // Coerce the source string FIRST: JS_ToCStringLen can execute guest toString()
+    // hooks that transfer, detach, or resize the destination ArrayBuffer.
+    size_t srcLen = 0;
+    const char* rawSrc = nullptr;
+    if (!JS_IsUndefined(argv[0])) {
+      rawSrc = JS_ToCStringLen(ctx, &srcLen, argv[0]);
+      if (!rawSrc) return JS_EXCEPTION;
     }
-    if (written + seqLen > byteLen) break;
-    std::memcpy(dst + written, tmp, seqLen);
-    written += seqLen;
-    read += utf16Units;
-    i += seqLen;
+    const ScopedJsCString ownedSrc(ctx, rawSrc);
+    const auto* src = reinterpret_cast<const uint8_t*>(rawSrc ? rawSrc : "");
+
+    // Acquire and validate destination view ONLY after source coercion, with zero
+    // intervening guest calls before the memcpy loop completes.
+    if (JS_GetTypedArrayType(argv[1]) != JS_TYPED_ARRAY_UINT8) {
+      return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: destination must be a Uint8Array");
+    }
+    size_t byteOffset = 0;
+    size_t byteLen = 0;
+    const QuickJsValueOwner backing(
+        ctx, JS_GetTypedArrayBuffer(ctx, argv[1], &byteOffset, &byteLen, nullptr));
+    if (JS_IsException(backing.get())) return JS_EXCEPTION;
+    size_t bufSize = 0;
+    uint8_t* dst = JS_GetArrayBuffer(ctx, &bufSize, backing.get());
+    if (JS_HasException(ctx)) return JS_EXCEPTION;
+    if (byteOffset > bufSize) {
+      return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: invalid Uint8Array");
+    }
+    if (byteLen > bufSize - byteOffset) {
+      // Length-tracking ResizableArrayBuffer views pass JS_GetTypedArrayBuffer's OOB
+      // check when shrunk, while ta->length still holds the initial length.
+      byteLen = bufSize - byteOffset;
+    }
+    if (byteLen > 0 && !dst) {
+      return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: detached Uint8Array");
+    }
+    if (dst && byteOffset > 0) {
+      dst += byteOffset;
+    }
+
+    size_t i = 0;
+    while (i < srcLen) {
+      size_t seqLen = 1;
+      size_t utf16Units = 1;
+      uint8_t tmp[4];
+      if (isWtf8Surrogate(src + i, srcLen - i)) {
+        seqLen = 3;
+        tmp[0] = 0xEF;
+        tmp[1] = 0xBF;
+        tmp[2] = 0xBD;
+      } else if ((src[i] & 0xE0u) == 0xC0 && i + 1 < srcLen) {
+        seqLen = 2;
+        tmp[0] = src[i];
+        tmp[1] = src[i + 1];
+      } else if ((src[i] & 0xF0u) == 0xE0 && i + 2 < srcLen) {
+        seqLen = 3;
+        tmp[0] = src[i];
+        tmp[1] = src[i + 1];
+        tmp[2] = src[i + 2];
+      } else if ((src[i] & 0xF8u) == 0xF0 && i + 3 < srcLen) {
+        seqLen = 4;
+        utf16Units = 2;
+        tmp[0] = src[i];
+        tmp[1] = src[i + 1];
+        tmp[2] = src[i + 2];
+        tmp[3] = src[i + 3];
+      } else {
+        tmp[0] = src[i];
+      }
+      if (written + seqLen > byteLen) break;
+      std::memcpy(dst + written, tmp, seqLen);
+      written += seqLen;
+      read += utf16Units;
+      i += seqLen;
+    }
   }
 
   QuickJsValueOwner out(ctx, JS_NewObject(ctx));

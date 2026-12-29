@@ -1,3 +1,4 @@
+import { stub } from "../../../test-utils/doubles";
 /**
  * `handleGenericFile` is what a canvas drop of an image/audio/video/document
  * lands in. Two shapes matter and neither used to be covered: uploading the
@@ -22,7 +23,7 @@ const mockAddNotification = jest.fn();
 const mockAddNode = jest.fn();
 const mockCreateNode = jest.fn(() => ({
   id: "node-1",
-  data: { properties: {} as Record<string, unknown>, title: undefined as string | undefined }
+  data: { properties: {}, title: undefined }
 }));
 const mockGetLocalFilePath = jest.fn<string | null, [File]>(() => null);
 
@@ -91,12 +92,12 @@ describe("handleGenericFile", () => {
 
   it("adds a node pointing at the uploaded asset", async () => {
     mockUploadAsset.mockImplementation(({ onCompleted }) => {
-      onCompleted?.({
+      onCompleted?.(stub<Asset>({
         id: "asset-1",
         name: "playingTag.png",
         content_type: "image/png",
         get_url: "http://localhost:7777/api/storage/user-1/asset-1.png"
-      } as Asset);
+      }));
     });
 
     const { result } = renderHook(() => useFileHandlers());
@@ -133,12 +134,12 @@ describe("handleGenericFile", () => {
       type: "text/markdown"
     });
     mockUploadAsset.mockImplementation(({ onCompleted }) => {
-      onCompleted?.({
+      onCompleted?.(stub<Asset>({
         id: "asset-doc-1",
         name: "notes.md",
         content_type: "text/markdown",
         get_url: "http://localhost:7777/api/storage/user-1/asset-doc-1.md"
-      } as Asset);
+      }));
     });
 
     const { result } = renderHook(() => useFileHandlers());

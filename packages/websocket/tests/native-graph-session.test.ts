@@ -12,7 +12,7 @@
  *   `pythonWorkerToken` are redacted from WebSocket frames and `jobs.error`.
  */
 import { existsSync } from "node:fs";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -118,6 +118,7 @@ async function createStubGraphRunner(
   const runner = join(dir, "nodetool-graph-runner");
   const guest = join(dir, "guest.js");
   await writeFile(guest, "// stub guest bundle\n", "utf8");
+  await mkdir(join(dir, "guest.assets"), { recursive: true });
   const script = `#!${process.execPath}\n${body}\n`;
   await writeFile(runner, script, { encoding: "utf8", mode: 0o755 });
   await chmod(runner, 0o755);
@@ -1418,6 +1419,7 @@ describe.skipIf(process.platform === "win32")(
       const missingBinary = join(dir, "vanished-runner");
       const guest = join(dir, "guest.js");
       await writeFile(guest, "// stub\n", "utf8");
+      await mkdir(join(dir, "guest.assets"), { recursive: true });
 
       // Create the runner for the initial probe, then remove it right after check-only!
       await writeFile(

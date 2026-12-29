@@ -113,6 +113,7 @@ export default function useDragHandlers() {
         lastIntersectionCheckRef.current = now;
 
         // Find potential parent based on intersection
+        // SAFETY: the canvas only holds Node<NodeData>.
         const intersections = reactFlow
           .getIntersectingNodes(node)
           .filter((n) => isGroup(n as Node<NodeData>))
@@ -170,6 +171,7 @@ export default function useDragHandlers() {
   const onSelectionDragStart = useCallback(
     (event: ReactMouseEvent, nodes: Node<NodeData>[]) => {
       // Selection drags do not mark individual nodes as .dragging.
+      // SAFETY: a drag event on the canvas targets a DOM element.
       const rfContainer = (event.target as Element)?.closest(".react-flow");
       rfContainer?.classList.add("nodesselection-dragging");
 
@@ -230,6 +232,7 @@ export default function useDragHandlers() {
 
         // Find potential parent based on the position of the *first* node in selection
         if (nodes.length > 0) {
+          // SAFETY: the canvas only holds Node<NodeData>.
           const intersections = reactFlow
             .getIntersectingNodes(nodes[0]) // Check based on first node
             .filter((n) => isGroup(n as Node<NodeData>))
@@ -266,6 +269,7 @@ export default function useDragHandlers() {
   const onSelectionDragStop = useCallback(
     (event: ReactMouseEvent, nodes: Node<NodeData>[]) => {
       // Remove the class that suppressed the transform transition during drag.
+      // SAFETY: a drag event on the canvas targets a DOM element.
       const rfContainer = (event.target as Element)?.closest(".react-flow");
       rfContainer?.classList.remove("nodesselection-dragging");
 

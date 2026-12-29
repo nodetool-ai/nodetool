@@ -2,7 +2,7 @@
 
 import { ImageDocument } from "@nodetool-ai/models/reads";
 import type { ImageDocumentListItem } from "@nodetool-ai/protocol/api-schemas/sketch.js";
-import { effectiveAccess, hasDocumentRole, mayReadHistory } from "../access.js";
+import { effectiveAccess, hasDocumentRole, loadSharedDocument, mayReadHistory } from "../access.js";
 import { inIdOrder, underPersonal } from "./scope.js";
 
 type ImageDocumentResponse = ReturnType<ImageDocument["toResponse"]>;
@@ -46,7 +46,7 @@ export async function getImageDocument(
   userId: string,
   id: string
 ): Promise<ImageDocumentResponse | null> {
-  const doc = await ImageDocument.findById(id);
+  const doc = await loadSharedDocument("sketch", id, userId);
   if (!doc || !(await hasDocumentRole("sketch", doc, userId, "viewer"))) return null;
   return viewedResponse(userId, doc);
 }

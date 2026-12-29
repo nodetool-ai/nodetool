@@ -72,7 +72,7 @@ describe("useEdgeHandlers", () => {
   describe("onEdgeClick", () => {
     it("deletes the edge when middle mouse button is pressed", () => {
       const { result } = renderHook(() => useEdgeHandlers());
-      const edge = { id: "edge-1" } as Edge;
+      const edge = stub<Edge>({ id: "edge-1" });
       const preventDefault = jest.fn();
       const stopPropagation = jest.fn();
 
@@ -92,7 +92,7 @@ describe("useEdgeHandlers", () => {
 
     it("ignores non-middle mouse buttons", () => {
       const { result } = renderHook(() => useEdgeHandlers());
-      const edge = { id: "edge-2" } as Edge;
+      const edge = stub<Edge>({ id: "edge-2" });
 
       result.current.onEdgeClick(
         stub<ReactMouseEvent>({
@@ -110,7 +110,7 @@ describe("useEdgeHandlers", () => {
   describe("onEdgeMouseEnter", () => {
     it("sets edge label and adds hovered class name", () => {
       const { result } = renderHook(() => useEdgeHandlers());
-      const edge = { id: "edge-3", className: "custom-edge" } as Edge;
+      const edge = stub<Edge>({ id: "edge-3", className: "custom-edge" });
       const mockHoveredEdge = {
         id: "edge-3",
         className: "custom-edge",
@@ -122,7 +122,7 @@ describe("useEdgeHandlers", () => {
       mockFindEdge.mockReturnValue(mockHoveredEdge);
 
       result.current.onEdgeMouseEnter(
-        {} as React.MouseEvent,
+        stub<React.MouseEvent>({}),
         edge
       );
 
@@ -139,7 +139,7 @@ describe("useEdgeHandlers", () => {
 
     it("sets animated flag for selected edges on hover", () => {
       const { result } = renderHook(() => useEdgeHandlers());
-      const edge = { id: "edge-4", className: "selected-edge" } as Edge;
+      const edge = stub<Edge>({ id: "edge-4", className: "selected-edge" });
       const mockHoveredEdge = {
         id: "edge-4",
         className: "selected-edge",
@@ -151,7 +151,7 @@ describe("useEdgeHandlers", () => {
       mockFindEdge.mockReturnValue(mockHoveredEdge);
 
       result.current.onEdgeMouseEnter(
-        {} as React.MouseEvent,
+        stub<React.MouseEvent>({}),
         edge
       );
 
@@ -163,7 +163,7 @@ describe("useEdgeHandlers", () => {
 
     it("does not duplicate hovered class name", () => {
       const { result } = renderHook(() => useEdgeHandlers());
-      const edge = { id: "edge-5", className: "custom-edge hovered" } as Edge;
+      const edge = stub<Edge>({ id: "edge-5", className: "custom-edge hovered" });
       const mockHoveredEdge = {
         id: "edge-5",
         className: "custom-edge hovered",
@@ -175,7 +175,7 @@ describe("useEdgeHandlers", () => {
       mockFindEdge.mockReturnValue(mockHoveredEdge);
 
       result.current.onEdgeMouseEnter(
-        {} as React.MouseEvent,
+        stub<React.MouseEvent>({}),
         edge
       );
 
@@ -189,7 +189,7 @@ describe("useEdgeHandlers", () => {
 
     it("handles edge without className", () => {
       const { result } = renderHook(() => useEdgeHandlers());
-      const edge = { id: "edge-6" } as Edge;
+      const edge = stub<Edge>({ id: "edge-6" });
       const mockHoveredEdge = {
         id: "edge-6",
         selected: false,
@@ -200,7 +200,7 @@ describe("useEdgeHandlers", () => {
       mockFindEdge.mockReturnValue(mockHoveredEdge);
 
       result.current.onEdgeMouseEnter(
-        {} as React.MouseEvent,
+        stub<React.MouseEvent>({}),
         edge
       );
 
@@ -213,7 +213,7 @@ describe("useEdgeHandlers", () => {
   describe("onEdgeMouseLeave", () => {
     it("removes hovered class and clears animation", () => {
       const { result } = renderHook(() => useEdgeHandlers());
-      const edge = { id: "edge-7", className: "custom-edge hovered" } as Edge;
+      const edge = stub<Edge>({ id: "edge-7", className: "custom-edge hovered" });
       const mockHoveredEdge = {
         id: "edge-7",
         className: "custom-edge hovered",
@@ -225,7 +225,7 @@ describe("useEdgeHandlers", () => {
       mockFindEdge.mockReturnValue(mockHoveredEdge);
 
       result.current.onEdgeMouseLeave(
-        {} as React.MouseEvent,
+        stub<React.MouseEvent>({}),
         edge
       );
 
@@ -240,7 +240,7 @@ describe("useEdgeHandlers", () => {
 
     it("handles edge without hovered class", () => {
       const { result } = renderHook(() => useEdgeHandlers());
-      const edge = { id: "edge-8", className: "custom-edge" } as Edge;
+      const edge = stub<Edge>({ id: "edge-8", className: "custom-edge" });
       const mockHoveredEdge = {
         id: "edge-8",
         className: "custom-edge",
@@ -252,7 +252,7 @@ describe("useEdgeHandlers", () => {
       mockFindEdge.mockReturnValue(mockHoveredEdge);
 
       result.current.onEdgeMouseLeave(
-        {} as React.MouseEvent,
+        stub<React.MouseEvent>({}),
         edge
       );
 
@@ -268,7 +268,7 @@ describe("useEdgeHandlers", () => {
   describe("onEdgeContextMenu", () => {
     it("opens context menu at correct position", () => {
       const { result } = renderHook(() => useEdgeHandlers());
-      const edge = { id: "edge-9" } as Edge;
+      const edge = stub<Edge>({ id: "edge-9" });
       const preventDefault = jest.fn();
 
       result.current.onEdgeContextMenu(
@@ -306,10 +306,10 @@ describe("useEdgeHandlers", () => {
       storeEdgeUpdateSuccessful = false;
 
       const { result } = renderHook(() => useEdgeHandlers());
-      const edge = { id: "edge-10" } as Edge;
+      const edge = stub<Edge>({ id: "edge-10" });
 
       result.current.onEdgeUpdateEnd(
-        {} as MouseEvent,
+        stub<MouseEvent>({}),
         edge
       );
 
@@ -320,10 +320,10 @@ describe("useEdgeHandlers", () => {
 
     it("keeps edge when update was successful", () => {
       const { result } = renderHook(() => useEdgeHandlers());
-      const edge = { id: "edge-11" } as Edge;
+      const edge = stub<Edge>({ id: "edge-11" });
 
       result.current.onEdgeUpdateEnd(
-        {} as MouseEvent,
+        stub<MouseEvent>({}),
         edge
       );
 

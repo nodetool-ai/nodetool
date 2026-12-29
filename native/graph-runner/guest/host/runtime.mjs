@@ -122,7 +122,7 @@ export function openNodeWebSocket() {
   throw new Error("Direct WebSocket is unavailable in the native runner; use context.getProvider()");
 }
 export { imageModelSupportsTask, imageModelTasks } from "guest-real:@nodetool-ai/runtime/image-model-tasks.js";
-export { sleep } from "guest-real:@nodetool-ai/runtime/providers/http-transport.js";
+export { downloadWithRetry, fetchWithRetry, sleep } from "guest-real:@nodetool-ai/runtime/providers/http-transport.js";
 export { parseWithTypeCoercion } from "@nodetool-ai/protocol/zod-schema";
 export { budgetFromContext, createRunBudget, createSemaphore, isRunBudget } from "guest-real:@nodetool-ai/runtime/turn-budget.js";
 export { BaseProvider } from "guest-real:@nodetool-ai/runtime/providers/base-provider.js";

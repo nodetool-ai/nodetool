@@ -51,12 +51,12 @@ export const contentDates: {
       "hash": "d01f34601af23f0e"
     },
     "/storyboards/bowl-time": {
-      "date": "2026-10-06",
-      "hash": "00ebbd3964b4a5f9"
+      "date": "2026-12-28",
+      "hash": "312a30a17fa3c824"
     },
     "/storyboards/clay-monday": {
-      "date": "2026-10-06",
-      "hash": "f3be5ece1f00f4af"
+      "date": "2026-12-28",
+      "hash": "90e13d85664d697a"
     },
     "/storyboards/clockwork-heart": {
       "date": "2026-10-06",
@@ -103,8 +103,8 @@ export const contentDates: {
       "hash": "15aa859980022b99"
     },
     "/storyboards/mars-greenhouse": {
-      "date": "2026-10-06",
-      "hash": "a21f31c2b7bb5831"
+      "date": "2026-12-27",
+      "hash": "b0bbe20ca2ede2dc"
     },
     "/storyboards/morning-syrup": {
       "date": "2026-10-06",

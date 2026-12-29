@@ -70,19 +70,6 @@ export function folderPath(raw: unknown): string {
   return "";
 }
 
-/** Expand %Y/%m/%d/%H/%M/%S date tokens in a filename. */
-export function dateName(name: string): string {
-  const now = new Date();
-  const pad = (v: number): string => String(v).padStart(2, "0");
-  return name
-    .replaceAll("%Y", String(now.getFullYear()))
-    .replaceAll("%m", pad(now.getMonth() + 1))
-    .replaceAll("%d", pad(now.getDate()))
-    .replaceAll("%H", pad(now.getHours()))
-    .replaceAll("%M", pad(now.getMinutes()))
-    .replaceAll("%S", pad(now.getSeconds()));
-}
-
 /**
  * Return a non-colliding path: `target` itself if free, otherwise `name-1.ext`,
  * `name-2.ext`, … Guards saves in the same second (dateName granularity) from

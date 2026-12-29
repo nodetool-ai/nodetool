@@ -134,11 +134,15 @@ describe("job persistence failure during run_job", () => {
       graph: trivialGraph
     });
 
+    const dbLockedError = Object.assign(new Error("database is locked"), {
+      code: "SQLITE_BUSY"
+    });
     const saveSpy = vi
       .spyOn(Job.prototype, "save")
-      .mockRejectedValue(
-        Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" })
-      );
+      .mockRejectedValue(dbLockedError);
+    const saveIfActiveSpy = vi
+      .spyOn(Job.prototype, "saveIfActive")
+      .mockRejectedValue(dbLockedError);
 
     await runner.jobs.runJob({
       job_id: jobId,
@@ -150,11 +154,12 @@ describe("job persistence failure during run_job", () => {
     const terminal = await waitForTerminal(ws, jobId);
     expect(terminal.status).toBe("completed");
     expect(saveSpy).toHaveBeenCalled();
+    await vi.waitFor(() => expect(saveIfActiveSpy).toHaveBeenCalled());
 
-    // Intended-to-be-revisited: the row is stuck at "queued" forever — the
-    // `markRunning()` + `save()` that would have flipped it to "running"
-    // failed and was swallowed; nothing else in this path retries it. `get()`
-    // isn't mocked (only `save()` is), so this reads the real row.
+    // Intended-to-be-revisited: the row is stuck at "queued" forever — both the
+    // start `save()` and terminal `saveIfActive()` failed and were swallowed;
+    // nothing else in this path retries them. `get()` isn't mocked, so this
+    // reads the real row.
     const row = await Job.get<Job>(jobId);
     expect(row?.status).toBe("queued");
   });

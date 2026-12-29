@@ -327,9 +327,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // param, so it doesn't leak into logs/proxies.
     const wsUrl = apiService.getWebSocketUrl('/ws');
     const accessToken = useAuthStore.getState().session?.access_token;
-    const headers = accessToken
-      ? { Authorization: `Bearer ${accessToken}` }
-      : undefined;
     const connectionKey = `${wsUrl}|${accessToken ?? ''}`;
 
     // Idempotent: a socket that is up, or on its way up, to the same target
@@ -351,10 +348,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ status: 'connecting' });
     console.log('Connecting to chat WebSocket:', wsUrl);
 
-    // Create WebSocket manager
+    // Create WebSocket manager with dynamic auth headers so reconnects read the
+    // latest session token instead of reusing an expired JWT.
     const wsManager = new WebSocketManager({
       url: wsUrl,
-      headers,
+      getHeaders: (): Record<string, string> => {
+        const token = useAuthStore.getState().session?.access_token;
+        return token ? { Authorization: `Bearer ${token}` } : {};
+      },
       reconnect: true,
       reconnectInterval: 1000,
       reconnectDecay: 1.5,
@@ -637,20 +638,37 @@ export const useChatStore = create<ChatState>((set, get) => ({
    * server fetch fails so the UI can still render the conversation.
    */
   loadThreadFromServer: async (threadId: string) => {
+    set({ isLoadingMessages: true });
     try {
-      const remote = await apiService.getThread(threadId);
+      const [threadResult, messagesResult] = await Promise.allSettled([
+        apiService.getThread(threadId),
+        apiService.getThreadMessages(threadId),
+      ]);
+      if (threadResult.status === 'rejected') {
+        throw threadResult.reason;
+      }
+      const remote = threadResult.value;
       const localThread: Thread = {
         id: remote.id,
         title: remote.title || 'Conversation',
         created_at: remote.created_at,
         updated_at: remote.updated_at,
       } as Thread;
+      if (messagesResult.status === 'rejected') {
+        console.error('Failed to load thread messages from server:', messagesResult.reason);
+      }
+      const remoteMessages =
+        messagesResult.status === 'fulfilled' ? messagesResult.value : null;
       set((state) => ({
         threads: { ...state.threads, [remote.id]: localThread },
         currentThreadId: remote.id,
-        messageCache: state.messageCache[remote.id]
-          ? state.messageCache
-          : { ...state.messageCache, [remote.id]: [] },
+        messageCache:
+          remoteMessages !== null
+            ? { ...state.messageCache, [remote.id]: remoteMessages }
+            : state.messageCache[remote.id]
+              ? state.messageCache
+              : { ...state.messageCache, [remote.id]: [] },
+        isLoadingMessages: false,
       }));
     } catch (error) {
       console.error('Failed to load thread from server:', error);
@@ -668,6 +686,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         messageCache: state.messageCache[threadId]
           ? state.messageCache
           : { ...state.messageCache, [threadId]: [] },
+        isLoadingMessages: false,
       }));
     }
   },

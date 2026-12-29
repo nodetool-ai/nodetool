@@ -197,15 +197,7 @@ describe("COMPLEX-007: Single source node, no edges", () => {
 // ---------------------------------------------------------------------------
 
 describe("COMPLEX-008: Error in middle node stops downstream processing", () => {
-  // SKIP (GAP-CORR-1, tracked in docs/correlation-design.md § Known gaps):
-  // exposes a real error-propagation gap, not a stale test. When B throws,
-  // its single edge into C's empty-scope handle closes without a value;
-  // NodeActor._runCorrelatedImpl (actor.ts ~655) then fires C once with input
-  // defaults instead of skipping it. Per docs/correlation-design.md §6 a
-  // *required* input that closes without a value should block the key (skip the
-  // node); the actor does not yet honor required-vs-optional on empty-scope
-  // close. Re-enable once that propagation is implemented.
-  it.skip("node C's process() is never called when node B throws", async () => {
+  it("node C's process() is never called when node B throws", async () => {
     let cCallCount = 0;
 
     const runner = new WorkflowRunner("test", {
@@ -259,6 +251,58 @@ describe("COMPLEX-008: Error in middle node stops downstream processing", () => 
         (m as NodeUpdate).status === "error"
     );
     expect(bErrors.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("skips downstream node when a required dynamic input closes empty even if another input delivered", async () => {
+    let cCallCount = 0;
+
+    const runner = new WorkflowRunner("test", {
+      resolveExecutor: (node) => {
+        if (node.id === "B") {
+          return {
+            async process() {
+              throw new Error("B failed");
+            }
+          };
+        }
+        if (node.id === "C") {
+          return {
+            async process() {
+              cCallCount++;
+              return { result: "c ran" };
+            }
+          };
+        }
+        return {
+          async process(inputs) {
+            return inputs;
+          }
+        };
+      }
+    });
+
+    const nodes: NodeDescriptor[] = [
+      inp("ok", "ok"),
+      inp("in", "x"),
+      nd("B", "test.B"),
+      nd("C", "test.C", {
+        dynamic_inputs: {
+          req: { type: { type: "string" }, required: true }
+        }
+      })
+    ];
+    const edges: Edge[] = [
+      de("ok", "value", "C", "opt"),
+      de("in", "value", "B", "value"),
+      de("B", "result", "C", "req")
+    ];
+
+    await runner.run(
+      { job_id: "complex-008-req", params: { ok: "yes", x: 1 } },
+      { nodes, edges }
+    );
+
+    expect(cCallCount).toBe(0);
   });
 });
 

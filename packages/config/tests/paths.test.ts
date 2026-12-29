@@ -338,6 +338,17 @@ describe("getDefaultDbPath", () => {
     );
   });
 
+  it("treats bare Windows drive paths in DATABASE_URL as filesystem paths rather than URI schemes", () => {
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DB_PATH;
+    for (const winPath of ["C:\\data\\app.db", "D:/foo/bar.sqlite", "c:\\nodetool.sqlite3"]) {
+      process.env.DATABASE_URL = winPath;
+      expect(getDefaultDbPath()).toBe(winPath);
+      expect(getDefaultDbPath({ DATABASE_URL: winPath })).toBe(winPath);
+    }
+  });
+
   it("defaults to nodetool.sqlite3 inside data dir", () => {
     saved.DB_PATH = process.env.DB_PATH;
     saved.DATABASE_URL = process.env.DATABASE_URL;

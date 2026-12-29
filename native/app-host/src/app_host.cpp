@@ -117,6 +117,7 @@ std::vector<std::string> defaultKnownSecretNames() {
         "MINIMAX_API_KEY",
         "TOPAZ_API_KEY",
         "REVE_API_KEY",
+        "IMAGINE_API_KEY",
         "ATLASCLOUD_API_KEY",
         "TOGETHER_API_KEY",
         "SERPAPI_API_KEY",

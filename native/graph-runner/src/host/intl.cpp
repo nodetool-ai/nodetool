@@ -1,6 +1,7 @@
 #include "host/intl.h"
 #include "kernel/json.h"
 #include <unicode/brkiter.h>
+#include <unicode/bytestream.h>
 #include <unicode/coll.h>
 #include <unicode/currunit.h>
 #include <unicode/formattedvalue.h>
@@ -19,6 +20,7 @@
 #include <unicode/unum.h>
 #include <unicode/ureldatefmt.h>
 #include <unicode/ustring.h>
+#include <unicode/uvernum.h>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -236,15 +238,28 @@ int intOption(const Json& options, const char* key, int lo, int hi) {
   return static_cast<int>(d);
 }
 
-UNumberFormatRoundingMode parseRoundingMode(const Json& options) {
+bool isNegativeNumberInput(std::string_view input) {
+  return !input.empty() && input.front() == '-';
+}
+
+UNumberFormatRoundingMode parseRoundingMode(const Json& options, bool isNegative = false) {
+  (void)isNegative;
   const auto mode = options.value("roundingMode", std::string("halfExpand"));
   if (mode == "halfExpand") return UNUM_ROUND_HALFUP;
   if (mode == "ceil") return UNUM_ROUND_CEILING;
   if (mode == "floor") return UNUM_ROUND_FLOOR;
   if (mode == "expand") return UNUM_ROUND_UP;
   if (mode == "trunc") return UNUM_ROUND_DOWN;
+#if U_ICU_VERSION_MAJOR_NUM >= 69
   if (mode == "halfCeil") return UNUM_ROUND_HALF_CEILING;
   if (mode == "halfFloor") return UNUM_ROUND_HALF_FLOOR;
+#else
+  // ICU < 69 lacks UNUM_ROUND_HALF_CEILING / UNUM_ROUND_HALF_FLOOR.
+  // Ties toward +inf equal HALFUP for non-negative values and HALFDOWN for
+  // negative values; ties toward -inf are the mirror image.
+  if (mode == "halfCeil") return isNegative ? UNUM_ROUND_HALFDOWN : UNUM_ROUND_HALFUP;
+  if (mode == "halfFloor") return isNegative ? UNUM_ROUND_HALFUP : UNUM_ROUND_HALFDOWN;
+#endif
   if (mode == "halfTrunc") return UNUM_ROUND_HALFDOWN;
   if (mode == "halfEven") return UNUM_ROUND_HALFEVEN;
   throw std::runtime_error("Intl: invalid roundingMode " + mode);
@@ -346,7 +361,8 @@ icu::number::UnlocalizedNumberFormatter applyPrecisionAndIntegerWidth(
 }
 
 icu::number::LocalizedNumberFormatter buildNumberFormatter(const icu::Locale& loc, const Json& options,
-                                                           ResolvedNumberConfig* resolvedOut = nullptr) {
+                                                           ResolvedNumberConfig* resolvedOut = nullptr,
+                                                           bool isNegative = false) {
   UErrorCode error = U_ZERO_ERROR;
   auto nf = icu::number::NumberFormatter::with();
 
@@ -484,12 +500,18 @@ icu::number::LocalizedNumberFormatter buildNumberFormatter(const icu::Locale& lo
   else if (signDisplay == "always") sign = accounting ? UNUM_SIGN_ACCOUNTING_ALWAYS : UNUM_SIGN_ALWAYS;
   else if (signDisplay == "never") sign = UNUM_SIGN_NEVER;
   else if (signDisplay == "exceptZero") sign = accounting ? UNUM_SIGN_ACCOUNTING_EXCEPT_ZERO : UNUM_SIGN_EXCEPT_ZERO;
+#if U_ICU_VERSION_MAJOR_NUM >= 69
   else if (signDisplay == "negative") sign = accounting ? UNUM_SIGN_ACCOUNTING_NEGATIVE : UNUM_SIGN_NEGATIVE;
+#else
+  // ICU < 69 lacks UNUM_SIGN_NEGATIVE / UNUM_SIGN_ACCOUNTING_NEGATIVE;
+  // format with AUTO/ACCOUNTING and suppress negative zero in formatNumberInput.
+  else if (signDisplay == "negative") sign = accounting ? UNUM_SIGN_ACCOUNTING : UNUM_SIGN_AUTO;
+#endif
   else throw std::runtime_error("Intl: invalid signDisplay " + signDisplay);
   nf = std::move(nf).sign(sign);
 
   const auto roundingModeStr = options.value("roundingMode", std::string("halfExpand"));
-  nf = std::move(nf).roundingMode(parseRoundingMode(options));
+  nf = std::move(nf).roundingMode(parseRoundingMode(options, isNegative));
   if (resolvedOut) {
     resolvedOut->signDisplay = signDisplay;
     resolvedOut->currencySign = currencySign;
@@ -527,8 +549,20 @@ const char* numberFieldPartType(int32_t field, bool isNan, bool isInf, const icu
   }
 }
 
+#if U_ICU_VERSION_MAJOR_NUM < 69
+bool isDecimalNumberZero(std::string_view decimal) {
+  for (char c : decimal) {
+    if (c == 'E' || c == 'e') break;
+    if (c >= '1' && c <= '9') return false;
+  }
+  return true;
+}
+#endif
+
 icu::number::FormattedNumber formatNumberInput(const icu::number::LocalizedNumberFormatter& formatter,
-                                               const std::string& input, UErrorCode& error) {
+                                               const std::string& input, UErrorCode& error,
+                                               bool suppressNegativeZero = false) {
+  (void)suppressNegativeZero;
   const bool special = input == "NaN" || input == "Infinity" || input == "-Infinity";
   if (special) {
     const double value = input == "NaN"         ? std::numeric_limits<double>::quiet_NaN()
@@ -536,7 +570,17 @@ icu::number::FormattedNumber formatNumberInput(const icu::number::LocalizedNumbe
                                                 : std::numeric_limits<double>::infinity();
     return formatter.formatDouble(value, error);
   }
-  return formatter.formatDecimal(icu::StringPiece(input.data(), static_cast<int32_t>(input.size())), error);
+  auto formatted = formatter.formatDecimal(icu::StringPiece(input.data(), static_cast<int32_t>(input.size())), error);
+#if U_ICU_VERSION_MAJOR_NUM < 69
+  if (suppressNegativeZero && U_SUCCESS(error) && isNegativeNumberInput(input)) {
+    const auto decimal = formatted.toDecimalNumber<std::string>(error);
+    if (U_SUCCESS(error) && isDecimalNumberZero(decimal)) {
+      return formatter.sign(UNUM_SIGN_NEVER)
+          .formatDecimal(icu::StringPiece(input.data(), static_cast<int32_t>(input.size())), error);
+    }
+  }
+#endif
+  return formatted;
 }
 
 UPluralType parsePluralType(const std::string& type) {
@@ -560,9 +604,10 @@ void installIntl(js::Engine& engine, const js::Value& object) {
     const auto tag = locale(e.toString(args.at(0)));
     const auto options = Json::parse(e.toString(args.at(1)));
     const auto input = e.toString(args.at(2));
-    const auto formatter = buildNumberFormatter(tag, options);
+    const auto formatter = buildNumberFormatter(tag, options, nullptr, isNegativeNumberInput(input));
+    const bool suppressNegativeZero = options.value("signDisplay", std::string("auto")) == "negative";
     UErrorCode error = U_ZERO_ERROR;
-    const auto formatted = formatNumberInput(formatter, input, error);
+    const auto formatted = formatNumberInput(formatter, input, error, suppressNegativeZero);
     status(error);
     const icu::UnicodeString text = formatted.toString(error);
     status(error);
@@ -620,9 +665,10 @@ void installIntl(js::Engine& engine, const js::Value& object) {
                const auto tag = locale(e.toString(args.at(0)));
                const auto options = Json::parse(e.toString(args.at(1)));
                const auto input = e.toString(args.at(2));
-               const auto formatter = buildNumberFormatter(tag, options);
+               const auto formatter = buildNumberFormatter(tag, options, nullptr, isNegativeNumberInput(input));
+               const bool suppressNegativeZero = options.value("signDisplay", std::string("auto")) == "negative";
                UErrorCode error = U_ZERO_ERROR;
-               const auto formatted = formatNumberInput(formatter, input, error);
+               const auto formatted = formatNumberInput(formatter, input, error, suppressNegativeZero);
                status(error);
                const icu::UnicodeString text = formatted.toString(error);
                status(error);
@@ -715,7 +761,7 @@ void installIntl(js::Engine& engine, const js::Value& object) {
     const auto input = e.toString(args.at(2));
     const UPluralType pluralType = parsePluralType(options.value("type", std::string("cardinal")));
     auto nf = applyPrecisionAndIntegerWidth(icu::number::NumberFormatter::with(), options, 0, 3, true);
-    nf = std::move(nf).roundingMode(parseRoundingMode(options));
+    nf = std::move(nf).roundingMode(parseRoundingMode(options, isNegativeNumberInput(input)));
     const auto formatter = std::move(nf).locale(tag);
     UErrorCode error = U_ZERO_ERROR;
     std::unique_ptr<icu::PluralRules> rules(icu::PluralRules::forLocale(tag, pluralType, error));
