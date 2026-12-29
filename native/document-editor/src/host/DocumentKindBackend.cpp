@@ -14,6 +14,7 @@
 #include <QPointer>
 #include <QUuid>
 
+#include <optional>
 #include <utility>
 
 namespace nt::document_editor::host {
@@ -134,15 +135,18 @@ DecodedEnvelope decodeEnvelope(const DocumentEnvelope &envelope, const QString &
     }
 
     // Prefer structured Script document.setup.markdown, then document.markdown,
-    // then top-level markdown/content/body.
+    // then top-level markdown/content/body. Track field presence separately from
+    // string emptiness so an intentionally empty canonical document never falls
+    // back to obsolete legacy fields.
+    std::optional<QString> markdown;
     if (root.value(QStringLiteral("document")).isObject()) {
         const QJsonObject docObj = root.value(QStringLiteral("document")).toObject();
         if (docObj.value(QStringLiteral("setup")).isObject()) {
             const QJsonObject setupObj = docObj.value(QStringLiteral("setup")).toObject();
             if (setupObj.value(QStringLiteral("markdown")).isString()) {
-                payload.markdown = setupObj.value(QStringLiteral("markdown")).toString();
+                markdown = setupObj.value(QStringLiteral("markdown")).toString();
             } else if (setupObj.value(QStringLiteral("content")).isString()) {
-                payload.markdown = setupObj.value(QStringLiteral("content")).toString();
+                markdown = setupObj.value(QStringLiteral("content")).toString();
             }
             if (setupObj.contains(QStringLiteral("knownBlocks"))) {
                 payload.knownBlocksJson = serializeJsonArrayValue(setupObj.value(QStringLiteral("knownBlocks")));
@@ -150,18 +154,21 @@ DecodedEnvelope decodeEnvelope(const DocumentEnvelope &envelope, const QString &
                 payload.knownBlocksJson = serializeJsonArrayValue(setupObj.value(QStringLiteral("known_blocks")));
             }
         }
-        if (payload.markdown.isEmpty() && docObj.value(QStringLiteral("markdown")).isString()) {
-            payload.markdown = docObj.value(QStringLiteral("markdown")).toString();
+        if (!markdown.has_value() && docObj.value(QStringLiteral("markdown")).isString()) {
+            markdown = docObj.value(QStringLiteral("markdown")).toString();
         }
     }
-    if (payload.markdown.isEmpty()) {
+    if (!markdown.has_value()) {
         if (root.value(QStringLiteral("markdown")).isString()) {
-            payload.markdown = root.value(QStringLiteral("markdown")).toString();
+            markdown = root.value(QStringLiteral("markdown")).toString();
         } else if (root.value(QStringLiteral("content")).isString()) {
-            payload.markdown = root.value(QStringLiteral("content")).toString();
+            markdown = root.value(QStringLiteral("content")).toString();
         } else if (root.value(QStringLiteral("body")).isString()) {
-            payload.markdown = root.value(QStringLiteral("body")).toString();
+            markdown = root.value(QStringLiteral("body")).toString();
         }
+    }
+    if (markdown.has_value()) {
+        payload.markdown = *markdown;
     }
     if (payload.knownBlocksJson.isEmpty()) {
         if (root.contains(QStringLiteral("knownBlocks"))) {
@@ -198,8 +205,10 @@ Bytes encodeSaveBody(
             setup.insert(QStringLiteral("stage"), QStringLiteral("done"));
         }
         setup.insert(QStringLiteral("markdown"), request.markdown);
+        setup.remove(QStringLiteral("content"));
         setup.insert(QStringLiteral("knownBlocks"), knownBlocks);
         scriptDoc.insert(QStringLiteral("setup"), setup);
+        scriptDoc.remove(QStringLiteral("markdown"));
         body.insert(QStringLiteral("document"), scriptDoc);
     } else {
         body = baseEnvelope;
@@ -424,10 +433,16 @@ public:
                                   return;
                               }
                               const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(res.value()));
-                              done(true,
-                                   doc.isObject() ? detail::firstNonEmptyString(doc.object(), {"content", "markdown"})
-                                                  : QString{},
-                                   {});
+                              QString versionMarkdown;
+                              if (doc.isObject()) {
+                                  const QJsonObject obj = doc.object();
+                                  if (obj.value(QStringLiteral("content")).isString()) {
+                                      versionMarkdown = obj.value(QStringLiteral("content")).toString();
+                                  } else if (obj.value(QStringLiteral("markdown")).isString()) {
+                                      versionMarkdown = obj.value(QStringLiteral("markdown")).toString();
+                                  }
+                              }
+                              done(true, versionMarkdown, {});
                           }));
     }
 

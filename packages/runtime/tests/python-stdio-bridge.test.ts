@@ -213,4 +213,29 @@ describe("PythonStdioBridge against the faithful stdio fake", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(bridge.isConnected).toBe(false);
   });
+
+  it("ASTRA-R2-PKG-14: delayed exit and stdin error from a terminated worker do not invalidate a subsequent connection", async () => {
+    const bridge = track(makeBridge({}));
+    await bridge.connect();
+    expect(bridge.isConnected).toBe(true);
+
+    // Grab the first child process before closing and immediately reconnecting.
+    const firstProc = (bridge as unknown as { _process: import("node:child_process").ChildProcess })._process;
+    expect(firstProc).toBeTruthy();
+
+    bridge.close();
+    expect(bridge.isConnected).toBe(false);
+
+    // Reconnect starts worker B; simulate worker A emitting late stdin error and exit AFTER worker B is connected.
+    await bridge.connect();
+    expect(bridge.isConnected).toBe(true);
+
+    firstProc.stdin?.emit("error", new Error("late EPIPE from worker A"));
+    firstProc.emit("exit", 1, null);
+
+    // Worker B must stay connected and execute requests cleanly.
+    expect(bridge.isConnected).toBe(true);
+    const result = await bridge.execute("fake.TestNode", { value: "after-retry" }, {}, {});
+    expect(result.outputs.out).toBe("after-retry");
+  });
 });

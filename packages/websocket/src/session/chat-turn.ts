@@ -197,6 +197,7 @@ import {
   chatMessageRecordOf,
   COMPACTION_EVENT_TYPE,
   compactionMessageContent,
+  compactionSummarizedThroughId,
   createWorkflowResponseContent,
   dbMessageToProviderMessage,
   extractTextContent,
@@ -899,6 +900,30 @@ export interface ChatTurnDeps {
  * It reaches the connection only through {@link ClientSession}. Everything
  * else another region owns arrives in {@link ChatTurnDeps}.
  */
+const threadCompactionLocks = new Map<string, Promise<void>>();
+
+async function withThreadCompactionLock<T>(
+  threadId: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const previous = threadCompactionLocks.get(threadId) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => current);
+  threadCompactionLocks.set(threadId, tail);
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (threadCompactionLocks.get(threadId) === tail) {
+      threadCompactionLocks.delete(threadId);
+    }
+  }
+}
+
 export class ChatTurnHandler {
   private chatRequestSeq = 0;
   /**
@@ -2107,7 +2132,7 @@ export class ChatTurnHandler {
 
     // `/compact` is a command, not a prompt: nothing is saved or answered.
     if (data.compact === true) {
-      await this.compactOnRequest(threadId, providerId, model, signal);
+      await this.compactOnRequest(threadId, providerId, model, requestSeq, signal);
       return;
     }
 
@@ -2170,9 +2195,13 @@ export class ChatTurnHandler {
     threadId: string,
     providerId: string,
     model: string,
+    requestSeq?: number,
     signal?: AbortSignal
   ): Promise<void> {
     const userId = this.session.requireUserId();
+    const isSuperseded = (): boolean =>
+      Boolean(signal?.aborted) ||
+      (requestSeq !== undefined && requestSeq !== this.chatRequestSeq);
     const fail = (message: string) =>
       this.session.send({ type: "error", message, thread_id: threadId });
     const createCompactionRecord = this.store.createCompactionRecord;
@@ -2183,15 +2212,20 @@ export class ChatTurnHandler {
     const rows = historySinceCompaction(
       await loadRecentThreadRows(this.store, userId, threadId)
     );
+    if (isSuperseded()) return;
     if (rows.every(isCompactionMessage)) {
       await fail("There is nothing to compact yet.");
       return;
     }
+    const lastSummarized = rows[rows.length - 1];
+    const lastSummarizedId = lastSummarized.id;
+    const lastSummarizedCreatedAt = lastSummarized.created_at;
     if (!this.session.resolveProvider) {
       await fail("No provider resolver configured");
       return;
     }
     const settings = await readCompactionSettings(this.settingsStore());
+    if (isSuperseded()) return;
     let summary: string | null;
     try {
       const provider = await this.session.resolveProvider(providerId, userId);
@@ -2200,10 +2234,12 @@ export class ChatTurnHandler {
         { providerId, provider, model },
         userId
       );
+      if (isSuperseded()) return;
       // The managed provider spends NodeTool's keys against the user's
       // credits, so the summary call is admitted like any other turn.
       if (summarizer.provider.provider === "nodetool") {
         const decision = await this.admitManagedSpend(userId, summarizer.model);
+        if (isSuperseded()) return;
         if (!decision.allowed) {
           await fail(decision.reason);
           return;
@@ -2219,24 +2255,79 @@ export class ChatTurnHandler {
         signal
       });
     } catch (err) {
+      if (isSuperseded()) return;
       const detail = err instanceof Error ? err.message : String(err);
       log.warn("Manual compaction failed", { threadId, error: detail });
       await fail(`Could not summarize this conversation (${detail}).`);
       return;
     }
+    if (isSuperseded()) return;
     if (summary === null) {
       await fail("The summary of this conversation came back empty.");
       return;
     }
     const restricted = restrictedTraceToolNames();
-    const record = await createCompactionRecord({
+    const usesRestricted = await this.threadUsesRestrictedTools(
       userId,
       threadId,
-      content: compactionMessageContent(summary),
-      tools: (await this.threadUsesRestrictedTools(userId, threadId, restricted))
-        ? restricted
-        : null
+      restricted
+    );
+    if (isSuperseded()) return;
+
+    // Validate the summarized boundary and persist the compaction record in one
+    // serialized per-thread operation, stamping `summarizedThroughId` so any
+    // message inserted concurrently from another session is still preserved by
+    // `historySinceCompaction` independently of insertion timestamps.
+    const commitResult = await withThreadCompactionLock(threadId, async () => {
+      if (isSuperseded()) return { status: "superseded" as const };
+      const latestRows = historySinceCompaction(
+        await loadRecentThreadRows(this.store, userId, threadId)
+      );
+      if (isSuperseded()) return { status: "superseded" as const };
+      const boundaryIndex = latestRows.findIndex(
+        (row) => row.id === lastSummarizedId
+      );
+      if (boundaryIndex < 0) {
+        return {
+          status: "conflict" as const,
+          message: "The conversation changed while compacting. Please try again."
+        };
+      }
+      let createdAt: string | undefined;
+      const firstAfter = latestRows[boundaryIndex + 1];
+      if (firstAfter !== undefined) {
+        const lastTs = Date.parse(lastSummarizedCreatedAt);
+        const nextTs = Date.parse(firstAfter.created_at);
+        if (
+          firstAfter.role !== "user" ||
+          !Number.isFinite(lastTs) ||
+          !Number.isFinite(nextTs) ||
+          nextTs <= lastTs
+        ) {
+          return {
+            status: "conflict" as const,
+            message: "The conversation changed while compacting. Please try again."
+          };
+        }
+        createdAt = new Date(nextTs - 1).toISOString();
+      }
+      if (isSuperseded()) return { status: "superseded" as const };
+      const record = await createCompactionRecord({
+        userId,
+        threadId,
+        content: compactionMessageContent(summary),
+        tools: usesRestricted ? restricted : null,
+        summarizedThroughId: lastSummarizedId,
+        ...(createdAt !== undefined && { createdAt })
+      });
+      return { status: "committed" as const, record };
     });
+    if (commitResult.status === "superseded") return;
+    if (commitResult.status === "conflict") {
+      await fail(commitResult.message);
+      return;
+    }
+    const { record } = commitResult;
     this.measuredThreadTokens.delete(threadId);
     await this.session.send({
       type: "message",
@@ -2538,10 +2629,17 @@ export class ChatTurnHandler {
       }
 
       if (probeCompaction) {
-        // COMPACTED path: the summary row plus everything after it, already in
-        // hand from the probe. No session resumes across a compaction, so
-        // `priorSession` stays null and the provider rebuilds from these rows.
-        contextRows = [probeCompaction, ...sinceMarkerNewestFirst.reverse()];
+        // COMPACTED path: rebuild from `historySinceCompaction` so any message
+        // inserted concurrently after `summarizedThroughId` is preserved even
+        // when its timestamp precedes the compaction record's created_at.
+        const throughId = compactionSummarizedThroughId(probeCompaction);
+        const chronological =
+          throughId !== null &&
+          !probeHasWholeThread &&
+          !recent.some((row) => row.id === throughId)
+            ? await loadRecentThreadRows(this.store, userId, threadId)
+            : [...recent].reverse();
+        contextRows = historySinceCompaction(chronological);
         chatHistory = convertDbMessages(contextRows);
       } else if (probeSession) {
         // RESUME fast path: the SDK already holds the prior turns, so send only
@@ -3752,12 +3850,15 @@ export class ChatTurnHandler {
       // assembly starts from the newest one, so a record written after the kept
       // turns would drop them from the next turn's view. Rows are ordered by
       // `created_at`, so it takes the millisecond before the first survivor.
+      if (signal?.aborted) return false;
       const boundary = Date.parse(cut.keep[0].created_at);
+      const lastSummarizedInCut = cut.summarize[cut.summarize.length - 1];
       const record = await createCompactionRecord({
         userId,
         threadId,
         content: compactionMessageContent(summary),
         tools: getRunTraceScope()?.policy.contentSuppressed ? restrictedTraceToolNames() : null,
+        ...(lastSummarizedInCut && { summarizedThroughId: lastSummarizedInCut.id }),
         createdAt: Number.isFinite(boundary)
           ? new Date(boundary - 1).toISOString()
           : cut.keep[0].created_at

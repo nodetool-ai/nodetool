@@ -31,7 +31,11 @@ DocumentSyncController::~DocumentSyncController() {
     m_disposed = true;
     m_debounceTimer.stop();
     m_retryTimer.stop();
-    m_pendingFlushes.clear();
+    try {
+        finishPendingFlushes(false, QStringLiteral("Document closed before flush completed"));
+    } catch (...) {
+        m_pendingFlushes.clear();
+    }
 }
 
 void DocumentSyncController::setHost(DocumentSyncHost host) {
@@ -56,13 +60,17 @@ QString DocumentSyncController::generateId() const {
 void DocumentSyncController::reset(
     const QString &documentId,
     const QString &updatedAt,
-    const MarkdownBlockDocument &initialDocument) {
+    const MarkdownBlockDocument &initialDocument,
+    std::optional<QString> contentHash) {
     const bool wasDirty = isDirty();
     m_debounceTimer.stop();
     m_retryTimer.stop();
+    auto cancelledFlushes = std::move(m_pendingFlushes);
+    m_pendingFlushes.clear();
     ++m_generation;
     m_documentId = documentId;
     m_revision = updatedAt;
+    m_contentHash = std::move(contentHash);
     m_baseDocument = initialDocument;
     m_editVersion = 0;
     m_savedVersion = 0;
@@ -73,11 +81,18 @@ void DocumentSyncController::reset(
     m_disposed = false;
     m_retryCount = 0;
     m_casRecoveryCount = 0;
-    m_pendingFlushes.clear();
 
     setSavingState(false);
     setErrorState({});
     emitDirtyIfChanged(wasDirty);
+
+    // Complete outstanding flushes after resetting state so reentrant callbacks
+    // see the new generation and cannot block attached consumers (e.g. ChatSession).
+    for (auto &cb : cancelledFlushes) {
+        if (cb) {
+            cb(false, QStringLiteral("Document reset before flush completed"));
+        }
+    }
 }
 
 void DocumentSyncController::markDirty() {
@@ -98,11 +113,13 @@ void DocumentSyncController::markDirty() {
 
 void DocumentSyncController::markClean(
     const QString &updatedAt,
-    const MarkdownBlockDocument &savedDocument) {
+    const MarkdownBlockDocument &savedDocument,
+    std::optional<QString> contentHash) {
     const bool wasDirty = isDirty();
     m_debounceTimer.stop();
     m_retryTimer.stop();
     m_revision = updatedAt;
+    m_contentHash = std::move(contentHash);
     m_baseDocument = savedDocument;
     m_savedVersion = m_editVersion;
     m_retryCount = 0;
@@ -187,6 +204,7 @@ void DocumentSyncController::startSave(bool isFlush) {
     request.documentId = m_documentId;
     request.markdown = serializeMarkdownBlocks(draft);
     request.expectedUpdatedAt = m_revision;
+    request.expectedContentHash = m_contentHash;
     request.writerInstance = m_writerInstance;
     request.knownBlocks.reserve(draft.blocks.size());
     for (const auto &block : draft.blocks) {
@@ -201,15 +219,17 @@ void DocumentSyncController::startSave(bool isFlush) {
     setErrorState({});
 
     const QString sentRevision = request.expectedUpdatedAt;
+    const std::optional<QString> sentContentHash = request.expectedContentHash;
     QPointer<DocumentSyncController> self(this);
     m_saveCallback(
         request,
-        [self, draft, draftEditVersion, sentRevision, isFlush, generation](
+        [self, draft, draftEditVersion, sentRevision, sentContentHash, isFlush, generation](
             const DocumentSaveResult &result) {
             if (!self || self->m_generation != generation) {
                 return;
             }
-            self->handleSaveCompleted(result, draft, draftEditVersion, sentRevision, isFlush);
+            self->handleSaveCompleted(
+                result, draft, draftEditVersion, sentRevision, sentContentHash, isFlush);
         });
 }
 
@@ -218,6 +238,7 @@ void DocumentSyncController::handleSaveCompleted(
     const MarkdownBlockDocument &savedDraft,
     quint64 savedEditVersion,
     const QString &sentRevision,
+    const std::optional<QString> &sentContentHash,
     bool isFlush) {
     if (result.ok) {
         const bool wasDirty = isDirty();
@@ -226,6 +247,9 @@ void DocumentSyncController::handleSaveCompleted(
         m_baseDocument = savedDraft;
         if (!result.updatedAt.isEmpty()) {
             m_revision = result.updatedAt;
+        }
+        if (result.contentHash.has_value()) {
+            m_contentHash = result.contentHash;
         }
         if (m_editVersion == savedEditVersion) {
             m_savedVersion = savedEditVersion;
@@ -260,7 +284,8 @@ void DocumentSyncController::handleSaveCompleted(
         const QString errMsg =
             result.error.isEmpty() ? QStringLiteral("Document modified since last read") : result.error;
         recoverFromCasConflict(
-            result.updatedAt, result.latestMarkdown, errMsg, sentRevision, isFlush);
+            result.updatedAt, result.latestMarkdown, result.contentHash,
+            errMsg, sentRevision, sentContentHash, isFlush);
         return;
     }
 
@@ -285,18 +310,23 @@ void DocumentSyncController::handleSaveCompleted(
 void DocumentSyncController::recoverFromCasConflict(
     const QString &latestUpdatedAt,
     const QString &latestMarkdown,
+    const std::optional<QString> &latestContentHash,
     const QString &conflictError,
     const QString &sentRevision,
+    const std::optional<QString> &sentContentHash,
     bool isFlush) {
     if (!latestMarkdown.isNull() || !m_fetchLatestCallback) {
-        finishCasRecovery(latestUpdatedAt, latestMarkdown, conflictError, sentRevision, isFlush);
+        finishCasRecovery(
+            latestUpdatedAt, latestMarkdown, latestContentHash,
+            conflictError, sentRevision, sentContentHash, isFlush);
         return;
     }
 
     const quint64 generation = m_generation;
     QPointer<DocumentSyncController> self(this);
     m_fetchLatestCallback(
-        [self, conflictError, sentRevision, isFlush, generation](const DocumentFetchResult &fetched) {
+        [self, conflictError, sentRevision, sentContentHash, isFlush, generation](
+            const DocumentFetchResult &fetched) {
             if (!self || self->m_generation != generation) {
                 return;
             }
@@ -310,22 +340,30 @@ void DocumentSyncController::recoverFromCasConflict(
                 return;
             }
             self->finishCasRecovery(
-                fetched.updatedAt, fetched.markdown, conflictError, sentRevision, isFlush);
+                fetched.updatedAt, fetched.markdown, fetched.contentHash,
+                conflictError, sentRevision, sentContentHash, isFlush);
         });
 }
 
 void DocumentSyncController::finishCasRecovery(
     const QString &latestUpdatedAt,
     const QString &latestMarkdown,
+    const std::optional<QString> &latestContentHash,
     const QString &conflictError,
     const QString &sentRevision,
+    const std::optional<QString> &sentContentHash,
     bool isFlush) {
     setSavingState(false);
 
     if (!latestMarkdown.isNull()) {
-        handleExternalUpdate(latestUpdatedAt, latestMarkdown, {});
-    } else if (!latestUpdatedAt.isEmpty()) {
-        m_revision = latestUpdatedAt;
+        handleExternalUpdate(latestUpdatedAt, latestMarkdown, {}, latestContentHash);
+    } else {
+        if (!latestUpdatedAt.isEmpty()) {
+            m_revision = latestUpdatedAt;
+        }
+        if (latestContentHash.has_value()) {
+            m_contentHash = latestContentHash;
+        }
     }
 
     if (!isDirty()) {
@@ -345,7 +383,8 @@ void DocumentSyncController::finishCasRecovery(
     }
 
     ++m_casRecoveryCount;
-    const bool revisionAdvanced = !m_revision.isEmpty() && m_revision != sentRevision;
+    const bool revisionAdvanced = (!m_revision.isEmpty() && m_revision != sentRevision) ||
+                                  (m_contentHash.has_value() && m_contentHash != sentContentHash);
     if (!revisionAdvanced || m_casRecoveryCount >= m_maxCasRecoveries) {
         setErrorState(conflictError);
         emit saveFailed(conflictError);
@@ -361,12 +400,14 @@ void DocumentSyncController::finishCasRecovery(
 void DocumentSyncController::handleExternalUpdate(
     const QString &updatedAt,
     const QString &markdown,
-    const QString &writerInstance) {
+    const QString &writerInstance,
+    std::optional<QString> contentHash) {
     // Own-write echo suppression.
     if (!writerInstance.isEmpty() && writerInstance == m_writerInstance) {
         return;
     }
-    if (!updatedAt.isEmpty() && updatedAt == m_revision && !isDirty()) {
+    const bool sameHash = !contentHash.has_value() || contentHash == m_contentHash;
+    if (!updatedAt.isEmpty() && updatedAt == m_revision && sameHash && !isDirty()) {
         return;
     }
 
@@ -385,6 +426,9 @@ void DocumentSyncController::handleExternalUpdate(
         m_baseDocument = converted.document;
         if (!updatedAt.isEmpty()) {
             m_revision = updatedAt;
+        }
+        if (contentHash.has_value()) {
+            m_contentHash = contentHash;
         }
         if (m_host.applyCleanReload) {
             m_host.applyCleanReload(converted.document, incoming);
@@ -428,6 +472,9 @@ void DocumentSyncController::handleExternalUpdate(
     m_baseDocument = merged.nextBase;
     if (!updatedAt.isEmpty()) {
         m_revision = updatedAt;
+    }
+    if (contentHash.has_value()) {
+        m_contentHash = contentHash;
     }
 
     if (m_host.applyDirtyMerge) {

@@ -19,8 +19,12 @@ public:
     virtual void cancel() = 0;
 };
 
-// Test seam: constructs a Lane using a custom worker spawner so partial spawn failure can be tested.
-std::unique_ptr<Lane> makeLaneWithSpawner(unsigned threads, std::function<std::jthread(std::function<void()>)> spawner);
+// Test seam: constructs a Lane using a custom worker spawner and optional cleanup-thread spawner
+// so partial worker spawn failure and cleanup-thread creation failure can be tested deterministically.
+std::unique_ptr<Lane> makeLaneWithSpawner(
+    unsigned threads,
+    std::function<std::jthread(std::function<void()>)> spawner,
+    std::function<void(std::function<void()>)> cleanupSpawner = {});
 } // namespace detail
 
 // Thread-safe. Queue, running jobs and shutdown are guarded by State's mutex.
@@ -32,10 +36,14 @@ public:
     private:
         friend class Lane;
         friend std::unique_ptr<Lane> detail::makeLaneWithSpawner(
-            unsigned threads, std::function<std::jthread(std::function<void()>)> spawner);
+            unsigned threads,
+            std::function<std::jthread(std::function<void()>)> spawner,
+            std::function<void(std::function<void()>)> cleanupSpawner);
         SpawnerKey() = default;
     };
-    Lane(SpawnerKey, unsigned threads, std::function<std::jthread(std::function<void()>)> spawner);
+    Lane(SpawnerKey, unsigned threads,
+         std::function<std::jthread(std::function<void()>)> spawner,
+         std::function<void(std::function<void()>)> cleanupSpawner = {});
     ~Lane();
     Lane(const Lane&) = delete;
     Lane& operator=(const Lane&) = delete;
@@ -68,10 +76,15 @@ public:
     unsigned liveThreads() const;
 private:
     struct State;
+    struct Handles;
     std::optional<Error> enqueue(Priority, std::unique_ptr<detail::LaneJob> job);
-    // Workers retain executor state after Lane destruction. A timeout pins
-    // the thread objects too, until a surviving Lane retries shutdown.
+    // Workers share execution state independently of the facade.
     std::shared_ptr<State> m_state;
+    // Owned by this Lane until destruction; transferred to a cleanup thread if
+    // final-owner shutdown times out so threads are still joined without a cycle.
+    std::unique_ptr<Handles> m_handles;
+    // Optional test seam replacing std::thread(...).detach() in ~Lane() timeout cleanup.
+    std::function<void(std::function<void()>)> m_cleanupSpawner;
 };
 
 } // namespace nodetool

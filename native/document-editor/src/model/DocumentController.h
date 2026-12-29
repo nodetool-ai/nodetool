@@ -41,7 +41,10 @@ class DocumentController : public QObject {
     // Sync & history state.
     Q_PROPERTY(bool dirty READ dirty NOTIFY dirtyChanged)
     Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
+    Q_PROPERTY(bool restoring READ restoring WRITE setRestoring NOTIFY restoringChanged)
     Q_PROPERTY(QString saveError READ saveError NOTIFY saveErrorChanged)
+    Q_PROPERTY(QStringList supportedSaveAsFormats READ supportedSaveAsFormats WRITE setSupportedSaveAsFormats NOTIFY supportedSaveAsFormatsChanged)
+    Q_PROPERTY(bool saveAsManaged READ saveAsManaged WRITE setSaveAsManaged NOTIFY saveAsManagedChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
 
@@ -112,7 +115,12 @@ public:
 
     bool dirty() const;
     bool saving() const;
+    bool restoring() const noexcept { return m_restoring; }
     QString saveError() const;
+    QString lastLocalSaveError() const { return m_lastLocalSaveError; }
+    QStringList supportedSaveAsFormats() const { return m_supportedSaveAsFormats; }
+    bool saveAsManaged() const noexcept { return m_saveAsManaged; }
+    bool saveAsAllowOverwrite() const noexcept { return m_saveAsAllowOverwrite; }
     bool canUndo() const;
     bool canRedo() const;
 
@@ -168,7 +176,10 @@ public:
     void handleExternalUpdate(
         const QString &updatedAt,
         const QString &markdown,
-        const QString &writerInstance = {});
+        const QString &writerInstance = {},
+        std::optional<QString> contentHash = std::nullopt);
+    void setExpectedContentHash(std::optional<QString> contentHash);
+    void clearDeferredProposals();
     void flushAsync(FlushCompletion completion);
     void setSnapshotsList(const std::vector<DocumentSnapshotEntry> &entries);
     QVector<KnownMarkdownBlock> currentKnownBlocks() const;
@@ -185,7 +196,16 @@ public:
         const QString &knownBlocksJson = {});
     Q_INVOKABLE bool loadLocalFile(const QString &filePath);
     Q_INVOKABLE bool saveLocalFile(const QString &filePath);
+    Q_INVOKABLE bool exportLocalFile(const QString &filePath);
     Q_INVOKABLE void setDocumentDirectory(const QString &directory);
+    Q_INVOKABLE void setRestoring(bool restoring);
+    Q_INVOKABLE void setSupportedSaveAsFormats(const QStringList &formats);
+    Q_INVOKABLE void setSaveAsManaged(bool managed);
+    Q_INVOKABLE void reportSaveAsFinished(
+        bool ok,
+        const QString &error = {},
+        bool overwriteRequired = false,
+        const QString &targetPath = {});
 
     // View mode, source editing, layout.
     Q_INVOKABLE void setViewMode(const QString &mode);
@@ -201,6 +221,7 @@ public:
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
     Q_INVOKABLE void flush();
+    Q_INVOKABLE void requestCloseFlush();
     Q_INVOKABLE void requestManualSnapshot();
     Q_INVOKABLE void expectOwnWrite();
     Q_INVOKABLE void cancelOwnWrite();
@@ -279,7 +300,8 @@ public:
     Q_INVOKABLE void requestSaveAs(
         const QString &format,
         const QString &directory,
-        const QString &name);
+        const QString &name,
+        bool allowOverwrite = false);
     Q_INVOKABLE void requestGoogleDocImport(const QString &urlOrId);
     Q_INVOKABLE void requestOpenResource(const QString &uri);
 
@@ -291,7 +313,12 @@ signals:
     void viewModeChanged();
     void dirtyChanged();
     void savingChanged();
+    void restoringChanged();
     void saveErrorChanged();
+    void supportedSaveAsFormatsChanged();
+    void saveAsManagedChanged();
+    void saveAsFinished(bool ok, const QString &error, bool overwriteRequired, const QString &targetPath);
+    void closeFlushFinished(bool ok, const QString &error);
     void historyChanged();
     void zoomChanged();
     void paperThemeChanged();
@@ -392,6 +419,7 @@ private:
 
     std::optional<StagedProposal> m_activeProposal;
     std::optional<StagedProposal> m_queuedProposal;
+    std::vector<StagedProposal> m_deferredRestoringProposals;
     QString m_proposalReconcileStatus;
 
     bool m_assistOpen = false;
@@ -403,6 +431,17 @@ private:
     QString m_assistError;
 
     bool m_suppressModelMutationHook = false;
+    bool m_restoring = false;
+    bool m_saveAsManaged = false;
+    bool m_saveAsAllowOverwrite = false;
+    QString m_lastLocalSaveError;
+    QStringList m_supportedSaveAsFormats{
+        QStringLiteral("md"),
+        QStringLiteral("txt"),
+        QStringLiteral("html"),
+        QStringLiteral("pdf"),
+        QStringLiteral("google_doc"),
+    };
 };
 
 }  // namespace nt::document_editor

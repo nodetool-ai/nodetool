@@ -16,6 +16,7 @@
 #include <QTimer>
 #include <QVector>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace nt::document_editor {
@@ -28,6 +29,8 @@ struct DocumentSaveRequest {
     QVector<KnownMarkdownBlock> knownBlocks;
     QString expectedUpdatedAt;
     QString writerInstance;
+    // Optional SHA-256 hex of the exact raw file bytes last loaded or saved.
+    std::optional<QString> expectedContentHash = std::nullopt;
 };
 
 // Result passed back to the completion callback of a save attempt.
@@ -39,6 +42,8 @@ struct DocumentSaveResult {
     QString updatedAt;
     QString latestMarkdown;
     QString error;
+    // Optional SHA-256 hex of the saved file bytes returned by the backend.
+    std::optional<QString> contentHash = std::nullopt;
 };
 
 // Result of fetching the latest remote document during CAS recovery when
@@ -49,6 +54,8 @@ struct DocumentFetchResult {
     QString updatedAt;
     QString markdown;
     QString error;
+    // Optional SHA-256 hex of the exact raw file bytes fetched.
+    std::optional<QString> contentHash = std::nullopt;
 };
 
 using SaveCompletion = std::function<void(const DocumentSaveResult &)>;
@@ -100,6 +107,8 @@ public:
 
     QString documentId() const { return m_documentId; }
     QString revision() const { return m_revision; }
+    std::optional<QString> contentHash() const { return m_contentHash; }
+    void setContentHash(std::optional<QString> hash) { m_contentHash = std::move(hash); }
     QString writerInstance() const { return m_writerInstance; }
     bool isDirty() const noexcept { return m_editVersion != m_savedVersion; }
     bool isSaving() const noexcept { return m_inFlight; }
@@ -110,13 +119,18 @@ public:
     void reset(
         const QString &documentId,
         const QString &updatedAt,
-        const MarkdownBlockDocument &initialDocument);
+        const MarkdownBlockDocument &initialDocument,
+        std::optional<QString> contentHash = std::nullopt);
 
     // Notify that the user modified the draft.
     void markDirty();
 
     // Mark clean without saving (e.g. after a local file save).
-    void markClean(const QString &updatedAt, const MarkdownBlockDocument &savedDocument);
+    void markClean(
+        const QString &updatedAt,
+        const MarkdownBlockDocument &savedDocument,
+        std::optional<QString> contentHash = std::nullopt);
+    void setDocumentId(const QString &documentId) { m_documentId = documentId; }
 
     // Flush any pending/dirty changes immediately and invoke `completion` when
     // the write settles.
@@ -131,7 +145,8 @@ public:
     void handleExternalUpdate(
         const QString &updatedAt,
         const QString &markdown,
-        const QString &writerInstance = {});
+        const QString &writerInstance = {},
+        std::optional<QString> contentHash = std::nullopt);
 
     void dispose();
 
@@ -153,18 +168,23 @@ private:
         const MarkdownBlockDocument &savedDraft,
         quint64 savedEditVersion,
         const QString &sentRevision,
+        const std::optional<QString> &sentContentHash,
         bool isFlush);
     void recoverFromCasConflict(
         const QString &latestUpdatedAt,
         const QString &latestMarkdown,
+        const std::optional<QString> &latestContentHash,
         const QString &conflictError,
         const QString &sentRevision,
+        const std::optional<QString> &sentContentHash,
         bool isFlush);
     void finishCasRecovery(
         const QString &latestUpdatedAt,
         const QString &latestMarkdown,
+        const std::optional<QString> &latestContentHash,
         const QString &conflictError,
         const QString &sentRevision,
+        const std::optional<QString> &sentContentHash,
         bool isFlush);
     void finishPendingFlushes(bool ok, const QString &error);
     void setSavingState(bool saving);
@@ -186,6 +206,7 @@ private:
 
     QString m_documentId;
     QString m_revision;
+    std::optional<QString> m_contentHash;
     QString m_writerInstance;
     MarkdownBlockDocument m_baseDocument;
 

@@ -1198,6 +1198,19 @@ async function buildAppImpl(opts: BuildAppOptions): Promise<BuildReport> {
       });
     let authored = await author();
     stages.push(authored.record);
+    if (opts.signal?.aborted) {
+      return failedReport(
+        target,
+        spec,
+        interactions,
+        stages,
+        repairs,
+        appDebug,
+        "cancelled",
+        judge,
+        supervision
+      );
+    }
     // A provider that errored is infrastructure, not a defect the Author can
     // repair: it gets one retry, and a second failure ends the build. Routing
     // it through the complaint loop would ask the model to "fix: connection
@@ -1207,6 +1220,19 @@ async function buildAppImpl(opts: BuildAppOptions): Promise<BuildReport> {
       log_(`author: provider error (${providerError}) — retrying once`);
       authored = await author();
       stages.push(authored.record);
+      if (opts.signal?.aborted) {
+        return failedReport(
+          target,
+          spec,
+          interactions,
+          stages,
+          repairs,
+          appDebug,
+          "cancelled",
+          judge,
+          supervision
+        );
+      }
       providerError = providerErrorOf(authored.record.issues);
     }
     if (providerError) {
@@ -1223,19 +1249,6 @@ async function buildAppImpl(opts: BuildAppOptions): Promise<BuildReport> {
       );
     }
     document = authored.document;
-    if (opts.signal?.aborted) {
-      return failedReport(
-        target,
-        spec,
-        interactions,
-        stages,
-        repairs,
-        appDebug,
-        "cancelled",
-        judge,
-        supervision
-      );
-    }
 
     bundle = assembleBundle(
       spec,

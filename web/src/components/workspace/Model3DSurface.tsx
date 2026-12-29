@@ -150,9 +150,19 @@ const Model3DSurface = ({ refId, mode, active, tab }: Model3DSurfaceProps) => {
   }, [asset]);
   // Bumped to reopen the editor on a file written from elsewhere.
   const [reloadCount, setReloadCount] = useState(0);
+  // Keep Model3DEditor mounted after its first edit activation (mirroring
+  // AudioSurface) so switching to View and back preserves unsaved edits,
+  // undo history, and dirty-tab close protection.
+  const [editorOpenedFor, setEditorOpenedFor] = useState<string | null>(
+    mode === "edit" ? refId : null
+  );
+  if (mode === "edit" && editorOpenedFor !== refId) {
+    setEditorOpenedFor(refId);
+  }
+  const editorOpened = editorOpenedFor === refId;
   const version = asset ? assetVersion(asset) : null;
   const pinnedEditorUrl = usePinnedUrl(
-    mode === "edit" && asset ? `${asset.id}:${reloadCount}` : null,
+    editorOpened && asset ? `${asset.id}:${reloadCount}` : null,
     editorUrl && version && reloadCount > 0
       ? withVersion(editorUrl, version)
       : editorUrl
@@ -176,7 +186,7 @@ const Model3DSurface = ({ refId, mode, active, tab }: Model3DSurfaceProps) => {
   const [saving, setSaving] = useState(false);
   const [externallyChanged, setExternallyChanged] = useState(false);
   const [known, setKnown] = useState<{ id: string; version: string } | null>(null);
-  const watchedId = mode === "edit" && asset && version !== null ? asset.id : null;
+  const watchedId = editorOpened && asset && version !== null ? asset.id : null;
   if (watchedId === null || version === null) {
     if (known !== null) {
       setKnown(null);
@@ -205,7 +215,7 @@ const Model3DSurface = ({ refId, mode, active, tab }: Model3DSurfaceProps) => {
   refetchRef.current = refetch;
 
   useEffect(() => {
-    if (mode !== "edit") {
+    if (!editorOpened) {
       return;
     }
     const triggerRefetch = () => {
@@ -221,7 +231,7 @@ const Model3DSurface = ({ refId, mode, active, tab }: Model3DSurfaceProps) => {
       merge: triggerRefetch,
       onExternalChange: triggerRefetch
     });
-  }, [mode, refId]);
+  }, [editorOpened, refId]);
 
   const reloadExternal = useCallback(() => {
     setExternallyChanged(false);
@@ -286,42 +296,51 @@ const Model3DSurface = ({ refId, mode, active, tab }: Model3DSurfaceProps) => {
     );
   }
 
-  if (mode === "edit" && pinnedEditorUrl) {
-    return (
-      <Suspense
-        fallback={
-          <WithDocumentBar tab={tab}>
-            <FlexColumn
-              fullWidth
-              fullHeight
-              sx={{ alignItems: "center", justifyContent: "center" }}
-            >
-              <LoadingSpinner />
-            </FlexColumn>
-          </WithDocumentBar>
-        }
-      >
-        <Model3DEditor
-          key={reloadCount}
-          url={pinnedEditorUrl}
-          name={asset.name}
-          onSave={persistBlob}
-          active={active}
-          documentBar={workspaceDocumentBar(tab)}
-          onDirtyChange={handleDirtyChange}
-          externallyChanged={externallyChanged}
-          onReloadExternal={reloadExternal}
-          onDismissExternal={dismissExternal}
-          viewRequest={viewRequest}
-        />
-      </Suspense>
-    );
-  }
+  const showEditor = mode === "edit" && Boolean(pinnedEditorUrl);
 
   return (
-    <WithDocumentBar tab={tab}>
-      <LazyModel3DViewer asset={asset} />
-    </WithDocumentBar>
+    <>
+      {editorOpened && pinnedEditorUrl && (
+        <FlexColumn
+          fullWidth
+          fullHeight
+          sx={{ minHeight: 0, display: showEditor ? "flex" : "none" }}
+        >
+          <Suspense
+            fallback={
+              <WithDocumentBar tab={tab}>
+                <FlexColumn
+                  fullWidth
+                  fullHeight
+                  sx={{ alignItems: "center", justifyContent: "center" }}
+                >
+                  <LoadingSpinner />
+                </FlexColumn>
+              </WithDocumentBar>
+            }
+          >
+            <Model3DEditor
+              key={reloadCount}
+              url={pinnedEditorUrl}
+              name={asset.name}
+              onSave={persistBlob}
+              active={active && showEditor}
+              documentBar={workspaceDocumentBar(tab)}
+              onDirtyChange={handleDirtyChange}
+              externallyChanged={externallyChanged}
+              onReloadExternal={reloadExternal}
+              onDismissExternal={dismissExternal}
+              viewRequest={viewRequest}
+            />
+          </Suspense>
+        </FlexColumn>
+      )}
+      {!showEditor && (
+        <WithDocumentBar tab={tab}>
+          <LazyModel3DViewer asset={asset} />
+        </WithDocumentBar>
+      )}
+    </>
   );
 };
 

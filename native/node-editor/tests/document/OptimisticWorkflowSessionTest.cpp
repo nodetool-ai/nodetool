@@ -106,11 +106,18 @@ public:
         pendingMutations.push_back(std::move(c));
         return op;
     }
+    Op<LiveCheckpointOutcome> checkpoint(LiveCheckpointRequest) override {
+        Completion<LiveCheckpointOutcome> c;
+        auto op = c.operation();
+        pendingCheckpoints.push_back(std::move(c));
+        return op;
+    }
 
     std::vector<RecordedCall> calls;
     std::deque<Completion<LiveMutationOutcome>> pendingMutations;
     std::deque<Completion<LiveDeltasSinceResult>> pendingDeltas;
     std::deque<Completion<LiveSnapshotResult>> pendingSnapshots;
+    std::deque<Completion<LiveCheckpointOutcome>> pendingCheckpoints;
 
 protected:
     std::shared_ptr<Lane> codecLane() const override { return nullptr; }
@@ -475,6 +482,95 @@ private slots:
         }
         QVERIFY(!doc.isLiveMode());
         QVERIFY(doc.liveSession() == nullptr);
+    }
+
+    void earlyWsEchoThenHttpFailureUnblocksQueueAndCheckpoints() {
+        // ASTRA-NAT-APP-1: Early WS self-echo settles inFlight before HTTP fails.
+        // The HTTP failure must release inFlight_, run catch-up, and allow subsequent
+        // edits and checkpoints to complete instead of wedging the session.
+        auto receiver = std::make_shared<InlineReceiver>();
+        auto docs = std::make_shared<ScriptedLiveDocuments>();
+        OptimisticWorkflowSession session(receiver);
+        session.setDocuments(docs);
+        session.open(makeSnapshot());
+
+        const auto r1 = session.submitOp(addNodeOp("n1"), textContractJson(), "Add n1");
+        QVERIFY2(r1.ok, r1.errorMessage.c_str());
+        QCOMPARE(docs->calls.size(), std::size_t{1});
+
+        DocumentEvent echo;
+        echo.kind = DocumentKind::Workflow;
+        echo.id = "wf1";
+        echo.event = ChangeEvent::Updated;
+        echo.revision.rev = 2;
+        echo.baseRevision = 1;
+        echo.mutationId = docs->calls[0].mutationId;
+        echo.deltaJson = r1.deltaJson;
+        session.onRemoteEvent(echo);
+        QCOMPARE(session.confirmedRevision(), std::int64_t{2});
+
+        // HTTP reply fails with a retryable timeout after feed confirmation.
+        auto m1 = std::move(docs->pendingMutations.front());
+        docs->pendingMutations.pop_front();
+        m1.complete(nodetool::Error{nodetool::Errc::Timeout, "request timed out", {}, true});
+
+        // Already-settled mutation must be released immediately without redundant retries.
+        QVERIFY(!session.hasInFlight());
+        QVERIFY(!session.hasSyncError());
+        QCOMPARE(docs->calls.size(), std::size_t{1});
+        QCOMPARE(docs->pendingDeltas.size(), std::size_t{1});
+
+        // Enqueue a second edit and a checkpoint while catch-up is in flight.
+        const auto r2 = session.submitOp(addNodeOp("n2"), textContractJson(), "Add n2");
+        QVERIFY2(r2.ok, r2.errorMessage.c_str());
+
+        bool checkpointDone = false;
+        bool checkpointOk = false;
+        auto cpTask = session.checkpoint("After recovery", "manual").then(
+            receiver, [&](nodetool::Result<LiveCheckpointOutcome> res) {
+                checkpointDone = true;
+                checkpointOk = res.has_value();
+            });
+
+        // Catch-up finishes cleanly and pumps the second mutation.
+        LiveDeltasSinceResult caughtUp;
+        caughtUp.currentRevision = 2;
+        caughtUp.history.canUndo = true;
+        caughtUp.history.undoDepth = 1;
+        auto d = std::move(docs->pendingDeltas.front());
+        docs->pendingDeltas.pop_front();
+        d.complete(std::move(caughtUp));
+
+        QCOMPARE(docs->calls.size(), std::size_t{2});
+        QCOMPARE(docs->pendingMutations.size(), std::size_t{1});
+
+        // Confirm second mutation -> queued checkpoint must now dispatch and settle.
+        LiveMutationOutcome out2;
+        out2.kind = "workflow";
+        out2.id = "wf1";
+        out2.baseRevision = 2;
+        out2.revision = 3;
+        out2.deltaJson = r2.deltaJson;
+        out2.history.canUndo = true;
+        out2.history.undoDepth = 2;
+        auto m2 = std::move(docs->pendingMutations.front());
+        docs->pendingMutations.pop_front();
+        m2.complete(std::move(out2));
+
+        QCOMPARE(docs->pendingCheckpoints.size(), std::size_t{1});
+        LiveCheckpointOutcome cpOut;
+        cpOut.kind = "workflow";
+        cpOut.id = "wf1";
+        cpOut.revision = 3;
+        cpOut.updatedAt = "2026-12-28T00:00:00Z";
+        auto cp = std::move(docs->pendingCheckpoints.front());
+        docs->pendingCheckpoints.pop_front();
+        cp.complete(std::move(cpOut));
+
+        QVERIFY(checkpointDone);
+        QVERIFY(checkpointOk);
+        QVERIFY(!session.isDirty());
+        QVERIFY(!session.hasInFlight());
     }
 
     void redoPreservesRemainingLocalRedoBuffer() {

@@ -147,16 +147,18 @@ export async function runAuthorStage(
 
   const finished = bridge.finalState().finished;
   const issues: BuildIssue[] = [];
-  if (run.error !== undefined) {
-    issues.push(issue("author_provider_error", run.error));
-  } else if (!finished) {
-    issues.push(
-      issue(
-        "author_unfinished",
-        `the model stopped after ${run.totalCalls} tool call(s) without calling ui_app_finish; checking the document it left`,
-        "warning"
-      )
-    );
+  if (run.outcome !== "aborted") {
+    if (run.error !== undefined) {
+      issues.push(issue("author_provider_error", run.error));
+    } else if (!finished) {
+      issues.push(
+        issue(
+          "author_unfinished",
+          `the model stopped after ${run.totalCalls} tool call(s) without calling ui_app_finish; checking the document it left`,
+          "warning"
+        )
+      );
+    }
   }
 
   return {

@@ -433,6 +433,175 @@ void partialConstructionCleanup() {
     require(threw, "Lane constructor must rethrow spawn failure");
     require(exited->load() == 1, "already-spawned worker must be stopped and joined before rethrowing");
 }
+
+// ASTRA-NAT-RT-7: Final-owner Lane destruction timeout must not retain a permanent
+// shared_ptr cycle; once delayed work finishes, worker exits and State + captures are freed.
+void finalShutdownTimeoutReleasesState() {
+    auto exited = std::make_shared<std::atomic<int>>(0);
+    auto token = std::make_shared<int>(42);
+    std::weak_ptr<int> weakToken = token;
+    std::promise<void> entered;
+    std::promise<void> release;
+    auto releaseFuture = release.get_future().share();
+
+    const auto start = std::chrono::steady_clock::now();
+    {
+        Lane lane(1);
+        require(bool(lane.post(Priority::Default, [entered = &entered, releaseFuture, exited,
+                                                   held = std::move(token)](std::stop_token) {
+            thread_local ExitProbe probe;
+            probe.exited = exited;
+            (void)held;
+            entered->set_value();
+            releaseFuture.wait();
+        })), "post blocking job");
+        entered.get_future().wait();
+    }
+    const auto dtorElapsed = std::chrono::steady_clock::now() - start;
+    require(dtorElapsed < 500ms, "Lane destructor exceeded timeout bound");
+
+    // Release the delayed worker and verify both worker exit and full capture/state release.
+    release.set_value();
+    const auto waitEnd = std::chrono::steady_clock::now() + 2s;
+    while (std::chrono::steady_clock::now() < waitEnd && (!weakToken.expired() || exited->load() < 1)) {
+        std::this_thread::sleep_for(5ms);
+    }
+    require(exited->load() == 1, "delayed worker exited and was joined after final-owner timeout");
+    require(weakToken.expired(), "delayed job capture and lane state released without cycle");
+}
+
+// ASTRA-R2-NAT-5: Lane::shutdown(deadline) must not treat a worker or cancel thread as exited
+// until its thread_local destructors have finished, and must remain bounded by deadline while
+// a thread_local destructor blocks.
+void shutdownWaitsForThreadLocalDestructor() {
+    struct BlockingTls {
+        std::shared_ptr<std::promise<void>> entered;
+        std::shared_future<void> release;
+        std::shared_ptr<std::atomic<int>> finished;
+        BlockingTls() = default;
+        BlockingTls(const BlockingTls&) = delete;
+        BlockingTls& operator=(const BlockingTls&) = delete;
+        ~BlockingTls() {
+            if (entered) entered->set_value();
+            if (release.valid()) release.wait();
+            if (finished) ++*finished;
+        }
+    };
+
+    // Case A: worker thread blocked inside a user thread_local destructor.
+    {
+        auto tlsEntered = std::make_shared<std::promise<void>>();
+        std::promise<void> tlsRelease;
+        auto tlsReleaseFuture = tlsRelease.get_future().share();
+        auto tlsFinished = std::make_shared<std::atomic<int>>(0);
+
+        Lane lane(1);
+        std::promise<void> jobRan;
+        require(bool(lane.post(Priority::Default, [&](std::stop_token) {
+            thread_local BlockingTls tls;
+            tls.entered = tlsEntered;
+            tls.release = tlsReleaseFuture;
+            tls.finished = tlsFinished;
+            jobRan.set_value();
+        })), "post job installing blocking worker TLS");
+        jobRan.get_future().wait();
+
+        const auto start = std::chrono::steady_clock::now();
+        const auto status = lane.shutdown(start + 40ms);
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        require(status == ShutdownStatus::TimedOut, "shutdown must time out while worker TLS destructor blocks");
+        require(elapsed < 300ms, "shutdown exceeded deadline while worker TLS destructor blocked");
+        require(tlsEntered->get_future().wait_for(1s) == std::future_status::ready,
+                "worker did not enter TLS destructor");
+        require(tlsFinished->load() == 0, "worker TLS destructor should still be blocked");
+
+        tlsRelease.set_value();
+        require(lane.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete,
+                "shutdown must complete after worker TLS destructor finishes");
+        require(tlsFinished->load() == 1, "worker TLS destructor finished before shutdown returned Complete");
+    }
+
+    // Case B: cancel thread blocked inside a stop_callback's thread_local destructor.
+    {
+        auto tlsEntered = std::make_shared<std::promise<void>>();
+        std::promise<void> tlsRelease;
+        auto tlsReleaseFuture = tlsRelease.get_future().share();
+        auto tlsFinished = std::make_shared<std::atomic<int>>(0);
+        std::promise<void> cbRegistered;
+        std::promise<void> jobRelease;
+        auto jobReleaseFuture = jobRelease.get_future().share();
+
+        Lane lane(1);
+        require(bool(lane.post(Priority::Default, [&](std::stop_token stop) {
+            std::stop_callback cb(stop, [&] {
+                thread_local BlockingTls cancelTls;
+                cancelTls.entered = tlsEntered;
+                cancelTls.release = tlsReleaseFuture;
+                cancelTls.finished = tlsFinished;
+                // Unblock the worker job once cancelThread has invoked this stop_callback,
+                // so the worker exits cleanly while cancelThread blocks in its TLS dtor.
+                jobRelease.set_value();
+            });
+            cbRegistered.set_value();
+            jobReleaseFuture.wait();
+        })), "post job installing blocking cancel-thread TLS");
+        cbRegistered.get_future().wait();
+
+        const auto start = std::chrono::steady_clock::now();
+        const auto status = lane.shutdown(start + 40ms);
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        require(status == ShutdownStatus::TimedOut,
+                "shutdown must time out while cancelThread TLS destructor blocks");
+        require(elapsed < 300ms, "shutdown exceeded deadline while cancelThread TLS destructor blocked");
+        require(tlsEntered->get_future().wait_for(1s) == std::future_status::ready,
+                "cancelThread did not enter TLS destructor");
+        require(tlsFinished->load() == 0, "cancelThread TLS destructor should still be blocked");
+
+        tlsRelease.set_value();
+        require(lane.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete,
+                "shutdown must complete after cancelThread TLS destructor finishes");
+        require(tlsFinished->load() == 1, "cancelThread TLS destructor finished before shutdown returned Complete");
+    }
+}
+
+// ASTRA-R2-NAT-6: If creating the destructor's cleanup thread throws after timeout, ~Lane()
+// must still detach joinable handles and return within the destructor bound instead of
+// blocking in ~jthread().
+void cleanupThreadSpawnFailureDetachesWithoutBlocking() {
+    auto exited = std::make_shared<std::atomic<int>>(0);
+    auto cleanupAttempts = std::make_shared<std::atomic<int>>(0);
+    std::promise<void> entered;
+    std::promise<void> release;
+    auto releaseFuture = release.get_future().share();
+
+    const auto start = std::chrono::steady_clock::now();
+    {
+        auto lane = detail::makeLaneWithSpawner(
+            1, {}, [cleanupAttempts](std::function<void()>) {
+                ++*cleanupAttempts;
+                throw std::runtime_error("simulated cleanup thread spawn failure");
+            });
+        require(bool(lane->post(Priority::Default, [entered = &entered, releaseFuture, exited](std::stop_token) {
+            thread_local ExitProbe probe;
+            probe.exited = exited;
+            entered->set_value();
+            releaseFuture.wait();
+        })), "post blocking job for cleanup failure fallback");
+        entered.get_future().wait();
+    }
+    const auto dtorElapsed = std::chrono::steady_clock::now() - start;
+    require(cleanupAttempts->load() == 1, "cleanup thread spawner must be attempted once");
+    require(dtorElapsed < 300ms, "Lane destructor blocked after cleanup-thread spawn failure");
+    require(exited->load() == 0, "blocked worker is still running after detached fallback");
+
+    // Unblock the detached worker and wait for it to finish cleanly before process exit.
+    release.set_value();
+    const auto waitEnd = std::chrono::steady_clock::now() + 2s;
+    while (std::chrono::steady_clock::now() < waitEnd && exited->load() < 1) {
+        std::this_thread::sleep_for(5ms);
+    }
+    require(exited->load() == 1, "detached worker finished cleanly after unblock");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -443,7 +612,10 @@ int main(int argc, char** argv) {
             {"wait-stop", waitStop}, {"priority", priority}, {"reserved", reserved}, {"busy", busy}, {"ui", uiSubmit}, {"bytes", bytes}, {"lane-drop", laneDrop}, {"stop-link", stopLinkDestroyedMidStop}, {"stop-link-threads", stopLinkThreads},
             {"post-throws", postThrows}, {"throwing-receiver", throwingReceiverPost},
             {"shutdown-cancel-deadline", shutdownDeadlineWithBlockingCancel},
-            {"partial-construct", partialConstructionCleanup}};
+            {"partial-construct", partialConstructionCleanup},
+            {"final-shutdown-timeout-releases-state", finalShutdownTimeoutReleasesState},
+            {"shutdown-waits-for-tls-dtor", shutdownWaitsForThreadLocalDestructor},
+            {"cleanup-spawn-failure-fallback", cleanupThreadSpawnFailureDetachesWithoutBlocking}};
         for (const auto& [name, run] : tests) if (test == "all" || test == name) { run(); std::cout << "PASS " << name << '\n'; }
         if (test == "task-thread") {
 #ifndef NDEBUG

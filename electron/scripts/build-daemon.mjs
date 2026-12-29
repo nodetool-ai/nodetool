@@ -134,9 +134,33 @@ export function buildAndStageDaemon({
   bundleLibs = true,
   verify = false,
   skipSmoke = false,
+  realtimeSourceDir,
+  stageRealtime = false,
+  requireRealtime = false,
+  graphRunnerSourceDir,
+  graphRunnerStageDir,
+  stageGraphRunner = false,
+  requireGraphRunner = false,
   env = process.env,
   runner = runCommand,
 } = {}) {
+  const stageOptions = {
+    stageDir,
+    repoRoot,
+    env,
+    platform,
+    bundleLibs,
+    verify,
+    skipSmoke,
+    expectedArch: arch,
+    realtimeSourceDir,
+    stageRealtime,
+    requireRealtime,
+    graphRunnerSourceDir,
+    graphRunnerStageDir,
+    stageGraphRunner,
+    requireGraphRunner,
+  };
   const existingSource =
     prebuiltDir || env.NODETOOL_DAEMON_BUILD_DIR?.trim()
       ? resolveDaemonSourceDir({
@@ -152,14 +176,7 @@ export function buildAndStageDaemon({
       built: false,
       ...stageDaemon({
         sourceDir: existingSource,
-        stageDir,
-        repoRoot,
-        env,
-        platform,
-        bundleLibs,
-        verify,
-        skipSmoke,
-        expectedArch: arch,
+        ...stageOptions,
       }),
     };
   }
@@ -183,14 +200,7 @@ export function buildAndStageDaemon({
     built: true,
     ...stageDaemon({
       sourceDir: path.join(buildDir, "server"),
-      stageDir,
-      repoRoot,
-      env,
-      platform,
-      bundleLibs,
-      verify,
-      skipSmoke,
-      expectedArch: arch,
+      ...stageOptions,
     }),
   };
 }
@@ -207,6 +217,18 @@ function parseArgs(argv) {
       opts.stageDir = argv[++i];
     } else if (arg === "--arch" && i + 1 < argv.length) {
       opts.arch = argv[++i];
+    } else if (arg === "--realtime-source" && i + 1 < argv.length) {
+      opts.realtimeSourceDir = argv[++i];
+    } else if (arg === "--require-realtime") {
+      opts.requireRealtime = true;
+    } else if (arg === "--graph-runner-source" && i + 1 < argv.length) {
+      opts.graphRunnerSourceDir = argv[++i];
+    } else if (arg === "--graph-runner-out" && i + 1 < argv.length) {
+      opts.graphRunnerStageDir = argv[++i];
+    } else if (arg === "--stage-graph-runner") {
+      opts.stageGraphRunner = true;
+    } else if (arg === "--require-graph-runner") {
+      opts.requireGraphRunner = true;
     } else if (arg === "--verify") {
       opts.verify = true;
     } else if (arg === "--skip-smoke") {
@@ -217,8 +239,13 @@ function parseArgs(argv) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result = buildAndStageDaemon(parseArgs(process.argv.slice(2)));
+  const result = buildAndStageDaemon({ stageRealtime: true, ...parseArgs(process.argv.slice(2)) });
   console.log(
     `${result.built ? "Built and staged" : "Staged prebuilt"} nodetool-daemon from ${result.sourceDir} -> ${result.stageDir} (${result.staged.length} files, ${result.bundledLibs.length} bundled runtime libs)`
   );
+  if (result.graphRunner) {
+    console.log(
+      `Staged nodetool-graph-runner from ${result.graphRunner.sourceDir} -> ${result.graphRunner.stageDir} (${result.graphRunner.staged.length} files, ${result.graphRunner.bundledLibs.length} bundled runtime libs)`
+    );
+  }
 }

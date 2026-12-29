@@ -109,6 +109,65 @@ void insertLiveFileMutationMarker(sqlite3* db, const std::string& docId, const s
     }
 }
 
+struct PublishedFileBaseline {
+    std::string fileHash;
+    std::string filePath;
+};
+
+// Preserves the last successfully published file hash before a live mutation clears `file_hash`.
+// If the row is already dirty (`file_hash` empty), any previously saved baseline is kept untouched.
+void preservePublishedFileBaseline(sqlite3* db, std::string_view canonicalKind, const std::string& docId,
+                                   const Row& priorRow, const std::string& timestampIso) {
+    const std::string priorPath = savesql::textOf(priorRow, "file_path");
+    const std::string priorHash = savesql::textOf(priorRow, "file_hash");
+    if (priorPath.empty() || priorHash.empty()) return;
+    const Json payload = {{"fileHash", priorHash}, {"filePath", priorPath}};
+    Statement upsert(db, "INSERT OR REPLACE INTO document_mutations "
+                         "(id, kind, document_id, mutation_id, result_updated_at, schema_version, "
+                         "stripped_json, left_file_json, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, NULL, ?)");
+    if (!upsert.text(transport::randomHex32())
+             .text(std::string(kPublishedFileBaselineKind))
+             .text(docId)
+             .text(std::string(canonicalKind))
+             .text(timestampIso)
+             .text(payload.dump())
+             .text(timestampIso)
+             .done()) {
+        throw store::refuse(ErrorCode::Internal,
+                            std::string("failed recording published file baseline: ") + sqlite3_errmsg(db));
+    }
+}
+
+std::optional<PublishedFileBaseline> loadPublishedFileBaseline(sqlite3* db, std::string_view canonicalKind,
+                                                               const std::string& docId) {
+    Statement q(db, "SELECT stripped_json FROM document_mutations "
+                    "WHERE kind = ? AND document_id = ? AND mutation_id = ? LIMIT 1");
+    if (!q.text(std::string(kPublishedFileBaselineKind))
+             .text(docId)
+             .text(std::string(canonicalKind))
+             .row()) {
+        store::requireOk(db, q, "published file baseline lookup");
+        return std::nullopt;
+    }
+    const std::string raw = savesql::textOf(q.all(), "stripped_json");
+    const Json parsed = Json::parse(raw, nullptr, false);
+    if (!parsed.is_object()) return std::nullopt;
+    const std::string hash = store::stringOf(parsed, "fileHash");
+    if (hash.empty()) return std::nullopt;
+    return PublishedFileBaseline{hash, store::stringOf(parsed, "filePath")};
+}
+
+void clearPublishedFileBaseline(sqlite3* db, std::string_view canonicalKind, const std::string& docId) {
+    Statement del(db, "DELETE FROM document_mutations WHERE kind = ? AND document_id = ? AND mutation_id = ?");
+    if (!del.text(std::string(kPublishedFileBaselineKind))
+             .text(docId)
+             .text(std::string(canonicalKind))
+             .done()) {
+        throw store::refuse(ErrorCode::Internal,
+                            std::string("failed clearing published file baseline: ") + sqlite3_errmsg(db));
+    }
+}
+
 // CPP-72: strict JSON parser wrapper rejecting embedded NUL, invalid UTF-8, and excessive depth.
 Ordered parseOrderedStrictOrCorrupt(std::string_view text, const std::string& what) {
     std::string errMsg;
@@ -1733,6 +1792,8 @@ void persistWorkflowRow(sqlite3* db, const Row& priorRow, const std::string& use
                                       ? savejson::stringify(nextDoc["graph"], 0)
                                       : savesql::optionalText(priorRow, "graph").value_or(R"({"nodes":[],"edges":[]})");
 
+    preservePublishedFileBaseline(db, "workflow", docId, priorRow, nextUpdatedAt);
+
     Statement upd(db, "UPDATE nodetool_workflows SET name = ?, description = ?, tags = ?, settings = ?, "
                       "access = ?, graph = ?, revision = ?, updated_at = ?, last_writer_instance = ?, "
                       "file_hash = NULL, file_error = NULL WHERE id = ? AND user_id = ?");
@@ -1791,6 +1852,8 @@ void persistScriptRow(sqlite3* db, const Row& priorRow, const std::string& userI
         innerJson = savejson::stringify(nextDoc, 0);
     }
 
+    preservePublishedFileBaseline(db, "script", docId, priorRow, nextUpdatedAt);
+
     Statement upd(db, "UPDATE scripts SET name = ?, document = ?, timeline_id = ?, storyboard_id = ?, "
                       "revision = ?, updated_at = ?, file_hash = NULL, file_error = NULL WHERE id = ? AND user_id = ?");
     upd.text(name).text(innerJson);
@@ -1829,6 +1892,8 @@ void persistStoryboardRow(sqlite3* db, const Row& priorRow, const std::string& u
     } else {
         innerJson = savejson::stringify(nextDoc, 0);
     }
+
+    preservePublishedFileBaseline(db, "storyboard", docId, priorRow, nextUpdatedAt);
 
     Statement upd(db, "UPDATE storyboards SET name = ?, document = ?, timeline_id = ?, "
                       "revision = ?, updated_at = ?, file_hash = NULL, file_error = NULL WHERE id = ? AND user_id = ?");
@@ -1940,6 +2005,8 @@ void persistTimelineRow(sqlite3* db, const Row& priorRow, const std::string& use
         innerJson = savejson::stringify(clean, 0);
     }
 
+    preservePublishedFileBaseline(db, "timeline", docId, priorRow, nextUpdatedAt);
+
     Statement upd(db, "UPDATE timeline_sequences SET name = ?, fps = ?, width = ?, height = ?, duration_ms = ?, "
                       "document = ?, revision = ?, updated_at = ?, last_writer_instance = ?, "
                       "file_hash = NULL, file_error = NULL WHERE id = ? AND user_id = ?");
@@ -2033,6 +2100,8 @@ void persistImageDocumentRow(sqlite3* db, const fs::path& database, const Row& p
             bgColor = bIt->get<std::string>();
         }
     }
+
+    preservePublishedFileBaseline(db, "image_document", docId, priorRow, nextUpdatedAt);
 
     Statement upd(db, "UPDATE image_documents SET width = ?, height = ?, background_color = ?, document = ?, "
                       "revision = ?, updated_at = ?, file_hash = NULL, file_error = NULL WHERE id = ? AND user_id = ?");
@@ -2287,6 +2356,7 @@ void persistColumnDocumentRow(sqlite3* db, const fs::path& database, const Loade
             if (it->is_null()) description = std::nullopt;
             else if (it->is_string()) description = it->get<std::string>();
         }
+        preservePublishedFileBaseline(db, "application", loaded.id, loaded.row, nextUpdatedAt);
         Statement upd(db, "UPDATE applications SET name = ?, description = ?, document = ?, revision = ?, "
                           "updated_at = ?, file_hash = NULL, file_error = NULL WHERE id = ? AND user_id = ?");
         upd.text(name);
@@ -2306,6 +2376,7 @@ void persistColumnDocumentRow(sqlite3* db, const fs::path& database, const Loade
         const std::string name = (parsed.contains("name") && parsed["name"].is_string())
                                      ? parsed["name"].get<std::string>()
                                      : savesql::textOf(loaded.row, "name");
+        preservePublishedFileBaseline(db, "jsscript", loaded.id, loaded.row, nextUpdatedAt);
         Statement upd(db, "UPDATE js_scripts SET name = ?, document = ?, revision = ?, "
                           "updated_at = ?, file_hash = NULL, file_error = NULL WHERE id = ? AND user_id = ?");
         if (!upd.text(name).text(nextDocJson).integer(nextRev).text(nextUpdatedAt).text(loaded.id).text(userId).done()) {
@@ -2314,6 +2385,7 @@ void persistColumnDocumentRow(sqlite3* db, const fs::path& database, const Loade
         syncDocumentAssetRefs(db, loaded.kind, loaded.id, nextDocJson, nextUpdatedAt);
         return;
     }
+    preservePublishedFileBaseline(db, loaded.kind, loaded.id, loaded.row, nextUpdatedAt);
     std::string sql = "UPDATE " + loaded.table + " SET document = ?, revision = ?, updated_at = ?, file_hash = NULL, file_error = NULL";
     sql += " WHERE id = ? AND user_id = ?";
 
@@ -3958,15 +4030,28 @@ RowWriteOutcome handleCheckpoint(sqlite3* db, const fs::path& database, const De
                 const std::string fileText = serializeProjectJsonFile(kind, loaded.row);
                 const std::string hash = wire::sha256Hex(fileText);
                 const std::string currentHash = savesql::textOf(loaded.row, "file_hash");
+                std::optional<std::string> baselineHash;
+                if (!currentHash.empty()) {
+                    baselineHash = currentHash;
+                } else if (const auto savedBaseline = loadPublishedFileBaseline(db, kind, loaded.id)) {
+                    baselineHash = savedBaseline->fileHash;
+                }
                 std::optional<std::string> diskHash;
                 if (const auto diskBytes = readFileInFolder(folder->folder, filePath)) {
                     diskHash = wire::sha256Hex(*diskBytes);
                 }
-                // CPP-57: verify actual disk content before skipping or overwriting a clean checkpoint file.
-                if (!currentHash.empty() && diskHash && *diskHash != currentHash) {
-                    throw store::refuse(ErrorCode::FileChanged,
-                                        "project file changed externally at " + filePath,
-                                        {{"path", filePath}, {"actualHash", *diskHash}});
+                // Verify actual disk content against the last published baseline (clean or dirty).
+                if (diskHash) {
+                    if (!baselineHash) {
+                        throw store::refuse(ErrorCode::FileChanged,
+                                            "project file exists without a published baseline at " + filePath,
+                                            {{"path", filePath}, {"actualHash", *diskHash}});
+                    }
+                    if (*diskHash != *baselineHash) {
+                        throw store::refuse(ErrorCode::FileChanged,
+                                            "project file changed externally at " + filePath,
+                                            {{"path", filePath}, {"actualHash", *diskHash}});
+                    }
                 }
                 const bool renamed = (newFilePath != filePath);
                 if (renamed || currentHash.empty() || currentHash != hash || !diskHash || *diskHash != hash) {
@@ -3977,14 +4062,14 @@ RowWriteOutcome handleCheckpoint(sqlite3* db, const fs::path& database, const De
                     fop.path = newTarget;
                     fop.staged = wire::pathUtf8(staged.path);
                     fop.checkExpectHash = true;
-                    fop.expectHash = renamed ? std::nullopt : diskHash;
+                    fop.expectHash = renamed ? std::nullopt : (diskHash ? baselineHash : std::nullopt);
                     fops.push_back(std::move(fop));
                     if (renamed && diskHash) {
                         filebatch::FileOp rmOp;
                         rmOp.kind = filebatch::FileOp::Kind::Remove;
                         rmOp.path = target;
                         rmOp.checkExpectHash = true;
-                        rmOp.expectHash = diskHash;
+                        rmOp.expectHash = baselineHash;
                         fops.push_back(std::move(rmOp));
                     }
                     const std::string mutId = transport::randomHex32();
@@ -4003,6 +4088,7 @@ RowWriteOutcome handleCheckpoint(sqlite3* db, const fs::path& database, const De
                 if (!updHash.text(newFilePath).text(hash).text(loaded.id).text(request.userId).done()) {
                     throw store::refuse(ErrorCode::Internal, std::string("failed updating file_hash: ") + sqlite3_errmsg(db));
                 }
+                clearPublishedFileBaseline(db, kind, loaded.id);
                 committedFileHash = hash;
                 flushedJsonFile = true;
             }
@@ -4018,9 +4104,28 @@ RowWriteOutcome handleCheckpoint(sqlite3* db, const fs::path& database, const De
                 if (!store::insideFolder(folder->folder, target)) {
                     throw store::refuse(ErrorCode::Validation, "file_path escapes project folder");
                 }
+                const std::string currentHash = savesql::textOf(loaded.row, "file_hash");
+                std::optional<std::string> baselineHash;
+                if (!currentHash.empty()) {
+                    baselineHash = currentHash;
+                } else if (const auto savedBaseline = loadPublishedFileBaseline(db, "image_document", loaded.id)) {
+                    baselineHash = savedBaseline->fileHash;
+                }
                 std::optional<std::string> diskHash;
                 if (const auto diskBytes = readFileInFolder(folder->folder, filePath)) {
                     diskHash = wire::sha256Hex(*diskBytes);
+                }
+                if (diskHash) {
+                    if (!baselineHash) {
+                        throw store::refuse(ErrorCode::FileChanged,
+                                            "sketch file exists without a published baseline at " + filePath,
+                                            {{"path", filePath}, {"actualHash", *diskHash}});
+                    }
+                    if (*diskHash != *baselineHash) {
+                        throw store::refuse(ErrorCode::FileChanged,
+                                            "sketch file changed externally at " + filePath,
+                                            {{"path", filePath}, {"actualHash", *diskHash}});
+                    }
                 }
                 TempStagedFile staged = stageBytesInFolder(folder->folder, request.binaryPayload);
                 filebatch::FileOp fop;
@@ -4028,7 +4133,7 @@ RowWriteOutcome handleCheckpoint(sqlite3* db, const fs::path& database, const De
                 fop.path = target;
                 fop.staged = wire::pathUtf8(staged.path);
                 fop.checkExpectHash = true;
-                fop.expectHash = diskHash;
+                fop.expectHash = diskHash ? baselineHash : std::nullopt;
                 const std::string mutId = transport::randomHex32();
                 auto prepared = filebatch::PreparedBatch::prepare(
                     db, database, std::string(filebatch::kLiveFileMutationKind), loaded.id, mutId, {fop}, roots,
@@ -4044,6 +4149,7 @@ RowWriteOutcome handleCheckpoint(sqlite3* db, const fs::path& database, const De
                 if (!updHash.text(computedHash).text(loaded.id).text(request.userId).done()) {
                     throw store::refuse(ErrorCode::Internal, std::string("failed updating image_document file_hash: ") + sqlite3_errmsg(db));
                 }
+                clearPublishedFileBaseline(db, "image_document", loaded.id);
                 committedFileHash = computedHash;
             }
         }
@@ -4328,9 +4434,22 @@ std::optional<std::string> flushDirtyJsonRow(sqlite3* db, const fs::path& databa
             return "renamed file_path escapes project folder for " + std::string(canonicalKind) + " " + id;
         }
 
+        const auto savedBaseline = loadPublishedFileBaseline(db, canonicalKind, id);
+        std::optional<std::string> baselineHash;
+        if (savedBaseline && !savedBaseline->fileHash.empty()) {
+            baselineHash = savedBaseline->fileHash;
+        }
         std::optional<std::string> diskHash;
         if (const auto diskBytes = readFileInFolder(folder->folder, filePath)) {
             diskHash = wire::sha256Hex(*diskBytes);
+        }
+        if (diskHash) {
+            if (!baselineHash) {
+                return "project file exists without a published baseline at " + filePath;
+            }
+            if (*diskHash != *baselineHash) {
+                return "project file changed externally at " + filePath;
+            }
         }
 
         const std::string fileText = serializeProjectJsonFile(canonicalKind, row);
@@ -4343,16 +4462,16 @@ std::optional<std::string> flushDirtyJsonRow(sqlite3* db, const fs::path& databa
         fop.kind = filebatch::FileOp::Kind::Publish;
         fop.path = newTarget;
         fop.staged = wire::pathUtf8(staged.path);
-        // CPP-57: guard against concurrent external edits between read and FolderLock acquisition.
+        // Guard against external edits using the last published baseline hash (not the newly read disk hash).
         fop.checkExpectHash = true;
-        fop.expectHash = renamed ? std::nullopt : diskHash;
+        fop.expectHash = renamed ? std::nullopt : (diskHash ? baselineHash : std::nullopt);
         fops.push_back(std::move(fop));
         if (renamed && diskHash) {
             filebatch::FileOp rmOp;
             rmOp.kind = filebatch::FileOp::Kind::Remove;
             rmOp.path = target;
             rmOp.checkExpectHash = true;
-            rmOp.expectHash = diskHash;
+            rmOp.expectHash = baselineHash;
             fops.push_back(std::move(rmOp));
         }
 
@@ -4379,6 +4498,7 @@ std::optional<std::string> flushDirtyJsonRow(sqlite3* db, const fs::path& databa
             rollbackFilesSafely();
             return std::string("failed updating file_hash: ") + sqlite3_errmsg(db);
         }
+        clearPublishedFileBaseline(db, canonicalKind, id);
 
         preparedFiles->beforeCommit();
         if (!tx.commit()) {

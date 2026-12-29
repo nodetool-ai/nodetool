@@ -275,6 +275,168 @@ private:
     bool prepared_ = false;
 };
 
+struct JuceClipEnvelope {
+    double startMs = 0.0;
+    double durationMs = 0.0;
+    double clipGain = 1.0;
+    audio::ResolvedFades fades;
+};
+
+struct JuceLaneSpec {
+    std::vector<jucebridge::Note> notes;
+    std::vector<JuceClipEnvelope> envelopes;
+    double endMs = 0.0;
+};
+
+// Applies per-clip gain and fade envelopes to JUCE instruments. Non-overlapping
+// clips share one JuceInstrument lane; overlapping clips with independent
+// envelopes run on separate lanes, rendered into preallocated scratch storage
+// and scaled before summing.
+//
+// Ownership: owned by MixPlan's TrackPlan::processors vector (shared_ptr).
+// Each lane uniquely owns its JuceInstrument.
+// Thread affinity: constructed, prepared, and destroyed on the control/retirement
+// thread; process() and reset() run on the audio render thread with zero locks
+// and zero allocations. enqueueParameter() forwards GUI parameter updates to
+// every lane's lock-free SPSC queue via InstrumentParameterLink.
+class JuceClipEnvelopeProcessor final : public audio::BlockProcessor, public ParameterSink {
+public:
+    JuceClipEnvelopeProcessor(const QJsonObject& instrumentDoc,
+                              std::vector<JuceLaneSpec> laneSpecs,
+                              std::shared_ptr<InstrumentParameterLink> link)
+        : link_(std::move(link)) {
+        id = "instrument";
+        lanes_.reserve(laneSpecs.size());
+        for (auto& spec : laneSpecs) {
+            Lane lane;
+            lane.instrument = std::make_unique<jucebridge::JuceInstrument>(
+                instrumentDoc, std::move(spec.notes));
+            lane.envelopes = std::move(spec.envelopes);
+            lanes_.push_back(std::move(lane));
+        }
+    }
+
+    ~JuceClipEnvelopeProcessor() override {
+        if (link_) { link_->retract(*this); }
+    }
+
+    JuceClipEnvelopeProcessor(const JuceClipEnvelopeProcessor&) = delete;
+    JuceClipEnvelopeProcessor& operator=(const JuceClipEnvelopeProcessor&) = delete;
+
+    void prepare(double rate) override {
+        for (auto& lane : lanes_) {
+            lane.instrument->prepare(rate);
+        }
+        if (link_) { link_->publish(*this); }
+    }
+
+    void reset() noexcept override {
+        audio::BlockProcessor::reset();
+        for (auto& lane : lanes_) {
+            lane.instrument->reset();
+        }
+    }
+
+    bool hasPendingOutput(int n) const noexcept override {
+        for (const auto& lane : lanes_) {
+            if (lane.instrument->hasPendingOutput(n)) { return true; }
+        }
+        return false;
+    }
+
+    int latencySamples() const noexcept override {
+        int maxLatency = 0;
+        for (const auto& lane : lanes_) {
+            maxLatency = std::max(maxLatency, lane.instrument->latencySamples());
+        }
+        return maxLatency;
+    }
+
+    bool setParameter(std::string_view name, double value) noexcept override {
+        bool ok = false;
+        for (auto& lane : lanes_) {
+            ok = lane.instrument->setParameter(name, value) || ok;
+        }
+        return ok;
+    }
+
+    bool setAutomatedParameter(std::string_view name, double value) noexcept override {
+        bool ok = false;
+        for (auto& lane : lanes_) {
+            ok = lane.instrument->setAutomatedParameter(name, value) || ok;
+        }
+        return ok;
+    }
+
+    bool enqueueParameter(int index, float normalized) noexcept override {
+        bool ok = !lanes_.empty();
+        for (auto& lane : lanes_) {
+            ok = lane.instrument->enqueueParameter(index, normalized) && ok;
+        }
+        return ok;
+    }
+
+    void process(std::span<float> stereo, const audio::BlockContext& context) noexcept override {
+        if (stereo.size() % 2 != 0 || !std::isfinite(context.timelineMs) ||
+            !std::isfinite(context.msPerFrame) || context.msPerFrame <= 0.0) {
+            return;
+        }
+        const std::size_t totalFrames = stereo.size() / 2;
+        for (std::size_t offset = 0; offset < totalFrames;) {
+            const std::size_t frames = std::min<std::size_t>(audio::kMixBlockFrames, totalFrames - offset);
+            const std::size_t samples = frames * 2;
+            auto chunkCtx = context;
+            chunkCtx.timelineMs = context.timelineMs + static_cast<double>(offset) * context.msPerFrame;
+            chunkCtx.quantumOffset = context.quantumOffset + static_cast<int>(offset);
+            auto scratch = std::span<float>(scratch_.data(), samples);
+            for (auto& lane : lanes_) {
+                std::fill(scratch.begin(), scratch.end(), 0.0f);
+                lane.instrument->process(scratch, chunkCtx);
+                const int laneLatency = std::max(0, lane.instrument->latencySamples());
+                for (std::size_t f = 0; f < frames; ++f) {
+                    const double t = chunkCtx.timelineMs +
+                        (static_cast<double>(f) - static_cast<double>(laneLatency)) * context.msPerFrame;
+                    const float gain = static_cast<float>(envelopeGainAt(lane.envelopes, t));
+                    const std::size_t dstIdx = (offset + f) * 2;
+                    stereo[dstIdx] += scratch[f * 2] * gain;
+                    stereo[dstIdx + 1] += scratch[f * 2 + 1] * gain;
+                }
+            }
+            offset += frames;
+        }
+    }
+
+private:
+    struct Lane {
+        std::unique_ptr<jucebridge::JuceInstrument> instrument;
+        std::vector<JuceClipEnvelope> envelopes;
+    };
+
+    static double envelopeGainAt(const std::vector<JuceClipEnvelope>& envelopes, double t) noexcept {
+        if (envelopes.empty()) { return 1.0; }
+        const JuceClipEnvelope* preceding = nullptr;
+        for (const auto& env : envelopes) {
+            const double endMs = env.startMs + env.durationMs;
+            if (t >= env.startMs && t < endMs) {
+                return env.clipGain * audio::clipFadeGain(env.fades, env.durationMs, t - env.startMs);
+            }
+            if (endMs <= t) {
+                preceding = &env;
+            } else {
+                break;
+            }
+        }
+        if (preceding) {
+            return preceding->fades.fadeOutMs > 0.0 ? 0.0 : preceding->clipGain;
+        }
+        return 1.0;
+    }
+
+    std::shared_ptr<InstrumentParameterLink> link_;
+    std::vector<Lane> lanes_;
+    std::array<float, static_cast<std::size_t>(audio::kMixBlockFrames) * 2> scratch_{};
+};
+
 void runSubtractiveInstrumentsStage(const Timeline& timeline, audio::MixPlan& plan) {
     const bool soloed = std::any_of(timeline.tracks.begin(), timeline.tracks.end(), [](const Track& track) {
         return (track.type == TrackType::Midi || track.type == TrackType::Audio) && track.solo;
@@ -306,18 +468,63 @@ void runSubtractiveInstrumentsStage(const Timeline& timeline, audio::MixPlan& pl
         } else if (type == u"sampler" && nt::audio::nodejson::samplerHasZones(track.node.get())) {
             processor = std::make_shared<MultisampleSamplerProcessor>(timeline, track);
         } else if (type == u"juce") {
-            std::vector<jucebridge::Note> notes;
-            const double bpm = nt::doc::tempoBpm(timeline.document());
+            const double documentBpm = nt::doc::tempoBpm(timeline.document());
+            const double bpm = std::isfinite(documentBpm) && documentBpm > 0.0 ? documentBpm : 120.0;
+            const double maxGainDb = 20.0 * std::log10(static_cast<double>(std::numeric_limits<float>::max()) / 4.0);
+            struct ClipPart {
+                JuceClipEnvelope env;
+                std::vector<jucebridge::Note> notes;
+            };
+            std::vector<ClipPart> parts;
             for (const auto& clip : timeline.clips) {
-                if (clip.trackId != track.id || clip.mediaType != MediaType::Midi || clip.muted || clip.hidden || clip.durationMs <= 0) { continue; }
-                for (const auto& note : audio::vst::extractMidiNoteEvents(clip.node.get(), bpm, 48000, clip.inPointMs, clip.durationMs, &timeline.document())) {
-                    notes.push_back({clip.startMs + static_cast<double>(note.startFrame) / 48.0,
-                                     clip.startMs + static_cast<double>(note.gateOffFrame) / 48.0, note.pitch, note.velocity});
+                if (clip.trackId != track.id || clip.mediaType != MediaType::Midi ||
+                    clip.muted || clip.hidden || clip.durationMs <= 0.0) {
+                    continue;
                 }
+                std::vector<jucebridge::Note> clipNotes;
+                for (const auto& note : audio::vst::extractMidiNoteEvents(
+                         clip.node.get(), bpm, 48000, clip.inPointMs, clip.durationMs, &timeline.document())) {
+                    clipNotes.push_back({clip.startMs + static_cast<double>(note.startFrame) / 48.0,
+                                         clip.startMs + static_cast<double>(note.gateOffFrame) / 48.0,
+                                         note.pitch, note.velocity});
+                }
+                if (clipNotes.empty()) { continue; }
+                JuceClipEnvelope env;
+                env.startMs = clip.startMs;
+                env.durationMs = clip.durationMs;
+                env.clipGain = clip.volumeDb != 0.0
+                    ? std::pow(10.0, std::clamp(clip.volumeDb, -6000.0, maxGainDb) / 20.0)
+                    : 1.0;
+                env.fades = audio::resolveClipFades(
+                    clip.fadeInMs, clip.fadeOutMs,
+                    audio::parseFadeShape(clip.fadeInShape), audio::parseFadeShape(clip.fadeOutShape),
+                    clip.durationMs);
+                parts.push_back({env, std::move(clipNotes)});
             }
-            if (notes.empty()) { continue; }
+            if (parts.empty()) { continue; }
+            std::stable_sort(parts.begin(), parts.end(), [](const ClipPart& a, const ClipPart& b) {
+                return a.env.startMs < b.env.startMs;
+            });
+            std::vector<JuceLaneSpec> lanes;
+            for (auto& part : parts) {
+                JuceLaneSpec* target = nullptr;
+                for (auto& lane : lanes) {
+                    if (lane.endMs <= part.env.startMs) {
+                        target = &lane;
+                        break;
+                    }
+                }
+                if (!target) {
+                    lanes.emplace_back();
+                    target = &lanes.back();
+                }
+                target->endMs = part.env.startMs + part.env.durationMs;
+                target->envelopes.push_back(part.env);
+                target->notes.insert(target->notes.end(), part.notes.begin(), part.notes.end());
+            }
             // Shared because MixPlan renderer leases retain processors during retirement.
-            processor = std::make_shared<jucebridge::JuceInstrument>(instrument, std::move(notes), track.instrumentLink);
+            processor = std::make_shared<JuceClipEnvelopeProcessor>(
+                instrument, std::move(lanes), track.instrumentLink);
         } else if (type == u"modal") {
             processor = std::make_shared<ModalSynthProcessor>(timeline, track);
         } else {

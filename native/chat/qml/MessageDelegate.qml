@@ -44,8 +44,9 @@ ColumnLayout {
         if (!promptField) { return; }
         const edited = promptField.text.trim()
         if (!edited || !root.canResend) { return; }
-        root.editingPrompt = false
-        root.session.resendFrom(root.messageId, edited)
+        if (root.session.resendFrom(root.messageId, edited) !== false) {
+            root.editingPrompt = false
+        }
     }
     onMessageIdChanged: editingPrompt = false
     // A reused delegate starts its new message at the first section.

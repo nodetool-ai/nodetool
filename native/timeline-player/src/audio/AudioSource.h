@@ -63,7 +63,8 @@ private:
     std::int64_t m_position = 0;       // output frame of m_pending[m_pendingRead]
     std::vector<float> m_pending;      // decoded stereo frames not read yet
     std::size_t m_pendingRead = 0;     // in frames
-    std::int64_t m_skip = 0;           // frames to drop after a seek
+    std::int64_t m_skip = 0;           // frames to drop after a seek or backward discontinuity
+    std::int64_t m_leadingSilenceFrames = 0;  // zero frames to emit before m_pending
     bool m_eof = false;
     std::int64_t m_decodeErrors = 0;
 };

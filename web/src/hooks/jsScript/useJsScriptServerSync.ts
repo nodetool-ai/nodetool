@@ -35,6 +35,8 @@ import {
 } from "../../stores/extraDocumentLiveSession";
 import type { DocumentsLiveTrpcClient } from "../../stores/workflowLiveSession";
 import { useNotificationStore } from "../../stores/NotificationStore";
+import { useDocumentDraftStore } from "../../stores/DocumentDraftStore";
+import { creationProjectId, tabId } from "../../stores/WorkspaceTabsStore";
 
 function getDocumentsLiveClient(): DocumentsLiveTrpcClient | undefined {
   return (
@@ -42,19 +44,37 @@ function getDocumentsLiveClient(): DocumentsLiveTrpcClient | undefined {
   ).documents?.live;
 }
 
+type InitErrorListener = (
+  error: unknown,
+  buffered: readonly BufferedExtraAction[]
+) => void;
+
 const retainedJsScriptLiveSessions = new Map<
   string,
-  { session: ExtraDocumentLiveSession<JsScriptLiveDocument>; refs: number }
+  {
+    session: ExtraDocumentLiveSession<JsScriptLiveDocument>;
+    refs: number;
+    initErrorListeners: Set<InitErrorListener>;
+  }
 >();
 
-function retainJsScriptLiveSession(scriptId: string): () => void {
+function retainJsScriptLiveSession(
+  scriptId: string,
+  onInitFailure?: InitErrorListener
+): () => void {
   const existing = retainedJsScriptLiveSessions.get(scriptId);
   if (existing && !existing.session.isDisposed()) {
     existing.refs += 1;
+    if (onInitFailure) {
+      existing.initErrorListeners.add(onInitFailure);
+    }
     let released = false;
     return () => {
       if (released) return;
       released = true;
+      if (onInitFailure) {
+        existing.initErrorListeners.delete(onInitFailure);
+      }
       releaseJsScriptLiveSession(scriptId, existing.session);
     };
   }
@@ -62,6 +82,10 @@ function retainJsScriptLiveSession(scriptId: string): () => void {
   const initialEntry = useJsScriptStore.getState().scripts[scriptId];
   if (!liveClient || !initialEntry) {
     return () => {};
+  }
+  const initErrorListeners = new Set<InitErrorListener>();
+  if (onInitFailure) {
+    initErrorListeners.add(onInitFailure);
   }
   const session = createExtraDocumentLiveSession<JsScriptLiveDocument>({
     kind: "jsscript",
@@ -90,9 +114,48 @@ function retainJsScriptLiveSession(scriptId: string): () => void {
         replaceExisting: true,
         content: notice.message
       });
+      const recoverable = notice.recoverableCode;
+      if (recoverable) {
+        const jsTabId = tabId("jsscript", scriptId);
+        useJsScriptStore.getState().setSaveStatus(scriptId, "unsaved");
+        useDocumentDraftStore.getState().setDirty(jsTabId, true);
+        useConflictStore.getState().addConflicts(
+          `jsscript:${scriptId}`,
+          [
+            {
+              unit: {
+                kind: "field",
+                id: "code",
+                label: "Local code edits (init conflict)"
+              },
+              external: recoverable.localCode,
+              reason: "edited"
+            }
+          ],
+          {
+            onAccept: () => {
+              recoverable.restoreLocal();
+              const nextDoc = session.getOptimisticDoc();
+              if (nextDoc) {
+                useJsScriptStore
+                  .getState()
+                  .applyLiveSnapshot(scriptId, nextDoc);
+              }
+              useDocumentDraftStore.getState().setDirty(jsTabId, false);
+            },
+            onDiscard: () => {
+              recoverable.keepRemote();
+              useJsScriptStore.getState().setSaveStatus(scriptId, "saved");
+              useDocumentDraftStore.getState().setDirty(jsTabId, false);
+            }
+          }
+        );
+      }
     },
-    onInitError: (_error, buffered: readonly BufferedExtraAction[]) => {
+    onInitError: (error, buffered: readonly BufferedExtraAction[]) => {
       const entry = retainedJsScriptLiveSessions.get(scriptId);
+      const listeners =
+        entry?.session === session ? [...entry.initErrorListeners] : [...initErrorListeners];
       if (entry?.session === session) {
         retainedJsScriptLiveSessions.delete(scriptId);
       }
@@ -102,14 +165,24 @@ function retainJsScriptLiveSession(scriptId: string): () => void {
       if (buffered.length > 0) {
         useJsScriptStore.getState().setSaveStatus(scriptId, "unsaved");
       }
+      for (const listener of listeners) {
+        listener(error, buffered);
+      }
     }
   });
-  retainedJsScriptLiveSessions.set(scriptId, { session, refs: 1 });
+  retainedJsScriptLiveSessions.set(scriptId, {
+    session,
+    refs: 1,
+    initErrorListeners
+  });
   useJsScriptStore.getState().attachLiveSession(scriptId, session);
   let released = false;
   return () => {
     if (released) return;
     released = true;
+    if (onInitFailure) {
+      initErrorListeners.delete(onInitFailure);
+    }
     releaseJsScriptLiveSession(scriptId, session);
   };
 }
@@ -158,7 +231,6 @@ import {
   registerJsScriptSaver,
   type JsScriptSaveResult
 } from "./jsScriptSaveRegistry";
-import { creationProjectId } from "../../stores/WorkspaceTabsStore";
 
 const DEFAULT_NAME = "Untitled JS script";
 
@@ -213,6 +285,7 @@ export const useJsScriptServerSync = (
 
   useEffect(() => {
     let disposed = false;
+    let syncGeneration = 0;
     const store = useJsScriptStore;
     setLoadState("loading");
     const pendingNotices: Array<{ updatedAt: string | null; ops?: DocumentOp[] }> = [];
@@ -282,15 +355,39 @@ export const useJsScriptServerSync = (
       if (!getDocumentsLiveClient()) return;
       if (!store.getState().serverRevisions[scriptId]) return;
       if (!store.getState().scripts[scriptId]) return;
-      releaseLiveSession = retainJsScriptLiveSession(scriptId);
-      syncedRef.current = store.getState().scripts[scriptId] ?? null;
+      const acknowledgedBaseline = syncedRef.current;
+      releaseLiveSession = retainJsScriptLiveSession(
+        scriptId,
+        (_error, buffered) => {
+          if (disposed) return;
+          releaseLiveSession = null;
+          // Restore the acknowledged baseline so buffered local edits remain
+          // classified as dirty and are scheduled for fallback persistence.
+          if (acknowledgedBaseline && syncedRef.current !== acknowledgedBaseline) {
+            syncedRef.current = acknowledgedBaseline;
+          }
+          const currentEntry = store.getState().scripts[scriptId] ?? null;
+          if (buffered.length > 0 || currentEntry !== syncedRef.current) {
+            store.getState().setSaveStatus(scriptId, "unsaved");
+            controller.markDirty();
+          }
+        }
+      );
     };
     const flushNow = async (): Promise<JsScriptSaveResult> => {
       await loadPromiseRef.current;
       const live = store.getState().liveSessions[scriptId];
       if (live && !live.isDisposed()) {
-        await live.flush();
-        return { ok: true, updatedAt: currentRevision() };
+        try {
+          await live.flush();
+          if (!live.isDisposed() && live.getInitError() === null) {
+            return { ok: true, updatedAt: currentRevision() };
+          }
+        } catch (error) {
+          if (!live.isDisposed() && live.getInitError() === null) {
+            return { ok: false, error: getErrorMessage(error) };
+          }
+        }
       }
       return controller.flush();
     };
@@ -298,7 +395,9 @@ export const useJsScriptServerSync = (
     const unsubscribe = store.subscribe((state, prev) => {
       if (state.scripts[scriptId] === prev.scripts[scriptId]) return;
       if (hasActiveJsScriptLiveSession(scriptId)) {
-        syncedRef.current = state.scripts[scriptId] ?? null;
+        // Keep `syncedRef.current` at the last acknowledged server baseline so
+        // optimistic edits during live initialization are never misclassified
+        // as synchronized if live initialization fails.
         return;
       }
       if (state.scripts[scriptId] === syncedRef.current) return;
@@ -318,8 +417,13 @@ export const useJsScriptServerSync = (
     const mergeExternal = async (
       notice: { ops?: DocumentOp[]; updatedAt?: string | null },
       prefetched?: JsScriptResponse,
-      allowDisposed = false
+      allowDisposed = false,
+      expectedGeneration?: number
     ): Promise<void> => {
+      const generation =
+        expectedGeneration !== undefined
+          ? expectedGeneration
+          : ++syncGeneration;
       let res: JsScriptResponse;
       if (prefetched) {
         res = prefetched;
@@ -327,11 +431,16 @@ export const useJsScriptServerSync = (
         try {
           res = await trpcClient.jsScripts.get.query({ id: scriptId });
         } catch (error) {
+          if ((disposed && !allowDisposed) || generation !== syncGeneration) {
+            return;
+          }
           console.error("Failed to fetch JS script for merge", error);
           return;
         }
       }
-      if (disposed && !allowDisposed) return;
+      if ((disposed && !allowDisposed) || generation !== syncGeneration) {
+        return;
+      }
       const base = syncedRef.current;
       const draft = store.getState().scripts[scriptId];
       if (!base || !draft || base === draft) return;
@@ -463,6 +572,35 @@ export const useJsScriptServerSync = (
       }
     };
 
+    const reloadExternal = async (): Promise<void> => {
+      const generation = ++syncGeneration;
+      const capturedSynced = syncedRef.current;
+      const capturedRevision = revisionRef.current;
+      let res: JsScriptResponse;
+      try {
+        res = await trpcClient.jsScripts.get.query({ id: scriptId });
+      } catch (error) {
+        if (disposed || generation !== syncGeneration) return;
+        console.error("Failed to reload JS script", error);
+        store.getState().setSaveStatus(scriptId, "error");
+        return;
+      }
+      if (disposed || generation !== syncGeneration) return;
+      if (hasActiveJsScriptLiveSession(scriptId)) return;
+      const currentEntry = store.getState().scripts[scriptId] ?? null;
+      if (currentEntry !== syncedRef.current) {
+        await mergeExternal({ updatedAt: res.updatedAt }, res, false, generation);
+        return;
+      }
+      if (
+        syncedRef.current !== capturedSynced ||
+        revisionRef.current !== capturedRevision
+      ) {
+        return;
+      }
+      applyResponse(res, "reloaded");
+    };
+
     const unwatch = registerDocumentSync("jsscript", scriptId, {
       localRevision: () => revisionRef.current,
       isDirty: () =>
@@ -474,7 +612,7 @@ export const useJsScriptServerSync = (
           void live.reconcile();
           return;
         }
-        void load("reloaded");
+        void reloadExternal();
       },
       merge: (notice) => {
         const live = store.getState().liveSessions[scriptId];
@@ -507,6 +645,7 @@ export const useJsScriptServerSync = (
           document: entry.document
         });
         revisionRef.current = updated.updatedAt;
+        syncGeneration += 1;
         store.getState().setServerRevision(scriptId, updated.updatedAt);
         void utilsRef.current.jsScripts.list.invalidate();
         const notices = pendingNotices.splice(0, pendingNotices.length);
@@ -521,8 +660,11 @@ export const useJsScriptServerSync = (
         return { updatedAt: updated.updatedAt };
       },
       recoverCasConflict: async () => {
+        const generation = ++syncGeneration;
         const res = await trpcClient.jsScripts.get.query({ id: scriptId });
-        await mergeExternal({ updatedAt: res.updatedAt }, res, true);
+        if (generation !== syncGeneration) return;
+        await mergeExternal({ updatedAt: res.updatedAt }, res, true, generation);
+        if (generation !== syncGeneration) return;
         if (!adapterStillDirty()) {
           store.getState().setSaveStatus(scriptId, "reloaded");
         }

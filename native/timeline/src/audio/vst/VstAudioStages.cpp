@@ -16,17 +16,72 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <string_view>
 #include <unordered_map>
 
 namespace nt::audio::vst {
 namespace {
 
 constexpr double kMidiPpq = 960.0;
-constexpr int kLiveBlockTimeoutMs = 25;
+constexpr int kOfflineBlockTimeoutMs = 5000;
+
+void formatOfflineError(OfflineRenderStatus* status, std::string_view prefix,
+                        double blockStartMs, std::string_view reason) noexcept {
+    if (!status) return;
+    std::array<char, 384> buf{};
+    std::size_t pos = 0;
+    const auto append = [&](std::string_view s) noexcept {
+        const std::size_t avail = buf.size() - 1 - pos;
+        const std::size_t n = std::min(s.size(), avail);
+        std::copy(s.begin(), s.begin() + static_cast<std::ptrdiff_t>(n),
+                  buf.begin() + static_cast<std::ptrdiff_t>(pos));
+        pos += n;
+    };
+    append(prefix);
+    append(" at ");
+    const std::int64_t msInt = std::isfinite(blockStartMs) ? static_cast<std::int64_t>(std::llround(blockStartMs)) : 0;
+    if (auto [ptr, ec] = std::to_chars(buf.data() + pos, buf.data() + buf.size() - 1, msInt);
+        ec == std::errc{}) {
+        pos = static_cast<std::size_t>(ptr - buf.data());
+    }
+    append(" ms: ");
+    append(reason);
+    status->fail(std::string_view(buf.data(), pos));
+}
+
+bool isNoteOffEvent(const vsthost::ShmMidiEvent& e) noexcept {
+    return (e.status & 0xF0u) == 0x80u || ((e.status & 0xF0u) == 0x90u && e.data2 == 0);
+}
+
+bool isNoteOnEvent(const vsthost::ShmMidiEvent& e) noexcept {
+    return (e.status & 0xF0u) == 0x90u && e.data2 > 0;
+}
+
+bool isReplaceableController(const vsthost::ShmMidiEvent& e) noexcept {
+    const std::uint8_t hi = e.status & 0xF0u;
+    return hi == 0xA0u || hi == 0xB0u || hi == 0xD0u || hi == 0xE0u;
+}
+
+bool sameControllerLane(const vsthost::ShmMidiEvent& a, const vsthost::ShmMidiEvent& b) noexcept {
+    if (a.status != b.status) return false;
+    const std::uint8_t hi = a.status & 0xF0u;
+    if (hi == 0xD0u || hi == 0xE0u) return true;
+    return a.data1 == b.data1;
+}
+
+int midiOverflowPriority(const vsthost::ShmMidiEvent& e) noexcept {
+    if (e.status == vsthost::kShmStatusNoteExpression) return 0;
+    if (isReplaceableController(e)) return 1;
+    if (isNoteOnEvent(e)) return 2;
+    return 3;  // note-off
+}
+
+double clipEnvelopeGainAt(const std::vector<struct ClipEnvelope>& envelopes, double t) noexcept;
 
 double resolveBpm(const Timeline& timeline) {
     const double bpm = nt::doc::tempoBpm(timeline.document());
@@ -64,6 +119,26 @@ struct ClipEnvelope {
     double clipGain = 1.0;
     ResolvedFades fades;
 };
+
+double clipEnvelopeGainAt(const std::vector<ClipEnvelope>& envelopes, double t) noexcept {
+    if (envelopes.empty()) return 1.0;
+    const ClipEnvelope* preceding = nullptr;
+    for (const auto& env : envelopes) {
+        const double endMs = env.startMs + env.durationMs;
+        if (t >= env.startMs && t < endMs) {
+            return env.clipGain * clipFadeGain(env.fades, env.durationMs, t - env.startMs);
+        }
+        if (endMs <= t) {
+            preceding = &env;
+        } else {
+            break;
+        }
+    }
+    if (preceding) {
+        return preceding->fades.fadeOutMs > 0.0 ? 0.0 : preceding->clipGain;
+    }
+    return 1.0;
+}
 
 struct CurvePoint {
     double timeMs = 0.0;
@@ -255,6 +330,7 @@ MidiTrackStream buildStream(const Timeline& timeline, const std::string& trackId
     std::int32_t nextNoteId = 1;
     for (const Clip& clip : timeline.clips) {
         if (clip.trackId != trackId || clip.mediaType != MediaType::Midi || clip.muted ||
+            clip.hidden || clip.node.get().hiddenOr() ||
             clip.durationMs <= 0.0 || clip.startMs + clip.durationMs <= 0.0) {
             continue;
         }
@@ -335,13 +411,9 @@ MidiTrackStream buildStream(const Timeline& timeline, const std::string& trackId
     return stream;
 }
 
-constexpr std::size_t kMaxChaseEvents = 128;
-
-std::size_t chaseLaneEvents(const std::vector<MidiChaseLane>& lanes, double timeMs,
-                            std::span<MidiStreamEvent> out) noexcept {
-    std::size_t count = 0;
+template <typename Fn>
+void forEachChasedLane(const std::vector<MidiChaseLane>& lanes, double timeMs, Fn&& onEvent) noexcept {
     for (const MidiChaseLane& lane : lanes) {
-        if (count >= out.size()) break;
         if (lane.points.empty() || timeMs < lane.clipStartMs || timeMs >= lane.clipEndMs ||
             !(timeMs > lane.points.front().timeMs)) {
             continue;
@@ -355,8 +427,20 @@ std::size_t chaseLaneEvents(const std::vector<MidiChaseLane>& lanes, double time
             const double f = (timeMs - prev.timeMs) / (after->timeMs - prev.timeMs);
             value = static_cast<int>(std::llround(prev.value + (after->value - prev.value) * f));
         }
-        out[count++] = controllerEvent(lane.statusKind, lane.channel, lane.data1, value, timeMs);
+        if (!onEvent(controllerEvent(lane.statusKind, lane.channel, lane.data1, value, timeMs))) {
+            break;
+        }
     }
+}
+
+std::size_t chaseLaneEvents(const std::vector<MidiChaseLane>& lanes, double timeMs,
+                            std::span<MidiStreamEvent> out) noexcept {
+    std::size_t count = 0;
+    forEachChasedLane(lanes, timeMs, [&](const MidiStreamEvent& ev) noexcept {
+        if (count >= out.size()) return false;
+        out[count++] = ev;
+        return true;
+    });
     return count;
 }
 
@@ -638,41 +722,129 @@ LiveBlockMidi assembleLiveBlockMidi(const MidiTrackStream& stream, std::size_t& 
                                          [](const MidiStreamEvent& e, double t) { return e.timeMs < t; });
         cursor = static_cast<std::size_t>(std::distance(stream.events.begin(), it));
     }
-    // Resets first (note-offs and clip-end resets at the block start), then the chase, then the rest.
+    // Resets first (note-offs and clip-end resets at the block start), then the chase, then held notes, then the rest.
     std::size_t chaseAt = 0;
     bool leading = true;
+    const int maxOffset = std::max(0, frames - 1);
     while (cursor < stream.events.size() && stream.events[cursor].timeMs < blockEndMs) {
         const auto& e = stream.events[cursor++];
         if (e.timeMs < blockStartMs - 1e-4) continue;
         const int offset = std::clamp(
-            static_cast<int>(std::llround((e.timeMs - blockStartMs) / msPerFrame)), 0, frames - 1);
+            static_cast<int>(std::llround((e.timeMs - blockStartMs) / msPerFrame)), 0, maxOffset);
+        const vsthost::ShmMidiEvent ev{offset, e.status, e.data1, e.data2, 0, e.noteId, e.value};
         if (result.count < out.size()) {
-            out[result.count++] = vsthost::ShmMidiEvent{offset, e.status, e.data1, e.data2, 0, e.noteId, e.value};
+            out[result.count++] = ev;
             if (leading && offset == 0 && sortClass(e) <= 1) {
                 chaseAt = result.count;
             } else {
                 leading = false;
             }
+            if (isNoteOnEvent(ev)) {
+                ++result.noteOns;
+            } else if (isNoteOffEvent(ev)) {
+                ++result.noteOffs;
+            }
+            continue;
         }
-        if ((e.status & 0xF0u) == 0x90u && e.data2 > 0) {
-            ++result.noteOns;
-        } else if ((e.status & 0xF0u) == 0x80u) {
-            ++result.noteOffs;
+        // Capacity reached: signal overflow, coalesce replaceable controllers, and never drop note-offs
+        // or clip-end resets while lower-priority events can be evicted.
+        result.overflow = true;
+        if (out.empty()) continue;
+        if (!e.clipEndReset && isReplaceableController(ev)) {
+            bool coalesced = false;
+            for (std::size_t i = result.count; i > chaseAt; --i) {
+                if (sameControllerLane(out[i - 1], ev)) {
+                    std::move(out.begin() + static_cast<std::ptrdiff_t>(i),
+                              out.begin() + static_cast<std::ptrdiff_t>(result.count),
+                              out.begin() + static_cast<std::ptrdiff_t>(i - 1));
+                    out[result.count - 1] = ev;
+                    coalesced = true;
+                    break;
+                }
+            }
+            if (coalesced) continue;
+        }
+        if (isNoteOffEvent(ev) || e.clipEndReset) {
+            std::size_t victim = result.count;
+            int victimPrio = 3;
+            for (std::size_t i = result.count; i > chaseAt; --i) {
+                const int prio = midiOverflowPriority(out[i - 1]);
+                if (prio < victimPrio) {
+                    victimPrio = prio;
+                    victim = i - 1;
+                    if (victimPrio == 0) break;
+                }
+            }
+            if (victim < result.count) {
+                if (isNoteOnEvent(out[victim])) {
+                    --result.noteOns;
+                }
+                std::move(out.begin() + static_cast<std::ptrdiff_t>(victim + 1),
+                          out.begin() + static_cast<std::ptrdiff_t>(result.count),
+                          out.begin() + static_cast<std::ptrdiff_t>(victim));
+                out[result.count - 1] = ev;
+                if (isNoteOffEvent(ev)) {
+                    ++result.noteOffs;
+                }
+            }
         }
     }
     if (discontinuous) {
         // Chase: a start inside a clip hears the controllers' current values.
-        std::array<MidiStreamEvent, kMaxChaseEvents> chased;
+        // Count eligible lanes against the actual remaining capacity of `out` so truncation
+        // is never masked by a smaller intermediate buffer.
         const std::size_t room = out.size() - result.count;
-        const std::size_t count = std::min(chaseLaneEvents(stream.chase, blockStartMs, chased), room);
-        std::move_backward(out.begin() + static_cast<std::ptrdiff_t>(chaseAt),
-                           out.begin() + static_cast<std::ptrdiff_t>(result.count),
-                           out.begin() + static_cast<std::ptrdiff_t>(result.count + count));
-        for (std::size_t i = 0; i < count; ++i) {
-            out[chaseAt + i] = vsthost::ShmMidiEvent{0, chased[i].status, chased[i].data1, chased[i].data2,
-                                                     0, vsthost::kShmNoNoteId, 0.0f};
+        std::size_t eligibleChase = 0;
+        forEachChasedLane(stream.chase, blockStartMs, [&](const MidiStreamEvent&) noexcept {
+            ++eligibleChase;
+            return eligibleChase <= room;
+        });
+        if (eligibleChase > room) {
+            result.overflow = true;
         }
-        result.count += count;
+        const std::size_t count = std::min(eligibleChase, room);
+        if (count > 0) {
+            std::move_backward(out.begin() + static_cast<std::ptrdiff_t>(chaseAt),
+                               out.begin() + static_cast<std::ptrdiff_t>(result.count),
+                               out.begin() + static_cast<std::ptrdiff_t>(result.count + count));
+            std::size_t written = 0;
+            forEachChasedLane(stream.chase, blockStartMs, [&](const MidiStreamEvent& chased) noexcept {
+                if (written >= count) return false;
+                out[chaseAt + written] = vsthost::ShmMidiEvent{0, chased.status, chased.data1, chased.data2,
+                                                               0, vsthost::kShmNoNoteId, 0.0f};
+                ++written;
+                return written < count;
+            });
+            result.count += written;
+        }
+        // Reconstruct notes sustained across `blockStartMs` on every discontinuity (initial playback,
+        // seek, offline range start, and host recovery), after leading resets and chased controllers.
+        // Use the same sample-rounding boundary as event placement so a note whose note-off rounds
+        // to sample 0 is never reconstructed after its own leading note-off.
+        std::size_t insertAt = chaseAt + count;
+        for (const MidiHeldNote& note : stream.heldNotes) {
+            if (note.onMs < blockStartMs - 1e-4 && note.offMs > blockStartMs + 1e-4) {
+                const long long remainingSamples =
+                    (msPerFrame > 0.0) ? std::llround((note.offMs - blockStartMs) / msPerFrame) : 1LL;
+                const bool endsAtSampleZeroInThisBlock =
+                    (note.offMs < blockEndMs) && (std::clamp<long long>(remainingSamples, 0, maxOffset) == 0);
+                if (remainingSamples <= 0 || endsAtSampleZeroInThisBlock) {
+                    continue;
+                }
+                if (result.count >= out.size()) {
+                    result.overflow = true;
+                    break;
+                }
+                std::move_backward(out.begin() + static_cast<std::ptrdiff_t>(insertAt),
+                                   out.begin() + static_cast<std::ptrdiff_t>(result.count),
+                                   out.begin() + static_cast<std::ptrdiff_t>(result.count + 1));
+                out[insertAt++] = vsthost::ShmMidiEvent{
+                    0, static_cast<std::uint8_t>(0x90u | (note.channel & 0x0Fu)),
+                    note.pitch, note.velocity, 0, note.noteId, 0.0f};
+                ++result.count;
+                ++result.noteOns;
+            }
+        }
     }
     return result;
 }
@@ -716,7 +888,9 @@ public:
                                double gain,
                                bool offline,
                                bool lowLatency,
-                               VstHostClient* offlineOwnerClient = nullptr)
+                               VstHostClient* offlineOwnerClient = nullptr,
+                               std::shared_ptr<OfflineRenderStatus> offlineStatus = {},
+                               std::string errorPrefix = {})
         : m_channel(std::move(channel)),
           m_stream(std::move(stream)),
           m_envelopes(std::move(envelopes)),
@@ -725,8 +899,12 @@ public:
           m_lowLatency(lowLatency),
           m_asyncLatencyFrames(offline ? 0 : resolveAsyncLookahead(lowLatency, kMixBlockFrames)),
           m_offlineOwnerClient(offlineOwnerClient),
+          m_offlineStatus(std::move(offlineStatus)),
+          m_errorPrefix(errorPrefix.empty() ? std::string("VST instrument") : std::move(errorPrefix)),
           m_lastRecoveryCount(m_channel ? m_channel->recoveryCount() : 0) {
         id = "vst-instrument";
+        std::stable_sort(m_envelopes.begin(), m_envelopes.end(),
+                         [](const ClipEnvelope& a, const ClipEnvelope& b) { return a.startMs < b.startMs; });
         // C2: Never mutate the pooled channel's async latency during construction/preparation;
         // `m_asyncLatencyFrames` is activated on the audio thread when this plan actually renders.
     }
@@ -824,64 +1002,83 @@ public:
         }
 
         std::array<vsthost::ShmMidiEvent, vsthost::kShmMaxMidiEvents> blockMidi{};
-        const LiveBlockMidi assembled = assembleLiveBlockMidi(m_stream, m_cursor, discontinuous, blockStartMs,
-                                                              blockEndMs, ctx.msPerFrame, frames, blockMidi);
-        std::size_t midiCount = assembled.count;
-        m_activeNotes += assembled.noteOns;
-
-        // D4: On the first post-recovery block, re-chase all MIDI notes currently held across
-        // blockStartMs so long sustained notes resume immediately after a host crash/recovery.
-        if (recoveredBeforeCall && !m_stream.heldNotes.empty()) {
-            std::size_t insertAt = 0;
-            while (insertAt < midiCount && blockMidi[insertAt].sampleOffset == 0 &&
-                   (blockMidi[insertAt].status & 0xF0u) != 0x90u &&
-                   blockMidi[insertAt].status != vsthost::kShmStatusNoteExpression) {
-                ++insertAt;
-            }
-            for (const MidiHeldNote& note : m_stream.heldNotes) {
-                if (midiCount >= blockMidi.size()) break;
-                if (note.onMs < blockStartMs - 1e-4 && note.offMs > blockStartMs + 1e-4) {
-                    std::move_backward(blockMidi.begin() + static_cast<std::ptrdiff_t>(insertAt),
-                                       blockMidi.begin() + static_cast<std::ptrdiff_t>(midiCount),
-                                       blockMidi.begin() + static_cast<std::ptrdiff_t>(midiCount + 1));
-                    blockMidi[insertAt++] = vsthost::ShmMidiEvent{
-                        0, static_cast<std::uint8_t>(0x90u | (note.channel & 0x0Fu)),
-                        note.pitch, note.velocity, 0, note.noteId, 0.0f};
-                    ++midiCount;
-                    ++m_activeNotes;
-                }
-            }
-        }
-
-        if (assembled.noteOffs > 0) {
-            m_activeNotes = std::max(0, m_activeNotes - assembled.noteOffs);
-            m_tailFrames = std::max(static_cast<int>(ctx.sampleRate * 5.0),
-                                    m_asyncLatencyFrames + kMixBlockFrames);
-        }
-
         const std::size_t samples = static_cast<std::size_t>(frames) * 2;
         auto scratch = std::span<float>(m_scratch.data(), samples);
         std::fill(scratch.begin(), scratch.end(), 0.0f);
 
         if (m_offline) {
-            if (!m_channel->connected() ||
-                !m_channel->processBlock(scratch, std::span<const vsthost::ShmMidiEvent>(blockMidi.data(), midiCount),
-                                         ctx.sampleRate, discontinuous, kLiveBlockTimeoutMs)) {
-                m_clock.invalidate();
-                return;
+            int subOffset = 0;
+            bool subDiscontinuous = discontinuous;
+            while (subOffset < frames) {
+                int subFrames = frames - subOffset;
+                std::size_t subCursor = 0;
+                LiveBlockMidi assembled{};
+                for (;;) {
+                    const double subStartMs = blockStartMs + static_cast<double>(subOffset) * ctx.msPerFrame;
+                    const double subEndMs = subStartMs + static_cast<double>(subFrames) * ctx.msPerFrame;
+                    subCursor = m_cursor;
+                    assembled = assembleLiveBlockMidi(m_stream, subCursor, subDiscontinuous,
+                                                      subStartMs, subEndMs, ctx.msPerFrame, subFrames, blockMidi);
+                    if (!assembled.overflow) {
+                        break;
+                    }
+                    if (subFrames <= 1) {
+                        formatOfflineError(m_offlineStatus.get(), m_errorPrefix, subStartMs,
+                                           "MIDI block overflow exceeded host limit on single sample");
+                        m_clock.invalidate();
+                        return;
+                    }
+                    subFrames /= 2;
+                }
+                m_cursor = subCursor;
+                m_activeNotes += assembled.noteOns;
+                if (assembled.noteOffs > 0) {
+                    m_activeNotes = std::max(0, m_activeNotes - assembled.noteOffs);
+                    m_tailFrames = std::max(static_cast<int>(ctx.sampleRate * 5.0),
+                                            latencySamples() + kMixBlockFrames);
+                }
+                const double subStartMs = blockStartMs + static_cast<double>(subOffset) * ctx.msPerFrame;
+                auto subScratch = scratch.subspan(static_cast<std::size_t>(subOffset) * 2,
+                                                  static_cast<std::size_t>(subFrames) * 2);
+                if (!m_channel->connected() ||
+                    !m_channel->processBlock(subScratch,
+                                             std::span<const vsthost::ShmMidiEvent>(blockMidi.data(), assembled.count),
+                                             ctx.sampleRate, subDiscontinuous, kOfflineBlockTimeoutMs)) {
+                    formatOfflineError(m_offlineStatus.get(), m_errorPrefix, subStartMs,
+                                       m_channel->connected()
+                                           ? "processing failed or timed out"
+                                           : "host disconnected");
+                    m_clock.invalidate();
+                    return;
+                }
+                subOffset += subFrames;
+                subDiscontinuous = false;
             }
             m_clock.advance(blockEndMs);
         } else {
+            const LiveBlockMidi assembled = assembleLiveBlockMidi(m_stream, m_cursor, discontinuous, blockStartMs,
+                                                                  blockEndMs, ctx.msPerFrame, frames, blockMidi);
+            m_activeNotes += assembled.noteOns;
+            if (assembled.noteOffs > 0) {
+                m_activeNotes = std::max(0, m_activeNotes - assembled.noteOffs);
+                m_tailFrames = std::max(static_cast<int>(ctx.sampleRate * 5.0),
+                                        latencySamples() + kMixBlockFrames);
+            }
             // Live callback: never wait on the socket. Read finished blocks (or smooth underrun
             // concealment) from the IPC worker's lock-free queue, activating this plan's look-ahead.
             const auto res = m_channel->processBlockAsync(
-                scratch, std::span<const vsthost::ShmMidiEvent>(blockMidi.data(), midiCount),
+                scratch, std::span<const vsthost::ShmMidiEvent>(blockMidi.data(), assembled.count),
                 ctx.sampleRate, discontinuous, m_asyncLatencyFrames);
             if (res.submitted) {
                 if (res.recovered && !recoveredBeforeCall) {
                     // Recovery landed between our pre-check and processBlockAsync: force re-chase next block.
                     m_pendingRecoveryChase = true;
                     m_clock.invalidate();
+                } else if (assembled.overflow && !discontinuous) {
+                    // Bounded recovery after live MIDI overflow: reset and re-chase held notes next block.
+                    m_clock.invalidate();
+                    m_lastRecoveryCount = recNow;
+                    m_pendingRecoveryChase = false;
                 } else {
                     m_clock.advance(blockEndMs);
                     m_lastRecoveryCount = recNow;
@@ -900,17 +1097,12 @@ public:
             m_tailFrames = std::max(0, m_tailFrames - frames);
         }
 
+        const int latency = latencySamples();
         for (int f = 0; f < frames; ++f) {
             float envGain = static_cast<float>(m_gainSmooth.next());
             if (!m_envelopes.empty()) {
-                const double t = blockStartMs + f * ctx.msPerFrame;
-                for (const auto& env : m_envelopes) {
-                    if (t >= env.startMs && t < env.startMs + env.durationMs) {
-                        const double fade = clipFadeGain(env.fades, env.durationMs, t - env.startMs);
-                        envGain *= static_cast<float>(env.clipGain * fade);
-                        break;
-                    }
-                }
+                const double t = blockStartMs + (static_cast<double>(f) - static_cast<double>(latency)) * ctx.msPerFrame;
+                envGain *= static_cast<float>(clipEnvelopeGainAt(m_envelopes, t));
             }
             stereo[static_cast<std::size_t>(f) * 2] += scratch[static_cast<std::size_t>(f) * 2] * envGain;
             stereo[static_cast<std::size_t>(f) * 2 + 1] += scratch[static_cast<std::size_t>(f) * 2 + 1] * envGain;
@@ -929,6 +1121,9 @@ private:
     int m_asyncLatencyFrames = VstLiveChannel::kPlaybackAsyncLatencyFrames;
     // Non-owning client pointer set only for isolated offline channels (outlives offline plan).
     VstHostClient* m_offlineOwnerClient = nullptr;
+    // Shared with offline MixPlan so non-throwing process() reports fatal offline errors.
+    std::shared_ptr<OfflineRenderStatus> m_offlineStatus;
+    std::string m_errorPrefix;
     std::uint64_t m_lastRecoveryCount = 0;
     bool m_pendingRecoveryChase = false;
     LiveBlockClock m_clock;
@@ -944,13 +1139,17 @@ private:
 class VstLiveEffectProcessor final : public BlockProcessor {
 public:
     VstLiveEffectProcessor(std::string effectId, std::shared_ptr<VstLiveChannel> channel, double wet,
-                           bool offline, bool lowLatency, VstHostClient* offlineOwnerClient = nullptr)
+                           bool offline, bool lowLatency, VstHostClient* offlineOwnerClient = nullptr,
+                           std::shared_ptr<OfflineRenderStatus> offlineStatus = {},
+                           std::string errorPrefix = {})
         : m_channel(std::move(channel)),
           m_wet(static_cast<float>(std::clamp(wet, 0.0, 1.0))),
           m_offline(offline),
           m_lowLatency(lowLatency),
           m_asyncLatencyFrames(offline ? 0 : resolveAsyncLookahead(lowLatency, kMixBlockFrames)),
           m_offlineOwnerClient(offlineOwnerClient),
+          m_offlineStatus(std::move(offlineStatus)),
+          m_errorPrefix(errorPrefix.empty() ? std::string("VST effect") : std::move(errorPrefix)),
           m_lastRecoveryCount(m_channel ? m_channel->recoveryCount() : 0) {
         id = std::move(effectId);
         // C2: Never mutate the pooled channel's async latency during construction/preparation;
@@ -1031,9 +1230,9 @@ public:
             if (s != 0.0f) { hasInput = true; break; }
         }
         if (hasInput) {
-            m_tailFrames = std::max(static_cast<int>(ctx.sampleRate * 2.0), preLatency + kMixBlockFrames);
-        } else if (m_tailFrames <= 0 && !vstDiscontinuous) {
-            m_vstClock.advance(blockEndMs);
+            m_tail.onActiveInput(ctx.sampleRate, preLatency, kMixBlockFrames);
+        } else if (m_tail.shouldSuspend(false, vstDiscontinuous)) {
+            m_vstClock.invalidate();
             return;
         }
         // Keep the live VST plug-in fed on a scratch copy while bypassed so its internal
@@ -1042,10 +1241,15 @@ public:
         std::copy_n(stereo.begin(), samples, scratch.begin());
         if (m_offline) {
             if (m_channel->connected() &&
-                m_channel->processBlock(scratch, {}, ctx.sampleRate, vstDiscontinuous, kLiveBlockTimeoutMs)) {
+                m_channel->processBlock(scratch, {}, ctx.sampleRate, vstDiscontinuous, kOfflineBlockTimeoutMs)) {
                 m_vstClock.advance(blockEndMs);
             } else {
+                formatOfflineError(m_offlineStatus.get(), m_errorPrefix, blockStartMs,
+                                   m_channel->connected()
+                                       ? "processing failed or timed out while bypassed"
+                                       : "host disconnected while bypassed");
                 m_vstClock.invalidate();
+                return;
             }
         } else {
             const auto res = m_channel->processBlockAsync(scratch, {}, ctx.sampleRate, vstDiscontinuous,
@@ -1061,8 +1265,8 @@ public:
                 m_vstClock.invalidate();
             }
         }
-        if (!hasInput && m_tailFrames > 0) {
-            m_tailFrames = std::max(0, m_tailFrames - frames);
+        if (!hasInput) {
+            m_tail.onSilentBlockOutput(scratch, frames, ctx.sampleRate, totalLatencySamples(), kMixBlockFrames);
         }
     }
 
@@ -1081,7 +1285,7 @@ public:
         BlockProcessor::reset();
         m_vstClock.invalidate();
         m_dryClock.invalidate();
-        m_tailFrames = 0;
+        m_tail.reset();
         m_dryFallbackMix = 0.0f;
         m_fallbackInitialized = false;
         if (m_channel) {
@@ -1091,7 +1295,7 @@ public:
     }
 
     bool hasPendingOutput(int) const noexcept override {
-        return m_tailFrames > 0;
+        return m_tail.hasPendingOutput();
     }
 
     void process(std::span<float> stereo, const BlockContext& ctx) noexcept override {
@@ -1112,11 +1316,11 @@ public:
             if (s != 0.0f) { hasInput = true; break; }
         }
         if (hasInput) {
-            m_tailFrames = std::max(static_cast<int>(ctx.sampleRate * 2.0), preLatency + kMixBlockFrames);
-        } else if (m_tailFrames <= 0 && !vstDiscontinuous && !dryDiscontinuous) {
+            m_tail.onActiveInput(ctx.sampleRate, preLatency, kMixBlockFrames);
+        } else if (m_tail.shouldSuspend(false, vstDiscontinuous || dryDiscontinuous)) {
             m_dryDelay.reset();
-            m_vstClock.advance(blockEndMs);
-            m_dryClock.advance(blockEndMs);
+            m_vstClock.invalidate();
+            m_dryClock.invalidate();
             return;
         }
 
@@ -1127,13 +1331,16 @@ public:
         bool fallbackToDry = false;
         if (m_offline) {
             const bool vstOk = m_channel->connected() &&
-                m_channel->processBlock(stereo, {}, ctx.sampleRate, vstDiscontinuous, kLiveBlockTimeoutMs);
+                m_channel->processBlock(stereo, {}, ctx.sampleRate, vstDiscontinuous, kOfflineBlockTimeoutMs);
             if (!vstOk) {
+                formatOfflineError(m_offlineStatus.get(), m_errorPrefix, blockStartMs,
+                                   m_channel->connected()
+                                       ? "processing failed or timed out"
+                                       : "host disconnected");
                 m_vstClock.invalidate();
-                fallbackToDry = true;
-            } else {
-                m_vstClock.advance(blockEndMs);
+                return;
             }
+            m_vstClock.advance(blockEndMs);
         } else {
             const auto res = m_channel->processBlockAsync(stereo, {}, ctx.sampleRate, vstDiscontinuous,
                                                           m_asyncLatencyFrames);
@@ -1155,17 +1362,19 @@ public:
         }
 
         const int postLatency = totalLatencySamples();
-        if (hasInput && postLatency > preLatency) {
-            m_tailFrames = std::max(m_tailFrames, postLatency + kMixBlockFrames);
+        if (hasInput) {
+            if (postLatency > preLatency) {
+                m_tail.remainingFrames = std::max(m_tail.remainingFrames, postLatency + kMixBlockFrames);
+            }
+        } else if (fallbackToDry) {
+            m_tail.remainingFrames = std::max(0, m_tail.remainingFrames - frames);
+        } else {
+            m_tail.onSilentBlockOutput(stereo.first(samples), frames, ctx.sampleRate, postLatency, kMixBlockFrames);
         }
 
         auto dryOut = std::span<float>(m_dry.data(), samples);
         (void)m_dryDelay.process(inCopy, dryOut, postLatency, dryDiscontinuous);
         m_dryClock.advance(blockEndMs);
-
-        if (!hasInput && m_tailFrames > 0) {
-            m_tailFrames = std::max(0, m_tailFrames - frames);
-        }
 
         for (std::size_t i=0;i<samples;i+=2) {
             const float wet=static_cast<float>(m_wetSmooth.next());
@@ -1214,12 +1423,15 @@ private:
     int m_asyncLatencyFrames = VstLiveChannel::kPlaybackAsyncLatencyFrames;
     // Non-owning client pointer set only for isolated offline channels (outlives offline plan).
     VstHostClient* m_offlineOwnerClient = nullptr;
+    // Shared with offline MixPlan so non-throwing process() reports fatal offline errors.
+    std::shared_ptr<OfflineRenderStatus> m_offlineStatus;
+    std::string m_errorPrefix;
     std::uint64_t m_lastRecoveryCount = 0;
     float m_dryFallbackMix = 0.0f;
     bool m_fallbackInitialized = false;
     LiveBlockClock m_vstClock;
     LiveBlockClock m_dryClock;
-    int m_tailFrames = 0;
+    VstEffectTailState m_tail;
     std::array<float, std::size_t{kMixBlockFrames} * 2> m_in{};
     std::array<float, std::size_t{kMixBlockFrames} * 2> m_dry{};
     VstDryDelayLine m_dryDelay;
@@ -1233,22 +1445,42 @@ bool hasEnabledVstEffect(const schema::List<schema::TrackEffect>& effects) {
     return false;
 }
 
-bool timelineUsesVstInstrument(const Timeline& timeline) {
+bool isEligibleVstInstrumentTrack(const Track& track, bool soloed,
+                                  nodejson::VstInstrumentRead* outInfo = nullptr) {
+    if (track.type != TrackType::Midi || track.muted || (soloed && !track.solo)) {
+        return false;
+    }
+    const auto inst = nodejson::vstInstrument(track.node.get());
+    if (!inst.isVst || inst.path.isEmpty() || inst.uid.isEmpty()) {
+        return false;
+    }
+    if (outInfo) {
+        *outInfo = inst;
+    }
+    return true;
+}
+
+bool timelineUsesActiveVstInstrument(const Timeline& timeline) {
+    const bool soloed = hasSoloedSoundTrack(timeline);
     for (const Track& track : timeline.tracks) {
-        if (track.type == TrackType::Midi &&
-            nodejson::instrumentType(track.node.get()) == u"vst") {
+        if (isEligibleVstInstrumentTrack(track, soloed)) {
             return true;
         }
     }
     return false;
 }
 
-bool timelineUsesVstEffect(const Timeline& timeline) {
+bool planUsesVstEffect(const Timeline& timeline, const MixPlan& plan) {
     if (hasEnabledVstEffect(nodejson::masterEffects(timeline))) {
         return true;
     }
-    for (const Track& track : timeline.tracks) {
-        if (isSoundTrack(track) && hasEnabledVstEffect(nodejson::trackEffects(track.node.get()))) {
+    const bool soloed = hasSoloedSoundTrack(timeline);
+    for (const auto& bus : plan.tracks) {
+        const Track* track = timeline.findTrack(bus.trackId);
+        if (!track || !isSoundTrack(*track) || track->muted || (soloed && !track->solo)) {
+            continue;
+        }
+        if (hasEnabledVstEffect(nodejson::trackEffects(track->node.get()))) {
             return true;
         }
     }
@@ -1256,16 +1488,17 @@ bool timelineUsesVstEffect(const Timeline& timeline) {
 }
 
 void interleaveVstEffects(const schema::List<schema::TrackEffect>& effects, const QString& instancePrefix,
-                          Processors& processors, VstHostClient& client, VstLivePool& pool,
-                          bool offline, bool lowLatency) {
+                          const std::string& busLabel, Processors& processors, VstHostClient& client,
+                          VstLivePool& pool, bool offline, bool lowLatency,
+                          const std::shared_ptr<OfflineRenderStatus>& offlineStatus) {
     if (!hasEnabledVstEffect(effects)) return;
 
-    // Separate any leading instrument generator from built-in insert processors.
+    // Separate any leading instrument generator (built-in or VST) from insert effects.
     Processors leading;
     std::unordered_map<std::string, std::shared_ptr<BlockProcessor>> builtInById;
     for (auto& proc : processors) {
         if (!proc) continue;
-        if (proc->id == "vst-instrument" || proc->id.empty()) {
+        if (proc->id == "instrument" || proc->id == "vst-instrument" || proc->id.empty()) {
             leading.push_back(std::move(proc));
         } else {
             builtInById.emplace(proc->id, std::move(proc));
@@ -1286,13 +1519,26 @@ void interleaveVstEffects(const schema::List<schema::TrackEffect>& effects, cons
             const QString state = e.state;
             // D11: Keep offline export channels isolated from live pooled channels so
             // synchronous offline export never interleaves with live playback state.
+            QString openError;
             auto channel = offline
-                ? VstLiveChannel::open(client, makeOfflineInstanceKey(instance), path, uid, state, kVstRenderSampleRate)
+                ? VstLiveChannel::open(client, makeOfflineInstanceKey(instance), path, uid, state,
+                                       kVstRenderSampleRate, &openError)
                 : pool.acquire(client, instance, path, uid, state, kVstRenderSampleRate);
-            if (!channel) continue;
+            const std::string errorPrefix = "VST effect " + id.toStdString() + " (" + busLabel + ")";
+            if (!channel) {
+                if (offline && offlineStatus) {
+                    const std::string reason = openError.isEmpty()
+                        ? "failed to open plug-in"
+                        : openError.toStdString();
+                    offlineStatus->fail(errorPrefix + ": " + reason);
+                }
+                continue;
+            }
             const double wet = e.wet;
             ordered.push_back(std::make_shared<VstLiveEffectProcessor>(
-                id.toStdString(), std::move(channel), wet, offline, lowLatency, offline ? &client : nullptr));
+                id.toStdString(), std::move(channel), wet, offline, lowLatency,
+                offline ? &client : nullptr, offline ? offlineStatus : std::shared_ptr<OfflineRenderStatus>{},
+                errorPrefix));
         } else {
             auto it = builtInById.find(id.toStdString());
             if (it != builtInById.end() && it->second) {
@@ -1500,9 +1746,16 @@ std::vector<VstNoteEvent> extractMidiNoteEvents(const schema::TimelineClip& clip
 }
 
 void runVstInstrumentsStage(const Timeline& timeline, MixPlan& plan, VstHostClient& client, VstLivePool& pool) {
-    if (!client.available()) return;
-
     const bool offline = (plan.renderMode == RenderMode::Offline);
+    if (!client.available()) {
+        if (offline && plan.offlineStatus && timelineUsesActiveVstInstrument(timeline)) {
+            const QString reason = client.unavailableReason();
+            plan.offlineStatus->fail("VST instrument host unavailable: " +
+                                     (reason.isEmpty() ? std::string("host not available") : reason.toStdString()));
+        }
+        return;
+    }
+
     const bool soloed = hasSoloedSoundTrack(timeline);
     const double bpm = resolveBpm(timeline);
 
@@ -1512,10 +1765,8 @@ void runVstInstrumentsStage(const Timeline& timeline, MixPlan& plan, VstHostClie
     }
 
     for (const Track& track : timeline.tracks) {
-        if (track.type != TrackType::Midi || track.muted || (soloed && !track.solo)) continue;
-        const auto inst = nodejson::vstInstrument(track.node.get());
-        if (!inst.isVst) continue;
-        if (inst.path.isEmpty() || inst.uid.isEmpty()) continue;
+        nodejson::VstInstrumentRead inst;
+        if (!isEligibleVstInstrumentTrack(track, soloed, &inst)) continue;
 
         std::vector<ClipEnvelope> envelopes;
         auto stream = buildStream(timeline, track.id, bpm, &envelopes);
@@ -1524,10 +1775,21 @@ void runVstInstrumentsStage(const Timeline& timeline, MixPlan& plan, VstHostClie
         const QString uid = inst.uid;
         const QString state = inst.state;
         // D11: Keep offline export channels isolated from live pooled channels.
+        QString openError;
         auto channel = offline
-            ? VstLiveChannel::open(client, makeOfflineInstanceKey(instance), path, uid, state, kVstRenderSampleRate)
+            ? VstLiveChannel::open(client, makeOfflineInstanceKey(instance), path, uid, state,
+                                   kVstRenderSampleRate, &openError)
             : pool.acquire(client, instance, path, uid, state, kVstRenderSampleRate);
-        if (!channel) continue;
+        const std::string errorPrefix = "VST instrument (track " + track.id + ")";
+        if (!channel) {
+            if (offline && plan.offlineStatus) {
+                const std::string reason = openError.isEmpty()
+                    ? "failed to open plug-in"
+                    : openError.toStdString();
+                plan.offlineStatus->fail(errorPrefix + ": " + reason);
+            }
+            continue;
+        }
 
         auto [it, inserted] = trackBusIndex.try_emplace(track.id, plan.tracks.size());
         if (inserted) {
@@ -1542,28 +1804,37 @@ void runVstInstrumentsStage(const Timeline& timeline, MixPlan& plan, VstHostClie
         const bool lowLatency = !offline && isLowLatencyInstrumentTrack(track);
         auto processor = std::make_shared<VstLiveInstrumentProcessor>(
             std::move(channel), std::move(stream), std::move(envelopes), gain,
-            offline, lowLatency, offline ? &client : nullptr);
+            offline, lowLatency, offline ? &client : nullptr,
+            offline ? plan.offlineStatus : std::shared_ptr<OfflineRenderStatus>{}, errorPrefix);
         auto& procs = plan.tracks[it->second].processors;
         procs.insert(procs.begin(), std::move(processor));
     }
 }
 
 void runVstEffectsStage(const Timeline& timeline, MixPlan& plan, VstHostClient& client, VstLivePool& pool) {
-    if (!client.available()) return;
-
     const bool offline = (plan.renderMode == RenderMode::Offline);
+    if (!client.available()) {
+        if (offline && plan.offlineStatus && planUsesVstEffect(timeline, plan)) {
+            const QString reason = client.unavailableReason();
+            plan.offlineStatus->fail("VST effect host unavailable: " +
+                                     (reason.isEmpty() ? std::string("host not available") : reason.toStdString()));
+        }
+        return;
+    }
+
+    const bool soloed = hasSoloedSoundTrack(timeline);
     for (auto& bus : plan.tracks) {
         const Track* track = timeline.findTrack(bus.trackId);
-        if (!track || !isSoundTrack(*track)) continue;
+        if (!track || !isSoundTrack(*track) || track->muted || (soloed && !track->solo)) continue;
         const QString prefix = QStringLiteral("fx:") + QString::fromStdString(track->id) + QChar(':');
         const bool lowLatency = !offline && isLowLatencyInstrumentTrack(*track);
-        interleaveVstEffects(nodejson::trackEffects(track->node.get()), prefix, bus.processors, client, pool,
-                             offline, lowLatency);
+        interleaveVstEffects(nodejson::trackEffects(track->node.get()), prefix, "track " + track->id,
+                             bus.processors, client, pool, offline, lowLatency, plan.offlineStatus);
     }
 
     const auto& masterEffects = nodejson::masterEffects(timeline);
-    interleaveVstEffects(masterEffects, QStringLiteral("master-fx:"), plan.processors, client, pool,
-                         offline, /*lowLatency=*/false);
+    interleaveVstEffects(masterEffects, QStringLiteral("master-fx:"), "master",
+                         plan.processors, client, pool, offline, /*lowLatency=*/false, plan.offlineStatus);
 }
 
 void registerVstAudioStages(std::shared_ptr<VstHostClient> client) {
@@ -1572,12 +1843,12 @@ void registerVstAudioStages(std::shared_ptr<VstHostClient> client) {
     std::lock_guard<std::mutex> lock(mutex);
     if (registered) return;
     registered = true;
-    // Resolve sharedVstHostClient() lazily only when a document actually uses a
-    // VST instrument or effect, so non-VST timelines never start a worker thread.
+    // Resolve sharedVstHostClient() lazily only when a document actually uses an
+    // active VST instrument or effect, so non-VST timelines never start a worker thread.
     registerMixPlanStage(
         "vstInstruments",
         [client](const Timeline& tl, MixPlan& plan) {
-            if (!timelineUsesVstInstrument(tl)) return;
+            if (!timelineUsesActiveVstInstrument(tl)) return;
             auto active = client ? client : sharedVstHostClient();
             runVstInstrumentsStage(tl, plan, *active, sharedVstLivePool());
         },
@@ -1585,7 +1856,7 @@ void registerVstAudioStages(std::shared_ptr<VstHostClient> client) {
     registerMixPlanStage(
         "vstEffects",
         [client](const Timeline& tl, MixPlan& plan) {
-            if (!timelineUsesVstEffect(tl)) return;
+            if (!planUsesVstEffect(tl, plan)) return;
             auto active = client ? client : sharedVstHostClient();
             runVstEffectsStage(tl, plan, *active, sharedVstLivePool());
         },

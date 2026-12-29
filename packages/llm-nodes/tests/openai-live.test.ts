@@ -348,4 +348,77 @@ describe("LiveAgentNode", () => {
     expect(openWebSocket).toHaveBeenCalledWith({ endpoint: "live" });
     expect(emitted).toContainEqual(["text", "Bridged live!"]);
   });
+
+  it("encodes native Float32Array audio chunks to PCM16 base64", async () => {
+    const node = new LiveAgentNode();
+    const samples = new Float32Array([0.25, -0.5, 0.75]);
+    await settle(
+      node.run(
+        streamOf([
+          {
+            type: "chunk",
+            content: samples,
+            content_type: "audio",
+            content_metadata: {
+              encoding: "pcm16le",
+              sample_rate: 24000,
+              channels: 1
+            },
+            done: false
+          }
+        ]),
+        collector([])
+      )
+    );
+
+    const appended = sockets[0].sent.find(
+      (e) => e.type === "session.input_audio.append"
+    );
+    expect(appended).toBeDefined();
+    expect(String(appended?.audio)).not.toContain(",");
+    const pcm = Buffer.from(String(appended?.audio), "base64");
+    expect(pcm.byteLength).toBe(6);
+    expect(pcm.readInt16LE(0)).toBe(Math.round(0.25 * 0x7fff));
+    expect(pcm.readInt16LE(2)).toBe(Math.round(-0.5 * 0x7fff));
+    expect(pcm.readInt16LE(4)).toBe(Math.round(0.75 * 0x7fff));
+  });
+
+  it("interrupts an idle input iterator when the live socket errors", async () => {
+    let returned = false;
+    const idleInputs = {
+      any() {
+        return {
+          [Symbol.asyncIterator]() {
+            return {
+              next() {
+                return new Promise<IteratorResult<[string, unknown]>>(() => {});
+              },
+              return() {
+                returned = true;
+                return Promise.resolve({ done: true as const, value: undefined });
+              }
+            };
+          }
+        };
+      },
+      async *stream() {},
+      async first() {
+        return undefined;
+      }
+    };
+
+    const node = new LiveAgentNode();
+    const runPromise = node.run(idleInputs as any, collector([]));
+    let caught: unknown;
+    const settled = runPromise.catch((err: unknown) => {
+      caught = err;
+    });
+    await vi.advanceTimersByTimeAsync(50);
+    sockets[0].emit("error", new Error("live socket dropped"));
+    await vi.advanceTimersByTimeAsync(50);
+    await settled;
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toBe("live socket dropped");
+    expect(returned).toBe(true);
+  });
 });

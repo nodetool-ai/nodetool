@@ -26,6 +26,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,8 @@ struct BackendDocument {
     QString updatedAt;
     // The block ids of the last save as a JSON array of `{id, hash}`. Empty: none stored.
     QString knownBlocksJson;
+    // Optional SHA-256 hex of the exact raw file bytes read (populated for Markdown assets).
+    std::optional<QString> contentHash = std::nullopt;
 };
 
 // One change another writer made. A value.

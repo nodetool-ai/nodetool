@@ -4506,7 +4506,9 @@ bool EditorWindow::openDocument(const QByteArray &json, const QString &file) {
 bool EditorWindow::saveFile(const QString &path) {
   if (!tabOwner_) { return activeEditor_->saveFile(path); }
     if (inlineChild_ && childParent_) {
-        flushChild();
+        if (!flushChild()) {
+            return false;
+        }
         return childParent_->saveFile(path);
     }
   QSaveFile f(path);
@@ -4595,7 +4597,9 @@ void EditorWindow::action(const QString &name) {
     showWorkflowDetails(name == "Version history" ? "versions" : "metadata"); return;
   }
     if ((name == "Save" || name == "Save As") && inlineChild_ && childParent_) {
-        flushChild();
+        if (!flushChild()) {
+            return;
+        }
         childParent_->action(name);
         return;
     }
@@ -5377,8 +5381,17 @@ void EditorWindow::closeEvent(QCloseEvent *event) {
     owner->activeEditor_->flushChild();
   }
   const QList<QPointer<EditorWindow>> pending(owner->tabs_.cbegin(), owner->tabs_.cend());
+  // Flush and confirm inline children deepest-first before confirming top-level tabs.
+  for (int i = pending.size() - 1; i >= 0; --i) {
+    const auto &tab = pending[i];
+    if (!tab || !tab->inlineChild_) { continue; }
+    tab->flushChild();
+    if (!tab) { continue; }
+    if (!tab->confirmInlineClose()) { event->ignore(); return; }
+  }
   for (const auto &tab : pending) {
     if (!tab || tab->inlineChild_) { continue; }
+    tab->commitPendingStoryEdits();
     if (!tab->confirmTabClose()) { event->ignore(); return; }
   }
   owner->persistTabs();

@@ -770,6 +770,23 @@ Json runPatch(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op
 
     const auto updated = loadOwned(ctx, desc, id);
     if (!updated) throw store::refuse(ErrorCode::Internal, "updated " + desc.kind + " row could not be read back");
+    if (const auto canonical = documentlive::normalizeKind(desc.kind)) {
+        const bool setsCleanHash = setIt->contains("file_hash") && (*setIt)["file_hash"].is_string() &&
+                                   !(*setIt)["file_hash"].get_ref<const std::string&>().empty();
+        const bool clearsPath = setIt->contains("file_path") && (*setIt)["file_path"].is_null();
+        if (setsCleanHash || clearsPath) {
+            Statement hasTable(ctx.db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'document_mutations'");
+            if (hasTable.row()) {
+                Statement delBase(ctx.db, "DELETE FROM document_mutations WHERE kind = ? AND document_id = ? AND mutation_id = ?");
+                if (!delBase.text(std::string(documentlive::kPublishedFileBaselineKind))
+                         .text(id)
+                         .text(std::string(*canonical))
+                         .done()) {
+                    refuseSqlWrite(ctx.db, desc, "baseline clear");
+                }
+            }
+        }
+    }
     if (desc.kind == "workflow" && setIt->contains("graph")) {
         const std::string graphText = savesql::textOf(*updated, "graph");
         if (!graphText.empty() && !triggers::syncWorkflowTriggers(ctx.db, ctx.userId, id, graphText)) {
@@ -981,6 +998,13 @@ Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& o
                 Statement delMut(ctx.db, "DELETE FROM document_mutations WHERE kind = ? AND document_id = ?");
                 if (!delMut.text(std::string(*canonical)).text(rowId).done()) {
                     refuseSqlWrite(ctx.db, desc, "mutation replay delete");
+                }
+                Statement delBase(ctx.db, "DELETE FROM document_mutations WHERE kind = ? AND document_id = ? AND mutation_id = ?");
+                if (!delBase.text(std::string(documentlive::kPublishedFileBaselineKind))
+                         .text(rowId)
+                         .text(std::string(*canonical))
+                         .done()) {
+                    refuseSqlWrite(ctx.db, desc, "baseline delete");
                 }
             }
         }

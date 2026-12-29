@@ -65,6 +65,9 @@ WorkerFleet::~WorkerFleet() = default;
 void WorkerFleet::setTransport(Transport transport) {
     transport_ = std::move(transport);
     ++epoch_;
+    instancesSeq_ = 0;
+    lastAppliedInstancesSeq_ = 0;
+    attachConfirmMinSeq_ = 0;
     available_ = static_cast<bool>(transport_);
     profiles_.clear();
     instances_.clear();
@@ -163,23 +166,49 @@ void WorkerFleet::loadInstances() {
         loading_ = true;
         emit changed();
     }
-    request("worker.instances.list", {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
+    const quint64 seq = ++instancesSeq_;
+    request("worker.instances.list", {}, false, [this, seq](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
+        // Discard superseded out-of-order instance snapshots so stale lists cannot overwrite
+        // newer state or prune newly provisioned auto-attach intent.
+        if (seq <= lastAppliedInstancesSeq_) { return; }
         loading_ = false;
         if (error.isEmpty()) {
+            lastAppliedInstancesSeq_ = seq;
             loaded_ = true;
+            if (attachConfirmMinSeq_ > 0 && seq >= attachConfirmMinSeq_) {
+                attachConfirmMinSeq_ = 0;
+            }
             instances_ = toList(data);
             QSet<QString> running;
+            QSet<QString> pendingAttachEligible;
+            QSet<QString> knownIds;
             for (const auto &value : std::as_const(instances_)) {
                 const auto instance = value.toMap();
-                if (instance["status"] == "running") { running.insert(instance["id"].toString()); }
+                const auto status = instance["status"].toString();
+                const auto id = instance["id"].toString();
+                knownIds.insert(id);
+                if (status == "running") {
+                    running.insert(id);
+                    pendingAttachEligible.insert(id);
+                } else if (status == "provisioning") {
+                    pendingAttachEligible.insert(id);
+                }
             }
             // A worker that left `running` needs no probe and no health.
             for (auto it = health_.begin(); it != health_.end();) {
                 it = running.contains(it.key()) ? std::next(it) : health_.erase(it);
             }
+            // Drop auto-attach intent once a worker is explicitly in a non-eligible state, or
+            // absent from a snapshot known to postdate its provisioning.
+            for (auto it = autoAttach_.begin(); it != autoAttach_.end();) {
+                const bool eligible = pendingAttachEligible.contains(it.key());
+                const bool absentInPreProvisionSnapshot = !knownIds.contains(it.key()) && seq < it.value();
+                it = (eligible || absentInPreProvisionSnapshot) ? std::next(it) : autoAttach_.erase(it);
+            }
         }
         emit changed();
         pollHealth();
+        maybeAutoAttach();
     });
 }
 
@@ -221,16 +250,46 @@ void WorkerFleet::probe(const QString &id) {
         }
         health_.insert(id, health);
         emit changed();
-        // A worker started here attaches the moment it answers. A ComfyUI pod has nothing to attach.
-        if (autoAttach_.contains(id) && health.healthy && !busy_ && health.comfyEndpoint.isEmpty()) {
-            autoAttach_.remove(id);
-            // Never take over a worker the user attached in the meantime.
-            if (!hasAttached()) { attach(id); }
-        }
+        maybeAutoAttach();
     });
 }
 
+void WorkerFleet::maybeAutoAttach() {
+    if (busy_ || autoAttach_.isEmpty() || hasAttached()) { return; }
+    for (const auto &value : std::as_const(instances_)) {
+        const auto instance = value.toMap();
+        if (instance["status"] != "running") { continue; }
+        const auto id = instance["id"].toString();
+        if (!autoAttach_.contains(id)) { continue; }
+        const auto health = health_.value(id);
+        if (!health.healthy) { continue; }
+        // A ComfyUI pod has nothing to attach.
+        if (!health.comfyEndpoint.isEmpty()) {
+            autoAttach_.remove(id);
+            continue;
+        }
+        autoAttach_.remove(id);
+        attach(id);
+        return;
+    }
+}
+
+void WorkerFleet::markInstanceAttachedLocally(const QString &id) {
+    for (auto &value : instances_) {
+        auto instance = value.toMap();
+        const auto instanceId = instance["id"].toString();
+        if (instanceId == id) {
+            instance["status"] = QStringLiteral("attached");
+            value = instance;
+        } else if (instance["status"] == "attached") {
+            instance["status"] = QStringLiteral("running");
+            value = instance;
+        }
+    }
+}
+
 bool WorkerFleet::hasAttached() const {
+    if (attachConfirmMinSeq_ > 0) { return true; }
     for (const auto &value : instances_) {
         if (value.toMap()["status"] == "attached") { return true; }
     }
@@ -335,7 +394,12 @@ void WorkerFleet::startWorker(const QString &profileName, std::function<void(con
     request("worker.provision", {{"profileName", profileName}}, true,
             [this, done = std::move(done)](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
                 if (error.isEmpty()) {
-                    autoAttach_.insert(data.toObject()["id"].toString());
+                    const auto id = data.toObject()["id"].toString();
+                    if (!id.isEmpty()) {
+                        // Require a snapshot requested at or after this loadInstances() call
+                        // before pruning `id` for absence.
+                        autoAttach_.insert(id, instancesSeq_ + 1);
+                    }
                     loadInstances();
                 }
                 done(error);
@@ -365,6 +429,7 @@ void WorkerFleet::startPreset(const QString &presetId) {
 }
 
 void WorkerFleet::stop(const QString &id) {
+    autoAttach_.remove(id);
     stoppingId_ = id;
     emit changed();
     lifecycle("worker.stop", {{"id", id}}, [this] { stoppingId_.clear(); });
@@ -377,23 +442,47 @@ void WorkerFleet::resume(const QString &id) {
 }
 
 void WorkerFleet::terminate(const QString &id) {
+    autoAttach_.remove(id);
     stoppingId_ = id;
     emit changed();
     lifecycle("worker.terminate", {{"id", id}}, [this] { stoppingId_.clear(); });
 }
 
-void WorkerFleet::stopAll() { lifecycle("worker.stopAll", {}); }
+void WorkerFleet::stopAll() {
+    autoAttach_.clear();
+    attachConfirmMinSeq_ = 0;
+    lifecycle("worker.stopAll", {});
+}
 
 void WorkerFleet::attach(const QString &id) {
+    autoAttach_.remove(id);
     busy_ = true;
     emit changed();
-    lifecycle("worker.attach", {{"id", id}}, [this] { busy_ = false; });
+    request("worker.attach", {{"id", id}}, true, [this, id](const QJsonValue &, const QString &error) { // json-boundary: tRPC reply
+        busy_ = false;
+        if (error.isEmpty()) {
+            error_.clear();
+            // Update cached attachment state and hold off auto-attach until the post-attach
+            // instance list confirms authoritative state.
+            markInstanceAttachedLocally(id);
+            attachConfirmMinSeq_ = instancesSeq_ + 1;
+            emit changed();
+            loadInstances();
+            return;
+        }
+        error_ = "Worker action failed: " + error;
+        emit changed();
+        loadInstances();
+    });
 }
 
 void WorkerFleet::detach() {
+    attachConfirmMinSeq_ = 0;
     busy_ = true;
     emit changed();
-    lifecycle("worker.detach", {}, [this] { busy_ = false; });
+    lifecycle("worker.detach", {}, [this] {
+        busy_ = false;
+    });
 }
 
 void WorkerFleet::reconcile() {
@@ -418,6 +507,7 @@ void WorkerFleet::reconcile() {
             }
         }
         emit changed();
+        maybeAutoAttach();
         loadInstances();
     });
 }

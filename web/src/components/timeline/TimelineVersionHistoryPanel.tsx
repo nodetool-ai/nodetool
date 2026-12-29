@@ -18,11 +18,15 @@
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import React, { memo, useCallback, useMemo, useState } from "react";
+import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useTimelineStoreApi } from "../../stores/timeline/TimelineStore";
+import {
+  useTimelineStoreApi,
+  type TimelineStoreState
+} from "../../stores/timeline/TimelineStore";
 import { saveTimelineThroughEditor } from "../../stores/timeline/timelineSaveRegistry";
+import { useNotificationStore } from "../../stores/NotificationStore";
 import { applyTimelineSequenceToStore } from "../../hooks/timeline/useLoadTimelineIntoStore";
 import {
   useTimelineVersions,
@@ -33,6 +37,8 @@ import { relativeTime } from "../../utils/formatDateAndTime";
 import { notifyMutationError } from "../../utils/notifyMutationError";
 import ErrorBanner from "../support/ErrorBanner";
 import {
+  AlertBanner,
+  Button,
   Caption,
   Chip,
   Dialog,
@@ -50,6 +56,26 @@ import {
   getSpacingPx,
   PanelHeader
 } from "../ui_primitives";
+
+const hasTimelineDocumentChanged = (
+  next: TimelineStoreState,
+  prev: TimelineStoreState
+): boolean =>
+  next.clips !== prev.clips ||
+  next.tracks !== prev.tracks ||
+  next.trackFolders !== prev.trackFolders ||
+  next.markers !== prev.markers ||
+  next.mediaTracks !== prev.mediaTracks ||
+  next.durationMs !== prev.durationMs ||
+  next.fps !== prev.fps ||
+  next.width !== prev.width ||
+  next.height !== prev.height ||
+  next.tempo !== prev.tempo ||
+  next.music !== prev.music ||
+  next.master !== prev.master ||
+  next.camera2d !== prev.camera2d ||
+  next.setup !== prev.setup ||
+  next.scriptEnabled !== prev.scriptEnabled;
 
 
 
@@ -184,8 +210,14 @@ export const TimelineVersionHistoryPanel: React.FC<
     useState<TimelineVersionListItem | null>(null);
   const [deleteTarget, setDeleteTarget] =
     useState<TimelineVersionListItem | null>(null);
+  const [restoringLocally, setRestoringLocally] = useState(false);
+  const [deferredRestore, setDeferredRestore] = useState<{
+    version: number;
+    sequence: Awaited<ReturnType<typeof restoreVersion>>;
+  } | null>(null);
+  const restoringRef = useRef(false);
 
-  const busy = isRestoringVersion || isDeletingVersion;
+  const busy = isRestoringVersion || isDeletingVersion || restoringLocally;
 
   const openSaveDialog = useCallback(() => {
     setSaveName("");
@@ -227,18 +259,63 @@ export const TimelineVersionHistoryPanel: React.FC<
   const handleConfirmRestore = useCallback(async () => {
     const target = restoreTarget;
     setRestoreTarget(null);
-    if (!target) return;
+    if (!target || restoringRef.current) return;
+    restoringRef.current = true;
+    setRestoringLocally(true);
+    setDeferredRestore(null);
+
+    let editGeneration = 0;
+    const unsubscribe = store.subscribe((next, prev) => {
+      if (hasTimelineDocumentChanged(next, prev)) {
+        editGeneration += 1;
+      }
+    });
+    const startGeneration = editGeneration;
+
     try {
       if (!(await flushPendingEdits(t("i18n-next3.timeline.history.restoreAction")))) return;
+      if (editGeneration !== startGeneration) {
+        useNotificationStore.getState().addNotification({
+          type: "warning",
+          alert: true,
+          dismissable: true,
+          content: `Restore of v${target.version} was cancelled because the timeline was edited while saving.`
+        });
+        return;
+      }
       const restored = await restoreVersion(target.version);
+      if (editGeneration !== startGeneration) {
+        setDeferredRestore({ version: target.version, sequence: restored });
+        useNotificationStore.getState().addNotification({
+          type: "warning",
+          alert: true,
+          dismissable: true,
+          content: `Timeline edits were made while restoring v${target.version}. Your edits and undo history were preserved.`
+        });
+        return;
+      }
       // The editor holds the pre-restore document in memory and autosaves it
       // 750 ms after any change; without this the next flush would PATCH the
       // stale state straight back over the restore.
       applyTimelineSequenceToStore(store, restored);
     } catch (err) {
       notifyMutationError(t("i18n-next3.timeline.history.restoreAction"), err);
+    } finally {
+      unsubscribe();
+      restoringRef.current = false;
+      setRestoringLocally(false);
     }
-  }, [flushPendingEdits, restoreTarget, restoreVersion, store]);
+  }, [flushPendingEdits, restoreTarget, restoreVersion, store, t]);
+
+  const handleApplyDeferredRestore = useCallback(() => {
+    if (!deferredRestore) return;
+    applyTimelineSequenceToStore(store, deferredRestore.sequence);
+    setDeferredRestore(null);
+  }, [deferredRestore, store]);
+
+  const handleKeepLocalEdits = useCallback(() => {
+    setDeferredRestore(null);
+  }, []);
 
   const handleConfirmDelete = useCallback(async () => {
     const target = deleteTarget;
@@ -283,6 +360,33 @@ export const TimelineVersionHistoryPanel: React.FC<
         count={ordered.length}
         actions={toolbarActions}
       />
+
+      {deferredRestore && (
+        <AlertBanner
+          severity="warning"
+          compact
+          action={
+            <FlexRow gap={SPACING.xs} align="center">
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={handleKeepLocalEdits}
+              >
+                Keep my edits
+              </Button>
+              <Button
+                size="small"
+                variant="contained"
+                onClick={handleApplyDeferredRestore}
+              >
+                {`Apply v${deferredRestore.version}`}
+              </Button>
+            </FlexRow>
+          }
+        >
+          {`Edits were made while restoring v${deferredRestore.version}. Apply the restored version or keep your edits.`}
+        </AlertBanner>
+      )}
 
       <ScrollArea css={listStyles(theme)} sx={{ flex: 1, minHeight: 0 }}>
         {isLoading ? (

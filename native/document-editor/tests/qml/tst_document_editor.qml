@@ -404,4 +404,47 @@ TestCase {
         keySequence(StandardKey.Undo)
         compare(ctrl.blocks.blockSourceAt(codeRow), sourceBefore)
     }
+
+    function test_11_restoring_locks_editors_and_managed_save_as_dialog() {
+        // ASTRA-NAT-APP-7: restoring state sets both primary editors read-only.
+        const canvas = findChild(editor, "documentBlockCanvas")
+        const sourceEditor = findChild(editor, "documentMarkdownSourceEditor")
+        verify(canvas !== null && sourceEditor !== null)
+        compare(canvas.readOnly, false)
+        compare(sourceEditor.readOnly, false)
+
+        ctrl.setRestoring(true)
+        compare(canvas.readOnly, true)
+        compare(sourceEditor.readOnly, true)
+        ctrl.setRestoring(false)
+        compare(canvas.readOnly, false)
+        compare(sourceEditor.readOnly, false)
+
+        // ASTRA-NAT-APP-12: managed Save As filters formats and closes only on success.
+        ctrl.setSupportedSaveAsFormats(["md", "txt"])
+        ctrl.setSaveAsManaged(true)
+        editor.openSaveAsDialog()
+        const saveAsDialog = findChild(editor, "documentSaveAsDialog")
+        const saveAsFormat = findChild(editor, "saveAsFormatSelect")
+        const saveAsConfirm = findChild(editor, "saveAsConfirmButton")
+        const statusBanner = findChild(editor, "saveAsStatusBanner")
+        verify(saveAsDialog !== null && saveAsFormat !== null && saveAsConfirm !== null && statusBanner !== null)
+        tryCompare(saveAsDialog, "visible", true)
+        compare(saveAsFormat.options.length, 2)
+
+        saveAsConfirm.clicked()
+        tryCompare(saveAsSpy, "count", 1)
+        // Dialog remains open until host reports completion.
+        compare(saveAsDialog.visible, true)
+
+        ctrl.reportSaveAsFinished(false, "Already exists", true, "/tmp/Launch Plan.md")
+        compare(saveAsDialog.visible, true)
+        compare(statusBanner.visible, true)
+
+        ctrl.reportSaveAsFinished(true, "", false, "/tmp/Launch Plan.md")
+        tryCompare(saveAsDialog, "visible", false)
+
+        ctrl.setSaveAsManaged(false)
+        ctrl.setSupportedSaveAsFormats(["md", "txt", "html", "pdf", "google_doc"])
+    }
 }

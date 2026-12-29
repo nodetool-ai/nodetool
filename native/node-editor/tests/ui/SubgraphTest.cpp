@@ -798,6 +798,60 @@ private slots:
     QCOMPARE(innerLinks.size(), 1);
     QCOMPARE(innerLinks[0].toObject()["id"].toString(), QString("inner-link"));
   }
+  void failedChildSyncReportsFalseAndRetainsUnsyncedState() {
+    // ASTRA-NAT-APP-2: syncChild()/flushChild() return false and keep
+    // hasUnsyncedChildGraph() true when the parent node is removed before sync.
+    EditorWindow window;
+    window.show();
+    QVERIFY(window.document()->load(
+        {{"name", "Parent"},
+         {"graph", QJsonObject{{"nodes", QJsonArray{subgraph()}}, {"edges", QJsonArray{}}}}}));
+    auto parent = window.document();
+    QVERIFY(window.selectNode("child"));
+    QVERIFY(click(window, "selection-open-child"));
+    QPointer<EditorWindow> child = window.activeEditor();
+    QVERIFY(child && child->document() != parent);
+    QVERIFY(!child->hasUnsyncedChildGraph());
+
+    // Edit the inline child, then remove its parent node before the 300ms writeback timer fires.
+    QVERIFY(child->document()->applyCommand(
+        {{"op", "setProperty"}, {"id", "input"}, {"name", "name"}, {"value", "unsynced"}}));
+    QVERIFY(child->hasUnsyncedChildGraph());
+    QVERIFY(parent->applyCommand({{"op", "removeNodes"}, {"ids", QJsonArray{"child"}}}));
+
+    // Flushing must fail cleanly and retain the unsynced indicator + error message.
+    QVERIFY(!child->flushChild());
+    QVERIFY(child->hasUnsyncedChildGraph());
+    QVERIFY(child->hasUnsavedChanges());
+    QVERIFY(!child->message().isEmpty());
+
+    // ASTRA-R2-NAT-2: Switching away and reactivating an unsynchronized child whose parent
+    // node was removed (including via confirmInlineClose's conflict activation path) must
+    // preserve the child's retained edits instead of reloading an empty graph or auto-closing.
+    window.activateSurface(0);
+    QVERIFY(child);
+    QCOMPARE(window.activeEditor()->document(), parent);
+    QVERIFY(child->hasUnsyncedChildGraph());
+    QCOMPARE(child->document()->node("input")["data"].toObject()["name"].toString(), QString("unsynced"));
+
+    window.activateSurface(1);
+    QVERIFY(child);
+    QCOMPARE(window.activeEditor(), child.data());
+    QVERIFY(child->hasUnsyncedChildGraph());
+    QCOMPARE(child->document()->node("input")["data"].toObject()["name"].toString(), QString("unsynced"));
+
+    window.activateSurface(0);
+    window.activateSurfaceForConflict(1);
+    QVERIFY(child);
+    QCOMPARE(window.activeEditor(), child.data());
+    QVERIFY(child->hasUnsyncedChildGraph());
+    QCOMPARE(child->document()->node("input")["data"].toObject()["name"].toString(), QString("unsynced"));
+
+    // Parent history operations from an unsynchronized child must abort when flushChild() fails.
+    child->documentHistory(false);
+    QVERIFY(child);
+    QCOMPARE(child->document()->node("input")["data"].toObject()["name"].toString(), QString("unsynced"));
+  }
 };
 QTEST_MAIN(SubgraphTest)
 #include "SubgraphTest.moc"

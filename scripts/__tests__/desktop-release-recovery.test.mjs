@@ -178,7 +178,7 @@ describe("desktop release recovery", { timeout: 30_000 }, () => {
     expect(checkouts[1].with).toMatchObject({
       ref: "${{ github.sha }}",
       path: ".release-tools",
-      "sparse-checkout": "scripts/smoke-backend-bundle.mjs\nscripts/check-linux-isa-baseline.mjs\nscripts/update-windows-app-update-publisher.mjs\n.github/scripts/with-window-manager.sh\n",
+      "sparse-checkout": "scripts/smoke-backend-bundle.mjs\nelectron/scripts/smoke-electron-app.mjs\nelectron/scripts/native-binary-manifest.mjs\nscripts/check-linux-isa-baseline.mjs\nscripts/update-windows-app-update-publisher.mjs\n.github/scripts/with-window-manager.sh\n",
       "sparse-checkout-cone-mode": false
     });
     expect(steps.find(step => step.name === "Record Windows signer publisherName in app-update.yml").run)

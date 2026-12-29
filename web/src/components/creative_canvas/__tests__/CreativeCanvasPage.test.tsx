@@ -20,6 +20,8 @@ import {
 import { hasCanvasRenamer, renameOpenCanvas } from "../canvasRenameRegistry";
 import type { CanvasDocument } from "../types";
 import { useNotificationStore } from "../../../stores/NotificationStore";
+import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
+import { tabId } from "../../../stores/WorkspaceTabsStore";
 import { asMock } from "../../../test-utils/doubles";
 
 let capturedStore: StoreApi<CreativeCanvasState> | null = null;
@@ -714,5 +716,139 @@ describe("CanvasDocumentHost persistence (F1 & F2)", () => {
     } finally {
       consoleErrorSpy.mockRestore();
     }
+  });
+
+  it("ASTRA-WEB-UI-8: registers dirty, saving, error, and conflicted canvas states in DocumentDraftStore for close protection", async () => {
+    const canvasId = hex("9");
+    const canvasTabId = tabId("canvas", canvasId);
+    useDocumentDraftStore.setState({ dirtyTabs: {}, savingTabs: {}, codeDrafts: {} });
+    loadServerCanvasMock.mockResolvedValue({
+      doc: { ...emptyDocument(canvasId, "proj-1"), title: "Initial" },
+      serverUpdatedAt: "rev-A"
+    });
+
+    const conflictError = Object.assign(
+      new Error("Asset was modified since last read (optimistic concurrency conflict)"),
+      { data: { code: "CONFLICT", apiCode: "ALREADY_EXISTS" } }
+    );
+    saveServerCanvasMock.mockRejectedValueOnce(conflictError);
+
+    renderHost(canvasId);
+    await waitFor(() => {
+      expect(capturedStore).not.toBeNull();
+    });
+    expect(useDocumentDraftStore.getState().dirtyTabs[canvasTabId]).toBe(false);
+
+    // Local edit marks tab dirty before debounce fires.
+    act(() => {
+      capturedStore!.getState().setTitle("Conflicted draft");
+    });
+    expect(useDocumentDraftStore.getState().dirtyTabs[canvasTabId]).toBe(true);
+
+    // Save hits conflict: tab MUST remain registered as dirty so close asks before losing the draft.
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(capturedStore!.getState().saveStatus).toBe("conflict");
+    expect(useDocumentDraftStore.getState().dirtyTabs[canvasTabId]).toBe(true);
+    expect(useDocumentDraftStore.getState().savingTabs[canvasTabId]).toBe(false);
+
+    // Saving a copy preserves the draft and clears close-protection dirty state.
+    saveServerCanvasCopyMock.mockResolvedValueOnce({
+      id: hex("8"),
+      title: "Conflicted draft (Copy)",
+      updatedAt: "rev-copy"
+    });
+    await act(async () => {
+      screen.getByRole("button", { name: /save as copy/i }).click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(useDocumentDraftStore.getState().dirtyTabs[canvasTabId]).toBe(false);
+
+    // Editing again while conflicted re-marks dirty until saved as copy or reloaded.
+    act(() => {
+      capturedStore!.getState().setTitle("Conflicted draft 2");
+    });
+    expect(useDocumentDraftStore.getState().dirtyTabs[canvasTabId]).toBe(true);
+
+    // Explicit reload clears dirty state.
+    loadServerCanvasMock.mockResolvedValueOnce({
+      doc: { ...emptyDocument(canvasId, "proj-1"), title: "Server Latest" },
+      serverUpdatedAt: "rev-B"
+    });
+    await act(async () => {
+      screen.getByRole("button", { name: /reload latest/i }).click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(capturedStore!.getState().title).toBe("Server Latest");
+    });
+    expect(useDocumentDraftStore.getState().dirtyTabs[canvasTabId]).toBe(false);
+  });
+
+  it("ASTRA-R2-WEB-5: preserves dirty close protection when the user edits the canvas while Save as copy is in flight", async () => {
+    const canvasId = hex("a");
+    const canvasTabId = tabId("canvas", canvasId);
+    useDocumentDraftStore.setState({ dirtyTabs: {}, savingTabs: {}, codeDrafts: {} });
+    loadServerCanvasMock.mockResolvedValue({
+      doc: { ...emptyDocument(canvasId, "proj-1"), title: "Initial" },
+      serverUpdatedAt: "rev-A"
+    });
+
+    const conflictError = Object.assign(
+      new Error("Asset was modified since last read (optimistic concurrency conflict)"),
+      { data: { code: "CONFLICT", apiCode: "ALREADY_EXISTS" } }
+    );
+    saveServerCanvasMock.mockRejectedValueOnce(conflictError);
+
+    renderHost(canvasId);
+    await waitFor(() => {
+      expect(capturedStore).not.toBeNull();
+    });
+
+    // Enter conflict state with local document A.
+    act(() => {
+      capturedStore!.getState().setTitle("Draft A");
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(capturedStore!.getState().saveStatus).toBe("conflict");
+    expect(useDocumentDraftStore.getState().dirtyTabs[canvasTabId]).toBe(true);
+
+    // Start Save as copy (captures Draft A), keep request pending.
+    let resolveCopy!: (value: { id: string; title: string; updatedAt: string }) => void;
+    saveServerCanvasCopyMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCopy = resolve;
+        })
+    );
+    act(() => {
+      screen.getByRole("button", { name: /save as copy/i }).click();
+    });
+
+    // User edits canvas to Draft B while copy of A is still in flight.
+    act(() => {
+      capturedStore!.getState().setTitle("Draft B");
+    });
+
+    // Copy of A resolves -> Draft B was NOT copied, so tab MUST remain protected.
+    await act(async () => {
+      resolveCopy({
+        id: hex("b"),
+        title: "Draft A (Copy)",
+        updatedAt: "rev-copy"
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(useDocumentDraftStore.getState().dirtyTabs[canvasTabId]).toBe(true);
   });
 });

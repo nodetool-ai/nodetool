@@ -1,10 +1,14 @@
 // ProjectFolder over nodetool_rows_fake and an injected call.
 #include "ProjectFolder.h"
 
+#include <nodetool/account/project_lock.h>
 #include <nodetool/core/lane.h>
 #include <nodetool/rows/fake.h>
 
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
+#include <QTemporaryDir>
 #include <QtTest>
 
 using nodetool::project_folder::ProjectFolder;
@@ -122,6 +126,55 @@ private slots:
     folder.setProject("p2");
     server_->hold(false);
     QTRY_COMPARE(folder.projectName(), QString("Spot"));
+  }
+
+  // ASTRA-NAT-RT-8: Successful project relocation must update ProjectLockState to the new folder.
+  void relocateUpdatesProjectLockTarget() {
+    QTemporaryDir oldDir;
+    QTemporaryDir newDir;
+    QVERIFY(oldDir.isValid() && newDir.isValid());
+    server_->put(rows::Kind::Project, "p-move",
+                 QStringLiteral(R"({"id":"p-move","name":"MoveMe","kind":"standard","isPersonal":false,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","folder":{"path":"%1","workspace_id":"w-move","is_accessible":true}})")
+                     .arg(oldDir.path())
+                     .toStdString());
+    replies_.insert("projects.relocate",
+                    QJsonValue(QJsonObject{
+                        {"id", "p-move"},
+                        {"name", "MoveMe"},
+                        {"folder",
+                         QJsonObject{{"path", newDir.path()}, {"workspace_id", "w-move"}, {"is_accessible", true}}},
+                    }));
+    nodetool::account::ProjectLocks locks("test-app");
+    ProjectFolder folder;
+    folder.setLocks(&locks);
+    folder.setProject("p-move");
+    folder.setRows(rows_, call(), "u1");
+    QTRY_COMPARE(folder.folderPath(), oldDir.path());
+    QCOMPARE(folder.lock()->state(), QString("writing"));
+    QVERIFY(QFileInfo::exists(QDir(oldDir.path()).filePath(".nodetool/open.lock")));
+
+    folder.locate(QUrl::fromLocalFile(newDir.path()));
+    QTRY_COMPARE(folder.folderPath(), newDir.path());
+    QCOMPARE(folder.lock()->state(), QString("writing"));
+    QVERIFY(QFileInfo::exists(QDir(newDir.path()).filePath(".nodetool/open.lock")));
+    QVERIFY(!QFileInfo::exists(QDir(oldDir.path()).filePath(".nodetool/open.lock")));
+  }
+
+  // ASTRA-NAT-RT-9: Direct lookup resolves projects beyond 100 entries without list truncation.
+  void refreshResolvesProjectBeyondFirstPage() {
+    for (int i = 0; i < 120; ++i) {
+      const QString pid = QStringLiteral("proj-%1").arg(i, 3, 10, QLatin1Char('0'));
+      server_->put(rows::Kind::Project, pid.toStdString(),
+                   QStringLiteral(R"({"id":"%1","name":"Project %2","kind":"standard","isPersonal":false,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})")
+                       .arg(pid)
+                       .arg(i)
+                       .toStdString());
+    }
+    ProjectFolder folder;
+    folder.setProject("proj-115");
+    folder.setRows(rows_, call(), "u1");
+    QTRY_COMPARE(folder.projectName(), QString("Project 115"));
+    QCOMPARE(folder.folderState(), QString("none"));
   }
 };
 

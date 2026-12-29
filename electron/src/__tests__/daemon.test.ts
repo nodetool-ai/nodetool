@@ -6,8 +6,14 @@ import {
   applyElectronDaemonEnv,
   daemonBinaryName,
   findBundledDaemonBinary,
+  findBundledGraphRunnerBinary,
+  findBundledRealtimeBinary,
+  findBundledSchedulerBinary,
+  graphRunnerBinaryName,
   hasRequiredDaemonModules,
+  realtimeBinaryName,
   resolveElectronDaemonEnv,
+  schedulerBinaryName,
 } from "../daemon";
 
 function createFakeDaemonLayout(
@@ -415,6 +421,103 @@ describe("electron daemon discovery", () => {
         env: { NODETOOL_DAEMON_PATH: "/custom/path/nodetool-daemon" },
       })
     ).toEqual({ NODETOOL_DAEMON_PATH: "/custom/path/nodetool-daemon" });
+  });
+
+  test("companion binary names use .exe on win32 only", () => {
+    expect(schedulerBinaryName("win32")).toBe("nodetool-scheduler.exe");
+    expect(schedulerBinaryName("darwin")).toBe("nodetool-scheduler");
+    expect(realtimeBinaryName("win32")).toBe("nodetool-realtime.exe");
+    expect(realtimeBinaryName("linux")).toBe("nodetool-realtime");
+    expect(graphRunnerBinaryName("win32")).toBe("nodetool-graph-runner.exe");
+    expect(graphRunnerBinaryName("darwin")).toBe("nodetool-graph-runner");
+  });
+
+  test("discovers and wires scheduler, realtime, and graph-runner paths alongside daemon", () => {
+    const resourcesPath = path.join(tmpRoot, "Contents", "Resources");
+    const daemonDir = path.join(resourcesPath, "daemon");
+    const nativeRuntimeDir = path.join(resourcesPath, "native-runtime");
+    const daemonPath = createFakeDaemonLayout(daemonDir);
+    const writeExe = (dir: string, name: string): string => {
+      fs.mkdirSync(dir, { recursive: true });
+      const filePath = path.join(dir, name);
+      fs.writeFileSync(filePath, "#!/bin/sh\nexit 0\n");
+      if (process.platform !== "win32") {
+        fs.chmodSync(filePath, 0o755);
+      }
+      return filePath;
+    };
+    const schedulerPath = writeExe(daemonDir, schedulerBinaryName());
+    const realtimePath = writeExe(daemonDir, realtimeBinaryName());
+    const graphRunnerPath = writeExe(nativeRuntimeDir, graphRunnerBinaryName());
+
+    const opts = {
+      isPackaged: true,
+      resourcesPath,
+      electronDir: path.join(tmpRoot, "electron"),
+      repoRoot: tmpRoot,
+    };
+    expect(findBundledSchedulerBinary(opts)).toBe(schedulerPath);
+    expect(findBundledRealtimeBinary(opts)).toBe(realtimePath);
+    expect(findBundledGraphRunnerBinary(opts)).toBe(graphRunnerPath);
+
+    expect(resolveElectronDaemonEnv({ ...opts, env: {} })).toEqual({
+      NODETOOL_DAEMON_PATH: daemonPath,
+      NODETOOL_SCHEDULER_PATH: schedulerPath,
+      NODETOOL_REALTIME_PATH: realtimePath,
+      NODETOOL_GRAPH_RUNNER_PATH: graphRunnerPath,
+    });
+
+    const backendEnv: Record<string, string> = {
+      NODETOOL_REALTIME_PATH: "/custom/nodetool-realtime",
+    };
+    const outcome = applyElectronDaemonEnv(backendEnv, opts);
+    expect(outcome).toEqual({
+      mode: "daemon",
+      daemonPath,
+      schedulerPath,
+      realtimePath: "/custom/nodetool-realtime",
+      graphRunnerPath,
+    });
+    expect(backendEnv.NODETOOL_DAEMON_PATH).toBe(daemonPath);
+    expect(backendEnv.NODETOOL_SCHEDULER_PATH).toBe(schedulerPath);
+    expect(backendEnv.NODETOOL_REALTIME_PATH).toBe("/custom/nodetool-realtime");
+    expect(backendEnv.NODETOOL_GRAPH_RUNNER_PATH).toBe(graphRunnerPath);
+  });
+
+  test("applyElectronDaemonEnv keeps realtime and graph-runner when daemon mode is disabled", () => {
+    const resourcesPath = path.join(tmpRoot, "Resources");
+    const daemonDir = path.join(resourcesPath, "daemon");
+    const nativeRuntimeDir = path.join(resourcesPath, "native-runtime");
+    createFakeDaemonLayout(daemonDir);
+    const writeExe = (dir: string, name: string): string => {
+      fs.mkdirSync(dir, { recursive: true });
+      const filePath = path.join(dir, name);
+      fs.writeFileSync(filePath, "#!/bin/sh\nexit 0\n");
+      if (process.platform !== "win32") {
+        fs.chmodSync(filePath, 0o755);
+      }
+      return filePath;
+    };
+    writeExe(daemonDir, schedulerBinaryName());
+    const realtimePath = writeExe(daemonDir, realtimeBinaryName());
+    const graphRunnerPath = writeExe(nativeRuntimeDir, graphRunnerBinaryName());
+
+    const backendEnv: Record<string, string> = { NODETOOL_DAEMON: "0" };
+    const outcome = applyElectronDaemonEnv(backendEnv, {
+      isPackaged: true,
+      resourcesPath,
+      electronDir: path.join(tmpRoot, "electron"),
+      repoRoot: tmpRoot,
+    });
+    expect(outcome).toEqual({
+      mode: "disabled",
+      realtimePath,
+      graphRunnerPath,
+    });
+    expect(backendEnv.NODETOOL_DAEMON_PATH).toBeUndefined();
+    expect(backendEnv.NODETOOL_SCHEDULER_PATH).toBeUndefined();
+    expect(backendEnv.NODETOOL_REALTIME_PATH).toBe(realtimePath);
+    expect(backendEnv.NODETOOL_GRAPH_RUNNER_PATH).toBe(graphRunnerPath);
   });
 
   describe("PR1 contract fixtures: companion assets and applyElectronDaemonEnv matrix", () => {

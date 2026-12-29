@@ -72,6 +72,12 @@ struct CliParseResult {
 };
 CliParseResult parseExportCliArguments(const QStringList& arguments);
 QJsonObject exportResultJson(const Options& options, const Result& result);
+// Publishes a completed export file from `temporary` to `destination`. When
+// `replace` is true, uses an atomic same-filesystem replacement so an existing
+// file is never lost on failure. If cross-device fallback must preserve a moved
+// backup after restore failure, sets `*preserveStaging = true` before throwing.
+void publishExportOutput(const QString& temporary, const QString& destination, bool replace,
+                         const QString& stagingPath, bool* preserveStaging = nullptr);
 // Runs on the owning Qt GUI/QRhi thread. The editor controller launches a
 // separate process so neither mixing nor encoder work blocks the editor.
 Result exportTimeline(const Timeline& timeline, const Options& options, const server::AssetCacheRoot& cache,

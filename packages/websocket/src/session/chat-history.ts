@@ -33,6 +33,21 @@ export type TurnContextSection = NonNullable<
 /** `execution_event_type` of a compaction record stored in `nodetool_messages`. */
 export const COMPACTION_EVENT_TYPE = "compaction";
 
+/** Prefix stored in `Message.name` to record the exact last message ID summarized. */
+export const COMPACTION_THROUGH_PREFIX = "compaction:through:";
+
+/** Extract the summarized-through message ID recorded on a compaction record, if any. */
+export function compactionSummarizedThroughId(message: {
+  execution_event_type?: string | null;
+  name?: string | null;
+}): string | null {
+  if (message.execution_event_type !== COMPACTION_EVENT_TYPE) return null;
+  const name = message.name;
+  if (!name || !name.startsWith(COMPACTION_THROUGH_PREFIX)) return null;
+  const id = name.slice(COMPACTION_THROUGH_PREFIX.length);
+  return id.length > 0 ? id : null;
+}
+
 /** Whether a stored message is a compaction record. */
 export function isCompactionMessage(message: {
   execution_event_type?: string | null;
@@ -146,7 +161,23 @@ export function historySinceCompaction(
   rows: readonly ChatMessageRecord[]
 ): ChatMessageRecord[] {
   for (let i = rows.length - 1; i >= 0; i--) {
-    if (isCompactionMessage(rows[i])) return rows.slice(i);
+    const row = rows[i];
+    if (!isCompactionMessage(row)) continue;
+    const throughId = compactionSummarizedThroughId(row);
+    if (throughId !== null) {
+      const throughIdx = rows.findIndex((r) => r.id === throughId);
+      if (throughIdx >= 0 && throughIdx < i) {
+        // Preserve any messages that landed after the summarized boundary even
+        // if their created_at preceded the compaction record's insertion time.
+        const between = rows
+          .slice(throughIdx + 1, i)
+          .filter((r) => !isCompactionMessage(r));
+        if (between.length > 0) {
+          return [row, ...between, ...rows.slice(i + 1)];
+        }
+      }
+    }
+    return rows.slice(i);
   }
   return [...rows];
 }

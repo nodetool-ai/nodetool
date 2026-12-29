@@ -26,7 +26,7 @@ import {
   type NewTransferPlacement,
   type TransferPlacementRow
 } from "@nodetool-ai/models";
-import type { Workspace } from "@nodetool-ai/runtime";
+import type { Workspace, WorkspaceStat } from "@nodetool-ai/runtime";
 import type { StorageAdapter } from "@nodetool-ai/storage";
 import { blobHash, readBlob, storeNamedBlob } from "@nodetool-ai/asset-services/blob-store";
 import { withProjectFolderLock } from "@nodetool-ai/asset-services/project-asset";
@@ -67,6 +67,34 @@ export interface FileOperationPlan {
   keptAssetIndex: Map<number, number>;
 }
 
+async function statWorkspaceStrict(
+  workspace: Workspace,
+  path: string
+): Promise<WorkspaceStat | null> {
+  if (typeof workspace.statStrict === "function") {
+    return workspace.statStrict(path);
+  }
+  return workspace.stat(path);
+}
+
+async function readWorkspaceStrict(
+  workspace: Workspace,
+  path: string
+): Promise<Uint8Array | null> {
+  if (typeof workspace.readStrict === "function") {
+    return workspace.readStrict(path);
+  }
+  const bytes = await workspace.read(path);
+  if (bytes !== null) return bytes;
+  const info = await statWorkspaceStrict(workspace, path);
+  if (info !== null) {
+    throw new Error(
+      `Could not read '${path}': entry exists (${info.size} bytes) but could not be read`
+    );
+  }
+  return null;
+}
+
 /** What the cloud holds at a project's paths: pending placements, then the folder. */
 class CloudPaths {
   private readonly pending = new Map<string, string | null>();
@@ -90,7 +118,7 @@ class CloudPaths {
     if (this.hashes.has(path)) return this.hashes.get(path) ?? null;
     let hash: string | null = null;
     if (this.workspace) {
-      const bytes = await this.workspace.read(path);
+      const bytes = await readWorkspaceStrict(this.workspace, path);
       hash = bytes ? blobHash(bytes) : null;
     }
     this.hashes.set(path, hash);
@@ -322,7 +350,7 @@ function recoveryOperation(placement: TransferPlacementRow) {
 
 /** One placement: keep what it replaces, write or delete the file, record the fingerprint. */
 async function place(storage: StorageAdapter, workspace: Workspace, placement: TransferPlacementRow): Promise<void> {
-  const existing = await workspace.read(placement.path);
+  const existing = await readWorkspaceStrict(workspace, placement.path);
   const existingHash = existing ? blobHash(existing) : null;
   if (existing && existingHash !== null && existingHash !== placement.hash) {
     // The row comes first, so the blob cleanup never takes the object it names.
@@ -339,13 +367,32 @@ async function place(storage: StorageAdapter, workspace: Workspace, placement: T
     await storeNamedBlob(storage, existingHash, existing, placement.transfer_id);
   }
   if (placement.hash === null) {
-    if (existing) await workspace.delete(placement.path);
+    if (existing) {
+      const deleted = await workspace.delete(placement.path);
+      if (!deleted) {
+        const remaining = await statWorkspaceStrict(workspace, placement.path);
+        if (remaining !== null) {
+          throw new Error(
+            `Could not delete '${placement.path}': file is still present after delete returned false`
+          );
+        }
+      }
+    }
   } else {
     let bytes = existing;
     if (existingHash !== placement.hash) {
       bytes = await readBlob(storage, { projectId: placement.project_id, hash: placement.hash });
       if (!bytes) throw new Error(`The blob ${placement.hash} of a placement is missing`);
-      await workspace.write(placement.path, bytes);
+      if (existing === null) {
+        const created = await workspace.writeNew(placement.path, bytes);
+        if (!created) {
+          throw new Error(
+            `Could not create '${placement.path}': an object appeared concurrently before placement`
+          );
+        }
+      } else {
+        await workspace.write(placement.path, bytes);
+      }
     }
     if (placement.asset_id && bytes) {
       const asset = await Asset.get<Asset>(placement.asset_id);

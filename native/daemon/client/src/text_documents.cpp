@@ -390,7 +390,7 @@ Op<Reply> writeTextDocument(Client& client, TextWrite write) {
     documents::detail::link(
         getRowGeneric(adapter, "asset", write.id,
                       Json::array({"id", "user_id", "project_id", "name", "content_type", "workspace_path",
-                                   "metadata", "updated_at"}),
+                                   "metadata", "content_hash", "updated_at"}),
                       genericOpts()),
         done, [adapter, work, write](Result<Reply> got, const Completion<Reply>& out) {
             if (!got) {
@@ -428,27 +428,120 @@ Op<Reply> writeTextDocument(Client& client, TextWrite write) {
                 const fs::path absPath = folderRes.value() / relPath;
 
                 // W3-10: Read and hash the current file on `work`, never on the client IO thread.
+                struct WriteReadCtx {
+                    RawClientAdapter adapter;
+                    std::shared_ptr<Lane> work;
+                    TextWrite write;
+                    Json asset;
+                    std::string fullId;
+                    std::string baseAt;
+                    std::string projectId;
+                    fs::path absPath;
+                    fs::path relPath;
+                    Completion<Reply> out;
+                };
+                auto readCtx = std::make_shared<WriteReadCtx>(
+                    WriteReadCtx{adapter, work, write, asset, fullId, baseAt, projectId, absPath, relPath, out});
+                auto readGuard = std::make_shared<detail::QueuedWorkGuard<Reply>>(out);
                 auto readQueued = work->post(
                     Priority::Interactive,
-                    [adapter, work, write, asset, fullId, baseAt, projectId, absPath, relPath,
-                     out](std::stop_token stop) {
+                    [readCtx, readGuard](std::stop_token stop) {
+                        const auto& adapter = readCtx->adapter;
+                        const auto& work = readCtx->work;
+                        const auto& write = readCtx->write;
+                        const auto& asset = readCtx->asset;
+                        const auto& fullId = readCtx->fullId;
+                        const auto& baseAt = readCtx->baseAt;
+                        const auto& projectId = readCtx->projectId;
+                        const auto& absPath = readCtx->absPath;
+                        const auto& relPath = readCtx->relPath;
+                        const auto& out = readCtx->out;
                         if (stop.stop_requested() || out.stopToken().stop_requested()) {
+                            readGuard->disarm();
                             out.complete(nodetool::detail::cancelled());
                             return;
                         }
                         std::optional<std::string> prevRaw;
                         auto currentRes = readAssetMarkdown(asset, absPath, &prevRaw);
                         if (!currentRes) {
+                            readGuard->disarm();
                             out.complete(currentRes.error());
                             return;
                         }
                         const std::optional<std::string> previousText = std::move(currentRes).value();
-                        const std::optional<std::string> expectHash =
+                        const std::optional<std::string> actualFileHash =
                             prevRaw.has_value() ? std::optional<std::string>(wire::sha256Hex(*prevRaw)) : std::nullopt;
+                        std::optional<std::string> expectHash;
+                        const std::string assetName = jsonString(asset, "name");
+
+                        if (write.expectedContentHash.has_value()) {
+                            if (write.expectedContentHash->empty()) {
+                                if (actualFileHash.has_value()) {
+                                    readGuard->disarm();
+                                    out.complete(Error{Errc::Conflict,
+                                                       assetName +
+                                                           " appeared on disk since it was read. Read it again and "
+                                                           "repeat the edit.",
+                                                       "content_hash"});
+                                    return;
+                                }
+                                expectHash = std::nullopt;
+                            } else {
+                                if (!actualFileHash.has_value() || *actualFileHash != *write.expectedContentHash) {
+                                    readGuard->disarm();
+                                    out.complete(Error{Errc::Conflict,
+                                                       assetName +
+                                                           " changed on disk since it was read. Read it again and "
+                                                           "repeat the edit.",
+                                                       "content_hash"});
+                                    return;
+                                }
+                                expectHash = *write.expectedContentHash;
+                            }
+                        } else {
+                            if (!write.expectedUpdatedAt.empty()) {
+                                const Json meta = (asset.contains("metadata") && asset["metadata"].is_object())
+                                                      ? asset["metadata"]
+                                                      : Json::object();
+                                const std::string storedContentHash = jsonString(asset, "content_hash");
+                                const std::string storedWsSha256 = jsonString(meta, "workspace_sha256");
+                                const std::string storedWsHash = jsonString(meta, "workspace_hash");
+                                std::optional<std::size_t> storedWsSize;
+                                if (const auto szIt = meta.find("workspace_size");
+                                    szIt != meta.end() && szIt->is_number_integer()) {
+                                    const std::int64_t v = szIt->get<std::int64_t>();
+                                    if (v >= 0) storedWsSize = static_cast<std::size_t>(v);
+                                }
+                                bool externalMismatch = false;
+                                if (prevRaw.has_value()) {
+                                    externalMismatch =
+                                        (!storedWsSha256.empty() && *actualFileHash != storedWsSha256) ||
+                                        (!storedContentHash.empty() && *actualFileHash != storedContentHash) ||
+                                        (!storedWsHash.empty() && partialHash(*prevRaw) != storedWsHash) ||
+                                        (storedWsSize.has_value() && prevRaw->size() != *storedWsSize);
+                                } else {
+                                    externalMismatch = !storedWsSha256.empty() || !storedWsHash.empty() ||
+                                                       !storedContentHash.empty() ||
+                                                       (storedWsSize.has_value() && *storedWsSize > 0);
+                                }
+                                if (externalMismatch) {
+                                    readGuard->disarm();
+                                    out.complete(Error{Errc::Conflict,
+                                                       assetName +
+                                                           " changed on disk since it was last synced. Read it again "
+                                                           "and repeat the edit.",
+                                                       "content_hash"});
+                                    return;
+                                }
+                            }
+                            expectHash = actualFileHash;
+                        }
+
                         const std::optional<std::string> previousTextHash =
                             previousText.has_value() ? std::optional<std::string>(wire::sha256Hex(*previousText))
                                                      : std::nullopt;
                         if (stop.stop_requested() || out.stopToken().stop_requested()) {
+                            readGuard->disarm();
                             out.complete(nodetool::detail::cancelled());
                             return;
                         }
@@ -478,12 +571,47 @@ Op<Reply> writeTextDocument(Client& client, TextWrite write) {
                                         return;
                                     }
                                     // W3-10: Write, flush, and hash staged file off the IO thread.
+                                    struct WriteStageCtx {
+                                        RawClientAdapter adapter;
+                                        TextWrite write;
+                                        Json asset;
+                                        std::string fullId;
+                                        std::string baseAt;
+                                        std::string projectId;
+                                        fs::path absPath;
+                                        std::optional<std::string> previousText;
+                                        std::optional<std::string> previousTextHash;
+                                        std::optional<std::string> expectHash;
+                                        Json existingVersions;
+                                        std::string handle;
+                                        std::string stagePath;
+                                        Completion<Reply> nextOut;
+                                    };
+                                    auto stageCtx = std::make_shared<WriteStageCtx>(WriteStageCtx{
+                                        adapter, write, asset, fullId, baseAt, projectId, absPath, previousText,
+                                        previousTextHash, expectHash, existingVersions, handle, stagePath, nextOut});
+                                    auto stageGuard = std::make_shared<detail::QueuedWorkGuard<Reply>>(
+                                        nextOut,
+                                        [stageCtx]() { discardStageQuietly(stageCtx->adapter, stageCtx->handle); });
                                     auto stageQueued = work->post(
                                         Priority::Interactive,
-                                        [adapter, write, asset, fullId, baseAt, projectId, absPath, previousText,
-                                         previousTextHash, expectHash, existingVersions, handle, stagePath,
-                                         nextOut](std::stop_token stageStop) {
+                                        [stageCtx, stageGuard](std::stop_token stageStop) {
+                                            const auto& adapter = stageCtx->adapter;
+                                            const auto& write = stageCtx->write;
+                                            const auto& asset = stageCtx->asset;
+                                            const auto& fullId = stageCtx->fullId;
+                                            const auto& baseAt = stageCtx->baseAt;
+                                            const auto& projectId = stageCtx->projectId;
+                                            const auto& absPath = stageCtx->absPath;
+                                            const auto& previousText = stageCtx->previousText;
+                                            const auto& previousTextHash = stageCtx->previousTextHash;
+                                            const auto& expectHash = stageCtx->expectHash;
+                                            const auto& existingVersions = stageCtx->existingVersions;
+                                            const auto& handle = stageCtx->handle;
+                                            const auto& stagePath = stageCtx->stagePath;
+                                            const auto& nextOut = stageCtx->nextOut;
                                             if (stageStop.stop_requested() || nextOut.stopToken().stop_requested()) {
+                                                stageGuard->disarm();
                                                 discardStageQuietly(adapter, handle);
                                                 nextOut.complete(nodetool::detail::cancelled());
                                                 return;
@@ -495,6 +623,7 @@ Op<Reply> writeTextDocument(Client& client, TextWrite write) {
                                                               static_cast<std::streamsize>(write.markdown.size()));
                                                 outFile.flush();
                                                 if (!outFile.good()) {
+                                                    stageGuard->disarm();
                                                     discardStageQuietly(adapter, handle);
                                                     nextOut.complete(Error{Errc::Internal,
                                                                            "failed writing staged markdown file",
@@ -503,7 +632,9 @@ Op<Reply> writeTextDocument(Client& client, TextWrite write) {
                                                 }
                                             }
                                             const std::string pHash = partialHash(write.markdown);
+                                            const std::string writtenHash = wire::sha256Hex(write.markdown);
                                             if (stageStop.stop_requested() || nextOut.stopToken().stop_requested()) {
+                                                stageGuard->disarm();
                                                 discardStageQuietly(adapter, handle);
                                                 nextOut.complete(nodetool::detail::cancelled());
                                                 return;
@@ -515,6 +646,7 @@ Op<Reply> writeTextDocument(Client& client, TextWrite write) {
                                             }
                                             metadata["workspace_size"] = write.markdown.size();
                                             metadata["workspace_hash"] = pHash;
+                                            metadata["workspace_sha256"] = writtenHash;
                                             const std::string nextAt = nextIsoAfter(baseAt);
 
                                             Json ops = Json::array();
@@ -594,29 +726,43 @@ Op<Reply> writeTextDocument(Client& client, TextWrite write) {
                                                                        {"projectId", projectId},
                                                                        {"change", "updated"},
                                                                        {"revision", {{"updatedAt", nextAt}}}}});
+                                            stageGuard->disarm();
+                                            struct WriteReplyCtx {
+                                                RawClientAdapter adapter;
+                                                std::string handle;
+                                                std::string nextAt;
+                                                std::string writtenHash;
+                                                Json versionOut;
+                                            };
+                                            auto replyCtx = std::make_shared<WriteReplyCtx>(WriteReplyCtx{
+                                                adapter, handle, nextAt, writtenHash, std::move(versionOut)});
                                             documents::detail::link(
                                                 rowsWriteAdapter(adapter, std::move(req), genericOpts()), nextOut,
-                                                [adapter, handle, nextAt, versionOut = std::move(versionOut)](
-                                                    Result<RowsWriteReply> written, const Completion<Reply>& last) {
+                                                [replyCtx](Result<RowsWriteReply> written,
+                                                           const Completion<Reply>& last) {
                                                     if (!written) {
-                                                        discardStageQuietly(adapter, handle);
+                                                        discardStageQuietly(replyCtx->adapter, replyCtx->handle);
                                                         last.complete(written.error());
                                                         return;
                                                     }
                                                     last.complete(
                                                         Reply{Json{{"revision",
-                                                                    {{"updatedAt", nextAt}, {"schemaVersion", nullptr}}},
-                                                                   {"version", versionOut}},
+                                                                    {{"updatedAt", replyCtx->nextAt},
+                                                                     {"schemaVersion", nullptr},
+                                                                     {"contentHash", replyCtx->writtenHash}}},
+                                                                   {"version", replyCtx->versionOut}},
                                                               {}});
                                                 });
                                         });
                                     if (!stageQueued) {
+                                        stageGuard->disarm();
                                         discardStageQuietly(adapter, handle);
                                         nextOut.complete(stageQueued.error());
                                     }
                                 });
                         };
 
+                        readGuard->disarm();
                         if (!write.cause) {
                             proceedStage(Json::array());
                             return;
@@ -639,7 +785,10 @@ Op<Reply> writeTextDocument(Client& client, TextWrite write) {
                                 proceedStage(extractRows(listed.value().payload));
                             });
                     });
-                if (!readQueued) out.complete(readQueued.error());
+                if (!readQueued) {
+                    readGuard->disarm();
+                    out.complete(readQueued.error());
+                }
             });
         });
     return op;
@@ -791,19 +940,41 @@ Op<Reply> createTextDocumentVersion(Client& client, std::string id, std::string 
                 }
                 const fs::path absPath = folderRes.value() / relPath;
                 // W3-10: Read and hash file off the IO thread.
+                struct CreateVerCtx {
+                    RawClientAdapter adapter;
+                    Json asset;
+                    std::string fullId;
+                    std::string saveType;
+                    std::optional<std::string> name;
+                    fs::path absPath;
+                    Completion<Reply> out;
+                };
+                auto ctx = std::make_shared<CreateVerCtx>(
+                    CreateVerCtx{adapter, asset, fullId, saveType, name, absPath, out});
+                auto guard = std::make_shared<detail::QueuedWorkGuard<Reply>>(out);
                 auto queued = work->post(
                     Priority::Interactive,
-                    [adapter, asset, fullId, saveType, name, absPath, out](std::stop_token stop) {
+                    [ctx, guard](std::stop_token stop) {
+                        const auto& adapter = ctx->adapter;
+                        const auto& asset = ctx->asset;
+                        const auto& fullId = ctx->fullId;
+                        const auto& saveType = ctx->saveType;
+                        const auto& name = ctx->name;
+                        const auto& absPath = ctx->absPath;
+                        const auto& out = ctx->out;
                         if (stop.stop_requested() || out.stopToken().stop_requested()) {
+                            guard->disarm();
                             out.complete(nodetool::detail::cancelled());
                             return;
                         }
                         auto contentRes = readAssetMarkdown(asset, absPath);
                         if (!contentRes) {
+                            guard->disarm();
                             out.complete(contentRes.error());
                             return;
                         }
                         if (!contentRes.value().has_value()) {
+                            guard->disarm();
                             out.complete(Error{Errc::NotFound, "The file of " + jsonString(asset, "name") + " is missing.",
                                                "file"});
                             return;
@@ -811,9 +982,11 @@ Op<Reply> createTextDocumentVersion(Client& client, std::string id, std::string 
                         const std::string content = std::move(*contentRes.value());
                         const std::string contentHash = wire::sha256Hex(content);
                         if (stop.stop_requested() || out.stopToken().stop_requested()) {
+                            guard->disarm();
                             out.complete(nodetool::detail::cancelled());
                             return;
                         }
+                        guard->disarm();
                         documents::detail::link(
                             adapter.call("rows.list",
                                          {{"kind", "text_document_version"},
@@ -870,7 +1043,10 @@ Op<Reply> createTextDocumentVersion(Client& client, std::string id, std::string 
                                     });
                             });
                     });
-                if (!queued) out.complete(queued.error());
+                if (!queued) {
+                    guard->disarm();
+                    out.complete(queued.error());
+                }
             });
         });
     return op;
@@ -1111,27 +1287,35 @@ Op<Reply> restoreTextDocumentVersion(Client& client, std::string id, int version
                                     }
                                     const fs::path absPath = folderRes.value() / relPath;
                                     // W3-10: Read and hash current file off the IO thread.
+                                    auto readGuard = std::make_shared<detail::QueuedWorkGuard<Reply>>(afterNewest);
                                     auto readQueued = work->post(
                                         Priority::Interactive,
                                         [adapter, work, asset, fullId, baseAt, projectId, version, absPath, relPath,
-                                         restoredContent, restoredName, newestNum, newestHash,
-                                         afterNewest](std::stop_token stop) {
+                                         restoredContent, restoredName, newestNum, newestHash, afterNewest,
+                                         readGuard](std::stop_token stop) {
                                             if (stop.stop_requested() || afterNewest.stopToken().stop_requested()) {
+                                                readGuard->disarm();
                                                 afterNewest.complete(nodetool::detail::cancelled());
                                                 return;
                                             }
                                             std::optional<std::string> currentRaw;
                                             auto currentRes = readAssetMarkdown(asset, absPath, &currentRaw);
                                             if (!currentRes) {
+                                                readGuard->disarm();
                                                 afterNewest.complete(currentRes.error());
                                                 return;
                                             }
                                             const std::optional<std::string> currentText = std::move(currentRes).value();
                                             if (currentText.has_value() && *currentText == restoredContent) {
+                                                readGuard->disarm();
+                                                const std::string sameHash = wire::sha256Hex(restoredContent);
                                                 afterNewest.complete(
                                                     Reply{Json{{"restoredVersion", version},
                                                                {"latestVersion", newestNum > 0 ? newestNum : version},
-                                                               {"revision", {{"updatedAt", baseAt}, {"schemaVersion", nullptr}}},
+                                                               {"revision",
+                                                                {{"updatedAt", baseAt},
+                                                                 {"schemaVersion", nullptr},
+                                                                 {"contentHash", sameHash}}},
                                                                {"changed", false}},
                                                           {}});
                                                 return;
@@ -1145,10 +1329,12 @@ Op<Reply> restoreTextDocumentVersion(Client& client, std::string id, int version
                                                     ? std::optional<std::string>(wire::sha256Hex(*currentText))
                                                     : std::nullopt;
                                             if (stop.stop_requested() || afterNewest.stopToken().stop_requested()) {
+                                                readGuard->disarm();
                                                 afterNewest.complete(nodetool::detail::cancelled());
                                                 return;
                                             }
                                             const std::string stageName = wire::pathUtf8(relPath.filename());
+                                            readGuard->disarm();
                                             documents::detail::link(
                                                 adapter.call("assets.stage",
                                                              {{"projectId", projectId},
@@ -1173,14 +1359,58 @@ Op<Reply> restoreTextDocumentVersion(Client& client, std::string id, int version
                                                         return;
                                                     }
                                                     // W3-10: Write, flush, and hash restored file off the IO thread.
+                                                    struct RestoreStageCtx {
+                                                        RawClientAdapter adapter;
+                                                        Json asset;
+                                                        std::string fullId;
+                                                        std::string baseAt;
+                                                        std::string projectId;
+                                                        int version = 0;
+                                                        fs::path absPath;
+                                                        std::string restoredContent;
+                                                        std::string restoredName;
+                                                        std::int64_t newestNum = 0;
+                                                        std::string newestHash;
+                                                        std::optional<std::string> currentText;
+                                                        std::optional<std::string> currentTextHash;
+                                                        std::optional<std::string> expectHash;
+                                                        std::string handle;
+                                                        std::string stagePath;
+                                                        Completion<Reply> finalOut;
+                                                    };
+                                                    auto stageCtx = std::make_shared<RestoreStageCtx>(RestoreStageCtx{
+                                                        adapter, asset, fullId, baseAt, projectId, version, absPath,
+                                                        restoredContent, restoredName, newestNum, newestHash,
+                                                        currentText, currentTextHash, expectHash, handle, stagePath,
+                                                        finalOut});
+                                                    auto stageGuard = std::make_shared<detail::QueuedWorkGuard<Reply>>(
+                                                        finalOut,
+                                                        [stageCtx]() {
+                                                            discardStageQuietly(stageCtx->adapter, stageCtx->handle);
+                                                        });
                                                     auto stageQueued = work->post(
                                                         Priority::Interactive,
-                                                        [adapter, asset, fullId, baseAt, projectId, version, absPath,
-                                                         restoredContent, restoredName, newestNum, newestHash,
-                                                         currentText, currentTextHash, expectHash, handle, stagePath,
-                                                         finalOut](std::stop_token stageStop) {
+                                                        [stageCtx, stageGuard](std::stop_token stageStop) {
+                                                            const auto& adapter = stageCtx->adapter;
+                                                            const auto& asset = stageCtx->asset;
+                                                            const auto& fullId = stageCtx->fullId;
+                                                            const auto& baseAt = stageCtx->baseAt;
+                                                            const auto& projectId = stageCtx->projectId;
+                                                            const int version = stageCtx->version;
+                                                            const auto& absPath = stageCtx->absPath;
+                                                            const auto& restoredContent = stageCtx->restoredContent;
+                                                            const auto& restoredName = stageCtx->restoredName;
+                                                            const std::int64_t newestNum = stageCtx->newestNum;
+                                                            const auto& newestHash = stageCtx->newestHash;
+                                                            const auto& currentText = stageCtx->currentText;
+                                                            const auto& currentTextHash = stageCtx->currentTextHash;
+                                                            const auto& expectHash = stageCtx->expectHash;
+                                                            const auto& handle = stageCtx->handle;
+                                                            const auto& stagePath = stageCtx->stagePath;
+                                                            const auto& finalOut = stageCtx->finalOut;
                                                             if (stageStop.stop_requested() ||
                                                                 finalOut.stopToken().stop_requested()) {
+                                                                stageGuard->disarm();
                                                                 discardStageQuietly(adapter, handle);
                                                                 finalOut.complete(nodetool::detail::cancelled());
                                                                 return;
@@ -1193,6 +1423,7 @@ Op<Reply> restoreTextDocumentVersion(Client& client, std::string id, int version
                                                                     static_cast<std::streamsize>(restoredContent.size()));
                                                                 outFile.flush();
                                                                 if (!outFile.good()) {
+                                                                    stageGuard->disarm();
                                                                     discardStageQuietly(adapter, handle);
                                                                     finalOut.complete(Error{
                                                                         Errc::Internal,
@@ -1204,6 +1435,7 @@ Op<Reply> restoreTextDocumentVersion(Client& client, std::string id, int version
                                                             const std::string restoredHash = wire::sha256Hex(restoredContent);
                                                             if (stageStop.stop_requested() ||
                                                                 finalOut.stopToken().stop_requested()) {
+                                                                stageGuard->disarm();
                                                                 discardStageQuietly(adapter, handle);
                                                                 finalOut.complete(nodetool::detail::cancelled());
                                                                 return;
@@ -1215,6 +1447,7 @@ Op<Reply> restoreTextDocumentVersion(Client& client, std::string id, int version
                                                             }
                                                             metadata["workspace_size"] = restoredContent.size();
                                                             metadata["workspace_hash"] = pHash;
+                                                            metadata["workspace_sha256"] = restoredHash;
                                                             const std::string nextAt = nextIsoAfter(baseAt);
                                                             const std::string uid =
                                                                 jsonString(asset, "user_id", adapter.userId);
@@ -1280,34 +1513,53 @@ Op<Reply> restoreTextDocumentVersion(Client& client, std::string id, int version
                                                                   {"projectId", projectId},
                                                                   {"change", "updated"},
                                                                   {"revision", {{"updatedAt", nextAt}}}}});
+                                                            stageGuard->disarm();
+                                                            struct RestoreReplyCtx {
+                                                                RawClientAdapter adapter;
+                                                                std::string handle;
+                                                                int version = 0;
+                                                                std::int64_t latestVer = 0;
+                                                                std::string nextAt;
+                                                                std::string restoredHash;
+                                                            };
+                                                            auto replyCtx = std::make_shared<RestoreReplyCtx>(
+                                                                RestoreReplyCtx{adapter, handle, version, latestVer,
+                                                                                nextAt, restoredHash});
                                                             documents::detail::link(
                                                                 rowsWriteAdapter(adapter, std::move(req), genericOpts()),
                                                                 finalOut,
-                                                                [adapter, handle, version, latestVer, nextAt](
+                                                                [replyCtx](
                                                                     Result<RowsWriteReply> written,
                                                                     const Completion<Reply>& last) {
                                                                     if (!written) {
-                                                                        discardStageQuietly(adapter, handle);
+                                                                        discardStageQuietly(replyCtx->adapter,
+                                                                                            replyCtx->handle);
                                                                         last.complete(written.error());
                                                                         return;
                                                                     }
                                                                     last.complete(
-                                                                        Reply{Json{{"restoredVersion", version},
-                                                                                   {"latestVersion", latestVer},
+                                                                        Reply{Json{{"restoredVersion", replyCtx->version},
+                                                                                   {"latestVersion", replyCtx->latestVer},
                                                                                    {"revision",
-                                                                                    {{"updatedAt", nextAt},
-                                                                                     {"schemaVersion", nullptr}}},
+                                                                                    {{"updatedAt", replyCtx->nextAt},
+                                                                                     {"schemaVersion", nullptr},
+                                                                                     {"contentHash",
+                                                                                      replyCtx->restoredHash}}},
                                                                                    {"changed", true}},
                                                                               {}});
                                                                 });
                                                         });
                                                     if (!stageQueued) {
+                                                        stageGuard->disarm();
                                                         discardStageQuietly(adapter, handle);
                                                         finalOut.complete(stageQueued.error());
                                                     }
                                                 });
                                         });
-                                    if (!readQueued) afterNewest.complete(readQueued.error());
+                                    if (!readQueued) {
+                                        readGuard->disarm();
+                                        afterNewest.complete(readQueued.error());
+                                    }
                                 });
                         });
                 });

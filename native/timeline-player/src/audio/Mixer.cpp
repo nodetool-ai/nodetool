@@ -675,6 +675,9 @@ MixPlan buildMixPlan(const Timeline& document, RenderMode mode, double sampleRat
     const auto& tl = projected ? *projected : document;
     MixPlan plan;
     plan.renderMode = mode;
+    if (mode == RenderMode::Offline) {
+        plan.offlineStatus = std::make_shared<OfflineRenderStatus>();
+    }
     plan.masterGain = dbToGain(tl.masterVolumeDb);
     plan.masterLimiterEnabled = masterLimiterEnabled(tl);
     plan.masterPan = nodejson::masterPan(tl);

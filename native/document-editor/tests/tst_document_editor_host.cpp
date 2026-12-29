@@ -1301,6 +1301,129 @@ private slots:
         host.cancelSelectionAssist();
         QVERIFY(!controller.assistBusy());
         QVERIFY(host.activeAssistRequestId().isEmpty());
+
+        // 6. ASTRA-NAT-APP-9: Loading a new document while a before-send flush is in flight
+        // must cancel the flush callback and leave ChatSession able to send again.
+        SaveCompletion pendingSave;
+        controller.setSaveCallback([&pendingSave](const DocumentSaveRequest &, SaveCompletion done) {
+            pendingSave = std::move(done);
+        });
+        controller.blocks()->updateBlockSource(1, QStringLiteral("Unsaved before reset."));
+        chatServer.emitEvent(QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("generation_stopped")},
+            {QStringLiteral("thread_id"), QString::fromLatin1(kThreadId)},
+        });
+        QTRY_COMPARE(chatSession.turnStatus(), QStringLiteral("idle"));
+        chatSession.setDraft(QStringLiteral("Blocked until reset"));
+        chatSession.send();
+        QVERIFY(pendingSave != nullptr);
+
+        // Resetting the document cancels the in-flight flush, unblocking chatSession.
+        controller.loadDocument(
+            QStringLiteral("99999999999999999999999999999999"),
+            QStringLiteral("Next.md"),
+            QStringLiteral("# Next\n\nClean body."),
+            QStringLiteral("2026-12-01T00:10:00.000Z"));
+        QCOMPARE(chatServer.countCommand(QStringLiteral("chat_message")), 1);
+
+        // Next send on the new clean document must succeed immediately.
+        chatSession.send();
+        QTRY_COMPARE(chatServer.countCommand(QStringLiteral("chat_message")), 2);
+    }
+
+    void emptyCanonicalMarkdownIgnoresLegacyFallback() {
+        // ASTRA-NAT-APP-11: An explicitly empty document.setup.markdown must never
+        // fall back to stale document.markdown or top-level markdown fields.
+        class StaticEnvelopeDocuments final : public nodetool::documents::Documents {
+        public:
+            QByteArray body;
+            QByteArray lastSavedBody;
+
+            nodetool::Op<nodetool::documents::DocumentEnvelope> load(
+                nodetool::documents::DocumentKind kind,
+                std::string id,
+                nodetool::Priority) override {
+                nodetool::Completion<nodetool::documents::DocumentEnvelope> c;
+                nodetool::documents::DocumentEnvelope env;
+                env.kind = kind;
+                env.id = std::move(id);
+                env.revision.updatedAt = "2026-12-01T00:00:00.000Z";
+                env.body = toBytes(body);
+                c.complete(std::move(env));
+                return c.operation();
+            }
+            nodetool::Op<nodetool::documents::DocumentEnvelope> create(
+                nodetool::documents::DocumentKind,
+                nodetool::Bytes) override {
+                nodetool::Completion<nodetool::documents::DocumentEnvelope> c;
+                c.complete(nodetool::Error{nodetool::Errc::Unsupported, "unsupported", {}});
+                return c.operation();
+            }
+            nodetool::Op<nodetool::documents::SaveResult> save(nodetool::documents::SaveRequest req) override {
+                lastSavedBody = fromBytes(req.body);
+                nodetool::Completion<nodetool::documents::SaveResult> c;
+                nodetool::documents::SaveResult res;
+                res.revision.updatedAt = "2026-12-01T00:01:00.000Z";
+                c.complete(std::move(res));
+                return c.operation();
+            }
+            nodetool::Op<void> remove(nodetool::documents::DocumentKind, std::string) override {
+                nodetool::Completion<void> c;
+                c.complete(nodetool::Error{nodetool::Errc::Unsupported, "unsupported", {}});
+                return c.operation();
+            }
+            nodetool::Subscription watch(
+                nodetool::documents::DocumentKind,
+                std::string,
+                std::shared_ptr<nodetool::Receiver>,
+                std::function<void(const nodetool::documents::DocumentEvent &)>) override {
+                return {};
+            }
+            std::string_view backend() const noexcept override { return "test"; }
+            std::string_view instanceId() const noexcept override { return "test-inst"; }
+            nodetool::documents::DocumentGrants grants() const override { return {}; }
+            void setProject(std::string) override {}
+            nodetool::ShutdownStatus shutdown(std::chrono::steady_clock::time_point) override {
+                return nodetool::ShutdownStatus::Complete;
+            }
+        protected:
+            std::shared_ptr<nodetool::Lane> codecLane() const override { return nullptr; }
+            std::function<nodetool::Op<nodetool::documents::SaveResult>(nodetool::documents::SaveRequest)> saver() const override {
+                return {};
+            }
+        };
+
+        auto docs = std::make_shared<StaticEnvelopeDocuments>();
+        docs->body = QJsonDocument(QJsonObject{
+            {QStringLiteral("name"), QStringLiteral("Cleared.md")},
+            {QStringLiteral("markdown"), QStringLiteral("obsolete top-level text")},
+            {QStringLiteral("document"),
+             QJsonObject{
+                 {QStringLiteral("setup"), QJsonObject{{QStringLiteral("markdown"), QStringLiteral("")}}},
+                 {QStringLiteral("markdown"), QStringLiteral("obsolete nested text")},
+                 {QStringLiteral("sections"), QJsonArray{}},
+                 {QStringLiteral("cast"), QJsonArray{}},
+             }},
+        }).toJson(QJsonDocument::Compact);
+
+        DocumentController controller;
+        DocumentEditorHost host(&controller);
+        DocumentHostServices services;
+        services.documents = docs;
+        host.attachServices(std::move(services));
+
+        QSignalSpy openedSpy(&host, &DocumentEditorHost::documentOpened);
+        host.openDocument(QString::fromLatin1(kDocId), nodetool::documents::DocumentKind::Script);
+        QTRY_COMPARE(openedSpy.size(), 1);
+        QCOMPARE(controller.sourceMarkdown(), QStringLiteral(""));
+
+        // Saving an updated script strips legacy document.markdown so clearing and reloading stays empty.
+        controller.setSourceMarkdown(QStringLiteral("# Temp"));
+        bool saved = false;
+        controller.flushAsync([&](bool ok, const QString &) { saved = ok; });
+        QTRY_VERIFY(saved);
+        const QJsonObject savedObj = QJsonDocument::fromJson(docs->lastSavedBody).object();
+        QVERIFY(!savedObj.value(QStringLiteral("document")).toObject().contains(QStringLiteral("markdown")));
     }
 };
 

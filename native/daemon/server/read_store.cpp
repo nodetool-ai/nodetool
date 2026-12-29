@@ -915,20 +915,79 @@ Json listMessages(sqlite3* db, const Kind& kind, const std::string& userId, cons
 
 Json getMany(sqlite3* db, const Kind& kind, const std::string& userId, const std::vector<std::string>& ids, const Scope& scope);
 
-Json listProjects(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const Scope& scope) {
+Json listProjects(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const Scope& scope,
+                  std::string* outNextCursor) {
     const bool archived = flag(query, "archived");
+    const std::int64_t limit = limitOf(query, "limit", 100);
     Json out = Json::array();
     if (!scope.all) {
-        for (auto& project : getMany(db, kind, userId, scope.projects, Scope{})) {
-            if (!project["archived_at"].is_null() == archived) out.push_back(std::move(project));
+        if (scope.projects.empty() || limit == 0) return out;
+        std::vector<std::string> unique;
+        unique.reserve(scope.projects.size());
+        for (const auto& id : scope.projects) {
+            if (std::find(unique.begin(), unique.end(), id) == unique.end()) unique.push_back(id);
         }
+        std::optional<std::pair<std::string, std::string>> cursorKey;
+        if (const auto cursor = truthy(query, "cursor")) {
+            if (const auto row = cursorRow(db, kind, userId, *cursor)) {
+                if (!savesql::optionalText(*row, "deleted_at") && inScope(db, kind, scope, userId, *row)) {
+                    cursorKey.emplace(text(*row, "updated_at"), text(*row, "id"));
+                }
+            }
+        }
+        std::vector<Row> rows;
+        constexpr std::size_t kChunk = 900;
+        for (std::size_t start = 0; start < unique.size(); start += kChunk) {
+            const std::size_t count = std::min(kChunk, unique.size() - start);
+            std::string marks;
+            for (std::size_t i = 0; i < count; ++i) marks += i == 0 ? "?" : ", ?";
+            Where where;
+            where.equals("user_id", userId);
+            where.add("deleted_at IS NULL");
+            where.add(archived ? "archived_at IS NOT NULL" : "archived_at IS NULL");
+            where.add("id IN (" + marks + ")");
+            for (std::size_t i = 0; i < count; ++i) where.values.emplace_back(unique[start + i]);
+            if (cursorKey) {
+                where.add("(updated_at < ? OR (updated_at = ? AND id < ?))");
+                where.values.emplace_back(cursorKey->first);
+                where.values.emplace_back(cursorKey->first);
+                where.values.emplace_back(cursorKey->second);
+            }
+            auto chunkRows = select(db, "*", kind.table, where, "");
+            rows.insert(rows.end(), std::make_move_iterator(chunkRows.begin()),
+                        std::make_move_iterator(chunkRows.end()));
+        }
+        std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+            const std::string ua = text(a, "updated_at");
+            const std::string ub = text(b, "updated_at");
+            if (ua != ub) return ua > ub;
+            return text(a, "id") > text(b, "id");
+        });
+        const bool hasMore = static_cast<std::int64_t>(rows.size()) > limit;
+        if (hasMore) rows.resize(static_cast<std::size_t>(limit));
+        if (hasMore && !rows.empty() && outNextCursor != nullptr) *outNextCursor = text(rows.back(), "id");
+        for (const Row& row : rows) out.push_back(projectOf(db, row));
         return out;
     }
     Where where;
     where.equals("user_id", userId);
     where.add("deleted_at IS NULL");
     where.add(archived ? "archived_at IS NOT NULL" : "archived_at IS NULL");
-    for (const Row& row : select(db, "*", kind.table, where, "ORDER BY updated_at DESC LIMIT 100")) out.push_back(projectOf(db, row));
+    if (const auto cursor = truthy(query, "cursor")) {
+        if (const auto row = cursorRow(db, kind, userId, *cursor)) {
+            if (!savesql::optionalText(*row, "deleted_at")) {
+                where.add("(updated_at < ? OR (updated_at = ? AND id < ?))");
+                where.values.emplace_back(text(*row, "updated_at"));
+                where.values.emplace_back(text(*row, "updated_at"));
+                where.values.emplace_back(text(*row, "id"));
+            }
+        }
+    }
+    auto rows = select(db, "*", kind.table, where,
+                       "ORDER BY updated_at DESC, id DESC LIMIT " + std::to_string(limit + 1));
+    const std::string next = cut(rows, limit);
+    if (outNextCursor != nullptr && !next.empty()) *outNextCursor = next;
+    for (const Row& row : rows) out.push_back(projectOf(db, row));
     return out;
 }
 
@@ -1090,9 +1149,10 @@ Json listWorkspaces(sqlite3* db, const Kind& kind, const std::string& userId, co
     return out;
 }
 
-Json list(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const Scope& scope) {
+Json list(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const Scope& scope,
+          std::string* outNextCursor) {
     if (kind.prefix == "messages") return listMessages(db, kind, userId, query, scope);
-    if (kind.prefix == "projects") return listProjects(db, kind, userId, query, scope);
+    if (kind.prefix == "projects") return listProjects(db, kind, userId, query, scope, outNextCursor);
     if (kind.prefix == "workspaces") return listWorkspaces(db, kind, userId, scope);
     const auto project = listProject(kind, scope, query);
     if (kind.prefix == "assets") return listAssets(db, kind, userId, query, project, scope);
@@ -1225,7 +1285,7 @@ Json documentByFile(sqlite3* db, const std::string& userId, const Json& input, c
     return nullptr;
 }
 
-Json dispatch(sqlite3* db, const ReadRequest& request, const DescriptorRegistry* registry) {
+Json dispatch(sqlite3* db, const ReadRequest& request, const DescriptorRegistry* registry, std::string* outNextCursor) {
     Json input = request.input.empty() ? Json::object() : Json::parse(request.input, nullptr, false);
     if (!input.is_object()) throw store::refuse(ErrorCode::Validation, "the input is not a JSON object");
     const Scope scope = Scope::of(input);
@@ -1280,7 +1340,8 @@ Json dispatch(sqlite3* db, const ReadRequest& request, const DescriptorRegistry*
         return getMany(db, *kind, request.userId, ids, scope);
     }
     if (kind != nullptr && verb == "list") {
-        return list(db, *kind, request.userId, input.contains("query") && input["query"].is_object() ? input["query"] : Json::object(), scope);
+        return list(db, *kind, request.userId, input.contains("query") && input["query"].is_object() ? input["query"] : Json::object(), scope,
+                    outNextCursor);
     }
     throw store::refuse(ErrorCode::Unsupported, "no read named " + procedure, {{"capability", nullptr}});
 }
@@ -1339,7 +1400,8 @@ ReadOutcome run(sqlite3* db, const ReadRequest& request, const DescriptorRegistr
     try {
         const Snapshot snapshot(db);
         if (!snapshot.open) return {wire::WireError::make(ErrorCode::Busy, "the read did not start"), {}, {}, {}};
-        Json value = dispatch(db, request, registry);
+        std::string dispatchedNextCursor;
+        Json value = dispatch(db, request, registry, &dispatchedNextCursor);
         std::string resultJson;
         if (request.procedure == "documents.load") {
             const Json& target = (value.is_object() && value.contains("workflow") && value["workflow"].is_object())
@@ -1354,8 +1416,8 @@ ReadOutcome run(sqlite3* db, const ReadRequest& request, const DescriptorRegistr
             }
             resultJson = Json{{"revision", {{"updatedAt", std::move(updatedAt)}, {"schemaVersion", std::move(version)}}}}.dump();
         } else if (request.procedure == rowgeneric::kListProcedure || request.procedure.ends_with(".list")) {
-            std::string next;
-            if (value.is_object()) {
+            std::string next = std::move(dispatchedNextCursor);
+            if (next.empty() && value.is_object()) {
                 const char* firstKey = request.kind == "job" ? "next_start_key" : "next";
                 for (const char* key : {firstKey, "next_cursor", "nextCursor"}) {
                     if (std::string candidate = store::stringOf(value, key); !candidate.empty()) {

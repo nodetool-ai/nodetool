@@ -96,7 +96,9 @@ export const readFileOutput = z.object({
   /** Full size of the file on disk, not the length of `content`. */
   size: z.number(),
   modified_at: z.string(),
-  truncated: z.boolean()
+  truncated: z.boolean(),
+  /** SHA-256 hex digest of the full file bytes at the time of read. */
+  content_hash: z.string().optional()
 });
 export type ReadFileOutput = z.infer<typeof readFileOutput>;
 
@@ -105,10 +107,17 @@ export const writeFileInput = z.object({
   /** Workspace-relative. Absolute paths and traversal are refused. */
   path: z.string().min(1),
   /** UTF-8 text. Refused when it encodes to more than {@link MAX_TEXT_FILE_BYTES}. */
-  content: z.string()
+  content: z.string(),
+  /** Optional CAS guard: expected SHA-256 hex digest of current file bytes. */
+  expected_content_hash: z.string().optional(),
+  /** Optional fallback CAS guard: expected ISO modified_at when hash is omitted. */
+  expected_modified_at: z.string().optional()
 });
 export type WriteFileInput = z.infer<typeof writeFileInput>;
 
 /** The entry as it stands after the write. */
-export const writeFileOutput = fileEntry;
+export const writeFileOutput = fileEntry.extend({
+  /** SHA-256 hex digest of the written UTF-8 bytes. */
+  content_hash: z.string().optional()
+});
 export type WriteFileOutput = z.infer<typeof writeFileOutput>;

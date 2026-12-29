@@ -82,6 +82,9 @@ ExportController::ExportController(QObject* parent) : TimelineCacheConsumer(pare
             emit self->errorChanged();
         }
         self->m_job.reset();
+        if (self->m_staging && QFileInfo::exists(self->m_staging->filePath(QStringLiteral("previous")))) {
+            self->m_staging->setAutoRemove(false);
+        }
         self->m_staging.reset();
         self->m_mediaLeases.clear();
         nt::activity::LocalActivityStore::instance().finish(self->m_activityId, success, self->m_cancelled, self->m_error);
@@ -120,6 +123,9 @@ void ExportController::fail(const QString& message) {
     emit errorChanged();
     if (!running()) {
         m_job.reset();
+        if (m_staging && QFileInfo::exists(m_staging->filePath(QStringLiteral("previous")))) {
+            m_staging->setAutoRemove(false);
+        }
         m_staging.reset();
         m_mediaLeases.clear();
         nt::activity::LocalActivityStore::instance().finish(m_activityId, false, false, m_error);

@@ -15,6 +15,7 @@
 #include <nodetool/daemon/text_documents.h>
 #endif
 
+#include <QCryptographicHash>
 #include <QPointer>
 #include <QStringList>
 #include <QThreadPool>
@@ -261,6 +262,9 @@ public:
         // version, unless the newest version already holds it (7.8).
         write.cause = nodetool::daemon::TextCause{"autosave", {}};
         write.expectedUpdatedAt = request.expectedUpdatedAt.toStdString();
+        if (request.expectedContentHash.has_value()) {
+            write.expectedContentHash = request.expectedContentHash->toStdString();
+        }
 
         ++m_writing;
         QPointer<MarkdownAssetBackend> self(this);
@@ -275,17 +279,20 @@ public:
                                   DocumentSaveResult out;
                                   out.conflict = (err.code == Errc::Conflict);
                                   out.retryable = err.retryable;
-                                  // The daemon answers the current revision. A null latestMarkdown
-                                  // makes DocumentSyncController load the latest text and merge.
-                                  out.updatedAt = out.conflict ? QString::fromStdString(err.subject) : QString{};
+                                  // A null latestMarkdown makes DocumentSyncController load the latest
+                                  // text, revision, and raw content hash via fetchLatest and merge.
+                                  if (out.conflict && err.subject != "content_hash" && err.subject != "updated_at") {
+                                      out.updatedAt = QString::fromStdString(err.subject);
+                                  }
                                   out.error = QString::fromStdString(err.message);
                                   self->finishWrite();
                                   done(out);
                                   return;
                               }
                               const QString updatedAt = revisionOf(res.value().result);
+                              const std::optional<QString> contentHash = contentHashOf(res.value().result);
                               self->rememberOwnRevision(updatedAt);
-                              self->storeBlockIds(updatedAt, blocks, std::move(done));
+                              self->storeBlockIds(updatedAt, contentHash, blocks, std::move(done));
                           }));
     }
 
@@ -415,6 +422,14 @@ private:
         return result.is_object() && result.contains("revision") ? textOf(result["revision"], "updatedAt") : QString{};
     }
 
+    static std::optional<QString> contentHashOf(const Json &result) {
+        if (!result.is_object() || !result.contains("revision")) {
+            return std::nullopt;
+        }
+        const QString hash = textOf(result["revision"], "contentHash");
+        return hash.isEmpty() ? std::nullopt : std::optional<QString>(hash);
+    }
+
     // Empty when the asset row and the bytes of the file can be read.
     QString readRefusal() const {
         if (!m_options.rows) {
@@ -495,6 +510,13 @@ private:
                                     done(false, {}, QString::fromStdString(text.error().message));
                                     return;
                                 }
+                                // Capture the exact raw-file SHA-256 hex baseline before UTF-8 decoding
+                                // so the first save detects external edits even when the asset row has no
+                                // recorded content_hash or workspace metadata.
+                                const QByteArray rawDigest = QCryptographicHash::hash(
+                                    QByteArrayView(text.value().data(), static_cast<qsizetype>(text.value().size())),
+                                    QCryptographicHash::Sha256);
+                                document.contentHash = QString::fromLatin1(rawDigest.toHex());
                                 document.markdown = QString::fromUtf8(text.value().data(),
                                                                       static_cast<qsizetype>(text.value().size()));
                                 done(true, document, {});
@@ -506,11 +528,17 @@ private:
     // text in one `assets.update`. `assets.writeText` takes no metadata, so the
     // ids follow in `assets.updateMetadata`. They are a cache: a failure here
     // leaves the save a success with the revision of the text write.
-    void storeBlockIds(const QString &textRevision, const QVector<KnownMarkdownBlock> &blocks, SaveCompletion done) {
-        const auto finish = [](MarkdownAssetBackend &self, const QString &updatedAt, const SaveCompletion &completion) {
+    void storeBlockIds(
+        const QString &textRevision,
+        const std::optional<QString> &contentHash,
+        const QVector<KnownMarkdownBlock> &blocks,
+        SaveCompletion done) {
+        const auto finish = [](MarkdownAssetBackend &self, const QString &updatedAt,
+                               const std::optional<QString> &hash, const SaveCompletion &completion) {
             DocumentSaveResult out;
             out.ok = true;
             out.updatedAt = updatedAt;
+            out.contentHash = hash;
             self.finishWrite();
             completion(out);
         };
@@ -518,7 +546,7 @@ private:
         if ((!m_options.daemon->supports(nodetool::daemon::wire::capability::kStoreGeneric) &&
              !m_options.daemon->supports(nodetool::daemon::wire::capability::kAssetsWrite)) ||
             cache == m_storedBlocks) {
-            finish(*this, textRevision, done);
+            finish(*this, textRevision, contentHash, done);
             return;
         }
         QPointer<MarkdownAssetBackend> self(this);
@@ -526,7 +554,7 @@ private:
         // update compares the whole stored value, so the row is read again.
         m_tasks.track(
             m_options.rows->get(nodetool::rows::Kind::Asset, id(), Priority::Interactive)
-                .then(m_options.receiver, [self, textRevision, finish, cache = std::move(cache),
+                .then(m_options.receiver, [self, textRevision, contentHash, finish, cache = std::move(cache),
                                            done = std::move(done)](Result<Bytes> res) mutable {
                     if (!self) {
                         return;
@@ -534,7 +562,7 @@ private:
                     const Json row = res ? parseRow(res.value()) : Json();
                     // Another writer came between: its change arrives through the watch.
                     if (!row.is_object() || textOf(row, "updated_at") != textRevision) {
-                        finish(*self, textRevision, done);
+                        finish(*self, textRevision, contentHash, done);
                         return;
                     }
                     const Json expected = row.contains("metadata") ? row["metadata"] : Json();
@@ -544,7 +572,8 @@ private:
                     self->m_tasks.track(
                         nodetool::daemon::callGenericOrLegacy(self->m_options.daemon, self->m_options.daemon->workLane(),
                                                               "assets.updateMetadata", std::move(params))
-                            .then(self->m_options.receiver, [self, textRevision, finish, cache = std::move(cache),
+                            .then(self->m_options.receiver, [self, textRevision, contentHash, finish,
+                                                             cache = std::move(cache),
                                                              done = std::move(done)](Result<Reply> updated) mutable {
                                 if (!self) {
                                     return;
@@ -558,7 +587,7 @@ private:
                                         self->m_storedBlocks = std::move(cache);
                                     }
                                 }
-                                finish(*self, updatedAt, done);
+                                finish(*self, updatedAt, contentHash, done);
                             }));
                 }));
     }

@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 namespace nt::chat {
 // GUI thread only.
 class ChatSession : public QObject {
@@ -141,8 +142,8 @@ public:
     // ChatView.tsx handleResendFrom: Edit and Retry rewind the thread to just
     // before a user message and send it again, with `text` in place of its
     // text when one is given. The server keeps the replaced turns as an
-    // earlier version.
-    Q_INVOKABLE void resendFrom(const QString &messageId, const QString &text = {});
+    // earlier version. Returns false if rejected before rewinding (e.g. oversized).
+    Q_INVOKABLE bool resendFrom(const QString &messageId, const QString &text = {});
     // Retry on the latest reply: sends the last user message again.
     Q_INVOKABLE void retryLatest();
     // Versions that Edit and Retry kept, by the message whose switcher shows
@@ -156,6 +157,9 @@ public:
   // Runs asynchronously before send() dispatches a user turn; pass null to clear.
   // The completion callback must run on this object's GUI thread.
   void setBeforeSendHook(std::function<void(std::function<void(bool ok)>)> hook);
+  static constexpr std::size_t kDefaultMaxMessageBytes = std::size_t{8} * 1024U * 1024U;
+  std::size_t maxMessageBytes() const noexcept { return m_maxMessageBytes; }
+  void setMaxMessageBytesForTest(std::size_t bytes) noexcept { m_maxMessageBytes = bytes; }
   Q_INVOKABLE void send();
   Q_INVOKABLE void stop();
   Q_INVOKABLE void refresh();
@@ -245,6 +249,7 @@ private:
     QString lastPrompt;
     QVariantList lastAttachments;
     QString draft, status = "idle", cursor, error;
+    quint64 draftGeneration = 0;
     qint64 sequence = 0;
     QVariantList attachments;
     // messages.versions: each fork where Edit or Retry left versions.
@@ -258,11 +263,20 @@ private:
   // The composer checks a send makes before anything leaves: a usable model
   // for the mode, or the way to one. False after reporting the problem.
   bool modelReady(bool media);
+  struct PreparedEnvelope {
+    QJsonObject envelope;
+    QJsonObject message;
+  };
+  // Builds the serialized chat_message envelope and checks its byte size against
+  // m_maxMessageBytes. Returns nullopt after calling fail() when oversized.
+  std::optional<PreparedEnvelope> prepareMessageEnvelope(
+      const QJsonArray &content, const QString &threadId);
   // Sends `content` as `threadId`'s next user turn with the
   // composer's model, mode and host context. False when nothing was sent.
   bool dispatch(const QJsonArray &content, const QString &threadId);
   void finishSend(const QString &threadId, const QJsonArray &content,
-                  const QString &draft, const QVariantList &attachments);
+                  const QString &draft, quint64 draftGeneration,
+                  const QVariantList &attachments);
   void fail(const QString &);
   // Tells the server the selected thread's project, "default" when none.
   void syncOpenProject();
@@ -309,6 +323,7 @@ private:
   std::function<void(std::function<void(bool ok)>)> m_beforeSendHook;
   bool m_beforeSendPending = false;
   quint64 m_beforeSendToken = 0;
+  std::size_t m_maxMessageBytes = kDefaultMaxMessageBytes;
   QList<QString> m_historyOrder;
   QVariantList m_hostTools;
   QVariantMap m_hostContext;

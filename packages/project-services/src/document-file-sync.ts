@@ -425,6 +425,34 @@ function projectIdsOfFolder(projectId: string, userId: string): string[] {
     : [projectId];
 }
 
+const textDecoder = new TextDecoder();
+
+/**
+ * Reads `path` strictly: returns null only when absence is confirmed. Storage
+ * failures or unreadable existing files (for example a file exceeding the local
+ * read limit) throw instead of looking absent.
+ */
+async function readWorkspaceBytesStrict(
+  workspace: Workspace,
+  path: string
+): Promise<Uint8Array | null> {
+  if (typeof workspace.readStrict === "function") {
+    return workspace.readStrict(path);
+  }
+  const bytes = await workspace.read(path);
+  if (bytes !== null) return bytes;
+  const info =
+    typeof workspace.statStrict === "function"
+      ? await workspace.statStrict(path)
+      : await workspace.stat(path);
+  if (info !== null) {
+    throw new Error(
+      `Could not read '${path}': entry exists (${info.size} bytes) but could not be read`
+    );
+  }
+  return null;
+}
+
 async function readText(
   workspace: Workspace,
   path: string
@@ -432,7 +460,8 @@ async function readText(
   try {
     // A file in the folder of another project is that project's document.
     if (await new NestedFolders(workspace).holds(path)) return null;
-    return await workspace.readText(path);
+    const bytes = await readWorkspaceBytesStrict(workspace, path);
+    return bytes === null ? null : textDecoder.decode(bytes);
   } catch (error) {
     // A path the folder refuses holds no file this module can use.
     if (error instanceof WorkspacePathError) return null;
@@ -452,7 +481,8 @@ interface DocumentFile {
 
 /**
  * The document file at `path`, or null when there is none this module may
- * read. A binary file is decoded into its document text.
+ * read. A binary file is decoded into its document text. Throws when the file
+ * exists or cannot be confirmed absent due to a storage error.
  */
 async function readDocumentFile(
   kind: DocumentFileKind,
@@ -466,7 +496,7 @@ async function readDocumentFile(
   let bytes: Uint8Array | null;
   try {
     if (await new NestedFolders(workspace).holds(path)) return null;
-    bytes = await workspace.read(path);
+    bytes = await readWorkspaceBytesStrict(workspace, path);
   } catch (error) {
     if (error instanceof WorkspacePathError) return null;
     throw error;
@@ -640,11 +670,13 @@ export async function writeDocumentFileUnderLock<Row extends DocumentRow, Fields
   projectId: string,
   row: Row
 ): Promise<{ outcome: "written" | "kept"; editReplaced: boolean }> {
-  const current = row.file_path ? await readText(workspace, row.file_path) : null;
+  const file = row.file_path
+    ? await readDocumentFile(adapter, workspace, row.file_path)
+    : null;
   const unseen =
-    current !== null &&
-    hashOf(current) !== row.file_hash &&
-    current !== documentFileText(adapter, row.id, adapter.fieldsOf(row));
+    file !== null &&
+    file.hash !== row.file_hash &&
+    file.text !== documentFileText(adapter, row.id, adapter.fieldsOf(row));
   const outcome = await writeDocumentFile(adapter, workspace, projectId, row);
   return { outcome, editReplaced: unseen && outcome === "written" };
 }
@@ -740,7 +772,22 @@ async function writeDocumentFile<Row extends DocumentRow, Fields>(
     }
   }
   if (current !== text || hash === null) {
-    hash = await writeDocumentFileText(adapter, workspace, target, text);
+    // When the recorded file was genuinely absent, recreate it exclusively so
+    // a file recreated concurrently cannot be overwritten without inspection.
+    const recreateExclusively = current === null;
+    const writtenHash = await writeDocumentFileText(
+      adapter,
+      workspace,
+      target,
+      text,
+      recreateExclusively
+    );
+    if (writtenHash === null) {
+      throw new Error(
+        `Document file '${target}' appeared concurrently before it could be recreated`
+      );
+    }
+    hash = writtenHash;
   }
   await recordFileState(adapter, row, projectId, {
     file_path: target,

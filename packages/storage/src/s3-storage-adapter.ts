@@ -296,6 +296,30 @@ export class S3StorageAdapter implements StorageAdapter {
     }
   }
 
+  /**
+   * As {@link retrieve}, but only a missing object (404 / NoSuchKey) returns
+   * null. Any other failure (network error, 5xx, access denied) throws.
+   */
+  async retrieveStrict(uri: string): Promise<Uint8Array | null> {
+    const parsed = this.parseUri(uri);
+    if (!parsed || parsed.bucket !== this.bucket) return null;
+    try {
+      const { body } = await this.getClient().getObject({
+        bucket: parsed.bucket,
+        key: parsed.key
+      });
+      return body;
+    } catch (error) {
+      if (
+        error instanceof S3Error &&
+        (error.statusCode === 404 || error.code === "NoSuchKey")
+      ) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   async retrieveRange(
     uri: string,
     range: { start: number; end: number }

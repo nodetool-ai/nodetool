@@ -714,13 +714,93 @@ void manifestSwapWhileKeyLoads() {
     finishGrounds(g);
 }
 
+// ASTRA-R2-NAT-13: Restricted project scopes must obey limit, cursor, and deterministic
+// (updated_at DESC, id DESC) pagination instead of returning the entire granted set unpaged.
+void restrictedProjectPagination() {
+    const Grounds g = makeGrounds("grants-project-pagination");
+    // Insert 4 extra projects: 3 granted (2 sharing an updated_at tie) + 1 ungranted + 1 granted archived.
+    const std::string p1 = "11111111111111111111111111111111";
+    const std::string p2 = "22222222222222222222222222222222";
+    const std::string p3 = "33333333333333333333333333333333";
+    const std::string pArchived = "44444444444444444444444444444444";
+    const std::string pDenied = "55555555555555555555555555555555";
+    sql(g.database,
+        "INSERT INTO projects (id, user_id, name, kind, workspace_id, created_at, updated_at, archived_at) VALUES "
+        "('" + p1 + "', '1', 'Granted-1', 'standard', NULL, '2026-12-20T10:00:01.000Z', '2026-12-20T10:00:01.000Z', NULL),"
+        "('" + p2 + "', '1', 'Granted-2', 'standard', NULL, '2026-12-20T10:00:02.000Z', '2026-12-20T10:00:02.000Z', NULL),"
+        "('" + p3 + "', '1', 'Granted-3', 'standard', NULL, '2026-12-20T10:00:02.000Z', '2026-12-20T10:00:02.000Z', NULL),"
+        "('" + pArchived + "', '1', 'Granted-Archived', 'standard', NULL, '2026-12-20T10:00:03.000Z', '2026-12-20T10:00:03.000Z', '2026-12-20T10:00:04.000Z'),"
+        "('" + pDenied + "', '1', 'Denied', 'standard', NULL, '2026-12-20T10:00:05.000Z', '2026-12-20T10:00:05.000Z', NULL)");
+
+    auto keeper = connect(g.database);
+    const fs::path manifest = writeManifest(
+        g, "app",
+        {{"projects", Json::array({p1, p2, p3, pArchived})},
+         {"rows", {{"read", Json::array({"project"})}}}});
+    Raw app = mini(g, manifest);
+
+    // Traverse active granted projects 1 per page: expected order is p3, p2 (same updated_at, id DESC), then p1.
+    std::vector<std::string> seen;
+    std::string cursor;
+    for (int page = 0; page < 5; ++page) {
+        Json query = {{"limit", 1}};
+        if (!cursor.empty()) query["cursor"] = cursor;
+        std::string body;
+        const auto reply = ask(app, "rows.list", {{"kind", "project"}, {"query", std::move(query)}}, {}, &body);
+        require(reply.ok(), "ASTRA-R2-NAT-13: restricted rows.list project failed: " + why(reply));
+        const Json items = Json::parse(body);
+        require(items.is_array() && items.size() == 1,
+                "ASTRA-R2-NAT-13: page " + std::to_string(page) + " must contain exactly 1 item, got " + body);
+        seen.push_back(items[0].at("id").get<std::string>());
+        const bool hasMore = reply.result.value("hasMore", false);
+        const std::string nextCursor = reply.result.value("nextCursor", std::string());
+        if (page < 2) {
+            require(hasMore && nextCursor == seen.back(),
+                    "ASTRA-R2-NAT-13: intermediate page must report hasMore and nextCursor");
+            cursor = nextCursor;
+        } else {
+            require(!hasMore && nextCursor.empty(),
+                    "ASTRA-R2-NAT-13: final page must report hasMore=false and empty nextCursor");
+            break;
+        }
+    }
+    require(seen == std::vector<std::string>({p3, p2, p1}),
+            "ASTRA-R2-NAT-13: restricted pagination must order by (updated_at DESC, id DESC) without duplicates");
+
+    // Passing an ungranted project as cursor must not leak or apply its timestamp.
+    std::string bodyWithDeniedCursor;
+    const auto withDeniedCursor =
+        ask(app, "rows.list", {{"kind", "project"}, {"query", {{"limit", 2}, {"cursor", pDenied}}}}, {},
+            &bodyWithDeniedCursor);
+    require(withDeniedCursor.ok(), "ASTRA-R2-NAT-13: ungranted cursor request ok");
+    const Json deniedCursorItems = Json::parse(bodyWithDeniedCursor);
+    require(deniedCursorItems.size() == 2 && deniedCursorItems[0].at("id") == p3 && deniedCursorItems[1].at("id") == p2 &&
+                withDeniedCursor.result.value("hasMore", false) &&
+                withDeniedCursor.result.value("nextCursor", std::string()) == p2,
+            "ASTRA-R2-NAT-13: ungranted cursor ignored and limit=2 paginates cleanly");
+
+    // Archived filter under restricted grants still respects pagination and returns only pArchived.
+    std::string archivedBody;
+    const auto archivedReply =
+        ask(app, "rows.list", {{"kind", "project"}, {"query", {{"archived", true}, {"limit", 1}}}}, {}, &archivedBody);
+    require(archivedReply.ok(), "ASTRA-R2-NAT-13: archived restricted list ok");
+    const Json archivedItems = Json::parse(archivedBody);
+    require(archivedItems.size() == 1 && archivedItems[0].at("id") == pArchived &&
+                !archivedReply.result.value("hasMore", true),
+            "ASTRA-R2-NAT-13: archived restricted listing returns only granted archived project");
+
+    close(keeper);
+    finishGrounds(g);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
     return runTests(argc, argv, {{"audit", audit}, {"grant-rows", grantRows}, {"manifest-errors", manifestErrors}, {"identity", identity},
                                  {"kinds-and-user-scope", kindsAndUserScope}, {"project-scope", projectScope}, {"messages", messages},
                                  {"project-change", projectChange}, {"manifest-swap", manifestSwap},
-                                 {"manifest-swap-while-key-loads", manifestSwapWhileKeyLoads}});
+                                 {"manifest-swap-while-key-loads", manifestSwapWhileKeyLoads},
+                                 {"restricted-project-pagination", restrictedProjectPagination}});
 } catch (...) {
     return EXIT_FAILURE;
 }

@@ -3109,6 +3109,183 @@ void astraPy12PublishedGameDraftPriority() {
     finish(f);
 }
 
+// ASTRA-NAT-RT-1 & ASTRA-NAT-RT-3:
+// - Background flush, drain flush, startup recovery, and JSON checkpoint must validate the
+//   last published file_hash baseline and never overwrite externally modified project files.
+// - Sketch checkpoint must validate the last published .sketch.ora baseline hash (clean,
+//   dirty, and missing-baseline cases) instead of accepting the newly read disk hash.
+void astraNatRt1And3ExternalFileBaselineGuards() {
+    const Fixture f = makeFixture("astra-nat-rt1-rt3", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string now = "2026-12-27T12:00:00.000Z";
+
+    // ---- RT-1: Workflow live edit + external disk edit before background/checkpoint/drain/startup flush ----
+    const std::string wfId = hex32();
+    const fs::path wfDiskPath = f.folder("1") / "Workflows" / "GuardFlow.workflow.json";
+    fs::create_directories(wfDiskPath.parent_path());
+    const std::string wfA =
+        R"({"format":"nodetool.workflow","version":1,"id":")" + wfId +
+        R"(","description":"A","tags":[],"run_mode":"workflow","settings":{},"graph":{"nodes":[],"edges":[]}})" + "\n";
+    { std::ofstream(wfDiskPath, std::ios::binary | std::ios::trunc) << wfA; }
+    const std::string wfAHash = wire::sha256Hex(wfA);
+    execSql(f.database,
+            "INSERT INTO nodetool_workflows (id, user_id, name, description, tags, graph, settings, access, project_id, "
+            "file_path, file_hash, schema_version, revision, created_at, updated_at) VALUES ('" +
+                wfId + "', '1', 'GuardFlow', 'A', '[]', '{\"nodes\":[],\"edges\":[]}', '{}', 'private', '" + projId +
+                "', 'Workflows/GuardFlow.workflow.json', '" + wfAHash + "', 1, 0, '" + now + "', '" + now + "');");
+
+    const std::string wfExternalC =
+        R"({"format":"nodetool.workflow","version":1,"id":")" + wfId +
+        R"(","description":"C-external","tags":[],"run_mode":"workflow","settings":{},"graph":{"nodes":[],"edges":[]}})" +
+        "\n";
+
+    // ---- RT-3: Sketch checkpoint external modification guards (clean, dirty, and missing baseline) ----
+    const std::string sketchId = hex32();
+    const fs::path sketchPath = f.folder("1") / "Sketches" / "GuardArt.sketch.ora";
+    fs::create_directories(sketchPath.parent_path());
+    const std::string initialOra = "PK-initial-ora-bytes-v1";
+    const std::string externalOra1 = "PK-external-ora-edit-clean";
+    const std::string externalOra2 = "PK-external-ora-edit-dirty";
+    const std::string packedOra = "PK-checkpoint-packed-ora-v2";
+    { std::ofstream(sketchPath, std::ios::binary | std::ios::trunc) << initialOra; }
+    execSql(f.database,
+            "INSERT INTO image_documents (id, user_id, project_id, name, width, height, background_color, document, "
+            "revision, file_path, file_hash, created_at, updated_at) VALUES ('" +
+                sketchId + "', '1', '" + projId + "', 'GuardArt', 1024, 1024, '#ffffff', "
+                "'{\"sketch\":{\"version\":3,\"canvas\":{\"width\":1024,\"height\":1024,\"backgroundColor\":\"#ffffff\"},"
+                "\"layers\":[],\"activeLayerId\":\"\",\"maskLayerId\":null},\"layerBindings\":[]}', "
+                "0, 'Sketches/GuardArt.sketch.ora', '" + wire::sha256Hex(initialOra) + "', '" + now + "', '" + now + "');");
+
+    const std::string noBaseSketchId = hex32();
+    const fs::path noBaseSketchPath = f.folder("1") / "Sketches" / "NoBase.sketch.ora";
+    const std::string externalOra3 = "PK-untracked-external-ora";
+    { std::ofstream(noBaseSketchPath, std::ios::binary | std::ios::trunc) << externalOra3; }
+    execSql(f.database,
+            "INSERT INTO image_documents (id, user_id, project_id, name, width, height, background_color, document, "
+            "revision, file_path, file_hash, created_at, updated_at) VALUES ('" +
+                noBaseSketchId + "', '1', '" + projId + "', 'NoBase', 1024, 1024, '#ffffff', "
+                "'{\"sketch\":{\"version\":3,\"canvas\":{\"width\":1024,\"height\":1024,\"backgroundColor\":\"#ffffff\"},"
+                "\"layers\":[],\"activeLayerId\":\"\",\"maskLayerId\":null},\"layerBindings\":[]}', "
+                "0, 'Sketches/NoBase.sketch.ora', NULL, '" + now + "', '" + now + "');");
+
+    {
+        auto client = connect(f.database);
+
+        // RT-1: Live edit -> description "B" (dirty, file_hash=NULL, baseline preserved as wfAHash).
+        (void)okValue(client->call("documents.applyOp",
+                                   {{"kind", "workflow"},
+                                    {"id", wfId},
+                                    {"op", {{"op", "setWorkflowMeta"}, {"description", "B-live"}}},
+                                    {"expectedRevision", 0},
+                                    {"mutationId", hex32()}})
+                          .wait(),
+                      "RT-1 workflow live edit");
+
+        // External editor overwrites file with C before 500 ms background flush fires.
+        { std::ofstream(wfDiskPath, std::ios::binary | std::ios::trunc) << wfExternalC; }
+
+        // Wait past the 500 ms background flush timer and verify external edit was NOT overwritten.
+        std::this_thread::sleep_for(milliseconds(800));
+        require(readFile(wfDiskPath) == wfExternalC,
+                "ASTRA-NAT-RT-1: background flush did not overwrite external edit C");
+        require(querySqlText(f.database, "SELECT file_hash FROM nodetool_workflows WHERE id = '" + wfId + "'").empty(),
+                "ASTRA-NAT-RT-1: workflow remains dirty after conflicting background flush");
+
+        // Synchronous JSON checkpoint must also refuse when disk differs from preserved baseline.
+        const auto cpConflict = client->call("documents.checkpoint",
+                                             {{"kind", "workflow"}, {"id", wfId}, {"expectedRevision", 1}})
+                                    .wait();
+        require(!cpConflict && cpConflict.error().code == Errc::Conflict,
+                "ASTRA-NAT-RT-1: dirty JSON checkpoint refused with Conflict on external disk edit");
+        require(readFile(wfDiskPath) == wfExternalC,
+                "ASTRA-NAT-RT-1: failed JSON checkpoint left external edit C intact");
+
+        // RT-3(a): Clean sketch row whose .sketch.ora was edited externally -> checkpoint MUST refuse!
+        { std::ofstream(sketchPath, std::ios::binary | std::ios::trunc) << externalOra1; }
+        const auto cleanSketchCp = client->call("documents.checkpoint",
+                                                {{"kind", "image_document"},
+                                                 {"id", sketchId},
+                                                 {"expectedRevision", 0},
+                                                 {"materializedFileHash", wire::sha256Hex(packedOra)}},
+                                                bytes(packedOra))
+                                       .wait();
+        require(!cleanSketchCp && cleanSketchCp.error().code == Errc::Conflict,
+                "ASTRA-NAT-RT-3: clean sketch checkpoint refused externally modified .sketch.ora");
+        require(readFile(sketchPath) == externalOra1,
+                "ASTRA-NAT-RT-3: clean sketch checkpoint preserved external .sketch.ora");
+
+        // RT-3(b): Dirty sketch row after live edit + external .sketch.ora edit -> checkpoint MUST refuse!
+        { std::ofstream(sketchPath, std::ios::binary | std::ios::trunc) << initialOra; }
+        (void)okValue(client->call("documents.applyOp",
+                                   {{"kind", "sketch"},
+                                    {"id", sketchId},
+                                    {"op", {{"op", "setCanvas"}, {"width", 2048}, {"height", 1536}}},
+                                    {"expectedRevision", 0},
+                                    {"mutationId", hex32()}})
+                          .wait(),
+                      "RT-3 sketch live op");
+        { std::ofstream(sketchPath, std::ios::binary | std::ios::trunc) << externalOra2; }
+        const auto dirtySketchCp = client->call("documents.checkpoint",
+                                                {{"kind", "sketch"},
+                                                 {"id", sketchId},
+                                                 {"expectedRevision", 1},
+                                                 {"materializedFileHash", wire::sha256Hex(packedOra)}},
+                                                bytes(packedOra))
+                                       .wait();
+        require(!dirtySketchCp && dirtySketchCp.error().code == Errc::Conflict,
+                "ASTRA-NAT-RT-3: dirty sketch checkpoint refused externally modified .sketch.ora");
+        require(readFile(sketchPath) == externalOra2,
+                "ASTRA-NAT-RT-3: dirty sketch checkpoint preserved external .sketch.ora");
+
+        // Once disk matches baseline again, checkpoint succeeds and updates file_hash.
+        { std::ofstream(sketchPath, std::ios::binary | std::ios::trunc) << initialOra; }
+        const Json okSketchCp = decodeReply(
+            okValue(client->call("documents.checkpoint",
+                                 {{"kind", "sketch"},
+                                  {"id", sketchId},
+                                  {"expectedRevision", 1},
+                                  {"materializedFileHash", wire::sha256Hex(packedOra)}},
+                                 bytes(packedOra))
+                        .wait(),
+                    "RT-3 sketch checkpoint after matching baseline"));
+        require(okSketchCp.at("fileHash") == wire::sha256Hex(packedOra) && readFile(sketchPath) == packedOra,
+                "ASTRA-NAT-RT-3: sketch checkpoint published when baseline matched");
+
+        // RT-3(c): Existing .sketch.ora with NULL file_hash and no baseline must be refused.
+        const auto noBaseCp = client->call("documents.checkpoint",
+                                           {{"kind", "image_document"},
+                                            {"id", noBaseSketchId},
+                                            {"expectedRevision", 0},
+                                            {"materializedFileHash", wire::sha256Hex(packedOra)}},
+                                           bytes(packedOra))
+                                  .wait();
+        require(!noBaseCp && noBaseCp.error().code == Errc::Conflict,
+                "ASTRA-NAT-RT-3: sketch checkpoint refused existing .sketch.ora without baseline");
+        require(readFile(noBaseSketchPath) == externalOra3,
+                "ASTRA-NAT-RT-3: unbaselined .sketch.ora left untouched");
+
+        // RT-1 drain check: stopping daemon triggers flushAllDirtyJsonRows -> must still preserve C!
+        (void)client->call("daemon.stop").wait();
+        close(client);
+        require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(30000)), "daemon exited cleanly");
+        require(readFile(wfDiskPath) == wfExternalC,
+                "ASTRA-NAT-RT-1: drain flush did not overwrite external edit C");
+    }
+
+    // RT-1 startup recovery check: restarting daemon triggers recoverDirtyJsonRowsOnStartup -> still preserves C!
+    {
+        auto restarted = connect(f.database);
+        require(readFile(wfDiskPath) == wfExternalC,
+                "ASTRA-NAT-RT-1: startup recovery did not overwrite external edit C");
+        require(querySqlText(f.database, "SELECT description FROM nodetool_workflows WHERE id = '" + wfId + "'") ==
+                    "B-live",
+                "ASTRA-NAT-RT-1: dirty live DB revision preserved across conflict");
+        close(restarted);
+    }
+
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -3131,7 +3308,8 @@ int main(int argc, char** argv) try {
                                  {"carbon-critical-regressions", carbonCriticalRegressions},
                                  {"undo-blob-toctou-and-dangling-ref", undoBlobToctouAndDanglingRef},
                                  {"game-revision-fallback-and-model3d-commit-scene-sync", gameRevisionFallbackAndModel3dCommitSceneSync},
-                                 {"astra-py-12-published-game-draft-priority", astraPy12PublishedGameDraftPriority}});
+                                 {"astra-py-12-published-game-draft-priority", astraPy12PublishedGameDraftPriority},
+                                 {"astra-nat-rt1-and-rt3-external-file-baseline-guards", astraNatRt1And3ExternalFileBaselineGuards}});
 } catch (...) {
     return EXIT_FAILURE;
 }

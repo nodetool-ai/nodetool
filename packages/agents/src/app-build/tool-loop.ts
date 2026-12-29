@@ -12,8 +12,17 @@
  * dispatches tools, counts calls, and reports what happened.
  */
 
-import type { BaseProvider, Message, TurnBudget } from "@nodetool-ai/runtime";
-import { isProviderMessageEvent, zodToJsonSchema } from "@nodetool-ai/runtime";
+import type {
+  BaseProvider,
+  Message,
+  ProviderStop,
+  TurnBudget
+} from "@nodetool-ai/runtime";
+import {
+  isProviderMessageEvent,
+  isProviderStop,
+  zodToJsonSchema
+} from "@nodetool-ai/runtime";
 import type { HeadlessTool } from "../evals/tool-loop-bridge.js";
 import { isString } from "../utils/type-guards.js";
 
@@ -69,6 +78,16 @@ export interface RunToolLoopOptions {
   stopOn?: (record: ToolLoopCallRecord) => boolean;
 }
 
+/** Terminal reason why {@link runToolLoop} ended. */
+export type ToolLoopOutcome =
+  | "completed"
+  | "stopped_on_tool"
+  | "iterations"
+  | "budget"
+  | "deadline"
+  | "aborted"
+  | "error";
+
 export interface ToolLoopRun {
   /** Every tool call in order. */
   calls: ToolLoopCallRecord[];
@@ -89,9 +108,15 @@ export interface ToolLoopRun {
   totalCalls: number;
   durationMs: number;
   costUsd: number;
-  /** The loop ran to a natural stop / cap without a fatal provider error. */
+  /** The loop ran to a natural stop or intentional `stopOn` without error or limit exhaustion. */
   completed: boolean;
-  /** Message of the provider error that ended the loop, when one did. */
+  /** Why the loop ended. */
+  outcome: ToolLoopOutcome;
+  /** Provider stop reason when the loop ended on a `ProviderStop` or external abort. */
+  stopReason?: ProviderStop["reason"];
+  /** Human-readable detail from the `ProviderStop` or external abort. */
+  stopDetail?: string;
+  /** Message of the provider error or stop condition that ended the loop, when one did. */
   error?: string;
 }
 
@@ -108,6 +133,7 @@ export async function runToolLoop(
   const costBefore = opts.provider.getTotalCost();
   const startedAt = Date.now();
   const stop = new AbortController();
+  let stoppedOnTool = false;
   const signals = [opts.signal, stop.signal].filter(
     (s): s is AbortSignal => s !== undefined
   );
@@ -143,7 +169,10 @@ export async function runToolLoop(
       };
       calls.push(record);
       opts.onToolCall?.(record);
-      if (opts.stopOn?.(record)) stop.abort();
+      if (opts.stopOn?.(record)) {
+        stoppedOnTool = true;
+        stop.abort();
+      }
       return isString(result) ? result : JSON.stringify(result);
     }
   }));
@@ -157,6 +186,23 @@ export async function runToolLoop(
   const transcript: Message[] = [...messages];
 
   let error: string | undefined;
+  let abortReasonDetail: string | undefined;
+  let providerStop: ProviderStop | null = null;
+  const isExternalAbortError = (caught: unknown): boolean => {
+    const ext = opts.signal;
+    if (!ext?.aborted) return false;
+    if (ext.reason !== undefined && caught === ext.reason) return true;
+    if (caught instanceof Error) {
+      if (caught.name === "AbortError" || caught.name === "APIUserAbortError") {
+        return true;
+      }
+      if (ext.reason instanceof Error && caught.message === ext.reason.message) {
+        return true;
+      }
+      if (/\babort(?:ed)?\b/i.test(caught.message)) return true;
+    }
+    return false;
+  };
   try {
     const loopArgs: Parameters<BaseProvider["generateLoop"]>[0] = {
       messages,
@@ -173,15 +219,55 @@ export async function runToolLoop(
     // take off the stream is the transcript. Every finalized message arrives as
     // a `ProviderMessageEvent`, so the assistant's own words survive the run.
     for await (const item of stream) {
-      if (isProviderMessageEvent(item)) transcript.push(item.message);
+      if (isProviderStop(item)) {
+        providerStop = item;
+      } else if (isProviderMessageEvent(item)) {
+        transcript.push(item.message);
+      }
       if (signal?.aborted) break;
     }
   } catch (e) {
     // A loop the caller stopped on purpose is a normal end, not a failure.
-    if (!stop.signal.aborted) {
+    if (stop.signal.aborted) {
+      // Intentional stopOn termination.
+    } else if (isExternalAbortError(e)) {
+      abortReasonDetail = e instanceof Error ? e.message : String(e);
+    } else {
       error = e instanceof Error ? e.message : String(e);
     }
   }
+
+  let outcome: ToolLoopOutcome;
+  let stopReason: ProviderStop["reason"] | undefined;
+  let stopDetail: string | undefined;
+  if (error !== undefined) {
+    outcome = "error";
+  } else if (stoppedOnTool) {
+    outcome = "stopped_on_tool";
+  } else if (opts.signal?.aborted) {
+    outcome = "aborted";
+    stopReason = providerStop?.reason ?? "aborted";
+    stopDetail =
+      providerStop?.detail ||
+      abortReasonDetail ||
+      (opts.signal.reason instanceof Error
+        ? opts.signal.reason.message
+        : typeof opts.signal.reason === "string" && opts.signal.reason
+          ? opts.signal.reason
+          : "the run was aborted");
+    error = stopDetail;
+  } else if (providerStop !== null) {
+    outcome = providerStop.reason;
+    stopReason = providerStop.reason;
+    stopDetail = providerStop.detail;
+    error =
+      providerStop.detail || `stopped due to ${providerStop.reason}`;
+  } else {
+    outcome = "completed";
+  }
+
+  const completed =
+    outcome === "completed" || outcome === "stopped_on_tool";
 
   return {
     calls,
@@ -190,7 +276,10 @@ export async function runToolLoop(
     totalCalls: calls.length,
     durationMs: Date.now() - startedAt,
     costUsd: opts.provider.getTotalCost() - costBefore,
-    completed: error === undefined,
+    completed,
+    outcome,
+    ...(stopReason !== undefined && { stopReason }),
+    ...(stopDetail !== undefined && { stopDetail }),
     error
   };
 }

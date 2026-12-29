@@ -9,7 +9,7 @@
 import { getNodeBuiltinSync } from "@nodetool-ai/config";
 
 import { FileStorageAdapter } from "@nodetool-ai/storage";
-import type { StorageAdapter } from "@nodetool-ai/storage";
+import type { StorageAdapter, StorageStat } from "@nodetool-ai/storage";
 import { PrefixedStorageAdapter } from "./prefixed-storage-adapter.js";
 import { withTaskSpan } from "./tracing.js";
 import {
@@ -524,6 +524,27 @@ function hasStoreFileIfAbsent(
   );
 }
 
+/**
+ * Maps a {@link PrefixedStorageAdapter} created by {@link createWorkspace} back
+ * to the adapter it wraps, so strict operations (`statStrict`, `retrieveStrict`)
+ * reach the underlying backend without altering the public `StorageAdapter`
+ * surface.
+ */
+const underlyingAdapters = new WeakMap<StorageAdapter, StorageAdapter>();
+
+interface StrictRetrieveAdapter {
+  retrieveStrict(uri: string): Promise<Uint8Array | null>;
+}
+
+function hasRetrieveStrict(
+  storage: StorageAdapter
+): storage is StorageAdapter & StrictRetrieveAdapter {
+  return (
+    typeof (storage as Partial<StrictRetrieveAdapter>).retrieveStrict ===
+    "function"
+  );
+}
+
 export class StorageWorkspace implements Workspace {
   readonly storage: StorageAdapter;
   readonly localDir: string | null;
@@ -706,7 +727,9 @@ export class StorageWorkspace implements Workspace {
     /** Per directory: whether it is a nested folder or lies in one. */
     const others = new Map<string, boolean>();
     const own: T[] = [];
+    const requiredPrefix = under ? `${under}/` : "";
     for (const entry of entries) {
+      if (requiredPrefix && !entry.key.startsWith(requiredPrefix)) continue;
       if (isReservedWorkspaceKey(entry.key)) continue;
       const slash = entry.key.lastIndexOf("/");
       const directory = slash < 0 ? "" : entry.key.slice(0, slash);
@@ -868,9 +891,26 @@ export class StorageWorkspace implements Workspace {
     return this.storage.uriForKey(this.key(path));
   }
 
-  private async readKey(key: string, shown = key): Promise<Uint8Array | null> {
-    await this.assertKeyContained(key, shown);
-    const bytes = await this.storage.retrieve(this.storage.uriForKey(key));
+  private unwrapStorage(): StorageAdapter {
+    let current = this.storage;
+    while (underlyingAdapters.has(current)) {
+      current = underlyingAdapters.get(current)!;
+    }
+    return current;
+  }
+
+  private async statStorageStrict(uri: string): Promise<StorageStat | null> {
+    if (this.storage.statStrict) {
+      return this.storage.statStrict(uri);
+    }
+    const raw = this.unwrapStorage();
+    if (raw.statStrict) {
+      return raw.statStrict(uri);
+    }
+    return this.storage.stat(uri);
+  }
+
+  private normalizeBytes(bytes: Uint8Array | null): Uint8Array | null {
     // The file backend answers with a Buffer, the object stores with a plain
     // Uint8Array. A caller comparing or structured-cloning the result must
     // not be able to tell which backend it got, so narrow to the common type.
@@ -878,6 +918,40 @@ export class StorageWorkspace implements Workspace {
     return bytes instanceof Uint8Array && bytes.constructor === Uint8Array
       ? bytes
       : new Uint8Array(bytes);
+  }
+
+  private async readKey(key: string, shown = key): Promise<Uint8Array | null> {
+    await this.assertKeyContained(key, shown);
+    const bytes = await this.storage.retrieve(this.storage.uriForKey(key));
+    return this.normalizeBytes(bytes);
+  }
+
+  private async readKeyStrict(
+    key: string,
+    shown = key
+  ): Promise<Uint8Array | null> {
+    await this.assertKeyContained(key, shown);
+    const uri = this.storage.uriForKey(key);
+    const raw = this.unwrapStorage();
+    const strictRetriever = hasRetrieveStrict(this.storage)
+      ? this.storage
+      : hasRetrieveStrict(raw)
+        ? raw
+        : null;
+    if (strictRetriever) {
+      return this.normalizeBytes(await strictRetriever.retrieveStrict(uri));
+    }
+    const bytes = await this.storage.retrieve(uri);
+    if (bytes !== null) {
+      return this.normalizeBytes(bytes);
+    }
+    const st = await this.statStorageStrict(uri);
+    if (st !== null) {
+      throw new Error(
+        `Cannot read '${shown}': file exists (${st.size} bytes) but could not be read`
+      );
+    }
+    return null;
   }
 
   read(path: string): Promise<Uint8Array | null> {
@@ -888,8 +962,27 @@ export class StorageWorkspace implements Workspace {
     });
   }
 
+  /**
+   * As {@link read}, but returns null only when absence is confirmed. Storage
+   * read errors or files that exist (for example above the local read limit)
+   * throw instead of masquerading as missing files.
+   */
+  readStrict(path: string): Promise<Uint8Array | null> {
+    return withTaskSpan("io", "workspace.read_strict", {}, async (span) => {
+      const bytes = await this.readKeyStrict(this.key(path), path);
+      span?.setAttribute("nodetool.workspace.bytes", bytes?.byteLength ?? 0);
+      return bytes;
+    });
+  }
+
   async readText(path: string): Promise<string | null> {
     const bytes = await this.read(path);
+    return bytes === null ? null : textDecoder.decode(bytes);
+  }
+
+  /** As {@link readText}, using {@link readStrict}. */
+  async readTextStrict(path: string): Promise<string | null> {
+    const bytes = await this.readStrict(path);
     return bytes === null ? null : textDecoder.decode(bytes);
   }
 
@@ -978,15 +1071,27 @@ export class StorageWorkspace implements Workspace {
   }
 
   async stat(path: string): Promise<WorkspaceStat | null> {
-    return this.statKey(this.key(path), path);
+    return this.statKey(this.key(path), path, false);
+  }
+
+  /**
+   * As {@link stat}, but propagates storage lookup errors instead of turning
+   * them into null. Returns null only when absence is confirmed.
+   */
+  async statStrict(path: string): Promise<WorkspaceStat | null> {
+    return this.statKey(this.key(path), path, true);
   }
 
   private async statKey(
     key: string,
-    shown = key
+    shown = key,
+    strict = false
   ): Promise<WorkspaceStat | null> {
     await this.assertKeyContained(key, shown);
-    const st = await this.storage.stat(this.storage.uriForKey(key));
+    const uri = this.storage.uriForKey(key);
+    const st = strict
+      ? await this.statStorageStrict(uri)
+      : await this.storage.stat(uri);
     if (st) {
       return {
         path: key,
@@ -1068,7 +1173,11 @@ export class StorageWorkspace implements Workspace {
     const entries =
       opts.recursive === true
         ? await this.ownEntries(listing.entries, key)
-        : listing.entries.filter((entry) => !isReservedWorkspaceKey(entry.key));
+        : listing.entries.filter(
+            (entry) =>
+              (!key || entry.key.startsWith(`${key}/`)) &&
+              !isReservedWorkspaceKey(entry.key)
+          );
     const files: WorkspaceEntry[] = entries.map((entry) => ({
       path: entry.key,
       name: entry.key.slice(entry.key.lastIndexOf("/") + 1),
@@ -1079,6 +1188,7 @@ export class StorageWorkspace implements Workspace {
     const dirs: WorkspaceEntry[] = [];
     for (const p of listing.commonPrefixes) {
       const trimmed = p.endsWith("/") ? p.slice(0, -1) : p;
+      if (key && !trimmed.startsWith(`${key}/`)) continue;
       if (isReservedWorkspaceKey(trimmed)) continue;
       if (await this.nested.isFolder(trimmed)) continue;
       dirs.push({
@@ -1236,18 +1346,160 @@ export class StorageWorkspace implements Workspace {
       return;
     }
     const listing = await this.storage.list(`${fromKey}/`);
-    const own = await this.ownEntries(listing.entries, fromKey);
-    if (own.length !== listing.entries.length) {
+    const scoped = listing.entries.filter((entry) =>
+      entry.key.startsWith(`${fromKey}/`)
+    );
+    const own = await this.ownEntries(scoped, fromKey);
+    if (own.length !== scoped.length) {
       throw new WorkspaceReservedPathError(from, "holds");
     }
-    for (let start = 0; start < listing.entries.length; start += MOVE_CONCURRENCY) {
-      await Promise.all(
-        listing.entries.slice(start, start + MOVE_CONCURRENCY).map(async (entry) => {
-          const moved = `${toKey}/${entry.key.slice(fromKey.length + 1)}`;
-          await this.copyKey(entry.key, moved);
-          await this.storage.delete(entry.uri);
+
+    // Phase 1: exclusively create every destination object before deleting any
+    // original. Each batch uses Promise.allSettled so no in-flight write
+    // outlives this call (and the caller's folder lock) if another fails.
+    if (!this.storage.storeIfAbsent) {
+      throw new Error(
+        `Cannot move '${from}' safely: workspace storage does not support exclusive object creation`
+      );
+    }
+    const storeIfAbsent = this.storage.storeIfAbsent.bind(this.storage);
+    const copied: Array<{
+      sourceUri: string;
+      destKey: string;
+      destUri: string;
+      bytes: Uint8Array;
+      expectedModifiedAt: number | undefined;
+    }> = [];
+    let copyFailure: unknown = null;
+    for (let start = 0; start < own.length; start += MOVE_CONCURRENCY) {
+      const batch = own.slice(start, start + MOVE_CONCURRENCY);
+      const results = await Promise.allSettled(
+        batch.map(async (entry) => {
+          const destKey = `${toKey}/${entry.key.slice(fromKey.length + 1)}`;
+          await this.assertKeyContained(entry.key, entry.key);
+          await this.assertKeyContained(destKey, destKey);
+          const bytes = await this.readKeyStrict(entry.key, entry.key);
+          if (bytes === null) {
+            throw new Error(`Cannot move '${entry.key}': it does not exist`);
+          }
+          const st = await this.statStorageStrict(entry.uri);
+          const destUri = await storeIfAbsent(destKey, bytes, st?.contentType);
+          if (destUri === null) {
+            throw new Error(
+              `Cannot move '${from}' to '${to}': '${destKey}' already exists`
+            );
+          }
+          const destStat = await this.statStorageStrict(destUri).catch(
+            () => null
+          );
+          return {
+            sourceUri: entry.uri,
+            destKey,
+            destUri,
+            bytes,
+            expectedModifiedAt: destStat?.modifiedAt
+          };
         })
       );
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          copied.push(result.value);
+        } else if (copyFailure === null) {
+          copyFailure = result.reason;
+        }
+      }
+      if (copyFailure !== null) break;
+    }
+
+    if (copyFailure !== null) {
+      // Roll back only destination objects we exclusively created and still own.
+      // Never delete an object replaced concurrently by another writer.
+      const preserved: string[] = [];
+      const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => {
+        if (a.byteLength !== b.byteLength) return false;
+        for (let i = 0; i < a.byteLength; i++) {
+          if (a[i] !== b[i]) return false;
+        }
+        return true;
+      };
+      for (let start = 0; start < copied.length; start += MOVE_CONCURRENCY) {
+        await Promise.allSettled(
+          copied
+            .slice(start, start + MOVE_CONCURRENCY)
+            .map(async (item) => {
+              if (this.storage.deleteIfMatch) {
+                const outcome = await this.storage.deleteIfMatch(item.destUri, {
+                  bytes: item.bytes,
+                  ...(item.expectedModifiedAt !== undefined && {
+                    modifiedAt: item.expectedModifiedAt
+                  })
+                });
+                if (outcome === "mismatch") {
+                  preserved.push(item.destKey);
+                }
+                return;
+              }
+              try {
+                const [currentBytes, currentStat] = await Promise.all([
+                  this.readKeyStrict(item.destKey, item.destKey),
+                  this.statStorageStrict(item.destUri)
+                ]);
+                if (currentBytes === null) return;
+                const modifiedChanged =
+                  item.expectedModifiedAt !== undefined &&
+                  currentStat?.modifiedAt !== undefined &&
+                  currentStat.modifiedAt !== item.expectedModifiedAt;
+                if (modifiedChanged || !bytesEqual(currentBytes, item.bytes)) {
+                  preserved.push(item.destKey);
+                  return;
+                }
+                await this.storage.delete(item.destUri);
+              } catch {
+                preserved.push(item.destKey);
+              }
+            })
+        );
+      }
+      if (preserved.length > 0) {
+        const causeMessage =
+          copyFailure instanceof Error
+            ? copyFailure.message
+            : String(copyFailure);
+        throw new Error(
+          `${causeMessage} (incomplete rollback: preserved conflicting destination object(s): ${preserved.join(", ")})`,
+          { cause: copyFailure }
+        );
+      }
+      throw copyFailure;
+    }
+
+    // Phase 2: all destination copies succeeded; delete originals in settled
+    // batches so no delete outlives the lock either.
+    let deleteFailure: unknown = null;
+    for (let start = 0; start < copied.length; start += MOVE_CONCURRENCY) {
+      const results = await Promise.allSettled(
+        copied
+          .slice(start, start + MOVE_CONCURRENCY)
+          .map(async ({ sourceUri }) => {
+            const removed = await this.storage.delete(sourceUri);
+            if (!removed) {
+              const remaining = await this.statStorageStrict(sourceUri);
+              if (remaining !== null) {
+                throw new Error(
+                  `Failed to delete source object '${sourceUri}' during move`
+                );
+              }
+            }
+          })
+      );
+      for (const result of results) {
+        if (result.status === "rejected" && deleteFailure === null) {
+          deleteFailure = result.reason;
+        }
+      }
+    }
+    if (deleteFailure !== null) {
+      throw deleteFailure;
     }
   }
 
@@ -1350,6 +1602,7 @@ export function createWorkspace(
   const { nestedFolders } = opts;
   if (!opts.prefix) return new StorageWorkspace(storage, { nestedFolders });
   const prefixed = new PrefixedStorageAdapter(storage, opts.prefix);
+  underlyingAdapters.set(prefixed, storage);
   return new StorageWorkspace(prefixed, {
     // A prefixed view of a local folder still has a real directory: the
     // subfolder the prefix names.

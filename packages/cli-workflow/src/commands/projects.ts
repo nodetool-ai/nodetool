@@ -7,8 +7,18 @@
  * `GET /api/projects/:id/export` streams, and `import` reads what it accepts.
  */
 
-import { createWriteStream, existsSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import {
+  link,
+  lstat,
+  open,
+  readFile,
+  rename,
+  rm,
+  type FileHandle
+} from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { once } from "node:events";
 import type { Command } from "commander";
 import { Project } from "@nodetool-ai/models";
@@ -27,6 +37,76 @@ function existingOutput(path: string): string {
 
 function isErrnoCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
+}
+
+/**
+ * Publish `tempPath` to `outPath` without replacing an existing destination.
+ * Prefers atomic hard-link publication; when the filesystem rejects hard links,
+ * falls back to O_CREAT|O_EXCL exclusive file creation with ownership-verified
+ * cleanup so a concurrently created archive is never overwritten.
+ */
+export async function publishFileExclusively(
+  tempPath: string,
+  outPath: string,
+  linkFn: typeof link = link
+): Promise<void> {
+  try {
+    await linkFn(tempPath, outPath);
+    await rm(tempPath, { force: true });
+    return;
+  } catch (linkError) {
+    if (isErrnoCode(linkError, "EEXIST")) {
+      throw new Error(existingOutput(outPath), { cause: linkError });
+    }
+    if (
+      !isErrnoCode(linkError, "EXDEV") &&
+      !isErrnoCode(linkError, "EPERM") &&
+      !isErrnoCode(linkError, "ENOTSUP") &&
+      !isErrnoCode(linkError, "EOPNOTSUPP")
+    ) {
+      throw linkError;
+    }
+  }
+
+  let handle: FileHandle;
+  try {
+    handle = await open(outPath, "wx");
+  } catch (openError) {
+    if (isErrnoCode(openError, "EEXIST")) {
+      throw new Error(existingOutput(outPath), { cause: openError });
+    }
+    throw openError;
+  }
+
+  const ownedStat = await handle.stat({ bigint: true });
+  try {
+    for await (const chunk of createReadStream(tempPath)) {
+      const buf = chunk as Buffer;
+      let offset = 0;
+      while (offset < buf.byteLength) {
+        const { bytesWritten } = await handle.write(
+          buf,
+          offset,
+          buf.byteLength - offset
+        );
+        offset += bytesWritten;
+      }
+    }
+    await handle.sync().catch(() => {});
+  } catch (copyError) {
+    await handle.close().catch(() => {});
+    const current = await lstat(outPath, { bigint: true }).catch(() => null);
+    if (
+      current &&
+      current.dev === ownedStat.dev &&
+      current.ino === ownedStat.ino
+    ) {
+      await rm(outPath, { force: true }).catch(() => {});
+    }
+    throw copyError;
+  }
+  await handle.close();
+  await rm(tempPath, { force: true });
 }
 
 function fileBase(name: string): string {
@@ -130,6 +210,12 @@ export function registerProjectCommands(program: Command): void {
             throw error;
           }
           const host = projectArchiveHost();
+          // Stream to a unique temporary file in the destination directory so a
+          // failed export never truncates or deletes a previously valid archive.
+          const tempPath = join(
+            dirname(outPath),
+            `.${basename(outPath)}.${process.pid}.${randomUUID()}.tmp`
+          );
           let manifest: Awaited<ReturnType<typeof writeProjectArchive>> | null =
             null;
           const zip = streamZip(async (writer) => {
@@ -138,36 +224,49 @@ export function registerProjectCommands(program: Command): void {
                 userId: LOCAL_USER_ID,
                 projectId: project.id,
                 storage: host.storage,
-                openWorkspace: host.openWorkspace
+                openWorkspace: host.openWorkspace,
+                excludeLocalPaths: [tempPath, outPath]
               },
               writer
             );
           });
-          // `wx` keeps a file created after the check above, too.
-          const out = createWriteStream(outPath, { flags: opts.force ? "w" : "wx" });
+          const out = createWriteStream(tempPath, { flags: "wx" });
           zip.pipe(out);
-          const fail = ([error]: unknown[]): never => {
+          const failStream = ([error]: unknown[]): never => {
             throw error;
           };
+          let written: Awaited<ReturnType<typeof writeProjectArchive>> | null =
+            null;
+          let promoted = false;
           try {
             await Promise.race([
               once(out, "finish"),
-              once(out, "error").then(fail),
-              once(zip, "error").then(fail)
+              once(out, "error").then(failStream),
+              once(zip, "error").then(failStream)
             ]);
-          } catch (error) {
-            if (isErrnoCode(error, "EEXIST")) {
-              throw new Error(existingOutput(outPath), { cause: error });
+            if (!out.closed) {
+              await once(out, "close");
             }
+            written = manifest as Awaited<
+              ReturnType<typeof writeProjectArchive>
+            > | null;
+            if (!written) throw new Error("Export wrote no manifest");
+            if (opts.force) {
+              await rename(tempPath, outPath);
+              promoted = true;
+            } else {
+              // Publish exclusively without replacing an archive created after
+              // the initial existence check.
+              await publishFileExclusively(tempPath, outPath);
+              promoted = true;
+            }
+          } catch (error) {
             out.destroy();
-            // A failed export leaves no truncated archive that reads as a good one.
-            await rm(outPath, { force: true });
+            if (!promoted) {
+              await rm(tempPath, { force: true });
+            }
             throw error;
           }
-          const written = manifest as Awaited<
-            ReturnType<typeof writeProjectArchive>
-          > | null;
-          if (!written) throw new Error("Export wrote no manifest");
           for (const skip of written.skipped) {
             console.error(`  warning: skipped ${skip.kind} ${skip.id}: ${skip.reason}`);
           }

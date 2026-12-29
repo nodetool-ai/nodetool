@@ -15,6 +15,7 @@
  * Design: docs/tool-class-retirement-design.md § "Migration" (`/collections`).
  */
 
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { VectorCollection, VectorMatch } from "@nodetool-ai/vectorstore";
 import {
@@ -159,13 +160,15 @@ const vectorIndex: CapabilityExport = {
 
     const documentId = generateDocumentId(sourceId);
 
+    const sanitized = stripManagedMetadata(metadata);
+
     await collection.upsert([
       {
         id: documentId,
         document: text,
         metadata:
-          Object.keys(metadata).length > 0
-            ? flattenMetadata(metadata)
+          Object.keys(sanitized).length > 0
+            ? flattenMetadata(sanitized)
             : undefined
       }
     ]);
@@ -264,6 +267,164 @@ const vectorHybridSearch: CapabilityExport = {
 // vector_recursive_split_and_index
 // ---------------------------------------------------------------------------
 
+const SOURCE_DOCUMENT_ID_KEY = "source_document_id";
+const DOCUMENT_REVISION_KEY = "document_revision";
+const MANAGED_OWNER_KEY = "__nodetool_chunk_owner";
+const RECURSIVE_CHUNK_OWNER = "vector_recursive_split_and_index";
+const MARKDOWN_CHUNK_OWNER = "vector_markdown_split_and_index";
+const COLLECTION_SCAN_PAGE_SIZE = 1000;
+
+let revisionSequence = 0;
+
+function createOrderedRevision(): string {
+  revisionSequence += 1;
+  return `${String(Date.now()).padStart(16, "0")}-${String(revisionSequence).padStart(8, "0")}-${randomUUID()}`;
+}
+
+function stripManagedMetadata(
+  metadata: Record<string, unknown>
+): Record<string, unknown> {
+  if (
+    !(MANAGED_OWNER_KEY in metadata) &&
+    !(DOCUMENT_REVISION_KEY in metadata)
+  ) {
+    return metadata;
+  }
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(metadata)) {
+    if (key === MANAGED_OWNER_KEY || key === DOCUMENT_REVISION_KEY) continue;
+    copy[key] = value;
+  }
+  return copy;
+}
+
+const collectionDocumentLocks = new WeakMap<
+  VectorCollection,
+  Map<string, Promise<void>>
+>();
+
+async function withDocumentIndexLock<T>(
+  collection: VectorCollection,
+  lockKey: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  let locks = collectionDocumentLocks.get(collection);
+  if (!locks) {
+    locks = new Map<string, Promise<void>>();
+    collectionDocumentLocks.set(collection, locks);
+  }
+  const previous = locks.get(lockKey) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => current);
+  locks.set(lockKey, tail);
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (locks.get(lockKey) === tail) {
+      locks.delete(lockKey);
+    }
+  }
+}
+
+/**
+ * Remove chunks from earlier revisions of `documentId` once the new revision
+ * has been indexed. Only deletes records explicitly owned by `owner` for
+ * `documentId` with an older revision, plus verified legacy chunk IDs written
+ * before ownership metadata existed. Aborts cleanup without deleting anything
+ * if a concurrent writer has already superseded `activeRevision`.
+ */
+async function deleteObsoleteDocumentChunks(
+  collection: VectorCollection,
+  owner: string,
+  documentId: string,
+  activeRevision: string,
+  activeIds: ReadonlySet<string>,
+  isLegacyChunkId: (id: string) => boolean
+): Promise<void> {
+  const staleIds: string[] = [];
+  const seenIds = new Set<string>();
+  let offset = 0;
+
+  while (true) {
+    const page = await collection.get({
+      limit: COLLECTION_SCAN_PAGE_SIZE,
+      offset
+    });
+    if (page.length === 0) break;
+
+    let newlySeen = 0;
+    for (const record of page) {
+      if (seenIds.has(record.id)) continue;
+      seenIds.add(record.id);
+      newlySeen++;
+
+      const meta = record.metadata;
+      const recordOwner = meta?.[MANAGED_OWNER_KEY];
+      const recordRevision =
+        typeof meta?.[DOCUMENT_REVISION_KEY] === "string"
+          ? meta[DOCUMENT_REVISION_KEY]
+          : undefined;
+
+      if (activeIds.has(record.id)) {
+        // Another writer already overwrote one of our active chunk IDs.
+        if (recordRevision !== undefined && recordRevision !== activeRevision) {
+          return;
+        }
+        continue;
+      }
+
+      if (
+        recordOwner === owner &&
+        meta?.[SOURCE_DOCUMENT_ID_KEY] === documentId &&
+        recordRevision !== undefined
+      ) {
+        if (recordRevision > activeRevision) {
+          // A newer concurrent revision is already in the collection.
+          return;
+        }
+        if (recordRevision !== activeRevision) {
+          staleIds.push(record.id);
+        }
+        continue;
+      }
+
+      if (
+        recordOwner === undefined &&
+        isLegacyChunkId(record.id) &&
+        (meta === undefined ||
+          meta[SOURCE_DOCUMENT_ID_KEY] === undefined ||
+          meta[SOURCE_DOCUMENT_ID_KEY] === documentId)
+      ) {
+        staleIds.push(record.id);
+      }
+    }
+
+    if (newlySeen === 0) break;
+    offset += page.length;
+  }
+
+  if (staleIds.length === 0) return;
+
+  // Final ownership check on our lead chunk before deleting stale chunks so a
+  // writer that arrived during pagination cannot lose its new chunks.
+  const firstActiveId = activeIds.values().next().value;
+  if (firstActiveId !== undefined) {
+    const leadRecords = await collection.get({ ids: [firstActiveId] });
+    const lead = leadRecords.find((r) => r.id === firstActiveId);
+    const leadRev = lead?.metadata?.[DOCUMENT_REVISION_KEY];
+    if (typeof leadRev === "string" && leadRev !== activeRevision) {
+      return;
+    }
+  }
+
+  await collection.delete(staleIds);
+}
+
 const vectorRecursiveSplitAndIndex: CapabilityExport = {
   spec: vectorRecursiveSplitAndIndexSpec,
   impl: async (run, params) => {
@@ -287,32 +448,64 @@ const vectorRecursiveSplitAndIndex: CapabilityExport = {
       return { error: `Text splitting failed: ${String(e)}` };
     }
 
-    const indexedIds: string[] = [];
-    try {
-      for (let i = 0; i < rawChunks.length; i++) {
-        const sourceId = `${documentId}:${i}`;
-        const uniqueId = generateDocumentId(`${sourceId}:${i}`);
-        const metadata = flattenMetadata({ ...baseMetadata, start_index: i });
+    return withDocumentIndexLock(
+      collection,
+      `${RECURSIVE_CHUNK_OWNER}\0${documentId}`,
+      async () => {
+        const revision = createOrderedRevision();
+        const indexedIds: string[] = [];
+        try {
+          for (let i = 0; i < rawChunks.length; i++) {
+            const sourceId = `${documentId}:${i}`;
+            const uniqueId = generateDocumentId(`${sourceId}:${i}`);
+            const metadata = flattenMetadata({
+              ...baseMetadata,
+              start_index: i,
+              [SOURCE_DOCUMENT_ID_KEY]: documentId,
+              [DOCUMENT_REVISION_KEY]: revision,
+              [MANAGED_OWNER_KEY]: RECURSIVE_CHUNK_OWNER
+            });
 
-        await collection.upsert([
-          { id: uniqueId, document: rawChunks[i], metadata }
-        ]);
-        indexedIds.push(uniqueId);
+            await collection.upsert([
+              { id: uniqueId, document: rawChunks[i], metadata }
+            ]);
+            indexedIds.push(uniqueId);
+          }
+
+          const prefix = `${documentId}:`;
+          await deleteObsoleteDocumentChunks(
+            collection,
+            RECURSIVE_CHUNK_OWNER,
+            documentId,
+            revision,
+            new Set(indexedIds),
+            (id) => {
+              if (!id.startsWith(prefix)) return false;
+              const match = /^(\d+):(\d+)-[0-9a-f]{8}$/.exec(
+                id.slice(prefix.length)
+              );
+              if (!match || match[1] !== match[2]) return false;
+              return (
+                id === generateDocumentId(`${documentId}:${match[1]}:${match[1]}`)
+              );
+            }
+          );
+        } catch (e: unknown) {
+          return {
+            error: `Indexing failed: ${String(e)}`,
+            indexed_count: indexedIds.length,
+            total_chunks: rawChunks.length
+          };
+        }
+
+        return {
+          status: "success",
+          indexed_count: indexedIds.length,
+          document_id: documentId,
+          message: `Successfully indexed ${indexedIds.length} chunks from document ${documentId}`
+        };
       }
-    } catch (e: unknown) {
-      return {
-        error: `Indexing failed: ${String(e)}`,
-        indexed_count: indexedIds.length,
-        total_chunks: rawChunks.length
-      };
-    }
-
-    return {
-      status: "success",
-      indexed_count: indexedIds.length,
-      document_id: documentId,
-      message: `Successfully indexed ${indexedIds.length} chunks from document ${documentId}`
-    };
+    );
   }
 };
 
@@ -334,7 +527,7 @@ const vectorMarkdownSplitAndIndex: CapabilityExport = {
       text = await readFile(filePath, "utf-8");
     } else {
       text = params["text"] as string | undefined;
-      docId = crypto.randomUUID();
+      docId = randomUUID();
       if (!text) return { error: "Neither file_path nor text is provided" };
     }
 
@@ -360,18 +553,49 @@ const vectorMarkdownSplitAndIndex: CapabilityExport = {
       }
     }
 
-    const indexedIds: string[] = [];
-    for (let i = 0; i < allChunks.length; i++) {
-      const uniqueId = `${docId}:${i}`;
-      await collection.upsert([{ id: uniqueId, document: allChunks[i] }]);
-      indexedIds.push(uniqueId);
-    }
+    return withDocumentIndexLock(
+      collection,
+      `${MARKDOWN_CHUNK_OWNER}\0${docId}`,
+      async () => {
+        const revision = createOrderedRevision();
+        const indexedIds: string[] = [];
+        for (let i = 0; i < allChunks.length; i++) {
+          const uniqueId = `${docId}:${i}`;
+          await collection.upsert([
+            {
+              id: uniqueId,
+              document: allChunks[i],
+              metadata: {
+                start_index: i,
+                [SOURCE_DOCUMENT_ID_KEY]: docId,
+                [DOCUMENT_REVISION_KEY]: revision,
+                [MANAGED_OWNER_KEY]: MARKDOWN_CHUNK_OWNER
+              }
+            }
+          ]);
+          indexedIds.push(uniqueId);
+        }
 
-    return {
-      status: "success",
-      indexed_ids: indexedIds,
-      message: `Successfully indexed ${indexedIds.length} chunks`
-    };
+        if (filePath) {
+          const prefix = `${docId}:`;
+          await deleteObsoleteDocumentChunks(
+            collection,
+            MARKDOWN_CHUNK_OWNER,
+            docId,
+            revision,
+            new Set(indexedIds),
+            (id) =>
+              id.startsWith(prefix) && /^\d+$/.test(id.slice(prefix.length))
+          );
+        }
+
+        return {
+          status: "success",
+          indexed_ids: indexedIds,
+          message: `Successfully indexed ${indexedIds.length} chunks`
+        };
+      }
+    );
   }
 };
 
@@ -409,7 +633,9 @@ const vectorBatchIndex: CapabilityExport = {
       .map((c) => ({
         id: generateDocumentId(c.source_id as string),
         document: c.text as string,
-        metadata: flattenMetadata({ ...baseMetadata, ...(c.metadata ?? {}) })
+        metadata: flattenMetadata(
+          stripManagedMetadata({ ...baseMetadata, ...(c.metadata ?? {}) })
+        )
       }));
 
     if (records.length === 0) return { error: "No valid chunks to index" };

@@ -113,6 +113,10 @@ private:
   using Done = std::function<void(QJsonValue, QString)>; // json-boundary: tRPC wire values
   void request(const QByteArray &method, const QString &procedure, const QJsonObject &input, Done done); // json-boundary: tRPC wire values
   void loadDocuments();
+  // Replaces `m_project` and synchronizes `m_lock` in one step.
+  void setLoadedProject(std::optional<ProjectInfo> project);
+  void applyLoadedProject(const ProjectInfo &info, const QString &fallbackWorkspaceId, quint64 epoch);
+  void findProjectInPages(quint64 epoch, const QString &cursor);
   // Names the folder to the lock when the server reports one on this computer.
   void updateLock();
   QString m_user, m_key, m_document, m_locateError, m_restoreError;

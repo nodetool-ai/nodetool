@@ -163,8 +163,43 @@ struct VoicePlan {
     }
 };
 
+// Shared between an offline MixPlan and its offline BlockProcessors so
+// non-throwing process() calls can report fatal offline errors (e.g., plugin
+// failure/timeout, open failure, irreducible MIDI overflow) without allocating
+// or locking on the audio thread.
+// Thread affinity: fail() is lock-free (first-failure wins via atomic CAS into
+// fixed storage); failed()/message() are read on the offline render thread.
+class OfflineRenderStatus {
+public:
+    void fail(std::string_view text) noexcept {
+        bool expected = false;
+        if (!failed_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+            return;
+        }
+        const std::size_t n = std::min(text.size(), message_.size() - 1);
+        std::copy(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(n), message_.begin());
+        message_[n] = '\0';
+        length_.store(n, std::memory_order_release);
+    }
+    [[nodiscard]] bool failed() const noexcept {
+        return failed_.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] std::string message() const {
+        if (!failed()) { return {}; }
+        const std::size_t n = length_.load(std::memory_order_acquire);
+        return std::string(message_.data(), n);
+    }
+private:
+    std::atomic<bool> failed_{false};
+    std::atomic<std::size_t> length_{0};
+    std::array<char, 512> message_{};
+};
+
 struct MixPlan {
     RenderMode renderMode = RenderMode::Live;
+    // Shared between MixPlan and offline BlockProcessors so non-throwing process()
+    // can surface fatal offline processing failures to renderOffline().
+    std::shared_ptr<OfflineRenderStatus> offlineStatus;
     std::vector<VoicePlan> voices;
     double masterGain = 1.0;
     // Project setting `master.limiter` (defaults to true when absent).

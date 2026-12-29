@@ -47,8 +47,15 @@ import { useWorkflowAssetStore } from "./WorkflowAssetStore";
 import { useSubgraphTabsStore } from "./SubgraphTabsStore";
 import { setWorkflowResourceReloader } from "./resourceChangeHandler";
 import { shouldApplyWorkflowRefresh } from "./workflowRefreshPolicy";
-import { isString } from "../utils/typePredicates";
-import { mergeGraphLinks, type DocumentOp } from "@nodetool-ai/protocol";
+import { isRecord, isString } from "../utils/typePredicates";
+import {
+  addGraphLink,
+  mergeGraphLinks,
+  pruneGraphLinks,
+  type DocumentOp,
+  type GraphLink,
+  type WorkflowOperation
+} from "@nodetool-ai/protocol";
 import { mergeWorkflowDocuments } from "./workflowMerge";
 import {
   createWorkflowLiveSession,
@@ -59,6 +66,11 @@ import { requestConfirm } from "./ConfirmStore";
 import { requestFitNode } from "../hooks/useFitNodeEvent";
 import { graphNodeToReactFlowNode } from "./graphNodeToReactFlowNode";
 import { graphEdgeToReactFlowEdge } from "./graphEdgeToReactFlowEdge";
+import { reactFlowNodeToGraphNode } from "./reactFlowNodeToGraphNode";
+import { reactFlowNodeChromeClassName } from "../utils/reactFlowNodeChromeClassName";
+import { normalizeDynamicSlots } from "../utils/dynamicSlots";
+import { findInputHandle } from "../utils/handleUtils";
+import { isCollectType } from "../utils/TypeHandler";
 import { orderParentsFirst } from "../core/workflow/graphMapping";
 import { reportDocumentConflicts } from "./documentConflictReporter";
 import { noteWorkflowCreatedHere } from "./workflowsCreatedHere";
@@ -66,6 +78,753 @@ import { trackProductEvent } from "../lib/analytics";
 import { editingInstanceFor } from "../lib/editingInstance";
 import type { Node, Edge } from "@xyflow/react";
 import type { NodeData } from "./NodeData";
+
+export type BufferedWorkflowInitAction =
+  | {
+      readonly kind: "op";
+      readonly op: WorkflowOperation;
+      readonly options?: { readonly label?: string };
+    }
+  | {
+      readonly kind: "batch";
+      readonly ops: readonly WorkflowOperation[];
+      readonly options?: { readonly label?: string };
+    }
+  | {
+      readonly kind: "undo";
+      readonly allowCrossUserUndo?: boolean;
+    }
+  | {
+      readonly kind: "redo";
+    }
+  | {
+      readonly kind: "remote";
+      readonly event: unknown;
+    };
+
+export interface BufferedWorkflowReplayFailure {
+  readonly index: number;
+  readonly kind: BufferedWorkflowInitAction["kind"];
+  readonly label: string;
+  readonly ops: readonly WorkflowOperation[];
+  readonly reason: string;
+}
+
+export interface BufferedWorkflowReplayResult {
+  readonly appliedCount: number;
+  readonly failed: readonly BufferedWorkflowReplayFailure[];
+}
+
+interface FallbackGraphState {
+  workflow: WorkflowAttributes;
+  nodes: Node<NodeData>[];
+  edges: Edge[];
+  links: GraphLink[];
+}
+
+function generateFallbackHexId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID().replace(/-/g, "");
+  }
+  return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`.padEnd(32, "0").slice(0, 32);
+}
+
+function absoluteNodePosition(
+  node: Node<NodeData>,
+  byId: ReadonlyMap<string, Node<NodeData>>
+): { x: number; y: number } {
+  let x = node.position.x;
+  let y = node.position.y;
+  let parentId = node.parentId;
+  const visited = new Set<string>([node.id]);
+  while (parentId && !visited.has(parentId)) {
+    visited.add(parentId);
+    const parent = byId.get(parentId);
+    if (!parent) break;
+    x += parent.position.x;
+    y += parent.position.y;
+    parentId = parent.parentId;
+  }
+  return { x, y };
+}
+
+function applyWorkflowOpToFallbackState(
+  state: FallbackGraphState,
+  op: WorkflowOperation
+): { readonly ok: true; readonly next: FallbackGraphState } | { readonly ok: false; readonly reason: string } {
+  const findNodeIndex = (id: string): number =>
+    state.nodes.findIndex((node) => node.id === id);
+
+  switch (op.op) {
+    case "setProperty": {
+      const idx = findNodeIndex(op.id);
+      if (idx === -1) {
+        return { ok: false, reason: `node "${op.id}" not found` };
+      }
+      const target = state.nodes[idx]!;
+      const nextNodes = state.nodes.slice();
+      if (op.storage === "dynamic_properties") {
+        nextNodes[idx] = {
+          ...target,
+          data: {
+            ...target.data,
+            dynamic_properties: {
+              ...(target.data.dynamic_properties ?? {}),
+              [op.name]: op.value
+            }
+          }
+        };
+      } else {
+        nextNodes[idx] = {
+          ...target,
+          data: {
+            ...target.data,
+            workflow_id: state.workflow.id,
+            properties: {
+              ...(target.data.properties ?? {}),
+              [op.name]: op.value
+            }
+          }
+        };
+      }
+      return { ok: true, next: { ...state, nodes: nextNodes } };
+    }
+    case "removeProperty": {
+      const idx = findNodeIndex(op.id);
+      if (idx === -1) {
+        return { ok: false, reason: `node "${op.id}" not found` };
+      }
+      const target = state.nodes[idx]!;
+      const nextNodes = state.nodes.slice();
+      if (op.storage === "dynamic_properties") {
+        const nextDyn = { ...(target.data.dynamic_properties ?? {}) };
+        delete nextDyn[op.name];
+        nextNodes[idx] = {
+          ...target,
+          data: { ...target.data, dynamic_properties: nextDyn }
+        };
+      } else {
+        const nextProps = { ...(target.data.properties ?? {}) };
+        delete nextProps[op.name];
+        nextNodes[idx] = {
+          ...target,
+          data: { ...target.data, properties: nextProps }
+        };
+      }
+      return { ok: true, next: { ...state, nodes: nextNodes } };
+    }
+    case "renameNode": {
+      const idx = findNodeIndex(op.id);
+      if (idx === -1) {
+        return { ok: false, reason: `node "${op.id}" not found` };
+      }
+      const target = state.nodes[idx]!;
+      const nextNodes = state.nodes.slice();
+      nextNodes[idx] = {
+        ...target,
+        data: { ...target.data, title: op.title }
+      };
+      return { ok: true, next: { ...state, nodes: nextNodes } };
+    }
+    case "setDisabled": {
+      const targetIds = new Set(op.ids);
+      const existingIds = new Set(state.nodes.map((node) => node.id));
+      for (const id of targetIds) {
+        if (!existingIds.has(id)) {
+          return { ok: false, reason: `node "${id}" not found` };
+        }
+      }
+      const nextNodes = state.nodes.map((node) =>
+        targetIds.has(node.id)
+          ? {
+              ...node,
+              className: reactFlowNodeChromeClassName({
+                ...node.data,
+                bypassed: op.disabled
+              }),
+              data: { ...node.data, bypassed: op.disabled }
+            }
+          : node
+      );
+      return { ok: true, next: { ...state, nodes: nextNodes } };
+    }
+    case "moveNodes": {
+      const byId = new Map(state.nodes.map((node) => [node.id, node]));
+      for (const id of Object.keys(op.positions)) {
+        if (!byId.has(id)) {
+          return { ok: false, reason: `node "${id}" not found` };
+        }
+      }
+      const isAbsolute = op.space === "absolute";
+      const nextNodes = state.nodes.map((node) => {
+        const pos = op.positions[node.id];
+        if (!pos) return node;
+        if (isAbsolute && node.parentId) {
+          const parent = byId.get(node.parentId);
+          if (parent) {
+            const parentAbs = absoluteNodePosition(parent, byId);
+            return {
+              ...node,
+              position: { x: pos.x - parentAbs.x, y: pos.y - parentAbs.y }
+            };
+          }
+        }
+        return { ...node, position: { x: pos.x, y: pos.y } };
+      });
+      return { ok: true, next: { ...state, nodes: nextNodes } };
+    }
+    case "setComment": {
+      const idx = findNodeIndex(op.id);
+      if (idx === -1) {
+        return { ok: false, reason: `node "${op.id}" not found` };
+      }
+      const target = state.nodes[idx]!;
+      const nextNodes = state.nodes.slice();
+      nextNodes[idx] = {
+        ...target,
+        data: {
+          ...target.data,
+          properties: {
+            ...(target.data.properties ?? {}),
+            comment: op.value
+          }
+        }
+      };
+      return { ok: true, next: { ...state, nodes: nextNodes } };
+    }
+    case "setCommentColor":
+    case "setGroupColor": {
+      const idx = findNodeIndex(op.id);
+      if (idx === -1) {
+        return { ok: false, reason: `node "${op.id}" not found` };
+      }
+      const target = state.nodes[idx]!;
+      const nextNodes = state.nodes.slice();
+      nextNodes[idx] = {
+        ...target,
+        data: {
+          ...target.data,
+          color: op.value ?? undefined
+        }
+      };
+      return { ok: true, next: { ...state, nodes: nextNodes } };
+    }
+    case "patchChatData": {
+      const idx = findNodeIndex(op.id);
+      if (idx === -1) {
+        return { ok: false, reason: `node "${op.id}" not found` };
+      }
+      const target = state.nodes[idx]!;
+      const nextNodes = state.nodes.slice();
+      nextNodes[idx] = {
+        ...target,
+        data: {
+          ...target.data,
+          properties: {
+            ...(target.data.properties ?? {}),
+            ...op.data
+          }
+        }
+      };
+      return { ok: true, next: { ...state, nodes: nextNodes } };
+    }
+    case "setNodeField": {
+      const idx = findNodeIndex(op.id);
+      if (idx === -1) {
+        return { ok: false, reason: `node "${op.id}" not found` };
+      }
+      const target = state.nodes[idx]!;
+      const nextNodes = state.nodes.slice();
+      switch (op.field) {
+        case "parent_id":
+          nextNodes[idx] = {
+            ...target,
+            parentId: isString(op.value) && op.value.length > 0 ? op.value : undefined
+          };
+          return {
+            ok: true,
+            next: { ...state, nodes: orderParentsFirst(nextNodes) }
+          };
+        case "dynamic_properties":
+          if (!isRecord(op.value)) {
+            return { ok: false, reason: "invalid dynamic_properties payload" };
+          }
+          nextNodes[idx] = {
+            ...target,
+            data: { ...target.data, dynamic_properties: { ...op.value } }
+          };
+          return { ok: true, next: { ...state, nodes: nextNodes } };
+        case "dynamic_inputs":
+          if (!isRecord(op.value)) {
+            return { ok: false, reason: "invalid dynamic_inputs payload" };
+          }
+          nextNodes[idx] = {
+            ...target,
+            data: {
+              ...target.data,
+              dynamic_inputs: normalizeDynamicSlots(
+                op.value as Parameters<typeof normalizeDynamicSlots>[0]
+              )
+            }
+          };
+          return { ok: true, next: { ...state, nodes: nextNodes } };
+        case "dynamic_outputs":
+          if (!isRecord(op.value)) {
+            return { ok: false, reason: "invalid dynamic_outputs payload" };
+          }
+          nextNodes[idx] = {
+            ...target,
+            data: {
+              ...target.data,
+              dynamic_outputs: op.value as NodeData["dynamic_outputs"]
+            }
+          };
+          return { ok: true, next: { ...state, nodes: nextNodes } };
+        case "dynamic_output_correlation":
+          if (!isRecord(op.value)) {
+            return {
+              ok: false,
+              reason: "invalid dynamic_output_correlation payload"
+            };
+          }
+          nextNodes[idx] = {
+            ...target,
+            data: {
+              ...target.data,
+              dynamic_output_correlation:
+                op.value as NodeData["dynamic_output_correlation"]
+            }
+          };
+          return { ok: true, next: { ...state, nodes: nextNodes } };
+        case "ui_properties": {
+          const graphNode = reactFlowNodeToGraphNode(target);
+          const rebuilt = graphNodeToReactFlowNode(state.workflow, {
+            ...graphNode,
+            ui_properties: (isRecord(op.value) ? op.value : undefined) as typeof graphNode.ui_properties
+          });
+          nextNodes[idx] = {
+            ...rebuilt,
+            selected: target.selected
+          };
+          return { ok: true, next: { ...state, nodes: nextNodes } };
+        }
+        default:
+          return { ok: false, reason: `unsupported node field "${String(op.field)}"` };
+      }
+    }
+    case "addNode": {
+      const nodeId = op.node.id ?? generateFallbackHexId();
+      if (findNodeIndex(nodeId) !== -1) {
+        return { ok: false, reason: `node "${nodeId}" already exists` };
+      }
+      const created = graphNodeToReactFlowNode(state.workflow, {
+        ...(op.node as Parameters<typeof graphNodeToReactFlowNode>[1]),
+        id: nodeId
+      });
+      return {
+        ok: true,
+        next: {
+          ...state,
+          nodes: orderParentsFirst([...state.nodes, created])
+        }
+      };
+    }
+    case "removeNodes": {
+      const byId = new Map(state.nodes.map((node) => [node.id, node]));
+      const toRemove = new Set(op.ids);
+      if (op.cascadeChildren !== false) {
+        let grew = true;
+        while (grew) {
+          grew = false;
+          for (const node of state.nodes) {
+            if (node.parentId && toRemove.has(node.parentId) && !toRemove.has(node.id)) {
+              toRemove.add(node.id);
+              grew = true;
+            }
+          }
+        }
+      }
+      const nextNodes = state.nodes
+        .filter((node) => !toRemove.has(node.id))
+        .map((node) => {
+          if (node.parentId && toRemove.has(node.parentId)) {
+            return {
+              ...node,
+              parentId: undefined,
+              position: absoluteNodePosition(node, byId)
+            };
+          }
+          return node;
+        });
+      const survivingIds = new Set(nextNodes.map((node) => node.id));
+      const nextEdges = state.edges.filter(
+        (edge) => survivingIds.has(edge.source) && survivingIds.has(edge.target)
+      );
+      const nextLinks = pruneGraphLinks(survivingIds, state.links);
+      return {
+        ok: true,
+        next: {
+          ...state,
+          nodes: nextNodes,
+          edges: nextEdges,
+          links: nextLinks
+        }
+      };
+    }
+    case "setDynamicInputType": {
+      const idx = findNodeIndex(op.id);
+      if (idx === -1) {
+        return { ok: false, reason: `node "${op.id}" not found` };
+      }
+      const target = state.nodes[idx]!;
+      const existingSlots = normalizeDynamicSlots(target.data.dynamic_inputs);
+      const existingSlot = existingSlots[op.name];
+      const nextSlots = normalizeDynamicSlots({
+        ...existingSlots,
+        [op.name]: {
+          ...(existingSlot ?? {}),
+          type: op.type
+        }
+      });
+      const nextNodes = state.nodes.slice();
+      nextNodes[idx] = {
+        ...target,
+        data: {
+          ...target.data,
+          dynamic_inputs: nextSlots
+        }
+      };
+      return { ok: true, next: { ...state, nodes: nextNodes } };
+    }
+    case "addEdge": {
+      const nodeIds = new Set(state.nodes.map((node) => node.id));
+      if (!nodeIds.has(op.edge.source) || !nodeIds.has(op.edge.target)) {
+        return {
+          ok: false,
+          reason: `edge endpoints "${op.edge.source}" -> "${op.edge.target}" missing`
+        };
+      }
+      const edgeId = op.edge.id ?? generateFallbackHexId();
+      const created = graphEdgeToReactFlowEdge({
+        ...op.edge,
+        id: edgeId
+      } as Parameters<typeof graphEdgeToReactFlowEdge>[0]);
+      const targetNode = state.nodes.find((node) => node.id === created.target);
+      const targetMetadata = targetNode
+        ? useMetadataStore.getState().getMetadata(targetNode.type || "")
+        : undefined;
+      const isControlEdge =
+        created.type === "control" ||
+        (created.data as { edge_type?: string } | undefined)?.edge_type ===
+          "control";
+      const targetHandle = created.targetHandle ?? null;
+      const targetInput =
+        targetNode && targetMetadata && !isControlEdge && targetHandle
+          ? findInputHandle(targetNode, targetHandle, targetMetadata)
+          : undefined;
+      const isCollectHandle = Boolean(
+        targetInput && isCollectType(targetInput.type)
+      );
+      const filteredEdges = isCollectHandle
+        ? state.edges.filter((edge) => edge.id !== edgeId)
+        : state.edges.filter(
+            (edge) =>
+              edge.id !== edgeId &&
+              !(
+                edge.target === created.target &&
+                (edge.targetHandle ?? null) === targetHandle
+              )
+          );
+      const nextEdges = [...filteredEdges, created];
+      return { ok: true, next: { ...state, edges: nextEdges } };
+    }
+    case "removeEdge": {
+      const exists = state.edges.some((edge) => edge.id === op.id);
+      if (!exists) {
+        return { ok: false, reason: `edge "${op.id}" not found` };
+      }
+      return {
+        ok: true,
+        next: {
+          ...state,
+          edges: state.edges.filter((edge) => edge.id !== op.id)
+        }
+      };
+    }
+    case "reconnectEdge": {
+      const idx = state.edges.findIndex((edge) => edge.id === op.id);
+      if (idx === -1) {
+        return { ok: false, reason: `edge "${op.id}" not found` };
+      }
+      const nodeIds = new Set(state.nodes.map((node) => node.id));
+      if (
+        !nodeIds.has(op.connection.source) ||
+        !nodeIds.has(op.connection.target)
+      ) {
+        return {
+          ok: false,
+          reason: `reconnected endpoints "${op.connection.source}" -> "${op.connection.target}" missing`
+        };
+      }
+      const existing = state.edges[idx]!;
+      const reconnected: Edge = {
+        ...existing,
+        source: op.connection.source,
+        sourceHandle: op.connection.sourceHandle,
+        target: op.connection.target,
+        targetHandle: op.connection.targetHandle
+      };
+      const targetNode = state.nodes.find(
+        (node) => node.id === reconnected.target
+      );
+      const targetMetadata = targetNode
+        ? useMetadataStore.getState().getMetadata(targetNode.type || "")
+        : undefined;
+      const isControlEdge =
+        reconnected.type === "control" ||
+        (reconnected.data as { edge_type?: string } | undefined)?.edge_type ===
+          "control";
+      const targetHandle = reconnected.targetHandle ?? null;
+      const targetInput =
+        targetNode && targetMetadata && !isControlEdge && targetHandle
+          ? findInputHandle(targetNode, targetHandle, targetMetadata)
+          : undefined;
+      const isCollectHandle = Boolean(
+        targetInput && isCollectType(targetInput.type)
+      );
+      const nextEdges = state.edges
+        .filter((edge) => {
+          if (edge.id === op.id) return true;
+          if (isCollectHandle) return true;
+          return !(
+            edge.target === reconnected.target &&
+            (edge.targetHandle ?? null) === targetHandle
+          );
+        })
+        .map((edge) => (edge.id === op.id ? reconnected : edge));
+      return { ok: true, next: { ...state, edges: nextEdges } };
+    }
+    case "addLink":
+    case "linkNodes": {
+      const source = op.op === "addLink" ? op.link.source : op.ids[0];
+      const target = op.op === "addLink" ? op.link.target : op.ids[1];
+      const explicitId = op.op === "addLink" ? op.link.id : op.id;
+      const label = op.op === "addLink" ? op.link.label : op.label;
+      const kind = op.op === "addLink" ? op.link.kind : op.kind;
+      const nodeIds = new Set(state.nodes.map((node) => node.id));
+      const added = addGraphLink(
+        nodeIds,
+        state.links,
+        {
+          source,
+          target,
+          label: label ?? null,
+          kind: kind ?? null
+        },
+        () => explicitId ?? generateFallbackHexId()
+      );
+      if (!added.ok) {
+        return { ok: false, reason: added.error };
+      }
+      return { ok: true, next: { ...state, links: added.value.links } };
+    }
+    case "removeLink": {
+      const exists = state.links.some((link) => link.id === op.id);
+      if (!exists) {
+        return { ok: false, reason: `link "${op.id}" not found` };
+      }
+      return {
+        ok: true,
+        next: {
+          ...state,
+          links: state.links.filter((link) => link.id !== op.id)
+        }
+      };
+    }
+    case "setWorkflowMeta": {
+      const nextWorkflow: WorkflowAttributes = { ...state.workflow };
+      if (op.name !== undefined) nextWorkflow.name = op.name;
+      if (op.description !== undefined) {
+        nextWorkflow.description = op.description ?? "";
+      }
+      if (op.tags !== undefined) nextWorkflow.tags = op.tags ?? [];
+      if (op.settings !== undefined) {
+        nextWorkflow.settings = (op.settings ?? {}) as WorkflowAttributes["settings"];
+      }
+      if (op.access !== undefined) nextWorkflow.access = op.access;
+      return { ok: true, next: { ...state, workflow: nextWorkflow } };
+    }
+    case "replaceGraph": {
+      const nodes = orderParentsFirst(
+        (op.graph.nodes ?? []).map((node) =>
+          graphNodeToReactFlowNode(
+            state.workflow,
+            node as Parameters<typeof graphNodeToReactFlowNode>[1]
+          )
+        )
+      );
+      const nodeIds = new Set(nodes.map((node) => node.id));
+      const edges = (op.graph.edges ?? [])
+        .map((edge) =>
+          graphEdgeToReactFlowEdge(
+            edge as Parameters<typeof graphEdgeToReactFlowEdge>[0]
+          )
+        )
+        .filter((edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target));
+      const links = pruneGraphLinks(nodeIds, op.graph.links ?? []);
+      return {
+        ok: true,
+        next: { ...state, nodes, edges, links }
+      };
+    }
+    case "detachNodes": {
+      const byId = new Map(state.nodes.map((node) => [node.id, node]));
+      const targetIds = new Set(op.ids);
+      const nextNodes = state.nodes.map((node) => {
+        if (!targetIds.has(node.id) || !node.parentId) return node;
+        return {
+          ...node,
+          parentId: undefined,
+          position: absoluteNodePosition(node, byId)
+        };
+      });
+      return { ok: true, next: { ...state, nodes: nextNodes } };
+    }
+    case "ungroupNodes": {
+      const byId = new Map(state.nodes.map((node) => [node.id, node]));
+      const groupIds = new Set(op.ids);
+      const nextNodes = state.nodes
+        .filter((node) => !groupIds.has(node.id))
+        .map((node) => {
+          if (node.parentId && groupIds.has(node.parentId)) {
+            return {
+              ...node,
+              parentId: undefined,
+              position: absoluteNodePosition(node, byId)
+            };
+          }
+          return node;
+        });
+      const survivingIds = new Set(nextNodes.map((node) => node.id));
+      return {
+        ok: true,
+        next: {
+          ...state,
+          nodes: nextNodes,
+          edges: state.edges.filter(
+            (edge) =>
+              survivingIds.has(edge.source) && survivingIds.has(edge.target)
+          ),
+          links: pruneGraphLinks(survivingIds, state.links)
+        }
+      };
+    }
+    default:
+      return {
+        ok: false,
+        reason: `operation "${op.op}" cannot be replayed in fallback mode`
+      };
+  }
+}
+
+/**
+ * Replays buffered live-session operations into a detached fallback NodeStore
+ * in original order while preserving batch atomicity. Any action that cannot be
+ * safely replayed is returned as an explicit failure without mutating the store
+ * for that batch.
+ */
+export function replayBufferedWorkflowActions(
+  nodeStore: NodeStore,
+  bufferedActions: readonly BufferedWorkflowInitAction[]
+): BufferedWorkflowReplayResult {
+  let appliedCount = 0;
+  const failed: BufferedWorkflowReplayFailure[] = [];
+
+  for (let index = 0; index < bufferedActions.length; index += 1) {
+    const action = bufferedActions[index]!;
+    if (action.kind === "remote") {
+      continue;
+    }
+    if (action.kind === "undo") {
+      const temporal = nodeStore.temporal?.getState();
+      if (temporal && temporal.pastStates.length > 0) {
+        temporal.undo();
+        appliedCount += 1;
+      } else {
+        failed.push({
+          index,
+          kind: "undo",
+          label: "Undo",
+          ops: [],
+          reason: "no local undo history available"
+        });
+      }
+      continue;
+    }
+    if (action.kind === "redo") {
+      const temporal = nodeStore.temporal?.getState();
+      if (temporal && temporal.futureStates.length > 0) {
+        temporal.redo();
+        appliedCount += 1;
+      } else {
+        failed.push({
+          index,
+          kind: "redo",
+          label: "Redo",
+          ops: [],
+          reason: "no local redo history available"
+        });
+      }
+      continue;
+    }
+
+    const ops: readonly WorkflowOperation[] =
+      action.kind === "op" ? [action.op] : action.ops;
+    const label =
+      action.options?.label ||
+      (ops.length === 1 ? ops[0]!.op : `Batch (${ops.length} operations)`);
+    if (ops.length === 0) {
+      continue;
+    }
+
+    const current = nodeStore.getState();
+    let working: FallbackGraphState = {
+      workflow: current.workflow,
+      nodes: current.nodes,
+      edges: current.edges,
+      links: current.links
+    };
+    let batchFailure: string | null = null;
+    for (const op of ops) {
+      const outcome = applyWorkflowOpToFallbackState(working, op);
+      if (!outcome.ok) {
+        batchFailure = outcome.reason;
+        break;
+      }
+      working = outcome.next;
+    }
+    if (batchFailure !== null) {
+      failed.push({
+        index,
+        kind: action.kind,
+        label,
+        ops,
+        reason: batchFailure
+      });
+      continue;
+    }
+    nodeStore.setState({
+      workflow: working.workflow,
+      nodes: working.nodes,
+      edges: working.edges,
+      links: working.links
+    });
+    nodeStore.getState().setWorkflowDirty(true);
+    appliedCount += 1;
+  }
+
+  return { appliedCount, failed };
+}
 
 /**
  * Merge one external graph write into a dirty canvas: run the engine against
@@ -195,9 +954,6 @@ function replaceWorkflowFromServer(
 /** The etag of the graph currently in one node store, if it has loaded. */
 const currentWorkflowEtag = (store: NodeStore): string | undefined =>
   store.getState().getWorkflow().etag ?? undefined;
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
  * An external-change notice that arrived while a save was in flight. Only the
@@ -609,7 +1365,14 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
           storeForWorkflow.getState().setLiveHistory(history);
         },
         onRevisionChange: (revision) => {
+          const prevRevision = storeForWorkflow.getState().liveRevision;
           storeForWorkflow.getState().setLiveRevision(revision);
+          if (prevRevision !== null && revision !== prevRevision) {
+            get().queryClient?.invalidateQueries({
+              queryKey: workflowQueryKey(workflowId),
+              exact: true
+            });
+          }
         },
         onStateChange: (runtime) => {
           storeForWorkflow.getState().setLiveRuntimeState?.(runtime);
@@ -659,14 +1422,51 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
         },
         onInitError: (error, bufferedActions) => {
           // Detach the failed session so legacy persistence/history resumes,
-          // preserve dirty state if the user edited during initialization,
-          // and notify the user (ASTRA-DOC-WEB-14).
+          // replay buffered local operations into the fallback store before
+          // releasing ownership, and report any edit that could not be replayed
+          // safely (ASTRA-DOC-WEB-14, ASTRA-WEB-ST-5).
           const state = storeForWorkflow.getState();
           if (state.liveSession === liveSession) {
             state.detachLiveSession();
           }
-          if (bufferedActions.length > 0) {
-            storeForWorkflow.getState().setWorkflowDirty(true);
+          const replay = replayBufferedWorkflowActions(
+            storeForWorkflow,
+            bufferedActions
+          );
+          if (replay.appliedCount > 0) {
+            get().updateWorkflow(storeForWorkflow.getState().workflow);
+          }
+          if (replay.failed.length > 0) {
+            reportDocumentConflicts(
+              `workflow:${workflowId}`,
+              replay.failed.map((failure) => ({
+                unit: {
+                  kind: "document",
+                  id: `init-replay-failed:${failure.index}`,
+                  label: failure.label
+                },
+                external: {
+                  reason: failure.reason,
+                  ops: failure.ops
+                },
+                reason: "replaced"
+              })),
+              {
+                onAccept: () => {
+                  void get().refreshWorkflow(workflowId);
+                },
+                onDiscard: () => {}
+              }
+            );
+            const summary = replay.failed
+              .map((failure) => `${failure.label} (${failure.reason})`)
+              .join(", ");
+            useNotificationStore.getState().addNotification({
+              type: "error",
+              alert: true,
+              content: `Live sync unavailable (${error.message}). Could not replay buffered edits: ${summary}.`
+            });
+            return;
           }
           useNotificationStore.getState().addNotification({
             type: "error",
@@ -925,6 +1725,10 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
         liveStore.getState().setWorkflowUpdatedAt(finalUpdatedAt, finalEtag);
         liveStore.getState().setLiveRevision(outcome.revision);
         liveStore.getState().setWorkflowDirty(false);
+        get().queryClient?.invalidateQueries({
+          queryKey: workflowQueryKey(workflow.id),
+          exact: true
+        });
         get().queryClient?.invalidateQueries({
           queryKey: ["workflow", workflow.id, "versions"]
         });

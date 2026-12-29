@@ -25,6 +25,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { detectBinaryFormat } from "./native-binary-manifest.mjs";
+
+export { detectBinaryFormat };
 
 const ELECTRON_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const REPO_ROOT = path.dirname(ELECTRON_DIR);
@@ -159,40 +162,6 @@ function runTool(command, args, { env = process.env, allowFailure = false } = {}
     );
   }
   return result;
-}
-
-/** Detect binary container format from magic bytes. */
-export function detectBinaryFormat(filePath) {
-  const fd = fs.openSync(filePath, "r");
-  try {
-    const header = Buffer.alloc(4);
-    const bytesRead = fs.readSync(fd, header, 0, 4, 0);
-    if (bytesRead < 2) return "unknown";
-    if (header[0] === 0x4d && header[1] === 0x5a) return "pe";
-    if (bytesRead < 4) return "unknown";
-    if (
-      header[0] === 0x7f &&
-      header[1] === 0x45 &&
-      header[2] === 0x4c &&
-      header[3] === 0x46
-    ) {
-      return "elf";
-    }
-    const magicBE = header.readUInt32BE(0);
-    if (
-      magicBE === 0xfeedface ||
-      magicBE === 0xcefaedfe ||
-      magicBE === 0xfeedfacf ||
-      magicBE === 0xcffaedfe ||
-      magicBE === 0xcafebabe ||
-      magicBE === 0xbebafeca
-    ) {
-      return "macho";
-    }
-    return "unknown";
-  } finally {
-    fs.closeSync(fd);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1125,6 +1094,7 @@ export function verifyStagedDaemon({
     daemonExe,
     exeName("nodetool-scheduler", platform),
     exeName("nodetool-migrate", platform),
+    exeName("nodetool-realtime", platform),
   ].filter((name) => fs.existsSync(path.join(stageDir, name)));
 
   if (!candidateExes.includes(daemonExe)) {
@@ -1155,7 +1125,7 @@ export function verifyStagedDaemon({
           `Clean-env smoke boot killed by signal ${res.signal} for ${exePath}:\n${combined.trim()}`
         );
       }
-      if (!combined.includes("usage: nodetool-")) {
+      if (!combined.includes("usage: nodetool-") && !combined.includes("Usage:")) {
         throw new Error(
           `Clean-env smoke boot for ${exePath} exited ${res.status} without expected usage banner:\n${combined.trim()}`
         );
@@ -1446,9 +1416,237 @@ export function resolveDaemonSourceDir({
 }
 
 /**
+ * Find the built `nodetool-realtime` executable beside `nodetool-daemon`, in an
+ * explicit override dir, or under `native/realtime/build{,-release}/`.
+ */
+export function resolveRealtimeBinaryPath({
+  realtimeSourceDir,
+  sourceDir,
+  repoRoot = REPO_ROOT,
+  env = process.env,
+  platform = process.platform,
+  searchRepoDefaults = false,
+} = {}) {
+  const exe = exeName("nodetool-realtime", platform);
+  const candidates = [];
+  const explicit = realtimeSourceDir || env.NODETOOL_REALTIME_BUILD_DIR?.trim();
+  if (explicit) {
+    if (explicit.endsWith(exe)) {
+      candidates.push(explicit);
+    } else {
+      candidates.push(path.join(explicit, exe));
+      if (platform === "win32") {
+        candidates.push(path.join(explicit, "Release", exe), path.join(explicit, "Debug", exe));
+      }
+    }
+  }
+  if (sourceDir) {
+    candidates.push(path.join(sourceDir, exe));
+  }
+  if (searchRepoDefaults) {
+    const releaseDir = path.join(repoRoot, "native", "realtime", "build-release");
+    const debugDir = path.join(repoRoot, "native", "realtime", "build");
+    candidates.push(path.join(releaseDir, exe));
+    if (platform === "win32") {
+      candidates.push(path.join(releaseDir, "Release", exe));
+    }
+    candidates.push(path.join(debugDir, exe));
+    if (platform === "win32") {
+      candidates.push(path.join(debugDir, "Release", exe), path.join(debugDir, "Debug", exe));
+    }
+  }
+  return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
+}
+
+/**
+ * Find the built `nodetool-graph-runner` executable in an explicit override dir
+ * or under `native/graph-runner/build{,-release}/`.
+ */
+export function resolveGraphRunnerBinaryPath({
+  graphRunnerSourceDir,
+  repoRoot = REPO_ROOT,
+  env = process.env,
+  platform = process.platform,
+} = {}) {
+  const exe = exeName("nodetool-graph-runner", platform);
+  const candidates = [];
+  const explicit = graphRunnerSourceDir || env.NODETOOL_GRAPH_RUNNER_BUILD_DIR?.trim();
+  if (explicit) {
+    if (explicit.endsWith(exe)) {
+      candidates.push(explicit);
+    } else {
+      candidates.push(path.join(explicit, exe));
+      if (platform === "win32") {
+        candidates.push(path.join(explicit, "Release", exe), path.join(explicit, "Debug", exe));
+      }
+    }
+  } else {
+    const releaseDir = path.join(repoRoot, "native", "graph-runner", "build-release");
+    const debugDir = path.join(repoRoot, "native", "graph-runner", "build");
+    candidates.push(path.join(releaseDir, exe));
+    if (platform === "win32") {
+      candidates.push(path.join(releaseDir, "Release", exe));
+    }
+    candidates.push(path.join(debugDir, exe));
+    if (platform === "win32") {
+      candidates.push(path.join(debugDir, "Release", exe), path.join(debugDir, "Debug", exe));
+    }
+  }
+  return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
+}
+
+/**
+ * Stage `nodetool-graph-runner` into its own `native-runtime/` directory so its
+ * heavy runtime libraries (FFmpeg/vips/wasmtime) never mix into `daemon/lib/`.
+ */
+export function stageGraphRunnerBundle({
+  sourceDir,
+  stageDir = path.join(ELECTRON_DIR, "native-runtime"),
+  repoRoot = REPO_ROOT,
+  env = process.env,
+  platform = process.platform,
+  bundleLibs = true,
+  verify = false,
+  skipSmoke = false,
+  expectedArch = null,
+  libSearchDirs = [],
+  maxGlibc = env.NT_LINUX_MAX_GLIBC || null,
+  maxGlibcxx = env.NT_LINUX_MAX_GLIBCXX || null,
+} = {}) {
+  const binarySource = resolveGraphRunnerBinaryPath({
+    graphRunnerSourceDir: sourceDir,
+    repoRoot,
+    env,
+    platform,
+  });
+  if (!binarySource) {
+    throw new Error(
+      "Built nodetool-graph-runner was not found. Build native/graph-runner/build-release first or pass --graph-runner-source <dir> / NODETOOL_GRAPH_RUNNER_BUILD_DIR."
+    );
+  }
+  const resolvedStageDir = path.resolve(stageDir);
+  const resolvedSourceDir = path.dirname(binarySource);
+  if (path.resolve(resolvedSourceDir) === resolvedStageDir) {
+    throw new Error(`graphRunnerStageDir cannot equal sourceDir (${resolvedSourceDir})`);
+  }
+  validateStageDir({
+    stageDir: resolvedStageDir,
+    repoRoot,
+    prebuiltDir: resolvedSourceDir,
+  });
+  const exe = exeName("nodetool-graph-runner", platform);
+  fs.mkdirSync(path.dirname(resolvedStageDir), { recursive: true });
+  const tmpStage = fs.mkdtempSync(
+    path.join(path.dirname(resolvedStageDir), `.${path.basename(resolvedStageDir)}.tmp-`)
+  );
+  let bundledLibs = [];
+  try {
+    const dst = path.join(tmpStage, exe);
+    fs.copyFileSync(binarySource, dst);
+    if (platform !== "win32") {
+      fs.chmodSync(dst, 0o755);
+    }
+    const extraDirs = [...libSearchDirs];
+    if (env.QT_PREFIX) {
+      extraDirs.push(path.join(env.QT_PREFIX, "lib"), path.join(env.QT_PREFIX, "bin"));
+    }
+    if (env.WASMTIME_ROOT) {
+      extraDirs.push(path.join(env.WASMTIME_ROOT, "lib"), path.join(env.WASMTIME_ROOT, "bin"));
+    }
+    if (env.FFMPEG_LGPL_BIN) {
+      extraDirs.push(env.FFMPEG_LGPL_BIN);
+    }
+    if (env.FFMPEG_LGPL_PREFIX) {
+      extraDirs.push(
+        path.join(env.FFMPEG_LGPL_PREFIX, "lib"),
+        path.join(env.FFMPEG_LGPL_PREFIX, "bin")
+      );
+    }
+    if (env.DEPS_PREFIX) {
+      extraDirs.push(
+        path.join(env.DEPS_PREFIX, "lib"),
+        path.join(env.DEPS_PREFIX, "lib64"),
+        path.join(env.DEPS_PREFIX, "bin")
+      );
+    }
+    if (bundleLibs) {
+      if (platform === "darwin") {
+        bundledLibs = bundleMacRuntimeLibs({
+          stageDir: tmpStage,
+          sourceDir: resolvedSourceDir,
+          stagedBinaries: [exe],
+          env,
+          libSearchDirs: extraDirs,
+        });
+      } else if (platform === "linux") {
+        bundledLibs = bundleLinuxRuntimeLibs({
+          stageDir: tmpStage,
+          sourceDir: resolvedSourceDir,
+          stagedBinaries: [exe],
+          env,
+          libSearchDirs: extraDirs,
+        });
+      } else if (platform === "win32") {
+        bundledLibs = bundleWindowsRuntimeLibs({
+          stageDir: tmpStage,
+          sourceDir: resolvedSourceDir,
+          stagedBinaries: [exe],
+          env,
+          libSearchDirs: extraDirs,
+        });
+      }
+    }
+    writeStageMarker(tmpStage, { service: "native-runtime" });
+    if (verify) {
+      verifyStagedExecutables({
+        stageDir: tmpStage,
+        executables: [exe],
+        platform,
+        env,
+        expectedArch,
+        maxGlibc,
+        maxGlibcxx,
+      });
+      if (!skipSmoke) {
+        const smokeEnv = cleanSmokeEnv(platform, env);
+        const exePath = path.join(tmpStage, exe);
+        const res = runTool(exePath, [], { env: smokeEnv, allowFailure: true });
+        const combined = `${res.stdout || ""}\n${res.stderr || ""}`;
+        if (res.error) {
+          throw new Error(`Clean-env smoke boot failed for ${exePath}: ${res.error.message}`);
+        }
+        if (res.signal) {
+          throw new Error(
+            `Clean-env smoke boot killed by signal ${res.signal} for ${exePath}:\n${combined.trim()}`
+          );
+        }
+        if (!combined.includes("usage:")) {
+          throw new Error(
+            `Clean-env smoke boot for ${exePath} exited ${res.status} without expected usage banner:\n${combined.trim()}`
+          );
+        }
+      }
+    }
+    swapStagedDirectory(tmpStage, resolvedStageDir);
+  } catch (error) {
+    fs.rmSync(tmpStage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    throw error;
+  }
+  return {
+    sourceDir: resolvedSourceDir,
+    stageDir: resolvedStageDir,
+    graphRunnerPath: path.join(resolvedStageDir, exe),
+    staged: [exe, ...bundledLibs],
+    bundledLibs,
+  };
+}
+
+/**
  * Stage `nodetool-daemon`, companion binaries (`nodetool-scheduler`,
- * `nodetool-migrate`), `modules/{descriptors.json,migrate.bin}`, and all
- * transitive non-system dynamic libraries into `stageDir`.
+ * `nodetool-migrate`, and `nodetool-realtime` when present or required),
+ * `modules/{descriptors.json,migrate.bin}`, and all transitive non-system
+ * dynamic libraries into `stageDir`. Optionally stages `nodetool-graph-runner`
+ * into its own sibling `native-runtime/` directory so its libs stay isolated.
  */
 export function stageDaemon({
   sourceDir,
@@ -1462,6 +1660,13 @@ export function stageDaemon({
   expectedArch = null,
   version = null,
   libSearchDirs = [],
+  realtimeSourceDir,
+  stageRealtime = false,
+  requireRealtime = false,
+  graphRunnerSourceDir,
+  graphRunnerStageDir,
+  stageGraphRunner = false,
+  requireGraphRunner = false,
   maxGlibc = env.NT_LINUX_MAX_GLIBC || null,
   maxGlibcxx = env.NT_LINUX_MAX_GLIBCXX || null,
 } = {}) {
@@ -1536,6 +1741,34 @@ export function stageDaemon({
       stagedBinaries.push(bin);
     }
 
+    const effectiveLibSearchDirs = [...libSearchDirs];
+    const realtimeExe = exeName("nodetool-realtime", platform);
+    const realtimeSrc = resolveRealtimeBinaryPath({
+      realtimeSourceDir,
+      sourceDir: resolvedSource,
+      repoRoot,
+      env,
+      platform,
+      searchRepoDefaults: stageRealtime || requireRealtime || Boolean(realtimeSourceDir),
+    });
+    if (realtimeSrc) {
+      const dst = path.join(tmpStage, realtimeExe);
+      fs.copyFileSync(realtimeSrc, dst);
+      if (platform !== "win32") {
+        fs.chmodSync(dst, 0o755);
+      }
+      staged.push(realtimeExe);
+      stagedBinaries.push(realtimeExe);
+      const rtDir = path.dirname(realtimeSrc);
+      if (!effectiveLibSearchDirs.includes(rtDir)) {
+        effectiveLibSearchDirs.push(rtDir);
+      }
+    } else if (requireRealtime) {
+      throw new Error(
+        "Required nodetool-realtime binary was not found. Build native/realtime/build-release first or pass --realtime-source <dir> / NODETOOL_REALTIME_BUILD_DIR."
+      );
+    }
+
     if (bundleLibs) {
       if (platform === "darwin") {
         bundledLibs = bundleMacRuntimeLibs({
@@ -1543,7 +1776,7 @@ export function stageDaemon({
           sourceDir: resolvedSource,
           stagedBinaries,
           env,
-          libSearchDirs,
+          libSearchDirs: effectiveLibSearchDirs,
         });
       } else if (platform === "linux") {
         bundledLibs = bundleLinuxRuntimeLibs({
@@ -1551,7 +1784,7 @@ export function stageDaemon({
           sourceDir: resolvedSource,
           stagedBinaries,
           env,
-          libSearchDirs,
+          libSearchDirs: effectiveLibSearchDirs,
         });
       } else if (platform === "win32") {
         bundledLibs = bundleWindowsRuntimeLibs({
@@ -1559,7 +1792,7 @@ export function stageDaemon({
           sourceDir: resolvedSource,
           stagedBinaries,
           env,
-          libSearchDirs,
+          libSearchDirs: effectiveLibSearchDirs,
         });
       }
     }
@@ -1588,12 +1821,45 @@ export function stageDaemon({
     throw error;
   }
 
+  let graphRunner = null;
+  if (stageGraphRunner || requireGraphRunner || graphRunnerSourceDir || graphRunnerStageDir) {
+    const grSource = resolveGraphRunnerBinaryPath({
+      graphRunnerSourceDir,
+      repoRoot,
+      env,
+      platform,
+    });
+    if (grSource) {
+      const targetGrStageDir =
+        graphRunnerStageDir ?? path.join(path.dirname(resolvedStageDir), "native-runtime");
+      graphRunner = stageGraphRunnerBundle({
+        sourceDir: grSource,
+        stageDir: targetGrStageDir,
+        repoRoot,
+        env,
+        platform,
+        bundleLibs,
+        verify,
+        skipSmoke,
+        expectedArch,
+        libSearchDirs,
+        maxGlibc,
+        maxGlibcxx,
+      });
+    } else if (requireGraphRunner) {
+      throw new Error(
+        "Required nodetool-graph-runner binary was not found. Build native/graph-runner/build-release first or pass --graph-runner-source <dir> / NODETOOL_GRAPH_RUNNER_BUILD_DIR."
+      );
+    }
+  }
+
   return {
     sourceDir: resolvedSource,
     stageDir: resolvedStageDir,
     daemonPath: path.join(resolvedStageDir, daemonExe),
     staged,
     bundledLibs,
+    graphRunner,
   };
 }
 
@@ -1611,6 +1877,12 @@ if (isExecutedDirectly()) {
   let skipSmoke = false;
   let bundleLibs = true;
   let expectedArch = null;
+  let realtimeSourceDir;
+  let requireRealtime = false;
+  let graphRunnerSourceDir;
+  let graphRunnerStageDir;
+  let stageGraphRunner = false;
+  let requireGraphRunner = false;
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === "--source" && args[i + 1]) {
       sourceDir = path.resolve(args[++i]);
@@ -1618,6 +1890,18 @@ if (isExecutedDirectly()) {
       stageDir = path.resolve(args[++i]);
     } else if (args[i] === "--arch" && args[i + 1]) {
       expectedArch = args[++i];
+    } else if (args[i] === "--realtime-source" && args[i + 1]) {
+      realtimeSourceDir = path.resolve(args[++i]);
+    } else if (args[i] === "--require-realtime") {
+      requireRealtime = true;
+    } else if (args[i] === "--graph-runner-source" && args[i + 1]) {
+      graphRunnerSourceDir = path.resolve(args[++i]);
+    } else if (args[i] === "--graph-runner-out" && args[i + 1]) {
+      graphRunnerStageDir = path.resolve(args[++i]);
+    } else if (args[i] === "--stage-graph-runner") {
+      stageGraphRunner = true;
+    } else if (args[i] === "--require-graph-runner") {
+      requireGraphRunner = true;
     } else if (args[i] === "--optional") {
       optional = true;
     } else if (args[i] === "--verify") {
@@ -1636,11 +1920,24 @@ if (isExecutedDirectly()) {
       verify,
       skipSmoke,
       expectedArch,
+      realtimeSourceDir,
+      stageRealtime: true,
+      requireRealtime,
+      graphRunnerSourceDir,
+      graphRunnerStageDir,
+      stageGraphRunner,
+      requireGraphRunner,
     });
     console.log(
       `Staged nodetool-daemon from ${result.sourceDir} into ${result.stageDir} ` +
         `(${result.staged.length} files, ${result.bundledLibs.length} bundled runtime libs)`
     );
+    if (result.graphRunner) {
+      console.log(
+        `Staged nodetool-graph-runner from ${result.graphRunner.sourceDir} into ${result.graphRunner.stageDir} ` +
+          `(${result.graphRunner.staged.length} files, ${result.graphRunner.bundledLibs.length} bundled runtime libs)`
+      );
+    }
   } catch (error) {
     if (optional) {
       console.warn(

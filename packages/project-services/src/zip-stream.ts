@@ -13,6 +13,7 @@
  */
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
+import { open, type FileHandle } from "node:fs/promises";
 import { PassThrough, Readable } from "node:stream";
 import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 
@@ -61,6 +62,22 @@ export async function sha256OfSource(source: ExportSource): Promise<string> {
 /** Receives archive chunks in order and resolves when it can take more. */
 export type ZipChunkSink = (chunk: Uint8Array) => Promise<void>;
 
+/** Exact byte count and SHA-256 hex digest computed from the streamed entry. */
+export interface ZipEntryResult {
+  bytes: number;
+  sha256: string;
+}
+
+/** Thrown when a streamed entry exceeds its configured byte limit. */
+export class ZipEntrySizeLimitError extends Error {
+  constructor(name: string, bytes: number, limit: number) {
+    super(
+      `Zip entry "${name}" exceeded size limit while streaming (${bytes} > ${limit} bytes)`
+    );
+    this.name = "ZipEntrySizeLimitError";
+  }
+}
+
 /**
  * Writes zip entries one after another to a sink, waiting on the sink between
  * chunks so a slow reader holds back the file reads.
@@ -97,23 +114,62 @@ export class ZipStreamWriter {
 
   /**
    * Add one entry. `compress` deflates it, which suits text; media is already
-   * compressed and is stored as-is.
+   * compressed and is stored as-is. Computes byte count and SHA-256 from the
+   * exact chunks written into the zip so the manifest always matches the entry.
    */
   async add(
     name: string,
     source: ExportSource,
-    options: { compress?: boolean } = {}
-  ): Promise<void> {
-    const entry: ZipDeflate | ZipPassThrough = options.compress
-      ? new ZipDeflate(name, { level: 6 })
-      : new ZipPassThrough(name);
-    this.zip.add(entry);
-    for await (const chunk of readSource(source)) {
-      entry.push(chunk, false);
+    options: { compress?: boolean; maxBytes?: number } = {}
+  ): Promise<ZipEntryResult> {
+    const hash = createHash("sha256");
+    if (!isLocalFileSource(source)) {
+      if (
+        options.maxBytes !== undefined &&
+        source.byteLength > options.maxBytes
+      ) {
+        throw new ZipEntrySizeLimitError(
+          name,
+          source.byteLength,
+          options.maxBytes
+        );
+      }
+      const entry: ZipDeflate | ZipPassThrough = options.compress
+        ? new ZipDeflate(name, { level: 6 })
+        : new ZipPassThrough(name);
+      this.zip.add(entry);
+      hash.update(source);
+      entry.push(source, true);
       await this.flush();
+      return { bytes: source.byteLength, sha256: hash.digest("hex") };
     }
-    entry.push(new Uint8Array(0), true);
-    await this.flush();
+
+    // Open the local file handle before registering the zip entry so an open
+    // error leaves the zip stream untouched, and reading from one handle keeps
+    // the streamed bytes consistent even if the path is replaced on disk.
+    const handle: FileHandle = await open(source.path, "r");
+    let bytes = 0;
+    try {
+      const entry: ZipDeflate | ZipPassThrough = options.compress
+        ? new ZipDeflate(name, { level: 6 })
+        : new ZipPassThrough(name);
+      this.zip.add(entry);
+      for await (const chunk of handle.createReadStream({ autoClose: false })) {
+        const buf = chunk as Buffer;
+        bytes += buf.byteLength;
+        if (options.maxBytes !== undefined && bytes > options.maxBytes) {
+          throw new ZipEntrySizeLimitError(name, bytes, options.maxBytes);
+        }
+        hash.update(buf);
+        entry.push(buf, false);
+        await this.flush();
+      }
+      entry.push(new Uint8Array(0), true);
+      await this.flush();
+    } finally {
+      await handle.close().catch(() => {});
+    }
+    return { bytes, sha256: hash.digest("hex") };
   }
 
   /** Write the central directory. No entry may be added afterwards. */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { gameEntity3D, type GameDocument3D } from "@nodetool-ai/protocol";
@@ -9,6 +9,13 @@ import { getGameDraftStore, useGameDraft } from "../../stores/game/GameDraftStor
 import { useGamePanelLayoutStore } from "../../stores/game/useGamePanelLayoutStore";
 import { anyGameMergeAdapter } from "../../stores/game/anyMerge";
 import { absorbServerGameDraft, captureGameDraftBatch, flushGameDraft, isRejectedGameSave, pullGameDraft } from "../../stores/game/draftSave";
+import {
+  getGameSaveFlight,
+  hydrateGameDraftFromQuery,
+  restoreGameDraftRevision,
+  syncGameTabDraftState,
+  useGameDraftUnmountFlush
+} from "./gameDraftLifecycle";
 import { mergeByUnits } from "../../stores/documentMerge";
 import { useConflictStore } from "../../stores/ConflictStore";
 import { registerDocumentSync } from "../../stores/documentSync";
@@ -52,9 +59,14 @@ interface GameEditor3DProps {
   /** Draws the workspace document bar in place of the editor's title row. */
   readonly documentBar?: DocumentBarRender;
 }
-interface GameEditor3DContentProps extends GameEditor3DProps { readonly document: GameDocument3D; readonly name: string; readonly projectId: string; }
+interface GameEditor3DContentProps extends GameEditor3DProps {
+  readonly document: GameDocument3D;
+  readonly name: string;
+  readonly projectId: string;
+  readonly loadedTokenRef: MutableRefObject<string | null>;
+}
 
-function GameEditor3DContent({ refId, active, document, name, projectId, documentBar }: GameEditor3DContentProps) {
+function GameEditor3DContent({ refId, active, document, name, projectId, documentBar, loadedTokenRef }: GameEditor3DContentProps) {
   const { t } = useTranslation();
   const selectedIds = useGameDraft(refId, (state) => state.selectedIds);
   const saveStatus = useGameDraft(refId, (state) => state.saveStatus);
@@ -94,7 +106,7 @@ function GameEditor3DContent({ refId, active, document, name, projectId, documen
   const queries = trpc.useUtils();
   const { data: revisions } = trpc.games.revisions.useQuery({ id: refId }, { staleTime: 15_000 });
   const { data: changeEntries } = trpc.games.draftChanges.useQuery({ id: refId });
-  const savingRef = useRef<Promise<void> | null>(null);
+  const savingRef = getGameSaveFlight(refId);
   const onOps = useCallback((ops: AnyGameDocumentOp[], label?: string): boolean => {
     return getGameDraftStore(refId).getState().apply(ops, label === undefined ? undefined : { label });
   }, [refId]);
@@ -118,27 +130,35 @@ function GameEditor3DContent({ refId, active, document, name, projectId, documen
 
   const pullFromServer = useCallback(async (): Promise<void> => {
     const server = await trpcClient.games.getDraft.query({ id: refId });
+    queries.games.getDraft.setData({ id: refId }, server);
     const store = getGameDraftStore(refId);
     const current = store.getState();
-    if (server.game.draftUpdatedAt === current.baseUpdatedAt) { return; }
+    if (server.game.draftUpdatedAt === current.baseUpdatedAt) {
+      loadedTokenRef.current = server.game.draftUpdatedAt;
+      return;
+    }
     if (!current.document || !current.savedDocument || current.pendingOps.length === 0) {
       current.load(server.document, server.game.draftUpdatedAt);
+      loadedTokenRef.current = server.game.draftUpdatedAt;
+      syncGameTabDraftState(refId);
       return;
     }
     const merged = mergeByUnits(current.savedDocument, current.document, server.document, anyGameMergeAdapter(current.document), { mergeWithoutOps: true });
     current.applyMerged(merged.doc, server.document, server.game.draftUpdatedAt);
+    loadedTokenRef.current = server.game.draftUpdatedAt;
+    syncGameTabDraftState(refId);
     useConflictStore.getState().addConflicts(`game:${refId}`, merged.conflicts, {
       onAccept: (unitId) => {
         const conflict = merged.conflicts.find((entry) => entry.unit.id === unitId);
         if (conflict) { store.getState().acceptConflict(server.document, conflict.unit.kind, unitId); }
       }, onDiscard: () => undefined
     });
-  }, [refId]);
+  }, [loadedTokenRef, queries.games.getDraft, refId]);
 
   const pull = useCallback(async (): Promise<void> => {
     await pullGameDraft(savingRef, pullFromServer);
     setOperationError(null);
-  }, [pullFromServer]);
+  }, [pullFromServer, savingRef]);
 
   const flush = useCallback(async (): Promise<void> => {
     const save = async (): Promise<void> => {
@@ -150,26 +170,33 @@ function GameEditor3DContent({ refId, active, document, name, projectId, documen
         const batch = captureGameDraftBatch(refId);
         if (!batch) { return; }
         state.setSaving(batch.count);
+        syncGameTabDraftState(refId);
         try {
           const result = "document" in batch
             ? await trpcClient.games.saveDraftDocument.mutate({ id: refId, baseUpdatedAt: state.baseUpdatedAt, document: batch.document })
             : await trpcClient.games.saveDraft.mutate({ id: refId, baseUpdatedAt: state.baseUpdatedAt, ops: batch.ops });
           store.getState().acknowledge(result.document, result.game.draftUpdatedAt, batch.count);
+          queries.games.getDraft.setData({ id: refId }, result);
+          loadedTokenRef.current = result.game.draftUpdatedAt;
+          syncGameTabDraftState(refId);
           retries = 0;
         } catch (cause) {
           if (isMissingDraft(cause)) {
             store.getState().failSave("Draft source unavailable. Export your local draft before restoring.");
+            syncGameTabDraftState(refId);
             await queries.games.getDraft.invalidate({ id: refId });
             throw cause;
           }
           try {
             const server = await trpcClient.games.getDraft.query({ id: refId });
+            queries.games.getDraft.setData({ id: refId }, server);
             if (server.game.draftUpdatedAt !== state.baseUpdatedAt) {
               await pullFromServer();
               if (++retries <= 3 && (useConflictStore.getState().byKey[`game:${refId}`]?.conflicts.length ?? 0) === 0) { continue; }
             }
           } catch (recoveryError) {
             store.getState().failSave(recoveryError instanceof Error ? recoveryError.message : String(recoveryError));
+            syncGameTabDraftState(refId);
             throw recoveryError;
           }
           if ("ops" in batch && isRejectedGameSave(cause)) {
@@ -178,13 +205,14 @@ function GameEditor3DContent({ refId, active, document, name, projectId, documen
           }
           const message = cause instanceof Error ? cause.message : String(cause);
           store.getState().failSave(message);
+          syncGameTabDraftState(refId);
           throw cause;
         }
       }
     };
     await flushGameDraft(savingRef, save);
     setOperationError(null);
-  }, [refId, pullFromServer, queries.games.getDraft]);
+  }, [loadedTokenRef, refId, pullFromServer, queries.games.getDraft, savingRef]);
 
   useEffect(() => registerDocumentSync("game", refId, {
     localRevision: () => getGameDraftStore(refId).getState().baseUpdatedAt,
@@ -198,6 +226,8 @@ function GameEditor3DContent({ refId, active, document, name, projectId, documen
     const timer = window.setTimeout(() => { void flush().catch((cause: unknown) => setOperationError(cause instanceof Error ? cause.message : String(cause))); }, 500);
     return () => window.clearTimeout(timer);
   }, [saveStatus, document, flush, conflicts.items.length]);
+
+  useGameDraftUnmountFlush(refId, flush, conflicts.items.length);
 
   const add = (kind: "box" | "sphere" | "light"): void => {
     const id = crypto.randomUUID().replaceAll("-", "");
@@ -247,14 +277,15 @@ function GameEditor3DContent({ refId, active, document, name, projectId, documen
   const restoreRevision = async (revision: string): Promise<void> => {
     setRestoring(true);
     try {
-      await flush();
-      await flushGameDraft(savingRef, async () => {
-        const state = getGameDraftStore(refId).getState();
-        if (!state.baseUpdatedAt) { throw new Error(t("i18n-next26.game.draftNotReadyForRestore")); }
-        const result = await trpcClient.games.restoreDraft.mutate({ id: refId, baseUpdatedAt: state.baseUpdatedAt, revision });
-        getGameDraftStore(refId).getState().load(result.document, result.game.draftUpdatedAt);
+      await restoreGameDraftRevision({
+        gameId: refId,
+        revision,
+        savingFlight: savingRef,
+        flushDraft: flush,
+        loadedTokenRef,
+        setDraftData: (result) => queries.games.getDraft.setData({ id: refId }, result),
+        notReadyMessage: t("i18n-next26.game.draftNotReadyForRestore")
       });
-      await queries.games.getDraft.invalidate({ id: refId });
       await queries.games.draftChanges.invalidate({ id: refId });
       setOperationError(null);
     } catch (cause) { setOperationError(cause instanceof Error ? cause.message : String(cause)); }
@@ -265,7 +296,11 @@ function GameEditor3DContent({ refId, active, document, name, projectId, documen
   const serverAssetEdit = async (edit: () => Promise<unknown>): Promise<void> => {
     await edit();
     await pullGameDraft(savingRef, async () => {
-      absorbServerGameDraft(refId, await trpcClient.games.getDraft.query({ id: refId }));
+      const server = await trpcClient.games.getDraft.query({ id: refId });
+      queries.games.getDraft.setData({ id: refId }, server);
+      absorbServerGameDraft(refId, server);
+      loadedTokenRef.current = getGameDraftStore(refId).getState().baseUpdatedAt;
+      syncGameTabDraftState(refId);
     });
     await queries.games.draftChanges.invalidate({ id: refId });
   };
@@ -401,11 +436,10 @@ export default function GameEditor3D({ refId, active, documentBar }: GameEditor3
   const { t } = useTranslation();
   const { data, isPending, error } = trpc.games.getDraft.useQuery({ id: refId }, { staleTime: 15_000 });
   const document = useGameDraft(refId, (state) => state.document?.schemaVersion === 3 ? state.document : null);
+  const loadedTokenRef = useRef<string | null>(null);
   useEffect(() => {
     if (!data || data.document.schemaVersion !== 3) { return; }
-    const store = getGameDraftStore(refId);
-    const state = store.getState();
-    if (state.pendingOps.length === 0 && state.baseUpdatedAt !== data.game.draftUpdatedAt) { state.load(data.document, data.game.draftUpdatedAt); }
+    hydrateGameDraftFromQuery(refId, data, loadedTokenRef);
   }, [data, refId]);
   if (error?.data?.code === "PRECONDITION_FAILED") { return withGameDocumentBar(documentBar, <GameDraftRecovery key={refId} refId={refId} />); }
   if (isPending || (data && !document)) { return withGameDocumentBar(documentBar, <LoadingSpinner text={t("i18n-next26.game.loading3dGame")} />); }
@@ -417,5 +451,5 @@ export default function GameEditor3D({ refId, active, documentBar }: GameEditor3
     </FlexColumn>);
   }
   return <GameEditor3DContent refId={refId} active={active} document={document} name={data.game.name} projectId={data.game.projectId}
-    documentBar={documentBar} />;
+    documentBar={documentBar} loadedTokenRef={loadedTokenRef} />;
 }

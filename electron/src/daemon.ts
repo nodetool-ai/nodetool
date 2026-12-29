@@ -25,6 +25,21 @@ export function daemonBinaryName(platform: NodeJS.Platform = process.platform): 
   return platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
 }
 
+/** Platform executable filename for `nodetool-scheduler`. */
+export function schedulerBinaryName(platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? "nodetool-scheduler.exe" : "nodetool-scheduler";
+}
+
+/** Platform executable filename for `nodetool-realtime`. */
+export function realtimeBinaryName(platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? "nodetool-realtime.exe" : "nodetool-realtime";
+}
+
+/** Platform executable filename for `nodetool-graph-runner`. */
+export function graphRunnerBinaryName(platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? "nodetool-graph-runner.exe" : "nodetool-graph-runner";
+}
+
 function defaultIsExecutable(filePath: string, platform: NodeJS.Platform): boolean {
   try {
     fs.accessSync(filePath, platform === "win32" ? fs.constants.F_OK : fs.constants.X_OK);
@@ -32,6 +47,20 @@ function defaultIsExecutable(filePath: string, platform: NodeJS.Platform): boole
   } catch {
     return false;
   }
+}
+
+function findFirstExecutable(
+  candidates: readonly string[],
+  platform: NodeJS.Platform,
+  isExecutable?: (filePath: string) => boolean
+): string | null {
+  const check = isExecutable ?? ((candidate: string) => defaultIsExecutable(candidate, platform));
+  for (const candidate of candidates) {
+    if (check(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
 }
 
 /**
@@ -119,12 +148,119 @@ export function findBundledDaemonBinary(
 }
 
 /**
- * Resolve daemon environment overrides for Electron's single-user local backend.
+ * Locate the bundled or locally built `nodetool-scheduler` executable.
+ * Packaged builds check `resources/daemon/` (and macOS `Contents/Helpers/`);
+ * dev builds check `electron/daemon/` and `native/daemon/build{,-release}/{server,scheduler}/`.
+ */
+export function findBundledSchedulerBinary(
+  options: FindBundledDaemonOptions
+): string | null {
+  const platform = options.platform ?? process.platform;
+  const exe = schedulerBinaryName(platform);
+  const candidates: string[] = [];
+  if (options.isPackaged) {
+    if (options.resourcesPath) {
+      candidates.push(path.join(options.resourcesPath, "daemon", exe));
+      if (platform === "darwin") {
+        candidates.push(path.join(path.dirname(options.resourcesPath), "Helpers", exe));
+      }
+    }
+  } else {
+    candidates.push(path.join(options.electronDir, "daemon", exe));
+    for (const buildDir of ["build-release", "build"]) {
+      for (const sub of ["server", "scheduler"]) {
+        const dir = path.join(options.repoRoot, "native", "daemon", buildDir, sub);
+        candidates.push(path.join(dir, exe));
+        if (platform === "win32") {
+          candidates.push(path.join(dir, "Release", exe));
+          if (buildDir === "build") {
+            candidates.push(path.join(dir, "Debug", exe));
+          }
+        }
+      }
+    }
+  }
+  return findFirstExecutable(candidates, platform, options.isExecutable);
+}
+
+/**
+ * Locate the bundled or locally built `nodetool-realtime` executable.
+ * Packaged builds check `resources/daemon/` (and macOS `Contents/Helpers/`);
+ * dev builds check `electron/daemon/` and `native/realtime/build{,-release}/`.
+ */
+export function findBundledRealtimeBinary(
+  options: FindBundledDaemonOptions
+): string | null {
+  const platform = options.platform ?? process.platform;
+  const exe = realtimeBinaryName(platform);
+  const candidates: string[] = [];
+  if (options.isPackaged) {
+    if (options.resourcesPath) {
+      candidates.push(path.join(options.resourcesPath, "daemon", exe));
+      if (platform === "darwin") {
+        candidates.push(path.join(path.dirname(options.resourcesPath), "Helpers", exe));
+      }
+    }
+  } else {
+    candidates.push(path.join(options.electronDir, "daemon", exe));
+    for (const buildDir of ["build-release", "build"]) {
+      const dir = path.join(options.repoRoot, "native", "realtime", buildDir);
+      candidates.push(path.join(dir, exe));
+      if (platform === "win32") {
+        candidates.push(path.join(dir, "Release", exe));
+        if (buildDir === "build") {
+          candidates.push(path.join(dir, "Debug", exe));
+        }
+      }
+    }
+  }
+  return findFirstExecutable(candidates, platform, options.isExecutable);
+}
+
+/**
+ * Locate the bundled or locally built `nodetool-graph-runner` executable.
+ * Packaged builds check `resources/native-runtime/` (and macOS `Contents/Helpers/`);
+ * dev builds check `electron/native-runtime/` and `native/graph-runner/build{,-release}/`.
+ */
+export function findBundledGraphRunnerBinary(
+  options: FindBundledDaemonOptions
+): string | null {
+  const platform = options.platform ?? process.platform;
+  const exe = graphRunnerBinaryName(platform);
+  const candidates: string[] = [];
+  if (options.isPackaged) {
+    if (options.resourcesPath) {
+      candidates.push(path.join(options.resourcesPath, "native-runtime", exe));
+      if (platform === "darwin") {
+        candidates.push(path.join(path.dirname(options.resourcesPath), "Helpers", exe));
+      }
+    }
+  } else {
+    candidates.push(path.join(options.electronDir, "native-runtime", exe));
+    for (const buildDir of ["build-release", "build"]) {
+      const dir = path.join(options.repoRoot, "native", "graph-runner", buildDir);
+      candidates.push(path.join(dir, exe));
+      if (platform === "win32") {
+        candidates.push(path.join(dir, "Release", exe));
+        if (buildDir === "build") {
+          candidates.push(path.join(dir, "Debug", exe));
+        }
+      }
+    }
+  }
+  return findFirstExecutable(candidates, platform, options.isExecutable);
+}
+
+/**
+ * Resolve daemon and companion native binary environment overrides for
+ * Electron's local backend.
  *
  * When a bundled/dev `nodetool-daemon` is present and neither `NODETOOL_DAEMON=0`
  * nor an external `DATABASE_URL` is configured, passes `NODETOOL_DAEMON_PATH` so
  * `packages/websocket` connects to the shared local daemon instead of taking
- * `writer.lock` and conflicting with open native apps.
+ * `writer.lock` and conflicting with open native apps. Also passes
+ * `NODETOOL_SCHEDULER_PATH`, `NODETOOL_REALTIME_PATH`, and
+ * `NODETOOL_GRAPH_RUNNER_PATH` when present on disk and not explicitly overridden.
  */
 export function resolveElectronDaemonEnv(
   options: ResolveElectronDaemonEnvOptions
@@ -135,16 +271,45 @@ export function resolveElectronDaemonEnv(
   if (options.env.DATABASE_URL && options.env.DATABASE_URL.trim().length > 0) {
     return { NODETOOL_DAEMON: "0" };
   }
+  const result: Record<string, string> = {};
   const explicitPath = options.env.NODETOOL_DAEMON_PATH?.trim();
   if (explicitPath) {
-    return { NODETOOL_DAEMON_PATH: explicitPath };
+    result.NODETOOL_DAEMON_PATH = explicitPath;
+  } else {
+    const bundled = findBundledDaemonBinary(options);
+    if (bundled) {
+      result.NODETOOL_DAEMON_PATH = bundled;
+    }
   }
-  const bundled = findBundledDaemonBinary(options);
-  return bundled ? { NODETOOL_DAEMON_PATH: bundled } : {};
+  const schedulerPath =
+    options.env.NODETOOL_SCHEDULER_PATH?.trim() || findBundledSchedulerBinary(options);
+  if (schedulerPath) {
+    result.NODETOOL_SCHEDULER_PATH = schedulerPath;
+  }
+  const realtimePath =
+    options.env.NODETOOL_REALTIME_PATH?.trim() || findBundledRealtimeBinary(options);
+  if (realtimePath) {
+    result.NODETOOL_REALTIME_PATH = realtimePath;
+  }
+  const graphRunnerPath =
+    options.env.NODETOOL_GRAPH_RUNNER_PATH?.trim() || findBundledGraphRunnerBinary(options);
+  if (graphRunnerPath) {
+    result.NODETOOL_GRAPH_RUNNER_PATH = graphRunnerPath;
+  }
+  return result;
+}
+
+export interface ApplyElectronDaemonEnvResult {
+  readonly mode: "daemon" | "disabled" | "default";
+  readonly daemonPath?: string;
+  readonly schedulerPath?: string;
+  readonly realtimePath?: string;
+  readonly graphRunnerPath?: string;
 }
 
 /**
- * Apply daemon configuration directly to the child backend environment.
+ * Apply daemon and companion native binary paths directly to the child backend
+ * environment.
  *
  * When `DATABASE_URL` opts out of local SQLite or `NODETOOL_DAEMON=0` disables
  * daemon mode, removes any inherited `NODETOOL_DAEMON_PATH` so the child server
@@ -153,20 +318,78 @@ export function resolveElectronDaemonEnv(
 export function applyElectronDaemonEnv(
   backendEnv: Record<string, string>,
   options: FindBundledDaemonOptions
-): { mode: "daemon" | "disabled" | "default"; daemonPath?: string } {
+): ApplyElectronDaemonEnvResult {
+  const applyCompanion = (envKey: "NODETOOL_REALTIME_PATH" | "NODETOOL_GRAPH_RUNNER_PATH", finder: (opts: FindBundledDaemonOptions) => string | null): string | undefined => {
+    const explicit = backendEnv[envKey]?.trim();
+    if (explicit) {
+      backendEnv[envKey] = explicit;
+      return explicit;
+    }
+    const found = finder(options);
+    if (found) {
+      backendEnv[envKey] = found;
+      return found;
+    }
+    return undefined;
+  };
+
   if (backendEnv.DATABASE_URL && backendEnv.DATABASE_URL.trim().length > 0) {
     backendEnv.NODETOOL_DAEMON = "0";
     delete backendEnv.NODETOOL_DAEMON_PATH;
-    return { mode: "disabled" };
+    const realtimePath = applyCompanion("NODETOOL_REALTIME_PATH", findBundledRealtimeBinary);
+    const graphRunnerPath = applyCompanion("NODETOOL_GRAPH_RUNNER_PATH", findBundledGraphRunnerBinary);
+    const result: {
+      mode: "disabled";
+      realtimePath?: string;
+      graphRunnerPath?: string;
+    } = { mode: "disabled" };
+    if (realtimePath) {
+      result.realtimePath = realtimePath;
+    }
+    if (graphRunnerPath) {
+      result.graphRunnerPath = graphRunnerPath;
+    }
+    return result;
   }
   if (backendEnv.NODETOOL_DAEMON === "0") {
     delete backendEnv.NODETOOL_DAEMON_PATH;
-    return { mode: "disabled" };
+    const realtimePath = applyCompanion("NODETOOL_REALTIME_PATH", findBundledRealtimeBinary);
+    const graphRunnerPath = applyCompanion("NODETOOL_GRAPH_RUNNER_PATH", findBundledGraphRunnerBinary);
+    const result: {
+      mode: "disabled";
+      realtimePath?: string;
+      graphRunnerPath?: string;
+    } = { mode: "disabled" };
+    if (realtimePath) {
+      result.realtimePath = realtimePath;
+    }
+    if (graphRunnerPath) {
+      result.graphRunnerPath = graphRunnerPath;
+    }
+    return result;
   }
   const resolved = resolveElectronDaemonEnv({ ...options, env: backendEnv });
-  if (resolved.NODETOOL_DAEMON_PATH) {
-    backendEnv.NODETOOL_DAEMON_PATH = resolved.NODETOOL_DAEMON_PATH;
-    return { mode: "daemon", daemonPath: resolved.NODETOOL_DAEMON_PATH };
+  for (const [key, value] of Object.entries(resolved)) {
+    backendEnv[key] = value;
   }
-  return { mode: "default" };
+  const result: {
+    mode: "daemon" | "default";
+    daemonPath?: string;
+    schedulerPath?: string;
+    realtimePath?: string;
+    graphRunnerPath?: string;
+  } = { mode: resolved.NODETOOL_DAEMON_PATH ? "daemon" : "default" };
+  if (resolved.NODETOOL_DAEMON_PATH) {
+    result.daemonPath = resolved.NODETOOL_DAEMON_PATH;
+  }
+  if (resolved.NODETOOL_SCHEDULER_PATH) {
+    result.schedulerPath = resolved.NODETOOL_SCHEDULER_PATH;
+  }
+  if (resolved.NODETOOL_REALTIME_PATH) {
+    result.realtimePath = resolved.NODETOOL_REALTIME_PATH;
+  }
+  if (resolved.NODETOOL_GRAPH_RUNNER_PATH) {
+    result.graphRunnerPath = resolved.NODETOOL_GRAPH_RUNNER_PATH;
+  }
+  return result;
 }

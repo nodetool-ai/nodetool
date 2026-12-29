@@ -1535,4 +1535,253 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
     );
     session.dispose();
   });
+
+  it("ASTRA-WEB-ST-3: rebases disjoint buffered JS code edits against a newer initial snapshot", async () => {
+    const core = await loadExtraWasmModule();
+    const initialDoc = {
+      ...jsScriptEntryToLiveDocument({
+        id: "js-init-rebase",
+        name: "Rebase Test",
+        document: { ...emptyJsScriptDocument(), code: "a();\n" },
+        updatedAt: 1
+      })
+    };
+    const remoteDoc = {
+      ...initialDoc,
+      code: "x();\na();\n"
+    };
+    const { backend, state } = createRealWasmFakeBackend(
+      "jsscript",
+      core,
+      remoteDoc as unknown as Record<string, unknown>,
+      () => 1_000
+    );
+    state.revision = 3;
+
+    let releaseCore: (mod: ExtraCoreModule) => void = () => undefined;
+    const onConflict = jest.fn();
+    const session = createExtraDocumentLiveSession<JsScriptLiveDocument>({
+      kind: "jsscript",
+      documentId: "js-init-rebase",
+      initialDocument: initialDoc,
+      backend,
+      fetchInitialSnapshot: true,
+      loadExtraCore: () =>
+        new Promise<ExtraCoreModule>((resolve) => {
+          releaseCore = resolve;
+        }),
+      onConflict
+    });
+
+    // User appends "b();\n" at offset 5 against original "a();\n" while init is pending.
+    session.applyOp(
+      {
+        op: "patchCodeRange",
+        startOffset: 5,
+        endOffset: 5,
+        insertText: "b();\n"
+      },
+      { label: "Edit code" }
+    );
+
+    releaseCore(core);
+    await session.ready;
+    await session.flush();
+
+    expect(onConflict).not.toHaveBeenCalled();
+    expect(session.getOptimisticDoc()?.code).toBe("x();\na();\nb();\n");
+    expect(state.doc["code"]).toBe("x();\na();\nb();\n");
+    session.dispose();
+  });
+
+  it("ASTRA-WEB-ST-3: reports conflict instead of corrupting overlapping buffered JS code edits on newer snapshot", async () => {
+    const core = await loadExtraWasmModule();
+    const initialDoc = {
+      ...jsScriptEntryToLiveDocument({
+        id: "js-init-conflict",
+        name: "Conflict Test",
+        document: { ...emptyJsScriptDocument(), code: "a();" },
+        updatedAt: 1
+      })
+    };
+    const remoteDoc = {
+      ...initialDoc,
+      code: "x();a();"
+    };
+    const { backend, state } = createRealWasmFakeBackend(
+      "jsscript",
+      core,
+      remoteDoc as unknown as Record<string, unknown>,
+      () => 1_000
+    );
+    state.revision = 4;
+
+    let releaseCore: (mod: ExtraCoreModule) => void = () => undefined;
+    const onConflict = jest.fn();
+    const session = createExtraDocumentLiveSession<JsScriptLiveDocument>({
+      kind: "jsscript",
+      documentId: "js-init-conflict",
+      initialDocument: initialDoc,
+      backend,
+      fetchInitialSnapshot: true,
+      loadExtraCore: () =>
+        new Promise<ExtraCoreModule>((resolve) => {
+          releaseCore = resolve;
+        }),
+      onConflict
+    });
+
+    // Exact review scenario: original "a();", user appends "b();" at offset 4,
+    // remote snapshot prepended "x();" -> "x();a();".
+    session.applyOp(
+      {
+        op: "patchCodeRange",
+        startOffset: 4,
+        endOffset: 4,
+        insertText: "b();"
+      },
+      { label: "Edit code" }
+    );
+
+    releaseCore(core);
+    await session.ready;
+    await session.flush();
+
+    expect(onConflict).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: "revision_conflict",
+        recoverableCode: expect.objectContaining({
+          baseCode: "a();",
+          localCode: "a();b();",
+          remoteCode: "x();a();"
+        })
+      })
+    );
+    // Must not corrupt statement order into "x();b();a();".
+    expect(session.getOptimisticDoc()?.code).toBe("x();a();");
+    expect(state.doc["code"]).toBe("x();a();");
+    session.dispose();
+  });
+
+  it("ASTRA-R2-WEB-3: preserves complete buffered local code (including subsequent edits) on init conflict and lets the user restore or keep remote", async () => {
+    const core = await loadExtraWasmModule();
+    const initialDoc = {
+      ...jsScriptEntryToLiveDocument({
+        id: "js-init-recover",
+        name: "Recoverable Conflict",
+        document: { ...emptyJsScriptDocument(), code: "a();" },
+        updatedAt: 1
+      })
+    };
+    const remoteDoc = {
+      ...initialDoc,
+      code: "x();a();"
+    };
+    const { backend, state } = createRealWasmFakeBackend(
+      "jsscript",
+      core,
+      remoteDoc as unknown as Record<string, unknown>,
+      () => 1_000
+    );
+    state.revision = 4;
+
+    let releaseCore: (mod: ExtraCoreModule) => void = () => undefined;
+    const onConflict = jest.fn();
+    const session = createExtraDocumentLiveSession<JsScriptLiveDocument>({
+      kind: "jsscript",
+      documentId: "js-init-recover",
+      initialDocument: initialDoc,
+      backend,
+      fetchInitialSnapshot: true,
+      loadExtraCore: () =>
+        new Promise<ExtraCoreModule>((resolve) => {
+          releaseCore = resolve;
+        }),
+      onConflict
+    });
+
+    // Two sequential buffered edits while initialization is pending.
+    session.applyOp(
+      { op: "patchCodeRange", startOffset: 4, endOffset: 4, insertText: "b();" },
+      { label: "Edit 1" }
+    );
+    session.applyOp(
+      { op: "patchCodeRange", startOffset: 8, endOffset: 8, insertText: "c();" },
+      { label: "Edit 2" }
+    );
+
+    releaseCore(core);
+    await session.ready;
+    await session.flush();
+
+    const recoverable = session.getRecoverableCodeConflict();
+    expect(recoverable).not.toBeNull();
+    expect(recoverable?.baseCode).toBe("a();");
+    expect(recoverable?.localCode).toBe("a();b();c();");
+    expect(recoverable?.remoteCode).toBe("x();a();");
+    expect(onConflict).toHaveBeenCalledTimes(1);
+
+    // Restoring local code applies the complete buffered local code through the live session.
+    recoverable?.restoreLocal();
+    await session.flush();
+    expect(session.getRecoverableCodeConflict()).toBeNull();
+    expect(session.getOptimisticDoc()?.code).toBe("a();b();c();");
+    expect(state.doc["code"]).toBe("a();b();c();");
+    session.dispose();
+  });
+
+  it("ASTRA-R2-WEB-4: rebases multiple sequential code edits inside one buffered batch against an advancing working document", async () => {
+    const core = await loadExtraWasmModule();
+    const initialDoc = {
+      ...jsScriptEntryToLiveDocument({
+        id: "js-batch-rebase",
+        name: "Batch Rebase",
+        document: { ...emptyJsScriptDocument(), code: "a" },
+        updatedAt: 1
+      })
+    };
+    const { backend, state } = createRealWasmFakeBackend(
+      "jsscript",
+      core,
+      initialDoc as unknown as Record<string, unknown>,
+      () => 1_000
+    );
+    state.revision = 2;
+
+    let releaseCore: (mod: ExtraCoreModule) => void = () => undefined;
+    const onConflict = jest.fn();
+    const session = createExtraDocumentLiveSession<JsScriptLiveDocument>({
+      kind: "jsscript",
+      documentId: "js-batch-rebase",
+      initialDocument: initialDoc,
+      backend,
+      fetchInitialSnapshot: true,
+      loadExtraCore: () =>
+        new Promise<ExtraCoreModule>((resolve) => {
+          releaseCore = resolve;
+        }),
+      onConflict
+    });
+
+    // Single buffered batch with two sequential code edits ("a" -> "ab" -> "abc") plus metadata.
+    session.applyBatch(
+      [
+        { op: "patchCodeRange", startOffset: 1, endOffset: 1, insertText: "b" },
+        { op: "patchCodeRange", startOffset: 2, endOffset: 2, insertText: "c" },
+        { op: "setJsScriptMeta", name: "Renamed Batch" }
+      ],
+      { label: "Multi-step batch" }
+    );
+
+    releaseCore(core);
+    await session.ready;
+    await session.flush();
+
+    expect(onConflict).not.toHaveBeenCalled();
+    expect(session.getOptimisticDoc()?.code).toBe("abc");
+    expect(session.getOptimisticDoc()?.name).toBe("Renamed Batch");
+    expect(state.doc["code"]).toBe("abc");
+    expect(state.doc["name"]).toBe("Renamed Batch");
+    session.dispose();
+  });
 });

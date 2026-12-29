@@ -338,6 +338,16 @@ export interface JobExecutionDeps {
   defaults: { provider: string; model: string };
 }
 
+interface StartingJobHandle {
+  jobId: string;
+  workflowId: string | null;
+  appRunId?: string;
+  persistence: RunJobExecutionOptions["persistence"];
+  controller: AbortController;
+  cancelled: boolean;
+  cancelNotified: boolean;
+}
+
 const jobManagersByUser = new Map<string, Set<JobExecutionManager>>();
 
 export class JobExecutionManager {
@@ -359,6 +369,7 @@ export class JobExecutionManager {
   jobQueue = new JobConcurrencyQueue<RunJobRequest>();
   private dequeuedJobs = new Set<string>();
   private startingJobs = new Map<symbol, string | null>();
+  private startingJobHandles = new Map<string, StartingJobHandle>();
   // The key stays with this particular submission, even when a client reuses a job id.
   private readonly spendKeys = new WeakMap<RunJobRequest | ActiveJob, string>();
   private queuePersistence = new Map<string, Promise<void>>();
@@ -691,6 +702,104 @@ export class JobExecutionManager {
     throw new Error("workflow_id or graph is required");
   }
 
+  private static createStartupAbortError(): Error {
+    const err = new Error("Job startup cancelled");
+    err.name = "AbortError";
+    return err;
+  }
+
+  private static raceStartupWithSignal<T>(
+    promise: Promise<T>,
+    signal: AbortSignal,
+    onLateResolve?: (value: T) => void
+  ): Promise<T> {
+    if (signal.aborted) {
+      promise.then(
+        (value) => onLateResolve?.(value),
+        () => {}
+      );
+      return Promise.reject(JobExecutionManager.createStartupAbortError());
+    }
+    return new Promise<T>((resolve, reject) => {
+      let settled = false;
+      const onAbort = (): void => {
+        if (settled) return;
+        settled = true;
+        promise.then(
+          (value) => onLateResolve?.(value),
+          () => {}
+        );
+        reject(JobExecutionManager.createStartupAbortError());
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      promise.then(
+        (value) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener("abort", onAbort);
+          resolve(value);
+        },
+        (err: unknown) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener("abort", onAbort);
+          reject(err);
+        }
+      );
+    });
+  }
+
+  private registerStartingHandle(req: RunJobRequest): StartingJobHandle {
+    const jobId = req.job_id ?? randomUUID();
+    req.job_id = jobId;
+    const existing = this.startingJobHandles.get(jobId);
+    if (existing) return existing;
+    const persistence = resolveRunJobExecutionOptions(
+      req.execution_options,
+      req.require_terminal_result === true
+    ).persistence;
+    const handle: StartingJobHandle = {
+      jobId,
+      workflowId: req.workflow_id ?? null,
+      ...(req.app_run_id !== undefined && { appRunId: req.app_run_id }),
+      persistence,
+      controller: new AbortController(),
+      cancelled: false,
+      cancelNotified: false
+    };
+    this.startingJobHandles.set(jobId, handle);
+    return handle;
+  }
+
+  private async emitStartingCancellation(
+    handle: StartingJobHandle,
+    appRunId?: string
+  ): Promise<void> {
+    if (handle.cancelNotified) return;
+    handle.cancelNotified = true;
+    const userId = this.session.requireUserId();
+    const resolvedAppRunId =
+      appRunId ??
+      handle.appRunId ??
+      (await findAppRunByInvocation(userId, handle.jobId))?.id;
+    if (resolvedAppRunId) {
+      await settleAppRun(userId, resolvedAppRunId, { status: "cancelled" });
+    }
+    if (handle.persistence === "job") {
+      try {
+        await Job.markCancelledIfActive(handle.jobId, userId);
+      } catch (err) {
+        this.session.logError("cancel persistence failed", err);
+      }
+    }
+    await this.session.send({
+      type: "job_update",
+      status: "cancelled",
+      job_id: handle.jobId,
+      workflow_id: handle.workflowId
+    });
+  }
+
   /**
    * Surface a clean terminal job_update when pre-run setup fails (typically
    * because the Python bridge could not start). Without this the error would
@@ -704,14 +813,94 @@ export class JobExecutionManager {
     err: unknown,
     persistJob: boolean
   ): Promise<void> {
+    const userId = this.session.requireUserId();
+    const startingHandle = jobId ? this.startingJobHandles.get(jobId) : undefined;
+    let existingJob: Job | null = null;
+    if (persistJob && jobId) {
+      try {
+        existingJob = (await Job.get(jobId)) as Job | null;
+      } catch (readErr) {
+        this.session.logError(
+          "beforeRunJob failure status lookup failed",
+          readErr
+        );
+      }
+    }
+
+    const emitCancelled = async (): Promise<void> => {
+      if (startingHandle) {
+        await this.emitStartingCancellation(startingHandle);
+      } else {
+        const appRun = await findAppRunByInvocation(userId, jobId);
+        if (appRun) {
+          await settleAppRun(userId, appRun.id, { status: "cancelled" });
+        }
+        await this.session.send({
+          type: "job_update",
+          status: "cancelled",
+          job_id: jobId,
+          workflow_id: workflowId
+        });
+      }
+    };
+
+    // Preserve a cancellation that already won the race.
+    if (startingHandle?.cancelled || existingJob?.status === "cancelled") {
+      await emitCancelled();
+      return;
+    }
+
     const errorMessage = err instanceof Error ? err.message : String(err);
+
+    // Persist failure conditionally BEFORE settling appRun or emitting the
+    // terminal job_update so a concurrent cancelJob() wins atomically via
+    // saveIfActive() rather than being overwritten by a stale job snapshot.
+    if (persistJob && jobId) {
+      try {
+        const job = existingJob ?? ((await Job.get(jobId)) as Job | null);
+        if (job) {
+          if (job.status === "cancelled") {
+            await emitCancelled();
+            return;
+          }
+          if (!TERMINAL_JOB_STATUSES.includes(job.status)) {
+            job.markFailed(errorMessage);
+            const saved =
+              typeof job.saveIfActive === "function"
+                ? await job.saveIfActive()
+                : (await job.save(), true);
+            if (!saved) {
+              const reloadedStatus = (job as Job).status;
+              if (
+                reloadedStatus === "cancelled" ||
+                startingHandle?.cancelled
+              ) {
+                await emitCancelled();
+                return;
+              }
+              if (TERMINAL_JOB_STATUSES.includes(reloadedStatus)) {
+                return;
+              }
+            }
+          }
+        }
+      } catch (persistErr) {
+        this.session.logError(
+          "beforeRunJob failure persistence failed",
+          persistErr
+        );
+      }
+    }
+
+    if (startingHandle?.cancelled) {
+      await emitCancelled();
+      return;
+    }
+
     const missingPack = missingPackDetailsOf(err);
-    const appRun = await findAppRunByInvocation(
-      this.session.requireUserId(),
-      jobId
-    );
+    const appRun = await findAppRunByInvocation(userId, jobId);
     if (appRun) {
-      await settleAppRun(this.session.requireUserId(), appRun.id, {
+      await settleAppRun(userId, appRun.id, {
         status: "failed",
         error: errorMessage
       });
@@ -734,19 +923,6 @@ export class JobExecutionManager {
       update.error_code = "missing_pack";
     }
     await this.session.send(update);
-    if (!persistJob) return;
-    try {
-      const job = (await Job.get(jobId)) as Job | null;
-      if (job) {
-        job.markFailed(errorMessage);
-        await job.save();
-      }
-    } catch (persistErr) {
-      this.session.logError(
-        "beforeRunJob failure persistence failed",
-        persistErr
-      );
-    }
   }
 
   /** Count registered runs, startup reservations, and sessionless chat runs. */
@@ -1623,27 +1799,25 @@ export class JobExecutionManager {
           break;
         }
         queueChanged = true;
-        const nextId = next.job_id;
-        if (nextId) {
-          this.dequeuedJobs.add(nextId);
-        }
+        // Register the cancellable starting handle synchronously in the same
+        // turn as queue removal so cancelJob never sees a lookup gap.
+        const starting = this.registerStartingHandle(next);
+        this.dequeuedJobs.add(starting.jobId);
         try {
           await this.startJob(next);
         } catch (err) {
-          // The dequeued job threw before it could register/stream. Don't
-          // silently lose it: tell the client this run failed, then keep
-          // draining so the rest of the queue still progresses.
-          this.session.logError("startJob (from queue) failed", err);
-          await this.session.send({
-            type: "job_update",
-            status: "failed",
-            job_id: next.job_id ?? null,
-            workflow_id: next.workflow_id ?? null,
-            error: formatSanitizedError(err)
-          });
+          // Fallback if an unexpected error escaped startJob's terminal
+          // failure handler: persist and notify once, preserving cancellation.
+          await this.emitBeforeRunFailure(
+            starting.jobId,
+            next.workflow_id ?? null,
+            err,
+            starting.persistence === "job"
+          );
         } finally {
-          if (nextId) {
-            this.dequeuedJobs.delete(nextId);
+          this.dequeuedJobs.delete(starting.jobId);
+          if (this.startingJobHandles.get(starting.jobId) === starting) {
+            this.startingJobHandles.delete(starting.jobId);
           }
         }
       }
@@ -1673,21 +1847,26 @@ export class JobExecutionManager {
 
   private async startJob(req: RunJobRequest): Promise<void> {
     // The slot check and reservation happen in the same JavaScript turn.
+    const starting = this.registerStartingHandle(req);
     const releaseSlot = this.reserveSlot(req);
     try {
-      await this.startJobInner(req, releaseSlot);
+      await this.startJobInner(req, releaseSlot, starting);
     } catch (error) {
-      if (req.app_run_id) {
-        await this.emitBeforeRunFailure(
-          req.job_id ?? "",
-          req.workflow_id ?? null,
-          error,
-          true
-        );
+      if (starting.cancelled) {
+        await this.emitStartingCancellation(starting);
         return;
       }
-      throw error;
+      await this.emitBeforeRunFailure(
+        starting.jobId,
+        req.workflow_id ?? null,
+        error,
+        starting.persistence === "job"
+      );
+      return;
     } finally {
+      if (this.startingJobHandles.get(starting.jobId) === starting) {
+        this.startingJobHandles.delete(starting.jobId);
+      }
       // Startup failures return the slot to every waiting connection.
       if (releaseSlot()) {
         this.drainQueue();
@@ -1698,18 +1877,23 @@ export class JobExecutionManager {
 
   private async startJobInner(
     req: RunJobRequest,
-    releaseSlot: () => void
+    releaseSlot: () => void,
+    starting: StartingJobHandle
   ): Promise<void> {
     // The connection's authenticated user. The request's `user_id` is
     // client-written, so it cannot choose whose secrets, workflows, and
     // assets the run uses.
     const userId = this.session.requireUserId();
     const workflowId = req.workflow_id ?? null;
-    const jobId = req.job_id ?? randomUUID();
+    const jobId = starting.jobId;
     const executionOptions = resolveRunJobExecutionOptions(
       req.execution_options,
       req.require_terminal_result === true
     );
+    if (starting.cancelled) {
+      await this.emitStartingCancellation(starting);
+      return;
+    }
     let projectId: string | null;
     try {
       projectId = await this.resolveJobProject(req);
@@ -1722,16 +1906,28 @@ export class JobExecutionManager {
       );
       return;
     }
+    if (starting.cancelled) {
+      await this.emitStartingCancellation(starting);
+      return;
+    }
     const acceptedAt = req._accepted_at_ms ?? performance.now();
     const preparationStartedAt = performance.now();
     let phaseStartedAt = preparationStartedAt;
 
     const rawGraph = await this.getRawGraph(req);
+    if (starting.cancelled) {
+      await this.emitStartingCancellation(starting);
+      return;
+    }
     const graphLoadedMs = performance.now() - phaseStartedAt;
 
     // Hydrate the graph (resolves node types from the registry)
     phaseStartedAt = performance.now();
     const graph = await this.hydrateGraph(rawGraph);
+    if (starting.cancelled) {
+      await this.emitStartingCancellation(starting);
+      return;
+    }
     const graphHydratedMs = performance.now() - phaseStartedAt;
 
     // The kernel keys terminal outputs by node.name. For SDK runs, align output
@@ -1761,8 +1957,15 @@ export class JobExecutionManager {
     }
     if (this.deps.beforeRunJob) {
       try {
-        await this.deps.beforeRunJob(graph);
+        await JobExecutionManager.raceStartupWithSignal(
+          this.deps.beforeRunJob(graph),
+          starting.controller.signal
+        );
       } catch (err) {
+        if (starting.cancelled) {
+          await this.emitStartingCancellation(starting);
+          return;
+        }
         await this.emitBeforeRunFailure(
           jobId,
           workflowId,
@@ -1772,6 +1975,10 @@ export class JobExecutionManager {
         return;
       }
     }
+    if (starting.cancelled) {
+      await this.emitStartingCancellation(starting);
+      return;
+    }
     const preRunMs = performance.now() - phaseStartedAt;
 
     // The project's folder is read once, here, and kept for the whole run. An
@@ -1779,7 +1986,14 @@ export class JobExecutionManager {
     // somewhere else.
     let workspace: Workspace | null = null;
     if (this.session.workspaceResolver) {
-      const folder = await this.session.workspaceResolver(projectId, userId);
+      const folder = await JobExecutionManager.raceStartupWithSignal(
+        this.session.workspaceResolver(projectId, userId),
+        starting.controller.signal
+      );
+      if (starting.cancelled) {
+        await this.emitStartingCancellation(starting);
+        return;
+      }
       if (!folder.ok) {
         await this.emitBeforeRunFailure(
           jobId,
@@ -1943,6 +2157,7 @@ export class JobExecutionManager {
       jobLifecycleBridge: this.session.pythonBridge ?? null,
       jobId,
       workflowId,
+      signal: starting.controller.signal,
       context,
       params: req.params ?? {},
       projectId,
@@ -1972,10 +2187,26 @@ export class JobExecutionManager {
       await this.emitBeforeRunFailure(jobId, workflowId, error, executionOptions.persistence === "job");
       return;
     }
+    if (starting.cancelled) {
+      await finishAppTrace?.("cancelled");
+      await this.emitStartingCancellation(starting, appRun?.id);
+      return;
+    }
     let session: ExecutionSession;
     try {
-      session = await ExecutionSession.create(sessionOptions);
+      session = await JobExecutionManager.raceStartupWithSignal(
+        ExecutionSession.create(sessionOptions),
+        starting.controller.signal,
+        (lateSession) => {
+          lateSession.cancel();
+        }
+      );
     } catch (err) {
+      if (starting.cancelled) {
+        await finishAppTrace?.("cancelled");
+        await this.emitStartingCancellation(starting, appRun?.id);
+        return;
+      }
       await finishAppTrace?.("failed", err instanceof Error ? err.message : String(err));
       if (!isExecutionPreflightError(err)) throw err;
       await this.emitBeforeRunFailure(
@@ -2032,10 +2263,20 @@ export class JobExecutionManager {
     runSession.attach(this.jobDeliveryTarget, runSession.lastSeq);
     active.runSession = runSession;
     this.activeJobs.set(jobId, active);
+    // Transfer cancellation ownership atomically from startingJobHandles to
+    // activeJobs/runSession in the same synchronous turn.
+    const cancelledDuringCreate = starting.cancelled;
+    if (this.startingJobHandles.get(jobId) === starting) {
+      this.startingJobHandles.delete(jobId);
+    }
     // Slot ownership transfers from startingJobs to the registry's running
     // count now that the job is registered. Released before the DB check
     // below so the reservation and the registry entry never both count.
     releaseSlot();
+    if (cancelledDuringCreate) {
+      active.status = "cancelled";
+      runSession.cancel();
+    }
     log.info("Job started", { jobId, workflowId });
     await this.settleRunAgainstLostConnection(
       runSession,
@@ -2873,6 +3114,32 @@ export class JobExecutionManager {
       };
     }
 
+    const starting = this.startingJobHandles.get(jobId);
+    if (starting) {
+      starting.cancelled = true;
+      starting.controller.abort();
+      await this.queuePersistence.get(jobId);
+      const userId = this.session.requireUserId();
+      const appRunId =
+        starting.appRunId ??
+        (await findAppRunByInvocation(userId, jobId))?.id;
+      if (appRunId) {
+        await settleAppRun(userId, appRunId, { status: "cancelled" });
+      }
+      if (starting.persistence === "job") {
+        try {
+          await Job.markCancelledIfActive(jobId, userId);
+        } catch (err) {
+          this.session.logError("cancel persistence failed", err);
+        }
+      }
+      return {
+        message: "Job cancellation requested",
+        job_id: jobId,
+        workflow_id: workflowId ?? starting.workflowId ?? ""
+      };
+    }
+
     const active = this.activeJobs.get(jobId);
     if (!active) {
       // Not ours, but possibly still running on the connection that started
@@ -2967,6 +3234,12 @@ export class JobExecutionManager {
    * session, or, when nothing local holds it, through its row.
    */
   async stopJob(jobId: string): Promise<void> {
+    const starting = this.startingJobHandles.get(jobId);
+    if (starting) {
+      starting.cancelled = true;
+      starting.controller.abort();
+      return;
+    }
     const active = this.activeJobs.get(jobId);
     if (active) {
       active.session.cancel();
@@ -3163,7 +3436,14 @@ export class JobExecutionManager {
       }
     }
 
-    for (const dequeuedId of this.dequeuedJobs) {
+    const startingIds = new Set<string>(this.dequeuedJobs);
+    for (const handle of this.startingJobHandles.values()) {
+      handle.cancelled = true;
+      handle.controller.abort();
+      startingIds.add(handle.jobId);
+    }
+
+    for (const dequeuedId of startingIds) {
       try {
         const run = await findAppRunByInvocation(
           this.session.requireUserId(),

@@ -199,39 +199,102 @@ void wireStandalonePreview(
                 }
             }
         });
+    controller.setSupportedSaveAsFormats({QStringLiteral("md"), QStringLiteral("txt")});
+    controller.setSaveAsManaged(true);
     QObject::connect(
         &controller,
         &DocumentController::saveAsRequested,
         &controller,
-        [&controller](const QString &format, const QString &directory, const QString &name) {
-            if (format != QStringLiteral("md") && format != QStringLiteral("txt")) {
-                qInfo("Preview Save As (%s) requires server backend; target=%s/%s",
-                      qPrintable(format),
-                      qPrintable(directory),
-                      qPrintable(name));
-                return;
+        [&controller, &session](const QString &format, const QString &directory, const QString &name) {
+            bool overwriteRequired = false;
+            QString targetPath;
+            const bool ok = session.saveAs(
+                format,
+                directory,
+                name,
+                controller.saveAsAllowOverwrite(),
+                &overwriteRequired,
+                &targetPath);
+            if (ok) {
+                qInfo("Saved local file: %s", qPrintable(targetPath));
             }
-            const QString dir = directory.isEmpty() ? QDir::currentPath() : directory;
-            const QString target = QDir(dir).filePath(name);
-            if (controller.saveLocalFile(target)) {
-                qInfo("Saved local file: %s", qPrintable(target));
-            }
+            controller.reportSaveAsFinished(ok, ok ? QString() : session.error(), overwriteRequired, targetPath);
         });
-    // Saves go to whichever file the session has open. The in-memory demo has no file.
+    // Saves go to whichever file the session has open. An untargeted document
+    // requires Save As and stays dirty until written to a chosen destination.
     controller.setSaveCallback(
         [ctrl = QPointer<DocumentController>(&controller), sess = QPointer<PreviewSession>(&session)](
             const nt::document_editor::DocumentSaveRequest & /*request*/,
             nt::document_editor::SaveCompletion done) {
             nt::document_editor::DocumentSaveResult res;
             const QString path = sess ? sess->currentFile() : QString();
-            res.ok = path.isEmpty() || (ctrl && ctrl->saveLocalFile(path));
+            if (path.isEmpty()) {
+                res.ok = false;
+                res.retryable = false;
+                res.error = QStringLiteral("No file destination is selected. Use Save As to save your changes.");
+                done(res);
+                return;
+            }
+            res.ok = ctrl && ctrl->saveLocalFile(path);
             if (!res.ok) {
-                res.error = QStringLiteral("Failed to write %1").arg(path);
+                const QString detail = ctrl ? ctrl->lastLocalSaveError() : QString();
+                res.error = detail.isEmpty()
+                                ? QStringLiteral("Failed to write %1").arg(path)
+                                : QStringLiteral("Failed to write %1: %2").arg(path, detail);
             }
             if (res.ok) {
                 res.updatedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
             }
             done(res);
+        });
+}
+
+// Hosted Save As exports a local copy without altering the document's server/daemon binding.
+void wireHostedSaveAs(DocumentController &controller) {
+    controller.setSupportedSaveAsFormats({QStringLiteral("md"), QStringLiteral("txt")});
+    controller.setSaveAsManaged(true);
+    QObject::connect(
+        &controller,
+        &DocumentController::saveAsRequested,
+        &controller,
+        [&controller](const QString &format, const QString &directory, const QString &name) {
+            if (format != QLatin1StringView("md") && format != QLatin1StringView("txt")) {
+                controller.reportSaveAsFinished(
+                    false,
+                    QStringLiteral("Format '%1' is not supported for local export.").arg(format),
+                    false,
+                    {});
+                return;
+            }
+            const QString trimmedName = name.trimmed();
+            if (trimmedName.isEmpty()) {
+                controller.reportSaveAsFinished(false, QStringLiteral("Enter a file name to export."), false, {});
+                return;
+            }
+            const QString ext = QLatin1Char('.') + format;
+            const QString fileName =
+                trimmedName.endsWith(ext, Qt::CaseInsensitive) ? trimmedName : (trimmedName + ext);
+            const QString dir = directory.trimmed().isEmpty() ? QDir::currentPath() : directory.trimmed();
+            const QString target = QDir::cleanPath(QFileInfo(QDir(dir).filePath(fileName)).absoluteFilePath());
+            if (QFileInfo::exists(target) && !controller.saveAsAllowOverwrite()) {
+                controller.reportSaveAsFinished(
+                    false,
+                    QStringLiteral("%1 already exists. Confirm to replace it.").arg(QFileInfo(target).fileName()),
+                    true,
+                    target);
+                return;
+            }
+            if (!controller.exportLocalFile(target)) {
+                const QString detail = controller.lastLocalSaveError();
+                controller.reportSaveAsFinished(
+                    false,
+                    detail.isEmpty() ? QStringLiteral("Failed to export %1").arg(target) : detail,
+                    false,
+                    target);
+                return;
+            }
+            qInfo("Exported hosted document to: %s", qPrintable(target));
+            controller.reportSaveAsFinished(true, {}, false, target);
         });
 }
 
@@ -533,12 +596,15 @@ int main(int argc, char **argv) {
 
         if (!hosted) {
             wireStandalonePreview(controller, session, previewState, activeLocalPath);
+        } else {
+            wireHostedSaveAs(controller);
         }
 
         QQmlApplicationEngine engine;
         engine.setInitialProperties(QVariantMap{
             {QStringLiteral("controller"), QVariant::fromValue(&controller)},
             {QStringLiteral("session"), QVariant::fromValue(&session)},
+            {QStringLiteral("hosted"), hosted},
         });
         engine.load(QUrl(QStringLiteral("qrc:/preview/PreviewWindow.qml")));
         if (engine.rootObjects().isEmpty()) {

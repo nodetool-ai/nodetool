@@ -69,6 +69,7 @@ struct AudioExecutor::Storage {
     std::vector<double> coefficient;
     std::vector<float> parameterFrames;
     std::vector<nt_dsp_event> events;
+    std::size_t maxUserEvents = 0;
     unsigned quantum = 128;
     std::uint64_t streamFrame = 0;
     std::size_t linked = 0;
@@ -176,6 +177,8 @@ void AudioExecutor::bindBufferSlot(std::size_t slotIndex, std::span<const float*
     auto& data = *storage_;
     if (slotIndex >= data.bufferSlotIds.size()) { return; }
     data.slotStreams[slotIndex] = nullptr;
+    auto& scratch = data.slotStreamScratch[slotIndex];
+    std::fill(scratch.begin(), scratch.end(), 0.0f);
     for (auto& node : data.nodes) {
         if (node.bufferSlotIndex != static_cast<int>(slotIndex)) { continue; }
         node.sample = {};
@@ -194,11 +197,13 @@ void AudioExecutor::bindBufferSlot(std::size_t slotIndex, std::span<const float*
 void AudioExecutor::bindStreamSlot(std::size_t slotIndex, AudioStreamRing* stream) noexcept {
     auto& data = *storage_;
     if (slotIndex >= data.bufferSlotIds.size()) { return; }
+    if (stream && stream->channels() != data.channels) { stream = nullptr; }
     data.slotStreams[slotIndex] = stream;
+    auto& scratch = data.slotStreamScratch[slotIndex];
+    std::fill(scratch.begin(), scratch.end(), 0.0f);
     for (auto& node : data.nodes) {
         if (node.bufferSlotIndex != static_cast<int>(slotIndex)) { continue; }
         if (stream) {
-            auto& scratch = data.slotStreamScratch[slotIndex];
             for (unsigned c = 0; c < data.channels; ++c) {
                 node.sample[c] = scratch.data() + static_cast<std::size_t>(c) * data.quantum;
             }
@@ -233,11 +238,12 @@ void AudioExecutor::reset() noexcept {
     }
     for (auto& buffer : data.buffers) { std::fill(buffer.pcm.begin(), buffer.pcm.end(), 0.0f); }
     for (auto& sink : data.sinks) { std::fill(sink.pcm.begin(), sink.pcm.end(), 0.0f); }
+    for (auto& scratch : data.slotStreamScratch) { std::fill(scratch.begin(), scratch.end(), 0.0f); }
 }
 AudioQuantumResult AudioExecutor::process(AudioParamSnapshot params, std::span<const AudioEvent> events) noexcept {
     auto& data = *storage_;
     AudioQuantumResult result{false, data.streamFrame};
-    if (data.streamFrame > std::numeric_limits<std::uint64_t>::max() - data.quantum || events.size() > data.events.size()) { return result; }
+    if (data.streamFrame > std::numeric_limits<std::uint64_t>::max() - data.quantum || events.size() > data.maxUserEvents) { return result; }
     if (params.valid) {
         if (params.values.size() != data.previous.size()) { return result; }
         for (float value : params.values) { if (!std::isfinite(value)) { return result; } }
@@ -272,14 +278,29 @@ AudioQuantumResult AudioExecutor::process(AudioParamSnapshot params, std::span<c
                 -static_cast<double>(std::numeric_limits<float>::max()), static_cast<double>(std::numeric_limits<float>::max())));
         }
     }
-    for (auto& node : data.nodes) { node.eventCount = 0; }
+    for (auto& node : data.nodes) {
+        const bool isStreamNode = node.bufferSlotIndex >= 0 &&
+            data.slotStreams[static_cast<std::size_t>(node.bufferSlotIndex)] != nullptr;
+        // Reserve one leading slot to rewind the per-quantum stream cursor via NT_DSP_SEEK
+        // without re-initializing persistent transport state (playing/stopped).
+        node.eventCount = isStreamNode ? 1u : 0u;
+    }
     for (const auto& event : events) {
         if (event.streamFrame >= end) { break; }
         ++data.nodes[event.node].eventCount; ++result.consumedEvents;
         if (event.streamFrame < data.streamFrame) { ++result.lateEvents; }
     }
     unsigned offset = 0;
-    for (auto& node : data.nodes) { node.eventStart = offset; offset += node.eventCount; node.eventCount = 0; }
+    for (auto& node : data.nodes) {
+        node.eventStart = offset;
+        offset += node.eventCount;
+        node.eventCount = 0;
+        const bool isStreamNode = node.bufferSlotIndex >= 0 &&
+            data.slotStreams[static_cast<std::size_t>(node.bufferSlotIndex)] != nullptr;
+        if (isStreamNode) {
+            data.events[node.eventStart + node.eventCount++] = {0u, NT_DSP_SEEK, 0.0};
+        }
+    }
     for (std::size_t i = 0; i < result.consumedEvents; ++i) {
         const auto& event = events[i]; auto& node = data.nodes[event.node];
         data.events[node.eventStart + node.eventCount++] = {
@@ -290,7 +311,13 @@ AudioQuantumResult AudioExecutor::process(AudioParamSnapshot params, std::span<c
     for (std::size_t slotIdx = 0; slotIdx < data.slotStreams.size(); ++slotIdx) {
         auto* ring = data.slotStreams[slotIdx];
         if (!ring) { continue; }
-        const auto got = ring->popPlanar(data.slotStreamScratch[slotIdx], data.quantum);
+        auto& scratch = data.slotStreamScratch[slotIdx];
+        if (ring->channels() != data.channels) {
+            std::fill(scratch.begin(), scratch.end(), 0.0f);
+            ++result.streamSlotUnderruns;
+            continue;
+        }
+        const auto got = ring->popPlanar(scratch, data.quantum);
         if (got < data.quantum) { ++result.streamSlotUnderruns; }
     }
     for (auto& node : data.nodes) {
@@ -307,7 +334,6 @@ AudioQuantumResult AudioExecutor::process(AudioParamSnapshot params, std::span<c
                 node.sample[c] = scratch.data() + static_cast<std::size_t>(c) * data.quantum;
             }
             node.sampleFrames = data.quantum;
-            node.kernel->init(node.state->data(), &node.config);
         }
         // Delayed kernels (BlockDelay, section 5.3) emit previously captured samples
         // during topological traversal so cycle partners read the delayed quantum first.
@@ -383,6 +409,7 @@ AudioExecutor::Prepared AudioExecutor::prepare(const Plan& plan, std::vector<Aud
             bytes += amount;
         };
         reserve(static_cast<std::size_t>(options.maxEvents) * sizeof(nt_dsp_event));
+        data->maxUserEvents = options.maxEvents;
         data->events.resize(options.maxEvents);
         std::unordered_map<std::string, std::size_t> sampleIndices;
         std::unordered_map<std::string, const Plan*> declaredSlots;
@@ -439,6 +466,7 @@ AudioExecutor::Prepared AudioExecutor::prepare(const Plan& plan, std::vector<Aud
         reserve(document["audio"]["nodes"].size() * sizeof(Node));
         data->nodes.reserve(document["audio"]["nodes"].size());
         std::unordered_map<std::string, std::size_t> bufferSlotIndices;
+        std::size_t samplePlayerNodes = 0;
         for (const auto& description : document["audio"]["nodes"]) {
             current = description["node"].get<std::string>();
             const auto name = description["kernel"].get<std::string>();
@@ -458,6 +486,8 @@ AudioExecutor::Prepared AudioExecutor::prepare(const Plan& plan, std::vector<Aud
             } else if (description.contains("delayFrames")) { return failure("delay", "Only delay and block-delay accept delayFrames"); }
             if (name == "sample-player") {
                 if (!description.contains("bufferSlot")) { return failure("buffer_slot", "Sample player requires bufferSlot"); }
+                ++samplePlayerNodes;
+                reserve(sizeof(nt_dsp_event));
                 const auto slotId = description["bufferSlot"].get<std::string>();
                 auto [idxIt, inserted] = bufferSlotIndices.emplace(slotId, data->bufferSlotIds.size());
                 if (inserted) {
@@ -510,6 +540,7 @@ AudioExecutor::Prepared AudioExecutor::prepare(const Plan& plan, std::vector<Aud
             node.begin.resize(node.params.size()); node.end.resize(node.params.size());
             data->nodes.push_back(std::move(node));
         }
+        data->events.resize(data->maxUserEvents + samplePlayerNodes);
         data->sinks.reserve(document["audio"]["sinks"].size());
         for (const auto& description : document["audio"]["sinks"]) {
             current = description["node"].get<std::string>();

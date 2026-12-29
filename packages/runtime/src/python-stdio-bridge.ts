@@ -106,6 +106,10 @@ function isProductionMode(): boolean {
 
 export class PythonStdioBridge extends PythonBridgeBase {
   private _process: ChildProcess | null = null;
+  /** Monotonic transport generation to ignore late events from superseded processes. */
+  private _transportGeneration = 0;
+  /** Detaches listeners from the currently active child process. */
+  private _detachCurrentProcess: (() => void) | null = null;
   /** Incremental length-prefixed frame decoder for stdout. */
   private _frameDecoder = new FrameDecoder({
     maxFrameSize: MAX_BRIDGE_FRAME_SIZE
@@ -199,12 +203,29 @@ export class PythonStdioBridge extends PythonBridgeBase {
           TRANSFORMERS_VERBOSITY: "error"
         }
       });
+      const gen = ++this._transportGeneration;
       this._process = proc;
+      const isCurrent = (): boolean =>
+        this._transportGeneration === gen && this._process === proc;
 
       let ready = false;
       let stderrOutput = "";
       let settled = false;
       const startupTimeoutMs = this._options.startupTimeoutMs ?? 20000;
+
+      const detachListeners = (): void => {
+        proc.stdout?.off("data", onStdoutData);
+        proc.stderr?.off("data", onStderrData);
+        proc.off("error", onProcError);
+        proc.off("exit", onProcExit);
+        proc.stdin?.off("error", onStdinError);
+        // Keep a harmless error sink on the dying process's stdin so any late
+        // EPIPE during shutdown never turns into an uncaught EventEmitter error.
+        if (proc.stdin && proc.stdin.listenerCount("error") === 0) {
+          proc.stdin.on("error", () => {});
+        }
+      };
+      this._detachCurrentProcess = detachListeners;
 
       const startupTimer = setTimeout(() => {
         settleError(
@@ -225,20 +246,19 @@ export class PythonStdioBridge extends PythonBridgeBase {
         // its stdout handler would keep appending to the SHARED frame decoder
         // (desyncing the next candidate's frame stream) and the heavy worker
         // (mid torch/CUDA import) would stay alive forever.
-        proc.stdout?.removeAllListeners();
-        proc.stderr?.removeAllListeners();
-        proc.stdin?.removeAllListeners();
-        proc.stdin?.on("error", () => {});
+        detachListeners();
         try {
           proc.kill();
         } catch {
           // already dead
         }
-        if (this._process === proc) {
+        if (isCurrent()) {
+          this._transportGeneration += 1;
           this._process = null;
+          this._detachCurrentProcess = null;
           this._connected = false;
+          this._frameDecoder.reset();
         }
-        this._frameDecoder.reset();
         reject(error);
       };
 
@@ -250,12 +270,14 @@ export class PythonStdioBridge extends PythonBridgeBase {
       };
 
       // Stdout is binary protocol data — accumulate and parse frames.
-      proc.stdout!.on("data", (chunk: Buffer) => {
+      const onStdoutData = (chunk: Buffer): void => {
+        if (!isCurrent()) return;
         this._drainFrames(chunk);
-      });
+      };
 
       // Stderr carries logs and the readiness signal.
-      proc.stderr!.on("data", (chunk: Buffer) => {
+      const onStderrData = (chunk: Buffer): void => {
+        if (!isCurrent()) return;
         const text = chunk.toString();
         stderrOutput += text;
         this._rememberStderr(text);
@@ -266,18 +288,20 @@ export class PythonStdioBridge extends PythonBridgeBase {
           this._connected = true;
           settleSuccess();
         }
-      });
+      };
 
-      proc.on("error", (err) => {
+      const onProcError = (err: Error): void => {
+        if (!isCurrent()) return;
         if (!ready) settleError(err);
-      });
+      };
 
       // stdin is a separate stream (EventEmitter) from the ChildProcess, so
       // proc.on("error") does NOT cover write failures. Without this listener a
       // broken-pipe write (EPIPE/ECONNRESET while the worker is exiting) emits
       // an unhandled 'error' that crashes the whole Node backend. Fail the
       // in-flight requests instead.
-      proc.stdin!.on("error", (err) => {
+      const onStdinError = (err: Error): void => {
+        if (!isCurrent()) return;
         this._connected = false;
         if (!ready) {
           settleError(err);
@@ -286,10 +310,13 @@ export class PythonStdioBridge extends PythonBridgeBase {
             new Error(`Python worker stdin error: ${err.message}`)
           );
         }
-      });
+      };
 
-      proc.on("exit", (code) => {
+      const onProcExit = (code: number | null): void => {
+        if (!isCurrent()) return;
         this._connected = false;
+        this._process = null;
+        this._detachCurrentProcess = null;
 
         if (!ready) {
           const detail = stderrOutput.trim();
@@ -328,7 +355,13 @@ export class PythonStdioBridge extends PythonBridgeBase {
           req.reject(exitErr);
         }
         this._pendingStream.clear();
-      });
+      };
+
+      proc.stdout!.on("data", onStdoutData);
+      proc.stderr!.on("data", onStderrData);
+      proc.on("error", onProcError);
+      proc.stdin!.on("error", onStdinError);
+      proc.on("exit", onProcExit);
     });
   }
 
@@ -402,6 +435,12 @@ export class PythonStdioBridge extends PythonBridgeBase {
   // ── Shutdown ───────────────────────────────────────────────────────
 
   override close(): void {
+    // Advance transport generation and detach old process listeners first so
+    // asynchronous exit/stdin events from the terminating worker can never
+    // invalidate a subsequent connection attempt.
+    this._transportGeneration += 1;
+    this._detachCurrentProcess?.();
+    this._detachCurrentProcess = null;
     if (this._pending.size > 0 || this._pendingStream.size > 0) {
       this._rejectAllPending(new Error("Python bridge closed"));
     }

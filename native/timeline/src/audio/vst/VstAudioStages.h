@@ -19,7 +19,9 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 
@@ -107,6 +109,80 @@ struct LiveBlockMidi {
     std::size_t count = 0;  // events written to `out`
     int noteOns = 0;
     int noteOffs = 0;
+    bool overflow = false;  // true if events in [blockStartMs, blockEndMs) exceeded `out.size()`
+};
+
+// Tracks VST effect tail decay and idle suspension on the audio thread.
+// Extends silent-input processing while wet output stays audible (up to a bounded
+// ceiling for indefinite tails) and signals clock invalidation on suspension so
+// resuming on a later clip resets stale plug-in state.
+struct VstEffectTailState {
+    static constexpr double kMinTailSeconds = 2.0;
+    static constexpr double kQuietConfirmSeconds = 0.5;
+    static constexpr double kMaxTailSeconds = 30.0;
+    static constexpr float kAudibleThreshold = 1e-6f;
+
+    int remainingFrames = 0;
+    int totalSilentFrames = 0;
+    bool suspended = false;
+
+    void reset() noexcept {
+        remainingFrames = 0;
+        totalSilentFrames = 0;
+        suspended = false;
+    }
+
+    void onActiveInput(double sampleRate, int latencySamples, int blockFrames) noexcept {
+        const double sr = (std::isfinite(sampleRate) && sampleRate > 0.0) ? sampleRate : 48000.0;
+        suspended = false;
+        totalSilentFrames = 0;
+        remainingFrames = std::max(static_cast<int>(sr * kMinTailSeconds),
+                                   std::max(0, latencySamples) + blockFrames);
+    }
+
+    // Returns true when processing should be skipped (idle/suspended). When
+    // suspended, callers must keep VST and dry clocks invalidated so resuming
+    // resets the plug-in cleanly.
+    [[nodiscard]] bool shouldSuspend(bool hasInput, bool discontinuous) noexcept {
+        if (hasInput) {
+            suspended = false;
+            return false;
+        }
+        if (suspended) {
+            return true;
+        }
+        if (remainingFrames <= 0 && !discontinuous) {
+            suspended = true;
+            return true;
+        }
+        return false;
+    }
+
+    void onSilentBlockOutput(std::span<const float> wetStereo, int frames,
+                             double sampleRate, int latencySamples, int blockFrames) noexcept {
+        const double sr = (std::isfinite(sampleRate) && sampleRate > 0.0) ? sampleRate : 48000.0;
+        const int maxTailFrames = std::max(static_cast<int>(sr * kMaxTailSeconds),
+                                           std::max(0, latencySamples) + blockFrames);
+        const int quietConfirmFrames = std::max(static_cast<int>(sr * kQuietConfirmSeconds),
+                                                std::max(0, latencySamples) + blockFrames);
+        float peak = 0.0f;
+        for (float s : wetStereo) {
+            if (std::isfinite(s)) {
+                peak = std::max(peak, std::abs(s));
+            }
+        }
+        totalSilentFrames = std::min(maxTailFrames, totalSilentFrames + std::max(0, frames));
+        if (peak > kAudibleThreshold && totalSilentFrames < maxTailFrames) {
+            remainingFrames = std::max(remainingFrames,
+                                       std::min(quietConfirmFrames, maxTailFrames - totalSilentFrames));
+        } else {
+            remainingFrames = std::max(0, remainingFrames - std::max(0, frames));
+        }
+    }
+
+    [[nodiscard]] bool hasPendingOutput() const noexcept {
+        return !suspended && remainingFrames > 0;
+    }
 };
 
 // Collects the stream events of one live block into `out`. `cursor` is the index of the

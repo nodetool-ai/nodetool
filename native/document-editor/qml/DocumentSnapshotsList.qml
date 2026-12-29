@@ -163,6 +163,7 @@ Ui.Surface {
                             Ui.ToolbarIconButton {
                                 objectName: "snapshotRestoreButton_" + snapshotCard.version
                                 iconName: "restartAlt"
+                                enabled: !root.controller.restoring
                                 accessibleName: qsTr("Restore snapshot")
                                 onClicked: {
                                     root.pendingVersion = snapshotCard.version
@@ -265,6 +266,7 @@ Ui.Surface {
                     objectName: "snapshotRestoreConfirm"
                     variant: Ui.EditorButton.Primary
                     text: qsTr("Restore")
+                    enabled: !root.controller.restoring
                     onClicked: {
                         if (root.pendingVersion >= 0) {
                             root.controller.requestRestoreSnapshot(root.pendingVersion)

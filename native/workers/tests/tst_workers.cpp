@@ -277,6 +277,197 @@ private slots:
         QCOMPARE(empty->property("title").toString(), QString("No server connected"));
         QVERIFY(!named(view.rootObject(), "workers-start")->isEnabled());
     }
+
+    // ASTRA-NAT-RT-10: A worker that becomes healthy while another lifecycle op (reconcile/detach)
+    // holds busy_ must auto-attach once that operation clears busy_.
+    void workerHealthyDuringLifecycleOpAutoAttachesAfterwards() {
+        // Case A: worker becomes healthy during reconcile().
+        {
+            WorkerFleet::Reply pendingHealth;
+            WorkerFleet::Reply pendingReconcile;
+            QStringList attachedIds;
+            QJsonArray listed{instance("w1", "running")};
+
+            WorkerFleet fleet;
+            fleet.setTransport([&](const QString &procedure, const QJsonObject &input, bool, WorkerFleet::Reply reply) {
+                if (procedure == "worker.provision") {
+                    reply(instance("w1", "provisioning"), {});
+                } else if (procedure == "worker.instances.list") {
+                    reply(listed, {});
+                } else if (procedure == "worker.health") {
+                    pendingHealth = std::move(reply);
+                } else if (procedure == "worker.reconcile") {
+                    pendingReconcile = std::move(reply);
+                } else if (procedure == "worker.attach") {
+                    attachedIds << input["id"].toString();
+                    listed = QJsonArray{instance("w1", "attached")};
+                    reply(QJsonObject{{"wsUrl", "ws://pod"}}, {});
+                } else {
+                    reply(QJsonObject{}, {});
+                }
+            });
+
+            fleet.provision("RunPod A40");
+            QVERIFY(pendingHealth);
+            fleet.reconcile();
+            QVERIFY(fleet.busy());
+            QVERIFY(pendingReconcile);
+
+            // Health returns healthy while reconcile() holds busy_.
+            pendingHealth(QJsonObject{{"healthy", true}}, {});
+            QVERIFY(attachedIds.isEmpty());
+
+            // Completing reconcile() clears busy_ and triggers auto-attach of w1.
+            pendingReconcile(QJsonObject{{"orphans", QJsonArray{}}, {"liveCount", 1}, {"estimatedCostUsd", 0.5}}, {});
+            QCOMPARE(attachedIds, QStringList{"w1"});
+        }
+
+        // Case B: worker becomes healthy during detach() while another worker was attached.
+        {
+            WorkerFleet::Reply pendingHealth;
+            WorkerFleet::Reply pendingDetach;
+            QStringList attachedIds;
+            QJsonArray listed{instance("w0", "attached"), instance("w1", "running")};
+
+            WorkerFleet fleet;
+            fleet.setTransport([&](const QString &procedure, const QJsonObject &input, bool, WorkerFleet::Reply reply) {
+                if (procedure == "worker.provision") {
+                    reply(instance("w1", "provisioning"), {});
+                } else if (procedure == "worker.instances.list") {
+                    reply(listed, {});
+                } else if (procedure == "worker.health") {
+                    pendingHealth = std::move(reply);
+                } else if (procedure == "worker.detach") {
+                    pendingDetach = std::move(reply);
+                } else if (procedure == "worker.attach") {
+                    attachedIds << input["id"].toString();
+                    listed = QJsonArray{instance("w0", "running"), instance("w1", "attached")};
+                    reply(QJsonObject{{"wsUrl", "ws://pod"}}, {});
+                } else {
+                    reply(QJsonObject{}, {});
+                }
+            });
+
+            fleet.provision("RunPod A40");
+            QVERIFY(pendingHealth);
+            fleet.detach();
+            QVERIFY(fleet.busy());
+            QVERIFY(pendingDetach);
+
+            // Health returns healthy while detach() holds busy_.
+            pendingHealth(QJsonObject{{"healthy", true}}, {});
+            QVERIFY(attachedIds.isEmpty());
+
+            // Detach completes and server now reports w0 as running (not attached); w1 auto-attaches.
+            listed = QJsonArray{instance("w0", "running"), instance("w1", "running")};
+            pendingDetach(QJsonObject{}, {});
+            QCOMPARE(attachedIds, QStringList{"w1"});
+        }
+    }
+
+    // ASTRA-R2-NAT-7: A successful manual or automatic attach must not immediately trigger a
+    // second auto-attach using stale pre-refresh instances_ state.
+    void successfulAttachDoesNotTriggerCompetingAutoAttach() {
+        WorkerFleet::Reply pendingAttach;
+        WorkerFleet::Reply pendingPostAttachList;
+        WorkerFleet::Reply w1Health;
+        QStringList attachedIds;
+        QJsonArray listed{instance("w1", "running"), instance("w2", "running")};
+        bool deferList = false;
+
+        WorkerFleet fleet;
+        fleet.setTransport([&](const QString &procedure, const QJsonObject &input, bool, WorkerFleet::Reply reply) {
+            if (procedure == "worker.provision") {
+                reply(instance("w1", "provisioning"), {});
+            } else if (procedure == "worker.instances.list") {
+                if (deferList) {
+                    pendingPostAttachList = std::move(reply);
+                } else {
+                    reply(listed, {});
+                }
+            } else if (procedure == "worker.health") {
+                if (input["id"].toString() == "w1") {
+                    w1Health = std::move(reply);
+                } else {
+                    reply(QJsonObject{{"healthy", true}}, {});
+                }
+            } else if (procedure == "worker.attach") {
+                attachedIds << input["id"].toString();
+                pendingAttach = std::move(reply);
+            } else {
+                reply(QJsonObject{}, {});
+            }
+        });
+
+        // Provision w1 (pending auto-attach); w1's health probe stays in flight.
+        fleet.provision("RunPod A40");
+        QVERIFY(w1Health);
+
+        // User manually attaches w2 while w1 is still pending auto-attach.
+        deferList = true;
+        fleet.attach("w2");
+        QCOMPARE(attachedIds, QStringList{"w2"});
+        QVERIFY(pendingAttach);
+
+        // w1 becomes healthy while w2's attach is in flight.
+        w1Health(QJsonObject{{"healthy", true}}, {});
+        QCOMPARE(attachedIds, QStringList{"w2"});
+
+        // w2's attach succeeds; post-attach instances.list has NOT replied yet.
+        // Cached state must prevent auto-attaching w1 over w2.
+        pendingAttach(QJsonObject{{"wsUrl", "ws://w2"}}, {});
+        QVERIFY(!fleet.busy());
+        QCOMPARE(attachedIds, QStringList{"w2"});
+        QVERIFY(pendingPostAttachList);
+
+        // Authoritative list confirms w2 is attached; still no competing attach of w1.
+        pendingPostAttachList(QJsonArray{instance("w1", "running"), instance("w2", "attached")}, {});
+        QCOMPARE(attachedIds, QStringList{"w2"});
+    }
+
+    // ASTRA-R2-NAT-8: An older in-flight instances.list response arriving after provisioning
+    // must not prune the newly provisioned worker's auto-attach intent, and superseded
+    // out-of-order responses must be discarded.
+    void staleInstanceListDoesNotCancelNewAutoAttach() {
+        QList<WorkerFleet::Reply> pendingLists;
+        QHash<QString, WorkerFleet::Reply> pendingHealth;
+        QStringList attachedIds;
+
+        WorkerFleet fleet;
+        fleet.setTransport([&](const QString &procedure, const QJsonObject &input, bool, WorkerFleet::Reply reply) {
+            if (procedure == "worker.instances.list") {
+                pendingLists.append(std::move(reply));
+            } else if (procedure == "worker.provision") {
+                reply(instance("wNew", "provisioning"), {});
+            } else if (procedure == "worker.health") {
+                pendingHealth.insert(input["id"].toString(), std::move(reply));
+            } else if (procedure == "worker.attach") {
+                attachedIds << input["id"].toString();
+                reply(QJsonObject{{"wsUrl", "ws://wNew"}}, {});
+            } else {
+                reply(QJsonObject{}, {});
+            }
+        });
+
+        // Start a periodic refresh BEFORE provisioning finishes.
+        fleet.refresh();
+        QCOMPARE(pendingLists.size(), 1);
+        auto olderListReply = pendingLists.takeFirst();
+
+        // Provision succeeds and triggers a newer instances.list request.
+        fleet.provision("RunPod A40");
+        QCOMPARE(pendingLists.size(), 1);
+        auto newerListReply = pendingLists.takeFirst();
+
+        // Older snapshot returns first without wNew: must NOT cancel wNew's auto-attach intent.
+        olderListReply(QJsonArray{instance("wOld", "stopped")}, {});
+
+        // Newer snapshot discovers wNew running; health returns healthy -> wNew auto-attaches!
+        newerListReply(QJsonArray{instance("wOld", "stopped"), instance("wNew", "running")}, {});
+        QVERIFY(pendingHealth.contains("wNew"));
+        pendingHealth.take("wNew")(QJsonObject{{"healthy", true}}, {});
+        QCOMPARE(attachedIds, QStringList{"wNew"});
+    }
 };
 
 QTEST_MAIN(WorkersTest)

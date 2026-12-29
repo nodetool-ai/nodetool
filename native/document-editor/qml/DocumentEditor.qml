@@ -32,6 +32,18 @@ Rectangle {
         saveAsDialog.openWithDefaults()
     }
 
+    function commitActiveEdits(): void {
+        const focused = Window.activeFocusItem
+        if (focused && typeof focused.finishEdit === "function") {
+            focused.finishEdit()
+        } else if (focused) {
+            focused.focus = false
+        }
+        if (root.controller.viewMode === "markdown" && markdownSourceEditor.draftText !== root.controller.sourceMarkdown) {
+            markdownSourceEditor.commit()
+        }
+    }
+
     function openEmbedDialog(): void {
         embedDialog.openPicker()
     }
@@ -41,7 +53,7 @@ Rectangle {
     }
 
     function applyBlockHeadingShortcut(level: int): void {
-        if (root.controller.viewMode !== "formatted") {
+        if (root.controller.restoring || root.controller.viewMode !== "formatted") {
             return
         }
         const row = root.controller.activeBlockRow >= 0
@@ -58,7 +70,7 @@ Rectangle {
     }
 
     function applyBlockListShortcut(listType: string): void {
-        if (root.controller.viewMode !== "formatted") {
+        if (root.controller.restoring || root.controller.viewMode !== "formatted") {
             return
         }
         const row = root.controller.activeBlockRow >= 0
@@ -85,37 +97,37 @@ Rectangle {
     Shortcut {
         sequences: [StandardKey.Undo]
         context: Qt.WidgetWithChildrenShortcut
-        onActivated: if (root.controller.canUndo) root.controller.undo()
+        onActivated: if (!root.controller.restoring && root.controller.canUndo) root.controller.undo()
     }
     Shortcut {
         sequences: [StandardKey.Redo]
         context: Qt.WidgetWithChildrenShortcut
-        onActivated: if (root.controller.canRedo) root.controller.redo()
+        onActivated: if (!root.controller.restoring && root.controller.canRedo) root.controller.redo()
     }
     Shortcut {
         sequence: "Ctrl+B"
         context: Qt.WidgetWithChildrenShortcut
-        onActivated: if (blockCanvas.activeHelper) blockCanvas.activeHelper.toggleBold()
+        onActivated: if (!root.controller.restoring && blockCanvas.activeHelper) blockCanvas.activeHelper.toggleBold()
     }
     Shortcut {
         sequence: "Ctrl+I"
         context: Qt.WidgetWithChildrenShortcut
-        onActivated: if (blockCanvas.activeHelper) blockCanvas.activeHelper.toggleItalic()
+        onActivated: if (!root.controller.restoring && blockCanvas.activeHelper) blockCanvas.activeHelper.toggleItalic()
     }
     Shortcut {
         sequence: "Ctrl+Shift+X"
         context: Qt.WidgetWithChildrenShortcut
-        onActivated: if (blockCanvas.activeHelper) blockCanvas.activeHelper.toggleStrikethrough()
+        onActivated: if (!root.controller.restoring && blockCanvas.activeHelper) blockCanvas.activeHelper.toggleStrikethrough()
     }
     Shortcut {
         sequence: "Ctrl+E"
         context: Qt.WidgetWithChildrenShortcut
-        onActivated: if (blockCanvas.activeHelper) blockCanvas.activeHelper.toggleInlineCode()
+        onActivated: if (!root.controller.restoring && blockCanvas.activeHelper) blockCanvas.activeHelper.toggleInlineCode()
     }
     Shortcut {
         sequence: "Ctrl+K"
         context: Qt.WidgetWithChildrenShortcut
-        onActivated: if (blockCanvas.activeHelper) linkPopover.openForHelper(blockCanvas.activeHelper, toolbar)
+        onActivated: if (!root.controller.restoring && blockCanvas.activeHelper) linkPopover.openForHelper(blockCanvas.activeHelper, toolbar)
     }
     Shortcut {
         sequence: "Ctrl+Alt+0"
@@ -179,14 +191,15 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.minimumWidth: Ui.Metrics.touch * 3
                     controller: root.controller
+                    readOnly: root.controller.restoring
                 }
 
                 Ui.Chip {
                     objectName: "documentStatusChip"
-                    visible: root.controller.saving || root.controller.dirty
+                    visible: root.controller.restoring || root.controller.saving || root.controller.dirty
                     variant: Ui.Chip.Tone
-                    tone: root.controller.saving ? Ui.Text.Info : Ui.Text.Secondary
-                    text: root.controller.saving ? qsTr("Saving") : qsTr("Edited")
+                    tone: (root.controller.restoring || root.controller.saving) ? Ui.Text.Info : Ui.Text.Secondary
+                    text: root.controller.restoring ? qsTr("Restoring") : (root.controller.saving ? qsTr("Saving") : qsTr("Edited"))
                 }
 
                 Ui.SegmentedControl {
@@ -261,6 +274,7 @@ Rectangle {
         DocumentToolbar {
             id: toolbar
             visible: root.controller.viewMode === "formatted"
+            enabled: !root.controller.restoring
             Layout.fillWidth: true
             controller: root.controller
             activeHelper: blockCanvas.activeHelper
@@ -357,6 +371,7 @@ Rectangle {
                                 objectName: "conflictAcceptIncoming_" + conflictRow.index
                                 density: Ui.EditorButton.Compact
                                 variant: Ui.EditorButton.Primary
+                                enabled: !root.controller.restoring
                                 text: qsTr("Accept Incoming")
                                 onClicked: root.controller.acceptConflictIncoming(conflictRow.blockId)
                             }
@@ -365,6 +380,7 @@ Rectangle {
                                 objectName: "conflictKeepDraft_" + conflictRow.index
                                 density: Ui.EditorButton.Compact
                                 variant: Ui.EditorButton.Default
+                                enabled: !root.controller.restoring
                                 text: qsTr("Keep Draft")
                                 onClicked: root.controller.keepConflictDraft(conflictRow.blockId)
                             }
@@ -407,7 +423,7 @@ Rectangle {
                     visible: root.controller.viewMode === "formatted"
                     controller: root.controller
                     blocksModel: root.controller.blocks
-                    readOnly: false
+                    readOnly: root.controller.restoring
                     zoom: root.controller.zoom
                     paperTheme: root.controller.paperTheme
                     mediaPlayer: root.mediaPlayer
@@ -424,14 +440,15 @@ Rectangle {
                     anchors.fill: parent
                     anchors.margins: Ui.Metrics.md
                     visible: root.controller.viewMode === "markdown"
+                    readOnly: root.controller.restoring
                     language: "markdown"
                     value: root.controller.sourceMarkdown
                     accessibleName: qsTr("Markdown source editor")
                     onValuePreviewed: v => root.controller.setSourceMarkdown(v)
                     onValueCommitted: v => root.controller.setSourceMarkdown(v)
                     externalHistory: true
-                    onUndoRequested: if (root.controller.canUndo) root.controller.undo()
-                    onRedoRequested: if (root.controller.canRedo) root.controller.redo()
+                    onUndoRequested: if (!root.controller.restoring && root.controller.canUndo) root.controller.undo()
+                    onRedoRequested: if (!root.controller.restoring && root.controller.canRedo) root.controller.redo()
                 }
             }
 

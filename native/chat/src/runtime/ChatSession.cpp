@@ -167,7 +167,11 @@ void ChatSession::setDraft(const QString &text) {
   if (m_selected.isEmpty()) {
     return;
   }
-  state(m_selected).draft = text.left(64 * 1024);
+  auto &s = state(m_selected);
+  if (s.draft != text) {
+    s.draft = text;
+    ++s.draftGeneration;
+  }
   emit stateChanged();
 }
 QString ChatSession::turnStatus() const {
@@ -518,8 +522,10 @@ void ChatSession::retry() {
     if (m_selected.isEmpty() || turnStatus() != "error") {
         return;
     }
-    state(m_selected).draft = state(m_selected).lastPrompt;
-    state(m_selected).attachments = state(m_selected).lastAttachments;
+    auto &s = state(m_selected);
+    s.draft = s.lastPrompt;
+    ++s.draftGeneration;
+    s.attachments = s.lastAttachments;
     send();
 }
 void ChatSession::createThread(const QString &draft) {
@@ -546,7 +552,9 @@ void ChatSession::createThread(const QString &draft) {
             m_permissionModes[id] = m_lastPermissionMode;
             savePreferenceEntry("permissionModes", id, m_lastPermissionMode);
             upsertThread(result.toObject());
-            state(id).draft = draft;
+            auto &created = state(id);
+            created.draft = draft;
+            ++created.draftGeneration;
             if (workflow == m_workflow) {
                 selectThread(id);
             }
@@ -740,6 +748,8 @@ bool ChatSession::modelReady(bool media) {
 }
 void ChatSession::setBeforeSendHook(
     std::function<void(std::function<void(bool ok)>)> hook) {
+  m_beforeSendPending = false;
+  ++m_beforeSendToken;
   m_beforeSendHook = std::move(hook);
 }
 void ChatSession::send() {
@@ -774,6 +784,13 @@ void ChatSession::send() {
     fail("Connect before sending. Your draft has been kept.");
     return;
   }
+  const std::size_t draftUtf8Bytes = static_cast<std::size_t>(s.draft.toUtf8().size());
+  if (draftUtf8Bytes > m_maxMessageBytes) {
+    fail(QStringLiteral("Message is too large to send (%1 bytes exceeds the %2-byte limit). Your draft has been kept.")
+             .arg(draftUtf8Bytes)
+             .arg(m_maxMessageBytes));
+    return;
+  }
   // MediaChatComposer.tsx submitPrompt sends a text part only for a non-blank prompt.
   QJsonArray content;
     if (!s.draft.trimmed().isEmpty()) {
@@ -792,10 +809,14 @@ void ChatSession::send() {
         content.append(composer::assetContent(item["assetId"].toString(), item["name"].toString(), contentType));
   }
   const auto threadId = m_selected;
+  if (!prepareMessageEnvelope(content, threadId)) {
+    return;
+  }
   const auto draft = s.draft;
+  const auto draftGeneration = s.draftGeneration;
   const auto attachments = s.attachments;
   if (!m_beforeSendHook) {
-    finishSend(threadId, content, draft, attachments);
+    finishSend(threadId, content, draft, draftGeneration, attachments);
     return;
   }
   const auto token = ++m_beforeSendToken;
@@ -803,7 +824,7 @@ void ChatSession::send() {
   m_beforeSendPending = true;
   QPointer<ChatSession> self(this);
   auto hook = m_beforeSendHook;
-  hook([self, token, threadId, clientEpoch, content, draft, attachments](bool ok) {
+  hook([self, token, threadId, clientEpoch, content, draft, draftGeneration, attachments](bool ok) {
     if (!self || !self->m_beforeSendPending || self->m_beforeSendToken != token) {
       return;
     }
@@ -811,11 +832,12 @@ void ChatSession::send() {
     if (!ok || self->m_client.epoch() != clientEpoch) {
       return;
     }
-    self->finishSend(threadId, content, draft, attachments);
+    self->finishSend(threadId, content, draft, draftGeneration, attachments);
   });
 }
 void ChatSession::finishSend(const QString &threadId, const QJsonArray &content,
-                             const QString &draft, const QVariantList &attachments) {
+                             const QString &draft, quint64 draftGeneration,
+                             const QVariantList &attachments) {
   if (m_selected != threadId || !m_client.ready()) {
     return;
   }
@@ -829,8 +851,28 @@ void ChatSession::finishSend(const QString &threadId, const QJsonArray &content,
   }
   s.lastPrompt = draft;
   s.lastAttachments = attachments;
-  s.draft.clear();
-  s.attachments.clear();
+  if (s.draftGeneration == draftGeneration) {
+    s.draft.clear();
+    ++s.draftGeneration;
+  }
+  if (!attachments.isEmpty() && !s.attachments.isEmpty()) {
+    QSet<QString> submittedIds;
+    for (const auto &entry : attachments) {
+      const auto id = entry.toMap().value(QStringLiteral("id")).toString();
+      if (!id.isEmpty()) {
+        submittedIds.insert(id);
+      }
+    }
+    QVariantList remaining;
+    remaining.reserve(s.attachments.size());
+    for (const auto &entry : s.attachments) {
+      const auto id = entry.toMap().value(QStringLiteral("id")).toString();
+      if (!id.isEmpty() ? !submittedIds.contains(id) : !attachments.contains(entry)) {
+        remaining.append(entry);
+      }
+    }
+    s.attachments = std::move(remaining);
+  }
   emit stateChanged();
 }
 namespace {
@@ -909,9 +951,9 @@ QJsonObject buildUiContext(const QVariantMap &hostContext) {
   return ui;
 }
 } // namespace
-bool ChatSession::dispatch(const QJsonArray &content, const QString &threadId) {
+std::optional<ChatSession::PreparedEnvelope> ChatSession::prepareMessageEnvelope(
+    const QJsonArray &content, const QString &threadId) {
   const bool media = composer::isMediaMode(m_mediaMode);
-  auto &s = state(threadId);
   const auto id = QUuid::createUuid().toString(QUuid::Id128);
   QJsonObject message{
       {"id", id},
@@ -925,21 +967,21 @@ bool ChatSession::dispatch(const QJsonArray &content, const QString &threadId) {
       {"project_id",
        m_threads.get(threadId)["project_id"].toString("default")},
       {"permission_mode", permissionModeFor(threadId)}};
-    // CanvasMediaComposer.tsx and GlobalChatStore.ts trySendMessage: a media turn
-    // runs on the mode's model and carries no reasoning level.
-    const auto provider = media ? m_mediaCatalog.selectedProvider() : m_provider;
-    const auto model = media ? m_mediaCatalog.selectedModelId() : m_model;
+  // CanvasMediaComposer.tsx and GlobalChatStore.ts trySendMessage: a media turn
+  // runs on the mode's model and carries no reasoning level.
+  const auto provider = media ? m_mediaCatalog.selectedProvider() : m_provider;
+  const auto model = media ? m_mediaCatalog.selectedModelId() : m_model;
   if (!provider.isEmpty()) {
     message["provider"] = provider;
   }
   if (!model.isEmpty()) {
     message["model"] = model;
   }
-    if (media) {
-        message["media_generation"] = composer::mediaRequest(m_mediaMode, mediaSettings(), provider, model);
-    } else if (!m_reasoningEffort.isEmpty()) {
-        message["reasoning_effort"] = m_reasoningEffort;
-    }
+  if (media) {
+    message["media_generation"] = composer::mediaRequest(m_mediaMode, mediaSettings(), provider, model);
+  } else if (!m_reasoningEffort.isEmpty()) {
+    message["reasoning_effort"] = m_reasoningEffort;
+  }
   if (!m_hostContext.isEmpty()) {
     const auto workflowId = m_hostContext.value("workflow_id").toString();
     message["workflow_id"] = workflowId.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(workflowId);
@@ -952,10 +994,27 @@ bool ChatSession::dispatch(const QJsonArray &content, const QString &threadId) {
       message["system_prompt"] = prompt;
     }
   }
-  if (!m_client.send({{"command", "chat_message"}, {"data", message}})) {
+  const QJsonObject envelope{{"command", "chat_message"}, {"data", message}};
+  const std::size_t frameBytes =
+      static_cast<std::size_t>(QJsonDocument(envelope).toJson(QJsonDocument::Compact).size());
+  if (frameBytes > m_maxMessageBytes) {
+    fail(QStringLiteral("Message is too large to send (%1 bytes exceeds the %2-byte limit). Your draft has been kept.")
+             .arg(frameBytes)
+             .arg(m_maxMessageBytes));
+    return std::nullopt;
+  }
+  return PreparedEnvelope{envelope, message};
+}
+bool ChatSession::dispatch(const QJsonArray &content, const QString &threadId) {
+  auto prepared = prepareMessageEnvelope(content, threadId);
+  if (!prepared) {
     return false;
   }
-  s.messages->upsert(message);
+  if (!m_client.send(prepared->envelope)) {
+    return false;
+  }
+  auto &s = state(threadId);
+  s.messages->upsert(prepared->message);
   s.status = "loading";
   m_error.clear();
   s.error.clear();
@@ -964,15 +1023,15 @@ bool ChatSession::dispatch(const QJsonArray &content, const QString &threadId) {
   emit promptSent(threadId);
   return true;
 }
-void ChatSession::resendFrom(const QString &messageId, const QString &text) {
+bool ChatSession::resendFrom(const QString &messageId, const QString &text) {
   if (m_selected.isEmpty() || messageId.isEmpty()) {
-    return;
+    return false;
   }
   const auto threadId = m_selected;
   auto &s = state(threadId);
   if (s.reconciling || s.status == "loading" || s.status == "streaming" ||
       s.status == "stopping") {
-    return;
+    return false;
   }
   QJsonObject prompt;
   for (const auto &value : s.messages->snapshot()) {
@@ -983,46 +1042,60 @@ void ChatSession::resendFrom(const QString &messageId, const QString &text) {
     }
   }
   if (prompt["role"] != "user") {
-    return;
+    return false;
   }
   // ChatView.tsx handleResendFrom: an edit replaces the text and keeps the
   // attachments; Retry sends the blocks as they were.
   QJsonArray content;
+  QString replacementText;
   if (prompt["content"].isString()) {
-    content.append(QJsonObject{{"type", "text"}, {"text", text.isNull() ? prompt["content"].toString() : text}});
+    replacementText = text.isNull() ? prompt["content"].toString() : text;
+    content.append(QJsonObject{{"type", "text"}, {"text", replacementText}});
   } else {
     if (!text.isNull()) {
+      replacementText = text;
       content.append(QJsonObject{{"type", "text"}, {"text", text}});
     }
     for (const auto &block : prompt["content"].toArray()) {
       if (!text.isNull() && block.toObject()["type"] == "text") {
         continue;
       }
+      if (replacementText.isEmpty() && block.toObject()["type"] == "text") {
+        replacementText = block.toObject()["text"].toString();
+      }
       content.append(block);
     }
   }
   if (content.isEmpty() || !modelReady(composer::isMediaMode(m_mediaMode))) {
-    return;
+    return false;
   }
   if (!m_client.ready()) {
     fail("Connect before sending.");
-    return;
+    return false;
+  }
+  // Validate the full serialized envelope BEFORE calling messages.rewind so an
+  // oversized edit cannot delete conversation turns on the server or locally.
+  if (!prepareMessageEnvelope(content, threadId)) {
+    return false;
   }
   s.status = "loading";
   m_threads.setStatus(threadId, s.status);
   emit stateChanged();
+  QPointer<ChatSession> self(this);
   m_client.call(
       "messages.rewind", {{"thread_id", threadId}, {"message_id", messageId}}, true,
-      // native-rules #12: async callback captures raw this, not a QPointer
-      [this, threadId, content](QJsonValue result, QString error) {
-        auto &thread = state(threadId);
+      [self, threadId, content, replacementText](QJsonValue result, QString error) {
+        if (!self) {
+          return;
+        }
+        auto &thread = self->state(threadId);
         thread.status = "idle";
-        m_threads.setStatus(threadId, thread.status);
+        self->m_threads.setStatus(threadId, thread.status);
         if (!error.isEmpty()) {
-          fail("Could not rewind the conversation: " + error);
+          self->fail("Could not rewind the conversation: " + error);
           // GlobalChatStore.ts rewindThread: the message may sit in an earlier
           // version another client switched to, so show the live history.
-          loadHistory(threadId, false);
+          self->loadHistory(threadId, false);
           return;
         }
         // The rewound turns leave the view; the server keeps them as a version.
@@ -1037,11 +1110,24 @@ void ChatSession::resendFrom(const QString &messageId, const QString &text) {
             kept.append(value);
           }
         }
-        importHistory(threadId, kept);
+        self->importHistory(threadId, kept);
         // The rewind already took the turns out, so the prompt goes to its own
         // thread even when the user has opened another one meanwhile.
-        dispatch(content, threadId);
+        if (!self->dispatch(content, threadId)) {
+          // Retain the replacement text in the thread draft if dispatch fails
+          // after rewind (e.g. context grew past limit or socket dropped).
+          if (!replacementText.isEmpty()) {
+            thread.draft = replacementText;
+            ++thread.draftGeneration;
+          }
+          if (self->m_error.isEmpty() && thread.error.isEmpty()) {
+            self->fail(QStringLiteral("Could not send the message. Your draft has been kept."));
+          } else {
+            emit self->stateChanged();
+          }
+        }
       });
+  return true;
 }
 void ChatSession::retryLatest() {
   const auto *s = current();
