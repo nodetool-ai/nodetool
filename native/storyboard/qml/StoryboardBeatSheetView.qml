@@ -228,7 +228,7 @@ Item {
                 }
             }
         } else {
-            const res = root.workspace ? root.workspace.resource : null
+            const res = root.workspace ? root.workspace.activeResourceJson() : null
             const doc = res && res.document ? res.document : null
             const rawShots = doc ? Draft.listOf(doc.shots) : []
             const rawScenes = doc && doc.screenplay ? Draft.listOf(doc.screenplay.scenes) : []

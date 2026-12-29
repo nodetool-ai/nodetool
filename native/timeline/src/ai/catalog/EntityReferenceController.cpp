@@ -1,3 +1,4 @@
+#include "server/GenerationTarget.h"
 #include "ai/catalog/EntityReferenceController.h"
 #include "ai/catalog/ModelCatalog.h"
 #include "server/SessionRpc.h"
@@ -21,6 +22,7 @@ EntityReferenceController::~EntityReferenceController() {
     m_receiver.reset();
 }
 void EntityReferenceController::configure(const QUrl& server, const QString& token) {
+    if (server != m_server || token != m_token) { m_entities.clear(); }
     m_server = server;
     m_token = token;
     clear();
@@ -29,6 +31,7 @@ void EntityReferenceController::configure(const QUrl& server, const QString& tok
 void EntityReferenceController::setProjectId(const QString& id) {
     if (id == m_projectId) return;
     m_projectId = id;
+    m_entities.clear();
     clear();
     reload();
 }
@@ -65,18 +68,10 @@ void EntityReferenceController::reload() {
     }
     m_workStop = std::make_shared<std::stop_source>();
     const auto revision = ++m_revision;
-    auto server = m_server;
-    auto token = m_token;
-    QString timelineId;
-    if (server.isEmpty()) {
-        if (const auto target = nt::server::serverSaveTarget()) {
-            server = target->server;
-            token = target->token;
-            timelineId = target->timelineId;
-        }
-    }
+    auto target = nt::server::generationTarget();
+    if (!m_server.isEmpty()) { target = nt::server::SaveTarget{m_server, m_token, {}, {}}; }
     m_error.clear();
-    if (server.isEmpty()) {
+    if (!target) {
         m_entities.clear();
         m_selectedIds.clear();
         m_loading = false;
@@ -90,13 +85,14 @@ void EntityReferenceController::reload() {
     const QPointer<EntityReferenceController> guard(this);
     const std::weak_ptr<nodetool::qt::Receiver> weakReceiver = m_receiver;
     const std::stop_token workStop = m_workStop->get_token();
-    auto* worker = QThread::create([guard, weakReceiver, server, token, timelineId, project, revision, workStop] {
+    auto* worker = QThread::create([guard, weakReceiver, target = *target, project, revision, workStop] {
         if (workStop.stop_requested()) return;
-        nt::server::SessionRpcClient client(server, token);
+        nt::server::TargetClient client(target);
+        const auto& timelineId = target.timelineId;
         QString scopedProject = project;
         QString error;
         if (scopedProject.isEmpty() && !timelineId.isEmpty()) {
-            const auto timeline = client.getTimeline(timelineId, workStop);
+            const auto timeline = client.query("timeline.get", {{"id", timelineId}}, workStop);
             if (!timeline.ok()) error = timeline.describe();
             else scopedProject = timeline.data.toObject().value("projectId").toString();
         }

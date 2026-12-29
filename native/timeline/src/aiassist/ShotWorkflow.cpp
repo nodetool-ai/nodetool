@@ -1269,7 +1269,6 @@ void ShotWorkflow::derive(const QJsonObject& board, const QString& clipId, int f
     if (busy() || !m_timeline) { return; }
     refreshTarget(); if (!m_target) { fail("Open a server timeline to derive a shot."); return; }
     // The frames go up through the server's asset upload, which the sidecar does not serve.
-    if (nt::server::isLocalTarget(*m_target)) { fail("Deriving a shot uploads frames, which needs a NodeTool server."); return; }
     QStringList ids; for (const auto& box : m_timeline->timeline().document().clips) { ids.append(box.get().idOr()); }
     const auto resolved = nt::aiassist::resolveId(clipId, ids); if (!resolved) { fail("The source clip is missing or ambiguous."); return; }
     const auto snapshot = m_timeline->snapshot();
@@ -1294,7 +1293,7 @@ void ShotWorkflow::derive(const QJsonObject& board, const QString& clipId, int f
     const auto epoch = m_epoch; const auto generation = m_generation; const auto model = m_timeline; const auto target = *m_target; const QPointer<ShotWorkflow> guard(this);
     auto* worker = QThread::create([guard, epoch, generation, model, target, board, source, sourceId, sourcePath, times, action, newShotId] {
         nt::server::RpcResult response; QJsonObject updated; QString error; QJsonArray references;
-        nt::server::SessionRpcClient server(target.server, target.token); server.setExpectedInstance(target.expectedInstance);
+        nt::server::TargetClient server(target);
         QTemporaryDir folder;
         if (!folder.isValid()) { error = "Could not create a temporary frame folder."; }
         for (qsizetype i = 0; error.isEmpty() && i < times.size(); ++i) {

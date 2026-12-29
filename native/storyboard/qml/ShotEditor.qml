@@ -12,7 +12,7 @@ Ui.Surface {
     id: editor
     objectName: "shotEditor"
     variant: Ui.Surface.Canvas
-    required property var workspace
+    required property StoryWorkspace workspace
     required property var controller
     property var mediaBrowser: null
     property QtObject entitySource: null
@@ -26,14 +26,16 @@ Ui.Surface {
     signal scriptRequested(string scriptId, string lineId)
     signal createEntityRequested()
 
-    readonly property var board: workspace.resource || ({})
-    readonly property var document: board.document || ({})
+    readonly property var document: {
+        void workspace.resourceRevision
+        return workspace.activeResourceJson().document || ({})
+    }
     readonly property var shots: document.shots || []
     readonly property var shot: shots.find(row => row.id === shotId) || null
     readonly property var ordered: Draft.sceneOrder(shots).reduce((list, group) => list.concat(group.shots), [])
     readonly property int position: ordered.findIndex(row => row.id === shotId)
     readonly property var numbering: Draft.displayNumber(shotId, shots)
-    readonly property string scriptId: (document.screenplay || {}).script_id || ""
+    readonly property string scriptId: workspace.linkedScriptId
     readonly property bool linksLines: scriptId !== "" && !!shot && (shot.script_line_ids || []).length > 0
     readonly property bool generating: {
         if (!shot) return false
@@ -150,7 +152,7 @@ Ui.Surface {
     // Selecting a project entity not yet on the board attaches it to the board too.
     function ensureEntityOnBoard(id) {
         if (!id) return
-        const boardIds = (document.entityIds || []).map(entry => String(entry))
+        const boardIds = (workspace.boardEntityIds || []).map(entry => String(entry))
         if (boardIds.includes(id)) return
         const nextBoard = boardIds.concat([id])
         if (typeof workspace.editStoryboard === "function") {
@@ -234,7 +236,7 @@ Ui.Surface {
                 })
             }
         }
-        const ids = document.entityIds || []
+        const ids = workspace.boardEntityIds || []
         for (let j = 0; j < ids.length; ++j) {
             const id = String(ids[j] || "")
             if (id === "" || seen[id]) continue
@@ -262,7 +264,7 @@ Ui.Surface {
     // The board's entities with this shot's applied set: explicit ids, else the names the text uses.
     readonly property var boardEntities: {
         const pool = availableEntitiesList()
-        const ids = document.entityIds || []
+        const ids = workspace.boardEntityIds || []
         const out = []
         for (let i = 0; i < ids.length; ++i) {
             const key = String(ids[i])

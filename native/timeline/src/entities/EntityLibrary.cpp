@@ -449,7 +449,7 @@ void EntityLibrary::dismissRemoved() {
 }
 void EntityLibrary::write(const QVariantMap& draft, Write mode) {
     const bool removing = mode != Write::Save;
-    const auto target = targetFor(m_server, m_token);
+    auto target = targetFor(m_server, m_token);
     auto& error = removing ? m_actionError : m_saveError;
     error.clear();
     auto host = resolveHost();
@@ -475,12 +475,12 @@ void EntityLibrary::write(const QVariantMap& draft, Write mode) {
     const bool hasBaseline = mode == Write::Save && !creating && m_listedMarkers.contains(id);
     const auto baseline = m_listedMarkers.value(id);
     const auto rowsSvc = host ? host->rows() : nullptr;
-    const auto sessionSvc = host ? host->session() : nullptr;
+    target.host = host;
     const std::stop_token workStop = m_workStop->get_token();
     const QPointer<EntityLibrary> guard(this);
-    auto* worker = QThread::create([guard, rowsSvc, sessionSvc, localApp, target, project, draft, id, creating, removing, mode,
+    auto* worker = QThread::create([guard, rowsSvc, localApp, target, project, draft, id, creating, removing, mode,
                                     restoring, epoch, hasBaseline, baseline, workStop] {
-        nt::server::SessionRpcClient client(target.server, target.token, target.expectedInstance, sessionSvc);
+        nt::server::TargetClient client(target);
         QString error;
         QVariantMap entity;
         const auto scope = creating ? projectFor(rowsSvc, project, target.timelineId, workStop, error) : QString{};

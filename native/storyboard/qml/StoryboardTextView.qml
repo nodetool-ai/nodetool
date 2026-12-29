@@ -43,7 +43,7 @@ Item {
 
     // Compatibility fallback only for mock workspaces without StoryboardTextDraft.
     function fallbackDocumentMap() {
-        const res = root.workspace ? root.workspace.resource : null
+        const res = root.workspace ? root.workspace.activeResourceJson() : null
         return (res && res.document) ? res.document : ({})
     }
 

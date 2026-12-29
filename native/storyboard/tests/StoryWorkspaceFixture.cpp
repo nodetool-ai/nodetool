@@ -9,7 +9,7 @@ namespace nt::storyboard::test {
 DeterministicStoryController::DeterministicStoryController(QJsonObject initial, QObject* parent)
     : QObject(parent), m_result(initial), m_persisted(std::move(initial)) {}
 
-bool DeterministicStoryController::saveStoryboard(const QJsonObject& edited) {
+bool DeterministicStoryController::saveStoryboard(const QJsonObject& edited, const QByteArray&) {
     ++saveStarts;
     if (failNextSaveStart) {
         failNextSaveStart = false;

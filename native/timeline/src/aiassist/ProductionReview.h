@@ -20,7 +20,7 @@ class ProductionReview : public nt::assets::TimelineMediaConsumer {
     Q_PROPERTY(bool approved READ approved NOTIFY changed)
 public:
     using ReadCall = std::function<nt::server::RpcResult(const QString&, const QJsonObject&)>;
-    using MediaResolver = std::function<nt::Clip(nt::server::SessionRpcClient&, const QString&, const QJsonObject&, const QJsonObject&, nt::assets::MediaProtection&, quint64)>;
+    using MediaResolver = std::function<nt::Clip(const QString&, const QJsonObject&, const QJsonObject&, nt::assets::MediaProtection&, quint64)>;
     explicit ProductionReview(QObject* parent = nullptr);
     explicit ProductionReview(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
     ~ProductionReview() override;

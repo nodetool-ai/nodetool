@@ -319,10 +319,9 @@ void TimelineProjectFiles::syncFolder() {
 
 void TimelineFileDrop::Worker::run() {
     nt::server::WorkerStopBridge stop;
-    std::unique_ptr<nt::server::SessionRpcClient> client;
+    std::optional<nt::server::TargetClient> client;
     if (!m_rows && m_job.server.isValid() && !m_job.server.isEmpty()) {
-        client = std::make_unique<nt::server::SessionRpcClient>(m_job.server, m_job.token, 30000);
-        client->setExpectedInstance(m_job.expectedInstance);
+        client.emplace(nt::server::SaveTarget{m_job.server, m_job.token, {}, {}, m_job.expectedInstance});
     }
     auto assets = m_assets;
     if (!assets && m_job.server.isValid() && !m_job.server.isEmpty()) {

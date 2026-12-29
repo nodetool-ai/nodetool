@@ -1,6 +1,8 @@
 #include "StoryboardRenderController.h"
 
 #include "StoryDocumentSource.h"
+#include "qt-json/DocumentJson.h"
+#include "qt-json/OrderedJson.h"
 #include "StoryboardMediaBrowser.h"
 #include "../host/EditorHost.h"
 #include "../host/RowJson.h"
@@ -677,8 +679,35 @@ void StoryboardRenderController::beginPlanning(const QJsonObject &board, const Q
     setState(QStringLiteral("planning"));
 
     const auto host = m_host.lock();
-    const auto documents = m_testDocuments ? m_testDocuments : (host ? host->documents() : nullptr);
     const auto rows = m_testRows ? m_testRows : (host ? host->rows() : nullptr);
+    const quint64 epoch = m_epoch;
+    const QPointer<StoryboardRenderController> guard(this);
+    loadBoard(board, [guard, epoch, rows, shotId, kind, model, options](const QJsonObject &fresh) { // json-boundary: storyboard plan
+        if (!guard || guard->m_epoch != epoch) { return; }
+        const QStringList castIds = collectEntityIds(fresh, shotId);
+        if (castIds.isEmpty() || !rows) {
+            guard->finishPlanning(epoch, fresh, shotId, kind, model, options, {});
+            return;
+        }
+        std::vector<std::string> ids;
+        ids.reserve(static_cast<std::size_t>(castIds.size()));
+        for (const auto &id : castIds) { ids.push_back(id.toStdString()); }
+        guard->m_tasks.push_back(
+            rows->getMany(nodetool::rows::Kind::Asset, ids, nodetool::Priority::Interactive)
+                .then(guard->m_receiver,
+                      [guard, epoch, fresh, shotId, kind, model, options](nodetool::Result<nodetool::Bytes> reply) {
+                          if (!guard || guard->m_epoch != epoch) { return; }
+                          const QJsonArray assets = reply ? decodeAssetsToJson(reply.value()) : QJsonArray{};
+                          guard->finishPlanning(epoch, fresh, shotId, kind, model, options, assets);
+                      }));
+    });
+}
+
+template <typename Ready>
+void StoryboardRenderController::loadBoard(const QJsonObject &board, Ready ready) { // json-boundary: revision-checked storyboard
+    const auto host = m_host.lock();
+    const auto documents = m_testDocuments ? m_testDocuments : (host ? host->documents() : nullptr);
+    if (!documents) { fail(tr("Connect to a server or start the local daemon to open this storyboard.")); return; }
     const QString boardId = board.value(QLatin1String("id")).toString();
     const QString expectedUpdatedAt = board.value(QLatin1String("updatedAt")).toString();
     const quint64 epoch = m_epoch;
@@ -687,7 +716,7 @@ void StoryboardRenderController::beginPlanning(const QJsonObject &board, const Q
     m_tasks.push_back(
         documents->load(nodetool::documents::DocumentKind::Storyboard, boardId.toStdString(),
                         nodetool::Priority::Interactive)
-            .then(m_receiver, [guard, epoch, rows, board, expectedUpdatedAt, shotId, kind, model, options](
+            .then(m_receiver, [guard, epoch, expectedUpdatedAt, ready = std::move(ready)](
                                   nodetool::Result<nodetool::documents::DocumentEnvelope> loaded) {
                 if (!guard || guard->m_epoch != epoch) { return; }
                 if (!loaded) {
@@ -695,9 +724,10 @@ void StoryboardRenderController::beginPlanning(const QJsonObject &board, const Q
                     return;
                 }
                 const auto view = loaded.value().body.view();
-                auto fresh = QJsonDocument::fromJson(
-                                 QByteArray(reinterpret_cast<const char *>(view.data()), static_cast<qsizetype>(view.size())))
-                                 .object(); // json-boundary: storyboard document decode
+                const QByteArrayView bytes(reinterpret_cast<const char *>(view.data()), static_cast<qsizetype>(view.size()));
+                const auto parsed = nt::qtjson::parseJsonValue(bytes);
+                if (!parsed) { guard->fail(parsed.error); return; }
+                auto fresh = parsed.value.toObject();
                 if (!loaded.value().revision.updatedAt.empty()) {
                     fresh.insert(QStringLiteral("updatedAt"), QString::fromStdString(loaded.value().revision.updatedAt));
                 }
@@ -705,25 +735,15 @@ void StoryboardRenderController::beginPlanning(const QJsonObject &board, const Q
                     fresh.insert(QStringLiteral("id"), QString::fromStdString(loaded.value().id));
                 }
                 if (!expectedUpdatedAt.isEmpty() && fresh.value(QLatin1String("updatedAt")).toString() != expectedUpdatedAt) {
-                    guard->fail(tr("The storyboard changed. Reload it before rendering."));
+                    guard->fail(tr("The storyboard changed. Reload it and try again."));
                     return;
                 }
-                const QStringList castIds = collectEntityIds(fresh, shotId);
-                if (castIds.isEmpty() || !rows) {
-                    guard->finishPlanning(epoch, fresh, shotId, kind, model, options, {});
+                guard->m_documentJson = nt::qtjson::jsonAt(bytes, {"document"});
+                if (guard->m_documentJson.isEmpty() || !fresh.value("document").isObject()) {
+                    guard->fail(tr("The storyboard document is missing."));
                     return;
                 }
-                std::vector<std::string> ids;
-                ids.reserve(static_cast<std::size_t>(castIds.size()));
-                for (const auto &id : castIds) { ids.push_back(id.toStdString()); }
-                guard->m_tasks.push_back(
-                    rows->getMany(nodetool::rows::Kind::Asset, ids, nodetool::Priority::Interactive)
-                        .then(guard->m_receiver,
-                              [guard, epoch, fresh, shotId, kind, model, options](nodetool::Result<nodetool::Bytes> reply) {
-                                  if (!guard || guard->m_epoch != epoch) { return; }
-                                  const QJsonArray assets = reply ? decodeAssetsToJson(reply.value()) : QJsonArray{};
-                                  guard->finishPlanning(epoch, fresh, shotId, kind, model, options, assets);
-                              }));
+                ready(fresh);
             }));
 }
 
@@ -882,12 +902,16 @@ void StoryboardRenderController::connectSocket(const QUrl &serverUrl, const QStr
     m_socket = nodetool::net::WebSocket::connect(std::move(request), std::move(handlers));
 }
 
-void StoryboardRenderController::closeSocket() {
+void StoryboardRenderController::closeSocket(bool drain) {
     ++m_socketGen;
     m_modeTimeout.stop();
     m_socketOpen = false;
     m_socketReady = false;
-    if (m_socket) {
+    if (m_socket && drain) {
+        // The socket worker sends queued commands before the close frame.
+        // Keep ownership until the next connection or controller teardown.
+        m_socket.close();
+    } else if (m_socket) {
         (void)m_socket.shutdown();
         m_socket = {};
     }
@@ -1027,7 +1051,7 @@ void StoryboardRenderController::persistBoard(const QJsonObject &nextBoard, cons
     m_pollTimer.stop();
     setState(QStringLiteral("saving"));
 
-    QJsonObject body{{QStringLiteral("document"), nextBoard.value(QLatin1String("document"))}}; // json-boundary: save body
+    QJsonObject body; // json-boundary: storyboard save metadata
     if (!nextBoard.value(QLatin1String("name")).toString().trimmed().isEmpty()) {
         body.insert(QStringLiteral("name"), nextBoard.value(QLatin1String("name")));
     }
@@ -1037,13 +1061,16 @@ void StoryboardRenderController::persistBoard(const QJsonObject &nextBoard, cons
     request.id = boardId.toStdString();
     request.base.updatedAt = baseUpdatedAt.toStdString();
     request.mutationId = newMutationId();
-    request.body = rowjson::bytesOf(QJsonDocument(body).toJson(QJsonDocument::Compact));
+    const auto document = nt::qtjson::exactJson(nextBoard.value("document"), m_documentJson);
+    const auto encoded = nt::qtjson::withDocument(body, document);
+    if (encoded.isEmpty()) { fail(tr("The storyboard could not be encoded.")); return; }
+    request.body = rowjson::bytesOf(encoded);
 
     const quint64 epoch = m_epoch;
     const QPointer<StoryboardRenderController> guard(this);
     m_tasks.push_back(
         documents->save(std::move(request))
-            .then(m_receiver, [guard, epoch, nextBoard, newAssetId](nodetool::Result<nodetool::documents::SaveResult> reply) {
+            .then(m_receiver, [guard, epoch, nextBoard, document, newAssetId](nodetool::Result<nodetool::documents::SaveResult> reply) {
                 if (!guard || guard->m_epoch != epoch) { return; }
                 if (!reply) {
                     guard->fail(QString::fromStdString(reply.error().message));
@@ -1054,9 +1081,10 @@ void StoryboardRenderController::persistBoard(const QJsonObject &nextBoard, cons
                     savedBoard.insert(QStringLiteral("updatedAt"),
                                       QString::fromStdString(reply.value().revision.updatedAt));
                 }
+                guard->m_documentJson = document;
                 guard->m_board = savedBoard;
                 if (guard->m_storySource) {
-                    guard->m_storySource->adoptResult(savedBoard);
+                    guard->m_storySource->adoptResult(savedBoard, document);
                 }
                 if (guard->m_mediaBrowser && !newAssetId.isEmpty()) {
                     guard->m_mediaBrowser->invalidate(newAssetId);
@@ -1081,25 +1109,48 @@ void StoryboardRenderController::accept(const QJsonObject &board, const QString 
         fail(tr("This project is read-only (%1).").arg(host->writerLockError()));
         return;
     }
-    const auto shots = board.value(QLatin1String("document")).toObject().value(QLatin1String("shots")).toArray();
-    QStringList authorizedIds;
-    authorizedIds.reserve(shots.size());
-    for (const auto &entry : shots) { authorizedIds.append(entry.toObject().value(QLatin1String("id")).toString()); }
-    bool ambiguous = false;
-    const QString resolved = resolveResourceId(shotId, authorizedIds, ambiguous);
-    if (resolved.isEmpty()) {
-        fail(ambiguous ? tr("Shot ID prefix is ambiguous.") : tr("The shot is missing."));
+    if (board.value("id").toString().isEmpty() || board.value("updatedAt").toString().isEmpty()) {
+        fail(tr("Reload the storyboard before selecting a shot take."));
         return;
     }
-    bool changedTake = false;
-    const QJsonObject next = acceptVersionAt(board, resolved, kind, index, changedTake);
-    if (!changedTake) { return; }
     ++m_epoch;
-    m_shotId = resolved;
+    clearPendingTasks();
+    m_shotId = shotId;
     m_kind = kind;
-    m_board = next;
     setError({});
-    persistBoard(next);
+    setState(QStringLiteral("planning"));
+    const QPointer<StoryboardRenderController> guard(this);
+    const auto select = [guard, shotId, kind, index](const QJsonObject &fresh) { // json-boundary: storyboard take
+        if (!guard) { return; }
+        const auto shots = fresh.value(QLatin1String("document")).toObject().value(QLatin1String("shots")).toArray();
+        QStringList authorizedIds;
+        authorizedIds.reserve(shots.size());
+        for (const auto &entry : shots) { authorizedIds.append(entry.toObject().value(QLatin1String("id")).toString()); }
+        bool ambiguous = false;
+        const QString resolved = resolveResourceId(shotId, authorizedIds, ambiguous);
+        if (resolved.isEmpty()) {
+            guard->fail(ambiguous ? tr("Shot ID prefix is ambiguous.") : tr("The shot is missing."));
+            return;
+        }
+        guard->m_shotId = resolved;
+        bool changedTake = false;
+        const auto next = acceptVersionAt(fresh, resolved, kind, index, changedTake);
+        if (!changedTake) { guard->setState(QStringLiteral("completed")); return; }
+        guard->m_board = next;
+        guard->persistBoard(next);
+    };
+    // The QML projection may have rounded 64-bit fields. Use its ID and
+    // revision to select the original document.
+    if (m_storySource) {
+        const auto loaded = QJsonObject::fromVariantMap(m_storySource->result().toMap()); // json-boundary: loaded storyboard
+        if (loaded.value("id") == board.value("id") && loaded.value("updatedAt") == board.value("updatedAt") &&
+            !m_storySource->documentBytes().isEmpty()) {
+            m_documentJson = m_storySource->documentBytes();
+            select(loaded);
+            return;
+        }
+    }
+    loadBoard(board, select);
 }
 
 bool StoryboardRenderController::isShotRendering(const QString &shotId) const {
@@ -1111,17 +1162,18 @@ void StoryboardRenderController::cancelShotRender(const QString &shotId) {
 }
 
 void StoryboardRenderController::cancel() {
+    bool queued = false;
     if ((m_state == QLatin1String("rendering") || m_state == QLatin1String("recovering")) &&
         m_socketReady && !m_requestId.isEmpty()) {
-        (void)sendCommand(QStringLiteral("cancel_generation"),
-                          QJsonObject{{QStringLiteral("request_ids"), QJsonArray{m_requestId}}}, newRequestId());
+        queued = sendCommand(QStringLiteral("cancel_generation"),
+                             QJsonObject{{QStringLiteral("request_ids"), QJsonArray{m_requestId}}}, newRequestId());
     }
     ++m_epoch;
     ++m_sidecarGen;
     m_modeTimeout.stop();
     m_pollTimer.stop();
     clearPendingTasks();
-    closeSocket();
+    closeSocket(queued);
     setProgress(-1.0);
     setState(QStringLiteral("cancelled"));
 }

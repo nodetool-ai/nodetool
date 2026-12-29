@@ -49,6 +49,40 @@ QQuickItem* findItem(QQuickItem* root, const QString& name) {
 class TestSyncModel : public QObject {
     Q_OBJECT
 private slots:
+    void rebaseKeepsTheWritersExtensionBytes() {
+        QTemporaryDir cache;
+        TestHttpServer http;
+        TimelineModel model;
+        auto initial = nt::parseTimeline(document());
+        if (!initial.timeline) {
+            QFAIL("Could not parse the timeline before rebasing");
+        }
+        model.setTimeline(std::move(*initial.timeline));
+        const QByteArray extension = R"("extension":{"z":9007199254740993,"a":1e-7})";
+        auto server = QJsonDocument(document(500, 1500, "u1")).toJson(QJsonDocument::Compact);
+        server.insert(1, extension + ',');
+        http.setJson([server](const QByteArray&, const QUrl&) {
+            return QByteArray(R"({"result":{"data":)") + server + "}}";
+        });
+        http.setPost([](const QByteArray&, const QByteArray&) {
+            return QByteArray(R"({"result":{"data":{"updatedAt":"u2"}}})");
+        });
+        AutosaveController save(AssetCacheRoot(cache.path()), {http.base(), {}, "seq", cache.path(), {}},
+                                model.undoStack(), [&model] { return model.root(); }, "u0");
+        save.setExternalSync(false);
+        save.setAutosave(false);
+        QVERIFY(model.moveClip("b", 2000));
+        save.refreshExternal();
+        QTRY_COMPARE(save.baseUpdatedAt(), QString("u1"));
+        QVERIFY(model.documentJson().contains(extension));
+        QVERIFY(save.saveNow().ok);
+        QCOMPARE(http.countRequests("POST", "/trpc/timeline.update"), 1);
+        const auto sent = http.requests().back().body;
+        QVERIFY(sent.contains(extension));
+        QCOMPARE(QJsonDocument::fromJson(sent).object().value("document").toObject().value("clips"),
+                 document(500, 2000).value("clips"));
+    }
+
     void deferredFetchKeepsMediaUntilPreviewEnds() {
         QTemporaryDir cache;
         QVERIFY(cache.isValid());

@@ -64,7 +64,7 @@ QVariantMap scriptRow(const AssistController& controller, const QString& id) {
     return {};
 }
 QString action(const StoryWorkspace& workspace) {
-    return QJsonObject::fromVariantMap(workspace.resource()).value("document").toObject().value("shots").toArray().first().toObject().value("action").toString();
+    return workspace.activeResourceJson().value("document").toObject().value("shots").toArray().first().toObject().value("action").toString();
 }
 }
 class StoryWorkspaceTest : public QObject {
@@ -152,7 +152,7 @@ private slots:
             QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, rowPoint);
             QTRY_VERIFY(!controller.busy());
             QCOMPARE(called, kind + ".get"); QCOMPARE(openedId, resourceId);
-            QCOMPARE(workspace.resource().value("id").toString(), resourceId);
+            QCOMPARE(workspace.resourceId(), resourceId);
             if (kind == "scripts") {
                 auto* line = findItem(item, "workspaceScriptLine_line-one", findItem);
                 QVERIFY(line);
@@ -602,7 +602,7 @@ private slots:
         QVERIFY(workspace.save()); QTRY_VERIFY(!controller.busy());
         QVERIFY(!workspace.dirty()); QCOMPARE(action(workspace), QString("Draft shot"));
         QCOMPARE(procedure, QString("storyboards.update")); QCOMPARE(submitted.value("baseUpdatedAt").toString(), QString("rev1"));
-        QCOMPARE(submitted.value("document"), QJsonObject::fromVariantMap(workspace.resource()).value("document"));
+        QCOMPARE(submitted.value("document"), workspace.activeResourceJson().value("document"));
         QCOMPARE(model.documentObject(), before); QCOMPARE(model.undoStack()->count(), 0);  // json-boundary: whole-document comparison
     }
     void draftsSurviveResourceAndTimelineSwitches() {
@@ -665,7 +665,7 @@ private slots:
             return nt::server::RpcResult{stored, {}};
         });
         QVERIFY(controller.openEntity(entityId.left(12))); QTRY_VERIFY(!controller.busy());
-        QCOMPARE(requestedId, entityId.left(12)); QCOMPARE(workspace.resource().value("id").toString(), entityId);
+        QCOMPARE(requestedId, entityId.left(12)); QCOMPARE(workspace.resourceId(), entityId);
         QVERIFY(workspace.patchEntity("descriptor", "A red coat")); QVERIFY(workspace.save()); QTRY_VERIFY(!controller.busy());
         QVERIFY(!workspace.dirty()); QCOMPARE(procedure, QString("assets.update")); QCOMPARE(submitted.value("id").toString(), entityId); QCOMPARE(submitted.value("expected_metadata").toObject(), metadata);
         QCOMPARE(submitted.value("metadata").toObject().value("unrelated").toString(), QString("keep"));
@@ -695,7 +695,7 @@ private slots:
         const QString raw = "[{\"uri\": unfinished";
         workspace.setJsonDraft("shot", "production.references", raw);
         QVERIFY(controller.openScript(sharedId)); QTRY_VERIFY(!controller.busy());
-        QVERIFY(!workspace.dirty()); QVERIFY(workspace.resource().value("document").toMap().contains("sections"));
+        QVERIFY(!workspace.dirty()); QVERIFY(workspace.activeResourceJson().value("document").toObject().toVariantMap().contains("sections"));
         QVERIFY(workspace.patchSpeaker("speaker", "name", "Script-only draft"));
         QVERIFY(controller.openStoryboard(sharedId)); QTRY_VERIFY(!controller.busy());
         QVERIFY(workspace.dirty()); QCOMPARE(action(workspace), QString("Board-only draft"));
@@ -703,7 +703,7 @@ private slots:
         workspace.discard(); QVERIFY(!workspace.dirty());
         QVERIFY(controller.openScript(sharedId)); QTRY_VERIFY(!controller.busy());
         QVERIFY(workspace.dirty());
-        const auto cast = workspace.resource().value("document").toMap().value("cast").toList();
+        const auto cast = workspace.activeResourceJson().value("document").toObject().toVariantMap().value("cast").toList();
         QCOMPARE(cast.first().toMap().value("name").toString(), QString("Script-only draft"));
     }
     void contextBrowseUsesExactProjectAndTimelineIds() {

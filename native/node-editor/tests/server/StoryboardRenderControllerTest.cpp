@@ -236,9 +236,11 @@ private slots:
     }
 
     void rendersClipWithRecoveryPollingAndAcceptsTake() {
-        const auto initial = sampleBoard(true, true);
-        m_docServer->put(docs::DocumentKind::Storyboard, kBoardId.toStdString(),
-                         QJsonDocument(initial).toJson(QJsonDocument::Compact).toStdString());
+        auto initial = QJsonDocument(sampleBoard(true, true)).toJson(QJsonDocument::Compact);
+        const QByteArray ordered = R"("document":{"extension":{"z":9007199254740993,"a":1e-7},)";
+        initial.replace(R"("document":{)", ordered);
+        QVERIFY(initial.contains(ordered));
+        m_docServer->put(docs::DocumentKind::Storyboard, kBoardId.toStdString(), initial.toStdString());
 
         QWebSocketServer wsServer(QStringLiteral("storyboard-poll-test"), QWebSocketServer::NonSecureMode);
         QVERIFY(wsServer.listen(QHostAddress::LocalHost));
@@ -296,7 +298,11 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(renders.state(), QStringLiteral("completed"), 5000);
         QVERIFY(droppedOnce);
 
-        const auto afterClip = QJsonObject::fromVariantMap(source.result().toMap());
+        const auto savedBytes = [this] {
+            return QByteArray::fromStdString(m_docServer->body(docs::DocumentKind::Storyboard, kBoardId.toStdString()));
+        };
+        QVERIFY(savedBytes().contains(ordered));
+        auto afterClip = QJsonObject::fromVariantMap(source.result().toMap());
         const auto shotAfterClip = afterClip.value(QStringLiteral("document")).toObject()
                                        .value(QStringLiteral("shots")).toArray().first().toObject();
         QCOMPARE(shotAfterClip.value(QStringLiteral("status")).toString(), QStringLiteral("rendered"));
@@ -304,8 +310,15 @@ private slots:
                  QStringLiteral("clip-generated-1"));
 
         // Accept earlier still take index 0 using exact 12-hex prefix.
+        // A QML caller may return a rounded copy of the loaded document.
+        auto projection = afterClip.value("document").toObject();
+        projection.insert("extension", QJsonObject{{"z", 9007199254740992.0}, {"a", 1e-7}});
+        afterClip.insert("document", projection);
         renders.accept(afterClip, kShotId.left(12), QStringLiteral("image"), 0);
         QTRY_COMPARE_WITH_TIMEOUT(renders.state(), QStringLiteral("completed"), 5000);
+        QVERIFY(savedBytes().contains(ordered));
+        QVERIFY(!source.documentBytes().isEmpty());
+        QVERIFY(savedBytes().contains(source.documentBytes()));
         const auto afterAccept = QJsonObject::fromVariantMap(source.result().toMap());
         const auto shotAfterAccept = afterAccept.value(QStringLiteral("document")).toObject()
                                          .value(QStringLiteral("shots")).toArray().first().toObject();

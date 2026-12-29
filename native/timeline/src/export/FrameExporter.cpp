@@ -1,4 +1,5 @@
 // Behaviour ported from FilmCraft (https://github.com/storytold/filmcraft), MIT OR Apache-2.0.
+#include "server/GenerationTarget.h"
 #include "FrameExporter.h"
 #include "assets/AssetClip.h"
 #include "assets/AssetImport.h"
@@ -97,7 +98,7 @@ bool FrameExporter::libraryAvailable() const {
     auto host = nt::server::timelineHost(qmlEngine(this));
     if (!host) { host = nt::server::activeTimelineHost(); }
     if (host && host->assets() && host->assets()->supports(nodetool::app::AssetWrite::Import)) { return true; }
-    return nt::server::serverSaveTarget().has_value();
+    return nt::server::remoteGenerationTarget().has_value();
 }
 QString FrameExporter::lastFolder() const { return sessionFolder(); }
 void FrameExporter::beginCapture(double timeMs) {
@@ -195,7 +196,7 @@ void FrameExporter::saveToLibrary(const QString& name, const QString& format, co
         if (!host) { host = nt::server::activeTimelineHost(); }
         if (host) { assets = host->assets(); }
     }
-    const auto target = !assets ? nt::server::serverSaveTarget() : std::optional<nt::server::SaveTarget>{};
+    const auto target = !assets ? nt::server::remoteGenerationTarget() : std::optional<nt::server::SaveTarget>{};
     if (cleaned.isEmpty()) { m_error = "Enter a name for the frame."; }
     else if (!validFormat(format)) { m_error = "Choose PNG or JPEG for the frame."; }
     else if (assets && !assets->supports(nodetool::app::AssetWrite::Import)) {

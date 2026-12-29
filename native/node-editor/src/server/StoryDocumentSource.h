@@ -1,4 +1,5 @@
 #pragma once
+#include <QByteArray>
 #include <QJsonObject> // json-boundary: QML StoryWorkspace tRPC payload
 #include <QObject>
 #include <QUrl>
@@ -12,7 +13,7 @@
 
 namespace nodetool::node_editor {
 class EditorHost;
-// Loads one storyboard or script through <kind>.get and saves it through
+// UI thread only. Loads one storyboard or script through <kind>.get and saves it through
 // <kind>.update. It is the controller that a StoryWorkspace edits through.
 class StoryDocumentSource final : public QObject {
   Q_OBJECT
@@ -50,11 +51,12 @@ public:
   QString kind() const { return kind_; }
   QString name() const;
   Q_INVOKABLE bool load(const QString &id);
-  Q_INVOKABLE bool saveStoryboard(const QJsonObject &storyboard); // json-boundary: QML StoryWorkspace tRPC payload
-  Q_INVOKABLE bool saveScript(const QJsonObject &script); // json-boundary: QML StoryWorkspace tRPC payload
+  Q_INVOKABLE QByteArray documentBytes() const { return documentJson_; }
+  Q_INVOKABLE bool saveStoryboard(const QJsonObject &storyboard, const QByteArray &document = {}); // json-boundary: QML StoryWorkspace tRPC payload
+  Q_INVOKABLE bool saveScript(const QJsonObject &script, const QByteArray &document = {}); // json-boundary: QML StoryWorkspace tRPC payload
   // Adopts a revision saved by an auxiliary controller (such as
   // StoryboardRenderController) without a redundant reload round-trip.
-  void adoptResult(const QJsonObject &resource); // json-boundary: saved storyboard/script row
+  void adoptResult(const QJsonObject &resource, const QByteArray &document); // json-boundary: saved storyboard/script row
   // The board asks for these, and this window has no project browser or timeline.
   Q_INVOKABLE bool listContextResources(const QString &, bool = false) { return false; }
   Q_INVOKABLE bool assembleStoryboard(const QVariant &) { return false; }
@@ -66,7 +68,7 @@ signals:
 private:
   nodetool::documents::DocumentKind documentKind() const;
   bool loadDocument(const QString &id);
-  bool saveDocument(const QJsonObject &saved, QJsonObject body); // json-boundary: document save input
+  bool saveDocument(const QJsonObject &saved, const QByteArray &document); // json-boundary: document save input
   void finish(const QString &error);
   QString kind_;
   // The host's base URL and user id, so drafts stay per server and account.
@@ -86,6 +88,7 @@ private:
   QString savingId_;
   QString error_;
   QVariant result_;
+  QByteArray documentJson_;
   bool busy_ = false;
   // Shared with the host. Null without one.
   std::shared_ptr<nodetool::documents::Documents> documents_;

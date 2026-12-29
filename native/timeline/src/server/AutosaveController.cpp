@@ -1,4 +1,5 @@
 #include "model/DocumentJsonView.h"
+#include "qt-json/DocumentJson.h"
 #include "server/AutosaveController.h"
 #include "server/ServerTimelineMedia.h"
 #include "server/ServerTimelineProbe.h"
@@ -227,13 +228,14 @@ QJsonObject documentForSave(const QJsonObject& raw) {
 }
 
 AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, QUndoStack* undo,
-                                       DocumentFn document, QString baseUpdatedAt, QObject* parent)
+                                       DocumentFn document, QString baseUpdatedAt, QByteArray sourceJson, QObject* parent)
     : QObject(parent),
       m_cache(std::move(cache)),
       m_target(std::move(target)),
       m_undo(undo),
       m_document(std::move(document)),
       m_base(std::move(baseUpdatedAt)),
+      m_sourceJson(std::move(sourceJson)),
       m_receiver(std::make_shared<QtReceiver>()) {
     m_host = m_target.host;
     if (!m_host && !m_target.documents) {
@@ -655,6 +657,7 @@ bool AutosaveController::applyFetched() {
         });
     }
     m_base = revision;
+    m_sourceJson = resolved.sourceJson;
     m_ackRoot = rootFromJson(serverRaw);
     m_mergeBase = nextBase;
     // The fetched revision holds the pending save's outcome: the merge kept
@@ -946,7 +949,7 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
     }
     QFile file(earlierCopy());
     if (!file.open(QIODevice::ReadOnly)) return fail(file.errorString());
-    const QByteArray rawBytes = file.readAll();
+    const QByteArray rawBytes = nt::qtjson::jsonAt(file.readAll(), {});
     QJsonParseError error{};
     const auto json = QJsonDocument::fromJson(rawBytes, &error);
     if (error.error != QJsonParseError::NoError || !json.isObject()) {
@@ -957,7 +960,7 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
         (!raw.value("id").toString().isEmpty() && raw.value("id").toString() != m_target.timelineId)) {
         return fail(QStringLiteral("The earlier copy is not a copy of this timeline."));
     }
-    const auto apply = [this, timeline, &fail, &raw](const nt::Timeline* resolved, const QJsonObject& mediaReport) {
+    const auto apply = [this, timeline, &fail, &raw, &rawBytes](const nt::Timeline* resolved, const QJsonObject& mediaReport) {
         if (resolved) {
             for (const auto& media : resolved->clips) sync::registerMedia(timeline, media);
         }
@@ -966,6 +969,7 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
         const bool invoked = QMetaObject::invokeMethod(timeline, "applyEdit", Qt::DirectConnection,
             Q_RETURN_ARG(quint64, token), Q_ARG(QString, QStringLiteral("restoreDocument")), Q_ARG(QJsonObject, payload));
         if (!invoked || token == 0) return fail(QStringLiteral("The earlier copy made no change or could not be restored."));
+        m_sourceJson = rawBytes;
         const auto missing = mediaReport.value("missingAssets").toArray();
         const auto rejected = mediaReport.value("rejectedMedia").toArray();
         if (!missing.isEmpty() || !rejected.isEmpty()) {
@@ -1003,7 +1007,7 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
     auto* worker = QThread::create([options, raw, result] {
         *result = resolveProbedTimelineDocumentMedia(options, raw);
     });
-    connect(worker, &QThread::finished, this, [guard, target, result, raw, startingRoot] {
+    connect(worker, &QThread::finished, this, [guard, target, result, raw, rawBytes, startingRoot] {
         if (!guard) return;
         guard->m_restoringEarlier = false;
         if (!target || guard->m_saving || !sameSaveContent(guard->m_document(), startingRoot)) {
@@ -1024,6 +1028,7 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
         if (!invoked || token == 0) {
             guard->m_earlierCopyError = QStringLiteral("The earlier copy made no change or could not be restored.");
         } else {
+            guard->m_sourceJson = rawBytes;
             const auto updateUnavailableMediaError = [guard](const QJsonObject& report) {
                 if (!guard) { return; }
                 const auto missing = report.value("missingAssets").toArray();
@@ -1096,7 +1101,11 @@ QString AutosaveController::writeCopyIn(const QString& dir, const QString& suffi
     if (m_earlierCopies.contains(path)) return fail(QStringLiteral("an earlier session still owns %1").arg(path));
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return fail(QStringLiteral("cannot open %1: %2").arg(path, f.errorString()));
-    const QByteArray bytes = QJsonDocument(doc).toJson(QJsonDocument::Indented);
+    const QByteArray bytes = nt::qtjson::exactJson(doc, m_sourceJson);
+    if (bytes.isEmpty()) {
+        f.cancelWriting();
+        return fail(QStringLiteral("Could not encode the recovery document."));
+    }
     if (f.write(bytes) != bytes.size()) {
         f.cancelWriting();
         return fail(QStringLiteral("cannot write %1").arg(path));
@@ -1169,12 +1178,18 @@ AutosaveController::Encoded AutosaveController::encodeOnWorker(const nt::schema:
     QEventLoop loop;
     const bool isLocal = (m_host && m_host->isLocal()) || (m_documents && m_documents->backend() == "local");
     std::unique_ptr<QThread> worker(QThread::create(
-        [root, hook = m_beforeEncode, isLocal, done = std::move(done)]() mutable {
+        [root, source = m_sourceJson, hook = m_beforeEncode, isLocal, done = std::move(done)]() mutable {
             if (hook) { hook(); }
             Encoded encoded;
             encoded.document = rawOf(root);
-            encoded.content = saveContentOf(encoded.document);
-            encoded.body = QJsonDocument(encoded.content).toJson(QJsonDocument::Compact);
+            const auto fields = saveContentOf(encoded.document);
+            const auto document = nt::qtjson::exactJson(fields.value(u"document"), source);
+            if (!document.isEmpty()) { encoded.body = nt::qtjson::withDocument(fields, document); }
+            if (encoded.body.isEmpty()) {
+                encoded.validationError = host::Error{host::Errc::Invalid, "Could not encode the timeline document.", {}};
+                done.set_value(std::move(encoded));
+                return;
+            }
             const std::string_view bodyView(encoded.body.constData(), static_cast<std::size_t>(encoded.body.size()));
             encoded.assetRefs = nodetool::protocol::refsOf(bodyView);
             if (isLocal) {
@@ -1447,7 +1462,7 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
     if (path.isEmpty()) {
         std::fprintf(stderr, "save: error: quitting with unsaved edits that no folder took: %s\n",
                      qPrintable(m_recoveryError));
-        const QByteArray json = QJsonDocument(doc).toJson(QJsonDocument::Compact);
+        const QByteArray json = nt::qtjson::exactJson(doc, m_sourceJson);
         std::fprintf(m_lastResortStream, "save: BEGIN unsaved document %s\n", qPrintable(m_target.timelineId));
         std::fwrite(json.constData(), 1, static_cast<size_t>(json.size()), m_lastResortStream);
         std::fprintf(m_lastResortStream, "\nsave: END unsaved document %s\n", qPrintable(m_target.timelineId));

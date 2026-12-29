@@ -133,7 +133,7 @@ Ui.Surface {
     }
 
     function syncFromWorkspace() {
-        const res = activeWorkspace ? activeWorkspace.resource : null
+        const res = activeWorkspace ? activeWorkspace.activeResourceJson() : null
         if (!res || !res.document || !res.id) {
             state.setBoard(null)
             if (dock.workspace) {
@@ -144,9 +144,9 @@ Ui.Surface {
             return
         }
         state.setBoard(res)
-        boardId = String(res.id || "")
-        boardUpdatedAt = String(res.updatedAt || "")
-        boardName = String(res.name || "Untitled storyboard")
+        boardId = activeWorkspace.resourceId
+        boardUpdatedAt = activeWorkspace.updatedAt
+        boardName = activeWorkspace.resourceName || "Untitled storyboard"
         requestShotThumbnails()
     }
 
@@ -208,7 +208,7 @@ Ui.Surface {
     onWorkspaceChanged: syncFromWorkspace()
 
     function placeShotAtPlayhead(shotId) {
-        const board = state.boardObject() || (activeWorkspace ? activeWorkspace.resource : null)
+        const board = state.boardObject() || (activeWorkspace ? activeWorkspace.activeResourceJson() : null)
         if (!board || !dock.timeline || shotId === "") return false
         statusError = ""
         lastPlacedShotId = shotId
@@ -328,7 +328,7 @@ Ui.Surface {
                     property string shotId: tileRoot.shotId
                     property string shotTitle: tileRoot.title
                     property bool hasMedia: tileRoot.hasMedia
-                    function boardResource() { return state.boardObject() || (dock.activeWorkspace ? dock.activeWorkspace.resource : null) }
+                    function boardResource() { return state.boardObject() || (dock.activeWorkspace ? dock.activeWorkspace.activeResourceJson() : null) }
                 }
 
                 Item {

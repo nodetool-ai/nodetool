@@ -31,7 +31,10 @@ Item {
     property string previewTakeId: ""
     property url previewUrl: ""
     AssetBrowser { id: referenceBrowser; timeline: root.timeline }
-    EntityReferenceController { id: entities }
+    EntityReferenceController {
+        id: entities
+        projectId: root.timeline ? root.timeline.projectId : ""
+    }
     ModelCatalogController {
         id: catalog
         mode: mode.currentIndex === 0 ? "video" : mode.currentIndex === 1 ? "audio" : "music"

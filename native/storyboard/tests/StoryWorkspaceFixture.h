@@ -37,7 +37,7 @@ public:
 
     Q_INVOKABLE QString draftScope() const { return m_scope; }
     Q_INVOKABLE QVariantList linkedResources() const { return {}; }
-    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited);
+    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited, const QByteArray&);
 
     void finishDeferredSave(bool ok, const QString& errorMessage = {});
     void injectExternalUpdate(QJsonObject next);

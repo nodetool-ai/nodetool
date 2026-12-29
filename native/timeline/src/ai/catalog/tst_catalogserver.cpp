@@ -168,6 +168,12 @@ private slots:
         entities.toggleEntity("entity-id");
         QVERIFY(entities.selectedIds().isEmpty());
         QVERIFY(entities.error().isEmpty());
+        entities.setProjectId("project-two");
+        QVERIFY(entities.entities().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!entities.loading() && !entities.error().isEmpty(), 10000);
+        entities.toggleEntity("entity-id");
+        QVERIFY(entities.selectedIds().isEmpty());
+        QVERIFY(entities.entities().isEmpty());
         for (const auto& request : server.requests()) QCOMPARE(request.method, QByteArray("GET"));
     }
 

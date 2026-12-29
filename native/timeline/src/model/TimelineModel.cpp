@@ -15,13 +15,13 @@
 #include "audio/automation/AutomationRecorder.h"
 
 #include "model/TimelineJson.h"
+#include "qt-json/DocumentJson.h"
 #include "app/EditRegistry.h"
 
 #include <utility>
 #include <QHash>
 #include <QPointer>
 #include <QScopedValueRollback>
-#include <QJsonDocument>
 #include <QUndoCommand>
 #include <QUuid>
 
@@ -849,16 +849,12 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
         }
     }
 
-    const QString sourcePath = timeline.sourcePath;
     m_root = std::move(nextRoot);
-    auto projected = nt::app::projectTimeline(m_root, nullptr, nullptr, nullptr, m_media, m_mattes);
-    if (!sourcePath.isEmpty()) {
-        auto mutableProj = std::make_shared<nt::Timeline>(*projected);
-        mutableProj->sourcePath = sourcePath;
-        projected = std::move(mutableProj);
-    }
+    // The projector takes immutable shared snapshots. A null previous root
+    // carries only source metadata forward, without copying the projected rows.
     const auto prevTimeline = m_timeline;
-    m_timeline = std::move(projected);
+    m_timeline = nt::app::projectTimeline(m_root, nullptr, nullptr,
+        std::make_shared<const nt::Timeline>(std::move(timeline)), m_media, m_mattes);
     // The JSON caches hold the previous root (Astra F4). Release it with the document.
     m_jsonView.clear();
     m_jsonCache.clear();
@@ -1168,7 +1164,10 @@ QJsonObject TimelineModel::trackObject(const nt::Track& track) const {
 }
 
 QByteArray TimelineModel::documentJson() const {
-    if (m_documentService) { return QJsonDocument(documentObject()).toJson(QJsonDocument::Compact); }
+    const auto source = m_documentService ? m_documentService->snapshotJson() : m_timeline->sourceJson;
+    if (!source.isEmpty()) {
+        return nt::qtjson::exactJson(documentObject(), source);  // json-boundary: export the edited document in writer order
+    }
     return m_jsonCache.serialize(m_root);
 }
 

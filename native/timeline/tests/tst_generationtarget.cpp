@@ -1,3 +1,4 @@
+#include "TestHttpServer.h"
 #include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
 #include "server/TimelineHost.h"
@@ -13,6 +14,58 @@
 class TestGenerationTarget final : public QObject {
     Q_OBJECT
 private slots:
+    void cleanup() {
+        nt::server::clearActiveTimelineHost();
+        nt::server::clearActiveServerTarget();
+    }
+
+    void preservesDocumentBytesOnTheWire() {
+        TestHttpServer http;
+        const QByteArray document = R"({"z":1e-7,"seed":9007199254740993,"a":true})";
+        const QByteArray response = R"({"result":{"data":{"id":"b","updatedAt":"r","document":)" + document + "}}}";
+        http.setJson([response](const QByteArray&, const QUrl&) { return response; });
+        http.setPost([response](const QByteArray&, const QByteArray&) { return response; });
+        nt::server::SaveTarget target;
+        target.server = http.base();
+        const auto result = runOnTestWorker([target] {
+            nt::server::TargetClient client(target);
+            const auto loaded = client.query("storyboards.get", {{"id", "b"}});
+            if (!loaded.ok()) { return loaded; }
+            return client.mutate("storyboards.update", {{"id", "b"}, {"baseUpdatedAt", "r"},
+                                 {"document", loaded.data.toObject().value("document")}}, 0, loaded.documentJson);
+        });
+        QVERIFY2(result.ok(), qPrintable(result.describe()));
+        QCOMPARE(result.documentJson, document);
+        const auto requests = http.requests();
+        QVERIFY(!requests.empty());
+        QCOMPARE(requests.back().method, QByteArrayLiteral("POST"));
+        QCOMPARE(nt::qtjson::jsonAt(requests.back().body, {"document"}), document);
+        const auto invalid = nt::server::detail::parseTrpcDataString(R"({"document":{"seed":18446744073709551615}})");
+        QCOMPARE(invalid.error.code, QStringLiteral("INVALID_JSON"));
+    }
+
+    void borrowsOnlyTheMatchingRemoteHost() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QUrl server(QStringLiteral("http://127.0.0.1:7777"));
+        nt::server::RemoteHostOptions opts;
+        opts.baseUrl = server;
+        opts.token = QStringLiteral("active");
+        opts.expectedInstance = qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE");
+        auto opened = nt::server::TimelineHost::openRemote(std::move(opts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        nt::server::setActiveTimelineHost(host);
+        nt::server::setActiveServerTarget(server, "seq", "active", dir.path());
+        const auto matching = nt::server::remoteGenerationTarget();
+        QVERIFY(matching && matching->host == host);
+        nt::server::setActiveServerTarget(server, "seq", "different", dir.path());
+        const auto changed = nt::server::remoteGenerationTarget();
+        QVERIFY(changed && !changed->host);
+        nt::server::clearActiveTimelineHost();
+        QCOMPARE(host->shutdown(), nodetool::ShutdownStatus::Complete);
+    }
+
     void resolvesFixtureRemoteAndLocalHostModes() {
         // 1. Fixture mode (no active host, no server target) -> nullopt.
         nt::server::clearActiveTimelineHost();
@@ -58,6 +111,18 @@ private slots:
         QCOMPARE(local->timelineId, QStringLiteral("doc-local"));
         QVERIFY(local->server.isEmpty());
         QVERIFY(local->host == localHost);
+        QVERIFY(!nt::server::remoteGenerationTarget());
+        const auto unscoped = nt::server::generationTarget();
+        if (!unscoped) {
+            QFAIL("Expected an unscoped generation target");
+        }
+        QCOMPARE(unscoped->host, localHost);
+        QVERIFY(unscoped->backupDir.contains(nt::server::localAutosaveSubdir(*localHost)));
+        const auto unguarded = runOnTestWorker([unscoped] {
+            nt::server::TargetClient client(*unscoped);
+            return client.mutate("assets.update", {{"id", "asset"}, {"metadata", QJsonObject{}}});
+        });
+        QCOMPARE(unguarded.error.code, QStringLiteral("BAD_REQUEST"));
         // In-process local host (without daemon) reports an explicit refusal for sidecar calls.
         QVERIFY(!nt::server::localGenerationRefusal(*local).isEmpty());
 

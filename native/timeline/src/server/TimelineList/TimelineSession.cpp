@@ -83,7 +83,8 @@ void TimelineSession::updateWindowTitle() {
 
 void TimelineSession::installAutosave(const SaveTarget& target, const QString& baseUpdatedAt) {
     m_autosave = std::make_unique<AutosaveController>(
-        AssetCacheRoot(m_cacheDir), target, m_model.undoStack(), [this]() { return m_model.root(); }, baseUpdatedAt);
+        AssetCacheRoot(m_cacheDir), target, m_model.undoStack(), [this]() { return m_model.root(); }, baseUpdatedAt,
+        m_model.timeline().sourceJson);
     connect(&m_model, &TimelineModel::commandSettled, m_autosave.get(), &AutosaveController::documentChanged);
     connect(m_autosave.get(), &AutosaveController::projectChanged, &m_model, &TimelineModel::setProjectId);
     // The Library's project check can also move the document (AssetBrowser::receive).
@@ -107,7 +108,8 @@ void TimelineSession::installHostAutosave(std::shared_ptr<TimelineHost> host, co
     }
     target.host = std::move(host);
     m_autosave = std::make_unique<AutosaveController>(
-        AssetCacheRoot(m_cacheDir), target, m_model.undoStack(), [this]() { return m_model.root(); }, baseUpdatedAt);
+        AssetCacheRoot(m_cacheDir), target, m_model.undoStack(), [this]() { return m_model.root(); }, baseUpdatedAt,
+        m_model.timeline().sourceJson);
     connect(&m_model, &TimelineModel::commandSettled, m_autosave.get(), &AutosaveController::documentChanged);
     connect(m_autosave.get(), &AutosaveController::projectChanged, &m_model, &TimelineModel::setProjectId);
     connect(&m_model, &TimelineModel::projectIdChanged, m_autosave.get(), &AutosaveController::syncOpenProject);

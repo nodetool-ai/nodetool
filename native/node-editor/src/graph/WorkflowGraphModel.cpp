@@ -1,3 +1,4 @@
+#include "qt-json/QmlJson.h"
 #include "properties/CodeInference.h"
 #include "WorkflowGraphModel.h"
 #include <utility>
@@ -159,7 +160,9 @@ QString compactJson(const QJsonValue &value) { // json-boundary: dynamic JSON/li
 // The painted text of an inline structured or resource field. Empty means unset.
 QString inlineSummary(const QVariantMap &field) {
     const auto kind = field["kind"].toString();
-    const auto value = QJsonValue::fromVariant(field["value"]); // json-boundary: dynamic structured property value
+    const auto converted = nt::qtjson::qmlVariantToJson(field["value"]);
+    if (!converted && field["value"].isValid()) { qWarning() << converted.error; }
+    const auto &value = converted.value; // json-boundary: dynamic structured property value
     QStringList lines;
     if (kind == "json") { return value.toObject().value("data").toString(); }
     if (kind == "record_type") {
@@ -188,7 +191,9 @@ QString inlineSummary(const QVariantMap &field) {
 // The data type the web's List and Dict constants start their select on, read
 // from the first value as detectTypeFromList and detectTypeFromDict do.
 QString constantTableType(const QVariantMap &field) {
-    const auto value = QJsonValue::fromVariant(field["value"]); // json-boundary: dynamic list/dict constant value
+    const auto converted = nt::qtjson::qmlVariantToJson(field["value"]);
+    if (!converted && field["value"].isValid()) { qWarning() << converted.error; }
+    const auto &value = converted.value; // json-boundary: dynamic list/dict constant value
     QJsonValue first; // json-boundary: dynamic list/dict constant value
     if (value.isArray() && !value.toArray().isEmpty()) { first = value.toArray().first(); }
     else if (value.isObject() && !value.toObject().isEmpty()) { first = *value.toObject().begin(); }

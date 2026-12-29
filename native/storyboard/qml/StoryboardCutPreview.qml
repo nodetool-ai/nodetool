@@ -90,9 +90,7 @@ Item {
         const previousId = _currentShotId
         shotsModel.clear()
 
-        const res = root.workspace ? root.workspace.resource : null
-        const doc = res && res.document ? res.document : null
-        root._aspectRatio = parseAspectRatio(doc ? doc.aspectRatio : "16:9")
+        root._aspectRatio = parseAspectRatio(root.workspace ? root.workspace.aspectRatio : "16:9")
 
         let cursor = 0
         let clips = 0
@@ -142,6 +140,7 @@ Item {
             }
             cursor = typedShots.totalDurationSeconds
         } else {
+            const doc = root.workspace ? root.workspace.activeResourceJson().document : null
             const rawShots = doc ? Draft.listOf(doc.shots) : []
             const groups = Draft.sceneOrder(rawShots)
             let globalNum = 0

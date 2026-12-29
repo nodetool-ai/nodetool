@@ -11,7 +11,7 @@ import "shotDraft.js" as Draft
 Item {
     id: board
     objectName: "storyboardBoard"
-    required property var workspace
+    required property StoryWorkspace workspace
     required property var controller
     // A ShotWorkflow: renders and the prompt preview.
     required property var renders
@@ -41,8 +41,10 @@ Item {
     readonly property int shotCount: shotModel ? shotModel.count : shots.length
     property int projectionRevision: 0
 
-    readonly property var resource: workspace.resource || ({})
-    readonly property var document: resource.document || ({})
+    readonly property var document: {
+        void workspace.resourceRevision
+        return workspace.activeResourceJson().document || ({})
+    }
     readonly property var shots: (shotModel && sceneModel) ? [] : (document.shots || [])
 
     function shotCardRecord(sv) {
@@ -207,7 +209,7 @@ Item {
     property var shownShots: ({})
     property string shownFor: ""
     function firstShow(id) {
-        const key = String(resource.id || "")
+        const key = String(workspace.resourceId || "")
         if (key !== shownFor) { shownFor = key; shownShots = ({}) }
         if (shownShots[id]) return false
         shownShots[id] = true
@@ -297,18 +299,18 @@ Item {
         return out
     }
     readonly property real ratio: {
-        const parts = (document.aspectRatio || "16:9").split(":").map(Number)
+        const parts = (workspace.aspectRatio || "16:9").split(":").map(Number)
         return parts.length === 2 && parts[0] > 0 && parts[1] > 0 ? parts[0] / parts[1] : 16 / 9
     }
     readonly property string summary: {
         const names = []
-        const entityIds = document.entityIds || []
+        const entityIds = workspace.boardEntityIds || []
         for (let i = 0; i < entityIds.length; ++i) {
             const n = entityName(entityIds[i])
             if (n !== "") names.push(n)
         }
         const parts = [shotCount + (shotCount === 1 ? " shot" : " shots")]
-        if ((document.style || "").trim() !== "") parts.push(document.style.trim() + " style")
+        if ((workspace.style || "").trim() !== "") parts.push(workspace.style.trim() + " style")
         if (names.length > 0) parts.push("entity: " + names.join(", "))
         return parts.join(" · ")
     }
@@ -343,7 +345,7 @@ Item {
         return (mediaBrowser.details[id] || {}).name || ""
     }
     function boardEntityContexts() {
-        const ids = document.entityIds || []
+        const ids = workspace.boardEntityIds || []
         const out = []
         for (let i = 0; i < ids.length; ++i) {
             const id = String(ids[i] || "")
@@ -388,7 +390,7 @@ Item {
     }
     function toggleBoardEntity(id) {
         if (!canEdit || !id) return
-        const current = document.entityIds || []
+        const current = workspace.boardEntityIds || []
         const next = []
         let existed = false
         for (let i = 0; i < current.length; ++i) {
@@ -401,7 +403,7 @@ Item {
     }
     function addBoardEntity(id) {
         if (!canEdit || !id) return
-        const current = (document.entityIds || []).map(entry => String(entry))
+        const current = (workspace.boardEntityIds || []).map(entry => String(entry))
         if (!current.includes(id)) setBoardEntities(current.concat([id]))
     }
     function openCastPicker(anchorButton) {
@@ -619,7 +621,7 @@ Item {
             item.entitySource = Qt.binding(() => board.entitySource)
             item.mediaBrowser = Qt.binding(() => board.mediaBrowser)
             item.fallbackEntitiesJson = Qt.binding(() => JSON.stringify(board.boardEntityContexts()))
-            item.selectedIds = Qt.binding(() => board.document.entityIds || [])
+            item.selectedIds = Qt.binding(() => board.workspace.boardEntityIds || [])
             item.dialogTitle = "Manage board cast & references"
             item.subtitle = "Attach or remove characters, locations, styles, and props on this storyboard."
             item.entityToggled.connect(id => board.toggleBoardEntity(id))
@@ -837,7 +839,7 @@ Item {
                 Ui.Text {
                     objectName: "storyboardTitle"
                     Layout.fillWidth: true
-                    text: board.resource.name || "Untitled film"
+                    text: board.workspace.resourceName || "Untitled film"
                     role: Ui.Typography.SansTitle
                     elide: Text.ElideRight
                 }
@@ -934,8 +936,8 @@ Item {
                     visible: board.localEdits && board.shotCount > 0
                     iconName: "movieOutlined"
                     text: "Send to timeline"
-                    enabled: !board.workspace.dirty && !board.controller.busy && !!board.resource.id
-                    onClicked: board.controller.assembleStoryboard(board.resource)
+                    enabled: !board.workspace.dirty && !board.controller.busy && !!board.workspace.resourceId
+                    onClicked: board.controller.assembleStoryboard(board.workspace.activeResourceJson())
                 }
                 Ui.EditorButton {
                     objectName: "storyboardStopRenders"
@@ -1000,7 +1002,7 @@ Item {
                                 objectName: "storyboardTitleField"
                                 Layout.fillWidth: true
                                 enabled: board.canEdit
-                                value: board.resource.name || ""
+                                value: board.workspace.resourceName || ""
                                 placeholderText: "Untitled film"
                                 accessibleName: "Title"
                                 onValueCommitted: next => board.setBoard("name", next)
@@ -1011,7 +1013,7 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.minimumHeight: Ui.Metrics.touch * 2
                                 enabled: board.canEdit
-                                value: board.document.brief || ""
+                                value: board.workspace.brief || ""
                                 placeholderText: "Describe the film you want to make."
                                 accessibleName: "Brief"
                                 onValueCommitted: next => board.setBoard("brief", next)
@@ -1021,7 +1023,7 @@ Item {
                                 objectName: "storyboardStyleField"
                                 Layout.fillWidth: true
                                 enabled: board.canEdit
-                                value: board.document.style || ""
+                                value: board.workspace.style || ""
                                 placeholderText: "Describe the visual style."
                                 accessibleName: "Visual style"
                                 onValueCommitted: next => board.setBoard("style", next)
@@ -1037,12 +1039,12 @@ Item {
                                     enabled: board.canEdit
                                     density: Ui.EditorButton.Compact
                                     iconName: "add"
-                                    text: (board.document.entityIds || []).length === 0 ? "Add cast" : "Manage cast"
+                                    text: (board.workspace.boardEntityIds || []).length === 0 ? "Add cast" : "Manage cast"
                                     onClicked: board.openCastPicker(manageCastButton)
                                 }
                             }
                             Ui.Text {
-                                visible: (board.document.entityIds || []).length === 0
+                                visible: (board.workspace.boardEntityIds || []).length === 0
                                 text: "No entities yet."
                                 role: Ui.Typography.SansCaption
                                 tone: Ui.Text.Secondary
@@ -1051,7 +1053,7 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: Ui.Metrics.sm
                                 Repeater {
-                                    model: board.document.entityIds || []
+                                    model: board.workspace.boardEntityIds || []
                                     delegate: Row {
                                         required property string modelData
                                         required property int index
@@ -1087,7 +1089,7 @@ Item {
                                 enabled: board.canEdit
                                 options: [{value: "16:9", label: "16:9 — Widescreen"}, {value: "9:16", label: "9:16 — Vertical"}, {value: "1:1", label: "1:1 — Square"},
                                           {value: "4:3", label: "4:3 — Classic"}, {value: "21:9", label: "21:9 — Cinematic"}]
-                                value: board.document.aspectRatio || "16:9"
+                                value: board.workspace.aspectRatio || "16:9"
                                 accessibleName: "Aspect ratio"
                                 onValueCommitted: next => board.setBoard("aspectRatio", next)
                             }
@@ -1259,8 +1261,8 @@ Item {
                                                && board.renders.isShotRendering(slot.modelData.id))
                                             : false
                                         placeable: board.placeable
-                                        boardId: String(board.resource.id || "")
-                                        boardUpdatedAt: String(board.resource.updatedAt || "")
+                                        boardId: String(board.workspace.resourceId || "")
+                                        boardUpdatedAt: String(board.workspace.updatedAt || "")
                                         ratio: board.ratio
                                         Component.onCompleted: board.cardItems[slot.modelData.id] = shotCard
                                         Component.onDestruction: if (board.cardItems[slot.modelData.id] === shotCard) delete board.cardItems[slot.modelData.id]
@@ -1324,7 +1326,7 @@ Item {
                     width: parent.width - 2 * Ui.Metrics.xl
                     spacing: Ui.Metrics.lg
                     readonly property var shot: board.activeShot || ({})
-                    readonly property string scriptId: (board.document.screenplay || {}).script_id || ""
+                    readonly property string scriptId: board.workspace.linkedScriptId
                     Ui.Text {
                         height: Ui.Metrics.standard
                         verticalAlignment: Text.AlignVCenter

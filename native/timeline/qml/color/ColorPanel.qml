@@ -162,8 +162,9 @@ Rectangle {
                     enabled: next
                 }) : effect));
     }
-    function fold(key, fallback) {
-        return ClipEffectsUi.folds["colorPanel." + key] ?? fallback;
+    function fold(key: string, fallback: bool): bool {
+        void ClipEffectsUi.preferences.foldRevision
+        return ClipEffectsUi.preferences.folded("colorPanel." + key, fallback)
     }
     Ui.EmptyState {
         objectName: "colorPanelEmpty"
@@ -291,7 +292,7 @@ Rectangle {
                         disabled: (!root.color_ && !root.exposure) || edits.locked,
                         onClick: () => root.resetBasic()
                     })
-                onToggled: next => ClipEffectsUi.setFold("colorPanel.basic", next)
+                onToggled: next => ClipEffectsUi.preferences.setFolded("colorPanel.basic", next)
                 onCheckedChangedByUser: next => root.setBasicEnabled(next)
                 // The rows fall in three groups, as in Premiere: the balance, the tone, then the color.
                 // The first row of a group carries the group caption above it.
@@ -345,7 +346,7 @@ Rectangle {
                         disabled: !root.wheels || edits.locked,
                         onClick: () => root.removeSection(root.wheels)
                     })
-                onToggled: next => ClipEffectsUi.setFold("colorPanel.wheels", next)
+                onToggled: next => ClipEffectsUi.preferences.setFolded("colorPanel.wheels", next)
                 onCheckedChangedByUser: next => root.writeSection("liftGammaGain", {
                         enabled: next
                     }, "apply")
@@ -385,7 +386,7 @@ Rectangle {
                 width: parent.width
                 title: "Match"
                 open: root.fold("match", true)
-                onToggled: next => ClipEffectsUi.setFold("colorPanel.match", next)
+                onToggled: next => ClipEffectsUi.preferences.setFolded("colorPanel.match", next)
                 Sections.InspectorCaption {
                     // The caption type comes from a directory import, so the width reads from a sibling.
                     width: matchSources.width
@@ -537,7 +538,7 @@ Rectangle {
                         disabled: !root.curves || edits.locked,
                         onClick: () => root.removeSection(root.curves)
                     })
-                onToggled: next => ClipEffectsUi.setFold("colorPanel.curves", next)
+                onToggled: next => ClipEffectsUi.preferences.setFolded("colorPanel.curves", next)
                 onCheckedChangedByUser: next => root.writeSection("curves", {
                         enabled: next
                     }, "apply")
@@ -568,7 +569,7 @@ Rectangle {
                         disabled: !root.hueSat || edits.locked,
                         onClick: () => root.removeSection(root.hueSat)
                     })
-                onToggled: next => ClipEffectsUi.setFold("colorPanel.hueSat", next)
+                onToggled: next => ClipEffectsUi.preferences.setFolded("colorPanel.hueSat", next)
                 onCheckedChangedByUser: next => root.writeSection("hueSatCurves", {
                         enabled: next
                     }, "apply")
@@ -603,7 +604,7 @@ Rectangle {
                         disabled: !root.vignette || edits.locked,
                         onClick: () => root.removeSection(root.vignette)
                     })
-                onToggled: next => ClipEffectsUi.setFold("colorPanel.vignette", next)
+                onToggled: next => ClipEffectsUi.preferences.setFolded("colorPanel.vignette", next)
                 onCheckedChangedByUser: next => root.writeSection("vignette", {
                         enabled: next
                     }, "apply")

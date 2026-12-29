@@ -90,8 +90,7 @@ InspectorSection {
     function resolveFromBoard(board) {
         if (!board) return
         if (board.shotModel) {
-            const res = board.resource || ({})
-            resolveFromShotModel(res.id || "", board.shotModel)
+            resolveFromShotModel(board.resourceId, board.shotModel)
             return
         }
         if (String(board.id || "") !== storyboardBoardId) return
@@ -137,8 +136,7 @@ InspectorSection {
                 objectName: "clipStoryboardLookupWorkspace"
                 controller: lookupDocs
                 onResourceChanged: {
-                    const res = lookupWorkspace.resource || ({})
-                    root.resolveFromShotModel(res.id || "", lookupWorkspace.shotModel)
+                    root.resolveFromShotModel(lookupWorkspace.resourceId, lookupWorkspace.shotModel)
                 }
             }
             function fetchBoard() {
@@ -151,8 +149,7 @@ InspectorSection {
                 target: root
                 function onStoryboardBoardIdChanged() { lookupHost.fetchBoard() }
                 function onStoryboardShotIdChanged() {
-                    const res = lookupWorkspace.resource || ({})
-                    root.resolveFromShotModel(res.id || "", lookupWorkspace.shotModel)
+                    root.resolveFromShotModel(lookupWorkspace.resourceId, lookupWorkspace.shotModel)
                 }
             }
         }
@@ -276,8 +273,7 @@ InspectorSection {
 
             function shotSelectOptions() {
                 void shotsRevision
-                const res = pickerWorkspace.resource || ({})
-                const loadedId = String(res.id || "")
+                const loadedId = pickerWorkspace.resourceId
                 const sm = pickerWorkspace.shotModel
                 const count = (selectedBoardId !== "" && loadedId === selectedBoardId && sm) ? sm.count : 0
                 const placeholder = selectedBoardId === ""

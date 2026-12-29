@@ -21,7 +21,8 @@ class StoryboardSceneModel;
 // Keeps unsubmitted edits only. The controller owns loaded resources, transport
 // and persistence, and the host app supplies it. A controller has the
 // properties result, busy and error, the signal changed(), and the invokable
-// saveStoryboard(QJsonObject). It may also have saveScript(QJsonObject),
+// saveStoryboard(QJsonObject, QByteArray). documentBytes() supplies the loaded
+// document in its original key order. It may also have saveScript(QJsonObject, QByteArray),
 // saveEntity(QJsonObject, QJsonValue), draftScope() and linkedResources().
 // draftScope() separates drafts of one document opened in different scopes.
 class StoryWorkspace : public QObject {
@@ -31,7 +32,18 @@ class StoryWorkspace : public QObject {
     Q_MOC_INCLUDE("StoryboardShotModel.h")
     Q_MOC_INCLUDE("StoryboardSceneModel.h")
     Q_PROPERTY(QObject* controller READ controller WRITE setController NOTIFY changed)
-    Q_PROPERTY(QVariantMap resource READ resource NOTIFY resourceChanged)
+    Q_PROPERTY(QString resourceId READ resourceId NOTIFY resourceChanged)
+    Q_PROPERTY(QString resourceName READ resourceName NOTIFY resourceChanged)
+    Q_PROPERTY(QString updatedAt READ updatedAt NOTIFY resourceChanged)
+    Q_PROPERTY(QString brief READ brief NOTIFY resourceChanged)
+    Q_PROPERTY(QString style READ style NOTIFY resourceChanged)
+    Q_PROPERTY(QString aspectRatio READ aspectRatio NOTIFY resourceChanged)
+    Q_PROPERTY(QString directorModelId READ directorModelId NOTIFY resourceChanged)
+    Q_PROPERTY(QString imageModelId READ imageModelId NOTIFY resourceChanged)
+    Q_PROPERTY(QString videoModelId READ videoModelId NOTIFY resourceChanged)
+    Q_PROPERTY(QString linkedScriptId READ linkedScriptId NOTIFY resourceChanged)
+    Q_PROPERTY(QStringList boardEntityIds READ boardEntityIds NOTIFY resourceChanged)
+    Q_PROPERTY(quint64 resourceRevision READ resourceRevision NOTIFY resourceChanged)
     Q_PROPERTY(StoryboardTextDraft* textDraft READ textDraft CONSTANT)
     Q_PROPERTY(StoryboardShotModel* shotModel READ shotModel CONSTANT)
     Q_PROPERTY(StoryboardSceneModel* sceneModel READ sceneModel CONSTANT)
@@ -64,7 +76,7 @@ public:
     StoryboardTextDraft* textDraft() const { return m_textDraft.get(); }
     StoryboardShotModel* shotModel() const { return m_shotModel.get(); }
     StoryboardSceneModel* sceneModel() const { return m_sceneModel.get(); }
-    QJsonObject activeResourceJson() const { return activeResource(); }
+    Q_INVOKABLE QJsonObject activeResourceJson() const { return activeResource(); }
     bool replaceResourceGuarded(const QJsonObject& edited,
                                 const QString& expectedDocId,
                                 qint64 expectedServiceRevision,
@@ -93,7 +105,18 @@ public:
     Q_INVOKABLE bool redo();
     QObject* controller() const { return m_controller; }
     void setController(QObject* controller);
-    QVariantMap resource() const;
+    QString resourceId() const;
+    QString resourceName() const;
+    QString updatedAt() const;
+    QString brief() const;
+    QString style() const;
+    QString aspectRatio() const;
+    QString directorModelId() const;
+    QString imageModelId() const;
+    QString videoModelId() const;
+    QString linkedScriptId() const;
+    QStringList boardEntityIds() const;
+    quint64 resourceRevision() const { return m_resourceRevision; }
     bool dirty() const;
     bool hasPendingTextDraft() const;
     bool hasUnsavedChanges() const;
@@ -137,10 +160,15 @@ private slots:
 private:
     bool busy() const;
     QString controllerError() const;
-    struct Draft { QJsonObject base; QJsonObject edited; };
+    struct Draft {
+        QJsonObject base;
+        QJsonObject edited;
+        QByteArray document;
+    };
     struct LocalSnapshot {
         bool isEntity = false;
         QJsonObject payload;
+        QByteArray document;
         bool hasName = false;
         QString name;
         bool hasTimelineId = false;
@@ -151,14 +179,15 @@ private:
     QJsonObject current() const;
     QJsonObject activeResource() const;
     QJsonObject controllerResource() const;
-    bool retain(const QJsonObject& edited, const QString& error, bool recordHistory = true);
-    bool keepDraft(const QJsonObject& edited, const QJsonObject& base, bool recordHistory = true);
-    static LocalSnapshot captureLocalSnapshot(const QJsonObject& resource);
+    QByteArray activeDocumentBytes() const;
+    bool retain(const QJsonObject& edited, const QString& error, bool recordHistory = true, QByteArray document = {});
+    bool keepDraft(const Draft& draft, bool recordHistory);
+    static LocalSnapshot captureLocalSnapshot(const QJsonObject& resource, const QByteArray& document);
     static QJsonObject applyLocalSnapshot(QJsonObject base, const LocalSnapshot& snapshot);
     void clearLocalHistory();
     bool dispatchServiceStoryboardOp(const QString& operation, const QJsonObject& payload);
     bool protectsDraftAssets() const;
-    bool requestDraftProtection(const QJsonObject& resource);
+    bool requestDraftProtection(const QJsonObject& resource, const QByteArray& document);
     void refreshDraftProtection();
     void releaseDraftProtection();
     void attachConfiguredService();
@@ -174,8 +203,7 @@ private:
     QTimer m_draftRefresh;
     QString m_draftLeaseId;
     QString m_draftLeaseKey;
-    QJsonObject m_pendingDraft;
-    QJsonObject m_pendingDraftBase;
+    Draft m_pendingDraft;
     bool m_pendingDraftRecordHistory = true;
     bool m_pendingRegistration = false;
     bool m_pendingSave = false;
@@ -189,8 +217,10 @@ private:
     std::unique_ptr<StoryboardShotModel> m_shotModel;
     std::unique_ptr<StoryboardSceneModel> m_sceneModel;
     void syncProjectionModels();
+    quint64 m_resourceRevision = 0;
     quint64 m_documentGeneration = 0;
     QJsonObject m_serviceResource;
+    QByteArray m_serviceDocument;
     QJsonObject m_serviceObservedResource;
     QHash<QString, Draft> m_drafts;
     std::deque<LocalSnapshot> m_localUndo;

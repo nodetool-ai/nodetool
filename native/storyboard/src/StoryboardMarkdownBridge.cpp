@@ -351,8 +351,9 @@ bool StoryboardMarkdownBridge::applyToWorkspace(QObject* workspace) {
         return apply();
     }
 
-    const QVariant resourceProp = workspace->property("resource");
-    QJsonObject edited = QJsonObject::fromVariantMap(resourceProp.toMap());
+    QJsonObject edited;
+    if (!QMetaObject::invokeMethod(workspace, "activeResourceJson", Qt::DirectConnection,
+                                   Q_RETURN_ARG(QJsonObject, edited))) { return false; }
     if (edited.value(QStringLiteral("id")).toString().isEmpty()) {
         return false;
     }

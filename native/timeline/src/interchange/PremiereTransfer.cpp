@@ -1,3 +1,4 @@
+#include "server/GenerationTarget.h"
 #include "interchange/PremiereTransfer.h"
 
 #include "interchange/PremiereArchive.h"
@@ -21,7 +22,6 @@
 #include <QUrl>
 
 namespace {
-using nt::server::SessionRpcClient;
 
 // The server's `{"detail": "..."}` error body, or a plain status line.
 QString serverMessage(int status, const QByteArray& body) {
@@ -93,7 +93,7 @@ void PremiereTransfer::setTimeline(TimelineModel* value) {
     if (m_timeline) disconnect(m_timeline, nullptr, this, nullptr);
     m_timeline = value;
     const auto refresh = [this] {
-        if (!m_explicitTarget) m_target = nt::server::serverSaveTarget();
+        if (!m_explicitTarget) m_target = nt::server::remoteGenerationTarget();
         emit changed();
     };
     if (value) connect(value, &TimelineModel::documentReplaced, this, refresh);
@@ -102,7 +102,7 @@ void PremiereTransfer::setTimeline(TimelineModel* value) {
 
 void PremiereTransfer::setTarget(std::optional<nt::server::SaveTarget> target) {
     m_explicitTarget = true;
-    m_target = std::move(target);
+    m_target = target && nt::server::isLocalTarget(*target) ? std::nullopt : std::move(target);
     emit changed();
 }
 
@@ -228,8 +228,8 @@ void PremiereTransfer::exportTo(const QString& location, const QString& format) 
             outcome.error = QStringLiteral("Cannot save to %1: %2").arg(path, file.errorString());
             return outcome;
         }
-        SessionRpcClient client(target.server, target.token, 600000);
-        client.setExpectedInstance(target.expectedInstance);
+        nt::server::TargetClient transport(target, 600000);
+        auto& client = *transport.server();
         // Probing the media happens before the first byte, so the first answer can take a while.
         const auto response = client.download(route.arg(target.timelineId), file,
             [&progress](qint64 received, qint64 total) {
@@ -315,8 +315,8 @@ void PremiereTransfer::importFrom(const QString& location) {
             }
         }
         progress({QStringLiteral("transferring"), -1.0, QFileInfo(archive).size()});
-        SessionRpcClient client(target.server, target.token, 600000);
-        client.setExpectedInstance(target.expectedInstance);
+        nt::server::TargetClient transport(target, 600000);
+        auto& client = *transport.server();
         // A large archive can take longer than any fixed limit. The transfer timeout still ends a stalled one.
         client.setDeadlineMs(0);
         QJsonObject fields;

@@ -85,8 +85,9 @@ public:
     Q_INVOKABLE bool openClipScript(const QString& clipId);
     Q_INVOKABLE bool openStoryboard(const QString& id);
     Q_INVOKABLE bool linkScript(const QString& id, bool linked);
-    Q_INVOKABLE bool saveScript(const QJsonObject& script);
-    Q_INVOKABLE bool saveStoryboard(const QJsonObject& storyboard);
+    Q_INVOKABLE QByteArray documentBytes() const { return m_documentJson; }
+    Q_INVOKABLE bool saveScript(const QJsonObject& script, const QByteArray& document = {});
+    Q_INVOKABLE bool saveStoryboard(const QJsonObject& storyboard, const QByteArray& document = {});
     // The StoryWorkspace contract: drafts stay per server and timeline, and
     // the scripts and storyboards that clips on this timeline link.
     Q_INVOKABLE QString draftScope() const;
@@ -112,7 +113,7 @@ signals:
     void draftAssetsSettled(const QString& draftId, const QString& error);
 private:
     struct LineDraft { QString text; bool remove = false; };
-    bool call(bool write, const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration = 0);
+    bool call(bool write, const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration = 0, QByteArray document = {});
     void confirmScriptDrafts(const QJsonObject& submitted, const QJsonObject& confirmed);
     QPointer<TimelineModel> m_model;
     Call m_call;
@@ -132,6 +133,7 @@ private:
     std::shared_ptr<nodetool::qt::Receiver> m_receiver;
     QString m_error;
     QVariant m_result;
+    QByteArray m_documentJson;
     QString m_resultScope;
     QHash<QString, QString> m_scriptRevisions;
     QHash<QString, QHash<QString, LineDraft>> m_scriptDrafts;

@@ -1,6 +1,7 @@
 #include "app/startup/LocalDocumentSaver.h"
 
 #include "model/TimelineJson.h"
+#include "qt-json/DocumentJson.h"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -71,12 +72,24 @@ void LocalDocumentSaver::startSave() try {
     m_deadline.stop();
     m_dirty = false;
     m_pending = std::async(std::launch::async,
-        [snapshot = m_committedSnapshot, envelope = m_timelineFile, path = m_path, cache = std::move(m_jsonCache)]() mutable {
+        [snapshot = m_committedSnapshot, envelope = m_timelineFile, path = m_path,
+         source = m_model ? m_model->timeline().sourceJson : QByteArray{}, cache = std::move(m_jsonCache)]() mutable {
             const bool onGuiThread = QThread::isMainThread();
-            const auto bytes = envelope.isEmpty()
-                ? cache->serialize(snapshot)
-                // Preserve the project-file envelope and its existing indentation.
-                : QJsonDocument(nt::timelineFileWithSequence(envelope, snapshot->toJson())).toJson();
+            QByteArray bytes;
+            if (!envelope.isEmpty()) {
+                // Read the writer order on the worker. Keeping the original project
+                // file in the saver would retain the entire previous document.
+                QFile previous(path);
+                const auto original = previous.open(QIODevice::ReadOnly) ? previous.readAll() : QByteArray{};
+                bytes = nt::qtjson::exactJson(nt::timelineFileWithSequence(envelope, snapshot->toJson()), original);
+            } else if (!source.isEmpty()) {
+                bytes = nt::qtjson::exactJson(snapshot->toJson(), source);
+            } else {
+                bytes = cache->serialize(snapshot);
+            }
+            if (bytes.isEmpty()) {
+                return SaveResult{QStringLiteral("Could not encode %1.").arg(path), onGuiThread, std::move(cache)};
+            }
             QSaveFile file(path);
             if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
                 return SaveResult{QStringLiteral("Cannot save %1: %2").arg(path, file.errorString()), onGuiThread, std::move(cache)};

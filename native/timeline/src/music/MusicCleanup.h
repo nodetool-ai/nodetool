@@ -4,13 +4,10 @@
 // Unused Music Takes.
 //
 // `scan` lists the unused music takes of the open sequence and the context
-// bounces the server holds for it (MusicCleanupPlan.h), with the size the
-// server reports for each asset. `confirm` removes the listed takes from their
-// clips in one undo step (`music.removeTakes`), then waits until the autosave
-// holds the server copy of that document. Only then does it delete the audio
-// on the server, and only the assets the document at that moment still does
-// not name and no music job holds. An undo of the removal before the save
-// cancels every deletion.
+// bounces in the project (MusicCleanupPlan.h), with each asset's size.
+// `confirm` removes the listed takes in one undo step (`music.removeTakes`).
+// After autosave succeeds it deletes audio only if the saved sequence and
+// the music jobs no longer refer to it. Undo before save cancels deletion.
 // An undo after it puts the takes back without their audio, which the
 // confirmation says.
 //
@@ -71,12 +68,14 @@ public:
     double deleteBytes() const;
     QString message() const { return m_message; }
 
-    // Test seam: the server the timeline saves to. setTimeline reads it from
-    // the launch arguments.
-    void setServerTarget(std::optional<nt::server::SaveTarget> target) { m_target = std::move(target); }
+    // Test seam for the host the timeline saves to.
+    void setServerTarget(std::optional<nt::server::SaveTarget> target) {
+        m_explicitTarget = true;
+        m_target = std::move(target);
+    }
 
     // Lists what a clean-up would remove. False when one is running or the
-    // timeline has no server.
+    // project cannot delete assets.
     Q_INVOKABLE bool scan();
     // Removes the listed takes and deletes their audio after the save.
     Q_INVOKABLE bool confirm();
@@ -106,6 +105,8 @@ private:
     QPointer<TimelineModel> m_timeline;
     QPointer<nt::server::AutosaveController> m_autosave;
     std::optional<nt::server::SaveTarget> m_target;
+    bool m_explicitTarget = false;
+    std::optional<quint64> m_scanGeneration;
     QString m_state = QStringLiteral("idle");
     QString m_message;
     CleanupPlan m_plan;

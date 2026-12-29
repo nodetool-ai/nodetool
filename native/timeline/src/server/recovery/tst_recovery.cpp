@@ -46,6 +46,39 @@ bool write(const QString& path, const QJsonObject& raw) {
 class TestRecovery : public QObject {
     Q_OBJECT
 private slots:
+    void restoredCopyPreservesSourceOrderOnSave() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QByteArray extension = R"("recovered":{"z":9007199254740993,"a":1e-7})";
+        auto backup = QJsonDocument(document(200)).toJson(QJsonDocument::Compact);
+        backup.insert(1, extension + ',');
+        QFile file(dir.filePath("seq.recovery.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(backup), backup.size());
+        file.close();
+        TestHttpServer http;
+        http.setPost([](const QByteArray&, const QByteArray&) {
+            return QByteArray(R"({"result":{"data":{"updatedAt":"u1"}}})");
+        });
+        TimelineModel model;
+        QVERIFY(load(model, document(0)));
+        AutosaveController save(nt::server::AssetCacheRoot(dir.path()), {http.base(), {}, "seq", dir.path(), {}},
+                                model.undoStack(), [&model] { return model.root(); }, "u0", model.timeline().sourceJson);
+        save.setExternalSync(false);
+        save.setAutosave(false);
+        save.setQuitFallbackDirs({});
+        QVERIFY(save.restoreEarlierCopy(&model));
+        QTRY_COMPARE(model.undoStack()->count(), 1);
+        model.undoStack()->undo();
+        QVERIFY(!save.dirty());
+        model.undoStack()->redo();
+        QVERIFY(save.saveNow().ok);
+        QCOMPARE(http.countRequests("POST", "/trpc/timeline.update"), 1);
+        const auto sent = http.requests().back().body;
+        QVERIFY(sent.contains(extension));
+        QCOMPARE(QJsonDocument::fromJson(sent).object().value("baseUpdatedAt").toString(), QString("u0"));
+    }
+
     void restoredCopyResolvesBackupOnlyMediaAndMatte() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

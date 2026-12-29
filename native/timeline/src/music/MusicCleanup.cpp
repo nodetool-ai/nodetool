@@ -2,8 +2,10 @@
 
 #include "app/EditRegistry.h"
 #include "music/MusicJobs.h"
-#include "server/SessionRpc.h"
-#include "server/ServerSource.h"
+#include "server/GenerationTarget.h"
+#include "server/TimelineHost.h"
+
+#include <nodetool/app_host/assets.h>
 
 #include <QThread>
 
@@ -42,8 +44,9 @@ MusicCleanup::~MusicCleanup() {
 
 void MusicCleanup::setTimeline(TimelineModel* timeline) {
     if (m_timeline == timeline) return;
+    // A generation identifies a document only within one TimelineModel.
+    m_scanGeneration.reset();
     m_timeline = timeline;
-    m_target = nt::server::serverSaveTarget();
     reset();
 }
 
@@ -122,10 +125,19 @@ void MusicCleanup::reset() {
 
 bool MusicCleanup::scan() {
     if (busy() || m_worker) return false;
+    if (!m_explicitTarget) { m_target = nt::server::generationTarget(); }
     if (!m_timeline || !m_target) {
-        setState(QStringLiteral("failed"), QStringLiteral("Open a music project from the server to clean up its takes."));
+        setState(QStringLiteral("failed"), QStringLiteral("Open a music project to clean up its takes."));
         return false;
     }
+    if (nt::server::isLocalTarget(*m_target)) {
+        const auto assets = m_target->host->assets();
+        if (!assets || !assets->supports(nodetool::app::AssetWrite::Delete)) {
+            setState(QStringLiteral("failed"), QStringLiteral("This project cannot delete audio files."));
+            return false;
+        }
+    }
+    m_scanGeneration = m_timeline->documentGeneration();
     const auto snapshot = m_timeline->documentObject();  // json-boundary: the cleanup planner reads a JSON sequence
     const auto sequenceId = m_timeline->timeline().document().idOr();
     QStringList takeAssets;
@@ -136,8 +148,7 @@ bool MusicCleanup::scan() {
     m_worker.reset(QThread::create([self, sequenceId, takeAssets, target = *m_target] {
         ScanResult result;
         const auto interrupted = [] { return QThread::currentThread()->isInterruptionRequested(); };
-        nt::server::SessionRpcClient client(target.server, target.token);
-        client.setExpectedInstance(target.expectedInstance);
+        nt::server::TargetClient client(target);
         QString cursor;
         QSet<QString> cursors;
         do {
@@ -184,8 +195,8 @@ void MusicCleanup::scanned(const ScanResult& result) {
         m_worker->wait();
         m_worker.reset();
     }
-    if (!result.error.isEmpty() || !m_timeline) {
-        setState(QStringLiteral("failed"), result.error.isEmpty() ? QStringLiteral("The timeline closed.") : result.error);
+    if (!result.error.isEmpty() || !m_timeline || m_timeline->documentGeneration() != m_scanGeneration) {
+        setState(QStringLiteral("failed"), result.error.isEmpty() ? QStringLiteral("The timeline changed. Scan again.") : result.error);
         return;
     }
     m_contextRows = result.contexts;
@@ -199,8 +210,8 @@ void MusicCleanup::scanned(const ScanResult& result) {
 
 bool MusicCleanup::confirm() {
     if (m_state != u"ready" || !m_timeline) return false;
-    if (!m_autosave) {
-        setState(QStringLiteral("failed"), QStringLiteral("This timeline does not save to the server, so nothing was removed."));
+    if (!m_autosave || m_timeline->documentGeneration() != m_scanGeneration) {
+        setState(QStringLiteral("failed"), QStringLiteral("The scanned timeline is no longer available to save. Nothing was removed."));
         return false;
     }
     const auto plan = planTakeCleanup(m_timeline->documentObject(), m_contextRows, jobAssets());  // json-boundary: the cleanup planner reads a JSON sequence
@@ -232,13 +243,13 @@ bool MusicCleanup::confirm() {
 
 void MusicCleanup::autosaveChanged() {
     if (m_state != u"saving") return;
-    if (!m_autosave || !m_timeline) {
+    if (!m_autosave || !m_timeline || m_timeline->documentGeneration() != m_scanGeneration) {
         m_pending.clear();
         setState(QStringLiteral("failed"), QStringLiteral("The timeline closed before it saved. No audio was deleted."));
         return;
     }
     if (m_autosave->dirty() || m_autosave->saving()) return;
-    // The server holds this document. A removed take back on its clip is an undo of the
+    // The project holds this document. A removed take back on its clip is an undo of the
     // clean-up: it cancels every deletion.
     bool undone = false;
     for (const auto& clip : m_timeline->timeline().document().clips) {
@@ -265,15 +276,14 @@ void MusicCleanup::autosaveChanged() {
         return;
     }
     if (!m_target || m_worker) {
-        setState(QStringLiteral("failed"), QStringLiteral("No audio was deleted: the server is not available."));
+        setState(QStringLiteral("failed"), QStringLiteral("The project is unavailable. No audio was deleted."));
         return;
     }
     setState(QStringLiteral("deleting"));
     const QPointer<MusicCleanup> self(this);
     m_worker.reset(QThread::create([self, targets, target = *m_target] {
         DeleteResult result;
-        nt::server::SessionRpcClient client(target.server, target.token);
-        client.setExpectedInstance(target.expectedInstance);
+        nt::server::TargetClient client(target);
         for (const auto& id : targets) {
             if (QThread::currentThread()->isInterruptionRequested()) {
                 result.failed.append(id + QStringLiteral(": cancelled"));

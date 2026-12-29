@@ -20,6 +20,7 @@ class InspectorPreferences final : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Owned by ClipEffectsUi")
+    Q_PROPERTY(quint64 foldRevision READ foldRevision NOTIFY foldsChanged)
     Q_PROPERTY(QString activeInspectorSection READ activeInspectorSection WRITE setActiveInspectorSection NOTIFY changed)
     Q_PROPERTY(QString referenceDisplay READ referenceDisplay WRITE setReferenceDisplay NOTIFY changed)
     Q_PROPERTY(QStringList visibleScopes READ visibleScopes WRITE setVisibleScopes NOTIFY changed)
@@ -28,6 +29,7 @@ public:
     explicit InspectorPreferences(std::unique_ptr<QSettings> settings, QObject* parent = nullptr);
     ~InspectorPreferences() override = default;
 
+    quint64 foldRevision() const { return m_foldRevision; }
     Q_INVOKABLE bool folded(const QString& section, bool defaultValue = false) const;
     Q_INVOKABLE void setFolded(const QString& section, bool folded);
 
@@ -47,11 +49,8 @@ public:
     Q_INVOKABLE bool isReferenceScopeVisible(const QString& scopeId) const { return m_referenceScopes.contains(scopeId); }
     Q_INVOKABLE void toggleReferenceScope(const QString& scopeId);
 
-    // Legacy compatibility read/write for existing QML folds bindings.
-    QVariantMap legacyFolds() const { return m_folds; }
-    void setLegacyFold(const QString& key, const QVariant& value);
-
 signals:
+    void foldsChanged();
     void changed();
 
 private:
@@ -60,6 +59,7 @@ private:
     void persist();
 
     std::unique_ptr<QSettings> m_settings;
+    quint64 m_foldRevision = 0;
     QVariantMap m_folds;
     QString m_activeInspectorSection;
     QString m_referenceDisplay;

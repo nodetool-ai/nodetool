@@ -1133,6 +1133,7 @@ std::shared_ptr<const nt::Timeline> projectTimeline(
         next->matteClipId = prevTimeline->matteClipId;
         next->matteEffectId = prevTimeline->matteEffectId;
         next->sourcePath = prevTimeline->sourcePath;
+        next->sourceJson = prevTimeline->sourceJson;
     }
 
     const bool hasPrev = prevRoot && prevTimeline && (!changes || !changes->fullReplacement);

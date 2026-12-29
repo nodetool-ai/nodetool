@@ -20,15 +20,19 @@ Ui.Surface {
     function openDocumentService(port: int, token: string): bool {
         return editor.workspace.openDocumentService(port, token)
     }
-    readonly property var resource: editor.workspace.resource || ({})
-    readonly property string resourceId: editor.resource.id ? String(editor.resource.id) : ""
-    readonly property var rows: resource.document && resource.document.sections ? ScriptLines.rows(resource) : []
+    readonly property var rows: {
+        void editor.workspace.resourceRevision
+        return ScriptLines.rows(editor.workspace)
+    }
+    readonly property string resourceId: editor.workspace.resourceId
     // Uncommitted focused-line drafts in ordinary (non-service) mode, stored in parallel lists by line ID.
     // Kept outside `rows` so typing does not rebuild the ListView model on every keystroke.
     property list<string> pendingDraftIds: []
     property list<string> pendingDraftTexts: []
     readonly property bool hasPendingEdits: pendingDraftIds.length > 0
     readonly property bool hasUnsavedEdits: editor.workspace.dirty || editor.hasPendingEdits
+    property bool commitFailed: false
+    onHasPendingEditsChanged: if (!hasPendingEdits) commitFailed = false
     onResourceIdChanged: {
         if (pendingDraftIds.length > 0) {
             pendingDraftIds = []
@@ -96,14 +100,15 @@ Ui.Surface {
     function commitPendingEdits(): bool {
         if (editor.workspace.serviceMode) return false
         if (pendingDraftIds.length === 0) return false
-        let updated = editor.workspace.resource
-        for (let i = 0; i < pendingDraftIds.length; ++i) {
-            updated = ScriptLines.setLineText(updated, pendingDraftIds[i], pendingDraftTexts[i])
-        }
+        commitFailed = !ScriptLines.setLineTexts(editor.workspace, pendingDraftIds, pendingDraftTexts)
+        if (commitFailed) return false
         pendingDraftIds = []
         pendingDraftTexts = []
-        editor.workspace.replaceResource(updated)
         return true
+    }
+    function savePendingEdits(): void {
+        if (editor.hasPendingEdits && !editor.commitPendingEdits()) return
+        editor.workspace.save()
     }
     StoryWorkspace { id: drafts; objectName: "scriptDrafts"; controller: editor.suppliedWorkspace ? null : editor.controller }
     ColumnLayout {
@@ -115,7 +120,7 @@ Ui.Surface {
             spacing: Ui.Metrics.sm
             Ui.Text {
                 Layout.fillWidth: true
-                text: editor.resource.name || "Untitled script"
+                text: editor.workspace.resourceName || "Untitled script"
                 role: Ui.Typography.SansTitle
                 elide: Text.ElideRight
                 Accessible.role: Accessible.Heading
@@ -132,10 +137,7 @@ Ui.Surface {
                 visible: !editor.workspace.serviceMode || editor.workspace.projectSaveEnabled
                 enabled: editor.hasUnsavedEdits && !editor.controller.busy && (!editor.workspace.serviceMode ||
                     (editor.workspace.serviceCanEdit && !editor.workspace.hasScriptTextDrafts))
-                onClicked: {
-                    editor.commitPendingEdits()
-                    editor.workspace.save()
-                }
+                onClicked: editor.savePendingEdits()
             }
             Ui.EditorButton {
                 text: "Undo"
@@ -163,12 +165,13 @@ Ui.Surface {
         Ui.Text {
             Layout.fillWidth: true
             visible: text !== ""
-            text: editor.workspace.error || editor.controller.error || ""
+            text: editor.workspace.error || editor.controller.error ||
+                (editor.commitFailed ? "The script changed. Your pending text could not be applied." : "")
             tone: Ui.Text.Error
             wrapMode: Text.Wrap
         }
         Ui.Text {
-            visible: editor.controller.busy && !editor.resource.id
+            visible: editor.controller.busy && !editor.workspace.resourceId
             text: "Loading script…"
             tone: Ui.Text.Secondary
         }
@@ -214,8 +217,9 @@ Ui.Surface {
                     onValueCommitted: next => {
                         if (editor.workspace.serviceMode) editor.workspace.submitScriptText(row.modelData.id)
                         else {
-                            editor.clearPendingLineDraft(row.modelData.id || "")
-                            editor.workspace.replaceResource(ScriptLines.setLineText(editor.workspace.resource, row.modelData.id, next))
+                            const lineId = row.modelData.id || ""
+                            if (ScriptLines.setLineTexts(editor.workspace, [lineId], [next]))
+                                editor.clearPendingLineDraft(lineId)
                         }
                     }
                 }
@@ -257,12 +261,12 @@ Ui.Surface {
             objectName: "scriptAddLine"
             text: "Add line"
             density: Ui.EditorButton.Compact
-            enabled: !!editor.resource.id && (editor.workspace.serviceMode ? editor.workspace.serviceCanEdit : !editor.controller.busy)
+            enabled: !!editor.workspace.resourceId && (editor.workspace.serviceMode ? editor.workspace.serviceCanEdit : !editor.controller.busy)
             onClicked: {
                 if (editor.workspace.serviceMode) editor.workspace.editScript("addScriptLine", {})
                 else {
-                    editor.commitPendingEdits()
-                    editor.workspace.replaceResource(ScriptLines.addLine(editor.workspace.resource))
+                    if (editor.hasPendingEdits && !editor.commitPendingEdits()) return
+                    ScriptLines.addLine(editor.workspace)
                 }
             }
         }

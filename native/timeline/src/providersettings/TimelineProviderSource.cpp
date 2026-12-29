@@ -1,3 +1,4 @@
+#include "server/GenerationTarget.h"
 #include "TimelineProviderSource.h"
 
 #include "server/TimelineHostContext.h"
@@ -113,7 +114,7 @@ QString TimelineProviderSource::unavailableMessage() const {
 
 std::optional<nt::server::SaveTarget> TimelineProviderSource::currentTarget() const {
     if (m_testTarget) { return m_testTarget; }
-    if (const auto target = nt::server::serverSaveTarget()) { return target; }
+    if (const auto target = nt::server::generationTarget()) { return target; }
     const QUrl url(qEnvironmentVariable("NODETOOL_SERVER_URL"));
     if (!url.isValid() || url.host().isEmpty() || (url.scheme() != u"http" && url.scheme() != u"https")) {
         return std::nullopt;

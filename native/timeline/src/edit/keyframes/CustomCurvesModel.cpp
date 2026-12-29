@@ -1,3 +1,4 @@
+#include "qt-json/QmlJson.h"
 #include "CustomCurvesModel.h"
 
 #include <QJsonArray>
@@ -69,7 +70,9 @@ QString jsonStringifyScalar(const QVariant& value) {
     if (!value.isValid() || value.isNull()) {
         return QStringLiteral("null");
     }
-    const QJsonValue json = QJsonValue::fromVariant(value);
+    const auto converted = nt::qtjson::qmlVariantToJson(value);
+    if (!converted) { return converted.error; }
+    const auto& json = converted.value;
     if (json.isString()) {
         return QString::fromUtf8(QJsonDocument(QJsonArray{json}).toJson(QJsonDocument::Compact)).mid(1).chopped(1);
     }

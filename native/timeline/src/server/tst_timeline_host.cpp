@@ -2,6 +2,7 @@
 #include "assets/AssetMedia.h"
 #include "server/AutosaveController.h"
 #include "server/BundledServer.h"
+#include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
 #include "server/SessionRpc.h"
 #include "server/TimelineHost.h"
@@ -889,6 +890,12 @@ private slots:
             const QString dbPath = QDir(folder).filePath(QStringLiteral("nodetool.sqlite3"));
             if (sqlite3_open(dbPath.toUtf8().constData(), &db) != SQLITE_OK) { return false; }
             const auto closeDb = qScopeGuard([db] { sqlite3_close(db); });
+            const char* seedImages =
+                "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, created_at, updated_at) VALUES "
+                "('img-a','user-a','personal:user-a','A','image/png','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z'),"
+                "('img-b','user-a','personal:user-a','B','image/png','2026-01-02T00:00:00Z','2026-01-02T00:00:00Z'),"
+                "('audio','user-a','personal:user-a','C','audio/wav','2026-01-03T00:00:00Z','2026-01-03T00:00:00Z');";
+            if (sqlite3_exec(db, seedImages, nullptr, nullptr, nullptr) != SQLITE_OK) { return false; }
             const QByteArray docJson =
                 QJsonDocument(QJsonObject{{QStringLiteral("id"), timelineId},
                                           {QStringLiteral("projectId"), QStringLiteral("personal:user-a")},
@@ -942,6 +949,25 @@ private slots:
 
         // AT-6: loadTimelineSource resolves local://timeline/<id> through active local host and scopes raw backup.
         setActiveTimelineHost(hostA);
+        const auto target = generationTarget(timelineId);
+        QVERIFY(target && isLocalTarget(*target));
+        // Entity selection asks assets.search for next_cursor while the local asset list returns next.
+        const auto page = [target](const QString& cursor) {
+            return runOnTestWorker([target, cursor] {
+                TargetClient client(*target);
+                QJsonObject input{{"project_id", "personal:user-a"}, {"kind", "entity"}, {"page_size", 1}};
+                if (!cursor.isEmpty()) { input.insert("cursor", cursor); }
+                return client.query("assets.search", input);
+            });
+        };
+        const auto first = page({});
+        QVERIFY2(first.ok(), qPrintable(first.describe()));
+        QCOMPARE(first.data.toObject().value("assets").toArray().at(0).toObject().value("id").toString(), "img-b");
+        const auto cursor = first.data.toObject().value("next_cursor").toString();
+        QVERIFY(!cursor.isEmpty());
+        const auto second = page(cursor);
+        QVERIFY2(second.ok(), qPrintable(second.describe()));
+        QCOMPARE(second.data.toObject().value("assets").toArray().at(0).toObject().value("id").toString(), "img-a");
         const auto parsed = loadTimelineSource(QStringLiteral("local://timeline/") + timelineId,
                                                AssetCacheRoot(cacheDir.path()));
         clearActiveTimelineHost();

@@ -105,13 +105,15 @@ private:
     void fail(const QString &message);
     void clearPendingTasks();
 
+    template <typename Ready>
+    void loadBoard(const QJsonObject &board, Ready ready); // json-boundary: revision-checked storyboard
     void beginPlanning(const QJsonObject &board, const QString &shotId, const QString &kind,
                        const QJsonObject &model, const QJsonObject &options);
     void finishPlanning(quint64 epoch, const QJsonObject &freshBoard, const QString &shotId, const QString &kind,
                         const QJsonObject &model, const QJsonObject &options, const QJsonArray &entityAssets);
     void openTransport();
     void connectSocket(const QUrl &serverUrl, const QString &token, const QString &userId);
-    void closeSocket();
+    void closeSocket(bool drain = false);
     bool sendCommand(const QString &command, const QJsonObject &data, const QString &requestId);
     void onSocketText(const QString &text);
     void onModeReady();
@@ -136,6 +138,7 @@ private:
     QString m_lookupId;
     double m_progress = -1.0;
 
+    QByteArray m_documentJson;
     QJsonObject m_board;        // json-boundary: storyboard snapshot
     QJsonObject m_request;      // json-boundary: generate_media payload
     QJsonObject m_renderInputs; // json-boundary: candidate render_inputs

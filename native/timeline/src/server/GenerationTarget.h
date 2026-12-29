@@ -25,7 +25,10 @@ class TimelineHost;
 // The target of the tier 1 calls: the save target of a server timeline, or,
 // for a local timeline, a target with `documentId`, the local recovery folder
 // and the local host, and no server URL. nullopt for a fixture file. UI thread.
-std::optional<SaveTarget> generationTarget(const QString& documentId);
+std::optional<SaveTarget> generationTarget(const QString& documentId = {});
+
+// Only for endpoints absent from the daemon and the provider sidecar.
+std::optional<SaveTarget> remoteGenerationTarget();
 
 // True for the target of a local timeline.
 bool isLocalTarget(const SaveTarget& target);
@@ -36,10 +39,8 @@ bool isLocalTarget(const SaveTarget& target);
 QString localGenerationRefusal(const SaveTarget& target);
 
 // The open timeline's data for one worker call: the server's tRPC procedures
-// for a server target, or the local host for a local target. A local target
-// serves assets.get, scripts.get, storyboards.get, scripts.update and
-// storyboards.update through the daemon. Any other procedure answers
-// "This needs a NodeTool server." with the code UNSUPPORTED.
+// for a server target, or the local host for a local target. Procedures without a local implementation return
+// UNSUPPORTED.
 //
 // Thread affinity: one worker thread. Blocking: never call it on the UI
 // thread. Construct one per worker call. It shares the local host with the
@@ -59,12 +60,16 @@ public:
 
     void setExpectedInstance(const QString& instance);
     RpcResult getAsset(const QString& id);
-    RpcResult query(const QString& procedure, const QJsonObject& input);
-    RpcResult mutate(const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration = 0);
+    RpcResult query(const QString& procedure, const QJsonObject& input, std::stop_token stop = {});
+    std::vector<RpcResult> queryAll(const std::vector<std::pair<QString, QJsonObject>>& calls);
+    RpcResult upload(const QJsonObject& fields, const QString& path, const QString& contentType);
+    RpcResult mutate(const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration = 0,
+                     const QByteArray& documentJson = {});
 
 private:
     RpcResult loadDocument(const QString& procedure, const QJsonObject& input);
-    RpcResult saveDocument(const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration);
+    RpcResult saveDocument(const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration,
+                           const QByteArray& documentJson);
 
     std::unique_ptr<SessionRpcClient> m_server;
     // Shared with the app and its other users of the host.

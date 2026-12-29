@@ -176,7 +176,7 @@ public:
     using DocumentFn = std::function<nt::schema::Root()>;
 
     AutosaveController(AssetCacheRoot cache, SaveTarget target, QUndoStack* undo, DocumentFn document,
-                       QString baseUpdatedAt, QObject* parent = nullptr);
+                       QString baseUpdatedAt, QByteArray sourceJson = {}, QObject* parent = nullptr);
     ~AutosaveController() override;
     const AssetCacheRoot& assetCache() const { return m_cache; }
     const std::shared_ptr<TimelineHost>& host() const noexcept { return m_host; }
@@ -280,7 +280,6 @@ private:
     nodetool::Result<nodetool::documents::SaveResult> send(const PendingSave& save, int deadlineMs);
     struct Encoded {
         QJsonObject document;  // the full sequence of the captured root
-        QJsonObject content;  // saveContent of the captured root
         QByteArray body;  // content as compact JSON
         std::vector<std::string> assetRefs;  // deduplicated sorted 32-hex refs from preflight
         std::optional<nodetool::Error> validationError;  // strict protocol preflight refusal, if any
@@ -303,6 +302,7 @@ private:
     QUndoStack* m_undo;
     DocumentFn m_document;
     QString m_base;
+    QByteArray m_sourceJson;  // Writer order for this revision, shared by value with the encoding worker.
     // Shared with the app/engine host when wired through TimelineHost.
     std::shared_ptr<TimelineHost> m_host;
     // Shared across Documents and ResourceChangeClient in remote mode.

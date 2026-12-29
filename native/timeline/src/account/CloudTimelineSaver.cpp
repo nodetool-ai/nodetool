@@ -7,6 +7,7 @@
 #include "nodetool/account/net_http_transport.h"
 #include "nodetool/account/qt/CloudDocument.h"
 #include "server/AutosaveController.h"
+#include "qt-json/DocumentJson.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -138,7 +139,7 @@ bool CloudTimelineSaver::eventFilter(QObject* watched, QEvent* event) {
         return QObject::eventFilter(watched, event);
     }
     flushSerialization();
-    if (m_document->writeLocally()) {
+    if (!m_encodingFailed && m_document->writeLocally()) {
         return QObject::eventFilter(watched, event);
     }
     event->ignore();
@@ -162,6 +163,7 @@ nt::server::SaveDocumentResult CloudTimelineSaver::saveDocument() {
         return {.ok = false, .error = tr("Finish or cancel the current edit before saving.")};
     }
     flushSerialization();
+    if (m_encodingFailed) { return {.ok = false, .error = m_error}; }
     const bool ok = m_document->writeLocally();
     if (!ok) {
         fail(tr("Could not write the cloud document's local draft."));
@@ -223,11 +225,15 @@ void CloudTimelineSaver::captureEdit() {
 
 void CloudTimelineSaver::finishSerialization(bool wait) {
     bool publish = false;
+    bool reportFailure = false;
     if (m_serialization.valid()) {
         if (!wait && m_serialization.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { return; }
         auto result = m_serialization.get();
         m_saveCache = std::move(result.cache);
-        if (result.hash != m_lastHash || result.text != m_lastSent) {
+        m_encodingFailed = result.text.isEmpty();
+        if (m_encodingFailed) {
+            reportFailure = true;
+        } else if (result.hash != m_lastHash || result.text != m_lastSent) {
             m_lastHash = std::move(result.hash);
             m_lastSent = std::move(result.text);
             publish = true;
@@ -236,10 +242,12 @@ void CloudTimelineSaver::finishSerialization(bool wait) {
     if (m_pendingSnapshot) {
         auto snapshot = std::exchange(m_pendingSnapshot, {});
         m_serialization = std::async(std::launch::async,
-            [snapshot = std::move(snapshot), cache = std::move(m_saveCache),
+            [snapshot = std::move(snapshot), cache = std::move(m_saveCache), source = m_sourceJson,
              beforeSerialize = m_options.beforeSerialize]() mutable {
                 if (beforeSerialize) { beforeSerialize(); }
-                const auto bytes = cache.serialize(snapshot, &CloudTimelineSaver::isCloudDraftKey);
+                const auto bytes = source.isEmpty()
+                    ? cache.serialize(snapshot, &CloudTimelineSaver::isCloudDraftKey)
+                    : nt::qtjson::exactJson(cloudDraft(snapshot), source);
                 return Serialized{QString::fromUtf8(bytes),
                     QCryptographicHash::hash(bytes, QCryptographicHash::Sha256), std::move(cache)};
             });
@@ -249,7 +257,8 @@ void CloudTimelineSaver::finishSerialization(bool wait) {
     }
     // edit() emits stateChanged synchronously. A listener may commit another
     // edit, so finish updating the worker/poll state before publishing.
-    if (publish) { m_document->edit(m_lastSent); }
+    if (reportFailure) { fail(tr("Could not encode the timeline draft.")); }
+    else if (publish) { m_document->edit(m_lastSent); }
 }
 
 void CloudTimelineSaver::flushSerialization() {
@@ -263,7 +272,9 @@ void CloudTimelineSaver::fail(const QString& error) {
 }
 
 void CloudTimelineSaver::applyDraft(const QString& text) {
-    const QJsonObject draft = QJsonDocument::fromJson(text.toUtf8()).object();
+    const auto bytes = text.toUtf8();
+    const QJsonObject draft = QJsonDocument::fromJson(bytes).object();
+    m_sourceJson = draft.isEmpty() ? m_model.timeline().sourceJson : bytes;
     const auto current = m_model.root();
     if (draft.isEmpty() || draft == cloudDraft(current)) {
         // The revision opened is what the cloud holds: nothing to send yet.

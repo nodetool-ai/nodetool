@@ -80,7 +80,7 @@ add_test(NAME node_editor_bundled_server_tests COMMAND node_editor_bundled_serve
 add_executable(node_editor_story_document_source_tests StoryDocumentSourceDocumentsTest.cpp
  ../../src/server/StoryDocumentSource.cpp ../../src/server/StoryDocumentSource.h)
 target_include_directories(node_editor_story_document_source_tests PRIVATE ../../src)
-target_link_libraries(node_editor_story_document_source_tests PRIVATE node_editor_host nodetool_documents_fake Qt6::Core Qt6::Network Qt6::Test)
+target_link_libraries(node_editor_story_document_source_tests PRIVATE node_editor_host nodetool_qt_json nodetool_documents_fake Qt6::Core Qt6::Network Qt6::Test)
 add_test(NAME node_editor_story_document_source COMMAND node_editor_story_document_source_tests)
 set_tests_properties(node_editor_story_document_source PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
@@ -89,7 +89,7 @@ add_executable(node_editor_storyboard_render_tests StoryboardRenderControllerTes
  ../../src/server/StoryboardMediaBrowser.cpp ../../src/server/StoryboardMediaBrowser.h
  ../../src/server/StoryDocumentSource.cpp ../../src/server/StoryDocumentSource.h)
 target_include_directories(node_editor_storyboard_render_tests PRIVATE ../../src)
-target_link_libraries(node_editor_storyboard_render_tests PRIVATE node_editor_host nodetool_documents_fake nodetool_media_library Qt6::Core Qt6::Network Qt6::WebSockets Qt6::Test)
+target_link_libraries(node_editor_storyboard_render_tests PRIVATE node_editor_host nodetool_qt_json nodetool_documents_fake nodetool_media_library Qt6::Core Qt6::Network Qt6::WebSockets Qt6::Test)
 add_test(NAME node_editor_storyboard_render COMMAND node_editor_storyboard_render_tests)
 set_tests_properties(node_editor_storyboard_render PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 

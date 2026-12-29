@@ -165,8 +165,11 @@ Ui.Surface {
         ]
         sectionMenu.openAt(anchor)
     }
-    readonly property var resource: workspace.resource
-    readonly property bool hasDocument: !!resource.id && !(linkedMode && unlinked)
+    readonly property var resource: {
+        void workspace.resourceRevision
+        return workspace.activeResourceJson()
+    }
+    readonly property bool hasDocument: !!workspace.resourceId && !(linkedMode && unlinked)
     readonly property var document: hasDocument ? resource.document || ({}) : ({})
     readonly property bool showingList: controller.result !== null && controller.result !== undefined && typeof controller.result.length === "number"
     readonly property var resourceList: {
@@ -234,7 +237,7 @@ Ui.Surface {
     }
     function linkDocument(id) {
         if (fixedKind === "storyboards") { openResource(id, "storyboards"); return }
-        const previous = hasDocument ? resource.id : ""
+        const previous = hasDocument ? workspace.resourceId : ""
         const list = []
         if (previous && previous !== id) list.push(() => controller.linkScript(previous, false))
         list.push(() => controller.linkScript(id, true), () => openResource(id, "scripts"))
@@ -242,18 +245,18 @@ Ui.Surface {
     }
     function unlinkDocument() {
         if (!hasDocument) return
-        const id = resource.id
+        const id = workspace.resourceId
         run([() => controller.linkScript(id, false), () => { unlinked = true }])
     }
     function createLinkedDocument() {
-        const previous = hasDocument ? resource.id : ""
+        const previous = hasDocument ? workspace.resourceId : ""
         const list = []
         if (previous) list.push(() => controller.linkScript(previous, false))
         list.push(() => controller.createLinkedScript(), () => loadLinked())
         run(list)
     }
     function choose() {
-        linkDialog.currentId = hasDocument ? resource.id : ""
+        linkDialog.currentId = hasDocument ? workspace.resourceId : ""
         linkDialog.open()
     }
     function openResource(id, nextKind) {
@@ -280,7 +283,7 @@ Ui.Surface {
             host.openEntityEditor(id, true)
             return
         }
-        panel.returnId = panel.resource.id
+        panel.returnId = panel.workspace.resourceId
         panel.returnKind = panel.documentKind
         panel.kind = "entities"
         panel.controller.openEntity(id)
@@ -412,7 +415,7 @@ Ui.Surface {
                 Ui.Text {
                     objectName: "workspaceLinkedName"
                     width: parent.width
-                    text: resource.name || (panel.documentKind === "scripts" ? "Untitled script" : "Untitled storyboard")
+                    text: workspace.resourceName || (panel.documentKind === "scripts" ? "Untitled script" : "Untitled storyboard")
                     role: Ui.Typography.SansLabel
                     elide: Text.ElideRight
                 }
@@ -524,7 +527,7 @@ Ui.Surface {
             id: documentSearch
             objectName: "workspaceSearch"
             Layout.fillWidth: true
-            visible: !resource.id && !panel.linkedMode
+            visible: !workspace.resourceId && !panel.linkedMode
             placeholderText: panel.kind === "storyboards" ? "Search storyboards" : "Search scripts"
             Accessible.name: placeholderText
         }
@@ -540,7 +543,7 @@ Ui.Surface {
             Layout.fillWidth: true
             text: workspace.error || controller.error
             // With no server, the list message already explains the state.
-            visible: text !== "" && !(panel.linkedMode && controller.offline) && !(controller.offline && !workspace.error && !resource.id)
+            visible: text !== "" && !(panel.linkedMode && controller.offline) && !(controller.offline && !workspace.error && !workspace.resourceId)
             tone: Ui.Text.Error
             Accessible.role: Accessible.AlertMessage
         }
@@ -554,7 +557,7 @@ Ui.Surface {
                 DocumentGlyph { board: panel.documentKind === "storyboards"; visible: panel.kind !== "entities" }
                 WorkspaceLabel {
                     Layout.fillWidth: true
-                    text: resource.name || (resource.metadata || {}).nodetool_entity?.name || (panel.documentKind === "scripts" ? "Untitled script" : "Untitled storyboard")
+                    text: workspace.resourceName || (resource.metadata || {}).nodetool_entity?.name || (panel.documentKind === "scripts" ? "Untitled script" : "Untitled storyboard")
                     tone: Ui.Text.Primary
                     role: Ui.Typography.SansBody
 
@@ -665,7 +668,7 @@ Ui.Surface {
                 Column {
                     width: parent.width
                     spacing: Ui.Metrics.sm
-                    visible: !resource.id && !panel.linkedMode
+                    visible: !workspace.resourceId && !panel.linkedMode
                     WorkspaceLabel {
                         width: parent.width
                         objectName: "workspaceListMessage"
@@ -728,7 +731,7 @@ Ui.Surface {
                         onClicked: panel.openResource(modelData.id, modelData.kind)
                     }
                 }
-                WorkspaceButton { text: "Open linked script"; visible: !panel.linkedMode && !!document.screenplay?.script_id; enabled: !controller.busy; onClicked: panel.openResource(document.screenplay.script_id, "scripts") }
+                WorkspaceButton { text: "Open linked script"; visible: !panel.linkedMode && !!workspace.linkedScriptId; enabled: !controller.busy; onClicked: panel.openResource(workspace.linkedScriptId, "scripts") }
                 WorkspaceButton { text: "Open linked storyboard"; visible: !panel.linkedMode && !!resource.storyboardId; enabled: !controller.busy; onClicked: panel.openResource(resource.storyboardId, "storyboards") }
                 Flow {
                     objectName: "workspaceScriptVoiceBar"
@@ -752,7 +755,7 @@ Ui.Surface {
                         readonly property bool linked: { controller.result; return controller.scriptOnTimeline() }
                         text: linked ? "Clips on this timeline" : "Add voice clips to timeline"
                         enabled: !linked && !controller.busy && !workspace.dirty
-                        onClicked: controller.linkScript(resource.id, true)
+                        onClicked: controller.linkScript(workspace.resourceId, true)
                     }
                 }
                 WorkspaceLabel {
@@ -1038,7 +1041,7 @@ Ui.Surface {
                             text: panel.entityName(modelData, index)
                             leftAligned: true
                             enabled: !controller.busy
-                            onClicked: { panel.returnId = resource.id; panel.returnKind = panel.documentKind; panel.kind = "entities"; controller.openEntity(modelData) }
+                            onClicked: { panel.returnId = workspace.resourceId; panel.returnKind = panel.documentKind; panel.kind = "entities"; controller.openEntity(modelData) }
                         }
                     }
                 }
@@ -1065,7 +1068,7 @@ Ui.Surface {
                     width: parent.width
                     spacing: Ui.Metrics.sm
                     visible: metadata.visible && metadata.checked
-                    WorkspaceLabel { width: parent.width; text: resource.id || ""; role: Ui.Typography.MonoCaption; wrapMode: Text.WrapAnywhere }
+                    WorkspaceLabel { width: parent.width; text: workspace.resourceId || ""; role: Ui.Typography.MonoCaption; wrapMode: Text.WrapAnywhere }
                     Repeater {
                         model: document.cast || []
                         delegate: Column {
@@ -1076,7 +1079,7 @@ Ui.Surface {
                             WorkspaceField { width: parent.width; value: speaker.modelData.entityId || ""; placeholderText: "Character entity ID"; Accessible.name: "Character entity ID"; enabled: !controller.busy && !controller.scriptDirty; onTextEdited: workspace.patchSpeaker(speaker.modelData.id, "entityId", text === "" ? null : text) }
                         }
                     }
-                    WorkspaceArea { width: parent.width; visible: document.shots !== undefined; value: workspace.jsonDraft("", "entityIds", document.entityIds || []); Accessible.name: "Storyboard entity IDs"; enabled: !controller.busy; onTextEdited: workspace.setJsonDraft("", "entityIds", text) }
+                    WorkspaceArea { width: parent.width; visible: document.shots !== undefined; value: workspace.jsonDraft("", "entityIds", workspace.boardEntityIds); Accessible.name: "Storyboard entity IDs"; enabled: !controller.busy; onTextEdited: workspace.setJsonDraft("", "entityIds", text) }
                 }
             }
         }
@@ -1101,7 +1104,7 @@ Ui.Surface {
                     enabled: !controller.busy
                     onClicked: {
                         if (workspace.dirty) discardDialog.open()
-                        else { lineDiscardDialog.scriptId = resource.id; lineDiscardDialog.open() }
+                        else { lineDiscardDialog.scriptId = workspace.resourceId; lineDiscardDialog.open() }
                     }
                 }
             }

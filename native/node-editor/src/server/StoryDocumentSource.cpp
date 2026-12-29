@@ -1,5 +1,6 @@
 #include "StoryDocumentSource.h"
-#include <QJsonDocument> // json-boundary: document body codec
+#include "qt-json/DocumentJson.h"
+#include "qt-json/OrderedJson.h"
 #include <QPointer>
 #include <QRandomGenerator>
 #include <utility>
@@ -89,8 +90,14 @@ bool StoryDocumentSource::loadDocument(const QString &id) {
                 if (!self) { return; }
                 if (!loaded) { self->finish(QString::fromStdString(loaded.error().message)); return; }
                 const auto view = loaded.value().body.view();
-                auto data = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(view.data()), static_cast<qsizetype>(view.size()))).object(); // json-boundary: document body
+                const QByteArrayView bytes(reinterpret_cast<const char *>(view.data()), static_cast<qsizetype>(view.size()));
+                const auto parsed = nt::qtjson::parseJsonValue(bytes);
+                if (!parsed) { self->finish(parsed.error); return; }
+                auto data = parsed.value.toObject();
                 if (data.isEmpty()) { self->finish(tr("The document reply is empty.")); return; }
+                const auto document = nt::qtjson::jsonAt(bytes, {"document"});
+                if (data.contains("document") && document.isEmpty()) { self->finish(tr("The document JSON is invalid.")); return; }
+                self->documentJson_ = document;
                 // The envelope's revision is the base of the next save.
                 if (!loaded.value().revision.updatedAt.empty()) { data.insert("updatedAt", QString::fromStdString(loaded.value().revision.updatedAt)); }
                 if (!data.contains("id")) { data.insert("id", QString::fromStdString(loaded.value().id)); }
@@ -99,8 +106,15 @@ bool StoryDocumentSource::loadDocument(const QString &id) {
               });
   return true;
 }
-bool StoryDocumentSource::saveDocument(const QJsonObject &saved, QJsonObject body) { // json-boundary: document save input
-  if (busy_) { return false; }
+bool StoryDocumentSource::saveDocument(const QJsonObject &saved, const QByteArray &document) { // json-boundary: document save input
+  if (busy_ || saved.value("updatedAt").toString().isEmpty()) { return false; }
+  if (!documents_) { error_ = tr("Connect to a server to save."); emit changed(); return false; }
+  QJsonObject input; // json-boundary: document save metadata
+  if (kind_ == "storyboards" && !saved.value("name").toString().trimmed().isEmpty()) { input.insert("name", saved.value("name")); }
+  const auto source = saved.value("id").toString() == result_.toMap().value("id").toString() ? documentJson_ : QByteArray{};
+  const auto payload = document.isEmpty() ? nt::qtjson::exactJson(saved.value("document"), source) : document;
+  const auto body = nt::qtjson::withDocument(input, payload);
+  if (body.isEmpty()) { error_ = tr("The document could not be encoded. Your draft is retained."); emit changed(); return false; }
   nodetool::documents::SaveRequest request;
   request.kind = documentKind();
   request.id = saved.value("id").toString().toStdString();
@@ -109,7 +123,7 @@ bool StoryDocumentSource::saveDocument(const QJsonObject &saved, QJsonObject bod
   const auto a = QRandomGenerator::system()->generate64();
   const auto b = QRandomGenerator::system()->generate64();
   request.mutationId = QStringLiteral("%1%2").arg(a, 16, 16, QLatin1Char('0')).arg(b, 16, 16, QLatin1Char('0')).toStdString();
-  request.body = rowjson::bytesOf(QJsonDocument(body).toJson(QJsonDocument::Compact)); // json-boundary: document save input
+  request.body = rowjson::bytesOf(body);
   busy_ = true;
   error_.clear();
   emit changed();
@@ -140,20 +154,15 @@ bool StoryDocumentSource::load(const QString &id) {
   emit changed();
   return true;
 }
-bool StoryDocumentSource::saveStoryboard(const QJsonObject &storyboard) { // json-boundary: QML StoryWorkspace tRPC payload
-  if (kind_ != "storyboards" || storyboard.value("updatedAt").toString().isEmpty()) { return false; }
-  if (!documents_) { error_ = tr("Connect to a server to save."); emit changed(); return false; }
-  QJsonObject input{{"document", storyboard.value("document")}}; // json-boundary: document save input
-  if (!storyboard.value("name").toString().trimmed().isEmpty()) { input.insert("name", storyboard.value("name")); }
-  return saveDocument(storyboard, input);
+bool StoryDocumentSource::saveStoryboard(const QJsonObject &storyboard, const QByteArray &document) { // json-boundary: QML StoryWorkspace tRPC payload
+  return kind_ == "storyboards" && saveDocument(storyboard, document);
 }
-bool StoryDocumentSource::saveScript(const QJsonObject &script) { // json-boundary: QML StoryWorkspace tRPC payload
-  if (kind_ != "scripts" || script.value("updatedAt").toString().isEmpty()) { return false; }
-  if (!documents_) { error_ = tr("Connect to a server to save."); emit changed(); return false; }
-  return saveDocument(script, {{"document", script.value("document")}});
+bool StoryDocumentSource::saveScript(const QJsonObject &script, const QByteArray &document) { // json-boundary: QML StoryWorkspace tRPC payload
+  return kind_ == "scripts" && saveDocument(script, document);
 }
-void StoryDocumentSource::adoptResult(const QJsonObject &resource) { // json-boundary: saved storyboard/script row
+void StoryDocumentSource::adoptResult(const QJsonObject &resource, const QByteArray &document) { // json-boundary: saved storyboard/script row
   if (resource.isEmpty()) { return; }
+  documentJson_ = document;
   result_ = resource.toVariantMap();
   error_.clear();
   note_.clear();

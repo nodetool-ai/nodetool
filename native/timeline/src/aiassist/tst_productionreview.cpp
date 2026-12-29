@@ -114,7 +114,7 @@ private slots:
             if (procedure == "assets.get") { return nt::server::RpcResult{QJsonObject{{"id", input.value("id")}}, {}}; }
             return nt::server::RpcResult{{}, {"Unexpected read", "BAD_REQUEST", {}, 400}};
         });
-        review.setMediaResolver([path = file.fileName()](nt::server::SessionRpcClient&, const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection&, quint64) {
+        review.setMediaResolver([path = file.fileName()](const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection&, quint64) {
             nt::Clip result; result.node = nt::doc::clipNode(raw); result.mediaType = raw.value("mediaType") == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;
             if (result.mediaType == nt::MediaType::Audio) { result.audioPath = path.toStdString(); } else { result.mediaPath = path.toStdString(); } return result;
         });

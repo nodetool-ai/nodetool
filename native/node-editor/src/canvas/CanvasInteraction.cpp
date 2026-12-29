@@ -1,3 +1,4 @@
+#include "qt-json/QmlJson.h"
 #include "CanvasInteraction.h"
 #include "CanvasStyle.h"
 #include "document/ConnectionTypes.h"
@@ -830,7 +831,9 @@ bool CanvasInteraction::pressCardControl(NodeId id, const QPointF &local) {
         if (row.action == QStringLiteral("previewTab")) {
           model_.setPreviewTab(id, value.toString());
         } else if (!row.checked && model_.commit) {
-          model_.commit(model_.propertyCommand(id, row.propertyName, QJsonValue::fromVariant(value))); // json-boundary: dynamic property command
+          const auto json = nt::qtjson::qmlVariantToJson(value);
+          if (!json) { qWarning() << json.error; return true; }
+          model_.commit(model_.propertyCommand(id, row.propertyName, json.value)); // json-boundary: dynamic property command
         }
         break;
       }
@@ -984,7 +987,9 @@ bool CanvasInteraction::pressCardControl(NodeId id, const QPointF &local) {
         // The Curves and Levels Reset writes every default in one step.
         QJsonArray commands; // json-boundary: batch command payload
         for (int i = 0; i < row.options.size() && i < row.optionValues.size(); ++i) {
-          commands.append(model_.propertyCommand(id, row.options[i], QJsonValue::fromVariant(row.optionValues[i]))); // json-boundary: dynamic property command
+          const auto json = nt::qtjson::qmlVariantToJson(row.optionValues[i]);
+          if (!json) { qWarning() << json.error; return true; }
+          commands.append(model_.propertyCommand(id, row.options[i], json.value)); // json-boundary: dynamic property command
         }
         if (row.options.isEmpty()) {
           for (const auto &slider : layout.rows) {

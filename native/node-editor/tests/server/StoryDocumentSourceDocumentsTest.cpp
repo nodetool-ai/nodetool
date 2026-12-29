@@ -59,6 +59,36 @@ private slots:
     QVERIFY(!source.error().isEmpty());
   }
 
+  void scriptEditKeepsUnknownFieldsInTheirOriginalOrder() {
+    server_->put(docs::DocumentKind::Script, "s1",
+                 R"({"document":{"sections":[],"extension":{"z":9007199254740993,"a":1e-7},"brief":"Before"}})");
+    StoryDocumentSource source("scripts");
+    source.setDocuments(documents_);
+    QVERIFY(source.load("s1"));
+    QTRY_VERIFY(!source.busy());
+    auto resource = QJsonObject::fromVariantMap(source.result().toMap());
+    auto document = resource.value("document").toObject();
+    document.insert("brief", "After");
+    resource.insert("document", document);
+    QVERIFY(source.saveScript(resource));
+    QTRY_VERIFY(!source.busy());
+    QVERIFY2(source.error().isEmpty(), qPrintable(source.error()));
+    QCOMPARE(QByteArray::fromStdString(server_->body(docs::DocumentKind::Script, "s1")),
+             QByteArray(R"({"document":{"sections":[],"extension":{"z":9007199254740993,"a":1e-7},"brief":"After"}})"));
+  }
+
+  void rejectsUnrepresentableNumbersBeforeEditing() {
+    server_->put(docs::DocumentKind::Storyboard, "b1",
+                 R"({"document":{"shots":[],"seed":18446744073709551615}})");
+    StoryDocumentSource source("storyboards");
+    source.setDocuments(documents_);
+    QVERIFY(source.load("b1"));
+    QTRY_VERIFY(!source.busy());
+    QVERIFY(!source.error().isEmpty());
+    QVERIFY(!source.result().isValid());
+    QCOMPARE(server_->writes(docs::DocumentKind::Storyboard, "b1"), 0U);
+  }
+
   void loadErrorIsReported() {
     StoryDocumentSource source("scripts");
     source.setDocuments(documents_);

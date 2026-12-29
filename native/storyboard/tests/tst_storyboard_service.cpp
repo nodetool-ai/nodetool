@@ -19,7 +19,9 @@ public:
     QVariantMap result() const { return m_board.toVariantMap(); }
     Q_INVOKABLE QString draftScope() const { return QStringLiteral("test"); }
     Q_INVOKABLE QVariantList linkedResources() const { return {}; }
-    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited) {
+    Q_INVOKABLE QByteArray documentBytes() const { return document; }
+    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited, const QByteArray& payload) {
+        document = payload;
         ++writes;
         if (m_updateOnSave) {
             if (edited.value(u"updatedAt") != m_board.value(u"updatedAt")) { return false; }
@@ -29,7 +31,8 @@ public:
         }
         return true;
     }
-    Q_INVOKABLE bool saveScript(const QJsonObject& edited) {
+    Q_INVOKABLE bool saveScript(const QJsonObject& edited, const QByteArray& payload) {
+        document = payload;
         ++writes;
         if (edited.value(u"updatedAt") != m_board.value(u"updatedAt")) { return false; }
         m_board = edited;
@@ -42,6 +45,7 @@ public:
         emit changed();
     }
     void setUpdateOnSave(bool enabled) { m_updateOnSave = enabled; }
+    QByteArray document;
     int writes = 0;
 signals:
     void changed();
@@ -114,6 +118,21 @@ private:
 class StoryboardServiceTest : public QObject {
     Q_OBJECT
 private slots:
+    void saveRetainsDocumentOrderAndExactNumbers() {
+        const QByteArray original = R"({"shots":[{"id":"s","action":"Open"}],"style":"Old","extension":{"z":9007199254740993,"a":1e-7}})";
+        FakeController controller({{"id", "board"}, {"updatedAt", "rev1"},
+                                   {"document", QJsonDocument::fromJson(original).object()}});
+        controller.document = original;
+        controller.setUpdateOnSave(true);
+        StoryWorkspace workspace;
+        workspace.setController(&controller);
+        QVERIFY(workspace.patchBoard("style", "New"));
+        QVERIFY(workspace.undo());
+        QVERIFY(workspace.redo());
+        QVERIFY(workspace.save());
+        QCOMPARE(controller.document, QByteArray(original).replace("Old", "New"));
+    }
+
     void draftAssetLifecycle() {
         DraftAssetController controller;
         {
@@ -122,20 +141,20 @@ private slots:
             QVERIFY(!controller.lease.isEmpty());
             controller.settle();
 
-            const auto draft = workspace.resource();
+            const auto draft = workspace.activeResourceJson();
             QVERIFY(workspace.assignShotMedia("shot", "image", "missing"));
-            QCOMPARE(workspace.resource(), draft);
+            QCOMPARE(workspace.activeResourceJson(), draft);
             QVERIFY(workspace.save());
             QCOMPARE(controller.saved, 0);
             controller.settle("Asset file is missing");
-            QCOMPARE(workspace.resource(), draft);
+            QCOMPARE(workspace.activeResourceJson(), draft);
             QCOMPARE(workspace.error(), QString("Asset file is missing"));
             QCOMPARE(controller.saved, 0);
 
             QVERIFY(workspace.assignShotMedia("shot", "image", "present"));
             controller.settle();
             QVERIFY(workspace.dirty());
-            QVERIFY(workspace.resource() != draft);
+            QVERIFY(workspace.activeResourceJson() != draft);
             const auto protectedDraft = controller.confirmed;
             controller.confirmed.clear(); // Transport dropped the daemon-side lease.
             emit controller.changed();
@@ -210,7 +229,7 @@ private slots:
         QTRY_VERIFY(left.serviceCanEdit() && right.serviceCanEdit());
 
         const auto changed = [&] {
-            return QJsonObject::fromVariantMap(right.resource()).value(u"document").toObject()
+            return right.activeResourceJson().value(u"document").toObject()
                 .value(u"sections").toArray().first().toObject().value(u"lines").toArray().first().toObject()
                 .value(u"text").toString();
         };
@@ -233,7 +252,7 @@ private slots:
         QVERIFY(left.save());
         QCOMPARE(controller.writes, 1);
         QTRY_VERIFY(!left.dirty());
-        QCOMPARE(controller.result().value("document").toMap(), right.resource().value("document").toMap());
+        QCOMPARE(controller.result().value("document").toMap(), right.activeResourceJson().value("document").toObject().toVariantMap());
         QVERIFY(right.canUndo());
         QVERIFY(right.undo());
         QTRY_COMPARE(changed(), QString("Original"));
@@ -287,9 +306,9 @@ private slots:
         left.setController(&controller);
         right.setController(&controller);
         QVERIFY(left.patchShot("a", "action", "Unsaved note"));
-        const auto draft = left.resource();
+        const auto draft = left.activeResourceJson();
         QVERIFY(!left.openDocumentService(port, token));
-        QCOMPARE(left.resource(), draft);
+        QCOMPARE(left.activeResourceJson(), draft);
         QVERIFY(left.dirty());
         left.discard();
 
@@ -298,10 +317,10 @@ private slots:
         QVERIFY(left.serviceMode());
         QTRY_VERIFY(left.serviceCanEdit());
         QTRY_VERIFY(right.serviceCanEdit());
-        QCOMPARE(QJsonObject::fromVariantMap(left.resource()), board);
+        QCOMPARE(left.activeResourceJson(), board);
 
         auto shots = [](const StoryWorkspace& workspace) {
-            return QJsonObject::fromVariantMap(workspace.resource()).value("document").toObject()
+            return workspace.activeResourceJson().value("document").toObject()
                 .value("shots").toArray();
         };
         QVERIFY(left.moveShot("a", "two", 1));
@@ -366,11 +385,11 @@ private slots:
         workspace.setController(&controller);
 
         auto shotsOf = [&] {
-            return QJsonObject::fromVariantMap(workspace.resource())
+            return workspace.activeResourceJson()
                 .value(u"document").toObject().value(u"shots").toArray();
         };
         auto docOf = [&] {
-            return QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject();
+            return workspace.activeResourceJson().value(u"document").toObject();
         };
 
         QVERIFY(!workspace.canUndo());
@@ -413,12 +432,12 @@ private slots:
 
         QVERIFY(workspace.undo()); // undo board name
         QVERIFY(workspace.save());
-        QCOMPARE(QJsonObject::fromVariantMap(workspace.resource()).value(u"name").toString(), QStringLiteral("Original Film"));
+        QCOMPARE(workspace.activeResourceJson().value(u"name").toString(), QStringLiteral("Original Film"));
 
         // Redo restores board name and saves cleanly.
         QVERIFY(workspace.redo());
         QVERIFY(workspace.save());
-        QCOMPARE(QJsonObject::fromVariantMap(workspace.resource()).value(u"name").toString(), QStringLiteral("Renamed Film"));
+        QCOMPARE(workspace.activeResourceJson().value(u"name").toString(), QStringLiteral("Renamed Film"));
 
         // A new edit after undo clears the redo stack.
         QVERIFY(workspace.canRedo());
@@ -726,10 +745,10 @@ server.listen(0, '127.0.0.1', () => {
         QTRY_VERIFY(left.serviceCanEdit() && right.serviceCanEdit());
 
         auto shotsOf = [](const StoryWorkspace& ws) {
-            return QJsonObject::fromVariantMap(ws.resource()).value(u"document").toObject().value(u"shots").toArray();
+            return ws.activeResourceJson().value(u"document").toObject().value(u"shots").toArray();
         };
         auto docOf = [](const StoryWorkspace& ws) {
-            return QJsonObject::fromVariantMap(ws.resource()).value(u"document").toObject();
+            return ws.activeResourceJson().value(u"document").toObject();
         };
 
         // 1. Insert shot in serviceMode and verify delta syncs to peer.
@@ -772,7 +791,7 @@ server.listen(0, '127.0.0.1', () => {
         // 5. Board settings (name, brief, aspectRatio) & entityIds & toggleShotEntity.
         QTRY_VERIFY(left.serviceCanEdit());
         QVERIFY(left.patchBoard(QStringLiteral("name"), QStringLiteral("Collaborative Cut")));
-        QTRY_COMPARE(QJsonObject::fromVariantMap(right.resource()).value(u"name").toString(), QStringLiteral("Collaborative Cut"));
+        QTRY_COMPARE(right.activeResourceJson().value(u"name").toString(), QStringLiteral("Collaborative Cut"));
         QTRY_VERIFY(left.serviceCanEdit());
         QVERIFY(left.patchBoard(QStringLiteral("aspectRatio"), QStringLiteral("9:16")));
         QTRY_COMPARE(docOf(right).value(u"aspectRatio").toString(), QStringLiteral("9:16"));
@@ -812,6 +831,8 @@ server.listen(0, '127.0.0.1', () => {
         QCOMPARE(controller.writes, 1);
         QTRY_VERIFY(!left.dirty());
         QCOMPARE(controller.result().value(QStringLiteral("name")).toString(), QStringLiteral("Collaborative Cut"));
+        QCOMPARE(QJsonDocument::fromJson(controller.document).object(), docOf(left));
+        QVERIFY(controller.document.startsWith(R"({"brief":)"));
 
         // 9. Queued Markdown draft conflict: a peer edit advances revision while left's textDraft
         //    still holds an older base revision; apply() must refuse and enter Conflict without

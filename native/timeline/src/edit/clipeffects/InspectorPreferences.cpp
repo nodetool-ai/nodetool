@@ -1,7 +1,5 @@
 #include "InspectorPreferences.h"
 
-#include "qt-json/QmlJson.h"
-
 #include <QMetaType>
 #include <QSet>
 
@@ -107,7 +105,7 @@ bool InspectorPreferences::folded(const QString& section, bool defaultValue) con
 }
 
 void InspectorPreferences::setFolded(const QString& section, bool folded) {
-    if (section.isEmpty()) {
+    if (section.isEmpty() || section == kRefDisplayKey || section == kRefScopesKey || section == kVisibleScopesKey) {
         return;
     }
     if (m_folds.contains(section) &&
@@ -116,7 +114,9 @@ void InspectorPreferences::setFolded(const QString& section, bool folded) {
         return;
     }
     m_folds.insert(section, folded);
+    ++m_foldRevision;
     persist();
+    emit foldsChanged();
     emit changed();
 }
 
@@ -182,31 +182,6 @@ void InspectorPreferences::toggleReferenceScope(const QString& scopeId) {
         next.append(scopeId);
     }
     setReferenceScopes(next);
-}
-
-void InspectorPreferences::setLegacyFold(const QString& key, const QVariant& value) {
-    const auto unwrapped = nt::qtjson::unwrapQmlVariant(value);
-    if (!unwrapped) {
-        return;
-    }
-    if (key == kRefDisplayKey) {
-        setReferenceDisplay(unwrapped.value.toString());
-        return;
-    }
-    if (key == kVisibleScopesKey) {
-        setVisibleScopes(sanitizeScopeList(unwrapped.value, m_visibleScopes));
-        return;
-    }
-    if (key == kRefScopesKey) {
-        setReferenceScopes(sanitizeScopeList(unwrapped.value, m_referenceScopes));
-        return;
-    }
-    if (m_folds.contains(key) && m_folds.value(key) == unwrapped.value) {
-        return;
-    }
-    m_folds.insert(key, unwrapped.value);
-    persist();
-    emit changed();
 }
 
 void InspectorPreferences::persist() {

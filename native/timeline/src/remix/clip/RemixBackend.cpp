@@ -1,3 +1,4 @@
+#include "server/GenerationTarget.h"
 #include "remix/clip/RemixBackend.h"
 
 #include "server/ServerSource.h"
@@ -13,22 +14,20 @@ public:
     explicit ServerBackend(nt::server::SaveTarget target) : m_target(std::move(target)) {}
 
     ResolvedAudio resolve(const QString& assetId, nt::assets::MediaProtection& protection, quint64 generation) override {
-        nt::server::SessionRpcClient client(m_target.server, m_target.token);
-        client.setExpectedInstance(m_target.expectedInstance);
+        nt::server::TargetClient client(m_target);
         ResolvedAudio out;
         const auto asset = client.getAsset(assetId);
         if (!asset.ok()) { out.error = asset.describe(); return out; }
         out.asset = asset.data.toObject();
 
         const QJsonObject clip{{"mediaType", "audio"}, {"currentAssetId", assetId}};
-        out.media = nt::assets::resolveDroppedMedia(client, out.asset, clip, protection, generation);
+        out.media = nt::server::resolveTargetMedia(client, out.asset, clip, protection, generation);
         if (out.media.audioPath.empty()) { out.error = QStringLiteral("The audio could not be downloaded."); }
         return out;
     }
 
     UploadedAudio upload(const QString& wavPath, const QString& name, const QString& siblingAssetId) override {
-        nt::server::SessionRpcClient client(m_target.server, m_target.token);
-        client.setExpectedInstance(m_target.expectedInstance);
+        nt::server::TargetClient client(m_target);
         UploadedAudio out;
         QJsonObject fields{{"name", name}, {"content_type", "audio/wav"}};
         const auto sibling = client.getAsset(siblingAssetId);
@@ -55,7 +54,7 @@ std::shared_ptr<Backend> serverBackend(const nt::server::SaveTarget& target) {
     return std::make_shared<ServerBackend>(target);
 }
 std::shared_ptr<Backend> serverBackend() {
-    const auto target = nt::server::serverSaveTarget();
+    const auto target = nt::server::generationTarget();
     return target ? serverBackend(*target) : nullptr;
 }
 }  // namespace nt::remix

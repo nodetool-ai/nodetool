@@ -21,7 +21,7 @@ public:
     QVariantMap result() const { return m_result.toVariantMap(); }
     bool busy() const { return false; }
     QString error() const { return {}; }
-    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited) {
+    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited, const QByteArray&) {
         m_result = edited;
         emit changed();
         return true;
@@ -77,6 +77,36 @@ QJsonObject makeLargeBoard(int count) {
 class TestStoryboardModels final : public QObject {
     Q_OBJECT
 private slots:
+    void projectsBoardMetadataAndDraftChanges() {
+        auto board = makeLargeBoard(2);
+        auto doc = board.value("document").toObject();
+        doc.insert("brief", "A test");
+        doc.insert("style", "Ink");
+        doc.insert("aspectRatio", "4:3");
+        doc.insert("imageModel", QJsonObject{{"id", "still"}});
+        doc.insert("directorModel", QJsonObject{{"id", "text"}});
+        doc.insert("videoModel", QJsonObject{{"id", "movie"}});
+        doc.insert("entityIds", QJsonArray{"hero"});
+        board.insert("document", doc);
+        ModelTestController controller(board);
+        StoryWorkspace workspace;
+        workspace.setController(&controller);
+        QCOMPARE(workspace.metaObject()->indexOfProperty("resource"), -1);
+        QCOMPARE(workspace.brief(), "A test");
+        QCOMPARE(workspace.style(), "Ink");
+        QCOMPARE(workspace.aspectRatio(), "4:3");
+        QCOMPARE(workspace.imageModelId(), "still");
+        QCOMPARE(workspace.directorModelId(), "text");
+        QCOMPARE(workspace.videoModelId(), "movie");
+        QCOMPARE(workspace.boardEntityIds(), QStringList{"hero"});
+        QSignalSpy changes(&workspace, &StoryWorkspace::resourceChanged);
+        QVERIFY(workspace.patchBoard("style", "Paint"));
+        QCOMPARE(workspace.style(), "Paint");
+        QCOMPARE(changes.count(), 1);
+        QVERIFY(workspace.undo());
+        QCOMPARE(workspace.style(), "Ink");
+    }
+
     void projectsLargeBoardWithTargetedRowNotificationsAndUndo() {
         ModelTestController controller(makeLargeBoard(120));
         StoryWorkspace workspace;

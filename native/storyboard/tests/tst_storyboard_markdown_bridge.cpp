@@ -11,13 +11,12 @@ namespace {
 // Thread affinity: UI thread only.
 class FakeStoryWorkspace : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QVariantMap resource READ resource NOTIFY resourceChanged)
     Q_PROPERTY(bool serviceMode READ serviceMode CONSTANT)
 public:
     explicit FakeStoryWorkspace(QVariantMap initialResource, bool service = false, QObject* parent = nullptr)
-        : QObject(parent), m_resource(std::move(initialResource)), m_serviceMode(service) {}
+        : QObject(parent), m_resource(QJsonObject::fromVariantMap(initialResource)), m_serviceMode(service) {}
 
-    QVariantMap resource() const { return m_resource; }
+    Q_INVOKABLE QJsonObject activeResourceJson() const { return m_resource; }
     bool serviceMode() const { return m_serviceMode; }
     int replaceCount = 0;
     int saveCount = 0;
@@ -31,7 +30,7 @@ public:
             return false;
         }
         lastReplaced = edited;
-        m_resource = edited.toVariantMap();
+        m_resource = edited;
         emit resourceChanged();
         return true;
     }
@@ -45,7 +44,7 @@ signals:
     void resourceChanged();
 
 private:
-    QVariantMap m_resource;
+    QJsonObject m_resource;
     bool m_serviceMode = false;
 };
 

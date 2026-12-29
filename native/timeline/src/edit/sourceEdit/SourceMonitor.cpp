@@ -1,3 +1,4 @@
+#include "server/GenerationTarget.h"
 #include "SourceMonitor.h"
 #include "model/DocumentFields.h"
 #include "SourceRange.h"
@@ -76,7 +77,7 @@ void SourceMonitor::startOpen(const Request& request) {
     m_mediaType = nt::assets::assetMediaType(QJsonObject::fromVariantMap(request.asset));
     m_hasVideo = m_mediaType == "video";
     m_hasAudio = m_mediaType == "video" || m_mediaType == "audio";
-    const auto target = nt::server::serverSaveTarget();
+    const auto target = nt::server::generationTarget();
     const auto activeHost = nt::server::activeTimelineHost();
     if (!request.local && !target && !activeHost) { m_error = "Connect to a server to preview this asset."; emit changed(); return; }
     if (m_mediaType != "video" && m_mediaType != "audio" && m_mediaType != "image") {

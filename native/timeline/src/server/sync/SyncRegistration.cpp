@@ -27,6 +27,7 @@ const bool registered = [] {
             return false;
         }
         parsed.timeline->pendingMedia = server.pendingMedia;
+        parsed.timeline->sourceJson = server.sourceJson;
         const auto hasPrimaryState = [](const nt::Clip& clip) {
             return !clip.mediaPath.empty() || !clip.originalMediaPath.empty() || !clip.audioPath.empty() ||
                    clip.media.picture || clip.media.audio || clip.media.original ||

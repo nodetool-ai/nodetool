@@ -2,6 +2,7 @@
 #include "StoryWorkspace.h"
 #include "StoryboardTextDraft.h"
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -38,7 +39,7 @@ public:
     QVariantMap result() const { return m_result; }
     bool busy() const { return false; }
     QString error() const { return {}; }
-    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited) {
+    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited, const QByteArray&) {
         ++saveCount;
         m_result = edited.toVariantMap();
         emit changed();
@@ -49,6 +50,36 @@ signals:
     void changed();
 private:
     QVariantMap m_result;
+};
+
+class ExactIntStoryController : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap result READ result NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+public:
+    ExactIntStoryController(QJsonObject initial, QByteArray bytes, QObject* parent = nullptr)
+        : QObject(parent), m_result(std::move(initial)), m_documentBytes(std::move(bytes)) {}
+    QVariantMap result() const { return m_result.toVariantMap(); }
+    bool busy() const { return false; }
+    QString error() const { return {}; }
+    Q_INVOKABLE QByteArray documentBytes() const { return m_documentBytes; }
+    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited, const QByteArray& payload) {
+        ++saveCount;
+        m_documentBytes = payload;
+        m_result = edited;
+        m_result.insert(QStringLiteral("document"), QJsonDocument::fromJson(payload).object());
+        m_result.insert(QStringLiteral("updatedAt"), QStringLiteral("rev%1").arg(++m_rev));
+        emit changed();
+        return true;
+    }
+    int saveCount = 0;
+    QByteArray m_documentBytes;
+signals:
+    void changed();
+private:
+    QJsonObject m_result;
+    int m_rev = 1;
 };
 
 class AsyncStoryController : public QObject {
@@ -67,7 +98,7 @@ public:
     bool deferCompletion = false;
     QJsonObject pendingSaved;
 
-    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited) {
+    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited, const QByteArray&) {
         ++saveStarts;
         if (failStart) {
             m_error = QStringLiteral("Disk full");
@@ -393,7 +424,7 @@ private slots:
         QVERIFY(workspace.patchShot(shotId, "action", "Updated direction"));
         QCOMPARE(resourceSpy.size(), 1);
         QCOMPARE(changedSpy.size(), 1);
-        QCOMPARE(shot(QJsonObject::fromVariantMap(workspace.resource())).value("action").toString(),
+        QCOMPARE(shot(workspace.activeResourceJson()).value("action").toString(),
                  QString("Updated direction"));
 
         // F63: StoryboardBoard.commit() returns changed so drop refreshes thumbnail.
@@ -478,7 +509,7 @@ private slots:
         // Add shot -> saves immediately and enables local undo.
         QVERIFY(QMetaObject::invokeMethod(instance.get(), "addShot", Q_ARG(QVariant, QString{})));
         QCOMPARE(controller.saveCount, 1);
-        QCOMPARE(QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject().value(u"shots").toArray().size(), 2);
+        QCOMPARE(workspace.activeResourceJson().value(u"document").toObject().value(u"shots").toArray().size(), 2);
         QVERIFY(workspace.canUndo());
         QVERIFY(!workspace.canRedo());
         QVERIFY(undoBtn->isEnabled());
@@ -487,7 +518,7 @@ private slots:
         // Undo via StoryboardBoard.undoEdit() restores 1 shot and saves.
         QVERIFY(QMetaObject::invokeMethod(instance.get(), "undoEdit"));
         QCOMPARE(controller.saveCount, 2);
-        QCOMPARE(QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject().value(u"shots").toArray().size(), 1);
+        QCOMPARE(workspace.activeResourceJson().value(u"document").toObject().value(u"shots").toArray().size(), 1);
         QVERIFY(!workspace.canUndo());
         QVERIFY(workspace.canRedo());
         QVERIFY(!undoBtn->isEnabled());
@@ -496,7 +527,7 @@ private slots:
         // Redo via StoryboardBoard.redoEdit() restores 2 shots and saves.
         QVERIFY(QMetaObject::invokeMethod(instance.get(), "redoEdit"));
         QCOMPARE(controller.saveCount, 3);
-        QCOMPARE(QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject().value(u"shots").toArray().size(), 2);
+        QCOMPARE(workspace.activeResourceJson().value(u"document").toObject().value(u"shots").toArray().size(), 2);
         QVERIFY(workspace.canUndo());
         QVERIFY(!workspace.canRedo());
 
@@ -579,9 +610,9 @@ private slots:
         QVERIFY2(boardInst != nullptr, qPrintable(boardComp.errorString()));
         QVERIFY(boardInst->findChild<QQuickItem*>(QStringLiteral("storyboardManageCast")) != nullptr);
 
-        const int initialBoardCount = QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject().value(u"entityIds").toArray().size();
+        const int initialBoardCount = workspace.activeResourceJson().value(u"document").toObject().value(u"entityIds").toArray().size();
         QVERIFY(QMetaObject::invokeMethod(boardInst.get(), "toggleBoardEntity", Q_ARG(QVariant, QStringLiteral("ent-elena"))));
-        auto boardIds = QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject().value(u"entityIds").toArray();
+        auto boardIds = workspace.activeResourceJson().value(u"document").toObject().value(u"entityIds").toArray();
         QCOMPARE(boardIds.size(), initialBoardCount + 1);
         QVERIFY(boardIds.contains(QStringLiteral("ent-elena")));
 
@@ -607,7 +638,7 @@ private slots:
         QVERIFY(chooseBtn->isEnabled());
 
         QVERIFY(QMetaObject::invokeMethod(shotInst.get(), "attachEntity", Q_ARG(QVariant, QStringLiteral("ent-dome"))));
-        const auto doc = QJsonObject::fromVariantMap(workspace.resource()).value(u"document").toObject();
+        const auto doc = workspace.activeResourceJson().value(u"document").toObject();
         const auto updatedBoardIds = doc.value(u"entityIds").toArray();
         QCOMPARE(updatedBoardIds.size(), initialBoardCount + 2);
         QVERIFY(updatedBoardIds.contains(QStringLiteral("ent-dome")));
@@ -686,7 +717,7 @@ private slots:
             QJsonObject{{QStringLiteral("shotId"), shotId},
                         {QStringLiteral("field"), QStringLiteral("camera.lens")},
                         {QStringLiteral("value"), QStringLiteral("35mm")}}));
-        const auto updatedCam = QJsonObject::fromVariantMap(workspace.resource())
+        const auto updatedCam = workspace.activeResourceJson()
             .value(QStringLiteral("document")).toObject()
             .value(QStringLiteral("shots")).toArray().at(0).toObject()
             .value(QStringLiteral("camera")).toObject();
@@ -696,7 +727,7 @@ private slots:
 
         // patchJson preserves scalar null explicitly (e.g. clearing location_id).
         QVERIFY(workspace.patchJson(shotId, QStringLiteral("location_id"), QStringLiteral("null")));
-        const auto nullLoc = QJsonObject::fromVariantMap(workspace.resource())
+        const auto nullLoc = workspace.activeResourceJson()
             .value(QStringLiteral("document")).toObject()
             .value(QStringLiteral("shots")).toArray().at(0).toObject()
             .value(QStringLiteral("location_id"));
@@ -766,7 +797,7 @@ private slots:
         QVERIFY(draft->conflict());
         QVERIFY(!draft->canApply());
         QVERIFY(!draft->apply());
-        QCOMPARE(QJsonObject::fromVariantMap(workspace.resource())
+        QCOMPARE(workspace.activeResourceJson()
                      .value(QStringLiteral("document")).toObject().value(QStringLiteral("brief")).toString(),
                  QStringLiteral("External edit"));
 
@@ -1039,6 +1070,57 @@ private slots:
         QVERIFY(!draft->dirty());
         QVERIFY(!workspace.dirty());
         QCOMPARE(workspace.activeResourceJson().value(u"document").toObject().value(u"shots").toArray().size(), 1);
+    }
+    void roundedJsInt64EditRestoresExactProjectionAndConfirmsSave() {
+        const QByteArray originalBytes =
+            R"({"shots":[{"id":"123456789abc123456789abc12345678","action":"Open"}],"style":"Old","extension":{"seed":9007199254740993}})";
+        const QJsonObject initial{
+            {QStringLiteral("id"), QStringLiteral("board")},
+            {QStringLiteral("name"), QStringLiteral("Board")},
+            {QStringLiteral("updatedAt"), QStringLiteral("rev1")},
+            {QStringLiteral("document"), QJsonDocument::fromJson(originalBytes).object()},
+        };
+        QCOMPARE(initial.value(u"document").toObject().value(u"extension").toObject().value(u"seed").toInteger(),
+                 qint64(9007199254740993LL));
+
+        ExactIntStoryController controller(initial, originalBytes);
+        StoryWorkspace workspace;
+        workspace.setController(&controller);
+
+        // Simulate QML JS rounding 9007199254740993 -> 9007199254740992.0 on edit.
+        auto makeJsRounded = [&](const QString& style) {
+            QJsonObject edited = initial;
+            QJsonObject doc = initial.value(u"document").toObject();
+            doc.insert(QStringLiteral("style"), style);
+            doc.insert(QStringLiteral("extension"), QJsonObject{{QStringLiteral("seed"), 9007199254740992.0}});
+            edited.insert(QStringLiteral("document"), doc);
+            return edited;
+        };
+
+        QVERIFY(workspace.replaceResource(makeJsRounded(QStringLiteral("New"))));
+        QVERIFY(workspace.dirty());
+        QCOMPARE(workspace.activeResourceJson()
+                     .value(u"document").toObject()
+                     .value(u"extension").toObject()
+                     .value(u"seed").toInteger(),
+                 qint64(9007199254740993LL));
+
+        // Reverting in JS (still carrying the rounded double) must clear dirty().
+        QVERIFY(workspace.replaceResource(makeJsRounded(QStringLiteral("Old"))));
+        QVERIFY(!workspace.dirty());
+
+        // Re-applying the rounded JS edit and saving must confirm cleanly in observe().
+        QVERIFY(workspace.replaceResource(makeJsRounded(QStringLiteral("New"))));
+        QVERIFY(workspace.dirty());
+        QSignalSpy saveSpy(&workspace, &StoryWorkspace::saveFinished);
+        QVERIFY(workspace.save());
+        QCOMPARE(controller.saveCount, 1);
+        QCOMPARE(saveSpy.count(), 1);
+        QCOMPARE(saveSpy.first().at(0).toBool(), true);
+        QCOMPARE(saveSpy.first().at(1).toString(), QString());
+        QVERIFY(workspace.error().isEmpty());
+        QVERIFY(!workspace.dirty());
+        QCOMPARE(controller.m_documentBytes, QByteArray(originalBytes).replace("Old", "New"));
     }
 };
 QTEST_MAIN(StoryDraftTest)

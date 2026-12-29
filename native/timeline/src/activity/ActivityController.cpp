@@ -1,3 +1,4 @@
+#include "server/GenerationTarget.h"
 #include "ActivityController.h"
 #include "ActivityRows.h"
 #include "server/ServerSource.h"
@@ -36,6 +37,7 @@ ActivityController::~ActivityController() { if (m_worker) { m_worker->requestInt
 QString ActivityController::projectId() const { return m_timeline ? m_timeline->timeline().document().projectIdOr() : QString{}; }
 QString ActivityController::scopeLabel() const {
     if (!m_target) { return "Open a server timeline to see server activity."; }
+    if (nt::server::isLocalTarget(*m_target) && projectId().isEmpty()) { return "Local activity for this account."; }
     return projectId().isEmpty() ? "Server activity for this account (timeline has no project)." : "Project " + projectId();
 }
 void ActivityController::setTarget(std::optional<nt::server::SaveTarget> target) { m_explicitTarget = true; m_target = std::move(target); reset(); }
@@ -48,7 +50,7 @@ void ActivityController::setTimeline(TimelineModel* value) {
 }
 void ActivityController::reset() {
     ++m_epoch;
-    if (!m_explicitTarget) { m_target = nt::server::serverSaveTarget(); }
+    if (!m_explicitTarget) { m_target = nt::server::generationTarget(); }
     m_rows.clear(); m_jobCursor.clear(); m_generationCursor.clear(); m_jobHeadCursor.clear(); m_generationHeadCursor.clear(); m_error.clear(); m_lastUpdated.clear(); m_stale = true;
     emit changed();
     if (active()) { QTimer::singleShot(0, this, &ActivityController::refresh); }
@@ -78,8 +80,13 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
     if (!cancelId.isEmpty()) { for (const auto& row : m_rows) { if (row.toMap().value("id") == cancelId && row.toMap().value("source") == cancelSource) { cancelProcedure = row.toMap().value("source") == "Generation" ? "generations.cancel" : "jobs.cancel"; } } }
     const QPointer<ActivityController> guard(this);
     auto* worker = QThread::create([guard, target, project, epoch, call, more, jobCursor, generationCursor, cancelId, cancelProcedure, knownRows] {
-        nt::server::SessionRpcClient client(target.server, target.token, 5000);
-        client.setExpectedInstance(target.expectedInstance); client.setDeadlineMs(5000);
+        nt::server::TargetClient client(target, 5000);
+        if (client.server()) { client.server()->setDeadlineMs(5000); }
+        const auto jobRow = [&client](const nodetool::rows::Job& job) {
+            auto row = nodetool::activity::jobRow(job);
+            if (client.local()) { row.insert("cancellable", false); }
+            return row;
+        };
         const auto invoke = [&](bool write, const QString& procedure, const QJsonObject& input) { return call ? call(write, procedure, input) : write ? client.mutate(procedure, input) : client.query(procedure, input); };
         Result result;
         if (!cancelProcedure.isEmpty()) {
@@ -90,7 +97,7 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
         }
         std::vector<Page> pages;
         if (!more || !jobCursor.isEmpty()) { QJsonObject input{{"limit", 100}, {"include_outputs", false}}; if (!project.isEmpty()) { input.insert("project_id", project); } if (more) { input.insert("start_key", jobCursor); } pages.push_back({"jobs.list", input, false}); }
-        if (!more || !generationCursor.isEmpty()) { QJsonObject input{{"limit", 100}}; if (!project.isEmpty()) { input.insert("project_id", project); } if (more) { input.insert("start_key", generationCursor); } pages.push_back({"generations.list", input, true}); }
+        if (!client.local() && (!more || !generationCursor.isEmpty())) { QJsonObject input{{"limit", 100}}; if (!project.isEmpty()) { input.insert("project_id", project); } if (more) { input.insert("start_key", generationCursor); } pages.push_back({"generations.list", input, true}); }
         for (const auto& page : pages) {
             if (QThread::currentThread()->isInterruptionRequested()) { return; }
             const auto response = invoke(false, page.procedure, page.input);
@@ -104,7 +111,7 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
                 for (const auto& job : decoded.value().jobs) {
                     const auto jobProject = job.project_id ? QString::fromStdString(*job.project_id) : QString{};
                     if (!project.isEmpty() && jobProject != project) { continue; }
-                    if (!job.id.empty()) { result.rows.append(nodetool::activity::jobRow(job)); }
+                    if (!job.id.empty()) { result.rows.append(jobRow(job)); }
                 }
                 result.jobsFetched = true;
                 result.jobCursor = decoded.value().next_start_key ? QString::fromStdString(*decoded.value().next_start_key) : QString{};
@@ -151,7 +158,7 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
                         const auto& job = decoded.value();
                         const auto jobProject = job.project_id ? QString::fromStdString(*job.project_id) : QString{};
                         if (!project.isEmpty() && jobProject != project) { continue; }
-                        result.rows.append(nodetool::activity::jobRow(job));
+                        result.rows.append(jobRow(job));
                     }
                 }
             }

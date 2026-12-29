@@ -1,6 +1,5 @@
 #include "edit/clipeffects/InspectorPreferences.h"
 
-#include <QJSEngine>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -62,16 +61,21 @@ private slots:
         }
     }
 
-    void legacySetFoldUnwrapsQJSValueSafely() {
+    void stringFalseIsNotABooleanFold() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString iniPath = dir.filePath(QStringLiteral("js.ini"));
-
-        QJSEngine engine;
-        InspectorPreferences prefs(std::make_unique<QSettings>(iniPath, QSettings::IniFormat));
-        const QJSValue arr = engine.evaluate(QStringLiteral("['vectorscope', 'histogram']"));
-        prefs.setLegacyFold(QStringLiteral("scopes.shown"), QVariant::fromValue(arr));
-        QCOMPARE(prefs.visibleScopes(), (QStringList{QStringLiteral("vectorscope"), QStringLiteral("histogram")}));
+        auto settings = std::make_unique<QSettings>(dir.filePath("legacy.ini"), QSettings::IniFormat);
+        settings->setValue("inspector/folds", QVariantMap{{"colorPanel.basic", QStringLiteral("false")}});
+        InspectorPreferences prefs(std::move(settings));
+        QVERIFY(!prefs.folded("colorPanel.basic", false));
+        QVERIFY(prefs.folded("colorPanel.basic", true));
+        QSignalSpy spy(&prefs, &InspectorPreferences::foldsChanged);
+        prefs.setFolded("colorPanel.basic", false);
+        prefs.setFolded("colorPanel.basic", false);
+        prefs.setFolded("scopes.shown", true);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(prefs.foldRevision(), 1U);
+        QVERIFY(!prefs.folded("colorPanel.basic", true));
     }
 };
 
