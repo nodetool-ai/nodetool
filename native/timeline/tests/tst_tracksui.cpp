@@ -15,6 +15,7 @@
 #include "aiassist/AssistController.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
+#include "qt-json/DocumentJson.h"
 #include "model/TrackWindowModel.h"
 #include "audio/automation/AutomationController.h"
 #include "preview/FfmpegSource.h"
@@ -3068,7 +3069,8 @@ private slots:
         region->forceActiveFocus();
         QFile file(QStringLiteral(NT_FIXTURES_DIR "/overlaps.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
-        const QByteArray original = QJsonDocument::fromJson(file.readAll()).toJson(QJsonDocument::Compact);
+        const QByteArray raw = file.readAll();
+        const QByteArray original = nt::qtjson::exactJson(QJsonDocument::fromJson(raw).object(), raw);
         QCOMPARE(model->documentJson(), original);
 
         auto* g = controller();

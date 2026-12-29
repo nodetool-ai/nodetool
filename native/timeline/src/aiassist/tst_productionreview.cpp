@@ -72,6 +72,10 @@ private slots:
         QVERIFY(!review.consume(source, "123456789abc", "video", selected));
         QVERIFY(review.reviewShot(source, "123456789abc", "video", selected)); QTRY_VERIFY(!review.busy()); QVERIFY(review.approve());
         QVERIFY(!review.consume(source, "123456789abc", "video", {{"id", "other-model"}, {"provider", "provider"}}));
+        QVERIFY(review.reviewShot(source, "123456789abc", "video", selected)); QTRY_VERIFY(!review.busy()); QVERIFY(review.approve());
+        QVERIFY(review.approved());
+        QVERIFY(!model.addMarker(500.0, QStringLiteral("Edit invalidates approval")).isEmpty());
+        QVERIFY(!review.approved());
         QVERIFY(review.reviewShot(source, "123456789abc", "video", selected)); model.setTimeline(timeline()); QTRY_VERIFY(!review.busy()); QVERIFY(review.summary().isEmpty()); QVERIFY(!review.approved());
     }
     void reviewApprovesEveryCompiledTake_data() {

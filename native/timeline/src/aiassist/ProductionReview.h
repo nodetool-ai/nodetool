@@ -46,9 +46,11 @@ private:
     friend class ProductionReviewTest;
     static QJsonObject shotSummary(const QJsonObject& board, const QString& shotId, const QString& kind,
                                    const QJsonObject& model, const QJsonArray& entityLibrary, const QJsonObject& script, QString& error);
+    void clearApproval();
     void resetProtection();
     static QString fingerprint(const QJsonObject& summary);
     QPointer<TimelineModel> m_timeline;
+    QMetaObject::Connection m_approvedChangedConnection;
     QJsonObject m_summary;
     QString m_token;
     QString m_inputToken;

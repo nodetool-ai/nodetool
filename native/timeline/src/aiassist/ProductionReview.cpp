@@ -24,13 +24,20 @@ ProductionReview::ProductionReview(const nt::server::AssetCacheRoot& cache, QObj
 
 ProductionReview::ProductionReview(QObject* parent) : TimelineMediaConsumer(parent) {}
 ProductionReview::~ProductionReview() { if (m_worker) { m_worker->requestInterruption(); m_worker->wait(); } }
+void ProductionReview::clearApproval() {
+    if (m_approvedChangedConnection) {
+        disconnect(m_approvedChangedConnection);
+        m_approvedChangedConnection = {};
+    }
+    m_approvedToken.clear();
+}
 void ProductionReview::setTimeline(TimelineModel* model) {
     if (model == m_timeline) { return; }
+    clearApproval();
     if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
-    ++m_serial; m_timeline = model; m_summary = {}; m_token.clear(); m_inputToken.clear(); m_approvedToken.clear(); m_error.clear();
+    ++m_serial; m_timeline = model; m_summary = {}; m_token.clear(); m_inputToken.clear(); m_error.clear();
     if (model) {
-        connect(model, &TimelineModel::documentReplaced, this, [this] { ++m_serial; m_summary = {}; m_token.clear(); m_inputToken.clear(); m_approvedToken.clear(); resetProtection(); emit changed(); });
-        connect(model, &TimelineModel::changed, this, [this] { if (!m_approvedToken.isEmpty()) { m_approvedToken.clear(); emit changed(); } });
+        connect(model, &TimelineModel::documentReplaced, this, [this] { ++m_serial; m_summary = {}; m_token.clear(); m_inputToken.clear(); clearApproval(); resetProtection(); emit changed(); });
     }
     resetProtection(); emit changed();
 }
@@ -86,7 +93,7 @@ QJsonObject ProductionReview::shotSummary(const QJsonObject& board, const QStrin
 bool ProductionReview::reviewShot(const QJsonObject& board, const QString& shotId, const QString& kind, const QJsonObject& model,
                                  const QJsonArray& entityLibrary, const QJsonObject& script) {
     if (busy() || !m_timeline) { return false; }
-    ++m_serial; m_generation = m_timeline->documentGeneration(); m_approvedToken.clear(); m_summary = {}; m_token.clear(); m_error.clear();
+    ++m_serial; m_generation = m_timeline->documentGeneration(); clearApproval(); m_summary = {}; m_token.clear(); m_error.clear();
     m_inputToken = fingerprint(reviewInput(board, shotId, kind, model, entityLibrary, script));
     const auto document = board.value("document").toObject();
     const auto scriptId = document.value("screenplay").toObject().value("script_id").toString();
@@ -167,13 +174,22 @@ bool ProductionReview::reviewShot(const QJsonObject& board, const QString& shotI
 }
 bool ProductionReview::approve() {
     if (busy() || !m_timeline || m_timeline->documentGeneration() != m_generation || m_summary.isEmpty() || !m_error.isEmpty()) { return false; }
-    m_approvedToken = m_token; emit changed(); return true;
+    m_approvedToken = m_token;
+    if (!m_approvedChangedConnection) {
+        m_approvedChangedConnection = connect(m_timeline, &TimelineModel::changed, this, [this] {
+            if (!m_approvedToken.isEmpty()) {
+                clearApproval();
+                emit changed();
+            }
+        });
+    }
+    emit changed(); return true;
 }
 bool ProductionReview::consume(const QJsonObject& board, const QString& shotId, const QString& kind, const QJsonObject& model,
                               const QJsonArray& entityLibrary, const QJsonObject& script) {
     const bool matches = approved() && m_timeline && m_timeline->documentGeneration() == m_generation &&
         fingerprint(reviewInput(board, shotId, kind, model, entityLibrary, script)) == m_inputToken;
-    m_approvedToken.clear();
+    clearApproval();
     if (!matches) { m_error = "The shot settings changed. Review the request again before rendering."; }
     emit changed(); return matches;
 }
@@ -206,7 +222,7 @@ bool ProductionReview::placeShot(const QJsonObject& board, const QString& shotId
     if (!target && !m_call) { m_error = "Open a project or server timeline to place storyboard media."; emit changed(); return false; }
     ++m_serial; const auto serial = m_serial; const auto generation = m_timeline->documentGeneration(); const auto timeline = m_timeline;
     const auto call = m_call; const auto resolver = m_resolver; const auto protection = mediaProtection(); const auto mediaGeneration = protection->generation();
-    const QPointer<ProductionReview> guard(this); m_error.clear(); m_approvedToken.clear();
+    const QPointer<ProductionReview> guard(this); m_error.clear(); clearApproval();
     auto* worker = QThread::create([guard, timeline, before, beforeRoot, placement, serial, generation, target, call, resolver, protection, mediaGeneration] {
         std::optional<nt::server::TargetClient> targetClient;
         if (target) { targetClient.emplace(*target); }

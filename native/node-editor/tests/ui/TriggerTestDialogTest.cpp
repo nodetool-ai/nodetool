@@ -96,9 +96,13 @@ private slots:
         window.showTriggerTestDialog(QStringLiteral("hook"));
         auto *dialog = window.findChild<QDialog *>(QStringLiteral("trigger-test-dialog-host"));
         QVERIFY(dialog != nullptr);
+        if (!dialog) { return; }
         auto *quick = dialog->findChild<QQuickWidget *>(QStringLiteral("trigger-test-dialog-view"));
         QVERIFY(quick != nullptr);
-        QVERIFY(quick->rootObject() != nullptr);
+        if (!quick) { return; }
+        QQuickItem *root = quick->rootObject();
+        QVERIFY(root != nullptr);
+        if (!root) { return; }
 
         QVariantMap nested;
         nested.insert(QStringLiteral("bad"), std::numeric_limits<double>::infinity());
@@ -109,7 +113,7 @@ private slots:
 
         // Emitting fireRequested directly with a non-finite number must be rejected by the C++ guard.
         QVERIFY(QMetaObject::invokeMethod(
-            quick->rootObject(), "fireRequested",
+            root, "fireRequested",
             Q_ARG(QVariant, payload), Q_ARG(QVariant, draft)));
         QCoreApplication::processEvents();
         QVERIFY(dialog->isVisible());
