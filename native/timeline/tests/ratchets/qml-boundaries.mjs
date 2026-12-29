@@ -1,31 +1,22 @@
 // Declining-baseline ratchet for Qt/QML serialization boundaries (P1):
 //  1. Raw QJsonValue::fromVariant( outside native/qt-json/ (per-file declining baseline).
 //  2. Array.isArray( on known C++ sequence properties in QML (ceiling 0).
-//  3. Non-boolean ClipEffectsUi.setFold( keys (ceiling 0; use InspectorPreferences).
+//  3. Legacy ClipEffectsUi fold access (ceiling 0; use InspectorPreferences).
 //
 // Run: node native/timeline/tests/ratchets/qml-boundaries.mjs [--list]
+import { stripCommentsAndStrings } from "../../../../scripts/native-server-ratchet.mjs";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const FROM_VARIANT_BASELINES = {
-  "node-editor/src/canvas/CanvasInteraction.cpp": 2,
-  "node-editor/src/graph/CardBodies.cpp": 1,
-  "node-editor/src/graph/CardMedia.cpp": 1,
-  "node-editor/src/graph/WorkflowGraphModel.cpp": 2,
-  "timeline/src/ai/GenerationController.cpp": 1,
-  "timeline/src/assets/libraryscrub/LibraryScrub.cpp": 1,
-  "timeline/src/edit/keyframes/CustomCurvesModel.cpp": 1,
-  "timeline/src/edit/sourceEdit/SourceViewerState.cpp": 2,
-};
+const FROM_VARIANT_BASELINES = {};
 
 const KNOWN_CPP_SEQUENCE_RE =
-  /\bArray\.isArray\s*\(\s*[A-Za-z0-9_$.]*\b(?:shots|scenes|entityIds|entity_ids|keyframe_versions|clip_versions|presets|cameras|zones|inputs|outputs|takes|lines|sections|markers|tracks|clips|scopes|shownScopes)\b/;
+  /\bArray\s*\.\s*isArray\s*\(\s*[A-Za-z0-9_$.]*\b(?:shots|scenes|boardEntityIds|entityIds|entity_ids|keyframe_versions|clip_versions|presets|cameras|zones|inputs|outputs|takes|lines|sections|markers|tracks|clips|scopes|shownScopes)\b/g;
 
-const NON_BOOL_FOLD_RE =
-  /\bClipEffectsUi\.setFold\s*\(\s*["'](?:reference\.display|reference\.scopes|scopes\.shown)["']/;
+const LEGACY_FOLD_RE = /\bClipEffectsUi\s*\.\s*(?:folds\b|setFold\s*\()/g;
 
-const FROM_VARIANT_RE = /\bQJsonValue::fromVariant\s*\(/g;
+const FROM_VARIANT_RE = /\bQJsonValue\s*::\s*fromVariant\s*\(/g;
 
 function* walkFiles(dir, extRe) {
   let entries;
@@ -52,7 +43,7 @@ export function auditQmlBoundaries(nativeRoot, opts = {}) {
   const qmlRoots = opts.qmlRoots ?? ["timeline", "storyboard", "node-editor"];
 
   const failures = [];
-  const notes = [];
+  const inspectedPaths = new Set();
   let cppInspected = 0;
   let qmlInspected = 0;
   let fromVariantTotal = 0;
@@ -62,13 +53,9 @@ export function auditQmlBoundaries(nativeRoot, opts = {}) {
       const rel = relative(nativeRoot, full).replace(/\\/g, "/");
       if (rel.startsWith("qt-json/") || /\/tst_|Test\.cpp$/.test(rel)) continue;
       ++cppInspected;
-      const lines = readFileSync(full, "utf8").split("\n");
-      let count = 0;
-      for (const line of lines) {
-        const code = line.replace(/\/\/.*$/, "");
-        const m = code.match(FROM_VARIANT_RE);
-        if (m) count += m.length;
-      }
+      inspectedPaths.add(rel);
+      const code = stripCommentsAndStrings(readFileSync(full, "utf8"));
+      const count = code.match(FROM_VARIANT_RE)?.length ?? 0;
       fromVariantTotal += count;
       const ceiling = baselines[rel] ?? 0;
       if (count > ceiling) {
@@ -76,7 +63,7 @@ export function auditQmlBoundaries(nativeRoot, opts = {}) {
           `${rel}: QJsonValue::fromVariant count ${count} exceeds ceiling ${ceiling} (use nt::qtjson::qmlVariantToJson)`
         );
       } else if (count < ceiling) {
-        notes.push(`${rel}: QJsonValue::fromVariant improved ${ceiling} -> ${count}`);
+        failures.push(`${rel}: stale QJsonValue::fromVariant baseline ${ceiling} -> ${count}`);
       }
     }
   }
@@ -86,24 +73,23 @@ export function auditQmlBoundaries(nativeRoot, opts = {}) {
       const rel = relative(nativeRoot, full).replace(/\\/g, "/");
       if (/\/tests?\//.test(rel)) continue;
       ++qmlInspected;
-      const lines = readFileSync(full, "utf8").split("\n");
-      for (let i = 0; i < lines.length; ++i) {
-        const code = lines[i].replace(/\/\/.*$/, "");
-        if (KNOWN_CPP_SEQUENCE_RE.test(code)) {
-          failures.push(
-            `${rel}:${i + 1}: Array.isArray() used on C++ sequence property (use typed model or sequence length check)`
-          );
-        }
-        if (NON_BOOL_FOLD_RE.test(code)) {
-          failures.push(
-            `${rel}:${i + 1}: non-boolean ClipEffectsUi.setFold() write (use ClipEffectsUi.preferences)`
-          );
+      const code = stripCommentsAndStrings(readFileSync(full, "utf8"));
+      for (const [pattern, message] of [
+        [KNOWN_CPP_SEQUENCE_RE, "Array.isArray() used on C++ sequence property (use a typed model or sequence length)"],
+        [LEGACY_FOLD_RE, "Legacy inspector folds access (use ClipEffectsUi.preferences)"]
+      ]) {
+        for (const match of code.matchAll(pattern)) {
+          failures.push(`${rel}:${code.slice(0, match.index).split("\n").length}: ${message}`);
         }
       }
     }
   }
 
-  return { failures, notes, cppInspected, qmlInspected, fromVariantTotal };
+  for (const file of Object.keys(baselines)) {
+    if (!inspectedPaths.has(file)) failures.push(`${file}: stale fromVariant baseline`);
+  }
+
+  return { failures, cppInspected, qmlInspected, fromVariantTotal };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -113,7 +99,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.error("qml-boundaries: no production files inspected");
     process.exit(2);
   }
-  for (const note of res.notes) console.log(`NOTE ${note}`);
   console.log(
     `qml-boundaries: fromVariant=${res.fromVariantTotal}, cppFiles=${res.cppInspected}, qmlFiles=${res.qmlInspected}, failures=${res.failures.length}`
   );

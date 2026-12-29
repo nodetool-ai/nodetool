@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
         nt::server::safePathPart(nt::server::userKeyFor({}, token)) + QStringLiteral("/timelines"));
     nt::server::AutosaveController save(cache, {server, token, id, backup,
         qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE")}, model.undoStack(),
-        [&model] { return model.root(); }, base);
+        [&model] { return model.root(); }, base, model.timeline().sourceJson);
     if (parser.isSet("sync-url")) {
         save.setExternalSyncUrl(QUrl(parser.value("sync-url")));
     }

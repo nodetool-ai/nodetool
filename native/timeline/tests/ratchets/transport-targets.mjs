@@ -3,6 +3,7 @@
 //  2. Fake media URI construction ("pending://", "error://") (declining per-file ceiling, 0 after P2.3).
 //
 // Run: node native/timeline/tests/ratchets/transport-targets.mjs [--list]
+import { stripCommentsAndStrings } from "../../../../scripts/native-server-ratchet.mjs";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,28 +22,12 @@ const SERVER_SAVE_TARGET_BASELINES = {
   "timeline/src/server/projectfolder/ProjectFolderState.cpp": 2,
   "timeline/src/main.cpp": 2,
   "timeline/src/app/Preferences/Preferences.cpp": 1,
-  // Feature callers frozen until P2.3 migration:
-  "timeline/src/activity/ActivityController.cpp": 1,
-  "timeline/src/activity/local/LocalActivity.cpp": 1,
-  "timeline/src/activity/local/LocalActivityStore.cpp": 1,
-  "timeline/src/ai/catalog/EntityReferenceController.cpp": 1,
-  "timeline/src/aiassist/AssistController.cpp": 7,
-  "timeline/src/aiassist/AssistantSession.cpp": 5,
-  "timeline/src/aiassist/ProductionReview.cpp": 2,
-  "timeline/src/edit/sourceEdit/SourceMonitor.cpp": 1,
-  "timeline/src/export/FrameExporter.cpp": 2,
-  "timeline/src/interchange/PremiereTransfer.cpp": 1,
-  "timeline/src/music/MusicCleanup.cpp": 1,
-  "timeline/src/music/MusicCleanupActions.cpp": 1,
-  "timeline/src/music/MusicSetup.cpp": 1,
-  "timeline/src/providersettings/TimelineProviderSource.cpp": 1,
-  "timeline/src/remix/clip/RemixBackend.cpp": 1,
 };
 
 const FAKE_MEDIA_URI_BASELINES = {};
 
 const SERVER_SAVE_TARGET_RE = /\bserverSaveTarget\s*\(/g;
-const FAKE_MEDIA_URI_PRODUCER_RE = /mediaPath\s*=\s*"(?:pending|error):\/\//g;
+const FAKE_MEDIA_URI_PRODUCER_RE = /\bmediaPath\s*=\s*(?:QStringLiteral\s*\(\s*)?u?"/g;
 
 function* walkFiles(dir) {
   let entries;
@@ -69,7 +54,7 @@ export function auditTransportTargets(nativeRoot, opts = {}) {
   const roots = opts.roots ?? ["timeline/src", "timeline-player/src"];
 
   const failures = [];
-  const notes = [];
+  const inspectedPaths = new Set();
   let inspected = 0;
   let saveTargetTotal = 0;
   let fakeUriTotal = 0;
@@ -79,16 +64,16 @@ export function auditTransportTargets(nativeRoot, opts = {}) {
       const rel = relative(nativeRoot, full).replace(/\\/g, "/");
       if (/\/tst_|Test\.cpp$/.test(rel)) continue;
       ++inspected;
-      const lines = readFileSync(full, "utf8").split("\n");
-      let saveCount = 0;
+      inspectedPaths.add(rel);
+      const source = readFileSync(full, "utf8");
+      const code = stripCommentsAndStrings(source);
+      const saveCount = code.match(SERVER_SAVE_TARGET_RE)?.length ?? 0;
+      // The scanner preserves opening quotes and offsets. Inspect the literal
+      // only at a real assignment, never inside a comment or another string.
       let uriCount = 0;
-      for (const line of lines) {
-        if (/^\s*\/\//.test(line)) continue;
-        const codeNoComment = line.replace(/(?<!:)\/\/.*$/, "");
-        const sm = codeNoComment.match(SERVER_SAVE_TARGET_RE);
-        if (sm) saveCount += sm.length;
-        const um = line.match(FAKE_MEDIA_URI_PRODUCER_RE);
-        if (um) uriCount += um.length;
+      for (const match of code.matchAll(FAKE_MEDIA_URI_PRODUCER_RE)) {
+        const start = match.index + match[0].length;
+        if (/^(?:pending|error):\/\//.test(source.slice(start, start + 10))) ++uriCount;
       }
       saveTargetTotal += saveCount;
       fakeUriTotal += uriCount;
@@ -99,7 +84,7 @@ export function auditTransportTargets(nativeRoot, opts = {}) {
           `${rel}: direct serverSaveTarget() count ${saveCount} exceeds ceiling ${saveCeiling} (use nt::server::generationTarget or TimelineHost)`
         );
       } else if (saveCount < saveCeiling) {
-        notes.push(`${rel}: serverSaveTarget() improved ${saveCeiling} -> ${saveCount}`);
+        failures.push(`${rel}: stale serverSaveTarget() baseline ${saveCeiling} -> ${saveCount}`);
       }
 
       const uriCeiling = fakeUriBaselines[rel] ?? 0;
@@ -108,12 +93,18 @@ export function auditTransportTargets(nativeRoot, opts = {}) {
           `${rel}: fake media URI producer count ${uriCount} exceeds ceiling ${uriCeiling} (use MediaLoadState)`
         );
       } else if (uriCount < uriCeiling) {
-        notes.push(`${rel}: fake media URI producer improved ${uriCeiling} -> ${uriCount}`);
+        failures.push(`${rel}: stale fake media URI producer baseline ${uriCeiling} -> ${uriCount}`);
       }
     }
   }
 
-  return { failures, notes, inspected, saveTargetTotal, fakeUriTotal };
+  for (const baseline of [saveTargetBaselines, fakeUriBaselines]) {
+    for (const file of Object.keys(baseline)) {
+      if (!inspectedPaths.has(file)) failures.push(`${file}: stale transport baseline`);
+    }
+  }
+
+  return { failures, inspected, saveTargetTotal, fakeUriTotal };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -123,7 +114,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.error("transport-targets: no production files inspected");
     process.exit(2);
   }
-  for (const note of res.notes) console.log(`NOTE ${note}`);
   console.log(
     `transport-targets: serverSaveTarget=${res.saveTargetTotal}, fakeMediaUri=${res.fakeUriTotal}, files=${res.inspected}, failures=${res.failures.length}`
   );
