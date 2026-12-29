@@ -6,13 +6,16 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Network Test)
+if(NOT TARGET nodetool_qt_qml_json)
+    add_subdirectory(../../../qt-json ${CMAKE_CURRENT_BINARY_DIR}/qt-json)
+endif()
 add_executable(node_editor_browser_tests WorkflowBrowserTests.cpp
  ../../src/server/WorkflowBrowser.cpp ../../src/server/WorkflowBrowser.h)
-target_link_libraries(node_editor_browser_tests PRIVATE node_editor_host Qt6::Core Qt6::Network Qt6::Test)
+target_link_libraries(node_editor_browser_tests PRIVATE node_editor_host nodetool_qt_qml_json Qt6::Core Qt6::Network Qt6::Test)
 add_test(NAME node_editor_browser COMMAND node_editor_browser_tests)
 add_executable(node_editor_workflow_browser_rows_tests WorkflowBrowserRowsTest.cpp
  ../../src/server/WorkflowBrowser.cpp ../../src/server/WorkflowBrowser.h)
-target_link_libraries(node_editor_workflow_browser_rows_tests PRIVATE node_editor_host nodetool_rows_fake nodetool_documents_fake Qt6::Core Qt6::Test)
+target_link_libraries(node_editor_workflow_browser_rows_tests PRIVATE node_editor_host nodetool_qt_qml_json nodetool_rows_fake nodetool_documents_fake Qt6::Core Qt6::Test)
 add_test(NAME node_editor_workflow_browser_rows COMMAND node_editor_workflow_browser_rows_tests)
 
 if(NOT COMMAND nodetool_node_editor_test_sanitizers)

@@ -8,23 +8,48 @@
 #include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <deque>
+#include <functional>
 #include <memory>
 
 namespace nt::documentservice { class DocumentServiceClient; }
+class StoryboardTextDraft;
+class StoryboardShotModel;
+class StoryboardSceneModel;
 
 // UI thread only.
 // Keeps unsubmitted edits only. The controller owns loaded resources, transport
 // and persistence, and the host app supplies it. A controller has the
 // properties result, busy and error, the signal changed(), and the invokable
-// saveStoryboard(QJsonObject). It may also have saveScript(QJsonObject),
+// saveStoryboard(QJsonObject, QByteArray). documentBytes() supplies the loaded
+// document in its original key order. It may also have saveScript(QJsonObject, QByteArray),
 // saveEntity(QJsonObject, QJsonValue), draftScope() and linkedResources().
 // draftScope() separates drafts of one document opened in different scopes.
 class StoryWorkspace : public QObject {
     Q_OBJECT
     QML_ELEMENT
+    Q_MOC_INCLUDE("StoryboardTextDraft.h")
+    Q_MOC_INCLUDE("StoryboardShotModel.h")
+    Q_MOC_INCLUDE("StoryboardSceneModel.h")
     Q_PROPERTY(QObject* controller READ controller WRITE setController NOTIFY changed)
-    Q_PROPERTY(QVariantMap resource READ resource NOTIFY resourceChanged)
+    Q_PROPERTY(QString resourceId READ resourceId NOTIFY resourceChanged)
+    Q_PROPERTY(QString resourceName READ resourceName NOTIFY resourceChanged)
+    Q_PROPERTY(QString updatedAt READ updatedAt NOTIFY resourceChanged)
+    Q_PROPERTY(QString brief READ brief NOTIFY resourceChanged)
+    Q_PROPERTY(QString style READ style NOTIFY resourceChanged)
+    Q_PROPERTY(QString aspectRatio READ aspectRatio NOTIFY resourceChanged)
+    Q_PROPERTY(QString directorModelId READ directorModelId NOTIFY resourceChanged)
+    Q_PROPERTY(QString imageModelId READ imageModelId NOTIFY resourceChanged)
+    Q_PROPERTY(QString videoModelId READ videoModelId NOTIFY resourceChanged)
+    Q_PROPERTY(QString linkedScriptId READ linkedScriptId NOTIFY resourceChanged)
+    Q_PROPERTY(QStringList boardEntityIds READ boardEntityIds NOTIFY resourceChanged)
+    Q_PROPERTY(quint64 resourceRevision READ resourceRevision NOTIFY resourceChanged)
+    Q_PROPERTY(StoryboardTextDraft* textDraft READ textDraft CONSTANT)
+    Q_PROPERTY(StoryboardShotModel* shotModel READ shotModel CONSTANT)
+    Q_PROPERTY(StoryboardSceneModel* sceneModel READ sceneModel CONSTANT)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
+    Q_PROPERTY(bool hasPendingTextDraft READ hasPendingTextDraft NOTIFY changed)
+    Q_PROPERTY(bool hasUnsavedChanges READ hasUnsavedChanges NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QVariantList linkedResources READ linkedResources NOTIFY changed)
     Q_PROPERTY(QStringList entityIds READ entityIds NOTIFY changed)
@@ -44,6 +69,19 @@ public:
     bool serviceMode() const { return bool(m_service); }
     bool serviceAvailable() const;
     bool serviceCanEdit() const;
+    bool servicePending() const;
+    qint64 serviceRevision() const;
+    quint64 documentGeneration() const { return m_documentGeneration; }
+    bool saving() const;
+    StoryboardTextDraft* textDraft() const { return m_textDraft.get(); }
+    StoryboardShotModel* shotModel() const { return m_shotModel.get(); }
+    StoryboardSceneModel* sceneModel() const { return m_sceneModel.get(); }
+    Q_INVOKABLE QJsonObject activeResourceJson() const { return activeResource(); }
+    bool replaceResourceGuarded(const QJsonObject& edited,
+                                const QString& expectedDocId,
+                                qint64 expectedServiceRevision,
+                                quint64 expectedLocalGeneration,
+                                std::function<void()> onServiceApplied = {});
     bool canUndo() const;
     bool projectSaveEnabled() const;
     bool serviceEditsRetained() const;
@@ -53,6 +91,7 @@ public:
     Q_INVOKABLE bool openDocumentService(int port, const QString& token);
     Q_INVOKABLE bool reconnectDocumentService();
     Q_INVOKABLE bool editScript(const QString& operation, const QJsonObject& payload);
+    Q_INVOKABLE bool editStoryboard(const QString& operation, const QJsonObject& payload);
     QVariantMap scriptTextDrafts() const;
     bool hasScriptTextDrafts() const { return !m_scriptTextDrafts.isEmpty(); }
     QStringList orphanScriptDraftIds() const;
@@ -66,8 +105,21 @@ public:
     Q_INVOKABLE bool redo();
     QObject* controller() const { return m_controller; }
     void setController(QObject* controller);
-    QVariantMap resource() const;
+    QString resourceId() const;
+    QString resourceName() const;
+    QString updatedAt() const;
+    QString brief() const;
+    QString style() const;
+    QString aspectRatio() const;
+    QString directorModelId() const;
+    QString imageModelId() const;
+    QString videoModelId() const;
+    QString linkedScriptId() const;
+    QStringList boardEntityIds() const;
+    quint64 resourceRevision() const { return m_resourceRevision; }
     bool dirty() const;
+    bool hasPendingTextDraft() const;
+    bool hasUnsavedChanges() const;
     QString error() const;
     QStringList entityIds() const;
     QVariantList linkedResources() const;
@@ -86,6 +138,10 @@ public:
     Q_INVOKABLE bool removeShot(const QString& shotId);
     Q_INVOKABLE bool moveShot(const QString& shotId, const QString& sceneId, int position);
     Q_INVOKABLE bool patchBoard(const QString& field, const QJsonValue& value);
+    Q_INVOKABLE bool toggleShotEntity(const QString& shotId, const QString& entityId);
+    Q_INVOKABLE QString createScene(const QString& slugline = {}, const QString& afterSceneId = {});
+    Q_INVOKABLE bool updateScene(const QString& sceneId, const QJsonObject& patch);
+    Q_INVOKABLE bool mergeSceneIntoPrevious(const QString& sceneId);
     // Keeps an edit made elsewhere, such as a script line, as the draft of the open document.
     Q_INVOKABLE bool replaceResource(const QJsonObject& edited);
     Q_INVOKABLE bool save();
@@ -97,20 +153,41 @@ public:
 signals:
     void changed();
     void resourceChanged();
+    void saveFinished(bool ok, const QString& error);
 private slots:
     void observe();
     void draftAssetsSettled(const QString& draftId, const QString& error);
 private:
     bool busy() const;
     QString controllerError() const;
-    struct Draft { QJsonObject base; QJsonObject edited; };
+    struct Draft {
+        QJsonObject base;
+        QJsonObject edited;
+        QByteArray document;
+    };
+    struct LocalSnapshot {
+        bool isEntity = false;
+        QJsonObject payload;
+        QByteArray document;
+        bool hasName = false;
+        QString name;
+        bool hasTimelineId = false;
+        QJsonValue timelineId;
+        bool operator==(const LocalSnapshot& other) const = default;
+    };
     QString key() const;
     QJsonObject current() const;
+    QJsonObject activeResource() const;
     QJsonObject controllerResource() const;
-    bool retain(const QJsonObject& edited, const QString& error);
-    bool keepDraft(const QJsonObject& edited, const QJsonObject& base);
+    QByteArray activeDocumentBytes() const;
+    bool retain(const QJsonObject& edited, const QString& error, bool recordHistory = true, QByteArray document = {});
+    bool keepDraft(const Draft& draft, bool recordHistory);
+    static LocalSnapshot captureLocalSnapshot(const QJsonObject& resource, const QByteArray& document);
+    static QJsonObject applyLocalSnapshot(QJsonObject base, const LocalSnapshot& snapshot);
+    void clearLocalHistory();
+    bool dispatchServiceStoryboardOp(const QString& operation, const QJsonObject& payload);
     bool protectsDraftAssets() const;
-    bool requestDraftProtection(const QJsonObject& resource);
+    bool requestDraftProtection(const QJsonObject& resource, const QByteArray& document);
     void refreshDraftProtection();
     void releaseDraftProtection();
     void attachConfiguredService();
@@ -126,8 +203,8 @@ private:
     QTimer m_draftRefresh;
     QString m_draftLeaseId;
     QString m_draftLeaseKey;
-    QJsonObject m_pendingDraft;
-    QJsonObject m_pendingDraftBase;
+    Draft m_pendingDraft;
+    bool m_pendingDraftRecordHistory = true;
     bool m_pendingRegistration = false;
     bool m_pendingSave = false;
     qint64 m_pendingServiceSaveRevision = -1;
@@ -136,9 +213,20 @@ private:
     void serviceStateChanged();
     QPointer<QObject> m_controller;
     std::unique_ptr<nt::documentservice::DocumentServiceClient> m_service;
+    std::unique_ptr<StoryboardTextDraft> m_textDraft;
+    std::unique_ptr<StoryboardShotModel> m_shotModel;
+    std::unique_ptr<StoryboardSceneModel> m_sceneModel;
+    void syncProjectionModels();
+    quint64 m_resourceRevision = 0;
+    quint64 m_documentGeneration = 0;
     QJsonObject m_serviceResource;
+    QByteArray m_serviceDocument;
     QJsonObject m_serviceObservedResource;
     QHash<QString, Draft> m_drafts;
+    std::deque<LocalSnapshot> m_localUndo;
+    std::deque<LocalSnapshot> m_localRedo;
+    QString m_localHistoryKey;
+    QJsonObject m_localHistoryLoaded;
     struct ScriptTextDraft { QString base; QString text; };
     QHash<QString, ScriptTextDraft> m_scriptTextDrafts;
     int m_scriptTextDraftRevision = 0;
@@ -153,6 +241,9 @@ private:
     QString m_observedError;
     bool m_observedBusy = false;
     bool m_hasObserved = false;
+    bool m_observedTextDraftPending = false;
+    quint64 m_saveFinishedSeq = 0;
+    void emitSaveFinished(bool ok, const QString& error);
     mutable QByteArray m_cachedScope;
     mutable QString m_cachedScopeHash;
 };

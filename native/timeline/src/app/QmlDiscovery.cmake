@@ -249,6 +249,8 @@ if(NOT DEFINED NT_QML_DISCOVERY_FILES)
         qml/stepsequencer/StepSequencerRow.qml
         qml/stepsequencer/StepSequencerToolbar.qml
         qml/scenedetect/SceneEditHost.qml
+        qml/storyboard/StoryboardDropOverlay.qml
+        qml/storyboard/TimelineStoryboardDock.qml
         qml/storyworkspace/ScriptVoicePicker.qml
         qml/storyworkspace/ShotClipPlayer.qml
         qml/storyworkspace/StoryWorkspaceEditor.qml

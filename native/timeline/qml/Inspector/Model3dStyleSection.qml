@@ -52,22 +52,24 @@ InspectorSection {
     readonly property real elevationDeg: currentCamera().elevationDeg !== undefined ? Number(currentCamera().elevationDeg) : 25
     readonly property real fovDeg: currentCamera().fovDeg !== undefined ? Number(currentCamera().fovDeg) : 35
     readonly property real zoom: currentCamera().zoom !== undefined ? Number(currentCamera().zoom) : 1
+    function isVec3(v) { return !!v && typeof v === "object" && typeof v.length === "number" && v.length === 3 }
+
     readonly property list<real> targetOffset: {
         const cam = currentCamera()
-        return Array.isArray(cam.targetOffset) && cam.targetOffset.length === 3
+        return isVec3(cam.targetOffset)
             ? [Number(cam.targetOffset[0]), Number(cam.targetOffset[1]), Number(cam.targetOffset[2])]
             : [0, 0, 0]
     }
     readonly property string sceneCameraName: currentCamera().sceneCameraName || ""
     readonly property list<real> freePosition: {
         const cam = currentCamera()
-        return Array.isArray(cam.position) && cam.position.length === 3
+        return isVec3(cam.position)
             ? [Number(cam.position[0]), Number(cam.position[1]), Number(cam.position[2])]
             : [0, 1.6, 5]
     }
     readonly property list<real> freeTarget: {
         const cam = currentCamera()
-        return Array.isArray(cam.target) && cam.target.length === 3
+        return isVec3(cam.target)
             ? [Number(cam.target[0]), Number(cam.target[1]), Number(cam.target[2])]
             : [0, 1, 0]
     }
@@ -173,11 +175,11 @@ InspectorSection {
             fovDeg: 35,
             zoom: 1
         }, camObj)
-        if (Array.isArray(camObj.targetOffset) && camObj.targetOffset.length === 3)
+        if (isVec3(camObj.targetOffset))
             cam.targetOffset = [Number(camObj.targetOffset[0]), Number(camObj.targetOffset[1]), Number(camObj.targetOffset[2])]
-        if (Array.isArray(camObj.position) && camObj.position.length === 3)
+        if (isVec3(camObj.position))
             cam.position = [Number(camObj.position[0]), Number(camObj.position[1]), Number(camObj.position[2])]
-        if (Array.isArray(camObj.target) && camObj.target.length === 3)
+        if (isVec3(camObj.target))
             cam.target = [Number(camObj.target[0]), Number(camObj.target[1]), Number(camObj.target[2])]
         const anim = Object.assign({
             loop: true,
@@ -226,8 +228,7 @@ InspectorSection {
 
     function setCameraVec3(field, defaults, axis, value, previewOnly) {
         const style = normalizedStyle()
-        const existing = Array.isArray(style.camera[field]) && style.camera[field].length === 3
-            ? style.camera[field] : defaults
+        const existing = isVec3(style.camera[field]) ? style.camera[field] : defaults
         const next = [Number(existing[0]), Number(existing[1]), Number(existing[2])]
         next[axis] = value
         style.camera[field] = next

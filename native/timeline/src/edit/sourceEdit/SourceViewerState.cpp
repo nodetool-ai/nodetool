@@ -99,7 +99,7 @@ bool SourceViewerState::markAsset(const QVariantMap& asset, const QString& edge,
     const auto id = asset.value("id").toString();
     const bool in = edge == "in";
     if (id.isEmpty() || (!in && edge != "out") || !std::isfinite(timeMs)) { return false; }
-    if (nt::assets::assetMediaType(QJsonObject{{"content_type", QJsonValue::fromVariant(asset.value("content_type"))}}) != "video") { return false; }
+    if (nt::assets::assetMediaTypeForContent(asset.value("content_type")) != "video") { return false; }
     if (id == m_asset.value("id").toString()) {
         if (in) { markIn(timeMs); } else { markOut(timeMs); }
         return true;
@@ -166,7 +166,7 @@ void SourceViewerState::cue(const QVariantMap& asset, double timeMs) {
     emit cued();
 }
 QString SourceViewerState::mediaType() const {
-    return nt::assets::assetMediaType(QJsonObject{{"content_type", QJsonValue::fromVariant(m_asset.value("content_type"))}});
+    return nt::assets::assetMediaTypeForContent(m_asset.value("content_type"));
 }
 double SourceViewerState::inMs() const {
     if (m_drag) { return m_drag->preview.inMs; }

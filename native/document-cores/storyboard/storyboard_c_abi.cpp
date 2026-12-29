@@ -63,7 +63,7 @@ void writeErrorEnvelope(
             err["failedIndex"] = static_cast<std::uint64_t>(*failedIndex);
         }
         env["error"] = std::move(err);
-        handle.setOutputOwned(savejson::stringify(env, 0));
+        handle.setOutputOwned(savejson::stringifyExact(env, 0));
     } catch (const std::bad_alloc&) {
         handle.setOutputStatic(kOomJson);
     } catch (...) {
@@ -108,7 +108,7 @@ std::string serializeStoryboardOutcome(const StoryboardOpOutcome& outcome, bool 
     env["delta"] = outcome.delta;
     env["inverseDelta"] = outcome.inverseDelta;
     env["idMap"] = outcome.idMap;
-    return savejson::stringify(env, 0);
+    return savejson::stringifyExact(env, 0);
 }
 
 std::string serializeStoryboardDeltaOutcome(
@@ -122,7 +122,7 @@ std::string serializeStoryboardDeltaOutcome(
         env["document"] = outcome.document;
     }
     env["inverseDelta"] = outcome.inverseDelta;
-    return savejson::stringify(env, 0);
+    return savejson::stringifyExact(env, 0);
 }
 
 nt_doc_status_t finalizeStoryboardOutcome(
@@ -384,7 +384,7 @@ nt_doc_status_t nt_sb_get_snapshot(
         env["ok"] = true;
         env["revision"] = h.core->revision();
         env["snapshot"] = h.core->getSnapshot(indent);
-        h.setOutputOwned(savejson::stringify(env, 0));
+        h.setOutputOwned(savejson::stringifyExact(env, 0));
         return NT_DOC_OK;
     });
 }

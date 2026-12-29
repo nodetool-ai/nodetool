@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   STORYBOARD_BUNDLE_SCHEMA_VERSION,
@@ -675,6 +676,30 @@ describe("camera written as one sentence", () => {
   it("still leaves a shot without a camera untouched", () => {
     expect(storyboardShot.parse(target)).not.toHaveProperty("camera");
   });
+
+  it("preserves explicit null camera and rejects invalid primitive/array cameras", () => {
+    const withNull = storyboardShot.parse({ ...target, camera: null });
+    expect(withNull.camera).toBeNull();
+    expect(storyboardShot.safeParse({ ...target, camera: 42 }).success).toBe(false);
+    expect(storyboardShot.safeParse({ ...target, camera: true }).success).toBe(false);
+    expect(storyboardShot.safeParse({ ...target, camera: ["wide"] }).success).toBe(false);
+  });
+
+  it("agrees with native storyboard normalization on the shared legacy waterline fixture", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { fileURLToPath } = await import("node:url");
+    const fixturePath = fileURLToPath(
+      new URL("../../../native/document-cores/tests/fixtures/storyboard-legacy/sommernacht_camera_sentence.json", import.meta.url)
+    );
+    const raw = JSON.parse(readFileSync(fixturePath, "utf8"));
+    const parsed = storyboardDocument.parse(raw.document);
+    expect(parsed.shots[0]?.camera).toEqual({ movement: "Extreme wide, low at the waterline" });
+    expect(parsed.shots[1]?.camera).toBeUndefined();
+    expect(parsed.shots[2]?.camera).toBeNull();
+    expect(parsed.shots[3]?.camera).toBeUndefined();
+    expect(parsed.shots[4]?.camera).toEqual({});
+    expect(parsed.shots[5]?.camera).toEqual({ framing: "wide", lens: "35mm", custom_rig: "technocrane" });
+  });
 });
 
 describe("normalizeCameraDirection", () => {
@@ -907,4 +932,17 @@ describe("clip-edit media procedure bounds", () => {
       }).success
     ).toBe(false);
   });
+});
+
+it("matches the native storyboard ingestion corpus", () => {
+  const path = new URL("../../../native/document-cores/tests/storyboard-parity.json", import.meta.url);
+  const corpus = JSON.parse(readFileSync(path, "utf8")) as {
+    base: { shots: Record<string, unknown>[] };
+    cases: { valid: boolean; shot?: Record<string, unknown>; document?: Record<string, unknown> }[];
+  };
+  expect(corpus.cases.length).toBeGreaterThan(0);
+  for (const test of corpus.cases) {
+    const doc = { ...corpus.base, ...test.document, shots: [{ ...corpus.base.shots[0], ...test.shot }] };
+    expect(storyboardDocument.safeParse(doc).success, JSON.stringify(test)).toBe(test.valid);
+  }
 });

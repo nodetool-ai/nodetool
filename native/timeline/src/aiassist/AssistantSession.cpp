@@ -1,3 +1,4 @@
+#include "server/GenerationTarget.h"
 #include "aiassist/AssistantSession.h"
 #include "aiassist/AgentBridge.h"
 #include "aiassist/AssistDocument.h"
@@ -152,7 +153,7 @@ bool AssistantSession::connectServer() {
   if (m_busy) {
     return false;
   }
-  const auto target = nt::server::serverSaveTarget();
+  const auto target = nt::server::remoteGenerationTarget();
   if (!target || !m_timeline) {
     m_error = "Open a server timeline to use the assistant.";
     emit changed();
@@ -783,15 +784,14 @@ QJsonObject AssistantSession::normalizePlanningReferences(
   }
   auto transport = m_historyCall;
   if (!transport) {
-    const auto target = nt::server::serverSaveTarget();
+    const auto target = nt::server::generationTarget(m_timeline->timeline().document().idOr());
     if (!target) {
       return {{"ok", false},
               {"error",
                "Open a server timeline to resolve production references."}};
     }
     transport = [target](const QString &procedure, const QJsonObject &input) {
-      nt::server::SessionRpcClient client(target->server, target->token);
-      client.setExpectedInstance(target->expectedInstance);
+      nt::server::TargetClient client(*target);
       return client.query(procedure, input);
     };
   }
@@ -1626,14 +1626,14 @@ bool AssistantSession::queryHistory(const QString &procedure,
   }
   auto transport = m_historyCall;
   if (!transport) {
-    const auto target = nt::server::serverSaveTarget();
+    const auto target = nt::server::generationTarget(m_timeline->timeline().document().idOr());
     if (!target) {
       m_error = "Open a server timeline to load conversations.";
       emit changed();
       return false;
     }
     transport = [target](const QString &name, const QJsonObject &data) {
-      nt::server::SessionRpcClient server(target->server, target->token);
+      nt::server::TargetClient server(*target);
       return server.query(name, data);
     };
   }
@@ -1781,7 +1781,7 @@ bool AssistantSession::savePlanning() {
   if (m_planningPersist) {
     return m_planningPersist(checkpoint);
   }
-  const auto target = nt::server::serverSaveTarget();
+  const auto target = nt::server::generationTarget(m_planningObserved.value("id").toString());
   if (!target ||
       target->timelineId != m_planningObserved.value("id").toString() ||
       !target->expectedInstance.isEmpty()) {
@@ -2078,7 +2078,7 @@ bool AssistantSession::recoverPlanning() {
   if (!m_timeline || m_generationQueueActive || !m_planRequestId.isEmpty()) {
     return false;
   }
-  const auto target = nt::server::serverSaveTarget();
+  const auto target = nt::server::generationTarget(m_timeline->timeline().document().idOr());
   if (!target) {
     return false;
   }

@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import NodeTool.Timeline
 import NodeTool.TimelinePlayer
+import NodeTool.Storyboard
 import NodeTool.UiPrimitives as Ui
 import NodeTool.ModelPicker
 import "../Tracks" as Tracks
@@ -30,7 +31,10 @@ Item {
     property string previewTakeId: ""
     property url previewUrl: ""
     AssetBrowser { id: referenceBrowser; timeline: root.timeline }
-    EntityReferenceController { id: entities }
+    EntityReferenceController {
+        id: entities
+        projectId: root.timeline ? root.timeline.projectId : ""
+    }
     ModelCatalogController {
         id: catalog
         mode: mode.currentIndex === 0 ? "video" : mode.currentIndex === 1 ? "audio" : "music"
@@ -158,6 +162,18 @@ Item {
             catalog.selectedProvider, catalog.selectedModelId, prompt.text.trim(), mode.currentIndex === 1 ? 4 : Number(duration.currentText),
             aspect.currentText, resolution.currentText, voice.currentText, root.referenceIds, start, entities.selectedIds)
     }
+    EntityMentionPopup {
+        id: generateMentionPopup
+        objectName: "generationMentionPopup"
+        targetArea: prompt
+        entitySource: entities
+        mentionsEnabled: form.visible && mode.currentIndex === 0
+        onMentionSelected: (entityId, entityName, updatedText, newCursorPosition) => {
+            if (!entities.selectedIds.includes(entityId)) {
+                entities.toggleEntity(entityId)
+            }
+        }
+    }
     Ui.Dialog {
         id: entityPicker
         objectName: "entityPicker"
@@ -267,6 +283,7 @@ Item {
             if (visible) {
                 generation.open()
                 catalog.activate()
+                if (entities.entities.length === 0 && !entities.loading) entities.reload()
             } else {
                 generation.stopPreview()
             }
@@ -320,8 +337,17 @@ Item {
                     Layout.preferredHeight: Ui.Metrics.touch * 2.5
                     wrapMode: TextEdit.Wrap
                     selectByMouse: true
-                    placeholderText: mode.currentIndex === 1 ? "What should the voice say?" : "Describe what to generate"
+                    placeholderText: mode.currentIndex === 1 ? "What should the voice say?" : "Describe what to generate (type @ to mention an entity)"
                     accessibleName: mode.currentIndex === 1 ? "Speech text" : "Prompt"
+                    onTextChanged: {
+                        if (activeFocus && text.includes("@") && entities.entities.length === 0 && !entities.loading) {
+                            entities.reload()
+                        }
+                    }
+                    Keys.priority: Keys.BeforeItem
+                    Keys.onPressed: event => {
+                        if (generateMentionPopup.handleKey(event)) return
+                    }
                 }
             }
             Shortcut {

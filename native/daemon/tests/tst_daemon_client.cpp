@@ -2662,6 +2662,17 @@ void sketchRowsWriteAndOraRecovery() {
 
 void t6GenericClientOps() {
     using namespace nodetool::documents;
+    {
+        const std::string doc = R"({"markers":[],"clips":[{"z":9007199254740993,"a":1}],"tracks":[]})";
+        const auto timeline = shapeLoadedDocumentRow(DocumentKind::Timeline, "1", Json{{"document", doc}});
+        require(timeline.has_value() && timeline.value().dump().find(doc.substr(1, doc.size() - 2)) != std::string::npos,
+                "rows.get must preserve timeline field order and nested integer values");
+        const auto story = shapeLoadedDocumentRow(DocumentKind::Storyboard, "1",
+            Json{{"document", R"({"shots":[{"z":9007199254740993,"a":1}],"screenplay":{}})"}});
+        require(story.has_value() && story.value().at("document").at("screenplay").at("shots").dump() ==
+                    R"([{"z":9007199254740993,"a":1}])",
+                "rows.get must preserve storyboard shot order and nested integer values");
+    }
     const Fixture f = makeFixture("client-t6-generic-ops");
     const std::string projId = f.users.at("1").at("projectId").get<std::string>();
     const fs::path projFolder = wire::pathFromUtf8(f.users.at("1").at("folder").get<std::string>());

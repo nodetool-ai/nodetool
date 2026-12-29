@@ -4,8 +4,8 @@
 #include "assets/AssetMedia.h"
 #include "export/ExportController.h"
 #include "model/TimelineModel.h"
+#include "server/GenerationTarget.h"
 #include "server/SessionRpc.h"
-#include "server/ServerSource.h"
 #include <QDir>
 #include <QJsonArray>
 #include <QThread>
@@ -30,15 +30,15 @@ QString takeLabel(const QJsonObject& take, int index) {
     return label.isEmpty() ? ReferenceController::tr("Take %1").arg(index + 1) : label;
 }
 ReferenceController::TakeMediaResolver serverResolver(const std::shared_ptr<nt::assets::MediaProtection>& protection) {
-    const auto target = nt::server::serverSaveTarget();
+    const auto target = nt::server::generationTarget({});
     if (!target) return {};
     return [target = *target, protection](const QString& assetId, const QJsonObject& clip) {
-        nt::server::SessionRpcClient client(target.server, target.token);
+        nt::server::TargetClient client(target);
         client.setExpectedInstance(target.expectedInstance);
         const auto asset = client.getAsset(assetId);
         if (!asset.ok()) return nt::Clip{};
 
-        return nt::assets::resolveDroppedMedia(client, asset.data.toObject(), clip, *protection, protection->generation());
+        return nt::server::resolveTargetMedia(client, asset.data.toObject(), clip, *protection, protection->generation());
     };
 }
 }

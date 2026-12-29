@@ -48,6 +48,7 @@ Ui.Surface {
     // A hidden panel follows no edits (perf budgets count its listeners). load() reopens the board when shown.
     AssistController { id: documents; objectName: "shotPanelDocuments"; timeline: panel.visible ? panel.timeline : null; documentOnly: true }
     StoryWorkspace { id: drafts; controller: documents }
+    EntityLibrary { id: entityLibrary }
     ShotWorkflow {
         id: renders
         objectName: "shotPanelRenders"
@@ -136,10 +137,14 @@ Ui.Surface {
             sourceComponent: ShotEditor {
                 workspace: drafts
                 controller: documents
+                entitySource: entityLibrary
                 renders: renders
                 shotId: panel.shotId
                 onCloseRequested: panel.openOnBoard()
                 onShotChangeRequested: id => panel.showShot(id)
+                onCreateEntityRequested: {
+                    if (panel.editor && panel.editor.dockCanvas) panel.editor.dockCanvas.revealPanel("entities")
+                }
                 onScriptRequested: (scriptId, lineId) => { if (scriptId !== "" && panel.editor) panel.editor.openStoryResource("scripts", scriptId) }
             }
         }

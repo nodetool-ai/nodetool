@@ -15,8 +15,17 @@ var LABELS = {
 
 function text(value) { return value === undefined || value === null ? "" : String(value) }
 
+function cameraObjectOf(raw) {
+    if (!raw) return {}
+    if (typeof raw === "string") {
+        var trimmed = raw.trim()
+        return trimmed !== "" ? { movement: trimmed } : {}
+    }
+    return typeof raw === "object" && !Array.isArray(raw) ? raw : {}
+}
+
 function fromShot(shot) {
-    var camera = shot.camera || {}
+    var camera = cameraObjectOf(shot.camera)
     return {
         slug: text(shot.slug), action: text(shot.action), dialogue: text(shot.dialogue),
         durationSeconds: shot.duration_seconds !== undefined && shot.duration_seconds !== null ? String(shot.duration_seconds) : "",
@@ -85,7 +94,7 @@ function patchFromChanged(draft, original, current) {
     if (has("endState")) patch.end_state = orNull(draft.endState)
     if (has("sound")) patch.sound = orNull(draft.sound)
     if (CAMERA_KEYS.some(has)) {
-        var camera = Object.assign({}, current.camera || {})
+        var camera = Object.assign({}, cameraObjectOf(current.camera))
         CAMERA_KEYS.forEach(function (key) {
             if (!has(key)) return
             var value = orNull(draft[key])
@@ -152,9 +161,21 @@ var MOVEMENT = ["static", "slow push in", "slow pull out", "push in slow", "pull
                 "low-angle hero rise", "overhead spiral"]
 var EQUIPMENT = ["handheld", "tripod", "steadicam", "gimbal", "dolly", "slider", "crane", "drone"]
 
+// Normalize JS arrays and Qt QVariantList/QStringList sequence wrappers to a plain JS array.
+function listOf(value) {
+    if (!value || typeof value === "string") return []
+    if (Array.isArray(value)) return value
+    if (typeof value.length === "number") {
+        var out = []
+        for (var i = 0; i < value.length; ++i) out.push(value[i])
+        return out
+    }
+    return []
+}
+
 // Shots grouped by scene in board order, as sceneOrder in the web app.
 function sceneOrder(shots) {
-    var sorted = shots.map(function (shot, position) { return {shot: shot, position: position} })
+    var sorted = listOf(shots).map(function (shot, position) { return {shot: shot, position: position} })
     sorted.sort(function (a, b) { return ((a.shot.index || 0) - (b.shot.index || 0)) || (a.position - b.position) })
     var groups = [], byKey = {}
     sorted.forEach(function (entry) {

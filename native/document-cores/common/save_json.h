@@ -30,7 +30,8 @@ std::string sanitizeUtf8(std::string_view s);
 bool checkDepth(const Ordered& value, std::size_t maxDepth = kMaxJsonDepth) noexcept;
 
 // Strictly parses length-delimited JSON `input`: rejects embedded raw NUL bytes,
-// invalid UTF-8, nesting depth > `maxDepth`, syntax errors, and trailing tokens.
+// invalid UTF-8, nesting depth > `maxDepth`, integer tokens overflowing signed
+// or unsigned 64-bit range, syntax errors, and trailing tokens.
 // Valid escaped `\u0000` inside JSON strings is preserved.
 bool parseStrict(
     std::string_view input,
@@ -46,10 +47,18 @@ bool jsonSemanticEqual(const Ordered& a, const Ordered& b) noexcept;
 // Returns "0" for +0.0 and -0.0, and "null" for NaN and +/-Infinity.
 std::string jsNumber(double value);
 
-// JSON.stringify(value, null, indent). `indent` is clamped to [0, 10]
-// matching ECMA-262; 0 gives the compact form.
-// Object keys follow the JavaScript property order: array index keys first,
-// in numeric order, then the other keys in their stored order.
+// Exact JSON serialization: preserves signed and unsigned 64-bit integers as
+// exact decimal literals while keeping ECMA-262 key ordering, escaping,
+// indentation, and finite IEEE-754 double formatting. `indent` is clamped to
+// [0, 10]; 0 gives the compact form.
+std::string stringifyExact(const Ordered& value, int indent = 0);
+
+// Explicit ECMA-262 JSON.stringify(value, null, indent) compatibility mode:
+// rounds integers outside [-2^53+1, 2^53-1] through IEEE-754 double like JS.
+std::string stringifyJsCompat(const Ordered& value, int indent = 0);
+
+// Compatibility alias for stringifyJsCompat(). Persistence, delta, revision,
+// and precision-sensitive equality paths must use stringifyExact().
 std::string stringify(const Ordered& value, int indent = 0);
 
 // `value` with the key order of `preferred` wherever both hold equal JSON.

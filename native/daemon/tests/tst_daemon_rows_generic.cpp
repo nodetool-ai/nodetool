@@ -910,6 +910,28 @@ void legacyPages() {
     finish(f);
 }
 
+void exactInt64JsonColumns() {
+    const Fixture f = makeFixture("rows-generic-exact-int64", 1);
+    auto client = connect(f.database);
+    const Generation g = makeGeneration(*client);
+
+    const std::string rawBody =
+        R"({"kind":"generation_output","id":")" + g.output +
+        R"(","set":{"raw_result":{"pow53":9007199254740992,"pow53Plus1":9007199254740993,"i64Max":9223372036854775807,"i64Min":-9223372036854775808,"u64Max":18446744073709551615}}})";
+    const Json patched = rowOf(okValue(client->call("rows.patch", Json::object(), bytes(rawBody)).wait(), "patch exact int64 json column"));
+    const std::string stored = sqlText(f.database, "SELECT raw_result FROM nodetool_generation_outputs WHERE id = '" + g.output + "'");
+    require(stored.find(R"("pow53Plus1":9007199254740993)") != std::string::npos, "JsonText column preserves 2^53+1: " + stored);
+    require(stored.find(R"("i64Max":9223372036854775807)") != std::string::npos, "JsonText column preserves INT64_MAX: " + stored);
+    require(stored.find(R"("i64Min":-9223372036854775808)") != std::string::npos, "JsonText column preserves INT64_MIN: " + stored);
+    require(stored.find(R"("u64Max":18446744073709551615)") != std::string::npos, "JsonText column preserves UINT64_MAX: " + stored);
+    require(patched.at("raw_result").at("pow53Plus1").get<std::int64_t>() == 9007199254740993LL, "readback preserves 2^53+1");
+    require(patched.at("raw_result").at("i64Max").get<std::int64_t>() == std::numeric_limits<std::int64_t>::max(), "readback preserves INT64_MAX");
+    require(patched.at("raw_result").at("i64Min").get<std::int64_t>() == std::numeric_limits<std::int64_t>::min(), "readback preserves INT64_MIN");
+    require(patched.at("raw_result").at("u64Max").get<std::uint64_t>() == std::numeric_limits<std::uint64_t>::max(), "readback preserves UINT64_MAX");
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -930,7 +952,8 @@ int main(int argc, char** argv) try {
                      {"cursor-range", cursorRange},
                      {"order-direction", orderDirection},
                      {"list-columns", listColumns},
-                     {"legacy-pages", legacyPages}});
+                     {"legacy-pages", legacyPages},
+                     {"exact-int64-json", exactInt64JsonColumns}});
 } catch (...) {
     return EXIT_FAILURE;
 }

@@ -78,6 +78,13 @@ Rectangle {
             onActivated: root.panels.toggleLibrary()
         }
         RailEntry {
+            objectName: "rail-entities"
+            label: "Entities"
+            glyph: "personOutline"
+            active: root.panels.entitiesVisible
+            onActivated: root.panels.toggleEntities()
+        }
+        RailEntry {
             objectName: "rail-examples"
             label: "Examples"
             glyph: "exploreOutlined"

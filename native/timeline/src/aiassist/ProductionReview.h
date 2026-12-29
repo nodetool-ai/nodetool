@@ -7,6 +7,8 @@
 #include <QThread>
 #include <functional>
 #include <QtQmlIntegration/qqmlintegration.h>
+// UI thread only. Background workers fetch linked assets or scripts and post
+// results back through QMetaObject::invokeMethod(..., Qt::QueuedConnection).
 class ProductionReview : public nt::assets::TimelineMediaConsumer {
     Q_OBJECT
     Q_INTERFACES(QQmlParserStatus)
@@ -18,7 +20,7 @@ class ProductionReview : public nt::assets::TimelineMediaConsumer {
     Q_PROPERTY(bool approved READ approved NOTIFY changed)
 public:
     using ReadCall = std::function<nt::server::RpcResult(const QString&, const QJsonObject&)>;
-    using MediaResolver = std::function<nt::Clip(nt::server::SessionRpcClient&, const QString&, const QJsonObject&, const QJsonObject&, nt::assets::MediaProtection&, quint64)>;
+    using MediaResolver = std::function<nt::Clip(const QString&, const QJsonObject&, const QJsonObject&, nt::assets::MediaProtection&, quint64)>;
     explicit ProductionReview(QObject* parent = nullptr);
     explicit ProductionReview(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
     ~ProductionReview() override;
@@ -35,6 +37,7 @@ public:
     Q_INVOKABLE bool approve();
     Q_INVOKABLE bool consume(const QJsonObject& board, const QString& shotId, const QString& kind, const QJsonObject& model,
                             const QJsonArray& entityLibrary = {}, const QJsonObject& script = {});
+    Q_INVOKABLE bool canPlaceShot(const QJsonObject& board, const QString& shotId) const;
     Q_INVOKABLE bool placeShot(const QJsonObject& board, const QString& shotId, double startMs, const QString& trackId = {}, const QString& dropMode = "overlap");
 signals:
     void changed();
@@ -43,9 +46,11 @@ private:
     friend class ProductionReviewTest;
     static QJsonObject shotSummary(const QJsonObject& board, const QString& shotId, const QString& kind,
                                    const QJsonObject& model, const QJsonArray& entityLibrary, const QJsonObject& script, QString& error);
+    void clearApproval();
     void resetProtection();
     static QString fingerprint(const QJsonObject& summary);
     QPointer<TimelineModel> m_timeline;
+    QMetaObject::Connection m_approvedChangedConnection;
     QJsonObject m_summary;
     QString m_token;
     QString m_inputToken;

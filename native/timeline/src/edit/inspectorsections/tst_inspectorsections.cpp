@@ -553,6 +553,64 @@ private slots:
         edits.commit("setClipSpeed",{{"clipId","b"},{"speed",3.0}});
         QCOMPARE(e.model.documentJson(),original); QCOMPARE(e.model.undoStack()->count(),0);
     }
+    void clipStoryboardLinkShowsBadgeAndLinksVideoClips() {
+        Editor e; QVERIFY2(e.object, qPrintable(e.error));
+        QVERIFY(QTest::qWaitForWindowExposed(&e.window));
+        auto parsed = nt::parseTimelineJson(R"({
+            "name":"Storyboard link",
+            "width":640,"height":360,"fps":30,"durationMs":9000,
+            "tracks":[{"id":"v","type":"video","name":"Video"},{"id":"au","type":"audio","name":"Audio"}],
+            "clips":[
+                {"id":"img","name":"Still","trackId":"v","mediaType":"image","startMs":0,"durationMs":3000,"currentAssetId":"asset-img"},
+                {"id":"vid-unlinked","name":"Unlinked video","trackId":"v","mediaType":"video","startMs":3000,"durationMs":3000,"currentAssetId":"asset-v1","linkId":"pair-1"},
+                {"id":"aud-twin","name":"Twin audio","trackId":"au","mediaType":"audio","startMs":3000,"durationMs":3000,"currentAssetId":"asset-v1","linkId":"pair-1"},
+                {"id":"vid-linked","name":"Linked video","trackId":"v","mediaType":"video","startMs":6000,"durationMs":3000,"currentAssetId":"asset-v2","storyboardBoardId":"board-1","storyboardShotId":"shot-1"}
+            ]
+        })");
+        QVERIFY(parsed.timeline);
+        e.model.setTimeline(std::move(*parsed.timeline));
+        auto* panel = e.inspector(); QVERIFY(panel);
+        auto* linkSection = findItem(panel, "inspectorStoryboardLink");
+        QVERIFY2(linkSection, "ClipStoryboardLinkSection not registered in TimelineInspector");
+
+        // Unlinked image clip: Storyboard section stays hidden.
+        e.gestures()->setSelection({"img"});
+        QTRY_VERIFY(!linkSection->isVisible());
+
+        // Unlinked unlocked video clip: shows "Link to shot" button, hides badge.
+        e.gestures()->setSelection({"vid-unlinked"});
+        QTRY_VERIFY(linkSection->isVisible());
+        auto* linkBtn = findItem(linkSection, "clipLinkToShotButton"); QVERIFY(linkBtn);
+        auto* badgeBtn = findItem(linkSection, "clipStoryboardBadge"); QVERIFY(badgeBtn);
+        QTRY_VERIFY(linkBtn->isVisible());
+        QVERIFY(!badgeBtn->isVisible());
+
+        // Link via ClipStoryboardLinkSection -> ShotWorkflow::link ("shot.link"): links video + audio twin.
+        const QJsonObject board{{"id", "board-1"}, {"name", "Main board"}, {"document", QJsonObject{
+            {"shots", QJsonArray{QJsonObject{{"id", "shot-1"}, {"index", 0}, {"slug", "Hero Intro"}, {"action", "Opening wide shot"}}}}
+        }}};
+        QSignalSpy linkedSpy(linkSection, SIGNAL(shotLinked(QString,QString,QString)));
+        QVariant linkedOk;
+        QVERIFY(QMetaObject::invokeMethod(linkSection, "linkToBoardShot", Q_RETURN_ARG(QVariant, linkedOk),
+            Q_ARG(QVariant, board.toVariantMap()), Q_ARG(QVariant, QString("shot-1"))));
+        QVERIFY(linkedOk.toBool());
+        QCOMPARE(linkedSpy.count(), 1);
+        QCOMPARE(e.clip("vid-unlinked")["storyboardBoardId"].toString(), QString("board-1"));
+        QCOMPARE(e.clip("vid-unlinked")["storyboardShotId"].toString(), QString("shot-1"));
+        QCOMPARE(e.clip("aud-twin")["storyboardBoardId"].toString(), QString("board-1"));
+        QCOMPARE(e.clip("aud-twin")["storyboardShotId"].toString(), QString("shot-1"));
+        QTRY_VERIFY(badgeBtn->isVisible());
+        QVERIFY(!linkBtn->isVisible());
+
+        // Resolving board updates badge text and clicking emits openShotRequested.
+        QVERIFY(QMetaObject::invokeMethod(linkSection, "resolveFromBoard", Q_ARG(QVariant, board.toVariantMap())));
+        QCOMPARE(linkSection->property("badgeText").toString(), QString("SH 01 · Hero Intro"));
+        QSignalSpy openSpy(linkSection, SIGNAL(openShotRequested(QString,QString)));
+        QVERIFY(QMetaObject::invokeMethod(linkSection, "openLinkedShot"));
+        QCOMPARE(openSpy.count(), 1);
+        QCOMPARE(openSpy.at(0).at(0).toString(), QString("board-1"));
+        QCOMPARE(openSpy.at(0).at(1).toString(), QString("shot-1"));
+    }
 
 };
 int main(int argc, char** argv) {

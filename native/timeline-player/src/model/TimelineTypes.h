@@ -11,6 +11,7 @@
 #include "model/generated/TimelineSchema.h"
 #include "model/TimelineMedia.h"
 
+#include <QByteArray>
 #include <QJsonObject>
 #include <QString>
 
@@ -83,6 +84,7 @@ struct ClipTransitionIn {
 
 enum class TrackType { Video, Audio, Overlay, Subtitle, Midi, Chord };
 enum class MediaType { Image, Video, Audio, Overlay, Text, Shape, Model3d, Group, Adjustment, Midi };
+enum class MediaLoadState { Unresolved, Pending, Ready, Failed };
 
 // One UI writer publishes a bounded return ramp. Render readers copy atomics
 // once per block with a sequence check, retaining their preceding copy on contention.
@@ -223,6 +225,22 @@ struct Clip {
     // Resolved for this session only; never serialized into the document.
     std::string generatedMattePath;
     ClipMedia media;
+    // Runtime media readiness per independently resolved slot. Never serialized
+    // into persisted timeline JSON, undo history, or schema::Document.
+    MediaLoadState pictureLoadState = MediaLoadState::Unresolved;
+    MediaLoadState audioLoadState = MediaLoadState::Unresolved;
+    MediaLoadState matteLoadState = MediaLoadState::Unresolved;
+    std::string pictureLoadError;
+    std::string audioLoadError;
+    std::string matteLoadError;
+    std::uint64_t pictureRequestGeneration = 0;
+    std::uint64_t audioRequestGeneration = 0;
+    std::uint64_t matteRequestGeneration = 0;
+
+    bool pictureReady() const noexcept {
+        return pictureLoadState == MediaLoadState::Ready &&
+               (media.picture != nullptr || !mediaPath.empty());
+    }
     // Groups, animations, repeaters, mattes and the other scene fields,
     // parsed once from `node` (src/scene/ClipScene.h). Null: none of them.
     // Shared, because each copy of the row (a snapshot, an audio plan, a
@@ -271,6 +289,9 @@ struct Timeline {
     std::string matteClipId, matteEffectId;
     // Local file path when loaded from disk. Never serialized.
     QString sourcePath;
+    // Original sequence bytes preserve the writer's key order across typed edits.
+    // Implicit sharing keeps worker snapshots and the UI on the same immutable input.
+    QByteArray sourceJson;
 
     // Builds `clipIndex` from `clips`. Call it after the ids or their order change.
     void indexClips() {

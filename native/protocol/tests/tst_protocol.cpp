@@ -245,14 +245,24 @@ void testDocumentDomainsCodecsAndValidators() {
             {"type", "screenplay"},
             {"id", "sp1"},
             {"title", "Spot"},
-            {"shots", nlohmann::json::array({{
-                {"type", "shot"},
-                {"id", "sh1"},
-                {"index", 0},
-                {"action", "Product on stone table"},
-                {"status", "draft"},
-                {"camera", "Close-up, eye level, slow dolly in"},
-            }})},
+            {"shots", nlohmann::json::array({
+                {
+                    {"type", "shot"},
+                    {"id", "sh1"},
+                    {"index", 0},
+                    {"action", "Product on stone table"},
+                    {"status", "draft"},
+                    {"camera", "Close-up, eye level, slow dolly in"},
+                },
+                {
+                    {"type", "shot"},
+                    {"id", "sh2"},
+                    {"index", 1},
+                    {"action", "Static establishing view"},
+                    {"status", "draft"},
+                    {"camera", nullptr},
+                },
+            })},
         }},
         {"shots", nlohmann::json::array()},
         {"brief", "A demo"},
@@ -268,13 +278,25 @@ void testDocumentDomainsCodecsAndValidators() {
         const auto decoded = storyboards::fromJson_StoryboardDocument(*sbRes.data);
         CHECK(decoded.screenplay.has_value());
         if (decoded.screenplay.has_value()) {
-            CHECK(decoded.screenplay->shots.size() == 1);
+            CHECK(decoded.screenplay->shots.size() == 2);
             const auto& camera = decoded.screenplay->shots[0].camera;
             CHECK(camera.has_value());
             if (camera.has_value()) {
-                CHECK(camera->movement == "Close-up, eye level, slow dolly in");
+                CHECK(camera->value.has_value());
+                if (camera->value.has_value()) {
+                    CHECK(camera->value->movement == "Close-up, eye level, slow dolly in");
+                }
+            }
+            const auto& nullCamera = decoded.screenplay->shots[1].camera;
+            CHECK(nullCamera.has_value());
+            if (nullCamera.has_value()) {
+                CHECK(!nullCamera->value.has_value());
             }
         }
+        const auto reencoded = storyboards::toJson_StoryboardDocument(decoded);
+        CHECK(reencoded["screenplay"]["shots"].size() == 2);
+        CHECK(reencoded["screenplay"]["shots"][1].contains("camera"));
+        CHECK(reencoded["screenplay"]["shots"][1]["camera"].is_null());
     }
 
     nlohmann::json badStoryboardUpdate = {

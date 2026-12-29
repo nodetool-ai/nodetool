@@ -340,6 +340,14 @@ private slots:
         cleanup.setServerTarget(target);
         cleanup.setAutosave(&save);
         QVERIFY(cleanup.scan());
+        // A second model starts its own generation counter at the same value.
+        auto other = model(fixture());
+        QCOMPARE(other->documentGeneration(), timeline->documentGeneration());
+        cleanup.setTimeline(other.get());
+        QTRY_COMPARE(cleanup.state(), QString("failed"));
+        QVERIFY(!cleanup.confirm());
+        cleanup.setTimeline(timeline.get());
+        QVERIFY(cleanup.scan());
         QTRY_COMPARE(cleanup.state(), QString("ready"));
         QCOMPARE(cleanup.removeCount(), 5);
         // Another take becomes unused after the listing: confirm shows the new list and changes nothing.
@@ -353,6 +361,15 @@ private slots:
         // Without an autosave nothing is removed.
         cleanup.setAutosave(nullptr);
         QVERIFY(!cleanup.confirm());
+        QCOMPARE(timeline->documentObject(), before);  // json-boundary: whole-document equality
+
+        // Even a replacement with identical takes needs its own scan and target.
+        cleanup.setAutosave(&save);
+        QVERIFY(cleanup.scan());
+        QTRY_COMPARE(cleanup.state(), QString("ready"));
+        timeline->setTimeline(timeline->timeline());
+        QVERIFY(!cleanup.confirm());
+        QCOMPARE(cleanup.state(), QString("failed"));
         QCOMPARE(timeline->documentObject(), before);  // json-boundary: whole-document equality
     }
 };

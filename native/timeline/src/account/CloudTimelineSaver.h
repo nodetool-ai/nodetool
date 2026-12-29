@@ -156,6 +156,8 @@ private:
     bool m_applying = false;
     // The last draft given to the document, so one change is sent once.
     QString m_lastSent;
+    QByteArray m_sourceJson;  // Writer order of the loaded sequence or recovered draft.
+    bool m_encodingFailed = false;
     struct Serialized {
         QString text;
         QByteArray hash;

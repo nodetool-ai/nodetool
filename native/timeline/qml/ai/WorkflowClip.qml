@@ -43,13 +43,18 @@ ColumnLayout {
         if (target === "dataframe") return content.includes("csv") || content.includes("parquet")
         return content.startsWith(target + "/")
     }
+    function toList(v) {
+        if (!v || typeof v === "string") return []
+        if (Array.isArray(v)) return v.slice()
+        return typeof v.length === "number" ? Array.from(v) : []
+    }
     function pickAsset(asset) {
         if (!pickerRow || pickerClipId !== clipId || controller.workflowInputClipId !== clipId) return
         const kind = pickerRow.kind
         const item = kind === "folder" ? {type: "folder", uri: "asset://" + asset.id, asset_id: asset.id} :
                      {type: mediaKind(kind), uri: "asset://" + asset.id, asset_id: asset.id}
         if (kind.endsWith("_list")) {
-            const current = Array.isArray(pickerRow.value) ? pickerRow.value.slice() : []
+            const current = toList(pickerRow.value)
             if (!current.some(entry => entry && entry.asset_id === asset.id)) current.push(item)
             put(pickerRow, current)
         } else put(pickerRow, item)
@@ -107,7 +112,7 @@ ColumnLayout {
                 id: listField
                 ColumnLayout {
                     id: listControl
-                    readonly property var items: Array.isArray(field.row.value) ? field.row.value : []
+                    readonly property var items: root.toList(field.row.value)
                     Layout.fillWidth: true
                     Repeater {
                         model: listControl.items

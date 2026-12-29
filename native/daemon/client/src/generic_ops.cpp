@@ -145,12 +145,12 @@ void discardStageHandleQuietly(const std::shared_ptr<Client>& client, std::strin
         .forward([](const Result<Reply>&) {});
 }
 
-Json parseRowJsonField(const Json& row, std::string_view key, Json fallback) {
+Ordered parseRowJsonField(const Json& row, std::string_view key, Ordered fallback) {
     if (!row.is_object()) return fallback;
     const auto it = row.find(key);
     if (it == row.end() || it->is_null()) return fallback;
     if (it->is_string()) {
-        Json parsed = Json::parse(it->get_ref<const std::string&>(), nullptr, false);
+        Ordered parsed = Ordered::parse(it->get_ref<const std::string&>(), nullptr, false);
         return parsed.is_discarded() ? fallback : parsed;
     }
     return *it;
@@ -1715,22 +1715,22 @@ bool supportsGenericMethod(const Client& client, std::string_view method) noexce
            method == "settings.toolRules" || method == "settings.setToolRule";
 }
 
-Result<Json> shapeLoadedDocumentRow(DocumentKind kind, std::string_view userId, const Json& row) {
+Result<Ordered> shapeLoadedDocumentRow(DocumentKind kind, std::string_view userId, const Json& row) {
     if (!row.is_object()) {
         return Error{Errc::Corrupt, "document row is not a JSON object", {}};
     }
     const std::string rowUser = jsonString(row, "user_id", std::string(userId));
-    const auto setIfNonEmpty = [&](Json& out, const char* targetKey, const char* col) {
+    const auto setIfNonEmpty = [&](Ordered& out, const char* targetKey, const char* col) {
         const std::string v = jsonString(row, col);
         if (!v.empty()) out[targetKey] = v;
     };
     switch (kind) {
     case DocumentKind::Script: {
-        Json doc = parseRowJsonField(row, "document", Json::object());
+        Ordered doc = parseRowJsonField(row, "document", Ordered::object());
         if (!doc.is_object()) return Error{Errc::Corrupt, "script document is not a JSON object", "document"};
-        if (!doc.contains("cast") || doc["cast"].is_null()) doc["cast"] = Json::array();
-        if (!doc.contains("sections") || doc["sections"].is_null()) doc["sections"] = Json::array();
-        Json out = {{"id", jsonString(row, "id")},
+        if (!doc.contains("cast") || doc["cast"].is_null()) doc["cast"] = Ordered::array();
+        if (!doc.contains("sections") || doc["sections"].is_null()) doc["sections"] = Ordered::array();
+        Ordered out = {{"id", jsonString(row, "id")},
                     {"projectId", answeredProject(rowUser, jsonString(row, "project_id"))},
                     {"name", jsonString(row, "name")},
                     {"document", std::move(doc)},
@@ -1741,17 +1741,17 @@ Result<Json> shapeLoadedDocumentRow(DocumentKind kind, std::string_view userId, 
         return out;
     }
     case DocumentKind::Storyboard: {
-        Json doc = parseRowJsonField(row, "document", Json::object());
+        Ordered doc = parseRowJsonField(row, "document", Ordered::object());
         if (!doc.is_object()) return Error{Errc::Corrupt, "storyboard document is not a JSON object", "document"};
-        if (!doc.contains("entityIds") || doc["entityIds"].is_null()) doc["entityIds"] = Json::array();
-        if (!doc.contains("look_preset_ids") || doc["look_preset_ids"].is_null()) doc["look_preset_ids"] = Json::array();
+        if (!doc.contains("entityIds") || doc["entityIds"].is_null()) doc["entityIds"] = Ordered::array();
+        if (!doc.contains("look_preset_ids") || doc["look_preset_ids"].is_null()) doc["look_preset_ids"] = Ordered::array();
         if (!doc.contains("setupStage") || doc["setupStage"].is_null()) doc["setupStage"] = "done";
         if (!doc.contains("genre") || doc["genre"].is_null()) doc["genre"] = "";
         if (doc.contains("screenplay") && doc["screenplay"].is_object()) {
             if (doc.contains("shots")) doc["screenplay"]["shots"] = doc["shots"];
             else doc["screenplay"].erase("shots");
         }
-        Json out = {{"id", jsonString(row, "id")},
+        Ordered out = {{"id", jsonString(row, "id")},
                     {"projectId", answeredProject(rowUser, jsonString(row, "project_id"))},
                     {"name", jsonString(row, "name")},
                     {"document", std::move(doc)},
@@ -1761,9 +1761,9 @@ Result<Json> shapeLoadedDocumentRow(DocumentKind kind, std::string_view userId, 
         return out;
     }
     case DocumentKind::ImageDocument: {
-        Json doc = parseRowJsonField(row, "document", Json::object());
+        Ordered doc = parseRowJsonField(row, "document", Ordered::object());
         if (!doc.is_object()) return Error{Errc::Corrupt, "sketch document is not a JSON object", "document"};
-        Json out = {{"id", jsonString(row, "id")},
+        Ordered out = {{"id", jsonString(row, "id")},
                     {"projectId", answeredProject(rowUser, jsonString(row, "project_id"))},
                     {"name", jsonString(row, "name")},
                     {"width", row.value("width", Json(1024))},
@@ -1777,14 +1777,14 @@ Result<Json> shapeLoadedDocumentRow(DocumentKind kind, std::string_view userId, 
         return out;
     }
     case DocumentKind::Timeline: {
-        Json doc = parseRowJsonField(row, "document", Json::object());
+        Ordered doc = parseRowJsonField(row, "document", Ordered::object());
         if (!doc.is_object()) return Error{Errc::Corrupt, "timeline document is not a JSON object", "document"};
         for (const char* k : {"tracks", "clips", "markers"}) {
             if (!doc.contains(k) || !doc[k].is_array()) {
                 return Error{Errc::Corrupt, "timeline document must contain tracks, clips, and markers arrays", "document"};
             }
         }
-        Json out = {{"id", jsonString(row, "id")},
+        Ordered out = {{"id", jsonString(row, "id")},
                     {"projectId", answeredProject(rowUser, jsonString(row, "project_id"))},
                     {"name", jsonString(row, "name")},
                     {"fps", row.value("fps", Json(30))},
@@ -1795,19 +1795,21 @@ Result<Json> shapeLoadedDocumentRow(DocumentKind kind, std::string_view userId, 
                     {"updatedAt", jsonString(row, "updated_at")},
                     {"schemaVersion", row.value("schema_version", Json(1))}};
         setIfNonEmpty(out, "workflowId", "workflow_id");
-        for (const char* key :
-             {"dropFrame", "tracks", "trackFolders", "clips", "markers", "storyboardMaterializations", "transcript",
-              "scriptEnabled", "tempo", "master", "music", "camera2d", "setup", "templateId", "source", "mediaTracks",
-              "workingColorSpaceVersion"}) {
-            if (doc.contains(key)) out[key] = doc[key];
+        // Preserve the stored document order while keeping row metadata authoritative.
+        static constexpr std::array<std::string_view, 17> fields{
+            "dropFrame", "tracks", "trackFolders", "clips", "markers", "storyboardMaterializations", "transcript",
+            "scriptEnabled", "tempo", "master", "music", "camera2d", "setup", "templateId", "source", "mediaTracks",
+            "workingColorSpaceVersion"};
+        for (const auto& [key, value] : doc.items()) {
+            if (std::ranges::find(fields, key) != fields.end()) out[key] = value;
         }
-        if (!out.contains("transcript") || out["transcript"].is_null()) out["transcript"] = Json::array();
+        if (!out.contains("transcript") || out["transcript"].is_null()) out["transcript"] = Ordered::array();
         return out;
     }
     case DocumentKind::JsScript: {
-        Json doc = parseRowJsonField(row, "document", Json::object());
+        Ordered doc = parseRowJsonField(row, "document", Ordered::object());
         if (!doc.is_object()) return Error{Errc::Corrupt, "jsscript document is not a JSON object", "document"};
-        return Json{{"id", jsonString(row, "id")},
+        return Ordered{{"id", jsonString(row, "id")},
                     {"projectId", jsonString(row, "project_id")},
                     {"name", jsonString(row, "name")},
                     {"document", std::move(doc)},
@@ -1815,9 +1817,9 @@ Result<Json> shapeLoadedDocumentRow(DocumentKind kind, std::string_view userId, 
                     {"updatedAt", jsonString(row, "updated_at")}};
     }
     case DocumentKind::Application: {
-        Json doc = parseRowJsonField(row, "document", Json::object());
+        Ordered doc = parseRowJsonField(row, "document", Ordered::object());
         if (!doc.is_object()) return Error{Errc::Corrupt, "application document is not a JSON object", "document"};
-        return Json{{"id", jsonString(row, "id")},
+        return Ordered{{"id", jsonString(row, "id")},
                     {"projectId", jsonString(row, "project_id")},
                     {"name", jsonString(row, "name")},
                     {"description", jsonString(row, "description")},
@@ -1826,11 +1828,11 @@ Result<Json> shapeLoadedDocumentRow(DocumentKind kind, std::string_view userId, 
                     {"updatedAt", jsonString(row, "updated_at")}};
     }
     case DocumentKind::Workflow: {
-        Json out = row;
+        Ordered out = row;
         out["project_id"] = answeredProject(rowUser, jsonString(row, "project_id"));
         if (!out.contains("description") || out["description"].is_null()) out["description"] = "";
-        out["tags"] = parseRowJsonField(row, "tags", Json::array());
-        out["graph"] = parseRowJsonField(row, "graph", Json{{"nodes", Json::array()}, {"edges", Json::array()}});
+        out["tags"] = parseRowJsonField(row, "tags", Ordered::array());
+        out["graph"] = parseRowJsonField(row, "graph", Ordered{{"nodes", Ordered::array()}, {"edges", Ordered::array()}});
         if (out.contains("settings") && out["settings"].is_string()) out["settings"] = parseRowJsonField(row, "settings", nullptr);
         if (out.contains("app_doc") && out["app_doc"].is_string()) out["app_doc"] = parseRowJsonField(row, "app_doc", nullptr);
         if (!out.contains("run_mode") || out["run_mode"].is_null()) out["run_mode"] = "workflow";

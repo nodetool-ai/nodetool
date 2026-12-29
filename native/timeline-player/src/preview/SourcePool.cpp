@@ -106,8 +106,8 @@ void SourcePool::update(const Timeline& timeline, double timeMs, const std::set<
     };
     std::vector<Want> wants;
     for (const Clip& clip : timeline.clips) {
-        if (clip.mediaPath.empty() || clip.hidden || !isVisualMediaType(clip.mediaType) ||
-            clip.mediaType == MediaType::Model3d) continue;
+        if (!clip.pictureReady() ||
+            clip.hidden || !isVisualMediaType(clip.mediaType) || clip.mediaType == MediaType::Model3d) continue;
         const Track* track = timeline.findTrack(clip.trackId);
         if (!track || !track->visible) continue;
         const bool needed = required.contains(clip.id);
@@ -155,6 +155,7 @@ void SourcePool::update(const Timeline& timeline, double timeMs, const std::set<
         }
     }
     const auto takeAdoptable = [&](const std::string& mediaPath, bool image) -> std::unique_ptr<FfmpegSource> {
+        if (mediaPath.empty()) return nullptr;
         const bool swOnly = m_softwareOnly.count(mediaPath) != 0;
         for (auto it = retiring.begin(); it != retiring.end(); ++it) {
             if (!it->decoder || it->mediaPath != mediaPath || it->image != image) continue;

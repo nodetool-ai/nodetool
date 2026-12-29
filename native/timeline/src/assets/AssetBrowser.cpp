@@ -7,7 +7,7 @@
 #include "edit/EditActions.h"
 #include "model/TimelineModel.h"
 #include "model/TrackWindowModel.h"
-#include "server/ServerSource.h"
+#include "server/GenerationTarget.h"
 #include "server/TimelineHostContext.h"
 #include "server/TimelineMediaHost.h"
 
@@ -133,6 +133,11 @@ bool listsByDirectory(const QString& project) { return !project.isEmpty() && pro
 // How long a project answer from the server stays current. Every Library query
 // asked before, and each answer carries the whole timeline document.
 constexpr qint64 ProjectCheckIntervalMs = 60000;
+std::optional<nt::server::SaveTarget> remoteTargetFromHost() {
+    auto target = nt::server::generationTarget({});
+    if (target && !nt::server::isLocalTarget(*target)) { return target; }
+    return std::nullopt;
+}
 }
 
 AssetBrowser::AssetBrowser(const nt::server::AssetCacheRoot& cache, QObject* parent) : AssetBrowser(parent) {
@@ -140,7 +145,7 @@ AssetBrowser::AssetBrowser(const nt::server::AssetCacheRoot& cache, QObject* par
 }
 
 AssetBrowser::AssetBrowser(QObject* parent) : TimelineMediaConsumer(parent),
-    m_target(nt::server::serverSaveTarget()) {
+    m_target(remoteTargetFromHost()) {
     m_poll.setInterval(5000);
     connect(&m_poll, &QTimer::timeout, this, &AssetBrowser::pollProxies);
 }
@@ -278,7 +283,7 @@ void AssetBrowser::relinkAsset(const QString& id, const QUrl& file) {
 void AssetBrowser::resetDocumentState() {
     ++m_documentEpoch;
     m_projectCheck.invalidate();
-    if (const auto live = nt::server::serverSaveTarget()) {
+    if (const auto live = remoteTargetFromHost()) {
         m_target = live;
     }
     if (m_cachedHost && (!m_target || !nt::server::matchesTarget(*m_cachedHost, *m_target))) {

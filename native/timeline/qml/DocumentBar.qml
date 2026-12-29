@@ -35,8 +35,41 @@ Rectangle {
     // Controls after Undo and Redo, such as the layout menu.
     default property alias leading: leadingRow.data
 
+    function beginTitleEdit(): void {
+        if (bar.timeline.readOnly || bar.timeline.documentServiceActive) return
+        documentTitleEdit.editing = false
+        if (documentTitleEdit.text !== bar.timeline.name) documentTitleEdit.text = bar.timeline.name
+        bar.editingTitle = true
+        documentTitleEdit.forceActiveFocus()
+        documentTitleEdit.selectAll()
+    }
+    function commitTitleEdit(proposed: string): void {
+        if (!bar.editingTitle) return
+        bar.editingTitle = false
+        documentTitleEdit.editing = false
+        if (!bar.timeline.setName(proposed) && documentTitleEdit.text !== bar.timeline.name) {
+            documentTitleEdit.text = bar.timeline.name
+        }
+    }
+    function cancelTitleEdit(): void {
+        if (!bar.editingTitle) return
+        bar.editingTitle = false
+        documentTitleEdit.editing = false
+        if (documentTitleEdit.text !== bar.timeline.name) {
+            documentTitleEdit.text = bar.timeline.name
+        }
+    }
+
     height: TimelineMetrics.documentBarHeight
     color: Ui.Theme.surfaceCanvas
+    MouseArea {
+        anchors.fill: parent
+        enabled: bar.editingTitle
+        onPressed: mouse => {
+            mouse.accepted = false
+            bar.commitTitleEdit(documentTitleEdit.text)
+        }
+    }
     Rectangle {
         anchors.bottom: parent.bottom
         width: parent.width
@@ -89,28 +122,29 @@ Rectangle {
             accessibleName: (bar.timeline.readOnly || bar.timeline.documentServiceActive) ? bar.timeline.name : qsTr("Rename timeline %1").arg(bar.timeline.name)
             description: (bar.timeline.readOnly || bar.timeline.documentServiceActive) ? "" : qsTr("Click to rename timeline")
             enabled: !bar.timeline.readOnly && !bar.timeline.documentServiceActive
-            onClicked: {
-                documentTitleEdit.text = bar.timeline.name
-                bar.editingTitle = true
-                documentTitleEdit.forceActiveFocus()
-                documentTitleEdit.selectAll()
-            }
+            onClicked: bar.beginTitleEdit()
         }
         Ui.TextField {
             id: documentTitleEdit
             objectName: "documentTitleEdit"
             anchors.verticalCenter: parent.verticalCenter
             visible: bar.editingTitle
+            enabled: !bar.timeline.readOnly && !bar.timeline.documentServiceActive
             width: Math.min(Math.max(Ui.Metrics.panelWidth / 2, documentTitle.implicitWidth + Ui.Metrics.xl), bar.width > 0 ? bar.width / 2 : Ui.Metrics.panelWidth / 2)
             density: Ui.EditorButton.Compact
             value: bar.timeline.name
             accessibleName: "Timeline name"
-            onValueCommitted: value => {
-                if (!bar.editingTitle) return
-                bar.editingTitle = false
-                bar.timeline.setName(value)
+            onValueCommitted: value => bar.commitTitleEdit(value)
+            onAccepted: bar.commitTitleEdit(text)
+            onEditCanceled: bar.cancelTitleEdit()
+            onActiveFocusChanged: if (!activeFocus && bar.editingTitle) bar.commitTitleEdit(text)
+            onEnabledChanged: if (!enabled && bar.editingTitle) bar.cancelTitleEdit()
+            Keys.onEscapePressed: event => {
+                if (bar.editingTitle) {
+                    bar.cancelTitleEdit()
+                    event.accepted = true
+                }
             }
-            onEditCanceled: bar.editingTitle = false
         }
         SaveStatus {
             anchors.verticalCenter: parent.verticalCenter

@@ -1,15 +1,17 @@
 #include "EditorWindow.h"
+#include "qt-json/QmlJson.h"
 #include <QApplication>
 #include <QDialog>
 #include <QDir>
-#include <QJsonObject>
-#include <QJsonValue>
+#include <QJsonObject> // json-boundary: trigger_event payload
+#include <QJsonValue> // json-boundary: trigger_event payload
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QScreen>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <cmath>
 #include <functional>
 
 namespace nodetool {
@@ -175,8 +177,14 @@ void EditorWindow::showTriggerTestDialog(const QString &nodeId) {
             if (guardedDialog) { guardedDialog->reject(); }
             return;
         }
-        triggerTestDrafts_.insert(nodeId, draft.toMap());
-        const auto payloadObj = QJsonValue::fromVariant(payload).toObject(); // json-boundary: trigger_event payload
+        const auto cleanDraft = nt::qtjson::unwrapQmlVariant(draft);
+        const auto cleanPayload = nt::qtjson::qmlVariantToJson(payload);
+        if (!cleanDraft || !cleanPayload || !cleanPayload.value.isObject()) {
+            guardedBridge->handled = false;
+            return;
+        }
+        triggerTestDrafts_.insert(nodeId, cleanDraft.value.toMap());
+        const auto payloadObj = cleanPayload.value.toObject(); // json-boundary: trigger_event payload
         if (guardedDialog) { guardedDialog->accept(); }
         fireTriggerWithPayload(nodeId, payloadObj);
     };

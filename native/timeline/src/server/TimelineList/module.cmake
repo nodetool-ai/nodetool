@@ -48,7 +48,8 @@ function(nt_timeline_list_tests)
     add_test(NAME tst_timelinelistmusictempo COMMAND tst_timelinelistui musicTempoRules)
     add_test(NAME tst_timelineliststartup COMMAND tst_timelinelistui startupListWithoutServer)
     add_test(NAME tst_timelinelistpush COMMAND tst_timelinelistui documentFilePushRefreshesShownList)
-    add_test(NAME tst_timelinelistproject COMMAND tst_timelinelistui projectSelectionFollowsOpenTimelineAndDocumentBar)
+    add_test(NAME tst_timelinelistproject COMMAND tst_timelinelistui projectSelectionFollowsOpenTimelineAndDocumentBar
+        documentBarInlineRenameSubmitsCancelsAndPersists timelineListPopupRenameSubmitsAndCancelsCleanly)
     add_test(NAME tst_timelinelistswitch COMMAND tst_timelinelistui inPlaceSwitchUpdatesWindowAndProject
         localSwitchFlushesAgainBeforeReplacement lockedProjectStaysReadOnlyAcrossLocalSwitch
         lockedProjectStaysReadOnlyAcrossServerSwitch localEditDuringServerSwitchIsSaved)

@@ -53,7 +53,7 @@ int check(int argc, char** argv) {
                 ok = target.has_value();
                 if (target) {
                     nt::server::AutosaveController save(cache, *target, model.undoStack(),
-                        [&model] { return model.root(); }, model.timeline().document().updatedAtOr());
+                        [&model] { return model.root(); }, model.timeline().document().updatedAtOr(), model.timeline().sourceJson);
                     save.setExternalSync(false);
                     ok = model.applyEdit("setProjectSettings",
                         QJsonDocument::fromJson(parser.value("settings").toUtf8()).object()) != 0;

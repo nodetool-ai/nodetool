@@ -1,3 +1,4 @@
+#include "model/DocumentFields.h"
 #include "model/StaticTimelineSource.h"
 #include "model/TimelineJson.h"
 #include "server/ServerTimeline.h"
@@ -45,6 +46,8 @@ public:
     void send(remote::Request request, remote::Sink, remote::Reply reply, std::stop_token) override {
         if (request.url.find("timeline.get") != std::string::npos) {
             reply(remote::Response{200, {}, envelope(document())});
+        } else if (request.url.ends_with("/ready")) {
+            reply(remote::Response{404, {}, "{}"});
         } else if (request.url.find("assets.get") != std::string::npos) {
             { const std::lock_guard lock(m_wire->mutex); ++m_wire->metadata; }
             reply(remote::Response{200, {}, envelope({{"get_url", "/held"}, {"content_type", "image/png"},
@@ -146,13 +149,19 @@ public:
         h::Completion<h::MediaLease> completion;
     };
     std::vector<Pending> pending;
+    std::vector<h::Completion<void>> pendingResolves;
+    bool holdResolves = false;
     int resolves = 0;
     int busy = 0;
     h::Op<void> resolve(std::span<const h::MediaRef>, h::Priority) override {
         ++resolves;
         h::Completion<void> completion;
         auto op = completion.operation();
-        completion.complete({});
+        if (holdResolves) {
+            pendingResolves.push_back(std::move(completion));
+        } else {
+            completion.complete({});
+        }
         return op;
     }
     h::Op<h::MediaLease> acquire(h::MediaRef ref, h::MediaRequest request) override {
@@ -173,7 +182,10 @@ nt::Timeline timeline(const std::shared_ptr<h::MediaStore>& media, std::function
     auto parsed = nt::parseTimeline(document());
     if (!parsed.timeline.has_value()) { qFatal("invalid timeline fixture"); }
     auto result = std::move(*parsed.timeline);
-    for (auto& clip : result.clips) { clip.mediaPath = "pending://" + clip.id; }
+    for (auto& clip : result.clips) {
+        clip.pictureLoadState = nt::MediaLoadState::Pending;
+        clip.mediaPath.clear();
+    }
     QJsonArray report;
     for (const auto& clip : result.clips) { report.append(QJsonObject{{"clipId", QString::fromStdString(clip.id)}, {"state", "pending"}}); }
     result.pendingMedia = nt::server::timelineMedia(media, result.clips, {{"assets", report}}, std::move(signedOut));
@@ -189,7 +201,9 @@ nt::Timeline videoTimeline(const std::shared_ptr<h::MediaStore>& media) {
     auto parsed = nt::parseTimeline(source);
     if (!parsed.timeline.has_value()) { qFatal("invalid video timeline fixture"); }
     auto result = std::move(*parsed.timeline);
-    result.clips.front().mediaPath = "pending://movie";
+    result.clips.front().pictureLoadState = nt::MediaLoadState::Pending;
+    result.clips.front().audioLoadState = nt::MediaLoadState::Pending;
+    result.clips.front().mediaPath.clear();
     result.pendingMedia = nt::server::timelineMedia(media, result.clips,
         {{"assets", QJsonArray{QJsonObject{{"clipId", "movie"}, {"state", "pending"}}}}}, {});
     return result;
@@ -292,7 +306,8 @@ private slots:
         worker.join();
         QTRY_VERIFY(model.snapshot()->clips.back().media.picture);
         QVERIFY(!wrongThread.load());
-        QVERIFY(!model.snapshot()->clips.back().mediaPath.starts_with("pending://"));
+        QVERIFY(model.snapshot()->clips.back().pictureLoadState == nt::MediaLoadState::Ready);
+        QVERIFY(!model.snapshot()->clips.back().mediaPath.empty());
         QCOMPARE(host->resolves, 1);
         model.clear();
     }
@@ -364,7 +379,9 @@ private slots:
         model.setTimeline(std::move(document));
         QTRY_COMPARE(host->pending.size(), 2u);
         host->pending.front().completion.complete(h::Error{h::Errc::NotFound, "missing", {}});
-        QTRY_VERIFY(model.snapshot()->clips.back().mediaPath.starts_with("error://"));
+        QTRY_VERIFY(model.snapshot()->clips.back().pictureLoadState == nt::MediaLoadState::Failed);
+        QCOMPARE(model.snapshot()->clips.back().pictureLoadError, std::string("NotFound"));
+        QVERIFY(model.snapshot()->clips.back().mediaPath.empty());
         const auto entry = report->report().value("assets").toArray().last().toObject();
         QCOMPARE(entry.value("state").toString(), QString("error"));
         QCOMPARE(entry.value("code").toString(), QString("NotFound"));
@@ -427,7 +444,9 @@ private slots:
         StaticTimelineSource model;
         model.setTimeline(timeline(host));
         QTRY_COMPARE(host->pending.size(), 2u);
-        for (const auto& clip : model.snapshot()->clips) { QVERIFY(!clip.mediaPath.starts_with("error://")); }
+        for (const auto& clip : model.snapshot()->clips) {
+            QVERIFY(clip.pictureLoadState != nt::MediaLoadState::Failed);
+        }
         model.clear();
     }
     void closedBindingKeepsSharedHost() {
@@ -488,7 +507,8 @@ private slots:
         QTRY_VERIFY(model.snapshot()->clips.front().audioPath.empty());
         QTest::qWait(30);
         const auto& clip = model.snapshot()->clips.front();
-        QVERIFY2(!clip.mediaPath.starts_with("error://"), clip.mediaPath.c_str());
+        QCOMPARE(clip.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(clip.audioLoadState, nt::MediaLoadState::Failed);
         QVERIFY(clip.media.picture);
     }
     void signOutClearsAccountCache() {
@@ -533,6 +553,244 @@ private slots:
         QTRY_VERIFY(lease.expired());
         QVERIFY(!model.snapshot()->clips.back().media.picture);
         QCOMPARE(report->report().value("assets").toArray().first().toObject().value("code").toString(), QString("SignedOut"));
+    }
+    void invalidAndAbsentRefsNeverStayPending() {
+        const QString validId(32, 'a');
+        const QString matteId(32, 'b');
+        const QJsonObject raw{
+            {"id", "seq"}, {"fps", 30}, {"width", 64}, {"height", 64}, {"durationMs", 5000},
+            {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}}}},
+            {"clips", QJsonArray{
+                // Missing currentAssetId on a generated video -> Failed (never Pending).
+                QJsonObject{{"id", "missing-id"}, {"trackId", "v"}, {"mediaType", "video"},
+                    {"status", "generated"}, {"startMs", 0}, {"durationMs", 1000}},
+                // Invalid currentAssetId -> Failed (never Pending).
+                QJsonObject{{"id", "invalid-id"}, {"trackId", "v"}, {"mediaType", "video"},
+                    {"status", "generated"}, {"currentAssetId", "not-a-valid-ref"},
+                    {"startMs", 1000}, {"durationMs", 1000}},
+                // Draft clip expects no asset -> Unresolved (never Pending).
+                QJsonObject{{"id", "draft-clip"}, {"trackId", "v"}, {"mediaType", "video"},
+                    {"status", "draft"}, {"startMs", 2000}, {"durationMs", 1000}},
+                // Valid primary + invalid matte -> primary Pending, matte Failed.
+                QJsonObject{{"id", "bad-matte"}, {"trackId", "v"}, {"mediaType", "image"},
+                    {"status", "generated"}, {"currentAssetId", validId},
+                    {"generatedMatte", QJsonObject{{"assetId", "not-a-matte"}, {"status", "ready"}}},
+                    {"startMs", 3000}, {"durationMs", 1000}},
+                // Valid primary + generating matte -> primary Pending, matte Unresolved.
+                QJsonObject{{"id", "gen-matte"}, {"trackId", "v"}, {"mediaType", "image"},
+                    {"status", "generated"}, {"currentAssetId", validId},
+                    {"generatedMatte", QJsonObject{{"assetId", matteId}, {"status", "generating"}}},
+                    {"startMs", 4000}, {"durationMs", 1000}},
+            }}};
+        QTemporaryDir cache;
+        auto host = std::make_shared<Store>();
+        nt::server::ServerOpenOptions options;
+        options.server = QUrl("http://127.0.0.1:7777");
+        options.timelineId = "seq";
+        options.cacheRoot = nt::server::AssetCacheRoot(cache.path());
+        options.media = host;
+        auto opened = nt::server::resolveTimelineDocumentMedia(options, raw);
+        if (!opened.timeline.has_value()) { QFAIL(qPrintable(opened.error)); }
+        const auto& tl = *opened.timeline;
+        const auto* missingClip = tl.findClip("missing-id");
+        const auto* invalidClip = tl.findClip("invalid-id");
+        const auto* draftClip = tl.findClip("draft-clip");
+        const auto* badMatteClip = tl.findClip("bad-matte");
+        const auto* genMatteClip = tl.findClip("gen-matte");
+        QVERIFY(missingClip && invalidClip && draftClip && badMatteClip && genMatteClip);
+
+        QCOMPARE(missingClip->pictureLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(missingClip->audioLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(missingClip->pictureLoadError, std::string("Invalid"));
+        QCOMPARE(missingClip->audioLoadError, std::string("Invalid"));
+
+        QCOMPARE(invalidClip->pictureLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(invalidClip->audioLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(invalidClip->pictureLoadError, std::string("Invalid"));
+
+        QCOMPARE(draftClip->pictureLoadState, nt::MediaLoadState::Unresolved);
+        QCOMPARE(draftClip->audioLoadState, nt::MediaLoadState::Unresolved);
+        QVERIFY(draftClip->pictureLoadError.empty());
+
+        QCOMPARE(badMatteClip->pictureLoadState, nt::MediaLoadState::Pending);
+        QCOMPARE(badMatteClip->matteLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(badMatteClip->matteLoadError, std::string("Invalid"));
+
+        QCOMPARE(genMatteClip->pictureLoadState, nt::MediaLoadState::Pending);
+        QCOMPARE(genMatteClip->matteLoadState, nt::MediaLoadState::Unresolved);
+        QVERIFY(genMatteClip->matteLoadError.empty());
+
+        // Binding must queue only the two genuinely valid primary requests (no matte requests).
+        StaticTimelineSource model;
+        model.setTimeline(tl);
+        QTRY_COMPARE(host->pending.size(), 2u);
+        for (const auto& req : host->pending) {
+            QCOMPARE(req.ref.id, validId.toStdString());
+            QCOMPARE(req.request.use, h::MediaUse::Picture);
+        }
+        model.clear();
+
+        // Direct timelineMedia() binding with mistakenly-Pending invalid slots also settles them.
+        auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline.has_value());
+        auto direct = std::move(*parsed.timeline);
+        for (auto& clip : direct.clips) {
+            clip.pictureLoadState = nt::MediaLoadState::Pending;
+            clip.audioLoadState = nt::MediaLoadState::Pending;
+            if (!nt::doc::generatedMatteAssetId(clip.node.get()).isEmpty()) {
+                clip.matteLoadState = nt::MediaLoadState::Pending;
+            }
+        }
+        auto directHost = std::make_shared<Store>();
+        direct.pendingMedia = nt::server::timelineMedia(directHost, direct.clips, {}, {});
+        model.setTimeline(std::move(direct));
+        QTRY_COMPARE(directHost->pending.size(), 2u);
+        QTRY_COMPARE(model.snapshot()->findClip("invalid-id")->pictureLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(model.snapshot()->findClip("draft-clip")->pictureLoadState, nt::MediaLoadState::Unresolved);
+        QCOMPARE(model.snapshot()->findClip("bad-matte")->matteLoadState, nt::MediaLoadState::Failed);
+        QCOMPARE(model.snapshot()->findClip("gen-matte")->matteLoadState, nt::MediaLoadState::Unresolved);
+        model.clear();
+    }
+    void overlappingBindingsPublishPendingGenerations() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto writeMedia = [&](const QString& name) {
+            const QString path = dir.filePath(name);
+            QFile file(path);
+            if (!file.open(QIODevice::WriteOnly)) { qFatal("cannot create test media file"); }
+            file.write(name.toUtf8());
+            file.close();
+            return path.toStdString();
+        };
+        const std::string p1Path = writeMedia("gen1.png");
+        const std::string p2Path = writeMedia("gen2.png");
+        const std::string p5Path = writeMedia("gen5.png");
+        auto p1Open = h::MediaLease::openLocal(p1Path);
+        auto p2Open = h::MediaLease::openLocal(p2Path);
+        auto p5Open = h::MediaLease::openLocal(p5Path);
+        QVERIFY(p1Open.has_value());
+        QVERIFY(p2Open.has_value());
+        QVERIFY(p5Open.has_value());
+        const std::string p1Key(p1Open.value().cacheKey());
+        const std::string p2Key(p2Open.value().cacheKey());
+        const std::string p5Key(p5Open.value().cacheKey());
+        QVERIFY(!p1Key.empty());
+        QVERIFY(p2Key != p1Key);
+        QVERIFY(p5Key != p1Key);
+
+        const QJsonObject raw{
+            {"id", "seq"}, {"fps", 30}, {"width", 64}, {"height", 64}, {"durationMs", 1000},
+            {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}}}},
+            {"clips", QJsonArray{QJsonObject{
+                {"id", "hero"}, {"trackId", "v"}, {"mediaType", "image"}, {"status", "generated"},
+                {"currentAssetId", QString(32, 'a')}, {"startMs", 0}, {"durationMs", 1000}}}}};
+        auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline.has_value());
+        const auto baseClips = parsed.timeline->clips;
+
+        QObject owner;
+        nt::Clip live = baseClips.front();
+        std::uint64_t highWaterGen = 0;
+        int rejectedCount = 0;
+        int deliveredCount = 0;
+        const auto applyUpdate = [&](const nt::Clip& incoming) {
+            ++deliveredCount;
+            if (highWaterGen > 0 && incoming.pictureRequestGeneration > 0 &&
+                incoming.pictureRequestGeneration < highWaterGen) {
+                ++rejectedCount;
+                return;
+            }
+            if (incoming.pictureLoadState == nt::MediaLoadState::Pending &&
+                !incoming.media.picture && incoming.mediaPath.empty() &&
+                live.pictureReady()) {
+                highWaterGen = std::max(highWaterGen, incoming.pictureRequestGeneration);
+                live.pictureRequestGeneration = highWaterGen;
+                return;
+            }
+            live = incoming;
+            highWaterGen = std::max(highWaterGen, incoming.pictureRequestGeneration);
+            live.pictureRequestGeneration = highWaterGen;
+        };
+
+        // 1. Binding gen 1 publishes its pending generation immediately on bind(), then becomes Ready.
+        auto store1 = std::make_shared<Store>();
+        auto binding1 = nt::server::timelineMedia(store1, baseClips, {}, {})->bind(owner, applyUpdate, 0.0);
+        const std::uint64_t gen1 = highWaterGen;
+        QVERIFY(gen1 > 0);
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Pending);
+        QTRY_COMPARE(store1->pending.size(), 1u);
+        store1->pending.front().completion.complete(std::move(p1Open));
+        QTRY_COMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(live.mediaPath, p1Key);
+        QVERIFY(live.media.picture != nullptr);
+        const auto p1Lease = live.media.picture;
+
+        // 2. Binding gen 2 starts (delayed acquire): advances highWaterGen while keeping gen 1 picture Ready.
+        auto store2 = std::make_shared<Store>();
+        auto binding2 = nt::server::timelineMedia(store2, baseClips, {}, {})->bind(owner, applyUpdate, 0.0);
+        const std::uint64_t gen2 = highWaterGen;
+        QVERIFY(gen2 > gen1);
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(live.media.picture, p1Lease);
+        QTRY_COMPARE(store2->pending.size(), 1u);
+
+        // 3. Binding gen 3 starts with resolve() still held: MUST publish gen 3 immediately before resolve finishes.
+        auto store3 = std::make_shared<Store>();
+        store3->holdResolves = true;
+        auto binding3 = nt::server::timelineMedia(store3, baseClips, {}, {})->bind(owner, applyUpdate, 0.0);
+        const std::uint64_t gen3 = highWaterGen;
+        QVERIFY(gen3 > gen2);
+        QCOMPARE(store3->pendingResolves.size(), 1u);
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(live.media.picture, p1Lease);
+
+        // 4. Delayed gen 2 completion arrives before gen 3 resolves: rejected because gen2 < gen3.
+        const int beforeGen2 = deliveredCount;
+        store2->pending.front().completion.complete(std::move(p2Open));
+        QTRY_VERIFY(deliveredCount > beforeGen2);
+        QCOMPARE(rejectedCount, 1);
+        QCOMPARE(live.media.picture, p1Lease);
+        QCOMPARE(live.mediaPath, p1Key);
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(highWaterGen, gen3);
+
+        // 5. Delayed gen 4 failure after gen 5 starts (with gen 5 resolve held) cannot clear usable picture.
+        auto store4 = std::make_shared<Store>();
+        auto binding4 = nt::server::timelineMedia(store4, baseClips, {}, {})->bind(owner, applyUpdate, 0.0);
+        const std::uint64_t gen4 = highWaterGen;
+        QVERIFY(gen4 > gen3);
+        QTRY_COMPARE(store4->pending.size(), 1u);
+
+        auto store5 = std::make_shared<Store>();
+        store5->holdResolves = true;
+        auto binding5 = nt::server::timelineMedia(store5, baseClips, {}, {})->bind(owner, applyUpdate, 0.0);
+        const std::uint64_t gen5 = highWaterGen;
+        QVERIFY(gen5 > gen4);
+        QCOMPARE(store5->pendingResolves.size(), 1u);
+
+        const int beforeGen4Fail = deliveredCount;
+        store4->pending.front().completion.complete(h::Error{h::Errc::NotFound, "stale-failure", {}});
+        QTRY_VERIFY(deliveredCount > beforeGen4Fail);
+        QCOMPARE(rejectedCount, 2);
+        QCOMPARE(live.media.picture, p1Lease);
+        QCOMPARE(live.mediaPath, p1Key);
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QVERIFY(live.pictureLoadError.empty());
+        QCOMPARE(highWaterGen, gen5);
+
+        // 6. Release gen 5 resolve and complete gen 5: updates live picture cleanly.
+        store5->pendingResolves.front().complete({});
+        QTRY_COMPARE(store5->pending.size(), 1u);
+        store5->pending.front().completion.complete(std::move(p5Open));
+        QTRY_COMPARE(live.mediaPath, p5Key);
+        QCOMPARE(live.pictureLoadState, nt::MediaLoadState::Ready);
+        QCOMPARE(live.pictureRequestGeneration, gen5);
+
+        binding5.reset();
+        binding4.reset();
+        binding3.reset();
+        binding2.reset();
+        binding1.reset();
     }
 };
 int main(int argc, char** argv) {

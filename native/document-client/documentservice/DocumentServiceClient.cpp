@@ -1,15 +1,16 @@
 #include "DocumentServiceClient.h"
+#include "qt-json/OrderedJson.h"
 #include "../../timeline/src/documentservice/CommandCatalogue.h"
 
 #include <QHostAddress>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QPointer>
 #include <QUuid>
 
 #include <utility>
 
 namespace nt::documentservice {
+namespace savejson = nodetool::document_cores::savejson;
 namespace {
 constexpr qint64 maxRequest = 1024 * 1024;
 constexpr qint64 maxFrame = 32 * 1024 * 1024;
@@ -68,8 +69,35 @@ bool DocumentServiceClient::ready() const {
            !m_applying && m_receivedCommands;
 }
 
-bool DocumentServiceClient::send(const QJsonObject& request) {
-    const QByteArray frame = QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n';
+bool DocumentServiceClient::send(const QJsonObject& request, QByteArrayView documentJson) {
+    auto encoded = nt::qtjson::toOrdered(request);
+    if (!encoded) { return false; }
+    // A queued replacement retains the exact document from its edit, even
+    // if a newer snapshot arrived before dispatch. Batch members without an
+    // explicit document use the last snapshot for field ordering.
+    const auto prepare = [this, documentJson](savejson::Ordered& call) {
+        auto payload = call.find("payload");
+        if (payload == call.end() || !payload->contains("document")) { return true; }
+        auto& document = (*payload)["document"];
+        std::string error;
+        if (!documentJson.isEmpty()) {
+            return savejson::parseStrict({documentJson.data(), static_cast<std::size_t>(documentJson.size())},
+                                         document, error) && document.is_object();
+        }
+        savejson::Ordered snapshot;
+        if (!savejson::parseStrict(m_snapshotJson.toStdString(), snapshot, error)) { return false; }
+        const auto member = snapshot.find("document");
+        document = nt::qtjson::applyProjection(std::move(document), member == snapshot.end() ? snapshot : *member);
+        return true;
+    };
+    if (!prepare(encoded.value)) { return false; }
+    if (const auto edits = encoded.value.find("edits"); edits != encoded.value.end()) {
+        for (auto& edit : *edits) {
+            if (!prepare(edit)) { return false; }
+        }
+    }
+    if (!documentJson.isEmpty() && !savejson::checkDepth(encoded.value)) { return false; }
+    const auto frame = QByteArray::fromStdString(savejson::stringifyExact(encoded.value)) + '\n';
     return frame.size() <= maxRequest && m_socket.write(frame) == frame.size();
 }
 
@@ -99,7 +127,8 @@ QJsonObject DocumentServiceClient::wireEdit(const QString& name, const QJsonObje
     return {};
 }
 
-bool DocumentServiceClient::edit(const QString& name, const QJsonObject& payload, EditCheck check, EditApplied applied) {
+bool DocumentServiceClient::edit(const QString& name, const QJsonObject& payload, EditCheck check, EditApplied applied,
+                                 QByteArray documentJson) {
     if ((!ready() && !check) || m_editsBlocked) { return false; }
     bool canonical = false;
     auto request = wireEdit(name, payload, canonical);
@@ -110,7 +139,7 @@ bool DocumentServiceClient::edit(const QString& name, const QJsonObject& payload
     }
     request.insert("op", "edit");
     if (canonical) { request.insert("format", "canonical"); }
-    return enqueueEdit(std::move(request), std::move(check), std::move(applied));
+    return enqueueEdit(std::move(request), std::move(check), std::move(applied), std::move(documentJson));
 }
 
 bool DocumentServiceClient::editBatch(const QJsonArray& edits, const QString& label, EditCheck check, EditApplied applied) {
@@ -137,9 +166,19 @@ bool DocumentServiceClient::editBatch(const QJsonArray& edits, const QString& la
     return enqueueEdit(std::move(request), std::move(check), std::move(applied));
 }
 
-bool DocumentServiceClient::enqueueEdit(QJsonObject request, EditCheck check, EditApplied applied) {
-    if (m_editPolicy == EditPolicy::Single) { return mutate(std::move(request)); }
-    m_edits.enqueue({std::move(request), std::move(check), std::move(applied)});
+bool DocumentServiceClient::enqueueEdit(QJsonObject request, EditCheck check, EditApplied applied, QByteArray documentJson) {
+    if (m_editPolicy == EditPolicy::Single) {
+        if (!ready() || pending() || m_editsBlocked) { return false; }
+        if (check && !check()) {
+            m_error = tr("The document changed before this edit could be sent.");
+            emit stateChanged();
+            return false;
+        }
+        if (!mutate(std::move(request), documentJson)) { return false; }
+        m_singleApplied = std::move(applied);
+        return true;
+    }
+    m_edits.enqueue({std::move(request), std::move(check), std::move(applied), std::move(documentJson)});
     if (m_socket.state() == QAbstractSocket::UnconnectedState) {
         retainEdits(tr("Disconnected from the document service."));
     }
@@ -160,7 +199,7 @@ void DocumentServiceClient::flushEdits() {
     edit.request.insert("expectedRevision", m_revision);
     m_sendingEdit = true;
     const QPointer<DocumentServiceClient> self(this);
-    if (!sendMutation(edit.request) && self) {
+    if (!sendMutation(edit.request, edit.documentJson) && self) {
         retainEdits(m_error);
         emit stateChanged();
     }
@@ -185,16 +224,16 @@ void DocumentServiceClient::discardRetainedEdits() {
 bool DocumentServiceClient::undo() { return canUndo() && mutate({{"op", "undo"}}); }
 bool DocumentServiceClient::redo() { return canRedo() && mutate({{"op", "redo"}}); }
 
-bool DocumentServiceClient::mutate(QJsonObject request) {
+bool DocumentServiceClient::mutate(QJsonObject request, QByteArrayView documentJson) {
     if (!ready() || pending() || m_editsBlocked) { return false; }
     const auto id = QUuid::createUuid().toString(QUuid::Id128);
     request.insert("mutationId", id);
     request.insert("expectedRevision", m_revision);
-    return sendMutation(request);
+    return sendMutation(request, documentJson);
 }
 
-bool DocumentServiceClient::sendMutation(const QJsonObject& request) {
-    if (!send(request)) {
+bool DocumentServiceClient::sendMutation(const QJsonObject& request, QByteArrayView documentJson) {
+    if (!send(request, documentJson)) {
         m_error = tr("Could not send this edit to the document service.");
         emit stateChanged();
         return false;
@@ -250,14 +289,22 @@ void DocumentServiceClient::drain() {
     while (self && m_socket.canReadLine()) {
         const auto line = m_socket.readLine();
         if (line.size() > maxFrame) { fail(tr("Document service reply is too large.")); return; }
-        const auto response = QJsonDocument::fromJson(line).object();
-        if (response.isEmpty()) { fail(tr("Invalid document service reply.")); return; }
-        receive(response);
+        savejson::Ordered parsed;
+        std::string error;
+        if (!savejson::parseStrict(line.toStdString(), parsed, error) || !parsed.is_object()) {
+            fail(tr("Invalid document service reply."));
+            return;
+        }
+        const auto response = nt::qtjson::toQJson(parsed);
+        if (!response) { fail(response.error); return; }
+        const auto document = parsed.find("document");
+        receive(response.value.toObject(), document == parsed.end() ? QByteArray{} :
+                QByteArray::fromStdString(savejson::stringifyExact(*document)));
     }
     if (self && m_socket.bytesAvailable() >= maxFrame) { fail(tr("Document service reply is too large.")); }
 }
 
-void DocumentServiceClient::receive(const QJsonObject& response) {
+void DocumentServiceClient::receive(const QJsonObject& response, QByteArray snapshotJson) {
     const auto type = response.value(u"type").toString();
     if (type == u"saved") {
         if (m_waitingForSnapshot) { return; }
@@ -292,6 +339,7 @@ void DocumentServiceClient::receive(const QJsonObject& response) {
         }
         const bool automation = pendingAutomation();
         m_pendingId.clear();
+        m_singleApplied = {};
         m_timeout.stop();
         const auto code = response.value(u"code").toString();
         if (m_sendingEdit) {
@@ -346,13 +394,18 @@ void DocumentServiceClient::receive(const QJsonObject& response) {
     }
 
     const QPointer<DocumentServiceClient> self(this);
+    const auto previous = m_snapshotJson;
+    if (snapshot) { m_snapshotJson = std::move(snapshotJson); }
     m_applying = true;
     const bool accepted = m_receiveDocument(snapshot ? Frame::Snapshot : Frame::Delta,
                                              snapshot ? response.value(u"document").toObject() : response);
     if (!self) { return; }
     m_applying = false;
     if (!accepted) {
-        if (snapshot) { fail(tr("The document service returned an invalid document.")); }
+        if (snapshot) {
+            m_snapshotJson = previous;
+            fail(tr("The document service returned an invalid document."));
+        }
         else { synchronize(tr("Refreshing the document service state.")); }
         return;
     }
@@ -366,6 +419,8 @@ void DocumentServiceClient::receive(const QJsonObject& response) {
         if (m_sendingEdit) {
             m_sendingEdit = false;
             applied = m_edits.dequeue().applied;
+        } else if (m_singleApplied) {
+            applied = std::exchange(m_singleApplied, {});
         }
         m_pendingId.clear();
         m_timeout.stop();
@@ -382,6 +437,7 @@ void DocumentServiceClient::receive(const QJsonObject& response) {
 void DocumentServiceClient::synchronize(const QString& error) {
     if (m_sendingEdit) { retainEdits(error); }
     m_pendingId.clear();
+    m_singleApplied = {};
     m_waitingForSnapshot = true;
     m_error = error;
     m_timeout.start();
@@ -395,6 +451,7 @@ void DocumentServiceClient::fail(const QString& error) {
     m_waitingForSnapshot = false;
     m_receivedCommands = false;
     m_pendingId.clear();
+    m_singleApplied = {};
     m_error = m_automationPasses.isEmpty() ? error : tr("%1 Automation recording is retained.").arg(error);
     m_socket.abort();
     emit stateChanged();

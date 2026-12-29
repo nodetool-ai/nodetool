@@ -63,6 +63,17 @@ boards.push({ name: 'full board', document: fullBoard(), entities: true });
 // Durations at the edges of JavaScript's number formatting.
 boards.push({ name: 'durations', document: { brief: '', style: '', aspectRatio: '16:9', setupStage: 'done', directorModel: null, imageModel: null, videoModel: null, screenplay: null,
   shots: [0.000001, 0.00000099, 1e21, 1.5e21, 123456.789, 1 / 3, 2, -0.5].map((seconds, index) => ({ type: 'shot', id: `d${index}`, index, action: 'A.', status: 'planned', duration_seconds: seconds })) } });
+// Legacy camera forms: string sentence, explicit null, missing, empty object, unknown extensions.
+const legacyCameraDoc = { brief: '', style: '', aspectRatio: '16:9', setupStage: 'done', directorModel: null, imageModel: null, videoModel: null, screenplay: null,
+  shots: [
+    { type: 'shot', id: 'lc1', index: 0, action: 'Lake.', status: 'planned', camera: 'Extreme wide, low at the waterline' },
+    { type: 'shot', id: 'lc2', index: 1, action: 'Dock.', status: 'planned', camera: null },
+    { type: 'shot', id: 'lc3', index: 2, action: 'Pier.', status: 'planned' },
+    { type: 'shot', id: 'lc4', index: 3, action: 'Lantern.', status: 'planned', camera: {} },
+    { type: 'shot', id: 'lc5', index: 4, action: 'Boat.', status: 'planned', camera: { framing: 'wide', custom_rig: 'crane' } },
+    { type: 'shot', id: 'lc6', index: 5, action: 'Shore.', status: 'planned', camera: '  \u2003  ' },
+  ] };
+boards.push({ name: 'legacy-camera', document: legacyCameraDoc });
 
 // Texts typed by hand, read with no stored board.
 const typed = [
@@ -103,6 +114,18 @@ for (const board of boards) {
   add(`${board.name}: parse edited`, { op: 'parse', markdown: edited, base: board.document, withEntities: board.entities }, parse(edited, board.document, board.entities));
   for (const line of markdown.split('\n')) add(`${board.name}: tokenize ${JSON.stringify(line)}`, { op: 'tokenize', line, withEntities: board.entities }, tokenize(line, board.entities));
 }
+// F5: adding a camera subfield in Markdown on a legacy string camera seeds movement.
+const legacyCamEditMd =
+  '### {#lc1}\nLake.\n\n- **Lens:** 50mm\n\n' +
+  '### {#lc6}\nShore.\n\n- **Lens:** 85mm\n';
+add('legacy-camera: parse add lens preserves movement',
+  { op: 'parse', markdown: legacyCamEditMd, base: legacyCameraDoc, withEntities: false },
+  parse(legacyCamEditMd, legacyCameraDoc, false));
+const legacyCamOverrideMd =
+  '### {#lc1}\nLake.\n\n- **Lens:** 35mm\n- **Camera movement:** Static\n';
+add('legacy-camera: parse explicit movement overrides legacy string',
+  { op: 'parse', markdown: legacyCamOverrideMd, base: legacyCameraDoc, withEntities: false },
+  parse(legacyCamOverrideMd, legacyCameraDoc, false));
 for (const [i, markdown] of typed.entries()) {
   for (const withEntities of [false, true]) {
     add(`typed ${i} (entities ${withEntities})`, { op: 'parse', markdown, base: null, withEntities }, parse(markdown, null, withEntities));

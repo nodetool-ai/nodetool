@@ -108,6 +108,7 @@ STORYBOARD_EXPORTED_FUNCTIONS = [
 STORYBOARD_SOURCES = [
     "common/save_json.cpp",
     "common/id_seed.cpp",
+    "storyboard/storyboard_normalize.cpp",
     "storyboard/storyboard_core.cpp",
     "storyboard/storyboard_c_abi.cpp",
 ]

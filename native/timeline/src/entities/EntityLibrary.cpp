@@ -1,7 +1,7 @@
 #include "entities/EntityLibrary.h"
 #include "ai/catalog/ModelCatalog.h"
+#include "server/GenerationTarget.h"
 #include "server/SessionRpc.h"
-#include "server/ServerSource.h"
 #include "server/TimelineHostContext.h"
 #include "server/TimelineMediaHost.h"
 #include "assets/AssetImport.h"
@@ -31,7 +31,10 @@
 namespace {
 constexpr auto markerKey = "nodetool_entity";
 nt::server::SaveTarget targetFor(const QUrl& server, const QString& token) {
-    auto target = nt::server::serverSaveTarget().value_or(nt::server::SaveTarget{});
+    auto resolved = nt::server::generationTarget({});
+    auto target = (resolved && !nt::server::isLocalTarget(*resolved))
+        ? std::move(*resolved)
+        : nt::server::SaveTarget{};
     if (!server.isEmpty()) {
         // An explicit test server is independent of the open document's write proof.
         if (server != target.server || token != target.token) target = {};
@@ -446,7 +449,7 @@ void EntityLibrary::dismissRemoved() {
 }
 void EntityLibrary::write(const QVariantMap& draft, Write mode) {
     const bool removing = mode != Write::Save;
-    const auto target = targetFor(m_server, m_token);
+    auto target = targetFor(m_server, m_token);
     auto& error = removing ? m_actionError : m_saveError;
     error.clear();
     auto host = resolveHost();
@@ -472,12 +475,12 @@ void EntityLibrary::write(const QVariantMap& draft, Write mode) {
     const bool hasBaseline = mode == Write::Save && !creating && m_listedMarkers.contains(id);
     const auto baseline = m_listedMarkers.value(id);
     const auto rowsSvc = host ? host->rows() : nullptr;
-    const auto sessionSvc = host ? host->session() : nullptr;
+    target.host = host;
     const std::stop_token workStop = m_workStop->get_token();
     const QPointer<EntityLibrary> guard(this);
-    auto* worker = QThread::create([guard, rowsSvc, sessionSvc, localApp, target, project, draft, id, creating, removing, mode,
+    auto* worker = QThread::create([guard, rowsSvc, localApp, target, project, draft, id, creating, removing, mode,
                                     restoring, epoch, hasBaseline, baseline, workStop] {
-        nt::server::SessionRpcClient client(target.server, target.token, target.expectedInstance, sessionSvc);
+        nt::server::TargetClient client(target);
         QString error;
         QVariantMap entity;
         const auto scope = creating ? projectFor(rowsSvc, project, target.timelineId, workStop, error) : QString{};

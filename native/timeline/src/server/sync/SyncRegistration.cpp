@@ -2,6 +2,7 @@
 #include "TimelineMerge.h"
 #include "app/EditRegistry.h"
 #include "model/DocumentEdit.h"
+#include "model/DocumentFields.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 
@@ -26,29 +27,93 @@ const bool registered = [] {
             return false;
         }
         parsed.timeline->pendingMedia = server.pendingMedia;
-        QHash<QString, const nt::Clip*> resolved;
-        QHash<QString, const nt::Clip*> current;
+        parsed.timeline->sourceJson = server.sourceJson;
+        const auto hasPrimaryState = [](const nt::Clip& clip) {
+            return !clip.mediaPath.empty() || !clip.originalMediaPath.empty() || !clip.audioPath.empty() ||
+                   clip.media.picture || clip.media.audio || clip.media.original ||
+                   clip.pictureLoadState != nt::MediaLoadState::Unresolved ||
+                   clip.audioLoadState != nt::MediaLoadState::Unresolved ||
+                   clip.pictureRequestGeneration != 0 ||
+                   clip.audioRequestGeneration != 0;
+        };
+        const auto hasMatteState = [](const nt::Clip& clip) {
+            return !clip.generatedMattePath.empty() || clip.media.matte ||
+                   clip.matteLoadState != nt::MediaLoadState::Unresolved ||
+                   clip.matteRequestGeneration != 0;
+        };
+        const auto matteKeyFor = [](const nt::Clip& clip) {
+            return nt::app::matteMediaKey(nt::doc::generatedMatteAssetId(clip.node.get()));
+        };
+        QHash<QString, const nt::Clip*> resolvedPrimary;
+        QHash<QString, const nt::Clip*> resolvedMatte;
+        QHash<QString, const nt::Clip*> currentById;
+        QHash<QString, const nt::Clip*> currentPrimary;
+        QHash<QString, const nt::Clip*> currentMatte;
         for (const auto& clip : server.clips) {
-            resolved.insert(nt::app::mediaKey(clip.node.get()), &clip);
-        }
-        for (const auto& clip : model->timeline().clips) {
-            current.insert(QString::fromStdString(clip.id), &clip);
-        }
-        for (auto& clip : parsed.timeline->clips) {
-            const auto* source = resolved.value(nt::app::mediaKey(clip.node.get()), nullptr);
-            if (!source) {
-                const auto* previous = current.value(QString::fromStdString(clip.id), nullptr);
-                if (previous && nt::app::mediaKey(previous->node.get()) == nt::app::mediaKey(clip.node.get())) {
-                    source = previous;
+            const QString primaryKey = nt::app::mediaKey(clip.node.get());
+            const auto primaryIt = resolvedPrimary.constFind(primaryKey);
+            if (primaryIt == resolvedPrimary.cend() || hasPrimaryState(clip) || !hasPrimaryState(*primaryIt.value())) {
+                resolvedPrimary.insert(primaryKey, &clip);
+            }
+            const QString matteKey = matteKeyFor(clip);
+            if (!matteKey.isEmpty()) {
+                const auto matteIt = resolvedMatte.constFind(matteKey);
+                if (matteIt == resolvedMatte.cend() || hasMatteState(clip) || !hasMatteState(*matteIt.value())) {
+                    resolvedMatte.insert(matteKey, &clip);
                 }
             }
-            if (source) {
-                // ServerTimeline sets these paths beyond parsed JSON.
-                clip.mediaPath = source->mediaPath;
-                clip.originalMediaPath = source->originalMediaPath;
-                clip.audioPath = source->audioPath;
-                clip.generatedMattePath = source->generatedMattePath;
-                clip.media = source->media;
+        }
+        for (const auto& clip : model->timeline().clips) {
+            currentById.insert(QString::fromStdString(clip.id), &clip);
+            if (hasPrimaryState(clip)) {
+                currentPrimary.insert(nt::app::mediaKey(clip.node.get()), &clip);
+            }
+            const QString matteKey = matteKeyFor(clip);
+            if (!matteKey.isEmpty() && hasMatteState(clip)) {
+                currentMatte.insert(matteKey, &clip);
+            }
+        }
+        for (auto& clip : parsed.timeline->clips) {
+            const auto* previous = currentById.value(QString::fromStdString(clip.id), nullptr);
+            const QString primaryKey = nt::app::mediaKey(clip.node.get());
+            const auto* primarySource = resolvedPrimary.value(primaryKey, nullptr);
+            if (!primarySource && previous && nt::app::mediaKey(previous->node.get()) == primaryKey) {
+                primarySource = previous;
+            }
+            if (!primarySource) {
+                primarySource = currentPrimary.value(primaryKey, nullptr);
+            }
+            if (primarySource) {
+                // ServerTimeline sets these paths and load states beyond parsed JSON.
+                clip.mediaPath = primarySource->mediaPath;
+                clip.originalMediaPath = primarySource->originalMediaPath;
+                clip.audioPath = primarySource->audioPath;
+                clip.media.picture = primarySource->media.picture;
+                clip.media.audio = primarySource->media.audio;
+                clip.media.original = primarySource->media.original;
+                clip.pictureLoadState = primarySource->pictureLoadState;
+                clip.audioLoadState = primarySource->audioLoadState;
+                clip.pictureLoadError = primarySource->pictureLoadError;
+                clip.audioLoadError = primarySource->audioLoadError;
+                clip.pictureRequestGeneration = primarySource->pictureRequestGeneration;
+                clip.audioRequestGeneration = primarySource->audioRequestGeneration;
+            }
+            const QString matteKey = matteKeyFor(clip);
+            if (!matteKey.isEmpty()) {
+                const auto* matteSource = resolvedMatte.value(matteKey, nullptr);
+                if (!matteSource && previous && matteKeyFor(*previous) == matteKey) {
+                    matteSource = previous;
+                }
+                if (!matteSource) {
+                    matteSource = currentMatte.value(matteKey, nullptr);
+                }
+                if (matteSource) {
+                    clip.generatedMattePath = matteSource->generatedMattePath;
+                    clip.media.matte = matteSource->media.matte;
+                    clip.matteLoadState = matteSource->matteLoadState;
+                    clip.matteLoadError = matteSource->matteLoadError;
+                    clip.matteRequestGeneration = matteSource->matteRequestGeneration;
+                }
             }
         }
         // The delta from the draft to the adopted document rebases undo, so a

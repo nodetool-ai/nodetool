@@ -485,11 +485,10 @@
     "R3": 8
   },
   "native/script/qml/ScriptDocumentEditor.qml": {
-    "K11": 1,
-    "R1": 4
+    "R1": 3
   },
   "native/script/src/ScriptLines.h": {
-    "R3": 3
+    "R3": 1
   },
   "native/storyboard/qml/LinkDocumentDialog.qml": {
     "K11": 1,
@@ -510,8 +509,8 @@
   },
   "native/storyboard/qml/ShotEditor.qml": {
     "K11": 1,
-    "R1": 19,
-    "R2": 5
+    "R1": 17,
+    "R2": 4
   },
   "native/storyboard/qml/ShotGraphicsEditor.qml": {
     "K11": 1,
@@ -528,8 +527,7 @@
   },
   "native/storyboard/qml/StoryboardBoard.qml": {
     "K11": 4,
-    "R1": 26,
-    "R2": 15
+    "R1": 23
   },
   "native/storyboard/qml/StoryboardDocumentEditor.qml": {
     "R1": 1
@@ -1275,9 +1273,6 @@
   "native/timeline/src/edit/clipeffects/ClipEffectsEdits.qml": {
     "R1": 5,
     "R2": 4
-  },
-  "native/timeline/src/edit/clipeffects/ClipEffectsUi.h": {
-    "R3": 1
   },
   "native/timeline/src/edit/clipeffects/EffectFields.qml": {
     "R1": 5,

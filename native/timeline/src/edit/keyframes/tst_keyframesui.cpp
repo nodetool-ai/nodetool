@@ -40,7 +40,7 @@ class KeyframeUiSetup : public QObject {
 
   public:
     Q_INVOKABLE void loadPerf3Takes(int count) {
-        if (m_beforePerf3.isEmpty()) { m_beforePerf3 = m_model.documentObject(); }  // json-boundary: test reads the JSON document
+        if (m_beforePerf3.isEmpty()) { m_beforePerf3 = m_model.documentJson(); }
         QJsonArray versions;
         for (int i = 0; i < count; ++i) {
             versions.append(QJsonObject{{"id", QString::number(i)}, {"assetId", QStringLiteral("asset-%1").arg(i)},
@@ -64,9 +64,9 @@ class KeyframeUiSetup : public QObject {
         }
         m_model.undoStack()->clear();
         if (!m_beforePerf3.isEmpty()) {
-            auto restored = nt::parseTimeline(m_beforePerf3);
+            auto restored = nt::parseTimelineJson(m_beforePerf3);
             if (!restored.timeline) { qFatal("Invalid saved test document"); }
-            m_beforePerf3 = {};
+            m_beforePerf3.clear();
             m_model.setTimeline(std::move(*restored.timeline));
             m_gestures.musicSelection()->clear();
         }
@@ -92,7 +92,7 @@ class KeyframeUiSetup : public QObject {
     Q_INVOKABLE QString documentJson() const { return QString::fromUtf8(m_model.documentJson()); }
 
   private:
-    QJsonObject m_beforePerf3;
+    QByteArray m_beforePerf3;
     QTemporaryDir m_preferences;
     TimelineModel m_model;
     PlaybackClock m_clock;

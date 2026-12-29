@@ -864,10 +864,11 @@ bool isLoopbackOrigin(std::string_view origin) {
 
 Result<std::string> parseTrpcDataJson(Result<Response> response) {
     if (!response) return response.error();
-    const Json parsed = Json::parse(response.value().body, nullptr, false);
-    const Json object = (!parsed.is_discarded() && parsed.is_object()) ? parsed : Json::object();
+    // Document clients use result.data as the source for subsequent edits.
+    // Keep the writer's key order when removing the tRPC envelope.
+    const auto object = nlohmann::ordered_json::parse(response.value().body, nullptr, false);
     if (object.contains("error")) {
-        const Json errObj = object["error"].is_object() ? object["error"] : Json::object();
+        const Json errObj = object["error"].is_object() ? Json(object["error"]) : Json::object();
         return mapTrpcError(errObj, response.value().status);
     }
     if (response.value().status != 200) {

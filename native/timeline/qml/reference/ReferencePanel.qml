@@ -39,22 +39,16 @@ Rectangle {
         }
     }
 
-    property string display: ClipEffectsUi.folds["reference.display"] === "scopes" ? "scopes" : "picture"
+    property string display: ClipEffectsUi.preferences.referenceDisplay
     readonly property var scopeKinds: [
         {id: "waveform", label: "Waveform"},
         {id: "parade", label: "Parade"},
         {id: "vectorscope", label: "Vectorscope"},
         {id: "histogram", label: "Histogram"}
     ]
-    property var shownScopes: {
-        const saved = ClipEffectsUi.folds["reference.scopes"]
-        return Array.isArray(saved) && saved.length ? saved : ["waveform", "vectorscope"]
-    }
+    readonly property list<string> shownScopes: ClipEffectsUi.preferences.referenceScopes
     function toggleScope(id) {
-        const next = scopeKinds.map(kind => kind.id).filter(item => item === id ? !shownScopes.includes(item) : shownScopes.includes(item))
-        if (next.length === 0) return
-        shownScopes = next
-        ClipEffectsUi.setFold("reference.scopes", next)
+        ClipEffectsUi.preferences.toggleReferenceScope(id)
     }
     function feedScopes() {
         if (controller && display === "scopes" && controller.hasImage) scopes.showFrame(controller.image, controller.imageTimeMs)
@@ -128,8 +122,7 @@ Rectangle {
             options: [{label: "Picture", value: "picture"}, {label: "Scopes", value: "scopes"}]
             value: root.display
             onValueCommitted: next => {
-                root.display = next
-                ClipEffectsUi.setFold("reference.display", next)
+                ClipEffectsUi.preferences.referenceDisplay = next
             }
         }
         Ui.Select {
@@ -153,7 +146,7 @@ Rectangle {
                 text: modelData.label
                 density: Ui.EditorButton.Compact
                 variant: Ui.EditorButton.Flat
-                active: root.shownScopes.includes(modelData.id)
+                active: root.shownScopes.length >= 0 && ClipEffectsUi.preferences.isReferenceScopeVisible(modelData.id)
                 Accessible.checkable: true
                 Accessible.checked: active
                 onClicked: root.toggleScope(modelData.id)

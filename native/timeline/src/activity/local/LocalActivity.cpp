@@ -1,3 +1,4 @@
+#include "server/GenerationTarget.h"
 #include "LocalActivity.h"
 #include "LocalActivityStore.h"
 #include "server/ServerSource.h"
@@ -33,8 +34,8 @@ QString LocalActivity::scopeInputs() const {
     const auto project = document.projectIdOr(document.extras.value(u"project_id").toString());
     const auto timeline = document.idOr();
     QString targetKey = QStringLiteral("file");
-    if (const auto target = nt::server::serverSaveTarget()) {
-        targetKey = target->server.toString() + QChar(0) + target->token + QChar(0) + target->expectedInstance;
+    if (const auto target = nt::server::generationTarget()) {
+        targetKey = nt::server::isLocalTarget(*target) ? target->backupDir : target->server.toString() + QChar(0) + target->token + QChar(0) + target->expectedInstance;
     }
     return targetKey + QChar(0) + project + QChar(0) + timeline;
 }

@@ -12,9 +12,10 @@ Ui.Surface {
     id: editor
     objectName: "shotEditor"
     variant: Ui.Surface.Canvas
-    required property var workspace
+    required property StoryWorkspace workspace
     required property var controller
     property var mediaBrowser: null
+    property QtObject entitySource: null
     property Component clipPlayer: null
     // A ShotWorkflow: renders, take choice, and the prompt preview.
     required property var renders
@@ -23,17 +24,29 @@ Ui.Surface {
     signal closeRequested()
     signal shotChangeRequested(string shotId)
     signal scriptRequested(string scriptId, string lineId)
+    signal createEntityRequested()
 
-    readonly property var board: workspace.resource || ({})
-    readonly property var document: board.document || ({})
+    readonly property var document: {
+        void workspace.resourceRevision
+        return workspace.activeResourceJson().document || ({})
+    }
     readonly property var shots: document.shots || []
     readonly property var shot: shots.find(row => row.id === shotId) || null
     readonly property var ordered: Draft.sceneOrder(shots).reduce((list, group) => list.concat(group.shots), [])
     readonly property int position: ordered.findIndex(row => row.id === shotId)
     readonly property var numbering: Draft.displayNumber(shotId, shots)
-    readonly property string scriptId: (document.screenplay || {}).script_id || ""
+    readonly property string scriptId: workspace.linkedScriptId
     readonly property bool linksLines: scriptId !== "" && !!shot && (shot.script_line_ids || []).length > 0
-    readonly property bool generating: !!shot && (Draft.isGenerating(shot) || editor.renders.busy)
+    readonly property bool generating: {
+        if (!shot) return false
+        if (Draft.isGenerating(shot)) return true
+        if (editor.renders && typeof editor.renders.isShotRendering === "function") {
+            void editor.renders.activeRenderCount
+            void editor.renders.queuedRenderCount
+            return editor.renders.isShotRendering(shot.id)
+        }
+        return !!editor.renders && !!editor.renders.busy
+    }
     readonly property bool stacked: width < Ui.Metrics.xl * 56
 
     property var draft: null
@@ -95,13 +108,35 @@ Ui.Surface {
     // Every render asks for its model first, opened on the model the shot used last.
     function openRender(kind) {
         renderDialog.active = true
-        const mode = previewShot && (previewShot.render_mode || "keyframe") === "keyframe" ? "image_to_video" : "video"
-        renderDialog.item.openFor(kind, kind === "image" ? "image" : mode, kind === "image" ? shot.still_model : shot.clip_model)
+        const currentShot = previewShot || shot
+        const mode = currentShot && (currentShot.render_mode || "keyframe") === "keyframe" ? "image_to_video" : "video"
+        const entities = []
+        for (let i = 0; i < boardEntities.length; ++i) {
+            const entry = boardEntities[i]
+            const detail = mediaBrowser ? mediaBrowser.details[entry.id] || {} : {}
+            entities.push({
+                id: entry.id,
+                name: entry.name,
+                kind: entry.kind,
+                referenceAssetId: detail.referenceAssetId || entry.id
+            })
+        }
+        renderDialog.item.batchShotCount = 1
+        renderDialog.item.openFor(kind, kind === "image" ? "image" : mode, kind === "image" ? shot.still_model : shot.clip_model, currentShot, entities)
     }
-    function startRender(kind, model) {
-        if (workspace.dirty || controller.busy) { queuedRender = {kind, model}; return }
+    function startRender(kind, model, options) {
+        if (workspace.dirty || controller.busy) { queuedRender = {kind: kind, model: model, options: options || ({})}; return }
         queuedRender = null
-        editor.renders.render(controller.result, shotId, kind, model)
+        if (options && Object.keys(options).length > 0) {
+            editor.renders.render(controller.result, shotId, kind, model, options)
+        } else {
+            editor.renders.render(controller.result, shotId, kind, model)
+        }
+    }
+    function cancelRender() {
+        if (!editor.renders) return
+        if (typeof editor.renders.cancelShotRender === "function") editor.renders.cancelShotRender(editor.shotId)
+        else editor.renders.cancel()
     }
     function nudge(direction) {
         if (shot && workspace.nudgeShot(shot.id, direction)) workspace.save()
@@ -114,11 +149,35 @@ Ui.Surface {
         if (shot && workspace.removeShotVersion(shot.id, kind, index)) workspace.save()
     }
     // The shot's cast changes at once. An entity the shot only inferred joins the explicit list.
+    // Selecting a project entity not yet on the board attaches it to the board too.
+    function ensureEntityOnBoard(id) {
+        if (!id) return
+        const boardIds = (workspace.boardEntityIds || []).map(entry => String(entry))
+        if (boardIds.includes(id)) return
+        const nextBoard = boardIds.concat([id])
+        if (typeof workspace.editStoryboard === "function") {
+            workspace.editStoryboard("setEntityIds", { entityIds: nextBoard })
+        } else {
+            workspace.patchDocument("entityIds", nextBoard)
+        }
+    }
     function toggleEntity(id) {
-        if (!shot) return
-        const base = shot.entity_ids || appliedEntities.map(entity => entity.id)
-        const ids = base.includes(id) ? base.filter(other => other !== id) : base.concat([id])
-        if (workspace.patchShot(shot.id, "entity_ids", ids)) workspace.save()
+        if (!shot || !id) return
+        const base = (shot.entity_ids || appliedEntities.map(entity => entity.id)).map(entry => String(entry))
+        const removing = base.includes(id)
+        if (!removing) ensureEntityOnBoard(id)
+        const ids = removing ? base.filter(other => other !== id) : base.concat([id])
+        if (workspace.patchShot(shot.id, "entity_ids", ids) && !workspace.serviceMode) workspace.save()
+    }
+    function attachEntity(id) {
+        if (!shot || !id || readOnly) return
+        ensureEntityOnBoard(id)
+        const base = (shot.entity_ids || appliedEntities.map(entity => entity.id)).map(entry => String(entry))
+        if (!base.includes(id)) {
+            if (workspace.patchShot(shot.id, "entity_ids", base.concat([id])) && !workspace.serviceMode) workspace.save()
+        } else if (!workspace.serviceMode && workspace.dirty) {
+            workspace.save()
+        }
     }
 
     function completeLeave(target) {
@@ -154,15 +213,80 @@ Ui.Surface {
         leave({scriptLine: ids.length > 0 ? ids[0] : ""})
     }
 
+    // All project entities (from entitySource + boardEntities fallback) for shot cast picker & @ mentions.
+    function availableEntitiesList() {
+        const list = []
+        const seen = {}
+        if (entitySource && entitySource.entities && typeof entitySource.entities.length === "number") {
+            const rows = entitySource.entities
+            const urls = entitySource.imageUrls || ({})
+            for (let i = 0; i < rows.length; ++i) {
+                const row = rows[i]
+                if (!row || !row.id) continue
+                const id = String(row.id)
+                const refId = String(row.referenceAssetId || id)
+                seen[id] = true
+                list.push({
+                    id: id,
+                    name: String(row.name || ""),
+                    kind: String(row.kind || ""),
+                    descriptor: String(row.descriptor || ""),
+                    referenceAssetId: refId,
+                    imageUrl: String(urls[refId] || (mediaBrowser && mediaBrowser.thumbnails ? mediaBrowser.thumbnails[refId] || "" : ""))
+                })
+            }
+        }
+        const ids = workspace.boardEntityIds || []
+        for (let j = 0; j < ids.length; ++j) {
+            const id = String(ids[j] || "")
+            if (id === "" || seen[id]) continue
+            if (mediaBrowser) mediaBrowser.requestThumbnail(id)
+            const detail = mediaBrowser && mediaBrowser.details ? mediaBrowser.details[id] || ({}) : ({})
+            seen[id] = true
+            list.push({
+                id: id,
+                name: String(detail.name || ""),
+                kind: String(detail.kind || ""),
+                descriptor: String(detail.descriptor || ""),
+                referenceAssetId: String(detail.referenceAssetId || id),
+                imageUrl: String(mediaBrowser && mediaBrowser.thumbnails ? mediaBrowser.thumbnails[id] || "" : "")
+            })
+        }
+        return list
+    }
+    readonly property string availableEntitiesJson: JSON.stringify(availableEntitiesList())
+    function entityById(list, key) {
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].id === key) return list[i]
+        }
+        return null
+    }
     // The board's entities with this shot's applied set: explicit ids, else the names the text uses.
-    readonly property var boardEntities: (document.entityIds || []).map(id => {
-        if (mediaBrowser) mediaBrowser.requestThumbnail(id)
-        const detail = mediaBrowser ? mediaBrowser.details[id] || {} : {}
-        return {id: id, name: detail.name || "", kind: detail.kind || ""}
-    })
+    readonly property var boardEntities: {
+        const pool = availableEntitiesList()
+        const ids = workspace.boardEntityIds || []
+        const out = []
+        for (let i = 0; i < ids.length; ++i) {
+            const key = String(ids[i])
+            const known = entityById(pool, key)
+            if (known) { out.push(known); continue }
+            if (mediaBrowser) mediaBrowser.requestThumbnail(key)
+            const detail = mediaBrowser ? mediaBrowser.details[key] || {} : {}
+            out.push({id: key, name: detail.name || "", kind: detail.kind || "", descriptor: detail.descriptor || "", imageUrl: ""})
+        }
+        return out
+    }
     readonly property var appliedEntities: {
         if (!shot) return []
-        if (shot.entity_ids) return boardEntities.filter(entity => shot.entity_ids.includes(entity.id))
+        if (shot.entity_ids) {
+            const pool = availableEntitiesList()
+            const out = []
+            for (let i = 0; i < shot.entity_ids.length; ++i) {
+                const key = String(shot.entity_ids[i])
+                out.push(entityById(pool, key) || entityById(boardEntities, key) || { id: key, name: "", kind: "", imageUrl: "" })
+            }
+            return out
+        }
         const text = [shot.action, shot.motion, shot.dialogue, shot.narration, shot.slug].filter(part => !!part).join("\n").toLowerCase()
         return boardEntities.filter(entity => entity.kind === "style" || entity.kind === "location"
             || (entity.name.trim() !== "" && text.includes(entity.name.trim().toLowerCase())))
@@ -186,7 +310,7 @@ Ui.Surface {
         function onChanged() {
             if (editor.queuedRender && !editor.controller.busy && !editor.workspace.dirty) {
                 const queued = editor.queuedRender
-                Qt.callLater(() => editor.startRender(queued.kind, queued.model))
+                Qt.callLater(() => editor.startRender(queued.kind, queued.model, queued.options))
             }
         }
     }
@@ -258,6 +382,13 @@ Ui.Surface {
                     text: "More actions"
                     accessibleName: "More shot actions"
                     onClicked: moreMenu.openAt(moreButton)
+                }
+                Ui.EditorButton {
+                    objectName: "shotEditorCancelRender"
+                    visible: editor.generating && !editor.readOnly
+                    iconName: "stop"
+                    text: "Cancel render"
+                    onClicked: editor.cancelRender()
                 }
                 Ui.EditorButton {
                     objectName: "shotEditorRegenerate"
@@ -410,7 +541,7 @@ Ui.Surface {
         objectName: "shotRenderDialogLoader"
         active: false
         source: "ShotRenderDialog.qml"
-        onLoaded: item.renderRequested.connect((kind, model) => editor.startRender(kind, model))
+        onLoaded: item.renderConfigured.connect((kind, model, options) => editor.startRender(kind, model, options))
     }
 
     Ui.Dialog {

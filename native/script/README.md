@@ -52,10 +52,10 @@ Defined in [`src/ScriptAuthoring.h`](src/ScriptAuthoring.h) and implemented in [
 
 | Type | Source | Role & Members |
 |---|---|---|
-| `ScriptLines` | [`src/ScriptLines.h`](src/ScriptLines.h), [`src/ScriptLines.cpp`](src/ScriptLines.cpp) | `QML_ELEMENT`, `QML_SINGLETON` `QObject` exposing `rows(script)`, `setLineText(script, lineId, text)`, and `addLine(script)` as `QVariantMap`/`QVariantList` wrappers over `nt::script`. |
-| `ScriptDocumentEditor` | [`qml/ScriptDocumentEditor.qml`](qml/ScriptDocumentEditor.qml) | `Ui.Surface` (`variant: Ui.Surface.Canvas`, `objectName: "scriptDocumentEditor"`) text-only script tab editor (voicing lives in `native/timeline`). Properties: `required property var controller`, `readonly property alias workspace` (internal `StoryWorkspace`, `objectName: "scriptDrafts"`), `readonly property var resource`, `readonly property var rows`. Renders title/save header (`scriptSave`), error/loading states, `ListView` (`scriptLines`) with `Ui.TextArea` per line, and compact `Add line` button (`scriptAddLine`). |
+| `ScriptLines` | [`src/ScriptLines.h`](src/ScriptLines.h), [`src/ScriptLines.cpp`](src/ScriptLines.cpp) | The QML singleton reads rows from a `StoryWorkspace`. It applies line text changes and additions in C++ so the full document stays out of JavaScript. |
+| `ScriptDocumentEditor` | [`qml/ScriptDocumentEditor.qml`](qml/ScriptDocumentEditor.qml) | The text editor uses a supplied `StoryWorkspace` or creates one for the host controller. It projects the current script into `rows` and keeps focused-line edits separate until commit. Voicing lives in `native/timeline`. |
 
-**Expected `controller` contract** (defined by [`StoryWorkspace.h`](../storyboard/src/StoryWorkspace.h)): properties `result`, `busy`, and `error`; signal `changed()`; invokable `saveScript(QJsonObject)` (plus optional `draftScope()` and `linkedResources()`).
+The host controller exposes `result`, `busy`, `error` and the `changed()` signal. It provides the loaded document’s UTF-8 JSON through `documentBytes()` and accepts the resource and edited document bytes through `saveScript(QJsonObject, QByteArray)`. See [StoryWorkspace.h](../storyboard/src/StoryWorkspace.h) for the optional draft scope and linked resources.
 
 ## Ownership, Threading & Policy Checks
 

@@ -49,8 +49,16 @@ interface CliResult {
 }
 
 function runStaticCppCli(commands: readonly CliCommand[]): CliResult[] {
+  // jsNumber takes a double. JSON.stringify writes 1e20 as a 21-digit integer,
+  // which the strict document parser correctly rejects as larger than uint64.
+  const { rawJSON } = JSON as JSON & { rawJSON(text: string): unknown };
+  const input = commands.map((command) =>
+    command.action === "jsNumber" && command.value !== undefined
+      ? { ...command, value: rawJSON(command.value.toExponential()) }
+      : command
+  );
   const stdout = execFileSync(SMOKE_CLI_PATH, [], {
-    input: JSON.stringify(commands),
+    input: JSON.stringify(input),
     encoding: "utf8",
   });
   return JSON.parse(stdout) as CliResult[];

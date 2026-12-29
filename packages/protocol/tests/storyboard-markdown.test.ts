@@ -209,6 +209,50 @@ describe("parseStoryboardMarkdown", () => {
     expect(result.document.shots).toEqual([]);
     expect(storyboardDocument.safeParse(result.document).success).toBe(true);
   });
+
+  it("preserves legacy camera string as movement when Markdown adds a camera subfield", () => {
+    const base = {
+      brief: "",
+      style: "",
+      aspectRatio: "16:9",
+      setupStage: "done",
+      directorModel: null,
+      imageModel: null,
+      videoModel: null,
+      screenplay: null,
+      shots: [
+        { type: "shot", id: "s1", index: 0, action: "Lake.", status: "planned", camera: "  Slow push toward the window  " },
+        { type: "shot", id: "s2", index: 1, action: "Dock.", status: "planned", camera: "Slow push toward the window" },
+        { type: "shot", id: "s3", index: 2, action: "Pier.", status: "planned", camera: "   " },
+      ]
+    };
+
+    // Unrelated edit preserves legacy camera string verbatim.
+    const unrelatedMd = storyboardToMarkdown(base).replace("Lake.", "Lake at dusk.");
+    const unrelated = parseStoryboardMarkdown(unrelatedMd, { base });
+    expect(unrelated.document.shots[0].camera).toBe("  Slow push toward the window  ");
+
+    // Adding lens seeds movement from the trimmed legacy string.
+    const addLens = parseStoryboardMarkdown(
+      "### {#s1}\nLake.\n\n- **Lens:** 50mm\n\n" +
+      "### {#s2}\nDock.\n\n- **Lens:** 35mm\n- **Camera movement:** Static\n\n" +
+      "### {#s3}\nPier.\n\n- **Lens:** 85mm\n",
+      { base }
+    );
+    expect(addLens.document.shots[0].camera).toEqual({
+      movement: "Slow push toward the window",
+      lens: "50mm"
+    });
+    // Explicit Camera movement overrides the legacy string.
+    expect(addLens.document.shots[1].camera).toEqual({
+      lens: "35mm",
+      movement: "Static"
+    });
+    // Whitespace-only legacy string does not seed an empty movement.
+    expect(addLens.document.shots[2].camera).toEqual({
+      lens: "85mm"
+    });
+  });
 });
 
 describe("long lines", () => {

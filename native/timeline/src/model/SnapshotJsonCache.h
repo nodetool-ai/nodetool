@@ -1,11 +1,11 @@
 #pragma once
 
 #include "model/generated/TimelineSchema.h"
+#include "qt-json/DocumentJson.h"
 
 #include <QByteArray>
 #include <QHash>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QStringView>
@@ -17,8 +17,8 @@
 // save). It encodes a typed root and reuses the bytes of each clip and track
 // box and of the marker list that the last encoded root shares. It keeps that
 // root, so each cached address refers to a live node and no new node can have
-// the address of a cached one. The output equals
-// `QJsonDocument(fields).toJson(Compact)` of the selected `root->toJson()` keys.
+// the address of a cached one. Each value uses the exact document codec.
+// Encoding failure returns empty bytes and releases partially updated caches.
 // Thread affinity: one thread at a time. The owner moves it to a worker and
 // back through a future (CloudTimelineSaver, LocalDocumentSaver).
 class SnapshotJsonCache {
@@ -46,20 +46,26 @@ public:
             if (keep && !keep(key)) { continue; }
             if (!first) { result += ','; }
             first = false;
-            result += valueBytes(key);
+            result += nt::qtjson::exactJson(key);
             result += ':';
+            QByteArray bytes;
             if (key == u"clips" && doc.has(Field::Clips)) {
-                result += rows(doc.clips, m_clips);
+                bytes = rows(doc.clips, m_clips);
                 clipsEncoded = true;
             } else if (key == u"tracks" && doc.has(Field::Tracks)) {
-                result += rows(doc.tracks, m_tracks);
+                bytes = rows(doc.tracks, m_tracks);
                 tracksEncoded = true;
             } else if (key == u"markers" && doc.has(Field::Markers)) {
-                result += markers(doc);
+                bytes = markers(doc);
                 markersEncoded = true;
             } else {
-                result += valueBytes(it.value());
+                bytes = nt::qtjson::exactJson(it.value());
             }
+            if (bytes.isEmpty()) {
+                clear();
+                return {};
+            }
+            result += bytes;
         }
         result += '}';
         // A collection that this root did not encode (omitted or filtered)
@@ -90,11 +96,6 @@ public:
 private:
     using Field = nt::schema::Document::Field;
 
-    static QByteArray valueBytes(const QJsonValue& value) {
-        auto bytes = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
-        return bytes.mid(1, bytes.size() - 2);
-    }
-
     template <typename T>
     QByteArray rows(const nt::schema::Rows<T>& list, QHash<const void*, QByteArray>& cache) {
         QHash<const void*, QByteArray> retained;
@@ -110,7 +111,8 @@ private:
             if (found != cache.cend()) {
                 bytes = *found;
             } else {
-                bytes = valueBytes(box.get().toJson());
+                bytes = nt::qtjson::exactJson(box.get().toJson());
+                if (bytes.isEmpty()) { return {}; }
                 ++m_encodedEntities;
             }
             array += bytes;
@@ -128,7 +130,7 @@ private:
         }
         QJsonArray array;
         for (const auto& marker : doc.markers) { array.append(marker.toJson()); }
-        m_markers = valueBytes(array);
+        m_markers = nt::qtjson::exactJson(array);
         m_encodedEntities += static_cast<quint64>(doc.markers.size());
         return m_markers;
     }

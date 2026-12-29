@@ -40,9 +40,13 @@ Column {
     readonly property bool remembersFold: group.kind === "fixed" || group.kind === "section" || group.kind === "camera"
     readonly property string foldKey: "effectControls." + group.id
     property bool localOpen: true
-    readonly property bool open: remembersFold ? ClipEffectsUi.folds[foldKey] ?? group.startsOpen !== false : localOpen
+    readonly property bool open: {
+        if (!remembersFold) return localOpen
+        void ClipEffectsUi.preferences.foldRevision
+        return ClipEffectsUi.preferences.folded(foldKey, group.startsOpen !== false)
+    }
     function setOpen(next) {
-        if (remembersFold) ClipEffectsUi.setFold(foldKey, next)
+        if (remembersFold) ClipEffectsUi.preferences.setFolded(foldKey, next)
         else localOpen = next
     }
     // A group that starts closed builds its rows when first opened, and a fold keeps them after that,

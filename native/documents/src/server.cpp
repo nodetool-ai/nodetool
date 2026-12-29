@@ -4,7 +4,7 @@
 #include <nodetool/net/egress.h>
 #include <nodetool/session/identity.h>
 
-#include <nlohmann/json.hpp>
+#include "common/save_json.h"
 
 #include <algorithm>
 #include <cctype>
@@ -21,7 +21,8 @@
 namespace nodetool::documents::server {
 namespace {
 
-using Json = nlohmann::json;
+namespace savejson = nodetool::document_cores::savejson;
+using Json = savejson::Ordered;
 
 // A handler that a rejected post and a throwing job can both reach runs once.
 template<class Arg> void fire(const std::shared_ptr<std::function<void(Arg)>>& handler, Arg value) {
@@ -117,14 +118,14 @@ LiveMutationOutcome parseMutationOutcome(const Json& obj) {
     }
     out.updatedAt = jsonString(obj, "updatedAt");
     if (const auto it = obj.find("delta"); it != obj.end() && !it->is_null()) {
-        out.deltaJson = it->is_string() ? it->get<std::string>() : it->dump();
+        out.deltaJson = it->is_string() ? it->get<std::string>() : savejson::stringifyExact(*it);
     }
     out.deltaOmitted = jsonBool(obj, "deltaOmitted", false);
     if (const auto it = obj.find("history"); it != obj.end()) {
         out.history = parseHistorySummary(*it);
     }
     if (const auto it = obj.find("idMap"); it != obj.end() && it->is_object()) {
-        out.idMapJson = it->dump();
+        out.idMapJson = savejson::stringifyExact(*it);
     }
     out.replayed = jsonBool(obj, "replayed", false);
     return out;
@@ -178,11 +179,14 @@ Error liveRestError(const Json& obj, int status) {
 Result<Json> liveRestReply(Result<Response> response) {
     if (!response) return response.error();
     const int status = response.value().status;
-    const Json parsed = Json::parse(response.value().body, nullptr, false);
+    Json parsed;
+    std::string error;
+    const bool valid = savejson::parseStrict(response.value().body, parsed, error, savejson::kMaxJsonDepth + 2)
+                       && parsed.is_object();
     if (status < 200 || status >= 300) {
-        return liveRestError(parsed.is_object() ? parsed : Json::object(), status);
+        return liveRestError(valid ? parsed : Json::object(), status);
     }
-    if (parsed.is_discarded() || !parsed.is_object()) {
+    if (!valid) {
         return Error{Errc::Corrupt, "live documents REST reply is not a JSON object", {}};
     }
     return parsed;
@@ -276,8 +280,12 @@ Error documentError(const Json& error, int status) {
 
 Result<Json> documentReply(Result<Response> response) {
     if (!response) return response.error();
-    const Json parsed = Json::parse(response.value().body, nullptr, false);
-    const Json object = (!parsed.is_discarded() && parsed.is_object()) ? parsed : Json::object();
+    Json object;
+    std::string error;
+    if (!savejson::parseStrict(response.value().body, object, error, savejson::kMaxJsonDepth + 2)) {
+        if (response.value().status != 200) { return documentError(Json::object(), response.value().status); }
+        return Error{Errc::Corrupt, "Invalid tRPC document response", {}};
+    }
     if (object.contains("error")) {
         const Json errObj = object["error"].is_object() ? object["error"] : Json::object();
         return documentError(errObj, response.value().status);
@@ -334,7 +342,7 @@ Revision revisionOf(const Json& row) {
 }
 
 Bytes jsonBytes(const Json& value) {
-    auto encoded = std::make_shared<const std::string>(value.dump());
+    auto encoded = std::make_shared<const std::string>(savejson::stringifyExact(value));
     const auto view = std::as_bytes(std::span(encoded->data(), encoded->size()));
     return Bytes::adopt(std::move(encoded), view);
 }
@@ -518,7 +526,7 @@ struct State : std::enable_shared_from_this<State> {
                      Priority::Interactive,
                      false,
                      true,
-                     input.dump(),
+                     savejson::stringifyExact(input),
                      {}};
         request(
             std::move(post),
@@ -574,8 +582,9 @@ public:
             [state, completion, kind, input = std::move(input)] {
                 const auto view = input.view();
                 const auto text = std::string_view(reinterpret_cast<const char*>(view.data()), view.size());
-                const Json body = Json::parse(text, nullptr, false);
-                if (body.is_discarded() || !body.is_object()) {
+                Json body;
+                std::string error;
+                if (!savejson::parseStrict(text, body, error) || !body.is_object()) {
                     completion.complete(Error{Errc::Invalid, "document input is not a JSON object", {}});
                     return;
                 }
@@ -648,7 +657,7 @@ public:
     static void getVersion(const std::shared_ptr<State>& state, const std::string& procedure, Json body, bool write,
                            VersionCall call, std::pair<std::string, Json> wanted, Completion<Bytes> completion,
                            bool whole) {
-        auto inner = state->session->callTrpc(procedure, body.dump(), write, Priority::Interactive,
+        auto inner = state->session->callTrpc(procedure, savejson::stringifyExact(body), write, Priority::Interactive,
                                               completion.stopToken());
         (void)std::move(inner).forward([state, procedure, body, write, completion, call, wanted = std::move(wanted),
                                         whole](Result<std::string> reply) mutable {
@@ -764,7 +773,7 @@ public:
                 out.id = jsonString(obj, "id");
                 out.projectId = jsonString(obj, "projectId");
                 if (const auto it = obj.find("document"); it != obj.end()) {
-                    out.documentJson = it->is_string() ? it->get<std::string>() : it->dump();
+                    out.documentJson = it->is_string() ? it->get<std::string>() : savejson::stringifyExact(*it);
                 }
                 out.revision = jsonInt64(obj, "revision", 0);
                 out.updatedAt = jsonString(obj, "updatedAt");
@@ -822,7 +831,7 @@ public:
                         entry.mutationId = jsonString(item, "mutationId");
                         entry.actorInstance = jsonString(item, "actorInstance");
                         if (const auto dIt = item.find("delta"); dIt != item.end() && !dIt->is_null()) {
-                            entry.deltaJson = dIt->is_string() ? dIt->get<std::string>() : dIt->dump();
+                            entry.deltaJson = dIt->is_string() ? dIt->get<std::string>() : savejson::stringifyExact(*dIt);
                         }
                         entry.deltaOmitted = jsonBool(item, "deltaOmitted", false);
                         out.deltas.push_back(std::move(entry));
@@ -985,7 +994,7 @@ public:
                      Priority::Interactive,
                      false,
                      true,
-                     body.dump(),
+                     savejson::stringifyExact(body),
                      {}};
         m_state->request(
             std::move(post),
@@ -1035,7 +1044,7 @@ public:
                      Priority::Interactive,
                      false,
                      true,
-                     body.dump(),
+                     savejson::stringifyExact(body),
                      {}};
         m_state->request(
             std::move(post),
@@ -1085,8 +1094,9 @@ public:
         Completion<std::string> completion;
         auto op = completion.operation();
         m_state->track(completion);
-        const Json input = Json::parse(inputJson, nullptr, false);
-        if (input.is_discarded() || !input.is_object()) {
+        Json input;
+        std::string error;
+        if (!savejson::parseStrict(inputJson, input, error) || !input.is_object()) {
             completion.complete(Error{Errc::Invalid, "tRPC input is not a JSON object", {}});
             return op;
         }
@@ -1095,12 +1105,12 @@ public:
                 completion.complete(data.error());
                 return;
             }
-            completion.complete(data.value().dump());
+            completion.complete(savejson::stringifyExact(data.value()));
         };
         if (mutation) {
             m_state->mutate(procedure, input, completion.stopToken(), std::move(deliver));
         } else {
-            const auto url = session::trpcQueryUrl(m_state->baseUrl, procedure, input.dump());
+            const auto url = session::trpcQueryUrl(m_state->baseUrl, procedure, savejson::stringifyExact(input));
             m_state->request(
                 Request{url, {}, Priority::Interactive, false, false, {}, {}},
                 [deliver = std::move(deliver)](Result<Response> response) {
@@ -1128,7 +1138,7 @@ private:
                      Priority::Interactive,
                      false,
                      true,
-                     body.dump(),
+                     savejson::stringifyExact(body),
                      {}};
         m_state->request(
             std::move(post),
@@ -1244,8 +1254,9 @@ private:
             [state, completion, request = std::move(request)] {
                 const auto view = request.body.view();
                 const auto text = std::string_view(reinterpret_cast<const char*>(view.data()), view.size());
-                const Json body = Json::parse(text, nullptr, false);
-                if (body.is_discarded() || !body.is_object()) {
+                Json body;
+                std::string error;
+                if (!savejson::parseStrict(text, body, error) || !body.is_object()) {
                     completion.complete(Error{Errc::Invalid, "save input is not a JSON object", {}});
                     return;
                 }
@@ -1257,7 +1268,7 @@ private:
                     return;
                 }
                 // workflows.autosave takes a strict input: the graph, name and access only.
-                Json input = versioned ? Json::object() : body;
+                Json input;
                 if (versioned) {
                     for (const char* key : {"graph", "name", "access"}) {
                         if (body.contains(key)) input[key] = body[key];
@@ -1265,6 +1276,8 @@ private:
                     input["save_type"] = options.saveType;
                     if (options.force) input["force"] = true;
                     if (!options.description.empty()) input["description"] = options.description;
+                } else {
+                    input = std::move(body);
                 }
                 input["id"] = request.id;
                 input[workflow ? "expected_updated_at" : "baseUpdatedAt"] = request.base.updatedAt;

@@ -130,6 +130,7 @@ void EditorWindow::initializePanels() {
   connect(&projectFolder_, &node_editor::ProjectFolder::changed, this, [this] {
     library_.setProject(projectFolder_.projectId());
     library_.setProjectWorkspace(projectFolder_.workspaceId());
+    entities_.setProjectId(projectFolder_.projectId());
     // Reveal needs the folder on this machine, as ProjectFolder::revealable says.
     projectFiles_.setProject(projectFolder_.projectId());
     projectFiles_.setProjectName(projectFolder_.projectName());

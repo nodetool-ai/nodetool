@@ -84,6 +84,7 @@ endif()
 
 # Qt-free C++20 storyboard document core.
 add_library(nodetool_storyboard_core STATIC
+    storyboard/storyboard_normalize.cpp
     storyboard/storyboard_core.cpp
     storyboard/storyboard_c_abi.cpp)
 target_include_directories(nodetool_storyboard_core
@@ -153,6 +154,23 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         target_compile_options(tst_storyboard_core PRIVATE -Wall -Wextra -Werror)
     endif()
     add_test(NAME storyboard_core COMMAND tst_storyboard_core)
+
+    add_subdirectory(../protocol protocol EXCLUDE_FROM_ALL)
+    add_executable(tst_storyboard_parity tests/tst_storyboard_parity.cpp)
+    target_link_libraries(tst_storyboard_parity PRIVATE nodetool_storyboard_core nodetool_protocol_storyboards)
+    if(NOT MSVC)
+        target_compile_options(tst_storyboard_parity PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME storyboard_parity COMMAND tst_storyboard_parity "${CMAKE_CURRENT_SOURCE_DIR}/tests/storyboard-parity.json")
+
+    add_executable(tst_storyboard_normalize tests/tst_storyboard_normalize.cpp)
+    target_link_libraries(tst_storyboard_normalize PRIVATE nodetool_storyboard_core)
+    target_compile_definitions(tst_storyboard_normalize PRIVATE
+        NT_STORYBOARD_LEGACY_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/storyboard-legacy")
+    if(NOT MSVC)
+        target_compile_options(tst_storyboard_normalize PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME storyboard_normalize COMMAND tst_storyboard_normalize)
 
     add_executable(tst_timeline_core tests/tst_timeline_core.cpp)
     target_link_libraries(tst_timeline_core PRIVATE nodetool_timeline_core)

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -556,6 +556,62 @@ describe("Storyboard core three-target equivalence (static C++20 vs N-API vs WAS
     } finally {
       h.dispose();
       expect(h.isDisposed()).toBe(true);
+    }
+  });
+
+  it("matches native/document-cores/tests/storyboard-parity.json identically across WASM, N-API, and CLI", async () => {
+    const corpusPath = resolve(REPO_ROOT, "native/document-cores/tests/storyboard-parity.json");
+    const corpus = JSON.parse(readFileSync(corpusPath, "utf8")) as {
+      base: Record<string, unknown> & { shots: Record<string, unknown>[] };
+      cases: Array<{
+        valid: boolean;
+        document?: Record<string, unknown>;
+        shot?: Record<string, unknown>;
+      }>;
+    };
+    expect(corpus.cases.length).toBeGreaterThan(0);
+
+    const wasmCore = await loadStoryboardWasmCore();
+    const napiCore = RUN_NAPI_CHECKS
+      ? await loadStoryboardCore({ napiPath: NAPI_ADDON_PATH })
+      : null;
+
+    const initAccepted = (core: StoryboardCoreModule, docJson: string): boolean => {
+      try {
+        const handle = core.createStoryboardHandle(docJson);
+        handle.dispose();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const docJsons = corpus.cases.map((testCase) => {
+      const doc = structuredClone(corpus.base);
+      if (testCase.document) {
+        Object.assign(doc, testCase.document);
+      }
+      if (testCase.shot) {
+        Object.assign(doc.shots[0]!, testCase.shot);
+      }
+      return JSON.stringify(doc);
+    });
+
+    const cliResults = RUN_NATIVE_TARGETS
+      ? runStaticStoryboardCli(docJsons.map((initialJson) => ({ action: "init", initialJson })))
+      : null;
+
+    for (let i = 0; i < corpus.cases.length; i++) {
+      const testCase = corpus.cases[i]!;
+      const docJson = docJsons[i]!;
+      const label = `case #${i}: ${JSON.stringify(testCase)}`;
+      expect(initAccepted(wasmCore, docJson), `WASM ${label}`).toBe(testCase.valid);
+      if (napiCore !== null) {
+        expect(initAccepted(napiCore, docJson), `N-API ${label}`).toBe(testCase.valid);
+      }
+      if (cliResults !== null) {
+        expect(cliResults[i]?.status === NT_DOC_STATUS.OK, `CLI ${label}`).toBe(testCase.valid);
+      }
     }
   });
 });

@@ -1,4 +1,5 @@
 #include "StoryDrafts.h"
+#include "qt-json/OrderedJson.h"
 #include "script/script_core.h"
 #include "storyboard/storyboard_core.h"
 
@@ -23,102 +24,6 @@ using nodetool::document_cores::storyboard::StoryboardDocumentCore;
 
 DraftResult invalid(const QString& message) { return {{}, message}; }
 
-Ordered toOrdered(const QJsonValue& value) {
-    switch (value.type()) {
-    case QJsonValue::Null:
-    case QJsonValue::Undefined:
-        return nullptr;
-    case QJsonValue::Bool:
-        return value.toBool();
-    case QJsonValue::Double: {
-        // Qt preserves exact signed 64-bit integers inside QJsonValue::Double; read
-        // via QVariant/toInteger before falling back to IEEE-754 double (CPP-172).
-        const QVariant var = value.toVariant();
-        if (var.metaType().id() == QMetaType::LongLong || var.metaType().id() == QMetaType::Int) {
-            return static_cast<std::int64_t>(value.toInteger());
-        }
-        if (var.metaType().id() == QMetaType::ULongLong || var.metaType().id() == QMetaType::UInt) {
-            const qulonglong u = var.toULongLong();
-            if (u <= static_cast<qulonglong>(std::numeric_limits<std::int64_t>::max())) {
-                return static_cast<std::int64_t>(u);
-            }
-            return static_cast<std::uint64_t>(u);
-        }
-        const double d = value.toDouble();
-        if (!std::isfinite(d)) {
-            return nullptr;
-        }
-        if (std::trunc(d) == d &&
-            d >= -9007199254740991.0 && d <= 9007199254740991.0) {
-            return static_cast<std::int64_t>(d);
-        }
-        return d;
-    }
-    case QJsonValue::String:
-        return value.toString().toStdString();
-    case QJsonValue::Array: {
-        Ordered arr = Ordered::array();
-        const auto source = value.toArray();
-        for (const auto& entry : source) {
-            arr.push_back(toOrdered(entry));
-        }
-        return arr;
-    }
-    case QJsonValue::Object: {
-        Ordered obj = Ordered::object();
-        const auto source = value.toObject();
-        for (auto it = source.constBegin(); it != source.constEnd(); ++it) {
-            if (it.value().isUndefined()) {
-                continue;
-            }
-            obj[it.key().toStdString()] = toOrdered(it.value());
-        }
-        return obj;
-    }
-    }
-    return nullptr;
-}
-
-QJsonValue fromOrdered(const Ordered& value) {
-    if (value.is_null()) {
-        return QJsonValue::Null;
-    }
-    if (value.is_boolean()) {
-        return QJsonValue(value.get<bool>());
-    }
-    if (value.is_number_integer()) {
-        return QJsonValue(static_cast<qint64>(value.get<std::int64_t>()));
-    }
-    if (value.is_number_unsigned()) {
-        const auto u = value.get<std::uint64_t>();
-        if (u <= static_cast<std::uint64_t>(std::numeric_limits<qint64>::max())) {
-            return QJsonValue(static_cast<qint64>(u));
-        }
-        return QJsonValue(static_cast<double>(u));
-    }
-    if (value.is_number_float()) {
-        return QJsonValue(value.get<double>());
-    }
-    if (value.is_string()) {
-        return QJsonValue(QString::fromStdString(value.get<std::string>()));
-    }
-    if (value.is_array()) {
-        QJsonArray arr;
-        for (const auto& entry : value) {
-            arr.append(fromOrdered(entry));
-        }
-        return arr;
-    }
-    if (value.is_object()) {
-        QJsonObject obj;
-        for (const auto& [k, v] : value.items()) {
-            obj.insert(QString::fromStdString(k), fromOrdered(v));
-        }
-        return obj;
-    }
-    return QJsonValue::Null;
-}
-
 std::string dumpExactJson(const Ordered& value) {
     // Preserve exact 64-bit integers across the Qt <-> document-core boundary
     // (savejson::stringify rounds integers beyond 2^53 - 1 to IEEE-754 double).
@@ -130,8 +35,12 @@ std::string freshSeed() {
 }
 
 DraftResult runStoryboardOp(const QJsonObject& board, const Ordered& op, const QString& fallbackError) {
+    auto boardOrd = nt::qtjson::toOrdered(board);
+    if (!boardOrd) {
+        return invalid(boardOrd.error);
+    }
     StoryboardDocumentCore core;
-    const auto initRes = core.init(dumpExactJson(toOrdered(board)));
+    const auto initRes = core.init(dumpExactJson(boardOrd.value));
     if (!initRes.ok) {
         return invalid(fallbackError);
     }
@@ -139,7 +48,11 @@ DraftResult runStoryboardOp(const QJsonObject& board, const Ordered& op, const Q
     if (!res.ok) {
         return invalid(res.errorMessage.empty() ? fallbackError : QString::fromStdString(res.errorMessage));
     }
-    return {fromOrdered(res.document).toObject(), {}};
+    auto outJson = nt::qtjson::toQJson(res.document);
+    if (!outJson || !outJson.value.isObject()) {
+        return invalid(!outJson ? outJson.error : fallbackError);
+    }
+    return {outJson.value.toObject(), {}};
 }
 
 bool identifier(const QJsonValue& value) {
@@ -158,11 +71,15 @@ DraftResult patchShot(const QJsonObject& board, const QString& shotId, const QSt
     if (!board.value("document").toObject().value("shots").isArray()) {
         return invalid("Open a storyboard before editing a shot.");
     }
+    auto orderedValue = nt::qtjson::toOrdered(value);
+    if (!orderedValue) {
+        return invalid(orderedValue.error);
+    }
     Ordered op = Ordered::object();
     op["op"] = "patchShotField";
     op["shotId"] = shotId.toStdString();
     op["field"] = field.toStdString();
-    op["value"] = toOrdered(value);
+    op["value"] = std::move(orderedValue.value);
     return runStoryboardOp(board, op, "Unsupported shot field or invalid value. Reference ids must be full ids.");
 }
 
@@ -174,19 +91,27 @@ DraftResult patchSpeaker(const QJsonObject& script, const QString& speakerId, co
     if (field != "name" && field != "entityId" && field != "voice") {
         return invalid("Unsupported speaker field or invalid value. Entity ids must be full ids.");
     }
+    auto orderedValue = nt::qtjson::toOrdered(value);
+    if (!orderedValue) {
+        return invalid(orderedValue.error);
+    }
     QJsonObject normalized = script;
     if (!document.value("sections").isArray()) {
         auto docCopy = document;
         docCopy.insert("sections", QJsonArray{});
         normalized.insert("document", docCopy);
     }
+    auto normalizedOrd = nt::qtjson::toOrdered(normalized);
+    if (!normalizedOrd) {
+        return invalid(normalizedOrd.error);
+    }
     ScriptDocumentCore core;
-    const auto initRes = core.init(dumpExactJson(toOrdered(normalized)));
+    const auto initRes = core.init(dumpExactJson(normalizedOrd.value));
     if (!initRes.ok) {
         return invalid("Open a script before editing its cast.");
     }
     Ordered patch = Ordered::object();
-    patch[field.toStdString()] = toOrdered(value);
+    patch[field.toStdString()] = std::move(orderedValue.value);
     Ordered op = Ordered::object();
     op["op"] = "updateScriptSpeaker";
     op["speakerId"] = speakerId.toStdString();
@@ -197,7 +122,11 @@ DraftResult patchSpeaker(const QJsonObject& script, const QString& speakerId, co
                            ? QStringLiteral("Unsupported speaker field or invalid value. Entity ids must be full ids.")
                            : QString::fromStdString(res.errorMessage));
     }
-    auto out = fromOrdered(res.document).toObject();
+    auto outJson = nt::qtjson::toQJson(res.document);
+    if (!outJson || !outJson.value.isObject()) {
+        return invalid(!outJson ? outJson.error : QStringLiteral("Unsupported speaker field or invalid value."));
+    }
+    auto out = outJson.value.toObject();
     if (!document.value("sections").isArray()) {
         auto outDoc = out.value("document").toObject();
         outDoc.remove("sections");
@@ -233,9 +162,13 @@ DraftResult patchDocument(const QJsonObject& resource, const QString& field, con
     if (!resource.value("document").toObject().value("shots").isArray() || field != "entityIds") {
         return invalid("Unsupported document field or invalid value. Entity ids must be full ids.");
     }
+    auto orderedValue = nt::qtjson::toOrdered(value);
+    if (!orderedValue) {
+        return invalid(orderedValue.error);
+    }
     Ordered op = Ordered::object();
     op["op"] = "setEntityIds";
-    op["entityIds"] = toOrdered(value);
+    op["entityIds"] = std::move(orderedValue.value);
     return runStoryboardOp(resource, op, "Unsupported document field or invalid value. Entity ids must be full ids.");
 }
 
@@ -257,10 +190,14 @@ DraftResult applyShotDraft(const QJsonObject& board, const QString& shotId, cons
             return invalid("Unsupported shot field or invalid value: " + key);
         }
     }
+    auto orderedPatch = nt::qtjson::toOrdered(patch);
+    if (!orderedPatch) {
+        return invalid(orderedPatch.error);
+    }
     Ordered op = Ordered::object();
     op["op"] = "applyShotDraft";
     op["shotId"] = shotId.toStdString();
-    op["patch"] = toOrdered(patch);
+    op["patch"] = std::move(orderedPatch.value);
     return runStoryboardOp(board, op, "The shot is no longer on this storyboard.");
 }
 
@@ -357,9 +294,13 @@ DraftResult patchBoard(const QJsonObject& board, const QString& field, const QJs
     if (!valid) {
         return invalid("Unsupported board field or invalid value: " + field);
     }
+    auto orderedValue = nt::qtjson::toOrdered(value);
+    if (!orderedValue) {
+        return invalid(orderedValue.error);
+    }
     Ordered op = Ordered::object();
     op["op"] = "setBoardMeta";
-    op[field.toStdString()] = toOrdered(value);
+    op[field.toStdString()] = std::move(orderedValue.value);
     return runStoryboardOp(board, op, "Unsupported board field or invalid value: " + field);
 }
 

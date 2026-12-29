@@ -87,6 +87,7 @@ Timeline oneClip(const std::string& mediaPath) {
     c.trackId = "t";
     c.durationMs = 10000;
     c.mediaPath = mediaPath;
+    c.pictureLoadState = MediaLoadState::Ready;
     tl.clips.push_back(c);
     return tl;
 }
@@ -501,12 +502,14 @@ private slots:
         a.startMs = 0;
         a.durationMs = 3000;
         a.mediaPath = media("numbered-a-1080p30.mp4");
+        a.pictureLoadState = MediaLoadState::Ready;
         Clip b;
         b.id = "b";
         b.trackId = "t";
         b.startMs = 3000;
         b.durationMs = 3000;
         b.mediaPath = media("numbered-b-1080p30.mp4");
+        b.pictureLoadState = MediaLoadState::Ready;
         tl.clips.push_back(a);
         tl.clips.push_back(b);
 
@@ -547,6 +550,7 @@ private slots:
         a.durationMs = 2000;
         a.inPointMs = 0;
         a.mediaPath = media("numbered-a-1080p30.mp4");
+        a.pictureLoadState = MediaLoadState::Ready;
         Clip a2;
         a2.id = "cut-a2";
         a2.trackId = "t";
@@ -554,6 +558,7 @@ private slots:
         a2.durationMs = 2000;
         a2.inPointMs = 15000;
         a2.mediaPath = media("numbered-a-1080p30.mp4");
+        a2.pictureLoadState = MediaLoadState::Ready;
         tl.clips.push_back(a);
         tl.clips.push_back(a2);
 
@@ -627,6 +632,7 @@ private slots:
         v1.startMs = 0;
         v1.durationMs = 15000;
         v1.mediaPath = media("numbered-a-1080p30.mp4");
+        v1.pictureLoadState = MediaLoadState::Ready;
 
         Clip v2;
         v2.id = "v2";
@@ -634,6 +640,7 @@ private slots:
         v2.startMs = 2000;
         v2.durationMs = 8000;
         v2.mediaPath = media("numbered-b-1080p30.mp4");
+        v2.pictureLoadState = MediaLoadState::Ready;
 
         Clip v3;
         v3.id = "v3";
@@ -641,6 +648,7 @@ private slots:
         v3.startMs = 2500;
         v3.durationMs = 7500;
         v3.mediaPath = media("numbered-c-1080p30.mp4");
+        v3.pictureLoadState = MediaLoadState::Ready;
 
         Clip img;
         img.id = "img";
@@ -649,6 +657,7 @@ private slots:
         img.durationMs = 15000;
         img.mediaType = MediaType::Image;
         img.mediaPath = media("numbered-a-1080p30.mp4");
+        img.pictureLoadState = MediaLoadState::Ready;
 
         // Single-track cut lookahead: 1 active video + 1 upcoming cut both get 0.
         Timeline singleCut;
@@ -724,6 +733,75 @@ private slots:
         QVERIFY(pool.sourceFor("v2") != nullptr);
         QCOMPARE(s2->decoder().softwareThreads(), expectedMulti);
         QCOMPARE(s3->decoder().softwareThreads(), expectedMulti);
+    }
+
+    void skipsPendingAndFailedClipsWithoutOpeningDecoders() {
+        Timeline tl;
+        Track track;
+        track.id = "v1";
+        track.type = TrackType::Video;
+        tl.tracks.push_back(track);
+
+        Clip pending;
+        pending.id = "clip-pending";
+        pending.trackId = "v1";
+        pending.mediaType = MediaType::Video;
+        pending.startMs = 0.0;
+        pending.durationMs = 4000.0;
+        pending.pictureLoadState = MediaLoadState::Pending;
+        tl.clips.push_back(pending);
+
+        Clip failed;
+        failed.id = "clip-failed";
+        failed.trackId = "v1";
+        failed.mediaType = MediaType::Image;
+        failed.startMs = 0.0;
+        failed.durationMs = 4000.0;
+        failed.pictureLoadState = MediaLoadState::Failed;
+        failed.pictureLoadError = "NotFound";
+        tl.clips.push_back(failed);
+
+        // Unresolved clip with a nonempty local mediaPath must NOT open a decoder (F18).
+        Clip unresolved;
+        unresolved.id = "clip-unresolved";
+        unresolved.trackId = "v1";
+        unresolved.mediaType = MediaType::Video;
+        unresolved.startMs = 0.0;
+        unresolved.durationMs = 4000.0;
+        unresolved.mediaPath = media("numbered-a-1080p30.mp4");
+        QCOMPARE(unresolved.pictureLoadState, MediaLoadState::Unresolved);
+        QVERIFY(!unresolved.pictureReady());
+        tl.clips.push_back(unresolved);
+
+        // Unresolved clip with a non-null picture lease must NOT open a decoder (UI-F13).
+        auto lease = nodetool::MediaLease::openLocal(media("numbered-a-1080p30.mp4"));
+        QVERIFY(lease);
+        Clip unresolvedLease;
+        unresolvedLease.id = "clip-unresolved-lease";
+        unresolvedLease.trackId = "v1";
+        unresolvedLease.mediaType = MediaType::Video;
+        unresolvedLease.startMs = 0.0;
+        unresolvedLease.durationMs = 4000.0;
+        unresolvedLease.media.picture = std::make_shared<const nodetool::MediaLease>(std::move(lease).value());
+        QCOMPARE(unresolvedLease.pictureLoadState, MediaLoadState::Unresolved);
+        QVERIFY(!unresolvedLease.pictureReady());
+        tl.clips.push_back(unresolvedLease);
+
+        SourcePool pool;
+        pool.update(tl, 500.0, {"clip-pending", "clip-failed", "clip-unresolved", "clip-unresolved-lease"});
+        QCOMPARE(pool.openDecoders(), 0);
+        QVERIFY(pool.sourceFor("clip-pending") == nullptr);
+        QVERIFY(pool.sourceFor("clip-failed") == nullptr);
+        QVERIFY(pool.sourceFor("clip-unresolved") == nullptr);
+        QVERIFY(pool.sourceFor("clip-unresolved-lease") == nullptr);
+        QVERIFY(pool.report().empty());
+
+        // Marking the lease-backed clip Ready allows the decoder to open even without mediaPath.
+        tl.clips.back().pictureLoadState = MediaLoadState::Ready;
+        QVERIFY(tl.clips.back().pictureReady());
+        pool.update(tl, 500.0, {"clip-unresolved-lease"});
+        QCOMPARE(pool.openDecoders(), 1);
+        QVERIFY(dynamic_cast<FfmpegSource*>(pool.sourceFor("clip-unresolved-lease")) != nullptr);
     }
 };
 

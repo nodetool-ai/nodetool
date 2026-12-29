@@ -39,6 +39,9 @@ if(NOT TARGET nodetool_storyboard_core)
         unset(NODETOOL_DOCUMENT_CORES_BUILD_CLI CACHE)
     endif()
 endif()
+if(NOT TARGET nodetool_qt_json)
+    add_subdirectory(../qt-json ${CMAKE_CURRENT_BINARY_DIR}/qt-json)
+endif()
 # The storyboard Markdown grammar needs only QtCore, so its oracle and tests
 # build without Qt Quick.
 qt_add_library(nodetool_storyboard_markdown STATIC src/StoryboardMarkdown.h src/StoryboardMarkdown.cpp)
@@ -51,7 +54,12 @@ qt_add_qml_module(nodetool_storyboard
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/NodeTool/Storyboard
     QML_FILES
         qml/StoryboardBoard.qml
+        qml/StoryboardBeatSheetView.qml
+        qml/StoryboardTextView.qml
+        qml/StoryboardCutPreview.qml
         qml/StoryboardDocumentEditor.qml
+        qml/EntityMentionPopup.qml
+        qml/BoardEntityPickerDialog.qml
         qml/ShotCard.qml
         qml/ShotMediaViewer.qml
         qml/ShotEditor.qml
@@ -66,8 +74,19 @@ qt_add_qml_module(nodetool_storyboard
         src/StoryDrafts.h
         src/StoryDrafts.cpp
         src/StoryWorkspace.h
-        src/StoryWorkspace.cpp)
-target_link_libraries(nodetool_storyboard PRIVATE nodetool_document_service_client nodetool_storyboard_core nodetool_script_core PUBLIC
+        src/StoryWorkspace.cpp
+        src/StoryboardMarkdownBridge.h
+        src/StoryboardMarkdownBridge.cpp
+        src/StoryboardTextDraft.h
+        src/StoryboardTextDraft.cpp
+        src/StoryboardViews.h
+        src/StoryboardShotModel.h
+        src/StoryboardShotModel.cpp
+        src/StoryboardSceneModel.h
+        src/StoryboardSceneModel.cpp)
+target_link_libraries(nodetool_storyboard PRIVATE nodetool_document_service_client nodetool_script_core PUBLIC
+    nodetool_storyboard_core
+    nodetool_qt_json
     nodetool_ui_primitives
     nodetool_media
     nodetool_model_picker
@@ -98,6 +117,37 @@ if(BUILD_TESTING)
     qt_add_executable(tst_storyboardmarkdown tests/tst_storyboardmarkdown.cpp)
     target_link_libraries(tst_storyboardmarkdown PRIVATE nodetool_storyboard_markdown Qt6::Test)
     add_test(NAME tst_storyboardmarkdown COMMAND tst_storyboardmarkdown)
+    qt_add_executable(tst_storyboard_markdown_bridge tests/tst_storyboard_markdown_bridge.cpp)
+    target_link_libraries(tst_storyboard_markdown_bridge PRIVATE
+        nodetool_storyboard
+        nodetool_storyboard_markdown
+        Qt6::Core
+        Qt6::Qml
+        Qt6::Test)
+    add_test(NAME tst_storyboard_markdown_bridge COMMAND tst_storyboard_markdown_bridge)
+    qt_add_executable(tst_storyboardmodels tests/tst_storyboardmodels.cpp)
+    target_link_libraries(tst_storyboardmodels PRIVATE
+        nodetool_storyboard
+        Qt6::Core
+        Qt6::Test)
+    add_test(NAME tst_storyboardmodels COMMAND tst_storyboardmodels)
+    qt_add_executable(tst_storyboardqml
+        tests/StoryWorkspaceFixture.h
+        tests/StoryWorkspaceFixture.cpp
+        tests/tst_storyboardqml.cpp)
+    target_link_libraries(tst_storyboardqml PRIVATE
+        nodetool_storyboard
+        nodetool_storyboardplugin
+        nodetool_media
+        nodetool_mediaplugin
+        nodetool_model_picker
+        nodetool_model_pickerplugin
+        Qt6::Test
+        Qt6::Quick)
+    nodetool_use_ui_primitives(tst_storyboardqml)
+    add_test(NAME tst_storyboardqml COMMAND tst_storyboardqml)
+    set_tests_properties(tst_storyboardqml PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     qt_add_executable(nt_storyboard_markdown_oracle tests/StoryboardMarkdownOracle.cpp)
     target_link_libraries(nt_storyboard_markdown_oracle PRIVATE nodetool_storyboard_markdown Qt6::Core)
     add_test(NAME storyboard_markdown_oracle

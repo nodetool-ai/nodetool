@@ -168,7 +168,8 @@ int saveCli(int argc, char** argv, const LocalSaveOpener& openLocal) {
     const QString base = loaded.timeline->document().updatedAtOr();
     TimelineModel model;
     model.setTimeline(*loaded.timeline);
-    AutosaveController save(assetCache, *target, model.undoStack(), [&model]() { return model.root(); }, base);
+    AutosaveController save(assetCache, *target, model.undoStack(), [&model]() { return model.root(); }, base,
+                            model.timeline().sourceJson);
     save.setAutosave(parser.isSet(autoOpt));
     out.insert(QStringLiteral("baseUpdatedAt"), base);
 

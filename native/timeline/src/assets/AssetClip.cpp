@@ -1,4 +1,5 @@
 #include "assets/AssetClip.h"
+#include "qt-json/QmlJson.h"
 #include "edit/ClipOps.h"
 #include <QJsonArray>
 #include <cmath>
@@ -7,6 +8,12 @@ namespace nt::assets {
 bool isGenerationContextAsset(const QJsonObject& asset) {
     const auto context = asset.value(u"metadata").toObject().value(u"generation_context");
     return context.isString() && !context.toString().isEmpty();
+}
+
+QString assetMediaTypeForContent(const QVariant& contentType) {
+    const auto type = nt::qtjson::qmlVariantToJson(contentType);
+    if (!type || !type.value.isString()) { return {}; }
+    return assetMediaType({{"content_type", type.value}});
 }
 
 QString assetMediaType(const QJsonObject& asset) {

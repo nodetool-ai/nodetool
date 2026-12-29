@@ -1,3 +1,4 @@
+#include "qt-json/QmlJson.h"
 #include "CardBodies.h"
 #include "CardMedia.h"
 #include "ModelLabels.h"
@@ -1851,7 +1852,9 @@ void layoutCollection(NodeLayout &layout, const CardBodyInput &input) {
     const auto top = nm::contentTop - nm::chipGap + listPadding;
     const auto value = fieldValue(input.fields.value(QStringLiteral("items")));
     QJsonArray items; // json-boundary: dynamic collection items property array
-    for (const auto &item : QJsonValue::fromVariant(value).toArray()) { // json-boundary: dynamic collection items property array
+    const auto collection = nt::qtjson::qmlVariantToJson(value);
+    if (!collection && value.isValid()) { qWarning() << collection.error; }
+    for (const auto &item : collection.value.toArray()) { // json-boundary: dynamic collection items property array
         if (item.isObject() && item.toObject()["type"].isString()) {
             items.append(item);
         }

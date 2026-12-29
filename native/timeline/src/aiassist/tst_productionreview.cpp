@@ -72,6 +72,10 @@ private slots:
         QVERIFY(!review.consume(source, "123456789abc", "video", selected));
         QVERIFY(review.reviewShot(source, "123456789abc", "video", selected)); QTRY_VERIFY(!review.busy()); QVERIFY(review.approve());
         QVERIFY(!review.consume(source, "123456789abc", "video", {{"id", "other-model"}, {"provider", "provider"}}));
+        QVERIFY(review.reviewShot(source, "123456789abc", "video", selected)); QTRY_VERIFY(!review.busy()); QVERIFY(review.approve());
+        QVERIFY(review.approved());
+        QVERIFY(!model.addMarker(500.0, QStringLiteral("Edit invalidates approval")).isEmpty());
+        QVERIFY(!review.approved());
         QVERIFY(review.reviewShot(source, "123456789abc", "video", selected)); model.setTimeline(timeline()); QTRY_VERIFY(!review.busy()); QVERIFY(review.summary().isEmpty()); QVERIFY(!review.approved());
     }
     void reviewApprovesEveryCompiledTake_data() {
@@ -114,7 +118,7 @@ private slots:
             if (procedure == "assets.get") { return nt::server::RpcResult{QJsonObject{{"id", input.value("id")}}, {}}; }
             return nt::server::RpcResult{{}, {"Unexpected read", "BAD_REQUEST", {}, 400}};
         });
-        review.setMediaResolver([path = file.fileName()](nt::server::SessionRpcClient&, const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection&, quint64) {
+        review.setMediaResolver([path = file.fileName()](const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection&, quint64) {
             nt::Clip result; result.node = nt::doc::clipNode(raw); result.mediaType = raw.value("mediaType") == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;
             if (result.mediaType == nt::MediaType::Audio) { result.audioPath = path.toStdString(); } else { result.mediaPath = path.toStdString(); } return result;
         });
@@ -173,6 +177,18 @@ private slots:
         QCOMPARE(fetchedIds, QStringList{"cast-hero"});
         QVERIFY(review.summary().value("request").toMap().value("prompt").toString().contains("entity://cast-hero"));
         QVERIFY(review.approve());
+    }
+    void canPlaceShotDetectsRenderedAndUnrenderedShots() {
+        ProductionReview review(m_testCache.root());
+        const QJsonObject multiBoard{{"id", "board"}, {"updatedAt", "v1"}, {"document", QJsonObject{{"shots", QJsonArray{
+            QJsonObject{{"id", "shot-clip"}, {"index", 0}, {"clip", QJsonObject{{"type", "video"}, {"asset_id", "vid-1"}}}},
+            QJsonObject{{"id", "shot-still"}, {"index", 1}, {"keyframe", QJsonObject{{"type", "image"}, {"uri", "asset://img-1"}}}},
+            QJsonObject{{"id", "shot-planned"}, {"index", 2}, {"action", "Planned only"}}
+        }}}}};
+        QVERIFY(review.canPlaceShot(multiBoard, "shot-clip"));
+        QVERIFY(review.canPlaceShot(multiBoard, "shot-still"));
+        QVERIFY(!review.canPlaceShot(multiBoard, "shot-planned"));
+        QVERIFY(!review.canPlaceShot(multiBoard, "nonexistent"));
     }
 };
 QTEST_GUILESS_MAIN(ProductionReviewTest)

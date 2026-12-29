@@ -185,6 +185,7 @@ private slots:
         auto timeline = *FakeTimelineLoader::document(QStringLiteral("leased"));
         auto& clip = timeline.clips.front();
         clip.mediaPath = path.toStdString();
+        clip.pictureLoadState = nt::MediaLoadState::Ready;
         clip.mediaType = still ? nt::MediaType::Image : nt::MediaType::Video;
         auto barrier = std::make_shared<ReadBarrier>();
         const auto blockRead = [barrier] {

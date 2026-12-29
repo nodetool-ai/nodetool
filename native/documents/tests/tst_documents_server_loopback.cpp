@@ -325,7 +325,7 @@ Answer route(std::string_view method, std::string_view path, const Json& input) 
         return {200, R"({"result":{"data":{"ok":true}}})"};
     }
     if (method == "GET" && path == "/api/documents/live/workflow/wf1/snapshot") {
-        return {200, R"({"kind":"workflow","id":"wf1","projectId":"p1","document":{"graph":{"nodes":[],"edges":[]}},"revision":3,"updatedAt":"2026-12-26T10:00:03Z","schemaVersion":1,"history":{"canUndo":true,"canRedo":false,"undoLabel":"Add node","redoLabel":"","undoDepth":1,"redoDepth":0,"topUndoSeq":1,"topUndoMutationId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"cursor":{"epoch":"ep1","seq":7}})"};
+        return {200, R"({"kind":"workflow","id":"wf1","projectId":"p1","document":{"graph":{"nodes":[],"edges":[]},"seed":9007199254740993,"a":1e-7},"revision":3,"updatedAt":"2026-12-26T10:00:03Z","schemaVersion":1,"history":{"canUndo":true,"canRedo":false,"undoLabel":"Add node","redoLabel":"","undoDepth":1,"redoDepth":0,"topUndoSeq":1,"topUndoMutationId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"cursor":{"epoch":"ep1","seq":7}})"};
     }
     if (method == "GET" && path == "/api/documents/live/workflow/wf1/deltas") {
         return {200, R"({"kind":"workflow","id":"wf1","currentRevision":4,"updatedAt":"2026-12-26T10:00:04Z","fullReloadRequired":false,"deltas":[{"baseRevision":3,"revision":4,"transitionType":"apply","mutationId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","actorInstance":"inst1","delta":{"kind":"workflow","nodes":{"removed":[],"upserted":[]},"edges":{"removed":[],"upserted":[]},"links":{"removed":[],"upserted":[]},"meta":{"set":{"name":"After"},"unset":[]}}}],"history":{"canUndo":true,"canRedo":false,"undoLabel":"Rename","redoLabel":"","undoDepth":2,"redoDepth":0}})"};
@@ -720,7 +720,7 @@ public:
         reply(server::Response{
             200,
             {{"content-type", "application/json"}},
-            R"({"result":{"data":{"id":"t","projectId":"p","updatedAt":"2026-12-03T10:00:05.000Z","schemaVersion":4}}})",
+            R"({"result":{"data":{"id":"t","projectId":"p","updatedAt":"2026-12-03T10:00:05.000Z","schemaVersion":4,"extension":{"z":9007199254740993,"a":1e-7}}}})",
             true});
     }
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point) override { return ShutdownStatus::Complete; }
@@ -755,6 +755,14 @@ void run(const std::string& name) {
         CHECK(loaded && loaded.value().revision.updatedAt == "2026-12-03T10:00:05.000Z" &&
               loaded.value().revision.schemaVersion == 4);
         CHECK(raw->last().headers.at("authorization") == "Bearer tok-123");
+        constexpr std::string_view extension = R"("extension":{"z":9007199254740993,"a":1e-7})";
+        CHECK(textOf(loaded.value().body).find(extension) != std::string::npos);
+        auto saved = docs->save({DocumentKind::Timeline, "t", std::string(kMutation), loaded.value().revision,
+                                 jsonBytes(R"({"document":{"extension":{"z":9007199254740993,"a":1e-7}}})"), {}}).wait();
+        CHECK(saved && raw->last().body.find(extension) != std::string::npos);
+        auto invalid = docs->save({DocumentKind::Timeline, "t", std::string(kReplayed), loaded.value().revision,
+                                   jsonBytes(R"({"document":{"seed":18446744073709551616}})"), {}}).wait();
+        CHECK(!invalid && invalid.error().code == Errc::Invalid);
         CHECK(docs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1)) == ShutdownStatus::Complete);
         return;
     }
@@ -1323,6 +1331,7 @@ void run(const std::string& name) {
         auto snap = docs->getSnapshot("workflow", "wf1").wait();
         CHECK(snap && snap.value().revision == 3 && snap.value().history.undoDepth == 1);
         CHECK(snap.value().cursorEpoch == "ep1" && snap.value().cursorSeq == 7U);
+        CHECK(snap.value().documentJson == R"({"graph":{"nodes":[],"edges":[]},"seed":9007199254740993,"a":1e-7})");
 
         auto deltas = docs->getDeltasSince("workflow", "wf1", 3).wait();
         CHECK(deltas && !deltas.value().fullReloadRequired && deltas.value().deltas.size() == 1);

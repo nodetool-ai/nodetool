@@ -44,8 +44,14 @@ Ui.Surface {
         return root.instrument || ({})
     }
 
+    function toList(v) {
+        if (!v || typeof v === "string") return []
+        if (Array.isArray(v)) return v
+        return typeof v.length === "number" ? Array.from(v) : []
+    }
+
     // JSON data from the document, controller, or shared JavaScript API.
-    readonly property var zones: Array.isArray(activeInstrument.zones) ? activeInstrument.zones : []
+    readonly property var zones: toList(activeInstrument.zones)
     readonly property int selectedZoneIndex: {
         if (zones.length === 0) return -1
         for (let i = 0; i < zones.length; ++i) {
@@ -191,14 +197,14 @@ Ui.Surface {
                     loopMode: root.loopModeValue
                 }
                 root.selectedZoneId = newId
-                root.waveformPeaks = Array.isArray(result.peaks) ? result.peaks : []
+                root.waveformPeaks = root.toList(result.peaks)
                 waveformCanvas.requestPaint()
                 root.zoneActionCommitted("sampler.addZone", payload)
                 if (root.timeline && root.trackId !== "") {
                     root.timeline.applyEdit("sampler.addZone", payload)
                 }
             } else if (requestId === root.pendingRequestId) {
-                root.waveformPeaks = Array.isArray(result.peaks) ? result.peaks : []
+                root.waveformPeaks = root.toList(result.peaks)
                 waveformCanvas.requestPaint()
             }
         }

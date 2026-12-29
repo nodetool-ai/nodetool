@@ -11,6 +11,7 @@
 #include "wiring/SnapProviders.h"
 #include "wiring/SourceDurations.h"
 #include <QJsonDocument>
+#include "qt-json/QmlJson.h"
 #include "edit/Keymap.h"
 #include "edit/MusicClipEdits.h"
 #include "edit/MusicSectionEdits.h"
@@ -2274,7 +2275,12 @@ bool ClipGestureController::runBuiltinAction(const QString& action, bool autoRep
         if (range) {
             // The Text panel's cut of words adds short fades at the speech edges (edit/SpeechJoins.h).
             for (const char* key : {"joinFadeMs", "joinFadeTrackIds"}) {
-                if (context.contains(key)) { payload.insert(key, QJsonValue::fromVariant(context.value(key))); }
+                if (context.contains(key)) {
+                    const auto converted = nt::qtjson::qmlVariantToJson(context.value(key));
+                    if (converted) {
+                        payload.insert(key, converted.value);
+                    }
+                }
             }
         }
         m_timeline->applyEdit("removeRange", payload);

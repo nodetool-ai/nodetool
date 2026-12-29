@@ -63,7 +63,7 @@ void writeErrorEnvelope(
             err["failedIndex"] = static_cast<std::uint64_t>(*failedIndex);
         }
         env["error"] = std::move(err);
-        handle.setOutputOwned(savejson::stringify(env, 0));
+        handle.setOutputOwned(savejson::stringifyExact(env, 0));
     } catch (const std::bad_alloc&) {
         handle.setOutputStatic(kOomJson);
     } catch (...) {
@@ -116,7 +116,7 @@ std::string buildErrorEnvelopeJson(
         err["failedIndex"] = static_cast<std::uint64_t>(*failedIndex);
     }
     env["error"] = std::move(err);
-    return savejson::stringify(env, 0);
+    return savejson::stringifyExact(env, 0);
 }
 
 void prepareScriptOpEnvelope(const ScriptOpOutcome& outcome, void* ctx) {
@@ -138,7 +138,7 @@ void prepareScriptOpEnvelope(const ScriptOpOutcome& outcome, void* ctx) {
     env["delta"] = outcome.delta;
     env["inverseDelta"] = outcome.inverseDelta;
     env["idMap"] = outcome.idMap;
-    prepared->json = savejson::stringify(env, 0);
+    prepared->json = savejson::stringifyExact(env, 0);
     prepared->status = NT_DOC_OK;
 }
 
@@ -157,7 +157,7 @@ void prepareScriptDeltaEnvelope(const ScriptApplyDeltaOutcome& outcome, void* ct
         env["document"] = outcome.document;
     }
     env["inverseDelta"] = outcome.inverseDelta;
-    prepared->json = savejson::stringify(env, 0);
+    prepared->json = savejson::stringifyExact(env, 0);
     prepared->status = NT_DOC_OK;
 }
 
@@ -358,7 +358,7 @@ nt_doc_status_t nt_script_get_snapshot(
         env["ok"] = true;
         env["revision"] = h.core->revision();
         env["snapshot"] = h.core->getSnapshot(indent);
-        h.setOutputOwned(savejson::stringify(env, 0));
+        h.setOutputOwned(savejson::stringifyExact(env, 0));
         return NT_DOC_OK;
     });
 }

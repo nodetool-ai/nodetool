@@ -22,6 +22,7 @@
 #include "layout/AutoLayout.h"
 #include "layout/SelectionLayout.h"
 #include <QMap>
+#include "qt-json/QmlJson.h"
 #include <QtQml/QQmlExtensionPlugin>
 #include <QTextBlock>
 #include <QDrag>
@@ -37,6 +38,10 @@
 #include "graph/NodeCreation.h"
 #include "graph/CompatibleNodePicker.h"
 
+#include "host/EditorHostContext.h"
+#include "server/EditorModelCatalogController.h"
+#include <mutex>
+
 Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_FilesPlugin)
@@ -45,6 +50,7 @@ Q_IMPORT_QML_PLUGIN(NodeTool_WorkersPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_RunTracePlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_StoryboardPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_ScriptPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_EntitiesPlugin)
 #include "graph/CompatibleNodePlacement.h"
 #include "graph/LineageLayer.h"
 #include "graph/NodeFocus.h"
@@ -194,6 +200,16 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     tabStack_ = new QStackedWidget(this);
     setCentralWidget(tabStack_);
     engine_ = new QQmlEngine(this);
+    {
+      static std::once_flag registerOnce;
+      std::call_once(registerOnce, [] {
+        // Expose ModelCatalogController in NodeTool.ModelPicker so shared
+        // NodeTool.Storyboard dialogs (ShotRenderDialog.qml) resolve models
+        // from the active EditorHost.
+        qmlRegisterType<node_editor::EditorModelCatalogController>(
+            "NodeTool.ModelPicker", 1, 0, "ModelCatalogController");
+      });
+    }
     // Interactive runs only, so offscreen tests and headless export/capture
     // runs never read the user's OS keychain (matching native/timeline).
     if (options.cloudAccount && QGuiApplication::platformName() != QLatin1String("offscreen")) {
@@ -393,6 +409,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&workflowHeader_, &node_editor::WorkflowHeader::toolTipRequested, this, &EditorWindow::showToolTip);
   connect(&panelLayout_, &node_editor::PanelLayout::toggleBrowserRequested, this, [this] { action("Workflows"); });
   connect(&panelLayout_, &node_editor::PanelLayout::toggleLibraryRequested, this, [this] { action("Library"); });
+  connect(&panelLayout_, &node_editor::PanelLayout::toggleEntitiesRequested, this, [this] { action("Entities"); });
   connect(&panelLayout_, &node_editor::PanelLayout::toggleExamplesRequested, this, [this] { action("Examples"); });
   connect(&panelLayout_, &node_editor::PanelLayout::toggleFilesRequested, this, [this] { action("Files"); });
   connect(&panelLayout_, &node_editor::PanelLayout::projectsRequested, this, &EditorWindow::showProjectMenu);
@@ -458,10 +475,12 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     projectFiles_.setBackend(origin, {});
     exampleGallery_.setHost(nullptr);
     node_editor::setLibraryHost(library_, nullptr);
+    entities_.setHost(nullptr);
     node_editor::setProjectFolderHost(projectFolder_, nullptr);
     previewAssets_.setHost(nullptr);
     if (browserVisible() && !origin.isEmpty()) { loadBrowser(); }
     if (libraryVisible()) { library_.refresh(); }
+    if (entitiesVisible()) { entities_.reload(); }
     if (examplesVisible()) { exampleGallery_.refresh(); }
     if (canvas_) { refresh(); }
   });
@@ -1827,8 +1846,14 @@ void EditorWindow::bindHost(const std::shared_ptr<node_editor::EditorHost> &host
   documentPicker_.setHost(host);
   node_editor::bindProjectFiles(projectFiles_, host);
   node_editor::setProjectFolderHost(projectFolder_, host);
-  if (engine_) { node_editor::installLocalAssetPreviews(*engine_, host); }
+  if (engine_) {
+    node_editor::installLocalAssetPreviews(*engine_, host);
+    if (!tabOwner_ || tabOwner_->activeEditor_ == this) {
+      node_editor::EditorHostContext::setHost(*engine_, host);
+    }
+  }
   node_editor::setLibraryHost(library_, host);
+  entities_.setHost(host);
   browser_.setHost(host);
   browser_.setScopeProject(browserProjectId());
   resourcePicker_.setHost(host);
@@ -1905,6 +1930,8 @@ bool EditorWindow::filesVisible() const {
   if (!tabOwner_) { return activeEditor_->filesVisible(); } return filesDock_ && !filesDock_->isHidden(); }
 bool EditorWindow::libraryVisible() const {
   if (!tabOwner_) { return activeEditor_->libraryVisible(); } return libraryDock_ && !libraryDock_->isHidden(); }
+bool EditorWindow::entitiesVisible() const {
+  if (!tabOwner_) { return activeEditor_->entitiesVisible(); } return entitiesDock_ && !entitiesDock_->isHidden(); }
 bool EditorWindow::examplesVisible() const {
   if (!tabOwner_) { return activeEditor_->examplesVisible(); } return examplesDock_ && !examplesDock_->isHidden(); }
 void EditorWindow::loadBrowser() {
@@ -1927,6 +1954,7 @@ void EditorWindow::showBrowser(bool visible) {
     if (catalogPanel_) { catalogPanel_->hide(); }
     if (filesDock_) { filesDock_->hide(); }
     if (libraryDock_) { libraryDock_->hide(); }
+    if (entitiesDock_) { entitiesDock_->hide(); }
     if (examplesDock_) { examplesDock_->hide(); }
     if (inspectorDock_) { inspectorDock_->hide(); }
     dock->show();
@@ -3243,6 +3271,27 @@ QDockWidget *EditorWindow::ensureLibraryDock() {
     libraryDock_ = widget;
     return libraryDock_;
 }
+QDockWidget *EditorWindow::ensureEntitiesDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureEntitiesDock() : nullptr; }
+    if (entitiesDock_) { return entitiesDock_; }
+    if (!dockHost_) { return nullptr; }
+    const QVariantMap entitiesProperties{{"panels", QVariant::fromValue(&panelLayout_)},
+                                         {"library", QVariant::fromValue<EntitySource *>(&entities_)}};
+    auto *widget = new QDockWidget(tr("Entities"), dockHost_); // NOLINT(cppcoreguidelines-owning-memory): parented to dockHost_
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
+    auto *content = panel(QStringLiteral("EntitiesDock"), entitiesProperties);
+    widget->setWidget(content);
+    widget->setObjectName(QStringLiteral("entities-dock"));
+    dockHost_->addDockWidget(Qt::LeftDockWidgetArea, widget);
+    widget->hide();
+    if (content && content->rootObject()) {
+        connect(content->rootObject(), SIGNAL(entitiesEdited()), this, SLOT(onEntitiesEdited()));
+    }
+    entitiesDock_ = widget;
+    return entitiesDock_;
+}
 QDockWidget *EditorWindow::ensureExamplesDock() {
     if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureExamplesDock() : nullptr; }
     if (examplesDock_) { return examplesDock_; }
@@ -3730,6 +3779,7 @@ void EditorWindow::syncChrome() {
   panelLayout_.setPanels({.browser = browserVisible(),
                           .files = filesVisible(),
                           .library = libraryVisible(),
+                          .entities = entitiesVisible(),
                           .examples = examplesVisible(),
                           .catalog = catalogVisible(),
                           .inspector = inspectorVisible(),
@@ -3983,10 +4033,12 @@ bool EditorWindow::commitProperty(const QString &nodeId, const QString &name, co
   if (nodeId.isEmpty() || nodeId != selected_) { return false; }
   return commitFinishedEdit(nodeId, name, value);
 }
-bool EditorWindow::commitFinishedEdit(const QString &nodeId, const QString &name, const QVariant &value) {
-  if (!tabOwner_) { return activeEditor_->commitFinishedEdit(nodeId, name, value); }
+bool EditorWindow::commitFinishedEdit(const QString &nodeId, const QString &name, const QVariant &rawValue) {
+  if (!tabOwner_) { return activeEditor_->commitFinishedEdit(nodeId, name, rawValue); }
   if (nodeId.isEmpty() || document_.node(nodeId).isEmpty()) { return false; }
-  if ((value.metaType().id() == QMetaType::Double || value.metaType().id() == QMetaType::Float) && !std::isfinite(value.toDouble())) { return false; }
+  const auto unwrapped = nt::qtjson::unwrapQmlVariant(rawValue);
+  if (!unwrapped) { return false; }
+  const QVariant &value = unwrapped.value;
   // A Workflow or App node's select commits a reference. The node stores the
   // id once the source and its graph have loaded.
   const auto picker = childPicker(document_.node(nodeId)["type"].toString());
@@ -3997,7 +4049,9 @@ bool EditorWindow::commitFinishedEdit(const QString &nodeId, const QString &name
     loadChildSource(nodeId, picker.kind, reference.value("id").toString());
     return true;
   }
-  const bool changed = apply({{"op", "setProperty"}, {"id", nodeId}, {"name", name}, {"value", QJsonValue::fromVariant(value)}}); // json-boundary: dynamic property setProperty command
+  const auto jsonValue = nt::qtjson::qmlVariantToJson(value);
+  if (!jsonValue) { return false; }
+  const bool changed = apply({{"op", "setProperty"}, {"id", nodeId}, {"name", name}, {"value", jsonValue.value}}); // json-boundary: dynamic property setProperty command
   if (changed) {
     const bool numeric = value.metaType().id() == QMetaType::Double
         || value.metaType().id() == QMetaType::Float || value.metaType().id() == QMetaType::Int;
@@ -4389,6 +4443,7 @@ void EditorWindow::toggleFiles() {
         showBrowser(false);
         if (catalogPanel_) { catalogPanel_->hide(); }
         if (libraryDock_) { libraryDock_->hide(); }
+        if (entitiesDock_) { entitiesDock_->hide(); }
         if (examplesDock_) { examplesDock_->hide(); }
         dock->show();
         projectFolder_.refresh();
@@ -4399,9 +4454,47 @@ void EditorWindow::toggleFiles() {
     schedulePanelChanged();
     scheduleViewportSettle();
 }
+void EditorWindow::toggleEntities() {
+    if (!tabOwner_) { activeEditor_->toggleEntities(); return; }
+    if (!entitiesVisible()) {
+        auto *dock = ensureEntitiesDock();
+        if (!dock) { return; }
+        showBrowser(false);
+        if (catalogPanel_) { catalogPanel_->hide(); }
+        if (filesDock_) { filesDock_->hide(); }
+        if (libraryDock_) { libraryDock_->hide(); }
+        if (examplesDock_) { examplesDock_->hide(); }
+        dock->show();
+        entities_.ensureLoaded();
+        if (storyMedia_) { storyMedia_->invalidate(); }
+    } else if (entitiesDock_) {
+        entitiesDock_->hide();
+    }
+    schedulePanelChanged();
+    scheduleViewportSettle();
+}
+void EditorWindow::openEntity(const QString &entityId) {
+    if (!tabOwner_) { activeEditor_->openEntity(entityId); return; }
+    if (!entitiesVisible()) { toggleEntities(); }
+    auto *dock = ensureEntitiesDock();
+    if (!dock) { return; }
+    dock->show();
+    if (auto *view = qobject_cast<QQuickWidget *>(dock->widget()); view && view->rootObject() && !entityId.isEmpty()) {
+        QMetaObject::invokeMethod(view->rootObject(), "editEntity", Q_ARG(QString, entityId));
+    }
+}
+void EditorWindow::openScriptFromStoryboard(const QString &scriptId, const QString &) {
+    if (scriptId.isEmpty()) { return; }
+    openStoryDocument(QStringLiteral("scripts"), scriptId);
+}
+void EditorWindow::onEntitiesEdited() {
+    library_.refresh();
+    if (storyMedia_) { storyMedia_->invalidate(); }
+    schedulePanelChanged();
+}
 void EditorWindow::toggleExamples() {
     if (!tabOwner_) { activeEditor_->toggleExamples(); return; }
-    // The examples, the library and the workflow browser share the left side,
+    // The examples, the library, entities and the workflow browser share the left side,
     // as views of the web left panel.
     if (!examplesVisible()) {
         auto *dock = ensureExamplesDock();
@@ -4410,6 +4503,7 @@ void EditorWindow::toggleExamples() {
         if (catalogPanel_) { catalogPanel_->hide(); }
         if (filesDock_) { filesDock_->hide(); }
         if (libraryDock_) { libraryDock_->hide(); }
+        if (entitiesDock_) { entitiesDock_->hide(); }
         dock->show();
         if (exampleGallery_.connected() && !exampleGallery_.loading()) { exampleGallery_.refresh(); }
     } else if (examplesDock_) {
@@ -4798,6 +4892,10 @@ void EditorWindow::action(const QString &name) {
       toggleFiles();
       return;
     }
+    if (entitiesVisible()) {
+      toggleEntities();
+      return;
+    }
     action("Toggle nodes");
     return;
   }
@@ -4822,6 +4920,11 @@ void EditorWindow::action(const QString &name) {
     }
     if (filesVisible()) {
       toggleFiles();
+      if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
+      return;
+    }
+    if (entitiesVisible()) {
+      toggleEntities();
       if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
       return;
     }
@@ -4983,11 +5086,16 @@ void EditorWindow::action(const QString &name) {
       if (catalogPanel_) { catalogPanel_->hide(); }
       if (examplesDock_) { examplesDock_->hide(); }
       if (filesDock_) { filesDock_->hide(); }
+      if (entitiesDock_) { entitiesDock_->hide(); }
       dock->show(); library_.refresh(); projectFolder_.refresh();
     }
     else if (libraryDock_) { libraryDock_->hide(); }
     schedulePanelChanged();
     scheduleViewportSettle();
+    return;
+  }
+  if (name == "Entities") {
+    toggleEntities();
     return;
   }
   if (name == "Examples") {

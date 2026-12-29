@@ -136,6 +136,7 @@ private slots:
         QSignalSpy browser(&panels, &PanelLayout::toggleBrowserRequested);
         QSignalSpy files(&panels, &PanelLayout::toggleFilesRequested);
         QSignalSpy library(&panels, &PanelLayout::toggleLibraryRequested);
+        QSignalSpy entities(&panels, &PanelLayout::toggleEntitiesRequested);
         QSignalSpy examples(&panels, &PanelLayout::toggleExamplesRequested);
         QSignalSpy catalog(&panels, &PanelLayout::toggleCatalogRequested);
         QSignalSpy panel(&panels, &PanelLayout::togglePanelRequested);
@@ -154,6 +155,8 @@ private slots:
         QTRY_COMPARE(files.size(), 1);
         click(view, button("rail-library"));
         QTRY_COMPARE(library.size(), 1);
+        click(view, button("rail-entities"));
+        QTRY_COMPARE(entities.size(), 1);
         click(view, button("rail-examples"));
         QTRY_COMPARE(examples.size(), 1);
         click(view, button("rail-nodes"));
@@ -166,6 +169,8 @@ private slots:
 
         panels.setPanels({.files = true});
         QTRY_VERIFY(button("rail-files")->property("active").toBool());
+        panels.setPanels({.entities = true});
+        QTRY_VERIFY(button("rail-entities")->property("active").toBool());
         panels.setPanels({.examples = true});
         QTRY_VERIFY(button("rail-examples")->property("active").toBool());
         panels.setPanels({.catalog = true});

@@ -19,6 +19,11 @@ Rectangle {
     property bool reorderable: !readOnly
     property bool draggable: false
     property bool dropTarget: false
+    property bool rendering: false
+    property bool placeable: false
+    property bool placeOnEnter: false
+    property string boardId: ""
+    property string boardUpdatedAt: ""
     property real ratio: 16 / 9
     property bool playing: false
     property int cardIndex: Math.max(0, Number(shot.index) || 0)
@@ -27,6 +32,8 @@ Rectangle {
     signal selectRequested()
     signal editRequested()
     signal renderRequested(string kind)
+    signal cancelRenderRequested()
+    signal placeAtPlayheadRequested()
     signal duplicateRequested()
     signal nudgeRequested(int direction)
     signal deleteRequested()
@@ -37,12 +44,15 @@ Rectangle {
     signal mediaDropped(string kind, string assetId, string uri, string dragText, var urls)
 
     objectName: "shotCard_" + shot.id
-    readonly property bool generating: Draft.isGenerating(shot)
+    readonly property bool generating: Draft.isGenerating(shot) || rendering
     readonly property bool stillRendering: shot.status === "keyframe_generating"
     readonly property var previewClip: stillsOnly ? null : shot.clip || null
     readonly property bool hasKeyframe: !!shot.keyframe && !!(shot.keyframe.uri || shot.keyframe.asset_id)
+    readonly property bool hasRenderedMedia: !!shot.clip || hasKeyframe
+    readonly property bool canPlaceOnTimeline: placeable && hasRenderedMedia && !generating
     readonly property var previewMedia: previewClip || shot.keyframe || null
     readonly property bool failed: shot.status === "failed"
+    readonly property string failureMessage: String(shot.failure_reason || "").trim() || "The render failed. Try again."
     readonly property bool clipNeedsStill: (shot.render_mode || "keyframe") === "keyframe" && !shot.keyframe
     readonly property var placeInScene: {
         const groups = Draft.sceneOrder(boardDocument.shots || [])
@@ -109,7 +119,34 @@ Rectangle {
     Accessible.name: (shot.index + 1) + ". " + (shot.slug || "Untitled shot")
     Accessible.checked: selected
     Keys.onSpacePressed: selectRequested()
-    Keys.onReturnPressed: if (!readOnly) editRequested()
+    Keys.onReturnPressed: {
+        if (placeOnEnter && canPlaceOnTimeline) placeAtPlayheadRequested()
+        else if (!readOnly) editRequested()
+    }
+    Keys.onEnterPressed: {
+        if (placeOnEnter && canPlaceOnTimeline) placeAtPlayheadRequested()
+        else if (!readOnly) editRequested()
+    }
+
+    QtObject {
+        id: timelineDragSource
+        property string boardId: card.boardId
+        property string shotId: String(card.shot.id || "")
+        property string shotTitle: String(card.shot.slug || ("Shot " + ((Number(card.shot.index) || 0) + 1)))
+        property bool hasMedia: card.hasRenderedMedia
+        function boardResource() {
+            return {id: card.boardId, updatedAt: card.boardUpdatedAt, document: card.boardDocument}
+        }
+    }
+    Item {
+        id: timelineDragPoint
+        width: 1
+        height: 1
+        Drag.keys: ["application/x-nodetool-storyboard-shot"]
+        Drag.source: timelineDragSource
+        Drag.supportedActions: Qt.CopyAction
+        Drag.proposedAction: Qt.CopyAction
+    }
 
     HoverHandler { id: hover }
     DropArea {
@@ -255,7 +292,20 @@ Rectangle {
                 anchors.fill: parent
                 visible: card.generating
                 color: Ui.Theme.scrimMedia
-                Ui.BusyIndicator { anchors.centerIn: parent; running: parent.visible }
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    spacing: Ui.Metrics.sm
+                    Ui.BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: card.generating }
+                    Ui.EditorButton {
+                        objectName: "shotCardCancel_" + card.shot.id
+                        Layout.alignment: Qt.AlignHCenter
+                        visible: !card.readOnly
+                        density: Ui.EditorButton.Compact
+                        iconName: "stop"
+                        text: "Cancel"
+                        onClicked: card.cancelRenderRequested()
+                    }
+                }
             }
             Rectangle {
                 objectName: "shotCardMediaDropOverlay_" + card.shot.id
@@ -327,6 +377,75 @@ Rectangle {
                         onCentroidChanged: if (active) card.dragMoved(parent.mapToItem(null, centroid.position.x, centroid.position.y))
                             cursorShape: Qt.ClosedHandCursor
                         }
+                    }
+                    Item {
+                        id: timelineDragHandle
+                        objectName: "shotCardTimelineDrag_" + card.shot.id
+                        visible: card.canPlaceOnTimeline
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Ui.Metrics.compact
+                        height: Ui.Metrics.compact
+                        HoverHandler { id: timelineDragHover }
+                        Ui.Icon {
+                            anchors.centerIn: parent
+                            name: "timeline"
+                            size: Ui.Metrics.iconSm
+                            tone: Ui.Text.Secondary
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: true
+                            cursorShape: timelineDragPoint.Drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                            property real pressX: 0
+                            property real pressY: 0
+                            onPressed: mouse => {
+                                pressX = mouse.x
+                                pressY = mouse.y
+                                const pt = mapToItem(card, mouse.x, mouse.y)
+                                timelineDragPoint.x = pt.x
+                                timelineDragPoint.y = pt.y
+                            }
+                            onPositionChanged: mouse => {
+                                if (!pressed) return
+                                const pt = mapToItem(card, mouse.x, mouse.y)
+                                timelineDragPoint.x = pt.x
+                                timelineDragPoint.y = pt.y
+                                if (!timelineDragPoint.Drag.active && Math.max(Math.abs(mouse.x - pressX), Math.abs(mouse.y - pressY)) >= Qt.styleHints.startDragDistance) {
+                                    timelineDragPoint.Drag.active = true
+                                }
+                            }
+                            onReleased: mouse => {
+                                if (!timelineDragPoint.Drag.active) return
+                                const pt = mapToItem(card, mouse.x, mouse.y)
+                                timelineDragPoint.x = pt.x
+                                timelineDragPoint.y = pt.y
+                                timelineDragPoint.Drag.drop()
+                                timelineDragPoint.Drag.active = false
+                            }
+                            onCanceled: {
+                                if (timelineDragPoint.Drag.active) {
+                                    timelineDragPoint.Drag.cancel()
+                                    timelineDragPoint.Drag.active = false
+                                }
+                            }
+                        }
+                        Ui.Tooltip { trigger: timelineDragHandle; visible: timelineDragHandle.visible && timelineDragHover.hovered; text: "Drag shot onto timeline" }
+                    }
+                    Ui.ToolbarIconButton {
+                        objectName: "shotCardPlace_" + card.shot.id
+                        visible: card.canPlaceOnTimeline
+                        iconName: "playlistAdd"
+                        text: "Place at playhead"
+                        description: "Place this shot at the playhead"
+                        onClicked: card.placeAtPlayheadRequested()
+                    }
+                    Ui.ToolbarIconButton {
+                        objectName: "shotCardCancelAction_" + card.shot.id
+                        visible: card.generating && !card.readOnly
+                        iconName: "stop"
+                        text: "Cancel render"
+                        description: "Stop rendering this shot"
+                        onClicked: card.cancelRenderRequested()
                     }
                     Ui.ToolbarIconButton {
                         objectName: "shotCardEdit_" + card.shot.id
@@ -430,7 +549,7 @@ Rectangle {
                 id: errorRow
                 anchors.fill: parent
                 anchors.margins: Ui.Metrics.sm
-                Ui.Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "The render failed. Try again."; role: Ui.Typography.SansCaption; tone: Ui.Text.Error }
+                Ui.Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: card.failureMessage; role: Ui.Typography.SansCaption; tone: Ui.Text.Error }
                 Ui.EditorButton {
                     visible: !card.readOnly
                     density: Ui.EditorButton.Compact
@@ -444,6 +563,8 @@ Rectangle {
     // Kept out of the layout: a popup child adds space to a layout.
     property Ui.ContextMenu menu: Ui.ContextMenu {
         objectName: "shotCardActionsMenu"
+        Ui.MenuItem { objectName: "shotCardPlaceMenuItem"; text: "Place at playhead"; visible: card.placeable; enabled: card.canPlaceOnTimeline; onTriggered: card.placeAtPlayheadRequested() }
+        Ui.MenuItem { objectName: "shotCardCancelMenuItem"; text: "Cancel render"; visible: card.generating && !card.readOnly; onTriggered: card.cancelRenderRequested() }
         Ui.MenuItem { text: "Render still…"; visible: !card.readOnly; enabled: !card.generating; onTriggered: card.renderRequested("image") }
         Ui.MenuItem { text: "Render clip…"; visible: !card.readOnly; enabled: !card.generating && !card.clipNeedsStill; onTriggered: card.renderRequested("video") }
         Ui.MenuItem { objectName: "shotCardDuplicate"; text: "Duplicate shot"; visible: !card.readOnly; onTriggered: card.duplicateRequested() }

@@ -327,7 +327,12 @@ private slots:
             QVERIFY(!saver.dirty());
         }
         raw.insert("projectId", "another-project");
-        raw.insert("name", "server row only");
+        QVERIFY(!saver.dirty());
+        raw.insert("name", "Renamed cut");
+        saver.documentChanged();
+        QVERIFY(saver.dirty());
+        raw.remove("name");
+        saver.documentChanged();
         QVERIFY(!saver.dirty());
         raw.insert("unknown", QJsonValue::Null);
         QVERIFY(saver.dirty());
@@ -1428,6 +1433,29 @@ private slots:
         // Undo past the clean index is dirty again.
         m_undo->undo();
         QVERIFY(m_save->dirty());
+    }
+
+    void renameMarksDirtyAndPersistsName() {
+        m_http->setPost([](const QByteArray&, const QByteArray&) { return ok(QStringLiteral("u1")); });
+        auto raw = rawDoc(0);
+        m_save = std::make_unique<AutosaveController>(
+            AssetCacheRoot(m_dir.path()),
+            SaveTarget{m_http->base(), QStringLiteral("tok"), QStringLiteral("seq"), {}, {}},
+            m_undo.get(), [&] { return nt::server::rootFromJson(raw); }, QStringLiteral("u0"));
+        m_save->setExternalSync(false);
+        m_save->setAutosave(false);
+        QVERIFY(!m_save->dirty());
+
+        raw.insert(QStringLiteral("name"), QStringLiteral("Director Cut"));
+        m_save->documentChanged();
+        QVERIFY(m_save->dirty());
+
+        const SaveResult r = m_save->saveNow();
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QVERIFY(!m_save->dirty());
+        const QJsonObject sent = QJsonDocument::fromJson(m_http->requests().back().body).object();
+        QCOMPARE(sent.value(u"name").toString(), QStringLiteral("Director Cut"));
+        QVERIFY(!sent.value(u"document").toObject().contains(QStringLiteral("name")));
     }
 
     void anEditDuringTheSaveStaysDirty() {

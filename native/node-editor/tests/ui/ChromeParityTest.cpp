@@ -317,10 +317,10 @@ private slots:
         EditorWindow window;
         show(window, fixture()["metadata"].toArray());
         auto *rail = panel(window, QStringLiteral("Rail"));
-        const QStringList names{"rail-documents", "rail-files", "rail-library",
+        const QStringList names{"rail-documents", "rail-files", "rail-library", "rail-entities",
                                 "rail-examples", "rail-nodes", "rail-theme", "rail-panel"};
-        const QStringList labels{"Documents", "Files", "Library", "Examples", "Nodes", "Light", "Toggle panel"};
-        const QStringList icons{"folderCopyOutlined", "folderOutlined", "collectionsOutlined",
+        const QStringList labels{"Documents", "Files", "Library", "Entities", "Examples", "Nodes", "Light", "Toggle panel"};
+        const QStringList icons{"folderCopyOutlined", "folderOutlined", "collectionsOutlined", "personOutline",
                                 "exploreOutlined", "hub", "sunny", "code"};
         qreal previous = -1;
         for (int i = 0; i < names.size(); ++i) {
@@ -339,7 +339,6 @@ private slots:
         QVERIFY(!find(rail->rootObject(), "rail-projects"));
         QVERIFY(!find(rail->rootObject(), "rail-inspector"));
         QVERIFY(!find(rail->rootObject(), "rail-output"));
-        QVERIFY(!find(rail->rootObject(), "rail-entities"));
         QVERIFY(!find(rail->rootObject(), "rail-more"));
     }
 
@@ -354,6 +353,7 @@ private slots:
             {"rail-panel", "Toggle panel"},
             {"rail-files", "Files"},
             {"rail-library", "Library"},
+            {"rail-entities", "Entities"},
             {"rail-examples", "Examples"},
         };
         for (const auto &tip : tips) {
@@ -425,6 +425,13 @@ private slots:
             QTest::qWait(30);
             QVERIFY2(!window.catalogVisible() && !window.browserVisible(), name);
         }
+        // Entities opens the shared NodeTool.Entities dock panel on the left.
+        click(rail, entry("rail-entities"));
+        QTRY_VERIFY(window.entitiesVisible());
+        QVERIFY(!window.filesVisible());
+        QTRY_VERIFY(entry("rail-entities")->property("active").toBool());
+        click(rail, entry("rail-entities"));
+        QTRY_VERIFY(!window.entitiesVisible());
         // The theme toggle follows the web: the sun in the dark theme, the moon in the light theme.
         click(rail, entry("rail-theme"));
         QTRY_COMPARE(entry("rail-theme")->property("glyph").toString(), QString("darkMode"));

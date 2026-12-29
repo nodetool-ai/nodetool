@@ -1,0 +1,96 @@
+{
+  "id": "bd71d3f9d5784b1b8c476e8ad7298d41",
+  "name": "Sommernacht am See – Legacy Camera Fixture",
+  "document": {
+    "brief": "A quiet summer dusk by the lake.",
+    "style": "35mm natural light",
+    "aspectRatio": "16:9",
+    "entityIds": [],
+    "directorModel": null,
+    "imageModel": null,
+    "videoModel": null,
+    "screenplay": {
+      "type": "screenplay",
+      "id": "sp-legacy-1",
+      "title": "Sommernacht am See",
+      "scenes": [
+        {
+          "type": "scene",
+          "id": "sc-lake",
+          "slugline": "EXT. LAKE - DUSK"
+        }
+      ],
+      "shots": [
+        {
+          "type": "shot",
+          "id": "shot-waterline",
+          "index": 0,
+          "scene_id": "sc-lake",
+          "action": "Still water reflects amber twilight.",
+          "status": "planned",
+          "camera": "Extreme wide, low at the waterline"
+        }
+      ]
+    },
+    "shots": [
+      {
+        "type": "shot",
+        "id": "shot-waterline",
+        "index": 0,
+        "scene_id": "sc-lake",
+        "action": "Still water reflects amber twilight.",
+        "status": "planned",
+        "camera": "Extreme wide, low at the waterline",
+        "custom_seed": 9007199254740993
+      },
+      {
+        "type": "shot",
+        "id": "shot-whitespace",
+        "index": 1,
+        "scene_id": "sc-lake",
+        "action": "Reeds sway.",
+        "status": "planned",
+        "camera": "   \t\n  "
+      },
+      {
+        "type": "shot",
+        "id": "shot-null",
+        "index": 2,
+        "scene_id": "sc-lake",
+        "action": "A lantern flickers.",
+        "status": "planned",
+        "camera": null
+      },
+      {
+        "type": "shot",
+        "id": "shot-missing",
+        "index": 3,
+        "scene_id": "sc-lake",
+        "action": "A wooden dock.",
+        "status": "planned"
+      },
+      {
+        "type": "shot",
+        "id": "shot-empty-obj",
+        "index": 4,
+        "scene_id": "sc-lake",
+        "action": "Ripples spread.",
+        "status": "planned",
+        "camera": {}
+      },
+      {
+        "type": "shot",
+        "id": "shot-structured",
+        "index": 5,
+        "scene_id": "sc-lake",
+        "action": "Boat glides out.",
+        "status": "planned",
+        "camera": {
+          "framing": "wide",
+          "lens": "35mm",
+          "custom_rig": "technocrane"
+        }
+      }
+    ]
+  }
+}

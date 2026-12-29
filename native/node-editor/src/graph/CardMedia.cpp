@@ -1,3 +1,4 @@
+#include "qt-json/QmlJson.h"
 #include "CardMedia.h"
 #include "CardBodyPainter.h"
 #include "canvas/CanvasStyle.h"
@@ -220,7 +221,9 @@ double layoutCardMedia(NodeRow &row, const CardMediaField &field, double top, do
         item.locator = values[index];
         // Asset metadata sizes the area before the media loads.
         if (!item.natural.isValid()) {
-            item.natural = cardMediaDimensions(QJsonValue::fromVariant(values[index])); // json-boundary: dynamic media ref value
+            const auto media = nt::qtjson::qmlVariantToJson(values[index]);
+            if (media) { item.natural = cardMediaDimensions(media.value); }
+            else { qWarning() << media.error; } // json-boundary: dynamic media ref value
         }
         row.media.append(item);
     }

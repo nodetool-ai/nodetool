@@ -61,6 +61,12 @@ endif()
 if(NOT TARGET nodetool_script)
     add_subdirectory(../script script)
 endif()
+if(NOT TARGET nodetool_entities)
+    add_subdirectory(../entities entities)
+endif()
+if(NOT TARGET nodetool_qt_qml_json)
+    add_subdirectory(../qt-json ${CMAKE_CURRENT_BINARY_DIR}/qt-json)
+endif()
 # The C++ interfaces that editor QML components take as required properties,
 # with what they need and nothing of the editor window. A component test links
 # these, node_editor_qml and the UI primitives only.
@@ -101,7 +107,7 @@ add_library(node_editor_interfaces STATIC
 target_include_directories(node_editor_interfaces PUBLIC src)
 # nodetool_media_library for AssetLibrary, the Library panel's model.
 # node_editor_host for the panels that read through EditorHost (A2).
-target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema nodetool_output_values nodetool_media nodetool_media_library nodetool_workers nodetool_account_qt nodetool_project_folder_host nodetool_activity Qt6::Core Qt6::Gui)
+target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema nodetool_output_values nodetool_media nodetool_media_library nodetool_workers nodetool_account_qt nodetool_project_folder_host nodetool_activity nodetool_qt_qml_json Qt6::Core Qt6::Gui)
 # QML_FOREIGN in the module and qmllint read these types from the metatypes.
 qt_extract_metatypes(node_editor_interfaces)
 # The editor's QML as the NodeTool.NodeEditor module, compiled by qmlcachegen.
@@ -131,7 +137,7 @@ qt_add_qml_module(node_editor_qml
     SOURCES src/qml/EditorQmlTypes.h src/qml/TypeIcons.cpp src/qml/TypeIcons.h)
 # The generated type registrations include EditorQmlTypes.h by its bare name.
 target_include_directories(node_editor_qml PRIVATE src/qml)
-target_link_libraries(node_editor_qml PUBLIC node_editor_interfaces nodetool_output_views nodetool_output_viewsplugin nodetool_ui_primitives nodetool_provider_settings nodetool_provider_settingsplugin nodetool_code_editor nodetool_code_editorplugin nodetool_project_folder nodetool_project_folderplugin Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(node_editor_qml PUBLIC node_editor_interfaces nodetool_output_views nodetool_output_viewsplugin nodetool_ui_primitives nodetool_provider_settings nodetool_provider_settingsplugin nodetool_code_editor nodetool_code_editorplugin nodetool_project_folder nodetool_project_folderplugin nodetool_entities nodetool_entitiesplugin Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 if(NODETOOL_PARITY_HOST)
     add_subdirectory(../chat chat)
     add_subdirectory(../parity/host parity-host)
@@ -230,11 +236,12 @@ endif()
 # (A1 of docs/plans/native-apps/node-editor-migration.md).
 add_library(node_editor_host STATIC
  src/host/EditorHost.cpp src/host/EditorHost.h
+ src/host/EditorHostContext.cpp src/host/EditorHostContext.h
  src/host/EditorRpc.cpp src/host/EditorRpc.h
  src/host/RowJson.cpp src/host/RowJson.h
  src/host/HostCall.cpp src/host/HostCall.h)
 target_include_directories(node_editor_host PUBLIC src)
-target_link_libraries(node_editor_host PUBLIC nodetool_runs_server nodetool_app_host nodetool_qt_bridge nodetool_server_session nodetool_net nodetool_core Qt6::Core)
+target_link_libraries(node_editor_host PUBLIC nodetool_runs_server nodetool_app_host nodetool_qt_bridge nodetool_server_session nodetool_net nodetool_core Qt6::Core Qt6::Qml)
 # The documents and reads module bundles that local mode (A7) opens.
 get_target_property(_editor_documents_module_dir nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
 get_target_property(_editor_rows_module_dir nodetool_rows_local NODETOOL_ROWS_MODULE_DIR)
@@ -293,6 +300,10 @@ add_library(node_editor_core STATIC
  third_party/qtnodes/AbstractGraphModel.cpp third_party/qtnodes/AbstractGraphModel.hpp
  third_party/qtnodes/Definitions.hpp
  src/server/StoryDocumentSource.cpp src/server/StoryDocumentSource.h
+ src/server/StoryboardMediaBrowser.cpp src/server/StoryboardMediaBrowser.h
+ src/server/StoryboardRenderController.cpp src/server/StoryboardRenderController.h
+ src/server/EditorModelCatalogController.cpp src/server/EditorModelCatalogController.h
+ src/entities/EditorEntityLibrary.cpp src/entities/EditorEntityLibrary.h
  src/server/SetupController.cpp src/server/SetupController.h
  src/layout/AutoLayout.cpp src/layout/AutoLayout.h
  src/layout/SelectionLayout.cpp src/layout/SelectionLayout.h
@@ -376,8 +387,8 @@ if(APPLE)
 endif()
 include(cmake/CodeInference.cmake)
 node_editor_ensure_optimistic_session()
-target_link_libraries(node_editor_core PUBLIC node_editor_run node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host nodetool_workflow_core node_editor_optimistic_session)
-target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_picker_host nodetool_model_pickerplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_run_trace nodetool_run_traceplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin nodetool_output_views nodetool_output_viewsplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Multimedia)
+target_link_libraries(node_editor_core PUBLIC node_editor_run node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host nodetool_workflow_core node_editor_optimistic_session nodetool_qt_qml_json)
+target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_picker_host nodetool_model_pickerplugin nodetool_media nodetool_mediaplugin nodetool_entities nodetool_entitiesplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_run_trace nodetool_run_traceplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin nodetool_output_views nodetool_output_viewsplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Multimedia)
 qt_add_executable(nodetool-node-editor src/main.cpp)
 option(NT_MACOS_BUNDLE "macOS: build nodetool-node-editor as an .app bundle" OFF)
 set_target_properties(nodetool-node-editor PROPERTIES MACOSX_BUNDLE ${NT_MACOS_BUNDLE}
@@ -922,6 +933,11 @@ if(BUILD_TESTING)
  nodetool_use_ui_primitives(node_editor_code_editor_dialog_tests)
  add_test(NAME node_editor_code_editor_dialog COMMAND node_editor_code_editor_dialog_tests)
  set_tests_properties(node_editor_code_editor_dialog PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+ qt_add_executable(node_editor_trigger_test_dialog_tests tests/ui/TriggerTestDialogTest.cpp)
+ target_link_libraries(node_editor_trigger_test_dialog_tests PRIVATE node_editor_core Qt6::Test)
+ nodetool_use_ui_primitives(node_editor_trigger_test_dialog_tests)
+ add_test(NAME node_editor_trigger_test_dialog COMMAND node_editor_trigger_test_dialog_tests)
+ set_tests_properties(node_editor_trigger_test_dialog PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
 
 if(BUILD_TESTING)

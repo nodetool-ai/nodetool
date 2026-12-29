@@ -52,6 +52,7 @@ public:
   QList<QJsonObject> listInputs;
   // The row projects.documentByFile answers, and the inputs it was asked with.
   QJsonValue documentByFile = QJsonValue::Null;
+  QJsonObject script{{"sections", QJsonArray{}}};
   QList<QJsonObject> documentInputs;
   // The ids storyboards.get and scripts.get were asked for.
   QStringList documentGets;
@@ -112,7 +113,7 @@ public:
             const bool board = target.startsWith("/trpc/storyboards.get");
             documentGets.append(input["id"].toString());
             response = {{"result", QJsonObject{{"data", QJsonObject{{"id", input["id"]}, {"name", board ? "Launch" : "Pilot"}, {"updatedAt", "r1"},
-              {"document", board ? QJsonObject{{"shots", QJsonArray{}}} : QJsonObject{{"sections", QJsonArray{}}}}}}}}};
+              {"document", board ? QJsonObject{{"shots", QJsonArray{}}} : script}}}}}};
           }
           else if (target.startsWith("/api/content/")) { const auto content = contents.value(url.path().section('/', -1), png); if (delayContent) pendingText.append({socket, content}); else send(socket, content); return; }
           send(socket, QJsonDocument(response).toJson(QJsonDocument::Compact), status);
@@ -133,6 +134,8 @@ class CanvasDropTest final : public QObject {
   static CanvasDropController *controller(EditorWindow &window) { return window.findChild<CanvasDropController *>(); }
   static void setup(EditorWindow &window, Server &server) {
     window.resize(1400, 1000); window.show(); window.session()->setAutosaveEnabled(false);
+    // This fixture serves workflows.get and exercises the local undo stack.
+    window.session()->setLiveOpsEnabled(false);
     window.session()->connectToServer(server.url(), "drop-token", "1"); window.session()->openWorkflow("bound");
     QTRY_VERIFY(window.session()->serverBound()); QTRY_VERIFY(controller(window)); QTest::qWait(40);
   }
@@ -355,6 +358,9 @@ private slots:
   }
   void editOpensALinkedScriptInADocumentTab() {
     Server server; EditorWindow window; setup(window, server); QVERIFY(controller(window));
+    const QJsonObject line{{"id", "line"}, {"text", "Hello"}, {"takes", QJsonArray{}}};
+    server.script["sections"] = QJsonArray{QJsonObject{{"id", "s1"}, {"lines", QJsonArray{line}}}};
+    server.script["seed"] = qint64{9007199254740993LL};
     auto linked = storyboard("script-3", "Pilot"); linked["type"] = "script"; server.documentByFile = linked;
     QVERIFY(dropProjectFile(window, "pilot.script.json", QPointF(220, 180))); QTRY_COMPARE(window.document()->nodes().size(), 1);
     QCOMPARE(window.document()->nodes()[0].toObject()["type"].toString(), QString("nodetool.constant.Script"));
@@ -369,10 +375,25 @@ private slots:
     auto *editor = window.findChild<QQuickWidget *>("story-document-editor"); QVERIFY(editor && editor->rootObject());
     QCOMPARE(editor->rootObject()->objectName(), QString("scriptDocumentEditor"));
     auto *drafts = editor->rootObject()->property("workspace").value<QObject *>(); QVERIFY(drafts);
-    auto edited = drafts->property("resource").toMap(); edited["document"] = QVariantMap{{"sections", QVariantList{QVariantMap{{"id", "s1"}, {"lines", QVariantList{}}}}}};
-    bool kept = false; QVERIFY(QMetaObject::invokeMethod(drafts, "replaceResource", Q_RETURN_ARG(bool, kept), Q_ARG(QJsonObject, QJsonObject::fromVariantMap(edited)))); QVERIFY(kept);
+    QVERIFY(QMetaObject::invokeMethod(editor->rootObject(), "setPendingLineDraft",
+        Q_ARG(QString, "line"), Q_ARG(QString, "Hello"), Q_ARG(QString, "Goodbye")));
+    bool kept = false;
+    QVERIFY(QMetaObject::invokeMethod(editor->rootObject(), "commitPendingEdits", Q_RETURN_ARG(bool, kept)));
+    QVERIFY(kept);
+    QJsonObject snapshot; // json-boundary: inspect the committed script draft
+    QVERIFY(QMetaObject::invokeMethod(drafts, "activeResourceJson", Q_RETURN_ARG(QJsonObject, snapshot)));
+    const auto doc = snapshot.value("document").toObject();
+    const auto lines = doc.value("sections").toArray().at(0).toObject().value("lines").toArray();
+    QCOMPARE(lines.at(0).toObject().value("text").toString(), QString("Goodbye"));
+    QCOMPARE(doc.value("seed").toInteger(), qint64{9007199254740993LL});
     QTRY_VERIFY(window.workflowTabs().last().toMap()["dirty"].toBool());
     QVERIFY(window.hasUnsavedChanges());
+    // A replacement may remove a line while its text field still has a draft.
+    QVERIFY(QMetaObject::invokeMethod(editor->rootObject(), "setPendingLineDraft",
+        Q_ARG(QString, "removed"), Q_ARG(QString, "old"), Q_ARG(QString, "retained")));
+    QVERIFY(QMetaObject::invokeMethod(editor->rootObject(), "commitPendingEdits", Q_RETURN_ARG(bool, kept)));
+    QVERIFY(!kept);
+    QVERIFY(editor->rootObject()->property("hasPendingEdits").toBool());
   }
   void authoritativeAssetKinds_data() {
     QTest::addColumn<QString>("mime"); QTest::addColumn<QString>("kind"); QTest::addColumn<QString>("type"); QTest::addColumn<QByteArray>("content");

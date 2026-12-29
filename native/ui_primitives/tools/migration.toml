@@ -5984,3 +5984,93 @@ test_host = "tst_chordlaneui"
 test_scope = "interaction"
 qml_callers = []
 replacement = "NodeTool.UiPrimitives: Ui.PanelHeader, Ui.EditorButton, Ui.SegmentedControl, Ui.Select, Ui.Slider, Ui.Dialog, Ui.ListRow, Ui.EmptyState"
+
+[[file]]
+path = "native/storyboard/qml/StoryboardBeatSheetView.qml"
+category = "chrome"
+controls = ["ListView", "Ui.ScrollBar", "Ui.Text", "Ui.Chip", "Ui.EditorButton", "Ui.ToolbarIconButton", "Ui.EmptyState", "Ui.Separator", "StableImage"]
+signals = ["shotSelected", "shotEditRequested", "addShotRequested", "moveShotRequested"]
+test_host = "tst_storydrafts"
+test_scope = "interaction"
+qml_callers = ["native/storyboard/qml/StoryboardBoard.qml"]
+replacement = "NodeTool.UiPrimitives: virtualized beat-sheet view over StoryWorkspace"
+
+[[file]]
+path = "native/storyboard/qml/StoryboardTextView.qml"
+category = "chrome"
+controls = ["Ui.TextArea", "Ui.Banner", "Ui.EditorButton", "Ui.ToolbarIconButton", "Ui.Toggle", "Ui.Text", "Ui.Separator", "ListView", "Ui.ScrollBar", "StoryboardMarkdownBridge"]
+signals = ["documentApplied", "shotSelected"]
+test_host = "tst_storyboard_markdown_bridge"
+test_scope = "interaction"
+qml_callers = ["native/storyboard/qml/StoryboardBoard.qml"]
+replacement = "NodeTool.UiPrimitives: Markdown storyboard text editor over StoryboardMarkdownBridge"
+
+[[file]]
+path = "native/storyboard/qml/StoryboardCutPreview.qml"
+category = "chrome"
+controls = ["Ui.EditorButton", "Ui.ToolbarIconButton", "Ui.Slider", "Ui.Text", "Ui.Chip", "Ui.EmptyState", "Ui.Separator", "ListView", "Ui.ScrollBar", "StableImage"]
+signals = ["shotSelected", "shotEditRequested"]
+test_host = "tst_storydrafts"
+test_scope = "interaction"
+qml_callers = ["native/storyboard/qml/StoryboardBoard.qml"]
+replacement = "NodeTool.UiPrimitives: sequential storyboard cut preview player"
+
+[[file]]
+path = "native/storyboard/qml/EntityMentionPopup.qml"
+category = "chrome"
+controls = ["Ui.Popover", "ListView", "Ui.ScrollBar", "Ui.ListRow", "Ui.Text", "Ui.Chip", "Ui.Icon", "StableImage"]
+signals = ["mentionSelected"]
+test_host = "tst_storydrafts"
+test_scope = "interaction"
+qml_callers = ["native/storyboard/qml/ShotEditForm.qml", "native/timeline/qml/ai/GenerateToolbar.qml"]
+replacement = "NodeTool.UiPrimitives: @ entity mention autocomplete popover"
+
+[[file]]
+path = "native/storyboard/qml/BoardEntityPickerDialog.qml"
+category = "chrome"
+controls = ["Ui.Dialog", "Ui.TextField", "Ui.TextArea", "Ui.Select", "Ui.Banner", "Ui.BusyIndicator", "Ui.EmptyState", "ListView", "Ui.ScrollBar", "Ui.ListRow", "Ui.Text", "Ui.Chip", "Ui.Icon", "Ui.EditorButton", "StableImage"]
+signals = ["entityToggled", "entityCreatedAndSelected", "openEntitiesPanelRequested"]
+test_host = "tst_storydrafts"
+test_scope = "interaction"
+qml_callers = ["native/storyboard/qml/StoryboardBoard.qml", "native/storyboard/qml/ShotEditForm.qml"]
+replacement = "NodeTool.UiPrimitives: project entity picker and inline entity creation dialog"
+
+[[file]]
+path = "native/timeline/src/edit/inspectorsections/ClipStoryboardLinkSection.qml"
+category = "chrome"
+controls = ["Ui.InspectorSection", "Ui.Text", "Ui.EditorButton", "Ui.Dialog", "Ui.Banner", "Ui.EmptyState", "ListView", "Ui.ScrollBar", "Ui.ListRow"]
+signals = []
+test_host = "tst_inspectorsections"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: clip-to-storyboard-shot inspector link section"
+
+[[file]]
+path = "native/timeline/qml/storyboard/StoryboardDropOverlay.qml"
+category = "chrome"
+controls = ["DropArea", "Ui.Text", "ProductionReview"]
+signals = []
+test_host = "tst_productionreview"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: storyboard shot drop overlay on timeline tracks"
+
+[[file]]
+path = "native/timeline/qml/storyboard/TimelineStoryboardDock.qml"
+category = "chrome"
+controls = ["Ui.Surface", "GridView", "Ui.ScrollBar", "Ui.EditorButton", "Ui.ToolbarIconButton", "Ui.ContextMenu", "Ui.MenuItem", "Ui.Select", "Ui.Text", "Ui.Banner", "Ui.EmptyState", "StableImage", "ProductionReview"]
+signals = ["shotPlaced"]
+test_host = "tst_productionreview"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: compact timeline storyboard placement dock"
+
+[[file]]
+path = "native/node-editor/qml/EntitiesDock.qml"
+category = "chrome"
+controls = ["Ui.Surface", "Ui.ToolbarIconButton", "EntityPanel"]
+signals = ["entitiesEdited"]
+test_host = "EditorEntityLibraryTest"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: node-editor left dock wrapper for NodeTool.Entities"

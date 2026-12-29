@@ -257,7 +257,9 @@ ParseResult parseTimelineJson(const QByteArray& json, const QString& baseDir) {
         result.error = QStringLiteral("root is not an object");
         return result;
     }
-    return parseTimeline(doc.object(), baseDir);
+    auto parsed = parseTimeline(doc.object(), baseDir);
+    if (parsed.timeline) { parsed.timeline->sourceJson = json; }
+    return parsed;
 }
 
 ParseResult parseTimeline(const QJsonObject& root, const QString& baseDir) {
@@ -409,11 +411,25 @@ ParseResult parseTimeline(const QJsonObject& root, const QString& baseDir) {
                                                                          : QDir(baseDir).filePath(path).toStdString();
         };
         const QString mediaPath = c.value(u"mediaPath").toString();
-        if (!mediaPath.isEmpty()) clip.mediaPath = local(mediaPath);
+        if (!mediaPath.isEmpty()) {
+            clip.mediaPath = local(mediaPath);
+            clip.pictureLoadState = MediaLoadState::Ready;
+        }
         const QString originalMediaPath = c.value(u"originalMediaPath").toString();
         if (!originalMediaPath.isEmpty()) clip.originalMediaPath = local(originalMediaPath);
         const QString audioPath = c.value(u"audioPath").toString();
-        if (!audioPath.isEmpty()) clip.audioPath = local(audioPath);
+        if (!audioPath.isEmpty()) {
+            clip.audioPath = local(audioPath);
+            clip.audioLoadState = MediaLoadState::Ready;
+        } else if (!clip.mediaPath.empty() &&
+                   (clip.mediaType == MediaType::Video || clip.mediaType == MediaType::Audio)) {
+            clip.audioLoadState = MediaLoadState::Ready;
+        }
+        const QJsonObject matteObj = c.value(u"generatedMatte").toObject();
+        const QString matteMediaPath = matteObj.value(u"mediaPath").toString();
+        if (!matteMediaPath.isEmpty() && matteObj.value(u"status").toString(QStringLiteral("ready")) == u"ready") {
+            clip.matteLoadState = MediaLoadState::Ready;
+        }
         clip.scene = scene::parseClipScene(c);
         if (!tl.findTrack(clip.trackId)) {
             result.error = QStringLiteral("clip %1: unknown trackId").arg(QString::fromStdString(clip.id));

@@ -3843,10 +3843,14 @@ StoryboardShot fromJson_StoryboardShot(const nlohmann::json& obj) {
             }
         }
         else if (key == "camera") {
-            if (val.is_object()) {
-                out.camera = fromJson_StoryboardShotCamera(val);
+            if (val.is_null()) {
+                out.camera = Nullable<StoryboardShotCamera>{std::nullopt};
             } else {
-                out.extras[key] = fromJson_OpaqueJson(val);
+                if (val.is_object()) {
+                    out.camera = Nullable<StoryboardShotCamera>{fromJson_StoryboardShotCamera(val)};
+                } else {
+                    out.extras[key] = fromJson_OpaqueJson(val);
+                }
             }
         }
         else if (key == "graphics") {
@@ -4023,7 +4027,11 @@ nlohmann::json toJson_StoryboardShot(const StoryboardShot& value) {
         obj["sound"] = nlohmann::json(*value.sound);
     }
     if (value.camera.has_value()) {
-        obj["camera"] = toJson_StoryboardShotCamera(*value.camera);
+        if (value.camera->value.has_value()) {
+            obj["camera"] = toJson_StoryboardShotCamera(*value.camera->value);
+        } else {
+            obj["camera"] = nullptr;
+        }
     }
     if (value.graphics.has_value()) {
         obj["graphics"] = toJson_StoryboardShotGraphics(*value.graphics);
@@ -8893,10 +8901,14 @@ PatchStoryboardInputDocumentScreenplayShotsItem fromJson_PatchStoryboardInputDoc
             }
         }
         else if (key == "camera") {
-            if (val.is_object()) {
-                out.camera = fromJson_PatchStoryboardInputDocumentScreenplayShotsItemCamera(val);
+            if (val.is_null()) {
+                out.camera = Nullable<PatchStoryboardInputDocumentScreenplayShotsItemCamera>{std::nullopt};
             } else {
-                out.extras[key] = fromJson_OpaqueJson(val);
+                if (val.is_object()) {
+                    out.camera = Nullable<PatchStoryboardInputDocumentScreenplayShotsItemCamera>{fromJson_PatchStoryboardInputDocumentScreenplayShotsItemCamera(val)};
+                } else {
+                    out.extras[key] = fromJson_OpaqueJson(val);
+                }
             }
         }
         else if (key == "graphics") {
@@ -9073,7 +9085,11 @@ nlohmann::json toJson_PatchStoryboardInputDocumentScreenplayShotsItem(const Patc
         obj["sound"] = nlohmann::json(*value.sound);
     }
     if (value.camera.has_value()) {
-        obj["camera"] = toJson_PatchStoryboardInputDocumentScreenplayShotsItemCamera(*value.camera);
+        if (value.camera->value.has_value()) {
+            obj["camera"] = toJson_PatchStoryboardInputDocumentScreenplayShotsItemCamera(*value.camera->value);
+        } else {
+            obj["camera"] = nullptr;
+        }
     }
     if (value.graphics.has_value()) {
         obj["graphics"] = toJson_PatchStoryboardInputDocumentScreenplayShotsItemGraphics(*value.graphics);

@@ -39,6 +39,7 @@ private slots:
                                                    {"sourceMs":500,"x":0.75,"y":0.5}]}}]})");
         QVERIFY(result.timeline);
         result.timeline->clips[0].mediaPath = path.toStdString();
+        result.timeline->clips[0].pictureLoadState = nt::MediaLoadState::Ready;
         StaticTimelineSource source;
         source.setTimeline(std::move(*result.timeline));
         PlaybackClock clock;

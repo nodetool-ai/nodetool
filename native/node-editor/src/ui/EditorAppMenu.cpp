@@ -163,6 +163,7 @@ void EditorWindow::installApplicationMenu() {
     command(view, tr("Zoom Out"), QStringLiteral("Zoom out"), {QKeySequence(QStringLiteral("Ctrl+-"))});
     view->addSeparator();
     command(view, tr("Nodes"), QStringLiteral("Toggle nodes"));
+    command(view, tr("Entities"), QStringLiteral("Entities"));
     command(view, tr("Inspector"), QStringLiteral("Toggle inspector"));
     command(view, tr("Mini-Map"), QStringLiteral("Toggle mini-map"));
     view->addSeparator();

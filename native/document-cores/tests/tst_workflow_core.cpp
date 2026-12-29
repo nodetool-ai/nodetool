@@ -978,6 +978,27 @@ void testCarbonCrit6And11(TestContext& ctx) {
             seed, 5, contracts);
         expectTrue(ctx, "crit11 addLink ambiguous source rejected", !linkAmb.ok && linkAmb.errorCode == "ambiguous_id");
     }
+
+    // P0.3: workflow snapshot & diff preserve exact 64-bit integers beyond 2^53.
+    {
+        WorkflowDocumentCore exactCore;
+        const std::string initDoc =
+            R"({"name":"Exact","graph":{"nodes":[{"id":"n1","type":"nodetool.text.Text","data":{"seed":9007199254740992},"ui_properties":{"position":{"x":0,"y":0}}}],"edges":[]}})";
+        expectTrue(ctx, "exact wf init ok", exactCore.init(initDoc).ok);
+        // Changing 2^53 -> 2^53+1 must be detected as a real change and preserved verbatim.
+        const auto changeRes = exactCore.applyOp(
+            R"({"op":"setProperty","id":"n1","name":"seed","value":9007199254740993})",
+            seed, 0, contracts);
+        expectTrue(ctx, "exact wf 2^53 -> 2^53+1 changed", changeRes.ok && changeRes.changed);
+        const std::string snap1 = exactCore.getSnapshot(0);
+        expectTrue(ctx, "exact wf snapshot has 9007199254740993", snap1.find("9007199254740993") != std::string::npos);
+
+        // Undo via exact inverseDelta restores 9007199254740992.
+        const auto undoRes = exactCore.applyDelta(savejson::stringifyExact(changeRes.inverseDelta, 0));
+        expectTrue(ctx, "exact wf undo ok", undoRes.ok);
+        expectTrue(ctx, "exact wf undo restored 9007199254740992",
+                   exactCore.getSnapshot(0).find("9007199254740992") != std::string::npos);
+    }
 }
 
 } // namespace

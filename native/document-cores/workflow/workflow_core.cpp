@@ -1861,7 +1861,7 @@ bool diffEntityArrays(
     if (!hasStableUniqueIds(beforeArr) || !hasStableUniqueIds(afterArr)) {
         const Ordered normBefore = beforeArr.is_array() ? beforeArr : Ordered::array();
         const Ordered normAfter = afterArr.is_array() ? afterArr : Ordered::array();
-        const bool changed = (savejson::stringify(normBefore, 0) != savejson::stringify(normAfter, 0));
+        const bool changed = (savejson::stringifyExact(normBefore, 0) != savejson::stringifyExact(normAfter, 0));
         fwdOut["removed"] = Ordered::array();
         fwdOut["upserted"] = Ordered::array();
         fwdOut["replace"] = normAfter;
@@ -1879,7 +1879,7 @@ bool diffEntityArrays(
         for (const auto& item : beforeArr) {
             const std::string id = getStringOr(item, "id");
             beforeById[id] = &item;
-            beforeSerialized[id] = savejson::stringify(item, 0);
+            beforeSerialized[id] = savejson::stringifyExact(item, 0);
             beforeOrder.push_back(id);
         }
     }
@@ -1901,7 +1901,7 @@ bool diffEntityArrays(
             if (found == beforeById.end()) {
                 fwdUpserted.push_back(item);
                 invRemoved.push_back(id);
-            } else if (beforeSerialized[id] != savejson::stringify(item, 0)) {
+            } else if (beforeSerialized[id] != savejson::stringifyExact(item, 0)) {
                 fwdUpserted.push_back(item);
                 invUpserted.push_back(*found->second);
             }
@@ -2005,7 +2005,7 @@ bool computeWorkflowDelta(
             invMetaSet[key] = beforeDoc[key];
             metaChanged = true;
         } else if (hadBefore && hasAfter &&
-                   savejson::stringify(beforeDoc[key], 0) != savejson::stringify(afterDoc[key], 0)) {
+                   savejson::stringifyExact(beforeDoc[key], 0) != savejson::stringifyExact(afterDoc[key], 0)) {
             fwdMetaSet[key] = afterDoc[key];
             invMetaSet[key] = beforeDoc[key];
             metaChanged = true;
@@ -2071,7 +2071,7 @@ OpExecResult applySingleOp(
             if (auto err = validateWorkflowMetaValue(k, v, "invalid_op")) {
                 return makeOpError(err->code, err->message);
             }
-            if (!doc.contains(k) || savejson::stringify(doc[k], 0) != savejson::stringify(v, 0)) {
+            if (!doc.contains(k) || savejson::stringifyExact(doc[k], 0) != savejson::stringifyExact(v, 0)) {
                 doc[k] = v;
                 anyChange = true;
             }
@@ -4501,7 +4501,7 @@ WorkflowApplyDeltaOutcome WorkflowDocumentCore::applyDelta(
 }
 
 std::string WorkflowDocumentCore::getSnapshot(int indent) const {
-    return savejson::stringify(doc_, indent);
+    return savejson::stringifyExact(doc_, indent);
 }
 
 } // namespace nodetool::document_cores::workflow

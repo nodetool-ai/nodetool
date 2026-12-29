@@ -2,6 +2,7 @@
 // the dialog in qml/music/MusicCleanupHost.qml. MusicCleanup.cpp registers
 // the `music.removeTakes` edit.
 
+#include "server/GenerationTarget.h"
 #include "app/MenuRegistry.h"
 #include "edit/ClipGestureController.h"
 #include "music/MusicDocument.h"
@@ -13,11 +14,10 @@ ClipGestureController* gesturesOf(const QVariantMap& context) {
     return qobject_cast<ClipGestureController*>(context.value("gestures").value<QObject*>());
 }
 
-// A music project that saves to a server: the only place its take audio lives.
 bool canClean(const QVariantMap& context) {
     auto* gestures = gesturesOf(context);
     return gestures && gestures->timeline() && nt::music::isMusicSequence(gestures->timeline()->documentObject()) &&  // json-boundary: isMusicSequence reads a JSON sequence
-           nt::server::serverSaveTarget().has_value();
+           nt::server::generationTarget().has_value();
 }
 
 const bool cleanupMenu = nt::app::registerShellMenuItem({
@@ -28,5 +28,5 @@ const bool cleanupMenu = nt::app::registerShellMenuItem({
         auto* host = nt::wiring::w::windowItem(gestures, QStringLiteral("musicCleanupHost"));
         return host && QMetaObject::invokeMethod(host, "begin");
     },
-    QStringLiteral("Open a music project from the server first.")});
+    QStringLiteral("Open a music project first.")});
 }  // namespace

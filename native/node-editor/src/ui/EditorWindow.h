@@ -27,6 +27,9 @@
 #include "interfaces/WorkflowHeader.h"
 #include "server/SetupController.h"
 #include "server/StoryDocumentSource.h"
+#include "server/StoryboardMediaBrowser.h"
+#include "server/StoryboardRenderController.h"
+#include "entities/EditorEntityLibrary.h"
 #include "nodetool/account/qt/AccountController.h"
 #include "nodetool/account/qt/AccountServers.h"
 #include "nodetool/account/qt/CloudBrowser.h"
@@ -275,7 +278,12 @@ public:
   bool browserVisible() const;
   bool filesVisible() const;
   bool libraryVisible() const;
+  bool entitiesVisible() const;
   bool examplesVisible() const;
+  // Opens the Entities dock panel and focuses/edits the given entity id.
+  Q_SLOT void openEntity(const QString &entityId);
+  Q_SLOT void openScriptFromStoryboard(const QString &scriptId, const QString &lineId = {});
+  Q_SLOT void onEntitiesEdited();
   void openWorkflow(const QString &id);
   // Opens a document constant's document: a workflow in a new tab, other kinds in their editor.
   void openLinkedDocument(const QString &kind, const QString &id);
@@ -408,7 +416,8 @@ public:
             return true;
         }
         if (storyWorkspace_) {
-            return storyWorkspace_->property("dirty").toBool();
+            return storyWorkspace_->property("hasUnsavedChanges").toBool()
+                || storyWorkspace_->property("dirty").toBool();
         }
         if (inlineChild_ && childParent_) {
             return childParent_->hasUnsavedChanges() || hasUnsyncedChildGraph();
@@ -576,6 +585,8 @@ private:
   QString requestedWorkflow_;
   // A document tab hosts a storyboard or a script editor in place of the canvas.
   QPointer<node_editor::StoryDocumentSource> storySource_;
+  QPointer<node_editor::StoryboardRenderController> storyRenders_;
+  QPointer<node_editor::StoryboardMediaBrowser> storyMedia_;
   QPointer<QObject> storyEditor_;
   QPointer<QObject> storyWorkspace_;
   QString storyId_;
@@ -674,8 +685,10 @@ private:
   void showBrowser(bool visible);
   void loadBrowser();
   // Opens or closes the Examples panel, which shares the left side with the
-  // workflow browser and the asset library.
+  // workflow browser, the asset library and the entities panel.
   void toggleExamples();
+  // Opens or closes the Entities dock panel on the left side.
+  void toggleEntities();
   // The bundled examples: resource, name, description and tags of each file
   // under :/editor/examples.
   static QVariantList bundledExamples();
@@ -699,6 +712,7 @@ private:
   QDockWidget *ensureBrowserDock();
   QDockWidget *ensureFilesDock();
   QDockWidget *ensureLibraryDock();
+  QDockWidget *ensureEntitiesDock();
   QDockWidget *ensureExamplesDock();
   QDockWidget *ensureInspectorDock();
   QDockWidget *ensureOutputDock();
@@ -1055,6 +1069,7 @@ private:
   node_editor::DynamicPortsController dynamicPorts_;
   node_editor::WorkflowBrowser browser_;
   node_editor::LibraryBrowser library_;
+  node_editor::EditorEntityLibrary entities_;
   node_editor::ProjectFolder projectFolder_;
   // The rail's Files view of the same folder (NodeTool.Files).
   files::ProjectFiles projectFiles_;
@@ -1062,6 +1077,7 @@ private:
   QDockWidget *browserDock_ = nullptr;
   QDockWidget *filesDock_ = nullptr;
   QDockWidget *libraryDock_ = nullptr;
+  QDockWidget *entitiesDock_ = nullptr;
   QDockWidget *examplesDock_ = nullptr;
   bool browserRestoreCatalog_ = false;
   bool browserLoadingProjects_ = false;

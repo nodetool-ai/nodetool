@@ -9,6 +9,7 @@
 // blocking methods on the Qt GUI thread.
 
 #include "server/CacheRoot.h"
+#include "qt-json/DocumentJson.h"
 
 #include <nodetool/core/result.h>
 #include <nodetool/net/client.h>
@@ -77,6 +78,7 @@ struct RpcError {
 struct RpcResult {
     QJsonValue data;
     RpcError error;
+    QByteArray documentJson = {};
 
     bool ok() const { return error.code.isEmpty() && error.message.isEmpty(); }
     QString describe() const {
@@ -209,6 +211,16 @@ inline RpcResult parsePlainJsonHttp(const nodetool::session::Response& response)
     return parseErrorJsonHttp(response);
 }
 
+inline RpcResult documentResult(QJsonValue data, QByteArrayView bytes, std::initializer_list<std::string_view> path) {
+    auto resource = data.toObject();
+    if (!resource.value(u"document").isObject()) { return RpcResult{std::move(data), {}}; }
+    QJsonValue projection;
+    auto document = nt::qtjson::jsonAt(bytes, path, &projection);
+    if (document.isEmpty()) { return rpcFailure("INVALID_JSON", "Invalid document data."); }
+    resource.insert("document", projection);
+    return RpcResult{resource, {}, std::move(document)};
+}
+
 inline RpcResult parseTrpcDataString(const std::string& jsonText) {
     if (jsonText.empty()) {
         return {};
@@ -219,9 +231,7 @@ inline RpcResult parseTrpcDataString(const std::string& jsonText) {
     if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
         return rpcFailure(QStringLiteral("INVALID_JSON"), parseErr.errorString());
     }
-    RpcResult out;
-    out.data = doc.object().value(QStringLiteral("v"));
-    return out;
+    return documentResult(doc.object().value(QStringLiteral("v")), wrapped, {"v", "document"});
 }
 
 inline RpcResult parseTrpcHttpResponse(const nodetool::session::Response& response) {
@@ -236,9 +246,7 @@ inline RpcResult parseTrpcHttpResponse(const nodetool::session::Response& respon
         if (response.status == 200) {
             const QJsonValue resVal = obj.value(QStringLiteral("result"));
             if (resVal.isObject() && resVal.toObject().contains(QStringLiteral("data"))) {
-                RpcResult out;
-                out.data = resVal.toObject().value(QStringLiteral("data"));
-                return out;
+                return documentResult(resVal.toObject().value(QStringLiteral("data")), raw, {"result", "data", "document"});
             }
             return rpcFailure(QStringLiteral("INVALID_JSON"), QStringLiteral("missing tRPC result.data"), 200);
         }
@@ -607,6 +615,11 @@ public:
 
     RpcResult mutate(const QString& procedure, const QJsonObject& input, std::stop_token stop = {}) {
         return callTrpcSync(procedure, input, true, stop);
+    }
+
+    RpcResult mutateJson(const QString& procedure, const QByteArray& encoded, std::stop_token stop = {}) {
+        if (encoded.isEmpty()) { return detail::rpcFailure("INVALID_JSON", "Could not encode the document."); }
+        return callTrpcSync(procedure, {}, true, stop, encoded);
     }
 
     RpcResult createAsset(const QJsonObject& fields, std::stop_token stop = {}) {
@@ -1150,8 +1163,8 @@ private:
 
     RpcResult callTrpcWithSession(const std::shared_ptr<nodetool::session::ServerSession>& session,
                                   const QString& procedure, const QJsonObject& input, bool mutation,
-                                  const detail::ThreadStopBridge& bridge) const {
-        const QByteArray compact = QJsonDocument(input).toJson(QJsonDocument::Compact);
+                                  const detail::ThreadStopBridge& bridge, const QByteArray& encoded = {}) const {
+        const QByteArray compact = encoded.isEmpty() ? QJsonDocument(input).toJson(QJsonDocument::Compact) : encoded;
         const std::string compactStr(compact.constData(), static_cast<std::size_t>(compact.size()));
         if (session->client()) {
             QString effectiveToken;
@@ -1240,7 +1253,7 @@ private:
         return m_session;
     }
 
-    RpcResult callTrpcSync(const QString& procedure, const QJsonObject& input, bool mutation, std::stop_token stop) {
+    RpcResult callTrpcSync(const QString& procedure, const QJsonObject& input, bool mutation, std::stop_token stop, const QByteArray& encoded = {}) {
         if (cancelled() || stop.stop_requested()) {
             return detail::rpcFailure(QStringLiteral("CANCELLED"), QStringLiteral("Request cancelled"));
         }
@@ -1249,7 +1262,7 @@ private:
         if (!sessionRes) {
             return detail::rpcFromError(sessionRes.error());
         }
-        return callTrpcWithSession(sessionRes.value(), procedure, input, mutation, bridge);
+        return callTrpcWithSession(sessionRes.value(), procedure, input, mutation, bridge, encoded);
     }
 
     RpcResult sendJsonPost(const QString& endpoint, const QByteArray& body, std::stop_token stop) {

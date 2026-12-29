@@ -153,6 +153,24 @@ private slots:
         m_documents.reset();
     }
 
+    void preservesWriterOrderAndExactNumbersAcrossEdits() {
+        const QByteArray source = R"({"tracks":[],"extension":{"z":9007199254740993,"a":1e-7},"clips":[]})";
+        auto raw = rawDoc(0);
+        raw.insert("extension", QJsonDocument::fromJson(source).object().value("extension"));
+        SaveTarget target{QUrl{}, {}, QStringLiteral("seq"), m_dir.path(), {}, m_documents};
+        AutosaveController controller(AssetCacheRoot(m_dir.path()), target, m_undo.get(),
+                                      [&raw] { return rootFromJson(raw); }, QStringLiteral("r0"), source);
+        controller.setExternalSync(false);
+        controller.setAutosave(false);
+        raw.insert("name", "edited");
+        edit();
+        const auto saved = controller.saveNow();
+        QVERIFY2(saved.ok, qPrintable(saved.error));
+        const auto body = QByteArray::fromStdString(m_rows->body(docs::DocumentKind::Timeline, "seq"));
+        QVERIFY(body.contains(R"("document":{"tracks":[],"extension":{"z":9007199254740993,"a":1e-7},"clips":[)"));
+        QCOMPARE(QJsonDocument::fromJson(body).object().value("name").toString(), QStringLiteral("edited"));
+    }
+
     // Walkthrough steps 1 to 5, no other writer: B survives and A is written once.
     void lostReplyThenEditKeepsB() {
         edit();

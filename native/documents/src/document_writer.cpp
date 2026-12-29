@@ -579,33 +579,6 @@ Ordered mergeObjectBody(DocumentKind kind, const Ordered& baseOrd, const Ordered
     return mergeObjects(kind, baseOrd, diskOrd, *incomingOrd, rootPath, conflicts);
 }
 
-Ordered inOrderOf(const Json& value, const Ordered& preferred) {
-    if (value.is_object() && preferred.is_object()) {
-        Ordered out = Ordered::object();
-        std::unordered_set<std::string> done;
-        for (const auto& [k, prefVal] : preferred.items()) {
-            const auto it = value.find(k);
-            if (it != value.end()) {
-                out[k] = inOrderOf(*it, prefVal);
-                done.insert(k);
-            }
-        }
-        for (const auto& [k, v] : value.items()) {
-            if (!done.contains(k)) out[k] = Ordered(v);
-        }
-        return out;
-    }
-    if (value.is_array() && preferred.is_array()) {
-        Ordered out = Ordered::array();
-        for (std::size_t i = 0; i < value.size(); ++i) {
-            if (i < preferred.size()) out.push_back(inOrderOf(value[i], preferred[i]));
-            else out.push_back(Ordered(value[i]));
-        }
-        return out;
-    }
-    return Ordered(value);
-}
-
 } // namespace
 
 const DocumentFileSpec* documentFileSpec(DocumentKind kind) noexcept {
@@ -1070,7 +1043,7 @@ Result<DocumentMergeResult> mergeDocumentProjectFile(DocumentKind kind, const Pr
 
 Result<std::string> mergeTimelineDocumentForSave(std::string_view storedDocJson, std::string_view sentDocJson,
                                                  std::int64_t* outDurationMs) {
-    const Ordered stored = Ordered::parse(storedDocJson, nullptr, false);
+    Ordered stored = Ordered::parse(storedDocJson, nullptr, false);
     if (stored.is_discarded() || !stored.is_object()) {
         return Error{Errc::Corrupt, "the stored timeline document does not decode", "document"};
     }
@@ -1078,28 +1051,19 @@ Result<std::string> mergeTimelineDocumentForSave(std::string_view storedDocJson,
     if (sentOrder.is_discarded() || !sentOrder.is_object()) {
         return Error{Errc::Invalid, "timeline document is not a JSON object", "document"};
     }
-    const Json sent = Json(sentOrder);
 
     static constexpr std::array<std::string_view, 15> kKeys{
         "workingColorSpaceVersion", "dropFrame", "tracks", "trackFolders", "clips", "markers",
         "storyboardMaterializations", "transcript", "scriptEnabled", "tempo", "master", "music", "camera2d", "setup",
         "mediaTracks"};
-    Ordered merged = Ordered::object();
-    const auto keep = [&](const std::string& key) {
-        if (const Ordered* current = findKey(stored, key)) merged[key] = *current;
-    };
-    for (const std::string_view name : kKeys) {
-        const std::string key(name);
-        const auto it = sent.find(key);
-        if (it != sent.end() && (!it->is_null() || key == "camera2d")) {
-            const Ordered* preferred = findKey(sentOrder, key);
-            merged[key] = preferred != nullptr ? inOrderOf(*it, *preferred) : Ordered(*it);
-        } else {
-            keep(key);
+    // Keep existing column data in place, including read-only and unrecognized fields.
+    // Only the named writable fields can be added or replaced by a save.
+    Ordered merged = std::move(stored);
+    for (const auto& [key, value] : sentOrder.items()) {
+        if (std::ranges::find(kKeys, key) != kKeys.end() && (!value.is_null() || key == "camera2d")) {
+            merged[key] = value;
         }
     }
-    keep("templateId");
-    keep("source");
     if (outDurationMs != nullptr) {
         *outDurationMs = timelineDurationMsOf(merged);
     }

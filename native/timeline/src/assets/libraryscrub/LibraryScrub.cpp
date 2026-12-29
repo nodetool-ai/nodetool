@@ -54,7 +54,7 @@ LibraryScrub::~LibraryScrub() {
 
 bool LibraryScrub::scrubbable(const QVariantMap& asset) {
     return !asset.value("id").toString().isEmpty() &&
-        nt::assets::assetMediaType(QJsonObject{{"content_type", QJsonValue::fromVariant(asset.value("content_type"))}}) == "video";
+        nt::assets::assetMediaTypeForContent(asset.value("content_type")) == "video";
 }
 
 SourceViewerState* LibraryScrub::source() {

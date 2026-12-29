@@ -59,6 +59,62 @@ Rectangle {
         }
     }
 
+    function findNonFinitePath(value, path) {
+        if (typeof value === "number") {
+            return isFinite(value) ? "" : path
+        }
+        if (Array.isArray(value)) {
+            for (let i = 0; i < value.length; ++i) {
+                const bad = findNonFinitePath(value[i], path + "[" + i + "]")
+                if (bad !== "") return bad
+            }
+            return ""
+        }
+        if (value !== null && typeof value === "object") {
+            const keys = Object.keys(value)
+            for (let i = 0; i < keys.length; ++i) {
+                const key = keys[i]
+                const bad = findNonFinitePath(value[key], path + "." + key)
+                if (bad !== "") return bad
+            }
+        }
+        return ""
+    }
+
+    function isNonFiniteNumberLiteral(text) {
+        return /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(text) && !isFinite(Number(text))
+    }
+
+    function hasNonFiniteJsonLiteral(text) {
+        let inString = false
+        let escaped = false
+        for (let i = 0; i < text.length; ++i) {
+            const ch = text[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch === "\\") {
+                    escaped = true
+                } else if (ch === "\"") {
+                    inString = false
+                }
+                continue
+            }
+            if (ch === "\"") {
+                inString = true
+                continue
+            }
+            if (ch === "-" || (ch >= "0" && ch <= "9")) {
+                const match = text.slice(i).match(/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/)
+                if (match) {
+                    if (!isFinite(Number(match[0]))) return true
+                    i += match[0].length - 1
+                }
+            }
+        }
+        return false
+    }
+
     function parseJsonObject(raw, label) {
         const trimmed = raw.trim()
         if (trimmed === "") return { ok: true, value: {} }
@@ -67,8 +123,15 @@ Rectangle {
             if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
                 return { ok: false, error: label + " must be a JSON object." }
             }
+            const badPath = findNonFinitePath(parsed, label)
+            if (badPath !== "") {
+                return { ok: false, error: badPath + " must be a finite number." }
+            }
             return { ok: true, value: parsed }
         } catch (err) {
+            if (hasNonFiniteJsonLiteral(trimmed)) {
+                return { ok: false, error: label + " must contain only finite numbers." }
+            }
             return { ok: false, error: label + " is not valid JSON: " + err.message }
         }
     }
@@ -77,9 +140,20 @@ Rectangle {
         const trimmed = raw.trim()
         if (trimmed === "") return { ok: true, value: {} }
         try {
-            return { ok: true, value: JSON.parse(trimmed) }
+            const parsed = JSON.parse(trimmed)
+            const badPath = findNonFinitePath(parsed, "Body")
+            if (badPath !== "") {
+                return { ok: false, error: badPath + " must be a finite number." }
+            }
+            return { ok: true, value: parsed }
         } catch (err) {
+            if (isNonFiniteNumberLiteral(trimmed)) {
+                return { ok: false, error: "Body must be a finite number." }
+            }
             if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+                if (hasNonFiniteJsonLiteral(trimmed)) {
+                    return { ok: false, error: "Body must contain only finite numbers." }
+                }
                 return { ok: false, error: "Body is not valid JSON: " + err.message }
             }
             return { ok: true, value: raw }

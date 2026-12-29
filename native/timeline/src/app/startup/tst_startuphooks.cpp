@@ -69,7 +69,7 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const auto path = dir.filePath("timeline.json");
-        const QByteArray initial = R"({"name":"local","fps":30,"width":100,"height":100,"tracks":[],"clips":[],"unknown":{"keep":true}})";
+        const QByteArray initial = R"({"name":"local","fps":30,"width":100,"height":100,"tracks":[],"clips":[],"unknown":{"z":9007199254740993,"a":1e-7,"keep":true}})";
         { QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(initial), initial.size()); }
         TimelineModel model;
         auto parsed = nt::loadTimelineFile(path);
@@ -81,7 +81,12 @@ private slots:
         model.addMarker(12, "edit");
         QTRY_VERIFY_WITH_TIMEOUT(DocumentJsonView().document(nt::loadTimelineFile(path).timeline->root) == model.documentObject(), 2000);  // json-boundary: whole-document comparison
         auto saved = nt::loadTimelineFile(path);
-        QVERIFY(saved.timeline);
+        if (!saved.timeline) {
+            QFAIL("Could not reload the saved timeline");
+        }
+        const QByteArray extension = R"("unknown":{"z":9007199254740993,"a":1e-7,"keep":true})";
+        QVERIFY(model.documentJson().contains(extension));
+        QVERIFY(saved.timeline->sourceJson.contains(extension));
         QVERIFY2(DocumentJsonView().document(saved.timeline->root) == model.documentObject(), "local file must contain the edited document");  // json-boundary: whole-document comparison
         model.undoStack()->undo();
         QVERIFY(saver.flush());

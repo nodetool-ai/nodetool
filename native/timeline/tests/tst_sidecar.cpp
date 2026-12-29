@@ -544,8 +544,8 @@ private slots:
         QVERIFY2(controller.error().isEmpty(), qPrintable(controller.error()));
     }
 
-    // The assistant, the production review and the music setup keep their
-    // refusals in a local timeline, and start no sidecar.
+    // Chat and ACE-Step setup require the server. Review reads cast from
+    // the local host, so none of these operations starts a sidecar.
     void keptRefusalsStillRefuse() {
         if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) QSKIP("NODETOOL_DAEMON_PATH is not set");
         QVERIFY(openHost(true));
@@ -559,17 +559,18 @@ private slots:
 
         ProductionReview review(m_cache.root());
         review.setTimeline(&timeline);
+        const QJsonObject shot{{"id", "shot"}, {"action", "A fox runs"}, {"entity_ids", QJsonArray{"entity"}}};
         const QJsonObject board{{"id", "board"}, {"updatedAt", "2026-12-01T00:00:00.000Z"},
-            {"document", QJsonObject{{"entityIds", QJsonArray{"entity"}},
-                                     {"shots", QJsonArray{QJsonObject{{"id", "shot"}, {"description", "A fox"}}}}}}};
-        QVERIFY(!review.reviewShot(board, "shot", "image", QJsonObject{{"provider", "test"}, {"model", "model"}}));
-        QCOMPARE(review.error(), QStringLiteral("Open a server timeline to review the shot's linked context."));
+            {"document", QJsonObject{{"entityIds", QJsonArray{"entity"}}, {"shots", QJsonArray{shot}}}}};
+        QVERIFY(review.reviewShot(board, "shot", "image", QJsonObject{{"provider", "test"}, {"id", "model"}}));
+        QTRY_VERIFY_WITH_TIMEOUT(!review.busy(), kStartWaitMs);
+        QVERIFY2(review.error().contains("entity"), qPrintable(review.error()));
+        QCOMPARE(review.summary().value("unresolvedEntityIds").toList(), QVariantList{"entity"});
 
         MusicSetupModel setup;
         setup.refresh();
         QCOMPARE(setup.state(), QStringLiteral("offline"));
 
-        QTest::qWait(300);
         QVERIFY(!nt::server::sidecarRunning());
         QVERIFY(!QFile::exists(m_record));
     }

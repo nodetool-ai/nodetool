@@ -352,7 +352,12 @@ void newline(std::string& out, int indent, int depth) {
     out.append(static_cast<std::size_t>(indent) * static_cast<std::size_t>(depth), ' ');
 }
 
-void writeScalar(std::string& out, const Ordered& value) {
+enum class IntegerFormat {
+    Exact,
+    JsCompat,
+};
+
+void writeScalar(std::string& out, const Ordered& value, IntegerFormat intFormat) {
     switch (value.type()) {
     case Ordered::value_t::null:
     case Ordered::value_t::discarded:
@@ -367,8 +372,8 @@ void writeScalar(std::string& out, const Ordered& value) {
         return;
     case Ordered::value_t::number_integer: {
         const auto number = value.get<std::int64_t>();
-        // Beyond 2^53 JavaScript holds the nearest double.
-        if (std::abs(static_cast<double>(number)) > kMaxSafeInteger) {
+        if (intFormat == IntegerFormat::JsCompat &&
+            std::abs(static_cast<double>(number)) > kMaxSafeInteger) {
             out += jsNumber(static_cast<double>(number));
         } else {
             appendInt64(out, number);
@@ -377,16 +382,26 @@ void writeScalar(std::string& out, const Ordered& value) {
     }
     case Ordered::value_t::number_unsigned: {
         const auto number = value.get<std::uint64_t>();
-        if (static_cast<double>(number) > kMaxSafeInteger) {
+        if (intFormat == IntegerFormat::JsCompat &&
+            static_cast<double>(number) > kMaxSafeInteger) {
             out += jsNumber(static_cast<double>(number));
         } else {
             appendUint64(out, number);
         }
         return;
     }
-    case Ordered::value_t::number_float:
-        out += jsNumber(value.get<double>());
+    case Ordered::value_t::number_float: {
+        const double number = value.get<double>();
+        std::string formatted = jsNumber(number);
+        if (intFormat == IntegerFormat::Exact &&
+            std::isfinite(number) &&
+            std::abs(number) > kMaxSafeInteger &&
+            formatted.find_first_of(".eE") == std::string::npos) {
+            formatted += ".0";
+        }
+        out += formatted;
         return;
+    }
     case Ordered::value_t::array:
     case Ordered::value_t::object:
         return;
@@ -434,7 +449,7 @@ WriteFrame makeObjectFrame(const Ordered& value, int depth) {
     return frame;
 }
 
-void write(std::string& out, const Ordered& root, int indent) {
+void write(std::string& out, const Ordered& root, int indent, IntegerFormat intFormat) {
     std::vector<WriteFrame> stack;
 
     const auto emitValue = [&](const Ordered& value, int depth) {
@@ -456,7 +471,7 @@ void write(std::string& out, const Ordered& root, int indent) {
             stack.push_back(makeObjectFrame(value, depth));
             return;
         }
-        writeScalar(out, value);
+        writeScalar(out, value, intFormat);
     };
 
     emitValue(root, 0);
@@ -577,6 +592,144 @@ bool checkDepth(const Ordered& value, std::size_t maxDepth) noexcept {
     }
 }
 
+bool isAsciiDigit(char c) noexcept {
+    return c >= '0' && c <= '9';
+}
+
+bool floatEqualsInt64(double d, std::int64_t i) noexcept {
+    if (!std::isfinite(d) || std::trunc(d) != d) {
+        return false;
+    }
+    // Every integral IEEE-754 double in [-2^63, 2^63) is an exact int64_t.
+    if (d < -0x1p63 || d >= 0x1p63) {
+        return false;
+    }
+    return static_cast<std::int64_t>(d) == i;
+}
+
+bool floatEqualsUint64(double d, std::uint64_t u) noexcept {
+    if (!std::isfinite(d) || std::trunc(d) != d) {
+        return false;
+    }
+    // Every integral IEEE-754 double in [0, 2^64) is an exact uint64_t.
+    if (d < 0.0 || d >= 0x1p64) {
+        return false;
+    }
+    return static_cast<std::uint64_t>(d) == u;
+}
+
+bool jsonNumbersEqual(const Ordered& lhs, const Ordered& rhs) noexcept {
+    using vt = Ordered::value_t;
+    const vt lt = lhs.type();
+    const vt rt = rhs.type();
+    if (lt == vt::number_integer) {
+        const auto li = lhs.get<std::int64_t>();
+        if (rt == vt::number_integer) {
+            return li == rhs.get<std::int64_t>();
+        }
+        if (rt == vt::number_unsigned) {
+            return li >= 0 && static_cast<std::uint64_t>(li) == rhs.get<std::uint64_t>();
+        }
+        return floatEqualsInt64(rhs.get<double>(), li);
+    }
+    if (lt == vt::number_unsigned) {
+        const auto lu = lhs.get<std::uint64_t>();
+        if (rt == vt::number_unsigned) {
+            return lu == rhs.get<std::uint64_t>();
+        }
+        if (rt == vt::number_integer) {
+            const auto ri = rhs.get<std::int64_t>();
+            return ri >= 0 && lu == static_cast<std::uint64_t>(ri);
+        }
+        return floatEqualsUint64(rhs.get<double>(), lu);
+    }
+    const double ld = lhs.get<double>();
+    if (rt == vt::number_integer) {
+        return floatEqualsInt64(ld, rhs.get<std::int64_t>());
+    }
+    if (rt == vt::number_unsigned) {
+        return floatEqualsUint64(ld, rhs.get<std::uint64_t>());
+    }
+    const double rd = rhs.get<double>();
+    return std::isfinite(ld) && std::isfinite(rd) && ld == rd;
+}
+
+bool scanStrictLexicalLimits(
+    std::string_view input,
+    std::size_t maxDepth,
+    std::string& errorMessage) {
+    static constexpr std::string_view kMaxInt64NegMag = "9223372036854775808";
+    static constexpr std::string_view kMaxUint64 = "18446744073709551615";
+
+    bool inString = false;
+    bool escaped = false;
+    std::size_t depth = 0;
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        const char c = input[i];
+        if (inString) {
+            if (escaped) {
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                inString = false;
+            }
+            continue;
+        }
+        if (c == '"') {
+            inString = true;
+        } else if (c == '{' || c == '[') {
+            if (depth >= maxDepth) {
+                errorMessage = "JSON nesting depth exceeds maximum";
+                return false;
+            }
+            ++depth;
+        } else if (c == '}' || c == ']') {
+            if (depth > 0U) {
+                --depth;
+            }
+        } else if (c == '-' || isAsciiDigit(c)) {
+            const bool negative = (c == '-');
+            std::size_t pos = negative ? (i + 1U) : i;
+            const std::size_t digitsStart = pos;
+            while (pos < input.size() && isAsciiDigit(input[pos])) {
+                ++pos;
+            }
+            const std::size_t digitsEnd = pos;
+            const bool hasFracOrExp =
+                pos < input.size() &&
+                (input[pos] == '.' || input[pos] == 'e' || input[pos] == 'E');
+            if (hasFracOrExp) {
+                while (pos < input.size()) {
+                    const char nc = input[pos];
+                    if (isAsciiDigit(nc) || nc == '.' || nc == 'e' || nc == 'E' ||
+                        nc == '+' || nc == '-') {
+                        ++pos;
+                    } else {
+                        break;
+                    }
+                }
+            } else if (digitsEnd > digitsStart) {
+                const std::string_view digits = input.substr(digitsStart, digitsEnd - digitsStart);
+                // Only range-check syntactically valid non-leading-zero integers;
+                // leading-zero tokens are rejected as syntax errors by Ordered::parse.
+                if (digits.size() == 1U || digits.front() != '0') {
+                    const std::string_view limit = negative ? kMaxInt64NegMag : kMaxUint64;
+                    if (digits.size() > limit.size() ||
+                        (digits.size() == limit.size() && digits > limit)) {
+                        errorMessage = "JSON integer out of 64-bit range";
+                        return false;
+                    }
+                }
+            }
+            if (pos > i) {
+                i = pos - 1U;
+            }
+        }
+    }
+    return true;
+}
+
 bool parseStrict(
     std::string_view input,
     Ordered& out,
@@ -592,35 +745,10 @@ bool parseStrict(
             errorMessage = "JSON input contains invalid UTF-8";
             return false;
         }
-        // Lexical depth pre-scan rejects deeply nested payloads in O(1) stack
-        // before nlohmann::json parses or builds DOM nodes.
-        bool inString = false;
-        bool escaped = false;
-        std::size_t depth = 0;
-        for (const char c : input) {
-            if (inString) {
-                if (escaped) {
-                    escaped = false;
-                } else if (c == '\\') {
-                    escaped = true;
-                } else if (c == '"') {
-                    inString = false;
-                }
-                continue;
-            }
-            if (c == '"') {
-                inString = true;
-            } else if (c == '{' || c == '[') {
-                if (depth >= maxDepth) {
-                    errorMessage = "JSON nesting depth exceeds maximum";
-                    return false;
-                }
-                ++depth;
-            } else if (c == '}' || c == ']') {
-                if (depth > 0U) {
-                    --depth;
-                }
-            }
+        // Single-pass lexical pre-scan rejects excessive nesting depth in O(1)
+        // stack and overflowing 64-bit integer tokens before DOM conversion.
+        if (!scanStrictLexicalLimits(input, maxDepth, errorMessage)) {
+            return false;
         }
         Ordered parsed = Ordered::parse(input.begin(), input.end());
         if (parsed.is_discarded()) {
@@ -658,7 +786,7 @@ bool jsonSemanticEqual(const Ordered& a, const Ordered& b) noexcept {
             const auto [lhs, rhs] = stack.back();
             stack.pop_back();
             if (lhs->is_number() && rhs->is_number()) {
-                if (*lhs != *rhs) {
+                if (!jsonNumbersEqual(*lhs, *rhs)) {
                     return false;
                 }
                 continue;
@@ -754,11 +882,22 @@ std::string jsNumber(double value) {
     return out;
 }
 
-std::string stringify(const Ordered& value, int indent) {
+std::string stringifyExact(const Ordered& value, int indent) {
     const int clampedIndent = std::clamp(indent, 0, 10);
     std::string out;
-    write(out, value, clampedIndent);
+    write(out, value, clampedIndent, IntegerFormat::Exact);
     return out;
+}
+
+std::string stringifyJsCompat(const Ordered& value, int indent) {
+    const int clampedIndent = std::clamp(indent, 0, 10);
+    std::string out;
+    write(out, value, clampedIndent, IntegerFormat::JsCompat);
+    return out;
+}
+
+std::string stringify(const Ordered& value, int indent) {
+    return stringifyJsCompat(value, indent);
 }
 
 Ordered inOrderOf(const Json& value, const Ordered& preferred) {

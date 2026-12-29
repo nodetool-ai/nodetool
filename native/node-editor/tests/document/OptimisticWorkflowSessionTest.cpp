@@ -590,6 +590,29 @@ private slots:
         QVERIFY(session.redo().ok); // redo C
         QVERIFY(session.optimisticSnapshotJson().find("\"c\"") != std::string::npos);
     }
+
+    void preservesExactInt64AcrossDeltasAndUndo() {
+        auto receiver = std::make_shared<InlineReceiver>();
+        auto docs = std::make_shared<ScriptedLiveDocuments>();
+        OptimisticWorkflowSession session(receiver);
+        session.setDocuments(docs);
+        LiveSnapshotResult snap = makeSnapshot();
+        snap.documentJson =
+            R"({"id":"wf1","name":"Test","graph":{"nodes":[{"id":"n1","type":"nodetool.text.Text","data":{"seed":9007199254740992},"ui_properties":{"position":{"x":0,"y":0}}}],"edges":[]}})";
+        session.open(snap);
+
+        const std::string op = R"({"op":"setProperty","id":"n1","name":"seed","value":9007199254740993})";
+        const auto r = session.submitOp(op, textContractJson(), "Set seed");
+        QVERIFY(r.ok);
+        QVERIFY(r.deltaJson.find("9007199254740993") != std::string::npos);
+        QVERIFY(session.optimisticSnapshotJson().find("9007199254740993") != std::string::npos);
+
+        QVERIFY(session.undo().ok);
+        QVERIFY(session.optimisticSnapshotJson().find("9007199254740992") != std::string::npos);
+
+        QVERIFY(session.redo().ok);
+        QVERIFY(session.optimisticSnapshotJson().find("9007199254740993") != std::string::npos);
+    }
 };
 
 QTEST_MAIN(OptimisticWorkflowSessionTest)

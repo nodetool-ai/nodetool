@@ -60,6 +60,14 @@ std::string toBase64(std::string_view input) {
 // STOR-7: three-way document merge preserves disk-inserted ID-array item positions
 // relative to surviving neighbors, and reports .order conflicts on ambiguous placements.
 void documentMergeInsertOrderCase() {
+    {
+        const auto saved = mergeTimelineDocumentForSave(
+            R"({"markers":[],"future":42,"clips":[],"templateId":"old","tracks":[],"camera2d":{}})",
+            R"({"clips":[{"z":9007199254740993,"a":1}],"tracks":null,"templateId":"new","future":0,"other":1,"camera2d":null})");
+        require(saved.has_value() && saved.value() ==
+                    R"({"markers":[],"future":42,"clips":[{"z":9007199254740993,"a":1}],"templateId":"old","tracks":[],"camera2d":null})",
+                "save must preserve stored order and replace only writable document fields");
+    }
     auto track = [](std::string id, std::string name, int idx) {
         return Json{{"id", std::move(id)}, {"name", std::move(name)}, {"type", "video"},
                     {"index", idx}, {"visible", true}, {"locked", false}};

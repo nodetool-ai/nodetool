@@ -11,6 +11,7 @@
 #include <QMouseEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include "qt-json/QmlJson.h"
 #include <QQmlEngine>
 #include <QTimer>
 #include <algorithm>
@@ -127,10 +128,17 @@ void InlinePropertyPresenter::flushCommit() {
     canvas_.setFocus(Qt::OtherFocusReason);
     return;
   }
-  const auto command = model_.propertyCommand(node_, name, QJsonValue::fromVariant(value)); // json-boundary: document command payload
+  const auto unwrapped = nt::qtjson::unwrapQmlVariant(value);
+  const auto jsonValue = nt::qtjson::qmlVariantToJson(value);
+  if (!unwrapped || !jsonValue) {
+    cancel();
+    canvas_.setFocus(Qt::OtherFocusReason);
+    return;
+  }
+  const auto command = model_.propertyCommand(node_, name, jsonValue.value); // json-boundary: document command payload
   cancel();
   if (command["op"] == QStringLiteral("batch") && commitCommand) { commitCommand(command); }
-  else if (commitProperty) { commitProperty(id, name, value); }
+  else if (commitProperty) { commitProperty(id, name, unwrapped.value); }
   canvas_.setFocus(Qt::OtherFocusReason);
 }
 void InlinePropertyPresenter::commit(const QVariant &value, int token) {

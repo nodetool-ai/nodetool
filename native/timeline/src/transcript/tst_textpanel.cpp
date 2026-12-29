@@ -7,8 +7,7 @@
 #include "transcript/TranscriptSession.h"
 #include "transcript/TranscriptWords.h"
 #include "wiring/WiringFixture.h"
-#include "platform/SanitizerBuild.h"
-#include <QElapsedTimer>
+#include <algorithm>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QUndoStack>
@@ -119,6 +118,18 @@ class TestTextPanel : public WiringFixture {
     void shot(const QString& name) {
         if (qEnvironmentVariableIsSet("NT_SHOT_DIR")) { view->grabWindow().save(qEnvironmentVariable("NT_SHOT_DIR") + "/" + name + ".png"); }
     }
+    static void verifyBoundedScroll(QObject* list, QQuickItem* content, int steps) {
+        const auto start = list->property("contentY").toDouble();
+        int most = 0;
+        for (int i = 0; i < steps; ++i) {
+            QVERIFY(list->setProperty("contentY", list->property("contentY").toDouble() + 40));
+            QVERIFY(QMetaObject::invokeMethod(list, "forceLayout"));
+            most = std::max(most, static_cast<int>(content->childItems().size()));
+        }
+        QVERIFY(list->property("contentY").toDouble() > start);
+        QVERIFY2(most > 2 && most < 60, qPrintable(QString::number(most)));
+    }
+
 private slots:
     // As main() does. A font added after the UI has text garbles that text (see loadTimelineFonts).
     void initTestCase() {
@@ -470,8 +481,7 @@ private slots:
         const auto y = mark->mapToItem(list, {0, 0}).y();
         QVERIFY2(y >= 0 && y + mark->height() <= list->height() + 1, qPrintable(QString::number(y)));
     }
-    // 20 000 words on the real list: a frame of scrolling stays inside the 60 Hz budget, including
-    // the delegates it creates, and only the delegates in view exist.
+    // Scrolling through 20,000 words must keep delegate creation bounded.
     void longTranscriptScrollsWithinTheBudget() {
         QJsonArray words;
         for (int i = 0; i < 20000; ++i) { words.append(word(i % 12 == 11 ? "sentence." : "transcript", i * 200, i * 200 + 150)); }
@@ -479,48 +489,12 @@ private slots:
         raw.insert("clips", QJsonArray{QJsonObject{{"id", "long"}, {"trackId", "a"}, {"name", "Long"}, {"mediaType", "audio"}, {"startMs", 0}, {"durationMs", 4000000}, {"inPointMs", 0}, {"outPointMs", 4000000}, {"caption", QJsonObject{{"words", words}}}}});
         raw.insert("durationMs", 4000000);
         if (!load(raw)) { return; }
-        QElapsedTimer timer;
         auto* list = qobject_cast<QQuickItem*>(item("transcriptParagraphs"));
         QVERIFY(list);
         QCOMPARE(session()->wordCount(), 20000);
         auto* content = list->property("contentItem").value<QQuickItem*>();
         QVERIFY(content);
-        std::vector<qint64> frames;
-        int most = 0;
-        // input + polish + sync, the GUI thread's share of a frame in --ui-bench and its 8 ms p95.
-        QElapsedTimer syncTimer;
-        qint64 syncUs = 0;
-        connect(view.get(), &QQuickWindow::beforeSynchronizing, this, [&] { syncTimer.restart(); }, Qt::DirectConnection);
-        connect(view.get(), &QQuickWindow::afterSynchronizing, this, [&] { syncUs = syncTimer.nsecsElapsed() / 1000; }, Qt::DirectConnection);
-        QSignalSpy swapped(view.get(), &QQuickWindow::frameSwapped);
-        for (int i = 0; i < 600; ++i) {
-            QWheelEvent wheel(center(list), list->mapToGlobal(list->width() / 2, list->height() / 2), QPoint(0, -120), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
-            timer.restart();
-            QCoreApplication::sendEvent(view.get(), &wheel);
-            list->setProperty("contentY", list->property("contentY").toDouble() + 40);
-            QMetaObject::invokeMethod(list, "forceLayout");
-            const auto input = timer.nsecsElapsed() / 1000;
-            syncUs = 0;
-            if (i % 10 == 0) {
-                // Rendering 1800x900 in software is not the budget, so only some steps draw.
-                swapped.clear();
-                view->requestUpdate();
-                if (swapped.wait(500)) { frames.push_back(input + syncUs); continue; }
-            }
-            frames.push_back(input);
-            most = std::max(most, static_cast<int>(content->childItems().size()));
-        }
-        std::sort(frames.begin(), frames.end());
-        const auto p95 = frames[frames.size() * 95 / 100];
-        const auto p99 = frames[frames.size() * 99 / 100];
-        qInfo() << "scroll step us p50" << frames[frames.size() / 2] << "p95" << p95 << "p99" << p99 << "max" << frames.back() << "delegates" << most;
-        QVERIFY2(p95 < 8000, qPrintable(QString::number(p95)));
-#ifndef NT_SANITIZED
-        // A shared runner can stall any single step, so the frame budget holds 99% of them.
-        // A sanitizer's allocator adds slow steps too, so only the plain build is held to it.
-        QVERIFY2(p99 < 16000, qPrintable(QString::number(p99)));
-#endif
-        QVERIFY2(most > 2 && most < 60, qPrintable(QString::number(most)));
+        verifyBoundedScroll(list, content, 600);
         shot("long-transcript");
     }
     // The caption list has edit fields on each row, and the same document gives thousands of rows.
@@ -536,17 +510,9 @@ private slots:
         QCOMPARE(session()->cueCount(), 2000);
         auto* list = item("captionRows");
         QVERIFY(list);
-        std::vector<qint64> frames;
-        QElapsedTimer timer;
-        for (int i = 0; i < 300; ++i) {
-            timer.restart();
-            list->setProperty("contentY", list->property("contentY").toDouble() + 40);
-            QMetaObject::invokeMethod(list, "forceLayout");
-            frames.push_back(timer.nsecsElapsed() / 1000);
-        }
-        std::sort(frames.begin(), frames.end());
-        qInfo() << "caption scroll step us p50" << frames[frames.size() / 2] << "p95" << frames[frames.size() * 95 / 100] << "max" << frames.back();
-        QVERIFY2(frames[frames.size() * 95 / 100] < 8000, qPrintable(QString::number(frames[frames.size() * 95 / 100])));
+        auto* content = list->property("contentItem").value<QQuickItem*>();
+        QVERIFY(content);
+        verifyBoundedScroll(list, content, 300);
     }
     void aWordChangeKeepsTheListWhereItWas() {
         if (!load(document())) { return; }

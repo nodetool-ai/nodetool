@@ -487,6 +487,180 @@ void testUnifiedDiffAndLineSpliceFixes(TestContext& ctx) {
     ctx.expectEq("mixed line ending preserves replaced line terminator", mixedNoop.text, "a\r\nb\nc\r\n");
 }
 
+void testExactIntegerSerialization(TestContext& ctx) {
+    // Adjacent integers around 2^53 and signed/unsigned 64-bit extrema.
+    savejson::Ordered obj = savejson::Ordered::object();
+    obj["safeMax"] = static_cast<std::int64_t>(9007199254740991LL);
+    obj["pow53"] = static_cast<std::int64_t>(9007199254740992LL);
+    obj["pow53Plus1"] = static_cast<std::int64_t>(9007199254740993LL);
+    obj["negPow53Minus1"] = static_cast<std::int64_t>(-9007199254740993LL);
+    obj["i64Max"] = std::numeric_limits<std::int64_t>::max();
+    obj["i64Min"] = std::numeric_limits<std::int64_t>::min();
+    obj["u64Max"] = std::numeric_limits<std::uint64_t>::max();
+    obj["nested"] = savejson::Ordered::array({
+        static_cast<std::int64_t>(9007199254740993LL),
+        std::numeric_limits<std::uint64_t>::max(),
+    });
+
+    const std::string exact = savejson::stringifyExact(obj, 0);
+    ctx.expectEq(
+        "stringifyExact preserves exact 64-bit integers",
+        exact,
+        R"({"safeMax":9007199254740991,"pow53":9007199254740992,"pow53Plus1":9007199254740993,"negPow53Minus1":-9007199254740993,"i64Max":9223372036854775807,"i64Min":-9223372036854775808,"u64Max":18446744073709551615,"nested":[9007199254740993,18446744073709551615]})");
+
+    // Round-trip through parseStrict preserves exact integer values.
+    savejson::Ordered reparsed;
+    std::string err;
+    ctx.expectTrue("parseStrict reparses stringifyExact output", savejson::parseStrict(exact, reparsed, err));
+    ctx.expectTrue("reparsed pow53Plus1 exact", reparsed["pow53Plus1"].get<std::int64_t>() == 9007199254740993LL);
+    ctx.expectTrue("reparsed i64Max exact", reparsed["i64Max"].get<std::int64_t>() == std::numeric_limits<std::int64_t>::max());
+    ctx.expectTrue("reparsed i64Min exact", reparsed["i64Min"].get<std::int64_t>() == std::numeric_limits<std::int64_t>::min());
+    ctx.expectTrue("reparsed u64Max exact", reparsed["u64Max"].get<std::uint64_t>() == std::numeric_limits<std::uint64_t>::max());
+
+    // stringifyJsCompat (and compat stringify wrapper) preserves JS double rounding.
+    const std::string jsCompat = savejson::stringifyJsCompat(obj, 0);
+    ctx.expectEq("stringify wrapper matches stringifyJsCompat", savejson::stringify(obj, 0), jsCompat);
+    ctx.expectTrue("jsCompat rounds pow53Plus1 to 9007199254740992",
+                   jsCompat.find(R"("pow53Plus1":9007199254740992)") != std::string::npos);
+
+    // Core-F2: stringifyExact retains floating-point syntax (.0) for integral doubles
+    // outside the safe integer range so parseStrict reloads the exact double instead of
+    // rejecting >uint64 tokens or misparsing shortened Ryu integers.
+    savejson::Ordered floats = savejson::Ordered::object();
+    floats["safe"] = 9007199254740991.0;
+    floats["zero"] = 0.0;
+    floats["one"] = 1.0;
+    floats["pow54Plus8"] = 18014398509481992.0;
+    floats["two63"] = 9223372036854775808.0;
+    floats["negTwo63"] = -9223372036854775809.0;
+    floats["belowInt64Min"] = -9223372036854777856.0;
+    floats["e20"] = 1e20;
+    floats["e21"] = 1e21;
+    floats["nan"] = std::numeric_limits<double>::quiet_NaN();
+    floats["inf"] = std::numeric_limits<double>::infinity();
+
+    const std::string exactFloats = savejson::stringifyExact(floats, 0);
+    ctx.expectEq(
+        "stringifyExact formats large integral doubles with .0 and leaves safe/exp/nonfinite unchanged",
+        exactFloats,
+        R"({"safe":9007199254740991,"zero":0,"one":1,"pow54Plus8":18014398509481990.0,"two63":9223372036854776000.0,"negTwo63":-9223372036854776000.0,"belowInt64Min":-9223372036854778000.0,"e20":100000000000000000000.0,"e21":1e+21,"nan":null,"inf":null})");
+
+    savejson::Ordered reparsedFloats;
+    ctx.expectTrue("parseStrict reloads stringifyExact large doubles",
+                   savejson::parseStrict(exactFloats, reparsedFloats, err));
+    ctx.expectTrue("reparsed pow54Plus8 is exact double (not 18014398509481990)",
+                   reparsedFloats["pow54Plus8"].is_number_float() &&
+                   reparsedFloats["pow54Plus8"].get<double>() == 18014398509481992.0);
+    ctx.expectTrue("reparsed two63 is exact 2^63 double (not 9223372036854776000)",
+                   reparsedFloats["two63"].is_number_float() &&
+                   reparsedFloats["two63"].get<double>() == 9223372036854775808.0);
+    ctx.expectTrue("reparsed negTwo63 is exact -2^63 double",
+                   reparsedFloats["negTwo63"].is_number_float() &&
+                   reparsedFloats["negTwo63"].get<double>() == -9223372036854775808.0);
+    ctx.expectTrue("reparsed belowInt64Min is exact double",
+                   reparsedFloats["belowInt64Min"].is_number_float() &&
+                   reparsedFloats["belowInt64Min"].get<double>() == -9223372036854777856.0);
+    ctx.expectTrue("reparsed 1e20 is exact double",
+                   reparsedFloats["e20"].is_number_float() &&
+                   reparsedFloats["e20"].get<double>() == 1e20);
+    ctx.expectTrue("reparsed 1e21 is exact double",
+                   reparsedFloats["e21"].is_number_float() &&
+                   reparsedFloats["e21"].get<double>() == 1e21);
+
+    // Snapshot round-trip starting from parsed JSON text with 1e20 and -9223372036854775809.0.
+    savejson::Ordered parsedSrc;
+    ctx.expectTrue("parseStrict accepts 1e20 and -9223372036854775809.0 JSON",
+                   savejson::parseStrict(R"({"shots":[],"x":1e20,"y":9223372036854775808.0,"z":-9223372036854775809.0})",
+                                         parsedSrc, err));
+    const std::string snapExact = savejson::stringifyExact(parsedSrc, 0);
+    savejson::Ordered parsedAgain;
+    ctx.expectTrue("parseStrict reloads snapshot with 1e20/2^63/-2^63",
+                   savejson::parseStrict(snapExact, parsedAgain, err));
+    ctx.expectTrue("snapshot round-trip is semantically equal",
+                   savejson::jsonSemanticEqual(parsedSrc, parsedAgain));
+
+    // stringifyJsCompat remains unchanged for 1e20 and 2^63.
+    const std::string jsCompatFloats = savejson::stringifyJsCompat(floats, 0);
+    ctx.expectTrue("stringifyJsCompat keeps 1e20 without .0",
+                   jsCompatFloats.find(R"("e20":100000000000000000000,)") != std::string::npos);
+    ctx.expectTrue("stringifyJsCompat keeps 2^63 without .0",
+                   jsCompatFloats.find(R"("two63":9223372036854776000,)") != std::string::npos);
+}
+
+void testExactMixedNumericEqualityAndIntegerOverflow(TestContext& ctx) {
+    // F1: exact mixed-type numeric equality without casting large int64/uint64 to double.
+    const savejson::Ordered iPow53 = static_cast<std::int64_t>(9007199254740992LL);
+    const savejson::Ordered iPow53Plus1 = static_cast<std::int64_t>(9007199254740993LL);
+    const savejson::Ordered dPow53 = 9007199254740992.0;
+    ctx.expectTrue("9007199254740992 == 9007199254740992.0", savejson::jsonSemanticEqual(iPow53, dPow53));
+    ctx.expectTrue("9007199254740992.0 == 9007199254740992", savejson::jsonSemanticEqual(dPow53, iPow53));
+    ctx.expectTrue("9007199254740993 != 9007199254740992.0", !savejson::jsonSemanticEqual(iPow53Plus1, dPow53));
+    ctx.expectTrue("9007199254740992.0 != 9007199254740993", !savejson::jsonSemanticEqual(dPow53, iPow53Plus1));
+
+    const savejson::Ordered iNegPow53Plus1 = static_cast<std::int64_t>(-9007199254740993LL);
+    const savejson::Ordered dNegPow53 = -9007199254740992.0;
+    ctx.expectTrue("-9007199254740993 != -9007199254740992.0", !savejson::jsonSemanticEqual(iNegPow53Plus1, dNegPow53));
+
+    const savejson::Ordered iMax = std::numeric_limits<std::int64_t>::max();
+    const savejson::Ordered iMin = std::numeric_limits<std::int64_t>::min();
+    const savejson::Ordered iMinPlus1 = std::numeric_limits<std::int64_t>::min() + 1LL;
+    const savejson::Ordered uMax = std::numeric_limits<std::uint64_t>::max();
+    const savejson::Ordered dTwo63 = 9223372036854775808.0;
+    const savejson::Ordered dNegTwo63 = -9223372036854775808.0;
+    const savejson::Ordered dTwo64 = 18446744073709551616.0;
+    ctx.expectTrue("INT64_MAX != 2^63 double", !savejson::jsonSemanticEqual(iMax, dTwo63));
+    ctx.expectTrue("INT64_MIN == -2^63 double", savejson::jsonSemanticEqual(iMin, dNegTwo63));
+    ctx.expectTrue("INT64_MIN+1 != -2^63 double", !savejson::jsonSemanticEqual(iMinPlus1, dNegTwo63));
+    ctx.expectTrue("UINT64_MAX != 2^64 double", !savejson::jsonSemanticEqual(uMax, dTwo64));
+
+    const savejson::Ordered uExactDouble = static_cast<std::uint64_t>(18446744073709549568ULL);
+    const savejson::Ordered uExactDoublePlus1 = static_cast<std::uint64_t>(18446744073709549569ULL);
+    const savejson::Ordered dNearTwo64 = 18446744073709549568.0;
+    ctx.expectTrue("2^64-2048 uint64 == double", savejson::jsonSemanticEqual(uExactDouble, dNearTwo64));
+    ctx.expectTrue("2^64-2047 uint64 != 2^64-2048 double", !savejson::jsonSemanticEqual(uExactDoublePlus1, dNearTwo64));
+
+    const savejson::Ordered iZero = static_cast<std::int64_t>(0);
+    const savejson::Ordered uZero = static_cast<std::uint64_t>(0);
+    const savejson::Ordered dNegZero = -0.0;
+    const savejson::Ordered dInf = std::numeric_limits<double>::infinity();
+    const savejson::Ordered dNan = std::numeric_limits<double>::quiet_NaN();
+    ctx.expectTrue("0 == -0.0", savejson::jsonSemanticEqual(iZero, dNegZero));
+    ctx.expectTrue("0u == -0.0", savejson::jsonSemanticEqual(uZero, dNegZero));
+    ctx.expectTrue("0 == 0u", savejson::jsonSemanticEqual(iZero, uZero));
+    ctx.expectTrue("-1 != UINT64_MAX", !savejson::jsonSemanticEqual(savejson::Ordered(static_cast<std::int64_t>(-1)), uMax));
+    ctx.expectTrue("1 != 1.5", !savejson::jsonSemanticEqual(savejson::Ordered(1), savejson::Ordered(1.5)));
+    ctx.expectTrue("Inf != 0", !savejson::jsonSemanticEqual(dInf, iZero));
+    ctx.expectTrue("NaN != 0", !savejson::jsonSemanticEqual(dNan, iZero));
+
+    // F4: parseStrict rejects integer tokens overflowing int64/uint64 and exponent overflow.
+    savejson::Ordered parsed;
+    std::string err;
+    for (const std::string& badNum : {
+             std::string("18446744073709551616"),
+             std::string("18446744073709551617"),
+             std::string("-9223372036854775809"),
+             std::string("999999999999999999999999999"),
+             std::string(R"({"shots":[{"id":"s1","action":"walk","seed":18446744073709551617}]})"),
+             std::string("1e400"),
+             std::string("-1e400"),
+         }) {
+        ctx.expectTrue("parseStrict rejects overflow: " + badNum, !savejson::parseStrict(badNum, parsed, err));
+        ctx.expectTrue("parseStrict overflow error non-empty: " + badNum, !err.empty());
+    }
+
+    // Valid extrema, finite floats, and digits inside strings remain accepted.
+    for (const std::string& okJson : {
+             std::string("18446744073709551615"),
+             std::string("-9223372036854775808"),
+             std::string("9223372036854775807"),
+             std::string("1e21"),
+             std::string("1e308"),
+             std::string(R"({"text":"18446744073709551617 -9223372036854775809"})"),
+         }) {
+        ctx.expectTrue("parseStrict accepts valid boundary: " + okJson, savejson::parseStrict(okJson, parsed, err));
+    }
+}
+
 } // namespace
 
 int main() {
@@ -499,6 +673,8 @@ int main() {
     testSmokeRevisionSyncAndBounds(ctx);
     testJsonPatchFixes(ctx);
     testUnifiedDiffAndLineSpliceFixes(ctx);
+    testExactIntegerSerialization(ctx);
+    testExactMixedNumericEqualityAndIntegerOverflow(ctx);
 
     if (ctx.failures > 0) {
         std::cerr << ctx.failures << " test failure(s)\n";

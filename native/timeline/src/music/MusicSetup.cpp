@@ -1,3 +1,4 @@
+#include "server/GenerationTarget.h"
 #include "music/MusicSetup.h"
 
 #include "server/ServerSource.h"
@@ -27,7 +28,7 @@ QString refusalText(const QString& reason) {
 }  // namespace
 
 MusicSetupModel::MusicSetupModel(QObject* parent)
-    : QObject(parent), m_target(nt::server::serverSaveTarget()), m_transport(this), m_poll(this) {
+    : QObject(parent), m_target(nt::server::remoteGenerationTarget()), m_transport(this), m_poll(this) {
     m_poll.setInterval(kPollIntervalMs);
     connect(&m_poll, &QTimer::timeout, this, &MusicSetupModel::refresh);
     connect(&m_transport, &nt::ai::GenerationTransport::message, this, &MusicSetupModel::receive);
@@ -135,7 +136,7 @@ void MusicSetupModel::send(const QString& command, const QJsonObject& data) {
     if (!m_target) return;
     if (!m_transport.ready() && !m_opening) {
         m_opening = true;
-        m_transport.configure(m_target->server, m_target->token);
+        m_transport.configure(*m_target);
         m_transport.open();
     }
     // A status request already queued answers this one too.

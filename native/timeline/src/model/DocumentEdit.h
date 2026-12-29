@@ -56,9 +56,12 @@ schema::Root eraseClip(const schema::Root& root, const QString& id);
 // Returns `oldRoot` itself (same pointer) when the two documents are equal.
 schema::Root reconcile(const schema::Root& oldRoot, const schema::Root& freshRoot);
 
-// D13: media identity of a clip from typed fields (`mediaType`, `currentAssetId`)
+// D13: primary media identity of a clip from typed fields (`mediaType`, `currentAssetId`)
 // and runtime-only extras (`mediaPath`, `originalMediaPath`, `audioPath`).
 QString mediaKey(const schema::TimelineClip& clip);
+
+// D13: independent runtime matte identity key in the media map for a generatedMatte assetId.
+QString matteMediaKey(const QString& matteAssetId);
 
 // R1: load-time legacy normalization (instrument defaults, clip sourceType/status/versions).
 // Preserves unknown keys and omits unnecessary work when fields are already canonical.
@@ -83,7 +86,17 @@ struct ResolvedMediaPaths {
     std::string picture;
     std::string originalPicture;
     std::string audio;
+    std::string matte;
     nt::ClipMedia leases;
+    nt::MediaLoadState pictureLoadState = nt::MediaLoadState::Unresolved;
+    nt::MediaLoadState audioLoadState = nt::MediaLoadState::Unresolved;
+    nt::MediaLoadState matteLoadState = nt::MediaLoadState::Unresolved;
+    std::string pictureLoadError;
+    std::string audioLoadError;
+    std::string matteLoadError;
+    std::uint64_t pictureRequestGeneration = 0;
+    std::uint64_t audioRequestGeneration = 0;
+    std::uint64_t matteRequestGeneration = 0;
 };
 
 // Projects `nextRoot` into an immutable `nt::Timeline` for the player and legacy readers,

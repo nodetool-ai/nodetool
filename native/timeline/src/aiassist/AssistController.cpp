@@ -1,4 +1,5 @@
 #include "aiassist/AssistController.h"
+#include "qt-json/DocumentJson.h"
 #include "aiassist/AssistDocument.h"
 #include "aiassist/LinkedWorkflow.h"
 #include "aiassist/ScriptExtraction.h"
@@ -22,8 +23,9 @@
 #include <QCryptographicHash>
 namespace {
 QString draftKey(const QString& scriptId) {
-    const auto target = nt::server::serverSaveTarget();
+    const auto target = nt::server::generationTarget();
     if (!target) { return scriptId; }
+    if (nt::server::isLocalTarget(*target)) { return target->backupDir + u':' + scriptId; }
     auto origin = target->server;
     origin.setPath({}); origin.setQuery(QString{}); origin.setFragment(QString{}); origin.setUserInfo(QString{});
     const auto scope = origin.toEncoded() + '\0' + target->token.toUtf8() + '\0' + target->expectedInstance.toUtf8();
@@ -57,7 +59,7 @@ void AssistController::setModel(TimelineModel* model) {
     if (m_cancelled) { m_cancelled->store(true); }
     m_model = model;
     m_invalidateConnection = {};
-    m_scriptRevisions.clear(); m_result.clear(); m_pendingCommitId.clear();
+    m_scriptRevisions.clear(); m_result.clear(); m_documentJson.clear(); m_pendingCommitId.clear();
     if (model) {
         // words, beats and scriptRows read these clip fields and the tracks.
         // A note or pattern edit changes none of them and emits nothing.
@@ -68,7 +70,7 @@ void AssistController::setModel(TimelineModel* model) {
         connect(model, &TimelineModel::documentReplaced, this, [this]() {
             if (m_cancelled) { m_cancelled->store(true); }
             const auto id = m_model ? m_model->timeline().document().idOr() : QString{};
-            if (id != m_timelineId || id.isEmpty()) { m_result.clear(); m_scriptRevisions.clear(); m_pendingCommitId.clear(); }
+            if (id != m_timelineId || id.isEmpty()) { m_result.clear(); m_documentJson.clear(); m_scriptRevisions.clear(); m_pendingCommitId.clear(); }
             m_timelineId = id;
             emit changed();
         });
@@ -196,7 +198,7 @@ QVariantMap AssistController::scriptHeader() const { return nt::script::scriptPa
 QUrl AssistController::scriptEditorUrl() const {
     const auto resource = QJsonObject::fromVariantMap(m_result.toMap());
     if (!resource.value("document").toObject().value("sections").isArray()) { return {}; }
-    const auto target = nt::server::serverSaveTarget();
+    const auto target = nt::server::remoteGenerationTarget();
     return target ? nt::script::scriptEditorUrl(target->server, resource.value("id").toString()) : QUrl{};
 }
 bool AssistController::createLinkedScript() {
@@ -313,27 +315,25 @@ bool AssistController::deleteWords(double startMs, double endMs) {
     return m_model && m_model->applyEdit("assist.deleteTranscriptRange", {{"startMs", startMs}, {"endMs", endMs}}) != 0;
 }
 bool AssistController::removeFillers() { return m_model && m_model->applyEdit("assist.removeFillers", {}) != 0; }
-bool AssistController::call(bool write, const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration) {
+bool AssistController::call(bool write, const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration, QByteArray document) {
     if (write && (procedure == "scripts.update" || procedure == "storyboards.update" || procedure == "assets.update") &&
         input.value("id").toString() == m_result.toMap().value("id").toString() && m_resultScope != draftKey({})) {
         m_error = "The server identity changed. Reopen the document before saving. Your draft is retained."; emit changed(); return false;
     }
-    auto transport = draftGeneration == 0 ? m_call : Call{};
-    if (!transport && draftGeneration == 0) {
-        if (const auto target = nt::server::serverSaveTarget()) {
-            transport = [target](bool write, const QString& procedure, const QJsonObject& input) {
-                nt::server::SessionRpcClient server(target->server, target->token);
-                server.setExpectedInstance(target->expectedInstance);
-                return write ? server.mutate(procedure, input) : server.query(procedure, input);
-            };
+    if (write && input.contains("document") && document.isEmpty()) {
+        const auto source = input.value("id").toString() == m_result.toMap().value("id").toString() ? m_documentJson : QByteArray{};
+        if (!source.isEmpty()) {
+            document = nt::qtjson::exactJson(input.value("document"), source);
+            if (document.isEmpty()) { m_error = tr("The document could not be encoded. Your draft is retained."); emit changed(); return false; }
         }
     }
+    auto transport = draftGeneration == 0 ? m_call : Call{};
     if (!transport && m_model) {
         const auto target = nt::server::generationTarget(m_model->timeline().document().idOr());
-        if (target && nt::server::isLocalTarget(*target)) {
-            transport = [target, draftGeneration](bool write, const QString& procedure, const QJsonObject& input) {
+        if (target) {
+            transport = [target, draftGeneration, document](bool write, const QString& procedure, const QJsonObject& input) {
                 nt::server::TargetClient client(*target);
-                return write ? client.mutate(procedure, input, draftGeneration) : client.query(procedure, input);
+                return write ? client.mutate(procedure, input, draftGeneration, document) : client.query(procedure, input);
             };
         }
     }
@@ -355,20 +355,20 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
     }
     mediaProtection()->reset(protectedPaths);
     if (!mediaResolver) {
-        if (const auto target = nt::server::serverSaveTarget()) {
+        if (const auto target = nt::server::generationTarget()) {
             const auto protection = mediaProtection();
             const auto mediaGeneration = protection->generation();
             mediaResolver = [target, protection, mediaGeneration](const QJsonObject& raw) {
-                nt::server::SessionRpcClient server(target->server, target->token);
+                nt::server::TargetClient server(*target);
                 const auto asset = server.getAsset(raw.value("currentAssetId").toString());
                 if (!asset.ok()) { return nt::Clip{}; }
 
-                return nt::assets::resolveDroppedMedia(server, asset.data.toObject(), raw, *protection, mediaGeneration);
+                return nt::server::resolveTargetMedia(server, asset.data.toObject(), raw, *protection, mediaGeneration);
             };
         }
     }
     if (documentOnly) { mediaResolver = {}; }
-    const auto targetAtStart = nt::server::serverSaveTarget();
+    const auto targetAtStart = nt::server::generationTarget();
     const auto generation = m_model->documentGeneration();
     const QPointer<TimelineModel> model = m_model;
     setBusy(true);
@@ -426,7 +426,10 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
                 }
                 const auto linked = transport(true, "storyboards.update", {{"id", board.value("id")}, {"timelineId", QJsonValue(observedId)}, {"baseUpdatedAt", board.value("updatedAt")}});
                 if (!linked.ok()) { response = linked; }
-                else { response.data = QJsonObject{{"board", linked.data.toObject()}, {"script", script}}; }
+                else {
+                    response.data = QJsonObject{{"board", linked.data.toObject()}, {"script", script}};
+                    response.documentJson = linked.documentJson;
+                }
             }
         } else if (procedure == "scripts.createLinked") {
             response = transport(true, "scripts.create", resolvedInput);
@@ -466,9 +469,9 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
         postToUi([self, model, observedRoot, observedId, generation, response, procedure, resolvedMedia, cancelled, input, documentOnly, targetAtStart]() {
             if (!self) { return; }
             self->setBusy(false);
-            const auto targetNow = nt::server::serverSaveTarget();
+            const auto targetNow = nt::server::generationTarget();
             const bool sameTarget = (!targetAtStart && !targetNow) || (targetAtStart && targetNow &&
-                targetAtStart->server == targetNow->server && targetAtStart->token == targetNow->token &&
+                targetAtStart->host == targetNow->host && targetAtStart->server == targetNow->server && targetAtStart->token == targetNow->token &&
                 targetAtStart->expectedInstance == targetNow->expectedInstance && targetAtStart->timelineId == targetNow->timelineId);
             if (!sameTarget || cancelled->load() || !model || self->m_model != model || generation != model->documentGeneration() ||
                 observedId.isEmpty() || model->root() != observedRoot) {
@@ -479,8 +482,13 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
                     if (procedure == "scripts.update") { self->confirmScriptDrafts(input, response.data.toObject()); }
                     if (procedure == "storyboards.assembleNative") {
                         self->m_result = response.data.toObject().value("board").toVariant();
+                        self->m_documentJson = response.documentJson;
                         if (!model->applyEdit("assist.assembleStoryboard", response.data.toObject())) { self->m_error = "Storyboard assembly is unchanged or unavailable."; }
-                    } else if (procedure != "scripts.linked" && (procedure != "scripts.getCommitted" || self->m_result.toMap().value("id").toString() == response.data.toObject().value("id").toString())) { self->m_result = response.data.toVariant(); self->m_resultScope = draftKey({}); }
+                    } else if (procedure != "scripts.linked" && (procedure != "scripts.getCommitted" || self->m_result.toMap().value("id").toString() == response.data.toObject().value("id").toString())) {
+                        self->m_result = response.data.toVariant();
+                        self->m_documentJson = response.documentJson;
+                        self->m_resultScope = draftKey({});
+                    }
                     const auto resource = response.data.toObject();
                     if (!documentOnly && resource.value("timelineId") == QJsonValue(observedId) &&
                         resource.value("document").toObject().contains("sections")) {
@@ -532,6 +540,7 @@ void AssistController::updateResource(const QJsonObject& resource) {
     if (!loaded.value("shots").isArray() || loaded.value("sections").isArray() ||
         !incoming.value("shots").isArray() || incoming.value("sections").isArray()) { return; }
     if (resource.value("id").toString().isEmpty() || m_result.toMap().value("id").toString() != resource.value("id").toString()) { return; }
+    m_documentJson = nt::qtjson::exactJson(incoming, m_documentJson);
     m_result = resource.toVariantMap(); emit changed();
 }
 bool AssistController::listScripts() {
@@ -567,9 +576,9 @@ bool AssistController::linkScript(const QString& id, bool linked) {
     if (!m_model) { return false; }
     return call(true, "scripts.update", {{"id", id}, {"timelineId", linked ? QJsonValue(m_model->timeline().document().idOr()) : QJsonValue::Null}});
 }
-bool AssistController::saveScript(const QJsonObject& script) {
+bool AssistController::saveScript(const QJsonObject& script, const QByteArray& document) {
     if (script.value("updatedAt").toString().isEmpty()) { return false; }
-    return call(true, "scripts.update", {{"id", script.value("id")}, {"document", script.value("document")}, {"baseUpdatedAt", script.value("updatedAt")}});
+    return call(true, "scripts.update", {{"id", script.value("id")}, {"document", script.value("document")}, {"baseUpdatedAt", script.value("updatedAt")}}, 0, document);
 }
 namespace {
 QJsonObject mergeFields(QJsonObject target, const QJsonObject& fields) {
@@ -612,11 +621,11 @@ bool AssistController::updateScriptSpeaker(const QString& speakerId, const QJson
     document.insert("cast", cast); script.insert("document", document);
     return saveScript(script);
 }
-bool AssistController::saveStoryboard(const QJsonObject& storyboard) {
+bool AssistController::saveStoryboard(const QJsonObject& storyboard, const QByteArray& document) {
     if (storyboard.value("updatedAt").toString().isEmpty()) { return false; }
     QJsonObject input{{"id", storyboard.value("id")}, {"document", storyboard.value("document")}, {"baseUpdatedAt", storyboard.value("updatedAt")}};
     if (!storyboard.value("name").toString().trimmed().isEmpty()) { input.insert("name", storyboard.value("name")); }
-    return call(true, "storyboards.update", input);
+    return call(true, "storyboards.update", input, 0, document);
 }
 
 bool AssistController::listContextResources(const QString& kind, bool linkedOnly) {
@@ -671,7 +680,7 @@ bool AssistController::saveRegisteredDraft(const QJsonObject& resource, const QS
 QString AssistController::draftScope() const {
     if (!m_model) { return {}; }
     QByteArray scope;
-    if (const auto target = nt::server::serverSaveTarget()) {
+    if (const auto target = nt::server::remoteGenerationTarget()) {
         scope = target->server.toEncoded() + '\0' + target->token.toUtf8() + '\0' + target->expectedInstance.toUtf8();
     }
     if (const auto host = nt::server::activeTimelineHost(); host && host->isLocal()) {

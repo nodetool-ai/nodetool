@@ -471,6 +471,9 @@ if(NOT TARGET nodetool_documents_server)
         unset(NODETOOL_DOCUMENTS_BUILD_LOCAL)
     endif()
 endif()
+if(NOT TARGET nodetool_qt_json)
+    add_subdirectory(../qt-json ${CMAKE_CURRENT_BINARY_DIR}/qt-json)
+endif()
 add_library(nodetool_timeline_player_server STATIC
     src/server/CacheRoot.h
     src/server/CacheRoot.cpp
@@ -483,7 +486,8 @@ add_library(nodetool_timeline_player_server STATIC
     src/server/ServerTimelineLoader.h
     src/server/ServerTimelineLoader.cpp)
 set_target_properties(nodetool_timeline_player_server PROPERTIES AUTOMOC ON)
-target_link_libraries(nodetool_timeline_player_server PUBLIC nodetool_timeline_scene Qt6::Network nodetool_media_store nodetool_documents_server)
+target_link_libraries(nodetool_timeline_player_server PUBLIC nodetool_timeline_scene Qt6::Network nodetool_media_store nodetool_documents_server
+    PRIVATE nodetool_qt_json)
 target_compile_options(nodetool_timeline_player_server PRIVATE ${NT_PLAYER_WARNINGS})
 
 if(BUILD_TESTING)
