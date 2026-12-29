@@ -45,11 +45,13 @@ The ComfyUI image reaches ComfyUI through the worker, so ComfyUI is never expose
 Store the API key in the secret store:
 
 ```bash
-nodetool secrets store RUNPOD_API_KEY      # prompts for the value
-nodetool secrets store VAST_API_KEY        # for Vast.ai
-nodetool secrets store VERDA_CLIENT_ID     # for Verda (both are required)
-nodetool secrets store VERDA_CLIENT_SECRET
+printf %s "$RUNPOD_API_KEY" | nodetool secrets set RUNPOD_API_KEY   # reads the value from stdin
+printf %s "$VAST_API_KEY" | nodetool secrets set VAST_API_KEY       # for Vast.ai
+printf %s "$VERDA_CLIENT_ID" | nodetool secrets set VERDA_CLIENT_ID # for Verda (both are required)
+printf %s "$VERDA_CLIENT_SECRET" | nodetool secrets set VERDA_CLIENT_SECRET
 ```
+
+Without a server token, `secrets set` needs `SECRETS_MASTER_KEY`.
 
 If the secret store is unreachable, the manager falls back to environment variables of the same names.
 
@@ -96,7 +98,7 @@ Attaching re-points NodeTool's Python bridge at the worker's `wss://` URL and to
 
 ```bash
 # 1. Store your provider API key
-nodetool secrets store RUNPOD_API_KEY
+printf %s "$RUNPOD_API_KEY" | nodetool secrets set RUNPOD_API_KEY
 
 # 2. Create a reusable profile
 nodetool worker profile add hf-a40 \

@@ -2956,8 +2956,7 @@ the **Models & Providers** settings page. Details:
 
 ```bash
 npm run dev:nodetool -- secrets list                            # List secret keys
-npm run dev:nodetool -- secrets store OPENAI_API_KEY            # Store (prompts for value)
-npm run dev:nodetool -- secrets store MY_KEY --description "..."
+printf %s "$OPENAI_API_KEY" | npm run dev:nodetool -- secrets set OPENAI_API_KEY   # Store (reads stdin)
 npm run dev:nodetool -- secrets get OPENAI_API_KEY              # Print value
 ```
 

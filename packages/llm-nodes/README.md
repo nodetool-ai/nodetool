@@ -38,7 +38,7 @@ npm install @nodetool-ai/llm-nodes
 
 ## Configuration
 
-Set the provider keys you use in NodeTool's secret store (Settings → API Keys)
+Set the provider keys you use in NodeTool's secret store (Settings → Models & providers)
 or as environment variables:
 
 - `OPENAI_API_KEY`

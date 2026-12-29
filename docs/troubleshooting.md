@@ -28,7 +28,7 @@ Text in `<angle brackets>` varies with your workflow.
 
 | What you see | What it means | Fix |
 |---|---|---|
-| `Select a model` | An Agent or other LLM node has no model chosen. | Pick a model in the Inspector, or set a default in Settings → Default Models. See [Workflow Debugging]({{ '/workflow-debugging' | relative_url }}#understanding-error-messages). |
+| `Select a model` | An Agent or other LLM node has no model chosen. | Pick a model in the Inspector, or set a default in Settings → Models & providers → Default models. See [Workflow Debugging]({{ '/workflow-debugging' | relative_url }}#understanding-error-messages). |
 | `<PROVIDER>_API_KEY is not configured` (for example `COHERE_API_KEY is not configured`) | The node's provider has no key. The name in the message is the key to set. | Add the key in **Settings → Models & Providers**. See [Models & Providers]({{ '/models-and-providers' | relative_url }}). |
 | `OPENAI_API_KEY is required` | The OpenAI provider has no key. | Add it in **Settings → Models & Providers**. See [Configuration]({{ '/configuration' | relative_url }}). |
 | `Missing required secret: <key>` | A node or Code body reads a secret that is not stored. | Add the secret in Settings. See [Configuration]({{ '/configuration' | relative_url }}). |
@@ -183,7 +183,7 @@ embedded media are stripped before anything is written to the file.
 
 ### What to include when you ask elsewhere
 
-NodeTool version (**Settings → About**), operating system, the full error text, steps to reproduce, and the exported workflow JSON. The Report a Bug form gathers these for you.
+NodeTool version (**Settings → About & updates**), operating system, the full error text, steps to reproduce, and the exported workflow JSON. The Report a Bug form gathers these for you.
 
 ---
 

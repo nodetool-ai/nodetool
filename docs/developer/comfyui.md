@@ -186,7 +186,7 @@ somewhere else) and the key travels as a `Bearer` token.
 Add the key first. Get one at <https://platform.comfy.org> (Comfy Cloud keys are
 prefixed `comfyui-`) and store it as `COMFY_API_KEY`, either on the Comfy Cloud
 card in **Settings → Models & Providers** or with
-`nodetool secrets store COMFY_API_KEY`. The node declares it in
+`printf %s "$COMFY_API_KEY" | nodetool secrets set COMFY_API_KEY`. The node declares it in
 `requiredSettings`, so the editor badges it as unconfigured until it is set. The
 same key is sent alongside the workflow as `extra_data.api_key_comfy_org`, which
 is what authenticates any partner (API) node inside the graph.

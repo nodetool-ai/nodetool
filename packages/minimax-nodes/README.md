@@ -21,7 +21,7 @@ records each call as a generation.
 
 ## Configuration
 
-Set `MINIMAX_API_KEY` in NodeTool's secret store (Settings → API Keys) or as an
+Set `MINIMAX_API_KEY` in NodeTool's secret store (Settings → Models & providers) or as an
 environment variable. Node code never reads the key.
 
 For text-to-image, select `MiniMax-H3-Image` or `MiniMax-H3-Image-Highspeed` to

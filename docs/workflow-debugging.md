@@ -81,7 +81,7 @@ For renderer errors, open the developer tools from the **View** menu.
 ```
 Select a model
 ```
-→ An Agent node has no model chosen. Pick one in the Inspector, or set a default in **Settings → Default Models**.
+→ An Agent node has no model chosen. Pick one in the Inspector, or set a default in **Settings → Models & providers → Default models**.
 
 ```
 COHERE_API_KEY is not configured

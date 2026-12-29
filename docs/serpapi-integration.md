@@ -32,7 +32,7 @@ The agent has two ways to search:
 | | Web search | SerpAPI search |
 |---|---|---|
 | What it returns | Titles, links and snippets for a plain web query | The engine's own fields: citation counts, hours, prices, apply links, flight times |
-| Which service | The provider picked under **Settings → Integrations → Search provider** (SerpAPI by default, or Brave, DataForSEO, Apify, OpenAI or Gemini) | SerpAPI only |
+| Which service | The provider picked under **Settings → Connections & services → Search provider** (SerpAPI by default, or Brave, DataForSEO, Apify, OpenAI or Gemini) | SerpAPI only |
 | Needs | That provider's key | A SerpAPI key |
 
 The agent uses web search for ordinary questions and SerpAPI search when it needs one engine's data. Both read the same SerpAPI key.

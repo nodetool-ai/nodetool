@@ -18,7 +18,7 @@ Link once, from NodeTool or from Telegram. Both ways create the same link.
 
 **From NodeTool**
 
-1. Open **Settings → Integrations → Connected accounts**.
+1. Open **Settings → Connections & services → Connected accounts**.
 2. Click **Connect Telegram**.
 3. Click **Open Telegram and press Start**, then press **Start** in the bot chat. If the page shows a `/start` command instead of the button, send that command to the bot.
 4. The page shows "Connected to Telegram as" followed by your Telegram id.
@@ -56,7 +56,7 @@ Limits:
 
 ## Unlink
 
-Send `/unlink` in the chat, or open **Settings → Integrations → Connected accounts**, click **Disconnect** and confirm. The bot stops answering that Telegram account.
+Send `/unlink` in the chat, or open **Settings → Connections & services → Connected accounts**, click **Disconnect** and confirm. The bot stops answering that Telegram account.
 
 ## When something goes wrong
 
