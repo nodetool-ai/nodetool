@@ -6,6 +6,9 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { StorageAdapter } from "@nodetool-ai/storage";
 
@@ -83,6 +86,26 @@ describe("createTempUrlResolver", () => {
     const resolve = createTempUrlResolver(adapter(), "/tmp/assets");
     const uri = `${pathToFileURL("/tmp/assets").toString()}/temp/a.png`;
     expect(await resolve(uri)).toContain("/api/storage/temp/a.png");
+  });
+
+  it("maps a canonicalized file URI when storagePath traverses a symlink", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "temp-url-symlink-"));
+    try {
+      const realStorage = join(dir, "real-assets");
+      const linkStorage = join(dir, "link-assets");
+      mkdirSync(realStorage, { recursive: true });
+      symlinkSync(
+        realStorage,
+        linkStorage,
+        process.platform === "win32" ? "junction" : "dir"
+      );
+      const canonical = realpathSync(realStorage);
+      const resolve = createTempUrlResolver(adapter(), linkStorage);
+      const uri = `${pathToFileURL(canonical).toString()}/temp/a.png`;
+      expect(await resolve(uri)).toContain("/api/storage/temp/a.png");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("passes an unrecognized URI through unchanged", async () => {

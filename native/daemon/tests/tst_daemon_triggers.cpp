@@ -2483,6 +2483,7 @@ void testPythonWorkerFlagForwardingAndTokenRedaction() {
             require(static_cast<bool>(out), "write guest.js for f2 cli test");
             out << "// test guest bundle\n";
         }
+        fs::create_directories(f.dir / "guest.assets");
 
         auto client = connect(f.database, "1",
                               {"--idle-timeout-ms", "15000",
@@ -2622,6 +2623,7 @@ void testPythonWorkerFlagForwardingAndTokenRedaction() {
             require(static_cast<bool>(out), "write guest.js for f2 settings test");
             out << "// test guest bundle\n";
         }
+        fs::create_directories(f.dir / "guest.assets");
 
         auto client = connect(f.database, "1",
                               {"--idle-timeout-ms", "15000",

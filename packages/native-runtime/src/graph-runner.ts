@@ -3322,11 +3322,7 @@ export async function startGraphRun(
   // emit an unhandledRejection if startup fails.
   void result.catch(() => undefined);
 
-  try {
-    await startupPromise;
-  } catch (startupError) {
-    throw startupError;
-  }
+  await startupPromise;
 
   const cancel = async (graceMs: number = killGraceMs): Promise<void> => {
     if (!settled && !childExited && child.exitCode === null && child.signalCode === null) {
