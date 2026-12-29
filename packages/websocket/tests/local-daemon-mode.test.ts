@@ -244,6 +244,46 @@ describe("selectServerDatabaseBackend", () => {
       reason: "transient_sqlite"
     });
   });
+
+  it("OPUS-3: evaluates lazy hasDaemonBinary only when single-user persistent SQLite needs discovery and propagates invalid-override errors", () => {
+    const throwingProbe = vi.fn(() => {
+      throw new Error("invalid nodetool-daemon installation");
+    });
+
+    // Skipped for postgres, transient SQLite, multi-tenant auth, NODETOOL_DAEMON=0, and NODETOOL_DAEMON=1.
+    expect(
+      selectServerDatabaseBackend(
+        baseBackendInput({ postgresDatabaseUrl: "postgres://localhost/db", hasDaemonBinary: throwingProbe })
+      )
+    ).toEqual({ backend: "postgres", reason: "postgres_configured" });
+    expect(
+      selectServerDatabaseBackend(
+        baseBackendInput({ sqliteTransient: true, hasDaemonBinary: throwingProbe })
+      )
+    ).toEqual({ backend: "sqlite", reason: "transient_sqlite" });
+    expect(
+      selectServerDatabaseBackend(
+        baseBackendInput({ oidcMode: true, hasDaemonBinary: throwingProbe })
+      )
+    ).toEqual({ backend: "sqlite", reason: "multi_tenant_oidc" });
+    expect(
+      selectServerDatabaseBackend(
+        baseBackendInput({ daemonEnv: "0", hasDaemonBinary: throwingProbe })
+      )
+    ).toEqual({ backend: "sqlite", reason: "daemon_disabled_by_env" });
+    expect(
+      selectServerDatabaseBackend(
+        baseBackendInput({ daemonEnv: "1", hasDaemonBinary: throwingProbe })
+      )
+    ).toEqual({ backend: "daemon", reason: "daemon_enabled_by_env" });
+    expect(throwingProbe).not.toHaveBeenCalled();
+
+    // Invoked and propagates failure when single-user persistent SQLite has unset NODETOOL_DAEMON.
+    expect(() =>
+      selectServerDatabaseBackend(baseBackendInput({ hasDaemonBinary: throwingProbe }))
+    ).toThrow("invalid nodetool-daemon installation");
+    expect(throwingProbe).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("daemon change-feed bridge", () => {

@@ -1,3 +1,4 @@
+import { stub } from "../../../test-utils/doubles";
 import { makeNodeStore, nodeStoreRenderers } from "../../../test-utils/nodeStore";
 
 import { Viewport } from "@xyflow/react";
@@ -43,7 +44,7 @@ describe("useReactFlowEvents", () => {
     it("calls setViewport with the viewport", () => {
       const { result } = renderHook(() => useReactFlowEvents());
       const viewport: Viewport = { x: 100, y: 200, zoom: 1.5 };
-      const event = {} as any;
+      const event = stub<MouseEvent>({});
 
       result.current.handleMoveEnd(event, viewport);
 
@@ -54,8 +55,8 @@ describe("useReactFlowEvents", () => {
   describe("handleOnMoveStart", () => {
     it("calls closeNodeMenu when event type is pan", () => {
       const { result } = renderHook(() => useReactFlowEvents());
-      const event = { type: "pan" } as any;
-      const viewport = { x: 0, y: 0, zoom: 1 } as any;
+      const event = stub<MouseEvent>({ type: "pan" });
+      const viewport: Viewport = { x: 0, y: 0, zoom: 1 };
 
       result.current.handleOnMoveStart(event, viewport);
 
@@ -64,8 +65,8 @@ describe("useReactFlowEvents", () => {
 
     it("does not call closeNodeMenu for non-pan events", () => {
       const { result } = renderHook(() => useReactFlowEvents());
-      const event = { type: "zoom" } as any;
-      const viewport = { x: 0, y: 0, zoom: 1 } as any;
+      const event = stub<MouseEvent>({ type: "zoom" });
+      const viewport: Viewport = { x: 0, y: 0, zoom: 1 };
 
       result.current.handleOnMoveStart(event, viewport);
 

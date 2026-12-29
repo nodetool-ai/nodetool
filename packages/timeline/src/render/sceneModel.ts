@@ -1118,6 +1118,13 @@ function layoutClipsAt(
   return inputs;
 }
 
+const outsideWindow = (
+  group: ResolvedGroup | undefined,
+  timeMs: number
+): boolean =>
+  group !== undefined &&
+  (timeMs < group.window.startMs || timeMs >= group.window.endMs);
+
 function computeActiveLayersWithHorizonBase(
   tracks: TimelineTrack[],
   clips: TimelineClip[],
@@ -1219,6 +1226,20 @@ function computeActiveLayersWithHorizonBase(
    */
   const usedSurfaces = new Set<string>();
 
+  /**
+   * Charges a decode slot for a video layer. A matte source never draws, so it
+   * is free. Returns false, recording the drop, once the cap is spent.
+   */
+  const claimVideoSlot = (clipId: string): boolean => {
+    if (matteSourceIds.has(clipId)) return true;
+    if (videoCount >= maxVideoLayers) {
+      droppedLayers.push({ clipId, reason: "video_layer_cap" });
+      return false;
+    }
+    videoCount += 1;
+    return true;
+  };
+
   // Change horizon: the smallest upcoming time at which `isClipActive`,
   // `resolveCaptionAtTime`'s active-word index, or the active-layer set could
   // flip for ANY input considered below. Tracked alongside the existing scan
@@ -1289,13 +1310,7 @@ function computeActiveLayersWithHorizonBase(
         if (!isClipActive(clip, currentTimeMs)) continue;
         considerBoundary(clip.startMs + clip.durationMs);
         const parent = clip.parentId ? groups.get(clip.parentId) : undefined;
-        if (
-          parent &&
-          (currentTimeMs < parent.window.startMs ||
-            currentTimeMs >= parent.window.endMs)
-        ) {
-          continue;
-        }
+        if (outsideWindow(parent, currentTimeMs)) continue;
         const resolved = resolveAdjustment(
           clip,
           track.index,
@@ -1316,13 +1331,7 @@ function computeActiveLayersWithHorizonBase(
       // A clip whose parent is missing or cyclic renders unparented (D4); the
       // validator is where that is reported.
       const parent = clip.parentId ? groups.get(clip.parentId) : undefined;
-      if (
-        parent &&
-        (currentTimeMs < parent.window.startMs ||
-          currentTimeMs >= parent.window.endMs)
-      ) {
-        continue;
-      }
+      if (outsideWindow(parent, currentTimeMs)) continue;
       const parentMatrix = parent?.matrix;
       const precomposeGroupId = parent?.surfaceId;
       if (precomposeGroupId) usedSurfaces.add(precomposeGroupId);
@@ -1340,17 +1349,15 @@ function computeActiveLayersWithHorizonBase(
       // Captions ride on their media clip and always render on top.
       const caption = resolveCaptionAtTime(clip, currentTimeMs);
       if (caption && !matteSourceIds.has(clip.id)) {
-        if (clip.caption) {
-          // Mirrors `resolveCaptionAtTime`'s word boundaries: the active
-          // word's end and the next word's start each flip which word index
-          // is reported active.
-          const local = currentTimeMs - clip.startMs;
-          for (const w of clip.caption.words) {
-            if (local >= w.startMs && local < w.endMs) {
-              considerBoundary(clip.startMs + w.endMs);
-            } else if (w.startMs > local) {
-              considerBoundary(clip.startMs + w.startMs);
-            }
+        // Mirrors `resolveCaptionAtTime`'s word boundaries: the active
+        // word's end and the next word's start each flip which word index
+        // is reported active.
+        const local = currentTimeMs - clip.startMs;
+        for (const w of clip.caption?.words ?? []) {
+          if (local >= w.startMs && local < w.endMs) {
+            considerBoundary(clip.startMs + w.endMs);
+          } else if (w.startMs > local) {
+            considerBoundary(clip.startMs + w.startMs);
           }
         }
 
@@ -1372,11 +1379,9 @@ function computeActiveLayersWithHorizonBase(
         });
       }
 
-      // Only visual tracks draw picture; audio clips never do.
-      if (!isVisual) continue;
-      if (clip.mediaType === "audio") continue;
-      // A midi clip is notes, not pixels — it never becomes a layer.
-      if (clip.mediaType === "midi") continue;
+      // Only visual tracks draw picture. Audio is sound and a midi clip is
+      // notes, so neither becomes a layer.
+      if (!isVisual || clip.mediaType === "audio" || clip.mediaType === "midi") continue;
 
       if (clip.mediaType === "text") {
         if (!clip.textStyle) continue;
@@ -1456,16 +1461,7 @@ function computeActiveLayersWithHorizonBase(
         // layer, costs a decode slot, and needs no 3D renderer at all.
         const bake = style.bake;
         if (bake && options.model3dBakeHash?.(clip) === bake.dependencyHash) {
-          if (!matteSourceIds.has(clip.id)) {
-            if (videoCount >= maxVideoLayers) {
-              droppedLayers.push({
-                clipId: clip.id,
-                reason: "video_layer_cap"
-              });
-              continue;
-            }
-            videoCount += 1;
-          }
+          if (!claimVideoSlot(clip.id)) continue;
           emitMedia({
             kind: "video",
             ...common3d,
@@ -1558,16 +1554,7 @@ function computeActiveLayersWithHorizonBase(
         // Counted after the matte diversion, not before: a matte source never
         // draws, so charging it a decode slot pushed a visible video layer
         // over the cap — and dropping the source blanked the layer reading it.
-        if (common.assetId && !matteSourceIds.has(clip.id)) {
-          if (videoCount >= maxVideoLayers) {
-            droppedLayers.push({
-              clipId: clip.id,
-              reason: "video_layer_cap"
-            });
-            continue;
-          }
-          videoCount += 1;
-        }
+        if (common.assetId && !claimVideoSlot(clip.id)) continue;
         emitMedia({ kind: "video", ...common });
       }
     }

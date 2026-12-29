@@ -150,6 +150,7 @@ export {
   sdkNativeReplacements
 } from "./core-tools.js";
 export {
+  UnsafeUrlError,
   isBlockedIpLiteral,
   isSafePublicHttpsUrl,
   assertSafePublicHttpsUrl,
@@ -163,6 +164,7 @@ export {
   sleep,
   retryAfterMs,
   fetchWithRetry,
+  downloadWithRetry,
   pollUntilTerminal,
   imageRefFromBytes,
   ATLAS_BASE,
@@ -195,7 +197,9 @@ export { ToapisProvider } from "./toapis-provider.js";
 export { KlingProvider } from "./kling-provider.js";
 export { BflProvider } from "./bfl-provider.js";
 export { GikyProvider } from "./giky-provider.js";
+export { LooplingProvider } from "./loopling-provider.js";
 export { PixelDojoProvider } from "./pixeldojo-provider.js";
+export { StudioRouterProvider } from "./studiorouter-provider.js";
 export { ClaudeAgentProvider } from "./claude-agent-provider.js";
 export { AntigravityProvider } from "./antigravity-provider.js";
 export { CopilotProvider } from "./copilot-provider.js";
@@ -423,6 +427,10 @@ export { UberLLMProvider } from "./uberllm-provider.js";
 export { MorseProvider } from "./morse-provider.js";
 export { AtlaraProvider } from "./atlara-provider.js";
 export { BF16Provider } from "./bf16-provider.js";
+export { KunavoProvider } from "./kunavo-provider.js";
+export { TrustedRouterProvider } from "./trustedrouter-provider.js";
+export { AigrowProvider } from "./aigrow-provider.js";
+export { SidehopProvider } from "./sidehop-provider.js";
 export { TogetherProvider } from "./together-provider.js";
 export { AlibabaProvider } from "./alibaba-provider.js";
 export { BytePlusProvider } from "./byteplus-provider.js";
@@ -522,6 +530,7 @@ export { DeepgramProvider } from "./deepgram-provider.js";
 export { AssemblyAIProvider } from "./assemblyai-provider.js";
 export { TopazProvider } from "./topaz-provider.js";
 export { ReveProvider } from "./reve-provider.js";
+export { ImagineArtProvider } from "./imagineart-provider.js";
 export { AtlasCloudProvider } from "./atlascloud-provider.js";
 export { AkiProvider } from "./aki-provider.js";
 export { MeshyProvider } from "./meshy-provider.js";

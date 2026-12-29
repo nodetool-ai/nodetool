@@ -21,6 +21,9 @@ import {
   loadCapabilityModule
 } from "../src/capabilities/registry.js";
 import {
+  MAX_BROWSER_RESPONSE_BYTES,
+  MAX_DOWNLOAD_FILE_BYTES,
+  MAX_HTTP_RESPONSE_BYTES,
   WEB_CAPABILITIES,
   module as webModule
 } from "../src/capabilities/web.js";
@@ -564,5 +567,99 @@ describe("spec text the shipped skills rely on", () => {
       "utf8"
     );
     expect(web).not.toContain("google_search");
+  });
+});
+
+describe("bounded HTTP response reads (u05-08)", () => {
+  function chunkedResponse(
+    chunkSizes: number[],
+    headers: Record<string, string> = {}
+  ): { response: Response; getCancelled: () => boolean } {
+    let index = 0;
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (index >= chunkSizes.length) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(new Uint8Array(chunkSizes[index++]).fill(65));
+      },
+      cancel() {
+        cancelled = true;
+      }
+    });
+    return {
+      response: new Response(stream, { status: 200, headers }),
+      getCancelled: () => cancelled
+    };
+  }
+
+  it("rejects oversized streaming bodies in browser and http_request and cancels the stream", async () => {
+    const half = Math.floor(MAX_BROWSER_RESPONSE_BYTES / 2) + 1024;
+    const first = chunkedResponse([half, half, half], {
+      "content-type": "text/html"
+    });
+    const second = chunkedResponse([half, half, half], {
+      "content-type": "text/plain"
+    });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(first.response)
+      .mockResolvedValueOnce(second.response);
+
+    const browserTool = asTool(byName("browser"));
+    const browserResult = String(
+      await browserTool.process(makeContext(), { url: "https://93.184.216.34/page" })
+    );
+    expect(browserResult).toContain(`${MAX_BROWSER_RESPONSE_BYTES}-byte limit`);
+    expect(first.getCancelled()).toBe(true);
+
+    const httpTool = asTool(byName("http_request"));
+    const httpResult = (await httpTool.process(makeContext(), {
+      url: "https://93.184.216.34/api"
+    })) as Record<string, unknown>;
+    expect(String(httpResult.error)).toContain(
+      `${MAX_HTTP_RESPONSE_BYTES}-byte limit`
+    );
+    expect(second.getCancelled()).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects oversized Content-Length and chunked streams in download_file and cancels the stream", async () => {
+    const declaredBig = chunkedResponse([16], {
+      "content-length": String(MAX_DOWNLOAD_FILE_BYTES + 1)
+    });
+    const half = Math.floor(MAX_DOWNLOAD_FILE_BYTES / 2) + 1024;
+    const streamBig = chunkedResponse([half, half, half], {
+      "content-type": "application/octet-stream"
+    });
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(declaredBig.response)
+      .mockResolvedValueOnce(streamBig.response);
+
+    const dlTool = asTool(byName("download_file"));
+    const ctx = {
+      workspace: {
+        localDir: null,
+        write: vi.fn(),
+        read: async () => null,
+        key: (p: string) => p
+      }
+    } as unknown as ProcessingContext;
+
+    const first = (await dlTool.process(ctx, {
+      url: "https://93.184.216.34/big1.bin",
+      output_file: "big1.bin"
+    })) as Record<string, unknown>;
+    expect(String(first.error)).toContain(`${MAX_DOWNLOAD_FILE_BYTES}-byte limit`);
+    expect(declaredBig.getCancelled()).toBe(true);
+
+    const second = (await dlTool.process(ctx, {
+      url: "https://93.184.216.34/big2.bin",
+      output_file: "big2.bin"
+    })) as Record<string, unknown>;
+    expect(String(second.error)).toContain(`${MAX_DOWNLOAD_FILE_BYTES}-byte limit`);
+    expect(streamBig.getCancelled()).toBe(true);
   });
 });

@@ -1606,6 +1606,11 @@ export const SEED_ANALYZER_BODIES: readonly { id: string; code: string }[] = [
     id: "surface-nodetool-call",
     code: "nodetool(a); tools(b); new nodetool.Foo(); tools.a.b.c;"
   },
+  { id: "surface-single-member", code: "nodetool.text.concat(a);" },
+  {
+    id: "surface-export-specifier",
+    code: "const a = 1, b = 2, c = 3;\nexport { a as nodetool, b as tools, c as __toolNames };"
+  },
   {
     id: "surface-nodetool-assign",
     code: "nodetool.x = 1; tools.y = 2; nodetool = 3;"

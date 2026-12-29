@@ -4,6 +4,10 @@
     "outDir": "dist",
     "rootDir": "src"
   },
+  "references": [
+    { "path": "../daemon-client" },
+    { "path": "../native-services" }
+  ],
   "include": [
     "src"
   ],

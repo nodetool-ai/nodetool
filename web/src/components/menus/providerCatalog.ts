@@ -647,6 +647,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://docs.toapis.com/"
   },
   {
+    key: "STUDIOROUTER_API_KEY",
+    providerId: PROVIDER_IDS.STUDIOROUTER,
+    name: "Studio Router",
+    description: "Image and video models from multiple providers, including Seedance, Kling, Nano Banana, Muse, and GPT Image.",
+    section: "media",
+    makes: ["pictures", "video"],
+    docsUrl: "https://studiorouter.com/docs"
+  },
+  {
     key: "KLING_API_KEY",
     providerId: PROVIDER_IDS.KLING,
     name: "Kling AI",
@@ -676,6 +685,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://gikyapi.com/docs/"
   },
   {
+    key: "LOOPLING_API_KEY",
+    providerId: PROVIDER_IDS.LOOPLING,
+    name: "loopling",
+    description: "Seedance, Kling, PixVerse and other video models, billed to your loopling account.",
+    section: "media",
+    makes: ["video"],
+    docsUrl: "https://loopling.ai/developers/docs"
+  },
+  {
     key: "PIXELDOJO_API_KEY",
     providerId: PROVIDER_IDS.PIXELDOJO,
     name: "PixelDojo",
@@ -692,6 +710,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     section: "media",
     makes: ["pictures"],
     docsUrl: "https://api.reve.com/"
+  },
+  {
+    key: "IMAGINE_API_KEY",
+    providerId: PROVIDER_IDS.IMAGINEART,
+    name: "ImagineArt",
+    description: "Image and video generation with ImagineArt 2.0 and Happy Wan.",
+    section: "media",
+    makes: ["pictures", "video"],
+    docsUrl: "https://docs.imagine.art/api/generations"
   },
   {
     key: "MESHY_API_KEY",
@@ -839,6 +866,42 @@ export const PROVIDER_META: ProviderMeta[] = [
     section: "gateways",
     makes: ["chat"],
     docsUrl: "https://bf16.ai/docs"
+  },
+  {
+    key: "KUNAVO_API_KEY",
+    providerId: PROVIDER_IDS.KUNAVO,
+    name: "Kunavo",
+    description: "Use Claude and GPT chat models through Kunavo’s OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://kunavo.com/docs/chat"
+  },
+  {
+    key: "TRUSTEDROUTER_API_KEY",
+    providerId: PROVIDER_IDS.TRUSTEDROUTER,
+    name: "TrustedRouter",
+    description: "Open and commercial chat models on one key through an OpenAI-compatible router.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://trustedrouter.com/docs?utm_source=nodetool"
+  },
+  {
+    key: "AIGROW_API_KEY",
+    providerId: PROVIDER_IDS.AIGROW,
+    name: "AIGROW",
+    description: "Claude, GPT, Gemini and other chat models on one key through an OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://aigrow.gg/ai-api/guide"
+  },
+  {
+    key: "SIDEHOP_API_KEY",
+    providerId: PROVIDER_IDS.SIDEHOP,
+    name: "Sidehop",
+    description: "Open and uncensored chat models on one key through an OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://sidehop.com/docs/"
   },
   {
     key: "SERPAPI_API_KEY",

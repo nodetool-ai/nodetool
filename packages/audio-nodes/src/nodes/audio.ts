@@ -18,6 +18,7 @@ import {
   loadNodePath,
   assertSaveTargetIsOwn,
   saveFilename,
+  dateName,
   writeSaveTargetFile,
   writeSavedFileAsset,
   savedMediaRef,
@@ -143,18 +144,6 @@ function resolveFolderPath(raw: unknown): string {
     return uriToPath((raw as { uri: string }).uri);
   }
   return "";
-}
-
-function dateName(name: string): string {
-  const now = new Date();
-  const pad = (v: number): string => String(v).padStart(2, "0");
-  return name
-    .replaceAll("%Y", String(now.getFullYear()))
-    .replaceAll("%m", pad(now.getMonth() + 1))
-    .replaceAll("%d", pad(now.getDate()))
-    .replaceAll("%H", pad(now.getHours()))
-    .replaceAll("%M", pad(now.getMinutes()))
-    .replaceAll("%S", pad(now.getSeconds()));
 }
 
 /** Detect an audio container MIME type from leading magic bytes. */

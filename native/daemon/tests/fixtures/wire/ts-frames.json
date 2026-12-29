@@ -158,6 +158,18 @@
       },
       "payload": "",
       "bytes": "2000000007000000180000007b22726561736f6e223a22636c69656e745f65786974227d"
+    },
+    {
+      "name": "retire",
+      "bounds": "before_welcome",
+      "message": "retire",
+      "type": 8,
+      "header": {
+        "reason": "upgrade",
+        "successorVersion": "1.0.0"
+      },
+      "payload": "",
+      "bytes": "37000000080000002f0000007b22726561736f6e223a2275706772616465222c22737563636573736f7256657273696f6e223a22312e302e30227d"
     }
   ]
 }

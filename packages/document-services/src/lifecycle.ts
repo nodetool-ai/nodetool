@@ -143,7 +143,7 @@ async function exactRow<K extends RefDocumentKind>(
   spec: DocumentKind<K>,
   id: string
 ): Promise<DocumentRows[K] | null> {
-  const row = await spec.load(id);
+  const row = spec.loadExact ? await spec.loadExact(id) : await spec.load(id);
   return row?.id === id ? row : null;
 }
 
@@ -572,7 +572,7 @@ export async function removeDocumentInScope(
 ): Promise<void> {
   const scope = parseProjectScope(scopeInput);
   if (isLimited(scope)) {
-    const stored = await DOCUMENT_KINDS[request.kind].load(request.id);
+    const stored = await DOCUMENT_KINDS[request.kind].load(request.id, request.userId);
     if (stored && stored.user_id === request.userId) {
       requireInScope(scope, request.userId, stored.project_id, `Document ${request.id}`);
     }

@@ -5,7 +5,8 @@ import { VgenvProvider } from "../../src/providers/vgenv-provider.js";
 vi.mock("../../src/generation-receipt.js", () => ({
   recordGenerationReceiptAsync: vi.fn(async () => {})
 }));
-vi.mock("../../src/providers/safe-url.js", () => ({
+vi.mock("../../src/providers/safe-url.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/providers/safe-url.js")>()),
   safeFetch: vi.fn(async () => new Response(new Uint8Array([1, 2, 3])))
 }));
 

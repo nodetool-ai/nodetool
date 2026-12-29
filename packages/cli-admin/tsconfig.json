@@ -63,6 +63,12 @@
     },
     {
       "path": "../runtime-install"
+    },
+    {
+      "path": "../daemon-client"
+    },
+    {
+      "path": "../native-services"
     }
   ]
 }

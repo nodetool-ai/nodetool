@@ -404,7 +404,7 @@ export const settingsRouter = router({
           provider,
           name: registration.metadata.displayName,
           configured: await isProviderConfigured(provider, (key) =>
-            credentials.get(key)),
+            credentials.get(key), ctx.userId),
           keys
         });
       }
