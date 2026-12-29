@@ -17,7 +17,7 @@ NodeTool runs a single Fastify HTTP + WebSocket server (`@nodetool-ai/websocket`
 - Health and liveness probes.
 - The built web app, when the server finds one, for every `GET` outside `/api`, `/ws`, `/v1`, `/trpc`, and `/mcp`.
 
-Start it with `nodetool server serve` after `nodetool packs add cli-server --yes` (default `127.0.0.1:7777`). It accepts only `--host` and `--port`. The lean `nodetool serve` starts a smaller execution server without these routes. See [API Server Overview](api-server.md).
+Start it with `nodetool server serve` after `nodetool packs add cli-server --yes` (default `127.0.0.1:7777`). It accepts only `--host` and `--port`. The lean `nodetool serve` starts a smaller execution server without these routes. See [API Server Overview](api-server.md), and [Lean Execution Server](#lean-execution-server-nodetool-serve) for the routes it does have.
 
 ## Endpoint Matrix
 
@@ -3276,6 +3276,177 @@ route family:
 | 500 | Internal Error | Server-side error |
 | 501 | Not Implemented | Stub routes such as bulk asset download |
 | 503 | Service Unavailable | A feature flag is off or the server is draining |
+
+---
+
+## Lean Execution Server (`nodetool serve`)
+
+`nodetool serve` stores workflows, jobs, assets and secrets, and runs saved
+workflows. It shares some paths with the classic server above, but its request
+bodies, responses and errors are its own.
+
+```bash
+export SECRETS_MASTER_KEY="$(openssl rand -base64 32)"
+export NODETOOL_API_TOKEN="$(openssl rand -hex 32)"
+nodetool serve --host 127.0.0.1 --port 7777
+```
+
+In a second terminal with the same `NODETOOL_API_TOKEN`, save a workflow, run
+it and read the result:
+
+```bash
+API=http://127.0.0.1:7777
+AUTH="Authorization: Bearer $NODETOOL_API_TOKEN"
+
+curl -X POST "$API/api/workflows" -H "$AUTH" -H "Content-Type: application/json" -d '{
+  "name": "Greeting",
+  "graph": {
+    "nodes": [
+      {"id": "who", "type": "nodetool.input.StringInput", "properties": {"name": "who", "value": "world"}},
+      {"id": "text", "type": "nodetool.text.Template", "properties": {"string": "Hello {{ who }}"}},
+      {"id": "out", "type": "nodetool.output.Output", "properties": {"name": "greeting"}}
+    ],
+    "edges": [
+      {"source": "who", "sourceHandle": "output", "target": "text", "targetHandle": "who"},
+      {"source": "text", "sourceHandle": "output", "target": "out", "targetHandle": "value"}
+    ]
+  }
+}'
+# {"id":"<workflow_id>","name":"Greeting",...}
+
+curl -X POST "$API/api/workflows/<workflow_id>/run" -H "$AUTH" \
+  -H "Content-Type: application/json" -d '{"params":{"who":"rivers"}}'
+# 202 {"job_id":"<job_id>"}
+
+curl "$API/api/jobs/<job_id>" -H "$AUTH"
+# {"id":"<job_id>","status":"completed",
+#  "metadata_json":{"result":{"greeting":["Hello rivers"]},
+#                   "usage":{"input_tokens":0,"output_tokens":0}},...}
+```
+
+The routes come from
+[`server-core`](https://github.com/nodetool-ai/nodetool/blob/main/packages/server-core/src/index.ts).
+The [`nodetool-server-minimal`](https://github.com/nodetool-ai/nodetool/blob/main/packages/server-minimal/README.md)
+executable serves the same ones.
+
+### Authentication
+
+Every route except `GET /health` needs `Authorization: Bearer <token>`,
+including requests from loopback. `/ws` also accepts an `api_key` query
+parameter. Each token maps to one user ID, and a request sees only that user's
+records.
+
+| Variable | Read by | Value |
+|---|---|---|
+| `NODETOOL_API_TOKEN` | `nodetool serve` | One token of at least 32 characters, for `NODETOOL_USER_ID` (default `1`) |
+| `NODETOOL_TOKENS` | both | JSON object of token to user ID, such as `{"<token>":"1"}`. It takes precedence over `NODETOOL_API_TOKEN` |
+
+A missing token answers `401 {"error":"Authentication required"}` and an
+unknown one `401 {"error":"Authentication failed"}`.
+
+### Routes
+
+| Method and path | Input | Response |
+|---|---|---|
+| `GET /health` | | `{"status":"ok"}` |
+| `GET /api/capabilities` | | `{"capabilities":["workflows","assets","secrets","execution","remote-text"]}`, plus those of loaded features |
+| `GET /api/workflows` | Query: `limit` (default 100, at most 500), `cursor`, `run_mode`, `project_id` | `{"workflows":[...],"next":"<id>"}`, most recently updated first. Pass `next` as `cursor`. It is `null` on the last page |
+| `POST /api/workflows` | Workflow object. `graph` defaults to empty, `run_mode` to `workflow` | The saved workflow |
+| `GET /api/workflows/{id}` | | The workflow |
+| `PUT /api/workflows/{id}` | The top-level fields to change | The saved workflow |
+| `DELETE /api/workflows/{id}` | | `204` |
+| `POST /api/workflows/{id}/run` | JSON object, `{}` at minimum: `params`, `job_id` (1 to 256 characters), `graph` to run in place of the saved one | `202 {"job_id":"..."}` |
+| `GET /api/jobs` | | Array of jobs, with no paging |
+| `GET /api/jobs/{id}` | | The job |
+| `POST /api/jobs/{id}/cancel` | | `{"job_id":"..."}`, also for a job that already finished |
+| `POST /api/assets` | Multipart `file` with an optional `json` field, or a raw `application/octet-stream` body | The asset record |
+| `GET /api/assets/{id}` | | The asset record |
+| `GET /api/storage/{id}` | | The asset's bytes, always as `application/octet-stream` |
+| `DELETE /api/assets/{id}` | | `204` |
+| `GET /api/secrets` | | Array of `{id, user_id, key, description, created_at, updated_at}`. Values are never returned |
+| `POST /api/secrets` | `key`, `value`, optional `description`. An existing `key` is replaced | The secret without its value |
+
+There is no route that lists assets or deletes a secret.
+
+`POST /api/workflows` with the `id` of one of your workflows writes over it,
+and a body without `graph` empties the graph. Use `PUT` to change a saved
+workflow. Without `run_mode`, the list leaves out rows whose `run_mode` is set
+to something other than `workflow`, `layer` or `clip`.
+
+A multipart upload takes its name and content type from the file part. The
+`json` field can override `name` and set `project_id`, `parent_id`, `metadata`,
+`duration`, `favorite`, `workflow_id`, `node_id`, `job_id`, `timeline_id` or
+`sketch_document_id`. A raw body is stored under the name `asset`.
+
+```bash
+curl -X POST "$API/api/assets" -H "$AUTH" \
+  -F "file=@notes.txt;type=text/plain" -F 'json={"name":"meeting.txt"}'
+# {"id":"<asset_id>","name":"meeting.txt","content_type":"text/plain",...}
+
+printf '%s' "$OPENAI_API_KEY" | jq -Rs '{key: "OPENAI_API_KEY", value: .}' |
+  curl -X POST "$API/api/secrets" -H "$AUTH" -H "Content-Type: application/json" -d @-
+```
+
+Text nodes that call a remote model read the `OPENAI_API_KEY` secret of the
+user who started the run.
+
+### Jobs over `/ws`
+
+Frames are MsgPack. A client sends `{command, data}`:
+
+| `command` | `data` | Effect |
+|---|---|---|
+| `run_job` | `workflow_id` of a saved workflow, optional `params`, `job_id`, `graph` | Starts a run and streams its events to this socket |
+| `reconnect_job` | `job_id`, optional `last_seq` | Sends `job_resumed`, then the buffered events after `last_seq` |
+| `cancel_job` | `job_id` | Aborts the run. There is no reply of its own. Sockets following the run get its `cancelled` update |
+
+To follow a run started over HTTP, send `reconnect_job` with its `job_id`.
+Events such as `job_update`, `node_update`, `edge_update` and `output_update`
+carry `job_id`, `workflow_id` and a `job_seq` that rises by one per event. A
+successful run sends two `completed` job updates, and the last one carries
+`result`.
+
+```json
+{"type": "job_update", "job_id": "<job_id>", "status": "completed",
+ "result": {"greeting": ["Hello rivers"]},
+ "workflow_id": "<workflow_id>", "job_seq": 14}
+```
+
+Closing the socket does not stop the run. The server buffers the last 128 events
+(at most 1 MB) of a run and keeps the buffers of 32 finished runs.
+`job_resumed` reports `status` (`running`, `finished` or `unknown`),
+`last_seq`, `replay_count`, and `replay_incomplete: true` when events after
+your `last_seq` were already dropped. For a finished run with no buffer, the
+server sends one `job_update` from the stored job. An unknown `job_id` gets a
+failed `job_update` with `Job not found`.
+
+### Errors and limits
+
+Errors are `{"error":"..."}`, some with a `code`.
+
+| Status | Cause |
+|---|---|
+| `400` | A body or graph that fails validation, or a run request with no JSON body |
+| `404` | The record does not exist or belongs to another user |
+| `409` | `job_id` is already used |
+| `413` | A request body or uploaded file over 16 MB |
+| `415` | An upload that is neither multipart nor `application/octet-stream` |
+| `422` | The graph cannot run. `validation_issues` names each node, and `code` is `WORKFLOW_VALIDATION_FAILED` or a `FEATURE_*` code |
+| `429` | More than 120 requests in a minute from one address, `/health` included. `retry-after` gives the wait in seconds |
+
+A node that fails during a run does not change the `202`. The job ends with
+`status: "failed"` and an `error_message` such as
+`Node "llm" failed: Configure OPENAI_API_KEY in the authenticated user's secrets`.
+
+On `/ws`, a run that cannot start sends a `job_update` with `status: "failed"`,
+and a frame the server cannot read gets
+`{"type":"error","message":"Invalid command"}`. The server closes a socket with
+code `1013` when the client falls more than 1 MB behind. Stopping the server
+cancels the runs in progress.
+
+The server runs core nodes only. A graph with another node type is refused with
+`422`. To load pack features, set
+[`NODETOOL_FEATURES`](environment-variables.md).
 
 ---
 
