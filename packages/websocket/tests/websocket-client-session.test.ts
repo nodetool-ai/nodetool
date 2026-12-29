@@ -707,19 +707,22 @@ describe("WebSocketClientSession", () => {
       await r.jobs.runJob({ job_id: "A", workflow_id: "wf", graph, concurrent: true });
       await r.jobs.runJob({ job_id: "B", workflow_id: "wf", graph, concurrent: true });
       await r.jobs.runJob({ job_id: "C", workflow_id: "wf", graph, concurrent: true });
-      await new Promise((res) => setTimeout(res, 20));
+      const hasStatus = (jobId: string, status: string): boolean =>
+        ws.sentBytes.some((bytes) => {
+          const message = unpack(bytes) as Record<string, unknown>;
+          return message.type === "job_update" && message.job_id === jobId && message.status === status;
+        });
 
-      const sent = ws.sentBytes.map((b) => unpack(b) as Record<string, unknown>);
-      // A and B fill the per-workflow cap of 2; C must queue.
-      expect(sent.some((m) => m.type === "job_update" && m.job_id === "B" && m.status === "running")).toBe(true);
-      expect(sent.some((m) => m.type === "job_update" && m.job_id === "C" && m.status === "queued")).toBe(true);
-      expect(sent.some((m) => m.type === "job_update" && m.job_id === "C" && m.status === "running")).toBe(false);
-
-      // As A/B finish, C drains and starts.
-      release();
-      await new Promise((res) => setTimeout(res, 20));
-      const after = ws.sentBytes.map((b) => unpack(b) as Record<string, unknown>);
-      expect(after.some((m) => m.type === "job_update" && m.job_id === "C" && m.status === "running")).toBe(true);
+      try {
+        await vi.waitFor(() => {
+          expect(hasStatus("B", "running")).toBe(true);
+          expect(hasStatus("C", "queued")).toBe(true);
+        });
+        expect(hasStatus("C", "running")).toBe(false);
+      } finally {
+        release();
+      }
+      await vi.waitFor(() => expect(hasStatus("C", "running")).toBe(true));
       await r.disconnect();
     } finally {
       if (prev === undefined) delete process.env.MAX_CONCURRENT_RUNS_PER_WORKFLOW;
