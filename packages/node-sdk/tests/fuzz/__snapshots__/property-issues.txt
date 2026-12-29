@@ -1,5 +1,5 @@
-empty-string required:p
-empty-list required:p
+empty-string required:p:Required property "p" is not set
+empty-list required:p:Required property "p" is not set
 zero-number ok
 empty-object ok
 filled-list ok
@@ -13,16 +13,16 @@ model-no-id unset_model:m
 model-empty-id unset_model:m
 model-numeric-provider ok
 model-ok ok
-image-empty required:i
+image-empty required:i:Property "i" requires a image (asset, uri, or inline data)
 image-ok ok
 image-optional-unset ok
 untyped-model-name ok
-slot-required-empty required:s
+slot-required-empty required:s:Required dynamic input "s" is not set
 slot-required-zero ok
-slot-required-empty-list required:s
+slot-required-empty-list required:s:Required dynamic input "s" is not set
 slot-optional-empty ok
 slot-required-connected ok
-slot-no-values required:s
+slot-no-values required:s:Required dynamic input "s" is not set
 slot-no-values-optional ok
 slot-mismatch dynamic_type_mismatch:s
 scalar-int-integer ok
@@ -65,3 +65,8 @@ scalar-bool-list property_type_mismatch:p:Property "p" is [], but it takes true 
 scalar-bool-null ok
 scalar-bool-blank ok
 scalar-str-number ok
+untyped-required required:p:Required property "p" is not set
+placeholder-default-required required:p:Property "p" requires a image (asset, uri, or inline data)
+model-value-on-plain-property ok
+model-kind-mismatch model_kind_mismatch:p:Property "p" takes a language_model, but it holds a image_model. Pick a model for this capability with `find_model`.
+bare-string-slot dynamic_type_mismatch:x

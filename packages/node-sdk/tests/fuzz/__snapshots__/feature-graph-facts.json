@@ -3,6 +3,7 @@
   "id": "model-selection",
   "models": [
    "unknown_model near Property \"model\" selects model \"gpt-6\", which provider \"openai\" does not offer. Did you mean: gpt-4, gpt-5, gpt-4o?",
+   "unknown_model firstChar Property \"model\" selects model \"xpt-5\", which provider \"openai\" does not offer.",
    "unknown_model asr Property \"model\" selects model \"gpt-9\", which provider \"openai\" does not offer. Did you mean: gpt?",
    "unknown_model tts Property \"model\" selects model \"nothing\", which provider \"openai\" does not offer.",
    "missing_provider noProvider Property \"model\" selects model \"gpt-5\" but names no provider; the runtime cannot resolve a model id on its own",
@@ -37,6 +38,18 @@
    },
    {
     "nodeId": "near",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "firstChar",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "firstChar",
     "nodeType": "feat.Media",
     "key": "OTHER_KEY",
     "source": "required_setting"
@@ -201,6 +214,7 @@
   "missing": [
    "Node \"ok\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
    "Node \"near\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"firstChar\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
    "Node \"asr\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
    "Node \"tts\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
    "Node \"img\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
@@ -728,6 +742,12 @@
   "providers": [],
   "sites": [
    {
+    "nodeId": "selfZero",
+    "nodeType": "0",
+    "key": "ZERO_KEY",
+    "source": "required_setting"
+   },
+   {
     "nodeId": "cycleB",
     "nodeType": "feat.Media",
     "key": "FEAT_KEY",
@@ -741,6 +761,7 @@
    }
   ],
   "missing": [
+   "Node \"selfZero\" (0) needs \"ZERO_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
    "Node \"cycleB\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs."
   ],
   "silent": [],
@@ -1006,6 +1027,63 @@
  },
  {
   "id": "typed-dynamic-slots",
+  "models": [],
+  "providers": [],
+  "sites": [
+   {
+    "nodeId": "src",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "src",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   }
+  ],
+  "missing": [
+   "Node \"src\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs."
+  ],
+  "silent": [],
+  "links": []
+ },
+ {
+  "id": "falsy-types",
+  "models": [
+   "unknown_provider 0 Property \"model\" selects provider \"zero-provider\", which is not registered. Known providers: anthropic, openai"
+  ],
+  "providers": [],
+  "sites": [
+   {
+    "nodeId": "0",
+    "nodeType": "0",
+    "key": "ZERO_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "src",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "src",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   }
+  ],
+  "missing": [
+   "Node \"0\" (0) needs \"ZERO_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"src\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs."
+  ],
+  "silent": [],
+  "links": []
+ },
+ {
+  "id": "empty-handles-and-slots",
   "models": [],
   "providers": [],
   "sites": [
