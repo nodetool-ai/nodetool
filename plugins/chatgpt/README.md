@@ -7,7 +7,10 @@
 |---|---|
 | `plugin.json` | Manifest and the `extensions.com.openai` listing metadata |
 | `mcp.json` | Bundled MCP server, `https://api.nodetool.ai/mcp` |
-| `skills/nodetool/SKILL.md` | Instructions for using the NodeTool tools |
+| `skills/nodetool/SKILL.md` | MCP tool discovery and execution |
+| `skills/nodetool-mcp/SKILL.md` | Local and hosted MCP setup |
+| `skills/nodetool-workflows/SKILL.md` | Workflow validation, jobs, and assets |
+| `skills/nodetool-troubleshooting/SKILL.md` | Connection and execution errors |
 | `assets/` | Composer icon and logo |
 
 The plugin carries no code. It points ChatGPT at the NodeTool MCP endpoint,
@@ -19,6 +22,22 @@ which authenticates with OAuth and binds the signed-in user. See
 Change the URL in `nodetool/mcp.json` to `https://your-server/mcp`. The server
 needs `NODETOOL_ENABLE_MCP=1` and an HTTPS `NODETOOL_PUBLIC_URL` so clients can
 run the OAuth flow.
+
+## Local MCP clients
+
+The portable plugin's default server is hosted. To connect a local Codex
+client to the existing local NodeTool installation instead, run this on the
+client machine:
+
+```sh
+npx -y @nodetool-ai/cli-mcp install --codex
+npx -y @nodetool-ai/cli-mcp status --check
+```
+
+Restart Codex and list workflows to verify the connection. See
+[NodeTool as an MCP Server](../../docs/mcp-server.md) for other clients,
+HTTP mode, and the default CLI command feature. Local CLI registration
+does not install the portable plugin or its bundled skills.
 
 ## Test locally
 
@@ -35,7 +54,9 @@ with the source path `./plugins/chatgpt/nodetool`.
    `codex plugin marketplace add .` from the repository root.
 3. Install NodeTool from the Plugins Directory and complete the OAuth consent.
 4. Start a new conversation and ask it to list workflows. Confirm the
-   `nodetool` skill loaded, then confirm one run creates one job.
+   plugin's skills are available, including `nodetool-mcp`,
+   `nodetool-workflows`, and `nodetool-troubleshooting`. If a run is
+   authorized, confirm it creates one job.
 
 ### Test the server alone
 
