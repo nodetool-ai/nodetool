@@ -1,4 +1,5 @@
 #include "storyboard/storyboard_normalize.h"
+#include "storyboard/field_validation.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -9,8 +10,6 @@ namespace nodetool::document_cores::storyboard {
 namespace {
 
 using savejson::Ordered;
-
-constexpr std::size_t kMaxCameraPresetIds = 3U;
 
 bool isJsWhitespaceCodePoint(std::uint32_t cp) noexcept {
     // ECMA-262 WhiteSpace + LineTerminator
@@ -120,36 +119,12 @@ bool validateShotCameraObject(
         diagnostics.push_back({std::string(fieldPath), "invalid_camera_type", errorOut});
         return false;
     }
-    for (const char* key : {"framing", "lens", "angle", "movement", "equipment"}) {
-        const auto it = camera.find(key);
-        if (it != camera.end() && !it->is_string()) {
-            const std::string subPath = std::string(fieldPath) + "." + key;
-            errorOut = formatCameraError(shotId, subPath, "must be a string");
-            diagnostics.push_back({subPath, "invalid_camera_field", errorOut});
-            return false;
-        }
-    }
-    const auto presetsIt = camera.find("preset_ids");
-    if (presetsIt != camera.end()) {
-        const std::string presetsPath = std::string(fieldPath) + ".preset_ids";
-        if (!presetsIt->is_array()) {
-            errorOut = formatCameraError(shotId, presetsPath, "must be an array of strings");
-            diagnostics.push_back({presetsPath, "invalid_camera_field", errorOut});
-            return false;
-        }
-        if (presetsIt->size() > kMaxCameraPresetIds) {
-            errorOut = formatCameraError(shotId, presetsPath, "must contain at most 3 preset ids");
-            diagnostics.push_back({presetsPath, "invalid_camera_field", errorOut});
-            return false;
-        }
-        for (std::size_t i = 0; i < presetsIt->size(); ++i) {
-            if (!(*presetsIt)[i].is_string()) {
-                const std::string elemPath = presetsPath + "[" + std::to_string(i) + "]";
-                errorOut = formatCameraError(shotId, elemPath, "must be a string");
-                diagnostics.push_back({elemPath, "invalid_camera_field", errorOut});
-                return false;
-            }
-        }
+    std::string path, requirement;
+    if (!schema::validateFields(camera, schema::StoryboardShotCamera, path, requirement)) {
+        const auto subPath = std::string(fieldPath) + "." + path;
+        errorOut = formatCameraError(shotId, subPath, requirement);
+        diagnostics.push_back({subPath, "invalid_camera_field", errorOut});
+        return false;
     }
     return true;
 }

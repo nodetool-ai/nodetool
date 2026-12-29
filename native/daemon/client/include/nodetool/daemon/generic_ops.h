@@ -49,7 +49,7 @@ bool supportsGenericMethod(const Client& client, std::string_view method) noexce
 
 // Shapes a raw SQLite row JSON from `rows.get` (with explicit `columns`) into the
 // canonical `documents.load` / `rows.loadDocument` response JSON for `kind`.
-Result<nlohmann::json> shapeLoadedDocumentRow(documents::DocumentKind kind, std::string_view userId,
+Result<nlohmann::ordered_json> shapeLoadedDocumentRow(documents::DocumentKind kind, std::string_view userId,
                                               const nlohmann::json& row);
 
 // Loads a document envelope via generic `rows.get` + shaping when `store.generic.v1`

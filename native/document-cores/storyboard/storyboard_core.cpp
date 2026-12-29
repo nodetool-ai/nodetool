@@ -2,6 +2,7 @@
 
 #include "common/id_seed.h"
 #include "storyboard/storyboard_normalize.h"
+#include "storyboard/field_validation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -246,6 +247,7 @@ Ordered& innerDocRef(Ordered& root, bool wrapped) {
     return wrapped ? root["document"] : root;
 }
 
+const Ordered& innerDocConstRef(const Ordered&&, bool) = delete;
 const Ordered& innerDocConstRef(const Ordered& root, bool wrapped) {
     return wrapped ? root.at("document") : root;
 }
@@ -258,13 +260,13 @@ bool isValidShotStatus(std::string_view status) {
 }
 
 bool isValidRenderMode(std::string_view mode) {
-    return mode == "keyframe" || mode == "direct" || mode == "reference";
+    const auto* field = schema::findField(schema::StoryboardShot, "render_mode");
+    return field && schema::allowed(*field, mode);
 }
 
 bool isValidSetupStage(std::string_view stage) {
-    return stage == "idea" || stage == "beats" || stage == "genre" ||
-           stage == "review" || stage == "entities" || stage == "look" ||
-           stage == "done";
+    const auto* field = schema::findField(schema::StoryboardDocument, "setupStage");
+    return field && schema::allowed(*field, stage);
 }
 
 bool validateIdArray(const Ordered& val) {
@@ -360,22 +362,20 @@ bool validateUniqueObjectIds(const Ordered& arr, std::string_view label, std::st
 }
 
 bool isAllowedShotPatchField(std::string_view key) {
-    return key == "id" || key == "type" || key == "index" || key == "action" ||
-           key == "status" || key == "failure_reason" || key == "slug" ||
-           key == "dialogue" || key == "narration" || key == "motion" ||
-           key == "end_state" || key == "sound" || key == "notes" ||
-           key == "camera" || key == "graphics" || key == "duration_seconds" ||
-           key == "duration_source" || key == "keyframe" || key == "clip" ||
-           key == "keyframe_versions" || key == "clip_versions" ||
-           key == "clip_edits" || key == "take_notes" || key == "still_model" ||
-           key == "clip_model" || key == "entity_ids" || key == "location_id" ||
-           key == "script_line_ids" || key == "script_text_snapshot" ||
-           key == "render_mode" || key == "scene_id" || key == "production" ||
-           key == "look_preset_ids" || key == "covered_by" || key == "cost_estimate";
+    return schema::findField(schema::StoryboardShot, key) || key == "dialogue" || key == "narration" ||
+           key == "notes" || key == "entity_ids" || key == "location_id" || key == "covered_by" || key == "cost_estimate";
 }
 
 bool isMandatoryShotField(std::string_view key) {
-    return key == "id" || key == "type" || key == "index" || key == "action" || key == "status";
+    const auto* field = schema::findField(schema::StoryboardShot, key);
+    return field && field->required;
+}
+
+bool validatePresentFields(const Ordered& object, std::span<const schema::Field> fields, std::string& errorOut) {
+    std::string path, requirement;
+    if (schema::validateFields(object, fields, path, requirement)) { return true; }
+    errorOut = path + " " + requirement;
+    return false;
 }
 
 bool validateShotObject(const Ordered& shot, std::string& errorOut, bool requireStrictStatus = false) {
@@ -388,21 +388,7 @@ bool validateShotObject(const Ordered& shot, std::string& errorOut, bool require
         errorOut = "Each storyboard shot requires a unique non-empty id";
         return false;
     }
-    const auto typeIt = shot.find("type");
-    if (typeIt != shot.end() && (!typeIt->is_string() || typeIt->get<std::string>() != "shot")) {
-        errorOut = "Shot type must be 'shot'";
-        return false;
-    }
-    const auto indexIt = shot.find("index");
-    if (indexIt != shot.end() && !isFiniteNumber(*indexIt)) {
-        errorOut = "Shot index must be a finite number";
-        return false;
-    }
-    const auto actionIt = shot.find("action");
-    if (actionIt != shot.end() && !actionIt->is_string()) {
-        errorOut = "Shot action must be a string";
-        return false;
-    }
+    if (!validatePresentFields(shot, schema::StoryboardShot, errorOut)) { return false; }
     const auto statusIt = shot.find("status");
     if (statusIt != shot.end()) {
         if (!statusIt->is_string() || trimCopy(statusIt->get<std::string>()).empty()) {
@@ -419,56 +405,22 @@ bool validateShotObject(const Ordered& shot, std::string& errorOut, bool require
         errorOut = "Shot duration_seconds must be a positive finite number";
         return false;
     }
-    const auto durSrcIt = shot.find("duration_source");
-    if (durSrcIt != shot.end() && !durSrcIt->is_null() &&
-        (!durSrcIt->is_string() ||
-         (durSrcIt->get<std::string>() != "manual" && durSrcIt->get<std::string>() != "audio"))) {
-        errorOut = "Shot duration_source must be 'manual' or 'audio'";
-        return false;
-    }
-    const auto rmIt = shot.find("render_mode");
-    if (rmIt != shot.end() && !rmIt->is_null() &&
-        (!rmIt->is_string() || !isValidRenderMode(rmIt->get<std::string>()))) {
-        errorOut = "Shot render_mode is invalid";
-        return false;
-    }
-    for (const char* textKey : {"failure_reason", "slug", "dialogue", "narration", "motion",
-                                "end_state", "sound", "notes", "script_text_snapshot",
-                                "scene_id", "location_id"}) {
+    for (const char* textKey : {"dialogue", "narration", "notes", "location_id"}) {
         const auto it = shot.find(textKey);
         if (it != shot.end() && !it->is_null() && !it->is_string()) {
             errorOut = std::string("Shot ") + textKey + " must be a string";
             return false;
         }
     }
-    for (const char* objKey : {"camera", "graphics", "still_model", "clip_model", "production"}) {
-        const auto it = shot.find(objKey);
-        if (it != shot.end() && !it->is_null() && !it->is_object()) {
-            errorOut = std::string("Shot ") + objKey + " must be an object";
-            return false;
-        }
+    const auto covered = shot.find("covered_by");
+    if (covered != shot.end() && !covered->is_null() && !covered->is_object()) {
+        errorOut = "Shot covered_by must be an object or null";
+        return false;
     }
-    const auto camIt = shot.find("camera");
-    if (camIt != shot.end() && camIt->is_object()) {
-        std::vector<NormalizationDiagnostic> camDiagnostics;
-        if (!validateShotCameraObject(*camIt, getStringOr(shot, "id"), "camera", camDiagnostics, errorOut)) {
-            return false;
-        }
-    }
-    for (const char* nullableObjKey : {"keyframe", "clip", "covered_by"}) {
-        const auto it = shot.find(nullableObjKey);
-        if (it != shot.end() && !it->is_null() && !it->is_object()) {
-            errorOut = std::string("Shot ") + nullableObjKey + " must be an object or null";
-            return false;
-        }
-    }
-    for (const char* arrKey : {"keyframe_versions", "clip_versions", "clip_edits", "take_notes",
-                               "entity_ids", "script_line_ids", "look_preset_ids"}) {
-        const auto it = shot.find(arrKey);
-        if (it != shot.end() && !it->is_null() && !it->is_array()) {
-            errorOut = std::string("Shot ") + arrKey + " must be an array";
-            return false;
-        }
+    const auto entities = shot.find("entity_ids");
+    if (entities != shot.end() && !entities->is_null() && !entities->is_array()) {
+        errorOut = "Shot entity_ids must be an array";
+        return false;
     }
     return true;
 }
@@ -492,6 +444,7 @@ bool validateStoryboardInnerDocument(const Ordered& doc, std::string& errorOut) 
         errorOut = "Storyboard document must be a JSON object";
         return false;
     }
+    if (!validatePresentFields(doc, schema::StoryboardDocument, errorOut)) { return false; }
     const auto shotsIt = doc.find("shots");
     if (shotsIt == doc.end() || !shotsIt->is_array()) {
         errorOut = "Storyboard document requires a shots array";
@@ -2156,9 +2109,9 @@ OpExecResult execPatchShotField(Ordered& doc, bool wrapped, const Ordered& op) {
         field == "action" || field == "dialogue" || field == "narration" ||
         field == "motion" || field == "sound" || field == "notes" ||
         field == "end_state" || field == "slug";
-    const bool isCameraField =
-        field == "camera.framing" || field == "camera.angle" || field == "camera.movement" ||
-        field == "camera.lens" || field == "camera.equipment";
+    const auto* cameraField = field.starts_with("camera.")
+        ? schema::findField(schema::StoryboardShotCamera, std::string_view(field).substr(7)) : nullptr;
+    const bool isCameraField = cameraField && cameraField->kind == schema::Kind::String;
     const bool isReferenceField =
         field == "production.references" || field == "production.reference_bindings";
 

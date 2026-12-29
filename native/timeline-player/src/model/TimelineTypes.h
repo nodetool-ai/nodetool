@@ -11,6 +11,7 @@
 #include "model/generated/TimelineSchema.h"
 #include "model/TimelineMedia.h"
 
+#include <QByteArray>
 #include <QJsonObject>
 #include <QString>
 
@@ -288,6 +289,9 @@ struct Timeline {
     std::string matteClipId, matteEffectId;
     // Local file path when loaded from disk. Never serialized.
     QString sourcePath;
+    // Original sequence bytes preserve the writer's key order across typed edits.
+    // Implicit sharing keeps worker snapshots and the UI on the same immutable input.
+    QByteArray sourceJson;
 
     // Builds `clipIndex` from `clips`. Call it after the ids or their order change.
     void indexClips() {

@@ -2,6 +2,7 @@
 
 #include "model/DocumentFields.h"
 #include "model/TimelineJson.h"
+#include "qt-json/DocumentJson.h"
 #include "server/FieldAudit.h"
 #include "server/ServerTimelineMedia.h"
 #include <nodetool/documents/server.h>
@@ -88,6 +89,7 @@ struct DocumentReadResult {
     QJsonObject data;
     QString code;
     QString message;
+    QByteArray sourceJson = {};
 
     bool ok() const { return code.isEmpty() && message.isEmpty(); }
     QString describe() const {
@@ -115,13 +117,13 @@ DocumentReadResult mapDocumentError(const nodetool::Error& error) {
 
 DocumentReadResult parseEnvelopeBody(const nodetool::documents::DocumentEnvelope& envelope) {
     const auto view = envelope.body.view();
-    QJsonParseError err{};
-    const auto doc = QJsonDocument::fromJson(
-        QByteArray(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size())), &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+    const QByteArrayView bytes(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size()));
+    QJsonValue doc;
+    const auto source = nt::qtjson::jsonAt(bytes, {}, &doc);
+    if (source.isEmpty() || !doc.isObject()) {
         return {{}, QStringLiteral("CORRUPT"), QStringLiteral("invalid timeline JSON from Documents")};
     }
-    return {doc.object(), {}, {}};
+    return {doc.toObject(), {}, {}, source};
 }
 
 DocumentReadResult parseTrpcDocumentResponse(int status, const std::string& body) {
@@ -147,11 +149,12 @@ DocumentReadResult parseTrpcDocumentResponse(int status, const std::string& body
     if (status < 200 || status >= 300) {
         return {{}, QStringLiteral("HTTP_%1").arg(status), QStringLiteral("HTTP %1").arg(status)};
     }
-    const QJsonValue data = root.value(u"result").toObject().value(u"data");
-    if (!data.isObject()) {
-        return {{}, QStringLiteral("INVALID_JSON"), QStringLiteral("missing tRPC result.data object")};
+    QJsonValue data;
+    const auto source = nt::qtjson::jsonAt(raw, {"result", "data"}, &data);
+    if (source.isEmpty() || !data.isObject()) {
+        return {{}, QStringLiteral("INVALID_JSON"), QStringLiteral("invalid tRPC result.data object")};
     }
-    return {data.toObject(), {}, {}};
+    return {data.toObject(), {}, {}, source};
 }
 
 // Caller worker only. Reads the timeline document through Host Documents
@@ -282,15 +285,18 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     QElapsedTimer step;
     step.start();
     QJsonObject raw;
+    QByteArray rawBytes;
     if (sourceDocument) {
         raw = *sourceDocument;
+        rawBytes = nt::qtjson::exactJson(raw);
     } else {
         const DocumentReadResult got = readDocument(options, sessionAuth);
         timings.insert(QStringLiteral("getMs"), static_cast<double>(step.elapsed()));
         if (!got.ok()) return fail(QStringLiteral("timeline.get: %1").arg(got.describe()));
         raw = got.data;
+        rawBytes = got.sourceJson;
     }
-    const QByteArray rawBytes = QJsonDocument(raw).toJson(QJsonDocument::Compact);
+    if (rawBytes.isEmpty()) { return fail(QStringLiteral("Invalid timeline document.")); }
 
     // D4: the raw document of the last load stays on disk next to the cache.
     if (!sourceDocument && !options.cacheRoot.path().isEmpty()) {
@@ -323,7 +329,8 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     }
     report.insert(QStringLiteral("fields"), auditTimelineFields(raw));
 
-    ParseResult parsed = parseTimelineJson(rawBytes);
+    ParseResult parsed = parseTimeline(raw);
+    if (parsed.timeline) { parsed.timeline->sourceJson = rawBytes; }
     if (!parsed.timeline) {
         out.unsupportedColorSpaceVersion = parsed.unsupportedColorSpaceVersion;
         out.unsupportedColorSpaceVersionText = parsed.unsupportedColorSpaceVersionText;

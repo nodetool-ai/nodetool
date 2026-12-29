@@ -1299,6 +1299,12 @@ void testFeedUnsubscribeShutdown() {
 }
 
 void testSessionSharedTrpc() {
+    Response snapshot;
+    snapshot.status = 200;
+    snapshot.body = R"({"result":{"data":{"document":{"z":9007199254740993,"a":true}}}})";
+    auto resource = parseTrpcDataJson(std::move(snapshot));
+    CHECK(resource && resource.value() == R"({"document":{"z":9007199254740993,"a":true}})");
+
     const std::string kSecret = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
     LoopbackServer srv(
         [](const LoopbackServer::HttpReq& req) -> LoopbackServer::HttpResp {

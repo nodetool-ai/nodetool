@@ -1,4 +1,5 @@
 #include "OrderedJson.h"
+#include "DocumentJson.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -49,6 +50,56 @@ private slots:
         QCOMPARE(back.value["i64Min"].get<std::int64_t>(), std::numeric_limits<std::int64_t>::min());
     }
 
+    void retainsWriterOrderAndExactNumbersAcrossEdits() {
+        const auto source = QByteArrayLiteral(R"({"document":{"z":1e-7,"shots":[{"id":"a"},{"seed":9007199254740993,"id":"b","a":true}],"a":2}})");
+        const auto document = jsonAt(source, {"document"});
+        auto projection = parseJsonValue(document).value.toObject();
+        auto shots = projection.value("shots").toArray();
+        shots.removeFirst();
+        projection.insert("shots", shots);
+        projection.insert("a", 3);
+        const auto edited = exactJson(projection, document);
+        QCOMPARE(edited, QByteArrayLiteral(R"({"z":1e-7,"shots":[{"seed":9007199254740993,"id":"b","a":true}],"a":3})"));
+        const auto wire = withDocument({{"id", "board"}, {"document", QJsonObject{}}}, edited);
+        QCOMPARE(jsonAt(wire, {"document"}), edited);
+        QCOMPARE(jsonAt(wire, {"id"}), QByteArrayLiteral(R"("board")"));
+        QVERIFY(exactJson(projection, "{").isEmpty());
+        QVERIFY(withDocument({}, "[]").isEmpty());
+        QVERIFY(jsonAt(source, {"missing"}).isEmpty());
+    }
+
+    void preservesAnUnrepresentableFileExtensionInItsOriginalRow() {
+        const auto bytes = QByteArrayLiteral(R"({"seed":18446744073709551615,"name":"old"})");
+        QJsonValue checked;
+        QVERIFY(jsonAt(bytes, {}, &checked).isEmpty());
+        const QJsonObject projection{{"seed", static_cast<double>(std::numeric_limits<std::uint64_t>::max())},
+                                     {"name", "edited"}};
+        QCOMPARE(exactJson(projection, bytes), QByteArrayLiteral(R"({"seed":18446744073709551615,"name":"edited"})"));
+    }
+
+    void preservesSeedThroughDoubleProjection() {
+        const auto bytes = QByteArrayLiteral(R"({"seed":9007199254740993,"negative":-9007199254740993})");
+        const auto source = parseJsonValue(bytes).value.toObject();
+        QJsonObject view{{"seed", source.value("seed").toDouble()},
+                         {"negative", source.value("negative").toDouble()}};
+        QCOMPARE(exactJson(view, bytes), bytes);
+        view["seed"] = qint64{9007199254740995LL};
+        view["negative"] = -10;
+        QCOMPARE(exactJson(view, bytes), QByteArrayLiteral(R"({"seed":9007199254740995,"negative":-10})"));
+    }
+
+    void matchesRowsByIdAfterLargeReorder() {
+        QJsonArray reversed;
+        Ordered original = Ordered::array();
+        for (int i = 0; i < 10000; ++i) {
+            original.push_back(Ordered{{"z", i}, {"id", std::to_string(i)}});
+            reversed.append(QJsonObject{{"id", QString::number(9999 - i)}, {"z", 9999 - i}});
+        }
+        const auto encoded = exactJson(reversed, QByteArray::fromStdString(original.dump()));
+        QVERIFY(encoded.startsWith(R"([{"z":9999,"id":"9999"},)"));
+        QVERIFY(encoded.endsWith(R"({"z":0,"id":"0"}])"));
+    }
+
     void rejectsUnrepresentableValues() {
         Ordered overU64 = std::numeric_limits<std::uint64_t>::max();
         const auto u64Res = toQJson(overU64);
@@ -66,6 +117,7 @@ private slots:
     }
 
     void parsesAndSerializesScalarsIndependently() {
+        QCOMPARE(serializeJsonValue(1e-7), QByteArrayLiteral("1e-7"));
         const auto nullParsed = parseJsonValue("null");
         QVERIFY(nullParsed.ok() && nullParsed.value.isNull());
         QCOMPARE(serializeJsonValue(nullParsed.value), QByteArrayLiteral("null"));

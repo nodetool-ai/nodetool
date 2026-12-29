@@ -155,6 +155,14 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     endif()
     add_test(NAME storyboard_core COMMAND tst_storyboard_core)
 
+    add_subdirectory(../protocol protocol EXCLUDE_FROM_ALL)
+    add_executable(tst_storyboard_parity tests/tst_storyboard_parity.cpp)
+    target_link_libraries(tst_storyboard_parity PRIVATE nodetool_storyboard_core nodetool_protocol_storyboards)
+    if(NOT MSVC)
+        target_compile_options(tst_storyboard_parity PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME storyboard_parity COMMAND tst_storyboard_parity "${CMAKE_CURRENT_SOURCE_DIR}/tests/storyboard-parity.json")
+
     add_executable(tst_storyboard_normalize tests/tst_storyboard_normalize.cpp)
     target_link_libraries(tst_storyboard_normalize PRIVATE nodetool_storyboard_core)
     target_compile_definitions(tst_storyboard_normalize PRIVATE

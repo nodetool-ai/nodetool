@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   STORYBOARD_BUNDLE_SCHEMA_VERSION,
@@ -931,4 +932,17 @@ describe("clip-edit media procedure bounds", () => {
       }).success
     ).toBe(false);
   });
+});
+
+it("matches the native storyboard ingestion corpus", () => {
+  const path = new URL("../../../native/document-cores/tests/storyboard-parity.json", import.meta.url);
+  const corpus = JSON.parse(readFileSync(path, "utf8")) as {
+    base: { shots: Record<string, unknown>[] };
+    cases: { valid: boolean; shot?: Record<string, unknown>; document?: Record<string, unknown> }[];
+  };
+  expect(corpus.cases.length).toBeGreaterThan(0);
+  for (const test of corpus.cases) {
+    const doc = { ...corpus.base, ...test.document, shots: [{ ...corpus.base.shots[0], ...test.shot }] };
+    expect(storyboardDocument.safeParse(doc).success, JSON.stringify(test)).toBe(test.valid);
+  }
 });

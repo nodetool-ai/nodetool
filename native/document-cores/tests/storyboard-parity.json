@@ -1,0 +1,24 @@
+{
+  "base": {
+    "screenplay": null, "brief": "", "style": "", "aspectRatio": "16:9",
+    "directorModel": null, "imageModel": null, "videoModel": null,
+    "shots": [{"type":"shot","id":"a","index":0,"action":"Move","status":"planned"}]
+  },
+  "cases": [
+    {"valid":true,"shot":{"camera":null}},
+    {"valid":true,"shot":{"camera":"Slow pan"}},
+    {"valid":true,"shot":{"camera":{"lens":"50 mm","custom":3}}},
+    {"valid":false,"shot":{"camera":{"lens":42}}},
+    {"valid":false,"shot":{"camera":{"preset_ids":["a","b","c","d"]}}},
+    {"valid":false,"shot":{"camera":{"preset_ids":[42]}}},
+    {"valid":false,"shot":{"look_preset_ids":["a","b","c","d"]}},
+    {"valid":false,"shot":{"script_line_ids":[42]}},
+    {"valid":false,"shot":{"render_mode":"invalid"}},
+    {"valid":false,"document":{"brief":false}},
+    {"valid":false,"document":{"imageModel":{"type":"image","provider":"local","id":9}}},
+    {"valid":false,"shot":{"still_model":{"provider":false,"id":"a"}}},
+    {"valid":true,"document":{"videoModel":{"type":"video","id":"a","provider":"local","custom":true}}},
+    {"valid":false,"document":{"setupStage":"invalid"}},
+    {"valid":true,"document":{"setupStage":"review"},"shot":{"render_mode":"direct"}}
+  ]
+}

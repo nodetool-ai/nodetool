@@ -13,6 +13,7 @@ set(QT_NO_PRIVATE_MODULE_WARNING ON)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Qml QmlPrivate)
 
 qt_add_library(nodetool_qt_json STATIC
+    DocumentJson.h
     OrderedJson.h
     OrderedJson.cpp)
 target_link_libraries(nodetool_qt_json PUBLIC

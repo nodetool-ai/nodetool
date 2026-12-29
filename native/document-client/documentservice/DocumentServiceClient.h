@@ -31,6 +31,8 @@ public:
     // Check an input's dependencies against the current document before sending.
     using EditCheck = std::function<bool()>;
     using EditApplied = std::function<void()>;
+    // Exact bytes of the last accepted snapshot. Deltas are applied by the receiver.
+    QByteArray snapshotJson() const { return m_snapshotJson; }
     qint64 revision() const { return m_revision; }
     QString error() const { return !m_editError.isEmpty() ? m_editError : m_error.isEmpty() ? m_automationError : m_error; }
     bool canUndo() const { return m_canUndo; }
@@ -38,7 +40,8 @@ public:
     QString undoText() const { return m_undoText; }
     QString redoText() const { return m_redoText; }
 
-    bool edit(const QString& name, const QJsonObject& payload, EditCheck check = {}, EditApplied applied = {});
+    bool edit(const QString& name, const QJsonObject& payload, EditCheck check = {}, EditApplied applied = {},
+              QByteArray documentJson = {});
     bool editBatch(const QJsonArray& edits, const QString& label, EditCheck check = {}, EditApplied applied = {});
     void recordAutomation(QJsonObject payload);
     bool automationRetryAvailable() const { return ready() && !pending() && !m_editsBlocked && m_automationBlocked; }
@@ -50,13 +53,13 @@ signals:
 
 private:
     QJsonObject wireEdit(const QString& name, const QJsonObject& payload, bool& canonical) const;
-    bool send(const QJsonObject& request);
-    bool mutate(QJsonObject request);
-    bool enqueueEdit(QJsonObject request, EditCheck check, EditApplied applied);
+    bool send(const QJsonObject& request, QByteArrayView documentJson = {});
+    bool mutate(QJsonObject request, QByteArrayView documentJson = {});
+    bool enqueueEdit(QJsonObject request, EditCheck check, EditApplied applied, QByteArray documentJson = {});
     bool inFlight() const { return !m_pendingId.isEmpty(); }
     void flushEdits();
     void retainEdits(const QString& error);
-    bool sendMutation(const QJsonObject& request);
+    bool sendMutation(const QJsonObject& request, QByteArrayView documentJson = {});
     void flushAutomation();
     void completeAutomation();
     bool pendingAutomation() const;
@@ -65,7 +68,7 @@ private:
     void socketError();
     void timedOut();
     void drain();
-    void receive(const QJsonObject& response);
+    void receive(const QJsonObject& response, QByteArray snapshotJson);
     void synchronize(const QString& error);
     void fail(const QString& error);
 
@@ -75,6 +78,7 @@ private:
     const QString m_token;
     const DocumentReceiver m_receiveDocument;
     const EditPolicy m_editPolicy;
+    QByteArray m_snapshotJson;
     qint64 m_revision = -1;
     QString m_error;
     QString m_pendingId;
@@ -82,6 +86,7 @@ private:
         QJsonObject request;
         EditCheck check;
         EditApplied applied;
+        QByteArray documentJson;
     };
     QQueue<QueuedEdit> m_edits;
     EditApplied m_singleApplied;

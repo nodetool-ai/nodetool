@@ -1,9 +1,8 @@
 #include "OrderedJson.h"
+#include "DocumentJson.h"
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonParseError>
 #include <QMetaType>
 #include <QVariant>
 
@@ -12,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <unordered_map>
 
 namespace nt::qtjson {
 namespace {
@@ -174,24 +174,109 @@ JsonResult<QJsonValue> parseJsonValue(QByteArrayView bytes) {
     return toQJson(parsed);
 }
 
+namespace {
+namespace savejson = nodetool::document_cores::savejson;
+
+bool readOrdered(QByteArrayView bytes, Ordered& value) {
+    std::string error;
+    return savejson::parseStrict({bytes.data(), static_cast<std::size_t>(bytes.size())}, value, error);
+}
+
+const std::string* rowId(const Ordered& row) {
+    const auto id = row.find("id");
+    return id == row.end() ? nullptr : id->get_ptr<const std::string*>();
+}
+
+} // namespace
+
+// Both trees have passed the depth check. Reuse untouched values, including
+// the original 64-bit integer representation of a projected number.
+Ordered applyProjection(Ordered edited, const Ordered& original) {
+    if (edited.is_object() && original.is_object()) {
+        Ordered result = Ordered::object();
+        for (const auto& [key, previous] : original.items()) {
+            auto field = edited.find(key);
+            if (field != edited.end()) {
+                result[key] = applyProjection(std::move(*field), previous);
+            }
+        }
+        for (auto& [key, value] : edited.items()) {
+            if (!original.contains(key)) { result[key] = std::move(value); }
+        }
+        return result;
+    }
+    if (edited.is_array() && original.is_array()) {
+        std::unordered_map<std::string_view, const Ordered*> byId;
+        for (const auto& row : original) {
+            if (const auto* id = rowId(row)) { byId.emplace(*id, &row); }
+        }
+        for (std::size_t i = 0; i < edited.size(); ++i) {
+            auto& row = edited[i];
+            if (const auto* id = rowId(row)) {
+                if (const auto found = byId.find(*id); found != byId.end()) {
+                    row = applyProjection(std::move(row), *found->second);
+                }
+            } else if (i < original.size()) {
+                row = applyProjection(std::move(row), original[i]);
+            }
+        }
+    } else if (original.is_number_integer() && edited.is_number()) {
+        // Generated double fields and uint64 file extensions can only project
+        // the nearest double. Qt may store that double as an integral value.
+        // Compare the actual projected integer, since two distinct exact
+        // 64-bit edits can also have the same double representation.
+        const double projected = original.get<double>();
+        if (std::abs(projected) > kMaxSafeInt && projected == edited.get<double>() &&
+            (edited.is_number_float() || edited == QJsonValue(projected).toInteger())) {
+            return original;
+        }
+    }
+    return edited;
+}
+
+QByteArray exactJson(const QJsonValue& value, QByteArrayView original) {
+    auto edited = toOrdered(value);
+    if (!edited) { return {}; }
+    if (!original.isEmpty()) {
+        Ordered source;
+        if (!readOrdered(original, source)) { return {}; }
+        edited.value = applyProjection(std::move(edited.value), source);
+    }
+    return QByteArray::fromStdString(savejson::stringifyExact(edited.value));
+}
+
+QByteArray jsonAt(QByteArrayView bytes, std::initializer_list<std::string_view> path, QJsonValue* projection) {
+    Ordered root;
+    if (!readOrdered(bytes, root)) { return {}; }
+    const Ordered* value = &root;
+    for (const auto key : path) {
+        const auto it = value->find(key);
+        if (it == value->end()) { return {}; }
+        value = &*it;
+    }
+    if (projection) {
+        auto result = toQJson(*value);
+        if (!result) { return {}; }
+        *projection = std::move(result.value);
+    }
+    return QByteArray::fromStdString(savejson::stringifyExact(*value));
+}
+
+QByteArray withDocument(const QJsonObject& fields, QByteArrayView document) {
+    auto metadata = fields;
+    metadata.remove(QStringLiteral("document"));
+    auto encoded = toOrdered(metadata);
+    Ordered body;
+    if (!encoded || !readOrdered(document, body) || !body.is_object()) { return {}; }
+    encoded.value["document"] = std::move(body);
+    if (!savejson::checkDepth(encoded.value)) { return {}; }
+    return QByteArray::fromStdString(savejson::stringifyExact(encoded.value));
+}
+
 QByteArray serializeJsonValue(const QJsonValue& value, bool indented) {
-    if (value.isUndefined()) {
-        return {};
-    }
-    if (value.isNull()) {
-        return QByteArrayLiteral("null");
-    }
-    if (value.isArray()) {
-        return QJsonDocument(value.toArray()).toJson(indented ? QJsonDocument::Indented : QJsonDocument::Compact);
-    }
-    if (value.isObject()) {
-        return QJsonDocument(value.toObject()).toJson(indented ? QJsonDocument::Indented : QJsonDocument::Compact);
-    }
-    const QByteArray wrapped = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
-    if (wrapped.size() < 2) {
-        return {};
-    }
-    return wrapped.mid(1, wrapped.size() - 2);
+    if (!indented) { return exactJson(value); }
+    const auto ordered = toOrdered(value);
+    return ordered ? QByteArray::fromStdString(savejson::stringifyExact(ordered.value, 4)) : QByteArray{};
 }
 
 } // namespace nt::qtjson

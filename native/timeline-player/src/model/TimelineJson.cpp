@@ -257,7 +257,9 @@ ParseResult parseTimelineJson(const QByteArray& json, const QString& baseDir) {
         result.error = QStringLiteral("root is not an object");
         return result;
     }
-    return parseTimeline(doc.object(), baseDir);
+    auto parsed = parseTimeline(doc.object(), baseDir);
+    if (parsed.timeline) { parsed.timeline->sourceJson = json; }
+    return parsed;
 }
 
 ParseResult parseTimeline(const QJsonObject& root, const QString& baseDir) {

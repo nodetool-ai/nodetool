@@ -40,6 +40,12 @@ JsonResult<QJsonValue> toQJson(const nodetool::document_cores::savejson::Ordered
 // doubles, and nesting exceeding savejson::kMaxJsonDepth.
 JsonResult<nodetool::document_cores::savejson::Ordered> toOrdered(const QJsonValue& value);
 
+// Apply an edited projection to the writer's tree. Both inputs must already
+// have passed the depth check in parseStrict or toOrdered.
+nodetool::document_cores::savejson::Ordered applyProjection(
+    nodetool::document_cores::savejson::Ordered edited,
+    const nodetool::document_cores::savejson::Ordered& original);
+
 // Parses any single RFC 8259 JSON value (including top-level null, booleans,
 // numbers, strings, arrays, and objects). Rejects empty input, trailing tokens,
 // invalid syntax, and nesting exceeding savejson::kMaxJsonDepth.
