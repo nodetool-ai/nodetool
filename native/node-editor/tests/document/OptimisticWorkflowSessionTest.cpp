@@ -596,7 +596,7 @@ private slots:
         auto docs = std::make_shared<ScriptedLiveDocuments>();
         OptimisticWorkflowSession session(receiver);
         session.setDocuments(docs);
-        LiveDocumentSnapshot snap = makeSnapshot();
+        LiveSnapshotResult snap = makeSnapshot();
         snap.documentJson =
             R"({"id":"wf1","name":"Test","graph":{"nodes":[{"id":"n1","type":"nodetool.text.Text","data":{"seed":9007199254740992},"ui_properties":{"position":{"x":0,"y":0}}}],"edges":[]}})";
         session.open(snap);
